@@ -71,7 +71,6 @@ add_files(
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
-    clear_cmd.cpp
     clear_func.h
     clear_map.h
     command.cpp
@@ -97,7 +96,6 @@ add_files(
     date_gui.h
     debug.cpp
     debug.h
-    dedicated.cpp
     depot_base.h
     depot_cmd.cpp
     depot_cmd.h
@@ -229,6 +227,7 @@ add_files(
     rust/services_ffi.h
     rust/command_cost_ffi.h
     rust/command_cost_services.h
+    rust/command_cost_table.h
     rust/command_services_ffi.h
     rust/object_ffi.h
     rust/object_resolver_ffi.h
@@ -351,7 +350,6 @@ add_files(
     osk_gui.cpp
     palette_func.h
     pbs.cpp
-    pbs.h
     picker_func.h
     picker_gui.cpp
     picker_gui.h
@@ -527,7 +525,6 @@ add_files(
     viewport_cmd.h
     viewport_func.h
     viewport_type.h
-    void_cmd.cpp
     void_map.h
     water.h
     water_cmd.cpp

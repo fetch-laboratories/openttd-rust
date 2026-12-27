@@ -8,17 +8,11 @@
 /** @file ship_control_ffi.h Canonical ship controller and private state. */
 #ifndef OPENTTD_SHIP_CONTROL_FFI_H
 #define OPENTTD_SHIP_CONTROL_FFI_H
-#include "service_defaults.hpp"
 #include "services_ffi.h"
 struct OpenTTDVehicle;
 struct OpenTTDVehicleServices;
 #include <cstdint>
 #include "abi-record-ship_state.h"
-struct OpenTTDShipLeaves {
-	void (*update_viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(update_viewport);
-	const OpenTTDVehicleServices *vehicle; ///< Base vehicle table, immutable for the process.
-};
-const OpenTTDShipLeaves &GetRustShipServices() noexcept;
 extern "C" {
 /* Plain synchronous calls over a live ship record. No entry task allocation or retained
  * world/owner borrow. Every service is noexcept; unexpected environmental exceptions terminate.

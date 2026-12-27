@@ -382,14 +382,14 @@ fn cache_bits() -> String {
             .join(" ")
     })
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     leak(crate::newgrf_vehicle::TEST_TABLE)
 }
 fn capabilities(
     shared: &'static crate::services::Services,
 ) -> &'static crate::engine_capabilities::Services {
     let mut vehicles = crate::test_tables::VEHICLE;
-    vehicles.newgrf = newgrf;
+    vehicles.newgrf = newgrf();
     let mut capabilities = crate::engine_capabilities::test_table_with_shared(shared);
     capabilities.vehicles = leak(vehicles);
     leak(capabilities)
@@ -653,7 +653,7 @@ fn engine_livery_scheme_reads_the_cargo_classes() {
         .spec(4, spec(CargoClass::PieceGoods));
     let mut caps = crate::engine_capabilities::test_table_with_shared(&SHARED);
     let mut vehicles = crate::test_tables::VEHICLE;
-    vehicles.newgrf = newgrf;
+    vehicles.newgrf = newgrf();
     caps.vehicles = leak(vehicles);
     let engine = crate::engine::openttd_rust_engine_new();
     caps.pool = crate::test_kit::TestEngines::one(EngineID::from_base(0), engine);

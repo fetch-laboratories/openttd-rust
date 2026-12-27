@@ -96,11 +96,12 @@ fn set_network_available(available: bool) {
 }
 
 /// `NetworkStartUp`: this tries to launch the network for a given OS.
-fn start_up(s: &Services, f: &FrameServices) {
+pub(crate) fn start_up(s: &Services, f: &FrameServices) {
     debug!(net, 3, "Starting network");
 
     /* Network is available */
     set_network_available(network_core::network_core_initialize());
+    crate::console::services().clear_network_dedicated();
 
     network_game_info::reset_network_game_info();
 
@@ -114,7 +115,7 @@ fn start_up(s: &Services, f: &FrameServices) {
 }
 
 /// `NetworkShutDown`: this shuts the network down.
-fn shut_down(s: &Services, f: &FrameServices, work: Actions) {
+pub(crate) fn shut_down(s: &Services, f: &FrameServices, work: Actions) {
     disconnect(s, f, true, work);
     if work.pending() {
         work.push(Resume::ShutDownEnd);
@@ -408,7 +409,7 @@ fn init_game_info(s: &Services, f: &FrameServices, session: &SessionServices) {
     network_game_info::set_clients_on(u8::from(!dedicated));
     /* There should be always space for the server. */
     native_assert!(ClientInfoRef::can_allocate_item());
-    let ci = ClientInfoRef::allocate(f.command.company.shared, ClientID::CLIENT_ID_SERVER);
+    let ci = ClientInfoRef::allocate(ClientID::CLIENT_ID_SERVER);
     ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
 
     let network = &settings_client().network;
@@ -654,16 +655,41 @@ pub(crate) fn reconnect(
     frame: *mut crate::session::Frame,
     work: Actions,
 ) {
-    let password = (s.connect_text_begin)(frame, false);
-    let resolved = (s.connect_text_begin)(frame, true);
     /* This means that we want to reconnect to the last host
      * We do this here, because it means that the network is really closed */
+    let last_joined = crate::owned_bytes::span(&settings_client().network.last_joined);
+    connect_in_frame(
+        s,
+        f,
+        frame,
+        last_joined,
+        CompanyID::COMPANY_SPECTATOR,
+        b"",
+        work,
+    );
+}
+
+/// `NetworkClientConnectGame` for a caller in Rust, with its native strings in `frame`. Where
+/// `work` is pending after it, the frame's owner goes on.
+pub(crate) fn connect_in_frame(
+    s: &Services,
+    f: &FrameServices,
+    frame: *mut crate::session::Frame,
+    connection_string: ByteSpan,
+    default_company: CompanyID,
+    join_server_password: &[u8],
+    work: Actions,
+) {
+    let password = (s.connect_text_begin)(frame, false);
+    let resolved = (s.connect_text_begin)(frame, true);
+    // SAFETY: `password` is the frame's live, empty string.
+    unsafe { append(password, join_server_password) };
     connect_game(
         s,
         f,
         ConnectGame {
-            connection_string: crate::owned_bytes::span(&settings_client().network.last_joined),
-            default_company: CompanyID::COMPANY_SPECTATOR,
+            connection_string,
+            default_company,
             join_server_password: password,
             resolved,
         },
@@ -680,19 +706,6 @@ pub(crate) fn reconnect_end(s: &Services, frame: *mut crate::session::Frame) {
     (s.connect_text_end)(frame);
 }
 
-/// `NetworkStartUp` for C++, which clears `_network_dedicated` itself.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_start_up(s: &Services, f: &FrameServices) {
-    start_up(s, f);
-}
-/// `NetworkShutDown` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_shut_down(s: &Services, f: &FrameServices, work: Actions) {
-    work.network(f);
-    shut_down(s, f, work);
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_disconnect(
     s: &Services,
@@ -799,6 +812,8 @@ mod tests {
     }
     extern "C" fn revision() -> *const crate::rev::RevisionVariables {
         crate::test_kit::leak(crate::rev::RevisionVariables {
+            build_date: crate::services::ByteSpan::EMPTY,
+            content_version: crate::services::ByteSpan::EMPTY,
             newgrf_version: 0,
             revision: crate::services::ByteSpan::of(b"15.3"),
             revision_hash: crate::services::ByteSpan::EMPTY,
@@ -887,8 +902,8 @@ mod tests {
             ..crate::test_tables::NETWORK_FRAME
         };
         let session = crate::session::Services {
-            world,
             console_exception,
+            world,
             ..crate::test_tables::SESSION
         };
         (s, f, session)
@@ -987,25 +1002,50 @@ mod tests {
         crate::window_func::testing::take();
     }
 
-    /// `NetworkShutDown` whose disconnect stops for a save, as a server's does when a client
-    /// that waits for the map gets it from the one that leaves: the network stays available and
-    /// its UDP sockets open until the disconnect has ended.
+    /// `ShutdownGame` whose disconnect stops for a save, as a server's does when a client that
+    /// waits for the map gets it from the one that leaves: the network stays available and its
+    /// UDP sockets open until the disconnect has ended, and what follows the network's shutdown
+    /// runs once after it.
     #[test]
     #[expect(unsafe_code, reason = "drives a test-local network action owner")]
-    fn shut_down_waits_for_the_end_of_its_disconnect() {
+    fn a_shutdown_goes_on_at_the_end_of_its_disconnect() {
+        crate::services_assert::isolate_test!(isolate_test_record);
         thread_local! {
             static WORK: Cell<Option<(Actions, *mut crate::network_socket::GameSocket)>> =
                 const { Cell::new(None) };
+            static STORAGE: Cell<*mut crate::network_action::Storage> =
+                const { Cell::new(std::ptr::null_mut()) };
+        }
+        extern "C" fn network_actions(_: *mut Frame) -> *mut crate::network_action::Storage {
+            STORAGE.get()
+        }
+        extern "C" fn unwind(_: *mut Frame) -> *mut crate::script_instance::ScriptUnwind {
+            std::ptr::null_mut()
+        }
+        extern "C" fn no_exception(_: *mut Frame) -> bool {
+            false
+        }
+        extern "C" fn clean_pools(pt: crate::pool::PoolTypes) {
+            assert_eq!(pt, crate::pool::PoolTypes::ALL);
+            event(String::from("clean_pools"));
         }
         /// The disconnect's save, once.
         extern "C" fn stop_for_save() {
             let (work, socket) = WORK.take().expect("one close");
             work.save(socket);
         }
-        let (s, f, _) = fixture();
-        let s = Services {
+        let (s, f, session) = fixture();
+        let s = crate::test_kit::leak(Services {
             coordinator_close_client: stop_for_save,
             ..s
+        });
+        let f = crate::test_kit::leak(crate::network_frame::Services { lifecycle: s, ..f });
+        let session = crate::session::Services {
+            failed: no_exception,
+            network: f,
+            network_actions,
+            script_unwind: unwind,
+            ..session
         };
         let mut socket = crate::network_socket::GameSocket {
             ..crate::network_socket::test_socket()
@@ -1016,13 +1056,33 @@ mod tests {
             crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
             Actions::from_storage(&raw mut storage)
         };
+        STORAGE.set(&raw mut storage);
         WORK.set(Some((work, &raw mut socket)));
+        crate::script_instance::tests::bind();
+        // SAFETY: Both tables are leaked.
+        unsafe {
+            crate::openttd::openttd_rust_startup_bind(crate::test_kit::leak(
+                crate::openttd::StartupServices {
+                    clean_pools,
+                    ..crate::openttd::StartupServices::TEST_TABLE
+                },
+            ));
+            crate::console::openttd_rust_console_bind(crate::test_kit::leak(
+                crate::console::Services {
+                    ..crate::console::Services::TEST_TABLE
+                },
+            ));
+        }
         crate::window_func::testing::bind();
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
+        // No NewGRF was loaded.
+        crate::session::set_game_mode(crate::openttd::GameMode::GM_BOOTSTRAP);
         super::network_udp_initialize();
         crate::debug::tests::take();
         crate::debug::tests::observe(Some(debug_line));
 
-        super::openttd_rust_network_shut_down(&s, &f, work);
+        let session = crate::session::Session::new(&session, std::ptr::null_mut());
+        assert_eq!(crate::openttd::shutdown::shutdown_game(&session), Err(()));
         assert!(work.pending());
         assert!(super::network_available());
         assert_eq!(EVENTS.with(RefCell::take), [""; 0]);
@@ -1033,7 +1093,13 @@ mod tests {
         assert!(!super::network_available());
         assert_eq!(
             EVENTS.with(RefCell::take),
-            ["udp_close", "udp_initialize", "udp_close", "shutting down"]
+            [
+                "udp_close",
+                "udp_initialize",
+                "udp_close",
+                "shutting down",
+                "clean_pools"
+            ]
         );
         crate::debug::tests::observe(None);
     }

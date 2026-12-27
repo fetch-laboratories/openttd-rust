@@ -11,6 +11,7 @@
 //! What stands in a public module is imported from there.
 
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
+pub use crate::backup_type::with_cur_dpi;
 pub use crate::command::PostedCommand;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
@@ -20,12 +21,29 @@ pub use crate::console_type::{CC_COMMAND, CC_WHITE, IConsoleModes};
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{level as debug_level, print as debug_print};
+pub use crate::dropdown_common_type::{
+    DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
+    DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
+    DropDownString, DropDownToggle, DropDownUnselectable,
+};
+pub use crate::dropdown_func::{
+    make_drop_down_list_checked_item, make_drop_down_list_divider_item,
+    make_drop_down_list_icon_item, make_drop_down_list_string_item,
+};
+pub use crate::dropdown_type::{
+    DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
+    NativeItems, NativeMenu,
+};
 pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
-pub use crate::geometry_type::{Dimension, Point, Rect};
+pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding};
+pub use crate::gfx_func::cursor::cursor;
 pub use crate::gfx_func::get_character_width;
-pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom, mark_whole_screen_dirty, screen_size};
+pub use crate::gfx_func::screen::{
+    ctrl_pressed, fill_draw_pixel_info, gui_zoom, left_button_clicked, mark_whole_screen_dirty,
+    screen_size,
+};
 pub use crate::gfx_func::shapes::gfx_fill_rect;
 pub use crate::gfx_func::sprites::get_sprite_size;
 pub use crate::gfx_func::text::{
@@ -40,6 +58,7 @@ pub use crate::session::game_mode;
 pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
 pub use crate::sortlist_type::GUIList;
+pub use crate::sound::snd_click_beep;
 pub use crate::sprites::{
     SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
@@ -59,27 +78,41 @@ pub use crate::viewport::movement::{
 pub use crate::viewport::placing::{handle_place_push_button, tile_virt_xy};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
+pub use crate::widget::get_vertical_dimension;
+pub use crate::widget_type::stacked_zero_size_planes::SZSP_NONE;
 pub use crate::widget_type::{
-    ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    WidgetRef, WidgetType,
+    ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags,
+    NWidgetDisplayFlag, NWidgetPart, ScrollbarStepping, WidgetRef, WidgetType,
 };
 pub use crate::window::desc::{
     RustWindowDesc, WindowDefaultFlag, WindowDefaultFlags, WindowDescRef, WindowPosition,
 };
 pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
-pub use crate::window::placing::resize_window;
+pub use crate::window::placing::{get_main_view_bottom, get_main_view_top, resize_window};
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
 pub use crate::window::{edit_box_gained_focus, edit_box_lost_focus, focused_window};
 pub use crate::window_func::{
     close_window_by_class, close_window_by_id, find_window_by_id, get_main_window, set_window_dirty,
 };
-pub use crate::window_gui::{WidgetDimensions, WidgetSize, WindowRef, widget_dimensions};
+pub use crate::window_gui::{
+    WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, widget_dimensions,
+};
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };
+pub use crate::zoom_func::scale_gui_trad;
 
 // For the tests of windows alone.
+#[cfg(feature = "test-kit")]
+pub use crate::{
+    dropdown_type::{
+        DropDownListItemRecord, Services as DropDownItemServices, openttd_rust_drop_down_item_bind,
+    },
+    gfx_func::screen::set_left_button_clicked,
+    window::list::delete_closed_windows,
+    window::rust_window::testing::install_windows,
+};
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     services_assert::bind_test_services, session::set_game_mode, signs_base::fixture::TestSigns,

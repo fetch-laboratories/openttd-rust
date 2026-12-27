@@ -30,7 +30,6 @@ uint8_t openttd_rust_set_string_setting(const OpenTTDSettingDesc &sd, OpenTTDByt
 /** Calls append(target, sd) for each setting with SettingFlag::Sandbox. */
 void openttd_rust_sandbox_settings(void *target, void (OPENTTD_RUST_CALL *append)(void *, const OpenTTDSettingDesc *) noexcept);
 /* The functions of settings_func.h. */
-void openttd_rust_load_from_config(uint8_t startup);
 void openttd_rust_save_to_config();
 /** Calls append(target, name) for each preset. */
 void openttd_rust_get_grf_preset_list(void *target, void (OPENTTD_RUST_CALL *append)(void *, OpenTTDByteSpan) noexcept);

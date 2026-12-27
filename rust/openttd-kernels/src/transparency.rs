@@ -27,6 +27,8 @@ impl TransparencyOption {
     pub const TO_SIGNS: Self = Self(0);
     /// trees
     pub const TO_TREES: Self = Self(1);
+    /// industries
+    pub const TO_INDUSTRIES: Self = Self(3);
     /// company buildings - depots, stations, HQ, ...
     pub const TO_BUILDINGS: Self = Self(4);
     /// bridges
@@ -35,6 +37,8 @@ impl TransparencyOption {
     pub const TO_CATENARY: Self = Self(7);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
+    /// `TO_INVALID`: no option.
+    pub const TO_INVALID: Self = Self(10);
 
     /// `1 << to`: the option's bit.
     pub(crate) const fn bit(self) -> TransparencyOptionBits {

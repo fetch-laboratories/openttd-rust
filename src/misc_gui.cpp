@@ -251,13 +251,13 @@ public:
 		}
 
 		/* Tile protection status */
-		if (td.town_can_upgrade.has_value()) {
-			this->landinfo_data.push_back(GetString(td.town_can_upgrade.value() ? STR_LAND_AREA_INFORMATION_TOWN_CAN_UPGRADE : STR_LAND_AREA_INFORMATION_TOWN_CANNOT_UPGRADE));
+		if (td.has_town_can_upgrade != 0) {
+			this->landinfo_data.push_back(GetString(td.town_can_upgrade != 0 ? STR_LAND_AREA_INFORMATION_TOWN_CAN_UPGRADE : STR_LAND_AREA_INFORMATION_TOWN_CANNOT_UPGRADE));
 		}
 
 		/* NewGRF name */
-		if (td.grf.has_value()) {
-			this->landinfo_data.push_back(GetString(STR_LAND_AREA_INFORMATION_NEWGRF_NAME, std::move(*td.grf)));
+		if (td.grf.data != nullptr) {
+			this->landinfo_data.push_back(GetString(STR_LAND_AREA_INFORMATION_NEWGRF_NAME, std::string{reinterpret_cast<const char *>(td.grf.data), td.grf.size}));
 		}
 
 		/* Cargo acceptance is displayed in a extra multiline */

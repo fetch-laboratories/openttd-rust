@@ -39,7 +39,6 @@ void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_bridge(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_tunnel(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_end_sprite_combine();
-uint8_t OPENTTD_RUST_CALL openttd_rust_mark_all_viewports_dirty(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_offset_ground_sprite(int32_t x, int32_t y);
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();

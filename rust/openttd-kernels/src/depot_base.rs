@@ -107,8 +107,8 @@ pub(crate) struct DepotRef(pub(crate) *mut Depot);
 
 impl DepotRef {
     /// `new Depot(tile)`.
-    pub(crate) fn allocate(shared: &Services, tile: TileIndex) -> Self {
-        Self(DEPOT_POOL.allocate(shared, |index| Depot {
+    pub(crate) fn allocate(tile: TileIndex) -> Self {
+        Self(DEPOT_POOL.allocate(|index| Depot {
             xy: tile,
             build_date: crate::timer_game_common::calendar_date(),
             ..Depot::new(index)
@@ -401,7 +401,7 @@ mod tests {
                         crate::cargo_type::CargoType::INVALID_CARGO,
                     );
                 }
-                crate::orders::order_backup_backup(v, 9, fixture.leaves);
+                crate::orders::order_backup_backup(v, 9);
             }
             map.set_m2(TILE, m2);
             map.set_m2(OTHER_TILE, m2);

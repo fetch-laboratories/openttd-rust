@@ -15,15 +15,19 @@
 #include "gfx_type.h"
 #include "rust/window_func_ffi.h"
 
-TextColour GetDrawStringCompanyColour(CompanyID company);
-void DrawCompanyIcon(CompanyID c, int x, int y);
+/**
+ * Draw the icon of a company.
+ * @param c Company that needs its icon drawn.
+ * @param x Horizontal coordinate of the icon.
+ * @param y Vertical coordinate of the icon.
+ */
+inline void DrawCompanyIcon(CompanyID c, int x, int y) { openttd_rust_draw_company_icon(c.base(), x, y); }
 
 void ShowCompanyLiveryWindow(CompanyID company, GroupID group);
 void ShowCompanyStations(CompanyID company);
 void ShowCompanyFinances(CompanyID company);
 void ShowCompany(CompanyID company);
 
-void InvalidateCompanyWindows(CompanyID cid);
 inline void CloseCompanyWindows(CompanyID company) { openttd_rust_close_company_windows(company.base()); }
 void DirtyCompanyInfrastructureWindows(CompanyID company);
 

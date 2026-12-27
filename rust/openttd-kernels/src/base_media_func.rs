@@ -25,12 +25,10 @@ use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniGroup, IniItem, IniLoadFile};
 use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
-use crate::news_func::Sink;
 use crate::owned_record::Owned;
 use crate::services::ByteSpan;
 use crate::tcp_content_type::ContentInfo;
 use openttd_core::string_consumer::StringConsumer;
-use std::ffi::c_void;
 use std::ops::ControlFlow;
 
 /// `BaseSet::LogError`: log error from reading basesets. `full_filename` is the full filename of
@@ -487,7 +485,7 @@ impl<T: Set> BaseMedia<T> {
 
     /// `FindSets`: do the scan for files. An entry whose status cannot be read ends the program,
     /// as the original's exception does, which none of its callers catches.
-    fn find_sets(&'static self) -> u32 {
+    pub(crate) fn find_sets(&'static self) -> u32 {
         // Searching in tars is only done in the old "data" directories basesets.
         let old_dir = if T::SEARCH_IN_TARS {
             Subdirectory::OLD_DATA_DIR
@@ -558,7 +556,7 @@ impl<T: Set> BaseMedia<T> {
 
     /// `SetSetByName`: set the set with the name to be used, or for an empty name the best one.
     /// Returns true if it could be loaded.
-    fn set_set_by_name(&self, name: &[u8]) -> bool {
+    pub(crate) fn set_set_by_name(&self, name: &[u8]) -> bool {
         if name.is_empty() {
             return self.set_set(std::ptr::null());
         }
@@ -568,7 +566,7 @@ impl<T: Set> BaseMedia<T> {
 
     /// `SetSetByShortname`: set the set with the short name to be used, or for 0 the best one.
     /// Returns true if it could be loaded.
-    fn set_set_by_shortname(&self, shortname: u32) -> bool {
+    pub(crate) fn set_set_by_shortname(&self, shortname: u32) -> bool {
         if shortname == 0 {
             return self.set_set(std::ptr::null());
         }
@@ -577,7 +575,7 @@ impl<T: Set> BaseMedia<T> {
     }
 
     /// `GetSetsList`: returns a list with the sets.
-    fn get_sets_list(&self) -> Vec<u8> {
+    pub(crate) fn get_sets_list(&self) -> Vec<u8> {
         let mut output = format(format_args!("List of {} sets:\n", T::SET_TYPE));
         for s in self.get_available_sets() {
             let s = s.get().base();
@@ -655,10 +653,10 @@ impl<T: Set> BaseMedia<T> {
             }
             index -= 1;
         }
-        crate::error_func::fatal_error(
-            crate::gfxinit::grf_services().shared(),
-            &format!("Base{}::GetSet(): index {index} out of range", T::SET_TYPE),
-        )
+        crate::error_func::fatal_error(&format!(
+            "Base{}::GetSet(): index {index} out of range",
+            T::SET_TYPE
+        ))
     }
 }
 
@@ -777,18 +775,6 @@ pub extern "C" fn openttd_rust_base_media_get_set(kind: BaseSetKind, index: i32)
     of_kind!(kind, |media| media.get_set(index).cast())
 }
 
-/// `BaseMedia::GetSetsList`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_get_sets_list(
-    kind: BaseSetKind,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let output = of_kind!(kind, |media| media.get_sets_list());
-    sink(target, output.as_ptr(), output.len());
-}
-
 /// `BaseMedia::GetUsedSet`: the record of the kind's set, or null.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]
@@ -822,16 +808,6 @@ pub unsafe extern "C" fn openttd_rust_base_media_set_set_by_name(
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
     u8::from(of_kind!(kind, |media| media.set_set_by_name(name)))
-}
-
-/// `BaseMedia::SetSetByShortname`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_set_set_by_shortname(
-    kind: BaseSetKind,
-    shortname: u32,
-) -> u8 {
-    u8::from(of_kind!(kind, |media| media.set_set_by_shortname(shortname)))
 }
 
 /// `TryGetBaseSetFile(ci, true, GetAvailableSets())`: the file name, which lives as long as the

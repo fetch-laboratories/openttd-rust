@@ -43,7 +43,7 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 extern "C" fn expense_money(_: *mut CommandCost, expense: u8, money: i64) {
@@ -103,7 +103,7 @@ fn the_refit_cost_asks_with_or_without_a_vehicle() {
             }),
             vehicles: leak(crate::vehicle::VehicleServices {
                 engine_pool: pool,
-                newgrf,
+                newgrf: newgrf(),
                 ..crate::test_tables::VEHICLE
             }),
             ..crate::test_tables::VEHICLE_COMMON

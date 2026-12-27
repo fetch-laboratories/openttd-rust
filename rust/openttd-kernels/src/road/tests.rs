@@ -76,6 +76,7 @@ mod controller {
     use crate::script_event::ScriptEventType;
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
     use crate::vehicle::lifecycle::tests::tables;
+    use crate::vehicle::viewport::testing::{Entry, observe_updates};
     use std::cell::Cell;
 
     thread_local! {
@@ -129,7 +130,7 @@ mod controller {
         }
     }
 
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
             static TABLE: &'static crate::newgrf_vehicle::Services =
                 Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE));
@@ -156,7 +157,7 @@ mod controller {
         #[allow(unsafe_code, reason = "stores to the fixture's fresh record")]
         fn new(owner: Owner, shared: &crate::services::Services) -> Self {
             let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-                newgrf,
+                newgrf: newgrf(),
                 ..VEHICLE
             }));
             let ground = Box::leak(Box::new(GroundServices {
@@ -478,7 +479,7 @@ mod controller {
         };
         let mut f = Fixture::new(LOCAL, &shared);
         let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             ..VEHICLE
         }));
         f.leaves = Box::leak(Box::new(Leaves {
@@ -499,7 +500,7 @@ mod controller {
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
         crate::services_assert::isolate_test!(isolate_test_exit);
-        extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
+        fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
             Box::leak(Box::new(crate::newgrf_vehicle::TEST_TABLE))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -513,7 +514,7 @@ mod controller {
         };
         let mut f = Fixture::new(LOCAL, &shared);
         let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
-            newgrf: newgrf_with_cache,
+            newgrf: newgrf_with_cache(),
             ..VEHICLE
         }));
         f.leaves = Box::leak(Box::new(Leaves {
@@ -577,7 +578,10 @@ mod controller {
         unsafe_code,
         reason = "reads the live payment and the bay's road stop owner"
     )]
-    extern "C" fn mark_dirty(v: VehicleRef, _: bool, _: bool) {
+    fn mark_dirty(entry: Entry, v: VehicleRef) {
+        if !matches!(entry, Entry::UpdateViewport { .. }) {
+            return;
+        }
         let payment = v.cargo_payment();
         if payment.is_null() || LOADING_STATUS.get().is_some() {
             return;
@@ -640,7 +644,7 @@ mod controller {
             let previous_animation = crate::animated_tile::exchange(animation);
 
             assert!(ROADSTOP_POOL.can_allocate(1));
-            let stop = RoadStop::create(&SHARED, TILE);
+            let stop = RoadStop::create(TILE);
             // SAFETY: The fresh stop.
             unsafe { (*stop).status = RoadStopStatusFlags::from_base(0xFF) };
             base_station_base::set_bus_stops(station, stop);
@@ -728,10 +732,11 @@ mod controller {
         tables::bind_scheduler(
             vehicles,
             crate::vehicle::scheduler::SchedulerServices {
-                train: tables::train_leaves(mark_dirty),
+                train: tables::train_leaves(),
                 ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
             },
         );
+        observe_updates(mark_dirty);
         VehicleRef::of(f.record).set_engine_type(tables::PLAIN_ENGINE);
         let v = VehicleRef::of(f.record);
         v.set_vehicle_flag(crate::base_consist::VehicleFlag::LoadingFinished, true);
@@ -896,7 +901,6 @@ mod controller {
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
         let _types = DefaultRoadTypes::new();
         bay_map();
         let bay_station = BayStation::new();
@@ -918,20 +922,16 @@ mod controller {
                 f.part().v.engine_type(),
                 VehicleType::VEH_ROAD,
             ),
-            ground: Box::leak(Box::new(GroundServices {
-                physics: Box::leak(Box::new(crate::ground_vehicle::Services {
-                    viewport,
-                    ..GROUND_VEHICLE
-                })),
-            })),
             ..*f.leaves
         }));
         enter_bay(&mut f);
         crate::sound::testing::listen(None);
         take();
         crate::window_func::testing::take();
+        crate::vehicle::viewport::testing::bind_dedicated();
 
         let part = f.part();
+        crate::vehicle::viewport::testing::place(part.v);
         let moved = f.game().individual_road_vehicle_controller(part, None);
         assert_eq!(crate::services_assert::failure_count(), 0);
 
@@ -1386,31 +1386,9 @@ mod controller {
         static ANSWERS: Cell<[u16; 3]> = const { Cell::new([0; 3]) };
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
-        /// The engines that `VehicleLengthChanged` reported.
-        static LENGTH_ERRORS: std::cell::RefCell<Vec<u16>> =
-            const { std::cell::RefCell::new(Vec::new()) };
     }
-    extern "C" fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
+    fn cache_resolver() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
-    }
-    extern "C" fn length_error(
-        engine: u16,
-        part1: u32,
-        part2: u32,
-        bug: crate::newgrf_config::GRFBug,
-        critical: bool,
-    ) {
-        use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
-        assert_eq!(
-            (part1, part2, bug, critical),
-            (
-                STR_NEWGRF_BROKEN.base(),
-                STR_NEWGRF_BROKEN_VEHICLE_LENGTH.base(),
-                crate::newgrf_config::GRFBug::VehLength,
-                true
-            )
-        );
-        LENGTH_ERRORS.with_borrow_mut(|errors| errors.push(engine));
     }
     #[expect(unsafe_code, reason = "reads the evaluating record")]
     extern "C" fn answer_property(
@@ -1458,13 +1436,19 @@ mod controller {
     /// engine's speed, and an answer is in units of 2 km-ish/h, stored in halves. Each part
     /// keeps its engine's cargo age period. `VehicleLengthChanged` runs only under
     /// `same_length`, for each part whose length changed: once for each engine, then until
-    /// its file's bug is shown. The front's file has no config, which only the second change of
-    /// one engine reads.
+    /// its file's bug is shown.
     #[test]
     #[expect(unsafe_code, reason = "a field-sized store to the fixture's record")]
     fn update_cache_takes_the_callback_results_or_the_engine_s_properties() {
         use crate::gamelog_internal::{GamelogActionType, LoggedChange, LoggedChangeGRFBug};
         const FAILED: u16 = crate::newgrf_callbacks::CALLBACK_FAILED;
+        use crate::industrytype::NativeVec;
+        use crate::newgrf_commons::callback_tests::{reports, reports_and_vehicle_errors};
+        use crate::newgrf_config::{GRFBug, GRFBugs, GRFConfig};
+        use crate::openttd::{PauseMode, PauseModes};
+        use crate::table::strings::STR_NEWGRF_BROKEN_VEHICLE_LENGTH;
+        use crate::vehicle::error_tests;
+        const FRONT_FILE: u32 = 0x5241_4231;
         const PART_FILE: u32 = 0x5241_4232;
         let engine = |grfid, shorten_factor, max_speed, cargo_age_period| {
             let mut file = crate::newgrf::GRFFile::new();
@@ -1487,22 +1471,27 @@ mod controller {
             engine.bindings.grf_prop.grffile = std::ptr::from_ref(Box::leak(Box::new(file))).cast();
             engine
         };
-        // The report looks its config up by the part's engine: the front's file has none.
         crate::newgrf_commons::callback_tests::with_config(
             PART_FILE,
             crate::newgrf_config::GRFBugs::EMPTY,
             || {
-                use crate::newgrf_commons::callback_tests::reports;
+                let mut front = GRFConfig::new(NativeVec::from_vec(b"front".to_vec()));
+                front.ident.grfid = FRONT_FILE;
+                crate::newgrf_config::append_to_grf_config_list(
+                    crate::newgrf_config::grfconfig(),
+                    crate::newgrf_config::new_config(front),
+                );
                 crate::gamelog::tests::clear();
                 let map = crate::map_func::fixture::TestMap::new(6, 6);
                 let mut engines = crate::test_kit::TestEngines::new();
                 for (id, engine) in [
-                    (0, engine(0x5241_4231, 2, 99, 29)),
+                    (0, engine(FRONT_FILE, 2, 99, 29)),
                     (9, engine(PART_FILE, 4, 50, 31)),
                 ] {
                     let engine = engines.add(crate::engine_type::EngineID::from_base(id), engine);
                     crate::newgrf_vehicle::give_test_group(engine.0.as_ptr());
                 }
+                error_tests::bind_game();
                 let mut f = Fixture::new(LOCAL, map.shared());
                 RESOLVER.set(Box::leak(Box::new(
                     crate::newgrf_vehicle::TEST_TABLE
@@ -1518,8 +1507,7 @@ mod controller {
                 f.leaves = Box::leak(Box::new(Leaves {
                     vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                         engine_pool: engines.slot(),
-                        newgrf: cache_resolver,
-                        show_newgrf_vehicle_error: length_error,
+                        newgrf: cache_resolver(),
                         ..VEHICLE
                     })),
                     ..*f.leaves
@@ -1545,25 +1533,28 @@ mod controller {
                             front.gcache().cached_total_length(),
                         ),
                         front.cached_max_speed(),
-                        LENGTH_ERRORS.take(),
+                        reports_and_vehicle_errors(STR_NEWGRF_BROKEN_VEHICLE_LENGTH),
                     )
                 };
+                let errors = |engines: &[u64]| (vec![], engines.to_vec());
                 assert_eq!(
                     update([FAILED, 9, FAILED], true),
-                    ((6, 1, 7), 99, vec![0, 9])
+                    ((6, 1, 7), 99, (vec![(0x11, 9)], vec![0, 9]))
                 );
-                assert_eq!(reports(), [(0x11, 9)]);
-                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, vec![]));
-                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
-                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, vec![9]));
-                // An engine that is logged, of a file whose bug was shown, reports nothing.
+                let paused = PauseModes::from_element(PauseMode::Error);
+                assert_eq!(error_tests::take_pause_mode(), paused);
+                assert_eq!(update([0, 3, 20], false), ((8, 5, 13), 80, errors(&[])));
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, errors(&[])));
+                // An engine that is logged, of a file whose bug was not shown, reports again.
                 let config = crate::newgrf_config::get_grf_config(PART_FILE, u32::MAX);
                 // SAFETY: The live config that `with_config` made.
                 unsafe {
-                    let bugs = &mut (*config).grf_bugs;
-                    *bugs = bugs.set(crate::newgrf_config::GRFBug::VehLength);
+                    assert!((*config).grf_bugs.test(GRFBug::VehLength));
+                    (*config).grf_bugs = GRFBugs::EMPTY;
                 }
-                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, vec![]));
+                assert_eq!(update([0, 7, 20], true), ((8, 1, 9), 80, errors(&[9])));
+                // Now that it was shown, it reports nothing.
+                assert_eq!(update([0, 3, 20], true), ((8, 5, 13), 80, errors(&[])));
                 let bug = |grfid| {
                     (
                         GamelogActionType::GLAT_GRFBUG,
@@ -1576,7 +1567,7 @@ mod controller {
                 };
                 assert_eq!(
                     crate::gamelog::tests::logged(),
-                    [bug(0x5241_4231), bug(PART_FILE)]
+                    [bug(FRONT_FILE), bug(PART_FILE)]
                 );
                 crate::gamelog::tests::clear();
                 assert_eq!(reports(), []);

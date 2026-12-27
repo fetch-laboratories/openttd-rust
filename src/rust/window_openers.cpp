@@ -1,9 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
+#include "../company_gui.h"
 #include "../depot_func.h"
-#include "../dropdown_func.h"
 #include "../error.h"
+#include "../industry_type.h"
 #include "../network/network_func.h"
 #include "../news_func.h"
 #include "../querystring_gui.h"
@@ -23,6 +24,8 @@
 #include "session_ffi.h"
 #include "window_openers_table.h"
 #include "../safeguards.h"
+
+void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 
 /* The resets of windows by a new game, which have no header. */
 void InitializeAirportGui();
@@ -51,10 +54,10 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.is_osk_opened_for = [](const OpenTTDWindow *w, int32_t button) noexcept -> uint8_t { return IsOSKOpenedFor(static_cast<const Window *>(w), button) ? 1 : 0; },
 	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
-	.show_drop_down_menu = [](OpenTTDWindow *w, const uint32_t *strings, size_t count, int32_t selected, int32_t button, uint32_t disabled_mask, uint32_t hidden_mask, uint32_t width) noexcept {
-		ShowDropDownMenu(static_cast<Window *>(w), std::span<const StringID>(strings, count), selected, button, disabled_mask, hidden_mask, width);
-	},
+	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
+	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_first_error = []() noexcept { ShowFirstError(); },
+	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
 	.show_on_screen_keyboard = [](OpenTTDWindow *parent, int32_t button) noexcept { ShowOnScreenKeyboard(static_cast<Window *>(parent), button); },
 	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {
 		ShowQueryString(RustByteSpanView(str), StringID{caption}, maxsize, static_cast<Window *>(parent), static_cast<CharSetFilter>(afilter), QueryStringFlags{flags});

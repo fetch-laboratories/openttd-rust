@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform and
-//! build-above tile procs and `MakeRiverAndModifyDesertZoneAround`. Every
+//! The water commands of `water_cmd.cpp`, with the water clear, owner, terraform,
+//! build-above, description and click tile procs and `MakeRiverAndModifyDesertZoneAround`. Every
 //! `CommandCost` stays native; nested clear commands run
 //! under `command::with_cost` and may reenter any owner.
 //!
@@ -34,6 +34,7 @@ use crate::openttd::GameMode;
 use crate::rail_cmd::RailCommandServices;
 use crate::random_func;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::{not_reached, shared};
 use crate::settings_type::settings_game;
 use crate::slope_func::{
     get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
@@ -47,16 +48,22 @@ use crate::table::strings::{
     STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
     STR_ERROR_MUST_BE_BUILT_ON_WATER, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
     STR_ERROR_MUST_DEMOLISH_CANAL_FIRST, STR_ERROR_SITE_UNSUITABLE,
-    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP,
+    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP, STR_LAI_WATER_DESCRIPTION_CANAL,
+    STR_LAI_WATER_DESCRIPTION_COAST_OR_RIVERBANK, STR_LAI_WATER_DESCRIPTION_LOCK,
+    STR_LAI_WATER_DESCRIPTION_RIVER, STR_LAI_WATER_DESCRIPTION_SHIP_DEPOT,
+    STR_LAI_WATER_DESCRIPTION_WATER,
 };
+use crate::tile_cmd::TileDesc;
 use crate::tile_map::{get_tropic_zone, tile_height_in};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileIterator;
 use crate::town::make_default_name;
+use crate::vehicle_type::VehicleType;
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water::{Flood, RIVER_OFFSET_DESERT_DISTANCE, WaterServices};
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType, is_valid_water_class};
+use crate::window_openers::show_depot_window;
 use crate::witness as w;
 
 /// Immutable native service table: the water command callees that have no Rust port.
@@ -383,7 +390,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let depot = DepotRef::allocate(self.shared, tile);
+            let depot = DepotRef::allocate(tile);
             let current_company = current_company();
 
             let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;
@@ -1123,6 +1130,36 @@ crate::abi::layouts! {
         shared,
         water,
     };
+}
+
+/// `GetTileDesc_Water`.
+pub(crate) fn get_tile_desc_water(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    td.str = match world.get_water_tile_type(tile) {
+        WaterTileType::Clear => match world.get_water_class(tile) {
+            WaterClass::Sea => STR_LAI_WATER_DESCRIPTION_WATER,
+            WaterClass::Canal => STR_LAI_WATER_DESCRIPTION_CANAL,
+            WaterClass::River => STR_LAI_WATER_DESCRIPTION_RIVER,
+            _ => not_reached(),
+        },
+        WaterTileType::Coast => STR_LAI_WATER_DESCRIPTION_COAST_OR_RIVERBANK,
+        WaterTileType::Lock => STR_LAI_WATER_DESCRIPTION_LOCK,
+        WaterTileType::Depot => {
+            td.build_date = DepotRef::get_by_tile(shared(), tile).build_date();
+            STR_LAI_WATER_DESCRIPTION_SHIP_DEPOT
+        }
+        _ => not_reached(),
+    };
+
+    td.owner[0] = world.owner(tile);
+}
+
+/// `ClickTile_Water`.
+pub(crate) fn click_tile_water(world: &World<'_>, tile: TileIndex) -> bool {
+    if world.get_water_tile_type(tile) == WaterTileType::Depot {
+        show_depot_window(world.get_ship_depot_north_tile(tile), VehicleType::VEH_SHIP);
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::fileio_func::fixture::TestSearchPaths;
+use crate::rev::RevisionVariables;
 use crate::services_assert::test_name;
 use crate::test_kit::{TestDir, leak};
 use std::process::Command;
@@ -40,10 +41,16 @@ fn value<'a>(survey: *mut c_void) -> &'a mut Value {
 extern "C" fn fill(survey: *mut c_void) {
     *value(survey) = FILLED.into();
 }
-extern "C" fn survey_openttd(survey: *mut c_void) {
-    let version = member(value(survey), "version");
-    for key in ["revision", "hash", "newgrf", "content"] {
-        version.set(key, FILLED.into());
+extern "C" fn revision() -> *const RevisionVariables {
+    const TEXT: ByteSpan = ByteSpan::of(FILLED.as_bytes());
+    &RevisionVariables {
+        build_date: TEXT,
+        content_version: TEXT,
+        newgrf_version: 0x1A,
+        revision: TEXT,
+        revision_hash: TEXT,
+        revision_modified: 0,
+        revision_tagged: 1,
     }
 }
 extern "C" fn abort_slot(_: *mut c_void) {
@@ -84,13 +91,10 @@ extern "C" fn company() -> u8 {
 }
 
 const SERVICES: Services = Services {
-    has_gui: crate::test_tables::const_default0,
     survey_compiler: fill,
     survey_configuration: fill,
     survey_libraries: fill,
-    survey_openttd,
     survey_recent_news: fill,
-    survey_session: fill,
     ..Services::TEST_TABLE
 };
 
@@ -101,6 +105,7 @@ fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Ser
         company_identity: crate::test_kit::no_companies,
         local_company,
         map: crate::map_func::fixture::statics(),
+        revision,
         ..crate::test_tables::SHARED
     });
     crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
@@ -113,6 +118,16 @@ fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Ser
     }
 }
 
+/// A video driver without a window: with one, or with no driver at all, the handler of Windows
+/// opens the window of the crash log.
+fn windowless_driver() {
+    crate::openttd::bind_startup_services_for_test(leak(crate::openttd::StartupServices {
+        video_has_gui: crate::test_tables::const_default1,
+        ..crate::openttd::StartupServices::TEST_TABLE
+    }));
+    crate::driver::testing::set_absent_video_driver();
+}
+
 /// In the child of the test `name`, install the handler over `services` and run `crash`, which
 /// does not return. In the test itself, run the child and return its end.
 fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn()) -> End {
@@ -122,6 +137,7 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
         // The log's name has no folder, as there is no personal directory; opening a file
         // needs a search path all the same.
         std::mem::forget(TestSearchPaths::new(&[&TestDir::new()]));
+        windowless_driver();
         initialise_crash_log(leak(services()));
         crash();
         std::process::exit(0);
@@ -276,7 +292,7 @@ fn a_section_that_crashes_is_marked_and_the_others_follow() {
     let services = || Services {
         survey_compiler: panic_slot,
         survey_configuration: access_violation_slot,
-        survey_session: abort_slot,
+        survey_libraries: abort_slot,
         ..with_shared(&SERVICES, company)
     };
     let end = crashed(test_name(item), services, || abort());
@@ -284,9 +300,8 @@ fn a_section_that_crashes_is_marked_and_the_others_follow() {
     let log = end.log.expect("a log");
     assert_eq!(
         crashed_sections(&log),
-        ["info.compiler", "info.configuration", "session"]
+        ["info.compiler", "info.configuration", "info.libraries"]
     );
-    assert_eq!(log.at("info").at("libraries").string(), FILLED.as_bytes());
     assert_eq!(log.at("game").at("news").string(), FILLED.as_bytes());
 }
 
@@ -312,7 +327,7 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
         let _ = std::thread::spawn(access_violation).join();
     }
     let services = || Services {
-        survey_session: crash_elsewhere,
+        survey_compiler: crash_elsewhere,
         ..with_shared(&SERVICES, company)
     };
     let end = crashed(test_name(item), services, || abort());

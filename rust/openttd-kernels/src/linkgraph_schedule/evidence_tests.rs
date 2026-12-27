@@ -226,8 +226,7 @@ fn delete_graph(shell: *mut GraphShell) {
 #[expect(unsafe_code, reason = "reads a live fixture graph and its record")]
 fn new_job(graph: *const GraphShell) -> *mut Job {
     assert!(JOB_POOL.can_allocate(1));
-    let s = services();
-    let job = JOB_POOL.allocate(s.shared, |index| {
+    let job = JOB_POOL.allocate(|index| {
         // SAFETY: The live graph's record.
         Job::new(
             index,
@@ -535,7 +534,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
         networking,
         pool: crate::test_kit::no_company_pool(),
-        ..crate::test_tables::FINANCE
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
         command_flags: pause_flags,

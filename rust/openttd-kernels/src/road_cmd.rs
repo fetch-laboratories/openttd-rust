@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The road commands of `road_cmd.cpp`, with the road clear, owner, terraform and
-//! build-above tile procs. Every `CommandCost` stays native. Nested commands run here under `command::nested` and
+//! The road commands of `road_cmd.cpp`, with the road clear, owner, terraform,
+//! build-above, description and click tile procs. Every `CommandCost` stays native. Nested commands run here under `command::nested` and
 //! may reenter this module. No entry draws `Random`.
 //!
 //! Every entry builds one [`Ctx`] over the immutable process-lifetime tables and holds the
@@ -44,8 +44,9 @@ use crate::rail_cmd::{CmdRemoveSingleRail, RailCommandServices};
 use crate::rail_map::RailTileType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::{
-    get_road_tram_type, has_power_on_road, other_road_tram_type, road_build_cost, road_clear_cost,
-    road_convert_cost, road_no_level_crossing, val_param_road_type,
+    get_road_tram_type, get_road_type_info, has_power_on_road, other_road_tram_type,
+    road_build_cost, road_clear_cost, road_convert_cost, road_no_level_crossing,
+    val_param_road_type,
 };
 use crate::road_func::{
     axis_to_road_bits, complement_road_bits, diag_dir_to_road_bits, is_straight_road,
@@ -56,13 +57,14 @@ use crate::road_map::{
 };
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, shared};
 use crate::settings_type::settings_game;
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
     slope_with_one_corner_raised,
 };
 use crate::slope_type::{Foundation, Slope, VALID_LEVEL_CROSSING_SLOPES};
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_CROSSING_DISALLOWED_RAIL, STR_ERROR_CROSSING_DISALLOWED_ROAD,
@@ -71,7 +73,13 @@ use crate::table::strings::{
     STR_ERROR_MUST_REMOVE_ROAD_FIRST, STR_ERROR_NO_SUITABLE_ROAD, STR_ERROR_NO_SUITABLE_TRAMWAY,
     STR_ERROR_ONEWAY_ROADS_CAN_T_HAVE_JUNCTION, STR_ERROR_OWNED_BY,
     STR_ERROR_ROAD_WORKS_IN_PROGRESS, STR_ERROR_THERE_IS_NO_ROAD, STR_ERROR_THERE_IS_NO_TRAMWAY,
+    STR_LAI_ROAD_DESCRIPTION_ROAD, STR_LAI_ROAD_DESCRIPTION_ROAD_RAIL_LEVEL_CROSSING,
+    STR_LAI_ROAD_DESCRIPTION_ROAD_VEHICLE_DEPOT, STR_LAI_ROAD_DESCRIPTION_ROAD_WITH_STREETLIGHTS,
+    STR_LAI_ROAD_DESCRIPTION_TRAMWAY, STR_LAI_ROAD_DESCRIPTION_TREE_LINED_ROAD,
+    STR_LAND_AREA_INFORMATION_RAIL_OWNER, STR_LAND_AREA_INFORMATION_ROAD_OWNER,
+    STR_LAND_AREA_INFORMATION_TRAM_OWNER, STR_NULL,
 };
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
 use crate::town::Town;
@@ -89,6 +97,7 @@ use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
+use crate::window_openers::show_depot_window;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 
@@ -2173,7 +2182,7 @@ impl<'a> Ctx<'a> {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
                 self.world.set_road_depot_exit_direction(tile, dir);
             } else {
-                let dep = DepotRef::allocate(self.shared, tile);
+                let dep = DepotRef::allocate(tile);
                 self.world
                     .make_road_depot(tile, current_company(), dep.index(), dir, rt);
                 make_default_name(&self.world, dep);
@@ -2567,7 +2576,11 @@ impl<'a> Ctx<'a> {
     fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
         error.make_error(STR_ERROR_OWNED_BY);
         if crate::company::is_local_company(self.command.shared) {
-            (self.cost.encode_owned_by)(error.0, Owner::OWNER_TOWN, tile);
+            error.set_encoded_message(&crate::company::owned_by_message(
+                self.command.shared,
+                Owner::OWNER_TOWN,
+                tile,
+            ));
         }
     }
 
@@ -2987,6 +3000,139 @@ crate::abi::layouts! {
 /// pool's types in pool order.
 pub(crate) fn road_vehicles_are_built(mut kinds: impl Iterator<Item = VehicleType>) -> bool {
     kinds.any(|kind| kind == VehicleType::VEH_ROAD)
+}
+
+/// Describe the road and the tram of a tile, given their types: `td.roadtype`, `td.road_speed`,
+/// `td.tramtype` and `td.tram_speed`. Returns their owners, `INVALID_OWNER` for one that the tile
+/// has not. `GetTileDesc_Road`, `FillTileDescRoadStop` and `GetTileDesc_TunnelBridge` each hold a
+/// copy of this.
+pub(crate) fn describe_road_types(
+    world: &World<'_>,
+    tile: TileIndex,
+    road_rt: RoadType,
+    tram_rt: RoadType,
+    td: &mut TileDesc,
+) -> (Owner, Owner) {
+    let (mut road_owner, mut tram_owner) = (Owner::INVALID_OWNER, Owner::INVALID_OWNER);
+    if road_rt != RoadType::INVALID_ROADTYPE {
+        let rti = get_road_type_info(road_rt);
+        td.roadtype = rti.name();
+        td.road_speed = rti.max_speed() / 2;
+        road_owner = world.get_road_owner(tile, RoadTramType::RTT_ROAD);
+    }
+    if tram_rt != RoadType::INVALID_ROADTYPE {
+        let rti = get_road_type_info(tram_rt);
+        td.tramtype = rti.name();
+        td.tram_speed = rti.max_speed() / 2;
+        tram_owner = world.get_road_owner(tile, RoadTramType::RTT_TRAM);
+    }
+    (road_owner, tram_owner)
+}
+
+/// Name the owners of the road and the tram of a tile behind the tile's own, `td.owner[0]`, if one
+/// of them is another. `FillTileDescRoadStop` and `GetTileDesc_TunnelBridge` each hold a copy of
+/// this.
+pub(crate) fn describe_road_owners(road_owner: Owner, tram_owner: Owner, td: &mut TileDesc) {
+    // Is there a mix of owners?
+    if (tram_owner != Owner::INVALID_OWNER && tram_owner != td.owner[0])
+        || (road_owner != Owner::INVALID_OWNER && road_owner != td.owner[0])
+    {
+        let mut i = 1;
+        if road_owner != Owner::INVALID_OWNER {
+            td.owner_type[i] = STR_LAND_AREA_INFORMATION_ROAD_OWNER;
+            td.owner[i] = road_owner;
+            i += 1;
+        }
+        if tram_owner != Owner::INVALID_OWNER {
+            td.owner_type[i] = STR_LAND_AREA_INFORMATION_TRAM_OWNER;
+            td.owner[i] = tram_owner;
+        }
+    }
+}
+
+/// `GetTileDesc_Road`.
+pub(crate) fn get_tile_desc_road(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    /// `_road_tile_strings`, by the `Roadside`.
+    const ROAD_TILE_STRINGS: [StringID; 8] = [
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_ROAD_WITH_STREETLIGHTS,
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_TREE_LINED_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+        STR_LAI_ROAD_DESCRIPTION_ROAD,
+    ];
+
+    let mut rail_owner = Owner::INVALID_OWNER;
+
+    let road_rt = world.get_road_type_road(tile);
+    let tram_rt = world.get_road_type_tram(tile);
+    let (road_owner, tram_owner) = describe_road_types(world, tile, road_rt, tram_rt, td);
+
+    match world.get_road_tile_type(tile) {
+        RoadTileType::Crossing => {
+            td.str = STR_LAI_ROAD_DESCRIPTION_ROAD_RAIL_LEVEL_CROSSING;
+            rail_owner = world.owner(tile);
+            td.set_rail_type(world, tile);
+        }
+
+        RoadTileType::Depot => {
+            td.str = STR_LAI_ROAD_DESCRIPTION_ROAD_VEHICLE_DEPOT;
+            td.build_date = DepotRef::get_by_tile(shared(), tile).build_date();
+        }
+
+        _ => {
+            td.str = if road_rt == RoadType::INVALID_ROADTYPE {
+                STR_LAI_ROAD_DESCRIPTION_TRAMWAY
+            } else {
+                ROAD_TILE_STRINGS[usize::from(world.get_roadside(tile).to_underlying())]
+            };
+        }
+    }
+
+    // Now we have to discover, if the tile has only one owner or many:
+    //   - Find a first_owner of the tile. (Currently road or tram must be present, but this will
+    //     break when the third type becomes available)
+    //   - Compare the found owner with the other owners, and test if they differ.
+    // Note: If road exists it will be the first_owner.
+    let first_owner = if road_owner == Owner::INVALID_OWNER {
+        tram_owner
+    } else {
+        road_owner
+    };
+    let mixed_owners = (tram_owner != Owner::INVALID_OWNER && tram_owner != first_owner)
+        || (rail_owner != Owner::INVALID_OWNER && rail_owner != first_owner);
+
+    if mixed_owners {
+        // Multiple owners
+        let owners = [
+            (rail_owner, STR_LAND_AREA_INFORMATION_RAIL_OWNER),
+            (road_owner, STR_LAND_AREA_INFORMATION_ROAD_OWNER),
+            (tram_owner, STR_LAND_AREA_INFORMATION_TRAM_OWNER),
+        ];
+        for (i, (owner, owner_type)) in owners.into_iter().enumerate() {
+            td.owner_type[i] = if owner == Owner::INVALID_OWNER {
+                STR_NULL
+            } else {
+                owner_type
+            };
+            td.owner[i] = owner;
+        }
+    } else {
+        // One to rule them all
+        td.owner[0] = first_owner;
+    }
+}
+
+/// `ClickTile_Road`.
+pub(crate) fn click_tile_road(world: &World<'_>, tile: TileIndex) -> bool {
+    if !world.is_road_depot(tile) {
+        return false;
+    }
+
+    show_depot_window(tile, VehicleType::VEH_ROAD);
+    true
 }
 
 #[cfg(test)]

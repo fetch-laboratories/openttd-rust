@@ -101,7 +101,7 @@ TEST_CASE("Vehicle occupancy - native tile links and copied cursors")
 	b->SetTile(TileXY(1, 1));
 	for (auto t : {TileXY(1, 1), TileXY(2, 1), TileXY(1, 2), TileXY(2, 2)}) SetTileHeight(t, 1);
 	a->Record().z_pos = b->Record().z_pos = 8;
-	a->UpdatePosition(); b->UpdatePosition();
+	for (Vehicle *v : {a, b}) openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(v), false);
 	/* The ground check reads the real map height. */
 	REQUIRE(GetTileMaxPixelZ(a->GetTile()) == 8);
 	CHECK(EnsureNoVehicleOnGround(a->GetTile()).Failed());

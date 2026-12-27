@@ -9,8 +9,9 @@
 //! viewport calls, and the viewports it opens. Each test has a process of its own.
 
 use super::kdtree::{ItemID, find_contained};
-use super::{CUR_TI, SERVICES, Services, cur_ti, with_drawer, with_open_viewports};
+use super::{CUR_TI, SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
 use crate::geometry_type::Rect;
+use crate::gfx_type::SpriteID;
 use crate::services::ByteSpan;
 use crate::test_kit::leak;
 use crate::test_tables::{noop0, noop1};
@@ -137,11 +138,30 @@ pub(crate) fn begin_empty_view() {
     });
 }
 
+/// Begin a tile of a view that shows 100,000 virtual pixels to each side of the map's north corner,
+/// without the sprites of the last one.
+pub(crate) fn begin_wide_view() {
+    with_drawer(|vd| {
+        vd.clear();
+        vd.begin(Rect {
+            left: -100_000,
+            top: -100_000,
+            right: 100_000,
+            bottom: 100_000,
+        });
+        vd.begin_tile();
+    });
+}
+
+/// The images on the ground and those with a box of their own that the view shows, each in the
+/// order in which they were added.
+pub(crate) fn shown_images() -> (Vec<SpriteID>, Vec<SpriteID>) {
+    with_drawer(|vd| vd.images())
+}
+
 /// `_cur_ti = ti`. Returns the address C++ passes to a tile procedure.
-#[expect(unsafe_code, reason = "a store to the module's static")]
 pub(crate) fn place_current_tile(ti: TileInfo) -> *mut TileInfo {
-    // SAFETY: The module's contract; one store.
-    unsafe { CUR_TI.get().write(ti) };
+    store_cur_ti(ti);
     CUR_TI.get()
 }
 

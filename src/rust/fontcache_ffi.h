@@ -25,6 +25,5 @@ void OPENTTD_RUST_CALL openttd_rust_load_font_caches(uint8_t fontsizes);
 void OPENTTD_RUST_CALL openttd_rust_load_string_width_table(uint8_t fontsizes);
 uint32_t OPENTTD_RUST_CALL openttd_rust_map_char_to_glyph(FontSize fs, uint32_t key, bool allow_fallback);
 uint32_t OPENTTD_RUST_CALL openttd_rust_sprite_font_map_char_to_glyph(FontSize fs, uint32_t key);
-void OPENTTD_RUST_CALL openttd_rust_uninitialize_font_caches();
 }
 #endif /* RUST_FONTCACHE_FFI_H */

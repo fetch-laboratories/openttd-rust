@@ -6,7 +6,7 @@
  */
 
 //! The rail track, depot and signal commands of `rail_cmd.cpp`, with the rail clear, owner,
-//! terraform and build-above tile procs. Every
+//! terraform, build-above, description and click tile procs. Every
 //! `CommandCost` stays native. Nested commands run here under `command::nested` and may
 //! reenter this module. No entry draws `Random`.
 //!
@@ -18,6 +18,9 @@
     clippy::too_many_lines,
     reason = "the native command tables, cost slots and train records; the original's long command bodies"
 )]
+
+pub(crate) mod draw;
+
 use crate::autoslope::autoslope_check_for_entrance_edge;
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit, set_bit8, toggle_bit8};
 use crate::command::{PostedCommand, with_costs};
@@ -51,7 +54,7 @@ use crate::road::road_no_level_crossing;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, not_reached, shared};
 use crate::settings_type::settings_game;
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalType, SignalVariant};
@@ -71,8 +74,30 @@ use crate::table::strings::{
     STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST, STR_ERROR_MUST_REMOVE_RAILROAD_TRACK,
     STR_ERROR_MUST_REMOVE_SIGNALS_FIRST, STR_ERROR_NO_SUITABLE_RAILROAD_TRACK, STR_ERROR_OWNED_BY,
     STR_ERROR_ROAD_WORKS_IN_PROGRESS, STR_ERROR_SHIP_IN_THE_WAY, STR_ERROR_THERE_ARE_NO_SIGNALS,
-    STR_ERROR_THERE_IS_NO_RAILROAD_TRACK,
+    STR_ERROR_THERE_IS_NO_RAILROAD_TRACK, STR_LAI_RAIL_DESCRIPTION_TRACK,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_PBSSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBOSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_COMBOSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_PBSSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXITSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_COMBOSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_EXITSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PBSSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PRESIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_SIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PBS_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PBSSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_COMBOSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_EXITSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_NOENTRYSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_PBSSIGNALS,
+    STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRESIGNALS, STR_LAI_RAIL_DESCRIPTION_TRAIN_DEPOT,
 };
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::make_default_name;
 use crate::track_func::{
@@ -87,9 +112,10 @@ use crate::train::{CCF_TRACK, Handle};
 use crate::transport_type::TransportType;
 use crate::vehicle_base::{TILE_AXIAL_DISTANCE, TILE_CORNER_DISTANCE, VehState};
 use crate::vehicle_func::{has_vehicle_on_tile, vehicles_on_tile};
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{AccelerationModel, VehicleType};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::invalidate_window_data;
+use crate::window_openers::show_depot_window;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 
@@ -1615,7 +1641,7 @@ impl<'a> Ctx<'a> {
                 self.world.set_rail_depot_exit_direction(tile, dir);
             } else {
                 w::hit(w::RAIL_CMD_DEPOT_BUILD);
-                let d = DepotRef::allocate(self.shared, tile);
+                let d = DepotRef::allocate(tile);
 
                 self.world
                     .make_rail_depot(tile, current_company(), d.index(), dir, railtype);
@@ -3360,6 +3386,111 @@ pub(crate) unsafe fn check_build_above_track(
     let x = unsafe { Ctx::new(s) };
     w::hit(w::RAIL_CMD_ENTRIES);
     x.check_build_above_track(x.c(cost), tile, flags);
+}
+
+/// `GetTileDesc_Track`.
+pub(crate) fn get_tile_desc_track(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    /// `signal_type[secondary_signal][primary_signal]`.
+    const SIGNAL_TYPE: [[StringID; 6]; 6] = [
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_SIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PRESIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_EXITSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_NOENTRYSIGNALS,
+        ],
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PRESIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRESIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_EXITSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_NOENTRYSIGNALS,
+        ],
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_EXITSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_EXITSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXITSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_NOENTRYSIGNALS,
+        ],
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBOSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_NOENTRYSIGNALS,
+        ],
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PBSSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PBS_NOENTRYSIGNALS,
+        ],
+        [
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NORMAL_NOENTRYSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PRE_NOENTRYSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_EXIT_NOENTRYSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_COMBO_NOENTRYSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_PBS_NOENTRYSIGNALS,
+            STR_LAI_RAIL_DESCRIPTION_TRACK_WITH_NOENTRYSIGNALS,
+        ],
+    ];
+
+    td.set_rail_type(world, tile);
+    td.owner[0] = world.owner(tile);
+    match world.get_rail_tile_type(tile) {
+        RailTileType::Normal => td.str = STR_LAI_RAIL_DESCRIPTION_TRACK,
+
+        RailTileType::Signals => {
+            let (primary_signal, secondary_signal);
+            if world.has_signal_on_track(tile, Track::TRACK_UPPER) {
+                primary_signal = world.get_signal_type(tile, Track::TRACK_UPPER);
+                secondary_signal = if world.has_signal_on_track(tile, Track::TRACK_LOWER) {
+                    world.get_signal_type(tile, Track::TRACK_LOWER)
+                } else {
+                    primary_signal
+                };
+            } else {
+                primary_signal = world.get_signal_type(tile, Track::TRACK_LOWER);
+                secondary_signal = primary_signal;
+            }
+
+            td.str = SIGNAL_TYPE[usize::from(secondary_signal.to_underlying())]
+                [usize::from(primary_signal.to_underlying())];
+        }
+
+        RailTileType::Depot => {
+            td.str = STR_LAI_RAIL_DESCRIPTION_TRAIN_DEPOT;
+            if settings_game().vehicle.train_acceleration_model.get()
+                != AccelerationModel::AM_ORIGINAL
+            {
+                td.rail_speed = if td.rail_speed > 0 {
+                    td.rail_speed.min(61)
+                } else {
+                    61
+                };
+            }
+            td.build_date = DepotRef::get_by_tile(shared(), tile).build_date();
+        }
+
+        _ => not_reached(),
+    }
+}
+
+/// `ClickTile_Track`.
+pub(crate) fn click_tile_track(world: &World<'_>, tile: TileIndex) -> bool {
+    if !world.is_rail_depot(tile) {
+        return false;
+    }
+
+    show_depot_window(tile, VehicleType::VEH_TRAIN);
+    true
 }
 
 #[cfg(test)]

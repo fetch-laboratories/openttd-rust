@@ -18,8 +18,6 @@
 extern "C" IConsoleModes _iconsole_mode; ///< Rust's static (console_gui.rs).
 
 /* console functions */
-void IConsoleInit();
-void IConsoleFree();
 inline void IConsoleSwitch() { openttd_rust_iconsole_switch(); }
 
 /* console output */

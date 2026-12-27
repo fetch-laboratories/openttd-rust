@@ -1216,7 +1216,7 @@ mod tests {
             static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
         }
         NEWGRF.set(newgrf);
-        extern "C" fn newgrf_services() -> *const crate::newgrf_vehicle::Services {
+        fn newgrf_services() -> *const crate::newgrf_vehicle::Services {
             NEWGRF.get()
         }
         let mut lifecycle = crate::engine::Lifecycle::default();
@@ -1231,7 +1231,7 @@ mod tests {
         engines.add(crate::engine_type::EngineID::from_base(0), lifecycle);
         let vehicles = Box::leak(Box::new(crate::vehicle::VehicleServices {
             engine_pool: engines.slot(),
-            newgrf: newgrf_services,
+            newgrf: newgrf_services(),
             ..crate::test_tables::VEHICLE
         }));
         let s = Services { ..shared(vehicles) };

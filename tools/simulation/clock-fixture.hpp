@@ -61,7 +61,7 @@ template <typename Clock> static bool FixtureClockElapsed()
 	if (_game_mode == GM_EDITOR) _game_mode = GM_NORMAL;
 	_pause_mode = {};
 	fixture.BeginAnimation();
-	openttd_rust_session_state_loop(&fixture.services, nullptr);
+	openttd_rust_session_state_loop_abi(&fixture.services, nullptr);
 	if (fixture.print != nullptr) openttd_test_debug_print_exchange(fixture.print);
 	// The intentional phase stop leaves storage entered, just like a real
 	// exception. Restore the fixture scope before relaying an exception.

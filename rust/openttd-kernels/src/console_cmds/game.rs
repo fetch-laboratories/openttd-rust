@@ -400,7 +400,7 @@ pub(super) fn con_rescan_newgrf(argv: &[&[u8]]) -> bool {
         return help(&["Rescan the data dir for NewGRFs. Usage: 'rescan_newgrf'."]);
     }
 
-    if !session::request_newgrf_scan(std::ptr::null_mut()) {
+    if !session::request_newgrf_scan(None) {
         iconsole_print(
             CC_ERROR,
             b"NewGRF scanning is already running. Please wait until completed to run again.",

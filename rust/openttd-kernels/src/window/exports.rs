@@ -17,7 +17,7 @@ use super::list::delete_closed_windows;
 use super::mouse::{handle_mouse_events, input_loop};
 use super::opening::{
     bring_window_to_front_by_id, close_all_non_vital_windows, close_non_vital_windows,
-    init_window_system, re_init_all_windows, uninit_window_system,
+    re_init_all_windows,
 };
 use super::placing::{
     align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
@@ -33,7 +33,7 @@ use crate::services::ByteSpan;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
     find_window_by_id, get_main_window, hide_vital_windows, invalidate_window_classes_data,
-    invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
+    invalidate_window_data, set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
@@ -173,17 +173,6 @@ pub extern "C" fn openttd_rust_set_window_dirty(cls: WindowClass, number: i32) {
     set_window_dirty(cls, WindowNumber::from_base(number));
 }
 
-/// `SetWindowWidgetDirty`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_window_widget_dirty(
-    cls: WindowClass,
-    number: i32,
-    widget_index: WidgetID,
-) {
-    set_window_widget_dirty(cls, WindowNumber::from_base(number), widget_index);
-}
-
 /// `Window::CloseChildWindowById`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -305,16 +294,6 @@ pub extern "C" fn openttd_rust_window_base_on_hotkey(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_window_disable_all_widget_highlight(w: *mut WindowRecord) {
     WindowRef::new(w).disable_all_widget_highlight();
-}
-
-/// `Window::FindChildWindow`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_find_child_window(
-    w: *const WindowRecord,
-    wc: WindowClass,
-) -> NativeWindow {
-    NativeWindow::from_window(WindowRef::new(w.cast_mut()).find_child_window(wc))
 }
 
 /// `Window::HandleButtonClick`.
@@ -439,20 +418,6 @@ pub extern "C" fn openttd_rust_get_toolbar_aligned_window_position(
     pt: &mut Point,
 ) {
     *pt = get_toolbar_aligned_window_position(window_width);
-}
-
-/// `InitWindowSystem`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_init_window_system() {
-    init_window_system();
-}
-
-/// `UnInitWindowSystem`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_uninit_window_system() {
-    uninit_window_system();
 }
 
 /// `ReInitAllWindows`.

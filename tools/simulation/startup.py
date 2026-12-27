@@ -24,6 +24,7 @@ from .newgrf_loading import grf, info
 
 NAME = "startup-and-exit"
 EXIT_SAVE = "work/save/autosave/exit.sav"
+AUTOSAVE = "work/save/autosave/autosave0.sav"
 CONFIG_FILE = "work/openttd.cfg"
 CONFIG = b"""[misc]
 language = english.lng
@@ -117,6 +118,15 @@ def terminated(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     return (game.wait(tree.timeout),)
 
 
+def autosaved(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    """Ask a server to end once the timer has saved its game, a minute after the start."""
+    save = tree.run / AUTOSAVE
+    wait_until(tree, lambda: game.poll() is not None or save.is_file())
+    # The game writes the file before it looks for a signal.
+    game.send_signal(signal.SIGTERM)
+    return (game.wait(tree.timeout),)
+
+
 FORKED = re.compile(r"(?<=Forked to background with pid )\d+")
 
 
@@ -197,6 +207,18 @@ class Case:
     without: tuple[str, ...] = ()
     # How the game ends.
     ends: Ending = to_its_end
+    # Whether the game that forked and its server print on `stderr` at the same time.
+    prints_together: bool = False
+    # What its configuration has in place of a line of `CONFIG`.
+    settings: tuple[tuple[bytes, bytes], ...] = ()
+    # Whether the timer saves the game while it runs.
+    autosave: bool = False
+
+    def configuration(self) -> bytes:
+        text = CONFIG % (b"true" if self.autosave_on_exit else b"false")
+        for line, wanted in self.settings:
+            text = text.replace(line, wanted)
+        return text
 
 
 def runs(name: str, *options: str, prints: tuple[str, ...] = ()) -> Case:
@@ -217,6 +239,20 @@ def fails(name: str, *options: str, prints: str, without: tuple[str, ...] = ()) 
 SEEDED = ("-g", "-G", "5")
 HELP = "Command line options:"
 CASES = (
+    # The first to start, as it takes the timer's shortest interval, a minute.
+    Case(
+        "timed-autosave",
+        SERVE,
+        save=False,
+        writes=False,
+        autosave_on_exit=False,
+        ends=autosaved,
+        settings=(
+            (b"[gui]\n", b"[gui]\nautosave_interval = 1\n"),
+            (b"min_active_clients = 1", b"min_active_clients = 0"),
+        ),
+        autosave=True,
+    ),
     replace(fails("help", "-h", prints=HELP), exits=(0,)),
     fails("unknown-option", "-z", prints=HELP),
     fails("missing-value", "-t", prints=HELP),
@@ -252,6 +288,15 @@ CASES = (
     replace(titled("keeps-configuration", "-x"), writes=False),
     # A later option wins over what `-D` sets.
     Case("server-without-its-driver", ("-D", "127.0.0.1", VIDEO), at_title=True),
+    *(
+        # The original looks for no language pack before it could read the save.
+        fails(name, "-q", save, prints="Failed to open savegame", without=without)
+        for name, save, without in (
+            ("asks-missing-save", "nosuch.sav", ()),
+            ("asks-missing-save-without-languages", "nosuch.sav", ("lang/*",)),
+            ("asks-broken-save", BROKEN, ()),
+        )
+    ),
     fails("unknown-blitter", "-b", "nosuch", prints="requested blitter 'nosuch'"),
     fails("unknown-video-driver", "-v", "nosuch", prints="No such video driver"),
     fails("unknown-sound-driver", VIDEO, "-s", "nosuch", prints="No such sound driver"),
@@ -290,6 +335,7 @@ CASES = (
         save=False,
         writes=False,
         ends=in_background,
+        prints_together=True,
     ),
     Case("terminated-server", SERVE, writes=False, ends=terminated),
     Case(
@@ -330,7 +376,7 @@ def lay_out(case: Case, run: Path, build: Path, binary: Path, game: str) -> None
     """The case's tree: its files, and what the build brings along beside its binary."""
     save = small_save()
     contents = {
-        CONFIG_FILE: CONFIG % (b"true" if case.autosave_on_exit else b"false"),
+        CONFIG_FILE: case.configuration(),
         f"work/{SAVE}": save,
         f"work/{BROKEN}": save[: len(save) // 2],
         f"work/{SCENARIO}": save,
@@ -411,8 +457,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
         return [neutral(line) for line in text.splitlines() if RACED not in line]
 
     errors = lines(output(tree, "stderr"))
-    if case.ends is in_background:
-        # The game that forked and its server print at the same time.
+    if case.prints_together:
         errors.sort()
     written = (run / CONFIG_FILE).read_bytes()
     return Observation(
@@ -437,8 +482,9 @@ def unmet(case: Case, original: Observation) -> list[str]:
         for text in case.prints
         if not any(text in line for line in lines)
     ]
-    given = CONFIG % (b"true" if case.autosave_on_exit else b"false")
-    writes = b"".join(original.configuration) != given
+    if (AUTOSAVE in original.tree) != case.autosave:
+        problems.append(f"the original's timer saved: {not case.autosave}")
+    writes = b"".join(original.configuration) != case.configuration()
     actual = (original.exits, EXIT_SAVE in original.tree, writes)
     if actual != (wanted := (case.exits, case.save, case.writes)):
         problems.append(
@@ -484,7 +530,11 @@ def drawn_world(case: Case, folder: Path, job: core.Job) -> list[str]:
 def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     """Both games on one case: the lines the original printed, and every departure."""
     runs = {role: folder / case.name / role for role in core.ROLES}
-    reference, candidate = (start(case, role, runs[role], job) for role in core.ROLES)
+    # Both at once where each takes a minute.
+    with ThreadPoolExecutor(len(core.ROLES) if case.autosave else 1) as pool:
+        reference, candidate = pool.map(
+            lambda role: start(case, role, runs[role], job), core.ROLES
+        )
     problems = unmet(case, reference)
     problems += [
         f"{what} differs: {core.first_difference(original, port)}"
@@ -498,6 +548,10 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
         )
         if original != port
     ]
+    if case.autosave and not problems:
+        # The clock ends the two games at different ticks, so each save is only read.
+        for run in runs.values():
+            core.read_save(run / AUTOSAVE)
     if case.drawn and not problems:
         problems = drawn_world(case, folder / case.name, job)
     elif case.save and not problems:

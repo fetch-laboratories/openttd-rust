@@ -242,7 +242,7 @@ fn check_vehicle_caches(scheduler: &SchedulerServices, shared: &Services) {
                 false,
             ),
             VehicleType::VEH_SHIP => crate::ship_control::update_cache(
-                &crate::ship_control::Tables::new(scheduler.ship(), shared),
+                &crate::ship_control::Tables::new(scheduler.vehicle(), shared),
                 crate::ship_control::Ship::from_vehicle(v),
             ),
             _ => {}

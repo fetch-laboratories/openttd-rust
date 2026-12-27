@@ -136,7 +136,7 @@ pub(crate) fn cmd_place_sign(
         let (x, y) = tile_pixel_xy(s, tile);
 
         // The pool takes the slot before the constructor's arguments are evaluated.
-        let si = SignRef(SIGN_POOL.allocate(s.shared, |index| {
+        let si = SignRef(SIGN_POOL.allocate(|index| {
             let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
                 Owner::OWNER_DEITY
             } else {

@@ -62,11 +62,9 @@
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/industry_table.h"
-#include "rust/command_cost_native_services.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
-const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 
 #include "rust/services_landscape.h"
@@ -83,7 +81,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 /** The industry pool's place in PoolBase::Clean. */
 static RustRecordPoolBase _industry_pool_base(PoolType::Normal, openttd_rust_industry_pool());
 
-void ShowIndustryViewWindow(IndustryID industry);
 
 
 /**
@@ -273,42 +270,12 @@ static void DrawTile_Industry(TileInfo *ti)
 }
 
 
-static void AddAcceptedCargo_Industry(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted)
-{
-	openttd_rust_industry_tile_acceptance(tile.base(), acceptance.data(), &always_accepted, &GetIndustryTileServices());
-}
-
-static void GetTileDesc_Industry(TileIndex tile, TileDesc &td)
-{
-	const Industry *i = GetIndustryByTile(tile);
-	const IndustrySpec *is = GetIndustrySpec(i->type);
-
-	td.owner[0] = i->owner;
-	td.str = is->name;
-	if (!IsIndustryCompleted(tile)) {
-		td.dparam = td.str;
-		td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
-	}
-
-	if (is->grf_prop.HasGrfFile()) {
-		td.grf = GetName(*GetGRFConfig(is->grf_prop.grfid));
-	}
-}
-
-
 const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
 {
 	static const OpenTTDIndustryLoopServices services{
 		.production = &GetIndustryRustServices(),
 	};
 	return services;
-}
-
-
-static bool ClickTile_Industry(TileIndex tile)
-{
-	ShowIndustryViewWindow(GetIndustryIndex(tile));
-	return true;
 }
 
 
@@ -396,13 +363,7 @@ bool UsesOriginalEconomy(const IndustrySpec *spec)
 	return openttd_rust_industry_original_economy(spec);
 }
 
-extern const TileTypeProcs _tile_type_industry_procs = {
-	DrawTile_Industry,           // draw_tile_proc
-	AddAcceptedCargo_Industry,   // add_accepted_cargo_proc
-	GetTileDesc_Industry,        // get_tile_desc_proc
-	ClickTile_Industry,          // click_tile_proc
-	nullptr,                        // add_produced_cargo_proc
-};
+extern const TileTypeProcs _tile_type_industry_procs = { DrawTile_Industry };
 
 
 /** Industry world services with immediate effects. Script event services only enqueue
@@ -440,16 +401,6 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 	return services;
 }
 
-const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept
-{
-	static const OpenTTDIndustryCostServices services = {
-		.zero = OpenTTDCommandCostZero,
-		.error = OpenTTDCommandCostError,
-		.expense_money = [](OpenTTDIndustryCost *out, uint8_t expense, int64_t money) noexcept { OpenTTDCommandCostExpenseMoney(out, static_cast<ExpensesType>(expense), Money(money)); },
-		.success = OpenTTDCommandCostSuccess,
-	};
-	return services;
-}
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept
 {
 	static const OpenTTDIndustryTilePolicyServices services = {
@@ -464,7 +415,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 #include "abi-visit-OpenTTDIndustryServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
-#include "abi-visit-OpenTTDIndustryCostServices.hpp"
 #include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
 bool CheckAbi_industry_cmd()
 {
@@ -472,6 +422,5 @@ bool CheckAbi_industry_cmd()
 		AbiServicesComplete(GetIndustryRustServices()) &&
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
-		AbiServicesComplete(GetIndustryCostServices()) &&
 		AbiServicesComplete(GetIndustryTilePolicyServices());
 }

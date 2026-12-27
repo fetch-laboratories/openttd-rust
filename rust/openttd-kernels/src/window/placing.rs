@@ -335,6 +335,13 @@ impl WindowRef {
         self.set_height(sm_height);
     }
 
+    /// `InitializePositionSize` with the smallest size of the nested tree.
+    pub fn initialize_position_size_to_smallest(self, pt: Point) {
+        let Some(root) = self.root() else { return };
+        let (width, height) = (root.smallest_x(), root.smallest_y());
+        self.initialize_position_size(pt, width.cast_signed(), height.cast_signed());
+    }
+
     /// `Window::FindWindowPlacementAndResize`: resize window towards the default size.
     ///
     /// Prior to construction, a position for the new window (for its default size) has been found
@@ -589,13 +596,15 @@ pub fn resize_window(
 
 /// `GetMainViewTop`: return the uppermost vertical coordinate of the main view available for
 /// general use. Above it is often the main toolbar.
-pub(crate) fn get_main_view_top() -> i32 {
+#[must_use]
+pub fn get_main_view_top() -> i32 {
     main_toolbar().map_or(0, |w| w.top() + w.height())
 }
 
 /// `GetMainViewBottom`: return the vertical coordinate of the first unusable row, so 'top + height
 /// <= bottom' gives the correct result. At and below it is often the status bar.
-pub(crate) fn get_main_view_bottom() -> i32 {
+#[must_use]
+pub fn get_main_view_bottom() -> i32 {
     status_bar().map_or_else(|| screen_size().1, WindowRef::top)
 }
 

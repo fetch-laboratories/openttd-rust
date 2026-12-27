@@ -116,11 +116,8 @@ impl ClientInfoRef {
     }
 
     /// `new NetworkClientInfo(client_id)`.
-    pub(crate) fn allocate(shared: &crate::services::Services, client_id: ClientID) -> Self {
-        Self(
-            NETWORK_CLIENT_INFO_POOL
-                .allocate(shared, |index| NetworkClientInfo::new(index, client_id)),
-        )
+    pub(crate) fn allocate(client_id: ClientID) -> Self {
+        Self(NETWORK_CLIENT_INFO_POOL.allocate(|index| NetworkClientInfo::new(index, client_id)))
     }
 
     /// `NetworkClientInfo::Iterate()`: every client in ascending index order. A body may delete
@@ -236,10 +233,7 @@ pub(crate) mod testing {
     /// A client of this name that plays as this company.
     pub(crate) fn client(client_id: u32, name: &[u8], playas: CompanyID) -> ClientInfoRef {
         assert!(ClientInfoRef::can_allocate_item());
-        let ci = ClientInfoRef::allocate(
-            &crate::test_tables::SHARED,
-            ClientID::from_underlying(client_id),
-        );
+        let ci = ClientInfoRef::allocate(ClientID::from_underlying(client_id));
         ci.set_client_name(name.to_vec());
         ci.set_client_playas(playas);
         ci

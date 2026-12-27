@@ -458,8 +458,8 @@ fn bkor_load_narrows_the_index_and_refuses_the_pools_errors() {
     let backups = TestBackups::new();
     let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
     assert_eq!(codec.load(&BKOR, &bkor_chunk(&[(0, 7)])).status, Ok(()));
-    let fixture = leaves();
-    openttd_rust_backup_create(vehicle(0, VehicleType::VEH_ROAD), 8, fixture.leaves);
+    let _fixture = leaves();
+    openttd_rust_backup_create(vehicle(0, VehicleType::VEH_ROAD), 8);
     assert_eq!(live_backups(&backups), [(0, 0, 7), (1, 1, 8)]);
 }
 
@@ -572,9 +572,9 @@ fn bkor_saves_its_backups_as_a_network_server_only() {
     push(Order::new(1, 0, DestinationID::from_base(40)));
     push(Order::new(2, 0, DestinationID::from_base(41)));
     share(&[first]);
-    openttd_rust_backup_create(first, 101, fixture.leaves);
+    openttd_rust_backup_create(first, 101);
     share(&[first, second]);
-    openttd_rust_backup_create(second, 102, fixture.leaves);
+    openttd_rust_backup_create(second, 102);
 
     let save = |networking, server| {
         set_network(networking, server);
@@ -666,9 +666,9 @@ fn afterload_keeps_the_backups_of_a_network_client_only() {
     ] {
         let backups = TestBackups::new();
         let _codec = TestCodec::new(SaveLoadVersion(version));
-        let fixture = leaves();
+        let _fixture = leaves();
         for (index, user) in [(0, 1), (1, 2)] {
-            openttd_rust_backup_create(vehicle(index, VehicleType::VEH_ROAD), user, fixture.leaves);
+            openttd_rust_backup_create(vehicle(index, VehicleType::VEH_ROAD), user);
         }
         set_network(networking, server);
         crate::afterload::clear_order_backups();

@@ -179,6 +179,15 @@ impl WindowRef {
         self.root()?.get_widget_from_pos(pt.x, pt.y)
     }
 
+    /// `GetWidgetFromPos`: returns the index for the widget located at the given position relative to
+    /// the window. It includes all widget-corner pixels as well. A widget index, or `INVALID_WIDGET` if
+    /// no widget was found.
+    #[must_use]
+    pub fn get_widget_from_pos(self, pt: Point) -> WidgetID {
+        self.widget_from_pos(pt)
+            .map_or(INVALID_WIDGET, WidgetRef::index)
+    }
+
     /// `HandleButtonClick`: do all things to make a button look clicked and mark it to be unclicked
     /// in a few ticks.
     pub(crate) fn handle_button_click(self, widget: WidgetID) {
@@ -506,9 +515,7 @@ fn handle_mouse_drag_drop() -> EventState {
     if let Some(w) = callback_window() {
         // Send an event in client coordinates.
         let pt = client_position(w, cursor().pos.get());
-        let widget = w
-            .widget_from_pos(pt)
-            .map_or(INVALID_WIDGET, WidgetRef::index);
+        let widget = w.get_widget_from_pos(pt);
         if left_button_down() {
             w.on_mouse_drag(pt, widget);
         } else {

@@ -27,11 +27,11 @@
 
 use crate::blitter::current_blitter;
 use crate::debug::{debug, format};
+use crate::error_func::user_error;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_func::screen::font_zoom;
 use crate::gfx_type::{SpriteID, SpriteType};
-use crate::gfxinit::user_error;
 use crate::math::align;
 use crate::owned_record::Owned;
 use crate::services_assert::{native_assert, not_reached};

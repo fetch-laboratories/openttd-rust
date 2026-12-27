@@ -135,8 +135,23 @@
 //!
 //! # Menus and questions
 //!
-//! [`show_drop_down_menu`](crate::window_openers::show_drop_down_menu) opens a menu of strings under
-//! a button, and `on_dropdown_select` gets the choice.
+//! `show_drop_down_menu` (`openttd-gui/src/dropdown.rs`) opens a menu of strings under a button, and
+//! `on_dropdown_select` gets the choice. `show_drop_down_list` opens one of any items, which a
+//! [`DropDownList`](crate::dropdown_type::DropDownList) holds:
+//!
+//! ```ignore
+//! let mut list = DropDownList::new();
+//! list.push(make_drop_down_list_string_item(get_string(STR_REPLACE_ENGINES, []), 1, false, false));
+//! list.push(DropDownToggle::<_>::new(on, 2, colour, background, text));
+//! show_drop_down_list(w, list, selected, WID_RV_TRAIN_ENGINEWAGON_DROPDOWN, 0, DropDownOptions::EMPTY);
+//! ```
+//!
+//! `dropdown_func.rs` makes the common items, and `dropdown_common_type.rs` has the components for
+//! others. An item of one window's own implements
+//! [`DropDownListItem`](crate::dropdown_type::DropDownListItem), over a component that it holds as its
+//! base; its methods may not enter a window. `list.sort_naturally(start)` sorts by the texts.
+//! With `DropDownOption::Persist` the list stays open, and `replace_drop_down_list` changes it.
+//!
 //! [`show_query_string`](crate::textbuf_gui::show_query_string) asks for a text, and
 //! `on_query_text_finished` gets it, or `None`. Both open a window, so no closure may call them. The
 //! answer comes in a later callback: keep what it is about in a `Cell`.
@@ -398,5 +413,7 @@ pub fn allocate_window_desc_front(
     (!is_open).then(|| open(window_number))
 }
 
+#[cfg(feature = "test-kit")]
+pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

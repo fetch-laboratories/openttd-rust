@@ -450,8 +450,8 @@ impl CargoPayment {
 
     /// `new CargoPayment(front)`: makes us a new cargo payment helper for `front`, the front of
     /// the train.
-    pub(crate) fn create(shared: &crate::services::Services, front: VehicleRef) -> *mut Self {
-        CARGO_PAYMENT_POOL.allocate(shared, |index| Self {
+    pub(crate) fn create(front: VehicleRef) -> *mut Self {
+        CARGO_PAYMENT_POOL.allocate(|index| Self {
             front: front.0.as_ptr(),
             current_station: front.last_station_visited(),
             ..Self::new(index)
@@ -1004,14 +1004,6 @@ mod settlement_tests {
         assert_eq!(current_company().base(), 3, "the front's owner");
         SETTLEMENT.with(|s| s.borrow_mut().push((operation, first, second)));
     }
-    extern "C" fn invalidate_company_windows(id: u8) {
-        assert_eq!(
-            VehicleRef::of(FRONT.get()).profit_this_year(),
-            1000,
-            "the profit is stored after the windows are invalidated"
-        );
-        log(3, i64::from(id), 0);
-    }
     fn sound() {
         log(6, 0, 0);
     }
@@ -1055,8 +1047,7 @@ mod settlement_tests {
 
     /// The fixture's expected operation order for one settled payment.
     fn expected_order(case: Case) -> Vec<u8> {
-        let mut order = if case.valid() { vec![3] } else { vec![] };
-        order.extend([4, 5]);
+        let mut order = vec![4, 5];
         if case.local() {
             order.push(6);
         }
@@ -1127,9 +1118,10 @@ mod settlement_tests {
             (*front).profit_this_year = 1000;
         }
         VehicleRef::of(front).set_engine_type(ENGINE);
+        crate::vehicle::viewport::testing::place(VehicleRef::of(front));
         FRONT.set(front);
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(&SHARED, VehicleRef::of(front));
+        let payment = CargoPayment::create(VehicleRef::of(front));
         VehicleRef::of(front).set_cargo_payment(payment);
         // SAFETY: The live payment created above, which the delete or the cleaning frees.
         unsafe {
@@ -1162,6 +1154,11 @@ mod settlement_tests {
             )
         };
         let shown = shown_texts();
+        assert_eq!(
+            crate::company_func::testing::take_dirty_finances(),
+            Vec::from_iter((valid && !cleaning).then_some(3)),
+            "{inputs}: the company whose windows are invalidated"
+        );
         if cleaning {
             assert!(settlement.is_empty(), "{inputs}: cleanup settles nothing");
             assert_eq!(shown, [], "{inputs}: cleanup shows nothing");
@@ -1182,7 +1179,7 @@ mod settlement_tests {
         let expected = if valid { (-i64::MAX, i64::MAX) } else { (0, 0) };
         assert_eq!((money, revenue), expected, "{inputs}: money, revenue");
         assert_eq!(
-            settlement[usize::from(valid)].1,
+            settlement[0].1,
             if transfer { 744 } else { 1000 },
             "{inputs}: written profit"
         );
@@ -1203,7 +1200,6 @@ mod settlement_tests {
         let mut finance = FINANCE;
         let companies = crate::test_kit::TestCompanies::new().leak();
         finance.pool = companies.slot();
-        finance.invalidate_company_windows = invalidate_company_windows;
         crate::sound::testing::listen(Some(sound));
         let vehicles = crate::sound::testing::with_event_sounds(
             &VEHICLE,
@@ -1235,7 +1231,7 @@ mod settlement_tests {
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         ));
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(&SHARED, front);
+        let payment = CargoPayment::create(front);
         front.set_cargo_payment(payment);
         // SAFETY: The live payment and record created above, each freed once.
         unsafe {
@@ -1263,7 +1259,7 @@ mod settlement_tests {
         });
         let create = |front: VehicleRef| {
             assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-            let payment = CargoPayment::create(&SHARED, front);
+            let payment = CargoPayment::create(front);
             front.set_cargo_payment(payment);
             payment
         };

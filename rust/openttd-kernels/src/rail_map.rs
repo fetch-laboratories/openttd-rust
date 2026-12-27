@@ -300,6 +300,18 @@ impl World<'_> {
         gb(u32::from(Self::byte(self.types.m3(tile))), 4, 4)
     }
 
+    /// `GetSingleSignalState`: get the state of the signal `signalbit`.
+    #[inline]
+    pub(crate) fn get_single_signal_state(&self, t: TileIndex, signalbit: u8) -> SignalState {
+        SignalState::from_underlying(has_bit(self.get_signal_states(t), signalbit).into())
+    }
+
+    /// `IsSignalPresent`: checks whether the signal `signalbit` is present.
+    #[inline]
+    pub(crate) fn is_signal_present(&self, t: TileIndex, signalbit: u8) -> bool {
+        has_bit(self.get_present_signals(t), signalbit)
+    }
+
     /// `HasSignalOnTrack`: checks for the presence of signals (either way) on the given
     /// track on the given rail tile.
     #[inline]
@@ -597,6 +609,12 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_rail_ground_type(&self, t: TileIndex) -> RailGroundType {
         self.asserted(move |m| get_rail_ground_type(m, t))
+    }
+
+    /// `IsSnowRailGround`.
+    #[inline]
+    pub(crate) fn is_snow_rail_ground(&self, t: TileIndex) -> bool {
+        self.get_rail_ground_type(t) == RailGroundType::SnowOrDesert
     }
 }
 

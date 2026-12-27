@@ -74,32 +74,27 @@
 static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
 
 extern const TileTypeProcs
-	_tile_type_clear_procs,
-	_tile_type_rail_procs,
 	_tile_type_road_procs,
 	_tile_type_town_procs,
-	_tile_type_trees_procs,
 	_tile_type_station_procs,
-	_tile_type_water_procs,
-	_tile_type_void_procs,
 	_tile_type_industry_procs,
 	_tile_type_tunnelbridge_procs,
 	_tile_type_object_procs;
 
 /**
- * Tile callback functions for each type of tile.
+ * Tile callback functions for each type of tile that Rust does not draw yet (`viewport.rs`).
  * @ingroup TileCallbackGroup
  * @see TileType
  */
 const TileTypeProcs * const _tile_type_procs[16] = {
-	&_tile_type_clear_procs,        ///< Callback functions for MP_CLEAR tiles
-	&_tile_type_rail_procs,         ///< Callback functions for MP_RAILWAY tiles
+	nullptr,                        ///< MP_CLEAR tiles
+	nullptr,                        ///< MP_RAILWAY tiles
 	&_tile_type_road_procs,         ///< Callback functions for MP_ROAD tiles
 	&_tile_type_town_procs,         ///< Callback functions for MP_HOUSE tiles
-	&_tile_type_trees_procs,        ///< Callback functions for MP_TREES tiles
+	nullptr,                        ///< MP_TREES tiles
 	&_tile_type_station_procs,      ///< Callback functions for MP_STATION tiles
-	&_tile_type_water_procs,        ///< Callback functions for MP_WATER tiles
-	&_tile_type_void_procs,         ///< Callback functions for MP_VOID tiles
+	nullptr,                        ///< MP_WATER tiles
+	nullptr,                        ///< MP_VOID tiles
 	&_tile_type_industry_procs,     ///< Callback functions for MP_INDUSTRY tiles
 	&_tile_type_tunnelbridge_procs, ///< Callback functions for MP_TUNNELBRIDGE tiles
 	&_tile_type_object_procs,       ///< Callback functions for MP_OBJECT tiles
@@ -247,11 +242,6 @@ void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner)
 	openttd_rust_tile_change_owner(&ownership.view, tile.base(), old_owner.base(), new_owner.base());
 }
 
-void GetTileDesc(TileIndex tile, TileDesc &td)
-{
-	_tile_type_procs[GetTileType(tile)]->get_tile_desc_proc(tile, td);
-}
-
 /**
  * Has a snow line table already been loaded.
  * @return true if the table has been loaded already.
@@ -296,7 +286,6 @@ static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{
-		.industry_costs = &GetIndustryCostServices(),
 		.industry_policy = &GetIndustryTilePolicyServices(),
 		.owners = &GetRustTileOwnerServices(),
 		.trees = &GetRustTreeServices(),

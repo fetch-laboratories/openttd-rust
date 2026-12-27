@@ -40,7 +40,7 @@ use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::settings_game;
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_POWERED_WAGON};
 use crate::train::{Handle as Train, VehicleRailFlag};
-use crate::vehicle::{VehicleRef, VehicleServices};
+use crate::vehicle::{VehicleRef, VehicleServices, show_newgrf_vehicle_error};
 use crate::vehicle_base::{VehState, VehStates, VisualEffectSpawnModel};
 use crate::vehicle_type::VEHICLE_LENGTH;
 use crate::vehicle_type::VehicleType;
@@ -191,10 +191,11 @@ pub(crate) fn update_visual_effect(
             VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
         );
         this.set_cached_vis_effect(cached_vis_effect as u8);
-        (vs.show_newgrf_vehicle_error)(
-            this.engine_type().base(),
-            STR_NEWGRF_BROKEN.base(),
-            STR_NEWGRF_BROKEN_POWERED_WAGON.base(),
+        show_newgrf_vehicle_error(
+            vs,
+            this.engine_type(),
+            STR_NEWGRF_BROKEN,
+            STR_NEWGRF_BROKEN_POWERED_WAGON,
             GRFBug::VehPoweredWagon,
             false,
         );
@@ -567,16 +568,16 @@ pub(crate) fn show_visual_effect(
 mod tests {
     use super::*;
     use crate::engine::Lifecycle;
+    use crate::newgrf_commons::callback_tests::{reports_and_vehicle_errors, with_config};
+    use crate::newgrf_config::GRFBugs;
+    use crate::openttd::{PauseMode, PauseModes};
     use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
 
-    /// One `ShowNewGrfVehicleError` call: engine, the two strings, the bug and `critical`.
-    type Error = (u16, u32, u32, GRFBug, bool);
     thread_local! {
         static ENGINE: Cell<*mut Lifecycle> = const { Cell::new(std::ptr::null_mut()) };
         /// The visual effect callback's answer.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
-        static ERRORS: RefCell<Vec<Error>> = const { RefCell::new(Vec::new()) };
     }
 
     /// A shared table over an empty map.
@@ -646,7 +647,7 @@ mod tests {
     extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
         Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)))
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(crate::test_kit::TestEngines::one(
                 crate::engine_type::EngineID::from_base(7),
@@ -659,16 +660,6 @@ mod tests {
                 .with_sprite_groups(common),
         ))
     }
-    extern "C" fn show_newgrf_vehicle_error(
-        engine: u16,
-        part1: u32,
-        part2: u32,
-        bug: GRFBug,
-        critical: bool,
-    ) {
-        ERRORS.with(|e| e.borrow_mut().push((engine, part1, part2, bug, critical)));
-    }
-
     /// When the visual effect callback flips the powered-wagon bit and the power state may
     /// not change, `UpdateVisualEffect` toggles the bit back and reports the broken `NewGRF`
     /// once; when it may change, the new bit stays and nothing is reported.
@@ -685,34 +676,35 @@ mod tests {
         crate::newgrf_vehicle::give_test_group(ship);
         ENGINE.set(ship);
         let vs = VehicleServices {
-            newgrf,
-            show_newgrf_vehicle_error,
+            newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         };
         let v = record(VehicleType::VEH_SHIP, 0, 0);
         v.set_engine_type(crate::engine_type::EngineID::from_base(7));
         // Bit 6 disables the effect, so no default applies; bit 7 is the powered-wagon bit.
         ANSWER.set(0xC0);
-        for (allow_power_change, cached, errors) in [
-            (
-                false,
-                0x40,
-                vec![(
-                    7,
-                    STR_NEWGRF_BROKEN.base(),
-                    STR_NEWGRF_BROKEN_POWERED_WAGON.base(),
-                    GRFBug::VehPoweredWagon,
+        let shared = shared();
+        crate::vehicle::error_tests::bind_game();
+        // An engine without a file has the config of file 0.
+        let bugs = with_config(0, GRFBugs::EMPTY, || {
+            for (allow_power_change, cached, errors, paused) in [
+                (
                     false,
-                )],
-            ),
-            (true, 0xC0, vec![]),
-        ] {
-            v.set_cached_vis_effect(0x40);
-            ERRORS.with(|e| e.borrow_mut().clear());
-            update_visual_effect(&vs, shared(), v, allow_power_change);
-            assert_eq!(v.cached_vis_effect(), cached);
-            assert_eq!(ERRORS.with(|e| e.borrow().clone()), errors);
-        }
+                    0x40,
+                    vec![7],
+                    PauseModes::from_element(PauseMode::Normal),
+                ),
+                (true, 0xC0, vec![], PauseModes::default()),
+            ] {
+                v.set_cached_vis_effect(0x40);
+                update_visual_effect(&vs, shared, v, allow_power_change);
+                assert_eq!(v.cached_vis_effect(), cached);
+                let (_, reported) = reports_and_vehicle_errors(STR_NEWGRF_BROKEN_POWERED_WAGON);
+                assert_eq!(reported, errors);
+                assert_eq!(crate::vehicle::error_tests::take_pause_mode(), paused);
+            }
+        });
+        assert_eq!(bugs, GRFBugs::EMPTY.set(GRFBug::VehPoweredWagon));
     }
 }
 

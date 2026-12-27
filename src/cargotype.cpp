@@ -9,13 +9,11 @@
 
 #include "stdafx.h"
 #include "cargotype.h"
-#include "core/geometry_func.hpp"
 #include "newgrf_cargo.h"
 #include "string_func.h"
 #include "strings_func.h"
 #include "settings_type.h"
 
-#include "table/sprites.h"
 #include "table/strings.h"
 
 #include "rust/cargo_registry_ffi.h"
@@ -55,36 +53,6 @@ void BuildCargoLabelMap()
 bool IsDefaultCargo(CargoType cargo_type)
 {
 	return openttd_rust_cargo_is_default(cargo_type);
-}
-
-/**
- * Get dimensions of largest cargo icon.
- * @return Dimensions of largest cargo icon.
- */
-Dimension GetLargestCargoIconSize()
-{
-	Dimension size = {0, 0};
-	for (const CargoSpec *cs : _sorted_cargo_specs) {
-		size = maxdim(size, GetSpriteSize(cs->GetCargoIcon()));
-	}
-	return size;
-}
-
-/**
- * Get sprite for showing cargo of this type.
- * @return Sprite number to use.
- */
-SpriteID CargoSpec::GetCargoIcon() const
-{
-	SpriteID sprite = this->sprite;
-	if (sprite == 0xFFFF) {
-		/* A value of 0xFFFF indicates we should draw a custom icon */
-		sprite = GetCustomCargoSprite(this);
-	}
-
-	if (sprite == 0) sprite = SPR_CARGO_GOODS;
-
-	return sprite;
 }
 
 std::span<uint8_t, NUM_CARGO> _sorted_cargo_types{openttd_rust_cargo_reverse(), NUM_CARGO};

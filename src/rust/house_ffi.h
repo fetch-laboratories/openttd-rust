@@ -19,9 +19,7 @@ struct OpenTTDHouseServices;
 /* Resolver and AnimationBase services live beside their native templates. */
 
 extern "C" {
-void openttd_rust_house_accepted_tile(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint32_t, uint32_t *, uint64_t *);
 void openttd_rust_house_accepted_prototype(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint16_t, uint32_t *);
-void openttd_rust_house_produced(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, uint32_t tile, uint32_t *produced);
 void openttd_rust_house_rebuild_caches(const OpenTTDTownLeaves *, const OpenTTDSharedServices *);
 }
 #endif /* RUST_HOUSE_FFI_H */

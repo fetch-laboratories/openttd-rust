@@ -33,7 +33,7 @@ extern "C" fn tables() -> Tables {
 extern "C" fn catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.get()
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 
@@ -55,7 +55,7 @@ fn a_wrong_town_cache_is_reported() {
     SCHEDULER.set(leak(SchedulerServices {
         shared,
         vehicle: leak(crate::vehicle::VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             ..test_tables::VEHICLE
         }),
         ..SchedulerServices::TEST_TABLE

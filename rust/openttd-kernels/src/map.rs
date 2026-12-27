@@ -174,7 +174,7 @@ pub(crate) fn allocate(services: &Services, size_x: u32, size_y: u32) {
     ) || (size_x & (size_x - 1)) != 0
         || (size_y & (size_y - 1)) != 0
     {
-        crate::error_func::fatal_error(services, "Invalid map size");
+        crate::error_func::fatal_error("Invalid map size");
     }
 
     debug!(map, 1, "Allocating map of size {}x{}", size_x, size_y);

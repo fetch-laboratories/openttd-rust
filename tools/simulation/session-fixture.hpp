@@ -137,7 +137,7 @@ struct SessionFixture {
 		commands.finance = &finance; transaction.commands = &commands;
 		loop = {{.size_x = 64, .ambient_callback = false}, &tiles};
 		scheduler.pool = &empty_pool_address;
-		vehicles.newgrf = []() noexcept { return &resolver; };
+		vehicles.newgrf = &resolver;
 		scheduler.vehicle = &vehicles;
 		scheduler.shared = &shared;
 		tables = {};
@@ -243,7 +243,7 @@ struct SessionFixture {
 			BeginAnimation();
 			TimerGameTick::counter--;
 		}
-		const bool result = openttd_rust_session_state_loop(&services, nullptr);
+		const bool result = openttd_rust_session_state_loop_abi(&services, nullptr);
 		EndAnimation();
 		TimerGameTick::counter = tick;
 		// An injected phase failure intentionally leaves the production storage

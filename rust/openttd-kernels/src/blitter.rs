@@ -468,7 +468,7 @@ pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<Bl
 ///
 /// The original destroys the blitter it replaces after it constructed the new one. Neither is
 /// used in between, and here the blitters with an animation buffer share their members.
-fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
+pub(crate) fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let kind = get_blitter_factory(services, name)?;
     if let Some(replaced) = get_current_blitter() {
         blitter_of(replaced).destroyed();
@@ -479,7 +479,7 @@ fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
 }
 
 /// `BlitterFactory::GetBlittersInfo`: information about the blitters.
-fn get_blitters_info(services: &Services) -> String {
+pub(crate) fn get_blitters_info(services: &Services) -> String {
     let mut output = String::from("List of blitters:\n");
     for kind in BlitterKind::registered(services) {
         let (name, description) = BlitterKind::REGISTRY[usize::from(kind.0)];
@@ -509,17 +509,6 @@ pub unsafe extern "C" fn openttd_rust_blitter_select(name: ByteSpan) -> BlitterK
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
     select_blitter(services(), name).unwrap_or(BlitterKind::INVALID)
-}
-
-/// [`get_blitters_info`] for C++.
-///
-/// # Safety
-/// `output` is a live native string, to which the text is appended.
-#[expect(unsafe_code, reason = "a C ABI export that appends to a native string")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_blitters_info(output: *mut c_void) {
-    // SAFETY: This function's contract.
-    unsafe { crate::string_services::append(output, get_blitters_info(services()).as_bytes()) };
 }
 
 /// The blitter of a kind that was selected.

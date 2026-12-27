@@ -57,16 +57,6 @@ enum GroundVehicleSubtypeFlags : uint8_t {
 	GVSF_MULTIHEADED      = 5, ///< Engine is multiheaded (not used for road vehicles).
 };
 
-/**
- * Cache for vehicle sprites and values relating to whether they should be updated before drawing,
- * or calculating the viewport.
- */
-struct MutableSpriteCache {
-	bool revalidate_before_draw = false; ///< We need to do a GetImage() and check bounds before drawing this sprite
-	bool is_viewport_candidate = false; ///< This vehicle can potentially be drawn on a viewport
-	Rect old_coord{}; ///< Co-ordinates from the last valid bounding box
-};
-
 using VehiclePool = RustPool<Vehicle, VehicleID, 512>;
 
 /** Base vehicle class: owner of the shell's shared record, which outlives the derived and Vehicle destructors. */
@@ -129,7 +119,7 @@ public:
 	 * breakdown_delay, breakdowns_since_last_service, breakdown_chance, spritenum,
 	 * unitnumber, random_bits, last_loading_tick, cargo_type, cargo_subtype,
 	 * trip_occupancy, load_unload_ticks, colourmap, cargo_payment, fill_percent_te_id and
-	 * the sprite cache's sprite_seq, and coord. */
+	 * the sprite cache with its sprite_seq, bounds, coord and the links of the viewport hash. */
 	inline Money GetProfitThisYear() const { return this->record->profit_this_year; } ///< Profit this year << 8, low 8 bits are fract.
 	inline Money GetProfitLastYear() const { return this->record->profit_last_year; } ///< Profit last year << 8, low 8 bits are fract.
 	inline Money GetValue() const { return this->record->value; } ///< Value of the vehicle.
@@ -147,12 +137,6 @@ public:
 	inline void SetLastLoadingStation(StationID station) { this->record->last_loading_station = station.base(); }
 	inline GroupID GetGroupID() const { return GroupID{this->record->group_id}; } ///< Index of group Pool array.
 
-	Vehicle *hash_viewport_next = nullptr; ///< NOSAVE: Next vehicle in the visual location hash.
-	Vehicle **hash_viewport_prev = nullptr; ///< NOSAVE: Previous vehicle in the visual location hash.
-
-
-	SpriteBounds bounds{}; ///< Bounding box of vehicle.
-
 	VehicleCargoList GetCargo() const { return VehicleCargoList{this->record->cargo}; } ///< The cargo this vehicle is carrying, a view of the record's list.
 
 	/* The record also holds, each from its construction to its deletion, the consist (the plain
@@ -166,8 +150,6 @@ public:
 
 	/** The interval for (automatic) servicing; either in days or %. */
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
-
-	mutable MutableSpriteCache sprite_cache{}; ///< Cache of sprites and values related to recalculating them, see #MutableSpriteCache
 
 	/**
 	 * Calculates the weight value that this vehicle will have when fully loaded with its current cargo.
@@ -188,12 +170,6 @@ public:
 
 	void DeleteUnreachedImplicitOrders();
 
-
-	/**
-	 * Updates the x and y offsets and the size of the sprite used
-	 * for this vehicle.
-	 */
-	virtual void UpdateDeltaXY() {}
 
 	void PlayLeaveStationSound(bool force = false) const;
 
@@ -450,11 +426,6 @@ public:
 
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
-	void UpdatePosition();
-	void UpdateViewport(bool dirty);
-	void UpdateBoundingBoxCoordinates(bool update_cache) const;
-	bool MarkAllViewportsDirty() const;
-
 	inline bool ServiceIntervalIsCustom() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsCustom); }
 
 	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }
@@ -684,61 +655,11 @@ struct SpecializedVehicle : public Vehicle {
 	}
 
 	/**
-	 * Update vehicle sprite- and position caches
-	 * @param force_update Force updating the vehicle on the viewport.
-	 * @param update_delta Also update the delta?
-	 */
-	inline void UpdateViewport(bool force_update, bool update_delta)
-	{
-		bool sprite_has_changed = false;
-
-		/* Skip updating sprites on dedicated servers without screen */
-		if (_network_dedicated) return;
-
-		/* Explicitly choose method to call to prevent vtable dereference -
-		 * it gives ~3% runtime improvements in games with many vehicles */
-		if (update_delta) ((T *)this)->T::UpdateDeltaXY();
-
-		/*
-		 * Only check for a new sprite sequence if the vehicle direction
-		 * has changed since we last checked it, assuming that otherwise
-		 * there won't be enough change in bounding box or offsets to need
-		 * to resolve a new sprite.
-		 */
-		if (this->GetDirection() != this->GetSpriteCacheLastDirection() || this->sprite_cache.is_viewport_candidate) {
-			VehicleSpriteSeq seq;
-
-			this->GetImage(this->GetDirection(), EIT_ON_MAP, &seq);
-			if (this->Record().sprite_seq != seq) {
-				sprite_has_changed = true;
-				this->Record().sprite_seq = seq;
-			}
-
-			this->SetSpriteCacheLastDirection(this->GetDirection());
-			this->sprite_cache.revalidate_before_draw = false;
-		} else {
-			/*
-			 * A change that could potentially invalidate the sprite has been
-			 * made, signal that we should still resolve it before drawing on a
-			 * viewport.
-			 */
-			this->sprite_cache.revalidate_before_draw = true;
-		}
-
-		if (force_update || sprite_has_changed) {
-			this->Vehicle::UpdateViewport(true);
-		}
-	}
-
-	/**
 	 * Returns an iterable ensemble of all valid vehicles of type T
 	 * @param from index of the first vehicle to consider
 	 * @return an iterable ensemble of all valid vehicles of type T
 	 */
 	static Pool::IterateWrapper<T> Iterate(size_t from = 0) { return Pool::IterateWrapper<T>(from); }
 };
-
-/** Sentinel for an invalid coordinate. */
-static const int32_t INVALID_COORD = 0x7fffffff;
 
 #endif /* VEHICLE_BASE_H */

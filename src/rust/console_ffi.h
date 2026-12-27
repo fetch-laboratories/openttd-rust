@@ -10,8 +10,6 @@ inline OpenTTDByteSpan ConsoleSpan(std::string_view string) { return {reinterpre
 extern "C" {
 uint8_t openttd_rust_console_cmd_exec(OpenTTDByteSpan command_string, uint32_t recurse_count, OpenTTDConsoleException *exception);
 void openttd_rust_console_cmd_register(OpenTTDByteSpan name, const void *proc, uint8_t (*hook)(bool));
-void openttd_rust_console_free();
-void openttd_rust_console_init();
 void openttd_rust_console_print(uint16_t colour_code, OpenTTDByteSpan string);
 void openttd_rust_iconsole_switch();
 uint8_t openttd_rust_is_valid_console_colour(uint16_t c);

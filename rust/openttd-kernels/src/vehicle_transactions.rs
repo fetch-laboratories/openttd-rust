@@ -612,7 +612,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     );
     if flags.test(DoCommandFlag::Execute) {
         if front.is_primary_vehicle() && backup_order {
-            crate::orders::order_backup_backup(front, client_id.to_underlying(), s.orders);
+            crate::orders::order_backup_backup(front, client_id.to_underlying());
         }
         crate::vehicle::lifecycle::delete_vehicle(front, s.vehicles);
     }

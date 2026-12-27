@@ -17,11 +17,6 @@
 
 #include "../safeguards.h"
 
-/* static */ void Game::Initialize()
-{
-	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_initialize(unwind); });
-}
-
 /* static */ void Game::StartNew()
 {
 	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_start_new(unwind); });
@@ -62,11 +57,6 @@
 /* static */ void Game::Rescan()
 {
 	RustScriptFrame([](ScriptUnwind *unwind) { openttd_rust_game_rescan(unwind); });
-}
-
-/* static */ void Game::GetConsoleList(std::string &output, bool newest_only)
-{
-	Game::GetScannerInfo()->GetConsoleList(output, newest_only);
 }
 
 /* static */ const ScriptInfoList *Game::GetInfoList()

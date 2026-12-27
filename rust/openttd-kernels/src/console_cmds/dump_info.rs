@@ -85,7 +85,6 @@ fn print(lines: &[&str]) {
 }
 
 /// `ConDumpRoadTypes`.
-#[expect(unsafe_code, reason = "a load of the live road type's name")]
 fn con_dump_road_types() {
     print(&[
         "  Flags:",
@@ -122,15 +121,13 @@ fn con_dump_road_types() {
                 (flags.test(RoadTypeFlag::TownBuild), 'T'),
             ]),
             grfid,
-            // SAFETY: `strings_name` is a place in the live element.
-            Bytes(string_ptr(unsafe { rti.strings_name().read() }))
+            Bytes(string_ptr(rti.name()))
         );
     }
     grfs.print();
 }
 
 /// `ConDumpRailTypes`.
-#[expect(unsafe_code, reason = "a load of the live rail type's name")]
 fn con_dump_rail_types() {
     print(&[
         "  Flags:",
@@ -164,8 +161,7 @@ fn con_dump_rail_types() {
                 (flags.test(RailTypeFlag::Disallow90Deg), 'd'),
             ]),
             grfid,
-            // SAFETY: `strings_name` is a place in the live element.
-            Bytes(string_ptr(unsafe { rti.strings_name().read() }))
+            Bytes(string_ptr(rti.name()))
         );
     }
     grfs.print();

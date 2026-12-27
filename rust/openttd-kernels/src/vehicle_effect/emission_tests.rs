@@ -34,7 +34,6 @@ thread_local! {
     static REGISTERS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
     static SPAWNED: Cell<u32> = const { Cell::new(0) };
     static CREATED: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
-    static ERRORS: Cell<u32> = const { Cell::new(0) };
     static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> =
         const { Cell::new(std::ptr::null()) };
 }
@@ -62,18 +61,14 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
-}
-extern "C" fn error(_: u16, _: u32, _: u32, _: GRFBug, _: bool) {
-    ERRORS.set(ERRORS.get() + 1);
 }
 extern "C" fn new_vehicle(kind: VehicleType) -> VehicleRef {
     let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
     CREATED.with_borrow_mut(|created| created.push(v));
     v
 }
-extern "C" fn ignore(_: VehicleRef) {}
 extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     std::process::abort();
 }
@@ -130,15 +125,13 @@ impl Fixture {
                 .with_sprite_groups(groups),
         ));
         let vs = leak(VehicleServices {
-            base_viewport: ignore,
             engine_pool: pool,
             new_vehicle,
-            newgrf,
-            show_newgrf_vehicle_error: error,
-            update_delta: ignore,
+            newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         });
         crate::effect::bind_for_test(shared, vs);
+        crate::vehicle::viewport::testing::bind_with_screen();
         // No station stands on the map, so only the table's shared one is read.
         crate::newgrf_airport::exchange(leak(crate::newgrf_airport::Services::with_shared(shared)));
         let v = VehicleRef::of(VehicleRecord::new(std::ptr::null_mut(), kind));
@@ -151,6 +144,7 @@ impl Fixture {
         v.set_direction(crate::direction_type::Direction::DIR_NE);
         v.gcache().set_cached_veh_length(5);
         v.set_cached_vis_effect(ADVANCED);
+        crate::vehicle::viewport::testing::place(v);
         Self {
             map,
             vs,
@@ -338,6 +332,7 @@ fn a_trains_effects_follow_its_flip_and_length() {
 #[test]
 fn the_visual_effect_callback_is_normalised() {
     crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+    crate::vehicle::error_tests::bind_game();
     crate::newgrf_commons::callback_tests::with_config(GRFID, GRFBugs::EMPTY, || {
         let f = Fixture::road();
         for (callback, cache, errors) in [
@@ -350,11 +345,14 @@ fn the_visual_effect_callback_is_normalised() {
         ] {
             VISUAL.set(callback);
             f.v.set_cached_vis_effect(ADVANCED);
-            ERRORS.set(0);
             crate::newgrf_commons::callback_tests::reports();
             update_visual_effect(f.vs, f.shared, f.v, callback != 0xC1);
+            let (unknown_results, reported) =
+                crate::newgrf_commons::callback_tests::reports_and_vehicle_errors(
+                    crate::table::strings::STR_NEWGRF_BROKEN_POWERED_WAGON,
+                );
             assert_eq!(
-                (f.v.cached_vis_effect(), ERRORS.get()),
+                (f.v.cached_vis_effect(), reported.len()),
                 (cache, errors),
                 "{callback:#x}"
             );
@@ -364,7 +362,7 @@ fn the_visual_effect_callback_is_normalised() {
                 0x141,
             );
             assert_eq!(
-                crate::newgrf_commons::callback_tests::reports(),
+                unknown_results,
                 vec![unknown; usize::from(callback == 0x141)]
             );
         }

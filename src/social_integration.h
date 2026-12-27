@@ -13,7 +13,7 @@
 #include "rust/owned_bytes.h"
 #include "abi-record-social_integration.h"
 
-/** Information of a plugin, which Rust makes and owns. It lives until SocialIntegration::Shutdown. */
+/** Information of a plugin, which Rust makes and owns. It lives until the game ends. */
 class SocialIntegrationPlugin : public OpenTTDSocialIntegrationPlugin {
 public:
 	SocialIntegrationPlugin() = delete;
@@ -36,16 +36,6 @@ public:
 	 * Get the list of loaded social integration plugins.
 	 */
 	static std::vector<SocialIntegrationPlugin *> GetPlugins();
-
-	/**
-	 * Initialize the social integration system, loading any social integration plugins that are available.
-	 */
-	static void Initialize();
-
-	/**
-	 * Shutdown the social integration system, and all social integration plugins that are loaded.
-	 */
-	static void Shutdown();
 };
 
 #endif /* SOCIAL_INTEGRATION_H */

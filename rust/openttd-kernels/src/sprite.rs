@@ -59,6 +59,25 @@ pub struct SpriteBounds {
     pub offset: Coord3D<i8>,
 }
 
+impl SpriteBounds {
+    /// `{{origin}, {extent}, {}}`: a box with its sprite at its northern corner.
+    pub(crate) const fn new(origin: [i8; 3], extent: [u8; 3]) -> Self {
+        Self {
+            origin: Coord3D {
+                x: origin[0],
+                y: origin[1],
+                z: origin[2],
+            },
+            extent: Coord3D {
+                x: extent[0],
+                y: extent[1],
+                z: extent[2],
+            },
+            offset: Coord3D { x: 0, y: 0, z: 0 },
+        }
+    }
+}
+
 /// `DrawTileSeqStruct`: a tile child sprite and palette to draw for stations etc, with 3D
 /// bounding box. The members of its `SpriteBounds` base come first, as in the native layout.
 #[repr(C)]
@@ -148,6 +167,25 @@ fn sprite_layout_palette_transform(
     default_pal: PaletteID,
 ) -> PaletteID {
     if has_bit(image, PALETTE_MODIFIER_TRANSPARENT) || has_bit(image, PALETTE_MODIFIER_COLOUR) {
+        if pal == 0 { default_pal } else { pal }
+    } else {
+        PAL_NONE
+    }
+}
+
+/// `GroundSpritePaletteTransform`: applies `PALETTE_MODIFIER_COLOUR` to a palette entry of a ground
+/// sprite.
+///
+/// Note: Not usable for OTTD internal spritelayouts from `table/xxx_land.h` as
+/// `PALETTE_MODIFIER_TRANSPARENT` is only set when to use the default palette.
+///
+/// The parameters are those of [`sprite_layout_palette_transform`].
+pub(crate) fn ground_sprite_palette_transform(
+    image: SpriteID,
+    pal: PaletteID,
+    default_pal: PaletteID,
+) -> PaletteID {
+    if has_bit(image, PALETTE_MODIFIER_COLOUR) {
         if pal == 0 { default_pal } else { pal }
     } else {
         PAL_NONE
@@ -323,6 +361,45 @@ pub(crate) fn draw_common_tile_seq_in_gui(
             );
         }
     }
+}
+
+/// `DrawRailTileSeq`: draw tile sprite sequence on tile with railroad specifics. `total_offset` is
+/// the spriteoffset from normal rail to current railtype and `newgrf_offset` the startsprite of the
+/// Action1 to use.
+pub(crate) fn draw_rail_tile_seq(
+    world: Coord3D<i32>,
+    dts: &DrawTileSprites,
+    to: TransparencyOption,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq(world, dts.seq, to, &style);
+}
+
+/// `DrawRailTileSeqInGUI`: draw tile sprite sequence in GUI with railroad specifics. The offsets
+/// are those of [`draw_rail_tile_seq`].
+pub(crate) fn draw_rail_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    dts: &DrawTileSprites,
+    total_offset: i32,
+    newgrf_offset: u32,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: total_offset,
+        newgrf_offset,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
 }
 
 /// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.

@@ -22,7 +22,7 @@ use crate::window_openers::openers;
 /// `std::chrono::steady_clock::now().time_since_epoch()` in nanoseconds.
 #[cfg(unix)]
 #[expect(unsafe_code, reason = "reads the system's monotonic clock")]
-fn steady_clock_nanoseconds() -> i64 {
+pub(crate) fn steady_clock_nanoseconds() -> i64 {
     /// A count of either width.
     fn wide(count: impl Into<i64>) -> i64 {
         count.into()
@@ -40,7 +40,7 @@ fn steady_clock_nanoseconds() -> i64 {
 /// counter, its whole seconds first so that the product does not overflow.
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "reads the system's performance counter")]
-fn steady_clock_nanoseconds() -> i64 {
+pub(crate) fn steady_clock_nanoseconds() -> i64 {
     use windows_sys::Win32::System::Performance::{
         QueryPerformanceCounter, QueryPerformanceFrequency,
     };
@@ -249,7 +249,7 @@ pub(crate) mod testing {
         unsafe {
             openttd_rust_startup_bind(leak(StartupServices {
                 clean_pools,
-                reset_vehicle_viewport_hash: noop0,
+                ..StartupServices::TEST_TABLE
             }));
             openttd_rust_window_openers_bind(leak(Openers {
                 init_news_item_structs: noop0,

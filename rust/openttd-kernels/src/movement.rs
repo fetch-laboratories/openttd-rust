@@ -675,10 +675,6 @@ pub(crate) fn get_road_foundation(mut tileh: Slope, bits: RoadBits) -> Foundatio
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_foundation(tileh: Slope, bits: TrackBits) -> Foundation {
-    get_rail_foundation(tileh, bits)
-}
-#[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_foundation(tileh: Slope, bits: RoadBits) -> Foundation {
     get_road_foundation(tileh, bits)
 }

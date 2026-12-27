@@ -807,13 +807,6 @@ public:
 	static constexpr size_type max_size_type = std::numeric_limits<size_type>::max();
 	static constexpr size_type npos = max_size_type;
 
-	/** Stepping sizes when scrolling */
-	enum ScrollbarStepping : uint8_t {
-		SS_RAW,             ///< Step in single units.
-		SS_SMALL,           ///< Step in #stepsize units.
-		SS_BIG,             ///< Step in #cap units.
-	};
-
 	/* Defined below, where the widget is known. */
 	inline size_type GetCount() const;
 	inline size_type GetCapacity() const;
@@ -824,7 +817,6 @@ public:
 	inline void SetCapacity(size_t capacity);
 	inline void SetCapacityFromWidget(Window *w, WidgetID widget, int padding = 0);
 	inline bool SetPosition(size_type position);
-	inline bool UpdatePosition(int difference, ScrollbarStepping unit = SS_SMALL);
 	inline void ScrollTowards(size_type position);
 	inline size_type GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding = 0, int line_height = -1) const;
 	inline EventState UpdateListPositionOnKeyPress(int &list_position, uint16_t keycode) const;
@@ -932,8 +924,6 @@ inline void Scrollbar::SetCount(size_t num) { openttd_rust_scrollbar_set_count(t
 inline void Scrollbar::SetCapacity(size_t capacity) { openttd_rust_scrollbar_set_capacity(this->Widget(), capacity); }
 /** Sets the position of the first visible element; true iff the position has changed. */
 inline bool Scrollbar::SetPosition(size_type position) { return openttd_rust_scrollbar_set_position(this->Widget(), position) != 0; }
-/** Updates the position of the first visible element by the given amount; true iff the position has changed. */
-inline bool Scrollbar::UpdatePosition(int difference, ScrollbarStepping unit) { return openttd_rust_scrollbar_update_position(this->Widget(), difference, unit) != 0; }
 /** Scroll towards the given position. */
 inline void Scrollbar::ScrollTowards(size_type position) { openttd_rust_scrollbar_scroll_towards(this->Widget(), position); }
 /** Update the given list position as if it were on this scroll bar when the given keycode was pressed. */

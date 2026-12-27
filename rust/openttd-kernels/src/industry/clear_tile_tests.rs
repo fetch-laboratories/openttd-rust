@@ -4,7 +4,7 @@
 //! The fixture's tables are leaked once a thread, and the production pools hold only the test's
 //! industry.
 
-use super::{INDUSTRY_POOL, IndustryCost, IndustryCostServices, Services, record, tile};
+use super::{INDUSTRY_POOL, Services, record, tile};
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::industry_type::{IndustryID, IndustryType};
@@ -12,7 +12,7 @@ use crate::news_func::testing::{Effect, take};
 use crate::script_event_types::ScriptEvent;
 use crate::settings_type::settings_game;
 use crate::test_kit::leak;
-use crate::test_tables::{unreachable1, unreachable2};
+use crate::test_tables::unreachable2;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::window_func::testing as windows;
@@ -42,7 +42,7 @@ thread_local! {
     static STATIONS: &'static crate::station_cmd::CommandServicesTable =
         leak(crate::station_cmd::CommandServicesTable {
             vehicle: leak(crate::vehicle::VehicleServices {
-                newgrf: vehicle_resolver,
+                newgrf: vehicle_resolver(),
                 ..crate::test_tables::VEHICLE
             }),
             ..crate::test_tables::STATION_COMMANDS
@@ -88,10 +88,10 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.with(|t| ptr::from_ref(*t))
 }
-extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
+fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
-extern "C" fn expense(_: *mut IndustryCost, _: u8, _: i64) {}
+extern "C" fn expense(_: *mut crate::services::CommandCost, _: u8, _: i64) {}
 
 /// The industry tables, over `shared`, that a deletion reads.
 fn industries(shared: &crate::services::Services) -> &'static crate::animated_tile::Services {
@@ -116,11 +116,9 @@ fn clear_tile(shared: &crate::services::Services) {
         object_in_way: unreachable2,
         command_checks: ptr::null(),
     };
-    let costs = IndustryCostServices {
-        zero: unreachable1,
-        error: unreachable2,
+    let costs = crate::services::CommandCostServices {
         expense_money: expense,
-        success: unreachable1,
+        ..crate::test_tables::COMMAND_COSTS
     };
     crate::session::set_game_mode(crate::openttd::GameMode::GM_EDITOR);
     // SAFETY: The tables above outlive the call, and `expense` ignores the null result it is given.

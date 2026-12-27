@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Drawing tree tiles (`tree_cmd.cpp`). The command and the tile loop of trees are in
+//! Drawing and describing tree tiles (`tree_cmd.cpp`). The command and the tile loop of trees are in
 //! [`crate::trees`].
 
 use crate::bitmath_func::gb;
@@ -18,8 +18,12 @@ use crate::slope_func::{get_slope_max_pixel_z, slope_to_sprite_offset};
 use crate::sprite::{Coord3D, SpriteBounds, TILE_SIZE_EXTENT};
 use crate::sprites::PAL_NONE;
 use crate::table::clear_land::CLEAR_LAND_SPRITES_SNOW_DESERT;
+use crate::table::strings::{
+    STR_LAI_TREE_NAME_CACTUS_PLANTS, STR_LAI_TREE_NAME_RAINFOREST, STR_LAI_TREE_NAME_TREES,
+};
 use crate::table::tree_land::{TREE_LAYOUT_SPRITE, TREE_LAYOUT_XY};
-use crate::tile_cmd::TileInfo;
+use crate::tile_cmd::{TileDesc, TileInfo};
+use crate::tile_type::TileIndex;
 use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
 use crate::tree_map::{
     TreeGround, TreeGrowthStage, TreeType, get_tree_count, get_tree_density, get_tree_ground,
@@ -155,6 +159,25 @@ pub(crate) fn draw_tile_trees(world: &World<'_>, ti: &TileInfo) {
     }
 
     end_sprite_combine();
+}
+
+/// `GetTileDesc_Trees`.
+pub(crate) fn get_tile_desc_trees(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let tt = world.asserted(move |m| get_tree_type(m, tile));
+
+    td.str = if is_inside_mm(
+        usize::from(tt.to_underlying()),
+        usize::from(TreeType::TREE_RAINFOREST.to_underlying()),
+        usize::from(TreeType::TREE_CACTUS.to_underlying()),
+    ) {
+        STR_LAI_TREE_NAME_RAINFOREST
+    } else if tt == TreeType::TREE_CACTUS {
+        STR_LAI_TREE_NAME_CACTUS_PLANTS
+    } else {
+        STR_LAI_TREE_NAME_TREES
+    };
+
+    td.owner[0] = world.owner(tile);
 }
 
 #[cfg(test)]

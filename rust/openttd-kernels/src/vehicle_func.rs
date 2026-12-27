@@ -460,7 +460,7 @@ mod tests {
         static NEWGRF: std::cell::Cell<*const crate::newgrf_vehicle::Services> =
             const { std::cell::Cell::new(std::ptr::null()) };
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         NEWGRF.get()
     }
     extern "C" fn availability() -> *const crate::type_availability::Services {
@@ -635,7 +635,7 @@ mod tests {
         )));
         let mut s = crate::newgrf_airport::Services::with_shared(shared);
         s.vehicles = leak(crate::vehicle::VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         });
         let (_, st) = crate::test_kit::TestStations::one(

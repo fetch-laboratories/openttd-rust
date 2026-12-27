@@ -172,6 +172,8 @@ static LOADER: Loader = Loader {
 
 extern "C" fn revision() -> *const RevisionVariables {
     leak(RevisionVariables {
+        build_date: crate::services::ByteSpan::EMPTY,
+        content_version: crate::services::ByteSpan::EMPTY,
         newgrf_version: 0,
         revision: ByteSpan {
             size: 4,

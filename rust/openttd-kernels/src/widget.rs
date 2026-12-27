@@ -120,6 +120,7 @@ mod scrollbar;
 mod tests;
 
 pub(crate) use parts::make_window_nwidget_tree;
+pub use scrollbar::get_vertical_dimension;
 pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
@@ -970,7 +971,7 @@ impl WidgetRef {
     }
 
     /// `SetDirty`: mark the widget as 'dirty' (in need of repaint) in the window owning it.
-    pub(crate) fn set_dirty(self, w: WindowRef) {
+    pub fn set_dirty(self, w: WindowRef) {
         if self.widget_class() == NWidgetClass::Spacer {
             // Spacer widget never need repainting.
             return;

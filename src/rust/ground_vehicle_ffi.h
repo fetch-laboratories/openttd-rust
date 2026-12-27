@@ -14,13 +14,7 @@ struct OpenTTDEngineCapabilitiesServices;
 #include "../engine_type.h"
 struct Vehicle;
 struct OpenTTDRoadLeaves;
-struct OpenTTDGroundPhysicsServices {
-	const OpenTTDVehicleServices *vehicle;
-	const OpenTTDRoadLeaves *road;
-	bool assertions;
-	const OpenTTDEngineCapabilitiesServices *capabilities;
-	void (*viewport)(OpenTTDVehicle *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(viewport);
-};
+struct OpenTTDGroundPhysicsServices;
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_ground_chain_in_depot_abi(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);

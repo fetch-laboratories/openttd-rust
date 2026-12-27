@@ -345,7 +345,6 @@ fn a_cargo_list_survives_save_load_and_pointer_fixing() {
         .map(|station| {
             assert!(CARGOPACKET_POOL.can_allocate(1));
             let cp = CargoPacket::create_loaded(
-                &crate::test_tables::SHARED,
                 station,
                 1,
                 StationID::from_base(station),

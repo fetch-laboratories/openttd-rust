@@ -11,7 +11,6 @@
 #include "error.h"
 #include "roadveh.h"
 #include "ship.h"
-#include "spritecache.h"
 #include "timetable.h"
 #include "viewport_func.h"
 #include "news_func.h"
@@ -23,7 +22,6 @@
 #include "newgrf_station.h"
 #include "group_gui.h"
 #include "strings_func.h"
-#include "zoom_func.h"
 #include "vehicle_func.h"
 #include "autoreplace_func.h"
 #include "autoreplace_gui.h"
@@ -87,116 +85,8 @@ const OpenTTDVehicleVisits &GetRustVehicleVisits() noexcept
 	return services;
 }
 
-/* Number of bits in the hash to use from each vehicle coord */
-static const uint GEN_HASHX_BITS = 6;
-static const uint GEN_HASHY_BITS = 6;
-
-/* Size of each hash bucket */
-static const uint GEN_HASHX_BUCKET_BITS = 7;
-static const uint GEN_HASHY_BUCKET_BITS = 6;
-
-/* Compute hash for vehicle coord */
-static inline uint GetViewportHashX(int x)
-{
-	return GB(x, GEN_HASHX_BUCKET_BITS + ZOOM_BASE_SHIFT, GEN_HASHX_BITS);
-}
-
-static inline uint GetViewportHashY(int y)
-{
-	return GB(y, GEN_HASHY_BUCKET_BITS + ZOOM_BASE_SHIFT, GEN_HASHY_BITS) << GEN_HASHX_BITS;
-}
-
-static inline uint GetViewportHash(int x, int y)
-{
-	return GetViewportHashX(x) + GetViewportHashY(y);
-}
-
-/* Maximum size until hash repeats */
-static const uint GEN_HASHX_SIZE = 1 << (GEN_HASHX_BUCKET_BITS + GEN_HASHX_BITS + ZOOM_BASE_SHIFT);
-static const uint GEN_HASHY_SIZE = 1 << (GEN_HASHY_BUCKET_BITS + GEN_HASHY_BITS + ZOOM_BASE_SHIFT);
-
-/* Increments to reach next bucket in hash table */
-static const uint GEN_HASHX_INC = 1;
-static const uint GEN_HASHY_INC = 1 << GEN_HASHX_BITS;
-
-/* Mask to wrap-around buckets */
-static const uint GEN_HASHX_MASK =  (1 << GEN_HASHX_BITS) - 1;
-static const uint GEN_HASHY_MASK = ((1 << GEN_HASHY_BITS) - 1) << GEN_HASHX_BITS;
-
-
 /** The pool with all our precious vehicles. */
 VehiclePool _vehicle_pool("Vehicle");
-
-
-
-/**
- * Determine shared bounds of all sprites.
- * @param[out] bounds Shared bounds.
- */
-void VehicleSpriteSeq::GetBounds(Rect *bounds) const
-{
-	bounds->left = bounds->top = bounds->right = bounds->bottom = 0;
-	for (uint i = 0; i < this->count; ++i) {
-		const Sprite *spr = GetSprite(this->seq[i].sprite, SpriteType::Normal);
-		if (i == 0) {
-			bounds->left = spr->x_offs;
-			bounds->top  = spr->y_offs;
-			bounds->right  = spr->width  + spr->x_offs - 1;
-			bounds->bottom = spr->height + spr->y_offs - 1;
-		} else {
-			if (spr->x_offs < bounds->left) bounds->left = spr->x_offs;
-			if (spr->y_offs < bounds->top)  bounds->top  = spr->y_offs;
-			int right  = spr->width  + spr->x_offs - 1;
-			int bottom = spr->height + spr->y_offs - 1;
-			if (right  > bounds->right)  bounds->right  = right;
-			if (bottom > bounds->bottom) bounds->bottom = bottom;
-		}
-	}
-}
-
-/**
- * Draw the sprite sequence.
- * @param x X position
- * @param y Y position
- * @param default_pal Vehicle palette
- * @param force_pal Whether to ignore individual palettes, and draw everything with \a default_pal.
- */
-void VehicleSpriteSeq::Draw(int x, int y, PaletteID default_pal, bool force_pal) const
-{
-	for (uint i = 0; i < this->count; ++i) {
-		PaletteID pal = force_pal || !this->seq[i].pal ? default_pal : this->seq[i].pal;
-		DrawSprite(this->seq[i].sprite, pal, x, y);
-	}
-}
-
-/**
- * Displays a "NewGrf Bug" error message for a engine, and pauses the game if not networking.
- * @param engine The engine that caused the problem
- * @param part1  Part 1 of the error message, taking the grfname as parameter 1
- * @param part2  Part 2 of the error message, taking the engine as parameter 2
- * @param bug_type Flag to check and set in grfconfig
- * @param critical Shall the "OpenTTD might crash"-message be shown when the player tries to unpause?
- */
-void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical)
-{
-	const Engine *e = Engine::Get(engine);
-	GRFConfig *grfconfig = GetGRFConfig(e->GetGRFID());
-
-	/* Missing GRF. Nothing useful can be done in this situation. */
-	if (grfconfig == nullptr) return;
-
-	if (!grfconfig->grf_bugs.Test(bug_type)) {
-		grfconfig->grf_bugs.Set(bug_type);
-		ShowErrorMessage(GetEncodedString(part1, GetName(*grfconfig)),
-			GetEncodedString(part2, std::monostate{}, engine), WL_CRITICAL);
-		if (!_networking) Command<CMD_PAUSE>::Do(DoCommandFlag::Execute, critical ? PauseMode::Error : PauseMode::Normal, true);
-	}
-
-	/* debug output */
-	Debug(grf, 0, "{}", StrMakeValid(GetString(part1, GetName(*grfconfig))));
-
-	Debug(grf, 0, "{}", StrMakeValid(GetString(part2, std::monostate{}, engine)));
-}
 
 /** Bind at record-owner initialization, before subsequent base/member construction. */
 BaseVehicle::BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index)
@@ -214,10 +104,7 @@ Vehicle::Vehicle(VehicleType type) : BaseVehicle(type, this, this->index)
 	this->pool_record.PublishShell(this);
 	/* Start the order's lifetime in the record's storage, with the defaults it already holds. */
 	new (this->record->orders->current_order.bytes) Order{};
-	this->record->coord.left = INVALID_COORD;
-	this->sprite_cache.old_coord.left = INVALID_COORD;
 }
-
 
 VehiclesOnTile::Iterator::Iterator(TileIndex tile) : cursor(openttd_rust_occupancy_on_tile(&GetRustSharedServices(), tile.base())) {}
 void VehiclesOnTile::Iterator::Increment() { openttd_rust_occupancy_on_advance(&this->cursor); }
@@ -234,42 +121,9 @@ CommandCost EnsureNoVehicleOnGround(TileIndex tile)
 	return out;
 }
 
-static std::array<Vehicle *, 1 << (GEN_HASHX_BITS + GEN_HASHY_BITS)> _vehicle_viewport_hash{};
-
-static void UpdateVehicleViewportHash(Vehicle *v, int x, int y, int old_x, int old_y)
-{
-	Vehicle **old_hash, **new_hash;
-
-	new_hash = (x == INVALID_COORD) ? nullptr : &_vehicle_viewport_hash[GetViewportHash(x, y)];
-	old_hash = (old_x == INVALID_COORD) ? nullptr : &_vehicle_viewport_hash[GetViewportHash(old_x, old_y)];
-
-	if (old_hash == new_hash) return;
-
-	/* remove from hash table? */
-	if (old_hash != nullptr) {
-		if (v->hash_viewport_next != nullptr) v->hash_viewport_next->hash_viewport_prev = v->hash_viewport_prev;
-		*v->hash_viewport_prev = v->hash_viewport_next;
-	}
-
-	/* insert into hash table? */
-	if (new_hash != nullptr) {
-		v->hash_viewport_next = *new_hash;
-		if (v->hash_viewport_next != nullptr) v->hash_viewport_next->hash_viewport_prev = &v->hash_viewport_next;
-		v->hash_viewport_prev = new_hash;
-		*new_hash = v;
-	}
-}
-
-/** The viewport part of ResetVehicleHash, for ReloadNewGRFData. */
-void ResetVehicleViewportHash()
-{
-	_vehicle_viewport_hash.fill(nullptr);
-}
-
 void ResetVehicleHash()
 {
 	openttd_rust_occupancy_reset(&GetRustVehicleSchedulerServices());
-	ResetVehicleViewportHash();
 }
 
 int Vehicle::GetDisplaySpeed() const
@@ -345,14 +199,6 @@ void RustVehicleDestroy(OpenTTDVehicle *v) noexcept
 	delete Vehicle::FromRecord(v);
 }
 
-/** The original's last hash statement of a deletion. */
-void RustVehicleRemoveFromViewportHash(OpenTTDVehicle *record) noexcept
-{
-	Vehicle *v = Vehicle::FromRecord(record);
-	UpdateVehicleViewportHash(v, INVALID_COORD, 0, v->sprite_cache.old_coord.left, v->sprite_cache.old_coord.top);
-}
-
-
 #include "rust/vehicle_ffi.h"
 #include "rust/vehicle_scheduler_table.h"
 #include "rust/station_service_ffi.h"
@@ -372,186 +218,6 @@ OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *ref
 	};
 }
 
-
-
-/**
- * Add vehicle sprite for drawing to the screen.
- * @param v Vehicle to draw.
- */
-static void DoDrawVehicle(const Vehicle *v)
-{
-	PaletteID pal = PAL_NONE;
-
-	if (v->GetVehStatus().Test(VehState::DefaultPalette)) pal = v->GetVehStatus().Test(VehState::Crashed) ? PALETTE_CRASH : GetVehiclePalette(v);
-
-	/* Check whether the vehicle shall be transparent due to the game state */
-	bool shadowed = v->GetVehStatus().Test(VehState::Shadow);
-
-	if (v->GetType() == VEH_EFFECT) {
-		/* Check whether the vehicle shall be transparent/invisible due to GUI settings.
-		 * However, transparent smoke and bubbles look weird, so always hide them. */
-		TransparencyOption to = EffectVehicle::From(v)->GetTransparencyOption();
-		if (to != TO_INVALID && (IsTransparencySet(to) || IsInvisibilitySet(to))) return;
-	}
-
-	StartSpriteCombine();
-	for (uint i = 0; i < v->Record().sprite_seq.count; ++i) {
-		PaletteID pal2 = v->Record().sprite_seq.seq[i].pal;
-		if (!pal2 || v->GetVehStatus().Test(VehState::Crashed)) pal2 = pal;
-		AddSortableSpriteToDraw(v->Record().sprite_seq.seq[i].sprite, pal2, v->Record().x_pos, v->Record().y_pos, v->Record().z_pos, v->bounds, shadowed);
-	}
-	EndSpriteCombine();
-}
-
-/**
- * Add the vehicle sprites that should be drawn at a part of the screen.
- * @param dpi Rectangle being drawn.
- */
-void ViewportAddVehicles(DrawPixelInfo *dpi)
-{
-	/* The bounding rectangle */
-	const int l = dpi->left;
-	const int r = dpi->left + dpi->width;
-	const int t = dpi->top;
-	const int b = dpi->top + dpi->height;
-
-	/* Border size of MAX_VEHICLE_PIXEL_xy */
-	const int xb = MAX_VEHICLE_PIXEL_X * ZOOM_BASE;
-	const int yb = MAX_VEHICLE_PIXEL_Y * ZOOM_BASE;
-
-	/* The hash area to scan */
-	uint xl, xu, yl, yu;
-
-	if (static_cast<uint>(dpi->width + xb) < GEN_HASHX_SIZE) {
-		xl = GetViewportHashX(l - xb);
-		xu = GetViewportHashX(r);
-	} else {
-		/* scan whole hash row */
-		xl = 0;
-		xu = GEN_HASHX_MASK;
-	}
-
-	if (static_cast<uint>(dpi->height + yb) < GEN_HASHY_SIZE) {
-		yl = GetViewportHashY(t - yb);
-		yu = GetViewportHashY(b);
-	} else {
-		/* scan whole column */
-		yl = 0;
-		yu = GEN_HASHY_MASK;
-	}
-
-	for (uint y = yl;; y = (y + GEN_HASHY_INC) & GEN_HASHY_MASK) {
-		for (uint x = xl;; x = (x + GEN_HASHX_INC) & GEN_HASHX_MASK) {
-			const Vehicle *v = _vehicle_viewport_hash[x + y]; // already masked & 0xFFF
-
-			while (v != nullptr) {
-
-				if (!v->GetVehStatus().Test(VehState::Hidden) &&
-					l <= v->record->coord.right + xb &&
-					t <= v->record->coord.bottom + yb &&
-					r >= v->record->coord.left - xb &&
-					b >= v->record->coord.top - yb)
-				{
-					/*
-					 * This vehicle can potentially be drawn as part of this viewport and
-					 * needs to be revalidated, as the sprite may not be correct.
-					 */
-					if (v->sprite_cache.revalidate_before_draw) {
-						VehicleSpriteSeq seq;
-						v->GetImage(v->GetDirection(), EIT_ON_MAP, &seq);
-
-						if (seq.IsValid() && v->Record().sprite_seq != seq) {
-							v->record->sprite_seq = seq;
-							/*
-							 * A sprite change may also result in a bounding box change,
-							 * so we need to update the bounding box again before we
-							 * check to see if the vehicle should be drawn. Note that
-							 * we can't interfere with the viewport hash at this point,
-							 * so we keep the original hash on the assumption there will
-							 * not be a significant change in the top and left coordinates
-							 * of the vehicle.
-							 */
-							v->UpdateBoundingBoxCoordinates(false);
-
-						}
-
-						v->sprite_cache.revalidate_before_draw = false;
-					}
-
-					if (l <= v->record->coord.right &&
-						t <= v->record->coord.bottom &&
-						r >= v->record->coord.left &&
-						b >= v->record->coord.top) DoDrawVehicle(v);
-				}
-
-				v = v->hash_viewport_next;
-			}
-
-			if (x == xu) break;
-		}
-
-		if (y == yu) break;
-	}
-}
-
-/**
- * Find the vehicle close to the clicked coordinates.
- * @param vp Viewport clicked in.
- * @param x  X coordinate in the viewport.
- * @param y  Y coordinate in the viewport.
- * @return Closest vehicle, or \c nullptr if none found.
- */
-Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
-{
-	Vehicle *found = nullptr;
-	uint dist, best_dist = UINT_MAX;
-
-	x -= vp.left;
-	y -= vp.top;
-	if (!IsInsideMM(x, 0, vp.width) || !IsInsideMM(y, 0, vp.height)) return nullptr;
-
-	x = ScaleByZoom(x, vp.zoom) + vp.virtual_left;
-	y = ScaleByZoom(y, vp.zoom) + vp.virtual_top;
-
-	/* Border size of MAX_VEHICLE_PIXEL_xy */
-	const int xb = MAX_VEHICLE_PIXEL_X * ZOOM_BASE;
-	const int yb = MAX_VEHICLE_PIXEL_Y * ZOOM_BASE;
-
-	/* The hash area to scan */
-	uint xl = GetViewportHashX(x - xb);
-	uint xu = GetViewportHashX(x);
-	uint yl = GetViewportHashY(y - yb);
-	uint yu = GetViewportHashY(y);
-
-	for (uint hy = yl;; hy = (hy + GEN_HASHY_INC) & GEN_HASHY_MASK) {
-		for (uint hx = xl;; hx = (hx + GEN_HASHX_INC) & GEN_HASHX_MASK) {
-			Vehicle *v = _vehicle_viewport_hash[hx + hy]; // already masked & 0xFFF
-
-			while (v != nullptr) {
-				if (!v->GetVehStatus().Any({VehState::Hidden, VehState::Unclickable}) &&
-					x >= v->record->coord.left && x <= v->record->coord.right &&
-					y >= v->record->coord.top && y <= v->record->coord.bottom) {
-
-					dist = std::max(
-						abs(((v->record->coord.left + v->record->coord.right) >> 1) - x),
-						abs(((v->record->coord.top + v->record->coord.bottom) >> 1) - y)
-					);
-
-					if (dist < best_dist) {
-						found = v;
-						best_dist = dist;
-					}
-				}
-				v = v->hash_viewport_next;
-			}
-			if (hx == xu) break;
-		}
-		if (hy == yu) break;
-	}
-
-	return found;
-}
-
 /**
  * Vehicle entirely entered the depot, update its status, orders, vehicle windows, service it, etc.
  * @param v Vehicle that entered a depot.
@@ -559,99 +225,6 @@ Vehicle *CheckClickOnVehicle(const Viewport &vp, int x, int y)
 void VehicleEnterDepot(Vehicle *v)
 {
 	openttd_rust_visit_enter_depot(RustVehicle(v), &GetRustVehicleVisits());
-}
-
-
-/**
- * Update the position of the vehicle. This will update the hash that tells
- *  which vehicles are on a tile.
- */
-void Vehicle::UpdatePosition()
-{
-	openttd_rust_occupancy_update(&GetRustSharedServices(), RustVehicle(this), false);
-}
-
-/**
- * Update the bounding box co-ordinates of the vehicle
- * @param update_cache Update the cached values for previous co-ordinate values
- */
-void Vehicle::UpdateBoundingBoxCoordinates(bool update_cache) const
-{
-	Rect new_coord;
-	this->Record().sprite_seq.GetBounds(&new_coord);
-
-	/* z-bounds are not used. */
-	Point pt = RemapCoords(this->Record().x_pos + this->bounds.origin.x + this->bounds.offset.x, this->Record().y_pos + this->bounds.origin.y + this->bounds.offset.y, this->Record().z_pos);
-	new_coord.left   += pt.x;
-	new_coord.top    += pt.y;
-	new_coord.right  += pt.x + 2 * ZOOM_BASE;
-	new_coord.bottom += pt.y + 2 * ZOOM_BASE;
-
-	if (_draw_bounding_boxes) {
-		int x = this->Record().x_pos + this->bounds.origin.x;
-		int y = this->Record().y_pos + this->bounds.origin.y;
-		int z = this->Record().z_pos + this->bounds.origin.z;
-		new_coord.left   = std::min(new_coord.left, RemapCoords(x + bounds.extent.x, y, z).x);
-		new_coord.right  = std::max(new_coord.right, RemapCoords(x, y + bounds.extent.y, z).x + 1);
-		new_coord.top    = std::min(new_coord.top, RemapCoords(x, y, z + bounds.extent.z).y);
-		new_coord.bottom = std::max(new_coord.bottom, RemapCoords(x + bounds.extent.x, y + bounds.extent.y, z).y + 1);
-	}
-
-	if (update_cache) {
-		/*
-		 * If the old coordinates are invalid, set the cache to the new coordinates for correct
-		 * behaviour the next time the coordinate cache is checked.
-		 */
-		this->sprite_cache.old_coord = this->record->coord.left == INVALID_COORD ? new_coord : this->record->coord;
-	}
-	else {
-		/* Extend the bounds of the existing cached bounding box so the next dirty window is correct */
-		this->sprite_cache.old_coord.left   = std::min(this->sprite_cache.old_coord.left,   this->record->coord.left);
-		this->sprite_cache.old_coord.top    = std::min(this->sprite_cache.old_coord.top,    this->record->coord.top);
-		this->sprite_cache.old_coord.right  = std::max(this->sprite_cache.old_coord.right,  this->record->coord.right);
-		this->sprite_cache.old_coord.bottom = std::max(this->sprite_cache.old_coord.bottom, this->record->coord.bottom);
-	}
-
-	this->record->coord = new_coord;
-}
-
-/**
- * Update the vehicle on the viewport, updating the right hash and setting the new coordinates.
- * @param dirty Mark the (new and old) coordinates of the vehicle as dirty.
- */
-void Vehicle::UpdateViewport(bool dirty)
-{
-	/* If the existing cache is invalid we should ignore it, as it will be set to the current coords by UpdateBoundingBoxCoordinates */
-	bool ignore_cached_coords = this->sprite_cache.old_coord.left == INVALID_COORD;
-
-	this->UpdateBoundingBoxCoordinates(true);
-
-	if (ignore_cached_coords) {
-		UpdateVehicleViewportHash(this, this->record->coord.left, this->record->coord.top, INVALID_COORD, INVALID_COORD);
-	} else {
-		UpdateVehicleViewportHash(this, this->record->coord.left, this->record->coord.top, this->sprite_cache.old_coord.left, this->sprite_cache.old_coord.top);
-	}
-
-	if (dirty) {
-		if (ignore_cached_coords) {
-			this->sprite_cache.is_viewport_candidate = this->MarkAllViewportsDirty();
-		} else {
-			this->sprite_cache.is_viewport_candidate = ::MarkAllViewportsDirty(
-				std::min(this->sprite_cache.old_coord.left, this->record->coord.left),
-				std::min(this->sprite_cache.old_coord.top, this->record->coord.top),
-				std::max(this->sprite_cache.old_coord.right, this->record->coord.right),
-				std::max(this->sprite_cache.old_coord.bottom, this->record->coord.bottom));
-		}
-	}
-}
-
-/**
- * Marks viewports dirty where the vehicle's image is.
- * @return true if at least one viewport has a dirty block
- */
-bool Vehicle::MarkAllViewportsDirty() const
-{
-	return ::MarkAllViewportsDirty(this->record->coord.left, this->record->coord.top, this->record->coord.right, this->record->coord.bottom);
 }
 
 /**
@@ -681,7 +254,6 @@ bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype)
 	return openttd_rust_can_build_vehicle_infrastructure(type, subtype, &GetRustSharedServices()) != 0;
 }
 
-
 /**
  * Determines the #LiveryScheme for a vehicle.
  * @param engine_type Engine of the vehicle.
@@ -694,60 +266,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
 	return openttd_rust_engine_livery_scheme(&GetRustCompanyIdentityServices(), engine_type.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)));
 }
 
-static PaletteID GetEngineColourMap(EngineID engine_type, CompanyID company, EngineID parent_engine_type, const Vehicle *v)
-{
-	PaletteID map = (v != nullptr) ? v->Record().colourmap : PAL_NONE;
-
-	/* Return cached value if any */
-	if (map != PAL_NONE) return map;
-
-	const Engine *e = Engine::Get(engine_type);
-
-	/* Check if we should use the colour map callback */
-	if (e->Record().info.callback_mask.Test(VehicleCallbackMask::ColourRemap)) {
-		uint16_t callback = GetVehicleCallback(CBID_VEHICLE_COLOUR_MAPPING, 0, 0, engine_type, v);
-		/* Failure means "use the default two-colour" */
-		if (callback != CALLBACK_FAILED) {
-			static_assert(PAL_NONE == 0); // Returning 0x4000 (resp. 0xC000) coincidences with default value (PAL_NONE)
-			map = GB(callback, 0, 14);
-			/* If bit 14 is set, then the company colours are applied to the
-			 * map else it's returned as-is. */
-			if (!HasBit(callback, 14)) {
-				/* Update cache */
-				if (v != nullptr) const_cast<Vehicle *>(v)->Record().colourmap = map;
-				return map;
-			}
-		}
-	}
-
-	bool twocc = e->Record().info.misc_flags.Test(EngineMiscFlag::Uses2CC);
-
-	if (map == PAL_NONE) map = twocc ? (PaletteID)SPR_2CCMAP_BASE : (PaletteID)PALETTE_RECOLOUR_START;
-
-	/* Spectator has news shown too, but has invalid company ID - as well as dedicated server */
-	if (!Company::IsValidID(company)) return map;
-
-	const Livery *livery = openttd_rust_engine_livery(&GetRustCompanyIdentityServices(), engine_type.base(), company.base(), parent_engine_type.base(), RustVehicle(const_cast<Vehicle *>(v)), _settings_client.gui.liveries);
-
-	map += livery->colour1;
-	if (twocc) map += livery->colour2 * 16;
-
-	/* Update cache */
-	if (v != nullptr) const_cast<Vehicle *>(v)->Record().colourmap = map;
-	return map;
-}
-
-/**
- * Get the colour map for an engine. This used for unbuilt engines in the user interface.
- * @param engine_type ID of engine
- * @param company ID of company
- * @return A ready-to-use palette modifier
- */
-PaletteID GetEnginePalette(EngineID engine_type, CompanyID company)
-{
-	return GetEngineColourMap(engine_type, company, EngineID::Invalid(), nullptr);
-}
-
 /**
  * Get the colour map for a vehicle.
  * @param v Vehicle to get colour map for
@@ -755,19 +273,12 @@ PaletteID GetEnginePalette(EngineID engine_type, CompanyID company)
  */
 PaletteID GetVehiclePalette(const Vehicle *v)
 {
-	if (v->IsGroundVehicle()) {
-		return GetEngineColourMap(v->GetEngineType(), v->GetOwner(), EngineID(v->GetGroundVehicleCache()->first_engine), v);
-	}
-
-	return GetEngineColourMap(v->GetEngineType(), v->GetOwner(), EngineID::Invalid(), v);
+	return openttd_rust_get_vehicle_palette(RustVehicle(v));
 }
 
-/**
- * Delete all implicit orders which were not reached.
- */
 void Vehicle::DeleteUnreachedImplicitOrders()
 {
-	openttd_rust_delete_implicit(this->record, &GetRustOrdersLeaves());
+	openttd_rust_delete_implicit(this->record);
 }
 
 /**
@@ -794,7 +305,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 {
 	assert(this->IsInDepot()); return openttd_rust_wait_unbunching(this->record) != 0;
 };
-
 
 /**
  * Can this station be used by the given engine type?

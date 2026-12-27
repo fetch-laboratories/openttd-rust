@@ -154,12 +154,12 @@ fn vehicles() -> &'static VehicleServices {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
         static TABLE: &'static VehicleServices = Box::leak(Box::new(VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             orders: orders_table,
             ..VEHICLE
         }));
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
     }
     extern "C" fn orders_table() -> *const crate::orders::Leaves {

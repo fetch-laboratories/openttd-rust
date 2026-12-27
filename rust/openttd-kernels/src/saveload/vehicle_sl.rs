@@ -1526,7 +1526,7 @@ pub(super) fn new_vehicle_at(
 }
 
 /// What `VEHSChunkHandler::Load` converts in a vehicle once its row is read.
-fn convert_loaded(services: &OpenTTDSaveLoadServices, v: VehicleRef) {
+fn convert_loaded(v: VehicleRef) {
     let cargo_count = with_staging(|staging| staging.cargo_count);
     if cargo_count != 0
         && is_company_buildable_vehicle_type(v.r#type())
@@ -1535,7 +1535,6 @@ fn convert_loaded(services: &OpenTTDSaveLoadServices, v: VehicleRef) {
         /* Don't construct the packet with station here, because that'll fail with old savegames */
         let cp = with_staging(|staging| {
             CargoPacket::create_loaded(
-                shared_services(services),
                 cargo_count,
                 u16::from(staging.cargo_periods),
                 staging.cargo_source,
@@ -1623,7 +1622,7 @@ impl RustChunkHandler for VehsChunkHandler {
                 .map_err(corrupt)?;
 
             sl_object(services, v.0.as_ptr().cast(), &slt)?;
-            convert_loaded(services, v);
+            convert_loaded(v);
         }
         Ok(())
     }

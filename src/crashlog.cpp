@@ -42,7 +42,6 @@
 extern "C" {
 void openttd_rust_crash_log_init_thread();
 void openttd_rust_crash_log_initialise(const OpenTTDCrashLogServices *services);
-void openttd_rust_crash_log_set_error_message(OpenTTDByteSpan message);
 void openttd_rust_set_current_thread_name(OpenTTDByteSpan name);
 }
 
@@ -100,14 +99,11 @@ static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
 #endif /* WITH_UNOFFICIAL_BREAKPAD */
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
-	.has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI(); },
 	.shared = &GetRustSharedServices(),
 	.survey_compiler = [](void *survey) noexcept { SurveyCompiler(SurveyValue(survey)); },
 	.survey_configuration = [](void *survey) noexcept { SurveyConfiguration(SurveyValue(survey)); },
 	.survey_libraries = [](void *survey) noexcept { SurveyLibraries(SurveyValue(survey)); },
-	.survey_openttd = [](void *survey) noexcept { SurveyOpenTTD(SurveyValue(survey)); },
 	.survey_recent_news = [](void *survey) noexcept { SurveyRecentNews(SurveyValue(survey)); },
-	.survey_session = [](void *survey) noexcept { SurveyGameSession(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 #ifdef WITH_UNOFFICIAL_BREAKPAD
 	.write_crash_dump = WriteCrashDump,
@@ -119,6 +115,5 @@ bool CheckAbi_crash_log() { return AbiServicesComplete(_rust_crash_log_services)
 
 /* static */ void CrashLog::InitialiseCrashLog() { openttd_rust_crash_log_initialise(&_rust_crash_log_services); }
 /* static */ void CrashLog::InitThread() { openttd_rust_crash_log_init_thread(); }
-/* static */ void CrashLog::SetErrorMessage(const std::string &message) { openttd_rust_crash_log_set_error_message(RustByteSpan(message)); }
 
 void SetCurrentThreadName(const std::string &name) { openttd_rust_set_current_thread_name(RustByteSpan(name)); }

@@ -343,7 +343,8 @@ impl WindowRef {
 
     /// `FindChildWindow`: find the window whose parent pointer points to this window. `wc` is the
     /// window class of the window to find; `WC_INVALID` if class does not matter.
-    pub(crate) fn find_child_window(self, wc: WindowClass) -> Option<Self> {
+    #[must_use]
+    pub fn find_child_window(self, wc: WindowClass) -> Option<Self> {
         windows_from_back().find(|v| {
             (wc == WindowClass::WC_INVALID || wc == v.window_class()) && v.parent() == Some(self)
         })

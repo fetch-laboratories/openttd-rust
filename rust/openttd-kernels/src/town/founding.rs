@@ -499,7 +499,7 @@ impl<'a> Founding<'a> {
             };
             if valid {
                 // Allocate a town struct
-                let town = TOWN_POOL.allocate(self.shared, |index| Town::new(index, tile));
+                let town = TOWN_POOL.allocate(|index| Town::new(index, tile));
                 unsafe {
                     self.do_create_town(
                         town,
@@ -767,7 +767,7 @@ pub(crate) unsafe fn cmd_found_town(
         let town = if random_location {
             unsafe { f.create_random_town(20, townnameparts, size, city, layout) }
         } else {
-            let town = TOWN_POOL.allocate(f.shared, |index| Town::new(index, tile));
+            let town = TOWN_POOL.allocate(|index| Town::new(index, tile));
             unsafe {
                 f.do_create_town(
                     town,

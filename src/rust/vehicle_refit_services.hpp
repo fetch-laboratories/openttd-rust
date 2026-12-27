@@ -17,7 +17,6 @@ const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 		.common = &GetRustVehicleCommonServices(),
 		.road = &GetRustRoadLeaves(),
 		.road_ground = &_rust_ground_services,
-		.ship = &GetRustShipServices(),
 		.train = &GetTrainServices(),
 	};
 	return services;

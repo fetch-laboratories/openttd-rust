@@ -17,15 +17,12 @@ void OPENTTD_RUST_CALL openttd_rust_ai_start_new(ScriptUnwind *unwind, uint8_t c
 void OPENTTD_RUST_CALL openttd_rust_ai_pause(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_unpause(uint8_t company);
 uint8_t OPENTTD_RUST_CALL openttd_rust_ai_is_paused(uint8_t company);
-void OPENTTD_RUST_CALL openttd_rust_ai_initialize(ScriptUnwind *unwind);
-void OPENTTD_RUST_CALL openttd_rust_ai_uninitialize(ScriptUnwind *unwind, bool keep_config);
 void OPENTTD_RUST_CALL openttd_rust_ai_rescan(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_ai_new_event(uint8_t company, ScriptEvent *event);
 void OPENTTD_RUST_CALL openttd_rust_ai_release(uint8_t company);
 void OPENTTD_RUST_CALL openttd_rust_ai_instance_release(uint8_t company);
 
 OpenTTDGameCore *OPENTTD_RUST_CALL openttd_rust_game_core();
-void OPENTTD_RUST_CALL openttd_rust_game_initialize(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_game_start_new(ScriptUnwind *unwind);
 void OPENTTD_RUST_CALL openttd_rust_game_uninitialize(ScriptUnwind *unwind, bool keep_config);
 void OPENTTD_RUST_CALL openttd_rust_game_pause();

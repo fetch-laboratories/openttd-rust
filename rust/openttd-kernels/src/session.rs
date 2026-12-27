@@ -34,9 +34,11 @@ use crate::genworld::{GWDoneProc, GenWorldMode};
 use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
+use crate::misc::steady_clock_nanoseconds;
 use crate::network_action::{Actions, Resume};
 use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
+use crate::openttd::autosave::change_autosave_frequency;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{self, Operation, file_to_saveload};
@@ -57,6 +59,7 @@ use crate::table::strings::{
 use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
+use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -83,8 +86,19 @@ pub struct WorldFrameStorage {
 }
 /// The native `NewGRFScanCallback` a scan request passes on to the scan.
 #[repr(C)]
-pub struct ScanCallback {
-    _opaque: [u8; 0],
+pub struct NewGRFScanCallback {
+    _private: [u8; 0],
+}
+
+/// What a scan request of Rust runs after the scan, on the game thread, whichever thread asked.
+type ScanCallback = dyn FnOnce(&Session<'_>) -> Outcome + Send;
+
+/// The callback of a scan request.
+pub(crate) enum ScanRequest {
+    /// A C++ callback.
+    Native(NonNull<NewGRFScanCallback>),
+    /// A callback of Rust, which runs once.
+    Rust(Box<ScanCallback>),
 }
 
 /// The parameters of `SafeLoad` that say what to load.
@@ -117,100 +131,91 @@ impl LoadInput {
     }
 }
 
-/// The session's native tables, addresses, leaves and frame services
-/// (`OpenTTDSessionServices`).
-#[repr(C)]
-pub struct Services {
-    /// The clocks' table.
-    pub clock: *const crate::timer_game_common::ClockServices,
-    /// The companies' table.
-    pub company: *const crate::company::Services,
-    /// The disasters' table of their timer.
-    pub disaster: *const crate::disaster::Services,
-    /// The engine loader's table, for `EngineOverrideManager::ResetToCurrentNewGRFConfig`.
-    pub engines: *const crate::engine_loading::Services,
-    /// The station links of `OnTick_Station`.
-    pub links: *const crate::station_service::Links,
-    /// The network game loop's table.
-    pub network: *const crate::network_frame::Services,
-    /// The link graph schedule's table.
-    pub schedule: *const crate::linkgraph_schedule::Services,
-    /// The shared table.
-    pub shared: *const crate::services::Services,
-    /// The stations' table of `OnTick_Station`.
-    pub station: *const crate::station_service::World,
-    /// The subsidies' table of their timer.
-    pub subsidy: *const crate::subsidy::Services,
-    /// The towns' table of `OnTick_Town`.
-    pub town: *const crate::town::Leaves,
-    /// The trees' table of `OnTick_Trees`.
-    pub trees: *const crate::trees::TreeServices,
-    /// The vehicle visits of `OnTick_Station`.
-    pub visits: *const crate::vehicle::visits::Services,
-    /// The world generation's table.
-    pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
-
-    /// `&_is_network_server`.
-    pub is_network_server: *mut bool,
-
-    /// `ShowNetworkAskSurvey()`.
-    pub ask_survey: extern "C" fn(),
-    /// `ChangeAutosaveFrequency(reset)`.
-    pub autosave_frequency: extern "C" fn(bool),
-    /// `FixTitleGameZoom()`.
-    pub fix_title_zoom: extern "C" fn(),
-    /// `VideoDriver::GetInstance()->HasGUI()`.
-    pub has_gui: extern "C" fn() -> bool,
-    /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
-    pub leave_survey: extern "C" fn(),
-    /// `MusicLoop()`.
-    pub music: extern "C" fn(),
-    /// `NetworkBackgroundLoop()`.
-    pub network_background: extern "C" fn(),
-    /// `NewsLoop()`.
-    pub news: extern "C" fn(),
-    /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
-    pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
-    /// `InitializeRailGUI()`.
-    pub rail_gui: extern "C" fn(),
-    /// `ReinitGuiAfterToggleElrail(disable)`.
-    pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
-    /// `_game_session_stats.start_time = std::chrono::steady_clock::now()`.
-    pub reset_session_stats: extern "C" fn(),
-    /// `InitializeRoadGUI()`.
-    pub road_gui: extern "C" fn(),
-    /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
-    pub scripts_enabled: extern "C" fn() -> bool,
-    /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
-    pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
-
-    /// The frame's exception slot, which the clocks' callbacks fill.
-    pub console_exception:
-        extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
-    /// Whether the frame holds an exception.
-    pub failed: extern "C" fn(*mut Frame) -> bool,
-    /// The frame's network continuation storage.
-    pub network_actions: extern "C" fn(*mut Frame) -> *mut crate::network_action::Storage,
-    /// `callback->OnNewGRFsScanned()` in the frame.
-    pub newgrfs_scanned: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
-    /// The road command context of `OnTick_Town`, built in the frame.
-    pub road_begin: extern "C" fn(*mut Frame) -> *const crate::road_cmd::CommandContext,
-    /// Release the frame's road command context.
-    pub road_end: extern "C" fn(*mut Frame),
-    /// The frame's exception slot, for the script cores' frames.
-    pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
-    /// Construct the state loop's nested frame in the storage.
-    pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut Frame,
-    /// Move the nested frame's exception to its parent and destroy it.
-    pub state_frame_end: extern "C" fn(*mut Frame, *mut Frame) -> bool,
-    /// Release the frame's vehicle tick costs.
-    pub vehicle_end: extern "C" fn(*mut Frame),
-    /// The tables of `CallVehicleTicks`, over costs built in the frame.
-    pub vehicle_tick_begin: extern "C" fn(*mut Frame) -> crate::vehicle::scheduler::Tables,
-    /// Construct the world generation frame in the storage.
-    pub world_frame_begin: extern "C" fn(*mut WorldFrameStorage) -> *mut crate::genworld::Frame,
-    /// Move the world generation frame's exception to the session frame and destroy it.
-    pub world_frame_end: extern "C" fn(*mut Frame, *mut crate::genworld::Frame, u8) -> bool,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The session's native tables, addresses, leaves and frame services.
+    "OpenTTDSessionServices" ["session"] => pub struct Services {
+        /// `ShowNetworkAskSurvey()`.
+        pub ask_survey: extern "C" fn(),
+        /// The clocks' table.
+        pub clock: *const crate::timer_game_common::ClockServices,
+        /// The companies' table.
+        pub company: *const crate::company::Services,
+        /// The frame's exception slot, which the clocks' callbacks fill.
+        pub console_exception: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::timer_game_common::OpenTTDConsoleException,
+        /// The disasters' table of their timer.
+        pub disaster: *const crate::disaster::Services,
+        /// The engine loader's table, for `EngineOverrideManager::ResetToCurrentNewGRFConfig`.
+        pub engines: *const crate::engine_loading::Services,
+        /// Whether the frame holds an exception.
+        pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
+        /// `FixTitleGameZoom()`.
+        pub fix_title_zoom: extern "C" fn(),
+        /// `&_is_network_server`.
+        pub is_network_server: *mut bool,
+        /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
+        pub leave_survey: extern "C" fn(),
+        /// The station links of `OnTick_Station`.
+        pub links: *const crate::station_service::Links,
+        /// `MusicLoop()`.
+        pub music: extern "C" fn(),
+        /// The network game loop's table.
+        pub network: *const crate::network_frame::Services,
+        /// The frame's network continuation storage.
+        pub network_actions: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::network_action::Storage,
+        /// `NetworkBackgroundLoop()`.
+        pub network_background: extern "C" fn(),
+        /// `callback->OnNewGRFsScanned()` in the frame.
+        pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
+        /// `NewsLoop()`.
+        pub news: extern "C" fn(),
+        /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
+        pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
+        /// `InitializeRailGUI()`.
+        pub rail_gui: extern "C" fn(),
+        /// `ReinitGuiAfterToggleElrail(disable)`.
+        pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
+        /// The road command context of `OnTick_Town`, built in the frame.
+        pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
+        /// Release the frame's road command context.
+        pub road_end: extern "C" fn(*mut OpenTTDSessionFrame),
+        /// `InitializeRoadGUI()`.
+        pub road_gui: extern "C" fn(),
+        /// The link graph schedule's table.
+        pub schedule: *const crate::linkgraph_schedule::Services,
+        /// The frame's exception slot, for the script cores' frames.
+        pub script_unwind: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::script_instance::ScriptUnwind,
+        /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
+        pub scripts_enabled: extern "C" fn() -> bool,
+        /// The shared table.
+        pub shared: *const crate::services::Services,
+        /// Construct the state loop's nested frame in the storage.
+        pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut OpenTTDSessionFrame,
+        /// Move the nested frame's exception to its parent and destroy it.
+        pub state_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut OpenTTDSessionFrame) -> bool,
+        /// The stations' table of `OnTick_Station`.
+        pub station: *const crate::station_service::World,
+        /// The subsidies' table of their timer.
+        pub subsidy: *const crate::subsidy::Services,
+        /// The towns' table of `OnTick_Town`.
+        pub town: *const crate::town::Leaves,
+        /// The trees' table of `OnTick_Trees`.
+        pub trees: *const crate::trees::TreeServices,
+        /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
+        pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
+        /// Release the frame's vehicle tick costs.
+        pub vehicle_end: extern "C" fn(*mut OpenTTDSessionFrame),
+        /// The tables of `CallVehicleTicks`, over costs built in the frame.
+        pub vehicle_tick_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> crate::vehicle::scheduler::Tables,
+        /// The vehicle visits of `OnTick_Station`.
+        pub visits: *const crate::vehicle::visits::Services,
+        /// The world generation's table.
+        pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
+        /// Construct the world generation frame in the storage.
+        pub world_frame_begin: extern "C" fn(*mut WorldFrameStorage) -> *mut crate::genworld::OpenTTDWorldFrame,
+        /// Move the world generation frame's exception to the session frame and destroy it.
+        pub world_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut crate::genworld::OpenTTDWorldFrame, u8) -> bool,
+    }
 }
 impl Services {
     /// The companies' table.
@@ -277,20 +282,22 @@ static SWITCH_MODE: GameState<SwitchMode> = GameState::new(SwitchMode::SM_NONE);
 static PAUSE_MODE: GameState<PauseModes> = GameState::new(PauseModes::from_base(0));
 /// `_request_newgrf_scan`.
 static REQUEST_NEWGRF_SCAN: GameState<bool> = GameState::new(false);
-/// `_request_newgrf_scan_callback`.
-static REQUEST_NEWGRF_SCAN_CALLBACK: GameState<*mut ScanCallback> =
-    GameState::new(std::ptr::null_mut());
+/// `_request_newgrf_scan_callback`, until the scan takes it.
+static REQUEST_NEWGRF_SCAN_CALLBACK: GameState<Option<ScanRequest>> = GameState::new(None);
 /// `asked_once` of `SwitchToMode`'s `SM_MENU`.
 static ASKED_ONCE: GameState<bool> = GameState::new(false);
 /// `last_time` of `GameLoop`: when the real-time clock last elapsed, from its first step on.
 static LAST_TIME: GameState<Option<Instant>> = GameState::new(None);
-/// The members of `GameSessionStats` that Rust stores.
+/// `GameSessionStats`, but for the savegame's size.
 struct GameSessionStats {
+    /// Time when the current game was started, by [`steady_clock_nanoseconds`].
+    start_time: i64,
     /// Unique ID of the savegame.
     savegame_id: Vec<u8>,
 }
 /// `_game_session_stats`: statistics about the current session.
 static GAME_SESSION_STATS: GameState<GameSessionStats> = GameState::new(GameSessionStats {
+    start_time: 0,
     savegame_id: Vec::new(),
 });
 
@@ -313,22 +320,6 @@ pub(crate) fn savegame_size() -> Option<usize> {
         .then(|| SAVEGAME_SIZE.load(Ordering::Relaxed))
 }
 
-/// `_game_session_stats.savegame_size`, written to `size`: 0 if not saved yet, which writes
-/// nothing.
-///
-/// # Safety
-/// `size` is writable.
-#[expect(unsafe_code, reason = "the caller's output")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_savegame_size(size: *mut usize) -> u8 {
-    let Some(value) = savegame_size() else {
-        return 0;
-    };
-    // SAFETY: This function's contract.
-    unsafe { *size = value };
-    1
-}
-
 /// `_file_to_saveload.ftype.abstract`.
 fn file_to_saveload_abstract() -> AbstractFileType {
     file_to_saveload(|file| file.ftype.r#abstract)
@@ -344,10 +335,25 @@ pub(crate) fn save_desync_game() {
     control::save_game(name.as_bytes(), Subdirectory::AUTOSAVE_DIR, false);
 }
 
+/// `_game_session_stats.start_time = std::chrono::steady_clock::now()`.
+#[expect(unsafe_code, reason = "a store of the serialized statistics")]
+pub(crate) fn start_session_clock() {
+    // SAFETY: The module's contract; one store.
+    unsafe { (&raw mut (*GAME_SESSION_STATS.get()).start_time).write(steady_clock_nanoseconds()) }
+}
+
+/// The whole seconds since `_game_session_stats.start_time`.
+#[expect(unsafe_code, reason = "a load of the serialized statistics")]
+pub(crate) fn session_seconds() -> i64 {
+    // SAFETY: The module's contract; one load.
+    let start_time = unsafe { (&raw const (*GAME_SESSION_STATS.get()).start_time).read() };
+    steady_clock_nanoseconds().wrapping_sub(start_time) / 1_000_000_000
+}
+
 /// Start the statistics of a session: `_game_session_stats.start_time =
 /// std::chrono::steady_clock::now()` and `_game_session_stats.savegame_size = std::nullopt`.
-pub(crate) fn reset_session_stats(s: &Services) {
-    (s.reset_session_stats)();
+pub(crate) fn reset_session_stats() {
+    start_session_clock();
     HAS_SAVEGAME_SIZE.store(false, Ordering::Release);
 }
 
@@ -357,25 +363,6 @@ pub(crate) fn savegame_id() -> *mut Vec<u8> {
         .get()
         .wrapping_byte_add(std::mem::offset_of!(GameSessionStats, savegame_id))
         .cast()
-}
-
-/// `_game_session_stats.savegame_id`: its bytes and their count, live until the ID is next
-/// written.
-///
-/// # Safety
-/// `length` is writable.
-#[expect(
-    unsafe_code,
-    reason = "the serialized savegame ID and the caller's length output"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const u8 {
-    // SAFETY: The module's contract serializes the static; the caller's output is writable.
-    unsafe {
-        let id = &*savegame_id();
-        *length = id.len();
-        id.as_ptr()
-    }
 }
 
 /// `_game_session_stats.savegame_id = id`.
@@ -434,7 +421,7 @@ pub(crate) fn pause_mode_storage() -> *mut PauseModes {
 /// `callback` is an optional callback to call when `NewGRF` scan is completed. Returns true
 /// when the `NewGRF` scan was actually requested, false when the scan was already running.
 #[expect(unsafe_code, reason = "the two serialized globals")]
-pub(crate) fn request_newgrf_scan(callback: *mut ScanCallback) -> bool {
+pub(crate) fn request_newgrf_scan(callback: Option<ScanRequest>) -> bool {
     // SAFETY: The module's contract; each access is one load or store.
     unsafe {
         if *REQUEST_NEWGRF_SCAN.get() {
@@ -449,8 +436,10 @@ pub(crate) fn request_newgrf_scan(callback: *mut ScanCallback) -> bool {
 /// [`request_newgrf_scan`] for `RequestNewGRFScan`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut ScanCallback) -> u8 {
-    u8::from(request_newgrf_scan(callback))
+pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut NewGRFScanCallback) -> u8 {
+    u8::from(request_newgrf_scan(
+        NonNull::new(callback).map(ScanRequest::Native),
+    ))
 }
 
 /// Arguments of `CmdPause`, in command order.
@@ -635,7 +624,7 @@ impl<'a> Session<'a> {
     }
     /// The frame's network continuations, bound to this entry.
     #[expect(unsafe_code, reason = "the frame's continuation storage")]
-    fn actions(&self) -> Actions {
+    pub(crate) fn actions(&self) -> Actions {
         // SAFETY: The frame is live for this entry, and its storage with it.
         let work = unsafe { Actions::from_storage((self.s.network_actions)(self.frame)) };
         work.bind(self.s.network(), self.s, self.frame);
@@ -666,7 +655,7 @@ impl<'a> Session<'a> {
     /// A script core's entry with the frame's exception slot, which its VM frames fill.
     pub(crate) fn script(
         &self,
-        entry: fn(*mut crate::script_instance::ScriptUnwind) -> crate::script_instance::Unwound,
+        entry: impl FnOnce(*mut crate::script_instance::ScriptUnwind) -> crate::script_instance::Unwound,
     ) -> Outcome {
         entry((self.s.script_unwind)(self.frame)).map_err(|crate::script_instance::Raised| ())
     }
@@ -774,8 +763,13 @@ impl<'a> Session<'a> {
         crate::network_lifecycle::on_game_start(s.network().lifecycle, s.network(), s);
 
         /* Execute the game-start script */
-        let exception = (s.console_exception)(self.frame);
-        crate::console_func::iconsole_cmd_exec(b"exec scripts/game_start.scr 0", 0, exception)
+        self.exec_console(b"exec scripts/game_start.scr 0")
+    }
+
+    /// `IConsoleCmdExec(command_string)`, which leaves what a command throws in the frame.
+    pub(crate) fn exec_console(&self, command_string: &[u8]) -> Outcome {
+        let exception = (self.s.console_exception)(self.frame);
+        crate::console_func::iconsole_cmd_exec(command_string, 0, exception)
             .map_err(|crate::console::Threw| ())
     }
 
@@ -789,7 +783,7 @@ impl<'a> Session<'a> {
         );
 
         /* In a dedicated server, the server does not play */
-        if !(s.has_gui)() {
+        if !crate::video_driver::has_gui() {
             self.on_start_game(true)?;
             if settings.gui.pause_on_newgame.get() {
                 crate::session::CmdPause {
@@ -1086,7 +1080,7 @@ impl<'a> Session<'a> {
 
         /* When we change mode, reset the autosave. */
         if new_mode != SwitchMode::SM_SAVE_GAME {
-            (s.autosave_frequency)(true);
+            change_autosave_frequency(true);
         }
 
         /* Transmit the survey if we were in normal-mode and not saving. It always means we leaving the current game. */
@@ -1096,7 +1090,7 @@ impl<'a> Session<'a> {
 
         /* Keep track when we last switch mode. Used for survey, to know how long someone was in a game. */
         if new_mode != SwitchMode::SM_SAVE_GAME {
-            reset_session_stats(s);
+            reset_session_stats();
         }
 
         let settings = settings_client();
@@ -1510,14 +1504,17 @@ impl<'a> Session<'a> {
         // SAFETY: The module's contract; each access is one load or store, and none spans the
         // scan.
         if unsafe { *REQUEST_NEWGRF_SCAN.get() } {
-            let callback = unsafe { *REQUEST_NEWGRF_SCAN_CALLBACK.get() };
-            let on_scanned =
-                (!callback.is_null()).then_some(|| (s.newgrfs_scanned)(self.frame, callback));
+            let callback = unsafe { (*REQUEST_NEWGRF_SCAN_CALLBACK.get()).take() };
+            let on_scanned = callback.map(|callback| {
+                move || match callback {
+                    ScanRequest::Native(callback) => {
+                        (s.newgrfs_scanned)(self.frame, callback.as_ptr())
+                    }
+                    ScanRequest::Rust(callback) => callback(self).is_ok(),
+                }
+            });
             complete(crate::newgrf_config::scan_newgrf_files(on_scanned))?;
-            unsafe {
-                *REQUEST_NEWGRF_SCAN.get() = false;
-                *REQUEST_NEWGRF_SCAN_CALLBACK.get() = std::ptr::null_mut();
-            }
+            unsafe { *REQUEST_NEWGRF_SCAN.get() = false };
             /* In case someone closed the game during our scan, don't do anything else. */
             if crate::openttd::exit_game() {
                 return Ok(());
@@ -1631,16 +1628,6 @@ pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
     completed
 }
 
-/// [`Session::load_intro_game`] for `LoadIntroGame`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_session_intro_abi(
-    s: &Services,
-    frame: *mut Frame,
-    load_newgrfs: bool,
-) -> u8 {
-    u8::from(Session::new(s, frame).load_intro_game(load_newgrfs).is_ok())
-}
 /// [`Session::switch_to_mode`] for `SwitchToMode`.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
@@ -1668,54 +1655,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDSessionFrameStorage" ["session"] => FrameStorage { storage, };
     "OpenTTDWorldFrameStorage" ["session"] => WorldFrameStorage { storage, };
-    "OpenTTDSessionServices" ["session"] => Services {
-        clock,
-        company,
-        disaster,
-        engines,
-        links,
-        network,
-        schedule,
-        shared,
-        station,
-        subsidy,
-        town,
-        trees,
-        visits,
-        world,
-
-        is_network_server,
-
-        ask_survey,
-        autosave_frequency,
-        fix_title_zoom,
-        has_gui,
-        leave_survey,
-        music,
-        network_background,
-        news,
-        pause_query,
-        rail_gui,
-        reinit_gui_after_toggle_elrail,
-        reset_session_stats,
-        road_gui,
-        scripts_enabled,
-        vehicle_calendar_tables,
-
-        console_exception,
-        failed,
-        network_actions,
-        newgrfs_scanned,
-        road_begin,
-        road_end,
-        script_unwind,
-        state_frame_begin,
-        state_frame_end,
-        vehicle_end,
-        vehicle_tick_begin,
-        world_frame_begin,
-        world_frame_end,
-    };
 }
 
 #[cfg(test)]

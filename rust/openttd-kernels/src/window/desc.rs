@@ -246,13 +246,15 @@ impl WindowDescRef {
 
     /// `GetDefaultWidth`: determine default width of window, in pixels. This is either a stored
     /// user preferred size, or the built-in default.
-    pub(crate) fn get_default_width(self) -> i16 {
+    #[must_use]
+    pub fn get_default_width(self) -> i16 {
         default_size(self.pref_width(), self.default_width_trad())
     }
 
     /// `GetDefaultHeight`: determine default height of window, in pixels. This is either a stored
     /// user preferred size, or the built-in default.
-    pub(crate) fn get_default_height(self) -> i16 {
+    #[must_use]
+    pub fn get_default_height(self) -> i16 {
         default_size(self.pref_height(), self.default_height_trad())
     }
 
@@ -380,7 +382,7 @@ pub(crate) fn set_windows_file(name: Vec<u8>) {
 }
 
 /// `WindowDesc::LoadFromConfig`: load all settings of descriptions from `_windows_file`.
-fn load_from_config() {
+pub(crate) fn load_from_config() {
     let ini = IniLoadFile::from_disk(&windows_file(), Subdirectory::NO_DIRECTORY);
     for wd in stored_descs() {
         load_window_settings(&ini, wd.key(), wd.preferences());
@@ -388,7 +390,7 @@ fn load_from_config() {
 }
 
 /// `WindowDesc::SaveToConfig`: save all settings of descriptions to `_windows_file`.
-fn save_to_config() {
+pub(crate) fn save_to_config() {
     let file = windows_file();
     let mut ini = IniLoadFile::from_disk(&file, Subdirectory::NO_DIRECTORY);
     // Sort the stuff to get a nice ini file on first write
@@ -423,32 +425,4 @@ pub extern "C" fn openttd_rust_window_descs() -> *const NativeVec<WindowDescEntr
     // SAFETY: The module's contract; the borrow ends with the store.
     unsafe { *WINDOW_DESC_ENTRIES.get() = entries };
     WINDOW_DESC_ENTRIES.get()
-}
-
-/// `WindowDesc::GetDefaultWidth`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_get_default_width(desc: WindowDescRef) -> i16 {
-    desc.get_default_width()
-}
-
-/// `WindowDesc::GetDefaultHeight`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_get_default_height(desc: WindowDescRef) -> i16 {
-    desc.get_default_height()
-}
-
-/// `WindowDesc::LoadFromConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_load_from_config() {
-    load_from_config();
-}
-
-/// `WindowDesc::SaveToConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_save_to_config() {
-    save_to_config();
 }

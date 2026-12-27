@@ -5,8 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The bodies of `object_cmd.cpp` other than the drawing, `GetTileDesc_Object` and
-//! `ClickTile_Object`; the non-drawing bodies of `newgrf_object.cpp` (the availability tests,
+//! The bodies of `object_cmd.cpp` other than the drawing; the non-drawing bodies of `newgrf_object.cpp` (the availability tests,
 //! `ObjectScopeResolver`, `ObjectResolverObject`, `GetObjectCallback` and the animation
 //! triggers); `Object`'s type counts of `object_base.h`; and `_cleared_object_areas` with
 //! `FindClearedObject`.
@@ -64,12 +63,14 @@ use crate::table::strings::{
     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB, STR_ERROR_TOO_MANY_OBJECTS,
     STR_ERROR_YOU_ALREADY_OWN_IT,
 };
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::town::Town;
 use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::water_map::WaterClass;
+use crate::window_openers::show_company;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
@@ -533,7 +534,7 @@ pub(crate) fn build_object(
     let spec = ObjectSpec::get(r#type);
 
     let ta = object_area(tile, read_field!(spec, size), view);
-    let o = ObjectRef(OBJECT_POOL.allocate(c.shared, |index| Object {
+    let o = ObjectRef(OBJECT_POOL.allocate(|index| Object {
         r#type,
         town: if town.is_null() {
             crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()
@@ -1523,48 +1524,29 @@ pub(crate) fn add_produced_cargo_object(
     crate::witness::hit(crate::witness::OBJECT_CARGO);
 }
 
-/// `AddAcceptedCargo_Object`, for the native procedure.
-///
-/// # Safety
-/// `acceptance` is the caller's live `CargoArray` and `always_accepted` its live mask.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live arrays"
-)]
-pub unsafe extern "C" fn openttd_rust_object_accepted_cargo(
-    s: *const ObjectServices,
-    tile: TileIndex,
-    acceptance: *mut u32,
-    always_accepted: *mut u64,
-) {
-    // SAFETY: The caller passes the installed table and its live outputs.
-    unsafe {
-        add_accepted_cargo_object(
-            &*s,
-            tile,
-            &mut *acceptance.cast::<CargoArray>(),
-            &mut *always_accepted.cast::<CargoTypes>(),
-        );
+/// `GetTileDesc_Object`.
+#[expect(unsafe_code, reason = "field-sized loads of the live spec")]
+pub(crate) fn get_tile_desc_object(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let o = ObjectRef::get_by_tile(world, tile);
+    let spec = ObjectSpec::get(o.r#type());
+    td.str = read_field!(spec, name);
+    td.owner[0] = world.owner(tile);
+    td.build_date = o.build_date();
+
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*spec).grf_prop.has_grf_file() } {
+        td.set_grf(read_field!(spec, grf_prop.grfid));
     }
 }
 
-/// `AddProducedCargo_Object`, for the native procedure.
-///
-/// # Safety
-/// `produced` is the caller's live `CargoArray`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the caller's live array"
-)]
-pub unsafe extern "C" fn openttd_rust_object_produced_cargo(
-    s: *const ObjectServices,
-    tile: TileIndex,
-    produced: *mut u32,
-) {
-    // SAFETY: The caller passes the installed table and its live output.
-    unsafe { add_produced_cargo_object(&*s, tile, &mut *produced.cast::<CargoArray>()) };
+/// `ClickTile_Object`.
+pub(crate) fn click_tile_object(world: &World<'_>, tile: TileIndex) -> bool {
+    if !is_object_type(world, tile, ObjectType::OBJECT_HQ) {
+        return false;
+    }
+
+    show_company(world.owner(tile));
+    true
 }
 
 /// `TileLoop_Object`.

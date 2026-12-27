@@ -1380,11 +1380,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         }
         x.count_vehicle(new_head, 1); // after copying over the profit, if required
     } else if Ctx::vref(v).is_primary_vehicle() && backup_order {
-        crate::orders::order_backup_backup(
-            crate::vehicle::VehicleRef::of(v),
-            user.to_underlying(),
-            x.c.orders,
-        );
+        crate::orders::order_backup_backup(crate::vehicle::VehicleRef::of(v), user.to_underlying());
     }
     /* We need to update the information about the train. */
     normalise_train_head(x, new_head);

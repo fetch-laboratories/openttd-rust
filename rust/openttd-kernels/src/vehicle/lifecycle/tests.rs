@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 pub(crate) mod tables {
     use super::*;
     use crate::settings_type::settings_game;
+    use crate::vehicle::viewport::testing::{Entry, observe_updates};
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -39,10 +40,16 @@ pub(crate) mod tables {
         delete_depot_highlight,
         delete_group_highlight,
         destroy,
-        mark_all_viewports_dirty,
-        remove_from_viewport_hash,
         stop_global_follow
     );
+    /// The two updates of a deletion, by the names of the native calls beside them.
+    fn see_update(entry: Entry, v: VehicleRef) {
+        match entry {
+            Entry::MarkDirty => SLOT.get()("mark_all_viewports_dirty", v),
+            Entry::RemoveFromViewportHash => SLOT.get()("remove_from_viewport_hash", v),
+            _ => {}
+        }
+    }
     extern "C" fn invalidate_autoreplace_window(_: u16, _: u16) {}
 
     /// What a test's tables build on.
@@ -74,6 +81,7 @@ pub(crate) mod tables {
     /// other are leaked, as the process-lifetime ones are.
     pub(crate) fn vehicles(parts: &Parts) -> &'static VehicleServices {
         SLOT.set(parts.slot);
+        observe_updates(see_update);
         VISITS.set(leak(visits::Services {
             loading: leak(crate::station_service::Loading {
                 cargo: leak(crate::cargo_storage::Services {
@@ -98,9 +106,7 @@ pub(crate) mod tables {
                     ..tt::FLEET_TRANSACTIONS
                 }),
             }),
-            mark_all_viewports_dirty,
             orders,
-            remove_from_viewport_hash,
             stop_global_follow,
             visits,
             ..parts.base
@@ -134,17 +140,16 @@ pub(crate) mod tables {
         static RESOLVER: Cell<*const crate::newgrf_vehicle::Services> =
             const { Cell::new(std::ptr::null()) };
     }
-    extern "C" fn plain_newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn plain_newgrf() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get()
     }
     /// The engine of [`train_leaves`]: a road engine without a `NewGRF`.
     pub(crate) const PLAIN_ENGINE: crate::engine_type::EngineID =
         crate::engine_type::EngineID::from_base(0);
-    /// A train table whose ground vehicle table marks the vehicles of [`on_plain_road`] dirty,
-    /// calling `viewport` for each part.
-    pub(crate) fn train_leaves(
-        viewport: extern "C" fn(VehicleRef, bool, bool),
-    ) -> &'static crate::train::Leaves {
+    /// A train table whose ground vehicle table marks the vehicles of [`on_plain_road`] dirty, on a
+    /// dedicated server.
+    pub(crate) fn train_leaves() -> &'static crate::train::Leaves {
+        crate::vehicle::viewport::testing::bind_dedicated();
         settings_game().vehicle.roadveh_slope_steepness.set(0);
         let shared: &'static Shared = leak(Shared {
             map: crate::map_func::fixture::statics(),
@@ -171,10 +176,9 @@ pub(crate) mod tables {
                 capabilities,
                 vehicle: leak(VehicleServices {
                     engine_pool: pool,
-                    newgrf: plain_newgrf,
+                    newgrf: plain_newgrf(),
                     ..tt::VEHICLE
                 }),
-                viewport,
                 ..tt::GROUND_VEHICLE
             }),
             ..tt::TRAIN_LEAVES
@@ -476,7 +480,7 @@ fn build_drive_through(shared: &Shared) {
         crate::station_type::StationType::Bus.to_underlying() << 3,
     );
     assert!(crate::roadstop_base::ROADSTOP_POOL.can_allocate(1));
-    STOP.set(crate::roadstop_base::RoadStop::create(shared, TILE));
+    STOP.set(crate::roadstop_base::RoadStop::create(TILE));
 }
 /// Give `front` what its deletion takes back: cargo, a payment, its place in the stop and the
 /// station's queue, the disaster that targets it, and its unit number and counts.
@@ -488,11 +492,9 @@ fn load_at_stop(
     front: VehicleRef,
     station: *mut crate::base_station_base::BaseStation,
     c: CompanyRef,
-    shared: &Shared,
 ) {
     assert!(crate::cargopacket::CARGOPACKET_POOL.can_allocate(1));
     let packet = crate::cargopacket::CargoPacket::create(
-        shared,
         STATION,
         3,
         crate::source_type::Source {
@@ -518,7 +520,7 @@ fn load_at_stop(
         front.fill_percent_te_id_address().write(show_loading());
     }
     assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
-    front.set_cargo_payment(CargoPayment::create(shared, front));
+    front.set_cargo_payment(CargoPayment::create(front));
     let road = VehicleType::VEH_ROAD;
     c.freeunits(road).use_id(UNIT);
     c.group_all(road).set_num_vehicle(1);
@@ -672,7 +674,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     front.set_unitnumber(UNIT);
     front.set_last_station_visited(STATION);
     crate::vehicle::occupancy::update_position(front, shared.map());
-    load_at_stop(front, station, c, shared);
+    load_at_stop(front, station, c);
 
     let recording = Recording::start();
     let watched = leak(Watched {
@@ -741,7 +743,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
         }
         parts[0].set_subtype(crate::ground_vehicle::set_front_engine(0));
         assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
-        parts[0].set_cargo_payment(CargoPayment::create(shared, parts[0]));
+        parts[0].set_cargo_payment(CargoPayment::create(parts[0]));
         GAME.set(draw, 0);
         let recording = Recording::start();
         assert_eq!(crash(parts[0], vs), victims);
@@ -792,6 +794,7 @@ fn depot_tables() -> &'static VehicleServices {
     let shared = bind_company(
         identity,
         &Shared {
+            company_identity: crate::test_kit::no_companies,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
             station_pool: tt::NO_STATIONS,

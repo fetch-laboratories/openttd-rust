@@ -91,13 +91,10 @@ private:
 };
 
 void ResetVehicleHash();
-void ResetVehicleViewportHash();
 
 uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_cargo_type);
 
-void ViewportAddVehicles(DrawPixelInfo *dpi);
 
-void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical);
 
 
 void VehicleEnterDepot(Vehicle *v);
@@ -126,8 +123,14 @@ inline bool IsCompanyBuildableVehicleType(const BaseVehicle *v)
 
 LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_type, const Vehicle *v);
 
-SpriteID GetEnginePalette(EngineID engine_type, CompanyID company);
-SpriteID GetVehiclePalette(const Vehicle *v);
+/**
+ * Get the colour map for an engine. This used for unbuilt engines in the user interface.
+ * @param engine_type ID of engine
+ * @param company ID of company
+ * @return A ready-to-use palette modifier
+ */
+inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { return openttd_rust_get_engine_palette(engine_type.base(), company.base()); }
+PaletteID GetVehiclePalette(const Vehicle *v);
 
 extern const StringID _veh_build_msg_table[];
 extern const StringID _veh_sell_msg_table[];

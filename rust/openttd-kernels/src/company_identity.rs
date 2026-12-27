@@ -983,27 +983,6 @@ pub(crate) fn get_engine_livery(
     c.livery(scheme)
 }
 
-/// `GetEngineLivery`, with a null `v` for none.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_livery(
-    s: &Services,
-    engine_type: u16,
-    company: u8,
-    parent_engine_type: u16,
-    v: *mut VehicleRecord,
-    livery_setting: u8,
-) -> *const Livery {
-    get_engine_livery(
-        s,
-        EngineID::from_base(engine_type),
-        CompanyID::from_base(company),
-        EngineID::from_base(parent_engine_type),
-        std::ptr::NonNull::new(v).map(VehicleRef),
-        livery_setting,
-    )
-}
-
 /// `GetEngineLiveryScheme`, with a null `v` for none.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // Export attribute only.

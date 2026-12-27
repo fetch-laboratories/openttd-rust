@@ -43,7 +43,6 @@
 #include "newgrf_roadtype.h"
 #include "waypoint_base.h"
 #include "waypoint_func.h"
-#include "pbs.h"
 #include "debug.h"
 #include "core/random_func.hpp"
 #include "core/container_func.hpp"
@@ -719,132 +718,6 @@ void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, Ro
 }
 
 
-static void FillTileDescRoadStop(TileIndex tile, TileDesc &td)
-{
-	RoadType road_rt = GetRoadTypeRoad(tile);
-	RoadType tram_rt = GetRoadTypeTram(tile);
-	Owner road_owner = INVALID_OWNER;
-	Owner tram_owner = INVALID_OWNER;
-	if (road_rt != INVALID_ROADTYPE) {
-		const RoadTypeInfo *rti = GetRoadTypeInfo(road_rt);
-		td.roadtype = rti->strings.name;
-		td.road_speed = rti->max_speed / 2;
-		road_owner = GetRoadOwner(tile, RTT_ROAD);
-	}
-
-	if (tram_rt != INVALID_ROADTYPE) {
-		const RoadTypeInfo *rti = GetRoadTypeInfo(tram_rt);
-		td.tramtype = rti->strings.name;
-		td.tram_speed = rti->max_speed / 2;
-		tram_owner = GetRoadOwner(tile, RTT_TRAM);
-	}
-
-	if (IsDriveThroughStopTile(tile)) {
-		/* Is there a mix of owners? */
-		if ((tram_owner != INVALID_OWNER && tram_owner != td.owner[0]) ||
-				(road_owner != INVALID_OWNER && road_owner != td.owner[0])) {
-			uint i = 1;
-			if (road_owner != INVALID_OWNER) {
-				td.owner_type[i] = STR_LAND_AREA_INFORMATION_ROAD_OWNER;
-				td.owner[i] = road_owner;
-				i++;
-			}
-			if (tram_owner != INVALID_OWNER) {
-				td.owner_type[i] = STR_LAND_AREA_INFORMATION_TRAM_OWNER;
-				td.owner[i] = tram_owner;
-			}
-		}
-	}
-}
-
-void FillTileDescRailStation(TileIndex tile, TileDesc &td)
-{
-	const StationSpec *spec = GetStationSpec(tile);
-
-	if (spec != nullptr) {
-		td.station_class = StationClass::Get(spec->class_index)->name;
-		td.station_name  = spec->name;
-
-		if (spec->grf_prop.grffile != nullptr) {
-			const GRFConfig *gc = GetGRFConfig(spec->grf_prop.grfid);
-			td.grf = GetName(*gc);
-		}
-	}
-
-	const RailTypeInfo *rti = GetRailTypeInfo(GetRailType(tile));
-	td.rail_speed = rti->max_speed;
-	td.railtype = rti->strings.name;
-}
-
-void FillTileDescAirport(TileIndex tile, TileDesc &td)
-{
-	const AirportSpec *as = GetStationAirportSpec(Station::GetByTile(tile));
-	td.airport_class = AirportClass::Get(as->class_index)->name;
-	td.airport_name = as->name;
-
-	const AirportTileSpec *ats = GetAirportTileSpecByTile(tile);
-	td.airport_tile_name = ats->name;
-
-	if (as->grf_prop.HasGrfFile()) {
-		const GRFConfig *gc = GetGRFConfig(as->grf_prop.grfid);
-		td.grf = GetName(*gc);
-	} else if (ats->grf_prop.HasGrfFile()) {
-		const GRFConfig *gc = GetGRFConfig(ats->grf_prop.grfid);
-		td.grf = GetName(*gc);
-	}
-}
-
-static void GetTileDesc_Station(TileIndex tile, TileDesc &td)
-{
-	td.owner[0] = GetTileOwner(tile);
-	td.build_date = BaseStation::GetByTile(tile)->Record().build_date;
-
-	if (IsAnyRoadStop(tile)) FillTileDescRoadStop(tile, td);
-	if (HasStationRail(tile)) FillTileDescRailStation(tile, td);
-	if (IsAirport(tile)) FillTileDescAirport(tile, td);
-
-	StringID str;
-	switch (GetStationType(tile)) {
-		default: NOT_REACHED();
-		case StationType::Rail:     str = STR_LAI_STATION_DESCRIPTION_RAILROAD_STATION; break;
-		case StationType::Airport:
-			str = (IsHangar(tile) ? STR_LAI_STATION_DESCRIPTION_AIRCRAFT_HANGAR : STR_LAI_STATION_DESCRIPTION_AIRPORT);
-			break;
-		case StationType::Truck:    str = STR_LAI_STATION_DESCRIPTION_TRUCK_LOADING_AREA; break;
-		case StationType::Bus:      str = STR_LAI_STATION_DESCRIPTION_BUS_STATION; break;
-		case StationType::Oilrig: {
-			const Industry *i = Station::GetByTile(tile)->Record().industry;
-			const IndustrySpec *is = GetIndustrySpec(i->type);
-			td.owner[0] = i->owner;
-			str = is->name;
-			if (is->grf_prop.HasGrfFile()) td.grf = GetName(*GetGRFConfig(is->grf_prop.grfid));
-			break;
-		}
-		case StationType::Dock:     str = STR_LAI_STATION_DESCRIPTION_SHIP_DOCK; break;
-		case StationType::Buoy:     str = STR_LAI_STATION_DESCRIPTION_BUOY; break;
-		case StationType::RailWaypoint: str = STR_LAI_STATION_DESCRIPTION_WAYPOINT; break;
-		case StationType::RoadWaypoint: str = STR_LAI_STATION_DESCRIPTION_WAYPOINT; break;
-	}
-	td.str = str;
-}
-
-
-static bool ClickTile_Station(TileIndex tile)
-{
-	const BaseStation *bst = BaseStation::GetByTile(tile);
-
-	if (bst->Record().facilities.Test(StationFacility::Waypoint)) {
-		ShowWaypointWindow(Waypoint::From(bst));
-	} else if (IsHangar(tile)) {
-		const Station *st = Station::From(bst);
-		ShowDepotWindow(GetStationHangarTile(st, GetStationHangarNum(st, tile)), VEH_AIRCRAFT);
-	} else {
-		ShowStationViewWindow(bst->index);
-	}
-	return true;
-}
-
-
 /**
 * Callback function that is called after a name is moved
 * @param result of the operation
@@ -901,13 +774,7 @@ void BuildOilRig(TileIndex tile)
 
 #include "rust/station_command_services.hpp"
 
-extern const TileTypeProcs _tile_type_station_procs = {
-	DrawTile_Station,           // draw_tile_proc
-	nullptr,                       // add_accepted_cargo_proc
-	GetTileDesc_Station,        // get_tile_desc_proc
-	ClickTile_Station,          // click_tile_proc
-	nullptr,                       // add_produced_cargo_proc
-};
+extern const TileTypeProcs _tile_type_station_procs = { DrawTile_Station };
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDStationServices.hpp"

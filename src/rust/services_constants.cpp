@@ -50,6 +50,8 @@
 #include "../table/sprites.h"
 #include "../viewport_func.h"
 #include "../window_gui.h"
+/* The prices of clearing land in economy_type.rs. */
+static_assert(PR_CLEAR_GRASS == 22 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_ROCKS == 24 && PR_CLEAR_FIELDS == 25);
 /* The values and layouts of widget_type.rs, window_gui.rs, window_type.rs and gfx_type.rs for widgets and windows. */
 static_assert(WWT_EMPTY == 0 && WWT_PANEL == 1 && WWT_INSET == 2 && WWT_IMGBTN == 3 && WWT_IMGBTN_2 == 4 && WWT_ARROWBTN == 5 && WWT_TEXTBTN == 6 && WWT_TEXTBTN_2 == 7 && WWT_BOOLBTN == 8 && WWT_IMGTEXTBTN == 9 && WWT_LABEL == 10 && WWT_TEXT == 11);
 static_assert(WWT_MATRIX == 12 && WWT_FRAME == 13 && WWT_CAPTION == 14 && WWT_DEBUGBOX == 15 && WWT_SHADEBOX == 16 && WWT_DEFSIZEBOX == 17 && WWT_STICKYBOX == 18 && WWT_RESIZEBOX == 19 && WWT_CLOSEBOX == 20 && WWT_DROPDOWN == 21 && WWT_EDITBOX == 22);
@@ -70,7 +72,7 @@ static_assert(to_underlying(NWidgetClass::Base) == 0 && to_underlying(NWidgetCla
 static_assert(ST_SMALLEST == 0 && ST_RESIZE == 1 && to_underlying(AspectFlag::ResizeX) == 0 && to_underlying(AspectFlag::ResizeY) == 1);
 static_assert(NWidContainerFlag::EqualSize == 0 && NWidContainerFlag::BigFirst == 1 && RWV_SHOW_BEVEL == 0);
 static_assert(SZSP_VERTICAL == INT32_MAX / 2 && SZSP_HORIZONTAL == SZSP_VERTICAL + 1 && SZSP_BEGIN == SZSP_VERTICAL && INVALID_WIDGET == -1);
-static_assert(Scrollbar::SS_SMALL == 1 && Scrollbar::SS_BIG == 2 && Scrollbar::npos == INT32_MAX);
+static_assert(Scrollbar::npos == INT32_MAX);
 static_assert(WKC_SHIFT == 0x8000 && WKC_CTRL == 0x4000 && WKC_ALT == 0x2000 && WKC_META == 0x1000 && WKC_GLOBAL_HOTKEY == 0x0800 && WKC_ESC == 1 && WKC_BACKSPACE == 2 && WKC_INSERT == 3 && WKC_DELETE == 4 && WKC_PAGEUP == 5 && WKC_PAGEDOWN == 6 && WKC_END == 7 && WKC_HOME == 8);
 static_assert(WKC_LEFT == 9 && WKC_UP == 10 && WKC_DOWN == 12 && WKC_RETURN == 13 && WKC_SPACE == 32 && WKC_F1 == 33 && WKC_F2 == 34 && WKC_F3 == 35 && WKC_F4 == 36 && WKC_F5 == 37 && WKC_F6 == 38 && WKC_F7 == 39 && WKC_F8 == 40);
 static_assert(WKC_F9 == 41 && WKC_F10 == 42 && WKC_F11 == 43 && WKC_F12 == 44 && WKC_BACKQUOTE == 45 && WKC_PAUSE == 46 && WKC_NUM_DIV == 138 && WKC_NUM_MUL == 139 && WKC_NUM_MINUS == 140 && WKC_NUM_PLUS == 141 && WKC_NUM_ENTER == 142 && WKC_NUM_DECIMAL == 143 && WKC_SLASH == 144);

@@ -20,6 +20,7 @@
 //! access, and Rust holds no reference to a record across a callback.
 #![allow(unsafe_code)]
 
+use crate::aircraft::AircraftState;
 use crate::base_consist::{VehicleFlag, VehicleFlags};
 use crate::base_station_base::{self, Station};
 use crate::bitmath_func::has_bit;
@@ -27,20 +28,29 @@ use crate::cargo_storage::VehicleCargoList;
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::Direction;
+use crate::disaster::DisasterState;
 use crate::economy_type::ExpensesType;
+use crate::effect::EffectState;
 use crate::engine_type::EngineID;
 use crate::geometry_type::Rect;
-use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
+use crate::gfx_func::screen::gui_zoom;
+use crate::gfx_func::sprites::draw_sprite;
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID, SpriteType};
+use crate::ground_vehicle::GroundState;
 use crate::group_type::GroupID;
 use crate::industrytype::NativeVec;
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
+use crate::ship_control::ShipState;
+use crate::sprite::SpriteBounds;
+use crate::spritecache::get_sprite;
 use crate::station_type::StationID;
 use crate::texteff::TextEffectID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::timer_game_economy::EconomyDate;
+use crate::train_state::TrainState;
 use crate::vehicle_type::{EngineImageType, VehicleID, VehicleRandomTriggers, VehicleType};
 
 /// Logical length of the tile in any `DiagDirection` used in vehicle movement.
@@ -62,7 +72,6 @@ impl VehState {
     /// Vehicle is not clickable by the user (shadow vehicles).
     pub const Unclickable: Self = Self(2);
     /// Use default vehicle palette. See `DoDrawVehicle`.
-    #[allow(dead_code)] // Only native drawing reads it.
     pub const DefaultPalette: Self = Self(3);
     /// Train is slowing down.
     pub const TrainSlowing: Self = Self(4);
@@ -163,7 +172,7 @@ pub(crate) fn find_closest_depot(
         VehicleType::VEH_TRAIN => crate::train::find_closest_depot(v, c.train(), c.shared()),
         VehicleType::VEH_ROAD => crate::road::find_closest_depot(v, c.road()),
         VehicleType::VEH_SHIP => {
-            crate::ship_control::find_closest_depot_of(v, c.ship(), c.shared())
+            crate::ship_control::find_closest_depot_of(v, c.vehicle(), c.shared())
         }
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::FindClosestDepot`.
@@ -202,9 +211,8 @@ pub(crate) fn get_order_station_location(
             crate::train::Handle::from_vehicle(v),
             station,
         ),
-        VehicleType::VEH_ROAD => crate::road::get_order_station_location(v, station, c.vehicle()),
+        VehicleType::VEH_ROAD => crate::road::get_order_station_location(v, station),
         VehicleType::VEH_SHIP => crate::ship_control::get_order_station_location(
-            c.vehicle(),
             crate::ship_control::Ship::of(v),
             station,
         ),
@@ -232,7 +240,7 @@ pub(crate) fn mark_dirty(
             crate::train::mark_dirty(c.train(), c.shared(), crate::train::Handle::from_vehicle(v));
         }
         VehicleType::VEH_ROAD => crate::road::mark_dirty(v, c.train().physics),
-        VehicleType::VEH_SHIP => crate::ship_control::mark_dirty(v, c.ship(), c.shared()),
+        VehicleType::VEH_SHIP => crate::ship_control::mark_dirty(v, c.vehicle(), c.shared()),
         VehicleType::VEH_AIRCRAFT => {
             crate::aircraft::mark_dirty(c.aircraft(), crate::aircraft::Vehicle::of(v));
         }
@@ -424,8 +432,7 @@ impl VehicleSpriteSeq {
     pub(crate) const fn clear(&mut self) {
         self.count = 0;
     }
-    /// Store the whole sequence to a C++ caller's, which may be uninitialised: `UpdateViewport`
-    /// and `ViewportAddVehicles` copy theirs into the vehicle's record, which Rust reads.
+    /// Store the whole sequence to a C++ caller's, which may be uninitialised.
     ///
     /// # Safety
     /// `result` is writable.
@@ -444,6 +451,91 @@ impl VehicleSpriteSeq {
         self.count = 1;
         self.seq[0].sprite = sprite;
         self.seq[0].pal = 0;
+    }
+    /// `VehicleSpriteSeq::GetBounds`: determine shared bounds of all sprites.
+    #[expect(unsafe_code, reason = "reads the header of a loaded sprite")]
+    pub(crate) fn get_bounds(&self) -> Rect {
+        let mut bounds = Rect::default();
+        for (i, image) in self.seq[..self.count as usize].iter().enumerate() {
+            // SAFETY: The sprite cache returned the sprite just now, and the borrow makes no call
+            // to it.
+            let spr = unsafe { &*get_sprite(image.sprite, SpriteType::Normal) };
+            let (left, top) = (i32::from(spr.x_offs), i32::from(spr.y_offs));
+            let right = i32::from(spr.width) + left - 1;
+            let bottom = i32::from(spr.height) + top - 1;
+            bounds = if i == 0 {
+                Rect {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                }
+            } else {
+                Rect {
+                    left: bounds.left.min(left),
+                    top: bounds.top.min(top),
+                    right: bounds.right.max(right),
+                    bottom: bounds.bottom.max(bottom),
+                }
+            };
+        }
+        bounds
+    }
+    /// `VehicleSpriteSeq::Draw`: draw the sprite sequence at `x` and `y`. `default_pal` is the
+    /// vehicle palette, and `force_pal` whether to ignore individual palettes, and draw everything
+    /// with `default_pal`.
+    pub(crate) fn draw(&self, x: i32, y: i32, default_pal: PaletteID, force_pal: bool) {
+        for image in &self.seq[..self.count as usize] {
+            let pal = if force_pal || image.pal == 0 {
+                default_pal
+            } else {
+                image.pal
+            };
+            draw_sprite(image.sprite, pal, x, y, None, gui_zoom());
+        }
+    }
+}
+
+/// `VehicleSpriteSeq::GetBounds`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_sprite_seq_get_bounds(
+    seq: &VehicleSpriteSeq,
+    bounds: &mut Rect,
+) {
+    *bounds = seq.get_bounds();
+}
+
+/// `VehicleSpriteSeq::Draw`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_sprite_seq_draw(
+    seq: &VehicleSpriteSeq,
+    x: i32,
+    y: i32,
+    default_pal: PaletteID,
+    force_pal: bool,
+) {
+    seq.draw(x, y, default_pal, force_pal);
+}
+
+/// Virtual `Vehicle::UpdateDeltaXY`: updates the x and y offsets and the size of the sprite used
+/// for this vehicle; dispatched on the vehicle's type to each override, with the base class's
+/// empty body for the other types. `vs` gives a train its engine.
+pub(crate) fn update_delta_xy(vs: &crate::vehicle::VehicleServices, v: crate::vehicle::VehicleRef) {
+    #[cfg(test)]
+    crate::vehicle::viewport::testing::observe(
+        crate::vehicle::viewport::testing::Entry::UpdateDeltaXY,
+        v,
+    );
+    match v.r#type() {
+        VehicleType::VEH_TRAIN => crate::train::update_delta_xy(vs, v),
+        VehicleType::VEH_ROAD => crate::road::update_delta_xy(v),
+        VehicleType::VEH_SHIP => crate::ship_control::update_delta_xy(v),
+        VehicleType::VEH_AIRCRAFT => crate::aircraft::update_delta_xy(v),
+        VehicleType::VEH_EFFECT => crate::effect::update_delta_xy(v),
+        VehicleType::VEH_DISASTER => crate::disaster::update_delta_xy(v),
+        _ => {}
     }
 }
 /// `Vehicle::GetImage`: gets the sprite to show for the given direction. `direction` is the
@@ -478,7 +570,7 @@ pub(crate) fn update_image(s: &crate::newgrf_vehicle::Services, v: crate::vehicl
     v.store_sprite_seq(seq);
 }
 
-/// `Vehicle::GetImage`, for the C++ drawing.
+/// `Vehicle::GetImage`, for the C++ windows.
 ///
 /// # Safety
 /// `result` is writable, and may be uninitialised.
@@ -668,6 +760,11 @@ crate::abi::shared_records! {
         pub hash_tile_prev: *mut *mut VehicleRecord,
         /// NOSAVE: Cache of the current hash chain.
         pub hash_tile_current: *mut *mut VehicleRecord,
+        /// NOSAVE: Next vehicle in the visual location hash.
+        pub hash_viewport_next: *mut VehicleRecord,
+        /// NOSAVE: Previous vehicle in the visual location hash: the bucket or the
+        /// `hash_viewport_next` that names this vehicle.
+        pub hash_viewport_prev: *mut *mut VehicleRecord,
         /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
         pub profit_this_year: i64,
         /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
@@ -800,8 +897,19 @@ crate::abi::shared_records! {
         /// `VehicleCache::cached_vis_effect`: visual effect to show (see `VisualEffect`).
         pub cached_vis_effect: u8,
         /// NOSAVE `Vehicle::coord`: graphical bounding box of the vehicle, i.e. what to redraw on
-        /// moves. The shell's constructor stores `INVALID_COORD` to `left`.
+        /// moves. A new vehicle has `INVALID_COORD` in `left`: it is nowhere.
         pub coord: Rect => "Rect",
+        /// NOSAVE `Vehicle::sprite_cache.old_coord`: co-ordinates from the last valid bounding
+        /// box, with `INVALID_COORD` in `left` before the first.
+        pub old_coord: Rect => "Rect",
+        /// NOSAVE `Vehicle::bounds`: bounding box of vehicle.
+        pub bounds: SpriteBounds => "SpriteBounds",
+        /// NOSAVE `Vehicle::sprite_cache.revalidate_before_draw`: we need to do a `GetImage()` and
+        /// check bounds before drawing this sprite.
+        pub revalidate_before_draw: bool,
+        /// NOSAVE `Vehicle::sprite_cache.is_viewport_candidate`: this vehicle can potentially be
+        /// drawn on a viewport.
+        pub is_viewport_candidate: bool,
         /// `Vehicle::name`: name of vehicle.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
         /// NOSAVE `Vehicle::sprite_cache.sprite_seq`: vehicle appearance.
@@ -811,6 +919,14 @@ crate::abi::shared_records! {
 
 /// `INVALID_COORD`: sentinel for an invalid coordinate.
 pub(crate) const INVALID_COORD: i32 = 0x7fff_ffff;
+
+/// The bounding box of a vehicle that was never placed.
+const NOWHERE: Rect = Rect {
+    left: INVALID_COORD,
+    top: 0,
+    right: 0,
+    bottom: 0,
+};
 
 /// A new state for a record to own, or null when its vehicle type has none.
 fn state<T>(present: bool, new: impl FnOnce() -> T) -> *mut T {
@@ -839,32 +955,14 @@ impl VehicleRecord {
         let record = Box::into_raw(Box::new(Self {
             shell,
             next: std::ptr::null_mut(),
-            ground: state(
-                is_ground_vehicle(kind),
-                crate::ground_vehicle::GroundState::new,
-            ),
-            train: state(
-                kind == VehicleType::VEH_TRAIN,
-                crate::train_state::TrainState::default,
-            ),
+            ground: state(is_ground_vehicle(kind), GroundState::new),
+            train: state(kind == VehicleType::VEH_TRAIN, TrainState::default),
             // `OpenTTDRoadState` is the first field of the `#[repr(C)]` road state.
             road: state(kind == VehicleType::VEH_ROAD, crate::road::State::default).cast(),
-            aircraft: state(
-                kind == VehicleType::VEH_AIRCRAFT,
-                crate::aircraft::AircraftState::new,
-            ),
-            ship: state(
-                kind == VehicleType::VEH_SHIP,
-                crate::ship_control::ShipState::new,
-            ),
-            disaster: state(
-                kind == VehicleType::VEH_DISASTER,
-                crate::disaster::State::new,
-            ),
-            effect: state(
-                kind == VehicleType::VEH_EFFECT,
-                crate::effect::State::default,
-            ),
+            aircraft: state(kind == VehicleType::VEH_AIRCRAFT, AircraftState::new),
+            ship: state(kind == VehicleType::VEH_SHIP, ShipState::new),
+            disaster: state(kind == VehicleType::VEH_DISASTER, DisasterState::new),
+            effect: state(kind == VehicleType::VEH_EFFECT, EffectState::default),
             consist: state(true, crate::orders::Consist::new),
             orders: state(true, crate::orders::VehicleOrders::new),
             previous: std::ptr::null_mut(),
@@ -872,6 +970,8 @@ impl VehicleRecord {
             hash_tile_next: std::ptr::null_mut(),
             hash_tile_prev: std::ptr::null_mut(),
             hash_tile_current: std::ptr::null_mut(),
+            hash_viewport_next: std::ptr::null_mut(),
+            hash_viewport_prev: std::ptr::null_mut(),
             profit_this_year: 0,
             profit_last_year: 0,
             value: 0,
@@ -931,7 +1031,11 @@ impl VehicleRecord {
             cargo_subtype: 0,
             trip_occupancy: 0,
             cached_vis_effect: 0,
-            coord: Rect::default(),
+            coord: NOWHERE,
+            old_coord: NOWHERE,
+            bounds: SpriteBounds::default(),
+            revalidate_before_draw: false,
+            is_viewport_candidate: false,
             name: NativeVec::from_vec(Vec::new()),
             sprite_seq: new_sprite_seq(kind),
         }));
@@ -1108,6 +1212,12 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn hash_tile_next_address(self) -> *mut *mut VehicleRecord {
         // SAFETY: The module's live record; the address forms no reference.
         unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).hash_tile_next) }
+    }
+    /// `&hash_viewport_next`, the address the successor's `hash_viewport_prev` stores.
+    #[inline]
+    pub(crate) fn hash_viewport_next_address(self) -> *mut *mut VehicleRecord {
+        // SAFETY: The module's live record; the address forms no reference.
+        unsafe { std::ptr::addr_of_mut!((*self.0.as_ptr()).hash_viewport_next) }
     }
     /// `Vehicle::Move(n)` from a nullable record: get the vehicle at offset `n`
     /// of this vehicle chain, or null if the offset is out of bounds.
@@ -1581,7 +1691,7 @@ impl crate::vehicle::VehicleRef {
         /// The effect owner link; the record is a live effect vehicle.
         get effect: *mut crate::effect::State;
         both acceleration, set_acceleration: u8;
-        set sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
+        both sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
         get index: VehicleID;
         both tile, set_tile: TileIndex;
         both dest_tile, set_dest_tile: TileIndex;
@@ -1589,6 +1699,18 @@ impl crate::vehicle::VehicleRef {
         both motion_counter, set_motion_counter: u32;
         /// `Vehicle::coord`: graphical bounding box of the vehicle.
         both coord, set_coord: Rect;
+        /// `Vehicle::sprite_cache.old_coord`: co-ordinates from the last valid bounding box.
+        both old_coord, set_old_coord: Rect;
+        /// `Vehicle::bounds`: bounding box of vehicle.
+        both bounds, set_bounds: SpriteBounds;
+        /// `Vehicle::sprite_cache.revalidate_before_draw`.
+        both revalidate_before_draw, set_revalidate_before_draw: bool;
+        /// `Vehicle::sprite_cache.is_viewport_candidate`.
+        both is_viewport_candidate, set_is_viewport_candidate: bool;
+        /// `hash_viewport_next`: next vehicle in the visual location hash.
+        both hash_viewport_next, set_hash_viewport_next: *mut VehicleRecord;
+        /// `hash_viewport_prev`: previous vehicle in the visual location hash.
+        both hash_viewport_prev, set_hash_viewport_prev: *mut *mut VehicleRecord;
         both x_pos, set_x_pos: i32;
         both y_pos, set_y_pos: i32;
         both z_pos, set_z_pos: i32;
@@ -1640,7 +1762,7 @@ impl crate::vehicle::VehicleRef {
         /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
         both date_of_last_service_newgrf, set_date_of_last_service_newgrf: CalendarDate;
         /// `Vehicle::colourmap`: cached colour mapping.
-        set colourmap, set_colourmap: crate::gfx_type::PaletteID;
+        both colourmap, set_colourmap: crate::gfx_type::PaletteID;
         /// `Vehicle::reliability`: reliability.
         both reliability, set_reliability: u16;
         /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
@@ -1819,8 +1941,8 @@ mod record_tests {
         assert_ne!(fresh, reused);
     }
 
-    /// The C++ caller's sequence is uninitialised, and the caller copies all of it into the
-    /// vehicle's record, so the store leaves none of its bytes as they were.
+    /// The C++ caller's sequence is uninitialised, and its `operator==` and copies read it, so the
+    /// store leaves none of its bytes as they were.
     #[test]
     #[expect(unsafe_code, reason = "stores to and reads the test's own sequence")]
     fn a_stored_sequence_initialises_the_entries_not_in_use() {

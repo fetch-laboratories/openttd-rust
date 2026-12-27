@@ -25,6 +25,7 @@ use crate::direction_func::{
 };
 use crate::direction_type::{DiagDirection, DirDiff, Direction};
 use crate::economy_type::ExpensesType;
+use crate::engine_gui::{EnginePicture, EngineSpriteSize};
 use crate::engine_type::EngineID;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
@@ -41,13 +42,14 @@ use crate::order_type::{
     OrderNonStopFlag, OrderNonStopFlags, OrderType,
 };
 use crate::random_func;
-use crate::raw_field::{read_field, write_field};
+use crate::raw_field::{read_field, record_accessors};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
 use crate::ship_yapf::ShipPathCache;
 use crate::slope_func::get_inclined_slope_direction;
+use crate::sprite::SpriteBounds;
 use crate::station_type::{StationFacility, StationHadVehicleOfType, StationID};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -63,6 +65,7 @@ use crate::track_func::{
 };
 use crate::track_type::{Track, TrackBits, Trackdir};
 use crate::transport_type::TransportType;
+use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
 use crate::vehicle::{VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_base::{ClosestDepot, VehState, VehStates};
@@ -141,32 +144,16 @@ impl Ship {
         native_assert!(v.r#type() == VehicleType::VEH_SHIP);
         Self::of(v)
     }
-    /// `Ship::state`.
-    #[allow(unsafe_code)]
-    pub(crate) fn state(self) -> TrackBits {
-        read_field!(self.s.as_ptr(), fields.state)
-    }
-    /// Store `Ship::state`.
-    #[allow(unsafe_code)]
-    pub(crate) fn set_state(self, state: TrackBits) {
-        write_field!(self.s.as_ptr(), fields.state, state);
-    }
-    /// `Ship::rotation`.
-    #[allow(unsafe_code)]
-    pub(crate) fn rotation(self) -> Direction {
-        read_field!(self.s.as_ptr(), fields.rotation)
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation(self, rotation: Direction) {
-        write_field!(self.s.as_ptr(), fields.rotation, rotation);
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation_x_pos(self, rotation_x_pos: i16) {
-        write_field!(self.s.as_ptr(), fields.rotation_x_pos, rotation_x_pos);
-    }
-    #[allow(unsafe_code)]
-    pub(crate) fn set_rotation_y_pos(self, rotation_y_pos: i16) {
-        write_field!(self.s.as_ptr(), fields.rotation_y_pos, rotation_y_pos);
+    record_accessors! {
+        self => self.s.as_ptr(), fields;
+        /// `Ship::state`: the "track" the ship is following.
+        both state, set_state: TrackBits;
+        /// `Ship::rotation`: visible direction.
+        both rotation, set_rotation: Direction;
+        /// `Ship::rotation_x_pos`: X position before rotation.
+        both rotation_x_pos, set_rotation_x_pos: i16;
+        /// `Ship::rotation_y_pos`: Y position before rotation.
+        both rotation_y_pos, set_rotation_y_pos: i16;
     }
     /// `f` over `Ship::path`, which `f` holds the only reference to for its call: it calls
     /// no service that reaches the controller or a ship's owner.
@@ -197,29 +184,8 @@ impl Ship {
     }
 }
 
-/// The services a ship entry calls that C++ still owns.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Leaves {
-    /// `SpecializedVehicle<Ship>::UpdateViewport(force_update, update_delta)`, which calls the
-    /// ship's drawing members.
-    pub update_viewport: extern "C" fn(VehicleRef, bool, bool),
-    /// Base vehicle table, immutable for the process.
-    pub vehicle: *const VehicleServices,
-}
-
-impl Leaves {
-    /// The base vehicle table.
-    #[allow(unsafe_code)]
-    fn vehicles(&self) -> &VehicleServices {
-        // SAFETY: The native table names the immutable process-wide base table.
-        unsafe { &*self.vehicle }
-    }
-}
-
 /// The tables one ship entry runs in, and its map descriptor.
 pub(crate) struct Tables<'a> {
-    l: &'a Leaves,
     vs: &'a VehicleServices,
     ss: &'a Services,
     movement: CachedTable<'a>,
@@ -230,10 +196,9 @@ impl<'a> Tables<'a> {
     /// game-state mutex, so the descriptor holds for the entry; nested entries build their
     /// own.
     #[allow(unsafe_code)]
-    pub(crate) fn new(l: &'a Leaves, ss: &'a Services) -> Self {
+    pub(crate) fn new(vs: &'a VehicleServices, ss: &'a Services) -> Self {
         Self {
-            l,
-            vs: l.vehicles(),
+            vs,
             ss,
             // SAFETY: As this function's contract.
             movement: unsafe { CachedTable::audited(ss) },
@@ -478,19 +443,14 @@ pub(crate) fn update_cache(t: &Tables<'_>, v: Ship) {
     crate::vehicle_effect::update_visual_effect(t.vs, t.ss, v.v, true);
 }
 
-/// `Ship::OnNewCalendarDay`: calendar day handler.
-pub(crate) fn on_new_calendar_day(v: VehicleRef, leaves: &Leaves) {
-    maintenance::age_vehicle(v, leaves.vehicles());
-}
-
 /// `Ship::Tick`, for the scheduler's dispatch over a live ship and the kept export.
-pub(crate) fn scheduler_tick(v: VehicleRef, leaves: &Leaves, shared: &Services) -> bool {
-    tick(&Tables::new(leaves, shared), Ship::of(v))
+pub(crate) fn scheduler_tick(v: VehicleRef, vs: &VehicleServices, shared: &Services) -> bool {
+    tick(&Tables::new(vs, shared), Ship::of(v))
 }
 
 /// `Ship::OnNewEconomyDay`: economy day handler.
-pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Services) {
-    let t = Tables::new(leaves, shared);
+pub(crate) fn on_new_economy_day(v: VehicleRef, vs: &VehicleServices, shared: &Services) {
+    let t = Tables::new(vs, shared);
     let v = Ship::of(v);
     crate::witness::hit(crate::witness::SHIP_ECONOMY_DAY);
     maintenance::economy_age_vehicle(v.v, t.vs);
@@ -553,19 +513,15 @@ pub(crate) fn get_vehicle_trackdir(world: &World<'_>, v: Ship) -> Trackdir {
 }
 
 /// `Ship::MarkDirty` on a live ship record, for the dispatch of the virtual.
-pub(crate) fn mark_dirty(v: VehicleRef, leaves: &Leaves, shared: &Services) {
-    let t = Tables::new(leaves, shared);
+pub(crate) fn mark_dirty(v: VehicleRef, vs: &VehicleServices, shared: &Services) {
+    let t = Tables::new(vs, shared);
     v.set_colourmap(crate::sprites::PAL_NONE);
-    (leaves.update_viewport)(v, true, false);
+    update_viewport(vs, v, true, false);
     update_cache(&t, Ship::of(v));
 }
 
 /// `Ship::GetOrderStationLocation`.
-pub(crate) fn get_order_station_location(
-    vs: &VehicleServices,
-    v: Ship,
-    station: StationID,
-) -> TileIndex {
+pub(crate) fn get_order_station_location(v: Ship, station: StationID) -> TileIndex {
     if station == v.v.last_station_visited() {
         v.v.set_last_station_visited(StationID::Invalid);
     }
@@ -575,7 +531,7 @@ pub(crate) fn get_order_station_location(
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
         base_station_base::xy(st)
     } else {
-        crate::orders::increment_real_order_index(v.v, vs.orders());
+        crate::orders::increment_real_order_index(v.v);
         TileIndex::from_base(0)
     }
 }
@@ -636,7 +592,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     v.set_rotation(v.v.direction());
     v.v.set_hidden(false);
     v.v.set_cur_speed(0);
-    (t.l.update_viewport)(v.v, true, true);
+    update_viewport(t.vs, v.v, true, true);
     set_window_dirty(
         WindowClass::WC_VEHICLE_DEPOT,
         WindowNumber::from(v.v.tile()),
@@ -886,7 +842,7 @@ fn ship_move_up_down_on_lock(t: &Tables<'_>, v: Ship) -> bool {
     if (v.v.tick_counter() & 7) == 0 {
         v.v.set_z_pos(v.v.z_pos().wrapping_add(dz));
         t.update_position(v.v);
-        (t.l.update_viewport)(v.v, true, true);
+        update_viewport(t.vs, v.v, true, true);
     }
 
     true
@@ -969,7 +925,7 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
     v.path_clear();
 
     t.update_position(v.v);
-    (t.l.update_viewport)(v.v, true, true);
+    update_viewport(t.vs, v.v, true, true);
 }
 
 /// `ReverseShip`.
@@ -988,7 +944,7 @@ fn reverse_ship(t: &Tables<'_>, v: Ship) {
     v.path_clear();
 
     t.update_position(v.v);
-    (t.l.update_viewport)(v.v, true, true);
+    update_viewport(t.vs, v.v, true, true);
 }
 
 /// `Ship::GetCurrentMaxSpeed`.
@@ -1046,7 +1002,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
             ));
             /* Invalidate the sprite cache direction to force recalculation of viewport */
             v.v.set_sprite_cache_last_direction(Direction::INVALID_DIR);
-            (t.l.update_viewport)(v.v, true, true);
+            update_viewport(t.vs, v.v, true, true);
         }
         return;
     }
@@ -1096,7 +1052,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                              * next order */
                             crate::witness::hit(crate::witness::SHIP_BUOY);
                             crate::orders::update_vehicle_timetable(v.v, true);
-                            crate::orders::increment_real_order_index(v.v, t.vs.orders());
+                            crate::orders::increment_real_order_index(v.v);
                             crate::orders::make_dummy(v.v);
                         } else if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
                             && v.v.dest_tile() == gp.new_tile
@@ -1131,7 +1087,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                                 } else {
                                     // leave stations without docks right away
                                     crate::orders::make_leave_station(v.v);
-                                    crate::orders::increment_real_order_index(v.v, t.vs.orders());
+                                    crate::orders::increment_real_order_index(v.v);
                                 }
                             }
                         }
@@ -1219,7 +1175,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                 v.v.set_y_pos(gp.y);
                 t.update_position(v.v);
                 if !v.v.vehstatus().test(VehState::Hidden) {
-                    (t.vs.base_viewport)(v.v);
+                    update_place_on_viewport(v.v, true);
                 }
                 continue;
             }
@@ -1236,7 +1192,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
         v.v.set_y_pos(gp.y);
 
         t.update_position(v.v);
-        (t.l.update_viewport)(v.v, true, true);
+        update_viewport(t.vs, v.v, true, true);
     }
 }
 
@@ -1303,7 +1259,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         let v = Ship::of((refit.common.vehicles.new_vehicle)(VehicleType::VEH_SHIP));
         built = Some(v.v);
-        let tables = Tables::new(refit.ship, base.shared);
+        let tables = Tables::new(refit.common.vehicles, base.shared);
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
         let company = current_company();
@@ -1321,7 +1277,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         /* UpdateDeltaXY() requires rotation to be initialised as well. */
         v.set_rotation(v.v.direction());
-        (tables.vs.update_delta)(v.v);
+        update_delta_xy(v.v);
 
         v.v.set_vehstatus(
             VehStates::from_element(VehState::Hidden)
@@ -1386,10 +1342,10 @@ pub(crate) unsafe fn cmd_build_ship(
 /// `Ship::FindClosestDepot` on a live ship record, for the Rust dispatch of the virtual.
 pub(crate) fn find_closest_depot_of(
     v: VehicleRef,
-    leaves: &Leaves,
+    vs: &VehicleServices,
     shared: &Services,
 ) -> ClosestDepot {
-    let t = Tables::new(leaves, shared);
+    let t = Tables::new(vs, shared);
     find_closest_depot(&t, Ship::of(v))
 }
 /// `Ship::FindClosestDepot`.
@@ -1475,22 +1431,55 @@ pub(crate) fn get_image(
     );
 }
 
-/// `GetShipIcon`, for the C++ purchase lists.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ship_icon(
+/// `DrawShipEngine`: draw a ship engine.
+pub(crate) fn draw_ship_engine(s: &crate::newgrf_vehicle::Services, picture: &EnginePicture) {
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_ship_icon(s, picture.engine, picture.image_type, &mut seq);
+    picture.draw_within(&seq, picture.y);
+}
+
+/// `GetShipSpriteSize`: get the size of the sprite of a ship sprite heading west (used for lists).
+pub(crate) fn get_ship_sprite_size(
     s: &crate::newgrf_vehicle::Services,
     engine: EngineID,
     image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
+) -> EngineSpriteSize {
     let mut seq = VehicleSpriteSeq::EMPTY;
     get_ship_icon(s, engine, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
+    EngineSpriteSize::of(seq.get_bounds())
+}
+
+/// `Ship::UpdateDeltaXY`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's stores of an int difference to the int8_t members of a SpriteBounds"
+)]
+pub(crate) fn update_delta_xy(v: VehicleRef) {
+    static SHIP_BOUNDS: [SpriteBounds; Direction::DIR_END.to_underlying() as usize] = [
+        SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // N
+        SpriteBounds::new([-16, -3, 0], [32, 6, 6]), // NE
+        SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // E
+        SpriteBounds::new([-3, -16, 0], [6, 32, 6]), // SE
+        SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // S
+        SpriteBounds::new([-16, -3, 0], [32, 6, 6]), // SW
+        SpriteBounds::new([-3, -3, 0], [6, 6, 6]),   // W
+        SpriteBounds::new([-3, -16, 0], [6, 32, 6]), // NW
+    ];
+
+    let ship = Ship::of(v);
+    let mut bounds = SHIP_BOUNDS[usize::from(ship.rotation().to_underlying())];
+
+    if v.direction() != ship.rotation() {
+        /* If we are rotating, then it is possible the ship was moved to its next position. In that
+         * case, because we are still showing the old direction, the ship will appear to glitch sideways
+         * slightly. We can work around this by applying an additional offset to make the ship appear
+         * where it was before it moved. */
+        let moved_x = v.x_pos().wrapping_sub(ship.rotation_x_pos().into());
+        let moved_y = v.y_pos().wrapping_sub(ship.rotation_y_pos().into());
+        bounds.origin.x = i32::from(bounds.origin.x).wrapping_sub(moved_x) as i8;
+        bounds.origin.y = i32::from(bounds.origin.y).wrapping_sub(moved_y) as i8;
+    }
+    v.set_bounds(bounds);
 }
 
 /// `Ship::GetRunningCost`: the ship's yearly running cost.
@@ -1522,14 +1511,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_destination(v: VehicleRef, tile: u32) {
     set_dest_tile(Ship::of(v), TileIndex::from_base(tile));
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDShipLeaves" ["probe"] => Leaves {
-        update_viewport,
-        vehicle,
-    };
 }
 
 #[cfg(test)]

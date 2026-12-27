@@ -45,7 +45,6 @@
 #include "aircraft_ffi.h"
 #include "disaster_ffi.h"
 #include "road_ffi.h"
-#include "ship_control_ffi.h"
 #include "train_ffi.h"
 #include "fleet_ffi.h"
 #include "services_ffi.h"
@@ -78,7 +77,6 @@ static_assert(SND_19_DEPARTURE_OLD_RV_1 == 23 && SND_1A_DEPARTURE_OLD_RV_2 == 24
 static_assert(CBID_VEHICLE_LENGTH == 0x11 && CBID_VEHICLE_32DAY_CALLBACK == 0x32);
 static_assert(HVOT_BUS == 4 && HVOT_TRUCK == 8);
 
-static void OPENTTD_RUST_CALL VehicleSvcBaseViewport(OpenTTDVehicle *v) noexcept { VehicleOf(v)->Vehicle::UpdateViewport(true); }
 static const OpenTTDOrdersLeaves *VehicleOrders() noexcept { return &GetRustOrdersLeaves(); }
 
 
@@ -106,21 +104,15 @@ static OpenTTDVehicle *VehicleSvcNew(uint8_t type) noexcept
 static_assert(AIR_SHADOW == 4);
 
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
-	.base_viewport = VehicleSvcBaseViewport,
 	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
 	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
-	.load_viewport = [](OpenTTDVehicle *v) noexcept { Vehicle *u = VehicleOf(v); u->sprite_cache.old_coord.left = INVALID_COORD; u->UpdateViewport(false); },
 	.maintenance = &_rust_vehicle_maintenance_services,
-	.mark_all_viewports_dirty = [](OpenTTDVehicle *v) noexcept { VehicleOf(v)->MarkAllViewportsDirty(); },
 	.new_vehicle = VehicleSvcNew,
-	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
+	.newgrf = &_rust_vehicle_resolver_services,
 	.orders = VehicleOrders,
-	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
-	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
-	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,
 };
 
@@ -162,7 +154,6 @@ const OpenTTDVehicleSchedulerServices &GetRustVehicleSchedulerServices() noexcep
 		.pool = &_vehicle_pool.descriptor,
 		.road = &GetRustRoadLeaves(),
 		.shared = &GetRustSharedServices(),
-		.ship = &GetRustShipServices(),
 		.train = &GetTrainServices(),
 		.vehicle = &_rust_vehicle_services,
 	};

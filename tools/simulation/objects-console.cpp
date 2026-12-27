@@ -388,7 +388,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		Result("hq-terraform", TerraformTile_Object(relocated, {}, GetTileMaxZ(relocated) - 1, SLOPE_W));
 		Result("hq-build-above", CheckBuildAbove_Object(relocated, {}, AXIS_X, GetTileMaxZ(relocated) + 10));
 		CargoArray accepted{}, produced{}; CargoTypes always = 0;
-		AddAcceptedCargo_Object(relocated, accepted, always); AddProducedCargo_Object(relocated, produced);
+		AddAcceptedCargo(relocated, accepted, &always); AddProducedCargo(relocated, produced);
 		fmt::print(stderr, "OBJECT hq-cargo {} {} {}\n", accepted[GetCargoTypeByLabel(CT_PASSENGERS)], accepted[GetCargoTypeByLabel(CT_MAIL)], produced[GetCargoTypeByLabel(CT_MAIL)]);
 		for (uint i = 0; i < 256; i++) Loop(relocated);
 		Result("area", Command<CMD_BUILD_OBJECT_AREA>::Do(DoCommandFlag::Execute, tile + TileDiffXY(2, 5), tile + TileDiffXY(0, 5), OBJECT_OWNED_LAND, 0, false));

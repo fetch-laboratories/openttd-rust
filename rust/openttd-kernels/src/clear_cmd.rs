@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Drawing clear tiles (`clear_cmd.cpp`). The commands and the tile loop of clear land are in
+//! Drawing and describing clear tiles (`clear_cmd.cpp`). The commands and the tile loop of clear land are in
 //! [`crate::ground`].
 
 use crate::bitmath_func::gb;
@@ -22,13 +22,22 @@ use crate::sprites::{
     PAL_NONE, SPR_FLAT_BARE_LAND, SPR_FLAT_ROCKY_LAND_1, SPR_FLAT_ROCKY_LAND_2,
     SPR_FLAT_ROUGH_LAND, SPR_OVERLAY_ROCKS_BASE,
 };
+use crate::strings_type::StringID;
 use crate::table::clear_land::{
     CLEAR_LAND_FENCE_SPRITES, CLEAR_LAND_SPRITES_FARMLAND, CLEAR_LAND_SPRITES_SNOW_DESERT,
     FENCE_MOD_BY_TILEH_NE, FENCE_MOD_BY_TILEH_NW, FENCE_MOD_BY_TILEH_SE, FENCE_MOD_BY_TILEH_SW,
     LANDSCAPE_CLEAR_SPRITES_ROUGH,
 };
-use crate::tile_cmd::TileInfo;
+use crate::table::strings::{
+    STR_EMPTY, STR_LAI_CLEAR_DESCRIPTION_BARE_LAND, STR_LAI_CLEAR_DESCRIPTION_DESERT,
+    STR_LAI_CLEAR_DESCRIPTION_FIELDS, STR_LAI_CLEAR_DESCRIPTION_GRASS,
+    STR_LAI_CLEAR_DESCRIPTION_ROCKS, STR_LAI_CLEAR_DESCRIPTION_ROUGH_LAND,
+    STR_LAI_CLEAR_DESCRIPTION_SNOWY_GRASS, STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROCKS,
+    STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROUGH_LAND,
+};
+use crate::tile_cmd::{TileDesc, TileInfo};
 use crate::tile_map::tile_hash;
+use crate::tile_type::TileIndex;
 use crate::tunnelbridge_cmd::draw_bridge_middle;
 use crate::viewport::sprites::{
     add_sortable_sprite_to_draw, draw_tile_ground, end_sprite_combine, start_sprite_combine,
@@ -184,4 +193,43 @@ pub(crate) fn draw_tile_clear(world: &World<'_>, ti: &TileInfo) {
     }
 
     draw_bridge_middle(world, ti, BridgePillarFlags::EMPTY);
+}
+
+/// `GetTileDesc_Clear`.
+pub(crate) fn get_tile_desc_clear(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    /// Each pair holds a normal and a snowy `ClearGround` description.
+    const CLEAR_LAND_STR: [(StringID, StringID); 6] = [
+        (
+            STR_LAI_CLEAR_DESCRIPTION_GRASS,
+            STR_LAI_CLEAR_DESCRIPTION_SNOWY_GRASS,
+        ),
+        (
+            STR_LAI_CLEAR_DESCRIPTION_ROUGH_LAND,
+            STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROUGH_LAND,
+        ),
+        (
+            STR_LAI_CLEAR_DESCRIPTION_ROCKS,
+            STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROCKS,
+        ),
+        (STR_LAI_CLEAR_DESCRIPTION_FIELDS, STR_EMPTY),
+        (STR_EMPTY, STR_EMPTY), // `CLEAR_SNOW` does not appear in the map.
+        (STR_LAI_CLEAR_DESCRIPTION_DESERT, STR_EMPTY),
+    ];
+
+    let clear = ClearTile::new(world, tile);
+    if !clear.is_snow_tile()
+        && clear.is_clear_ground(ClearGround::CLEAR_GRASS)
+        && clear.get_clear_density() == 0
+    {
+        td.str = STR_LAI_CLEAR_DESCRIPTION_BARE_LAND;
+    } else {
+        let ground = usize::from(clear.get_clear_ground().to_underlying());
+        let (name, snowy_name) = CLEAR_LAND_STR[ground];
+        td.str = if clear.is_snow_tile() {
+            snowy_name
+        } else {
+            name
+        };
+    }
+    td.owner[0] = world.owner(tile);
 }

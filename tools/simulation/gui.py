@@ -187,6 +187,22 @@ def hold(label: str, x: int, y: int, rounds: int, wait: int = 10) -> Step:
     return replace(step, what=f"hold {x},{y} for {rounds}", act=act)
 
 
+def carry(
+    label: str, start: tuple[int, int], *stops: tuple[int, int, int], wait: int = 10
+) -> Step:
+    """Press the button, carry it from stop to stop, at each of which it stays held for a
+    number of rounds, and let it go at the last."""
+    step = click(label, *start, wait)
+    path = [
+        line
+        for x, y, rounds in stops
+        for line in (f"motion {x} {y}", f"round {rounds}")
+    ]
+    act = (*step.act[:2], *path, f"button up {LEFT} {stops[-1][0]} {stops[-1][1]}")
+    places = " by ".join(f"{x},{y}" for x, y, _ in stops)
+    return replace(step, what=f"carry {start[0]},{start[1]} to {places}", act=act)
+
+
 def sweep(
     label: str, start: tuple[int, int], end: tuple[int, int], *widths: int
 ) -> Step:
@@ -435,6 +451,36 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
         click(f"main view: place the sign {name!r}", x, y),
         text(f"sign window: type {name!r}", name),
         key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+# The console's first lines name the build.
+CLEAR_CONSOLE = {"scripts/autoexec.scr": "clear\n"}
+
+
+def at_tile(step: Step, x: int, y: int) -> Step:
+    """The step, on the middle of the window at 320,240, after the console has scrolled the
+    main view there to a tile."""
+    typed = text("", f"scrollto instant {x} {y}").act
+    scroll = (*key("", "backquote").act, "round 2", *typed, *key("", "return").act)
+    # The console takes the key that opened it as typed text.
+    leave = ("round 1", *text("", "`").act, "round 2")
+    return replace(
+        step,
+        what=f"{step.what} on tile {x},{y}",
+        approach=(*scroll, *leave, *step.approach),
+    )
+
+
+def land_info(tiles: Mapping[str, tuple[int, int]]) -> tuple[Step, ...]:
+    """Take the tool that describes land, and click one tile after another with it."""
+    return (
+        menu("help"),
+        click("help menu: choose the land area information", 560, 28),
+        *(
+            at_tile(click(f"land information: {thing}", 320, 240), *tile)
+            for thing, tile in tiles.items()
+        ),
     )
 
 
@@ -1933,6 +1979,62 @@ giant_screenshot = SHIFT+X
     ),
     # Where a new window goes, by each attempt of the original to place one, and what moves and
     # sizes a window later.
+    # Drop-down lists: how each opens, scrolls, chooses and closes.
+    "gui-drop-down": Script(
+        "32bpp-optimized",
+        (
+            carry(
+                "settings menu: let the button go beside it", (52, 11), (320, 300, 4)
+            ),
+            carry("settings menu: let it go on an entry", (52, 11), (80, 28, 4)),
+            carry(
+                "currencies: hold the button below the list, above it and on one",
+                (500, 205),
+                (300, 475, 60),
+                (300, 206, 20),
+                (300, 300, 4),
+            ),
+            carry(
+                "currencies: let the button go beside them", (500, 205), (60, 300, 4)
+            ),
+            wheel("currencies: scroll by the wheel", 300, 300, -2),
+            click("currencies: scroll by the arrow", 501, 460),
+            drag("currencies: scroll by the bar", (501, 260), (501, 300)),
+            click("currencies: pick one", 200, 300),
+            click("game options: open the currencies again", 500, 205),
+            click("currencies: close them by a click elsewhere", 560, 300),
+            drag("game options: move it down", (320, 56), (320, 113)),
+            click("game options: open the currencies upwards", 500, 256),
+            wheel("currencies: scroll up", 300, 150, 2),
+            click("currencies: close them by their button", 500, 256),
+            click("game options: open the currencies once more", 500, 256),
+            click("game options: close it with its list", 121, 113),
+            click("stations menu: let the button go, which opens them", 157, 11),
+            click("stations: open the cargoes", 207, 44),
+            with_ctrl(hold("cargoes: take one out", 207, 100, 8)),
+            click("cargoes: show more, which replaces the list", 207, 166),
+            with_ctrl(hold("cargoes: put another in or out", 207, 110, 8)),
+            click("cargoes: choose one alone", 207, 100),
+            key("close the stations", "delete"),
+            click("trains menu: let the button go, which opens them", 325, 11),
+            click("trains: open what to do with the list", 529, 249),
+            click("the list: replace the vehicles", 529, 262),
+            click("vehicle replacement: open the kinds", 232, 70),
+            click("kinds: choose the wagons", 232, 92),
+            click("vehicle replacement: choose a wagon", 380, 95),
+            click("vehicle replacement: open the ways to start", 150, 345),
+            unseen(click("ways to start: a disabled one", 80, 368)),
+            click("ways to start: the other one", 80, 358),
+            click("vehicle replacement: close it", 19, 44),
+            click("trains: open one", 445, 90),
+            click("train: open its orders", 241, 335),
+            click("orders: choose the first", 200, 292),
+            click("orders: open the ways to load, of which one is hidden", 236, 354),
+            click("ways to load: a full load of all", 185, 376),
+        ),
+        ("CmdSetAutoReplace", "CmdModifyOrder"),
+        settings={"gui": {"toolbar_dropdown_autoselect": "true"}},
+    ),
     "gui-window-places": Script(
         "32bpp-optimized",
         (
@@ -2073,10 +2175,10 @@ pref_width = 100
             pause("main toolbar: the button rises after its timeout", 40),
         ),
         settings={"gui": {"auto_scrolling": 0}},
-        # The console's first lines, which are cleared, name the build. The keys are names that the
-        # original knows, in both spellings, and does not know, and keys that several lists claim.
+        # The keys are names that the original knows, in both spellings, and does not know, and keys
+        # that several lists claim.
         files={
-            "scripts/autoexec.scr": "clear\n",
+            **CLEAR_CONSOLE,
             "hotkeys.cfg": """\
 [scenedit_maintoolbar]
 pause = SHIFT+A,CTRL+A,ALT+A,META+A,GLOBAL+A,GLOBAL+SHIFT+CTRL+ALT+META+Z
@@ -2478,8 +2580,6 @@ industry_list = CTRL+SHIFT+J
             "gui": {"settings_restriction_mode": 2},
         },
     ),
-    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
-    # of the file on flat land and on a slope.
     # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
     # the screen, a box for numbers, and what a new interface size does to a text. The caret may
     # be in the dark half of its blinking, so a step that moves it alone may change nothing.
@@ -2626,6 +2726,8 @@ industry_list = CTRL+SHIFT+J
         files={"scripts/autoexec.scr": "clear\n"},
         screenshots=("shot.bmp",),
     ),
+    # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
+    # of the file on flat land and on a slope, which the land information names with the file.
     "gui-newgrf-lookups": Script(
         "32bpp-optimized",
         (
@@ -2653,6 +2755,7 @@ industry_list = CTRL+SHIFT+J
             key("close every window of the train", "shift+delete"),
             key("open the train list again", "shift+f1"),
             click("train list: open the available trains", 342, 248),
+            click("available trains: open the cargo filter", 162, 69),
             key("close every window of trains", "shift+delete"),
             key("open the road vehicle list", "shift+f2"),
             click("road vehicle list: open the available ones", 342, 248),
@@ -2672,6 +2775,10 @@ industry_list = CTRL+SHIFT+J
             click("airport picker: choose the large ones", 480, 116),
             click("airport picker: choose the file's", 480, 265),
             click("airport picker: choose the next layout", 631, 331),
+            key("close the airport toolbar", "shift+delete"),
+            menu("help"),
+            click("help menu: choose the land area information", 560, 28),
+            click("land information: the station of the file", 120, 430),
         ),
         ("CmdBuildRailStation",),
         save=newgrf_drawing.SAVE,
@@ -2700,6 +2807,76 @@ industry_list = CTRL+SHIFT+J
             click("road toolbar: choose the depot", 430, 49),
             *depot_directions("road", 331),
         ),
+    ),
+    # What draws a vehicle, finds it below a click and shows its engine in a window: boxes, two
+    # buses that overlap, smoke, a depot of each type with what it sells, the icons of cargoes
+    # and of a company, and all of that at the double interface size.
+    "gui-vehicles": Script(
+        "32bpp-anim",
+        (
+            key("main view: show bounding boxes", "ctrl+b"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first", 480, 80),
+            click("vehicle window: let the main view go there", 203, 264, 60),
+            key("close the windows", "delete"),
+            wheel("main view: zoom in", 320, 240, 1),
+            click("main view: open one of two buses that overlap", 326, 238),
+            click("main view: open the ship", 355, 335),
+            click("main view: open the ship depot", 555, 305),
+            click("ship depot: open the new ships", 60, 240),
+            key("close the windows", "delete"),
+            wheel("main view: zoom in", 320, 240, 1),
+            click("main view: open the first bus", 312, 249),
+            click("main view: open the other", 341, 224),
+            key("close the windows", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            wheel("road vehicles: scroll to the last", 480, 100, -20),
+            click("road vehicles: open the last", 480, 220),
+            click("vehicle window: let the main view go there", 203, 264, 60),
+            key("close the windows", "delete"),
+            wheel("main view: zoom out", 320, 240, -1),
+            key("make industries transparent, and with them their smoke", "ctrl+4"),
+            key("make industries invisible", "ctrl+shift+4"),
+            click("main view: open the road depot", 305, 265),
+            click("main view: open the rail depot", 398, 389),
+            click("rail depot: open the new vehicles", 60, 260),
+            click("road depot: open the new vehicles", 70, 114),
+            key("close the windows", "delete"),
+            key("open the aircraft list", "shift+f4"),
+            click("aircraft list: open the flying helicopter", 480, 180),
+            click("vehicle window: let the main view go there", 203, 276, 60),
+            key("close the windows", "delete"),
+            click("main view: open the helicopter", 320, 235),
+            click("main view: click its shadow, which opens the heliport", 320, 276),
+            click("main view: open the hangar", 256, 281),
+            click("hangar: open the new aircraft", 315, 274),
+            click("new aircraft: open the cargo filter", 162, 184),
+            menu("league"),
+            click("league menu: open the company league", 300, 28),
+            key("close the windows", "delete"),
+            click("main toolbar: end the pause", 10, 11, 60),
+            wheel("main view: zoom out, as vehicles move", 320, 240, -1, 60),
+            key("open the ship list", "shift+f3"),
+            click("ship list: open the available ships", 342, 260),
+            click("available ships: make them stay", 275, 44),
+            key("open the aircraft list", "shift+f4"),
+            click("aircraft list: open the available aircraft", 354, 289),
+            click("available aircraft: make them stay", 277, 58),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: double the interface size", 283, 127, 30),
+            key("close the windows, but for what is sold", "delete"),
+            wheel("available aircraft: scroll to the helicopters", 140, 250, -20),
+            click("available aircraft: close them", 39, 74),
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 546, 424),
+            key("close the windows of trains", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the available ones", 546, 424),
+        ),
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        save=LATER_SAVE,
     ),
     # Every picture the window takes. The game asks before it takes the whole world of this
     # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
@@ -2742,6 +2919,104 @@ industry_list = CTRL+SHIFT+J
         settings={"gui": {"autosave_on_exit": "false"}},
         closes=False,
         saveless=True,
+    ),
+    # The land information window on each kind of tile of a game of four computer companies.
+    # A headquarters is the only object that a click opens a window for.
+    "gui-land-info": Script(
+        "32bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            *land_info(
+                {
+                    "bare land": (32, 168),
+                    "grass": (208, 179),
+                    "snowy grass": (62, 76),
+                    "rough land": (183, 177),
+                    "snowy rough land": (90, 79),
+                    "rocks": (241, 158),
+                    "snowy rocks": (95, 82),
+                    "a field": (228, 170),
+                    "trees": (124, 109),
+                    "a house": (60, 187),
+                    "a house under construction": (21, 189),
+                    "an industry": (108, 119),
+                    "an industry under construction": (41, 94),
+                    "plain rail": (135, 168),
+                    "block signals": (87, 138),
+                    "entry signals": (33, 90),
+                    "one-way path signals": (49, 102),
+                    "a rail depot": (144, 166),
+                    "a town's road": (119, 132),
+                    "a road with street lights": (73, 189),
+                    "a road with trees": (87, 195),
+                    "a level crossing with two owners": (59, 92),
+                    "a road depot": (84, 189),
+                    "a rail station": (152, 159),
+                    "a bus stop": (83, 190),
+                    "a lorry stop": (166, 194),
+                    "a dock": (24, 177),
+                    "a rail bridge": (97, 171),
+                    "a road bridge": (94, 153),
+                    "a rail tunnel": (41, 163),
+                    "a road tunnel": (150, 224),
+                    "a transmitter": (42, 167),
+                    "a lighthouse": (238, 48),
+                    "a headquarters": (73, 180),
+                    "the sea": (240, 109),
+                    "a river": (215, 125),
+                    "a coast": (12, 90),
+                    "a ship depot": (22, 176),
+                }
+            ),
+            key("put the tool away", "escape"),
+            key("close the land information", "delete"),
+            at_tile(click("main view: click the headquarters", 320, 240), 73, 180),
+        ),
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+    ),
+    # What that save does not have, and a click on each thing that opens a window.
+    "gui-land-info-later": Script(
+        "32bpp-optimized",
+        (
+            *land_info(
+                {
+                    "an airport": (17, 96),
+                    "a hangar": (21, 96),
+                    "a buoy": (31, 102),
+                    "a canal": (32, 95),
+                    "a lock": (32, 97),
+                    "a road on a bridge": (48, 104),
+                    "a road on a slower bridge": (40, 113),
+                    "an electrified rail depot": (88, 98),
+                    "a monorail depot": (66, 18),
+                }
+            ),
+            key("put the tool away", "escape"),
+            key("close the land information", "delete"),
+            *(
+                step
+                for thing, tile in {
+                    "a rail depot": (88, 98),
+                    "a road depot": (69, 77),
+                    "a ship depot": (9, 104),
+                    "the first hangar of an airport": (46, 93),
+                    "its second hangar": (52, 91),
+                    "an airport": (17, 96),
+                    "a rail station": (69, 36),
+                    "a buoy": (31, 102),
+                    "an industry": (84, 22),
+                }.items()
+                for step in (
+                    at_tile(click(f"main view: click {thing}", 320, 240), *tile),
+                    key(f"close the window of {thing}", "delete"),
+                )
+            ),
+            unseen(at_tile(click("main view: click a road", 320, 240), 61, 86)),
+        ),
+        save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        files=CLEAR_CONSOLE,
     ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
