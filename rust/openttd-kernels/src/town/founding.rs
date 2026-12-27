@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub commands: extern "C" fn() -> *const super::commands::CommandServices,
         /// The command cost table.
         pub cost: *const CommandCostServices,
-        /// `InvalidateWindowData(WC_TOWN_DIRECTORY, 0, TDIWD_FORCE_REBUILD)`.
-        pub directory_rebuild: extern "C" fn(),
         /// The town table.
         pub growth: *const Leaves,
         /// `IncreaseGeneratingWorldProgress(GWP_TOWN)`; false when it cancels.
@@ -420,7 +418,12 @@ impl<'a> Founding<'a> {
             }
         }
         observed!(update_town_virt_coord(self.shared, town));
-        observed!((self.s.directory_rebuild)());
+        observed!(invalidate_window_data(
+            WindowClass::WC_TOWN_DIRECTORY,
+            WindowNumber::from_base(0),
+            TownDirectoryInvalidateWindowData::TDIWD_FORCE_REBUILD.to_underlying(),
+            false,
+        ));
         engine.set_num_houses(engine.num_houses().wrapping_sub(x as u32));
         // SAFETY: The live town under construction; no reference to it is held.
         unsafe {

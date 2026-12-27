@@ -34,18 +34,20 @@ use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::sprites::PALETTE_TO_TRANSPARENT;
-use crate::strings_func::sink_into;
+use crate::strings_func::{get_string, sink_into};
 use crate::strings_type::{EncodedString, StringID};
+use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::{ViewportDragDropSelectionProcess, ViewportPlaceMethod};
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
 use crate::widget_type::{
-    NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
+    NWidgetClass, NWidgetPart, WidgetLookup, WidgetRecord, WidgetRef, find_widget, lookup_widgets,
 };
 use crate::window::desc::{WindowDesc, WindowDescRef};
 use crate::window::list;
+use crate::window::rust_window::assert_none_borrowed;
 use crate::window_openers::openers;
 use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
@@ -428,29 +430,30 @@ pub(crate) fn draw_caption(r: Rect, colour: Colours, owner: Owner, str: &[u8], s
     draw_string(left, right, p.y, str, style);
 }
 
-/// Declare variables that C++ reads and stores in place, under its names.
-macro_rules! globals {
-    ($($(#[$doc:meta])* $name:ident ($cpp:literal): $type:ty = $value:expr;)+) => {$(
-        $(#[$doc])*
-        #[unsafe(export_name = $cpp)]
-        #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-        static $name: GameState<$type> = GameState::new($value);
-    )+};
+/// `_scroller_click_timeout`: how long a held arrow of a scrollbar waits until it scrolls again.
+static SCROLLER_CLICK_TIMEOUT: GameState<u8> = GameState::new(0);
+
+/// `_window_highlight_colour`: if false, highlight is white, otherwise the by the widget defined
+/// colour.
+static WINDOW_HIGHLIGHT_COLOUR: GameState<bool> = GameState::new(false);
+
+/// How the mouse took hold of the bar of a scrollbar.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ScrollbarDrag {
+    /// `_cursorpos_drag_start`: where the mouse was.
+    pub(crate) cursor_start: Point,
+    /// `_scrollbar_start_pos`: where the bar was.
+    pub(crate) start_pos: i32,
+    /// `_scrollbar_size`: how far the bar can move.
+    pub(crate) size: i32,
 }
-globals! {
-    /// `_cursorpos_drag_start`: where the mouse was when it took hold of a scrollbar.
-    CURSORPOS_DRAG_START ("_cursorpos_drag_start"): Point = Point { x: 0, y: 0 };
-    /// `_scrollbar_size`: how far the bar of the dragged scrollbar can move.
-    SCROLLBAR_SIZE ("_scrollbar_size"): i32 = 0;
-    /// `_scrollbar_start_pos`: where the bar of the dragged scrollbar was.
-    SCROLLBAR_START_POS ("_scrollbar_start_pos"): i32 = 0;
-    /// `_scroller_click_timeout`: how long a held arrow of a scrollbar waits until it scrolls
-    /// again.
-    SCROLLER_CLICK_TIMEOUT ("_scroller_click_timeout"): u8 = 0;
-    /// `_window_highlight_colour`: if false, highlight is white, otherwise the by the widget
-    /// defined colour.
-    WINDOW_HIGHLIGHT_COLOUR ("_window_highlight_colour"): bool = false;
-}
+
+/// The dragged scrollbar.
+static SCROLLBAR_DRAG: GameState<ScrollbarDrag> = GameState::new(ScrollbarDrag {
+    cursor_start: Point { x: 0, y: 0 },
+    start_pos: 0,
+    size: 0,
+});
 
 /// `_scroller_click_timeout`.
 #[expect(unsafe_code, reason = "one load of the module's static")]
@@ -466,16 +469,23 @@ pub(crate) fn set_scroller_click_timeout(timeout: u8) {
     unsafe { SCROLLER_CLICK_TIMEOUT.get().write(timeout) };
 }
 
-/// Take hold of the bar of a scrollbar at the mouse: `_scrollbar_start_pos`, `_scrollbar_size` and
-/// `_cursorpos_drag_start`.
-#[expect(unsafe_code, reason = "stores to the module's statics")]
+/// Take hold of the bar of a scrollbar at the mouse.
+#[expect(unsafe_code, reason = "one store of the module's static")]
 pub(crate) fn start_scrollbar_drag(start_pos: i32, size: i32) {
+    let drag = ScrollbarDrag {
+        cursor_start: cursor().pos.get(),
+        start_pos,
+        size,
+    };
     // SAFETY: The module's contract.
-    unsafe {
-        SCROLLBAR_START_POS.get().write(start_pos);
-        SCROLLBAR_SIZE.get().write(size);
-        CURSORPOS_DRAG_START.get().write(cursor().pos.get());
-    }
+    unsafe { SCROLLBAR_DRAG.get().write(drag) };
+}
+
+/// How the mouse holds the bar of a scrollbar.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn scrollbar_drag() -> ScrollbarDrag {
+    // SAFETY: The module's contract.
+    unsafe { SCROLLBAR_DRAG.get().read() }
 }
 
 /// `_window_highlight_colour`.
@@ -503,11 +513,11 @@ impl SortButtonState {
     pub const SBS_DOWN: Self = Self(1);
 }
 
-/// `WindowFlags`: window flags. Only C++ sets and tests the others until windows are ported.
+/// `WindowFlags`: window flags.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowFlags(u16);
-impl_enum_bitset!(WindowFlags, WindowFlag, u16; test, set, reset);
+impl_enum_bitset!(WindowFlags, WindowFlag, u16; test, set, reset, flip);
 
 /// `WindowFlag`.
 #[repr(transparent)]
@@ -517,6 +527,8 @@ pub struct WindowFlag(u8);
 impl WindowFlag {
     /// Window timeout counter.
     pub const Timeout: Self = Self(0);
+    /// Window is being dragged.
+    pub const Dragging: Self = Self(1);
     /// Window is being resized towards the right.
     pub const SizingRight: Self = Self(2);
     /// Window is being resized towards the left.
@@ -535,6 +547,8 @@ impl WindowFlag {
 
 /// `WHITE_BORDER_DURATION`: the initial timeout value for `WindowFlag::WhiteBorder`.
 const WHITE_BORDER_DURATION: u8 = 3;
+/// `TIMEOUT_DURATION`: the initial timeout value for `WindowFlag::Timeout`.
+pub(crate) const TIMEOUT_DURATION: u8 = 7;
 
 /// The address of a C++ `Window`, or null. C++ compares and follows it, so it is not the record's,
 /// which `Window` has behind its vtable pointer. Only this type converts between the two.
@@ -659,6 +673,8 @@ crate::abi::shared_records! {
         pub window_desc: *mut WindowDesc => "OpenTTDWindowDesc *",
         /// Parent window.
         pub parent: NativeWindow => "Window *",
+        /// The own data of a window that is Rust (`window/rust_window.rs`), or null.
+        pub state: *mut c_void,
         /// Scale of this window -- used to determine how to resize.
         pub scale: i32,
         /// x position of left edge of the window
@@ -803,6 +819,9 @@ crate::abi::service_table! {
     }
     /// What the window system calls in C++, apart from windows.
     "OpenTTDWindowSystemServices" ["window_gui"] => pub struct Services {
+        /// Click the edit box of a widget, if the window has one there: `GetQueryString(widget)`
+        /// and `QueryString::ClickEditBox(w, pt, widget, click_count, focus_changed)`.
+        pub click_edit_box: extern "C" fn(*mut WindowRecord, Point, WidgetID, i32, bool),
         /// Draw the edit box of a widget, if the window has one there: `GetQueryString(widget)`
         /// and `QueryString::DrawEditBox(w, widget)`.
         pub draw_edit_box: extern "C" fn(*const WindowRecord, WidgetID),
@@ -869,8 +888,12 @@ pub(crate) fn set_special_mouse_mode(mode: SpecialMouseMode) {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooltipCloseCondition(u8);
-crate::enum_type::impl_underlying!(TooltipCloseCondition, u8; to_underlying);
+crate::enum_type::impl_underlying!(TooltipCloseCondition, u8; to_underlying, from_underlying);
 impl TooltipCloseCondition {
+    /// The tip goes when the right button does.
+    pub const TCC_RIGHT_CLICK: Self = Self(0);
+    /// The tip goes when the mouse no longer rests.
+    pub const TCC_HOVER: Self = Self(1);
     /// The tip goes when the mouse leaves the viewport.
     pub const TCC_EXIT_VIEWPORT: Self = Self(3);
 }
@@ -920,6 +943,7 @@ impl WindowRecord {
             scheduled_invalidation_data: NativeVec::new(),
             window_desc,
             parent: NativeWindow::NULL,
+            state: std::ptr::null_mut(),
             scale: gui_scale(),
             left: 0,
             top: 0,
@@ -999,13 +1023,16 @@ impl WindowRef {
         both timeout_timer, set_timeout_timer: u8;
         /// Timer value of the `WindowFlag::WhiteBorder` for flags.
         both white_border_timer, set_white_border_timer: u8;
+        /// The own data of a window that is Rust, or null.
+        both state, set_state: *mut c_void;
         @private get handler: *const WindowHandlerTable;
         @private get nested_root: *mut WidgetRecord;
     }
 
-    /// The callbacks of the window.
+    /// The callbacks of the window. Whoever takes them is about to enter it.
     #[expect(unsafe_code, reason = "borrows a table of the process")]
     fn callbacks(self) -> &'static WindowHandlerTable {
+        assert_none_borrowed();
         // SAFETY: The constructor of the window stored the address of a static table.
         unsafe { &*self.handler() }
     }
@@ -1016,6 +1043,14 @@ impl WindowRef {
     pub(crate) fn widget(self, widnum: WidgetID) -> Option<WidgetRef> {
         // SAFETY: The module's contract; naming the member forms no reference.
         find_widget(unsafe { &raw const (*self.as_ptr()).widget_lookup }, widnum)
+    }
+
+    /// `GetWidget<NWidgetViewport>`: the widget of the window's viewport, which has the number
+    /// `widnum`.
+    pub(crate) fn viewport_widget(self, widnum: WidgetID) -> WidgetRef {
+        let widget = self.widget(widnum).expect("the window has the widget");
+        native_assert!(widget.widget_class() == NWidgetClass::Viewport);
+        widget
     }
 
     /// The widgets that have an ID, in the order of the IDs.
@@ -1086,6 +1121,12 @@ impl WindowRef {
     pub(crate) fn set_white_border(self) {
         self.set_flags(self.flags().set(WindowFlag::WhiteBorder));
         self.set_white_border_timer(WHITE_BORDER_DURATION);
+    }
+
+    /// `SetTimeout`: set the timeout flag of the window and initiate the timer.
+    pub(crate) fn set_timeout(self) {
+        self.set_flags(self.flags().set(WindowFlag::Timeout));
+        self.set_timeout_timer(TIMEOUT_DURATION);
     }
 
     /// `UpdateQueryStringSize`: update size of all query strings of this window.
@@ -1194,6 +1235,52 @@ impl WindowRef {
     /// `OnScrollbarScroll`: notify window that a scrollbar position has been updated.
     pub(crate) fn on_scrollbar_scroll(self, widget: WidgetID) {
         (self.callbacks().on_scrollbar_scroll)(self.as_ptr(), widget);
+    }
+
+    /// `OnRightClick`: a click with the right mouse button has been made on the window. Returns
+    /// whether the click is handled.
+    pub(crate) fn on_right_click(self, pt: Point, widget: WidgetID) -> bool {
+        (self.callbacks().on_right_click)(self.as_ptr(), pt, widget) != 0
+    }
+
+    /// `OnTooltip`: event to display a custom tooltip. `close_cond` is how it is closed. Returns
+    /// whether the window has shown one, or has made sure that none is shown.
+    pub(crate) fn on_tooltip(
+        self,
+        pt: Point,
+        widget: WidgetID,
+        close_cond: TooltipCloseCondition,
+    ) -> bool {
+        (self.callbacks().on_tooltip)(self.as_ptr(), pt, widget, close_cond.to_underlying()) != 0
+    }
+
+    /// `OnMouseDrag`: an 'object' is being dragged at the provided position, highlight the target
+    /// if possible.
+    pub(crate) fn on_mouse_drag(self, pt: Point, widget: WidgetID) {
+        (self.callbacks().on_mouse_drag)(self.as_ptr(), pt, widget);
+    }
+
+    /// `OnDragDrop`: a dragged 'object' has been released.
+    pub(crate) fn on_drag_drop(self, pt: Point, widget: WidgetID) {
+        (self.callbacks().on_drag_drop)(self.as_ptr(), pt, widget);
+    }
+
+    /// `OnMouseOver`: the mouse is currently moving over the window or has just moved outside of
+    /// the window. `pt` is the point inside the window that the mouse hovers over.
+    pub(crate) fn on_mouse_over(self, pt: Point, widget: WidgetID) {
+        (self.callbacks().on_mouse_over)(self.as_ptr(), pt, widget);
+    }
+
+    /// `OnMouseWheel`: the mouse wheel has been turned. `wheel` is the amount of movement of the
+    /// mouse wheel.
+    pub(crate) fn on_mouse_wheel(self, wheel: i32, widget: WidgetID) {
+        (self.callbacks().on_mouse_wheel)(self.as_ptr(), wheel, widget);
+    }
+
+    /// `OnScroll`: handle the request for (viewport) scrolling. `delta` is how much the viewport
+    /// must be scrolled.
+    pub(crate) fn on_scroll(self, delta: Point) {
+        (self.callbacks().on_scroll)(self.as_ptr(), delta);
     }
 
     /// `OnClick`: a click with the left mouse button has been made on the window. `pt` is the point
@@ -1316,6 +1403,18 @@ impl WindowRef {
         (self.callbacks().is_newgrf_inspectable)(self.as_ptr()) != 0
     }
 
+    /// `ShowNewGRFInspectWindow`: show the `NewGRF` inspection window.
+    pub(crate) fn show_newgrf_inspect_window(self) {
+        (self.callbacks().show_newgrf_inspect_window)(self.as_ptr());
+    }
+
+    /// `OnPlacePresize`: the user moves over the map when a tile highlight mode has been set when
+    /// the special mouse mode has been set to 'PRESIZE' mode. An example of this is the tile
+    /// highlight for dock building. `pt` is the exact point on the map where the mouse is.
+    pub(crate) fn on_place_presize(self, pt: Point, tile: TileIndex) {
+        (self.callbacks().on_place_presize)(self.as_ptr(), pt, tile.base());
+    }
+
     /// `OnPlaceDrag`: the user is dragging over the map when the tile highlight mode has been
     /// set. `pt` is the exact point on the map where the mouse is.
     pub(crate) fn on_place_drag(
@@ -1363,6 +1462,26 @@ impl WindowRef {
         (self.callbacks().on_place_object_abort)(self.as_ptr());
     }
 
+    /// `Window::GetWidgetString`: get the raw string for a widget, to which `stringid` is assigned.
+    pub(crate) fn base_get_widget_string(stringid: StringID) -> Vec<u8> {
+        if stringid == STR_NULL {
+            return Vec::new();
+        }
+        get_string(stringid, [])
+    }
+
+    /// `w->viewport.get()`: the viewport of a window that has one, as the original follows the
+    /// pointer without a check.
+    pub(crate) fn viewport_data(self) -> ViewportRef {
+        self.viewport().expect("the window has a viewport")
+    }
+
+    /// `w->viewport.reset(viewport)`, for a window without one.
+    #[expect(unsafe_code, reason = "a field-sized store to the live record")]
+    pub(crate) fn set_viewport(self, viewport: ViewportRef) {
+        write_field!(self.as_ptr(), viewport, viewport.as_ptr());
+    }
+
     /// `w->viewport`: the viewport of the window, if it has one.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     pub(crate) fn viewport(self) -> Option<ViewportRef> {
@@ -1384,6 +1503,11 @@ impl WindowRef {
         if let Some(widget) = self.widget(widget_index) {
             widget.set_disabled(disab_stat);
         }
+    }
+
+    /// `DisableWidget`: sets a widget to disabled.
+    pub(crate) fn disable_widget(self, widget_index: WidgetID) {
+        self.set_widget_disabled_state(widget_index, true);
     }
 
     /// `RaiseWidgetWhenLowered`: marks a widget as raised and dirty (redraw), when it is marked

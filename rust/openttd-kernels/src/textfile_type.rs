@@ -5,13 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file industry_lifecycle_table.h The native leaves of the Rust industry lifecycle owner, for the files that fill them. */
-#ifndef RUST_INDUSTRY_LIFECYCLE_TABLE_H
-#define RUST_INDUSTRY_LIFECYCLE_TABLE_H
-#include "service_defaults.hpp"
-#include "industry_ffi.h"
-struct OpenTTDIndustryLifecycleServices {
-	const OpenTTDSubsidyServices *(*subsidies)() OPENTTD_INDUSTRY_NOEXCEPT OPENTTD_SERVICE_DEFAULT(subsidies);
+//! Types related to textfiles (`textfile_type.h`).
 
-};
-#endif /* RUST_INDUSTRY_LIFECYCLE_TABLE_H */
+/// `TextfileType`: additional text files accompanying Tar archives.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextfileType(u8);
+crate::enum_type::impl_underlying!(TextfileType, u8; to_underlying);
+
+impl TextfileType {
+    /// The number of the types before it, readme, changelog and license, which various windows have
+    /// a row of buttons for.
+    pub const TFT_CONTENT_END: Self = Self(3);
+}

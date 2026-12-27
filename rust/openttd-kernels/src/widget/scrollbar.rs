@@ -141,7 +141,7 @@ pub(super) fn handle_scrollbar_hittest(
 ///
 /// `w` is the window on which a scroll was performed, `nw` the scrollbar widget, and `x` and `y`
 /// the coordinates of the mouse click.
-pub(super) fn scrollbar_click_handler(w: WindowRef, nw: WidgetRef, x: i32, y: i32) {
+pub(crate) fn scrollbar_click_handler(w: WindowRef, nw: WidgetRef, x: i32, y: i32) {
     let (pos, mi, size) = if nw.r#type() == WidgetType::NWID_HSCROLLBAR {
         (x, nw.pos_x(), nw.current_x())
     } else {

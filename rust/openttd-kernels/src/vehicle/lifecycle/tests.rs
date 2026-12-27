@@ -8,7 +8,7 @@ use crate::services::Services as Shared;
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, TestCompanies, TestStations, leak};
 use crate::test_tables as tt;
 use crate::vehicle_base::{VehStates, VehicleRecord};
-use crate::widgets::vehicle_widget::VehicleViewWidgets;
+use crate::widgets::WID_VV_START_STOP;
 use std::cell::{Cell, RefCell};
 
 /// The tables the bodies reach from the base vehicle table, whose native slots record.
@@ -764,7 +764,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
                 format!(
                     "widget {} 5 {}",
                     WindowClass::WC_VEHICLE_VIEW.to_underlying(),
-                    VehicleViewWidgets::WID_VV_START_STOP.to_underlying()
+                    WID_VV_START_STOP
                 ),
                 format!(
                     "dirty {} 5",
@@ -963,7 +963,7 @@ fn send_to_depot_changes_and_cancels_the_order_that_is_there() {
     let widget = format!(
         "widget {} 5 {}",
         WindowClass::WC_VEHICLE_VIEW.to_underlying(),
-        VehicleViewWidgets::WID_VV_START_STOP.to_underlying()
+        WID_VV_START_STOP
     );
     assert_eq!(drain(), [widget]);
 

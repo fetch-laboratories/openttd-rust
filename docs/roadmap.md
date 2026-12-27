@@ -68,11 +68,6 @@ Execution order: phase 4, then phases 5 and 6 ([goal and phases](planning.md#goa
 
 *(Phase 2: storage [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368 and closed in Steering 48 after `#1533`'s memory check passed and Audit E verified zero pool/map fields behind native services; `COMMAND_SOURCE` stays in `stations.py` until phase 5.)*
 
-Root's first actions on resume:
-1. Land `#1569` first, then carry the open ports in optimal merge order (`#1569 → #1567 → #1563 → #1570 → #1571 → #1537`; `#1537` approved under ADR 0008 on closed `#1577`).
-2. Dispatch `#1576` (Steering 48 verified UB/soundness/ABI bugfix) and phase 4's last PRs (`#1400 PR 2a`, then `2b`), closing `#1393` and phase 4 on exit.
-3. Dispatch planned phase 5 work (`#1447 PRs 2b/3a`, `#730 PRs 2/3`) and plan the next wave (`#1508`–`#1519` as `#1571` clears, plus unblocked `#1447 PR 7`, `#1521`, `#1523 PR 2`, `#1448 PR 1`).
-
 ## Ready queue
 
 Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs are in the [checkpoint](#resume-checkpoint). Re-read each plan against current base before dispatch.
@@ -81,17 +76,14 @@ No reviewer has read the last corrections of the plans below: name them to the P
 
 Running beside the ports, without a slot: **#1507 PR 1a** (`widget-layout` scenario, #1537), approved under [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md) (#1577, closed); merge after `#1567`.
 
-CI & process queued behind prerequisites:
-- **#1586** (enable GitHub merge queue `HEADGREEN` batching with 10–15 min collection wait + workflow/`ci.py`/`stacked_base.py` support to cut queue Full runs ~13%–20%; approved by user), queued behind **#1573** landing (may fold into the next workflow-touching tools batch `#1568` or run as its own CI PR once `#1573` lands).
-
-Priority bugfix (waits on nothing):
-- **#1576** (fix verified Rust UB on `VehicleSpriteSeq` in `#1549`, unsound `Send+Sync` on `HttpThreadSafeCallback` and skipped `curl` Linux CI tests in `#1539`, 32-bit `time_t` and signed Windows errors in `#1556`, and corrupt-save worker detach in `#1527`; small coherent PR).
-
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1400 PR 2a** (start and exit scenario, `InitializeGame`, simulation timers, shared (#1487), world and NewGRF loading tables; about 3,800), waits for nothing now. **PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a and #1406 PR 2 (#1563): it ends phase 4.
+- **#1400 PR 2b** (options, start, exit, fatal errors, autosave timer, session table; about 4,500), after 2a (dispatched) and #1406 PR 2 (#1563): it ends phase 4.
 - **#1447 PR 2b** (dispatch of tile drawing, foundations, clear land, trees, void, water; 3,300 to 3,900) and **PR 3a** (catenary; 2,300 to 2,900), side by side, on PR 2a's scenes (m391). **PR 3b** (rail; 2,300 to 2,900) after both.
 - **#730 PR 3** (discovery: game info, game list, UDP, start-up; 3,900 to 4,700) and **PR 2** (client list, chat, RCON, timers; 4,300 to 5,000), side by side, in either order. Both merge after #1406 PR 2 (#1563), whose tables they change, and can be written before. PR 4 waits on both. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
-- **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b (#1571), as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time). **Unblocked owners ready to plan now:** `#1447 PR 7` (sprites/draw utilities), `#1521` (sound/music drivers), `#1523 PR 2` (Windows API, fonts, program entry), and `#1448 PR 1` (window-only simulation facades).
+- **#1521 PR 1** (driver registry and sound drivers; about 3,550), after #1563, whose files it shares. Its decisions 1, 3, 5, 10, 12 and 13 were corrected after the plan's review.
+- **#1523 PR 2** (Windows system calls, fonts, text layout, string sorting; about 5,300, of which 2,900 deletions), after #1567 and #1563 have queued. The corrections nobody has read are the widened guards of `language_ffi.h` and `spritecache.rs`, two tests whose results differ on Windows, and the dump of layouts and glyphs. **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b.
+- **[#1588](https://github.com/fetch-laboratories/openttd-rust/issues/1588)** (trial of a separate crate for windows, on `viewport_gui.rs`; asked for by the user) after #1567 merges, beside #1571 and ahead of #1508 to #1519; it needs its plan. It ends in a decision on #1505: the owners write their windows in that crate, or the idea is dropped.
+- **First PRs of the window owners** (#1508 to #1519) after #1507 PR 5b (#1571) and the decision of #1588, as [#1507](https://github.com/fetch-laboratories/openttd-rust/issues/1507)'s table says; each needs its plan (scenarios can be written any time). **Unblocked owners ready to plan now:** `#1447 PR 7` (sprites/draw utilities) and `#1448 PR 1` (window-only simulation facades).
 
 **Windows are observed** since merge 364 (#1506): the `gui-*` scenarios drive both games with the same input and compare every frame, command and configuration file.
 
@@ -107,7 +99,7 @@ Active changes & items for the next steering to judge:
 - **Phase 2 closed:** `#716` and `#1533` closed after independent verification; `#1440` closed (0 unrelated Rust-test queue removals).
 - **Partners deleted:** pooled OLS (n=10 vs 63) showed partners hurt on wall time (+25.5m), slot time (+55.7m) and writing time (+13.9m); removed from `team.md`, `planner-brief.md` and `implementer-brief.md`.
 - **Priority bugfix:** `#1576` fixes verified UB/soundness/ABI defects from Steering 48's Helium-XHigh fidelity audits across 186.7k changed lines.
-- **User decisions resolved (`#1577`, closed) & batching policy added:** `#1537` approved under ADR 0008 (sub-cent scenario additions `<$0.005/run` need not stall); paid `--profile platform` stays disallowed on routine PRs; Gemini Neon `xhigh` review override stays per-session (`docs/team.md` unchanged); small low-conflict batch PR rule added to `docs/root-workflow.md` / `docs/planning.md`; `#1586` (`HEADGREEN` queue batching) queued behind `#1573`.
+- **User decisions resolved (`#1577`, closed) & batching policy added:** `#1537` approved under ADR 0008 (sub-cent scenario additions `<$0.005/run` need not stall); paid `--profile platform` stays disallowed on routine PRs; Gemini Neon `xhigh` review override stays per-session (`docs/team.md` unchanged); small low-conflict batch PR rule added to `docs/root-workflow.md` / `docs/planning.md`; `#1586` (`HEADGREEN` queue batching) closed: GitHub's merge limits do not combine builds, so it would save none.
 - **Seven fathom cases active (3 sent back, 4 new, all launched):** `#1438` (build volume & `base-*` worktree builds), `#1442` (mid-draft conflicting base merges on hub files), `#1441` (lost handoffs & Phase-6 target), `#1572` (preflight regression: 644 s pass, 286 s Rust-fail, 484 s probes), `#1573` (Windows/Dedicated escapes & unauthorized `platform` spend), `#1574` (ADR 0059 breaches & `enqueue --override` on 53.6% of ports), `#1575` (467 `sleep` loops, 36 manual worktrees, 38 Stop hooks).
 - **Tools batch `#1568`:** includes 4 verified `housekeeping.py` bugs (pinning 171 dead worktrees), `ci-quick.yml` commit-checker `if:` regression, `test-simulation.py` in `checkerPaths`, `gui.py` original self-consistency check, `code-standards-inventory.py` false positives, `review_start.py` model flag, and `memcheck.py` XML check.
 
@@ -115,8 +107,8 @@ Active changes & items for the next steering to judge:
 
 Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement).
-- **Speed, CI & host:** #275 (speed), #1586 (`HEADGREEN` merge queue batching, after #1573), #710 and #724 (host reliability).
-- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b (#1571); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
+- **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
+- **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 wait for #1507 PR 5b (#1571) and #1588; #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates), #1568 (tools batch after merge 406).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
@@ -125,23 +117,21 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-### Paused at the user's request
+Running since 2026-12-27 01:23 UTC; the state of each PR is in its status comment, and root's is on #3. **Merge order:** `#1569`, then `#1567` and `#1563` as they finish (they do not conflict), `#1570`, `#1571`, `#1537`. #1576 and #1400 PR 2a conflict with none of them so far.
 
-Nothing new starts until the user resumes. States verified by Steering 48 (2026-12-26, 21:45 UTC). **Optimal merge order:** `#1569 → #1567 → #1563 → #1570 → #1571 → #1537` (only `#1563` vs `#1570` conflict, in `src/tests/service_tables.cpp:83-87`; `#1537` conflicts with base in `tools/simulation/registry.py:104-108`).
+Every PR opened before #1584 merges the base once before its `native`: the new Windows job takes its workflow from the base and the OpenGFX action from the PR's head.
 
-| Item | State and head | Next action | Running |
-| --- | --- | --- | --- |
-| #1569, race in `test-simulation.py` that threw #1565 out of the queue | Ready, `5f49a7b8db`, stamped; **Quick `51996738747` PASSED** | Request `native` (required because `test-simulation.py` is absent from `checkerPaths`, tracked on `#1568`), then `enqueue --override` citing root's patch approval (or run 1 behaviour review); merge **1st** | None |
-| #1567, #1507 PR 5a (Rust window trait, descriptors, `viewport_gui.cpp`) | Draft, `c4a6604e44`, stamped (preflight 73/73); at 3 ADR 0059 rounds; root approved `6699944a29` & `c4a6604e44` | `ready`, Quick, `native`, then `enqueue --override` citing root approval of last 2 commits; merge **2nd** (note Windows CRLF and Linux Dedicated fixes face CI in queue Full) | None |
-| #1563, #1406 PR 2 (save filters, save thread, load/save control) | Draft, `b4e0317e72`, unstamped (2/73 preflight failures); reviews accepted, workflow read by root | Fix extra `#[allow]` in `network_client.rs` and `liblzma`/`lzo` features in `test-cleanup-checks.py` fixture; preflight, `ready`, root bootstrap Full (counts as `native`), queue **3rd** | None |
-| #1570, #1507 PR 4b (mouse, wheel, input loop; ends `window.cpp`) | Draft, `086ca99435`; **already merged `#1567` unqueued draft `dfe21fbc9d`** (`b7cabf7586`); Round 1 behaviour accepted, porting 1 Major | Fix porting Major, Minors, and `InputLoop` speed (+6.5% vs 5% limit); after `#1567` and `#1563` queue/merge, take base once (resolving `service_tables.cpp:83-87`), re-check, preflight, `native` (no paid `platform` without `#1577`), queue **4th** | None |
-| #1571, #1507 PR 5b (lists, edit boxes, menus, `signs_gui.cpp`) | Draft, `d7bd9e0c37` (already has `#1567` `c4a6604e44` as ancestor); `gui-sign-list` scenario done, port not begun | Implement using Steering 48's rulings posted on `#1571` (freed-sign UAF fix approved; points 1–3 approved; point 4 add parent-forwarding hook for `OskWindow`; deduplicate 5 shared `HotkeyList`s); merge **5th** | None |
-| #1537, #1507 PR 1a (layout of every window description) | Ready, `ee30da705a`; conflicts with base in `registry.py:104-108` | Approved under ADR 0008 (#1577, closed); after `#1567` merges, update base with `e74ad38515` (`t3/widget-layout-adapter-for-rust-windows`), queue **6th** | None |
-| Speed set and stocktake | Counts and 6/6 Callgrind profile updated to **merge 401** (`5b354b3bb9`) | Next stocktake after merge 406 (no merge-394 profile needed) | None |
-| Platform cadence | Passed at merge 395 ([51974431474](https://github.com/fetch-laboratories/openttd-rust/actions/runs/51974431474)) | Next at merge 405 ([every 10th](root-workflow.md#cadences)) | None |
-| Tools batch | #1553 merged at m397 | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) collects items (updated by Steering 48); pick at stocktake after merge 406 | None |
-
-There are six [slots](team.md#slots). `#1567`, `#1563`, `#1570` and `#1571` hold four.
+| Item | Next action |
+| --- | --- |
+| #1569, race in `test-simulation.py` | Root queues it with `enqueue --override` (patch read and approved) once Quick and `native` pass |
+| #1567, #1507 PR 5a (window trait, `viewport_gui.cpp`) | Three review rounds used: queue with root's override, which covers `6699944a29`, `c4a6604e44` and the base merge |
+| #1563, #1406 PR 2 (save filters, thread, control) | Root reads its workflow files at the final head and has the bootstrap Full run, which counts as `native` |
+| #1570, #1507 PR 4b (mouse, wheel, input loop) | Findings, then one base update after #1567 and #1563 have queued, then the re-check |
+| #1571, #1507 PR 5b (lists, edit boxes, sign windows) | The port; one base update after #1567 and #1570 |
+| #1537, #1507 PR 1a (`widget-layout`) | After #1567: update the base with `e74ad38515` (local branch `t3/widget-layout-adapter-for-rust-windows`) and queue |
+| #1576; #1400 PR 2a (closes #1487) | Dispatched |
+| Cadences | Platform passed at merge 407 ([52038058161](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52038058161)); next at 415. Stocktake taken at merge 407 (no game code since 401, so its counts and speed records stand); next at 418 |
+| Tools batch | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) dispatched; needs a bootstrap Full |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/worktrees/root-stocktake-345`, `.local/stocktake-311/`, `.local/stocktake-299/`, `.local/stocktake-287/`, `.local/stocktake-275/`, `.local/stocktake-263/`, `.local/worktrees/root-stocktake-255`, `.local/stocktake-255/`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`, `.local/integration-records/`.

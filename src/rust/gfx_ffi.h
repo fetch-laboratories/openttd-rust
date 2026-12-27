@@ -56,6 +56,7 @@ void OPENTTD_RUST_CALL openttd_rust_gfx_fill_rect(int32_t left, int32_t top, int
 void OPENTTD_RUST_CALL openttd_rust_gfx_scroll(int32_t left, int32_t top, int32_t width, int32_t height, int32_t xo, int32_t yo);
 void OPENTTD_RUST_CALL openttd_rust_handle_ctrl_changed();
 void OPENTTD_RUST_CALL openttd_rust_handle_keypress(uint32_t keycode, uint32_t key);
+void OPENTTD_RUST_CALL openttd_rust_handle_mouse_events();
 void OPENTTD_RUST_CALL openttd_rust_mark_whole_screen_dirty();
 void OPENTTD_RUST_CALL openttd_rust_redraw_screen_rect(int32_t left, int32_t top, int32_t right, int32_t bottom);
 void OPENTTD_RUST_CALL openttd_rust_screen_size_changed();
