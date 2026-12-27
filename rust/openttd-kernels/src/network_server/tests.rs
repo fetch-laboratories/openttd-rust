@@ -14,6 +14,7 @@ use crate::palette_func::ColourShade;
 use crate::test_kit::{TestCompanies, leak, valid_companies};
 use crate::test_tables as tt;
 use std::cell::{Cell, RefCell};
+use std::sync::atomic::AtomicBool;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
@@ -685,6 +686,13 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
     }
 }
 
+/// Bind what a save of a game without a chunk reaches.
+fn can_save() {
+    crate::gfx_func::cursor::set_test_cursor();
+    crate::saveload::test_codec::bind_control(&crate::services::fixture());
+    crate::saveload::chunks::testing::save_no_chunks();
+}
+
 /// A client that leaves cancels its save: the save thread, which is about to write, gets the lost
 /// connection, and has ended before the socket gives its writer up.
 #[test]
@@ -710,10 +718,11 @@ fn a_client_that_leaves_ends_its_save() {
         }
     }
     server(&[]);
-    crate::gfx_func::cursor::set_test_cursor();
+    can_save();
     connect(&[(b"a", CompanyID::COMPANY_SPECTATOR)]);
     let filter = create_savegame(nth(0));
-    crate::saveload::control::testing::save_on_thread(Box::new(Late(filter)));
+    let saved = crate::saveload::control::save_with_filter(Box::new(Late(filter)), true);
+    assert_eq!(saved, crate::saveload::SaveOrLoadResult::SL_OK);
     destroy_savegame(nth(0));
     assert_eq!(
         *WRITTEN.lock().unwrap(),
@@ -727,7 +736,6 @@ fn a_client_that_leaves_ends_its_save() {
 #[cfg(test)] // As above.
 thread_local! {
     static EVENTS: RefCell<Vec<(&'static str, u32)>> = const { RefCell::new(Vec::new()) };
-    static SAVES: RefCell<Vec<Box<dyn SaveFilter>>> = const { RefCell::new(Vec::new()) };
     static CONNECTED: Cell<*mut u8> = const { Cell::new(std::ptr::null_mut()) };
 }
 fn event(name: &'static str, cs: *mut c_void) {
@@ -747,6 +755,7 @@ extern "C" fn enqueue(tcp: *mut crate::network_tcp::NetworkTCPSocketHandler, p: 
     let name = match packet[0] {
         BEGIN => "begin",
         SIZE => "size",
+        DATA => "data",
         DONE => "done",
         WAIT => {
             assert_eq!(packet[1], 1, "the one that waits is the next");
@@ -775,16 +784,32 @@ extern "C" fn nothing_to_send(
 extern "C" fn delete(cs: *mut c_void) {
     event("delete", cs);
 }
-/// The first map is written at once, and the second one stays unfinished.
-fn save(mut writer: Box<dyn SaveFilter>) {
+/// Whether the second save may go on.
+static RELEASED: AtomicBool = AtomicBool::new(false);
+/// The save threads that have begun.
+static BEGUN: AtomicUsize = AtomicUsize::new(0);
+
+/// On a save thread: the second one waits for the test's word.
+fn begin(_: &'static str) {
+    if BEGUN.fetch_add(1, Ordering::Relaxed) == 1 {
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !RELEASED.load(Ordering::Relaxed) && std::time::Instant::now() < limit {
+            std::thread::yield_now();
+        }
+    }
+}
+/// On the game thread, when it has started a save thread: the first map is done at once.
+fn started(name: &'static str, thread: &std::thread::JoinHandle<()>) {
+    assert_eq!(name, "ottd:savegame");
     assert!(socket::savegame(nth(0)).is_null(), "the first save is over");
     assert_eq!(counters(), (4, 4), "no connection has closed");
-    let saves = SAVES.with_borrow(Vec::len);
-    EVENTS.with_borrow_mut(|events| events.push(("save", 0)));
-    if saves == 1 {
-        assert_eq!(writer.finish(), Ok(()));
+    let saves = EVENTS.with_borrow_mut(|events| {
+        events.push(("save", 0));
+        events.iter().filter(|event| event.0 == "save").count()
+    });
+    while saves == 1 && !thread.is_finished() {
+        std::thread::yield_now();
     }
-    SAVES.with_borrow_mut(|saves| saves.push(writer));
 }
 
 /// The tables of a server on which client 2 downloads the map, and 3 to 5 wait for it.
@@ -832,10 +857,11 @@ fn downloading() -> &'static crate::network_frame::Services {
 /// waits. Only then the connection closes, once.
 #[test]
 fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
-    use crate::saveload::control::testing::observe_saves;
     let f = downloading();
-    observe_saves(save);
-    SAVES.with_borrow_mut(|saves| saves.push(Box::new(create_savegame(nth(0)))));
+    can_save();
+    crate::thread::testing::observe_new_threads(begin);
+    crate::thread::testing::observe_starts(started);
+    let mut left = create_savegame(nth(0));
 
     let quit = NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
     let close = || crate::network_connection::close_connection(f.connection, f, nth(0), quit);
@@ -844,6 +870,7 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
         ("begin", 3),
         ("save", 0),
         ("size", 3),
+        ("data", 3),
         ("done", 3),
         ("begin", 4),
         ("save", 0),
@@ -863,14 +890,11 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
             ClientStatus::STATUS_MAP_WAIT,
         ]
     );
-    // Of the three saves only the one of the client that still downloads may go on.
-    let written = SAVES.with_borrow_mut(|saves| {
-        saves
-            .iter_mut()
-            .map(|writer| writer.write(b"map").is_ok())
-            .collect::<Vec<_>>()
-    });
-    assert_eq!(written, [false, false, true]);
+    assert!(
+        left.write(b"map").is_err(),
+        "the save of the client that left"
+    );
+    assert_eq!(Arc::strong_count(&left), 1);
 
     // The socket still lives, and a second close does nothing.
     assert_eq!(close(), quit);
@@ -878,5 +902,12 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
     assert_eq!(EVENTS.take(), []);
     socket::process_deferred(f);
     assert_eq!(EVENTS.take(), [("delete", 2)]);
+
+    // The save of the client that still downloads goes on to its end.
+    assert!(!transfer_to_network_queue(f, nth(2)));
+    RELEASED.store(true, Ordering::Relaxed);
+    assert_eq!(wait_till_saved(), Ok(()));
+    assert!(transfer_to_network_queue(f, nth(2)));
+    assert_eq!(EVENTS.take(), [("size", 4), ("data", 4), ("done", 4)]);
     destroy_savegame(nth(2));
 }

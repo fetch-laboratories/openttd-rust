@@ -571,10 +571,6 @@ fn savegame_format() -> Vec<u8> {
 /// `SaveWithFilter`: save the game using a (writer) filter. `threaded` is whether to try to
 /// perform the saving asynchronously.
 pub(crate) fn save_with_filter(writer: Box<dyn SaveFilter>, threaded: bool) -> SaveOrLoadResult {
-    #[cfg(test)]
-    let Some(writer) = testing::observe_save(writer) else {
-        return SaveOrLoadResult::SL_OK;
-    };
     shared(|s| s.action = SaveLoadAction::SLA_SAVE.0);
     do_save(writer, threaded).unwrap_or_else(|Threw| {
         clear_save_load_state();
@@ -1081,51 +1077,12 @@ pub extern "C" fn openttd_rust_generate_default_save_name(sink: Sink, target: *m
 /// What the tests of the callers set.
 #[cfg(test)]
 pub(crate) mod testing {
-    use crate::saveload::saveload_filter::SaveFilter;
-    use std::cell::Cell;
-
     /// Have a save run, for which [`super::save_game`] does nothing in an autosave, and shows an
     /// error in any other.
     #[expect(unsafe_code, reason = "a store of the serialized global")]
     pub(crate) fn start_save() {
         // SAFETY: The module's contract.
         unsafe { *super::SAVE_IN_PROGRESS.get() = true };
-    }
-
-    /// What takes the writer of a save.
-    type Observer = fn(Box<dyn SaveFilter>);
-
-    thread_local! {
-        static OBSERVER: Cell<Option<Observer>> = const { Cell::new(None) };
-    }
-
-    /// Give the writer of each [`super::save_with_filter`] to `observer`, in place of the game.
-    pub(crate) fn observe_saves(observer: Observer) {
-        OBSERVER.set(Some(observer));
-    }
-
-    /// The writer, unless an observer took it.
-    pub(super) fn observe_save(writer: Box<dyn SaveFilter>) -> Option<Box<dyn SaveFilter>> {
-        match OBSERVER.get() {
-            Some(observer) => {
-                observer(writer);
-                None
-            }
-            None => Some(writer),
-        }
-    }
-
-    /// The end of a save of nothing, on its thread.
-    pub(crate) fn save_on_thread(writer: Box<dyn SaveFilter>) {
-        super::dumper_open();
-        super::save_file_start();
-        let job = super::Job {
-            dump: super::dumper_take(),
-            writer,
-            format: super::get_savegame_format(b"none"),
-        };
-        let result = super::write_save(job, Some(super::START_THREAD));
-        assert_eq!(result, super::SaveOrLoadResult::SL_OK);
     }
 }
 
