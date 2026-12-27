@@ -167,11 +167,13 @@ fn a_straight_line_has_a_pylon_at_every_second_edge() {
 #[test]
 fn the_height_at_an_edge_is_that_of_the_track() {
     let mut map = electric_map();
-    let crossing = TrackBits::TRACK_BIT_CROSS;
-    // Raise the west corner of the crossing at 5, 5, which gets a leveled foundation.
+    // Raise the south-west edge of the tile at 5, 5, whose track along the slope gets a leveled
+    // foundation.
+    let along_y = TrackBits::TRACK_BIT_Y;
     map.set_height(at(6, 5), 1);
-    lay(&mut map, at(5, 5), crossing, RailType::RAILTYPE_ELECTRIC);
-    lay(&mut map, at(4, 5), crossing, RailType::RAILTYPE_ELECTRIC);
+    map.set_height(at(6, 6), 1);
+    lay(&mut map, at(5, 5), along_y, RailType::RAILTYPE_ELECTRIC);
+    lay(&mut map, at(4, 5), along_y, RailType::RAILTYPE_ELECTRIC);
     // Bridge heads for rail that lead to the north-east: on a level tile, and on one whose
     // south-west edge is raised.
     for x in [20, 30] {
