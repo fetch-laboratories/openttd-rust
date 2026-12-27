@@ -182,6 +182,15 @@ impl<'a> StringConsumer<'a> {
         self.read(usize::MAX)
     }
 
+    /// `ReadIf`: check whether the next data matches `str`, and skip it.
+    pub fn read_if(&mut self, str: &[u8]) -> bool {
+        let matched = self.src.starts_with(str);
+        if matched {
+            self.read(str.len());
+        }
+        matched
+    }
+
     /// `ReadCharIf`: check whether the next 8-bit char matches `c`, and skip it.
     pub fn read_char_if(&mut self, c: u8) -> bool {
         let matched = self.src.first() == Some(&c);

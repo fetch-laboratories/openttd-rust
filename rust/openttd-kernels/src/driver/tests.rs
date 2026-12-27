@@ -140,15 +140,15 @@ fn hardware_acceleration_ends_with_a_critical_message() {
         ..crate::test_tables::SETTINGS
     }));
     for (factory, name, priority) in [(ACCELERATED, "fast", 9), (PLAIN, "plain", 8)] {
-        let factory = DriverFactory {
+        let factory = || DriverFactory {
             r#type: DriverType::DT_VIDEO,
             priority,
             name: name.as_bytes().into(),
             description: name.as_bytes().into(),
             maker: Maker::Native(std::ptr::without_provenance(factory)),
         };
-        assert!(register(factory.clone()));
-        assert!(!register(factory));
+        assert!(register(factory()));
+        assert!(!register(factory()));
     }
 
     let (calls, marked) = probe(dir.path());

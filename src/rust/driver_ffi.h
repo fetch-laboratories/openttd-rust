@@ -10,9 +10,10 @@ OpenTTDByteSpan openttd_rust_driver_active_sound_name();
 void openttd_rust_driver_destroy_active();
 void openttd_rust_driver_list(OpenTTDRustStringSink sink, void *target);
 void openttd_rust_driver_mark_video_operational();
-/** A view into the parameter, or a null pointer without one. */
-OpenTTDByteSpan openttd_rust_driver_param(const OpenTTDByteSpan *parm, size_t count, OpenTTDByteSpan name);
-int32_t openttd_rust_driver_param_int(const OpenTTDByteSpan *parm, size_t count, OpenTTDByteSpan name, int32_t def);
+/** A view of the value in the parameter p, or a null pointer if it is not of the name. */
+OpenTTDByteSpan openttd_rust_driver_param(OpenTTDByteSpan p, OpenTTDByteSpan name);
+/** The integer p that a parameter gives the name; another text ends the game. */
+int32_t openttd_rust_driver_param_int(OpenTTDByteSpan name, OpenTTDByteSpan p);
 /** Whether no driver of the type had the name yet. */
 uint8_t openttd_rust_driver_register(uint8_t type, int32_t priority, OpenTTDByteSpan name, OpenTTDByteSpan description, const void *factory);
 void openttd_rust_driver_select(OpenTTDByteSpan name, uint8_t type);

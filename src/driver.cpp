@@ -49,14 +49,6 @@ void SortResolutions()
 	_resolutions.erase(last, _resolutions.end());
 }
 
-/** The parameters as Rust reads them, for one call. */
-static std::vector<OpenTTDByteSpan> DriverParamSpans(const StringList &parm)
-{
-	std::vector<OpenTTDByteSpan> spans;
-	for (const auto &p : parm) spans.push_back(RustByteSpan(p));
-	return spans;
-}
-
 /**
  * Get a string parameter the list of parameters.
  * @param parm The parameters.
@@ -65,10 +57,11 @@ static std::vector<OpenTTDByteSpan> DriverParamSpans(const StringList &parm)
  */
 std::optional<std::string_view> GetDriverParam(const StringList &parm, std::string_view name)
 {
-	auto spans = DriverParamSpans(parm);
-	OpenTTDByteSpan value = openttd_rust_driver_param(spans.data(), spans.size(), RustByteSpan(name));
-	if (value.data == nullptr) return std::nullopt;
-	return RustByteSpanView(value);
+	for (const auto &p : parm) {
+		OpenTTDByteSpan value = openttd_rust_driver_param(RustByteSpan(p), RustByteSpan(name));
+		if (value.data != nullptr) return RustByteSpanView(value);
+	}
+	return std::nullopt;
 }
 
 /**
@@ -91,8 +84,9 @@ bool GetDriverParamBool(const StringList &parm, std::string_view name)
  */
 int GetDriverParamInt(const StringList &parm, std::string_view name, int def)
 {
-	auto spans = DriverParamSpans(parm);
-	return openttd_rust_driver_param_int(spans.data(), spans.size(), RustByteSpan(name), def);
+	auto p = GetDriverParam(parm, name);
+	if (!p.has_value()) return def;
+	return openttd_rust_driver_param_int(RustByteSpan(name), RustByteSpan(*p));
 }
 
 /**

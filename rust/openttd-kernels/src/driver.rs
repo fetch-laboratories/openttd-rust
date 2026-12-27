@@ -47,11 +47,13 @@ use crate::table::strings::{
     STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION,
 };
 use crate::video_driver::VIDEO_HW_ACCEL;
+use openttd_core::string_consumer::StringConsumer;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::io::Write as _;
 use std::ptr::null_mut;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// `_ini_videodriver`: the video driver as stored in the configuration file.
@@ -134,7 +136,6 @@ impl DriverType {
 }
 
 /// `DriverFactoryBase`: what makes a driver.
-#[derive(Clone)]
 pub(crate) struct DriverFactory {
     /// The type of driver.
     pub(crate) r#type: DriverType,
@@ -227,7 +228,7 @@ impl Driver {
 
 /// `Drivers`: the factories by the name of their type and their own, in the order of its bytes.
 /// It decides the order of the list and which driver of one priority is probed first.
-type Drivers = BTreeMap<Vec<u8>, DriverFactory>;
+type Drivers = BTreeMap<Vec<u8>, Rc<DriverFactory>>;
 
 /// `GetDrivers()`: the map with drivers, which holds Rust's from its first use.
 #[expect(
@@ -241,7 +242,7 @@ fn with_drivers<R>(body: impl FnOnce(&mut Drivers) -> R) -> R {
     body(drivers.get_or_insert_with(|| {
         let factories = crate::sound_driver::factories();
         factories
-            .map(|factory| (typed_name(factory.r#type, &factory.name), factory))
+            .map(|factory| (typed_name(factory.r#type, &factory.name), Rc::new(factory)))
             .collect()
     }))
 }
@@ -251,15 +252,12 @@ fn typed_name(r#type: DriverType, name: &[u8]) -> Vec<u8> {
     [r#type.name().as_bytes(), name].concat()
 }
 
-/// The factories of one type and priority, in the order of the map.
-fn factories(
-    drivers: &[DriverFactory],
-    r#type: DriverType,
-    priority: i32,
-) -> impl Iterator<Item = &DriverFactory> {
-    drivers
-        .iter()
-        .filter(move |d| d.r#type == r#type && d.priority == priority)
+/// The factories of one type, in the order of the map. Each step borrows the map anew, and the
+/// handle it gives keeps the factory while a driver of it runs.
+fn factories(r#type: DriverType) -> impl Iterator<Item = Rc<DriverFactory>> {
+    (0..)
+        .map_while(|index| with_drivers(|drivers| drivers.values().nth(index).cloned()))
+        .filter(move |d| d.r#type == r#type)
 }
 
 /// `GetActiveDriver`: the active driver of each type.
@@ -312,28 +310,31 @@ pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
 /// and `name` is the parameter name we're looking for. Returns the parameter value.
 pub(crate) fn get_driver_param<'a>(parm: &[&'a [u8]], name: &[u8]) -> Option<&'a [u8]> {
-    parm.iter()
-        .filter_map(|p| p.strip_prefix(name))
-        .find_map(|left| {
-            if left.is_empty() {
-                Some(left)
-            } else {
-                left.strip_prefix(b"=")
-            }
-        })
+    parm.iter().find_map(|p| parameter_value(p, name))
+}
+
+/// The value that the parameter `p` gives `name`, if it is of that name.
+fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    let mut consumer = StringConsumer::new(p);
+    if !consumer.read_if(name) {
+        return None;
+    }
+    (!consumer.any_bytes_left() || consumer.read_if(b"=")).then(|| consumer.read_all())
 }
 
 /// `GetDriverParamInt`: get an integer parameter the list of parameters. `parm` holds the
 /// parameters, `name` is the parameter name we're looking for and `def` the default value if the
 /// parameter doesn't exist. Returns the parameter value.
+pub(crate) fn get_driver_param_int(parm: &[&[u8]], name: &[u8], def: i32) -> i32 {
+    get_driver_param(parm, name).map_or(def, |p| integer_value(name, p))
+}
+
+/// The integer `p` that a parameter gives `name`; another text ends the game.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the bits of the int that ParseInteger<int> returns"
 )]
-pub(crate) fn get_driver_param_int(parm: &[&[u8]], name: &[u8], def: i32) -> i32 {
-    let Some(p) = get_driver_param(parm, name) else {
-        return def;
-    };
+fn integer_value(name: &[u8], p: &[u8]) -> i32 {
     if let Some(value) = parse_integer(p, 10, 32, true) {
         return value as i32;
     }
@@ -347,8 +348,7 @@ pub(crate) fn get_driver_param_int(parm: &[&[u8]], name: &[u8], def: i32) -> i32
 /// `SelectDriver`: find the requested driver and make it the active one. `name` is the driver to
 /// select and `type` the type of driver to select.
 pub(crate) fn select_driver(name: &[u8], r#type: DriverType) {
-    let drivers: Vec<DriverFactory> = with_drivers(|drivers| drivers.values().cloned().collect());
-    if drivers.is_empty() {
+    if with_drivers(|drivers| drivers.is_empty()) {
         user_error(&if name.is_empty() {
             format(format_args!("Failed to autoprobe {} driver", r#type.name()))
         } else {
@@ -360,9 +360,9 @@ pub(crate) fn select_driver(name: &[u8], r#type: DriverType) {
         });
     }
     if name.is_empty() {
-        probe_driver(&drivers, r#type);
+        probe_driver(r#type);
     } else {
-        load_driver(&drivers, name, r#type);
+        load_driver(name, r#type);
     }
 }
 
@@ -386,11 +386,11 @@ fn disable_hardware_acceleration(reason: crate::strings_type::StringID) {
 }
 
 /// Probe for the driver of `SelectDriverImpl` without a name.
-fn probe_driver(drivers: &[DriverFactory], r#type: DriverType) {
+fn probe_driver(r#type: DriverType) {
     let type_name = r#type.name();
     /* Probe for this driver, but do not fall back to dedicated/null! */
     for priority in (1..=10).rev() {
-        for d in factories(drivers, r#type, priority) {
+        for d in factories(r#type).filter(|d| d.priority == priority) {
             let accelerated = r#type == DriverType::DT_VIDEO && d.uses_hardware_acceleration();
             if accelerated && !video_hw_accel() {
                 continue;
@@ -470,17 +470,12 @@ fn split_name(name: &[u8]) -> (&[u8], Vec<&[u8]>) {
 }
 
 /// Load the driver that `name` asks `SelectDriverImpl` for.
-fn load_driver(drivers: &[DriverFactory], name: &[u8], r#type: DriverType) {
+fn load_driver(name: &[u8], r#type: DriverType) {
     let type_name = r#type.name();
     let (dname, parms) = split_name(name);
 
     /* Find this driver */
-    for d in drivers {
-        /* Check driver type */
-        if d.r#type != r#type {
-            continue;
-        }
-
+    for d in factories(r#type) {
         /* Check driver name */
         if !native_str_equals_ignore_case(dname, &d.name) {
             continue;
@@ -533,14 +528,13 @@ fn mark_video_driver_operational() {
 
 /// `GetDriversInfo`: build a human readable list of available drivers, grouped by type.
 fn get_drivers_info() -> Vec<u8> {
-    let drivers: Vec<DriverFactory> = with_drivers(|drivers| drivers.values().cloned().collect());
     let mut output = Vec::new();
     // Writing to a `Vec` reports no error.
     for r#type in DriverType::ALL {
         let _ = writeln!(output, "List of {} drivers:", r#type.name());
 
         for priority in (0..=10).rev() {
-            for d in factories(&drivers, r#type, priority) {
+            for d in factories(r#type).filter(|d| d.priority == priority) {
                 let padding = 18_usize.saturating_sub(compute_width(&d.name));
                 output.extend(std::iter::repeat_n(b' ', padding));
                 output.extend_from_slice(&d.name);
@@ -596,7 +590,9 @@ fn register(factory: DriverFactory) -> bool {
     with_drivers(|drivers| {
         let is_new = !drivers.contains_key(&typed_name);
         // `std::map::insert` keeps the entry it finds.
-        drivers.entry(typed_name).or_insert(factory);
+        drivers
+            .entry(typed_name)
+            .or_insert_with(|| Rc::new(factory));
         is_new
     })
 }
@@ -670,50 +666,28 @@ pub extern "C" fn openttd_rust_driver_active_sound_name() -> ByteSpan {
     })
 }
 
-/// The parameters that C++ passes.
+/// [`parameter_value`]: a view into the parameter `p`, or a null pointer if it is not of the name.
+/// `GetDriverParam` asks for each parameter of the C++ list.
 ///
 /// # Safety
-/// `parm` is readable for `count` spans, each of which views bytes live for `'a`.
-#[expect(unsafe_code, reason = "views the caller's live bytes")]
-unsafe fn string_list<'a>(parm: *const ByteSpan, count: usize) -> Vec<&'a [u8]> {
-    // SAFETY: This function's contract.
-    let parm = unsafe { ffi_slice(parm, count) };
-    // SAFETY: Likewise.
-    parm.iter().map(|parm| unsafe { parm.bytes() }).collect()
-}
-
-/// [`get_driver_param`]: a view into the parameter, or a null pointer without one.
-///
-/// # Safety
-/// `parm` is readable for `count` spans; they and `name` view live bytes at pointers that are not
-/// null.
+/// Both spans view live bytes at pointers that are not null.
 #[expect(unsafe_code, reason = "an export over the caller's live bytes")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_param(
-    parm: *const ByteSpan,
-    count: usize,
-    name: ByteSpan,
-) -> ByteSpan {
+pub unsafe extern "C" fn openttd_rust_driver_param(p: ByteSpan, name: ByteSpan) -> ByteSpan {
     // SAFETY: This function's contract.
-    let (parm, name) = unsafe { (string_list(parm, count), name.bytes()) };
-    get_driver_param(&parm, name).map_or(ByteSpan::EMPTY, ByteSpan::of)
+    let (p, name) = unsafe { (p.bytes(), name.bytes()) };
+    parameter_value(p, name).map_or(ByteSpan::EMPTY, ByteSpan::of)
 }
 
-/// [`get_driver_param_int`].
+/// [`integer_value`].
 ///
 /// # Safety
-/// `parm` is readable for `count` spans; they and `name` view live bytes.
+/// Both spans view live bytes.
 #[expect(unsafe_code, reason = "an export over the caller's live bytes")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_param_int(
-    parm: *const ByteSpan,
-    count: usize,
-    name: ByteSpan,
-    def: i32,
-) -> i32 {
+pub unsafe extern "C" fn openttd_rust_driver_param_int(name: ByteSpan, p: ByteSpan) -> i32 {
     // SAFETY: This function's contract.
-    let (parm, name) = unsafe { (string_list(parm, count), name.bytes()) };
-    get_driver_param_int(&parm, name, def)
+    unsafe { integer_value(name.bytes(), p.bytes()) }
 }
 
 /// What the tests of other modules need of the drivers.

@@ -34,8 +34,8 @@
     "existing_alternatives": "Keeping the registry in C++, which selects Rust's sound drivers too. The two statics are read in place, because VideoDriver::GetInstance() is on the drawing path.",
     "kind": "growth",
     "reason": "The factories of the C++ drivers register from their constructors, those drivers read their parameters through the shared parser, and the start, the end and the help text of the game call the registry.",
-    "retirement_condition": "When the music and video drivers are Rust, and the start of the game (#1400) calls Rust.",
-    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers, #1400 for the start of the game"
+    "retirement_condition": "When the music and video drivers are Rust, and the start of the game (#1400) and the survey (#1523) call Rust.",
+    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers, #1400 for the start of the game, #1523 for the survey"
   },
   {
     "added": {
