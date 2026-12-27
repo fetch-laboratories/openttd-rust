@@ -66,6 +66,8 @@ extern "C" int __wrap_connect(int sock, const sockaddr *address, socklen_t lengt
 	return __real_connect(sock, address, length);
 }
 
+static uint _broadcasts; ///< Datagrams sent to the scripted peer in place of a network.
+
 /* A broadcast goes to the peer whose loopback port the scenario names instead, once for each network of
  * this machine; any other datagram that would leave it ends the game. */
 extern "C" ssize_t __real_sendto(int, const void *, size_t, int, const sockaddr *, socklen_t);
@@ -83,6 +85,7 @@ extern "C" ssize_t __wrap_sendto(int sock, const void *data, size_t size, int fl
 	peer.sin_family = AF_INET;
 	peer.sin_port = htons(static_cast<uint16_t>(std::atoi(port)));
 	peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	_broadcasts++;
 	return __real_sendto(sock, data, size, flags, reinterpret_cast<const sockaddr *>(&peer), sizeof(peer));
 }
 

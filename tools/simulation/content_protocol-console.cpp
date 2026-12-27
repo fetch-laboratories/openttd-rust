@@ -244,6 +244,24 @@ static void Search()
 	fmt::print(stderr, "CONTENT {} search\n", found() ? "ended" : "timeout");
 }
 
+/** Let the last search expire, and ask for another one at once, 299 turns of the UDP loop later and one more turn later. */
+static void SearchAgain()
+{
+	auto turns = [](int count) { while (count-- > 0) NetworkBackgroundLoop(); };
+	auto sends = [] {
+		uint before = _broadcasts;
+		NetworkUDPSearchGame();
+		return _broadcasts != before;
+	};
+	turns(300);
+	bool first = sends();
+	turns(299);
+	bool early = sends();
+	turns(1);
+	bool expired = sends();
+	fmt::print(stderr, "CONTENT searched again 0={} 299={} 300={}\n", first, early, expired);
+}
+
 /** The game's answer to each case of address/cases.txt, in the form of its lines. */
 static void AddressCases()
 {
@@ -384,6 +402,8 @@ static bool ContentProbe(std::span<std::string_view> args)
 		PrintGames();
 	} else if (op == "search") {
 		Search();
+	} else if (op == "search-again") {
+		SearchAgain();
 	} else if (op == "add" && args.size() == 5) {
 		const NetworkGame *item = NetworkAddServer(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()), args[3] == "1", args[4] == "1");
 		fmt::print(stderr, "CONTENT added {}\n", item != nullptr);

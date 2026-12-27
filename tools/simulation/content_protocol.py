@@ -679,6 +679,8 @@ STEPS = [
     # A search over UDP, whose peer answers with a good and with bad datagrams.
     "search",
     "game PEER",
+    # Another search is sent only when the last one has run for 300 turns.
+    "search-again",
     # Servers added by hand and not, one of them twice, and one removed.
     "add EMPTY 1 0",
     "add ADDED 0 0",
@@ -865,6 +867,7 @@ REQUIRED = (
     "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
     *[f"CONTENT queried {name} status=1" for name in QUERIED],
     "CONTENT ended search",
+    "CONTENT searched again 0=true 299=false 300=true",
     "dbg: [net:0] [udp] Received illegal packet from 127.0.0.1:<PEER> (IPv4)",
     "dbg: [net:0] [udp] Received packet type 0 on wrong port from 127.0.0.1:<PEER> (IPv4)",
     "dbg: [net:1] Received a packet with mismatching size from 127.0.0.1:<PEER> (IPv4)",
