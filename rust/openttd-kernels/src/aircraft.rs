@@ -3143,12 +3143,11 @@ fn get_rotor_image(
 }
 
 /// `GetRotorImage(v, EIT_ON_MAP, &v->Next()->Next()->sprite_cache.sprite_seq)`.
-#[expect(unsafe_code, reason = "borrows the live rotor's sequence")]
+/// No borrow of the rotor's record lives through the lookup, whose callbacks reach it.
 pub(crate) fn update_rotor_image(s: &crate::newgrf_vehicle::Services, v: VehicleRef) {
-    // SAFETY: The live rotor's sequence, which no lookup reads: a resolver reaches the records
-    // of the chain by field-sized loads and stores of their other fields.
-    let result = unsafe { &mut (*rotor(v).0.as_ptr()).sprite_seq };
-    get_rotor_image(s, v, EngineImageType::EIT_ON_MAP, result);
+    let mut seq = VehicleSpriteSeq::EMPTY;
+    get_rotor_image(s, v, EngineImageType::EIT_ON_MAP, &mut seq);
+    rotor(v).store_sprite_seq(seq);
 }
 
 /// `GetAircraftIcon`: the sprites of the engine `engine` facing west, in the visualisation context
