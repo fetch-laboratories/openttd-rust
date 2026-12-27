@@ -203,6 +203,7 @@ impl Pillar {
             [part(-INF, 15), part(16, INF)],   // Y axis, north and south
         ];
 
+        // Shared height of pillars
         let z = z_north.max(z_south);
         let bottom_z = self.draw_column(z, z_top);
         let [north, south] = &HALF_PILLAR_SUB_SPRITE[usize::from(axis.to_underlying())];
@@ -719,6 +720,7 @@ fn draw_bridge_head(
     draw_foundation(world, ti, get_bridge_foundation(ti.tileh, axis));
 
     let mut base_offset = get_bridge_ramp_direction_base_offset(tunnelbridge_direction);
+    // is_custom_layout is set if the rail/road bridge uses a custom layout.
     let ([psid], is_custom_layout) = if transport_type == TransportType::TRANSPORT_WATER {
         (sprites_of(&AQUEDUCT_SPRITE_TABLE_HEADS, base_offset), false)
     } else {
@@ -960,6 +962,7 @@ fn draw_bridge_above(world: &World<'_>, ti: &TileInfo, blocked_pillars: BridgePi
 
     let mut base_offset = get_bridge_middle_axis_base_offset(axis);
     let is_aqueduct = transport_type == TransportType::TRANSPORT_WATER;
+    // is_custom_layout is set if the rail/road bridge uses a custom layout.
     let ([floor, roof, pillar], is_custom_layout, drawfarpillar, pillars) = if is_aqueduct {
         let psid = sprites_of(&AQUEDUCT_SPRITE_TABLE_MIDDLE, base_offset);
         (psid, false, true, BRIDGEPILLARFLAGS_ALL_CORNERS)

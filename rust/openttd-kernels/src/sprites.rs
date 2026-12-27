@@ -1017,8 +1017,17 @@ pub(crate) const SPR_BTSGA_MGLV_Y_REAR: SpriteID = 4365;
 
 /* BTSUS == Suspension bridge
  * TILE_* denotes the different tiles a suspension bridge
- * can have. TILE_F is an extended configuration of pillars. They are
- * plugged in when pillars should be 3 tiles apart
+ * can have
+ * TILE_A and TILE_B are the "beginnings" and "ends" of the
+ *   suspension system. They have small rectangular endcaps
+ * TILE_C and TILE_D look almost identical to TILE_A and
+ *   TILE_B, but they do not have the "endcaps". They form the
+ *   middle part
+ * TILE_E is a condensed configuration of two pillars. while they
+ *   are usually 2 pillars apart, they only have 1 pillar separation
+ *   here
+ * TILE_F is an extended configuration of pillars. They are
+ *   plugged in when pillars should be 3 tiles apart
  */
 /// `SPR_BTSUS_ROAD_Y_REAR_TILE_A`.
 pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_A: SpriteID = 2453;
