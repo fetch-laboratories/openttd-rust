@@ -14,6 +14,10 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# Native `WITH_ALLEGRO` (CMake `Allegro_FOUND`): `allegro_s.rs` calls the installed Allegro library.
+allegro = []
+# Native `WITH_SDL2` (CMake `SDL2_FOUND`): `sdl2_s.rs` calls the installed SDL2 library.
+sdl2 = []
 # Native `WITH_FREETYPE` (CMake `Freetype_FOUND`): `freetype.rs` calls the installed FreeType library.
 freetype = []
 # Native `WITH_FONTCONFIG` (CMake `Fontconfig_FOUND`): `fontconfig.rs` calls the installed Fontconfig library.
@@ -49,18 +53,26 @@ windows-sys = { workspace = true, features = [
     "Win32_Globalization",
     "Win32_Graphics_Gdi",
     "Win32_Media",
+    "Win32_Media_Audio",
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Debug",
+    "Win32_System_Environment",
     "Win32_System_IO",
     "Win32_System_Kernel",
     "Win32_System_LibraryLoader",
     "Win32_System_Memory",
+    "Win32_System_Ole",
     "Win32_System_Performance",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

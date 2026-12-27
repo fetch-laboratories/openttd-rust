@@ -278,7 +278,7 @@ pub(crate) struct Glyph {
 impl Glyph {
     /// The rows of the bitmap from the top, `bitmap.pitch` bytes each.
     #[expect(unsafe_code, reason = "a view of the bitmap in the glyph slot")]
-    pub(crate) fn bitmap_rows(&self) -> impl Iterator<Item = &[u8]> {
+    pub(crate) fn bitmap_rows(&self) -> impl Iterator<Item = &[u8]> + Clone {
         // The renderers and the bitmap fonts store the rows downwards.
         let pitch = length(self.pitch);
         // SAFETY: The module's contract: the buffer has this many bytes for each row.

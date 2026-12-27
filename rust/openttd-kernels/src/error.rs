@@ -60,6 +60,20 @@ pub(crate) fn show_error_message(
     );
 }
 
+/// `ScheduleErrorMessage(ErrorMessageData(summary_msg, detailed_msg, is_critical))`: schedule an
+/// error, which is shown once the game has windows.
+pub(crate) fn schedule_error_message(
+    summary_msg: &EncodedString,
+    detailed_msg: &EncodedString,
+    is_critical: bool,
+) {
+    (crate::settings_table::services().schedule_error_message)(
+        summary_msg.span(),
+        detailed_msg.span(),
+        is_critical,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::WarningLevel;

@@ -125,6 +125,11 @@ def deps_libraries() -> Path:
     return bootstrapped("deps") / "usr/lib/x86_64-linux-gnu"
 
 
+# The features of the sound drivers that Rust builds for this host alone: no other target that
+# the checks compile has their libraries' drivers.
+HOST_FEATURES = ",openttd-kernels/sdl2,openttd-kernels/allegro"
+
+
 def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
     """The one Clippy command of the gate and the debt ratchet. A force-warned
     lint stays a warning under `-D warnings`, so its debt never fails the gate.
@@ -141,7 +146,8 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
         "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
         "openttd-kernels/opusfile,openttd-kernels/curl,"
-        "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib",
+        "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib"
+        + ("" if "--target" in options else HOST_FEATURES),
         *options,
         "--",
         "-D",

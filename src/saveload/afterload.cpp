@@ -40,7 +40,6 @@
 #include "../rust/service_table_check.hpp"
 #include "../rust/saveload_ffi.h"
 #include "../rust/session_ffi.h"
-#include "../rust/signs_ffi.h"
 #include "../rust/town_command_ffi.h"
 #include "../rust/string_sink_ffi.h"
 #include "../rust/tile_owner_services.h"
@@ -80,7 +79,6 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.clock = &GetRustClockServices(),
 		.engines = &EngineServices(),
 		.shared = &GetRustSharedServices(),
-		.signs = &GetRustSignServices(),
 		.town_commands = &GetRustTownCommandServices(),
 	};
 	return services;

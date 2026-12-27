@@ -69,8 +69,6 @@ crate::abi::service_table! {
         /// `BlitterFactory::SelectBlitter(name) != nullptr`, which also makes the C++ object that
         /// forwards to the blitter.
         pub select_blitter: extern "C" fn(ByteSpan) -> u8,
-        /// `ShowInfoI(message)`.
-        pub show_info: extern "C" fn(ByteSpan),
         /// `if (_networking) NetworkUndrawChatMessage()`.
         pub undraw_chat_message: extern "C" fn(),
         /// `VideoDriver::GetInstance()->UseSystemCursor()`.
@@ -92,11 +90,6 @@ pub(crate) fn services() -> &'static Services {
 pub(crate) fn grf_services() -> &'static crate::newgrf_loading::Services {
     // SAFETY: C++ returns its static table.
     unsafe { &*(services().grf)() }
-}
-
-/// `ShowInfo` of a formatted message.
-pub(crate) fn show_info(message: &[u8]) {
-    (services().show_info)(ByteSpan::of(message));
 }
 
 /// `UserError` of a formatted message, which ends the game.
@@ -250,7 +243,7 @@ pub(crate) fn check_external_files() {
     }
 
     if !error_msg.is_empty() {
-        show_info(&error_msg);
+        crate::os::show_info(&error_msg);
     }
 }
 

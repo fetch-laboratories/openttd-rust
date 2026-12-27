@@ -13,19 +13,17 @@
 #include "textbuf_type.h"
 #include "textbuf_gui.h"
 #include "window_gui.h"
+#include "abi-record-querystring_gui.h"
 
 /**
- * Data stored about a string that can be modified in the GUI
+ * Data stored about a string that can be modified in the GUI. Rust (`querystring_gui.rs`) uses the members of the record, and has its address for that of the whole.
  */
-struct QueryString {
+struct QueryString : OpenTTDQueryString {
 	/* Special actions when hitting ENTER or ESC. (only keyboard, not OSK) */
 	static const int ACTION_NOTHING  = -1; ///< Nothing.
 	static const int ACTION_DESELECT = -2; ///< Deselect editbox.
 	static const int ACTION_CLEAR    = -3; ///< Clear editbox.
 
-	StringID caption{};
-	int ok_button = ACTION_NOTHING; ///< Widget button of parent window to simulate when pressing OK in OSK.
-	int cancel_button = ACTION_DESELECT; ///< Widget button of parent window to simulate when pressing CANCEL in OSK.
 	Textbuf text;
 	std::optional<std::string> orig{};
 	bool handled = false;
@@ -35,7 +33,7 @@ struct QueryString {
 	 * @param size Maximum size in bytes.
 	 * @param chars Maximum size in chars.
 	 */
-	QueryString(uint16_t size, uint16_t chars = UINT16_MAX) : text(size, chars)
+	QueryString(uint16_t size, uint16_t chars = UINT16_MAX) : OpenTTDQueryString{StringID{}, ACTION_NOTHING, ACTION_DESELECT}, text(size, chars)
 	{
 	}
 

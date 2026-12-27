@@ -5,12 +5,22 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file null_s.cpp The sound driver that doesn't produce sound. */
+//! GUI Functions related to companies (`company_gui.h`).
 
-#include "../stdafx.h"
-#include "null_s.h"
+use crate::company_func::get_company_palette;
+use crate::company_type::CompanyID;
+use crate::gfx_func::screen::gui_zoom;
+use crate::gfx_func::sprites::draw_sprite;
+use crate::sprites::SPR_COMPANY_ICON;
 
-#include "../safeguards.h"
-
-/** The factory for the null sound driver. */
-static FSoundDriver_Null iFSoundDriver_Null;
+/// `DrawCompanyIcon` (`company_cmd.cpp`): draw the icon of company `c` at `x` and `y`.
+pub(crate) fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
+    draw_sprite(
+        SPR_COMPANY_ICON,
+        get_company_palette(c),
+        x,
+        y,
+        None,
+        gui_zoom(),
+    );
+}

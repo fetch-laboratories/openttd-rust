@@ -436,8 +436,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    sound: unreachable0,
-    sound_has_output: unreachable0,
     vehicle_calendar_tables: unreachable0,
 
     console_exception: unreachable1,

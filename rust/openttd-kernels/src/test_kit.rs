@@ -887,3 +887,18 @@ pub(crate) fn valid_companies(ids: &[u8]) -> &'static mut TestCompanies {
     set_company_identity(companies.identity(&crate::test_tables::COMPANY_IDENTITY));
     companies
 }
+
+static INFO_OBSERVER: std::sync::OnceLock<fn(&[u8])> = std::sync::OnceLock::new();
+
+/// Have every information for the player go to `observer`, and not to the console or a window.
+pub(crate) fn observe_infos(observer: fn(&[u8])) {
+    INFO_OBSERVER.get_or_init(|| observer);
+}
+
+/// Whether an observer took the information `str` of `ShowInfoI`.
+pub(crate) fn observe_info(str: &[u8]) -> bool {
+    INFO_OBSERVER
+        .get()
+        .inspect(|observer| observer(str))
+        .is_some()
+}

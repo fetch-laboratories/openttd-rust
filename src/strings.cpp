@@ -222,15 +222,10 @@ bool LanguagePackHeader::IsReasonablyFinished() const
  */
 bool ReadLanguagePack(const LanguageMetadata *lang)
 {
-	/* Rust reads and publishes the pack and opens the collator of the language. */
+	/* Rust reads and publishes the pack and sets the collation of the language. */
 	if (openttd_rust_read_language_pack(*lang) == 0) return false;
 
 	RustBytesAssign(_config_language_file, FS2OTTD(GetLanguageFile(*_current_language).filename().native()));
-
-#ifdef _WIN32
-	extern void Win32SetCurrentLocaleName(std::string iso_code);
-	Win32SetCurrentLocaleName(_current_language->header.isocode);
-#endif
 
 	/* Some lists need to be sorted again after a language change. */
 	openttd_rust_game_text_reconsider_language();
@@ -249,8 +244,6 @@ bool ReadLanguagePack(const LanguageMetadata *lang)
 	return true;
 }
 
-/* Win32 implementation in win32.cpp. */
-#ifndef _WIN32
 /**
  * Determine the current charset based on the environment
  * First check some default values, after this one we passed ourselves
@@ -266,9 +259,6 @@ std::optional<std::string> GetCurrentLocale(const char *param)
 	if (openttd_rust_get_current_locale(param, assign, &locale) == 0) return std::nullopt;
 	return locale;
 }
-#else
-std::optional<std::string> GetCurrentLocale(const char *param);
-#endif /* _WIN32 */
 
 /**
  * Get the language with the given NewGRF language ID.

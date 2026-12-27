@@ -311,9 +311,13 @@ def tunnel_or_bridge(
     return dict(type=BRIDGE, m1=COMPANY, m5=m5, m8=kind)
 
 
+# The flags of a rail station's tile, which the game works out from its type when it loads.
+BLOCKED, WIRES, PYLONS = 1, 2, 4
+
+
 def station(index: int, layout: int, kind: int, reserved: bool) -> Tile:
     """Wires at each layout, and pylons where there is no roof."""
-    flags = 2 | (layout < 4) << 2
+    flags = WIRES | (PYLONS if layout < 4 else 0)
     return dict(
         type=STATION,
         m1=COMPANY | DRY << 5,

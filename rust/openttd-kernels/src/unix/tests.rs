@@ -1,0 +1,80 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! The messages for the player, on a terminal and elsewhere, and the browser call.
+
+use super::*;
+use crate::test_kit::TestDir;
+use std::ffi::c_int;
+use std::io::Read;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::PermissionsExt;
+
+/// What `write` writes to the standard error, when that is `end` and the test reads `other`.
+#[expect(unsafe_code, reason = "exchanges the descriptor of the standard error")]
+fn written(other: OwnedFd, end: OwnedFd, write: impl FnOnce()) -> Vec<u8> {
+    // SAFETY: The descriptors are open, and the C stream has no buffer.
+    let saved = unsafe {
+        let saved = libc::dup(libc::STDERR_FILENO);
+        libc::dup2(end.as_raw_fd(), libc::STDERR_FILENO);
+        saved
+    };
+    write();
+    // SAFETY: As above.
+    unsafe {
+        libc::dup2(saved, libc::STDERR_FILENO);
+        libc::close(saved);
+    }
+    let mut text = [0; 200];
+    // The other end stays open, as Linux drops what a closed terminal holds.
+    let size = std::fs::File::from(other).read(&mut text).expect("text");
+    drop(end);
+    text[..size].to_vec()
+}
+
+/// The descriptors that `open` stores.
+#[expect(unsafe_code, reason = "takes the new descriptors")]
+fn pair(open: impl FnOnce(&mut [c_int; 2]) -> c_int) -> (OwnedFd, OwnedFd) {
+    let mut fds = [0; 2];
+    assert_eq!(open(&mut fds), 0);
+    // SAFETY: The descriptors are new, and nothing else owns them.
+    unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) }
+}
+
+#[test]
+#[expect(unsafe_code, reason = "C library calls that open descriptors")]
+fn an_error_has_colours_on_a_terminal_alone() {
+    // SAFETY: The array takes both descriptors.
+    let (read, write) = pair(|fds| unsafe { libc::pipe(fds.as_mut_ptr()) });
+    let text = written(read, write, || {
+        show_os_error_box(b"no graphics");
+        show_info(b"and more");
+    });
+    assert_eq!(text, b"Error: no graphics\nand more\n");
+
+    let (terminal, end) = pair(|[terminal, end]| {
+        let null = std::ptr::null_mut();
+        // SAFETY: The call stores both descriptors, and takes null for all else.
+        unsafe { libc::openpty(terminal, end, null, null.cast(), null.cast()) }
+    });
+    let text = written(terminal, end, || show_os_error_box(b"no graphics"));
+    // The terminal adds the carriage return.
+    assert_eq!(text, b"\x1b[1;31mError: no graphics\x1b[0;39m\r\n");
+}
+
+#[test]
+#[expect(unsafe_code, reason = "changes the environment of the test's process")]
+fn the_browser_gets_the_address() {
+    let dir = TestDir::new();
+    let program = "#!/bin/sh\nprintf '%s|' \"$#\" \"$1\" > \"$0.address\"\n";
+    dir.write("xdg-open", program.as_bytes());
+    let path = dir.path().join("xdg-open");
+    let executable = std::fs::Permissions::from_mode(0o700);
+    std::fs::set_permissions(&path, executable).expect("a program");
+    // SAFETY: Each test has its own process, whose one thread this is but for the waiting one.
+    unsafe { std::env::set_var("PATH", dir.path()) };
+
+    os_open_browser(b"https://example.org/?a=1&b='2'");
+    // SAFETY: The call takes null for the status.
+    assert!(unsafe { libc::wait(std::ptr::null_mut()) } > 0);
+    let address = std::fs::read(dir.path().join("xdg-open.address")).expect("the arguments");
+    assert_eq!(address, b"1|https://example.org/?a=1&b='2'|");
+}

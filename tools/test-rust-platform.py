@@ -25,6 +25,33 @@ freshness = platform["freshness"]
 check_windows_link = platform["check_windows_link"]
 
 
+class XAudio2Tests(unittest.TestCase):
+    def test_a_cache_without_the_librarys_name_is_read_again(self) -> None:
+        """A build directory from before the name was read knows only that it exists."""
+        modules = Path(__file__).parents[1] / "cmake"
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "windows.h").write_text(
+                "#define NTDDI_WIN8 1\n#define _WIN32_WINNT_WIN8 1\n"
+            )
+            (root / "xaudio2.h").write_text('#define XAUDIO2_DLL_A "stub_8.dll"\n')
+            (root / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.17)\nproject(probe CXX)\n"
+                f'list(APPEND CMAKE_MODULE_PATH "{modules.as_posix()}")\n'
+                "find_package(Xaudio2)\n"
+                'message(STATUS "found=${XAUDIO2_FOUND} name=${XAUDIO2_DLL}")\n'
+            )
+            seeded = ["-DXAUDIO2_FOUND=1", f"-DCMAKE_CXX_FLAGS=-I{root.as_posix()}"]
+            for arguments in (seeded, []):
+                result = subprocess.run(
+                    ["cmake", "-S", root, "-B", root / "build", *arguments],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("found=1 name=stub_8.dll", result.stdout)
+
+
 class WindowsTargetTests(unittest.TestCase):
     def test_32_bit_windows_is_refused_before_any_other_guard(self) -> None:
         script = Path(__file__).parents[1] / "cmake/WindowsRust.cmake"

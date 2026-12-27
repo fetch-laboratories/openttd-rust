@@ -38,6 +38,12 @@ pub struct SeparatorResult {
     pub consumed_length: usize,
 }
 
+/// `PeekIf`, `ReadIf` and `SkipIf`'s check: whether the data starts with `pattern`.
+#[must_use]
+pub fn prefix(bytes: &[u8], pattern: &[u8]) -> bool {
+    bytes.starts_with(pattern)
+}
+
 /// `StringConsumer::Find`: find first occurrence of `str`; `npos` (`usize::MAX`) if
 /// not found.
 #[must_use]
@@ -180,6 +186,15 @@ impl<'a> StringConsumer<'a> {
     /// `Read(npos)`: read all remaining bytes.
     pub fn read_all(&mut self) -> &'a [u8] {
         self.read(usize::MAX)
+    }
+
+    /// `ReadIf`: check whether the next data matches `str`, and skip it.
+    pub fn read_if(&mut self, str: &[u8]) -> bool {
+        let matched = prefix(self.src, str);
+        if matched {
+            self.read(str.len());
+        }
+        matched
     }
 
     /// `ReadCharIf`: check whether the next 8-bit char matches `c`, and skip it.

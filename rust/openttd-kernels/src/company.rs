@@ -26,7 +26,7 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
 use crate::company_func::{
-    current_company, get_draw_string_company_colour, invalidate_company_windows,
+    current_company, get_draw_string_company_colour, invalidate_company_windows, local_company,
     set_current_company,
 };
 use crate::company_manager_face::{
@@ -1019,7 +1019,7 @@ pub(crate) fn check_company_has_money(
 
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    CompanyID::from_base((shared.local_company)()) == current_company()
+    local_company(shared) == current_company()
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money

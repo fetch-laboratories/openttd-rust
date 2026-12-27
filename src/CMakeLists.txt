@@ -20,18 +20,12 @@ add_subdirectory(newgrf)
 add_subdirectory(os)
 add_subdirectory(pathfinder)
 add_subdirectory(saveload)
-add_subdirectory(sound)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
 add_subdirectory(timer)
 add_subdirectory(video)
 add_subdirectory(widgets)
-
-add_files(
-    gfx_layout_native.cpp
-    CONDITION WIN32
-)
 
 add_files(
     aircraft.h
@@ -132,7 +126,6 @@ add_files(
     effectvehicle.cpp
     effectvehicle_base.h
     effectvehicle_func.h
-    elrail.cpp
     elrail_func.h
     engine.cpp
     rust/engine_lifecycle.hpp
@@ -365,7 +358,6 @@ add_files(
     picker_gui.cpp
     picker_gui.h
     progress.h
-    provider_manager.h
     querystring_gui.h
     rail.cpp
     rail.h
@@ -418,7 +410,6 @@ add_files(
     signs_cmd.cpp
     signs_cmd.h
     signs_func.h
-    signs_gui.cpp
     signs_type.h
     slider_func.h
     slope_func.h

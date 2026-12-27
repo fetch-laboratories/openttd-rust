@@ -29,6 +29,10 @@ impl TransparencyOption {
     pub const TO_TREES: Self = Self(1);
     /// company buildings - depots, stations, HQ, ...
     pub const TO_BUILDINGS: Self = Self(4);
+    /// bridges
+    pub const TO_BRIDGES: Self = Self(5);
+    /// catenary
+    pub const TO_CATENARY: Self = Self(7);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
 

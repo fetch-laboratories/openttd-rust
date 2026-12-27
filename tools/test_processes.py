@@ -26,6 +26,10 @@ one process again, so the script refuses it, unless OPENTTD_TEST_IN_PROCESS=1
 asks for the binary unchanged. Ctrl-C or SIGTERM starts no further test and
 stops the running ones.
 
+A test whose path depends on the machine, such as on a sound device, says which one it took in
+a line that starts with `observed: `, written to `std::io::stderr()`, which libtest does not
+capture. The script prints these lines of a test that passed too (#1521).
+
 With CRASH_STACKS_DIR set (`tools/migration.py rust-checks`), a test that dies
 by a signal prints every thread's stack (`crash_stacks.py`, Linux only). Its
 status is never changed: a failure stays a failure, and nothing is retried.
@@ -63,6 +67,8 @@ NO_TESTS = frozenset({"--list", "--help", "-h"})
 IN_PROCESS = "OPENTTD_TEST_IN_PROCESS"
 # Set to 1 only for a process that runs one test, which `services_assert.rs` reads.
 ISOLATED = "OPENTTD_TEST_PROCESS_ISOLATED"
+# Starts a line that a passed test's output is searched for.
+OBSERVED = "observed: "
 # Exit status of a run stopped by a signal: 128 + the signal.
 STOPPED = {signal.SIGINT: 130, signal.SIGTERM: 143}
 SUMMARY = re.compile(
@@ -261,6 +267,10 @@ def show(outcome: Outcome, found: Plan) -> None:
         print(f"test {outcome.name} ... {outcome.status}", flush=True)
     if found.passed and outcome.status != "FAILED":
         print(outcome.output, end="", flush=True)
+    elif outcome.status == "ok":
+        for line in outcome.output.splitlines():
+            if line.startswith(OBSERVED):
+                print(line, flush=True)
 
 
 def run_tests(binary: str, names: list[str], found: Plan) -> list[Outcome]:

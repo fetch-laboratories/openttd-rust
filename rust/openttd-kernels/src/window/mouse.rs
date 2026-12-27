@@ -781,7 +781,7 @@ fn start_window_sizing(w: WindowRef, to_left: bool) {
 /// `HandleScrollbarScrolling`: handle scrollbar scrolling with the mouse, in a window with an
 /// active scrollbar.
 fn handle_scrollbar_scrolling(w: WindowRef) {
-    let sb = scrollbar(w, w.mouse_capture_widget()).expect("the window has the active scrollbar");
+    let sb = w.scrollbar(w.mouse_capture_widget());
     let (pos, drag) = (cursor().pos.get(), scrollbar_drag());
     let (i, rtl) = if sb.0.r#type() == WidgetType::NWID_HSCROLLBAR {
         (pos.x - drag.cursor_start.x, rtl())

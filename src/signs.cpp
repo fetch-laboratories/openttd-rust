@@ -8,10 +8,7 @@
 /** @file signs.cpp Handling of signs. */
 
 #include "stdafx.h"
-#include "landscape.h"
-#include "company_func.h"
 #include "signs_base.h"
-#include "signs_func.h"
 
 #include "safeguards.h"
 
@@ -19,14 +16,4 @@
 static RustRecordPoolBase _sign_pool_base(PoolType::Normal, openttd_rust_sign_pool());
 
 /** Destroy a sign and free its slot. */
-void DeleteSign(Sign *si) { openttd_rust_sign_delete(si, &GetRustSignServices()); }
-
-/**
- * Check if the current company can rename or move a given sign.
- * @param *si The sign in question.
- * @return true if the sign can be renamed or moved, else false.
- */
-bool CompanyCanEditSign(const Sign *si)
-{
-	return openttd_rust_company_can_edit_sign(si);
-}
+void DeleteSign(Sign *si) { openttd_rust_sign_delete(si); }

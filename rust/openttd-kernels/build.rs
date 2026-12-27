@@ -110,6 +110,20 @@ fn link_icu() {
     println!("cargo:rustc-link-lib=icuuc");
 }
 
+/// What `CMake` reads from the headers of the sound libraries: the version of Allegro's, whose
+/// check `allegro_s.rs` calls, and the name of the library that the Windows SDK's `XAudio2` wants.
+/// Without them, as in a check that links nothing, they are 0 and empty.
+fn pass_sound_libraries() {
+    for (name, default) in [
+        ("OPENTTD_ALLEGRO_VERSION", "0"),
+        ("OPENTTD_XAUDIO2_DLL", ""),
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
+        let value = env::var(name).unwrap_or_else(|_| default.to_owned());
+        println!("cargo:rustc-env={name}={value}");
+    }
+}
+
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
     // Set by tools/migration.py (RUST_SANITIZER_FLAGS) for the AddressSanitizer builds.
@@ -118,14 +132,18 @@ fn main() -> io::Result<()> {
     write_strings(Path::new(&out_dir))?;
     write_settings(Path::new(&out_dir))?;
     write_widgets(Path::new(&out_dir))?;
+    pass_sound_libraries();
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
-    // The functions that `freetype.rs`, `fontconfig.rs` and `harfbuzz.rs` bind.
+    // The functions that `allegro_s.rs`, `freetype.rs`, `fontconfig.rs`, `harfbuzz.rs` and
+    // `sdl2_s.rs` bind.
     for (feature, library) in [
+        ("CARGO_FEATURE_ALLEGRO", "alleg"),
         ("CARGO_FEATURE_FREETYPE", "freetype"),
         ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
         ("CARGO_FEATURE_HARFBUZZ", "harfbuzz"),
+        ("CARGO_FEATURE_SDL2", "SDL2"),
     ] {
         if env::var_os(feature).is_some() {
             println!("cargo:rustc-link-lib={library}");

@@ -40,6 +40,8 @@ public:
 	bool UseSystemCursor() override { return has_system_cursor; }
 	void ClearSystemSprites() override { notes += " clear-system-sprites"; }
 	std::string_view GetName() const override { return "drawing"; }
+	/** The end of the process destroys the active driver (driver.cpp). */
+	~NotingDriver() override { fmt::print(stderr, "DRAW destroyed\n"); }
 };
 
 class NotingDriverFactory : public DriverFactoryBase {
