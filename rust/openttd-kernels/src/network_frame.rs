@@ -169,6 +169,7 @@ pub(crate) fn packet_recv_string(
 ///
 /// # Safety
 /// `p` is a live packet that nothing borrows.
+#[expect(unsafe_code, reason = "reads a live packet")]
 pub(crate) unsafe fn packet_recv_text(p: *mut PacketState, length: usize) -> Vec<u8> {
     let mut text = Vec::new();
     // SAFETY: The caller's contract; the validated bytes do not come from `text`.

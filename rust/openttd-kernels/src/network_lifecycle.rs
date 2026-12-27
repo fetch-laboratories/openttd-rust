@@ -89,16 +89,19 @@ crate::abi::service_table! {
 }
 
 /// `_network_available`: is network mode available? C++ reads it by this name.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_network_available")]
 static NETWORK_AVAILABLE: GameState<bool> = GameState::new(false);
 
 /// `_network_available`.
+#[expect(unsafe_code, reason = "a load of a process-wide static")]
 pub(crate) fn network_available() -> bool {
     // SAFETY: The game-state mutex serializes the static; one load.
     unsafe { *NETWORK_AVAILABLE.get() }
 }
 
 /// `_network_available = available`.
+#[expect(unsafe_code, reason = "a store of a process-wide static")]
 fn set_network_available(available: bool) {
     // SAFETY: As `network_available`; one store.
     unsafe { *NETWORK_AVAILABLE.get() = available };
@@ -587,11 +590,13 @@ pub(crate) fn reconnect_end(s: &Services, frame: *mut crate::session::Frame) {
 
 /// `NetworkStartUp` for C++, which clears `_network_dedicated` itself.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_start_up(s: &Services, f: &FrameServices) {
     start_up(s, f);
 }
 /// `NetworkShutDown` for C++.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_shut_down(s: &Services, f: &FrameServices, work: Actions) {
     work.network(f);
     shut_down(s, f, work);

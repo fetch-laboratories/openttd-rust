@@ -942,6 +942,7 @@ pub(crate) fn receive_game_info(
 }
 
 /// `ServerNetworkGameSocketHandler::SendGameInfo`: send the client information about the server.
+#[expect(unsafe_code, reason = "a packet of a live socket")]
 fn send_game_info(f: &FrameServices, socket: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
