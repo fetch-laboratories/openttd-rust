@@ -15,12 +15,9 @@
 struct OpenTTDWindow;
 enum TextColour : uint16_t;
 extern "C" {
-extern Window *_focused_window;     ///< Window that currently has focus.
-extern Window *_last_scroll_window; ///< Window of the last scroll event.
-extern Window *_mouseover_last_w;   ///< Window of the last OnMouseOver event.
+extern Window *_focused_window; ///< Window that currently has focus.
 
 void OPENTTD_RUST_CALL openttd_rust_align_initial_construction_toolbar(int32_t window_width, Point &pt);
-void OPENTTD_RUST_CALL openttd_rust_bring_window_to_front(OpenTTDWindow *w, bool dirty);
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
 uint8_t OPENTTD_RUST_CALL openttd_rust_can_continue_realtime_tick();
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
@@ -30,7 +27,6 @@ void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_id(WindowClass cls, int32_t number, bool force, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_delete_closed_windows();
 uint8_t OPENTTD_RUST_CALL openttd_rust_edit_box_in_global_focus();
-void OPENTTD_RUST_CALL openttd_rust_ensure_visible_caption(OpenTTDWindow *w, int32_t nx, int32_t ny);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_from_pt(int32_t x, int32_t y);
@@ -41,6 +37,7 @@ Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
 void OPENTTD_RUST_CALL openttd_rust_get_toolbar_aligned_window_position(int32_t window_width, Point &pt);
 void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_init_window_system();
+void OPENTTD_RUST_CALL openttd_rust_input_loop();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_position_main_toolbar(OpenTTDWindow *w);
@@ -70,6 +67,7 @@ void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
 Window *OPENTTD_RUST_CALL openttd_rust_window_find_child_window(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, int32_t window_number);
+void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_invalidate_data(OpenTTDWindow *w, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_window_raise_buttons(OpenTTDWindow *w, bool autoraise);

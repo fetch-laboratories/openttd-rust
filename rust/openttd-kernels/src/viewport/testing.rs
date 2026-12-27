@@ -13,7 +13,7 @@ use super::{SERVICES, Services, with_open_viewports};
 use crate::geometry_type::Rect;
 use crate::services::ByteSpan;
 use crate::test_kit::leak;
-use crate::test_tables::noop0;
+use crate::test_tables::{noop0, noop1};
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
@@ -122,6 +122,14 @@ pub(crate) fn bind() {
     crate::language::testing::install_empty_strings();
     crate::window_gui::testing::install_unscaled_dimensions();
     SERVICES.exchange(leak(Services::TEST_TABLE));
+}
+
+/// Bind a table for viewports that are scrolled: they have no overlay.
+pub(crate) fn bind_viewport_services() {
+    SERVICES.exchange(leak(Services {
+        rebuild_viewport_overlay: noop1,
+        ..Services::TEST_TABLE
+    }));
 }
 
 /// An open viewport of 100 by 400 pixels, whose view begins 800 above the map's north corner.

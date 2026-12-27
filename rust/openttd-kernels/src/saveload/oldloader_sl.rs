@@ -2814,11 +2814,7 @@ mod tests {
         crate::test_kit::leak(crate::animated_tile::Services {
             industries: crate::test_kit::leak(crate::industry::Services {
                 shared,
-                resolver: crate::test_kit::leak(crate::industry::resolver::ResolverServices {
-                    lifecycle: &crate::test_tables::INDUSTRY_LIFECYCLE,
-                    ..crate::test_tables::INDUSTRY_RESOLVER
-                }),
-                ..crate::industry::Services::TEST_TABLE
+                resolver: &crate::test_tables::INDUSTRY_RESOLVER,
             }),
             ..crate::test_tables::ANIMATION
         })
