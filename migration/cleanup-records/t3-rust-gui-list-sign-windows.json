@@ -76,5 +76,62 @@
     "reason": "Only callers of show_query_string pass a flag.",
     "retiring_owner": "#1508 to #1519 (the window owners)",
     "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | hotkeys::BoundHotkeys.global_hotkey_handler": 1,
+      "rust/expanded.rs | window_gui::Services.delete_query_string": 1,
+      "rust/expanded.rs | window_gui::Services.new_query_string": 1,
+      "rust/expanded.rs | window_gui::Services.query_string_assign": 1,
+      "rust/expanded.rs | window_gui::Services.query_string_delete_all": 1,
+      "rust/expanded.rs | window_gui::Services.query_string_text": 1,
+      "rust/expanded.rs | window_openers::Openers.show_drop_down_menu": 1,
+      "rust/expanded.rs | window_openers::Openers.show_query_string": 1
+    },
+    "reason": "The constructor and destructor of QueryString, and Textbuf's Assign, DeleteAll and GetText, for an edit box of a Rust window, whose text and keys are still C++; ShowDropDownMenu and ShowQueryString, which open C++ windows. The global handler of a hotkey list is no new slot: its struct has a new name, since a list that is Rust has the old one. Openers.handle_click_on_sign and signs_cmd::Services.delete_rename_sign_window go.",
+    "existing_alternatives": "Porting Textbuf and the edit box here: that is #1508 PR 1, with the keyboard on the screen. The plain members of QueryString are a record that both languages use in place, so they need no slot.",
+    "retirement_condition": "With Textbuf, QueryString, the drop-down window and the query window in Rust; the handler with the last C++ HotkeyList.",
+    "retiring_owner": "#1508 PRs 1 and 2; #1509 to #1519 (the C++ hotkey lists)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_handle_place_push_button": 1,
+      "rust/expanded.rs | openttd_rust_show_rename_sign_window": 1,
+      "rust/expanded.rs | openttd_rust_show_sign_list": 1
+    },
+    "reason": "HandlePlacePushButton, ShowRenameSignWindow and ShowSignList for C++ callers, each under one inline face with the original's name. openttd_rust_company_can_edit_sign_abi goes.",
+    "existing_alternatives": "None: the bodies are Rust. HandlePlacePushButton has nine C++ files as callers, the toolbar opens the sign list, and CcPlaceSign is a C++ callback.",
+    "retirement_condition": "Each export with its last C++ caller.",
+    "retiring_owner": "#1508 to #1519 (the construction toolbars and the query window); #1509 (toolbar_gui.cpp)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-querystring_gui.h": 6,
+      "abi-table-window_gui.h": 6,
+      "abi-table-window_openers.h": 1
+    },
+    "reason": "The generated declarations of the three plain members of QueryString and of the slots above.",
+    "existing_alternatives": "Three more pairs of slots to read and store the members.",
+    "retirement_condition": "With QueryString and the slots.",
+    "retiring_owner": "#1508 PRs 1 and 2"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-querystring_gui.inc": 1,
+      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 1,
+      "generated/abi-visit-OpenTTDWindowSystemServices.hpp": 5
+    },
+    "reason": "The generated layout check of the record and the completeness checks of the slots above.",
+    "existing_alternatives": "None: the generator writes them for every table and record.",
+    "retirement_condition": "With the record and the slots.",
+    "retiring_owner": "#1508 PRs 1 and 2"
   }
 ]
