@@ -2753,42 +2753,30 @@ def needs_no_review(row: CommitRow) -> bool:
     return all(map(preflight_stamp.inert, changed_paths(parent, row["sha"])))
 
 
-@dataclass(frozen=True)
-class BaseCoverage:
-    """What one accepted base review covers besides conflicts: the base merges
-    and adoption commits its scope names."""
-
-    report: PostedReport
-    reviewed: str
-    merges: list[str]
-    adoptions: list[str]
-
-
-def is_adoption(row: CommitRow, merges: list[str]) -> bool:
+def is_adoption(row: CommitRow) -> bool:
     """Whether a commit that a base review names may be one that moves the branch
-    onto what one of `merges`, base merges before it, brought. The reviewer read it
-    and says so; the files it changes do not tell, since a merge can break a file
-    it leaves alone (#1416, #1449). A fix of a review finding, which its
-    `Found-by: review` marks, needs a re-check whoever names it."""
-    if not merges or len(row["parents"]) != 1:
+    onto what a base merge brought, or readies it for a merge after it (#1537). The
+    reviewer read it and says so; the files it changes do not tell, since a merge can
+    break a file it leaves alone (#1416, #1449). A fix of a review finding, which
+    its `Found-by: review` marks, needs a re-check whoever names it."""
+    if len(row["parents"]) != 1:
         return False
     found_by = found_by_lines_of(row["commit"]["message"])
     return not any(re.match(r"(?i)found-by:\s*review\b", line) for line in found_by)
 
 
-def base_coverage(
-    ctx: ReviewContext, reports: Sequence[PostedReport]
-) -> list[BaseCoverage]:
-    """What each accepted base review covers. A review whose commit is not one of
-    the PR's, or not in this clone, covers nothing."""
+def adopted_commits(ctx: ReviewContext, reports: Sequence[PostedReport]) -> set[str]:
+    """The adoption commits that accepted base reviews name beside a base merge.
+    A review whose commit is not one of the PR's, or not in this clone, covers
+    nothing."""
     accepted = ci_review_gate.accepted_base_reports(ctx.pr, reports)
     if not accepted:
-        return []
+        return set()
     comparison = ctx.comparison or pr_comparison(ctx.repository, ctx.head)
     if not comparison.complete:
-        return []
+        return set()
     rows = {row["sha"]: row for row in comparison.rows}
-    found = []
+    found: set[str] = set()
     for report in accepted:
         reviewed = resolve_commit_sha(report.sha, comparison)
         if reviewed not in rows or not in_checkout(reviewed):
@@ -2796,14 +2784,10 @@ def base_coverage(
         line = base_update.git(
             CHECKOUT, "rev-list", "--first-parent", "--reverse", reviewed
         ).split()
-        merges: list[str] = []
-        adoptions: list[str] = []
-        for sha in ci_review_gate.named_commits(report, comparison.rows, line):
-            if is_base_update_merge(rows[sha]):
-                merges.append(sha)
-            elif is_adoption(rows[sha], merges):
-                adoptions.append(sha)
-        found.append(BaseCoverage(report, reviewed, merges, adoptions))
+        named = ci_review_gate.named_commits(report, comparison.rows, line)
+        # A review that names no base merge read no base update.
+        if any(is_base_update_merge(rows[sha]) for sha in named):
+            found |= {sha for sha in named if is_adoption(rows[sha])}
     return found
 
 
@@ -2860,17 +2844,12 @@ def review_gate(
 ) -> bool:
     """Enforce Stage-1 presence and States A-D; return True when --no-recheck
     was required to pass State D."""
-    adopted = {
-        sha
-        for base in base_coverage(ctx, review_facts.reports)
-        for sha in base.adoptions
-    }
     return ci_review_gate.review_gate(
         ctx,
         review_facts,
         no_recheck,
         needs_no_review=needs_no_review,
-        adopted=adopted,
+        adopted=adopted_commits(ctx, review_facts.reports),
     )
 
 
@@ -3057,44 +3036,39 @@ def same_items(questions: list[tuple[str, str, str]]) -> list[bool]:
     return json.loads(done.stdout)
 
 
-def judged_by_base_review(
+def judged_by_report(
     ctx: ReviewContext, reports: Sequence[PostedReport], sites: list[str]
 ) -> set[str]:
-    """The changed unsafe_code items an accepted base review judged as they are
-    at the head. The report lists the item; a commit it names and may cover
-    changed the item; and its code is equal there, at the reviewed commit and at
-    the head. The ends of the reviewed range alone would clear an item that only
-    an unnamed commit changed (#1340)."""
-    questions: list[tuple[str, str, str]] = []
-    claims: list[tuple[str, int, list[int]]] = []
-
-    def ask(site: str, before: str, after: str) -> int:
-        questions.append((site, before, after))
-        return len(questions) - 1
-
-    for base in base_coverage(ctx, reports):
-        commits = [*base.merges, *base.adoptions]
-        for site in sorted(base.report.unsafe_items.intersection(sites)):
-            for commit in commits:
-                changed = ask(site, f"{commit}^", commit)
-                equal = [
-                    ask(site, commit, base.reviewed),
-                    ask(site, base.reviewed, ctx.head),
-                ]
-                claims.append((site, changed, equal))
-    if not claims:
+    """The changed unsafe_code items an accepted report lists and whose code is
+    equal at its reviewed commit and at the head. The reviewer judged the item as
+    it stands, so neither the kind of review nor the commit that changed the item
+    matters (#1590). A reviewed commit that is not the PR's, or not in this clone,
+    judges nothing."""
+    listing_reports = [
+        report
+        for report in reports
+        if report.disposition == "accepted" and report.unsafe_items.intersection(sites)
+    ]
+    if not listing_reports:
         return set()
-    same = same_items(questions)
-    return {
-        site
-        for site, changed, equal in claims
-        if not same[changed] and all(same[index] for index in equal)
-    }
+    comparison = ctx.comparison or pr_comparison(ctx.repository, ctx.head)
+    commits = {row["sha"] for row in comparison.rows}
+    questions = [
+        (site, reviewed, ctx.head)
+        for report in listing_reports
+        if (reviewed := resolve_commit_sha(report.sha, comparison)) in commits
+        and in_checkout(reviewed)
+        for site in sorted(report.unsafe_items.intersection(sites))
+    ]
+    if not questions:
+        return set()
+    answers = same_items(questions)
+    return {site for (site, *_), same in zip(questions, answers, strict=True) if same}
 
 
 def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
     """The latest unsafe-inspecting review SHA and any exempt unsafe_code sites
-    whose body changed between it and `ctx.head` and that no base review judged."""
+    whose body changed between it and `ctx.head` and that no report judged since."""
     files = ctx.files if ctx.files is not None else pull_files(ctx.repository, ctx.pr)
     if not any(
         isinstance(name := item.get("filename"), str) and name.startswith("rust/")
@@ -3133,7 +3107,7 @@ def changed_unsafe_since_review(ctx: ReviewContext) -> tuple[str, list[str]]:
     sites = changed_exempt_unsafe_sites(latest_sha, ctx.head)
     owned = base_owned(latest_sha, ctx.head, sites)
     sites = [site for site in sites if site not in owned]
-    judged = judged_by_base_review(ctx, reports, sites) if sites else set()
+    judged = judged_by_report(ctx, reports, sites) if sites else set()
     return latest_sha, [site for site in sites if site not in judged]
 
 
