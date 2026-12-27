@@ -36,6 +36,6 @@ Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-pha
 - Take the [stocktake](../../root-workflow.md#cadences) when it is due, update "Where the fork stands" (HEAD figures only), and adjust if fork C++ stalls, residue grows, speed nears its ceiling or review stalls.
 
 ### 5. Preserve checkpoint
-Push milestones; keep one status comment per task (state, next action).
+Push milestones; keep one status comment per task (state, next action). Commit `docs/roadmap.md` only at stocktake, course change, wind-down, or ready-queue refill ([records](../../workflow.md#records)), never on every merge.
 
-On wind-down, follow [wind-down rules](../../root-workflow.md#automatic-rollback-and-wind-down). For `may change: user` ADRs, open a `question` issue with recommendation and keep moving.
+On wind-down, follow [wind-down rules](../../root-workflow.md#automatic-rollback-and-wind-down). For `may change: user` ADRs, open a `question` issue immediately with cost and recommendation (not only a chat message) and keep moving.

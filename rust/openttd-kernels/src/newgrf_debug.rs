@@ -17,7 +17,7 @@ use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::newgrf::GrfSpecFeature;
-use crate::raw_field::read_field;
+use crate::raw_field::{read_field, write_field};
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_void;
 
@@ -61,6 +61,20 @@ static SPRITE_PICKER: GameState<NewGrfDebugSpritePicker> =
 #[inline]
 pub(crate) fn picks_sprites() -> bool {
     read_field!(SPRITE_PICKER.get(), mode) == NewGrfDebugSpritePickerMode::SPM_REDRAW
+}
+
+/// Stop collecting sprites after a frame. Returns whether the picker did collect them.
+#[expect(unsafe_code, reason = "a field-sized store to the module's static")]
+pub(crate) fn end_sprite_picking() -> bool {
+    if !picks_sprites() {
+        return false;
+    }
+    write_field!(
+        SPRITE_PICKER.get(),
+        mode,
+        NewGrfDebugSpritePickerMode::SPM_NONE
+    );
+    true
 }
 
 /// Add a sprite to the picker's if the clicked pixel lies in what `bp` draws of it.

@@ -199,7 +199,6 @@ extern "C" fn not_dedicated() -> bool {
     false
 }
 const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-    reset_windows: nothing,
     dedicated: not_dedicated,
     ..crate::test_tables::WORLD
 };
@@ -235,6 +234,8 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         reset_session_stats: nothing,
         ..crate::test_tables::SESSION
     };
+    // A failed load resets the window system.
+    crate::window_func::testing::bind();
     let saved_mode = super::game_mode();
     super::set_game_mode(GameMode::GM_MENU);
     take();

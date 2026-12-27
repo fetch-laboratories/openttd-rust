@@ -11,7 +11,6 @@ every critical error then. A last case ends a file inside a tar without a newlin
 import hashlib
 import re
 import stat
-import subprocess
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -815,15 +814,14 @@ def start(games: Games, role: str, run: Path, launch: Launch) -> Observation:
         "XDG_CONFIG_HOME": str(run / "config"),
         **launch.locale,
     }
-    completed = subprocess.run(
+    completed = core.run_own_game(
         [str(games.binaries[role]), "-c", str(run / "openttd.cfg"), *launch.options],
+        run,
         cwd=games.builds[role],
         env=environment,
         # The server takes a line a tick, also of a pipe that is closed.
         input="".join(f"{line}\n" for line in launch.console).encode(),
-        capture_output=True,
         timeout=games.timeout,
-        check=False,
     )
 
     def lines(output: bytes) -> list[str]:

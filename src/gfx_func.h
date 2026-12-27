@@ -56,16 +56,15 @@ extern std::vector<Dimension> _resolutions;
 extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static (driver.rs).
 extern "C" Palette _cur_palette; ///< Current palette
 
-void HandleKeypress(uint keycode, char32_t key);
+inline void HandleKeypress(uint keycode, char32_t key) { openttd_rust_handle_keypress(keycode, key); }
 void HandleTextInput(std::string_view str, bool marked = false,
 		std::optional<size_t> caret = std::nullopt,
 		std::optional<size_t> insert_location = std::nullopt, std::optional<size_t> replacement_end = std::nullopt);
-void HandleCtrlChanged();
+inline void HandleCtrlChanged() { openttd_rust_handle_ctrl_changed(); }
 void HandleMouseEvents();
-void UpdateWindows();
+inline void UpdateWindows() { openttd_rust_update_windows(); }
 inline void ChangeGameSpeed(bool enable_fast_forward) { openttd_rust_change_game_speed(enable_fast_forward); }
 
-inline void DrawMouseCursor() { openttd_rust_draw_mouse_cursor(); }
 inline void ScreenSizeChanged() { openttd_rust_screen_size_changed(); }
 void GameSizeChanged();
 /** Resolve GUI zoom level, if auto-suggestion is requested. */
@@ -564,7 +563,6 @@ inline void SetMouseCursor(CursorID sprite, PaletteID pal) { openttd_rust_set_mo
  * @see SetMouseCursor
  */
 inline void SetAnimatedMouseCursor(std::span<const AnimCursor> table) { openttd_rust_set_animated_mouse_cursor(table.data(), table.size()); }
-inline void CursorTick() { openttd_rust_cursor_tick(); }
 
 /**
  * Update cursor position on mouse movement.

@@ -28,19 +28,15 @@ struct OpenTTDWorldServices {
 	const OpenTTDTownFoundingServices *town;
 
 	/* Leaves: one call to a native body or one member operation on a C++ global. */
-	void (*close_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_windows);
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
 	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
-	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
 	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);
 	void (*set_modal)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_modal);
 	void (*setup_windows)() noexcept OPENTTD_SERVICE_DEFAULT(setup_windows);
-	void (*show_error)() noexcept OPENTTD_SERVICE_DEFAULT(show_error);
 	void (*show_grf_error)() noexcept OPENTTD_SERVICE_DEFAULT(show_grf_error);
 	void (*show_progress)() noexcept OPENTTD_SERVICE_DEFAULT(show_progress);
 	void (*show_windows)() noexcept OPENTTD_SERVICE_DEFAULT(show_windows);
-	void (*unshow_error)() noexcept OPENTTD_SERVICE_DEFAULT(unshow_error);
 
 	/* The frame's services, which catch into the frame or hold native storage for one phase. */
 	bool (*callback)(OpenTTDWorldFrame *, GWDoneProc *) noexcept OPENTTD_SERVICE_DEFAULT(callback);

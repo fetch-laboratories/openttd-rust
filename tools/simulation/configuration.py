@@ -11,6 +11,8 @@ class Configuration:
     reference_build: Path
     candidate_build: Path
     sanitize: bool
+    # `simulate --memcheck`: each game runs under Valgrind (`memcheck.py`).
+    memcheck: bool = False
 
 
 _current: Configuration | None = None

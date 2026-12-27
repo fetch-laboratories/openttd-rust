@@ -1313,34 +1313,20 @@ pub unsafe extern "C" fn openttd_rust_set_string_setting(
 /* The functions of settings_func.h. */
 
 /// `IniLoadWindowSettings`: load a `WindowDesc` from config.
-///
-/// # Safety
-/// `grpname` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ini_load_window_settings(
+pub(crate) fn load_window_settings(
     ini: &IniLoadFile,
-    grpname: ByteSpan,
+    grpname: &[u8],
     desc: *mut WindowPreferences,
 ) {
-    // SAFETY: This function's contract.
-    let grpname = unsafe { grpname.bytes() };
     ini_load_settings(ini, WINDOW_SETTINGS, grpname, desc.cast(), false);
 }
 
 /// `IniSaveWindowSettings`: save a `WindowDesc` to config.
-///
-/// # Safety
-/// `grpname` denotes live bytes for this call.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ini_save_window_settings(
+pub(crate) fn save_window_settings(
     ini: &mut IniLoadFile,
-    grpname: ByteSpan,
+    grpname: &[u8],
     desc: *mut WindowPreferences,
 ) {
-    // SAFETY: This function's contract.
-    let grpname = unsafe { grpname.bytes() };
     ini_save_settings(ini, WINDOW_SETTINGS, grpname, desc.cast());
 }
 

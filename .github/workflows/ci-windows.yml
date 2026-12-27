@@ -18,6 +18,12 @@ on:
         required: false
         type: boolean
         default: false
+      # Native runs this job on a free GitHub runner, so each Windows-only error fails before
+      # the queue at no paid cost (#1573); Full and the cadence keep the paid runner.
+      free-runner:
+        required: false
+        type: boolean
+        default: false
 
 env:
   CTEST_OUTPUT_ON_FAILURE: 1
@@ -33,7 +39,7 @@ jobs:
 
     # The pinned breakpad dependency uses stdext::checked_array_iterator,
     # which newer Visual Studio standard libraries removed.
-    runs-on: ${{ vars.CI_WINDOWS_HEAVY || 'windows-2022' }}
+    runs-on: ${{ inputs.free-runner && 'windows-2022' || vars.CI_WINDOWS_HEAVY || 'windows-2022' }}
     # The longest passing run took 26 minutes. Without a limit GitHub ends a hung one,
     # on a paid runner, after six hours.
     timeout-minutes: 45
@@ -148,7 +154,14 @@ jobs:
         v=4.14.1
         curl -fsSL --retry 3 --connect-timeout 30 --speed-time 60 -o ccache.zip "https://github.com/ccache/ccache/releases/download/v$v/ccache-$v-windows-x86_64.zip"
         echo "6219f3865ca59aec41ee4b678df171d5d35855ecb2b6dbbbd20690b3a68af7b4  ccache.zip" | sha256sum -c -
-        unzip -q -j ccache.zip "ccache-$v-windows-x86_64/ccache.exe" -d "$RUNNER_TEMP/ccache-bin"
+        # GitHub's own Windows image has no unzip (#1573).
+        if command -v unzip >/dev/null; then
+          unzip -q -j ccache.zip "ccache-$v-windows-x86_64/ccache.exe" -d "$RUNNER_TEMP/ccache-bin"
+        else
+          mkdir -p "$RUNNER_TEMP/ccache-bin"
+          python -c 'import sys, zipfile; open(sys.argv[3], "wb").write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))' \
+            ccache.zip "ccache-$v-windows-x86_64/ccache.exe" "$RUNNER_TEMP/ccache-bin/ccache.exe"
+        fi
         rm ccache.zip
         echo "CCACHE_EXE=$(cygpath -m "$RUNNER_TEMP/ccache-bin/ccache.exe")" >> "$GITHUB_ENV"
 
@@ -251,8 +264,10 @@ jobs:
 
     # With CI_QUEUE_SAVES_CACHES the queue's run saves the cache under the group commit it
     # tests, which is the commit the queue then pushes, and the covered push skips this job.
+    # A free-runner run saves to GitHub's cache, which no paid run reads; ci-cache.yml keeps
+    # only the newest entry, so the next native run starts warm (#1573).
     - name: Trim compiler cache
-      if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' || github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true'
+      if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' || github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true' || inputs.free-runner
       shell: bash
       env:
         CCACHE_CONFIGPATH: ${{ github.workspace }}/migration/ccache.conf
@@ -261,7 +276,7 @@ jobs:
       run: '"$CCACHE_EXE" --cleanup'
 
     - name: Save compiler cache
-      if: (github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' || github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true') && steps.compiler-cache.outputs.cache-hit != 'true'
+      if: (github.event_name == 'push' && github.ref == 'refs/heads/rust-migration' || github.event_name == 'merge_group' && vars.CI_QUEUE_SAVES_CACHES == 'true' || inputs.free-runner) && steps.compiler-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ${{ runner.temp }}/ccache

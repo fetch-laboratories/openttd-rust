@@ -74,7 +74,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, b
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_station_rect(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBaseStation *st, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_tile_highlight_reset();
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
 uint8_t OPENTTD_RUST_CALL openttd_rust_vp_handle_place_sizing_drag();

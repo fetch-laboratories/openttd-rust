@@ -1,0 +1,82 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | _mouse_hovering": 1,
+      "rust/expanded.rs | _scrolling_viewport": 1,
+      "rust/expanded.rs | _toolbar_width": 1,
+      "rust/expanded.rs | openttd_rust_align_initial_construction_toolbar": 1,
+      "rust/expanded.rs | openttd_rust_bring_window_to_front_by_id": 1,
+      "rust/expanded.rs | openttd_rust_close_all_non_vital_windows": 1,
+      "rust/expanded.rs | openttd_rust_close_non_vital_windows": 1,
+      "rust/expanded.rs | openttd_rust_ensure_visible_caption": 1,
+      "rust/expanded.rs | openttd_rust_get_main_view_bottom": 1,
+      "rust/expanded.rs | openttd_rust_get_main_view_top": 1,
+      "rust/expanded.rs | openttd_rust_get_toolbar_aligned_window_position": 1,
+      "rust/expanded.rs | openttd_rust_init_window_system": 1,
+      "rust/expanded.rs | openttd_rust_position_main_toolbar": 1,
+      "rust/expanded.rs | openttd_rust_position_network_chat_window": 1,
+      "rust/expanded.rs | openttd_rust_position_news_message": 1,
+      "rust/expanded.rs | openttd_rust_position_statusbar": 1,
+      "rust/expanded.rs | openttd_rust_re_init_all_windows": 1,
+      "rust/expanded.rs | openttd_rust_relocate_all_windows": 1,
+      "rust/expanded.rs | openttd_rust_resize_window": 1,
+      "rust/expanded.rs | openttd_rust_uninit_window_system": 1,
+      "rust/expanded.rs | openttd_rust_window_base_find_window_placement_and_resize": 1,
+      "rust/expanded.rs | openttd_rust_window_base_on_initial_position": 1,
+      "rust/expanded.rs | openttd_rust_window_create_nested_tree": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_get_default_height": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_get_default_width": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_load_from_config": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_register": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_save_to_config": 1,
+      "rust/expanded.rs | openttd_rust_window_desc_unregister": 1,
+      "rust/expanded.rs | openttd_rust_window_descs": 1,
+      "rust/expanded.rs | openttd_rust_window_finish_init_nested": 1,
+      "rust/expanded.rs | openttd_rust_window_init_nested": 1,
+      "rust/expanded.rs | openttd_rust_window_re_init": 1,
+      "rust/expanded.rs | openttd_rust_window_set_shaded": 1
+    },
+    "reason": "The functions of window.cpp that open, place, move and size windows, close groups of them and set up the window system, each called by C++ windows or by the parts of window.cpp still to be ported under one inline face with the original's name; the constructor, destructor, default sizes and file of a window description; and three variables that C++ stores in place.",
+    "existing_alternatives": "Slots from Rust into C++ bodies, of which this change deletes eleven. A function without a C++ caller got no export: ResetWindowSystem, CloseConstructionWindows, RescaleWindows.",
+    "retirement_condition": "Each export with its last C++ caller; those of the descriptions with the last C++ description.",
+    "retiring_owner": "#1507 (window.cpp); #1508 to #1519 (the C++ windows and their descriptions, and _toolbar_width with #1509); #1400 (openttd.cpp, misc.cpp and main_gui.cpp); #736 (test_window_desc.cpp); #1522 (win32_v.cpp); phase 6 (script_window.cpp)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-window.h": 1,
+      "abi-record-window_desc.h": 14,
+      "abi-table-window_gui.h": 4,
+      "abi-table-window_openers.h": 6
+    },
+    "reason": "The generated declarations of the record of a window description, of the window's pointer to it, of three callbacks of windows (their setup, first position and first size), of the slot for the text size of an edit box, and of six functions of C++ windows that the window system calls.",
+    "existing_alternatives": "The members of the C++ class WindowDesc behind services, and the bodies in window.cpp that made the virtual calls.",
+    "retirement_condition": "The records and the handler table with the last C++ window; the slot with the edit boxes; each function with the window it belongs to.",
+    "retiring_owner": "#1508 to #1519 (the records and the handler table, with the C++ windows); #1508 (the edit box, the console and the error window); #1511 (the depot window); #1519 (the chat box)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/test_window_desc.cpp": 12
+    },
+    "reason": "The original's four cases on window descriptions reach the list, the key and the widget parts through the record that Rust defines, where they declared the C++ vector of window.cpp themselves. No case or check is added.",
+    "existing_alternatives": "A std::vector, a std::string_view and a std::span kept in C++ for this test alone.",
+    "retirement_condition": "With the last C++ window description.",
+    "retiring_owner": "#1508 to #1519 (the C++ windows and their descriptions); #736 (the test file)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/company-control-console.inc": 10
+    },
+    "reason": "The company probe sees CloseConstructionWindows by a construction window that records each request to close it. It wrapped the C++ function, which is gone, and Rust closes the windows past any wrap.",
+    "existing_alternatives": "A C++ face of CloseConstructionWindows kept for its one fixture, which the candidate would still not call.",
+    "retirement_condition": "With the console fixture.",
+    "retiring_owner": "#736"
+  }
+]

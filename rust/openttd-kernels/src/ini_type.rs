@@ -332,28 +332,6 @@ pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
     group.get_or_create_item(name)
 }
 
-/// `IniFile::IniFile`: fill uninitialized storage with a file of no group.
-///
-/// # Safety
-/// `ini` is writable storage for a record.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that fills the caller's storage")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_construct(ini: *mut IniLoadFile) {
-    // SAFETY: This function's contract; the storage holds no record yet.
-    unsafe { ini.write(IniLoadFile::default()) };
-}
-
-/// `IniFile::~IniFile`.
-///
-/// # Safety
-/// No caller uses the record or anything in it afterwards.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export that ends the caller's record")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_destroy(ini: *mut IniLoadFile) {
-    // SAFETY: This function's contract.
-    unsafe { ini.drop_in_place() };
-}
-
 /// `IniLoadFile::GetGroup`: null where no group has the name.
 ///
 /// # Safety
@@ -383,19 +361,4 @@ pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
     // SAFETY: This function's contract.
     let name = unsafe { name.bytes() };
     ini.get_or_create_group(name)
-}
-
-/// `IniLoadFile::LoadFromDisk`.
-///
-/// # Safety
-/// `filename` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_load_from_disk(
-    ini: &mut IniLoadFile,
-    filename: ByteSpan,
-    subdir: Subdirectory,
-) {
-    // SAFETY: This function's contract.
-    ini.load_from_disk(unsafe { filename.bytes() }, subdir);
 }

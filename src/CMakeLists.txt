@@ -190,7 +190,6 @@ add_files(
     help_gui.h
     highscore.h
     highscore_gui.cpp
-    hotkeys.cpp
     hotkeys.h
     house.h
     house_type.h

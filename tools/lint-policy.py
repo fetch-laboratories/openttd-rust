@@ -9,6 +9,7 @@ import operator
 import re
 import subprocess
 import sys
+import tempfile
 import tokenize
 import tomllib
 from collections import Counter
@@ -750,6 +751,61 @@ def same_items(questions: list[list[str]]) -> list[bool]:
     return answers
 
 
+def merged_code(
+    base_before: list[str], before: list[str], base_after: list[str]
+) -> list[str] | None:
+    """The tokens a three-way merge gives when the base's change to an item
+    (`base_before` -> `base_after`) meets the branch's (`base_before` ->
+    `before`), or None on a conflict. Each token is one JSON line, since
+    literals and macro inputs may hold line breaks."""
+    with tempfile.TemporaryDirectory() as directory:
+        paths = []
+        for name, tokens in (
+            ("ours", before), ("base", base_before), ("theirs", base_after)
+        ):  # fmt: skip
+            path = Path(directory) / name
+            path.write_text("".join(json.dumps(token) + "\n" for token in tokens))
+            paths.append(str(path))
+        done = subprocess.run(
+            ["git", "merge-file", "-p", "--diff3", *paths],
+            capture_output=True,
+            text=True,
+        )
+    if done.returncode:
+        if done.returncode < 0 or done.returncode > 127:
+            raise RuntimeError(f"git merge-file failed: {done.stderr.strip()}")
+        return None
+    return [json.loads(line) for line in done.stdout.splitlines()]
+
+
+def merged_items(questions: list[list[str]]) -> list[bool]:
+    """Whether each `[site, base_before, before, base_after, after]` names an
+    item whose code at `after` is exactly what the base's change to it, from
+    `base_before` to `base_after`, merges cleanly into its code at `before`:
+    a base update brought the rest, and the branch's own change to the item is
+    the one at `before` (#1574). An item absent at `before` or `after` is not."""
+
+    @lru_cache
+    def code(revision: str, site: str) -> list[str] | None:
+        path, scope, _ = site.rsplit(" | ", 2)
+        commit = _resolve_commit(revision)
+        if not git("ls-tree", "--name-only", commit, "--", path):
+            return None
+        return scope_code(path, git("show", f"{commit}:{path}"), scope)
+
+    answers = []
+    for site, base_before, before, base_after, after in questions:
+        ours, theirs = code(before, site), code(after, site)
+        if ours is None or theirs is None:
+            answers.append(False)
+            continue
+        merged = merged_code(
+            code(base_before, site) or [], ours, code(base_after, site) or []
+        )
+        answers.append(merged == theirs)
+    return answers
+
+
 def suppression_state(
     site: str,
     before: int,
@@ -864,6 +920,9 @@ def _dispatch_mode(args: argparse.Namespace) -> int | None:
     if args.same_items:
         print(json.dumps(same_items(json.load(sys.stdin))))
         return 0
+    if args.merged_items:
+        print(json.dumps(merged_items(json.load(sys.stdin))))
+        return 0
     if args.retire_records:
         return retire_records(args.base_ref)
     return None
@@ -895,6 +954,13 @@ def main() -> int:
         help="read a JSON list of [SITE, BEFORE, AFTER] from standard input and "
         "print a JSON list saying which items have equal code at both commits; "
         "an item absent at either has not",
+    )
+    parser.add_argument(
+        "--merged-items",
+        action="store_true",
+        help="read a JSON list of [SITE, BASE_BEFORE, BEFORE, BASE_AFTER, AFTER] "
+        "from standard input and print a JSON list saying which items at AFTER "
+        "are the clean merge of the base's change to them into BEFORE",
     )
     parser.add_argument(
         "--changed-exempt-unsafe",
