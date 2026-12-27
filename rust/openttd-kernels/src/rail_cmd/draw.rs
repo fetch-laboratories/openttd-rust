@@ -60,7 +60,7 @@ use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::track_func::corner_to_track_bits;
 use crate::track_type::{Track, TrackBits};
 use crate::transparency::{TransparencyOption, is_displayed, is_invisibility_set};
-use crate::tunnelbridge_cmd::draw_bridge_middle;
+use crate::tunnelbridge_cmd::draw::draw_bridge_middle;
 use crate::viewport::sprites::{add_sortable_sprite_to_draw, draw_ground_sprite, draw_tile_ground};
 use crate::viewport_type::BB_HEIGHT_UNDER_BRIDGE;
 use crate::water_cmd::draw::draw_shore_tile;
@@ -518,7 +518,7 @@ fn draw_clear_ground(rgt: RailGroundType, tileh: Slope) {
 }
 
 /// A sprite of an overlay or underlay set.
-fn piece(set: SpriteID, offset: RailTrackOffset) -> SpriteID {
+pub(crate) fn piece(set: SpriteID, offset: RailTrackOffset) -> SpriteID {
     set + SpriteID::from(offset.to_underlying())
 }
 
@@ -747,8 +747,8 @@ fn get_junction_ground_sprite_offset(track: TrackBits) -> u32 {
 }
 
 /// `_game_mode != GM_MENU && _settings_client.gui.show_track_reservation`: whether reserved tracks
-/// are drawn darker, for the rail types without an overlay.
-fn is_reservation_shown() -> bool {
+/// are drawn darker.
+pub(crate) fn is_reservation_shown() -> bool {
     game_mode() != GameMode::GM_MENU && settings_client().gui.show_track_reservation.get()
 }
 

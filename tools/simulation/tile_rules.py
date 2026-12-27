@@ -149,6 +149,21 @@ def road_foundation(slope: int, roads: int) -> Foundation | None:
 
 
 @functools.cache
+def bridge_foundation(slope: int, axis: int) -> Foundation:
+    """`GetBridgeFoundation`."""
+    if slope in (0, INCLINED[axis], INCLINED[axis + 2]):
+        return NONE
+    single = slope in ONE_CORNER or slope & STEEP
+    return ("inclined", axis) if single else FLAT
+
+
+def bridge_head_slope(direction: int, slope: int) -> bool:
+    """`CheckBridgeSlope`: the head lies flat or falls towards the bridge."""
+    top, _ = founded(slope, bridge_foundation(slope, direction & 1))
+    return top in (0, INCLINED[direction ^ 2])
+
+
+@functools.cache
 def founded(slope: int, foundation: Foundation) -> tuple[int, int]:
     """`ApplyFoundationToSlope`: the slope on top, and how much higher it starts."""
     kind, detail = foundation
@@ -427,6 +442,41 @@ def road_tunnel(direction: int, types: str) -> Tile:
         m5=1 << 2 | direction,
         m7=COMPANY,
         m8=tram_type << 6,
+    )
+
+
+# What crosses a bridge or a tunnel: a rail type, "road", "tram" or "both", or "water".
+Transport = int | str
+RAILS: tuple[Transport, ...] = (RAIL, ELECTRIC, MONORAIL, MAGLEV)
+
+
+def passage(
+    direction: int, transport: Transport, snow: bool = False, reserved: bool = False
+) -> Tile:
+    """The entrance of a tunnel."""
+    if isinstance(transport, int):
+        made = tunnel_or_bridge(direction, transport, False, reserved)
+    else:
+        made = road_tunnel(direction, transport)
+    return dict(made, m7=made.get("m7", 0) | snow << 5)
+
+
+def bridge_head(
+    direction: int,
+    transport: Transport,
+    bridge_type: int = 0,
+    snow: bool = False,
+    reserved: bool = False,
+) -> Tile:
+    if transport == "water":
+        made = dict(type=BRIDGE, m1=COMPANY, m5=2 << 2 | direction)
+    else:
+        made = passage(direction, transport, reserved=reserved)
+    return dict(
+        made,
+        m5=made["m5"] | 1 << 7,
+        m6=bridge_type << 2,
+        m7=made.get("m7", 0) | snow << 5,
     )
 
 

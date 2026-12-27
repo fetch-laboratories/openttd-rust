@@ -72,7 +72,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::transparency::{
     TransparencyOption, is_displayed, is_invisibility_set, is_transparency_set,
 };
-use crate::tunnelbridge_cmd::draw_bridge_middle;
+use crate::tunnelbridge_cmd::draw::draw_bridge_middle;
 use crate::viewport::sprites::{
     add_sortable_sprite_to_draw, draw_ground_sprite_at, draw_tile_ground,
 };
@@ -84,18 +84,25 @@ use crate::zoom_type::ZoomLevel;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RoadAndTram {
     /// `road_rti`: road road type information.
-    road: Option<RoadTypeInfoRef>,
+    pub(crate) road: Option<RoadTypeInfoRef>,
     /// `tram_rti`: tram road type information.
-    tram: Option<RoadTypeInfoRef>,
+    pub(crate) tram: Option<RoadTypeInfoRef>,
 }
 
 impl RoadAndTram {
     /// The types on a tile that may have a road.
     pub(crate) fn of_tile(world: &World<'_>, tile: TileIndex) -> Self {
+        let road_rt = world.get_road_type_road(tile);
+        let tram_rt = world.get_road_type_tram(tile);
+        Self::of_types([road_rt, tram_rt])
+    }
+
+    /// The information of a road type and a tram type, each of which may be `INVALID_ROADTYPE`.
+    pub(crate) fn of_types([road_rt, tram_rt]: [RoadType; 2]) -> Self {
         let info = |rt| (rt != RoadType::INVALID_ROADTYPE).then(|| get_road_type_info(rt));
         Self {
-            road: info(world.get_road_type_road(tile)),
-            tram: info(world.get_road_type_tram(tile)),
+            road: info(road_rt),
+            tram: info(tram_rt),
         }
     }
 
@@ -110,7 +117,7 @@ impl RoadAndTram {
     }
 
     /// The tram type of a tile without a road type, which the original reads without a test.
-    fn only_tram(self) -> RoadTypeInfoRef {
+    pub(crate) fn only_tram(self) -> RoadTypeInfoRef {
         self.tram.expect("a tile of roads without any road type")
     }
 }

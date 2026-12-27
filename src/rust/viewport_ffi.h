@@ -35,10 +35,10 @@ void OPENTTD_RUST_CALL openttd_rust_add_sortable_sprite(uint32_t image, uint32_t
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq(const Coord3D<int32_t> *ti, const std::span<const DrawTileSeqStruct> *seq, uint8_t to, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_common_tile_seq_in_gui(int32_t x, int32_t y, const std::span<const DrawTileSeqStruct> *seq, int32_t orig_offset, uint32_t newgrf_offset, uint32_t default_palette, bool child_offset_is_unsigned);
 void OPENTTD_RUST_CALL openttd_rust_draw_ground_sprite_at(uint32_t image, uint32_t pal, const Coord3D<int32_t> *offset, const SubSprite *sub, int32_t extra_offs_x, int32_t extra_offs_y);
+/** Draw the bridge above a tile, for the C++ tile procedures (`tunnelbridge_cmd/draw.rs`). */
+void OPENTTD_RUST_CALL openttd_rust_draw_bridge_middle(const TileInfo *ti, uint8_t blocked_pillars);
 /** Draw the wires and pylons of electrified rail, for the C++ tile procedures (`elrail/draw.rs`). */
 void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary(const TileInfo *ti);
-void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_bridge(const TileInfo *ti);
-void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_tunnel(const TileInfo *ti);
 /** Draw parts of a road, for the C++ tile procedures (`road_cmd/draw.rs`). A road type is null for none. */
 void OPENTTD_RUST_CALL openttd_rust_draw_road_catenary(const TileInfo *ti);
 void OPENTTD_RUST_CALL openttd_rust_draw_road_ground_sprites(const TileInfo *ti, uint8_t road, uint8_t tram, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, uint8_t roadside, bool snow_or_desert);

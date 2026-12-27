@@ -40,14 +40,12 @@ uint GetPartialPixelZ(int x, int y, Slope corners);
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_draw_foundation(TileInfo *ti, Foundation f);
-void OPENTTD_RUST_CALL openttd_rust_get_slope_pixel_z_on_edge(Slope tileh, DiagDirection edge, int32_t *z1, int32_t *z2);
 uint8_t OPENTTD_RUST_CALL openttd_rust_has_foundation_ne(uint32_t tile, Slope slope_here, uint32_t z_here);
 uint8_t OPENTTD_RUST_CALL openttd_rust_has_foundation_nw(uint32_t tile, Slope slope_here, uint32_t z_here);
 }
 
 /* The faces of `landscape/foundation.rs`, which describes them. */
 
-inline void GetSlopePixelZOnEdge(Slope tileh, DiagDirection edge, int &z1, int &z2) { openttd_rust_get_slope_pixel_z_on_edge(tileh, edge, &z1, &z2); }
 inline bool HasFoundationNW(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_nw(tile.base(), slope_here, z_here) != 0; }
 inline bool HasFoundationNE(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_ne(tile.base(), slope_here, z_here) != 0; }
 inline void DrawFoundation(TileInfo *ti, Foundation f) { openttd_rust_draw_foundation(ti, f); }

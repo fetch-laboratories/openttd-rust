@@ -76,15 +76,6 @@ enum RailTrackOffset : uint8_t {
 	RTO_JUNCTION_NSEW,///< Ballast for full junction
 };
 
-/**
- * Offsets for sprites within a bridge surface overlay set.
- */
-enum RailTrackBridgeOffset : uint8_t {
-	RTBO_X,     ///< Piece of rail in X direction
-	RTBO_Y,     ///< Piece of rail in Y direction
-	RTBO_SLOPE, ///< Sloped rail pieces, in order NE, SE, SW, NW
-};
-
 #include "rust/rust_vector.h"
 #include "abi-record-rail_type_info.h"
 

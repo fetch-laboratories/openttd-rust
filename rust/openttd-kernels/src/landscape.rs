@@ -171,9 +171,7 @@ pub unsafe extern "C" fn openttd_rust_inverse_remap_coords2(x: i32, y: i32, pt: 
     unsafe { pt.write(point) };
 }
 
-/// `_slope_to_sprite_offset`: landscape slope => sprite. C++ reads it by its symbol.
-#[expect(unsafe_code, reason = "exports the table under its C++ name")]
-#[unsafe(export_name = "_slope_to_sprite_offset")]
+/// `_slope_to_sprite_offset`: landscape slope => sprite.
 pub(crate) static SLOPE_TO_SPRITE_OFFSET: [u8; 32] = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 0, //
     0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 17, 0, 15, 18, 0,

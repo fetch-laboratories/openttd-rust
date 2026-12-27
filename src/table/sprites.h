@@ -186,14 +186,6 @@ static const uint16_t CANALS_SPRITE_COUNT = 65;
 
 /** Sprites for the Aqueduct. */
 static const SpriteID SPR_AQUEDUCT_BASE     = SPR_CANALS_BASE + CANALS_SPRITE_COUNT;
-static const SpriteID SPR_AQUEDUCT_RAMP_SW  = SPR_AQUEDUCT_BASE + 0;
-static const SpriteID SPR_AQUEDUCT_RAMP_SE  = SPR_AQUEDUCT_BASE + 1;
-static const SpriteID SPR_AQUEDUCT_RAMP_NE  = SPR_AQUEDUCT_BASE + 2;
-static const SpriteID SPR_AQUEDUCT_RAMP_NW  = SPR_AQUEDUCT_BASE + 3;
-static const SpriteID SPR_AQUEDUCT_MIDDLE_X = SPR_AQUEDUCT_BASE + 4;
-static const SpriteID SPR_AQUEDUCT_MIDDLE_Y = SPR_AQUEDUCT_BASE + 5;
-static const SpriteID SPR_AQUEDUCT_PILLAR_X = SPR_AQUEDUCT_BASE + 6;
-static const SpriteID SPR_AQUEDUCT_PILLAR_Y = SPR_AQUEDUCT_BASE + 7;
 static const uint16_t AQUEDUCT_SPRITE_COUNT = 8;
 
 /** Sprites for 'highlighting' tracks on sloped land. */
@@ -267,7 +259,6 @@ static const uint16_t ROADSTOP_SPRITE_COUNT = 8;
 
 /** Tramway sprites */
 static const SpriteID SPR_TRAMWAY_BASE                 = SPR_ROADSTOP_BASE + ROADSTOP_SPRITE_COUNT;
-static const SpriteID SPR_TRAMWAY_OVERLAY              = SPR_TRAMWAY_BASE + 4;
 static const SpriteID SPR_TRAMWAY_TRAM                 = SPR_TRAMWAY_BASE + 27;
 static const uint16_t TRAMWAY_SLOPED_OFFSET = 11;
 static const SpriteID SPR_TRAMWAY_BUS_STOP_DT_Y_W      = SPR_TRAMWAY_BASE + 25;
@@ -279,8 +270,6 @@ static const SpriteID SPR_TRAMWAY_PAVED_STRAIGHT_X     = SPR_TRAMWAY_BASE + 47;
 static const SpriteID SPR_TRAMWAY_DEPOT_WITH_TRACK     = SPR_TRAMWAY_BASE + 49;
 static const SpriteID SPR_TRAMWAY_BACK_WIRES_STRAIGHT  = SPR_TRAMWAY_BASE + 55;
 static const SpriteID SPR_TRAMWAY_FRONT_WIRES_STRAIGHT = SPR_TRAMWAY_BASE + 56;
-static const SpriteID SPR_TRAMWAY_TUNNEL_WIRES         = SPR_TRAMWAY_BASE + 80;
-static const SpriteID SPR_TRAMWAY_BRIDGE               = SPR_TRAMWAY_BASE + 107;
 static const SpriteID SPR_TRAMWAY_DEPOT_NO_TRACK       = SPR_TRAMWAY_BASE + 113;
 static const uint16_t TRAMWAY_SPRITE_COUNT = 119;
 
@@ -315,7 +304,6 @@ static constexpr uint16_t OVERLAY_ROCKS_SPRITE_COUNT = 19 * 5; /* Rock overlays:
 /** Bridge deck sprites. */
 static constexpr SpriteID SPR_BRIDGE_DECKS_BASE = SPR_OVERLAY_ROCKS_BASE + OVERLAY_ROCKS_SPRITE_COUNT;
 static constexpr uint16_t BRIDGE_DECKS_SPRITE_COUNT = 6 * 4; /* Bridge deck sprites: 6 directions * (3 track types + 1 road type). */
-static const SpriteID SPR_BRIDGE_DECKS_ROAD = SPR_BRIDGE_DECKS_BASE + 18;
 
 /* From where can we start putting NewGRFs? */
 static const SpriteID SPR_NEWGRFS_BASE = SPR_BRIDGE_DECKS_BASE + BRIDGE_DECKS_SPRITE_COUNT;
@@ -613,301 +601,6 @@ static const SpriteID SPR_LOCK_X_DOWN_TOP_FRONT     = SPR_CANALS_BASE + 25;
 static const SpriteID SPR_LOCK_X_UP_TOP_FRONT       = SPR_CANALS_BASE + 26;
 static const SpriteID SPR_LOCK_Y_DOWN_TOP_FRONT     = SPR_CANALS_BASE + 27;
 static const SpriteID SPR_CANAL_DIKES_BASE          = SPR_CANALS_BASE + 52;
-
-/* Sprites for tunnels and bridges */
-static const SpriteID SPR_TUNNEL_ENTRY_REAR_ROAD   = 2389;
-
-/* bridge type sprites */
-static const SpriteID SPR_PILLARS_BASE = SPR_OPENTTD_BASE + 14;
-
-/* Wooden bridge (type 0) */
-static const SpriteID SPR_BTWDN_RAIL_Y_REAR       = 2545;
-static const SpriteID SPR_BTWDN_RAIL_X_REAR       = 2546;
-static const SpriteID SPR_BTWDN_ROAD_Y_REAR       = 2547;
-static const SpriteID SPR_BTWDN_ROAD_X_REAR       = 2548;
-static const SpriteID SPR_BTWDN_Y_FRONT           = 2549;
-static const SpriteID SPR_BTWDN_X_FRONT           = 2550;
-static const SpriteID SPR_BTWDN_Y_PILLAR          = 2551;
-static const SpriteID SPR_BTWDN_X_PILLAR          = 2552;
-static const SpriteID SPR_BTWDN_MONO_Y_REAR       = 4360;
-static const SpriteID SPR_BTWDN_MONO_X_REAR       = 4361;
-static const SpriteID SPR_BTWDN_MGLV_Y_REAR       = 4400;
-static const SpriteID SPR_BTWDN_MGLV_X_REAR       = 4401;
-/* ramps */
-static const SpriteID SPR_BTWDN_ROAD_RAMP_Y_DOWN  = 2529;
-static const SpriteID SPR_BTWDN_ROAD_RAMP_X_DOWN  = 2530;
-static const SpriteID SPR_BTWDN_ROAD_RAMP_X_UP    = 2531; // for some weird reason the order is swapped
-static const SpriteID SPR_BTWDN_ROAD_RAMP_Y_UP    = 2532; // between X and Y.
-static const SpriteID SPR_BTWDN_ROAD_Y_SLOPE_UP   = 2533;
-static const SpriteID SPR_BTWDN_ROAD_X_SLOPE_UP   = 2534;
-static const SpriteID SPR_BTWDN_ROAD_Y_SLOPE_DOWN = 2535;
-static const SpriteID SPR_BTWDN_ROAD_X_SLOPE_DOWN = 2536;
-static const SpriteID SPR_BTWDN_RAIL_RAMP_Y_DOWN  = 2537;
-static const SpriteID SPR_BTWDN_RAIL_RAMP_X_DOWN  = 2538;
-static const SpriteID SPR_BTWDN_RAIL_RAMP_X_UP    = 2539; // for some weird reason the order is swapped
-static const SpriteID SPR_BTWDN_RAIL_RAMP_Y_UP    = 2540; // between X and Y.
-static const SpriteID SPR_BTWDN_RAIL_Y_SLOPE_UP   = 2541;
-static const SpriteID SPR_BTWDN_RAIL_X_SLOPE_UP   = 2542;
-static const SpriteID SPR_BTWDN_RAIL_Y_SLOPE_DOWN = 2543;
-static const SpriteID SPR_BTWDN_RAIL_X_SLOPE_DOWN = 2544;
-static const SpriteID SPR_BTWDN_MONO_RAMP_Y_DOWN  = 4352;
-static const SpriteID SPR_BTWDN_MONO_RAMP_X_DOWN  = 4353;
-static const SpriteID SPR_BTWDN_MONO_RAMP_X_UP    = 4354; // for some weird reason the order is swapped
-static const SpriteID SPR_BTWDN_MONO_RAMP_Y_UP    = 4355; // between X and Y.
-static const SpriteID SPR_BTWDN_MONO_Y_SLOPE_UP   = 4356;
-static const SpriteID SPR_BTWDN_MONO_X_SLOPE_UP   = 4357;
-static const SpriteID SPR_BTWDN_MONO_Y_SLOPE_DOWN = 4358;
-static const SpriteID SPR_BTWDN_MONO_X_SLOPE_DOWN = 4359;
-static const SpriteID SPR_BTWDN_MGLV_RAMP_Y_DOWN  = 4392;
-static const SpriteID SPR_BTWDN_MGLV_RAMP_X_DOWN  = 4393;
-static const SpriteID SPR_BTWDN_MGLV_RAMP_X_UP    = 4394; // for some weird reason the order is swapped
-static const SpriteID SPR_BTWDN_MGLV_RAMP_Y_UP    = 4395; // between X and Y.
-static const SpriteID SPR_BTWDN_MGLV_Y_SLOPE_UP   = 4396;
-static const SpriteID SPR_BTWDN_MGLV_X_SLOPE_UP   = 4397;
-static const SpriteID SPR_BTWDN_MGLV_Y_SLOPE_DOWN = 4398;
-static const SpriteID SPR_BTWDN_MGLV_X_SLOPE_DOWN = 4399;
-
-/* Steel Girder with arches
- * BTSGA == Bridge Type Steel Girder Arched
- * This is bridge type number 2 */
-static const SpriteID SPR_BTSGA_RAIL_X_REAR       = 2499;
-static const SpriteID SPR_BTSGA_RAIL_Y_REAR       = 2500;
-static const SpriteID SPR_BTSGA_ROAD_X_REAR       = 2501;
-static const SpriteID SPR_BTSGA_ROAD_Y_REAR       = 2502;
-static const SpriteID SPR_BTSGA_X_FRONT           = 2503;
-static const SpriteID SPR_BTSGA_Y_FRONT           = 2504;
-static const SpriteID SPR_BTSGA_X_PILLAR          = 2505;
-static const SpriteID SPR_BTSGA_Y_PILLAR          = 2506;
-static const SpriteID SPR_BTSGA_MONO_X_REAR       = 4324;
-static const SpriteID SPR_BTSGA_MONO_Y_REAR       = 4325;
-static const SpriteID SPR_BTSGA_MGLV_X_REAR       = 4364;
-static const SpriteID SPR_BTSGA_MGLV_Y_REAR       = 4365;
-
-/* BTSUS == Suspension bridge
- * TILE_* denotes the different tiles a suspension bridge
- * can have
- * TILE_A and TILE_B are the "beginnings" and "ends" of the
- *   suspension system. They have small rectangular endcaps
- * TILE_C and TILE_D look almost identical to TILE_A and
- *   TILE_B, but they do not have the "endcaps". They form the
- *   middle part
- * TILE_E is a condensed configuration of two pillars. while they
- *   are usually 2 pillars apart, they only have 1 pillar separation
- *   here
- * TILE_F is an extended configuration of pillars. They are
- *   plugged in when pillars should be 3 tiles apart
- */
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_A  = 2453;
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_B  = 2454;
-static const SpriteID SPR_BTSUS_Y_FRONT_TILE_A      = 2455;
-static const SpriteID SPR_BTSUS_Y_FRONT_TILE_B      = 2456;
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_D  = 2457;
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_C  = 2458;
-static const SpriteID SPR_BTSUS_Y_FRONT_TILE_D      = 2459;
-static const SpriteID SPR_BTSUS_Y_FRONT_TILE_C      = 2460;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_A  = 2461;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_B  = 2462;
-static const SpriteID SPR_BTSUS_X_FRONT_TILE_A      = 2463;
-static const SpriteID SPR_BTSUS_X_FRONT_TILE_B      = 2464;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_D  = 2465;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_C  = 2466;
-static const SpriteID SPR_BTSUS_X_FRONT_TILE_D      = 2467;
-static const SpriteID SPR_BTSUS_X_FRONT_TILE_C      = 2468;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_A  = 2469;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_B  = 2470;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_D  = 2471;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_C  = 2472;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_A  = 2473;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_B  = 2474;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_D  = 2475;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_C  = 2476;
-static const SpriteID SPR_BTSUS_Y_PILLAR_TILE_A     = 2477;
-static const SpriteID SPR_BTSUS_Y_PILLAR_TILE_B     = 2478;
-static const SpriteID SPR_BTSUS_Y_PILLAR_TILE_D     = 2479;
-static const SpriteID SPR_BTSUS_Y_PILLAR_TILE_C     = 2480;
-static const SpriteID SPR_BTSUS_X_PILLAR_TILE_A     = 2481;
-static const SpriteID SPR_BTSUS_X_PILLAR_TILE_B     = 2482;
-static const SpriteID SPR_BTSUS_X_PILLAR_TILE_D     = 2483;
-static const SpriteID SPR_BTSUS_X_PILLAR_TILE_C     = 2484;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_E  = 2485;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_E  = 2486;
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_E  = 2487;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_E  = 2488;
-static const SpriteID SPR_BTSUS_Y_FRONT_TILE_E      = 2489;
-static const SpriteID SPR_BTSUS_X_FRONT_TILE_E      = 2490;
-static const SpriteID SPR_BTSUS_Y_PILLAR_TILE_E     = 2491;
-static const SpriteID SPR_BTSUS_X_PILLAR_TILE_E     = 2492;
-static const SpriteID SPR_BTSUS_RAIL_X_REAR_TILE_F  = 2493;
-static const SpriteID SPR_BTSUS_RAIL_Y_REAR_TILE_F  = 2494;
-static const SpriteID SPR_BTSUS_ROAD_X_REAR_TILE_F  = 2495;
-static const SpriteID SPR_BTSUS_ROAD_Y_REAR_TILE_F  = 2496;
-static const SpriteID SPR_BTSUS_X_FRONT             = 2497;
-static const SpriteID SPR_BTSUS_Y_FRONT             = 2498;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_A  = 4334;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_B  = 4335;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_D  = 4336;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_C  = 4337;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_A  = 4338;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_B  = 4339;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_D  = 4340;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_C  = 4341;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_E  = 4342;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_E  = 4343;
-static const SpriteID SPR_BTSUS_MONO_X_REAR_TILE_F  = 4344;
-static const SpriteID SPR_BTSUS_MONO_Y_REAR_TILE_F  = 4345;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_A  = 4374;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_B  = 4375;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_D  = 4376;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_C  = 4377;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_A  = 4378;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_B  = 4379;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_D  = 4380;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_C  = 4381;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_E  = 4382;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_E  = 4383;
-static const SpriteID SPR_BTSUS_MGLV_X_REAR_TILE_F  = 4384;
-static const SpriteID SPR_BTSUS_MGLV_Y_REAR_TILE_F  = 4385;
-
-/* cantilever bridges
- * They have three different kinds of tiles:
- * END(ing), MID(dle), BEG(ginning) */
-static const SpriteID SPR_BTCAN_RAIL_X_BEG          = 2507;
-static const SpriteID SPR_BTCAN_RAIL_X_MID          = 2508;
-static const SpriteID SPR_BTCAN_RAIL_X_END          = 2509;
-static const SpriteID SPR_BTCAN_RAIL_Y_END          = 2510;
-static const SpriteID SPR_BTCAN_RAIL_Y_MID          = 2511;
-static const SpriteID SPR_BTCAN_RAIL_Y_BEG          = 2512;
-static const SpriteID SPR_BTCAN_ROAD_X_BEG          = 2513;
-static const SpriteID SPR_BTCAN_ROAD_X_MID          = 2514;
-static const SpriteID SPR_BTCAN_ROAD_X_END          = 2515;
-static const SpriteID SPR_BTCAN_ROAD_Y_END          = 2516;
-static const SpriteID SPR_BTCAN_ROAD_Y_MID          = 2517;
-static const SpriteID SPR_BTCAN_ROAD_Y_BEG          = 2518;
-static const SpriteID SPR_BTCAN_X_FRONT_BEG         = 2519;
-static const SpriteID SPR_BTCAN_X_FRONT_MID         = 2520;
-static const SpriteID SPR_BTCAN_X_FRONT_END         = 2521;
-static const SpriteID SPR_BTCAN_Y_FRONT_END         = 2522;
-static const SpriteID SPR_BTCAN_Y_FRONT_MID         = 2523;
-static const SpriteID SPR_BTCAN_Y_FRONT_BEG         = 2524;
-static const SpriteID SPR_BTCAN_X_PILLAR_BEG        = 2525;
-static const SpriteID SPR_BTCAN_X_PILLAR_MID        = 2526;
-static const SpriteID SPR_BTCAN_Y_PILLAR_MID        = 2527;
-static const SpriteID SPR_BTCAN_Y_PILLAR_BEG        = 2528;
-static const SpriteID SPR_BTCAN_MONO_X_BEG          = 4346;
-static const SpriteID SPR_BTCAN_MONO_X_MID          = 4347;
-static const SpriteID SPR_BTCAN_MONO_X_END          = 4348;
-static const SpriteID SPR_BTCAN_MONO_Y_END          = 4349;
-static const SpriteID SPR_BTCAN_MONO_Y_MID          = 4350;
-static const SpriteID SPR_BTCAN_MONO_Y_BEG          = 4351;
-static const SpriteID SPR_BTCAN_MGLV_X_BEG          = 4386;
-static const SpriteID SPR_BTCAN_MGLV_X_MID          = 4387;
-static const SpriteID SPR_BTCAN_MGLV_X_END          = 4388;
-static const SpriteID SPR_BTCAN_MGLV_Y_END          = 4389;
-static const SpriteID SPR_BTCAN_MGLV_Y_MID          = 4390;
-static const SpriteID SPR_BTCAN_MGLV_Y_BEG          = 4391;
-
-/* little concrete bridge */
-static const SpriteID SPR_BTCON_RAIL_X        = 2493;
-static const SpriteID SPR_BTCON_RAIL_Y        = 2494;
-static const SpriteID SPR_BTCON_ROAD_X        = 2495;
-static const SpriteID SPR_BTCON_ROAD_Y        = 2496;
-static const SpriteID SPR_BTCON_X_FRONT       = 2497;
-static const SpriteID SPR_BTCON_Y_FRONT       = 2498;
-static const SpriteID SPR_BTCON_X_PILLAR      = 2505;
-static const SpriteID SPR_BTCON_Y_PILLAR      = 2506;
-static const SpriteID SPR_BTCON_MONO_X        = 4344;
-static const SpriteID SPR_BTCON_MONO_Y        = 4345;
-static const SpriteID SPR_BTCON_MGLV_X        = 4384;
-static const SpriteID SPR_BTCON_MGLV_Y        = 4385;
-
-/* little steel girder bridge */
-static const SpriteID SPR_BTGIR_RAIL_X        = 2553;
-static const SpriteID SPR_BTGIR_RAIL_Y        = 2554;
-static const SpriteID SPR_BTGIR_ROAD_X        = 2555;
-static const SpriteID SPR_BTGIR_ROAD_Y        = 2556;
-static const SpriteID SPR_BTGIR_X_FRONT       = 2557;
-static const SpriteID SPR_BTGIR_Y_FRONT       = 2558;
-static const SpriteID SPR_BTGIR_X_PILLAR      = 2505;
-static const SpriteID SPR_BTGIR_Y_PILLAR      = 2506;
-static const SpriteID SPR_BTGIR_MONO_X        = 4362;
-static const SpriteID SPR_BTGIR_MONO_Y        = 4363;
-static const SpriteID SPR_BTGIR_MGLV_X        = 4402;
-static const SpriteID SPR_BTGIR_MGLV_Y        = 4403;
-
-/* tubular bridges
- * tubular bridges have 3 kinds of tiles:
- *  a start tile (with only half a tube on the far side, marked _BEG
- *  a middle tile (full tunnel), marked _MID
- *  and an end tile (half a tube on the near side, marked _END
- */
-static const SpriteID SPR_BTTUB_X_FRONT_BEG       = 2559;
-static const SpriteID SPR_BTTUB_X_FRONT_MID       = 2560;
-static const SpriteID SPR_BTTUB_X_FRONT_END       = 2561;
-static const SpriteID SPR_BTTUB_Y_FRONT_END       = 2562;
-static const SpriteID SPR_BTTUB_Y_FRONT_MID       = 2563;
-static const SpriteID SPR_BTTUB_Y_FRONT_BEG       = 2564;
-static const SpriteID SPR_BTTUB_X_PILLAR_BEG      = 2565;
-static const SpriteID SPR_BTTUB_X_PILLAR_MID      = 2566;
-static const SpriteID SPR_BTTUB_Y_PILLAR_MID      = 2567;
-static const SpriteID SPR_BTTUB_Y_PILLAR_BEG      = 2568;
-static const SpriteID SPR_BTTUB_X_RAIL_REAR_BEG   = 2569;
-static const SpriteID SPR_BTTUB_X_RAIL_REAR_MID   = 2570;
-static const SpriteID SPR_BTTUB_X_RAIL_REAR_END   = 2571;
-static const SpriteID SPR_BTTUB_Y_RAIL_REAR_BEG   = 2572;
-static const SpriteID SPR_BTTUB_Y_RAIL_REAR_MID   = 2573;
-static const SpriteID SPR_BTTUB_Y_RAIL_REAR_END   = 2574;
-static const SpriteID SPR_BTTUB_X_ROAD_REAR_BEG   = 2575;
-static const SpriteID SPR_BTTUB_X_ROAD_REAR_MID   = 2576;
-static const SpriteID SPR_BTTUB_X_ROAD_REAR_END   = 2577;
-static const SpriteID SPR_BTTUB_Y_ROAD_REAR_BEG   = 2578;
-static const SpriteID SPR_BTTUB_Y_ROAD_REAR_MID   = 2579;
-static const SpriteID SPR_BTTUB_Y_ROAD_REAR_END   = 2580;
-static const SpriteID SPR_BTTUB_X_MONO_REAR_BEG   = 2581;
-static const SpriteID SPR_BTTUB_X_MONO_REAR_MID   = 2582;
-static const SpriteID SPR_BTTUB_X_MONO_REAR_END   = 2583;
-static const SpriteID SPR_BTTUB_Y_MONO_REAR_BEG   = 2584;
-static const SpriteID SPR_BTTUB_Y_MONO_REAR_MID   = 2585;
-static const SpriteID SPR_BTTUB_Y_MONO_REAR_END   = 2586;
-static const SpriteID SPR_BTTUB_X_MGLV_REAR_BEG   = 2587;
-static const SpriteID SPR_BTTUB_X_MGLV_REAR_MID   = 2588;
-static const SpriteID SPR_BTTUB_X_MGLV_REAR_END   = 2589;
-static const SpriteID SPR_BTTUB_Y_MGLV_REAR_BEG   = 2590;
-static const SpriteID SPR_BTTUB_Y_MGLV_REAR_MID   = 2591;
-static const SpriteID SPR_BTTUB_Y_MGLV_REAR_END   = 2592;
-
-/* ramps (for all bridges except wood and tubular?)*/
-static const SpriteID SPR_BTGEN_RAIL_X_SLOPE_DOWN = 2437;
-static const SpriteID SPR_BTGEN_RAIL_X_SLOPE_UP   = 2438;
-static const SpriteID SPR_BTGEN_RAIL_Y_SLOPE_DOWN = 2439;
-static const SpriteID SPR_BTGEN_RAIL_Y_SLOPE_UP   = 2440;
-static const SpriteID SPR_BTGEN_RAIL_RAMP_X_UP    = 2441;
-static const SpriteID SPR_BTGEN_RAIL_RAMP_X_DOWN  = 2442;
-static const SpriteID SPR_BTGEN_RAIL_RAMP_Y_UP    = 2443;
-static const SpriteID SPR_BTGEN_RAIL_RAMP_Y_DOWN  = 2444;
-static const SpriteID SPR_BTGEN_ROAD_X_SLOPE_DOWN = 2445;
-static const SpriteID SPR_BTGEN_ROAD_X_SLOPE_UP   = 2446;
-static const SpriteID SPR_BTGEN_ROAD_Y_SLOPE_DOWN = 2447;
-static const SpriteID SPR_BTGEN_ROAD_Y_SLOPE_UP   = 2448;
-static const SpriteID SPR_BTGEN_ROAD_RAMP_X_UP    = 2449;
-static const SpriteID SPR_BTGEN_ROAD_RAMP_X_DOWN  = 2450;
-static const SpriteID SPR_BTGEN_ROAD_RAMP_Y_UP    = 2451;
-static const SpriteID SPR_BTGEN_ROAD_RAMP_Y_DOWN  = 2452;
-static const SpriteID SPR_BTGEN_MONO_X_SLOPE_DOWN = 4326;
-static const SpriteID SPR_BTGEN_MONO_X_SLOPE_UP   = 4327;
-static const SpriteID SPR_BTGEN_MONO_Y_SLOPE_DOWN = 4328;
-static const SpriteID SPR_BTGEN_MONO_Y_SLOPE_UP   = 4329;
-static const SpriteID SPR_BTGEN_MONO_RAMP_X_UP    = 4330;
-static const SpriteID SPR_BTGEN_MONO_RAMP_X_DOWN  = 4331;
-static const SpriteID SPR_BTGEN_MONO_RAMP_Y_UP    = 4332;
-static const SpriteID SPR_BTGEN_MONO_RAMP_Y_DOWN  = 4333;
-static const SpriteID SPR_BTGEN_MGLV_X_SLOPE_DOWN = 4366;
-static const SpriteID SPR_BTGEN_MGLV_X_SLOPE_UP   = 4367;
-static const SpriteID SPR_BTGEN_MGLV_Y_SLOPE_DOWN = 4368;
-static const SpriteID SPR_BTGEN_MGLV_Y_SLOPE_UP   = 4369;
-static const SpriteID SPR_BTGEN_MGLV_RAMP_X_UP    = 4370;
-static const SpriteID SPR_BTGEN_MGLV_RAMP_X_DOWN  = 4371;
-static const SpriteID SPR_BTGEN_MGLV_RAMP_Y_UP    = 4372;
-static const SpriteID SPR_BTGEN_MGLV_RAMP_Y_DOWN  = 4373;
 
 /* Vehicle view sprites */
 static const SpriteID SPR_CENTRE_VIEW_VEHICLE   = 683;
@@ -1337,7 +1030,6 @@ static const PaletteID PALETTE_TO_STRUCT_WHITE     = 797;  ///< sets bridge or s
 static const PaletteID PALETTE_TO_STRUCT_RED       = 798;  ///< sets bridge or structure to red (e.g. concrete and cantilever bridge)
 static const PaletteID PALETTE_TO_STRUCT_GREEN     = 799;  ///< sets bridge or structure to green (e.g. bridge)
 static const PaletteID PALETTE_TO_STRUCT_CONCRETE  = 800;  ///< Sets the suspension bridge to concrete, also other structures use it
-static const PaletteID PALETTE_TO_STRUCT_YELLOW    = 801;  ///< Sets the bridge colour to yellow (suspension and tubular)
 static const PaletteID PALETTE_TO_TRANSPARENT      = 802;  ///< This sets the sprite to transparent
 
 static const PaletteID PALETTE_NEWSPAPER           = 803;  ///< Recolour sprite for newspaper-greying.
