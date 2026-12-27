@@ -3001,7 +3001,8 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
     ),
     # Tips at two edges of the screen, by a resting mouse and by the right button, and the
-    # buttons of the land information (`misc_gui.cpp`), one of which a setting adds.
+    # buttons of the land information (`misc_gui.cpp`), one of which a setting adds, until
+    # the rail that it inspects is gone.
     "gui-tips": Script(
         "32bpp-optimized",
         (
@@ -3015,10 +3016,17 @@ industry_list = CTRL+SHIFT+J
             click("land information: go back there", 180, 30),
             by_console("add the debug button", "setting newgrf_developer_tools 1"),
             click("land information: inspect the rail", 180, 30),
+            click("rail's variables: close them", 193, 30),
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 410, 49),
+            click("main view: demolish the rail, which ends its button", 320, 240),
+            key("stop placing", "escape"),
             by_console("tips by the right button", "setting hover_delay_ms 0"),
             right_click("main toolbar: hold the right button for a tip", 619, 11, 20),
-            with_ctrl(click("land information: open a view of it", 166, 30)),
+            with_ctrl(click("land information: open a view of the tile", 137, 30)),
         ),
+        ("CmdClearArea",),
         save=LATER_SAVE,
         files=CLEAR_CONSOLE,
     ),
