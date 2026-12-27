@@ -100,6 +100,7 @@ use crate::tile_cmd::TileInfo;
 use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
+use crate::town::draw::draw_tile_town;
 use crate::tree_cmd::draw_tile_trees;
 use crate::tunnelbridge_cmd::draw::draw_tile_tunnel_bridge;
 use crate::vehicle_base;
@@ -335,6 +336,7 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
         TileType::MP_CLEAR => draw_tile_clear(world, &cur_ti()),
         TileType::MP_RAILWAY => draw_tile_track(world, &mut cur_ti()),
         TileType::MP_ROAD => draw_tile_road(world, &mut cur_ti()),
+        TileType::MP_HOUSE => draw_tile_town(world, &mut cur_ti()),
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),

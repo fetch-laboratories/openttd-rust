@@ -38,6 +38,7 @@ if __name__ == "__main__":
 
 from . import (
     core,
+    drawn_houses,
     files,
     newgrf_badges,
     newgrf_drawing,
@@ -376,6 +377,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Whether the save has the first-party NewGRF for the window of `drawn_houses.py`.
+    picker_houses: bool = False
     # Whether the save has that of `newgrf_badges.py`.
     newgrf_badges: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
@@ -2960,6 +2963,30 @@ industry_list = CTRL+SHIFT+J
         files={"scripts/autoexec.scr": "clear\n"},
         screenshots=("shot.bmp",),
     ),
+    # The pictures of the house picker: houses of each size at each view, which the window turns
+    # to by itself, and houses of the file, of which one shows its view.
+    "gui-house-picker": Script(
+        "32bpp-optimized",
+        (
+            menu("towns"),
+            click("towns menu: open the house picker", 115, 48),
+            drag("house picker: make it larger", (295, 255), (295, 455)),
+            click("house picker: choose the house that shows its view", 252, 250),
+            pause("house picker: the houses show another view", 160),
+            pause("house picker: they show a third view", 160),
+            pause("house picker: they show the last view", 160),
+            pause("house picker: they show the first view again", 160),
+            click("house picker: larger pictures", 296, 60),
+            pause("house picker: larger pictures of another view", 160),
+            click("house picker: the smallest pictures", 285, 60, ctrl=True),
+            click("house picker: choose the class with a hotel of two tiles", 67, 92),
+            pause("house picker: the houses there show another view", 160),
+            click("house picker: choose the last class", 67, 120),
+            pause("house picker: the houses of the centre show another view", 160),
+        ),
+        additions=Additions(),
+        picker_houses=True,
+    ),
     # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
     # of the file on flat land and on a slope, which the land information names with the file.
     "gui-newgrf-lookups": Script(
@@ -4428,6 +4455,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = newgrf_drawing.lookup_save(save, save.parent)
     if script.newgrf_badges:
         save = newgrf_badges.badge_save(save, save.parent)
+    if script.picker_houses:
+        save = drawn_houses.picker_save(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -4527,6 +4556,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         link.symlink_to(run_dir.absolute())
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
+    if script.picker_houses:
+        drawn_houses.install_picker(run_dir)
     if script.newgrf_badges:
         newgrf_badges.install_badges(run_dir)
     if script.pickers:
@@ -4538,7 +4569,12 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.newgrf_badges or script.pickers
+    has_newgrf = (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.picker_houses
+        or script.pickers
+    )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -4826,7 +4862,12 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
-    if script.newgrf_lookups or script.newgrf_badges or script.pickers:
+    if (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.picker_houses
+        or script.pickers
+    ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [

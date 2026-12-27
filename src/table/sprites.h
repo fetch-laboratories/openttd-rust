@@ -625,9 +625,6 @@ static const SpriteID SPR_VEH_BUS_SIDE_VIEW = 3098;
 /* Rotor sprite numbers */
 static const SpriteID SPR_ROTOR_STOPPED   = 3901;
 
-/* Town/house sprites */
-static const SpriteID SPR_LIFT = 1443;
-
 /* used in town_land.h
  * CNST1..3 = Those are the different stages of construction
  * The last 2 hexas correspond to the type of building it represent, if any */
@@ -657,10 +654,6 @@ static const SpriteID SPR_CNST1_TOWNHOUSE_06_V1               = 1444;
 static const SpriteID SPR_CNST2_TOWNHOUSE_06_V1               = 1445;
 static const SpriteID SPR_BUILD_TOWNHOUSE_06_V1               = 1446; // 1st variation
 static const SpriteID SPR_GRND_TOWNHOUSE_06_V1                = 1447;
-static const SpriteID SPR_GRND_STADIUM_N                      = 1479; // stadium ground at north
-static const SpriteID SPR_GRND_STADIUM_E                      = 1480; // stadium ground at east
-static const SpriteID SPR_GRND_STADIUM_W                      = 1481; // stadium ground at west
-static const SpriteID SPR_GRND_STADIUM_S                      = 1482; // stadium ground at south
 static const SpriteID SPR_CNST1_TOWNHOUSE_06_V2               = 1501; // used as ground, but is stage1
 static const SpriteID SPR_CNST1_TOWNHOUSE_06_V2_P             = 1502; // pipes extensions for previous
 static const SpriteID SPR_CNST2_TOWNHOUSE_06_V2_G             = 1503; // Ground of cnst stage 2
@@ -686,8 +679,6 @@ static const SpriteID SPR_BUILD_SHOPOFFICE_0E                 = 1463;
 static const SpriteID SPR_CNST1_SHOPOFFICE_0F                 = 1464;
 static const SpriteID SPR_CNST2_SHOPOFFICE_0F                 = 1465;
 static const SpriteID SPR_BUILD_SHOPOFFICE_0F                 = 1466;
-static const SpriteID SPR_GRND_HOUSE_TOY1                     = 4675;
-static const SpriteID SPR_GRND_HOUSE_TOY2                     = 4676;
 
 /* main_gui.cpp */
 static const SpriteID SPR_IMG_TERRAFORM_UP    = 694;
@@ -1020,16 +1011,12 @@ static const PaletteID PALETTE_SEL_TILE_BLUE       = 773;  ///< This draws a blu
 static const PaletteID PALETTE_RECOLOUR_START      = 775;  ///< First recolour sprite for company colours
 static const PaletteID PALETTE_TO_DARK_BLUE        = 775;
 static const PaletteID PALETTE_TO_PALE_GREEN       = 776;
-static const PaletteID PALETTE_TO_PINK             = 777;
 static const PaletteID PALETTE_TO_YELLOW           = 778;
 static const PaletteID PALETTE_TO_RED              = 779;
 static const PaletteID PALETTE_TO_LIGHT_BLUE       = 780;
 static const PaletteID PALETTE_TO_GREEN            = 781;
-static const PaletteID PALETTE_TO_DARK_GREEN       = 782;
 static const PaletteID PALETTE_TO_BLUE             = 783;
-static const PaletteID PALETTE_TO_CREAM            = 784;
 /* maybe don't use as company colour because it doesn't display in the graphs? */
-static const PaletteID PALETTE_TO_MAUVE            = 785;
 static const PaletteID PALETTE_TO_PURPLE           = 786;
 static const PaletteID PALETTE_TO_ORANGE           = 787;
 static const PaletteID PALETTE_TO_BROWN            = 788;
@@ -1038,20 +1025,12 @@ static const PaletteID PALETTE_TO_WHITE            = 790;
 
 static const PaletteID PALETTE_TO_BARE_LAND        = 791;  ///< sets colour to bare land stuff for rail, road and crossings
 /* recolour sprites 792-794 are not used */
-static const PaletteID PALETTE_TO_STRUCT_BLUE      = 795;  ///< sets bridge or structure to blue (e.g. some town houses)
-static const PaletteID PALETTE_TO_STRUCT_BROWN     = 796;  ///< sets bridge or structure to brown (e.g. cantilever bridge)
-static const PaletteID PALETTE_TO_STRUCT_WHITE     = 797;  ///< sets bridge or structure to white (e.g. some town houses)
-static const PaletteID PALETTE_TO_STRUCT_RED       = 798;  ///< sets bridge or structure to red (e.g. concrete and cantilever bridge)
 static const PaletteID PALETTE_TO_STRUCT_GREEN     = 799;  ///< sets bridge or structure to green (e.g. bridge)
-static const PaletteID PALETTE_TO_STRUCT_CONCRETE  = 800;  ///< Sets the suspension bridge to concrete, also other structures use it
 static const PaletteID PALETTE_TO_TRANSPARENT      = 802;  ///< This sets the sprite to transparent
 
 static const PaletteID PALETTE_NEWSPAPER           = 803;  ///< Recolour sprite for newspaper-greying.
 static const PaletteID PALETTE_CRASH               = 804;  ///< Recolour sprite greying of crashed vehicles.
 
-/* Two recolourings only used by the church */
-static const PaletteID PALETTE_CHURCH_RED          = 1438; ///< Recolour sprite for reddish churches
-static const PaletteID PALETTE_CHURCH_CREAM        = 1439; ///< Recolour sprite for white churches
 
 static const PaletteID PALETTE_ALL_BLACK           = SPR_PALETTE_BASE; ///< Exchange any colour by black, needed for painting fictive tiles outside map
 

@@ -925,7 +925,7 @@ pub struct CallbackArgs {
 impl CallbackArgs {
     /// The constructor's arguments with its defaults: no callback, no parameters, a
     /// constructed house, no random bits, no watched cargo and view 0.
-    const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
+    pub(super) const fn new(house_id: HouseID, tile: TileIndex, town: *mut Town) -> Self {
         Self {
             town,
             watched_cargo_triggers: 0,
@@ -950,6 +950,21 @@ impl CallbackArgs {
             param1: u32::from(house_completed),
             callback: CallbackID::CBID_HOUSE_CUSTOM_NAME.to_underlying(),
             ..Self::new(house_id, tile, town)
+        }
+    }
+    /// The arguments for a house that a window shows, which stands nowhere. The original's window
+    /// passes the house's view in the place of `initial_random_bits`, and none as the view.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the original passes the int of the view to a uint8_t"
+    )]
+    pub(super) const fn in_gui(house_id: HouseID, callback: CallbackID, view: i32) -> Self {
+        Self {
+            callback: callback.to_underlying(),
+            initial_random_bits: view as u8,
+            not_yet_constructed: true,
+            ..Self::new(house_id, TileIndex::INVALID_TILE, std::ptr::null_mut())
         }
     }
 }
@@ -1141,13 +1156,12 @@ pub extern "C" fn openttd_rust_house_scope_new(
 /// # Safety
 /// `ro` is the object's live record.
 unsafe fn house_resolver_object_body(
+    map: &World<'_>,
     ro: *mut ResolverObject,
     house_id: HouseID,
     tile: TileIndex,
     not_yet_constructed: bool,
 ) {
-    let s = services();
-    let map = crate::map_func::World::new(s.shared());
     // Tile must be valid and a house tile, unless not yet constructed in which case it may also
     // be INVALID_TILE.
     native_assert!(
@@ -1175,6 +1189,7 @@ pub unsafe extern "C" fn openttd_rust_house_resolver_object(
 ) {
     unsafe {
         house_resolver_object_body(
+            &World::new(services().shared()),
             ro,
             house_id,
             TileIndex::from_base(tile),
@@ -1194,6 +1209,10 @@ pub(crate) struct HouseResolverObject {
 impl HouseResolverObject {
     /// `HouseResolverObject::HouseResolverObject`: construct a resolver for a house.
     pub(crate) fn new(args: &CallbackArgs) -> Self {
+        Self::in_world(&World::new(services().shared()), args)
+    }
+    /// [`Self::new`], for a caller that holds a view of the map.
+    pub(super) fn in_world(world: &World<'_>, args: &CallbackArgs) -> Self {
         let tile = TileIndex::from_base(args.tile);
         let mut object = Self {
             base: SpecializedResolverObject::new(ResolverObject::new(
@@ -1217,6 +1236,7 @@ impl HouseResolverObject {
         // SAFETY: The object's own record.
         unsafe {
             house_resolver_object_body(
+                world,
                 &raw mut object.base.base,
                 args.house_id,
                 tile,
@@ -1278,6 +1298,21 @@ impl ResolverObjectMethods<'static> for HouseResolverObject {
 pub(super) fn get_house_callback_args(args: &CallbackArgs, regs100: RegisterSpan) -> u16 {
     let mut object = HouseResolverObject::new(args);
     object.resolve_callback(regs100)
+}
+/// `GetHouseCallback` without parameters, for a house on its tile and a caller that holds a view of
+/// the map. `town` is the tile's town.
+pub(super) fn get_house_tile_callback(
+    world: &World<'_>,
+    callback: CallbackID,
+    house_id: HouseID,
+    town: *mut Town,
+    tile: TileIndex,
+) -> u16 {
+    let args = CallbackArgs {
+        callback: callback.to_underlying(),
+        ..CallbackArgs::new(house_id, tile, town)
+    };
+    HouseResolverObject::in_world(world, &args).resolve_callback(RegisterSpan::EMPTY)
 }
 /// `GetHouseCallback`, for the C++ facade.
 ///

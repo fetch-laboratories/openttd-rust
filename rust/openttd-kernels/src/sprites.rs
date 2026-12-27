@@ -545,6 +545,8 @@ pub const PALETTE_TILE_RED_PULSATING: PaletteID = 771;
 pub const PALETTE_SEL_TILE_RED: PaletteID = 772;
 /// This draws a blueish square (catchment areas for example) (`PALETTE_SEL_TILE_BLUE`).
 pub const PALETTE_SEL_TILE_BLUE: PaletteID = 773;
+/// Sets bridge or structure to blue (e.g. some town houses) (`PALETTE_TO_STRUCT_BLUE`).
+pub const PALETTE_TO_STRUCT_BLUE: PaletteID = 795;
 /// Sets bridge or structure to brown (e.g. cantilever bridge) (`PALETTE_TO_STRUCT_BROWN`).
 pub const PALETTE_TO_STRUCT_BROWN: PaletteID = 796;
 /// Sets bridge or structure to white (e.g. some town houses) (`PALETTE_TO_STRUCT_WHITE`).
@@ -832,6 +834,8 @@ pub const SPR_FLAT_1_QUART_SNOW_DESERT_TILE: SpriteID = 4493;
 pub const SPR_FLAT_2_QUART_SNOW_DESERT_TILE: SpriteID = 4512;
 /// `SPR_FLAT_3_QUART_SNOW_DESERT_TILE`.
 pub const SPR_FLAT_3_QUART_SNOW_DESERT_TILE: SpriteID = 4531;
+/// `SPR_CONCRETE_GROUND`.
+pub const SPR_CONCRETE_GROUND: SpriteID = 1420;
 /// `SPR_FLAT_BARE_LAND`.
 pub const SPR_FLAT_BARE_LAND: SpriteID = 3924;
 /// `SPR_FLAT_ROCKY_LAND_1`.
@@ -862,6 +866,22 @@ pub const SPR_HEDGE_BUSHES_WITH_GATE: SpriteID = 4096;
 pub const SPR_HEDGE_FENCE: SpriteID = 4102;
 /// `SPR_HEDGE_STONE`.
 pub const SPR_HEDGE_STONE: SpriteID = 4120;
+
+/* Town/house sprites. */
+/// `SPR_LIFT`.
+pub const SPR_LIFT: SpriteID = 1443;
+/// Stadium ground at north (`SPR_GRND_STADIUM_N`).
+pub const SPR_GRND_STADIUM_N: SpriteID = 1479;
+/// Stadium ground at east (`SPR_GRND_STADIUM_E`).
+pub const SPR_GRND_STADIUM_E: SpriteID = 1480;
+/// Stadium ground at west (`SPR_GRND_STADIUM_W`).
+pub const SPR_GRND_STADIUM_W: SpriteID = 1481;
+/// Stadium ground at south (`SPR_GRND_STADIUM_S`).
+pub const SPR_GRND_STADIUM_S: SpriteID = 1482;
+/// `SPR_GRND_HOUSE_TOY1`.
+pub const SPR_GRND_HOUSE_TOY1: SpriteID = 4675;
+/// `SPR_GRND_HOUSE_TOY2`.
+pub const SPR_GRND_HOUSE_TOY2: SpriteID = 4676;
 
 /* Rail tiles. */
 /// `SPR_ORIGINAL_SIGNALS_BASE`.
@@ -1273,12 +1293,16 @@ pub(crate) const SPR_BTGEN_MGLV_RAMP_Y_DOWN: SpriteID = 4373;
 pub const PALETTE_RECOLOUR_START: PaletteID = 775;
 /// `PALETTE_TO_BARE_LAND`: sets colour to bare land stuff for rail, road and crossings
 pub const PALETTE_TO_BARE_LAND: PaletteID = 791;
+/// `PALETTE_TO_BLUE`.
+pub const PALETTE_TO_BLUE: PaletteID = 783;
 /// `PALETTE_TO_BROWN`.
 pub const PALETTE_TO_BROWN: PaletteID = 788;
 /// `PALETTE_TO_CREAM`.
 pub const PALETTE_TO_CREAM: PaletteID = 784;
 /// `PALETTE_TO_DARK_BLUE`.
 pub const PALETTE_TO_DARK_BLUE: PaletteID = 775;
+/// `PALETTE_TO_DARK_GREEN`.
+pub const PALETTE_TO_DARK_GREEN: PaletteID = 782;
 /// `PALETTE_TO_GREEN`.
 pub const PALETTE_TO_GREEN: PaletteID = 781;
 /// `PALETTE_TO_GREY`.
@@ -1299,3 +1323,7 @@ pub const PALETTE_TO_RED: PaletteID = 779;
 pub const PALETTE_TO_WHITE: PaletteID = 790;
 /// `PALETTE_TO_YELLOW`.
 pub const PALETTE_TO_YELLOW: PaletteID = 778;
+/// Recolour sprite for reddish churches (`PALETTE_CHURCH_RED`), used only by the church.
+pub const PALETTE_CHURCH_RED: PaletteID = 1438;
+/// Recolour sprite for white churches (`PALETTE_CHURCH_CREAM`), used only by the church.
+pub const PALETTE_CHURCH_CREAM: PaletteID = 1439;

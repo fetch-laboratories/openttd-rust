@@ -1,6 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `newgrf_spritegroup.h` and `newgrf_spritegroup.cpp`: handling of primarily `NewGRF` Action 2,
-//! without `TileLayoutSpriteGroup::ProcessRegisters`, which stays C++ with the drawing builders.
+//! `newgrf_spritegroup.h` and `newgrf_spritegroup.cpp`: handling of primarily `NewGRF` Action 2.
 //!
 //! # The sprite groups and their pool
 //!
@@ -51,7 +50,10 @@ use crate::industry_type::{INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS};
 use crate::industrytype::NativeVec;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
-use crate::newgrf_commons::NewGRFSpriteLayout;
+use crate::newgrf_commons::{
+    NewGRFSpriteLayout, SpriteLayoutOffsets, SpriteLayoutProcessor, get_construction_stage_offset,
+    needs_preprocessing,
+};
 use crate::newgrf_profiling;
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::pool::{NativeOps, PoolConfig, PoolCore, TypedPool};
@@ -692,6 +694,40 @@ crate::abi::shared_records! {
     }
 }
 
+/// `ProcessRegisters`: process registers and the construction stage into the sprite layout. The
+/// passed construction stage might get reset to zero, if it gets incorporated into the layout
+/// during the preprocessing.
+///
+/// `group` is the layout group and `stage` the construction stage (0-3), or `None` if not
+/// applicable. The registers are those that the resolve of `group` left. Returns the sprite layout
+/// to draw.
+pub(crate) fn process_registers<'a>(
+    group: &'a TileLayoutSpriteGroup,
+    stage: Option<&mut u32>,
+) -> SpriteLayoutProcessor<'a> {
+    let dts = &group.dts;
+    if !needs_preprocessing(dts) {
+        if let Some(stage) = stage
+            && dts.consistent_max_offset > 0
+        {
+            *stage = get_construction_stage_offset(*stage, dts.consistent_max_offset);
+        }
+        return SpriteLayoutProcessor::new(dts);
+    }
+
+    let actual_stage = stage.as_deref().copied().unwrap_or(0);
+    let offsets = SpriteLayoutOffsets::default();
+    let mut result = SpriteLayoutProcessor::preprocess(dts, offsets, actual_stage, false);
+    result.process_registers(0, 0);
+
+    // Stage has been processed by `preprocess`, set it to zero.
+    if let Some(stage) = stage {
+        *stage = 0;
+    }
+
+    result
+}
+
 impl ScopeResolver {
     /// A scope of `class` over `data`, with no C++ scope.
     pub(crate) const fn new(class: ScopeClass, data: ScopeData) -> Self {
@@ -1093,6 +1129,23 @@ impl ResolverObject {
         let result = unsafe { Self::do_resolve(s, ro) };
         match result {
             ResolverResult::IndustryProductionSpriteGroup(group) => group,
+            _ => ptr::null(),
+        }
+    }
+
+    /// `ResolverObject::Resolve<TileLayoutSpriteGroup>`: the tile layout group, or null.
+    ///
+    /// # Safety
+    /// As [`Self::do_resolve`].
+    #[expect(unsafe_code, reason = "the module's contract")]
+    pub(crate) unsafe fn resolve_tile_layout_sprite_group(
+        s: &Services,
+        ro: *mut Self,
+    ) -> *const TileLayoutSpriteGroup {
+        // SAFETY: The caller's contract.
+        let result = unsafe { Self::do_resolve(s, ro) };
+        match result {
+            ResolverResult::TileLayoutSpriteGroup(group) => group.cast(),
             _ => ptr::null(),
         }
     }
@@ -1600,6 +1653,20 @@ pub(crate) trait ResolverObjectMethods<'t> {
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_result_sprite_group(common, ro) }
+    }
+
+    /// `ResolverObject::Resolve<TileLayoutSpriteGroup>`: the tile layout group, or `None`.
+    #[expect(
+        unsafe_code,
+        reason = "the object's own record, and a group that nothing changes"
+    )]
+    fn resolve_tile_layout_sprite_group(&mut self) -> Option<&TileLayoutSpriteGroup> {
+        let common = self.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live. A result of
+        // this kind addresses a whole `TileLayoutSpriteGroup`, which only loading `NewGRF`s changes
+        // or frees; that does not happen while a resolver object lives.
+        unsafe { ResolverObject::resolve_tile_layout_sprite_group(common, ro).as_ref() }
     }
 
     /// `ResolverObject::ResolveRerandomisation`.

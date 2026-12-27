@@ -28,6 +28,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         drawing,
         drawing_primitives,
         drawn_bridges,
+        drawn_houses,
         drawn_tiles,
         drivers,
         economy,
@@ -141,6 +142,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         newgrf_drawing,
         drawn_bridges,
         drawn_tiles,
+        drawn_houses,
         gui,
     )
 

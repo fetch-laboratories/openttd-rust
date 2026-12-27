@@ -52,6 +52,7 @@
     clippy::decimal_bitwise_operands
 )]
 pub mod commands;
+pub(crate) mod draw;
 pub mod founding;
 pub mod house;
 pub mod import;

@@ -8,7 +8,6 @@ add_files(
     signal_data.h
     sprites.h
     station_land.h
-    town_land.h
     track_data.h
     tree_land.h
 )
