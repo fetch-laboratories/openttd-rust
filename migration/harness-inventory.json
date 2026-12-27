@@ -109,6 +109,7 @@
   "draw-tiles-transparent",
   "draw-tiles-water",
   "drawing-primitives",
+  "driver-selection",
   "economy-cargo-profit",
   "economy-cargodist",
   "economy-manual",
