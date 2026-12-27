@@ -359,7 +359,6 @@ mod tests {
     /// that the original's file gives it.
     #[test]
     fn the_simulation_has_fourteen_timers() {
-        crate::services_assert::isolate_test!(isolate_test_record);
         extern "C" fn world() -> *const crate::genworld::WorldServices {
             const TABLE: &crate::genworld::WorldServices = &crate::test_tables::WORLD;
             TABLE
@@ -368,6 +367,7 @@ mod tests {
             world,
             ..crate::test_tables::SESSION
         };
+        crate::services_assert::isolate_test!(isolate_test_record);
         register_simulation_timers(&SESSION);
 
         assert_eq!(

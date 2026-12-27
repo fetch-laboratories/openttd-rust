@@ -168,9 +168,9 @@ pub(crate) unsafe fn reset_vehicle_tile_hash(pool: &crate::vehicle_base::Pool) {
 /// # Safety
 /// As [`reset_vehicle_tile_hash`].
 #[expect(unsafe_code, reason = "passes the caller's live descriptor on")]
-pub(crate) unsafe fn reset_vehicle_hash(pool: &crate::vehicle_base::Pool) {
+pub(crate) unsafe fn reset_vehicle_hash(pool: crate::vehicle_base::Pool) {
     // SAFETY: The caller's contract.
-    unsafe { reset_vehicle_tile_hash(pool) };
+    unsafe { reset_vehicle_tile_hash(&pool) };
     (crate::openttd::startup_services().reset_vehicle_viewport_hash)();
 }
 /// [`reset_vehicle_tile_hash`] for the C++ `ResetVehicleHash`.

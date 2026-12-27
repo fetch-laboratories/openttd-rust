@@ -105,7 +105,7 @@ fn initialize_vehicles(session: &Session<'_>) {
     unsafe {
         crate::fleet::pending::clear();
         crate::vehicle::occupancy::reset_vehicle_hash(
-            &session.services().clock().scheduler().pool(),
+            session.services().clock().scheduler().pool(),
         );
     }
 }

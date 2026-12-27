@@ -159,7 +159,7 @@ impl Services {
     fn reset_vehicle_hash(&self) {
         // SAFETY: The scheduler table's live pool, which the reset neither fills nor empties.
         unsafe {
-            crate::vehicle::occupancy::reset_vehicle_hash(&self.vehicles().scheduler().pool());
+            crate::vehicle::occupancy::reset_vehicle_hash(self.vehicles().scheduler().pool());
         }
     }
 }
