@@ -18,7 +18,6 @@
 #![deny(unsafe_code)]
 
 use crate::company_type::CompanyID;
-use crate::debug::Bytes;
 use crate::industrytype::NativeVec;
 use crate::network_type::{ClientID, ClientPoolID, DestType};
 use crate::pool::{PoolCore, RecordPool, pool_record};
@@ -199,16 +198,6 @@ impl ClientInfoRef {
     pub(crate) fn delete(self) {
         // SAFETY: The module's contract: a live item of the pool, not read after.
         unsafe { NETWORK_CLIENT_INFO_POOL.delete(self.0) };
-    }
-}
-
-/// A client's name, formatted with `{}`: it is read while the text is made, and no longer.
-pub(crate) struct ClientName(pub(crate) ClientInfoRef);
-#[expect(unsafe_code, reason = "borrows a live name for its formatting")]
-impl std::fmt::Display for ClientName {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // SAFETY: The module's contract; a formatter changes no client.
-        Bytes(unsafe { self.0.client_name().bytes() }).fmt(f)
     }
 }
 

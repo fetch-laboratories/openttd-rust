@@ -23,7 +23,7 @@ use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::fileio_type::AbstractFileType;
 use crate::gfx_type::TextColour;
 use crate::network_action::Actions;
-use crate::network_base::{ClientInfoRef, ClientName};
+use crate::network_base::ClientInfoRef;
 use crate::network_command::{CommandCallback, next_client};
 use crate::network_config::{
     NETWORK_CHAT_LENGTH, NETWORK_CLIENT_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
@@ -1336,7 +1336,7 @@ fn network_server_show_status_to_console() {
             CC_INFO,
             "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
             socket_client_id(f, cs).to_underlying(),
-            ClientName(ci),
+            Bytes(&ci.copy_name()),
             status,
             lag,
             company_number(f, ci),
@@ -1460,7 +1460,7 @@ fn network_print_clients() {
                 CC_INFO,
                 "Client #{}  name: '{}'  company: {}  IP: {}",
                 client_id.to_underlying(),
-                ClientName(ci),
+                Bytes(&ci.copy_name()),
                 company_number(f, ci),
                 Bytes(ip)
             );
@@ -1469,7 +1469,7 @@ fn network_print_clients() {
                 CC_INFO,
                 "Client #{}  name: '{}'  company: {}",
                 client_id.to_underlying(),
-                ClientName(ci),
+                Bytes(&ci.copy_name()),
                 company_number(f, ci)
             );
         }
