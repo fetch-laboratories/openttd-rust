@@ -538,6 +538,7 @@ fn draw_road_bits(world: &World<'_>, ti: &mut TileInfo) {
     let snow_or_desert = world.is_on_snow_or_desert(ti.tile);
     draw_road_ground_sprites(ti, [road, tram], types, roadside, snow_or_desert);
 
+    // Draw one way
     if let Some(road_rti) = types.road {
         draw_one_way(world, ti, road_rti, road);
     }
@@ -669,7 +670,7 @@ fn draw_level_crossing(world: &World<'_>, ti: &mut TileInfo) {
     let types = RoadAndTram::of_tile(world, ti.tile);
 
     // Draw base ground
-    let (image, pal) = crossing_ground(world, ti.tile, rti, offset);
+    let (image, pal) = crossing_ground(world, ti.tile, rti, axis);
     draw_tile_ground(image, pal);
 
     draw_road_overlays(ti.tile, pal, types, [offset, offset], true);
@@ -711,16 +712,17 @@ fn draw_level_crossing(world: &World<'_>, ti: &mut TileInfo) {
     }
 }
 
-/// The ground sprite of a level crossing and its palette. `axis` is that of the rail, as an offset.
+/// The ground sprite of a level crossing and its palette. `axis` is that of the rail.
 fn crossing_ground(
     world: &World<'_>,
     tile: TileIndex,
     rti: RailTypeInfoRef,
-    axis: u32,
+    axis: Axis,
 ) -> (SpriteID, PaletteID) {
     let roadside = world.get_roadside(tile);
     let as_snow_or_desert = draw_road_as_snow_or_desert(world.is_on_snow_or_desert(tile), roadside);
 
+    let axis = u32::from(axis.to_underlying());
     // The sprite on grass, on snow or in the desert, and on pavement.
     let [grass, snow_or_desert, paved] = if rti.uses_overlay() {
         let image = SPR_ROAD_Y + axis;
