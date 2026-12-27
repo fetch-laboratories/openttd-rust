@@ -86,8 +86,6 @@ add_files(
     company_type.h
     console_cmds.cpp
     console_func.h
-    console_gui.cpp
-    console_gui.h
     console_internal.h
     console_type.h
     crashlog.cpp
@@ -462,7 +460,6 @@ add_files(
     terraform_cmd.h
     terraform_gui.cpp
     terraform_gui.h
-    textbuf.cpp
     textbuf_gui.h
     textbuf_type.h
     texteff.hpp

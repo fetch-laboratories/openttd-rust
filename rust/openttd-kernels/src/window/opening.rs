@@ -262,7 +262,7 @@ fn setup_dimensions() {
 
 /// `InitWindowSystem`: (re)initialize the windowing system.
 pub(crate) fn init_window_system() {
-    (openers().iconsole_close)();
+    super::installed::iconsole_close();
 
     store(&FOCUSED_WINDOW, None);
     store(&MOUSEOVER_LAST_W, None);

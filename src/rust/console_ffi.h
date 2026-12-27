@@ -3,7 +3,6 @@
 #ifndef RUST_CONSOLE_FFI_H
 #define RUST_CONSOLE_FFI_H
 #include "byte_span_ffi.h"
-#include "string_sink_ffi.h"
 #include <string_view>
 struct OpenTTDConsoleException;
 /** The bytes of a string, which the span borrows. */
@@ -12,6 +11,7 @@ extern "C" {
 uint8_t openttd_rust_console_cmd_exec(OpenTTDByteSpan command_string, uint32_t recurse_count, OpenTTDConsoleException *exception);
 void openttd_rust_console_cmd_register(OpenTTDByteSpan name, const void *proc, uint8_t (*hook)(bool));
 void openttd_rust_console_print(uint16_t colour_code, OpenTTDByteSpan string);
-void openttd_rust_console_suggestions(OpenTTDByteSpan query, OpenTTDRustStringSink sink, void *target);
+void openttd_rust_iconsole_switch();
+uint8_t openttd_rust_is_valid_console_colour(uint16_t c);
 }
 #endif /* RUST_CONSOLE_FFI_H */

@@ -17,7 +17,6 @@ use crate::console_type::{CC_ERROR, CC_INFO};
 use crate::debug::{Bytes, get_log_prefix};
 use crate::game_state::{GameState, ServiceSlot};
 use crate::network_type::{AdminID, ClientID};
-use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::stdio::{self, FileHandle};
 use crate::timer_game_common::ConsoleException;
@@ -25,7 +24,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 
 /// `ICON_CMDLN_SIZE`: maximum length of a typed in command.
-pub(crate) const ICON_CMDLN_SIZE: usize = 1024;
+pub const ICON_CMDLN_SIZE: u16 = 1024;
 
 /// Return values of console hooks ([`IConsoleHook`]).
 #[repr(transparent)]
@@ -299,16 +298,9 @@ crate::abi::service_table! {
         /// Whether an active admin has automatic updates of `ADMIN_UPDATE_CONSOLE`: the loop of
         /// `DebugReconsiderSendRemoteMessages`.
         pub admin_console_updates: extern "C" fn() -> bool,
-        /// `IConsoleClearBuffer()`.
-        pub clear_buffer: extern "C" fn(),
-        /// `IConsoleGUIFree`.
-        pub gui_free: extern "C" fn(),
-        /// `IConsoleGUIInit`.
-        pub gui_init: extern "C" fn(),
-        /// `IConsoleGUIPrint(colour_code, string)`.
-        pub gui_print: extern "C" fn(u16, ByteSpan),
-        /// `IsValidConsoleColour(c)`, which only an assertion asks.
-        pub is_valid_console_colour: extern "C" fn(u16) -> bool,
+        /// `IConsoleCmdExec(command_string)` of a command that a player typed. What it throws ends
+        /// the game with the text of the exception, as nothing catches it.
+        pub cmd_exec: extern "C" fn(ByteSpan),
         /// `_network_dedicated`.
         pub network_dedicated: *mut bool,
         /// `SlErrorCorrupt(msg)`, whose exception goes to the slot, a [`ConsoleException`].
@@ -354,9 +346,11 @@ impl Services {
 /// The bound table; the native table binds before `main`, and a test binds its own.
 static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
-/// Bind `services`, a table of a test's own.
+/// Bind `services`, a table of a test's own, and record what is printed as
+/// `Effect::IConsolePrint`, unless the test has installed windows of its own.
 #[cfg(test)]
 pub(crate) fn bind(services: &'static Services) {
+    crate::window::installed::install(&crate::news_func::testing::WINDOWS);
     SERVICES.exchange(services);
 }
 
@@ -404,33 +398,19 @@ pub unsafe extern "C" fn openttd_rust_console_cmd_register(
 }
 
 /// The names of the commands, then of the aliases, that start with `query`, each in the order of
-/// its list: what `ConsoleAutoCompletion::GetSuggestions` suggests. `sink` takes each of them.
-///
-/// # Safety
-/// `query` views live bytes, and `sink` reaches nothing of the console.
-#[expect(
-    unsafe_code,
-    reason = "export over the caller's live bytes and the serialized registry"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_console_suggestions(
-    query: ByteSpan,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    // SAFETY: This function's contract.
-    let query = unsafe { query.bytes() };
-    let suggest = |name: &[u8]| {
-        if name.starts_with(query) {
-            sink(target, name.as_ptr(), name.len());
-        }
-    };
-    // SAFETY: The module's contract; `sink` starts no borrow of the registry, and these end here.
-    let (commands, aliases) = unsafe { (&*COMMANDS.get(), &*ALIASES.get()) };
-    for command in commands.values() {
-        suggest(&command.name);
-    }
-    for alias in aliases.values() {
-        suggest(&alias.name);
-    }
+/// its list: what `ConsoleAutoCompletion::GetSuggestions` suggests.
+#[must_use]
+pub fn names_that_start_with(query: &[u8]) -> Vec<Vec<u8>> {
+    let mut names = with_commands(|commands| {
+        let names = commands.values().map(|command| &command.name);
+        names
+            .filter(|name| name.starts_with(query))
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    with_aliases(|aliases| {
+        let aliases = aliases.values().map(|alias| &alias.name);
+        names.extend(aliases.filter(|name| name.starts_with(query)).cloned());
+    });
+    names
 }

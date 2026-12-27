@@ -96,9 +96,6 @@ fn colour_map_was_reset() -> bool {
     // SAFETY: The fixture's vehicle lives for the test process.
     unsafe { (*vehicle.0.as_ptr()).colourmap == crate::sprites::PAL_NONE }
 }
-extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
-    size
-}
 /// The fixture's `CommandCost`: success and the error message.
 #[derive(Clone, Copy)]
 struct FixtureCost {
@@ -215,7 +212,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     set_current_company(CompanyID::from_base(current));
     let mut shared = SHARED;
     watch_screen();
-    shared.utf8_length = utf8_length;
     shared.vehicle_pool = VEHICLE_POOL.with_borrow(crate::test_kit::TestVehicles::slot);
     shared.map = crate::map_func::fixture::statics();
     shared.station_commands = station_commands;

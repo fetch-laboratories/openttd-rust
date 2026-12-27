@@ -1069,12 +1069,12 @@ mod tests {
             ));
             crate::console::openttd_rust_console_bind(crate::test_kit::leak(
                 crate::console::Services {
-                    gui_free: nothing,
                     ..crate::console::Services::TEST_TABLE
                 },
             ));
         }
         crate::window_func::testing::bind();
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         // No NewGRF was loaded.
         crate::session::set_game_mode(crate::openttd::GameMode::GM_BOOTSTRAP);
         super::network_udp_initialize();

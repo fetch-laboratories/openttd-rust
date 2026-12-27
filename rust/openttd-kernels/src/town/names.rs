@@ -10,7 +10,7 @@
 use super::founding::observed;
 use super::{TOWN_POOL, Town};
 use crate::industrytype::NativeVec;
-use crate::services::{ByteSpan, Services};
+use crate::services::ByteSpan;
 use crate::strings::{append_string, uncaught};
 use crate::strings_internal::OutOfRange;
 use crate::strings_type::{StringID, StringParameterData::Integer};
@@ -180,7 +180,6 @@ pub unsafe extern "C" fn openttd_rust_get_town_name_with_params(
 /// `seed` holds the random bits; `names`, when present, checks a generated name's
 /// uniqueness against the set. Return true iff the name is valid and unique.
 pub(super) unsafe fn verify_town_name(
-    s: &Services,
     seed: u32,
     params: *const TownNameParams,
     names: *mut crate::townname_type::TownNames,
@@ -188,9 +187,7 @@ pub(super) unsafe fn verify_town_name(
     // SAFETY: The caller's live parameters.
     let candidate = get_town_name(unsafe { &*params }, seed);
     // Check size and width.
-    if observed!((s.utf8_length)(candidate.as_ptr(), candidate.len()))
-        >= MAX_LENGTH_TOWN_NAME_CHARS as usize
-    {
+    if crate::string_func::utf8_string_length(&candidate) >= MAX_LENGTH_TOWN_NAME_CHARS as usize {
         return false;
     }
     if !names.is_null() {
@@ -226,7 +223,6 @@ pub(super) unsafe fn verify_town_name(
 /// If a name is generated, it is stored in `result`; `names`, when present, checks
 /// its uniqueness against the set. Return true iff a name was generated.
 pub(crate) unsafe fn generate_town_name(
-    s: &Services,
     random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
@@ -240,7 +236,7 @@ pub(crate) unsafe fn generate_town_name(
         // SAFETY: The caller's live randomizer, which nothing else draws from during the call.
         let seed = unsafe { &mut *random }.next();
         // SAFETY: Call-local scratch; successful seeds alone update output.
-        if unsafe { verify_town_name(s, seed, params, names) } {
+        if unsafe { verify_town_name(seed, params, names) } {
             unsafe {
                 result.write(seed);
             }
@@ -253,29 +249,27 @@ pub(crate) unsafe fn generate_town_name(
 }
 
 /// # Safety
-/// The table and parameters remain live. Optional scratch is exclusively owned.
+/// The parameters remain live. Optional scratch is exclusively owned.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
-    s: *const Services,
     seed: u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
     // SAFETY: This function's contract.
-    u8::from(unsafe { verify_town_name(&*s, seed, params, names) })
+    u8::from(unsafe { verify_town_name(seed, params, names) })
 }
 /// # Safety
-/// The table, Randomizer and output remain live and writable as applicable. Optional scratch is exclusive; rejected seeds leave output untouched.
+/// The Randomizer, parameters and output remain live and writable as applicable. Optional scratch is exclusive; rejected seeds leave output untouched.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
-    s: *const Services,
     random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
 ) -> u8 {
     // SAFETY: This function's contract.
-    u8::from(unsafe { generate_town_name(&*s, random, result, params, names) })
+    u8::from(unsafe { generate_town_name(random, result, params, names) })
 }
 
 #[cfg(test)]

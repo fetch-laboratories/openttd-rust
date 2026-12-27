@@ -63,15 +63,6 @@ enum Call {
     Window(Effect, usize, Option<Record>),
 }
 
-/// The bytes of a command's borrowed text, copied.
-#[allow(
-    unsafe_code,
-    reason = "the test reads the text the command under test lends its leaf"
-)]
-fn text_bytes(text: ByteSpan) -> Vec<u8> {
-    // SAFETY: The command's borrowed text, live for the leaf call.
-    unsafe { text.bytes() }.to_vec()
-}
 fn record(call: Call) {
     CALLS.with(|c| c.borrow_mut().push(call));
 }
@@ -109,17 +100,15 @@ fn delete_rename_sign_window(index: SignID) {
 }
 static WINDOWS: RustWindows = RustWindows {
     delete_rename_sign_window,
+    iconsole_gui_print: crate::news_func::testing::iconsole_gui_print,
     ..NO_WINDOWS
 };
-extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
-    text_bytes(ByteSpan { data, size }).len()
-}
 extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
 
 /// A shared table whose movement table reaches it back, over the map `install_map`
-/// installs, with `_current_company` 3 and a byte-counting `Utf8StringLength`.
+/// installs, with `_current_company` 3.
 #[allow(
     unsafe_code,
     reason = "the test closes the cycle between its leaked shared and movement tables"
@@ -127,7 +116,6 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
 fn shared() -> &'static crate::services::Services {
     crate::company_func::set_current_company(CompanyID::from_base(3));
     let shared = Box::into_raw(Box::new(crate::services::Services {
-        utf8_length,
         ..crate::services::fixture()
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -274,12 +262,12 @@ fn check_place(s: &Services, editor: bool, tile: TileIndex, at: i32, z: i32) {
 
 /// `CmdRenameSign` with a name: the name, then the owner outside the editor only, are stored
 /// before `UpdateVirtCoord`, then the sign list is invalidated with data 1.
-fn check_rename(s: &Services, signs: &TestSigns, editor: bool) {
+fn check_rename(signs: &TestSigns, editor: bool) {
     let cmd = CmdRenameSign {
         sign_id: install(signs, placed(OTHER)),
         text: text("Beta"),
     };
-    cmd_rename_sign(s, out(), execute(), cmd);
+    cmd_rename_sign(out(), execute(), cmd);
     let renamed = Record {
         name: *b"Beta",
         ..placed(if editor { OTHER } else { COMPANY })
@@ -291,7 +279,7 @@ fn check_rename(s: &Services, signs: &TestSigns, editor: bool) {
 /// `CmdRenameSign` with an empty name: `MarkDirty`, the viewport index removal only while
 /// `kdtree_valid` is set, the deletion, which closes the sign's rename window while the sign is
 /// live, then the sign list is invalidated with data 0.
-fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
+fn check_delete(signs: &TestSigns, editor: bool) {
     for valid in [true, false] {
         let before = Record {
             kdtree_valid: valid,
@@ -308,7 +296,7 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
             sign_id,
             text: text(""),
         };
-        cmd_rename_sign(s, out(), execute(), cmd);
+        cmd_rename_sign(out(), execute(), cmd);
         let expected = [
             Call::DeleteRenameSignWindow(sign_id, before, 0),
             sign_list(0, 0, None),
@@ -373,8 +361,8 @@ fn sign_commands_make_the_original_calls_in_order() {
         });
         check_place(&s, editor, TILE, 16, 16);
         check_place(&s, editor, RAIL, 32, 24);
-        check_rename(&s, &signs, editor);
-        check_delete(&s, &signs, editor);
+        check_rename(&signs, editor);
+        check_delete(&signs, editor);
         check_move(&s, &signs, editor, TILE, 16, 16);
         check_move(&s, &signs, editor, RAIL, 32, 24);
     }
@@ -397,13 +385,6 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
 static ERROR: Mutex<Option<u32>> = Mutex::new(None);
 extern "C" fn error(_: *mut CommandCost, message: u32) {
     *ERROR.lock().unwrap() = Some(message);
-}
-extern "C" fn ascii_length(data: *const u8, size: usize) -> usize {
-    // These transferred inputs are exactly the original ASCII Alpha and Beta.
-    // Actual multibyte 31/32-character limits stay on the native UTF-8 route.
-    let text = text_bytes(ByteSpan { data, size });
-    assert!(matches!(text.as_slice(), b"Alpha" | b"Beta"));
-    text.len()
 }
 fn span(text: &str) -> ByteSpan {
     ByteSpan {
@@ -440,7 +421,6 @@ fn sign_test_mode_matches_original_without_mutations() {
         ..crate::test_tables::COMMAND_COSTS
     };
     const SHARED: crate::services::Services = crate::services::Services {
-        utf8_length: ascii_length,
         ..crate::test_tables::SHARED
     };
     let services = Services {
@@ -472,7 +452,6 @@ fn sign_test_mode_matches_original_without_mutations() {
     actual.push(("place-test".into(), result(Some(placed))));
     assert_unchanged("place-test");
     cmd_rename_sign(
-        &services,
         out,
         test,
         CmdRenameSign {
@@ -494,7 +473,6 @@ fn sign_test_mode_matches_original_without_mutations() {
     actual.push(("move-other-test".into(), result(None)));
     assert_unchanged("move-other-test");
     cmd_rename_sign(
-        &services,
         out,
         test,
         CmdRenameSign {
@@ -505,7 +483,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     actual.push(("delete-test".into(), result(None)));
     assert_unchanged("delete-test");
     let full_services = Services {
-        // Exhaustion must refuse before even the native length read. All reads
+        // A full pool refuses with its own error, before a tile or a sign is read. All reads
         // and mutations except allocation/cost therefore use aborting defaults.
         shared: &crate::test_tables::SHARED,
         costs: &COSTS,

@@ -70,7 +70,8 @@ fn store(variable: &GameState<NativeWindow>, w: Option<WindowRef>) {
 }
 
 /// `_focused_window`.
-pub(crate) fn focused_window() -> Option<WindowRef> {
+#[must_use]
+pub fn focused_window() -> Option<WindowRef> {
     load(&FOCUSED_WINDOW)
 }
 
@@ -112,6 +113,16 @@ pub(crate) fn set_focused_window(w: Option<WindowRef>) {
     }
 }
 
+/// `VideoDriver::GetInstance()->EditBoxGainedFocus()`: text input begins.
+pub fn edit_box_gained_focus() {
+    (services().edit_box_gained_focus)();
+}
+
+/// `VideoDriver::GetInstance()->EditBoxLostFocus()`: text input ends.
+pub fn edit_box_lost_focus() {
+    (services().edit_box_lost_focus)();
+}
+
 /// `EditBoxInGlobalFocus`: check if an edit box is in global focus. That is if focused window has
 /// a edit box as focused widget, or if a console is focused.
 pub(crate) fn edit_box_in_global_focus() -> bool {
@@ -122,6 +133,15 @@ pub(crate) fn edit_box_in_global_focus() -> bool {
 }
 
 impl WindowRef {
+    /// `IsWidgetGloballyFocused`: check if given widget has user input focus. This means that both
+    /// the window has focus and that the given widget has focus within the window.
+    pub(crate) fn is_widget_globally_focused(self, widget_index: WidgetID) -> bool {
+        focused_window() == Some(self)
+            && self
+                .nested_focus()
+                .is_some_and(|focused| focused.index() == widget_index)
+    }
+
     /// `UnfocusFocusedWidget`: makes no widget on this window have focus. The function however
     /// doesn't change which window has focus.
     pub(crate) fn unfocus_focused_widget(self) {
@@ -129,7 +149,7 @@ impl WindowRef {
             return;
         };
         if is_edit_box(Some(focused)) {
-            (services().edit_box_lost_focus)();
+            edit_box_lost_focus();
         }
 
         // Repaint the widget that lost focus. A focused edit box may else leave the caret on the
@@ -160,13 +180,13 @@ impl WindowRef {
             // the screen.
             focused.set_dirty(self);
             if is_edit_box(Some(focused)) {
-                (services().edit_box_lost_focus)();
+                edit_box_lost_focus();
             }
         }
 
         self.set_nested_focus(widget);
         if is_edit_box(widget) {
-            (services().edit_box_gained_focus)();
+            edit_box_gained_focus();
         }
         true
     }
@@ -174,14 +194,14 @@ impl WindowRef {
     /// `Window::OnFocus`: called when window gains focus.
     pub(crate) fn base_on_focus(self) {
         if is_edit_box(self.nested_focus()) {
-            (services().edit_box_gained_focus)();
+            edit_box_gained_focus();
         }
     }
 
     /// `Window::OnFocusLost`: called when window loses focus.
     pub(crate) fn base_on_focus_lost(self) {
         if is_edit_box(self.nested_focus()) {
-            (services().edit_box_lost_focus)();
+            edit_box_lost_focus();
         }
     }
 

@@ -518,7 +518,7 @@ fn con_clear_buffer(argv: &[&[u8]]) -> bool {
         return help(&["Clear the console buffer. Usage: 'clear'."]);
     }
 
-    (services().clear_buffer)();
+    crate::window::installed::iconsole_clear_buffer();
     crate::window_func::set_window_dirty(WindowClass::WC_CONSOLE, WindowNumber::from_base(0));
     true
 }

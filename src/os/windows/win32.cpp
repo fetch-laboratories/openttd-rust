@@ -10,8 +10,6 @@
 #include "../../stdafx.h"
 #include "../../gfx_func.h"
 #include "../../rust/os_ffi.h"
-#include "../../rust/string_services.h"
-#include "../../textbuf_gui.h"
 #include <windows.h>
 #include "win32.h"
 
@@ -25,13 +23,6 @@ bool MyShowCursor(bool show, bool toggle)
 void CreateConsole()
 {
 	openttd_rust_create_console();
-}
-
-std::optional<std::string> GetClipboardContents()
-{
-	std::string result;
-	if (openttd_rust_get_clipboard_contents(RustStringAppend, &result) == 0) return std::nullopt;
-	return result;
 }
 
 /**

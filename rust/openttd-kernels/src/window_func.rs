@@ -68,7 +68,7 @@ fn windows_by_class(cls: WindowClass) -> impl Iterator<Item = WindowRef> {
 
 /// `SetWindowDirty`: mark window as dirty (in need of repainting), by its class and its number in
 /// that class.
-pub(crate) fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
+pub fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
     #[cfg(test)]
     note(Effect::SetWindowDirty(cls, number));
     for w in windows_by_id(cls, number) {
@@ -170,7 +170,7 @@ fn close_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
 
 /// `CloseWindowById`: close a window by its class and window number (if it is open). `force` forces
 /// closing; if false don't close when stickied.
-pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
+pub fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
     #[cfg(test)]
     note(Effect::CloseWindowById(cls, number, force, data));
     close_by_id(cls, number, force, data);
@@ -306,10 +306,8 @@ pub(crate) mod testing {
     use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::{Dimension, Rect};
     use crate::newgrf::GrfSpecFeature;
-    use crate::querystring_gui::QueryStringRecord;
     use crate::services::ByteSpan;
     use crate::settings_internal::WindowPreferences;
-    use crate::strings_type::StringID;
     use crate::test_tables::noop0;
     use crate::vehicle_type::VehicleID;
     use crate::viewport_type::Viewport;
@@ -503,17 +501,8 @@ pub(crate) mod testing {
     };
 
     extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
-    /// An edit box, which is never freed.
-    extern "C" fn new_query_string(_size: u16, _chars: u16) -> *mut QueryStringRecord {
-        Box::into_raw(Box::new(QueryStringRecord {
-            caption: StringID::from_base(0),
-            ok_button: 0,
-            cancel_button: 0,
-        }))
-    }
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
-        new_query_string,
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
         get_toolbar_maximal_image_size,

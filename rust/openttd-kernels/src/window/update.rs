@@ -32,9 +32,7 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
 use std::time::Instant;
 
-/// `_caret_timer`: the clock of the blinking caret, which `textbuf.cpp` reads.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_caret_timer")]
+/// `_caret_timer`: the clock of the blinking caret.
 static CARET_TIMER: GameState<i32> = GameState::new(0);
 
 /// `_realtime_tick_start`: when the windows were last told of the real time; none before that.
@@ -66,6 +64,13 @@ pub(crate) static CORE_TIMERS: [CoreTimer; 5] = [
         decrease_window_counters();
     }),
 ];
+
+/// `_caret_timer`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+pub(crate) fn caret_timer() -> i32 {
+    // SAFETY: The module's contract.
+    unsafe { CARET_TIMER.get().read() }
+}
 
 /// `_caret_timer += 3`.
 #[expect(unsafe_code, reason = "a load and a store of the module's static")]

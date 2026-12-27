@@ -1074,9 +1074,6 @@ mod startup_tests {
     extern "C" fn company_identity() -> *const crate::company_identity::Services {
         IDENTITY.get()
     }
-    extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
-        size
-    }
     extern "C" fn legend() {
         trace("legend");
     }
@@ -1181,7 +1178,6 @@ mod startup_tests {
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
-            utf8_length,
             company_identity,
             local_company: local,
             set_local_company_id: set_local,

@@ -84,7 +84,8 @@ pub(crate) const fn is_text_direction_char(c: u32) -> bool {
 /// `IsWhitespace`: check whether UNICODE character is whitespace or not, i.e. whether this is a
 /// potential line-break character.
 /// See <http://www.fileformat.info/info/unicode/category/Zs/list.htm>.
-pub(crate) const fn is_whitespace(c: u32) -> bool {
+#[must_use]
+pub const fn is_whitespace(c: u32) -> bool {
     c == 0x0020 /* SPACE */ || c == 0x3000 /* IDEOGRAPHIC SPACE */
 }
 
@@ -103,6 +104,12 @@ pub(crate) fn utf8_view(str: &[u8]) -> impl Iterator<Item = (usize, u32)> {
     let step = |position| (position < str.len()).then_some(position);
     std::iter::successors(step(0), move |&position| step(utf8::next(str, position)))
         .map(|position| (position, char_at(str, position)))
+}
+
+/// `Utf8StringLength`: the length of a UTF-8 encoded string in characters, and thus not the number
+/// of bytes that the encoded string contains.
+pub(crate) fn utf8_string_length(str: &[u8]) -> usize {
+    utf8_view(str).count()
 }
 
 /// `IsGarbageCharacter`: test if a unicode character is considered garbage to be skipped.

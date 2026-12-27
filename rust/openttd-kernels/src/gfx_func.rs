@@ -73,7 +73,8 @@ pub(crate) fn load_string_width_table(fontsizes: FontSizes) {
 
 /// `GetCharacterWidth`: return width of character glyph.
 #[expect(unsafe_code, reason = "reads the module's static")]
-pub(crate) fn get_character_width(size: FontSize, key: u32) -> u8 {
+#[must_use]
+pub fn get_character_width(size: FontSize, key: u32) -> u8 {
     // Use the cache if possible
     let index = key.wrapping_sub(FIRST) as usize;
     if index < COUNT {
