@@ -544,28 +544,32 @@ def head_slopes(scene: Scene) -> Iterator[Fixture]:
         )
 
 
+# The slopes below the northern and the southern head, and the heads by their direction.
+Ends = tuple[tuple[int, int], Callable[[int], Tile]]
+
+
 def place_heads(
     scene: Scene,
     axis: int,
-    bridges: Sequence[tuple[tuple[int, int], Callable[[int], Tile]]],
+    bridges: Sequence[Ends],
     at: int,
 ) -> None:
     step, across = steps(axis)
-    for number, (slopes, make) in enumerate(bridges):
+    for number, ends in enumerate(bridges):
         row, column = divmod(number, 2)
         north = at + (1 + 6 * column) * step + (1 + 3 * row) * across
-        bridge_on_slopes(scene, north, axis, slopes, [GRASS_LAND] * 2, make)
+        bridge_on_slopes(scene, north, axis, ends, [GRASS_LAND] * 2)
 
 
 def bridge_on_slopes(
     scene: Scene,
     north: int,
     axis: int,
-    slopes: tuple[int, int],
+    ends: Ends,
     under: Sequence[Tile],
-    make: Callable[[int], Tile],
 ) -> None:
     """A bridge between a slope at either end, on a plain."""
+    slopes, make = ends
     south = north + steps(axis)[0] * (len(under) + 1)
     z = scene.slope(north)[1]
     for tile, slope in ((north, slopes[0]), (south, slopes[1])):
@@ -601,9 +605,8 @@ def heads_by_water(scene: Scene) -> Iterator[Fixture]:
                     bridge_on_slopes,
                     *(scene,),
                     axis=axis,
-                    slopes=slopes,
+                    ends=(slopes, make),
                     under=under,
-                    make=make,
                 ),
             )
         for snow in ((False, True), (True, False)):

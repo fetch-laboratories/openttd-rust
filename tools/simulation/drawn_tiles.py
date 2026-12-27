@@ -425,6 +425,12 @@ class Scene:
             self.put(tile, best)
             self.shown.update(cases(self, tile))
 
+    def grass(self, rows: range) -> None:
+        """Grass on each tile without a fixture."""
+        for y, x in itertools.product(rows, COLUMNS):
+            if y * WIDTH + x not in self.fixed:
+                self.put(y * WIDTH + x, GRASS_LAND)
+
     def foundation(self, tile: int) -> Foundation:
         """`GetFoundation_*` of the tiles that a scene has."""
         slope, _ = self.slope(tile)
@@ -1348,10 +1354,8 @@ def build(chunks: core.Chunks, parts: Sequence[Part], seed: int) -> Scene:
     for part in parts:
         if part.place is None:
             scene.fill(part.rows, PROPOSALS[part.kind])
-            continue
-        for y, x in itertools.product(part.rows, COLUMNS):
-            if y * WIDTH + x not in scene.fixed:
-                scene.put(y * WIDTH + x, GRASS_LAND)
+        else:
+            scene.grass(part.rows)
     check_heights(scene)
     return scene
 
