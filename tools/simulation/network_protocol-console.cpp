@@ -64,7 +64,9 @@ extern "C" std::unique_ptr<Packet> __real__ZN23NetworkTCPSocketHandler13ReceiveP
 extern "C" std::unique_ptr<Packet> __wrap__ZN23NetworkTCPSocketHandler13ReceivePacketEv(NetworkTCPSocketHandler *socket)
 {
 	auto packet = __real__ZN23NetworkTCPSocketHandler13ReceivePacketEv(socket);
-	if (auto *game = dynamic_cast<NetworkGameSocketHandler *>(socket); game != nullptr && packet != nullptr) {
+	/* An admin's socket has deleted itself where it closed instead of giving a packet. */
+	if (packet == nullptr) return packet;
+	if (auto *game = dynamic_cast<NetworkGameSocketHandler *>(socket); game != nullptr) {
 		Packet copy(*packet);
 		std::vector<uint8_t> payload(copy.RemainingBytesToTransfer());
 		for (auto &byte : payload) byte = copy.Recv_uint8();
