@@ -48,6 +48,7 @@ LIST = {
 }
 # BadgeFlag.
 STOP, FIRST_ONLY, COMPANY_COLOURED, SKIP = 1 << 1, 1 << 2, 1 << 3, 1 << 4
+RAIL_HIDDEN, ROAD_HIDDEN = 1 << 2, 1 << 3  # RailTypeFlag, RoadTypeFlag.
 FIRST_COLOUR = 0xC6  # Of a company's own colour in the palette.
 INTRODUCTION = (0x40, 0, 0xFFFFFFFF)  # The date of what wears the badge.
 
@@ -93,9 +94,10 @@ WORN: Mapping[tuple[int, int], Sequence[str]] = {
     (STATIONS, 0): ("power/electric", "notes/skipped"),
     (STATIONS, 1): ("power/diesel", "notes/first", "notes/other"),
     (STATIONS, 2): ("notes/other", "notes/first"),
-    (INDUSTRIES, 0): ("era/old", "maker/wide", "notes/other", "notes/last"),
+    (INDUSTRIES, 0): ("era/old", "maker/wide", "notes/last", "notes/other"),
     (RAILTYPES, 0): ("power/diesel", "maker/wide"),
     (RAILTYPES, 1): ("power/electric", "maker/plain"),
+    (RAILTYPES, 2): ("power/battery",),
     (ROADTYPES, 0): ("power/battery", "era/old"),
     (TRAMTYPES, 0): ("power/electric", "maker/wide"),
 }
@@ -136,11 +138,30 @@ def stations(file: File) -> None:
     file.add(sprite_binding(STATIONS, [0, 1, 2], [], 0))
 
 
+def track_types(file: File) -> None:
+    """The original's types that wear badges. Two have a speed limit, that of the road in half
+    units. Monorail and the only tram type are hidden: the construction lists leave them out, so
+    that the scenario editor has none to offer for trams, and the replacement lists do not."""
+    for feature, local, label, speed, hidden in (
+        (RAILTYPES, 0, b"RAIL", 161, 0),
+        (RAILTYPES, 1, b"ELRL", 0, 0),
+        (RAILTYPES, 2, b"MONO", 0, RAIL_HIDDEN),
+        (ROADTYPES, 0, b"ROAD", 101, 0),
+        (TRAMTYPES, 0, b"ELRL", 0, ROAD_HIDDEN),
+    ):
+        file.add(
+            grf_property(feature, local, 0x08, label),
+            grf_property(feature, local, 0x14, word(speed)),
+        )
+        if hidden:
+            file.add(grf_property(feature, local, 0x10, bytes((hidden,))))
+
+
 def badges() -> bytes:
     file = File([info(GRFID)])
     table = b"".join(label + b"\0" for label, _, _ in BADGE_ROWS)
     file.add(change(GLOBAL, 0, len(BADGE_ROWS), [(0x18, table)]))
-    file.add(change(GLOBAL, 0, 2, [(0x12, b"RAILELRL")]))
+    file.add(change(GLOBAL, 0, 3, [(0x12, b"RAILELRLMONO")]))
     file.add(change(BADGES, 0, len(BADGE_ROWS), [(0x08, table)]))
     for local, (_, name, flags) in enumerate(BADGE_ROWS):
         file.add(grf_property(BADGES, local, 0x09, dword(flags)))
@@ -151,13 +172,7 @@ def badges() -> bytes:
     file.add(grf_property(INDUSTRIES, 0, 0x08, b"\1"))  # A power station of its own.
     # A lorry that the save has none of becomes a tram, without which there are no tramways.
     file.add(grf_property(ROADVEHICLES, COAL_LORRY, 0x1C, b"\1"))
-    for feature, local, label in (
-        (RAILTYPES, 0, b"RAIL"),
-        (RAILTYPES, 1, b"ELRL"),
-        (ROADTYPES, 0, b"ROAD"),
-        (TRAMTYPES, 0, b"ELRL"),
-    ):
-        file.add(grf_property(feature, local, 0x08, label))
+    track_types(file)
     for (feature, local), worn in WORN.items():
         listed = word(len(worn)) + b"".join(word(IDS[label]) for label in worn)
         file.add(grf_property(feature, local, LIST[feature], listed))

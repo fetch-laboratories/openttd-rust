@@ -2620,8 +2620,8 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
-    # The lists of rail, road and tram types with their badges, in the toolbar and in the
-    # replacement of vehicles, and the names of badges of a station, an industry and an engine.
+    # The lists of rail, road and tram types with their badges and speeds, in the toolbar, which
+    # leaves out hidden types and has no other for trams, and in the replacement of vehicles, and the names of badges of a station, an industry and an engine.
     "gui-badge-lists": Script(
         "32bpp-optimized",
         (
@@ -2635,7 +2635,7 @@ industry_list = CTRL+SHIFT+J
             menu("roads"),
             click("roads menu: open the road toolbar", 500, 33),
             menu("trams"),
-            click("trams menu: open the tram toolbar", 500, 33),
+            unseen(click("trams menu: the entry for no type", 500, 33)),
             key("close the toolbars", "delete"),
             menu("industries"),
             click("industries menu: open the funding", 340, 53),
@@ -2762,7 +2762,7 @@ industry_list = CTRL+SHIFT+J
             click("editor toolbar: open the roads menu", 421, 22),
             click("roads menu: open the road toolbar", 480, 64),
             click("editor toolbar: open the trams menu", 460, 22),
-            click("trams menu: open the tram toolbar", 480, 64),
+            unseen(click("trams menu: the entry for no type", 480, 64)),
         ),
         save=newgrf_drawing.SAVE,
         newgrf_badges=True,
