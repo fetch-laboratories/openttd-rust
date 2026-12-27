@@ -14,7 +14,7 @@
 
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::hotkeys::HotkeyListRecord;
+use crate::hotkeys::{HotkeyList, HotkeyListRecord};
 use crate::industrytype::NativeVec;
 use crate::ini::save_to_disk;
 use crate::ini_type::IniLoadFile;
@@ -22,6 +22,7 @@ use crate::raw_field::record_accessors;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::settings::{load_window_settings, save_window_settings};
 use crate::settings_internal::WindowPreferences;
+use crate::signs_gui::{QUERY_SIGN_EDIT_DESC, SIGN_LIST_DESC};
 use crate::viewport_gui::EXTRA_VIEWPORT_DESC;
 use crate::widget_type::NWidgetPart;
 use crate::window_type::WindowClass;
@@ -54,7 +55,7 @@ impl WindowPosition {
 pub struct WindowDefaultFlags(u8);
 #[cfg(test)]
 crate::enum_type::impl_underlying!(WindowDefaultFlags, u8; to_underlying);
-impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, test);
+impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, from_element, test);
 
 /// `WindowDefaultFlag`: window default widget/window handling flags. Only C++ tests the others.
 #[repr(transparent)]
@@ -111,15 +112,14 @@ crate::abi::shared_records! {
 
 /// A description that is Rust. The player's preferences in it change, so it lies in memory that
 /// can be written.
-#[repr(transparent)]
-pub(crate) struct RustWindowDesc(GameState<WindowDesc>);
+pub(crate) struct RustWindowDesc {
+    desc: GameState<WindowDesc>,
+    hotkeys: Option<&'static HotkeyList>,
+}
 
 impl RustWindowDesc {
     /// The constructor of `WindowDesc`, for a window without hotkeys. `default_size_trad` is the
-    /// preferred initial width and height.
-    ///
-    /// The constructor for a window with a `HotkeyList` comes with the first such list of Rust, that
-    /// of the sign list (#1507 PR 5b). Until then such a window cannot be ported.
+    /// preferred initial width and height. [`Self::with_hotkeys`] adds a list of hotkeys.
     pub(crate) const fn new(
         default_pos: WindowPosition,
         ini_key: &'static str,
@@ -129,7 +129,7 @@ impl RustWindowDesc {
         flags: WindowDefaultFlags,
         nwid_parts: &'static [NWidgetPart],
     ) -> Self {
-        Self(GameState::new(WindowDesc {
+        let desc = WindowDesc {
             preferences: WindowPreferences {
                 pref_sticky: false,
                 pref_width: 0,
@@ -145,12 +145,28 @@ impl RustWindowDesc {
             nwid_parts: nwid_parts.as_ptr(),
             nwid_part_count: nwid_parts.len(),
             hotkeys: std::ptr::null(),
-        }))
+        };
+        Self {
+            desc: GameState::new(desc),
+            hotkeys: None,
+        }
+    }
+
+    /// The description with a list of hotkeys for the window, which other descriptions may share.
+    pub(crate) const fn with_hotkeys(mut self, hotkeys: &'static HotkeyList) -> Self {
+        self.desc.get_mut().hotkeys = hotkeys.record();
+        self.hotkeys = Some(hotkeys);
+        self
+    }
+
+    /// The list of hotkeys for the window.
+    pub(crate) const fn hotkeys(&self) -> Option<&'static HotkeyList> {
+        self.hotkeys
     }
 
     /// The address of the description.
     pub(crate) const fn get(&'static self) -> *mut WindowDesc {
-        self.0.get()
+        self.desc.get()
     }
 
     /// The description.
@@ -162,8 +178,11 @@ impl RustWindowDesc {
 /// The descriptions that are Rust, sorted: the original's source file, the number of the
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
-pub(super) static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] =
-    &[("viewport_gui.cpp", 0, &EXTRA_VIEWPORT_DESC)];
+pub(crate) static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("signs_gui.cpp", 0, &SIGN_LIST_DESC),
+    ("signs_gui.cpp", 1, &QUERY_SIGN_EDIT_DESC),
+    ("viewport_gui.cpp", 0, &EXTRA_VIEWPORT_DESC),
+];
 
 /// `_window_descs`: list of the descriptions that are C++, each with the path of its source file.
 static WINDOW_DESCS: GameState<NativeVec<(WindowDescRef, ByteSpan)>> =

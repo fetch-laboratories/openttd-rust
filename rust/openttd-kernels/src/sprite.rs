@@ -8,18 +8,23 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::geometry_type::Point;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::draw_sprite;
-use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID, SpriteType};
+use crate::gfx_type::{Colours, PalSpriteID, PaletteID, SpriteID, SpriteType};
 use crate::landscape::remap_coords;
 use crate::spritecache::get_sprite;
 use crate::sprites::{
-    PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPRITE_MASK,
-    SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
+    PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, PALETTE_RECOLOUR_START,
+    SPRITE_MASK, SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
 };
 use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
 use crate::viewport::sprites::{
     add_child_sprite_screen, add_sortable_sprite_to_draw, draw_ground_sprite, make_transparent,
 };
 use crate::zoom_func::{scale_sprite_trad, un_scale_gui};
+
+/// `GetColourPalette`: get recolour palette for a colour.
+pub(crate) fn get_colour_palette(colour: Colours) -> PaletteID {
+    PALETTE_RECOLOUR_START + PaletteID::from(colour.to_underlying())
+}
 
 /// `Coord3D<T>`: a coordinate with three dimensions.
 #[repr(C)]

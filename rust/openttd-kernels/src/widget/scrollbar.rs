@@ -25,6 +25,7 @@ use crate::window_gui::{
 };
 use crate::window_type::{EventState, WidgetID};
 use openttd_core::strings_type::TextDirection;
+use std::ops::Range;
 
 /// The cached sizes of the buttons of a vertical and of a horizontal scrollbar. A width of zero
 /// marks one that is still to be measured.
@@ -357,6 +358,34 @@ impl ScrollbarRef {
         } else {
             pos
         }
+    }
+
+    /// `GetVisibleRangeIterators`: the places of the visible elements of the list with `len`
+    /// elements that this scrollbar scrolls: `&towns[w.scrollbar(ID).visible_range(towns.len())]`.
+    pub(crate) fn visible_range(self, len: usize) -> Range<usize> {
+        native_assert!(self.count().cast_unsigned() as usize == len); // Scrollbar and container size must match.
+        let first = self.pos().cast_unsigned() as usize;
+        let after = self.count().wrapping_sub(self.pos());
+        first..first + self.cap().min(after).cast_unsigned() as usize
+    }
+
+    /// `GetScrolledItemFromWidget`: the place of the element of a scrolled widget that a user
+    /// clicked in, in the list with `len` elements that this scrollbar scrolls.
+    ///
+    /// The other parameters are those of [`WindowRef::get_row_from_widget`]; the original's defaults
+    /// are 0 and -1 for the last two. Returns none if clicked at a wrong position.
+    pub(crate) fn scrolled_item(
+        self,
+        len: usize,
+        clickpos: i32,
+        w: WindowRef,
+        widget: WidgetID,
+        padding: i32,
+        line_height: i32,
+    ) -> Option<usize> {
+        native_assert!(self.count().cast_unsigned() as usize == len); // Scrollbar and container size must match.
+        let row = self.get_scrolled_row_from_widget(clickpos, w, widget, padding, line_height);
+        (row != NPOS).then_some(row.cast_unsigned() as usize)
     }
 
     /// `UpdateListPositionOnKeyPress`: update the given list position as if it were on this scroll

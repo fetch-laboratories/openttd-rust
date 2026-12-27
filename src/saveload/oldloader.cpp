@@ -19,7 +19,6 @@
 #include "../rust/engine_ffi.h"
 #include "../rust/oldloader_table.h"
 #include "../rust/services_ffi.h"
-#include "../rust/signs_ffi.h"
 #include "../rust/town_command_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDOldLoaderServices.hpp"
@@ -36,7 +35,6 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.engines = &EngineServices(),
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
-		.signs = &GetRustSignServices(),
 		.town_commands = &GetRustTownCommandServices(),
 	};
 	return services;

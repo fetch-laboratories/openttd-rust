@@ -1,0 +1,80 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/querystring_gui.rs | impl WindowRef > fn set_query_string_of_parent | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "querystring_gui::set_query_string_of_parent",
+    "source_contract": "`OskWindow::OskWindow` (src/osk_gui.cpp), which puts the QueryString of its parent in its own `querystrings`.",
+    "existing_alternatives": "Leaving it out: `set_query_string` takes only a member of the window's own data, so #1508 would have to change the interface that the other owners use by then.",
+    "reason": "The one window that edits the text of another one is still C++.",
+    "retiring_owner": "#1508 (osk_gui.cpp)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/sortlist_type.rs | impl<T: Copy> GUIList<T> | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "sortlist_type::GUIList",
+    "source_contract": "`SortType`, `SetSortType`, `GetListing`, `SetListing`, `IsDescSortOrder` and `ToggleSortOrder` (src/sortlist_type.h).",
+    "existing_alternatives": "Leaving it out: twelve window owners start at the same time, and each would add it.",
+    "reason": "The sign list has one order, which the player cannot change. The unit tests of GUIList use all six.",
+    "retiring_owner": "#1508 to #1519 (the window owners)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/window_openers.rs | fn show_drop_down_menu | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "window_openers::show_drop_down_menu",
+    "source_contract": "`ShowDropDownMenu` (src/dropdown_func.h).",
+    "existing_alternatives": "Leaving it out: twelve window owners start at the same time, and each would add it.",
+    "reason": "Neither sign window has a menu.",
+    "retiring_owner": "#1508 to #1519 (the window owners)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/textbuf_gui.rs | fn show_query_string | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "textbuf_gui::show_query_string",
+    "source_contract": "`ShowQueryString` (src/textbuf_gui.h).",
+    "existing_alternatives": "Leaving it out: twelve window owners start at the same time, and each would add it.",
+    "reason": "Neither sign window asks for a text in another window.",
+    "retiring_owner": "#1508 to #1519 (the window owners)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/textbuf_gui.rs | struct QueryStringFlag | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "textbuf_gui::QueryStringFlag",
+    "source_contract": "`QueryStringFlag` (src/textbuf_gui.h).",
+    "existing_alternatives": "Leaving it out: twelve window owners start at the same time, and each would add it.",
+    "reason": "Only callers of show_query_string pass a flag.",
+    "retiring_owner": "#1508 to #1519 (the window owners)",
+    "retirement_condition": "With its first production caller."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/textbuf_gui.rs | impl QueryStringFlag | allow dead_code",
+    "before": 0,
+    "after": 1,
+    "operation": "textbuf_gui::QueryStringFlag",
+    "source_contract": "`QueryStringFlag` (src/textbuf_gui.h).",
+    "existing_alternatives": "Leaving it out: twelve window owners start at the same time, and each would add it.",
+    "reason": "Only callers of show_query_string pass a flag.",
+    "retiring_owner": "#1508 to #1519 (the window owners)",
+    "retirement_condition": "With its first production caller."
+  }
+]

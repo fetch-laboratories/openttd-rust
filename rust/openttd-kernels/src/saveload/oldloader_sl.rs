@@ -2355,13 +2355,8 @@ mod tests {
         data: &[u8],
         f: impl FnOnce(State) -> R,
     ) -> (R, u32) {
-        let signs = crate::signs_cmd::Services {
-            delete_rename_sign_window: crate::test_tables::noop1,
-            ..crate::signs_cmd::Services::TEST_TABLE
-        };
         let services = OldLoaderServices {
             savegame_type: &raw mut savegame_type,
-            signs: &raw const signs,
             ..OldLoaderServices::TEST_TABLE
         };
         let mut state = reading(&services, data);

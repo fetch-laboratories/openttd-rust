@@ -144,8 +144,6 @@ crate::abi::service_table! {
         pub savegame_type: *mut SavegameType => "SavegameType *",
         /// The shared services.
         pub shared: *const crate::services::Services,
-        /// The sign table, for the deletion of a sign.
-        pub signs: *const crate::signs_cmd::Services,
         /// The town command table, for the deletion of a town.
         pub town_commands: *const crate::town::commands::CommandServices,
     }

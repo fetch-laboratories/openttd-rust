@@ -55,8 +55,6 @@ thread_local! {
 /// One leaf or window call a command made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Call {
-    /// The deletion of the sign's rename window, with the number of signs in the viewport tree.
-    DeleteRenameSignWindow(SignID, Record, usize),
     /// A window call, with the number of live signs and the one sign, if its position is in the
     /// viewport tree.
     Window(Effect, usize, Option<Record>),
@@ -99,14 +97,6 @@ fn sign_in_tree() -> Option<Record> {
         [ItemID::Sign(id)] => Some(state(SignRef::get(id))),
         _ => unreachable!("one sign alone"),
     }
-}
-extern "C" fn delete_rename_sign_window(index: SignID) {
-    let si = SignRef::get_if_valid(index).expect("the sign is live until its window closed");
-    record(Call::DeleteRenameSignWindow(
-        index,
-        state(si),
-        signs_in_tree().len(),
-    ));
 }
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()
@@ -180,7 +170,6 @@ const OTHER: CompanyID = CompanyID::from_base(5);
 fn recording_services() -> Services {
     Services {
         costs: &COSTS,
-        delete_rename_sign_window,
         shared: shared(),
     }
 }
@@ -287,8 +276,7 @@ fn check_rename(s: &Services, signs: &TestSigns, editor: bool) {
 }
 
 /// `CmdRenameSign` with an empty name: `MarkDirty`, the viewport index removal only while
-/// `kdtree_valid` is set, the deletion, which closes the sign's rename window while the sign is
-/// live, then the sign list is invalidated with data 0. Cleaning the pool closes no window.
+/// `kdtree_valid` is set, the deletion, then the sign list is invalidated with data 0.
 fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
     for valid in [true, false] {
         let before = Record {
@@ -306,10 +294,7 @@ fn check_delete(s: &Services, signs: &TestSigns, editor: bool) {
             text: text(""),
         };
         cmd_rename_sign(s, out(), execute(), cmd);
-        let expected = [
-            Call::DeleteRenameSignWindow(sign_id, before, 0),
-            sign_list(0, 0, None),
-        ];
+        let expected = [sign_list(0, 0, None)];
         assert_eq!(take(), expected, "delete, kdtree {valid}, editor {editor}");
         // The bevel's 2 pixels, half of them on each side, one more, and one for the edge.
         let marked = take_invalid_rect();

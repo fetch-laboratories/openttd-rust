@@ -61,10 +61,6 @@ fn load_old_anim_tile_list(ls: State, _: i32) -> Result<bool, Threw> {
 /// `LoadOldSign`: the `sign_chunk` fields of the sign `num`, which goes again without a name's
 /// string ID. A read that throws leaves the fields read before it and the sign in the pool.
 #[expect(
-    unsafe_code,
-    reason = "reads the process-lifetime sign table's address"
-)]
-#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "SignID(num) converts the int to uint16_t, and OC_VAR_I8 stores the low byte of z"
@@ -96,8 +92,7 @@ fn load_old_sign(ls: State, num: i32) -> Result<bool, Threw> {
         }
         si.set_owner(Owner::OWNER_NONE);
     } else {
-        // SAFETY: The table names the process-lifetime sign table.
-        si.delete(unsafe { &*ls.services().signs });
+        si.delete();
     }
 
     Ok(true)

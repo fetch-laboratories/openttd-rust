@@ -45,6 +45,8 @@ pub const SPR_IMG_DELETE_RIGHT: SpriteID = SPR_OPENTTD_BASE + 167;
 pub const SPR_WINDOW_DEFSIZE: SpriteID = SPR_OPENTTD_BASE + 168;
 /// `SPR_CLOSEBOX`.
 pub const SPR_CLOSEBOX: SpriteID = 143;
+/// `SPR_GOTO_LOCATION`.
+pub const SPR_GOTO_LOCATION: SpriteID = SPR_OPENTTD_BASE + 185;
 /// `SPR_COMPANY_ICON`.
 pub const SPR_COMPANY_ICON: SpriteID = 747;
 /// `OPENTTD_SPRITE_COUNT`.
@@ -427,6 +429,8 @@ pub const SPR_CURSOR_TRAMWAY_NWSE: CursorID = SPR_TRAMWAY_BASE + 3;
 pub const SPR_CURSOR_AUTOTRAM: CursorID = SPR_OPENTTD_BASE + 85;
 /// `SPR_CURSOR_MOUSE`.
 pub const SPR_CURSOR_MOUSE: CursorID = 0;
+/// `SPR_CURSOR_SIGN`.
+pub const SPR_CURSOR_SIGN: CursorID = 722;
 /// `SPR_CURSOR_ZZZ`.
 pub const SPR_CURSOR_ZZZ: CursorID = 1;
 /// `SPR_CURSOR_DEMOLISH_FIRST`.
@@ -740,3 +744,5 @@ pub const SPR_CARGO_NOTHING: SpriteID = SPR_ASCII_SPACE;
 /* Recolour sprites. */
 /// `PALETTE_TO_DARK_BLUE`.
 pub const PALETTE_TO_DARK_BLUE: PaletteID = 775;
+/// First recolour sprite for company colours (`PALETTE_RECOLOUR_START`).
+pub const PALETTE_RECOLOUR_START: PaletteID = 775;

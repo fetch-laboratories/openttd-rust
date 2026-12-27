@@ -1018,9 +1018,14 @@ pub(crate) fn check_company_has_money(
     true
 }
 
+/// `_local_company`: company controlled by the human player at this client.
+pub(crate) fn local_company(shared: &crate::services::Services) -> CompanyID {
+    CompanyID::from_base((shared.local_company)())
+}
+
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    CompanyID::from_base((shared.local_company)()) == current_company()
+    local_company(shared) == current_company()
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money

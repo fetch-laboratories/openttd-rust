@@ -48,6 +48,8 @@ void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, u
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_viewport_clicked(const ViewportRecord *vp, int32_t x, int32_t y);
+/** Press or release the button of a window that places something: whether it is pressed now. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
 /** Update the status of the zoom-buttons according to the zoom-level of the viewport. */
 void OPENTTD_RUST_CALL openttd_rust_handle_zoom_message(OpenTTDWindow *w, const ViewportRecord *vp, int32_t widget_zoom_in, int32_t widget_zoom_out);
 uint8_t OPENTTD_RUST_CALL openttd_rust_is_pt_in_viewport(const ViewportRecord *vp, int32_t x, int32_t y);

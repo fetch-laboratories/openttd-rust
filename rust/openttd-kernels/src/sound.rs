@@ -25,6 +25,7 @@ use crate::movement::get_slope_pixel_z;
 use crate::newgrf_sound::{VehicleSoundEvent, allocate_sound, get_sound, play_vehicle_sound};
 use crate::random_access_file_type::RandomAccessFile;
 use crate::services::Services;
+use crate::settings_type::settings_client;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundFx, SoundID, SoundSource};
 use crate::soundloader::load_sound;
 use crate::stdio::SEEK_SET;
@@ -333,6 +334,13 @@ pub(crate) fn snd_play_vehicle_fx(sound: SoundID, v: VehicleRef) {
 /// `SndPlayFx`.
 pub(crate) fn snd_play_fx(sound: SoundID) {
     start_sound(sound, 0.5, u32::from(u8::MAX));
+}
+
+/// `SndClickBeep`: play a beep sound for a click event if enabled in settings.
+pub(crate) fn snd_click_beep() {
+    if settings_client().sound.click_beep.get() {
+        snd_play_fx(SoundFx::SND_15_BEEP.into());
+    }
 }
 
 /// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`

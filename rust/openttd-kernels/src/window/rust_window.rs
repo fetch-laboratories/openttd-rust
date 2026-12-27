@@ -5,8 +5,10 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Windows that are written in Rust. This is the guide for whoever ports one; `viewport_gui.rs` is
-//! the example to copy, and `docs/window-ports.md` lists the steps of a port.
+//! Windows that are written in Rust. This is the guide for whoever ports one, and
+//! `docs/window-ports.md` lists the steps of a port. Two files are the examples to copy:
+//! `viewport_gui.rs` for a simple window with a viewport, and `signs_gui.rs` for one with a list, a
+//! scrollbar, an edit box, a timer and a hotkey.
 //!
 //! # Declaring a window
 //!
@@ -62,6 +64,85 @@
 //! if let Some(town) = town { show_town_view_window(town); }
 //! ```
 //!
+//! # Lists and scrollbars
+//!
+//! A `GUIList` of the original is a [`GUIList`](crate::sortlist_type::GUIList) in a [`WindowCell`],
+//! of IDs or plain values and not of pointers: a pointer to something deleted is no error until it
+//! is read, and an ID can be looked up with `get_if_valid`. One function builds and sorts it, and
+//! the constructor, the timer and `on_paint` call it:
+//!
+//! ```ignore
+//! fn build_sort_town_list(&self, w: WindowRef) {
+//!     self.towns.with_mut(|towns| {
+//!         if towns.need_rebuild() {
+//!             towns.rebuild(iterate_towns().map(TownRef::index));
+//!             w.scrollbar(WID_TD_SCROLLBAR).set_count(towns.len());
+//!         }
+//!         let sorter = SORTERS[usize::from(towns.sort_type())];
+//!         towns.sort(|&a, &b| sorter(a, b));
+//!     });
+//! }
+//! ```
+//!
+//! - `rebuild` takes the new elements and does what `clear`, `push_back` and `RebuildDone` do.
+//! - `sort` takes the function to sort by. It sorts only when that is due, and turns the order
+//!   round itself. Never sort the elements in another way: the original's order of equal elements is
+//!   that of `std::sort`.
+//! - `filter` takes what to keep. The original's filter can be off; then do not call it. A window
+//!   whose player turns it on and off keeps that in a `Cell<bool>` of its own.
+//! - Do not sort in `on_init` while `need_rebuild()` is true, although the original may: the list
+//!   can name what is deleted by now.
+//!
+//! The list and its scrollbar must have the same length whenever one of these is called. They give
+//! places in the list, so nothing borrowed leaves the closure:
+//!
+//! ```ignore
+//! for &town in &towns[w.scrollbar(WID_TD_SCROLLBAR).visible_range(towns.len())] { .. }
+//!
+//! let clicked = self.towns.with(|towns| {
+//!     let scrollbar = w.scrollbar(WID_TD_SCROLLBAR);
+//!     let place = scrollbar.scrolled_item(towns.len(), pt.y, w, WID_TD_LIST, top, -1);
+//!     place.map(|place| towns[place])
+//! });
+//! ```
+//!
+//! # Edit boxes
+//!
+//! A [`QueryString`](crate::querystring_gui::QueryString) is a member of the struct, without a cell.
+//! The constructor gives it to its widget, before `init_nested` where the original does:
+//!
+//! ```ignore
+//! w.set_query_string(WID_TD_FILTER, |this: &Self| &this.townname_editbox);
+//! this.townname_editbox.set_cancel_button(QueryString::ACTION_CLEAR);
+//! ```
+//!
+//! Then `on_editbox_changed` runs after each change, and `text()` gives a copy of the text. Without
+//! `set_cancel_button` Escape leaves the edit box, and without `set_ok_button` Return does nothing.
+//! For a filter, hand the text to a [`StringFilter`](crate::stringfilter_type::StringFilter) in a
+//! [`WindowCell`]. Only the keyboard on the screen edits the text of another window, that of its
+//! parent: `set_query_string_of_parent`.
+//!
+//! # Menus and questions
+//!
+//! [`show_drop_down_menu`](crate::window_openers::show_drop_down_menu) opens a menu of strings under
+//! a button, and `on_dropdown_select` gets the choice.
+//! [`show_query_string`](crate::textbuf_gui::show_query_string) asks for a text, and
+//! `on_query_text_finished` gets it, or `None`. Both open a window, so no closure may call them. The
+//! answer comes in a later callback: keep what it is about in a `Cell`.
+//! [`handle_place_push_button`](crate::viewport::placing::handle_place_push_button) presses the
+//! button of a tool; `on_place_object` gets the tile, and `on_place_object_abort` raises the button.
+//!
+//! # Hotkeys
+//!
+//! A `HotkeyList` is a [`HotkeyList`](crate::hotkeys::HotkeyList) in a `static`, under the original's
+//! name, and the description takes it with `.with_hotkeys(&TOWN_DIRECTORY_HOTKEYS)`. Several
+//! descriptions may take the same one. Nothing else registers it. If a window that is still C++
+//! shares the list, leave the C++ one as well, with the same hotkeys: they count once.
+//!
+//! `on_hotkey` clicks the widget with the number of the hotkey, or enters it if it is an edit box. A
+//! hotkey that works while the window is closed needs the third argument of the list, a function
+//! that opens the window and passes the hotkey on.
+//!
 //! # Timers
 //!
 //! A timer of the original's class is a member of the struct, an
@@ -110,6 +191,9 @@
 //! | A call that enters a window from inside a closure | An assertion, at once and on every path |
 //! | A closure that borrows a cell which it already changes | The end of the game |
 //! | A description that differs from the original's | The test in `window/desc_text.rs` |
+//! | A list of hotkeys under a name that the original has not | The compiler |
+//! | Sorting a list in another way than the original | The compiler: a list lends `&[T]` alone |
+//! | A list whose scrollbar has another length | An assertion, when it is drawn or clicked |
 //!
 //! The assertion does not wait until the window that is entered is open, or uses the same cell:
 //! [`assert_none_borrowed`] stands in every function that can enter one.
@@ -186,16 +270,8 @@ fn without_entering<R>(run: impl FnOnce() -> R) -> R {
 /// Data of a window that changes and is no plain value. See the [module](self) for what its
 /// closures may do.
 #[derive(Debug, Default)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1507 PR 5b: the first window with a list")
-)]
 pub(crate) struct WindowCell<T>(RefCell<T>);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1507 PR 5b: the first window with a list")
-)]
 impl<T> WindowCell<T> {
     /// A cell with its first content.
     pub(crate) const fn new(value: T) -> Self {
@@ -298,7 +374,6 @@ pub(crate) fn new_window<T: WindowHandler>(
 
 /// `AllocateWindowDescFront`: open a new window with a number, by `open`. If the window is open
 /// already, it is raised, and none is returned.
-#[expect(dead_code, reason = "#1507 PR 5b: the sign list is raised so")]
 pub(crate) fn allocate_window_desc_front(
     desc: &'static RustWindowDesc,
     window_number: WindowNumber,

@@ -2,6 +2,9 @@
 //! Shared string-validation flags from `string_type.h`.
 pub use openttd_core::string_type::{StringValidationSetting, StringValidationSettings};
 
+/// `MAX_CHAR_LENGTH`: max. length of UTF-8 encoded unicode character.
+pub const MAX_CHAR_LENGTH: usize = 4;
+
 /// Native `CharSetFilter`: valid filter types for `IsValidChar`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

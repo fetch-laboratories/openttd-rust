@@ -32,7 +32,6 @@ const OpenTTDSignServices &GetRustSignServices() noexcept
 {
 	static const OpenTTDSignServices services{
 		.costs = &GetRustCommandCostServices(),
-		.delete_rename_sign_window = [](uint16_t id) noexcept { DeleteRenameSignWindow(SignID(id)); },
 		.shared = &GetRustSharedServices(),
 	};
 	return services;
@@ -47,7 +46,7 @@ void CcPlaceSign(Commands, const CommandCost &result, SignID new_sign)
 {
 	if (result.Failed()) return;
 
-	ShowRenameSignWindow(_sign_pool.Get(new_sign.base()));
+	ShowRenameSignWindow(new_sign);
 	ResetObjectToPlace();
 }
 

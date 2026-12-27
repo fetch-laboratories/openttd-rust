@@ -111,6 +111,7 @@ template class NWidgetCustom<NWidgetVertical>;
 template class NWidgetCustom<NWidgetLeaf>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
+	.delete_query_string = [](OpenTTDQueryString *query) noexcept { delete static_cast<QueryString *>(query); },
 	.draw_edit_box = [](const OpenTTDWindow *record, int32_t widget) noexcept {
 		const Window *w = static_cast<const Window *>(record);
 		const QueryString *query = w->GetQueryString(widget);
@@ -123,7 +124,14 @@ static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.handle_edit_box_key = [](OpenTTDWindow *w, int32_t widget, uint32_t key, uint16_t keycode) noexcept -> uint8_t { return static_cast<Window *>(w)->HandleEditBoxKey(widget, static_cast<char32_t>(key), keycode); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
 	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
+	.new_query_string = [](uint16_t size, uint16_t chars) noexcept -> OpenTTDQueryString * { return new QueryString(size, chars); },
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
+	.query_string_assign = [](OpenTTDQueryString *query, OpenTTDByteSpan text) noexcept { static_cast<QueryString *>(query)->text.Assign(RustByteSpanView(text)); },
+	.query_string_delete_all = [](OpenTTDQueryString *query) noexcept { static_cast<QueryString *>(query)->text.DeleteAll(); },
+	.query_string_text = [](const OpenTTDQueryString *query, auto sink, void *target) noexcept {
+		const std::string_view text = static_cast<const QueryString *>(query)->text.GetText();
+		sink(target, reinterpret_cast<const uint8_t *>(text.data()), text.size());
+	},
 	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
 };
 /* Bound before main, as the other tables are. */

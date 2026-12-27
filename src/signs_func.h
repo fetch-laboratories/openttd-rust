@@ -12,17 +12,17 @@
 
 #include "signs_type.h"
 #include "tile_type.h"
+#include "rust/call_ffi.h"
 
-struct Window;
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_show_rename_sign_window(uint16_t si);
+void OPENTTD_RUST_CALL openttd_rust_show_sign_list();
+}
 
 void PlaceProc_Sign(TileIndex tile);
-bool CompanyCanEditSign(const Sign *si);
 
-/* signs_gui.cpp */
-void ShowRenameSignWindow(const Sign *si);
-void HandleClickOnSign(const Sign *si);
-void DeleteRenameSignWindow(SignID sign);
-
-Window *ShowSignList();
+/* signs_gui.rs */
+inline void ShowRenameSignWindow(SignID si) { openttd_rust_show_rename_sign_window(si.base()); }
+inline void ShowSignList() { openttd_rust_show_sign_list(); }
 
 #endif /* SIGNS_FUNC_H */
