@@ -19,6 +19,7 @@
 //!   keep to `filter`, and do not call it where the original's filter is off. A window that lets
 //!   the player turn it off (`GetFiltering`, `SetFilterState`) has a `Cell` for that.
 
+use crate::services_assert::native_assert;
 use crate::std_sort;
 use crate::timer_game_tick::DAY_TICKS;
 use openttd_core::impl_enum_bitset;
@@ -152,6 +153,13 @@ impl<T: Copy> GUIList<T> {
         self.flags = self.flags.set(SortListFlag::Rebuild);
     }
 
+    /// `reserve`: make room for a rebuild with `capacity` elements, whose iterator cannot tell how
+    /// many it has, as that of a pool.
+    pub(crate) fn reserve(&mut self, capacity: usize) {
+        let more = capacity.saturating_sub(self.items.len());
+        self.items.reserve(more);
+    }
+
     /// `clear`, `push_back` of each item, and `RebuildDone`: the rebuild, which forces a resort.
     pub(crate) fn rebuild(&mut self, items: impl IntoIterator<Item = T>) {
         self.items.clear();
@@ -172,9 +180,10 @@ impl<T: Copy> GUIList<T> {
         self.sort_type
     }
 
-    /// `SetSortType`: set the sorttype of the list, which is a place among the window's functions
-    /// to sort by.
-    pub(crate) fn set_sort_type(&mut self, n_type: u8) {
+    /// `SetSortType`: set the sorttype of the list, which is a place among the `sorters`
+    /// functions that the window has to sort by.
+    pub(crate) fn set_sort_type(&mut self, n_type: u8, sorters: usize) {
+        native_assert!(usize::from(n_type) < sorters);
         if self.sort_type != n_type {
             self.force_resort();
             self.sort_type = n_type;
@@ -266,9 +275,9 @@ mod tests {
         assert_eq!(calls.count(), 739);
         assert!(list.sort(less));
 
-        list.set_sort_type(0);
+        list.set_sort_type(0, 2);
         assert!(!list.sort(less));
-        list.set_sort_type(1);
+        list.set_sort_type(1, 2);
         assert!(list.sort(less));
 
         // The order is toggled at once, and needs no sort.

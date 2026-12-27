@@ -33,8 +33,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.show_drop_down_menu = [](OpenTTDWindow *w, const uint32_t *strings, size_t count, int32_t selected, int32_t button, uint32_t disabled_mask, uint32_t hidden_mask, uint32_t width) noexcept {
-		const std::vector<StringID> items(strings, strings + count);
-		ShowDropDownMenu(static_cast<Window *>(w), items, selected, button, disabled_mask, hidden_mask, width);
+		ShowDropDownMenu(static_cast<Window *>(w), std::span<const StringID>(strings, count), selected, button, disabled_mask, hidden_mask, width);
 	},
 	.show_first_error = []() noexcept { ShowFirstError(); },
 	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {

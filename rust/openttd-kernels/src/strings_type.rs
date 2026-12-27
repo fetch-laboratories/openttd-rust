@@ -35,6 +35,9 @@ pub const SPECSTR_ANDCO_NAME: StringID = StringID(0x70E6);
 /// `SPECSTR_PRESIDENT_NAME`: special string for the president's name.
 pub const SPECSTR_PRESIDENT_NAME: StringID = StringID(0x70E7);
 
+/// `MAX_CHAR_LENGTH`: max. length of UTF-8 encoded unicode character.
+pub const MAX_CHAR_LENGTH: usize = 4;
+
 /// `TAB_SIZE_BITS`: the number of bits for the string index within a string tab.
 pub const TAB_SIZE_BITS: u32 = openttd_core::strings_type::TAB_SIZE_BITS;
 /// `TAB_SIZE`: the number of strings per string tab.

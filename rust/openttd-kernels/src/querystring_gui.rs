@@ -16,9 +16,9 @@
 
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
-use crate::strings_func::sink_into;
 use crate::strings_type::StringID;
 use crate::window::handler::WindowHandler;
+use crate::window::rust_window::without_entering;
 use crate::window_gui::{WindowRef, services};
 use crate::window_type::WidgetID;
 use std::ops::Deref;
@@ -89,12 +89,20 @@ impl QueryStringRef {
         set cancel_button, set_cancel_button: i32;
     }
 
-    /// `text.GetText()`: a copy of the text, since the next key changes it.
+    /// `text.GetText()`: lend the text to a closure, which may enter no window: a key that it gets
+    /// changes the text.
+    #[expect(unsafe_code, reason = "borrows the text of the C++ object")]
+    pub(crate) fn with_text<R>(self, read: impl FnOnce(&[u8]) -> R) -> R {
+        let mut text = ByteSpan::EMPTY;
+        (services().query_string_text)(self.0.as_ptr(), &raw mut text);
+        // SAFETY: The module's contract: the object lives, and only a key, `assign` and
+        // `delete_all` change its text. The closure does none of them.
+        without_entering(|| read(unsafe { text.bytes() }))
+    }
+
+    /// `std::string{text.GetText()}`: a copy of the text, for a command.
     pub(crate) fn text(self) -> Vec<u8> {
-        let mut text = Vec::new();
-        let (sink, target) = sink_into(&mut text);
-        (services().query_string_text)(self.0.as_ptr(), sink, target);
-        text
+        self.with_text(<[u8]>::to_vec)
     }
 
     /// `text.Assign(text)`: replace the text, as much of it as fits, and put the caret at its end.
@@ -153,8 +161,8 @@ impl WindowRef {
     }
 
     fn put_query_string(self, widget: WidgetID, query: QueryStringRef) {
-        // The record is the base class of `QueryString`, which has no virtual function: C++ has
-        // the same address for both.
+        // C++ has the same address for a `QueryString` and its record, which `CheckAbi_widget`
+        // compares.
         self.set_query_string_entry(widget, query.0.as_ptr().cast());
     }
 }

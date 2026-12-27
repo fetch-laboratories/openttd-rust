@@ -75,6 +75,7 @@
 //! fn build_sort_town_list(&self, w: WindowRef) {
 //!     self.towns.with_mut(|towns| {
 //!         if towns.need_rebuild() {
+//!             towns.reserve(TOWN_POOL.num_items());
 //!             towns.rebuild(iterate_towns().map(TownRef::index));
 //!             w.scrollbar(WID_TD_SCROLLBAR).set_count(towns.len());
 //!         }
@@ -85,6 +86,8 @@
 //! ```
 //!
 //! - `rebuild` takes the new elements and does what `clear`, `push_back` and `RebuildDone` do.
+//! - Call `reserve` first with the number of items in the pool, where the original does.
+//! - `set_sort_type` takes the number of sorters too, and checks the choice against it.
 //! - `sort` takes the function to sort by. It sorts only when that is due, and turns the order
 //!   round itself. Never sort the elements in another way: the original's order of equal elements is
 //!   that of `std::sort`.
@@ -116,7 +119,8 @@
 //! this.townname_editbox.set_cancel_button(QueryString::ACTION_CLEAR);
 //! ```
 //!
-//! Then `on_editbox_changed` runs after each change, and `text()` gives a copy of the text. Without
+//! Then `on_editbox_changed` runs after each change, `with_text` lends the text to
+//! a closure, and `text()` copies it for a command. Without
 //! `set_cancel_button` Escape leaves the edit box, and without `set_ok_button` Return does nothing.
 //! For a filter, hand the text to a [`StringFilter`](crate::stringfilter_type::StringFilter) in a
 //! [`WindowCell`]. Only the keyboard on the screen edits the text of another window, that of its
@@ -260,7 +264,7 @@ pub(crate) fn assert_none_borrowed() {
 }
 
 /// Run a closure in which nothing may enter a window.
-fn without_entering<R>(run: impl FnOnce() -> R) -> R {
+pub(crate) fn without_entering<R>(run: impl FnOnce() -> R) -> R {
     OPEN_BORROWS.fetch_add(1, Relaxed);
     let result = run();
     OPEN_BORROWS.fetch_sub(1, Relaxed);

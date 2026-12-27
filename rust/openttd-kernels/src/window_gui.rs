@@ -840,8 +840,8 @@ crate::abi::service_table! {
         pub query_string_assign: extern "C" fn(*mut QueryStringRecord, ByteSpan),
         /// `query->text.DeleteAll()`.
         pub query_string_delete_all: extern "C" fn(*mut QueryStringRecord),
-        /// `query->text.GetText()`, whose bytes go to the sink.
-        pub query_string_text: extern "C" fn(*const QueryStringRecord, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void),
+        /// `query->text.GetText()`: a view of the text.
+        pub query_string_text: extern "C" fn(*const QueryStringRecord, *mut ByteSpan),
         /// Update the size of the text of a `QueryString`: `text.UpdateSize()`.
         pub update_text_size: extern "C" fn(*mut c_void),
     }

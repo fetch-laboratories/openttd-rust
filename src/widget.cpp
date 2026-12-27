@@ -128,14 +128,17 @@ static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },
 	.query_string_assign = [](OpenTTDQueryString *query, OpenTTDByteSpan text) noexcept { static_cast<QueryString *>(query)->text.Assign(RustByteSpanView(text)); },
 	.query_string_delete_all = [](OpenTTDQueryString *query) noexcept { static_cast<QueryString *>(query)->text.DeleteAll(); },
-	.query_string_text = [](const OpenTTDQueryString *query, auto sink, void *target) noexcept {
-		const std::string_view text = static_cast<const QueryString *>(query)->text.GetText();
-		sink(target, reinterpret_cast<const uint8_t *>(text.data()), text.size());
-	},
+	.query_string_text = [](const OpenTTDQueryString *query, OpenTTDByteSpan *text) noexcept { *text = RustByteSpan(static_cast<const QueryString *>(query)->text.GetText()); },
 	.update_text_size = [](void *query) noexcept { static_cast<QueryString *>(query)->text.UpdateSize(); },
 };
 /* Bound before main, as the other tables are. */
 [[maybe_unused]] static const bool _rust_window_system_bound = (openttd_rust_window_system_bind(&_rust_window_system_services), true);
 #include "abi-visit-OpenTTDCustomWidget.hpp"
 #include "abi-visit-OpenTTDWindowSystemServices.hpp"
-bool CheckAbi_widget() { return AbiServicesComplete(_rust_window_system_services) && AbiServicesComplete(NWidgetCustom<NWidgetBase>::table); }
+/** Whether a QueryString has the address of its record, as Rust relies on. */
+static bool IsQueryStringAtItsRecord()
+{
+	alignas(QueryString) static uint8_t place[sizeof(QueryString)];
+	return static_cast<void *>(static_cast<OpenTTDQueryString *>(reinterpret_cast<QueryString *>(place))) == place;
+}
+bool CheckAbi_widget() { return AbiServicesComplete(_rust_window_system_services) && AbiServicesComplete(NWidgetCustom<NWidgetBase>::table) && IsQueryStringAtItsRecord(); }

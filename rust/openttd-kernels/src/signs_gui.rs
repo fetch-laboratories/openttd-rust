@@ -31,7 +31,7 @@ use crate::language::current_text_dir;
 use crate::network_command::CommandCallback;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::querystring_gui::QueryString;
-use crate::services_assert::{not_reached, shared};
+use crate::services_assert::{native_assert, not_reached, shared};
 use crate::session::game_mode;
 use crate::signs_base::{SIGN_POOL, SignRef, iterate_signs};
 use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
@@ -39,11 +39,10 @@ use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::sortlist_type::GUIList;
 use crate::sprites::{SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION};
 use crate::string_func::str_natural_compare;
-use crate::string_type::MAX_CHAR_LENGTH;
 use crate::stringfilter_type::StringFilter;
 use crate::strings::get_param_max_value;
 use crate::strings_func::get_string;
-use crate::strings_type::{StringID, StringParameterData::Integer};
+use crate::strings_type::{MAX_CHAR_LENGTH, StringID, StringParameterData::Integer};
 use crate::table::strings::{
     STR_BUTTON_CANCEL, STR_BUTTON_MOVE, STR_BUTTON_OK, STR_DEFAULT_SIGN_NAME,
     STR_EDIT_SIGN_CAPTION, STR_EDIT_SIGN_LOCATION_TOOLTIP, STR_EDIT_SIGN_NEXT_SIGN_TOOLTIP,
@@ -136,6 +135,7 @@ impl SignList {
 
         debug!(misc, 3, "Building sign list");
 
+        self.signs.reserve(SIGN_POOL.num_items());
         self.signs.rebuild(iterate_signs().map(SignRef::index));
         self.filter_sign_list();
     }
@@ -169,10 +169,12 @@ impl SignList {
             self.signs.filter(|&si| owner(si) != Owner::OWNER_DEITY);
         }
         if !is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS) {
-            // Hide sign if non-own signs are hidden in the viewport
             let local_company = local_company(shared());
-            self.signs
-                .filter(|&si| owner(si) == local_company || owner(si) == Owner::OWNER_DEITY);
+            self.signs.filter(|&si| {
+                native_assert!(!is_displayed(DisplayOptions::DO_SHOW_COMPETITOR_SIGNS));
+                // Hide sign if non-own signs are hidden in the viewport
+                owner(si) == local_company || owner(si) == Owner::OWNER_DEITY
+            });
         }
     }
 }
@@ -221,7 +223,7 @@ impl SignListWindow {
                     .set_cancel_button(QueryString::ACTION_CLEAR);
 
                 // Initialize the filtering variables
-                this.set_filter_string(w, b"");
+                this.set_filter_string(w);
 
                 // Create initial list.
                 this.sign_list.with_mut(|list| {
@@ -233,14 +235,14 @@ impl SignListWindow {
         )
     }
 
-    /// `SetFilterString`: this function sets the filter string of the sign list. The contents of
-    /// the edit widget is not updated by this function. Depending on if the new string is
-    /// zero-length or not the clear button is made disabled/enabled. The sign list is updated
-    /// according to the new filter.
-    fn set_filter_string(&self, w: WindowRef, new_filter_string: &[u8]) {
+    /// `SetFilterString`: this function sets the filter string of the sign list to the text of the
+    /// edit box, which is empty at first. The sign list is updated according to the new filter.
+    fn set_filter_string(&self, w: WindowRef) {
         // check if there is a new filter string
-        self.sign_list
-            .with_mut(|list| list.string_filter.set_filter_term(new_filter_string));
+        self.sign_list.with_mut(|list| {
+            self.filter_editbox
+                .with_text(|text| list.string_filter.set_filter_term(text));
+        });
 
         // Rebuild the list of signs
         w.invalidate_data(0, true);
@@ -452,7 +454,7 @@ impl WindowHandler for SignListWindow {
 
     fn on_editbox_changed(&self, w: WindowRef, widget: WidgetID) {
         if widget == WID_SIL_FILTER_TEXT {
-            self.set_filter_string(w, &self.filter_editbox.text());
+            self.set_filter_string(w);
         }
     }
 
