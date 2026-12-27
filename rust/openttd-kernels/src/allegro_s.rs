@@ -41,11 +41,17 @@ const VERSION: c_int = match c_int::from_str_radix(env!("OPENTTD_ALLEGRO_VERSION
 /// `atexit`, as the library takes it.
 type AtExit = extern "C" fn(extern "C" fn()) -> c_int;
 
-#[expect(
-    unsafe_code,
-    reason = "the Allegro library's C functions and variables"
-)]
-unsafe extern "C" {
+/// The library's functions and variables.
+macro_rules! allegro_functions {
+    ($($functions:tt)*) => {
+        #[expect(unsafe_code, reason = "the Allegro library's C functions and variables")]
+        unsafe extern "C" {
+            $($functions)*
+        }
+    };
+}
+
+allegro_functions! {
     static allegro_error: [c_char; 256];
     static digi_card: c_int;
     fn _install_allegro_version_check(
