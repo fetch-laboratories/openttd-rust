@@ -8,156 +8,16 @@
 /** @file misc.cpp Misc functions that shouldn't be here. */
 
 #include "stdafx.h"
-#include "landscape.h"
-#include "news_func.h"
-#include "ai/ai.hpp"
-#include "script/script_gui.h"
-#include "newgrf.h"
-#include "newgrf_house.h"
-#include "economy_func.h"
-#include "timer/timer_game_calendar.h"
-#include "timer/timer_game_economy.h"
-#include "timer/timer_game_tick.h"
-#include "texteff.hpp"
-#include "town.h"
-#include "gfx_func.h"
-#include "gamelog.h"
-#include "animated_tile_func.h"
-#include "tilehighlight_func.h"
-#include "network/network_func.h"
-#include "window_func.h"
-#include "core/pool_type.hpp"
-#include "game/game.hpp"
-#include "linkgraph/linkgraphschedule.h"
-#include "station_kdtree.h"
-#include "viewport_func.h"
-#include "rust/console_ffi.h"
-#include "rust/crypto_ffi.h"
-#include "saveload/saveload_internal.h"
-
-#include "rust/tile_loop_cursor.h"
+#include "rust/session_native.hpp"
 
 #include "safeguards.h"
 
-extern void MakeNewgameSettingsLive();
+extern "C" void openttd_rust_initialize_game(const OpenTTDSessionServices *, OpenTTDSessionFrame *, uint32_t size_x, uint32_t size_y, bool reset_date, bool reset_settings);
 
-void InitializeSound();
-void InitializeMusic();
-void InitializeVehicles();
-void InitializeRailGui();
-void InitializeRoadGui();
-void InitializeAirportGui();
-void InitializeDockGui();
-void InitializeGraphGui();
-void InitializeObjectGui();
-void InitializeTownGui();
-void InitializeIndustries();
-void InitializeObjects();
-void InitializeTrees();
-void InitializeCompanies();
-void InitializeCheats();
-
-/**
- * Generate an unique ID.
- *
- * It isn't as much of an unique ID but more a hashed digest of a random
- * string and a time. It is very likely to be unique, but it does not follow
- * any UUID standard.
- */
-std::string GenerateUid(std::string_view subject)
-{
-	std::array<uint8_t, 32> random_bytes;
-	RandomBytesWithFallback(random_bytes);
-
-	auto current_time = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-	std::string coding_string = fmt::format("{}{}", current_time, subject);
-
-	std::array<uint8_t, 16> digest;
-	openttd_rust_crypto_hash_uid(digest.data(), random_bytes.data(), reinterpret_cast<const uint8_t *>(coding_string.data()), coding_string.size());
-
-	return FormatArrayAsHex(digest);
-}
-
-/**
- * Generate an unique savegame ID.
- */
-void GenerateSavegameId()
-{
-	SetSavegameId(GenerateUid("OpenTTD Savegame ID"));
-}
-
+/** Reset everything a game holds, for a load (#1406). */
 void InitializeGame(uint size_x, uint size_y, bool reset_date, bool reset_settings)
 {
-	/* Make sure there isn't any window that can influence anything
-	 * related to the new game we're about to start/load. */
-	UnInitWindowSystem();
-
-	Map::Allocate(size_x, size_y);
-
-	_pause_mode = {};
-	_game_speed = 100;
-	TimerGameTick::counter = 0;
-	TimerGameEconomy::days_since_last_month = 0;
-	_cur_tileloop_tile = TileLoopCursorType{1};
-	_thd.redsq = INVALID_TILE;
-	if (reset_settings) MakeNewgameSettingsLive();
-
-	openttd_rust_newgrf_profilers_clear();
-
-	if (reset_date) {
-		TimerGameCalendar::Date new_date = TimerGameCalendar::ConvertYMDToDate(_settings_game.game_creation.starting_year, 0, 1);
-		TimerGameCalendar::SetDate(new_date, 0);
-
-		if (TimerGameEconomy::UsingWallclockUnits()) {
-			/* If using wallclock units, start at year 1. */
-			TimerGameEconomy::SetDate(TimerGameEconomy::ConvertYMDToDate(TimerGameEconomy::Year{1}, 0, 1), 0);
-		} else {
-			/* Otherwise, we always keep the economy date synced with the calendar date. */
-			TimerGameEconomy::SetDate(TimerGameEconomy::Date{new_date.base()}, 0);
-		}
-		InitializeOldNames();
-	}
-
-	LinkGraphSchedule::Clear();
-	PoolBase::Clean(PoolType::Normal);
-
-	openttd_rust_station_rebuild_index(&GetRustSharedServices());
-	RebuildTownKdtree();
-	RebuildViewportKdtree();
-
-	ResetPersistentNewGRFData();
-
-	InitializeSound();
-	InitializeMusic();
-
-	InitializeVehicles();
-
-	InitNewsItemStructs();
-	InitializeLandscape();
-	InitializeRailGui();
-	InitializeRoadGui();
-	InitializeAirportGui();
-	InitializeDockGui();
-	InitializeGraphGui();
-	InitializeObjectGui();
-	InitializeTownGui();
-	InitializeScriptGui();
-	InitializeTrees();
-	InitializeIndustries();
-	InitializeObjects();
-
-	InitializeCompanies();
-	AI::Initialize();
-	Game::Initialize();
-	InitializeCheats();
-
-	InitTextEffects();
-	NetworkInitChatMessage();
-	InitializeAnimatedTiles();
-
-	InitializeEconomy();
-
-	ResetObjectToPlace();
-
-	_gamelog.StartNewGame();
+	OpenTTDSessionFrame frame;
+	openttd_rust_initialize_game(&GetRustSessionServices(), &frame, size_x, size_y, reset_date, reset_settings);
+	frame.Rethrow();
 }

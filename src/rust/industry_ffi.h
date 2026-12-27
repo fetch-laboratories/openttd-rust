@@ -33,8 +33,6 @@ OpenTTDByteSpan openttd_rust_industry_cached_name(Industry *industry);
 void openttd_rust_industry_clear_cached_names(void);
 /* The number of industries of a type below NUM_INDUSTRYTYPES. */
 uint16_t openttd_rust_industry_type_count(uint8_t type);
-/* InitializeIndustries. */
-void openttd_rust_industry_initialize(void);
 
 #ifdef __cplusplus
 #	define OPENTTD_INDUSTRY_NOEXCEPT noexcept

@@ -293,7 +293,7 @@ fn clear_mouse_state() {
 }
 
 /// `UnInitWindowSystem`: close down the windowing system.
-pub(super) fn uninit_window_system() {
+pub(crate) fn uninit_window_system() {
     (openers().unshow_critical_error)();
 
     for w in windows_from_back() {

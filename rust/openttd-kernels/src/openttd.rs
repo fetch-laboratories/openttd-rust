@@ -56,7 +56,14 @@ impl SwitchMode {
     pub const SM_JOIN_GAME: Self = Self(14);
 }
 
-use crate::game_state::GameState;
+use crate::cargo_type::CargoType;
+use crate::game_state::{GameState, ServiceSlot};
+use crate::pool::PoolTypes;
+use crate::session::Services;
+use crate::timer_game_common::{
+    Priority, TPeriod, TimerBody, Trigger, economy_month, register_calendar, register_economy,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `_save_config`: whether a change of a setting is saved to the configuration file. C++ reads and
 /// writes it in place, under the game-state mutex.
@@ -69,6 +76,126 @@ pub(crate) static SAVE_CONFIG: GameState<bool> = GameState::new(false);
 pub(crate) fn save_config() -> bool {
     // SAFETY: The static's contract.
     unsafe { SAVE_CONFIG.get().read() }
+}
+
+/// `_exit_game`: whether the game ends. Every access is sequentially consistent, as those of the
+/// C++ `std::atomic<bool>` are: a signal handler stores it, and the video driver's threads and
+/// the save thread load it.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_exit_game")]
+static EXIT_GAME: AtomicBool = AtomicBool::new(false);
+
+/// `_exit_game`.
+pub(crate) fn exit_game() -> bool {
+    EXIT_GAME.load(Ordering::SeqCst)
+}
+/// `_exit_game = value`.
+pub(crate) fn set_exit_game(value: bool) {
+    EXIT_GAME.store(value, Ordering::SeqCst);
+}
+
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The original C++ that start, exit and a new game call and that no other table holds.
+    "OpenTTDStartupServices" ["startup"] => pub struct StartupServices {
+        /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
+        pub(crate) clean_pools: extern "C" fn(PoolTypes),
+        /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
+        pub(crate) reset_vehicle_viewport_hash: extern "C" fn(),
+    }
+}
+static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();
+
+/// The bound table.
+#[expect(unsafe_code, reason = "reads the bound native table")]
+pub(crate) fn startup_services() -> &'static StartupServices {
+    // SAFETY: C++ binds its table before `main`, for the process.
+    unsafe { STARTUP_SERVICES.table() }
+}
+/// Bind the native table.
+///
+/// # Safety
+/// `services` lives for the process.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_startup_bind(services: *const StartupServices) {
+    STARTUP_SERVICES.exchange(services);
+}
+
+/// `PoolBase::Clean`: clean all pools of the given types.
+pub(crate) fn clean_pools(pt: PoolTypes) {
+    (startup_services().clean_pools)(pt);
+}
+
+/// Register the timers of the simulation, each on the tables that `s` names. Every one but the
+/// euro's has a priority of its own, so the order here does not show.
+#[expect(
+    unsafe_code,
+    reason = "the owners' entries, on the session's process-lifetime tables"
+)]
+fn register_simulation_timers(s: &'static Services) {
+    let calendar = |trigger, priority, body: TimerBody| {
+        register_calendar(TPeriod { trigger, priority }, body, s);
+    };
+    let economy = |trigger, priority, body: TimerBody| {
+        register_economy(TPeriod { trigger, priority }, body, s);
+    };
+
+    calendar(Trigger::MONTH, Priority::COMPANY, |_| {
+        crate::company::calendar_inflation_monthly();
+    });
+    calendar(Trigger::DAY, Priority::ENGINE, |s| {
+        crate::engine::calendar_engines_daily(s.engine());
+    });
+    calendar(Trigger::MONTH, Priority::ENGINE, |s| {
+        crate::engine::calendar_engines_monthly_loop(s.engine());
+    });
+    calendar(Trigger::YEAR, Priority::NONE, |_| {
+        crate::currency::check_switch_to_euro();
+    });
+
+    economy(Trigger::YEAR, Priority::COMPANY, |s| {
+        crate::company::economy_companies_yearly(s.company());
+    });
+    economy(Trigger::MONTH, Priority::COMPANY, |s| {
+        crate::company::economy_companies_monthly(s.company());
+    });
+    // SAFETY, of each block below: the module's contract of `session.rs`: a clock's `Elapsed` calls
+    // the body under the game-state mutex, and the tables live for the process.
+    economy(Trigger::DAY, Priority::DISASTER, |s| unsafe {
+        crate::disaster::economy_disaster_daily(s.disaster);
+    });
+    economy(Trigger::DAY, Priority::INDUSTRY, |s| unsafe {
+        crate::industry::economy_industries_daily(s.industry());
+    });
+    economy(Trigger::MONTH, Priority::INDUSTRY, |s| unsafe {
+        crate::industry::economy_industries_monthly(s.industry());
+    });
+    economy(Trigger::MONTH, Priority::STATION, |s| unsafe {
+        crate::station_service::station_monthly_loop(&*s.station);
+    });
+    economy(Trigger::MONTH, Priority::SUBSIDY, |s| {
+        let mut cargo = [0; CargoType::NUM_CARGO.base() as usize];
+        let subsidy = unsafe { &*s.subsidy };
+        subsidy.monthly(crate::subsidy::Cargo {
+            data: cargo.as_mut_ptr(),
+        });
+    });
+    economy(Trigger::MONTH, Priority::TOWN, |s| unsafe {
+        crate::town::economy_towns_monthly(s.town, s.shared, economy_month());
+    });
+    economy(Trigger::YEAR, Priority::TOWN, |s| unsafe {
+        crate::town::house::economy_towns_yearly(s.town, s.shared);
+    });
+    economy(Trigger::YEAR, Priority::VEHICLE, |s| {
+        crate::vehicle::lifecycle::economy_vehicles_yearly(s.shared().vehicles());
+    });
+}
+/// [`register_simulation_timers`] for `openttd_main`, which calls it once, first of all.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_rust_register_simulation_timers(s: &'static Services) {
+    register_simulation_timers(s);
 }
 
 /// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
@@ -146,5 +273,45 @@ impl PauseModes {
     #[must_use]
     pub const fn none(self) -> bool {
         self.0 == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::register_simulation_timers;
+    use crate::timer_game_common::testing::{calendar_periods, economy_periods};
+    use crate::timer_game_common::{Priority, Trigger};
+
+    /// Each timer of the simulation is in its clock's set once, with the period and the priority
+    /// that the original's file gives it.
+    #[test]
+    fn the_simulation_has_fourteen_timers() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        register_simulation_timers(&crate::test_tables::SESSION);
+
+        assert_eq!(
+            calendar_periods(),
+            [
+                (Trigger::DAY, Priority::ENGINE),
+                (Trigger::MONTH, Priority::COMPANY),
+                (Trigger::MONTH, Priority::ENGINE),
+                (Trigger::YEAR, Priority::NONE),
+            ]
+        );
+        assert_eq!(
+            economy_periods(),
+            [
+                (Trigger::DAY, Priority::DISASTER),
+                (Trigger::DAY, Priority::INDUSTRY),
+                (Trigger::MONTH, Priority::COMPANY),
+                (Trigger::MONTH, Priority::INDUSTRY),
+                (Trigger::MONTH, Priority::STATION),
+                (Trigger::MONTH, Priority::SUBSIDY),
+                (Trigger::MONTH, Priority::TOWN),
+                (Trigger::YEAR, Priority::COMPANY),
+                (Trigger::YEAR, Priority::TOWN),
+                (Trigger::YEAR, Priority::VEHICLE),
+            ]
+        );
     }
 }

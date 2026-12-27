@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file sound.cpp The calls of windows and InitializeGame() to the sounds in Rust (sound.rs). */
+/** @file sound.cpp The calls of windows to the sounds in Rust (sound.rs), which retire with them (#1448). */
 
 #include "stdafx.h"
 #include "newgrf_sound.h"
@@ -19,17 +19,11 @@
 
 extern "C" {
 	void openttd_rust_change_sound_set(int32_t);
-	void openttd_rust_initialize_sound();
 	void openttd_rust_snd_play_fx(uint16_t);
 	void openttd_rust_snd_play_tile_fx(const OpenTTDSharedServices *, uint16_t, uint32_t);
 	size_t openttd_rust_sound_pool_allocated_memory();
 	void openttd_rust_vehicle_play_leave_station_sound(const OpenTTDVehicleServices *, OpenTTDVehicle *, bool);
 }
-
-/* Called by InitializeGame(), and retires with it (#1400). */
-void InitializeSound() { openttd_rust_initialize_sound(); }
-
-/* The rest is called by windows, and retires with them (#1448). */
 
 /**
  * Get size of memory allocated to sound effects.

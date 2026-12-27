@@ -21,7 +21,6 @@ extern "C" void openttd_rust_save_viewport_before_save_game();
 extern "C" void openttd_rust_reset_settings();
 
 /** Initialize the old names table memory. */
-inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
 
 inline void SaveViewportBeforeSaveGame() { openttd_rust_save_viewport_before_save_game(); }
 

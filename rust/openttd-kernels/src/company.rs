@@ -3467,16 +3467,6 @@ pub(crate) fn initialize_economy() {
     crate::cargomonitor::clear_cargo_delivery_monitoring(Owner::INVALID_OWNER);
 }
 
-/// `InitializeEconomy`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_initialize() {
-    initialize_economy();
-}
-
 /// The calendar-month timer body (`_calendar_inflation_monthly`): every calendar month update
 /// of inflation.
 pub(crate) fn calendar_inflation_monthly() {

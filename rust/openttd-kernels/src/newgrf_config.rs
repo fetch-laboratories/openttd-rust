@@ -1118,14 +1118,9 @@ pub(crate) fn fill_grf_details(
 /// `GRFFileScanner::AddFile`: scan one file found by the scanner and add its config to
 /// `_all_grfs` unless the same GRF is there already; `num_scanned` counts it either way.
 /// Returns whether the config was added.
-fn add_file(
-    s: &crate::newgrf_loading::Services,
-    filename: &[u8],
-    num_scanned: &mut u32,
-    world: &crate::genworld::WorldServices,
-) -> bool {
+fn add_file(s: &crate::newgrf_loading::Services, filename: &[u8], num_scanned: &mut u32) -> bool {
     // Abort if the user stopped the game during a scan.
-    if (world.exit_game)() {
+    if crate::openttd::exit_game() {
         return false;
     }
 
@@ -1566,8 +1561,6 @@ struct GRFFileScanner<'a> {
     services: &'a crate::newgrf_loading::Services,
     /// The number of GRFs we have scanned.
     num_scanned: u32,
-    /// The table of `_exit_game`, which is read for each file.
-    world: &'a crate::genworld::WorldServices,
 }
 
 impl FileScanner for GRFFileScanner<'_> {
@@ -1582,7 +1575,6 @@ impl FileScanner for GRFFileScanner<'_> {
             self.services,
             &filename[basepath_length..],
             &mut self.num_scanned,
-            self.world,
         ))
     }
 }
@@ -1591,10 +1583,7 @@ impl GRFFileScanner<'_> {
     /// `DoScan`: do the scan for GRFs. Returns the number added. An entry whose status cannot be
     /// read ends the program, as the original's exception does, which the game loop lets pass.
     #[expect(unsafe_code, reason = "the serialized skip flag")]
-    fn do_scan(
-        services: &crate::newgrf_loading::Services,
-        world: &crate::genworld::WorldServices,
-    ) -> u32 {
+    fn do_scan(services: &crate::newgrf_loading::Services) -> u32 {
         let skip = SKIP_ALL_NEWGRF_SCANNING.get();
         // SAFETY: The module's contract; one load and one store.
         unsafe {
@@ -1609,7 +1598,6 @@ impl GRFFileScanner<'_> {
         let mut fs = GRFFileScanner {
             services,
             num_scanned: 0,
-            world,
         };
         let mut scan = Scan {
             scanner: &mut fs,
@@ -1640,15 +1628,12 @@ fn grf_sorter(c1: *const GRFConfig, c2: *const GRFConfig) -> bool {
 /// the callback, which there may be none of, after the scanning is complete: it returns false
 /// where the callback raised an exception, and then so does this function, without the steps
 /// that follow the call.
-pub(crate) fn scan_newgrf_files(
-    world: &crate::genworld::WorldServices,
-    on_scanned: Option<impl FnOnce() -> bool>,
-) -> bool {
+pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bool {
     let grf = crate::gfxinit::grf_services();
 
     // First set the modal progress. This ensures that it will eventually let go of the paint
     // mutex.
-    (world.set_modal)(true);
+    crate::progress::set_modal_progress(true);
     // Only then can we really start, especially by marking the whole screen dirty. Get those
     // other windows hidden!.
     mark_whole_screen_dirty();
@@ -1657,7 +1642,7 @@ pub(crate) fn scan_newgrf_files(
     tar_scanner_do_scan(TarScannerModes::from_element(TarScannerMode::NewGRF));
 
     debug!(grf, 1, "Scanning for NewGRFs");
-    let num = GRFFileScanner::do_scan(grf, world);
+    let num = GRFFileScanner::do_scan(grf);
 
     debug!(grf, 1, "Scan complete, found {num} files");
     // The comparison reads the names alone, and no list.
@@ -1674,7 +1659,7 @@ pub(crate) fn scan_newgrf_files(
         i32::from(GameOptionsInvalidationData::GOID_NEWGRF_RESCANNED.to_underlying()),
         true,
     );
-    if !(world.exit_game)()
+    if !crate::openttd::exit_game()
         && let Some(on_scanned) = on_scanned
         && !on_scanned()
     {
@@ -1682,7 +1667,7 @@ pub(crate) fn scan_newgrf_files(
     }
 
     crate::window_func::close_window_by_class(WindowClass::WC_MODAL_PROGRESS, 0);
-    (world.set_modal)(false);
+    crate::progress::set_modal_progress(false);
     mark_whole_screen_dirty();
     true
 }

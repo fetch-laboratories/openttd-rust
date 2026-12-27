@@ -42,7 +42,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         ROOT / "tools/simulation/objects-console.cpp",
         "objects",
         wraps=(
-            "_Z16SetModalProgressb",
             "_Z26SetGeneratingWorldProgress16GenWorldProgressj",
             "_Z31IncreaseGeneratingWorldProgress16GenWorldProgress",
             "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",

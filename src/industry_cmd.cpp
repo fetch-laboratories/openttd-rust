@@ -369,24 +369,6 @@ void GenerateIndustries()
  */
 
 
-/**
- * Every economy day handler for the industry changes
- * Taking the original map size of 256*256, the number of random changes was always of just one unit.
- * But it cannot be the same on smaller or bigger maps. That number has to be scaled up or down.
- * For small maps, it implies that less than one change per month is required, while on bigger maps,
- * it would be way more. The daily loop handles those changes.
- */
-static const OpenTTDClockIndustry clock_industry{&GetIndustryRustServices()};
-static const IntervalTimer<TimerGameEconomy> _economy_industries_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::INDUSTRY}, RustClockCallback{openttd_rust_clock_industry_daily, &clock_industry});
-
-
-static const IntervalTimer<TimerGameEconomy> _economy_industries_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::INDUSTRY}, RustClockCallback{openttd_rust_clock_industry_monthly, &clock_industry});
-
-
-void InitializeIndustries()
-{
-	openttd_rust_industry_initialize();
-}
 
 /**
  * Is an industry with the spec a raw industry?

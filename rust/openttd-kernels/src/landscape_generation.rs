@@ -2040,11 +2040,10 @@ impl SeaSet {
 /// `InitializeLandscape`.
 /// # Safety
 /// The module's entry contract.
-#[allow(unsafe_code, reason = "export attribute; the module's entry contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_initialize_landscape(a: *const GenerationServices) {
+#[expect(unsafe_code, reason = "the module's entry contract")]
+pub(crate) unsafe fn initialize_landscape(a: &GenerationServices) {
     // SAFETY: The module's entry contract.
-    unsafe { World::new(&*a) }.initialize_landscape();
+    unsafe { World::new(a) }.initialize_landscape();
 }
 /// `RunTileLoop`, over native tables built in storage on this call's stack.
 #[allow(

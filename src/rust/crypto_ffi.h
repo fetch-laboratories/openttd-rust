@@ -13,12 +13,10 @@
 #include <stdint.h>
 
 /* Serialized synchronous calls. Read and wipe byte spans are initialized (null
- * only if empty); fixed inputs are 32-byte keys/random bytes. Fixed outputs
- * (32-byte public keys, 16-byte UID digests) are writable (potentially
- * uninitialized) storage disjoint from inputs. */
+ * only if empty); fixed inputs are 32-byte keys. Fixed outputs (32-byte public
+ * keys) are writable (potentially uninitialized) storage disjoint from inputs. */
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_crypto_public_key(uint8_t *, const uint8_t *);
 void OPENTTD_RUST_CALL openttd_rust_crypto_wipe(uint8_t *, size_t);
-void OPENTTD_RUST_CALL openttd_rust_crypto_hash_uid(uint8_t *, const uint8_t *, const uint8_t *, size_t);
 }
 #endif /* OPENTTD_RUST_CRYPTO_FFI_H */

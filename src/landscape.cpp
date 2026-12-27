@@ -526,11 +526,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	return services;
 }
 
-void InitializeLandscape()
-{
-	openttd_rust_initialize_landscape(&GetRustLandscapeGenerationServices());
-}
-
 static_assert(GWP_LANDSCAPE == 1 && GWP_RIVER == 2 && GWM_HEIGHTMAP == 3 && LG_ORIGINAL == 0 && LG_TERRAGENESIS == 1 && MAX_TILE_HEIGHT == 255);
 static_assert(SPR_MAPGEN_BEGIN == 4845);
 

@@ -13,7 +13,6 @@ void OPENTTD_RUST_CALL openttd_rust_gamelog_info(uint32_t *last_ottd_rev, uint8_
 void OPENTTD_RUST_CALL openttd_rust_gamelog_reset();
 void OPENTTD_RUST_CALL openttd_rust_gamelog_setting(OpenTTDByteSpan name, int32_t oldval, int32_t newval);
 void OPENTTD_RUST_CALL openttd_rust_gamelog_start_action(GamelogActionType at);
-void OPENTTD_RUST_CALL openttd_rust_gamelog_start_new_game(const OpenTTDSharedServices *services);
 void OPENTTD_RUST_CALL openttd_rust_gamelog_stop_action();
 void OPENTTD_RUST_CALL openttd_rust_gamelog_stop_any_action();
 }

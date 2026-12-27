@@ -2282,11 +2282,6 @@ pub(crate) fn initialize_industries() {
     unsafe { (*build_fields()).sound_tile = 0 };
     industry_build_data_reset();
 }
-/// `InitializeIndustries`, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_industry_initialize() {
-    initialize_industries();
-}
 /// `Industry::GetIndustryTypeCount`, for C++, whose caller holds the assertion.
 #[expect(
     clippy::cast_possible_truncation,

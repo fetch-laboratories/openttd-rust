@@ -84,8 +84,6 @@ uint8_t _network_reconnect;             ///< Reconnect timeout
 /** The amount of clients connected */
 uint8_t _network_clients_connected = 0;
 
-extern std::string GenerateUid(std::string_view subject);
-
 /**
  * Basically a client is leaving us right now.
  */

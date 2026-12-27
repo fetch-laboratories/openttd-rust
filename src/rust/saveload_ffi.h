@@ -74,7 +74,6 @@ void openttd_rust_script_instance_save_empty(const OpenTTDSaveLoadServices *serv
 void openttd_rust_script_instance_save_integer(const OpenTTDSaveLoadServices *services, int64_t value);
 void openttd_rust_script_instance_save_string(const OpenTTDSaveLoadServices *services, const uint8_t *data, size_t length);
 
-void openttd_rust_old_names_initialize(void);
 
 #ifdef __cplusplus
 }

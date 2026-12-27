@@ -8,7 +8,7 @@
 //! stay behind the table's leaves and frame services; every frame service that can throw
 //! catches into the frame and returns false. `GenWorldInfo` and `_generating_world` are
 //! process-wide cells: each access is one load or store and ends before a progress call or
-//! callback, and C++ reaches `_generating_world` through its address.
+//! callback.
 use crate::backup_type::CompanyBackup;
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, ClearTile};
@@ -179,42 +179,27 @@ impl GenWorldInfo {
     }
 }
 
-/// Whether we are generating the map or not.
-static GENERATING_WORLD: GameState<Cell<bool>> = GameState::new(Cell::new(false));
-/// `_generating_world`'s cell, which C++ also reaches through its address.
-#[allow(
-    unsafe_code,
-    reason = "the module's contract: serialized access to a static cell C++ aliases"
-)]
-fn generating_world() -> &'static Cell<bool> {
-    // SAFETY: The module's contract: the game-state mutex serializes every access, Rust's
-    // and C++'s, and the cell is read or written by value.
-    unsafe { &*GENERATING_WORLD.get() }
-}
+/// `_generating_world`: whether we are generating the map or not.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_generating_world")]
+static GENERATING_WORLD: GameState<bool> = GameState::new(false);
 /// `_generating_world`.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn generating() -> bool {
-    generating_world().get()
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { GENERATING_WORLD.get().read() }
 }
 /// `_generating_world = value`.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_generating(value: bool) {
-    generating_world().set(value);
-}
-/// `&_generating_world`, for the native `extern bool &`.
-#[allow(unsafe_code, reason = "a C ABI export the native alias binds")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_generating_world() -> *mut bool {
-    generating_world().as_ptr()
+    // SAFETY: As for the load.
+    unsafe { GENERATING_WORLD.get().write(value) }
 }
 
 /// The native frame of one `_GenerateWorld`: its `Backup<CompanyID>`, its exception and the
 /// native storage of each phase.
 #[repr(C)]
 pub struct Frame {
-    _private: [u8; 0],
-}
-/// The native frame of `GenerateWorld`'s setup, which holds its exception.
-#[repr(C)]
-pub struct SetupFrame {
     _private: [u8; 0],
 }
 
@@ -255,15 +240,8 @@ pub struct WorldServices {
 
     /// `_network_dedicated`.
     pub dedicated: extern "C" fn() -> bool,
-    /// `_exit_game`.
-    pub exit_game: extern "C" fn() -> bool,
-    /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
-    /// `_exit_game = true`.
-    pub set_exit: extern "C" fn(),
-    /// `SetModalProgress(modal)`.
-    pub set_modal: extern "C" fn(bool),
     /// `SetupColoursAndInitialWindow`.
     pub setup_windows: extern "C" fn(),
     /// `ShowNewGRFError`.
@@ -284,8 +262,6 @@ pub struct WorldServices {
         extern "C" fn(*mut Frame) -> *mut crate::industry::OpenTTDIndustryGenerationContext,
     /// Release the industry generation context, moving its exception to the frame.
     pub industry_end: extern "C" fn(*mut Frame),
-    /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.
-    pub initialize: extern "C" fn(*mut SetupFrame, u32, u32, bool) -> bool,
     /// Build `GenerateLandscape`'s native storage in the frame.
     pub landscape_begin:
         extern "C" fn(*mut Frame) -> *mut landscape_generation::OpenTTDGenerationFrame,
@@ -388,11 +364,11 @@ fn place_cursor() {
 }
 
 /// Generation is done; show windows again and delete the progress window.
-fn cleanup_generation(s: &WorldServices) {
+fn cleanup_generation() {
     set_generating(false);
 
     set_mouse_cursor_busy(false);
-    (s.set_modal)(false);
+    crate::progress::set_modal_progress(false);
     let info = GenWorldInfo::get();
     info.proc.set(None);
     info.abortp.set(None);
@@ -631,7 +607,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         }
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_START)?;
 
-        cleanup_generation(s);
+        cleanup_generation();
 
         (s.show_grf_error)();
 
@@ -654,7 +630,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         Ok(()) => 0,
         Err(Failure::Native) if (s.exception_kind)(frame) != 1 => 2,
         Err(_) => 'catch: {
-            cleanup_generation(s);
+            cleanup_generation();
 
             crate::newgrf_storage::switch_mode(
                 crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
@@ -667,7 +643,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             if (s.dedicated)() {
                 /* Exit the game to prevent a return to main menu.  */
                 debug!(net, 0, "Generating map failed; closing server");
-                (s.set_exit)();
+                crate::openttd::set_exit_game(true);
             } else {
                 let call = (s.session_frame)(frame);
                 let _ = crate::session::Session::new(parent, call)
@@ -712,14 +688,14 @@ pub extern "C" fn openttd_rust_world_request_abort() {
 }
 
 /// Is the generation being aborted? Returns the 'aborted' status.
-pub(crate) fn is_generating_world_aborted(s: &WorldServices) -> bool {
-    GenWorldInfo::get().abort.get() || (s.exit_game)()
+pub(crate) fn is_generating_world_aborted() -> bool {
+    GenWorldInfo::get().abort.get() || crate::openttd::exit_game()
 }
 /// `IsGeneratingWorldAborted`.
 #[allow(unsafe_code, reason = "a C ABI export for the native callers")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_world_aborted_abi(s: &WorldServices) -> u8 {
-    u8::from(is_generating_world_aborted(s))
+pub extern "C" fn openttd_rust_world_aborted_abi() -> u8 {
+    u8::from(is_generating_world_aborted())
 }
 
 /// Really handle the abortion, i.e. clean up some of the mess. Returns what the original
@@ -812,67 +788,64 @@ pub(crate) fn generate_world(
     let parent = session.services();
     let s = session.world();
     let info = GenWorldInfo::get();
-    let setup = (parent.world_setup_begin)(session.frame());
-    let ready = 'setup: {
-        if crate::progress::has_modal_progress() {
-            break 'setup false;
-        }
-        info.mode.set(mode);
-        info.size_x.set(size_x);
-        info.size_y.set(size_y);
-        (s.set_modal)(true);
-        info.abort.set(false);
-        info.abortp.set(None);
-        info.lc
-            .set(CompanyID::from_base((parent.shared().local_company)()));
-
-        /* This disables some commands and stuff */
-        crate::company::set_local_company(parent.company(), CompanyID::COMPANY_SPECTATOR);
-
-        if !(s.initialize)(setup, info.size_x.get(), info.size_y.get(), reset_settings) {
-            break 'setup false;
-        }
-        (s.prepare_progress)();
-
-        store_automatic_settings(session);
-
-        /* Load the right landscape stuff, and the NewGRFs! */
-        crate::gfxinit::gfx_load_sprites();
-        crate::type_registry::set_current_rail_type_label_list();
-        crate::type_registry::set_current_road_type_label_list();
-        // SAFETY: The module's contract; the counts are the process-wide ones.
-        unsafe {
-            crate::town::resolver::initialize_building_counts(
-                std::ptr::null_mut(),
-                crate::house::house_specs().len(),
-            );
-        }
-        load_string_width_table(FontSizes::REQUIRED);
-
-        /* Re-init the windowing system */
-        reset_window_system();
-
-        /* Create toolbars */
-        (s.setup_windows)();
-        place_cursor();
-
-        (openers().unshow_critical_error)();
-        close_all_non_vital_windows();
-        crate::window_func::hide_vital_windows();
-
-        (s.show_progress)();
-
-        /* Centre the view on the map */
-        let view = crate::map_func::World::new(parent.shared());
-        let map = view.dimensions;
-        scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
-        true
-    };
-    crate::session::complete((parent.world_setup_end)(session.frame()))?;
-    if ready {
-        _generate_world(session)?;
+    if crate::progress::has_modal_progress() {
+        return Ok(());
     }
-    Ok(())
+    info.mode.set(mode);
+    info.size_x.set(size_x);
+    info.size_y.set(size_y);
+    crate::progress::set_modal_progress(true);
+    info.abort.set(false);
+    info.abortp.set(None);
+    info.lc
+        .set(CompanyID::from_base((parent.shared().local_company)()));
+
+    /* This disables some commands and stuff */
+    crate::company::set_local_company(parent.company(), CompanyID::COMPANY_SPECTATOR);
+
+    crate::misc::initialize_game(
+        session,
+        info.size_x.get(),
+        info.size_y.get(),
+        true,
+        reset_settings,
+    )?;
+    (s.prepare_progress)();
+
+    store_automatic_settings(session);
+
+    /* Load the right landscape stuff, and the NewGRFs! */
+    crate::gfxinit::gfx_load_sprites();
+    crate::type_registry::set_current_rail_type_label_list();
+    crate::type_registry::set_current_road_type_label_list();
+    // SAFETY: The module's contract; the counts are the process-wide ones.
+    unsafe {
+        crate::town::resolver::initialize_building_counts(
+            std::ptr::null_mut(),
+            crate::house::house_specs().len(),
+        );
+    }
+    load_string_width_table(FontSizes::REQUIRED);
+
+    /* Re-init the windowing system */
+    reset_window_system();
+
+    /* Create toolbars */
+    (s.setup_windows)();
+    place_cursor();
+
+    (openers().unshow_critical_error)();
+    close_all_non_vital_windows();
+    crate::window_func::hide_vital_windows();
+
+    (s.show_progress)();
+
+    /* Centre the view on the map */
+    let view = crate::map_func::World::new(parent.shared());
+    let map = view.dimensions;
+    scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
+
+    _generate_world(session)
 }
 
 /// `GenerateWorld(mode, size_x, size_y, reset_settings, callback)`: a non-null `callback`
@@ -1002,10 +975,7 @@ crate::abi::layouts! {
         town,
 
         dedicated,
-        exit_game,
         prepare_progress,
-        set_exit,
-        set_modal,
         setup_windows,
         show_grf_error,
         show_progress,
@@ -1016,7 +986,6 @@ crate::abi::layouts! {
         increase_progress,
         industry_begin,
         industry_end,
-        initialize,
         landscape_begin,
         landscape_end,
         object_begin,
@@ -1036,13 +1005,13 @@ crate::abi::layouts! {
 mod tests {
     use super::{
         Failure, Frame, GENERATE_NEW_SEED, GWAbortProc, GenWorld, GenWorldInfo, GenWorldMode,
-        SetupFrame, WorldServices, abort_generating_world, generate_world,
-        generate_world_set_abort_callback, handle_generating_world_abortion,
-        is_generating_world_aborted, store_automatic_settings,
+        WorldServices, abort_generating_world, generate_world, generate_world_set_abort_callback,
+        handle_generating_world_abortion, is_generating_world_aborted, store_automatic_settings,
     };
     use crate::company_func::set_current_company;
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
+    use crate::pool::PoolTypes;
     use crate::random_func::testing::INTERACTIVE;
     use crate::settings_type::settings_game;
     use std::cell::Cell;
@@ -1051,43 +1020,29 @@ mod tests {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
-    extern "C" fn no() -> bool {
-        false
-    }
-    extern "C" fn set_modal(_: bool) {}
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
     }
     extern "C" fn set_local_company_id(id: u8) {
         LOCAL.set(id);
     }
-    /// `InitializeGame`: records the `GenWorldInfo` it observes, and ends the setup there.
-    extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
+    /// `PoolBase::Clean` in `InitializeGame`: records the `GenWorldInfo` it observes.
+    extern "C" fn clean_pools(_: PoolTypes) {
         let info = GenWorldInfo::get();
-        assert_eq!((size_x, size_y), (info.size_x.get(), info.size_y.get()));
-        INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
-        false
-    }
-    extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
-        std::ptr::null_mut()
-    }
-    extern "C" fn setup_end(_: *mut crate::session::Frame) -> bool {
-        true
-    }
-    const WORLD: WorldServices = WorldServices {
-        set_modal,
-        initialize,
-        ..crate::test_tables::WORLD
-    };
-    extern "C" fn world() -> *const WorldServices {
-        &WORLD
+        INITIALIZED.set(Some((
+            info.mode.get(),
+            info.size_x.get(),
+            info.size_y.get(),
+        )));
+        assert!(crate::progress::has_modal_progress());
     }
 
     /// `GenerateWorld`'s two setting stores, which no scenario reaches since each fixes the
     /// seed: with `map_height_limit` 0 the heightmap arm stores `max(30, min(255, estimate +
     /// 15))`, and `GENERATE_NEW_SEED` takes one `InteractiveRandom` draw. `GenWorldInfo`'s mode
     /// and sizes are written before `InitializeGame` runs, and `_local_company` becomes the
-    /// spectator after `GenWorldInfo::lc` keeps it.
+    /// spectator after `GenWorldInfo::lc` keeps it. A script that raises in `InitializeGame` ends
+    /// the call there.
     #[test]
     fn generate_world_stores_the_height_limit_and_a_new_seed() {
         crate::window_func::testing::take();
@@ -1123,20 +1078,18 @@ mod tests {
             }));
             let session = crate::session::Services {
                 company,
-                shared,
-                world,
-                world_setup_begin: setup_begin,
-                world_setup_end: setup_end,
-                ..crate::test_tables::SESSION
+                ..crate::misc::testing::a_script_raises(shared, clean_pools)
             };
 
             let session = crate::session::Session::new(&session, std::ptr::null_mut());
-            let outcome = generate_world(&session, GenWorldMode::GWM_HEIGHTMAP, 64, 32, true);
+            let outcome = generate_world(&session, GenWorldMode::GWM_HEIGHTMAP, 64, 128, false);
 
             store_automatic_settings(&session);
 
-            assert_eq!(outcome, Ok(()));
-            assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
+            // The exception of the script stays in the frame, and nothing is generated.
+            assert_eq!(outcome, Err(()));
+            crate::progress::set_modal_progress(false);
+            assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 128)));
             assert_eq!(height_limit.get(), limit, "estimate {estimate}");
             assert_eq!(seed.get(), 0x8765_4321);
             assert_eq!(INTERACTIVE.taken(), 1);
@@ -1171,14 +1124,13 @@ mod tests {
         }
         const ABORTED: WorldServices = WorldServices {
             callback,
-            exit_game: no,
             ..crate::test_tables::WORLD
         };
-        assert!(!is_generating_world_aborted(&ABORTED));
+        assert!(!is_generating_world_aborted());
         std::thread::spawn(abort_generating_world).join().unwrap();
-        assert!(is_generating_world_aborted(&ABORTED));
+        assert!(is_generating_world_aborted());
         assert!(
-            std::thread::spawn(|| is_generating_world_aborted(&ABORTED))
+            std::thread::spawn(is_generating_world_aborted)
                 .join()
                 .unwrap()
         );

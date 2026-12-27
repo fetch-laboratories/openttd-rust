@@ -10,7 +10,6 @@
 #include "clock_ffi.h"
 struct OpenTTDWorldFrame;
 struct ScriptUnwind;
-struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionFrame;
 struct OpenTTDWorldTown { OpenTTDTownFoundingFrame *frame; const OpenTTDRoadCommandContext *road; };
@@ -29,10 +28,7 @@ struct OpenTTDWorldServices {
 
 	/* Leaves: one call to a native body or one member operation on a C++ global. */
 	bool (*dedicated)() noexcept OPENTTD_SERVICE_DEFAULT(dedicated);
-	bool (*exit_game)() noexcept OPENTTD_SERVICE_DEFAULT(exit_game);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
-	void (*set_exit)() noexcept OPENTTD_SERVICE_DEFAULT(set_exit);
-	void (*set_modal)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_modal);
 	void (*setup_windows)() noexcept OPENTTD_SERVICE_DEFAULT(setup_windows);
 	void (*show_grf_error)() noexcept OPENTTD_SERVICE_DEFAULT(show_grf_error);
 	void (*show_progress)() noexcept OPENTTD_SERVICE_DEFAULT(show_progress);
@@ -44,7 +40,6 @@ struct OpenTTDWorldServices {
 	bool (*increase_progress)(OpenTTDWorldFrame *, GenWorldProgress) noexcept OPENTTD_SERVICE_DEFAULT(increase_progress);
 	OpenTTDIndustryGenerationContext * (*industry_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_begin);
 	void (*industry_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(industry_end);
-	bool (*initialize)(OpenTTDWorldSetupFrame *, uint32_t, uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(initialize);
 	OpenTTDGenerationFrame *(*landscape_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_begin);
 	bool (*landscape_end)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(landscape_end);
 	OpenTTDWorldObject (*object_begin)(OpenTTDWorldFrame *) noexcept OPENTTD_SERVICE_DEFAULT(object_begin);
@@ -61,8 +56,8 @@ struct OpenTTDWorldServices {
 const OpenTTDWorldServices &GetRustWorldServices() noexcept;
 extern "C" {
 void openttd_rust_world_request_abort();
-uint8_t openttd_rust_world_aborted_abi(const OpenTTDWorldServices *);
-extern "C++" inline bool openttd_rust_world_aborted(const OpenTTDWorldServices *a0) { return openttd_rust_world_aborted_abi(a0) != 0; }
+uint8_t openttd_rust_world_aborted_abi();
+extern "C++" inline bool openttd_rust_world_aborted() { return openttd_rust_world_aborted_abi() != 0; }
 uint8_t openttd_rust_world_handle_abort_abi(const OpenTTDWorldServices *, OpenTTDWorldFrame *);
 extern "C++" inline bool openttd_rust_world_handle_abort(const OpenTTDWorldServices *a0, OpenTTDWorldFrame *a1) { return openttd_rust_world_handle_abort_abi(a0, a1) != 0; }
 uint8_t openttd_rust_generate_world_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, GenWorldMode, uint32_t, uint32_t, bool, GWDoneProc *const *);

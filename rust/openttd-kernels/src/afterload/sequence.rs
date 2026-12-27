@@ -113,8 +113,6 @@ crate::abi::service_table! {
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
-        pub reset_vehicle_viewport_hash: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
         /// `&_savegame_type`.
@@ -165,7 +163,7 @@ impl Services {
         unsafe {
             crate::vehicle::occupancy::reset_vehicle_tile_hash(&self.vehicles().scheduler().pool());
         }
-        (self.reset_vehicle_viewport_hash)();
+        (crate::openttd::startup_services().reset_vehicle_viewport_hash)();
     }
 }
 impl Services {
@@ -1887,7 +1885,7 @@ fn after_load_game(a: &Services, frame: &Frame<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_SAVEGAME_ID) {
-        (session.generate_id)();
+        crate::misc::generate_savegame_id();
     }
 
     if version_before(SaveLoadVersion::SLV_AI_START_DATE) {

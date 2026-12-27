@@ -136,7 +136,7 @@ fn set_bank_source(mc: &mut FreeChannel, sound: &mut SoundEntry, sound_id: Sound
 }
 
 /// `InitializeSound`.
-fn initialize_sound() {
+pub(crate) fn initialize_sound() {
     debug!(misc, 1, "Loading sound effects...");
     let used_set = SoundsSet::media().used_base_set();
     let used_set = used_set.expect("the game starts with a sound set");
@@ -361,21 +361,13 @@ pub(crate) fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, forc
     snd_play_vehicle_fx(sound(v.get_engine(vs)), v);
 }
 
-/* Exports for the C++ facades of sound_func.h, which retire with the windows (#1448), and
- * InitializeSound with InitializeGame (#1400). */
+/* Exports for the C++ facades of sound_func.h, which retire with the windows (#1448). */
 
 /// `ChangeSoundSet`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_change_sound_set(index: i32) {
     change_sound_set(index);
-}
-
-/// `InitializeSound`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_initialize_sound() {
-    initialize_sound();
 }
 
 /// `SndPlayFx`.

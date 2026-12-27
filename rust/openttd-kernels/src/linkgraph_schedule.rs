@@ -232,7 +232,7 @@ pub(crate) fn spawn_all(s: &Services) {
 }
 
 /// `LinkGraphSchedule::Clear`: clear all link graphs and jobs from the schedule.
-fn clear() {
+pub(crate) fn clear() {
     let mut i = 0;
     while let Some(job) = access(|q| q.running.get(i).copied()) {
         Job::abort_job(job);

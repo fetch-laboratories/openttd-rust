@@ -748,13 +748,6 @@ pub(crate) fn reset_persistent_new_grf_data() {
     }
 }
 
-/// [`reset_persistent_new_grf_data`] for C++'s `ResetPersistentNewGRFData` facade.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_reset_persistent() {
-    reset_persistent_new_grf_data();
-}
-
 /// [`reset_new_grf_data`] for C++'s `ResetNewGRFData` facade.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]

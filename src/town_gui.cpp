@@ -1352,11 +1352,6 @@ void ShowFoundTownWindow()
 	AllocateWindowDescFront<FoundTownWindow>(_found_town_desc, 0);
 }
 
-void InitializeTownGui()
-{
-	openttd_rust_town_hide_local_authorities();
-}
-
 /**
  * Draw a house that does not exist.
  * @param x Position x of image.

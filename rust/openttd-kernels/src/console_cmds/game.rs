@@ -11,7 +11,7 @@
 
 use super::{files, help};
 use crate::command::PostedCommand;
-use crate::command_post::{company, networking, shared, world};
+use crate::command_post::{company, networking, shared};
 use crate::company::{CompanyRef, calculate_company_value, num_vehicle};
 use crate::console::{Threw, services};
 use crate::console_func::iconsole_print;
@@ -589,7 +589,7 @@ pub(super) fn con_exit(argv: &[&[u8]]) -> bool {
         files::save_game_file(b"exit.sav", Subdirectory::AUTOSAVE_DIR);
     }
 
-    (world().set_exit)();
+    crate::openttd::set_exit_game(true);
     true
 }
 

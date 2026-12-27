@@ -53,8 +53,6 @@ static void Trees()
 	_settings_game.construction.map_height_limit = 15;
 
 	uint8_t *counter = openttd_rust_tree_counter();
-	openttd_rust_trees_initialize();
-	CHECK(*counter == 0);
 	*counter = 37; // Same boundary write made by DATE/TTD descriptors.
 	const auto Tick = [&](uint32_t size, uint8_t extra) {
 		SessionFixture fixture;
@@ -75,8 +73,6 @@ static void Trees()
 	Tick(4096 * 4096, 1);
 	CHECK(*counter == 36);
 
-	openttd_rust_trees_initialize();
-	CHECK(*counter == 0 && counter == openttd_rust_tree_counter());
 	tree_probe.abort = true;
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
 	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
