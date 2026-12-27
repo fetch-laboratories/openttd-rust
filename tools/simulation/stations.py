@@ -450,7 +450,7 @@ static void StationRoadEnter(RoadVehicle *v, TileIndex t, Direction dir, Trackdi
 	v->state = td; v->frame = 0;
 	auto state = [v] { return v->state; };
 #endif
-	v->UpdatePosition();
+	FIXTURE_UPDATE_POSITION(v);
 	auto entered = VehicleEnterTile(v, t, FIXTURE_FIELD(v, x_pos), FIXTURE_FIELD(v, y_pos));
 	fmt::print(stderr, "STCMD road-enter {} {} {} {}\n", v->index.base(), t.base(), entered.base(), state());
 }
@@ -667,9 +667,9 @@ static void StationWaypoints(TileIndex origin, Company *company, DoCommandFlags 
 		/* A real vehicle occupies the replacement tile. Restore its spatial hash before saving. */
 		RoadVehicle *v = nullptr; for (RoadVehicle *candidate : RoadVehicle::Iterate()) if (!FIXTURE_GET(candidate, VehStatus, vehstatus).Test(VehState::Hidden)) { v = candidate; break; }
 		StationNeed(v != nullptr, __LINE__); TileIndex old_tile = FIXTURE_GET(v, Tile, tile); int old_x = FIXTURE_FIELD(v, x_pos), old_y = FIXTURE_FIELD(v, y_pos), old_z = FIXTURE_FIELD(v, z_pos);
-		FIXTURE_SET(v, Tile, tile, road); FIXTURE_FIELD(v, x_pos) = TileX(road) * TILE_SIZE + 8; FIXTURE_FIELD(v, y_pos) = TileY(road) * TILE_SIZE + 8; FIXTURE_FIELD(v, z_pos) = GetTileZ(road); v->UpdatePosition();
+		FIXTURE_SET(v, Tile, tile, road); FIXTURE_FIELD(v, x_pos) = TileX(road) * TILE_SIZE + 8; FIXTURE_FIELD(v, y_pos) = TileY(road) * TILE_SIZE + 8; FIXTURE_FIELD(v, z_pos) = GetTileZ(road); FIXTURE_UPDATE_POSITION(v);
 		check("wp-occupied", build_road(test, road, width, height, rid, true), false);
-		FIXTURE_SET(v, Tile, tile, old_tile); FIXTURE_FIELD(v, x_pos) = old_x; FIXTURE_FIELD(v, y_pos) = old_y; FIXTURE_FIELD(v, z_pos) = old_z; v->UpdatePosition();
+		FIXTURE_SET(v, Tile, tile, old_tile); FIXTURE_FIELD(v, x_pos) = old_x; FIXTURE_FIELD(v, y_pos) = old_y; FIXTURE_FIELD(v, z_pos) = old_z; FIXTURE_UPDATE_POSITION(v);
 		check("wp-road-remove", Command<CMD_REMOVE_FROM_ROAD_WAYPOINT>::Do(exec, road, road + 2 * step));
 		check("wp-road-remove-distant", Command<CMD_REMOVE_FROM_ROAD_WAYPOINT>::Do(exec, road_distant, road_distant));
 		check("wp-road-reuse", build_road(exec, road, width, height, StationID::Invalid(), false));
