@@ -339,25 +339,19 @@ fn add_wire(wire_base: SpriteID, sss: &SortableSpriteStruct, ti: &TileInfo, z: i
     add_catenary_sprite(image, Coord3D { z, ..ti.position() }, &sss.bounds);
 }
 
-/// Add a pylon at the PPP `ppp_pos` of the PCP `pcp_pos` of a tile, at the height `z`.
-fn add_pylon(
-    pylon_base: SpriteID,
-    ti: &TileInfo,
-    pcp_pos: DiagDirection,
-    ppp_pos: Direction,
-    z: i32,
-) {
-    let (edge, side) = (index(pcp_pos), usize::from(ppp_pos.to_underlying()));
-    let place = |at: i32, pcp_offset: i8, ppp_offset: i8| {
+/// Add a pylon at the PPP `place` of the PCP `edge` of a tile, at the height `z`.
+fn add_pylon(pylon_base: SpriteID, ti: &TileInfo, edge: DiagDirection, place: Direction, z: i32) {
+    let (edge, place) = (index(edge), usize::from(place.to_underlying()));
+    let move_by = |at: i32, pcp_offset: i8, ppp_offset: i8| {
         at.wrapping_add(pcp_offset.into())
             .wrapping_add(ppp_offset.into())
     };
     let world = Coord3D {
-        x: place(ti.x, X_PCP_OFFSETS[edge], X_PPP_OFFSETS[side]),
-        y: place(ti.y, Y_PCP_OFFSETS[edge], Y_PPP_OFFSETS[side]),
+        x: move_by(ti.x, X_PCP_OFFSETS[edge], X_PPP_OFFSETS[place]),
+        y: move_by(ti.y, Y_PCP_OFFSETS[edge], Y_PPP_OFFSETS[place]),
         z,
     };
-    let image = pylon_base.wrapping_add(PYLON_SPRITES[side].to_underlying().into());
+    let image = pylon_base.wrapping_add(PYLON_SPRITES[place].to_underlying().into());
     add_catenary_sprite(image, world, &PYLON_BOUNDS);
 }
 
@@ -812,15 +806,15 @@ fn draw_rail_catenary_on_bridge(world: &World<'_>, ti: &TileInfo) {
     let pylon_base = get_pylon_base(world, end, TileContext::TCX_ON_BRIDGE);
 
     let draw_pylon = |edge_x: DiagDirection, edge_y: DiagDirection| {
-        let (pcp_pos, mut ppp_pos, tlg_bit) = if along_x {
+        let (edge, mut place, tlg_bit) = if along_x {
             (edge_x, Direction::DIR_NW, 0)
         } else {
             (edge_y, Direction::DIR_NE, 1)
         };
         if has_bit(tlg, tlg_bit) {
-            ppp_pos = reverse_dir(ppp_pos);
+            place = reverse_dir(place);
         }
-        add_pylon(pylon_base, ti, pcp_pos, ppp_pos, height);
+        add_pylon(pylon_base, ti, edge, place, height);
     };
 
     /* Finished with wires, draw pylons
