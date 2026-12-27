@@ -1712,14 +1712,12 @@ def with_waypoints(data: bytes, waypoints: Sequence[tuple[int, int, int]]) -> by
         )
         rails = struct.pack(">IBB", 0xFFFFFFFF, 0, 0)
         roads = struct.pack(">HIBB", WPF_ROAD, north, width, height)
-        # No station, one waypoint and its one base.
-        row = (
-            bytes((facilities, 0, 1, 1))
-            + base
-            + struct.pack(">H", number)
-            + rails
-            + roads
-        )
+        # No station, one waypoint and its one base, and no types or road stops.
+        start = bytes((facilities, 0, 1, 1))
+        row = start + base + struct.pack(">H", number) + rails + roads + bytes(3)
+        savegame.field_spans(
+            row, header
+        )  # Fails if the row does not have the save's fields.
         rows[FIRST_WAYPOINT + number] = row
     return savegame.set_elements(data, "STNN", header, rows)
 
