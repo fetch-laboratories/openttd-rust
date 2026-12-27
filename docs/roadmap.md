@@ -131,7 +131,7 @@ Every PR opened before #1584 merges the base once before its `native`: the new W
 | #1570, #1507 PR 4b (mouse, wheel, input loop) | Findings, then one base update after #1567 and #1563 have queued, then the re-check |
 | #1571, #1507 PR 5b (lists, edit boxes, sign windows) | The port; one base update after #1567 and #1570 |
 | #1537, #1507 PR 1a (`widget-layout`) | After #1567: update the base with `e74ad38515` (local branch `t3/widget-layout-adapter-for-rust-windows`) and queue |
-| #1576; #1400 PR 2a | Dispatched |
+| #1576; #1400 PR 2a (closes #1487) | Dispatched |
 | Cadences | Platform passed at merge 407 ([52038058161](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52038058161)); next at 415. Stocktake taken at merge 407 (no game code since 401, so its counts and speed records stand); next at 418 |
 | Tools batch | [#1568](https://github.com/fetch-laboratories/openttd-rust/issues/1568) with #1586; dispatch when an implementer place is free |
 
