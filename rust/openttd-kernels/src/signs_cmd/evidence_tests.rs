@@ -109,6 +109,7 @@ fn delete_rename_sign_window(index: SignID) {
 }
 static WINDOWS: RustWindows = RustWindows {
     delete_rename_sign_window,
+    iconsole_gui_print: crate::news_func::testing::iconsole_gui_print,
     ..NO_WINDOWS
 };
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {

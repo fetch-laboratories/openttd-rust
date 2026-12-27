@@ -25,7 +25,6 @@ use crate::widget::leaf_dimensions;
 use crate::widget_type::{SizingType, WidgetType};
 use crate::window_func::{close_by_class, find_window_by_class, find_window_by_id};
 use crate::window_gui::{WindowFlag, WindowRef, widget_dimensions};
-use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use openttd_core::strings_type::TextDirection;
 
@@ -539,7 +538,7 @@ fn new_increment(current: u32, smallest: u32, step: u32, delta: i32) -> u32 {
 /// window and the new sized window are set dirty ensuring proper redrawing. `delta_x` and `delta_y`
 /// are the changes of the size (positive if larger, etc.), and `clamp_to_screen` is whether to make
 /// sure the whole window stays visible.
-pub(crate) fn resize_window(
+pub fn resize_window(
     w: WindowRef,
     mut delta_x: i32,
     mut delta_y: i32,
@@ -697,7 +696,7 @@ pub(super) fn relocate_all_windows(new_width: i32, new_height: i32) {
                 (position_network_chat_window(Some(w)), top)
             }
             WindowClass::WC_CONSOLE => {
-                (openers().iconsole_resize)(w.as_ptr());
+                super::installed::iconsole_resize(w);
                 continue;
             }
             _ if w.flags().test(WindowFlag::Centred) => {

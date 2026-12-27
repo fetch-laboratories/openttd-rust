@@ -355,31 +355,15 @@ public:
 	inline Scrollbar *GetScrollbar(WidgetID widnum);
 
 	/**
-	 * Return the querystring associated to a editbox.
-	 * @param widnum Editbox widget index
-	 * @return QueryString or nullptr.
+	 * Get the current caret position if an edit box has the focus.
+	 * @return Top-left location of the caret, relative to the window.
 	 */
-	const QueryString *GetQueryString(WidgetID widnum) const
+	Point GetCaretPosition() const
 	{
-		auto query = this->querystrings.find(widnum);
-		return query != this->querystrings.end() ? query->second : nullptr;
+		Point pt;
+		openttd_rust_window_get_caret_position(this, &pt);
+		return pt;
 	}
-
-	/**
-	 * Return the querystring associated to a editbox.
-	 * @param widnum Editbox widget index
-	 * @return QueryString or nullptr.
-	 */
-	QueryString *GetQueryString(WidgetID widnum)
-	{
-		auto query = this->querystrings.find(widnum);
-		return query != this->querystrings.end() ? query->second : nullptr;
-	}
-
-	virtual const struct Textbuf *GetFocusedTextbuf() const;
-	virtual Point GetCaretPosition() const;
-	virtual Rect GetTextBoundingRect(size_t from, size_t to) const;
-	virtual ptrdiff_t GetTextCharacterAtPosition(const Point &pt) const;
 
 	/**
 	 * Perform complete initialization of the #Window with nested widgets, to allow use.
@@ -469,17 +453,6 @@ public:
 	}
 
 	/**
-	 * Check if given widget has user input focus. This means that both the window
-	 * has focus and that the given widget has focus within the window.
-	 * @param widget_index : index of the widget in the window to check
-	 * @return true if given widget is the focused window in this window and this window has focus
-	 */
-	inline bool IsWidgetGloballyFocused(WidgetID widget_index) const
-	{
-		return _focused_window == this && IsWidgetFocused(widget_index);
-	}
-
-	/**
 	 * Sets the lowered/raised status of a widget.
 	 * @param widget_index index of this widget in the window
 	 * @param lowered_stat status to use ie: lowered = true, raised = false
@@ -539,18 +512,12 @@ public:
 		return this->GetWidget<NWidgetCore>(widget_index)->IsLowered();
 	}
 
-	/** Makes no widget on this window have focus. The function however doesn't change which window has focus. */
-	void UnfocusFocusedWidget() { openttd_rust_window_unfocus_focused_widget(this); }
-
 	/**
 	 * Set focus within this window to the given widget. The function however doesn't change which window has focus.
 	 * @param widget_index Index of the widget in the window to set the focus to.
 	 * @return Focus has changed.
 	 */
 	bool SetFocusedWidget(WidgetID widget_index) { return openttd_rust_window_set_focused_widget(this, widget_index) != 0; }
-
-	EventState HandleEditBoxKey(WidgetID wid, char32_t key, uint16_t keycode);
-	virtual void InsertTextString(WidgetID wid, std::string_view str, bool marked, std::optional<size_t> caret, std::optional<size_t> insert_location, std::optional<size_t> replacement_end);
 
 	/** Do all things to make a button look clicked and mark it to be unclicked in a few ticks. */
 	void HandleButtonClick(WidgetID widget) { openttd_rust_window_handle_button_click(this, widget); }

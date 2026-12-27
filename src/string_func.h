@@ -92,18 +92,6 @@ inline bool IsPrintable(char32_t c)
 	return true;
 }
 
-/**
- * Check whether UNICODE character is whitespace or not, i.e. whether
- * this is a potential line-break character.
- * @param c UNICODE character to check
- * @return a boolean value whether 'c' is a whitespace character or not
- * @see http://www.fileformat.info/info/unicode/category/Zs/list.htm
- */
-inline bool IsWhitespace(char32_t c)
-{
-	return c == 0x0020 /* SPACE */ || c == 0x3000; /* IDEOGRAPHIC SPACE */
-}
-
 /* Needed for NetBSD version (so feature) testing */
 #if defined(__NetBSD__) || defined(__FreeBSD__)
 #include <sys/param.h>

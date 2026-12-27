@@ -37,6 +37,12 @@ pub(crate) fn revision(s: &Services) -> &'static RevisionVariables {
     unsafe { &*(s.revision)() }
 }
 
+/// `_openttd_revision`: the text version of `OpenTTD`'s revision.
+#[must_use]
+pub fn openttd_revision() -> &'static [u8] {
+    revision(crate::services_assert::shared()).revision()
+}
+
 impl RevisionVariables {
     /// `_openttd_revision`.
     #[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]

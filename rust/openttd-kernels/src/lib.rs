@@ -28,6 +28,7 @@ mod alternating;
 mod animated_tile;
 mod animated_tile_map;
 mod auth;
+mod autocompletion;
 mod autoreplace_base;
 mod autoreplace_func;
 mod autoslope;
@@ -500,6 +501,7 @@ mod test_kit;
 #[cfg(any(test, feature = "test-kit"))]
 mod test_tables;
 mod textbuf_gui;
+mod textbuf_type;
 mod texteff;
 mod textfile_type;
 mod tgp;

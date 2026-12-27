@@ -156,6 +156,8 @@ impl TextColour {
     pub const TC_BLUE: Self = Self(0x00);
     /// `TC_SILVER`.
     pub const TC_SILVER: Self = Self(0x01);
+    /// `TC_GOLD`.
+    pub const TC_GOLD: Self = Self(0x02);
     /// `TC_RED`.
     pub const TC_RED: Self = Self(0x03);
     /// `TC_LIGHT_BROWN`.
@@ -318,8 +320,26 @@ pub struct CursorSprite {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowKeyCodes(u16);
-crate::enum_type::impl_underlying!(WindowKeyCodes, u16; to_underlying);
+crate::enum_type::impl_underlying!(WindowKeyCodes, u16; to_underlying, from_underlying);
 impl WindowKeyCodes {
+    /// `self | key`: the key with this modifier held.
+    #[must_use]
+    pub const fn with(self, key: Self) -> Self {
+        Self(self.0 | key.0)
+    }
+    /// `self | 'C'`: the key of a character with this modifier held.
+    #[must_use]
+    pub const fn with_character(self, character: u8) -> Self {
+        Self(self.0 | character as u16)
+    }
+    /// `(self & bits) != 0`.
+    pub(crate) const fn contains(self, bits: Self) -> bool {
+        self.0 & bits.0 != 0
+    }
+    /// `self & ~bits`.
+    pub(crate) const fn without(self, bits: Self) -> Self {
+        Self(self.0 & !bits.0)
+    }
     /// Shift is held.
     pub const WKC_SHIFT: Self = Self(0x8000);
     /// Ctrl is held.
@@ -355,15 +375,18 @@ impl WindowKeyCodes {
     /// Home.
     pub const WKC_HOME: Self = Self(8);
     /// Arrow to the left.
-    #[cfg(test)]
     pub const WKC_LEFT: Self = Self(9);
     /// Arrow up.
     pub const WKC_UP: Self = Self(10);
+    /// The right arrow key.
+    pub const WKC_RIGHT: Self = Self(11);
     /// Arrow down.
     pub const WKC_DOWN: Self = Self(12);
     /// Return.
     pub const WKC_RETURN: Self = Self(13);
     /// Space.
+    pub const WKC_TAB: Self = Self(14);
+    /// The space bar.
     pub const WKC_SPACE: Self = Self(32);
     /// Function key 1.
     pub const WKC_F1: Self = Self(33);
@@ -479,7 +502,8 @@ impl StringAlignment {
     }
 
     /// `self | flag`.
-    pub(crate) const fn with(self, flag: Self) -> Self {
+    #[must_use]
+    pub const fn with(self, flag: Self) -> Self {
         Self(self.0 | flag.0)
     }
 }

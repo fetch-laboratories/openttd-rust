@@ -15,13 +15,17 @@
 use crate::console::{self, ConsoleHookResult, IConsoleAlias, Threw};
 use crate::console_type::{CC_ERROR, CC_HELP};
 use crate::debug::{Bytes, debug, get_log_prefix};
-use crate::gfx_type::TextColour;
+use crate::gfx_type::{Colours, TextColour};
 use crate::network_type::{AdminID, ClientID};
+use crate::palette::get_colour_gradient;
+use crate::palette_func::ColourShade;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::stdio;
 use crate::string_type::StringValidationSettings;
 use crate::timer_game_common::ConsoleException;
+use crate::window::installed::{iconsole_gui_free, iconsole_gui_init, iconsole_gui_print};
+use crate::window::rust_window::assert_none_borrowed;
 use openttd_core::string_builder::put_utf8;
 use openttd_core::string_consumer::StringConsumer;
 
@@ -33,17 +37,39 @@ fn iconsole_init() {
     console::set_iconsole_output_file(None);
     console::reset_redirects();
 
-    let services = console::services();
-    (services.gui_init)();
+    iconsole_gui_init();
 
     crate::console_cmds::iconsole_std_lib_register();
-    (services.std_lib_register)();
+    (console::services().std_lib_register)();
 }
 
 /// `IConsoleFree`.
 fn iconsole_free() {
-    (console::services().gui_free)();
+    iconsole_gui_free();
     console::close_console_log_if_active();
+}
+
+/// `IsValidConsoleColour`: check whether the given [`TextColour`] is valid for console usage.
+pub(crate) fn is_valid_console_colour(c: TextColour) -> bool {
+    /* A normal text colour is used. */
+    let c = c.to_underlying();
+    if c & TextColour::TC_IS_PALETTE_COLOUR.to_underlying() == 0 {
+        return c < TextColour::TC_END.to_underlying();
+    }
+
+    /* A text colour from the palette is used; must be the company
+     * colour gradient, so it must be one of those. */
+    let c = c & !TextColour::TC_IS_PALETTE_COLOUR.to_underlying();
+    (Colours::COLOUR_BEGIN.to_underlying()..Colours::COLOUR_END.to_underlying())
+        .map(Colours::from_underlying)
+        .any(|i| u16::from(get_colour_gradient(i, ColourShade::SHADE_NORMAL).p) == c)
+}
+
+/// `IConsoleCmdExec(command_string)` of a command that a player typed. What it throws ends the
+/// game. The command may enter windows, close the console and load a game.
+pub fn iconsole_exec_typed(command_string: &[u8]) {
+    assert_none_borrowed();
+    (console::services().cmd_exec)(ByteSpan::of(command_string));
 }
 
 /// `IConsolePrint(colour_code, string)`: handle the printing of text entered into the console
@@ -51,11 +77,9 @@ fn iconsole_free() {
 /// network game as well as to a logfile. If the network server is a dedicated server, all
 /// activities are also logged. All lines to print are added to a temporary buffer which can be
 /// used as a history to print them onscreen.
-pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
+pub fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     let services = console::services();
-    native_assert!((services.is_valid_console_colour)(
-        colour_code.to_underlying()
-    ));
+    native_assert!(is_valid_console_colour(colour_code));
 
     let client = console::redirect_console_to_client();
     if client != ClientID::INVALID_CLIENT_ID {
@@ -90,7 +114,7 @@ pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     }
 
     console::iconsole_write_to_log_file(&str);
-    (services.gui_print)(colour_code.to_underlying(), ByteSpan::of(&str));
+    iconsole_gui_print(colour_code, &str);
 }
 
 /// `IConsolePrint(colour_code, format, args...)`: the formatting overload, which formats its
@@ -334,6 +358,13 @@ pub extern "C" fn openttd_rust_console_init() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_console_free() {
     iconsole_free();
+}
+
+/// `IsValidConsoleColour`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_is_valid_console_colour(c: TextColour) -> u8 {
+    is_valid_console_colour(c).into()
 }
 
 /// `IConsolePrint`.

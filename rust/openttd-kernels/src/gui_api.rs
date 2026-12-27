@@ -10,9 +10,13 @@
 //! A window that needs more adds a row here and makes the item `pub`; its module stays private.
 //! What stands in a public module is imported from there.
 
+pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::command::PostedCommand;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
+pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
+pub use crate::console_func::{iconsole_exec_typed, iconsole_print};
+pub use crate::console_type::{CC_COMMAND, CC_WHITE, IConsoleModes};
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{level as debug_level, print as debug_print};
@@ -20,12 +24,18 @@ pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect};
-pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom};
+pub use crate::gfx_func::get_character_width;
+pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom, mark_whole_screen_dirty, screen_size};
+pub use crate::gfx_func::shapes::gfx_fill_rect;
 pub use crate::gfx_func::sprites::get_sprite_size;
-pub use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
+pub use crate::gfx_func::text::{
+    TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box,
+};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::network_command::CommandCallback;
+pub use crate::palette_func::{PC_BLACK, PC_DARK_RED};
 pub use crate::querystring_gui::QueryString;
+pub use crate::rev::openttd_revision;
 pub use crate::session::game_mode;
 pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
@@ -33,10 +43,11 @@ pub use crate::sortlist_type::GUIList;
 pub use crate::sprites::{
     SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
-pub use crate::string_func::str_natural_compare;
+pub use crate::string_func::{is_whitespace, str_natural_compare};
 pub use crate::stringfilter_type::StringFilter;
 pub use crate::strings::get_param_max_value;
 pub use crate::strings_func::get_string;
+pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 pub use crate::tilehighlight_type::HighLightStyle;
 pub use crate::timer_window::IntervalTimer;
 pub use crate::transparency::is_displayed;
@@ -57,8 +68,12 @@ pub use crate::window::desc::{
 };
 pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
+pub use crate::window::placing::resize_window;
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
-pub use crate::window_func::{close_window_by_class, find_window_by_id, get_main_window};
+pub use crate::window::{edit_box_gained_focus, edit_box_lost_focus, focused_window};
+pub use crate::window_func::{
+    close_window_by_class, close_window_by_id, find_window_by_id, get_main_window, set_window_dirty,
+};
 pub use crate::window_gui::{WidgetDimensions, WidgetSize, WindowRef, widget_dimensions};
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,

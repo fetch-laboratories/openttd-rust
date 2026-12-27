@@ -127,7 +127,7 @@ pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
     clippy::cast_sign_loss,
     reason = "GetScaledSpriteSize scales the sides as int and casts them to uint (widget.cpp)"
 )]
-fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
+pub(crate) fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
     let (d, offset) = get_sprite_size(sprid, ZoomLevel::Normal);
     let scale = |size: u32, offset: i32| {
         scale_gui_trad(size.wrapping_sub(offset as u32).cast_signed()) as u32
@@ -437,7 +437,7 @@ impl WidgetRecord {
 
     /// `NWidgetLeaf`: nested leaf widget. A colour where the type has none ends the game: nothing
     /// catches the exception that the original throws.
-    fn leaf(
+    pub(crate) fn leaf(
         tp: WidgetType,
         colour: Colours,
         index: WidgetID,
@@ -550,7 +550,7 @@ impl WidgetRecord {
 /// Owning widgets.
 impl WidgetRef {
     /// A new widget, which the caller owns.
-    fn make(record: WidgetRecord) -> Self {
+    pub(crate) fn make(record: WidgetRecord) -> Self {
         Self::from_ptr(Box::into_raw(Box::new(record))).expect("a box is not null")
     }
 

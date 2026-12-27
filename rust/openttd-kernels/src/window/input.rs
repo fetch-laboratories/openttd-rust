@@ -6,8 +6,8 @@
  */
 
 //! The keyboard (`window.cpp`): which window a key goes to, and the scrolling of the map by the
-//! arrow keys and by the mouse at the edge of a view. The text and the keys of an edit box are still
-//! C++: `Window::HandleEditBoxKey` and `HandleTextInput` in `misc_gui.cpp`.
+//! arrow keys and by the mouse at the edge of a view, and the keys and the text for an edit box
+//! (`misc_gui.cpp`).
 //!
 //! The safety contract is that of `window_gui.rs`.
 
@@ -15,22 +15,27 @@ use super::list::{windows_from_back, windows_from_front};
 use super::{edit_box_in_global_focus, find_window_from_pt, focused_window};
 use crate::command_post::shared;
 use crate::company::is_local_company;
+use crate::geometry_type::Point;
 use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::{dirkeys, fullscreen, shift_pressed};
+use crate::gfx_type::WindowKeyCodes;
 use crate::hotkeys::handle_global_hotkeys;
 use crate::openttd::GameMode;
 use crate::progress::has_modal_progress;
+use crate::querystring_gui::{QueryString, QueryStringRef};
 use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
+use crate::textbuf_type::HandleKeyPressResult;
 use crate::viewport::movement::{cancel_follow, is_pt_in_viewport};
 use crate::viewport_type::ViewportRef;
 use crate::widget_type::{NWidgetDisplayFlag, WidgetType};
+use crate::widgets::{WID_OSK_CANCEL, WID_OSK_OK};
 use crate::window_func::{find_window_by_id, get_main_window};
 use crate::window_gui::{
-    WindowFlag, WindowRef, scroller_click_timeout, services, set_scroller_click_timeout,
+    WindowFlag, WindowRef, scroller_click_timeout, set_scroller_click_timeout,
 };
-use crate::window_type::{EventState, INVALID_WIDGET, WindowClass, WindowNumber};
+use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_by_zoom;
 
 /// Values for `_settings_client.gui.auto_scrolling`.
@@ -95,7 +100,7 @@ pub(super) fn handle_keypress(keycode: u32, mut key: u32) {
             focused.on_key_press(key, keycode)
         } else {
             let edit_box = focused.nested_focus().expect("an edit box has the focus");
-            (services().handle_edit_box_key)(focused.as_ptr(), edit_box.index(), key, keycode)
+            focused.handle_edit_box_key(edit_box.index(), key, keycode)
         };
         if state == EventState::ES_HANDLED {
             return;
@@ -119,6 +124,26 @@ pub(super) fn handle_keypress(keycode: u32, mut key: u32) {
     }
 
     handle_global_hotkeys(keycode);
+}
+
+/// `HandleTextInput`: handle text input. `str` is the text string to input, `marked` tells if the
+/// input is a marked composition string from an IME, and `caret` moves the caret to this point in
+/// the insertion string.
+pub(super) fn handle_text_input(str: &[u8], marked: bool, caret: Option<usize>) {
+    if !edit_box_in_global_focus() {
+        return;
+    }
+    let Some(focused) = focused_window() else {
+        return;
+    };
+
+    let wid = if focused.window_class() == WindowClass::WC_CONSOLE {
+        0
+    } else {
+        let edit_box = focused.nested_focus().expect("an edit box has the focus");
+        edit_box.index()
+    };
+    focused.insert_text_string(wid, str, marked, caret);
 }
 
 /// `HandleCtrlChanged`: state of CONTROL key has changed.
@@ -244,6 +269,110 @@ pub(super) fn handle_key_scrolling() {
 }
 
 impl WindowRef {
+    /// `Window::GetCaretPosition`: get the current caret position if an edit box has the focus.
+    /// Returns the top-left location of the caret, relative to the window.
+    pub(crate) fn base_get_caret_position(self) -> Point {
+        if let Some(focused) = self.nested_focus()
+            && focused.r#type() == WidgetType::WWT_EDITBOX
+            && let Some(query) = self.query_string(focused.index())
+        {
+            return query.get_caret_position(self, focused.index());
+        }
+
+        Point { x: 0, y: 0 }
+    }
+
+    /// `HandleEditBoxKey`: process keypress for editbox widget. `wid` is the editbox widget, `key`
+    /// the Unicode value of the key, and `keycode` the untranslated key code including shift state.
+    /// Returns `ES_HANDLED` if the key press has been handled and no other window should receive
+    /// the event.
+    fn handle_edit_box_key(self, wid: WidgetID, key: u32, keycode: u16) -> EventState {
+        let Some(query) = self.query_string(wid) else {
+            return EventState::ES_NOT_HANDLED;
+        };
+        let is_osk = self.window_class() == WindowClass::WC_OSK;
+        let nowhere = Point { x: 0, y: 0 };
+
+        let mut action = QueryString::ACTION_NOTHING;
+
+        match query.handle_key_press(key, WindowKeyCodes::from_underlying(keycode)) {
+            HandleKeyPressResult::HKPR_EDITING => {
+                self.set_widget_dirty(wid);
+                self.on_editbox_changed(wid);
+            }
+
+            HandleKeyPressResult::HKPR_CURSOR => {
+                self.set_widget_dirty(wid);
+                // For the OSK also invalidate the parent window
+                if is_osk {
+                    self.invalidate_data(0, true);
+                }
+            }
+
+            HandleKeyPressResult::HKPR_CONFIRM => {
+                if is_osk {
+                    self.on_click(nowhere, WID_OSK_OK, 1);
+                } else if query.ok_button() >= 0 {
+                    self.on_click(nowhere, query.ok_button(), 1);
+                } else {
+                    action = query.ok_button();
+                }
+            }
+
+            HandleKeyPressResult::HKPR_CANCEL => {
+                if is_osk {
+                    self.on_click(nowhere, WID_OSK_CANCEL, 1);
+                } else if query.cancel_button() >= 0 {
+                    self.on_click(nowhere, query.cancel_button(), 1);
+                } else {
+                    action = query.cancel_button();
+                }
+            }
+
+            HandleKeyPressResult::HKPR_NOT_HANDLED => return EventState::ES_NOT_HANDLED,
+
+            _ => {}
+        }
+
+        match action {
+            QueryString::ACTION_DESELECT => self.unfocus_focused_widget(),
+
+            QueryString::ACTION_CLEAR => {
+                if query.is_empty() {
+                    // If already empty, unfocus instead
+                    self.unfocus_focused_widget();
+                } else {
+                    query.delete_all();
+                    self.set_widget_dirty(wid);
+                    self.on_editbox_changed(wid);
+                }
+            }
+
+            _ => {}
+        }
+
+        EventState::ES_HANDLED
+    }
+
+    /// `Window::InsertTextString`: insert a text string at the cursor position into the edit box
+    /// widget. `wid` is the edit box widget, and `str` the text string to insert.
+    pub(crate) fn base_insert_text_string(
+        self,
+        wid: WidgetID,
+        str: &[u8],
+        marked: bool,
+        caret: Option<usize>,
+    ) {
+        let Some(query) = self.query_string(wid) else {
+            return;
+        };
+
+        if query.with_text(|text| text.insert_string(str, marked, caret)) || marked {
+            self.set_widget_dirty(wid);
+            self.on_editbox_changed(wid);
+        }
+    }
+
     /// Unclick scrollbar buttons if they are pressed.
     fn raise_scrollbar_buttons(self) {
         for nwid in self.widgets() {
@@ -265,7 +394,9 @@ impl WindowRef {
     fn handle_edit_boxes(self) {
         let mut position = 0;
         while let Some(entry) = self.query_string_at(position) {
-            (services().handle_edit_box)(self.as_ptr(), entry.first, entry.second);
+            if let Some(query) = QueryStringRef::from_ptr(entry.second) {
+                query.handle_edit_box(self, entry.first);
+            }
             position += 1;
         }
     }

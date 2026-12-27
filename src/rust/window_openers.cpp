@@ -1,13 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
-#include "../console_func.h"
-#include "../console_gui.h"
 #include "../depot_func.h"
 #include "../dropdown_func.h"
 #include "../error.h"
 #include "../network/network_func.h"
 #include "../news_func.h"
+#include "../querystring_gui.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
 #include "../station_func.h"
@@ -39,8 +38,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.gui_show_tooltips = [](OpenTTDWindow *parent, OpenTTDByteSpan text, uint8_t close_tooltip) noexcept {
 		GuiShowTooltips(static_cast<Window *>(parent), RustEncodedString(text), static_cast<TooltipCloseCondition>(close_tooltip));
 	},
-	.iconsole_close = []() noexcept { IConsoleClose(); },
-	.iconsole_resize = [](OpenTTDWindow *w) noexcept { IConsoleResize(static_cast<Window *>(w)); },
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
@@ -51,12 +48,14 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_rail_gui = []() noexcept { InitializeRailGui(); },
 	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
+	.is_osk_opened_for = [](const OpenTTDWindow *w, int32_t button) noexcept -> uint8_t { return IsOSKOpenedFor(static_cast<const Window *>(w), button) ? 1 : 0; },
 	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.show_drop_down_menu = [](OpenTTDWindow *w, const uint32_t *strings, size_t count, int32_t selected, int32_t button, uint32_t disabled_mask, uint32_t hidden_mask, uint32_t width) noexcept {
 		ShowDropDownMenu(static_cast<Window *>(w), std::span<const StringID>(strings, count), selected, button, disabled_mask, hidden_mask, width);
 	},
 	.show_first_error = []() noexcept { ShowFirstError(); },
+	.show_on_screen_keyboard = [](OpenTTDWindow *parent, int32_t button) noexcept { ShowOnScreenKeyboard(static_cast<Window *>(parent), button); },
 	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {
 		ShowQueryString(RustByteSpanView(str), StringID{caption}, maxsize, static_cast<Window *>(parent), static_cast<CharSetFilter>(afilter), QueryStringFlags{flags});
 	},

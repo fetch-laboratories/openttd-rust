@@ -16,7 +16,6 @@
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::gfx_func::screen::{set_left_button_clicked, set_left_button_down};
-use crate::news_func::Sink;
 use crate::stdio::{ottd2fs_terminated, print, stderr};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -267,7 +266,7 @@ pub(crate) fn show_info(str: &[u8]) {
 
 /// `GetClipboardContents`: the text on the clipboard, if it has any.
 #[expect(unsafe_code, reason = "reads the clipboard's memory while it is open")]
-fn get_clipboard_contents() -> Option<Vec<u8>> {
+pub(crate) fn get_clipboard_contents() -> Option<Vec<u8>> {
     // SAFETY: The text ends in a NUL, and stays while the clipboard is open and the memory locked.
     let result = unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT.into()) == 0 {
@@ -564,17 +563,6 @@ pub extern "C" fn openttd_rust_my_show_cursor(show: bool, toggle: bool) -> u8 {
 #[expect(unsafe_code, reason = "a C ABI export")]
 pub extern "C" fn openttd_rust_create_console() {
     create_console();
-}
-
-/// `GetClipboardContents`: give the text to `target` through `sink`. Returns whether there is one.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export")]
-pub extern "C" fn openttd_rust_get_clipboard_contents(sink: Sink, target: *mut c_void) -> u8 {
-    let contents = get_clipboard_contents();
-    if let Some(contents) = &contents {
-        sink(target, contents.as_ptr(), contents.len());
-    }
-    contents.is_some().into()
 }
 
 /// The function that [`guard`] enters: it calls `body(data)` and returns 0, or

@@ -84,7 +84,8 @@ pub(crate) const fn is_text_direction_char(c: u32) -> bool {
 /// `IsWhitespace`: check whether UNICODE character is whitespace or not, i.e. whether this is a
 /// potential line-break character.
 /// See <http://www.fileformat.info/info/unicode/category/Zs/list.htm>.
-pub(crate) const fn is_whitespace(c: u32) -> bool {
+#[must_use]
+pub const fn is_whitespace(c: u32) -> bool {
     c == 0x0020 /* SPACE */ || c == 0x3000 /* IDEOGRAPHIC SPACE */
 }
 
