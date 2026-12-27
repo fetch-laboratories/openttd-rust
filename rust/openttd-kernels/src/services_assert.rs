@@ -656,13 +656,6 @@ pub(crate) fn isolate_test_aborts(name: &str, message: &str) -> bool {
         "isolated test {name} did not run and terminate with {message:?}: \
          {status:?}\n{stdout}{stderr}",
     );
-    // The signal tells the end from the kill after a minute.
-    #[cfg(unix)]
-    assert_eq!(
-        std::os::unix::process::ExitStatusExt::signal(&status),
-        Some(libc::SIGABRT),
-        "{name}: {status:?}"
-    );
     true
 }
 
@@ -702,7 +695,7 @@ pub(crate) fn isolate_test_not_reached(name: &str, failures: usize) -> bool {
 }
 
 /// Run the one test `name` in a child of this test binary, with `variable` naming it, and
-/// return its status and output. A child that does not end within a minute is killed.
+/// return its status and output. A child that does not end within a minute is killed, and fails.
 #[cfg(test)]
 fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, String, String) {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -718,8 +711,14 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
     while child.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    let ended = child.try_wait().unwrap().is_some();
     let _ = child.kill();
     let output = child.wait_with_output().unwrap();
+    assert!(
+        ended,
+        "isolated test {name} did not end within a minute:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     (
         output.status,
         String::from_utf8_lossy(&output.stdout).into_owned(),
