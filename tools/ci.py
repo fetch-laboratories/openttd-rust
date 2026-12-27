@@ -986,12 +986,18 @@ def requestable(repository: str, args: argparse.Namespace) -> tuple[dict, str] |
 FEATURE = re.compile(r"\bopenttd-kernels/([a-z0-9-]+)")
 
 
-def refuse_stale_merge(pr: int, merge: str) -> None:
+def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
     """A requested run takes its workflows from the protected branch and all else
     from GitHub's test merge, which GitHub keeps as the base moves. A merge whose
     base has other composite actions, or that lacks a Cargo feature the workflows
     name, fails minutes into a paid build (#1569's `native`, #1568)."""
     run = partial(vcs.git, cwd=CHECKOUT)
+    origin = github_repository(run("remote", "get-url", "origin").strip()) or ""
+    if origin.lower() != repository.lower():
+        raise ValueError(
+            f"This checkout's origin is {origin or 'not on github.com'}, so it cannot "
+            f"check the test merge of PR #{pr}: request from a checkout of {repository}"
+        )
     tip = stacked_base.read_remote(run).tip
     stacked_base.fetch(run, [tip, merge])
     lacks = []
@@ -1032,7 +1038,7 @@ def request(args: argparse.Namespace) -> Path | None:
     # A bootstrap run takes its workflows from the test merge too, and `rust` runs
     # Quick alone, on free runners.
     if not args.bootstrap and args.profile != "rust":
-        refuse_stale_merge(args.pr, pull["merge_commit_sha"])
+        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"
     record = {

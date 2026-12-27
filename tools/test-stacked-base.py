@@ -536,14 +536,23 @@ class StaleMergeTests(Stack):
         self.stale = self.merge(self.base, self.tree)
         self.push(self.stale, "refs/pull/1/merge")
 
-    def refusal(self, tip: str, merge: str = "") -> str:
+    def refusal(self, tip: str, merge: str = "", origin: str = "Example/fork") -> str:
         self.push(tip, TIP)
-        with patch.object(ci, "CHECKOUT", self.root):
+        with (
+            patch.object(ci, "CHECKOUT", self.root),
+            # The scratch remote is a folder.
+            patch.object(ci, "github_repository", return_value=origin),
+        ):
             try:
-                ci.refuse_stale_merge(1, merge or self.stale)
+                ci.refuse_stale_merge("example/fork", 1, merge or self.stale)
             except ValueError as refusal:
                 return str(refusal)
         return ""
+
+    def test_a_checkout_of_another_repository_judges_no_merge(self) -> None:
+        said = "request from a checkout of example/fork"
+        self.assertIn(said, self.refusal(self.base, origin="someone/fork"))
+        self.assertIn(said, self.refusal(self.base, origin=""))
 
     def test_only_what_the_bases_workflows_rely_on_refuses(self) -> None:
         self.assertEqual(self.refusal(self.base), "")

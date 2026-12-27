@@ -631,7 +631,7 @@ class RequestPathTests(unittest.TestCase):
             self.request(PULL)
         self.assertEqual(self.calls, [])
         self.assertEqual(list(ci.REQUESTS.glob("*")), [])
-        self.assertEqual(self.stale_merge.call_args.args, (170, MERGE))
+        self.assertEqual(self.stale_merge.call_args.args, ("example/fork", 170, MERGE))
         # A bootstrap run takes its workflows from the test merge too, and `rust`
         # runs on free runners alone.
         with patch.object(ci, "label_request") as label:
