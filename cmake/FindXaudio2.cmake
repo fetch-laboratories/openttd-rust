@@ -1,6 +1,7 @@
 # Autodetect if xaudio2 can be used, and the name of its library in this SDK (XAUDIO2_DLL).
 
-if(NOT DEFINED XAUDIO2_FOUND)
+# A build directory from before the name was read has the first result alone.
+if(NOT DEFINED XAUDIO2_FOUND OR (XAUDIO2_FOUND AND NOT XAUDIO2_DLL))
     message(STATUS "Performing Test XAUDIO2_FOUND")
     file(WRITE "${CMAKE_BINARY_DIR}/CMakeFiles/xaudio2/xaudio2.cpp" [=[
 #include <cstdio>
