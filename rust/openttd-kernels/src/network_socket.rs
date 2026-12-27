@@ -63,15 +63,10 @@ pub(crate) fn set_info(socket: *mut GameSocket, info: ClientInfoRef) {
     native_assert!(read_field!(socket, info).is_null());
     write_field!(socket, info, info.as_ptr());
 }
-/// `savegame`: the reference to the writer used to write the savegame, or null.
-pub(crate) fn savegame(socket: *mut GameSocket) -> *const crate::network_server::PacketWriter {
-    read_field!(socket, savegame)
-}
-pub(crate) fn set_savegame(
-    socket: *mut GameSocket,
-    savegame: *const crate::network_server::PacketWriter,
-) {
-    write_field!(socket, savegame, savegame);
+crate::raw_field::record_accessors! {
+    socket: GameSocket => socket;
+    /// `savegame`: the reference to the writer used to write the savegame, or null.
+    both savegame, set_savegame: *const crate::network_server::PacketWriter;
 }
 pub(crate) fn outgoing(socket: *mut GameSocket) -> *mut CommandQueue {
     read_field!(socket, outgoing)
