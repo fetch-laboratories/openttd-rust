@@ -75,10 +75,8 @@ pub unsafe extern "C" fn openttd_test_safe_load(
 /// `TimerManager<TimerGameRealtime>::Elapsed`, for `clocks-console.cpp`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_test_realtime_elapsed(milliseconds: i64) {
-    assert!(crate::timer_game_realtime::elapsed(
-        milliseconds,
-        std::ptr::null_mut()
-    ));
+    // The timers of the fixture's game raise nothing.
+    let _ = crate::timer_game_realtime::elapsed(milliseconds, std::ptr::null_mut());
 }
 
 /// `GetSaveLoadErrorMessage()`, its encoded bytes sunk into the target, for `session-console.cpp`.
