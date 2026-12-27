@@ -456,6 +456,12 @@ BADGE_CLASSES = {
     "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\nera = 1\n"
 }
 
+# All in one column, with classes that have no sprite or no badge between them. The file that the
+# game writes shows where a move leaves those.
+BADGES_APART = {
+    "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\ngone = 0\nera = 0\n"
+}
+
 
 def at_tile(step: Step, x: int, y: int) -> Step:
     """The step, on the middle of the window at 320,240, after the console has scrolled the
@@ -2733,7 +2739,8 @@ industry_list = CTRL+SHIFT+J
         newgrf_badges=True,
         files=BADGE_CLASSES,
     ),
-    # The same lists from right to left, where the halves of the two arrows change places.
+    # The same lists from right to left, where the halves of the two arrows change places. The
+    # arrangement is not reset, so that `favs.cfg` shows every move.
     "gui-badge-right-to-left": Script(
         "8bpp-optimized",
         (
@@ -2744,8 +2751,8 @@ industry_list = CTRL+SHIFT+J
             click("train list: open the available trains", 298, 248),
             click("available trains: open the configuration", 361, 56),
             click("configuration: show the hidden class", 352, 118),
-            click("configuration: move the first down", 250, 102),
-            click("configuration: move it up again", 261, 118),
+            click("configuration: move the second up past a hidden one", 248, 118),
+            click("configuration: move the other down past two", 236, 118),
             click("configuration: add a filter", 352, 254),
             click("available trains: close the configuration", 361, 56),
             click("available trains: open the filter", 498, 84),
@@ -2753,7 +2760,7 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_badges=True,
         settings={"misc": {"language": "hebrew.lng"}},
-        files=BADGE_CLASSES,
+        files=BADGES_APART,
     ),
     # The scenario editor's own lists of road and tram types, at the double interface size.
     "gui-badge-editor": Script(
