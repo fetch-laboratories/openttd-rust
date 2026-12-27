@@ -156,9 +156,10 @@ ClientNetworkContentSocketHandler::ClientNetworkContentSocketHandler()
 	openttd_rust_content_init();
 }
 
-/** On destructing of this class, the socket needs to be closed. */
+/** On destructing of this class, the socket needs to be closed, after the file of a download. */
 ClientNetworkContentSocketHandler::~ClientNetworkContentSocketHandler()
 {
+	this->cur_file.reset();
 	openttd_rust_content_end();
 }
 
