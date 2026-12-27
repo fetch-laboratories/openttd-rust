@@ -178,14 +178,14 @@ impl Console {
         self.history.front().cloned()
     }
 
-    /// `IConsoleHistoryNavigate`: navigate Up/Down in the history of typed commands. `direction`:
+    /// `IConsoleHistoryNavigate`: navigate Up/Down in the history of typed commands. `step`:
     /// go further back in history (+1), go to recently typed commands (-1).
-    fn history_navigate(&mut self, direction: isize) {
+    fn history_navigate(&mut self, step: isize) {
         if self.history.is_empty() {
             return; // Empty history
         }
         let last = self.history.len().cast_signed() - 1;
-        self.historypos = (self.historypos + direction).clamp(-1, last);
+        self.historypos = (self.historypos + step).clamp(-1, last);
 
         match usize::try_from(self.historypos) {
             Err(_) => self.cmdline.delete_all(),

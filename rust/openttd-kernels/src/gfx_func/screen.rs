@@ -573,8 +573,9 @@ pub(crate) fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut b
     });
 }
 
-/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty. This results in
-/// repainting the whole screen. Use this with care as this function will break the idea about
+/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty.
+///
+/// This results in repainting the whole screen. Use this with care as this function will break the idea about
 /// marking only parts of the screen as 'dirty'.
 pub fn mark_whole_screen_dirty() {
     let (width, height) = screen_size();

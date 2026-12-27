@@ -365,6 +365,10 @@ pub(crate) fn get_string_line_count(str: &[u8], max_w: i32) -> i32 {
 ///
 /// Returns the top to where we have written if the alignment is `SA_BOTTOM`, else the bottom to
 /// where we have written.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
 pub fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i32 {
     let Rect {
         left,

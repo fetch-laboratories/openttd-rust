@@ -27,7 +27,11 @@ const COMPANY: fn(u8) -> CompanyID = CompanyID::from_base;
 #[expect(unsafe_code, reason = "borrows the test's leaked table")]
 extern "C" fn company() -> *const crate::company::Services {
     extern "C" fn colour(company: CompanyID) -> TextColour {
-        TextColour::from_underlying(u16::from(company.base()))
+        // The colour of a spectator is that of no company, but a valid one too.
+        match company {
+            CompanyID::COMPANY_SPECTATOR => TextColour::TC_BLACK,
+            _ => TextColour::from_underlying(u16::from(company.base())),
+        }
     }
     extern "C" fn local_company() -> u8 {
         LOCAL_COMPANY.get()
@@ -576,7 +580,7 @@ fn chat_keeps_the_original_destinations() {
         (
             // The server is a member too, and the last one that is found.
             vec![chat(2, 4, 0), chat(3, 4, 0), chat(4, 1, 1)],
-            text(255, b"c"),
+            text(16, b"c"),
             0
         )
     );

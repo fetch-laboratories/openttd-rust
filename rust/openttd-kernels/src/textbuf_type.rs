@@ -269,9 +269,7 @@ impl Textbuf {
     pub fn insert_char(&mut self, key: u32) -> bool {
         let encoded = utf8::encode(key);
         let src = &encoded.bytes[..encoded.length];
-        if self.buf.len() + src.len() < usize::from(self.max_bytes)
-            && u32::from(self.chars) + 1 <= u32::from(self.max_chars)
-        {
+        if self.buf.len() + src.len() < usize::from(self.max_bytes) && self.chars < self.max_chars {
             /* Make space in the string, then overwrite it with the Utf8 encoded character. */
             self.insert(self.caretpos.into(), src);
             self.chars += 1;
