@@ -25,11 +25,11 @@ use crate::script_host;
 use crate::script_object::{CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
-use crate::services::{ByteSpan, Services};
-use crate::signs_cmd::utf8_string_length;
+use crate::services::Services;
 use crate::station_cmd::CmdRenameStation;
 use crate::station_cmd::waypoint::CmdRenameWaypoint;
 use crate::station_type::{MAX_LENGTH_STATION_NAME_CHARS, StationID};
+use crate::string_func::utf8_string_length;
 use crate::tile_type::TileIndex;
 
 /// `st != nullptr && (st->owner == ScriptObject::GetCompany() || ScriptCompanyMode::IsDeity() ||
@@ -90,7 +90,7 @@ pub(crate) fn set_name(
         return Ok(false);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(shared, ByteSpan::of(&text)) < MAX_LENGTH_STATION_NAME_CHARS,
+        utf8_string_length(&text) < MAX_LENGTH_STATION_NAME_CHARS,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(false);

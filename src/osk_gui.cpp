@@ -159,7 +159,7 @@ struct OskWindow : public Window {
 				break;
 
 			case WID_OSK_OK:
-				if (!this->qs->orig.has_value() || this->qs->text.GetText() != this->qs->orig) {
+				if (!this->qs->has_orig || this->qs->text.GetText() != std::string_view{this->qs->orig}) {
 					/* pass information by simulating a button press on parent window */
 					if (this->qs->ok_button >= 0) {
 						this->parent->OnClick(pt, this->qs->ok_button, 1);

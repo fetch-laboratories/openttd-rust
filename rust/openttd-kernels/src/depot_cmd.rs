@@ -77,7 +77,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
     let reset = args.text.size == 0;
 
     if !reset {
-        if (s.shared.utf8_length)(args.text.data, args.text.size) >= MAX_LENGTH_DEPOT_NAME_CHARS {
+        if args.text.utf8_string_length() >= MAX_LENGTH_DEPOT_NAME_CHARS {
             return crate::command_func::cmd_error(out);
         }
         if !is_unique_depot_name(args.text) {
@@ -148,9 +148,6 @@ mod tests {
         let name = unsafe { d.name().bytes() };
         format!("{} {}", String::from_utf8_lossy(name), d.town_cn())
     }
-    extern "C" fn utf8_length(_: *const u8, size: usize) -> usize {
-        size
-    }
     extern "C" fn local_company() -> u8 {
         0
     }
@@ -174,7 +171,6 @@ mod tests {
             Box::leak(Box::new(crate::services::Services {
                 map: crate::map_func::fixture::statics(),
                 local_company,
-                utf8_length,
                 ..crate::test_tables::SHARED
             }));
         COMPANY.with(|c| {

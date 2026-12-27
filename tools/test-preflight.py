@@ -2639,10 +2639,10 @@ class CompileCheckTests(unittest.TestCase):
         """A one-object game whose ninja link line the adapter reads, and a
         console that calls a definition the game may have removed."""
         build = root / "build-rust"
-        (build / "src").mkdir(parents=True)
+        (build / "src/script").mkdir(parents=True)
         body = "void Removed() {}\n" if defined else ""
         (build / "src/game.cpp").write_text(body + "int main() { return 0; }\n")
-        (build / "src/console_gui.cpp").write_text("")
+        (build / "src/script/squirrel.cpp").write_text("")
         (build / "build.ninja").write_text(
             "rule cxx\n  command = c++ -c $in -o $out\n"
             "rule link\n  command = c++ $in -o $out\n"
@@ -2651,9 +2651,9 @@ class CompileCheckTests(unittest.TestCase):
         )
         subprocess.run(["ninja", "-C", str(build)], check=True, capture_output=True)
         entry = {
-            "file": str(build / "src/console_gui.cpp"),
+            "file": str(build / "src/script/squirrel.cpp"),
             "directory": str(build),
-            "command": f"c++ -std=c++20 -I{root} -o console.o -c {build / 'src/console_gui.cpp'}",
+            "command": f"c++ -std=c++20 -I{root} -o console.o -c {build / 'src/script/squirrel.cpp'}",
         }
         (build / "compile_commands.json").write_text(json.dumps([entry]))
         (root / "abi.h").write_text("void Removed();\n")

@@ -5,81 +5,37 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file textbuf_type.h Stuff related to text buffers. */
+/** @file textbuf_type.h Stuff related to text buffers, which are Rust's (`textbuf_type.rs`). */
 
 #ifndef TEXTBUF_TYPE_H
 #define TEXTBUF_TYPE_H
 
 #include "string_type.h"
 #include "strings_type.h"
-#include "string_base.h"
+#include "rust/call_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/string_services.h"
+#include "abi-record-textbuf.h"
 
-/**
- * Return values for Textbuf::HandleKeypress
- */
-enum HandleKeyPressResult
-{
-	HKPR_EDITING,     ///< Textbuf content changed.
-	HKPR_CURSOR,      ///< Non-text change, e.g. cursor position.
-	HKPR_CONFIRM,     ///< Return or enter key pressed.
-	HKPR_CANCEL,      ///< Escape key pressed.
-	HKPR_NOT_HANDLED, ///< Key does not affect editboxes.
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_textbuf_assign(OpenTTDTextbuf *textbuf, OpenTTDByteSpan text);
+void OPENTTD_RUST_CALL openttd_rust_textbuf_delete_all(OpenTTDTextbuf *textbuf);
+uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_delete_char(OpenTTDTextbuf *textbuf, uint16_t keycode);
+uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_insert_char(OpenTTDTextbuf *textbuf, char32_t key);
+uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_move_pos(OpenTTDTextbuf *textbuf, uint16_t keycode);
+}
+
+/** Helper/buffer for input fields, which is a member of a QueryString. */
+struct Textbuf : OpenTTDTextbuf {
+	void Assign(std::string_view text) { openttd_rust_textbuf_assign(this, RustByteSpan(text)); }
+	void DeleteAll() { openttd_rust_textbuf_delete_all(this); }
+	std::string_view GetText() const { return this->buf; }
+
+	/* For the keyboard on the screen. */
+	bool InsertChar(char32_t key) { return openttd_rust_textbuf_insert_char(this, key) != 0; }
+	bool DeleteChar(uint16_t keycode) { return openttd_rust_textbuf_delete_char(this, keycode) != 0; }
+	bool MovePos(uint16_t keycode) { return openttd_rust_textbuf_move_pos(this, keycode) != 0; }
 };
-
-/** Helper/buffer for input fields. */
-struct Textbuf {
-	CharSetFilter afilter;    ///< Allowed characters
-	uint16_t max_bytes;         ///< the maximum size of the buffer in bytes (including terminating '\0')
-	uint16_t max_chars;         ///< the maximum size of the buffer in characters (including terminating '\0')
-	uint16_t chars;             ///< the current size of the string in characters (including terminating '\0')
-	uint16_t pixels;            ///< the current size of the string in pixels
-	bool caret;               ///< is the caret ("_") visible or not
-	uint16_t caretpos;          ///< the current position of the caret in the buffer, in bytes
-	uint16_t caretxoffs;        ///< the current position of the caret in pixels
-	uint16_t markpos;           ///< the start position of the marked area in the buffer, in bytes
-	uint16_t markend;           ///< the end position of the marked area in the buffer, in bytes
-	uint16_t markxoffs;         ///< the start position of the marked area in pixels
-	uint16_t marklength;        ///< the length of the marked area in pixels
-
-	explicit Textbuf(uint16_t max_bytes, uint16_t max_chars = UINT16_MAX);
-
-	void Assign(std::string_view text);
-
-	void DeleteAll();
-	bool InsertClipboard();
-
-	bool InsertChar(char32_t key);
-	bool InsertString(std::string_view str, bool marked,
-			std::optional<size_t> caret = std::nullopt,
-			std::optional<size_t> insert_location = std::nullopt, std::optional<size_t> replacement_end = std::nullopt);
-
-	bool DeleteChar(uint16_t keycode);
-	bool MovePos(uint16_t keycode);
-
-	HandleKeyPressResult HandleKeyPress(char32_t key, uint16_t keycode);
-
-	bool HandleCaret();
-	void UpdateSize();
-
-	void DiscardMarkedText(bool update = true);
-
-	std::string_view GetText() const;
-
-private:
-	std::string buf; ///< buffer in which text is saved
-	std::unique_ptr<StringIterator> char_iter;
-
-	bool CanDelChar(bool backspace);
-
-	bool MovePrev(StringIterator::IterType what);
-	bool MoveNext(StringIterator::IterType what);
-
-	void DeleteText(uint16_t from, uint16_t to, bool update);
-
-	void UpdateStringIter();
-	void UpdateWidth();
-	void UpdateCaretPosition();
-	void UpdateMarkedText();
-};
+static_assert(sizeof(Textbuf) == sizeof(OpenTTDTextbuf));
 
 #endif /* TEXTBUF_TYPE_H */

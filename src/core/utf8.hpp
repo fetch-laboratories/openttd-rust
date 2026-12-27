@@ -109,8 +109,6 @@ public:
 	{
 		return iterator(this->src, this->src.size());
 	}
-
-	iterator GetIterAtByte(size_t offset) const;
 };
 
 #endif /* UTF8_HPP */
