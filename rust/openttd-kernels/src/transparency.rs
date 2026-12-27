@@ -147,3 +147,10 @@ pub fn set_facility_display_opt(value: StationFacilities) {
     // SAFETY: The module's contract; one store.
     unsafe { FACILITY_DISPLAY_OPT.get().write(value) };
 }
+
+/// `ToggleTransparency`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_toggle_transparency(to: u8) {
+    toggle_transparency(TransparencyOption(to));
+}

@@ -392,6 +392,13 @@ extern "C" fn openttd_rust_snd_click_beep() {
     snd_click_beep();
 }
 
+/// `SndConfirmBeep`.
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_rust_snd_confirm_beep() {
+    snd_confirm_beep();
+}
+
 /// `SndPlayFx`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
