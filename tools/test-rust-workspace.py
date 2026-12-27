@@ -5,6 +5,7 @@ import importlib.util
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -217,6 +218,55 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             ),
             "explicit",
         )
+
+    def test_feature_checks_run_side_by_side_in_folders_of_their_own(self) -> None:
+        crate = MODULE.CrateInfo("demo", "rust/demo", {})
+        combos = [(), ("a",), ("b",), ("a", "b"), ("c",), ("a", "c")]
+
+        def run_all(ci: str, cores: int) -> tuple[list[str], list[str], int]:
+            lock = threading.Lock()
+            busy: set[str] = set()
+            seen: list[str] = []
+            most = 0
+            # The first checks wait for each other, so that they do run at once.
+            together = threading.Barrier(cores if ci == "true" else 1)
+
+            def fake_run(
+                cmd: list[str], *, env: dict[str, str], **_: object
+            ) -> subprocess.CompletedProcess[str]:
+                nonlocal most
+                folder = env["CARGO_TARGET_DIR"]
+                combo = cmd[cmd.index("--features") + 1] if "--features" in cmd else ""
+                with lock:
+                    self.assertNotIn(folder, busy)
+                    busy.add(folder)
+                    seen.append(combo)
+                    most = max(most, len(busy))
+                    first = len(seen) <= together.parties
+                if first:
+                    together.wait(timeout=30)
+                with lock:
+                    busy.remove(folder)
+                failed = combo in ("b", "a,c")
+                return subprocess.CompletedProcess(cmd, int(failed), "", "broken")
+
+            with (
+                patch.dict(MODULE.os.environ, {"CI": ci, "GITHUB_ACTIONS": ci}),
+                patch.object(MODULE.os, "cpu_count", return_value=cores),
+                patch.object(MODULE.subprocess, "run", side_effect=fake_run),
+            ):
+                errors = MODULE.cargo_check_features(
+                    Path("/none"), crate, combos, {"CARGO_TARGET_DIR": "/none/target"}
+                )
+            return errors, sorted(seen), most
+
+        every = sorted(",".join(combo) for combo in combos)
+        expected = [
+            f"demo failed feature combination [{name}]:\nbroken"
+            for name in ("b", "a,c")
+        ]
+        self.assertEqual(run_all("true", 3), (expected, every, 3))
+        self.assertEqual(run_all("", 3), (expected, every, 1))
 
     def test_feature_powerset_skips_locally_unless_feature_surface_changes(
         self,
