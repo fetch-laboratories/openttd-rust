@@ -187,3 +187,26 @@ fn hardware_acceleration_ends_with_a_critical_message() {
         ]
     );
 }
+
+/// The end of the process destroys the active drivers from the last type to the first, each while
+/// C++ still sees it.
+#[test]
+fn the_end_of_the_process_destroys_video_before_music() {
+    SERVICES.exchange(leak(Services {
+        destroy,
+        ..Services::TEST_TABLE
+    }));
+    for (r#type, address) in [(DriverType::DT_MUSIC, 5), (DriverType::DT_VIDEO, 7)] {
+        let driver = Driver::Native(std::ptr::without_provenance_mut(address));
+        exchange_active_driver(r#type, Some(driver));
+    }
+    openttd_rust_driver_destroy_active();
+    assert_eq!(take(), ["destroy 7 beside 7", "destroy 5 beside 0"]);
+    assert!(
+        DriverType::ALL
+            .into_iter()
+            .all(|t| active_driver(t).is_none())
+    );
+    openttd_rust_driver_destroy_active();
+    assert_eq!(take(), [""; 0]);
+}
