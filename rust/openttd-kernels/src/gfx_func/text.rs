@@ -365,7 +365,8 @@ pub(crate) fn get_string_line_count(str: &[u8], max_w: i32) -> i32 {
 ///
 /// Returns the top to where we have written if the alignment is `SA_BOTTOM`, else the bottom to
 /// where we have written.
-pub(crate) fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i32 {
+#[must_use]
+pub fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i32 {
     let Rect {
         left,
         top,
@@ -432,7 +433,7 @@ pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: T
         return false;
     }
 
-    draw_string_multi_line(r, str, style);
+    let _ = draw_string_multi_line(r, str, style);
     true
 }
 

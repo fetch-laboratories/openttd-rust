@@ -198,11 +198,12 @@ pub(crate) const ROTSG_END: usize = RoadTypeSpriteGroup::ROTSG_END.to_underlying
 /// addresses of its `strings` until `FinaliseStringMapping`. `NewGRF` loading alone changes the
 /// types, outside the game loop and command execution.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RoadTypeInfoRef(pub(crate) *mut RoadTypeInfo);
+pub struct RoadTypeInfoRef(pub(crate) *mut RoadTypeInfo);
 
 /// `GetRoadTypeInfo`: returns a pointer to the Roadtype information for a given roadtype.
 #[inline]
-pub(crate) fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
+#[must_use]
+pub fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
     roadtypes(roadtype)
 }
@@ -212,6 +213,15 @@ impl RoadTypeInfoRef {
         self => self.0, strings;
         /// `RoadTypeInfo::strings.name`: name of this rail type.
         get name: StringID;
+        /// `RoadTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
+        @public get menu_text: StringID;
+        /// `RoadTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
+        @public get replace_text: StringID;
+    }
+    record_accessors! {
+        self => self.0, gui_sprites;
+        /// `RoadTypeInfo::gui_sprites.build_x_road`: button for building single rail in X direction.
+        @public get build_x_road: SpriteID;
     }
     record_accessors! {
         self => self.0;
@@ -226,7 +236,7 @@ impl RoadTypeInfoRef {
         /// type.
         both maintenance_multiplier, set_maintenance_multiplier: u16;
         /// `RoadTypeInfo::max_speed`: maximum speed for vehicles travelling on this road type.
-        both max_speed, set_max_speed: u16;
+        @public both max_speed, set_max_speed: u16;
         /// `RoadTypeInfo::label`: unique 32 bit road type identifier.
         both label, set_label: RoadTypeLabel;
         /// Store `RoadTypeInfo::map_colour`: colour on mini-map.
@@ -234,7 +244,7 @@ impl RoadTypeInfoRef {
         /// `RoadTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
         /// using this roadtype gets introduced earlier, the vehicle's introduction date will be
         /// used instead for this roadtype.
-        both introduction_date, set_introduction_date: CalendarDate;
+        @public both introduction_date, set_introduction_date: CalendarDate;
         /// `RoadTypeInfo::introduction_required_roadtypes`: bitmask of roadtypes that are required
         /// for this roadtype to be introduced at a given `introduction_date`.
         both introduction_required_roadtypes, set_introduction_required_roadtypes: RoadTypes;
@@ -356,7 +366,8 @@ impl RoadTypeInfoRef {
     }
 
     /// `RoadTypeInfo::badges`.
-    pub(crate) fn badges(self) -> BadgeSpan {
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
         // SAFETY: As for `alternate_labels_clear`.
         unsafe { &(*self.0).badges }.badge_view()
     }
@@ -422,7 +433,8 @@ pub(crate) fn has_power_on_road(enginetype: RoadType, tiletype: RoadType) -> boo
 }
 
 /// `RoadBuildCost` (`road.h`): returns the cost of building the specified roadtype.
-pub(crate) fn road_build_cost(roadtype: RoadType) -> i64 {
+#[must_use]
+pub fn road_build_cost(roadtype: RoadType) -> i64 {
     native_assert!(roadtype < RoadType::ROADTYPE_END);
     crate::company::price(Price::PR_BUILD_ROAD)
         .saturating_mul(i64::from(get_road_type_info(roadtype).cost_multiplier()))

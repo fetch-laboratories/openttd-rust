@@ -877,7 +877,7 @@ static CallBackFunction ToolbarZoomOutClick(Window *w)
 
 static CallBackFunction ToolbarBuildRailClick(Window *w)
 {
-	ShowDropDownList(w, GetRailTypeDropDownList(), _last_built_railtype, WID_TN_RAILS, 140, GetToolbarDropDownOptions());
+	ShowRailTypeDropDownList(w, false, _last_built_railtype, WID_TN_RAILS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
 }
 
@@ -898,7 +898,7 @@ static CallBackFunction MenuClickBuildRail(int index)
 
 static CallBackFunction ToolbarBuildRoadClick(Window *w)
 {
-	ShowDropDownList(w, GetRoadTypeDropDownList(RTTB_ROAD), _last_built_roadtype, WID_TN_ROADS, 140, GetToolbarDropDownOptions());
+	ShowRoadTypeDropDownList(w, RTTB_ROAD, false, _last_built_roadtype, WID_TN_ROADS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
 }
 
@@ -919,7 +919,7 @@ static CallBackFunction MenuClickBuildRoad(int index)
 
 static CallBackFunction ToolbarBuildTramClick(Window *w)
 {
-	ShowDropDownList(w, GetRoadTypeDropDownList(RTTB_TRAM), _last_built_tramtype, WID_TN_TRAMS, 140, GetToolbarDropDownOptions());
+	ShowRoadTypeDropDownList(w, RTTB_TRAM, false, _last_built_tramtype, WID_TN_TRAMS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
 }
 
@@ -1252,7 +1252,7 @@ static CallBackFunction ToolbarScenGenIndustry(Window *w)
 
 static CallBackFunction ToolbarScenBuildRoadClick(Window *w)
 {
-	ShowDropDownList(w, GetScenRoadTypeDropDownList(RTTB_ROAD), _last_built_roadtype, WID_TE_ROADS, 140, GetToolbarDropDownOptions());
+	ShowScenRoadTypeDropDownList(w, RTTB_ROAD, _last_built_roadtype, WID_TE_ROADS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
 }
 
@@ -1271,7 +1271,7 @@ static CallBackFunction ToolbarScenBuildRoad(int index)
 
 static CallBackFunction ToolbarScenBuildTramClick(Window *w)
 {
-	ShowDropDownList(w, GetScenRoadTypeDropDownList(RTTB_TRAM), _last_built_tramtype, WID_TE_TRAMS, 140, GetToolbarDropDownOptions());
+	ShowScenRoadTypeDropDownList(w, RTTB_TRAM, _last_built_tramtype, WID_TE_TRAMS, 140, GetToolbarDropDownOptions());
 	return CBF_NONE;
 }
 

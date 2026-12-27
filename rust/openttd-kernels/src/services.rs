@@ -144,7 +144,8 @@ impl ByteSpan {
     }
 }
 
-pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
+pub use crate::game_state::ffi_slice;
+pub(crate) use crate::game_state::ffi_slice_mut;
 pub(crate) use crate::services_assert::shared;
 
 crate::abi::service_table! {

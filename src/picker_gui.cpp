@@ -14,7 +14,6 @@
 #include "hotkeys.h"
 #include "ini_type.h"
 #include "newgrf_badge.h"
-#include "newgrf_badge_config.h"
 #include "newgrf_badge_gui.h"
 #include "picker_gui.h"
 #include "querystring_gui.h"
@@ -262,7 +261,7 @@ void PickerWindow::ConstructWindow()
 void PickerWindow::OnInit()
 {
 	this->badge_classes = GUIBadgeClasses(this->callbacks.GetFeature());
-	this->badge_filters = AddBadgeDropdownFilters(this, WID_PW_BADGE_FILTER, WID_PW_BADGE_FILTER, COLOUR_DARK_GREEN, this->callbacks.GetFeature());
+	AddBadgeDropdownFilters(this, WID_PW_BADGE_FILTER, WID_PW_BADGE_FILTER, COLOUR_DARK_GREEN, this->callbacks.GetFeature(), this->badge_filters);
 
 	this->widget_lookup.clear();
 	this->nested_root->FillWidgetLookup(this->widget_lookup);
@@ -309,8 +308,8 @@ void PickerWindow::UpdateWidgetSize(WidgetID widget, Dimension &size, const Dime
 
 std::string PickerWindow::GetWidgetString(WidgetID widget, StringID stringid) const
 {
-	if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
-		return this->GetWidget<NWidgetBadgeFilter>(widget)->GetStringParameter(this->badge_filter_choices);
+	if (this->badge_filters.IsFilter(widget)) {
+		return this->badge_filters.GetStringParameter(widget);
 	}
 
 	return this->Window::GetWidgetString(widget, stringid);
@@ -455,14 +454,14 @@ void PickerWindow::OnClick(Point pt, WidgetID widget, int)
 
 		case WID_PW_CONFIGURE_BADGES:
 			if (this->badge_classes.GetClasses().empty()) break;
-			ShowDropDownList(this, BuildBadgeClassConfigurationList(this->badge_classes, 1, {}, COLOUR_DARK_GREEN), -1, widget, 0, DropDownOption::Persist);
+			ShowBadgeClassConfigurationList(this, this->badge_classes, 1, {}, COLOUR_DARK_GREEN, widget);
 			break;
 
 		default:
-			if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
+			if (this->badge_filters.IsFilter(widget)) {
 				/* Houses have recolours but not related to the company colour and other items depend on gamemode. */
 				PaletteID palette = _game_mode != GM_NORMAL || this->callbacks.GetFeature() == GSF_HOUSES ? PAL_NONE : GetCompanyPalette(_local_company);
-				ShowDropDownList(this, this->GetWidget<NWidgetBadgeFilter>(widget)->GetDropDownList(palette), -1, widget, 0);
+				this->badge_filters.ShowDropDownList(this, widget, palette);
 			}
 			break;
 	}
@@ -472,12 +471,12 @@ void PickerWindow::OnDropdownSelect(WidgetID widget, int index, int click_result
 {
 	switch (widget) {
 		case WID_PW_CONFIGURE_BADGES: {
-			bool reopen = HandleBadgeConfigurationDropDownClick(this->callbacks.GetFeature(), 1, index, click_result, this->badge_filter_choices);
+			bool reopen = HandleBadgeConfigurationDropDownClick(this->callbacks.GetFeature(), 1, index, click_result, this->badge_filters);
 
 			this->ReInit();
 
 			if (reopen) {
-				ReplaceDropDownList(this, BuildBadgeClassConfigurationList(this->badge_classes, 1, {}, COLOUR_DARK_GREEN), -1);
+				ReplaceBadgeClassConfigurationList(this, this->badge_classes, 1, {}, COLOUR_DARK_GREEN);
 			} else {
 				this->CloseChildWindows(WC_DROPDOWN_MENU);
 			}
@@ -488,12 +487,8 @@ void PickerWindow::OnDropdownSelect(WidgetID widget, int index, int click_result
 		}
 
 		default:
-			if (IsInsideMM(widget, this->badge_filters.first, this->badge_filters.second)) {
-				if (index < 0) {
-					ResetBadgeFilter(this->badge_filter_choices, this->GetWidget<NWidgetBadgeFilter>(widget)->GetBadgeClassID());
-				} else {
-					SetBadgeFilter(this->badge_filter_choices, BadgeID(index));
-				}
+			if (this->badge_filters.IsFilter(widget)) {
+				this->badge_filters.Select(widget, index);
 				this->InvalidateData({PickerInvalidation::Type, PickerInvalidation::Filter, PickerInvalidation::Position});
 			}
 			break;
@@ -507,10 +502,10 @@ void PickerWindow::OnInvalidateData(int data, bool gui_scope)
 	PickerInvalidations pi(data);
 
 	if (pi.Test(PickerInvalidation::Filter)) {
-		if (this->badge_filter_choices.empty()) {
+		if (this->badge_filters.choices.empty()) {
 			this->type_string_filter.bdf.reset();
 		} else {
-			this->type_string_filter.bdf.emplace(this->badge_filter_choices);
+			this->type_string_filter.bdf.emplace(this->badge_filters);
 		}
 		this->types.SetFilterState(!type_string_filter.IsEmpty() || type_string_filter.bdf.has_value());
 	}

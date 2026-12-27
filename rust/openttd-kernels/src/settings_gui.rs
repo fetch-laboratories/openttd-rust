@@ -9,10 +9,12 @@
 
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::shapes::gfx_fill_rect;
-use crate::gfx_type::{Colours, Fill};
+use crate::gfx_func::sprites::draw_sprite_ignore_padding;
+use crate::gfx_type::{Colours, Fill, StringAlignment};
 use crate::language::current_text_dir;
 use crate::palette::get_colour_gradient;
 use crate::palette_func::ColourShade;
+use crate::sprites::{PAL_NONE, SPR_ARROW_DOWN, SPR_ARROW_UP};
 use crate::widget::setting_button_size;
 use crate::window_gui::{FrameFlag, FrameFlags, draw_frame_rect, widget_dimensions};
 use openttd_core::strings_type::TextDirection;
@@ -62,6 +64,60 @@ pub(crate) fn draw_bool_button(button: BoolButton) {
     let button_rect = r.with_width(width / 3, button.state != rtl);
     draw_frame_rect(button_rect, button.button_colour, FrameFlags::EMPTY);
     grey_out(button_rect, button.button_colour);
+}
+
+/// The arguments of `DrawUpDownButtons`.
+#[derive(Clone, Copy, Debug)]
+pub struct UpDownButtons {
+    /// The position to draw.
+    pub corner: Point,
+    /// The colour of the button.
+    pub button_colour: Colours,
+    /// 0 = none clicked, 1 = first clicked, 2 = second clicked
+    pub state: u8,
+    /// Is the up button clickable?
+    pub clickable_up: bool,
+    /// Is the down button clickable?
+    pub clickable_down: bool,
+}
+
+/// `DrawUpDownButtons`: draw \[^\]\[v\] buttons.
+pub fn draw_up_down_buttons(buttons: UpDownButtons) {
+    let colour = get_colour_gradient(buttons.button_colour, ColourShade::SHADE_DARKER);
+
+    let size = setting_button_size();
+    let (width, height) = (size.width.cast_signed(), size.height.cast_signed());
+    let Point { x, y } = buttons.corner;
+    let r = Rect {
+        left: x,
+        top: y,
+        right: x.wrapping_add(width).wrapping_sub(1),
+        bottom: y.wrapping_add(height).wrapping_sub(1),
+    };
+    let rtl = current_text_dir() == TextDirection::TD_RTL;
+    let ur = r.with_width(width / 2, rtl);
+    let dr = r.with_width(width / 2, !rtl);
+
+    let flags = |state| {
+        if buttons.state == state {
+            FrameFlags::from_element(FrameFlag::Lowered)
+        } else {
+            FrameFlags::EMPTY
+        }
+    };
+    draw_frame_rect(ur, buttons.button_colour, flags(1));
+    draw_frame_rect(dr, buttons.button_colour, flags(2));
+    draw_sprite_ignore_padding(SPR_ARROW_UP, PAL_NONE, ur, StringAlignment::SA_CENTER);
+    draw_sprite_ignore_padding(SPR_ARROW_DOWN, PAL_NONE, dr, StringAlignment::SA_CENTER);
+
+    /* Grey out the buttons that aren't clickable */
+    let bevel = widget_dimensions().bevel;
+    if !buttons.clickable_up {
+        gfx_fill_rect(ur.shrink(bevel), Fill::Checker(colour));
+    }
+    if !buttons.clickable_down {
+        gfx_fill_rect(dr.shrink(bevel), Fill::Checker(colour));
+    }
 }
 
 /// `DrawBoolButton`.

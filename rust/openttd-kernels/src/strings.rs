@@ -321,6 +321,19 @@ fn format_with<const N: usize>(
     );
 }
 
+/// `builder += GetListSeparator()`: add the list separator string for the current language.
+#[expect(unsafe_code, reason = "a borrow of the language pack")]
+pub fn append_list_separator(builder: &mut Vec<u8>) {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    builder.extend_from_slice(&unsafe { language::langpack() }.list_separator);
+}
+
+/// `AppendStringInPlace(result, string)`: resolve the given string and append in place into an
+/// existing buffer.
+pub fn append_string_in_place(result: &mut Vec<u8>, string: StringID) {
+    uncaught(append_string(result, string, []));
+}
+
 /// `GetStringWithArgs(builder, string, MakeParameters(args...))`.
 pub(crate) fn append_string<const N: usize>(
     builder: &mut Vec<u8>,

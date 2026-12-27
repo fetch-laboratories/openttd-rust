@@ -38,30 +38,6 @@ bool ValParamRoadType(RoadType roadtype)
 }
 
 /**
- * Add the road types that are to be introduced at the given date.
- * @param rt      Roadtype
- * @param current The currently available roadtypes.
- * @param date    The date for the introduction comparisons.
- * @return The road types that should be available when date
- *         introduced road types are taken into account as well.
- */
-RoadTypes AddDateIntroducedRoadTypes(RoadTypes current, TimerGameCalendar::Date date)
-{
-	return RoadTypes{openttd_rust_add_date_road_types(current.base(), date.base())};
-}
-
-/**
- * Get the road types the given company can build.
- * @param company the company to get the road types for.
- * @param introduces If true, include road types introduced by other road types
- * @return the road types.
- */
-RoadTypes GetCompanyRoadTypes(CompanyID company, bool introduces)
-{
-	return RoadTypes{openttd_rust_company_road_types( &GetRustTypeAvailabilityServices(), company.base(), introduces)};
-}
-
-/**
  * Get list of road types, regardless of company availability.
  * @param introduces If true, include road types introduced by other road types
  * @return the road types.

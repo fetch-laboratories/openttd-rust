@@ -108,7 +108,6 @@ void NWidgetCustom<Base>::Draw(const Window *w)
 template class NWidgetCustom<NWidgetBase>;
 template class NWidgetCustom<NWidgetContainer>;
 template class NWidgetCustom<NWidgetVertical>;
-template class NWidgetCustom<NWidgetLeaf>;
 
 static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.click_edit_box = [](OpenTTDWindow *record, Point pt, int32_t widget, int32_t click_count, bool focus_changed) noexcept {

@@ -264,6 +264,8 @@ mod newgrf_airport;
 mod newgrf_animation_base;
 pub mod newgrf_animation_type;
 mod newgrf_badge;
+mod newgrf_badge_config;
+mod newgrf_badge_gui;
 pub mod newgrf_badge_type;
 pub mod newgrf_bytereader;
 pub mod newgrf_callbacks;

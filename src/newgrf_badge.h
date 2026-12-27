@@ -10,18 +10,20 @@
 #ifndef NEWGRF_BADGE_H
 #define NEWGRF_BADGE_H
 
-#include "core/flatset_type.hpp"
 #include "newgrf.h"
 #include "newgrf_badge_type.h"
 #include "newgrf_commons.h"
+#include "stringfilter_type.h"
 #include "strings_type.h"
 #include "timer/timer_game_calendar.h"
 
 /* Badge, its sprite information and _badges are defined in Rust (newgrf_badge.rs); C++ reads them in place. */
 struct SpriteGroup;
 #include "rust/rust_vector.h"
+#include "rust/call_ffi.h"
 #include "rust/owned_bytes.h"
 #include "abi-record-newgrf_badge.h"
+#include "abi-record-probe.h"
 
 extern "C" RustVector<Badge> *openttd_rust_badge_specs();
 extern "C" RustVector<BadgeID> *openttd_rust_badge_classes();
@@ -63,17 +65,6 @@ inline Badge *GetBadge(BadgeID index)
 }
 
 /**
- * Get the badge for a badge class index.
- * @param class_index Index of the badge class.
- * @return Class badge for the class index, or nullptr if not present.
- */
-inline Badge *GetClassBadge(BadgeClassID class_index)
-{
-	if (class_index.base() >= std::size(_badge_classes)) return nullptr;
-	return GetBadge(_badge_classes[class_index.base()]);
-}
-
-/**
  * VariableGRFFileProps::GetSpriteGroup of a badge's sprite information.
  * @param props The badge's sprite information.
  * @param feature The feature.
@@ -86,45 +77,33 @@ inline const SpriteGroup *GetSpriteGroup(const OpenTTDBadgeGRFProps &props, GrfS
 	return it->second;
 }
 
-/** Utility class to create a list of badge classes used by a feature. */
-class UsedBadgeClasses {
-public:
-	UsedBadgeClasses() = default;
-	explicit UsedBadgeClasses(GrfSpecFeature feature);
-
-	inline GrfSpecFeature GetFeature() const
-	{
-		return this->feature;
-	}
-
-	inline std::span<const BadgeClassID> Classes() const
-	{
-		return this->classes;
-	}
-
-private:
-	GrfSpecFeature feature;
-	std::vector<BadgeClassID> classes; ///< List of badge classes.
-};
-
 PalSpriteID GetBadgeSprite(const Badge &badge, GrfSpecFeature feature, std::optional<TimerGameCalendar::Date> introduction_date, PaletteID remap);
 
-class BadgeTextFilter {
+/** A list of badges for one call into Rust. */
+inline OpenTTDBadgeSpan RustBadgeSpan(std::span<const BadgeID> badges) { return {badges.data(), badges.size()}; }
+
+/* newgrf_badge.rs makes the list of badges and tests against it. */
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_badge_text_filter_destroy(OpenTTDBadgeTextFilter &text_filter);
+uint8_t OPENTTD_RUST_CALL openttd_rust_badge_text_filter_filter(const OpenTTDBadgeTextFilter &text_filter, OpenTTDBadgeSpan badges);
+void OPENTTD_RUST_CALL openttd_rust_badge_text_filter_make(OpenTTDBadgeTextFilter &text_filter, OpenTTDStringFilter &filter, uint8_t feature);
+}
+
+/** The badges of a feature whose name matches a text. */
+class BadgeTextFilter : private OpenTTDBadgeTextFilter {
 public:
-	BadgeTextFilter(struct StringFilter &filter, GrfSpecFeature feature);
-	bool Filter(std::span<const BadgeID> badges) const;
+	/**
+	 * Construct a badge text filter.
+	 * @param filter string filter.
+	 * @param feature feature being used.
+	 */
+	BadgeTextFilter(StringFilter &filter, GrfSpecFeature feature) : OpenTTDBadgeTextFilter{} { openttd_rust_badge_text_filter_make(*this, filter.Record(), feature); }
+	BadgeTextFilter(const BadgeTextFilter &) = delete;
+	void operator=(const BadgeTextFilter &) = delete;
+	~BadgeTextFilter() { openttd_rust_badge_text_filter_destroy(*this); }
 
-private:
-	FlatSet<BadgeID> badges{};
-};
-
-class BadgeDropdownFilter {
-public:
-	BadgeDropdownFilter(const BadgeFilterChoices &conf) : badges(conf) {}
-	bool Filter(std::span<const BadgeID> badges) const;
-
-private:
-	const BadgeFilterChoices &badges;
+	/** Test if any of the given badges matches the filtered badge list. */
+	bool Filter(std::span<const BadgeID> badges) const { return openttd_rust_badge_text_filter_filter(*this, RustBadgeSpan(badges)) != 0; }
 };
 
 #endif /* NEWGRF_BADGE_H */

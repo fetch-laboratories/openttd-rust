@@ -14,6 +14,9 @@
 #[cfg(test)]
 mod desc_text;
 mod dropdown;
+mod newgrf_badge_gui;
+mod rail_gui;
+mod road_gui;
 mod signs_gui;
 mod viewport_gui;
 
