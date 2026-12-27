@@ -9,8 +9,8 @@
 
 use crate::vehicle_gui::{
     CargoIconOverlay, TrainDetailsWindowTabs, VehicleDraw, add_cargo_icon_overlay, cargo_from,
-    direction_in_gui, draw_cargo_icon_overlays, draw_part, engine_name, give_back, integer,
-    palette_in_gui, show_cargo_icon_overlay, take_out,
+    direction_in_gui, draw_cargo_icon_overlays, draw_part, engine_name, integer, palette_in_gui,
+    show_cargo_icon_overlay,
 };
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
@@ -114,7 +114,7 @@ pub(crate) fn draw_train_image(picture: &VehicleDraw, drag_dest: VehicleID) {
         let vehchain = cursor().vehchain.get();
 
         let do_overlays = show_cargo_icon_overlay();
-        let mut overlays = take_out(&OVERLAYS);
+        let mut overlays = OVERLAYS.take();
 
         let mut px = if rtl {
             max_width.wrapping_add(picture.skip)
@@ -175,7 +175,7 @@ pub(crate) fn draw_train_image(picture: &VehicleDraw, drag_dest: VehicleID) {
             draw_cargo_icon_overlays(&overlays, y);
             overlays.clear();
         }
-        give_back(&OVERLAYS, overlays);
+        OVERLAYS.put(overlays);
 
         if dragging && drag_at_end_of_train {
             // Highlight the drag-and-drop destination at the end of the train.
@@ -369,7 +369,7 @@ pub(crate) fn get_train_details_wnd_vscroll(
     }
 
     let mut num = 0;
-    let mut summary = take_out(&CARGO_SUMMARY);
+    let mut summary = CARGO_SUMMARY.take();
     let mut u = Some(front);
     while let Some(v) = u {
         get_cargo_summary_of_articulated_vehicle(v, &mut summary);
@@ -381,7 +381,7 @@ pub(crate) fn get_train_details_wnd_vscroll(
         }
         u = v.next_vehicle();
     }
-    give_back(&CARGO_SUMMARY, summary);
+    CARGO_SUMMARY.put(summary);
     num
 }
 
@@ -429,7 +429,7 @@ fn draw_vehicle_lines(
     let text_y_offset = (line_height - get_height(FontSize::FS_NORMAL)) / 2;
     let line_top = |pos: i32| r.top.wrapping_sub(line_height.wrapping_mul(pos));
 
-    let mut summary = take_out(&CARGO_SUMMARY);
+    let mut summary = CARGO_SUMMARY.take();
     let mut next = Some(front);
     while let Some(v) = next
         && vscroll.pos > -vscroll.cap
@@ -472,7 +472,7 @@ fn draw_vehicle_lines(
         }
         next = v.next_vehicle();
     }
-    give_back(&CARGO_SUMMARY, summary);
+    CARGO_SUMMARY.put(summary);
 }
 
 /// The sprites of the articulated vehicle `v` in a line whose top is `top`, if that is displayed.

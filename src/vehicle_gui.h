@@ -19,6 +19,7 @@
 #include "engine_type.h"
 #include "company_type.h"
 #include "rust/vehicle_gui_ffi.h"
+#include "rust/vehicle_services.h"
 
 void ShowVehicleRefitWindow(const Vehicle *v, VehicleOrderID order, Window *parent, bool auto_refit = false);
 
@@ -52,7 +53,7 @@ int DrawVehiclePurchaseInfo(int left, int right, int y, EngineID engine_number, 
  */
 inline void DrawVehicleImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip)
 {
-	openttd_rust_draw_vehicle_image(v->record, &r, selection.base(), image_type, skip, VehicleID::Invalid().base());
+	openttd_rust_draw_vehicle_image(RustVehicle(v), &r, selection.base(), image_type, skip, VehicleID::Invalid().base());
 }
 
 /**
@@ -65,7 +66,7 @@ inline void DrawVehicleImage(const Vehicle *v, const Rect &r, VehicleID selectio
  */
 inline void DrawTrainImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip, VehicleID drag_dest = VehicleID::Invalid())
 {
-	openttd_rust_draw_vehicle_image(v->record, &r, selection.base(), image_type, skip, drag_dest.base());
+	openttd_rust_draw_vehicle_image(RustVehicle(v), &r, selection.base(), image_type, skip, drag_dest.base());
 }
 
 inline void DrawRoadVehImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type, int skip = 0) { DrawVehicleImage(v, r, selection, image_type, skip); }
@@ -76,7 +77,7 @@ void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
 
 uint ShowRefitOptionsList(int left, int right, int y, EngineID engine);
 /** Get the cargo subtype text from NewGRF for the vehicle details window. */
-inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(v->record)}; }
+inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }
 
 void ShowVehicleListWindow(const Vehicle *v);
 void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type);
@@ -98,7 +99,7 @@ inline uint GetVehicleHeight(VehicleType type)
  * @param v Vehicle to get the width for.
  * @return Width of the vehicle.
  */
-inline int GetVehicleWidth(const Vehicle *v, EngineImageType image_type) { return openttd_rust_vehicle_width(v->record, image_type); }
+inline int GetVehicleWidth(const Vehicle *v, EngineImageType image_type) { return openttd_rust_vehicle_width(RustVehicle(v), image_type); }
 
 /** Dimensions of a cell in the purchase/depot windows. */
 struct VehicleCellSize {
@@ -140,8 +141,8 @@ void StopGlobalFollowVehicle(const Vehicle *v);
  * @param v Vehicle
  * @param image_type Type of vehicle image to use.
  */
-inline void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type) { openttd_rust_set_mouse_cursor_vehicle(v->record, image_type); }
+inline void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type) { openttd_rust_set_mouse_cursor_vehicle(RustVehicle(v), image_type); }
 /** Shows the vehicle details window of the given vehicle. */
-inline void ShowVehicleDetailsWindow(const Vehicle *v) { openttd_rust_show_vehicle_details_window(v->record); }
+inline void ShowVehicleDetailsWindow(const Vehicle *v) { openttd_rust_show_vehicle_details_window(RustVehicle(v)); }
 
 #endif /* VEHICLE_GUI_H */

@@ -9,8 +9,8 @@
 
 use crate::vehicle_gui::{
     CargoIconOverlay, VehicleDraw, add_cargo_icon_overlay, draw_built_value, draw_capacity,
-    draw_cargo_icon_overlays, draw_part, draw_transfer_credits, give_back, integer,
-    parts_of_consist, show_cargo_icon_overlay, take_out, text_of_cargo,
+    draw_cargo_icon_overlays, draw_part, draw_transfer_credits, integer, parts_of_consist,
+    show_cargo_icon_overlay, text_of_cargo,
 };
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
@@ -136,7 +136,7 @@ pub(crate) fn draw_road_veh_image(picture: &VehicleDraw) {
 
     draw_clipped_to(r, || {
         let do_overlays = show_cargo_icon_overlay();
-        let mut overlays = take_out(&OVERLAYS);
+        let mut overlays = OVERLAYS.take();
 
         let mut px = if rtl {
             max_width.wrapping_add(picture.skip)
@@ -169,7 +169,7 @@ pub(crate) fn draw_road_veh_image(picture: &VehicleDraw) {
             draw_cargo_icon_overlays(&overlays, y);
             overlays.clear();
         }
-        give_back(&OVERLAYS, overlays);
+        OVERLAYS.put(overlays);
 
         if picture.v.index() == picture.selection {
             // As in the original, `_cur_dpi` is still that of the area, to which the frame adds the

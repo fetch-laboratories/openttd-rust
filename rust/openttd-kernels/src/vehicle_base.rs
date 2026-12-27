@@ -541,25 +541,6 @@ pub(crate) fn update_image(s: &crate::newgrf_vehicle::Services, v: crate::vehicl
     v.store_sprite_seq(seq);
 }
 
-/// `Vehicle::GetImage`, for the C++ windows.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_get_image(
-    s: &crate::newgrf_vehicle::Services,
-    v: crate::vehicle::VehicleRef,
-    direction: Direction,
-    image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
-    let mut seq = VehicleSpriteSeq::EMPTY;
-    get_image(s, v, direction, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
-}
-
 /// Opaque native `Vehicle` shell: pool identity, virtual operations and unmoved fields.
 #[repr(C)]
 pub struct OpenTTDVehicleShell {

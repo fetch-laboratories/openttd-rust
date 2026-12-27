@@ -25,7 +25,6 @@ uint8_t openttd_rust_vehicle_resolver_scope(const OpenTTDVehicleScopeResolver *,
 uint32_t openttd_rust_vehicle_scope_variable(const OpenTTDVehicleResolverServices *, const OpenTTDVehicleScopeResolver *, OpenTTDResolverObject *, uint8_t, uint32_t, bool *);
 const SpriteGroup *openttd_rust_vehicle_wagon_override(const OpenTTDVehicleResolverServices *, uint16_t, uint8_t, uint16_t);
 uint16_t openttd_rust_vehicle_callback(const OpenTTDVehicleResolverServices *, uint16_t, uint32_t, uint32_t, uint16_t, const OpenTTDVehicle *, int32_t *, size_t);
-void openttd_rust_vehicle_get_image(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *, Direction, EngineImageType, VehicleSpriteSeq *);
 void openttd_rust_draw_vehicle_engine(int left, int right, int preferred_x, int y, uint16_t engine, PaletteID, EngineImageType);
 void openttd_rust_get_engine_sprite_size(uint16_t engine, uint *width, uint *height, int *xoffs, int *yoffs, EngineImageType);
 PaletteID openttd_rust_get_engine_palette(uint16_t engine, uint8_t company);

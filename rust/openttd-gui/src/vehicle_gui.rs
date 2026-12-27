@@ -24,19 +24,18 @@ use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
     AccelerationModel, AircraftSubType, ArrowWidgetValues, CalendarTime, CmdChangeServiceInt,
     CommandCallback, CursorSprite, Dimension, EconomyTime, EngineImageType, EngineNameContext,
-    EngineRef, FrameFlag, FrameFlags, GameState, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE,
-    PALETTE_ALL_BLACK, PALETTE_CRASH, PalSpriteID, Point, PostedCommand, Rect, RectPadding,
-    RustWindowDesc, SPR_ROTOR_STOPPED, TextStyle, TooltipCloseCondition,
-    VEHICLEINFO_FULL_VEHICLE_WIDTH, VehState, VehicleAccelerationModel, VehicleID,
-    VehicleInvalidateWindowData, VehicleRef, VehicleSpriteSeq, VehicleType, WidgetID, WidgetSize,
-    WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
-    WindowRef, aircraft_range, allocate_window_desc_front, cargo_spec_get, centre_bounds,
-    close_window_by_id, company_vehicle_settings, ctrl_pressed, date_at_start_of_year,
-    date_to_year, draw_frame_rect, draw_sprite, draw_string, economy_date, get_aircraft_type_text,
-    get_cargo_subtype_text, get_encoded_string, get_height, get_param_max_value,
-    get_service_interval_clamped, get_sprite_size, get_string, get_string_bounding_box,
-    get_string_list_bounding_box, get_vehicle_palette, gui_show_tooltips, gui_zoom,
-    is_valid_cargo_type, local_company, maxdim, new_window, pack_engine_name_d_param,
+    EngineRef, FrameFlag, FrameFlags, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE, PALETTE_ALL_BLACK,
+    PALETTE_CRASH, PalSpriteID, Point, PostedCommand, Rect, RectPadding, RustWindowDesc,
+    SPR_ROTOR_STOPPED, TextStyle, TooltipCloseCondition, VEHICLEINFO_FULL_VEHICLE_WIDTH, VehState,
+    VehicleAccelerationModel, VehicleID, VehicleInvalidateWindowData, VehicleRef, VehicleSpriteSeq,
+    VehicleType, WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler,
+    WindowNumber, WindowPosition, WindowRef, aircraft_range, allocate_window_desc_front,
+    cargo_spec_get, centre_bounds, close_window_by_id, company_vehicle_settings, ctrl_pressed,
+    date_at_start_of_year, date_to_year, draw_frame_rect, draw_sprite, draw_string, economy_date,
+    get_aircraft_type_text, get_cargo_subtype_text, get_encoded_string, get_height,
+    get_param_max_value, get_service_interval_clamped, get_sprite_size, get_string,
+    get_string_bounding_box, get_string_list_bounding_box, get_vehicle_palette, gui_show_tooltips,
+    gui_zoom, is_valid_cargo_type, local_company, maxdim, new_window, pack_engine_name_d_param,
     pack_velocity, road, set_cursor_sprites, settings_game, shift_pressed, show_drop_down_menu,
     to_percent16, train, using_wallclock_units, widget_dimensions,
 };
@@ -45,7 +44,7 @@ use openttd_kernels::services_assert::{not_reached, shared};
 use openttd_kernels::station_type::StationID;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::{
-    STR_EMPTY, STR_ERROR_CAN_T_CHANGE_SERVICING, STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP,
+    STR_EMPTY, STR_ERROR_CAN_T_CHANGE_SERVICING, STR_NULL, STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP,
     STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS, STR_VEHICLE_DETAIL_TAB_CAPACITIES,
     STR_VEHICLE_DETAIL_TAB_CARGO, STR_VEHICLE_DETAIL_TAB_INFORMATION,
     STR_VEHICLE_DETAIL_TAB_TOTAL_CARGO, STR_VEHICLE_DETAILS_CAPTION,
@@ -95,21 +94,6 @@ pub(crate) fn integer(value: impl Into<u64>) -> StringParameterData<'static> {
 /// A signed number as a parameter of a text.
 fn signed(value: impl Into<i64>) -> StringParameterData<'static> {
     integer(value.into().cast_unsigned())
-}
-
-/// The elements of a static of the original that is used again and again for its storage, to use
-/// them without a borrow of the static. [`give_back`] ends that.
-#[expect(unsafe_code, reason = "takes the static's elements")]
-pub(crate) fn take_out<T>(storage: &GameState<Vec<T>>) -> Vec<T> {
-    // SAFETY: The contract of `GameState`; the borrow ends with the call, which leaves nothing.
-    std::mem::take(unsafe { &mut *storage.get() })
-}
-
-/// Return what [`take_out`] gave.
-#[expect(unsafe_code, reason = "stores the static's elements")]
-pub(crate) fn give_back<T>(storage: &GameState<Vec<T>>, elements: Vec<T>) {
-    // SAFETY: The contract of `GameState`; the borrow ends with the store.
-    unsafe { *storage.get() = elements };
 }
 
 /// `for (; u != nullptr; u = u->Next())`: the vehicle and those after it.
@@ -549,9 +533,9 @@ const NESTED_NONTRAIN_VEHICLE_DETAILS_WIDGETS: &[NWidgetPart] = &[
     nwidget_id(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, WID_VD_MIDDLE_DETAILS), set_minimal_size(405, 45), set_resize(1, 0), end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
         nwidget_id(WidgetType::WWT_PUSHARROWBTN, Colours::COLOUR_GREY, WID_VD_DECREASE_SERVICING_INTERVAL), set_fill(0, 1),
-                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_DECREASE, STR_EMPTY),
+                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_DECREASE, STR_NULL),
         nwidget_id(WidgetType::WWT_PUSHARROWBTN, Colours::COLOUR_GREY, WID_VD_INCREASE_SERVICING_INTERVAL), set_fill(0, 1),
-                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_INCREASE, STR_EMPTY),
+                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_INCREASE, STR_NULL),
         nwidget_id(WidgetType::WWT_DROPDOWN, Colours::COLOUR_GREY, WID_VD_SERVICE_INTERVAL_DROPDOWN), set_fill(0, 1),
                 set_string_tip(STR_EMPTY, STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP),
         nwidget_id(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, WID_VD_SERVICING_INTERVAL), set_fill(1, 1), set_resize(1, 0), end_container(),
@@ -571,14 +555,14 @@ const NESTED_TRAIN_VEHICLE_DETAILS_WIDGETS: &[NWidgetPart] = &[
     end_container(),
     nwidget_id(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, WID_VD_TOP_DETAILS), set_resize(1, 0), set_minimal_size(405, 42), end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
-        nwidget_id(WidgetType::WWT_MATRIX, Colours::COLOUR_GREY, WID_VD_MATRIX), set_resize(1, 1), set_minimal_size(393, 45), set_matrix_data_tip(1, 0, STR_EMPTY), set_fill(1, 0), set_scrollbar(WID_VD_SCROLLBAR),
+        nwidget_id(WidgetType::WWT_MATRIX, Colours::COLOUR_GREY, WID_VD_MATRIX), set_resize(1, 1), set_minimal_size(393, 45), set_matrix_data_tip(1, 0, STR_NULL), set_fill(1, 0), set_scrollbar(WID_VD_SCROLLBAR),
         nwidget_id(WidgetType::NWID_VSCROLLBAR, Colours::COLOUR_GREY, WID_VD_SCROLLBAR),
     end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
         nwidget_id(WidgetType::WWT_PUSHARROWBTN, Colours::COLOUR_GREY, WID_VD_DECREASE_SERVICING_INTERVAL), set_fill(0, 1),
-                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_DECREASE, STR_EMPTY),
+                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_DECREASE, STR_NULL),
         nwidget_id(WidgetType::WWT_PUSHARROWBTN, Colours::COLOUR_GREY, WID_VD_INCREASE_SERVICING_INTERVAL), set_fill(0, 1),
-                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_INCREASE, STR_EMPTY),
+                set_arrow_widget_type_tip(ArrowWidgetValues::AWV_INCREASE, STR_NULL),
         nwidget_id(WidgetType::WWT_DROPDOWN, Colours::COLOUR_GREY, WID_VD_SERVICE_INTERVAL_DROPDOWN), set_fill(0, 1),
                 set_string_tip(STR_EMPTY, STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP),
         nwidget_id(WidgetType::WWT_PANEL, Colours::COLOUR_GREY, WID_VD_SERVICING_INTERVAL), set_fill(1, 1), set_resize(1, 0), end_container(),

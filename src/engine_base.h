@@ -193,11 +193,6 @@ struct EngineOverrideManager {
 
 extern EngineOverrideManager _engine_mngr;
 
-inline const EngineInfo *EngInfo(EngineID e)
-{
-	return &Engine::Get(e)->Record().info;
-}
-
 inline const RailVehicleInfo *RailVehInfo(EngineID e)
 {
 	return &Engine::Get(e)->VehInfo<RailVehicleInfo>();

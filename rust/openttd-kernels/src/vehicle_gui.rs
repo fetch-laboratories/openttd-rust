@@ -43,10 +43,6 @@ impl VehicleInvalidateWindowData {
     pub const VIWD_AUTOREPLACE: Self = Self(-4);
 }
 
-/// `MAX_REFIT_CYCLE`: maximum number of refit cycles we try, to prevent infinite loops. And we store
-/// only a byte anyway.
-const MAX_REFIT_CYCLE: u32 = 256;
-
 /// `subtypes` of `GetBestFittingSubType`: the subtypes used by the various parts of `v_for`. The
 /// original keeps it from call to call, as this does, so that refits at stations allocate nothing.
 static SUBTYPES: GameState<Vec<StringID>> = GameState::new(Vec::new());
@@ -125,15 +121,11 @@ pub(crate) fn get_best_fitting_sub_type(
         // Set the 'destination' cargo
         v.set_cargo_type(dest_cargo_type);
 
-        // Cycle through the refits
+        // Cycle through the refits, `MAX_REFIT_CYCLE` (256) of them at most, to prevent infinite
+        // loops. And we store only a byte anyway.
         let mut found = None;
-        for refit_cyc in 0..MAX_REFIT_CYCLE {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "the cycles end before the byte that the original stores overflows"
-            )]
-            let subtype = refit_cyc as u8;
-            v.set_cargo_subtype(subtype);
+        for refit_cyc in 0..=u8::MAX {
+            v.set_cargo_subtype(refit_cyc);
 
             // Make sure we don't pick up anything cached.
             invalidate_newgrf_cache(v.first());
@@ -149,7 +141,7 @@ pub(crate) fn get_best_fitting_sub_type(
             }
 
             // We found something matching.
-            found = Some(subtype);
+            found = Some(refit_cyc);
             break;
         }
 

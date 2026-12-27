@@ -171,14 +171,6 @@ public:
 
 	const Engine *GetEngine() const;
 
-	/**
-	 * Gets the sprite to show for the given direction
-	 * @param direction the direction the vehicle is facing
-	 * @param image_type Visualisation context.
-	 * @param[out] result Vehicle sprite sequence.
-	 */
-	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const;
-
 	const GRFFile *GetGRF() const;
 	uint32_t GetGRFID() const;
 
