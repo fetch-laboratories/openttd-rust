@@ -3206,33 +3206,12 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     set_display_opt(display_opt);
 }
 
-/// Test-only table for `crate::test_tables`; its private fields keep it in this module.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    engine: std::ptr::null(),
-    engines: std::ptr::null(),
-    finance: &crate::test_tables::FINANCE,
-    generic: std::ptr::null(),
-    houses: std::ptr::null(),
-    objects: std::ptr::null(),
-    stations: std::ptr::null(),
-
-    game_loop_pause: crate::test_tables::unreachable0,
-    update_newgrf_scan_status: crate::test_tables::unreachable3,
-    user_error: crate::test_tables::unreachable2,
-
-    add_badge_classes_to_configuration: crate::test_tables::unreachable0,
-    industry_legend: crate::test_tables::unreachable0,
-    linkstats_legend: crate::test_tables::unreachable0,
-    sort_industries: crate::test_tables::unreachable0,
-};
-
-/// [`TEST_TABLE`] over `engine`, for the engine loader's tests.
+/// [`Services::TEST_TABLE`] over `engine`, for the engine loader's tests.
 #[cfg(test)]
 pub(crate) fn table_with_engine(engine: &crate::engine_loading::Services) -> Services {
     Services {
         engine,
-        ..TEST_TABLE
+        ..Services::TEST_TABLE
     }
 }
 

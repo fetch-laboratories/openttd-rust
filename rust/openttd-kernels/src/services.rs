@@ -364,49 +364,18 @@ crate::abi::layouts! {
     };
 }
 
-/// Standalone test table: queries return zero and writes do nothing.
+/// `crate::test_tables::SHARED` over this thread's map, without companies or a local company.
 #[cfg(test)]
 #[must_use]
-#[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
     extern "C" fn local_company() -> u8 {
         u8::MAX
     }
     Services {
-        // Tables of other owners.
         company_identity: crate::test_kit::no_companies,
-        map: crate::map_func::fixture::statics(),
-        movement: std::ptr::null(),
-        pbs_services: crate::test_tables::unreachable1,
-        road_commands: crate::test_tables::unreachable0,
-        // Zeroed/false defaults for the standalone fixture.
-        snow_line_support: crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::unreachable1,
-        },
-        station_catchment: crate::test_tables::unreachable0,
-        station_commands: crate::test_tables::unreachable0,
-        type_availability: crate::test_tables::unreachable0,
-        vehicles: crate::test_tables::unreachable0,
-        water_services: crate::test_tables::unreachable0,
-        // Companies.
         local_company,
-        set_local_company_id: crate::test_tables::unreachable1,
-        // Game state, read as values.
-        revision: crate::test_tables::unreachable0,
-        // Pools.
-        station_pool: crate::test_tables::NO_STATIONS,
-        vehicle_pool: crate::test_tables::NO_VEHICLES,
-        // NewGRF files and callbacks.
-        sprite_groups: crate::test_tables::unreachable0,
-        // Native library operations.
-        network_client_info: crate::test_tables::unreachable1,
-        string_data: crate::test_tables::unreachable2,
-        utf8_length: crate::test_tables::unreachable2,
-        // Fatal and diagnostic paths.
-        bad_variant_access: crate::test_tables::unreachable0,
-        fatal_error: crate::test_tables::unreachable2,
-        not_reached: crate::test_tables::unreachable3,
+        map: crate::map_func::fixture::statics(),
+        ..crate::test_tables::SHARED
     }
 }
 
