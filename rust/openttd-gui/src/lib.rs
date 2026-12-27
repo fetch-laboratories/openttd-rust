@@ -12,10 +12,12 @@
 //! windows goes the other way through [`WINDOWS`].
 
 mod aircraft_gui;
+mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
 mod desc_text;
 mod dropdown;
+mod engine_gui;
 mod roadveh_gui;
 mod ship_gui;
 mod signs_gui;
@@ -31,6 +33,7 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
+    ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     (
@@ -57,6 +60,7 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

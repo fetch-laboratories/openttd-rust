@@ -6,6 +6,7 @@
 #include "../error.h"
 #include "../industry_type.h"
 #include "../network/network_func.h"
+#include "../newgrf_badge_gui.h"
 #include "../news_func.h"
 #include "../querystring_gui.h"
 #include "../script/script_gui.h"
@@ -38,6 +39,11 @@ void InitializeRoadGui();
 
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.do_zoom_in_out_window = [](uint8_t how, OpenTTDWindow *w) noexcept -> uint8_t { return DoZoomInOutWindow(static_cast<ZoomStateChange>(how), static_cast<Window *>(w)); },
+	.draw_badge_column = [](const Rect *r, int32_t column_group, const void *gui_classes, OpenTTDBadgeSpan badges, uint8_t feature, int32_t introduction_date, uint32_t remap) noexcept {
+		DrawBadgeColumn(*r, column_group, *static_cast<const GUIBadgeClasses *>(gui_classes), std::span(badges.data, badges.len), static_cast<GrfSpecFeature>(feature), TimerGameCalendar::Date{introduction_date}, remap);
+	},
+	.draw_badge_name_list = [](const Rect *r, OpenTTDBadgeSpan badges, uint8_t feature) noexcept -> int32_t { return DrawBadgeNameList(*r, std::span(badges.data, badges.len), static_cast<GrfSpecFeature>(feature)); },
+	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
 	.gui_show_tooltips = [](OpenTTDWindow *parent, OpenTTDByteSpan text, uint8_t close_tooltip) noexcept {
 		GuiShowTooltips(static_cast<Window *>(parent), RustEncodedString(text), static_cast<TooltipCloseCondition>(close_tooltip));
 	},

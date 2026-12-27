@@ -197,7 +197,8 @@ impl TextColour {
     }
 
     /// `self | flag`.
-    pub(crate) const fn with_flag(self, flag: Self) -> Self {
+    #[must_use]
+    pub const fn with_flag(self, flag: Self) -> Self {
         Self(self.0 | flag.0)
     }
 

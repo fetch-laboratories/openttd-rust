@@ -162,7 +162,8 @@ pub(crate) fn vehicles() -> &'static crate::vehicle_transactions::CommonServices
 }
 
 /// The group table.
-pub(crate) fn groups() -> &'static crate::fleet::GroupServices {
+#[must_use]
+pub fn groups() -> &'static crate::fleet::GroupServices {
     vehicles().base.groups
 }
 

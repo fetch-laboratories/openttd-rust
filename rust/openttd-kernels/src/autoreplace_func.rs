@@ -30,11 +30,8 @@ pub(crate) fn engine_replacement_for_company(
 
 /// `EngineHasReplacementForCompany`: check if a company has a replacement set up for the given
 /// engine. `group` is the group related to this replacement.
-pub(crate) fn engine_has_replacement_for_company(
-    c: CompanyRef,
-    engine: EngineID,
-    group: GroupID,
-) -> bool {
+#[must_use]
+pub fn engine_has_replacement_for_company(c: CompanyRef, engine: EngineID, group: GroupID) -> bool {
     engine_replacement_for_company(c, engine, group, None) != EngineID::Invalid
 }
 

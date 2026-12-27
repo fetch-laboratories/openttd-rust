@@ -18,6 +18,7 @@
 #include "station_type.h"
 #include "engine_type.h"
 #include "company_type.h"
+#include "rust/engine_gui_ffi.h"
 #include "rust/vehicle_gui_ffi.h"
 #include "rust/vehicle_services.h"
 
@@ -31,18 +32,18 @@ enum VehicleInvalidateWindowData : int {
 	VIWD_AUTOREPLACE       = -4, ///< Autoreplace replaced the vehicle.
 };
 
-/** Extra information about refitted cargo and capacity */
-struct TestedEngineDetails {
-	Money cost;           ///< Refit cost
-	CargoType cargo;        ///< Cargo type
-	uint capacity;        ///< Cargo capacity
-	uint16_t mail_capacity; ///< Mail capacity if available
-	CargoArray all_capacities{}; ///< Capacities for all cargoes
+#include "abi-record-vehicle_gui.h"
 
-	void FillDefaultCapacities(const Engine *e);
-};
+/** Set the cargo and the capacities of an engine that has no refit. */
+inline void FillDefaultCapacities(TestedEngineDetails &te, EngineID engine) { openttd_rust_fill_default_capacities(&te, engine.base()); }
 
-int DrawVehiclePurchaseInfo(int left, int right, int y, EngineID engine_number, TestedEngineDetails &te);
+/**
+ * Draw the purchase info details of a vehicle at a given location.
+ * @param left,right,y location where to draw the info
+ * @param engine_number the engine of which to draw the info of
+ * @return y after drawing all the text
+ */
+inline int DrawVehiclePurchaseInfo(int left, int right, int y, EngineID engine_number, const TestedEngineDetails &te) { return openttd_rust_draw_vehicle_purchase_info(left, right, y, engine_number.base(), &te); }
 
 /**
  * Draws an image of a vehicle chain
@@ -75,7 +76,6 @@ inline void DrawAircraftImage(const Vehicle *v, const Rect &r, VehicleID selecti
 
 void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
 
-uint ShowRefitOptionsList(int left, int right, int y, EngineID engine);
 /** Get the cargo subtype text from NewGRF for the vehicle details window. */
 inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }
 
@@ -100,13 +100,6 @@ inline uint GetVehicleHeight(VehicleType type)
  * @return Width of the vehicle.
  */
 inline int GetVehicleWidth(const Vehicle *v, EngineImageType image_type) { return openttd_rust_vehicle_width(RustVehicle(v), image_type); }
-
-/** Dimensions of a cell in the purchase/depot windows. */
-struct VehicleCellSize {
-	uint height;       ///< Vehicle cell height.
-	uint extend_left;  ///< Extend of the cell to the left.
-	uint extend_right; ///< Extend of the cell to the right.
-};
 
 VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType image_type);
 

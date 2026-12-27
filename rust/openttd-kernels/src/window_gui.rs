@@ -980,7 +980,8 @@ impl WindowRef {
     }
 
     /// The window at an address, or none for null.
-    pub(crate) const fn from_ptr(window: *mut WindowRecord) -> Option<Self> {
+    #[must_use]
+    pub const fn from_ptr(window: *mut WindowRecord) -> Option<Self> {
         match NonNull::new(window) {
             Some(window) => Some(Self(window)),
             None => None,
@@ -1598,6 +1599,11 @@ impl WindowRef {
     #[must_use]
     pub fn viewport(self) -> Option<ViewportRef> {
         ViewportRef::from_ptr(read_field!(self.as_ptr(), viewport))
+    }
+
+    /// `flags.Set(flag)`.
+    pub fn set_flag(self, flag: WindowFlag) {
+        self.set_flags(self.flags().set(flag));
     }
 
     /// `SetDirty`: mark entire window as dirty (in need of re-paint).

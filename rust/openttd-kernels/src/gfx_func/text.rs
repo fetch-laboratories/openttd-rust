@@ -344,7 +344,8 @@ pub fn draw_string(left: i32, right: i32, top: i32, str: &[u8], style: TextStyle
 
 /// `GetStringHeight`: calculates height of string (in pixels). The string is changed to a
 /// multiline string if needed. `maxw` is the maximum string width.
-pub(crate) fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
+#[must_use]
+pub fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
     native_assert!(maxw > 0);
     let (_, height) = Layouter::new(str, maxw, fontsize).get_bounds();
     height.cast_signed()

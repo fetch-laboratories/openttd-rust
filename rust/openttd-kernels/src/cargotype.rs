@@ -221,12 +221,14 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::WeightOfNUnits`.
-    pub(crate) fn weight_of_n_units(self, n: u32) -> u64 {
+    #[must_use]
+    pub fn weight_of_n_units(self, n: u32) -> u64 {
         u64::from(n.wrapping_mul(u32::from(self.weight())) / 16)
     }
 
     /// `CargoSpec::WeightOfNUnitsInTrain`.
-    pub(crate) fn weight_of_n_units_in_train(self, n: u32) -> u64 {
+    #[must_use]
+    pub fn weight_of_n_units_in_train(self, n: u32) -> u64 {
         let n = if self.is_freight() {
             n.wrapping_mul(u32::from(settings_game().vehicle.freight_trains.get()))
         } else {

@@ -109,7 +109,8 @@ fn get_engine_colour_map(
 
 /// `GetEnginePalette`: get the colour map for an engine. This used for unbuilt engines in the user
 /// interface. Returns a ready-to-use palette modifier.
-pub(crate) fn get_engine_palette(engine_type: EngineID, company: CompanyID) -> PaletteID {
+#[must_use]
+pub fn get_engine_palette(engine_type: EngineID, company: CompanyID) -> PaletteID {
     get_engine_colour_map(engine_type, company, EngineID::Invalid, None)
 }
 

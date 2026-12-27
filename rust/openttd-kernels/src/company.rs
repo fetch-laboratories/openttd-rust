@@ -274,14 +274,19 @@ crate::abi::service_table! {
 /// A live company as the original's `Company *`: its record, resolved once where the original
 /// takes the company. Each accessor is one field-sized load or store of the record, under
 /// `company_base`'s contract.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
-pub(crate) struct CompanyRef(pub(crate) *mut crate::company_base::Company);
+pub struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
     pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> Self {
         Self(crate::company_base::get(s, index))
+    }
+    /// `Company::Get(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn from_id(index: CompanyID) -> Self {
+        Self::get(crate::services_assert::shared(), index)
     }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(
@@ -596,7 +601,7 @@ pub(crate) fn price(index: Price) -> i64 {
     unsafe_code,
     reason = "writes an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
-fn set_price(index: Price, value: i64) {
+pub(crate) fn set_price(index: Price, value: i64) {
     // SAFETY: As `price`.
     unsafe {
         (&raw mut PRICE)

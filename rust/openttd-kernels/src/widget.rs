@@ -128,7 +128,8 @@ pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
     clippy::cast_sign_loss,
     reason = "GetScaledSpriteSize scales the sides as int and casts them to uint (widget.cpp)"
 )]
-pub(crate) fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
+#[must_use]
+pub fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
     let (d, offset) = get_sprite_size(sprid, ZoomLevel::Normal);
     let scale = |size: u32, offset: i32| {
         scale_gui_trad(size.wrapping_sub(offset as u32).cast_signed()) as u32

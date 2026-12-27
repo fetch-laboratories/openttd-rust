@@ -69,6 +69,7 @@ impl CalendarTime {
 }
 
 /// `TimerGameCalendar::ConvertDateToYMD`: converts a Date to a Year, Month & Day.
+#[must_use]
 pub fn convert_date_to_ymd(date: CalendarDate) -> YearMonthDay {
     // This wrapper function only exists because economy time sometimes does things differently,
     // when using wallclock units.

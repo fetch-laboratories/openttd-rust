@@ -15,6 +15,14 @@ pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 /// `CargoArray{}`.
 pub const EMPTY_CARGO_ARRAY: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
 
+/// `CargoArray::GetSum<uint>()`: the sum of all amounts.
+#[must_use]
+pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
+    amounts
+        .iter()
+        .fold(0, |sum, amount| sum.wrapping_add(*amount))
+}
+
 /// The amounts that are not zero.
 #[allow(
     clippy::cast_possible_truncation,

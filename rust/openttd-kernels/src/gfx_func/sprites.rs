@@ -273,12 +273,7 @@ pub(crate) fn get_sprite_size_without_offset(img: SpriteID) -> (Dimension, Point
 
 /// `DrawSpriteIgnorePadding`: draw a sprite aligned in a rectangle, without the empty space of its
 /// offset.
-pub(crate) fn draw_sprite_ignore_padding(
-    img: SpriteID,
-    pal: PaletteID,
-    r: Rect,
-    align: StringAlignment,
-) {
+pub fn draw_sprite_ignore_padding(img: SpriteID, pal: PaletteID, r: Rect, align: StringAlignment) {
     let (d, offset) = get_sprite_size_without_offset(img);
     let Point { x, y } = get_aligned_position(r, d, align);
     draw_sprite(

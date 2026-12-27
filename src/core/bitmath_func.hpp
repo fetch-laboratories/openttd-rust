@@ -219,18 +219,6 @@ constexpr uint CountBits(T value)
 	}
 }
 
-/**
- * Test whether \a value has at most 1 bit set
- *
- * @param value the value to test.
- * @return does \a value have at most 1 bit set?
- */
-template <typename T>
-constexpr bool HasAtMostOneBit(T value)
-{
-	return (value & (value - 1)) == 0;
-}
-
  /**
  * Iterable ensemble of each set bit in a value.
  * @tparam Tbitpos Type of the position variable.

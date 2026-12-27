@@ -329,7 +329,7 @@ static void Inspect(bool reload)
 	const auto *real = FixtureAs<RealSpriteGroup>(subroutine->ranges[0].result.group);
 	const auto *random = FixtureAs<RandomizedSpriteGroup>(graph->ranges[1].result.group);
 	Require(graph->size == DSG_SIZE_DWORD && subroutine->adjusts[0].divmod_val == 1 && calculated->size == DSG_SIZE_WORD && calculated->ranges.empty() && calculated->default_result.calculated_result && real != nullptr && real->loaded.size() == 2 && real->loading.size() == 1 && calculated->error_group == real->loading[0] && subroutine->default_result.group == real->loading[0] && graph->default_result.group == nullptr && random != nullptr && random->groups.size() == 3 && random->triggers == 2, "action2-normalized-graph");
-	Require(Engine::Get(id)->DetermineCapacity(nullptr) == 55, "action2-file-capacity");
+	Require(FixtureEngineCapacity(Engine::Get(id)) == 55, "action2-file-capacity");
 	IndustryGfx gfx = FixtureOverrideGetID(_industile_mngr, 0, file->grfid);
 	Industry *context = *Industries().Iterate().begin();
 	IndustryTileResolverObject tile_resolver(gfx, context->location.tile, context);
