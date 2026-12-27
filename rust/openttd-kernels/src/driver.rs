@@ -309,6 +309,12 @@ pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
 
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
 /// and `name` is the parameter name we're looking for. Returns the parameter value.
+#[cfg(any(
+    test,
+    feature = "allegro",
+    feature = "sdl2",
+    all(windows, not(openttd_dedicated))
+))]
 pub(crate) fn get_driver_param<'a>(parm: &[&'a [u8]], name: &[u8]) -> Option<&'a [u8]> {
     parm.iter().find_map(|p| parameter_value(p, name))
 }
@@ -325,6 +331,12 @@ fn parameter_value<'a>(p: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
 /// `GetDriverParamInt`: get an integer parameter the list of parameters. `parm` holds the
 /// parameters, `name` is the parameter name we're looking for and `def` the default value if the
 /// parameter doesn't exist. Returns the parameter value.
+#[cfg(any(
+    test,
+    feature = "allegro",
+    feature = "sdl2",
+    all(windows, not(openttd_dedicated))
+))]
 pub(crate) fn get_driver_param_int(parm: &[&[u8]], name: &[u8], def: i32) -> i32 {
     get_driver_param(parm, name).map_or(def, |p| integer_value(name, p))
 }

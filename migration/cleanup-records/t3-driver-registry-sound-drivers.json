@@ -59,5 +59,16 @@
     "reason": "The layout and completeness checks of the new table.",
     "retirement_condition": "When the last music and video driver is Rust.",
     "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers"
+  },
+  {
+    "added": {
+      "tools/simulation/drawing-primitives-console.cpp": 1
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "A Rust test sees only that Rust destroys the active drivers when it is asked. No C++ driver of a Linux build does anything in its destructor that a run can see after the regular Stop.",
+    "kind": "growth",
+    "reason": "The destructor of the fixture's own C++ driver prints a line, which shows that the end of the process destroys the active drivers through the hook in driver.cpp.",
+    "retirement_condition": "With the fixture, once the video drivers are Rust.",
+    "retiring_owner": "#736, with the hook's #1522"
   }
 ]
