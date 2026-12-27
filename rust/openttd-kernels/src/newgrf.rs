@@ -91,6 +91,8 @@ impl GrfLoadingStage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBit(u8);
 impl GrfMiscBit {
+    /// `DesertPavedRoads`.
+    pub const DesertPavedRoads: Self = Self(1);
     /// Use 32 pixels per train vehicle in depot gui and vehicle details. Never set in the
     /// global variable; see `GRFFile::traininfo_vehicle_width`.
     pub const TrainWidth32Pixels: Self = Self(3);

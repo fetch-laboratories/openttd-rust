@@ -576,46 +576,59 @@ def road_types(scene: Scene, tile: int) -> tuple[bool, bool]:
 
 
 def road_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
-    m5, side = scene.member("m5", tile), scene.member("m6", tile) >> 3 & 7
-    snow = scene.member("m7", tile) >> 5 & 1
+    m5 = scene.member("m5", tile)
     has_road, has_tram = road_types(scene, tile)
     types = "both" if has_road and has_tram else "road" if has_road else "tram"
     if m5 >> 6 == 2:
         yield ("road depot", types, m5 & 3)
         yield ("road depot slope", m5 & 3, slope)
-        return
-    if m5 >> 6 == 1:
-        axis, kind = m5 & 1, scene.member("m8", tile) & 63
-        ground = 3 if snow else min(side, PAVED)
-        yield ("crossing slope", axis, slope)
-        yield ("crossing ground", kind, axis, m5 >> 5 & 1, ground)
-        yield ("crossing roads", types, m5 >> 4 & 1)
-        if kind != MONORAIL:
-            yield ("crossings beside", axis, *crossings_beside(scene, tile, axis))
-        return
+    elif m5 >> 6 == 1:
+        yield from crossing_cases(scene, tile, slope, types)
+    else:
+        yield from plain_road_cases(scene, tile, slope, types)
+
+
+def crossing_cases(scene: Scene, tile: int, slope: int, types: str) -> Iterator[Case]:
+    m5, side = scene.member("m5", tile), scene.member("m6", tile) >> 3 & 7
+    snow = scene.member("m7", tile) >> 5 & 1
+    axis, kind = m5 & 1, scene.member("m8", tile) & 63
+    ground = 3 if snow else min(side, PAVED)
+    yield ("crossing slope", axis, slope)
+    yield ("crossing ground", kind, axis, m5 >> 5 & 1, ground)
+    yield ("crossing roads", types, m5 >> 4 & 1)
+    if kind != MONORAIL:
+        yield ("crossings beside", axis, *crossings_beside(scene, tile, axis))
+
+
+def plain_road_cases(scene: Scene, tile: int, slope: int, types: str) -> Iterator[Case]:
+    m5, side = scene.member("m5", tile), scene.member("m6", tile) >> 3 & 7
+    snow = scene.member("m7", tile) >> 5 & 1
     pieces, tram = m5 & 15, scene.member("m3", tile) & 15
-    every = pieces | tram
-    top = scene.top(tile)[0]
+    every, top = pieces | tram, scene.top(tile)[0]
     yield ("road", types, slope, every)
     if slope == 0 and types == "both":
         yield ("road and tram", pieces, tram)
     yield ("roadside", side, snow, types, top != 0)
+    if one_way := m5 >> 4 & 3:
+        yield ("one way", one_way, pieces, top)
     if side in WORKS:
         yield ("road works", side, bool(every & ROAD_X))
-    elif side in (LAMPS, WOODED):
+        return
+    if side in (LAMPS, WOODED):
         # Only a road with two pieces has details, but the table is read at those of both.
         if pieces & (pieces - 1):
             yield ("road details", side, every, top)
         elif every & (every - 1):
             yield ("no road details", side)
-    if one_way := m5 >> 4 & 3:
-        yield ("one way", one_way, pieces, top)
-    if side in WORKS:
-        return
-    if has_road:
+    yield from road_wire_cases(scene, tile, top)
+
+
+def road_wire_cases(scene: Scene, tile: int, top: int) -> Iterator[Case]:
+    pieces, tram = scene.member("m5", tile) & 15, scene.member("m3", tile) & 15
+    if pieces:
         yield ("road wires", pieces, top)
         yield ("road owner", scene.member("m1", tile))
-    if has_tram:
+    if tram:
         yield ("tram wires", tram, top)
         yield ("tram owner", scene.member("m3", tile) >> 4)
         if tram.bit_count() > 2:
@@ -1004,7 +1017,7 @@ def propose_wires(scene: Scene, spot: Spot) -> Tile:
         if near_station and spot.slope == 0 and rng.random() < 0.5:
             return station(STATION_ID, rng.randrange(8), kind, reserved)
         if spot.slope in CROSSING_SLOPES and rng.random() < 0.1:
-            return crossing(rng.randrange(2), kind, reserved)
+            return crossing(rng.randrange(2), kind, (reserved, False))
         if rng.random() < 0.05:
             return GRASS_LAND
     return propose_rail(scene, spot, (kind,))
@@ -1028,12 +1041,9 @@ def propose_road(scene: Scene, spot: Spot) -> Tile:
         return crossing(
             rng.randrange(2),
             rng.randrange(4),
-            reserved=rng.random() < 0.5,
-            barred=rng.random() < 0.5,
-            side=rng.choice(ROADSIDES),
-            snow=snow,
-            has_road=types != "tram",
-            has_tram=types != "road",
+            (rng.random() < 0.5, rng.random() < 0.5),
+            look=(rng.choice(ROADSIDES), snow),
+            types=types,
         )
     return propose_plain_road(scene, slope, snow)
 
@@ -1070,11 +1080,12 @@ def propose_plain_road(scene: Scene, slope: int, snow: bool) -> Tile:
     return road(
         pieces,
         tram,
-        rng.choice(sides),
-        snow,
+        (rng.choice(sides), snow),
         one_way,
-        owner=rng.choice((COMPANY, TOWN, NOBODY)) if pieces else COMPANY,
-        tram_owner=rng.choice((COMPANY, NOBODY)),
+        owners=(
+            rng.choice((COMPANY, TOWN, NOBODY)) if pieces else COMPANY,
+            rng.choice((COMPANY, NOBODY)),
+        ),
     )
 
 
@@ -1190,9 +1201,9 @@ def road_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None
         for pieces in range(1, 16):
             both = pieces.bit_count() > 1
             side = next(looks) if both else ROADSIDES[rise]
-            under.append(road(pieces, pieces, side))
+            under.append(road(pieces, pieces, (side, False)))
         # The heads stand on hills, which straight roads climb.
-        slope = [road(STRAIGHT_ROADS[axis], side=PAVED)] * rise
+        slope = [road(STRAIGHT_ROADS[axis], look=(PAVED, False))] * rise
         under = [*slope, *under, *slope]
         size = (len(under) + 4, 5) if axis == AXIS_X else (5, len(under) + 4)
         yield (
@@ -1212,7 +1223,7 @@ def crossings(scene: Scene, at: int, axis: int, kind: int, length: int) -> None:
     """A road over parallel tracks."""
     for i in range(length):
         tile = at + WIDTH + 1 + i * (WIDTH if axis else 1)
-        scene.put(tile, crossing(axis, kind, reserved=False), fixed=True)
+        scene.put(tile, crossing(axis, kind, (False, False)), fixed=True)
 
 
 class Part(NamedTuple):

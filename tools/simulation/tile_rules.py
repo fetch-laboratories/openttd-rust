@@ -346,17 +346,22 @@ def with_signals(tile: Tile, rng: random.Random) -> Tile:
 NO_ROAD, ROAD_TYPE, TRAM_TYPE = 63, 0, 1
 TOWN = 15
 
+# A roadside, and whether it has snow or lies in the desert.
+Look = tuple[int, bool]
+ON_GRASS: Look = (ROAD_GRASS, False)
+
 
 def road(
     pieces: int,
     tram: int = 0,
-    side: int = ROAD_GRASS,
-    snow: bool = False,
+    look: Look = ON_GRASS,
     one_way: int = 0,
-    owner: int = COMPANY,
-    tram_owner: int = COMPANY,
+    owners: tuple[int, int] = (COMPANY, COMPANY),
 ) -> Tile:
-    """A normal road, a tram track or both. No owner of a tram is saved as the town."""
+    """A normal road, a tram track or both, with the owner of each. No owner of a tram is saved
+    as the town."""
+    side, snow = look
+    owner, tram_owner = owners
     return dict(
         type=ROAD,
         m1=owner,
@@ -383,14 +388,15 @@ def road_depot(direction: int, tram: bool) -> Tile:
 def crossing(
     road_axis: int,
     kind: int,
-    reserved: bool,
-    barred: bool = False,
-    side: int = ROAD_GRASS,
-    snow: bool = False,
-    has_road: bool = True,
-    has_tram: bool = False,
+    state: tuple[bool, bool],
+    look: Look = ON_GRASS,
+    types: str = "road",
 ) -> Tile:
-    """A town's road, a company's tram track or both over its track."""
+    """A town's road, a company's tram track or both over its track, which may be
+    reserved and may be barred."""
+    side, snow = look
+    reserved, barred = state
+    has_road, has_tram = types != "tram", types != "road"
     return dict(
         type=ROAD,
         m1=COMPANY,

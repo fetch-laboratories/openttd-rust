@@ -34,6 +34,7 @@ openttd_rust_industry_tile_random | tools/simulation/industries-console.cpp | #7
 openttd_rust_industry_tile_triggers | tools/simulation/industries-console.cpp | #736
 openttd_rust_leave_unbunching | tools/simulation/orders-console.cpp | #736
 openttd_rust_list_token | tools/migration/script-list-comparison.cpp | #736
+openttd_rust_movement_pixel_z | src/tests/landscape_tile_loop.cpp | #736
 openttd_rust_object_count | tools/simulation/object-spec-fixture.hpp | #736
 openttd_rust_object_indirectly_cleared_abi | tools/simulation/objects-console.cpp | #736
 openttd_rust_object_random_bits | tools/simulation/objects-console.cpp | #736
