@@ -123,6 +123,12 @@ impl CurDpiBackup {
     }
 }
 
+/// Draw to `dpi` instead of `*_cur_dpi` as long as `draw` runs.
+pub fn with_cur_dpi(mut dpi: DrawPixelInfo, draw: impl FnOnce()) {
+    let _dpi_backup = CurDpiBackup::with(&raw mut dpi);
+    draw();
+}
+
 impl Drop for CurDpiBackup {
     fn drop(&mut self) {
         replace_cur_dpi(self.original_value);

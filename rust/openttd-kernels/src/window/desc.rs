@@ -246,13 +246,15 @@ impl WindowDescRef {
 
     /// `GetDefaultWidth`: determine default width of window, in pixels. This is either a stored
     /// user preferred size, or the built-in default.
-    pub(crate) fn get_default_width(self) -> i16 {
+    #[must_use]
+    pub fn get_default_width(self) -> i16 {
         default_size(self.pref_width(), self.default_width_trad())
     }
 
     /// `GetDefaultHeight`: determine default height of window, in pixels. This is either a stored
     /// user preferred size, or the built-in default.
-    pub(crate) fn get_default_height(self) -> i16 {
+    #[must_use]
+    pub fn get_default_height(self) -> i16 {
         default_size(self.pref_height(), self.default_height_trad())
     }
 
@@ -423,18 +425,4 @@ pub extern "C" fn openttd_rust_window_descs() -> *const NativeVec<WindowDescEntr
     // SAFETY: The module's contract; the borrow ends with the store.
     unsafe { *WINDOW_DESC_ENTRIES.get() = entries };
     WINDOW_DESC_ENTRIES.get()
-}
-
-/// `WindowDesc::GetDefaultWidth`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_get_default_width(desc: WindowDescRef) -> i16 {
-    desc.get_default_width()
-}
-
-/// `WindowDesc::GetDefaultHeight`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_get_default_height(desc: WindowDescRef) -> i16 {
-    desc.get_default_height()
 }

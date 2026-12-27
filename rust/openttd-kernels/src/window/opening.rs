@@ -161,7 +161,7 @@ impl WindowRef {
     /// `rx` and `ry` are the horizontal and vertical resize of the window. If `reposition` is set,
     /// reposition the window to default location. For just resizing the window, use
     /// [`resize_window`] instead.
-    pub(crate) fn re_init(self, rx: i32, ry: i32, reposition: bool) {
+    pub fn re_init(self, rx: i32, ry: i32, reposition: bool) {
         let Some(root) = self.root() else { return };
         self.set_dirty(); // Mark whole current window as dirty.
 
@@ -262,7 +262,7 @@ fn setup_dimensions() {
 
 /// `InitWindowSystem`: (re)initialize the windowing system.
 pub(crate) fn init_window_system() {
-    (openers().iconsole_close)();
+    super::installed::iconsole_close();
 
     store(&FOCUSED_WINDOW, None);
     store(&MOUSEOVER_LAST_W, None);

@@ -39,7 +39,6 @@ size_t openttd_rust_utf8_next(const uint8_t *data, size_t length, size_t positio
 /** 0 < position <= length; the caller preserves the original assertion. */
 size_t openttd_rust_utf8_previous(const uint8_t *data, size_t length, size_t position);
 /** Any offset; offset >= length returns length (the facade retains its assertion). */
-size_t openttd_rust_utf8_at_byte(const uint8_t *data, size_t length, size_t offset);
 
 #ifdef __cplusplus
 }

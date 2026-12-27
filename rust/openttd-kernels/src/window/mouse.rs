@@ -61,8 +61,8 @@ use crate::window::desc::WindowDefaultFlag;
 use crate::window_func::get_main_window;
 use crate::window_gui::{
     SpecialMouseMode, TIMEOUT_DURATION, TooltipCloseCondition, WindowFlag, WindowRef,
-    gui_show_tooltips, scrollbar_drag, scroller_click_timeout, services,
-    set_scroller_click_timeout, special_mouse_mode,
+    gui_show_tooltips, scrollbar_drag, scroller_click_timeout, set_scroller_click_timeout,
+    special_mouse_mode,
 };
 use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass};
 use crate::zoom_func::scale_gui_trad;
@@ -179,6 +179,15 @@ impl WindowRef {
         self.root()?.get_widget_from_pos(pt.x, pt.y)
     }
 
+    /// `GetWidgetFromPos`: returns the index for the widget located at the given position relative to
+    /// the window. It includes all widget-corner pixels as well. A widget index, or `INVALID_WIDGET` if
+    /// no widget was found.
+    #[must_use]
+    pub fn get_widget_from_pos(self, pt: Point) -> WidgetID {
+        self.widget_from_pos(pt)
+            .map_or(INVALID_WIDGET, WidgetRef::index)
+    }
+
     /// `HandleButtonClick`: do all things to make a button look clicked and mark it to be unclicked
     /// in a few ticks.
     pub(crate) fn handle_button_click(self, widget: WidgetID) {
@@ -277,13 +286,9 @@ fn dispatch_left_click_event(w: WindowRef, pt: Point, click_count: i32) {
         }
 
         WidgetType::WWT_EDITBOX => {
-            (services().click_edit_box)(
-                w.as_ptr(),
-                pt,
-                widget_index,
-                click_count,
-                focused_widget_changed,
-            );
+            if let Some(query) = w.query_string(widget_index) {
+                query.click_edit_box(w, pt, widget_index, click_count, focused_widget_changed);
+            }
         }
 
         // 'X'
@@ -510,9 +515,7 @@ fn handle_mouse_drag_drop() -> EventState {
     if let Some(w) = callback_window() {
         // Send an event in client coordinates.
         let pt = client_position(w, cursor().pos.get());
-        let widget = w
-            .widget_from_pos(pt)
-            .map_or(INVALID_WIDGET, WidgetRef::index);
+        let widget = w.get_widget_from_pos(pt);
         if left_button_down() {
             w.on_mouse_drag(pt, widget);
         } else {

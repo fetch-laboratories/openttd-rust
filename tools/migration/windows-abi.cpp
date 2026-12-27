@@ -51,6 +51,7 @@
 #include "rust/history_ffi.h"
 #include "rust/generic_ffi.h"
 #include "rust/ini_ffi.h"
+#include "querystring_gui.h"
 #include "random_access_file_type.h"
 #include "rust/fileio_ffi.h"
 #include "rust/math_ffi.h"
@@ -185,7 +186,6 @@ static void Calls()
 	CHECK(openttd_rust_decode_utf8(nullptr, 0).length == 0);
 	CHECK(openttd_rust_utf8_next(utf8.bytes, utf8.length, 0) == 4);
 	CHECK(openttd_rust_utf8_previous(utf8.bytes, utf8.length, 4) == 0);
-	CHECK(openttd_rust_utf8_at_byte(utf8.bytes, utf8.length, 2) == 0);
 	auto state = openttd_rust_alternating_initialize(SIZE_MAX - 1, 1);
 	CHECK(state.position == SIZE_MAX - 1 && state.state == 1);
 	auto step = openttd_rust_alternating_advance(state, SIZE_MAX);

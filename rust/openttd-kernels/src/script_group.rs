@@ -41,9 +41,8 @@ use crate::script_object::{COMMAND_PLAN_CAPACITY, CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
 use crate::script_vehicle::{VehicleType, game_vehicle_type, is_primary_vehicle};
-use crate::services::ByteSpan;
 use crate::settings_table::CmdChangeCompanySetting;
-use crate::signs_cmd::utf8_string_length;
+use crate::string_func::utf8_string_length;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::vehiclelist::VehicleListIdentifier;
@@ -135,7 +134,7 @@ pub(crate) fn set_name(
         return Ok(false);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(s.command.shared, ByteSpan::of(&text)) < MAX_LENGTH_GROUP_NAME_CHARS,
+        utf8_string_length(&text) < MAX_LENGTH_GROUP_NAME_CHARS,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(false);

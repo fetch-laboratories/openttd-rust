@@ -11,6 +11,7 @@
 #include <cstdint>
 #include "../core/geometry_type.hpp"
 #include "../window_type.h"
+#include "byte_span_ffi.h"
 #include "call_ffi.h"
 struct OpenTTDWindow;
 enum TextColour : uint16_t;
@@ -54,6 +55,8 @@ void OPENTTD_RUST_CALL openttd_rust_set_window_dirty(WindowClass cls, int32_t nu
 /* The methods of a window. "base" marks the body of Window itself, which its classes override. */
 void OPENTTD_RUST_CALL openttd_rust_window_base_close(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_base_find_window_placement_and_resize(OpenTTDWindow *w, int32_t def_width, int32_t def_height, bool allow_resize);
+void OPENTTD_RUST_CALL openttd_rust_window_base_get_caret_position(const OpenTTDWindow *w, int32_t *x, int32_t *y) noexcept;
+void OPENTTD_RUST_CALL openttd_rust_window_base_insert_text_string(OpenTTDWindow *w, int32_t wid, OpenTTDByteSpan str, uint8_t marked, const size_t *caret) noexcept;
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_dropdown_close(OpenTTDWindow *w, Point pt, int32_t widget, int32_t index, int32_t click_result, bool instant_close);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus_lost(OpenTTDWindow *w);
@@ -63,8 +66,8 @@ void OPENTTD_RUST_CALL openttd_rust_window_close_child_window_by_id(const OpenTT
 void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
-Window *OPENTTD_RUST_CALL openttd_rust_window_find_child_window(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_finish_init_nested(OpenTTDWindow *w, int32_t window_number);
+void OPENTTD_RUST_CALL openttd_rust_window_get_caret_position(const OpenTTDWindow *w, Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_window_handle_button_click(OpenTTDWindow *w, int32_t widget);
 void OPENTTD_RUST_CALL openttd_rust_window_init_nested(OpenTTDWindow *w, int32_t window_number);
 void OPENTTD_RUST_CALL openttd_rust_window_invalidate_data(OpenTTDWindow *w, int32_t data, bool gui_scope);
@@ -75,6 +78,5 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_window_set_focused_widget(OpenTTDWindow *
 void OPENTTD_RUST_CALL openttd_rust_window_set_shaded(OpenTTDWindow *w, bool make_shaded);
 void OPENTTD_RUST_CALL openttd_rust_window_set_widget_dirty(const OpenTTDWindow *w, int32_t widget_index);
 void OPENTTD_RUST_CALL openttd_rust_window_set_widget_highlight(OpenTTDWindow *w, int32_t widget_index, TextColour highlighted_colour);
-void OPENTTD_RUST_CALL openttd_rust_window_unfocus_focused_widget(OpenTTDWindow *w);
 }
 #endif /* RUST_WINDOW_FUNC_FFI_H */

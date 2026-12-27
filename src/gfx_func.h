@@ -57,9 +57,13 @@ extern "C" Dimension _cur_resolution; ///< The current resolution: Rust's static
 extern "C" Palette _cur_palette; ///< Current palette
 
 inline void HandleKeypress(uint keycode, char32_t key) { openttd_rust_handle_keypress(keycode, key); }
-void HandleTextInput(std::string_view str, bool marked = false,
-		std::optional<size_t> caret = std::nullopt,
-		std::optional<size_t> insert_location = std::nullopt, std::optional<size_t> replacement_end = std::nullopt);
+/**
+ * Handle text input.
+ * @param str Text string to input.
+ * @param marked Is the input a marked composition string from an IME?
+ * @param caret Move the caret to this point in the insertion string.
+ */
+inline void HandleTextInput(std::string_view str, bool marked = false, std::optional<size_t> caret = std::nullopt) { openttd_rust_handle_text_input(RustByteSpan(str), marked, caret.has_value() ? &*caret : nullptr); }
 inline void HandleCtrlChanged() { openttd_rust_handle_ctrl_changed(); }
 inline void HandleMouseEvents() { openttd_rust_handle_mouse_events(); }
 inline void UpdateWindows() { openttd_rust_update_windows(); }

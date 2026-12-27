@@ -662,7 +662,7 @@ const fn is_consumed_formatting_code(ch: u32) -> bool {
 /// to the start of the string. `pos` is the index to the character in the string, and
 /// `start_fontsize` the font size to start the text with. Returns the upper left corner of the
 /// glyph associated with the character.
-fn get_char_pos_in_string(str: &[u8], pos: usize, start_fontsize: FontSize) -> Position {
+pub(crate) fn get_char_pos_in_string(str: &[u8], pos: usize, start_fontsize: FontSize) -> Position {
     native_assert!(pos <= str.len());
     Layouter::new(str, i32::MAX, start_fontsize).get_char_position(str, pos)
 }

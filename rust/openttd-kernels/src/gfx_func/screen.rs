@@ -105,6 +105,8 @@ loads! {
     ctrl_pressed: bool = CTRL_PRESSED;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_left_button_clicked`: is left mouse button clicked?
+    left_button_clicked: bool = LEFT_BUTTON_CLICKED;
 }
 loads! {
     pub(crate),
@@ -118,8 +120,6 @@ loads! {
     fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
-    /// `_left_button_clicked`: is left mouse button clicked?
-    left_button_clicked: bool = LEFT_BUTTON_CLICKED;
     /// `_left_button_down`: is left mouse button pressed?
     left_button_down: bool = LEFT_BUTTON_DOWN;
     /// `_right_button_clicked`: is right mouse button clicked?
@@ -138,7 +138,7 @@ loads! {
 
 /// `_left_button_clicked = clicked`.
 #[expect(unsafe_code, reason = "one store of a variable of this module")]
-pub(crate) fn set_left_button_clicked(clicked: bool) {
+pub fn set_left_button_clicked(clicked: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
     unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
 }
@@ -195,7 +195,8 @@ pub(crate) const fn screen_address() -> *mut DrawPixelInfo {
 
 /// `_screen.width` and `_screen.height`.
 #[expect(unsafe_code, reason = "field-sized loads of this module's variable")]
-pub(crate) fn screen_size() -> (i32, i32) {
+#[must_use]
+pub fn screen_size() -> (i32, i32) {
     let screen = SCREEN.get();
     (read_field!(screen, width), read_field!(screen, height))
 }
@@ -461,7 +462,7 @@ pub(crate) fn gfx_scroll(left: i32, top: i32, width: i32, height: i32, xo: i32, 
 }
 
 /// Give the dirty blocks the size of the screen.
-pub(super) fn resize_dirty_blocks() {
+pub(crate) fn resize_dirty_blocks() {
     let (width, height) = screen_size();
     with_dirty_blocks(|dirty| {
         dirty.per_row = blocks_in(width, DIRTY_BLOCK_WIDTH);
@@ -572,10 +573,11 @@ pub(crate) fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut b
     });
 }
 
-/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty. This results in
-/// repainting the whole screen. Use this with care as this function will break the idea about
+/// `MarkWholeScreenDirty`: this function mark the whole screen as dirty.
+///
+/// This results in repainting the whole screen. Use this with care as this function will break the idea about
 /// marking only parts of the screen as 'dirty'.
-pub(crate) fn mark_whole_screen_dirty() {
+pub fn mark_whole_screen_dirty() {
     let (width, height) = screen_size();
     add_dirty_block(0, 0, width, height);
 }
@@ -586,7 +588,8 @@ pub(crate) fn mark_whole_screen_dirty() {
 /// `area` is relative to the current `_cur_dpi`. This will most likely be the offset from the
 /// calling window coordinates. `None` if the requested rectangle is not possible with the
 /// current dpi pointer.
-pub(crate) fn fill_draw_pixel_info(area: Rect) -> Option<DrawPixelInfo> {
+#[must_use]
+pub fn fill_draw_pixel_info(area: Rect) -> Option<DrawPixelInfo> {
     let o = cur_dpi();
     let mut width = rect_width(area.left, area.right);
     let mut height = rect_height(area.top, area.bottom);

@@ -105,10 +105,10 @@ static bool WaterScenario([[maybe_unused]] std::span<std::string_view> args)
 		Vehicle *v = nullptr; for (Vehicle *ship : Vehicle::Iterate()) if (FIXTURE_GET(ship, Type, type) == VEH_SHIP && !FIXTURE_GET(ship, VehStatus, vehstatus).Test(VehState::Hidden)) { v = ship; break; }
 		if (v == nullptr) std::abort();
 		TileIndex old_tile = FIXTURE_GET(v, Tile, tile); int old_x = FIXTURE_FIELD(v, x_pos), old_y = FIXTURE_FIELD(v, y_pos), old_z = FIXTURE_FIELD(v, z_pos);
-		FIXTURE_SET(v, Tile, tile, tile); FIXTURE_FIELD(v, x_pos) = TileX(tile) * TILE_SIZE + 8; FIXTURE_FIELD(v, y_pos) = TileY(tile) * TILE_SIZE + 8; FIXTURE_FIELD(v, z_pos) = GetTileZ(tile); v->UpdatePosition();
+		FIXTURE_SET(v, Tile, tile, tile); FIXTURE_FIELD(v, x_pos) = TileX(tile) * TILE_SIZE + 8; FIXTURE_FIELD(v, y_pos) = TileY(tile) * TILE_SIZE + 8; FIXTURE_FIELD(v, z_pos) = GetTileZ(tile); FIXTURE_UPDATE_POSITION(v);
 		WaterCost("buoy-occupied", Command<CMD_LANDSCAPE_CLEAR>::Do({}, tile));
 		WaterCost("buoy-bankrupt", Command<CMD_LANDSCAPE_CLEAR>::Do({DoCommandFlag::Execute, DoCommandFlag::Bankrupt}, tile));
-		FIXTURE_SET(v, Tile, tile, old_tile); FIXTURE_FIELD(v, x_pos) = old_x; FIXTURE_FIELD(v, y_pos) = old_y; FIXTURE_FIELD(v, z_pos) = old_z; v->UpdatePosition();
+		FIXTURE_SET(v, Tile, tile, old_tile); FIXTURE_FIELD(v, x_pos) = old_x; FIXTURE_FIELD(v, y_pos) = old_y; FIXTURE_FIELD(v, z_pos) = old_z; FIXTURE_UPDATE_POSITION(v);
 		if (!IsWaterTile(tile) || GetWaterClass(tile) != wc) std::abort();
 		WaterState("buoy-restored", tile);
 		WaterCost("buoy-reuse", Command<CMD_BUILD_BUOY>::Do(DoCommandFlag::Execute, tile));

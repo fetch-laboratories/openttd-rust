@@ -9,16 +9,33 @@
 
 use crate::gfx_type::TextColour;
 
+/// `IConsoleModes`: modes of the in-game console.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IConsoleModes(u8);
+impl IConsoleModes {
+    /// In-game console is opened, whole screen.
+    pub const ICONSOLE_FULL: Self = Self(0);
+    /// In-game console is opened, upper 1/3 of the screen.
+    pub const ICONSOLE_OPENED: Self = Self(1);
+    /// In-game console is closed.
+    pub const ICONSOLE_CLOSED: Self = Self(2);
+}
+
 /* Colours of the console messages. */
 /// Default colour of the console.
-pub(crate) const CC_DEFAULT: TextColour = TextColour::TC_SILVER;
+pub const CC_DEFAULT: TextColour = TextColour::TC_SILVER;
 /// Colour for error lines.
-pub(crate) const CC_ERROR: TextColour = TextColour::TC_RED;
+pub const CC_ERROR: TextColour = TextColour::TC_RED;
 /// Colour for warning lines.
-pub(crate) const CC_WARNING: TextColour = TextColour::TC_LIGHT_BLUE;
+pub const CC_WARNING: TextColour = TextColour::TC_LIGHT_BLUE;
 /// Colour for help lines.
-pub(crate) const CC_HELP: TextColour = TextColour::TC_LIGHT_BLUE;
+pub const CC_HELP: TextColour = TextColour::TC_LIGHT_BLUE;
 /// Colour for information lines.
-pub(crate) const CC_INFO: TextColour = TextColour::TC_YELLOW;
+pub const CC_INFO: TextColour = TextColour::TC_YELLOW;
 /// Colour for debug output.
-pub(crate) const CC_DEBUG: TextColour = TextColour::TC_LIGHT_BROWN;
+pub const CC_DEBUG: TextColour = TextColour::TC_LIGHT_BROWN;
+/// Colour for the console's commands.
+pub const CC_COMMAND: TextColour = TextColour::TC_GOLD;
+/// White console lines for various things such as the welcome.
+pub const CC_WHITE: TextColour = TextColour::TC_WHITE;

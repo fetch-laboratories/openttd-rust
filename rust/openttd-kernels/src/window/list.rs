@@ -219,7 +219,7 @@ pub(super) fn push_closed(w: WindowRef) {
 /// A destructor may close another window, as that of an industry closes its graph, which is then
 /// deleted too. The original forgets that one: it leaves its list but is never freed.
 #[expect(unsafe_code, reason = "reads and empties this module's static")]
-pub(crate) fn delete_closed_windows() {
+pub fn delete_closed_windows() {
     // SAFETY: The module's contract; each borrow ends before a window is deleted.
     let closed = |position: usize| unsafe { &*CLOSED_WINDOWS.get() }.get(position).copied();
     let mut position = 0;
