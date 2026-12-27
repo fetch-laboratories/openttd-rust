@@ -303,14 +303,9 @@ fn recv_string(
     settings: StringValidationSettings,
 ) {
     unsafe {
-        packet::recv_string_into(
-            p,
-            length,
-            settings,
-            |bytes| {
-                append(text, bytes);
-            },
-        );
+        packet::recv_string_into(p, length, settings, |bytes| {
+            append(text, bytes);
+        });
     }
 }
 
@@ -725,12 +720,7 @@ fn receive_server_content(s: &Services, p: *mut PacketState) -> bool {
         let plain = StringValidationSettings::from_element(
             StringValidationSetting::ReplaceWithQuestionMark,
         );
-        recv_string(
-            p,
-            (s.filename)(ci),
-            NETWORK_CONTENT_FILENAME_LENGTH,
-            plain,
-        );
+        recv_string(p, (s.filename)(ci), NETWORK_CONTENT_FILENAME_LENGTH, plain);
 
         if !before_download(s) {
             close_connection(s);

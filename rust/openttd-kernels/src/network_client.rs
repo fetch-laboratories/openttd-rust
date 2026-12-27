@@ -11,9 +11,9 @@ use crate::fileio_type::{FiosType, SaveLoadOperation};
 use crate::industrytype::NativeVec;
 use crate::network_connection::ClientInfo;
 use crate::network_core;
-use crate::network_game_info;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_send, packet_send_string};
+use crate::network_game_info;
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
@@ -337,9 +337,7 @@ pub(crate) fn receive_server_error(
         .copied()
         .unwrap_or(STR_NETWORK_ERROR_LOSTCONNECTION);
     /* In case of kicking a client, we assume there is a kick message in the packet if we can read one byte */
-    if error == NetworkErrorCode::NETWORK_ERROR_KICKED
-        && unsafe { packet::can_read(p, 1, false) }
-    {
+    if error == NetworkErrorCode::NETWORK_ERROR_KICKED && unsafe { packet::can_read(p, 1, false) } {
         // `Recv_string`'s `std::string`, short reasons in place.
         let mut message = crate::strings_type::EncodedBytes::default();
         unsafe {
@@ -1177,10 +1175,7 @@ pub extern "C" fn openttd_rust_network_client_connected(s: &Services, f: &FrameS
 }
 
 /// The `Receive_SERVER_CHECK_NEWGRFS` loop over `grf_count` identifiers.
-fn check_newgrfs(
-    p: *mut PacketState,
-    mut grf_count: u32,
-) -> NetworkRecvStatus {
+fn check_newgrfs(p: *mut PacketState, mut grf_count: u32) -> NetworkRecvStatus {
     let mut ret = NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
 
     /* Check all GRFs */
@@ -1189,12 +1184,7 @@ fn check_newgrfs(
         unsafe { network_game_info::deserialize_grf_identifier(p, &mut c) };
 
         /* Check whether we know this GRF */
-        let f = find_grf_config(
-            c.grfid,
-            FindGRFConfigMode::FGCM_EXACT,
-            Some(&c.md5sum),
-            0,
-        );
+        let f = find_grf_config(c.grfid, FindGRFConfigMode::FGCM_EXACT, Some(&c.md5sum), 0);
         if f.is_null() {
             /* We do not know this GRF, bail out of initialization */
             debug!(
@@ -1410,25 +1400,6 @@ mod tests {
     fn server_error_shows_the_original_string_and_kick_detail() {
         use crate::news_func::testing::{Effect, Param, encoded, take};
         use crate::table::strings;
-        let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            ..crate::test_tables::MOVEMENT
-        }));
-        let shared = Box::leak(Box::new(crate::services::Services {
-            movement,
-            ..crate::test_tables::SHARED
-        }));
-        let company = Box::leak(Box::new(crate::company::Services {
-            shared,
-            ..crate::test_tables::COMPANY
-        }));
-        let command = Box::leak(Box::new(crate::network_command::Services {
-            company,
-            ..crate::test_tables::NETWORK_COMMAND
-        }));
-        let f = FrameServices {
-            command,
-            ..crate::test_tables::NETWORK_FRAME
-        };
         let mut game = socket::GameSocket {
             base: network_core::test_socket(),
             game: std::ptr::null_mut(),
@@ -1504,34 +1475,42 @@ mod tests {
         assert_eq!(take(), [shown(kick, detail(b"b?ye"))]);
     }
 
+    /// Two scanned NewGRFs have the same checksum. A checksum that the packet does not hold is not
+    /// the previous one's, so the second is not found.
     #[test]
     fn each_newgrf_checksum_starts_empty() {
         extern "C" fn no_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("a native assertion failed");
         }
-        extern "C" fn check(id: u32, hash: *const u8) -> bool {
-            let hash = unsafe { std::slice::from_raw_parts(hash, crate::md5::MD5_HASH_BYTES) };
-            match id {
-                7 => {
-                    assert_eq!(hash, [42; 16]);
-                    true
-                }
-                8 => {
-                    assert_eq!(hash, [0; 16]);
-                    false
-                }
-                _ => panic!("unexpected NewGRF"),
-            }
-        }
         crate::services_assert::isolate_test!(isolate_test_check, no_failure);
-        let mut p = PacketState::new(100, network_core::test_socket());
-        p.send_bytes(&7_u32.to_le_bytes());
-        p.send_bytes(&[42; 16]);
-        p.send_bytes(&8_u32.to_le_bytes());
+        let all = crate::newgrf_config::openttd_rust_all_grfs();
+        for grfid in [7, 8] {
+            let mut c = crate::newgrf_config::GRFConfig::new(crate::industrytype::NativeVec::new());
+            c.ident = GRFIdentifier {
+                grfid,
+                md5sum: [42; crate::md5::MD5_HASH_BYTES],
+            };
+            crate::newgrf_config::insert_grf_config(all, 0, crate::newgrf_config::new_config(c));
+        }
+        let check = |ids: &[u32], checksums: usize| {
+            let mut p = PacketState::new(100, network_core::test_socket());
+            for (i, id) in ids.iter().enumerate() {
+                p.send_bytes(&id.to_le_bytes());
+                if i < checksums {
+                    p.send_bytes(&[42; 16]);
+                }
+            }
+            let status = check_newgrfs(&raw mut p, u32::try_from(ids.len()).unwrap());
+            (status, p.position)
+        };
         assert_eq!(
-            check_newgrfs(&raw mut p, 2, check),
-            NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH
+            check(&[7, 8], 2),
+            (NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY, 40)
         );
-        assert_eq!(p.position, 24);
+        assert_eq!(
+            check(&[7, 8], 1),
+            (NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH, 24)
+        );
+        crate::newgrf_config::clear_grf_config_list(all);
     }
 }

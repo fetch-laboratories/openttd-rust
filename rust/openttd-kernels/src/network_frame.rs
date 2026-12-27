@@ -126,10 +126,7 @@ impl Services {
 pub(crate) fn socket_has_quit(game: *mut socket::GameSocket) -> bool {
     network_core::has_client_quit(socket::base(game))
 }
-pub(crate) fn packet_new(
-    game: *mut socket::GameSocket,
-    kind: PacketGameType,
-) -> PacketState {
+pub(crate) fn packet_new(game: *mut socket::GameSocket, kind: PacketGameType) -> PacketState {
     unsafe {
         packet::new_outgoing(
             socket::base(game),
@@ -427,10 +424,7 @@ pub(crate) unsafe fn receive_frame(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_SYNC`.
-pub(crate) fn receive_sync(
-    status: ServerStatus,
-    p: *mut PacketState,
-) -> NetworkRecvStatus {
+pub(crate) fn receive_sync(status: ServerStatus, p: *mut PacketState) -> NetworkRecvStatus {
     if status != ServerStatus::STATUS_ACTIVE {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }

@@ -201,8 +201,10 @@ fn last_dash(text: &[u8]) -> Option<usize> {
     text.iter().rposition(|&byte| byte == b'-')
 }
 
-/// The body of `GetNetworkRevisionString`'s first call.
+/// The body of `GetNetworkRevisionString`'s first call. The prefixes `dbg_seed-` and `dbg_sync-`
+/// of a developer's `RANDOM_DEBUG` build are left out, as such a build is (`network_frame.rs`).
 fn make_network_revision(rev: &RevisionVariables) -> Vec<u8> {
+    /* Just a standard build. */
     let mut network_revision = rev.revision().to_vec();
     if rev.revision_tagged != 0 {
         /* Tagged; do not mangle further, though ensure it's not too long. */
@@ -324,11 +326,7 @@ pub(crate) fn fill_static_network_server_game_info(s: &Services, dedicated: bool
     info.map_height = s.map_size_y() as u16;
     info.landscape = settings_game().game_creation.landscape.get();
     info.dedicated = dedicated;
-    newgrf_config::copy_grf_config_list(
-        &raw mut info.grfconfig,
-        newgrf_config::grfconfig(),
-        false,
-    );
+    newgrf_config::copy_grf_config_list(&raw mut info.grfconfig, newgrf_config::grfconfig(), false);
 
     // SAFETY: The setting's bytes are live, and another object's.
     unsafe {

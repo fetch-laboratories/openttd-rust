@@ -210,7 +210,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     sprite_groups: unreachable0,
     // Native library operations.
     network_client_info: unreachable1,
-    string_data: unreachable2,
     utf8_length: unreachable2,
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,

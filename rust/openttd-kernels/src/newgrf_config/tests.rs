@@ -376,7 +376,6 @@ fn parameter_values_and_defaults() {
 }
 
 #[test]
-#[expect(unsafe_code, reason = "the text export over the test's live wrapper")]
 fn clone_shares_texts_and_copies_the_rest() {
     let mut c = config(1, 1, 3);
     c.flags.set(GRFConfigFlag::Copy);
@@ -397,9 +396,7 @@ fn clone_shares_texts_and_copies_the_rest() {
     assert!(!copy.flags.test(GRFConfigFlag::Copy) && copy.flags.test(GRFConfigFlag::Static));
     // The text list is shared: a text added through either holder is seen by both.
     assert_eq!(copy.name.list(), c.name.list());
-    let (name, text) = (&raw mut copy.name, ByteSpan::of(b"renamed"));
-    // SAFETY: The wrapper and the bytes are live for the call.
-    unsafe { crate::newgrf_text::openttd_rust_grf_text_wrapper_add_default(name, text) };
+    crate::newgrf_text::add_default_grf_text_to_wrapper(&mut copy.name, b"renamed");
     assert_eq!(text_of(&c.name), Some(b"renamed".to_vec()));
     // Errors, parameter info and parameters are deep.
     copy.errors[0].nfo_line = 5;
@@ -434,6 +431,7 @@ extern "C" fn set_modal(state: bool) {
 }
 fn window(effect: &Effect) {
     let name = match effect {
+        Effect::InvalidateWindowClassesData(WindowClass::WC_NETWORK_WINDOW, 0, false) => "network",
         Effect::InvalidateWindowClassesData(WindowClass::WC_SAVELOAD, 0, true) => "saveload",
         Effect::InvalidateWindowData(WindowClass::WC_GAME_OPTIONS, _, 1, true) => "options",
         Effect::CloseWindowByClass(WindowClass::WC_MODAL_PROGRESS, 0) => "close",
@@ -489,12 +487,7 @@ fn scan(skip: i32, exit_game: bool, scanned: Option<bool>) -> (bool, Vec<String>
 }
 
 /// What a scan does up to its callback, and after it.
-const BEFORE: [&str; 4] = [
-    "modal true",
-    "network_after_newgrf_scan",
-    "saveload",
-    "options",
-];
+const BEFORE: [&str; 4] = ["modal true", "network", "saveload", "options"];
 const AFTER: [&str; 2] = ["close", "modal false"];
 
 /// The calls of a scan with `middle` between them.

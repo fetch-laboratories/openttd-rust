@@ -625,9 +625,8 @@ fn transfer_to_network_queue(
             break;
         }
         let record = (f.tcp.packet_record)(packet);
-        last_packet =
-            PacketGameType::from_underlying(unsafe { packet::get_type(record) })
-                == PacketGameType::PACKET_SERVER_MAP_DONE;
+        last_packet = PacketGameType::from_underlying(unsafe { packet::get_type(record) })
+            == PacketGameType::PACKET_SERVER_MAP_DONE;
         unsafe {
             packet::prepare_to_send(record);
         }
@@ -1039,10 +1038,8 @@ pub(crate) fn receive_join(
     );
 
     /* Check if the client has revision control enabled */
-    if !network_game_info::is_network_compatible_version(
-        f.command.company.shared,
-        &client_revision,
-    ) || crate::rev::revision(f.command.company.shared).newgrf_version != newgrf_version
+    if !network_game_info::is_network_compatible_version(f.command.company.shared, &client_revision)
+        || crate::rev::revision(f.command.company.shared).newgrf_version != newgrf_version
     {
         /* Different revisions!! */
         return send_error(

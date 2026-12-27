@@ -425,10 +425,7 @@ fn receive(text: &str) -> packet::State {
             std::ptr::copy_nonoverlapping(wire.as_ptr(), data, amount);
             Ok::<_, std::convert::Infallible>(wire.len().cast_signed())
         });
-        assert!(
-            packet::prepare_to_read(&raw mut packet),
-            "invalid wire"
-        );
+        assert!(packet::prepare_to_read(&raw mut packet), "invalid wire");
         packet::recv_uint8(&raw mut packet);
     }
     packet

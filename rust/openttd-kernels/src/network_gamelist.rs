@@ -66,8 +66,7 @@ record_accessors! {
 /// `_network_game_list`: game list of this client. C++ reads it in place.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_network_game_list")]
-static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> =
-    GameState::new(NativeVec::new());
+static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> = GameState::new(NativeVec::new());
 /// `_network_game_list_version`: current version of all items in the list. The Game Coordinator's
 /// client, which is C++'s, raises it.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
@@ -126,7 +125,10 @@ pub(crate) fn network_game_list_add_item(connection_string: &[u8]) -> *mut Netwo
 }
 
 /// Take the items that `remove` picks out of the list and free them; whether there was one.
-#[expect(unsafe_code, reason = "shrinks the process-wide list and frees its items")]
+#[expect(
+    unsafe_code,
+    reason = "shrinks the process-wide list and frees its items"
+)]
 fn remove_items(remove: impl Fn(*mut NetworkGame) -> bool) -> bool {
     // SAFETY: The module's contract; the borrow ends with the statement, and `remove` only reads
     // the item it is given.

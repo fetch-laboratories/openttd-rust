@@ -331,9 +331,8 @@ pub(crate) unsafe fn receive_request(
 ) -> RequestResult {
     if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
         // The packet read touches no handler.
-        let method = NetworkAuthenticationMethod::from_underlying(unsafe {
-            packet::recv_uint8(packet)
-        });
+        let method =
+            NetworkAuthenticationMethod::from_underlying(unsafe { packet::recv_uint8(packet) });
         let Some(index) = combined
             .handlers
             .iter()

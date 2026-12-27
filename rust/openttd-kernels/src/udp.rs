@@ -274,10 +274,7 @@ unsafe fn receive_packet(handler: *mut NetworkUDPSocketHandler, s: Socket) -> Re
 pub(crate) unsafe fn receive_packets(handler: *mut NetworkUDPSocketHandler) {
     let mut index = 0;
     // SAFETY: The caller's contract; the borrow ends with the copy of the socket.
-    while let Some(s) = unsafe { &(*handler).sockets }
-        .get(index)
-        .map(|s| s.first)
-    {
+    while let Some(s) = unsafe { &(*handler).sockets }.get(index).map(|s| s.first) {
         // Do not infinitely loop when DoSing with UDP
         for _ in 0..1000 {
             // SAFETY: The caller's contract; the packet does not leave the loop.
@@ -384,12 +381,7 @@ unsafe fn receive_client_find_server(
         send_packet(handler, &mut packet, client_addr, false, false);
     }
 
-    debug!(
-        net,
-        7,
-        "Queried from {}",
-        Bytes(client_addr.get_hostname())
-    );
+    debug!(net, 7, "Queried from {}", Bytes(client_addr.get_hostname()));
 }
 
 /// `Receive_SERVER_RESPONSE`: response to a query letting the client know we are here.

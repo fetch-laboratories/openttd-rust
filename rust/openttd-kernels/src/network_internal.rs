@@ -241,11 +241,7 @@ pub unsafe extern "C" fn openttd_rust_network_add_server(
     never_expire: bool,
 ) -> *mut NetworkGame {
     // SAFETY: The caller's contract.
-    network_add_server(
-        unsafe { connection_string.bytes() },
-        manually,
-        never_expire,
-    )
+    network_add_server(unsafe { connection_string.bytes() }, manually, never_expire)
 }
 
 /// `NetworkRebuildHostList` for C++.

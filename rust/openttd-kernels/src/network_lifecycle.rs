@@ -361,12 +361,7 @@ pub(crate) struct ConnectGame {
 /// the function returns false the connection with the existing server is not disconnected.
 /// It will return true when it starts the actual join process, i.e. when it actually shows
 /// the join status window.
-fn connect_game(
-    s: &Services,
-    f: &FrameServices,
-    args: ConnectGame,
-    work: Actions,
-) -> bool {
+fn connect_game(s: &Services, f: &FrameServices, args: ConnectGame, work: Actions) -> bool {
     let ConnectGame {
         connection_string,
         default_company,
@@ -562,7 +557,6 @@ pub(crate) fn reconnect_due(f: &FrameServices) -> bool {
 pub(crate) fn reconnect(
     s: &Services,
     f: &FrameServices,
-    session: &SessionServices,
     frame: *mut crate::session::Frame,
     work: Actions,
 ) {
@@ -691,11 +685,30 @@ mod tests {
     extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
         event(String::from("kill_connecters"));
     }
-    extern "C" fn udp_initialize() {
-        event(String::from("udp_initialize"));
+    /// The debug lines of the UDP stack and of the shutdown join the events.
+    fn debug_line(line: &[u8]) {
+        for (text, name) in [
+            (&b"Initializing UDP listeners"[..], "udp_initialize"),
+            (
+                b"Starting listeners for incoming server queries",
+                "udp_listen",
+            ),
+            (b"Closed UDP listeners", "udp_close"),
+            (b"Shutting down network", "shutting down"),
+        ] {
+            if line == text {
+                event(String::from(name));
+            }
+        }
     }
-    extern "C" fn udp_listen() {
-        event(String::from("udp_listen"));
+    extern "C" fn revision() -> *const crate::rev::RevisionVariables {
+        crate::test_kit::leak(crate::rev::RevisionVariables {
+            newgrf_version: 0,
+            revision: crate::services::ByteSpan::of(b"15.3"),
+            revision_hash: crate::services::ByteSpan::EMPTY,
+            revision_modified: 0,
+            revision_tagged: 1,
+        })
     }
     extern "C" fn no_game() -> *mut crate::network_socket::GameSocket {
         std::ptr::null_mut()
@@ -715,18 +728,35 @@ mod tests {
         &WORLD
     }
 
-    /// The lifecycle, frame and session services of a dedicated local server on port 3979.
+    /// The lifecycle, frame and session services of a dedicated local server, on a port of
+    /// the loopback address that was free.
+    #[expect(unsafe_code, reason = "the bind list of the test's process")]
     fn fixture() -> (
         Services,
         crate::network_frame::Services,
         crate::session::Services,
     ) {
         let network = &settings_client().network;
-        network.server_port.set(3979);
+        let port = std::net::UdpSocket::bind("127.0.0.1:0")
+            .and_then(|socket| socket.local_addr())
+            .unwrap()
+            .port();
+        network.server_port.set(port);
+        // SAFETY: The process runs one test, and nothing reads the list yet.
+        unsafe {
+            (*crate::network_internal::NETWORK_BIND_LIST.get()).push(
+                crate::industrytype::NativeVec::from_vec(b"127.0.0.1".to_vec()),
+            );
+        }
+        assert!(crate::network_core::network_core_initialize());
+        super::set_network_available(true);
         network
             .server_game_type
             .set(ServerGameType::SERVER_GAME_TYPE_LOCAL);
-        let shared = &crate::test_tables::SHARED;
+        let shared = crate::test_kit::leak(crate::services::Services {
+            revision,
+            ..crate::services::fixture()
+        });
         let company = Box::leak(Box::new(crate::company::Services {
             network_server: no,
             shared,
@@ -743,7 +773,6 @@ mod tests {
         }));
         let connection = Box::leak(Box::new(crate::network_connection::Services {
             clients_connected: Box::leak(Box::new(0_u8)),
-            clients_on: Box::leak(Box::new(0_u8)),
             ..crate::test_tables::NETWORK_CONNECTION
         }));
         let s = Services {
@@ -751,14 +780,11 @@ mod tests {
             auth_client_key: nothing,
             check_names,
             coordinator_close_client,
-            fill_game_info: nothing,
             initialize_pools: nothing1,
             listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
             set_server_info_key: nothing1,
-            udp_initialize,
-            udp_listen,
             ..Services::TEST_TABLE
         };
         let f = crate::network_frame::Services {
@@ -770,7 +796,6 @@ mod tests {
         };
         let session = crate::session::Services {
             console_exception,
-            network_available: yes,
             world,
             ..crate::test_tables::SESSION
         };
@@ -789,6 +814,9 @@ mod tests {
         let frame = std::ptr::null_mut();
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(window));
+        crate::debug::tests::take();
+        crate::debug::tests::observe(Some(debug_line));
+        let listen = format!("listen {}", settings_client().network.server_port.get());
         let run = |throwing: &'static [u8]| {
             THROWING.with(|t| t.set(throwing));
             let mut storage = crate::network_action::Storage { words: [0; 64] };
@@ -822,14 +850,15 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 8] = [
+        let started: [&str; 9] = [
             "check_names",
             &join_window,
             "coordinator_close_client",
             "kill_connecters",
             "udp_initialize",
+            "udp_close",
             "udp_initialize",
-            "listen 3979",
+            &listen,
             "udp_listen",
         ];
         let after_pre = |tail: &[&str]| {
@@ -856,7 +885,72 @@ mod tests {
                 ])
             )
         );
+        assert!(crate::network_udp::is_udp_server_started());
+        assert_eq!(crate::network_game_info::clients_on(), 0);
+        crate::network_udp::network_udp_close();
+        crate::debug::tests::observe(None);
         crate::window_func::testing::observe(None);
         crate::window_func::testing::take();
+    }
+
+    /// `NetworkShutDown` whose disconnect stops for a save, as a server's does when a client
+    /// that waits for the map gets it from the one that leaves: the network stays available and
+    /// its UDP sockets open until the disconnect has ended.
+    #[test]
+    #[expect(unsafe_code, reason = "drives a test-local network action owner")]
+    fn shut_down_waits_for_the_end_of_its_disconnect() {
+        thread_local! {
+            static WORK: Cell<Option<(Actions, *mut crate::network_socket::GameSocket)>> =
+                const { Cell::new(None) };
+        }
+        /// The disconnect's save, once.
+        extern "C" fn stop_for_save() {
+            let (work, socket) = WORK.take().expect("one close");
+            work.save(socket);
+        }
+        let (s, f, _) = fixture();
+        let s = Services {
+            coordinator_close_client: stop_for_save,
+            ..s
+        };
+        let mut socket = crate::network_socket::GameSocket {
+            base: crate::network_core::test_socket(),
+            game: std::ptr::null_mut(),
+            incoming: std::ptr::null_mut(),
+            last_packet_ns: 0,
+            outgoing: std::ptr::null_mut(),
+            pending: false,
+            role: 0,
+            server: std::ptr::null_mut(),
+            status: 0,
+            sync: std::ptr::null_mut(),
+            tcp: std::ptr::null_mut(),
+        };
+        let mut storage = crate::network_action::Storage { words: [0; 64] };
+        // SAFETY: Test-local storage, initialized before the owner is made from it.
+        let work = unsafe {
+            crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
+            Actions::from_storage(&raw mut storage)
+        };
+        WORK.set(Some((work, &raw mut socket)));
+        crate::window_func::testing::bind();
+        super::network_udp_initialize();
+        crate::debug::tests::take();
+        crate::debug::tests::observe(Some(debug_line));
+
+        super::openttd_rust_network_shut_down(&s, &f, work);
+        assert!(work.pending());
+        assert!(super::network_available());
+        assert_eq!(EVENTS.with(RefCell::take), [""; 0]);
+
+        // SAFETY: The storage, the services and the socket are live, and the save is over.
+        unsafe { crate::network_action::openttd_rust_network_actions_resume(&raw mut storage) };
+        assert!(!work.pending());
+        assert!(!super::network_available());
+        assert_eq!(
+            EVENTS.with(RefCell::take),
+            ["udp_close", "udp_initialize", "udp_close", "shutting down"]
+        );
+        crate::debug::tests::observe(None);
     }
 }

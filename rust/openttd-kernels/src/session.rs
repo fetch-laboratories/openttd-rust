@@ -1624,7 +1624,6 @@ impl<'a> Session<'a> {
                 crate::network_lifecycle::reconnect(
                     s.network().lifecycle,
                     s.network(),
-                    s,
                     self.frame,
                     work,
                 );

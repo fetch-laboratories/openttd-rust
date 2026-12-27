@@ -24,11 +24,11 @@ use std::ffi::c_int;
 pub(crate) mod system {
     pub(crate) use libc::{
         AF_INET, AF_INET6, AF_UNSPEC, AI_ADDRCONFIG, AI_PASSIVE, IPPROTO_IPV6, IPPROTO_TCP,
-        IPV6_V6ONLY, NI_NUMERICHOST, SO_BROADCAST, SO_ERROR, SO_REUSEPORT as REUSE_PORT, SOCK_DGRAM, SOCK_STREAM,
-        SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket, connect, fd_set,
-        freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname, getsockopt, listen,
-        recvfrom, select, sendto, setsockopt, sockaddr, sockaddr_in, sockaddr_in6, sockaddr_storage, socket,
-        socklen_t, timeval,
+        IPV6_V6ONLY, NI_NUMERICHOST, SO_BROADCAST, SO_ERROR, SO_REUSEPORT as REUSE_PORT,
+        SOCK_DGRAM, SOCK_STREAM, SOL_SOCKET, TCP_NODELAY, addrinfo, bind, close as closesocket,
+        connect, fd_set, freeaddrinfo, getaddrinfo, getnameinfo, getpeername, getsockname,
+        getsockopt, listen, recvfrom, select, sendto, setsockopt, sockaddr, sockaddr_in,
+        sockaddr_in6, sockaddr_storage, socket, socklen_t, timeval,
     };
     /// What `SOCKET` is in C.
     pub(crate) type RawSocket = std::ffi::c_int;

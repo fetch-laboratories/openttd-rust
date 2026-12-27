@@ -34,7 +34,7 @@ static intptr_t WouldBlock()
 
 /* Tests supply transport bytes, while production framing, dispatch and cleanup run. */
 static std::span<const uint8_t> fixture_receive_wire;
-static NetworkSocketHandler *fixture_receive_base;
+static OpenTTDNetworkSocketHandler *fixture_receive_base;
 static Packet *fixture_receive_pending;
 static uint fixture_receive_position;
 static uint8_t ReceiveFixturePacket(const OpenTTDSessionServices &session, OpenTTDNetworkFrameServices network, OpenTTDNetworkGameSocket &game, OpenTTDSessionFrame &frame, Packet &source)
@@ -142,8 +142,8 @@ TEST_CASE("Network map save - native actions preserve nested waits and close tai
 	connection.map_enqueue = [](PacketWriter *) noexcept {};
 	connection.map_front = [](PacketWriter *writer) noexcept -> Packet * { return MapIndex(writer) == 1 ? map_done : nullptr; };
 	connection.admin_error = [](void *socket, uint8_t) noexcept { MapEvent(8, socket); };
-	uint8_t on = 4, connected = 4;
-	connection.clients_on = &on;
+	uint8_t connected = 4;
+	AutoRestoreBackup on(_network_game_info.clients_on, static_cast<uint8_t>(4));
 	connection.clients_connected = &connected;
 	OpenTTDNetworkFrameServices network{};
 	network.command = &command;
@@ -162,21 +162,21 @@ TEST_CASE("Network map save - native actions preserve nested waits and close tai
 	tcp.packet_enqueue = [](NetworkTCPSocketHandler *socket, OpenTTDPacketState *state) noexcept { Packet packet(*state); if (packet.GetPacketType() == PACKET_SERVER_WAIT) MapEvent(7, socket); };
 	OpenTTDSessionFrame frame;
 	CHECK(openttd_rust_network_server_close(&connection, &network, &map_clients[0].record, NETWORK_RECV_STATUS_CLIENT_QUIT, &frame.network_actions) == NETWORK_RECV_STATUS_CLIENT_QUIT);
-	CHECK(on == 4);
+	CHECK(_network_game_info.clients_on == 4);
 	CHECK(connected == 4);
 	REQUIRE(openttd_rust_network_actions_save(&frame.network_actions) == &map_clients[1]);
 	MapEvent(3, &map_clients[1]); // The native caller saves before resuming Rust.
 	openttd_rust_network_actions_resume(&frame.network_actions);
-	CHECK(on == 4);
+	CHECK(_network_game_info.clients_on == 4);
 	REQUIRE(openttd_rust_network_actions_save(&frame.network_actions) == &map_clients[2]);
 	MapEvent(3, &map_clients[2]);
 	openttd_rust_network_actions_resume(&frame.network_actions);
 	CHECK(openttd_rust_network_actions_save(&frame.network_actions) == nullptr);
-	CHECK(on == 3);
+	CHECK(_network_game_info.clients_on == 3);
 	CHECK(connected == 3);
 	CHECK(map_clients[0].record.pending);
 	CHECK(openttd_rust_network_server_close(&connection, &network, &map_clients[0].record, NETWORK_RECV_STATUS_CLIENT_QUIT, &frame.network_actions) == NETWORK_RECV_STATUS_CLIENT_QUIT);
-	CHECK(on == 3);
+	CHECK(_network_game_info.clients_on == 3);
 	CHECK(connected == 3);
 	openttd_rust_network_process_deferred(&network);
 	const std::vector<std::pair<int, int>> expected{
@@ -215,7 +215,7 @@ TEST_CASE("Network authentication - server adapters report usability and the act
 	}
 }
 
-static NetworkSocketHandler *dispatch_base;
+static OpenTTDNetworkSocketHandler *dispatch_base;
 static uint dispatch_creates, dispatch_deletes, dispatch_closes, dispatch_position;
 static bool dispatch_ended, dispatch_cleanup_order, dispatch_previous_live;
 TEST_CASE("Network game receive - encrypted dispatch preserves consumption and native unwind")
