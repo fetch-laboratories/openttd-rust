@@ -316,6 +316,10 @@ extern "C" fn pause_type(cmd: u8) -> u8 {
 extern "C" fn command_valid(cmd: u8) -> bool {
     cmd < crate::command_type::Commands::CMD_END.to_underlying()
 }
+/// The company table that a pause change asks for the network.
+extern "C" fn company() -> *const crate::company::Services {
+    session().company
+}
 #[allow(
     unsafe_code,
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
@@ -332,14 +336,18 @@ extern "C" fn session() -> &'static crate::session::Services {
     // SAFETY: As above.
     unsafe { &*with(|f| f.session) }
 }
-/// The executed `CmdPause` reports its change: the trace records whether the session is
-/// now paused for the link graph.
-extern "C" fn pause_change(_: u8, mode: PauseMode) {
-    assert_eq!(
-        mode,
-        PauseMode::LinkGraph,
-        "the scheduler posts only link graph pauses"
-    );
+/// The executed `CmdPause` redraws the status bar: the trace records whether the session is now
+/// paused for the link graph.
+fn status_bar(effect: &crate::window_func::testing::Effect) {
+    if !matches!(
+        effect,
+        crate::window_func::testing::Effect::SetWindowDirty(
+            crate::window_type::WindowClass::WC_STATUS_BAR,
+            _
+        )
+    ) {
+        return;
+    }
     let paused = crate::session::pause_mode().test(PauseMode::LinkGraph);
     observe([7, paused.into(), 0]);
 }
@@ -533,6 +541,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         command_flags: pause_flags,
         command_type: pause_type,
         command_valid,
+        company,
         finance,
         shared,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
@@ -549,6 +558,7 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         network_server: no,
         ..crate::test_tables::COMPANY
     }));
+    crate::window_func::testing::observe(Some(status_bar));
     crate::progress::set_modal_progress(true);
     let sessions: &'static _ = Box::leak(Box::new(crate::session::Services {
         company,
@@ -558,7 +568,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         state_frame_begin: frame_begin,
         state_frame_end: frame_end,
         scripts_enabled: no,
-        pause_change,
         ..crate::test_tables::SESSION
     }));
     with(|f| {

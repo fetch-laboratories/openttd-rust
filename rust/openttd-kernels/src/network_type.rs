@@ -161,6 +161,7 @@ impl NetworkRecvStatus {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPoolID(u16);
+crate::strong_typedef_type::impl_base!(ClientPoolID, u16);
 
 impl ClientPoolID {
     /// Native `PoolID::Begin()`.
@@ -190,6 +191,7 @@ impl AdminID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkVehicleType(u8);
+crate::enum_type::impl_underlying!(NetworkVehicleType, u8; to_underlying);
 
 impl NetworkVehicleType {
     /// Native `NETWORK_VEH_TRAIN`.
@@ -241,7 +243,7 @@ impl ClientID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DestType(u8);
-crate::enum_type::impl_underlying!(DestType, u8; to_underlying);
+crate::enum_type::impl_underlying!(DestType, u8);
 
 impl DestType {
     /// Send message/notice to all clients (All)
@@ -256,7 +258,7 @@ impl DestType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkAction(u8);
-crate::enum_type::impl_underlying!(NetworkAction, u8; to_underlying);
+crate::enum_type::impl_underlying!(NetworkAction, u8);
 
 impl NetworkAction {
     /// Native `NETWORK_ACTION_JOIN`.

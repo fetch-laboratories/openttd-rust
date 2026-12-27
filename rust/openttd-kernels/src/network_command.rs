@@ -20,7 +20,7 @@ use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::engine_type::EngineID;
 use crate::game_state::GameState;
 use crate::group_type::GroupID;
-use crate::network_connection::ClientInfo;
+use crate::network_base::ClientInfoRef;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkErrorCode, NetworkRecvStatus};
@@ -184,8 +184,6 @@ crate::abi::service_table! {
         pub network: extern "C" fn() -> &'static crate::network_frame::Services,
         /// The client at or after a pool index.
         pub next_client: extern "C" fn(usize, *mut Client) -> bool,
-        /// The client info at or after a pool index, which it moves on.
-        pub next_info: extern "C" fn(*mut u32) -> *mut c_void,
     }
 }
 
@@ -899,23 +897,12 @@ pub(crate) fn receive_server(
 
 /// `Receive_CLIENT_COMMAND`'s allow-list check: whether the public key of a
 /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s arguments is the key of a joined client.
-fn is_allow_list_key_joined(f: &crate::network_frame::Services, data: &[u8]) -> bool {
+fn is_allow_list_key_joined(data: &[u8]) -> bool {
     // `std::get<1>` of `CmdCompanyAllowListCtrl`'s (action, public_key) arguments.
     let mut reader = EndianBufferReader::new(data);
     let _action = reader.read_u8();
     let public_key = reader.read_str();
-    let mut cursor = 0;
-    loop {
-        let info = ClientInfo::from_iteration((f.command.next_info)(&raw mut cursor));
-        if info.is_null() {
-            return false;
-        }
-        // SAFETY: The iteration returns live records, and nothing changes a key during the
-        // comparison.
-        if unsafe { info.public_key(f.connection) } == public_key {
-            return true;
-        }
-    }
+    ClientInfoRef::iterate().any(|info| info.has_public_key(public_key))
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_COMMAND`: the client has done a command and
@@ -968,19 +955,13 @@ pub(crate) fn receive_client(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
     }
 
-    let ci = crate::network_connection::ClientInfo::get_info(f.connection, game);
-    // SAFETY: A client past `STATUS_DONE_MAP` has its client info for this whole entry, as the
-    // original's unchecked `ci->` reads assume.
-    let client_id =
-        |ci: crate::network_connection::ClientInfo| unsafe { ci.client_id(f.connection) };
-    let client_playas =
-        |ci: crate::network_connection::ClientInfo| unsafe { ci.client_playas(f.connection) };
+    let ci = socket::info(game).expect("a client past `STATUS_DONE_MAP` has its info");
 
     if let Some(err) = err {
         iconsole_print!(
             CC_WARNING,
             "Dropping client #{} (IP: {}) due to {}.",
-            client_id(ci).to_underlying(),
+            ci.client_id().to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
             err
         );
@@ -990,12 +971,12 @@ pub(crate) fn receive_client(
     let commands = commands();
     if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
         .test(CommandFlag::Server)
-        && client_id(ci) != ClientID::CLIENT_ID_SERVER
+        && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
-            client_id(ci).to_underlying(),
+            ci.client_id().to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
             cp.cmd.to_underlying()
         );
@@ -1005,12 +986,12 @@ pub(crate) fn receive_client(
     if !CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
         .test(CommandFlag::Spectator)
         && !crate::company_base::is_valid_id(s.company.shared, cp.company)
-        && client_id(ci) != ClientID::CLIENT_ID_SERVER
+        && ci.client_id() != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
-            client_id(ci).to_underlying(),
+            ci.client_id().to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
             cp.cmd.to_underlying()
         );
@@ -1030,14 +1011,14 @@ pub(crate) fn receive_client(
     };
     if !(cp.cmd == Commands::CMD_COMPANY_CTRL
         && cca == CompanyCtrlAction::CCA_NEW
-        && client_playas(ci) == CompanyID::COMPANY_NEW_COMPANY)
-        && client_playas(ci) != cp.company
+        && ci.client_playas() == CompanyID::COMPANY_NEW_COMPANY)
+        && ci.client_playas() != cp.company
     {
         // `PoolID::operator+` promotes to `int`, so a spectator prints as 256.
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a command as another company {}.",
-            i32::from(client_playas(ci).base()) + 1,
+            i32::from(ci.client_playas().base()) + 1,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
             i32::from(cp.company.base()) + 1
         );
@@ -1056,7 +1037,7 @@ pub(crate) fn receive_client(
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,
-                client_id(ci).to_underlying().cast_signed(),
+                ci.client_id().to_underlying().cast_signed(),
                 b"cannot create new company, server full",
                 ClientID::CLIENT_ID_SERVER,
                 0,
@@ -1068,12 +1049,12 @@ pub(crate) fn receive_client(
 
     if cp.cmd == Commands::CMD_COMPANY_ALLOW_LIST_CTRL {
         /* Maybe the client just got moved before allowing? */
-        if client_id(ci) != ClientID::CLIENT_ID_SERVER && client_playas(ci) != cp.company {
+        if ci.client_id() != ClientID::CLIENT_ID_SERVER && ci.client_playas() != cp.company {
             return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
         }
 
         /* Only allow clients to add/remove currently joined clients. The server owner does not go via this method, so is allowed to do more. */
-        let found = is_allow_list_key_joined(f, cp.data.as_slice());
+        let found = is_allow_list_key_joined(cp.data.as_slice());
 
         /* Maybe the client just left? */
         if !found {
@@ -1104,28 +1085,25 @@ pub unsafe extern "C" fn openttd_rust_command_queue_free(queue: *mut CommandQueu
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    thread_local! {
-        static JOINED_KEYS: std::cell::Cell<&'static [&'static [u8]]> = const { std::cell::Cell::new(&[]) };
+    /// Take the commands that a server queued for its own execution, with their arguments.
+    pub(crate) fn take_local_commands() -> Vec<(Commands, Vec<u8>)> {
+        // SAFETY: The test's own process, in which nothing else uses the queue.
+        let queue = unsafe { CommandQueue::edit(WAIT.get(), std::mem::take) };
+        queue
+            .iter()
+            .map(|cp| (cp.cmd, cp.data.as_slice().to_vec()))
+            .collect()
     }
-    /// Iterates `JOINED_KEYS`, one record per key, at the address one past its index.
-    extern "C" fn next_joined(cursor: *mut u32) -> *mut c_void {
-        // SAFETY: The caller's cursor is live.
-        let index = unsafe { &mut *cursor };
-        let keys = JOINED_KEYS.with(std::cell::Cell::get);
-        if *index as usize >= keys.len() {
-            return null_mut();
-        }
-        *index += 1;
-        std::ptr::without_provenance_mut(*index as usize)
-    }
-    extern "C" fn joined_key(info: *const c_void) -> ByteSpan {
-        let key = JOINED_KEYS.with(std::cell::Cell::get)[info.addr() - 1];
-        ByteSpan {
-            data: key.as_ptr(),
-            size: key.len(),
+
+    /// Make clients with these keys the joined ones, whose names and companies nothing reads.
+    fn join(keys: &[&[u8]]) {
+        crate::network_base::NETWORK_CLIENT_INFO_POOL.clean();
+        for (id, key) in (100..).zip(keys) {
+            crate::network_base::testing::client(id, b"", CompanyID::COMPANY_SPECTATOR)
+                .set_public_key(key.to_vec());
         }
     }
 
@@ -1136,22 +1114,12 @@ mod tests {
     extern "C" fn any_command(cmd: u8) -> bool {
         Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
     }
-    /// The sender's client info: client 7, playing as company 3.
-    extern "C" fn sender_info(_: *mut c_void) -> *mut c_void {
-        std::ptr::without_provenance_mut(0x70)
-    }
-    extern "C" fn sender_id(_: *const c_void) -> u32 {
-        7
-    }
-    extern "C" fn sender_playas(_: *const c_void) -> u8 {
-        3
-    }
     extern "C" fn client_7(_: *mut socket::GameSocket) -> u32 {
         7
     }
 
     /// Frame services that admit an allow-list command from client 7, playing as company 3,
-    /// and iterate `JOINED_KEYS` as the joined clients.
+    /// whose info the socket names.
     fn allow_list_services() -> crate::network_frame::Services {
         let commands = Box::leak(Box::new(crate::services::CommandServices {
             command_flags: allow_list_flags,
@@ -1197,15 +1165,7 @@ mod tests {
         }));
         let command = Box::leak(Box::new(Services {
             company,
-            next_info: next_joined,
             ..crate::test_tables::NETWORK_COMMAND
-        }));
-        let connection = Box::leak(Box::new(crate::network_connection::Services {
-            client_id: sender_id,
-            client_playas: sender_playas,
-            client_public_key: joined_key,
-            info: sender_info,
-            ..crate::test_tables::NETWORK_CONNECTION
         }));
         let dispatch = Box::leak(Box::new(crate::network_dispatch::Services {
             client_id: client_7,
@@ -1213,7 +1173,6 @@ mod tests {
         }));
         crate::network_frame::Services {
             command,
-            connection,
             dispatch,
             ..crate::test_tables::NETWORK_FRAME
         }
@@ -1229,25 +1188,20 @@ mod tests {
         let f = allow_list_services();
         // Whether the command with these argument bytes is queued.
         let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
-            JOINED_KEYS.with(|k| k.set(keys));
+            join(keys);
             let mut queue = CommandQueue {
                 data: null_mut(),
                 size: 0,
                 capacity: 0,
             };
             let mut game = socket::GameSocket {
-                base: crate::network_core::test_socket(),
-                game: null_mut(),
                 incoming: &raw mut queue,
-                last_packet_ns: 0,
-                outgoing: null_mut(),
-                pending: false,
-                role: 0,
-                server: null_mut(),
                 status: ClientStatus::STATUS_ACTIVE.to_underlying(),
-                sync: null_mut(),
-                tcp: null_mut(),
+                ..crate::network_socket::test_socket()
             };
+            let sender = crate::network_base::testing::client(7, b"", CompanyID::from_base(3));
+            sender.set_public_key(b"SENDER".to_vec());
+            socket::set_info(&raw mut game, sender);
             let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
             p.send_bytes(&[3]);
             p.send_bytes(
@@ -1280,10 +1234,9 @@ mod tests {
     /// ends before the key reads the empty key.
     #[test]
     fn allow_list_key_reads_unterminated_and_missing_keys() {
-        let f = allow_list_services();
         let joined = |keys: &'static [&'static [u8]], data: &[u8]| {
-            JOINED_KEYS.with(|k| k.set(keys));
-            is_allow_list_key_joined(&f, data)
+            join(keys);
+            is_allow_list_key_joined(data)
         };
         let keys: &[&[u8]] = &[b"AB12", b"CD34"];
         assert!(joined(keys, b"\x00AB12"));
@@ -1362,17 +1315,8 @@ mod tests {
         let f = offline_command_services();
         let mut p = offline_command_packet();
         let mut game = socket::GameSocket {
-            base: crate::network_core::test_socket(),
-            game: null_mut(),
-            incoming: null_mut(),
-            last_packet_ns: 0,
-            outgoing: null_mut(),
-            pending: false,
-            role: 0,
-            server: null_mut(),
             status: crate::network_client::ServerStatus::STATUS_ACTIVE.to_underlying(),
-            sync: null_mut(),
-            tcp: null_mut(),
+            ..crate::network_socket::test_socket()
         };
         crate::news_func::testing::take();
         assert_eq!(

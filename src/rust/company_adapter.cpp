@@ -87,7 +87,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
 		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
-		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),

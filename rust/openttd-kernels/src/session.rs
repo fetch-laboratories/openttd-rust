@@ -169,8 +169,6 @@ pub struct Services {
     pub network_background: extern "C" fn(),
     /// `NewsLoop()`.
     pub news: extern "C" fn(),
-    /// `NetworkHandlePauseChange(prev_mode, changed_mode)`.
-    pub pause_change: extern "C" fn(u8, PauseMode),
     /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
     pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
     /// `InitializeRailGUI()`.
@@ -524,7 +522,7 @@ pub(crate) fn cmd_pause(
                 }
             }
 
-            (s.pause_change)(prev_mode.base(), mode);
+            crate::network_internal::network_handle_pause_change(prev_mode, mode);
         }
 
         crate::window_func::set_window_dirty(
@@ -1696,7 +1694,6 @@ crate::abi::layouts! {
         music,
         network_background,
         news,
-        pause_change,
         pause_query,
         rail_gui,
         reinit_gui_after_toggle_elrail,

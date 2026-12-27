@@ -271,6 +271,13 @@ pub(crate) fn redirect_console_to_admin() -> AdminID {
     unsafe { REDIRECT_CONSOLE_TO_ADMIN.get().read() }
 }
 
+/// `_redirect_console_to_client = client_id`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn set_redirect_console_to_client(client_id: ClientID) {
+    // SAFETY: The module's contract; one store.
+    unsafe { REDIRECT_CONSOLE_TO_CLIENT.get().write(client_id) };
+}
+
 /// Redirect the console's output to nowhere.
 #[expect(unsafe_code, reason = "stores to the serialized statics")]
 pub(crate) fn reset_redirects() {
@@ -312,8 +319,6 @@ crate::abi::service_table! {
             extern "C" fn(*const c_void, *const ByteSpan, usize, *mut c_void) -> u8,
         /// `NetworkServerSendAdminRcon(admin_index, colour_code, string)`.
         pub server_send_admin_rcon: extern "C" fn(u8, u16, ByteSpan),
-        /// `NetworkServerSendRcon(client_id, colour_code, string)`.
-        pub server_send_rcon: extern "C" fn(u32, u16, ByteSpan),
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
         /// `StartNewGameWithoutGUI(seed)`.

@@ -449,7 +449,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     music: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
-    pause_change: unreachable2,
     pause_query: unreachable2,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,

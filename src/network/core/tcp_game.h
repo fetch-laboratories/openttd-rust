@@ -151,9 +151,6 @@ public:
 /** Base socket handler for all TCP sockets; frame and lag fields are the Rust sync record. */
 class NetworkGameSocketHandler : public NetworkTCPSocketHandler, public OpenTTDNetworkSocketSync, public OpenTTDNetworkGameSocket {
 /* TODO: rewrite into a proper class */
-private:
-	NetworkClientInfo *info = nullptr; ///< Client info related to this socket
-
 protected:
 	NetworkGameSocketHandler(SOCKET s, uint8_t role = 2);
 public:
@@ -169,16 +166,6 @@ public:
 	 */
 	virtual NetworkRecvStatus CloseConnection(NetworkRecvStatus status) = 0;
 	virtual ~NetworkGameSocketHandler() = default;
-
-	/**
-	 * Sets the client info for this socket handler.
-	 * @param info The new client info.
-	 */
-	inline void SetInfo(NetworkClientInfo *info)
-	{
-		assert(info != nullptr && this->info == nullptr);
-		this->info = info;
-	}
 
 	/**
 	 * Gets the client info of this socket handler.

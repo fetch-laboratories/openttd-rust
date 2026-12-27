@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/capture.in
-@@ -0,0 +1,62 @@
+@@ -0,0 +1,60 @@
 +/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 +/** @file capture.cpp Original-only CmdPause input and callback-order capture (#736 W-s). */
 +#include "stdafx.h"
@@ -24,10 +24,8 @@
 +	if (title != STR_NEWGRF_UNPAUSE_WARNING_TITLE || message != STR_NEWGRF_UNPAUSE_WARNING || window != nullptr || callback != AskUnsafeUnpauseCallback) std::abort();
 +	events += "query,";
 +}
-+static void NetworkHandlePauseChange(PauseModes previous, PauseMode mode)
-+{
-+	events += "change:" + std::to_string(previous.base()) + ":" + std::to_string(to_underlying(mode)) + ",";
-+}
++/* Its text is network.cpp's own, which the Rust tests of network_internal.rs and the scenario network-protocol-loopback observe. */
++static void NetworkHandlePauseChange(PauseModes, PauseMode) {}
 +enum { WC_STATUS_BAR, WC_MAIN_TOOLBAR };
 +static void SetWindowDirty(int window, int number)
 +{

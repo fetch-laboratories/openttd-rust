@@ -17,7 +17,6 @@
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
-use std::ffi::c_void;
 
 /// Shared scalar result of `TimerGameCalendar::ConvertDateToYMD`.
 #[repr(C)]
@@ -220,8 +219,6 @@ crate::abi::service_table! {
         pub map: *mut crate::map::MapStorage,
         /// `_rust_movement_services`: the movement owner table.
         pub movement: *const crate::movement::MovementServices,
-        /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
-        pub network_client_info: extern "C" fn(u32) -> *mut c_void,
         /// Native `NOT_REACHED`.
         pub not_reached: extern "C" fn(*const u8, usize, u32),
         /// `GetPbsServices`: the path reservation table.

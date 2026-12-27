@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer
+from . import core, multiplayer, network_talk
 from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "network-protocol-loopback"
@@ -65,6 +65,7 @@ class Summary(TypedDict):
     refused: list[str]
     rejected: str
     rng: list[int]
+    said: dict[str, network_talk.Said]
 
 
 class Result(core.Result, total=False):
@@ -308,7 +309,9 @@ def start(
                     "network": {
                         "server_game_type": "local",
                         "server_port": str(port),
-                        "client_name": "Protocol574" + mode,
+                        # The held joiner takes the issuer's name, which the server makes unique.
+                        "client_name": "Protocol574"
+                        + ("issuer" if mode == "hold" else mode),
                         "participate_survey": "no",
                         "max_commands_in_queue": "128",
                         "client_secret_key": multiplayer.AUTH_SECRET,
@@ -528,6 +531,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
         "rng": [final[f"random_state[{i}]"] for i in (0, 1)],
+        "said": {},
     }
 
 
@@ -635,12 +639,17 @@ def check_discovery(server: Peer, found: list[str]) -> list[str]:
     return found
 
 
+def enter(server: Peer, command: str) -> None:
+    """Type a command at the console of the dedicated server."""
+    assert server.process.stdin is not None
+    server.process.stdin.write(command + "\n")
+    server.process.stdin.flush()
+
+
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit."""
     server.wait("Receive_CLIENT_QUIT()", 3)
-    assert server.process.stdin is not None
-    server.process.stdin.write("exit\n")
-    server.process.stdin.flush()
+    enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
     if not server.joined():
@@ -717,16 +726,18 @@ def session(
             reconnect(issuer)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
-            assert server.process.stdin is not None
-            server.process.stdin.write("unpause\n")
-            server.process.stdin.flush()
+            talk = network_talk.Talk(server, issuer, joiner)
+            talk.before()
+            enter(server, "unpause")
             for peer in peers:
                 peer.wait("NET574 saved ")
+            talk.after()
             issuer.finish()
             joiner.finish()
             finish_server(server)
             summary = observe(peers, rejected, source)
             summary["game_info"] = check_discovery(server, found)
+            summary["said"] = talk.said
     except Exception as error:
         raise failure(error, peers) from error
     except BaseException:
@@ -799,6 +810,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     ):
         if summaries["reference"][key] != summaries["candidate"][key]:
             raise RuntimeError(f"mixed server-role {key} differs")
+    network_talk.compare(summaries["reference"]["said"], summaries["candidate"]["said"])
     if core.compare_pair(saves):
         raise RuntimeError("mixed server-role semantic worlds differ")
     result["network_protocol"] = summaries
