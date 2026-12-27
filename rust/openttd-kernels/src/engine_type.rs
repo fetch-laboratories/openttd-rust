@@ -230,10 +230,6 @@ crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineDisplayFlag(u8);
 
-#[allow(
-    dead_code,
-    reason = "the original's `EngineDisplayFlag` enumerator spellings (engine_base.h), its whole enum; Rust sets HasVariants and IsFolded only"
-)]
 impl EngineDisplayFlag {
     /// Set if engine has variants.
     pub const HasVariants: Self = Self(0);
@@ -251,7 +247,7 @@ crate::strong_typedef_type::impl_base!(EngineDisplayFlags, u8);
 
 crate::base_bitset_type::impl_enum_bitset!(
     EngineDisplayFlags, EngineDisplayFlag, u8;
-    EMPTY, from_element
+    EMPTY, from_element, test, reset
 );
 
 crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
@@ -264,8 +260,12 @@ pub struct EngineNameContext(u8);
 impl EngineNameContext {
     /// Name is shown in the vehicle details GUI.
     pub const VehicleDetails: Self = Self(0x11);
+    /// Name is shown in the purchase list (including autoreplace window 'Available vehicles' panel).
+    pub const PurchaseList: Self = Self(0x20);
     /// Name is shown in exclusive preview or newspaper.
     pub const PreviewNews: Self = Self(0x21);
+    /// Name is show in the autoreplace window 'Vehicles in use' panel.
+    pub const AutoreplaceVehicleInUse: Self = Self(0x22);
 }
 
 /// `PackEngineNameDParam`: combine an engine ID and a name context to an engine name
@@ -284,7 +284,8 @@ pub const MAX_LENGTH_ENGINE_NAME_CHARS: u32 = 32;
 
 /// `ShipVehicleInfo::ApplyWaterClassSpeedFrac`: apply ocean/canal speed fraction
 /// to a velocity, given the info's `ocean_speed_frac` and `canal_speed_frac`.
-pub(crate) const fn apply_water_class_speed_frac(
+#[must_use]
+pub const fn apply_water_class_speed_frac(
     raw_speed: u32,
     is_ocean: bool,
     ocean_speed_frac: u8,

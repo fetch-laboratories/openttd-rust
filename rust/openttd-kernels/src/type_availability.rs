@@ -31,6 +31,7 @@ crate::abi::service_table! {
     unsafe_code,
     reason = "the process-lifetime table the shared table names"
 )]
+#[must_use]
 pub fn services(shared: &Shared) -> &Services {
     // SAFETY: The shared table's `type_availability` returns the process-lifetime table.
     unsafe { &*(shared.type_availability)() }

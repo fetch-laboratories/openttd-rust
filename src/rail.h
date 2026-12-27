@@ -211,8 +211,6 @@ inline void DrawTrainDepotSprite(int x, int y, int dir, RailType railtype) { ope
 bool HasRailTypeAvail(const CompanyID company, const RailType railtype);
 bool ValParamRailType(const RailType rail);
 
-RailTypes GetCompanyRailTypes(CompanyID company, bool introduces = true);
-RailTypes GetRailTypes(bool introduces);
 
 RailType GetRailTypeByLabel(RailTypeLabel label, bool allow_alternate_labels = true);
 

@@ -10,8 +10,7 @@
 //!
 //! Contract: as the parent module's. A load and a save read their files into locals of their
 //! own. No borrow of a static, a configuration of a script or a `NewGRF` spans a call into C++:
-//! an error message, the scan of a `NewGRF`, or the picker and badge lists, which their windows
-//! own.
+//! an error message, the scan of a `NewGRF`, or the picker lists, which their windows own.
 
 use super::{
     PRIVATE_SETTING_TABLES, Part, SECRET_SETTING_TABLES, handle_setting_descs, ini_load_settings,
@@ -37,6 +36,7 @@ use crate::integer::parse_integer;
 use crate::network_config::NETWORK_MAX_GRF_COUNT;
 use crate::network_internal::StringList;
 use crate::network_type::ServerGameType;
+use crate::newgrf_badge_config::{badge_class_load_config, badge_class_save_config};
 use crate::newgrf_config::{
     self, FindGRFConfigMode, GRFConfig, GRFConfigFlag, GRFConfigList, GRFStatus, delete_config,
     fill_grf_details, find_grf_config, grf_build_param_list, insert_grf_config, list_at, list_len,
@@ -769,7 +769,7 @@ pub(crate) fn load_from_config(startup: bool) {
         ai_load_config(&generic_ini, b"ai_players");
         game_load_config(&generic_ini, b"game_scripts");
         (services().picker_load_config)(&raw const favs_ini);
-        (services().badge_class_load_config)(&raw const favs_ini);
+        badge_class_load_config(&favs_ini);
 
         load_old_gameopt_settings(&generic_ini);
 
@@ -882,7 +882,7 @@ pub(crate) fn save_to_config() {
     ai_save_config(generic_ini, b"ai_players");
     game_save_config(generic_ini, b"game_scripts");
     (services().picker_save_config)(&raw mut *favs_ini);
-    (services().badge_class_save_config)(&raw mut *favs_ini);
+    badge_class_save_config(favs_ini);
 
     let inis = [generic_ini, private_ini, secrets_ini, favs_ini];
     let inis = inis.map(|ini| {

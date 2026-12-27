@@ -48,28 +48,6 @@
  */
 
 /**
- * Get the capacity of the parts of a given engine.
- * @param engine The engine to get the capacities from.
- * @return The cargo capacities.
- */
-CargoArray GetCapacityOfArticulatedParts(EngineID engine)
-{
-	CargoArray capacity{};
-	openttd_rust_articulated_capacity(&GetRustEngineCapabilitiesServices(), engine.base(), capacity.data());
-	return capacity;
-}
-
-/**
- * Checks whether any of the articulated parts is refittable
- * @param engine the first part
- * @return true if refittable
- */
-bool IsArticulatedVehicleRefittable(EngineID engine)
-{
-	return openttd_rust_articulated_refittable(&GetRustEngineCapabilitiesServices(), engine.base());
-}
-
-/**
  * Ors the refit_masks of all articulated parts.
  * @param engine the first part
  * @param include_initial_cargo_type if true the default cargo type of the vehicle is included; if false only the refit_mask

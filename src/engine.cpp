@@ -36,7 +36,6 @@
 
 #include "table/strings.h"
 
-void ShowEnginePreviewWindow(EngineID engine);
 #include "rust/engine_adapter.hpp"
 #include "rust/engine_capabilities_services.hpp"
 
@@ -88,18 +87,6 @@ bool Engine::CanCarryCargo() const
 
 
 /**
- * Determines capacity of a given vehicle from scratch.
- * For aircraft the main capacity is determined. Mail might be present as well.
- * @param v Vehicle of interest; nullptr in purchase list
- * @param mail_capacity returns secondary cargo (mail) capacity of aircraft
- * @return Capacity
- */
-uint Engine::DetermineCapacity(const Vehicle *v, uint16_t *mail_capacity) const
-{
-	return openttd_rust_engine_capacity(&GetRustEngineCapabilitiesServices(), RustEngine(this), RustVehicle(v), mail_capacity);
-}
-
-/**
  * Return how much the running costs of this engine are.
  * @return Yearly running cost of the engine.
  */
@@ -118,15 +105,6 @@ Money Engine::GetCost() const
 }
 
 /**
- * Returns max speed of the engine for display purposes
- * @return max speed in km-ish/h
- */
-uint Engine::GetDisplayMaxSpeed() const
-{
-	return openttd_rust_engine_display_max_speed(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
  * Returns the power of the engine for display
  * and sorting purposes.
  * Only trains and road vehicles have power
@@ -135,35 +113,6 @@ uint Engine::GetDisplayMaxSpeed() const
 uint Engine::GetPower() const
 {
 	return openttd_rust_engine_power(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the weight of the engine for display purposes.
- * For dual-headed train-engines this is the weight of both heads
- * @return weight in display units metric tons
- */
-uint Engine::GetDisplayWeight() const
-{
-	return openttd_rust_engine_display_weight(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the tractive effort of the engine for display purposes.
- * For dual-headed train-engines this is the tractive effort of both heads
- * @return tractive effort in display units kN
- */
-uint Engine::GetDisplayMaxTractiveEffort() const
-{
-	return openttd_rust_engine_display_max_te(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the vehicle's (not model's!) life length in days.
- * @return the life length
- */
-TimerGameCalendar::Date Engine::GetLifeLengthInDays() const
-{
-	return TimerGameCalendar::Date{openttd_rust_engine_life_days(RustEngine(this))};
 }
 
 /**

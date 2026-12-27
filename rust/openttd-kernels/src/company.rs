@@ -20,7 +20,7 @@
 //! exception slot and return at once when it raises. The `CCA_NEW_AI` `Post` can raise too, so
 //! `on_tick_companies` returns to a caller-owned C++ frame before it.
 use crate::base_station_base::{self, Station, Waypoint};
-use crate::cargo_type::CargoType;
+use crate::cargo_type::{CargoType, get_sum_i64};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
@@ -274,14 +274,19 @@ crate::abi::service_table! {
 /// A live company as the original's `Company *`: its record, resolved once where the original
 /// takes the company. Each accessor is one field-sized load or store of the record, under
 /// `company_base`'s contract.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
-pub(crate) struct CompanyRef(pub(crate) *mut crate::company_base::Company);
+pub struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
     pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> Self {
         Self(crate::company_base::get(s, index))
+    }
+    /// `Company::Get(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn from_id(index: CompanyID) -> Self {
+        Self::get(crate::services_assert::shared(), index)
     }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(
@@ -303,15 +308,18 @@ impl CompanyRef {
 impl CompanyRef {
     record_accessors! {
         self => self.0;
-        get index: CompanyID;
+        /// `Company::index`: index of the company.
+        @public get index: CompanyID;
         both colour, set_colour: crate::gfx_type::Colours;
         both is_ai, set_is_ai: bool;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
         both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
         set inaugurated_year_calendar, set_inaugurated_year_calendar:
             crate::timer_game_calendar::CalendarYear;
-        both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
-        both avail_roadtypes, set_avail_roadtypes: crate::road_type::RoadTypes;
+        /// `Company::avail_railtypes`: rail types available to this company.
+        @public both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
+        /// `Company::avail_roadtypes`: road types available to this company.
+        @public both avail_roadtypes, set_avail_roadtypes: crate::road_type::RoadTypes;
         both name_1, set_name_1: crate::strings_type::StringID;
         both name_2, set_name_2: u32;
         both president_name_1, set_president_name_1: crate::strings_type::StringID;
@@ -596,7 +604,7 @@ pub(crate) fn price(index: Price) -> i64 {
     unsafe_code,
     reason = "writes an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
-fn set_price(index: Price, value: i64) {
+pub(crate) fn set_price(index: Price, value: i64) {
     // SAFETY: As `price`.
     unsafe {
         (&raw mut PRICE)
@@ -2362,12 +2370,10 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         if numec != 0 {
             let mut total_delivered = 0_i64;
             for ce in 0..numec {
-                for cargo in 0..usize::from(CargoType::NUM_CARGO.base()) {
-                    total_delivered = total_delivered.saturating_add(i64::from(read_field!(
-                        f,
-                        old_economy[ce].delivered_cargo[cargo]
-                    )));
-                }
+                total_delivered = total_delivered.saturating_add(get_sum_i64(&read_field!(
+                    f,
+                    old_economy[ce].delivered_cargo
+                )));
             }
 
             set_score_part(owner, ScoreID::SCORE_DELIVERED, total_delivered);

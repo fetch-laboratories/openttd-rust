@@ -52,39 +52,12 @@ public:
 		return this->Record().info.cargo_type;
 	}
 
-	uint DetermineCapacity(const Vehicle *v, uint16_t *mail_capacity = nullptr) const;
-
 	bool CanCarryCargo() const;
-
-	/**
-	 * Determines the default cargo capacity of an engine for display purposes.
-	 *
-	 * For planes carrying both passenger and mail this is the passenger capacity.
-	 * For multiheaded engines this is the capacity of both heads.
-	 * For articulated engines use GetCapacityOfArticulatedParts
-	 *
-	 * @param mail_capacity returns secondary cargo (mail) capacity of aircraft
-	 * @return The default capacity
-	 * @see GetDefaultCargoType
-	 */
-	uint GetDisplayDefaultCapacity(uint16_t *mail_capacity = nullptr) const
-	{
-		return this->DetermineCapacity(nullptr, mail_capacity);
-	}
 
 	Money GetRunningCost() const;
 	Money GetCost() const;
-	uint GetDisplayMaxSpeed() const;
 	uint GetPower() const;
-	uint GetDisplayWeight() const;
-	uint GetDisplayMaxTractiveEffort() const;
-	TimerGameCalendar::Date GetLifeLengthInDays() const;
 	uint16_t GetRange() const;
-	/**
-	 * Get the name of the aircraft type for display purposes.
-	 * @return Aircraft type string.
-	 */
-	StringID GetAircraftTypeText() const { return StringID{openttd_rust_aircraft_type_text(this->record)}; }
 
 	/**
 	 * Check whether the engine is hidden in the GUI for the given company.

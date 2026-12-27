@@ -18,6 +18,8 @@ openttd_rust_draw_mouse_cursor | tools/simulation/drawing-primitives-console.cpp
 openttd_rust_encoded_legacy | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/core-boundary-comparison.cpp | #736
 openttd_rust_encoded_negatives | tools/migration/windows-abi.cpp | #736
+openttd_rust_engine_capacity | tools/simulation/engine-record-fixture.hpp | #736
+openttd_rust_engine_life_days | tools/simulation/engine-record-fixture.hpp | #736
 openttd_rust_engine_mapping_get | tools/simulation/engine-loading-console.inc | #736
 openttd_rust_engine_mappings | tools/simulation/engine-loading-console.inc | #736
 openttd_rust_fios_get_savegame_list_callback | tools/simulation/session-console.cpp | #736

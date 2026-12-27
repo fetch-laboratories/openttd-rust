@@ -62,6 +62,9 @@ public:
 	 */
 	bool IsEmpty() const { return this->word_index.empty(); }
 
+	/** The record, which a badge text filter reads and changes. */
+	OpenTTDStringFilter &Record() { return *this; }
+
 	/** Reset the matching state to process a new item. */
 	void ResetState() { openttd_rust_string_filter_reset_state(*this); }
 	void AddLine(const char *) = delete; // prevent implicit construction of string_view from potential nullptr

@@ -14,6 +14,7 @@
 //! original header, or here if that has none yet.
 
 use crate::company_type::CompanyID;
+use crate::engine_gui::VehicleCellSize;
 use crate::game_state::ServiceSlot;
 use crate::industry_type::IndustryID;
 use crate::services::ByteSpan;
@@ -24,7 +25,7 @@ use crate::textbuf_gui::QueryStringFlags;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_type::WidgetID;
@@ -35,6 +36,8 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
+        /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
+        pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
         /// `InitDepotWindowBlockSizes()`.
@@ -118,6 +121,18 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// current center of the viewport, if it is open.
 pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
+}
+
+/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes
+/// with #1511.
+#[must_use]
+pub fn get_vehicle_image_cell_size(
+    r#type: VehicleType,
+    image_type: EngineImageType,
+) -> VehicleCellSize {
+    let mut size = VehicleCellSize::default();
+    (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
+    size
 }
 
 /// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:

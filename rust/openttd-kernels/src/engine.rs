@@ -33,6 +33,7 @@ use crate::engine_capabilities::{
     can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, is_valid_id, iterate,
     iterate_type,
 };
+use crate::engine_gui::get_engine_category_name;
 use crate::engine_type::{
     AircraftSubTypeBits, EngineFlag, EngineFlags, EngineID, EngineNameContext, ExtraEngineFlag,
     MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, pack_engine_name_d_param,
@@ -79,6 +80,7 @@ use crate::timer_game_common::{calendar_date, calendar_year};
 use crate::transport_type::TransportType;
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_type::VehicleType;
+use crate::window::installed::show_engine_preview_window;
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
     set_window_classes_dirty,
@@ -226,12 +228,8 @@ crate::abi::service_table! {
         pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
         /// The company table: the company pool, its members and the command result table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
-        /// `GetEngineCategoryName(engine)` (`engine_gui.cpp`).
-        pub get_engine_category_name: extern "C" fn(EngineID) -> StringID,
         /// The shared table. Only [`Services::shared`] dereferences it.
         pub shared: *const crate::services::Services,
-        /// `ShowEnginePreviewWindow(engine)` (`engine_gui.cpp`).
-        pub show_engine_preview_window: extern "C" fn(EngineID),
         /// The rail and road type availability table.
         pub types: &'static crate::type_availability::Services = &crate::test_tables::TYPE_AVAILABILITY,
     }
@@ -877,7 +875,7 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
                     crate::ai::new_event(e.preview_company(), &ScriptEvent::engine_preview(i));
                 }
                 if is_interactive_company(s, e.preview_company()) {
-                    (s.show_engine_preview_window)(i);
+                    show_engine_preview_window(i);
                 }
             }
         }
@@ -937,10 +935,10 @@ fn cmd_set_vehicle_visibility(
 }
 
 /// `CmdWantEnginePreview`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdWantEnginePreview {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdWantEnginePreview {
     /// Engine-prototype offered.
-    pub(crate) engine_id: EngineID,
+    pub engine_id: EngineID,
 }
 
 command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
@@ -1102,7 +1100,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         let headline = get_encoded_string(
             STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE,
             &[
-                Integer(u64::from((s.get_engine_category_name)(index).base())),
+                Integer(u64::from(get_engine_category_name(index).base())),
                 Integer(pack_engine_name_d_param(
                     index,
                     EngineNameContext::PreviewNews,
@@ -1409,13 +1407,6 @@ pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
         AIR_FAST_CTOL => STR_LIVERY_LARGE_PLANE,
         _ => not_reached(),
     }
-}
-
-/// `Engine::GetAircraftTypeText`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_aircraft_type_text(e: EngineRef) -> u32 {
-    get_aircraft_type_text(e).base()
 }
 
 /// `CalcEngineReliability`.

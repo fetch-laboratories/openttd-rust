@@ -25,7 +25,7 @@ import re
 import shutil
 import struct
 import sys
-from collections.abc import Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired, cast
@@ -40,13 +40,14 @@ from . import (
     core,
     drawn_houses,
     files,
+    newgrf_badges,
     newgrf_drawing,
     newgrf_pickers,
     preload,
     savegame,
 )
 from .core import ROOT
-from .drawing import check_blitter, comparable_save
+from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run
@@ -378,6 +379,8 @@ class Script:
     newgrf_lookups: bool = False
     # Whether the save has the first-party NewGRF for the window of `drawn_houses.py`.
     picker_houses: bool = False
+    # Whether the save has that of `newgrf_badges.py`.
+    newgrf_badges: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -396,6 +399,10 @@ class Script:
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # What changes the save where fields alone do not do: it writes a copy and returns its path.
+    changed_by: "Callable[[Path], Path] | None" = None
+    # The seed of a small map to generate, in place of a save.
+    seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
     loads: bool = True
     # Whether a last step closes the window; otherwise the last of `steps` ends the game.
@@ -455,6 +462,47 @@ def opens(
     return (
         choose(entry, button, y),
         key(f"close what it opened: {entry}", by, 4),
+    )
+
+
+# The three classes of badges of `newgrf_drawing.py`, each in a column of its own.
+BADGE_COLUMNS = {"favs.cfg": "[badges_trains]\npower = 0\nmake = 1\nera = 2\n"}
+MAGLEV_ENGINE = 84
+# What the scenarios of engines change in the save: the realistic acceleration of trains, which
+# shows their tractive effort, and a maglev that is sold.
+ENGINE_CHANGES: dict[str, dict[int, dict[str, Any]]] = {
+    "PATS": {0: {"vehicle.train_acceleration_model": 1}},
+    "ENGN": {MAGLEV_ENGINE: {"company_avail": 0xFFFF, "flags": 1}},
+}
+# The same, with the realistic acceleration of road vehicles, whose details then tell their
+# weight and power.
+REALISTIC = {
+    **ENGINE_CHANGES,
+    "PATS": {
+        0: {
+            "vehicle.train_acceleration_model": 1,
+            "vehicle.roadveh_acceleration_model": 1,
+        }
+    },
+}
+# An electric train and the diesel unit that joins its preview, a maglev, a bus, a ferry and a
+# plane, which are not sold.
+PREVIEWED = (24, 12, MAGLEV_ENGINE, 117, 206, 236)
+# 30 May 2016, so that a script can let one day pass, and later the month end.
+END_OF_MAY = 736479
+
+
+def sort_engines(where: str, order: str, place: int, right: int = 193) -> Step:
+    """Choose an order of a list of engines, by its place in the menu."""
+    return drag(f"{where}: sort by {order}", (right, 58), (right, 70 + 10 * place))
+
+
+def available(vehicles: str, name: str) -> Step:
+    """Close every window, and open the list of what a company can buy of a type."""
+    y = 248 if name in ("shift+f1", "shift+f2") else 260
+    return together(
+        f"open the available {vehicles}",
+        *(key("", "shift+delete"), key("", name), click("", 342, y)),
     )
 
 
@@ -549,6 +597,19 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
 
 # The console's first lines name the build.
 CLEAR_CONSOLE = {"scripts/autoexec.scr": "clear\n"}
+
+
+# The classes of `newgrf_badges.py` that a player arranged for trains: one hidden, and one that has
+# no sprite between two that have.
+BADGE_CLASSES = {
+    "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\nera = 1\n"
+}
+
+# All in one column, with classes that have no sprite or no badge between them. The file that the
+# game writes shows where a move leaves those.
+BADGES_APART = {
+    "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\ngone = 0\nera = 0\n"
+}
 
 
 def at_tile(step: Step, x: int, y: int) -> Step:
@@ -721,6 +782,15 @@ def tool(what: str, menu: str, y: int, wait: int = 10) -> Step:
     return choose(what, (MENUS[menu], 11), y, wait)
 
 
+def shown_graph(
+    what: str, window: Step, button: tuple[int, int], left: int = 0
+) -> Step:
+    """Open the window of an industry or a town, then its graph by a button. A graph wider
+    than the screen is then dragged to the left by its title."""
+    moved = (drag("", (327, 44), (327 - left, 44)),) if left else ()
+    return together(f"{what}: open its graph", window, click("", *button), *moved)
+
+
 # The groups of `favs.cfg` for the pickers, in the order in which the original writes new ones:
 # that of its files in the build, and of the pickers in each.
 PICKER_GROUPS = (
@@ -758,6 +828,43 @@ def display_options(verb: str) -> tuple[Step, ...]:
             unseen(chosen) if name in NOT_IN_SAVE else chosen,
         )
     )
+
+
+# What the graphs show of the second company: sums that saturate at either end of 64 bits, the
+# value that marks a missing point, and amounts whose sum passes 32 bits. No two of them are
+# neighbours: the original wraps such a pair, and the port does not (ADR 0002).
+LEAST, MOST = -(2**63), 2**63 - 1
+EXTREMES = {
+    "old_economy[0]/income": MOST - 1000,
+    "old_economy[0]/expenses": 5000,
+    "old_economy[0]/company_value": MOST,
+    "old_economy[0]/delivered_cargo": (2**32 - 1, 0, 7, 0, 40, *[0] * 59),
+    "old_economy[1]/income": LEAST + 1000,
+    "old_economy[1]/expenses": -5000,
+}
+
+
+def last_day(save: Path) -> Path:
+    """The save, paused, on the last day of the quarter, at whose end the second company is
+    deleted after ten months in debt."""
+    date = savegame.rows(save, "DATE")[0]
+    days = 22  # From 8 to 30 June.
+    dates = {name: date[name] + days for name in ("date", "economy_date")}
+    fractions = {"date_fract": 0, "economy_date_fract": 0}
+    elapsed = {"days_since_last_month": 29, "pause_mode": 1}
+    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
+    target = save.with_name("last-day.sav")
+    changes = {
+        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
+        "DATE": {0: {**dates, **fractions, **elapsed}},
+        "LGRJ": {
+            index: {"join_date": job["join_date"] + days}
+            for index, job in savegame.rows(save, "LGRJ").items()
+        },
+    }
+    # As a player's, the company has no script whose failure opens a window.
+    core.patch(save, target, changes, ai="human")
+    return target
 
 
 SCRIPTS = {
@@ -2938,6 +3045,354 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # The lists of rail, road and tram types with their badges and speeds, in the toolbar, which
+    # leaves out hidden types and has no other for trams, and in the replacement of vehicles, and the names of badges of a station, an industry and an engine.
+    "gui-badge-lists": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the electrified rail toolbar", 500, 53),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the class with badges", 350, 114),
+            click("station picker: choose its second station", 538, 135),
+            click("station picker: choose its third", 470, 186),
+            key("close the rail toolbar", "delete"),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            menu("trams"),
+            unseen(click("trams menu: the entry for no type", 500, 33)),
+            key("close the toolbars", "delete"),
+            menu("industries"),
+            click("industries menu: open the funding", 340, 53),
+            click("industry funding: choose the one with badges", 90, 101),
+            key("close the funding", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            click("available trains: choose the one with badges", 150, 166),
+            wheel("available trains: scroll on", 150, 140, -5),
+            click("available trains: choose one with every kind of note", 150, 100),
+            key("close the windows of trains", "shift+delete"),
+            key("open the train list again", "shift+f1"),
+            click("train list: open what to do with it", 535, 248),
+            click("the list: replace the vehicles", 535, 262),
+            click("replacement: open the rail types", 107, 70),
+            click("rail types: choose one", 107, 98),
+            click("replacement: open the rail types again", 107, 70),
+            click("rail types: choose all of them", 107, 82),
+            key("close the windows of trains again", "shift+delete"),
+            key("open the road vehicle list", "shift+f2"),
+            click("road vehicle list: open what to do with it", 535, 248),
+            click("the list: replace the road vehicles", 535, 262),
+            click("replacement: open the road types", 107, 70),
+            click("road types: choose one", 107, 98),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+    ),
+    # The arrangement of badges in the purchase list and in the station picker: every button of the
+    # configuration, a filter by each kind of badge, two at once, and the text. The game writes the
+    # arrangement to `favs.cfg`.
+    "gui-badge-filters": Script(
+        "32bpp-optimized",
+        (
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            click("available trains: open the configuration", 291, 70),
+            click(
+                "configuration: a line between two columns, which closes it", 349, 144
+            ),
+            click("available trains: open the configuration again", 291, 70),
+            click("configuration: show the hidden class", 301, 132),
+            click("configuration: move the first down past a hidden one", 403, 116),
+            click("configuration: move it up again", 392, 132),
+            click("configuration: move the second into the next column", 403, 132),
+            click("configuration: move the last into the last column", 403, 158),
+            click("configuration: move the first into the next column", 403, 116),
+            click("configuration: move the first back", 392, 128),
+            click("configuration: hide a class", 301, 116),
+            click("configuration: add a filter", 301, 268),
+            click("configuration: add another", 301, 236),
+            click("configuration: add a third", 301, 252),
+            click("available trains: close the configuration", 321, 70),
+            click("available trains: open the filter by power", 170, 122),
+            click("power: choose the electric ones", 170, 177),
+            click("available trains: open the filter by maker", 170, 98),
+            click("makers: choose the one with the wide sprite", 170, 138),
+            click("available trains: open the filter by maker again", 170, 98),
+            click("makers: choose any", 170, 110),
+            click("available trains: open the configuration with a choice", 321, 70),
+            click("configuration: take that filter away", 331, 268),
+            click("available trains: close the configuration again", 321, 70),
+            click("available trains: open the filter by notes", 170, 110),
+            click("notes: choose one", 170, 160),
+            click("available trains: open the configuration to reset it", 321, 70),
+            click("configuration: reset, which keeps the choice", 340, 82),
+            click("available trains: close the configuration once more", 321, 70),
+            together(
+                "available trains: filter by the name of a badge",
+                *(click("", 150, 84), text("", "plain")),
+            ),
+            together(
+                "open the station picker",
+                key("", "shift+delete"),
+                menu("railways"),
+                *(click("", 500, 33), click("", 488, 49), click("", 350, 114)),
+            ),
+            click("station picker: open the configuration", 582, 84),
+            click("configuration: hide the icons of the only class", 550, 132),
+            click("configuration: add the filter by notes", 550, 167),
+            click("configuration: add the filter by power", 550, 183),
+            click("station picker: close the configuration", 582, 84),
+            click("station picker: open the filter by power", 505, 110),
+            click("power: choose diesel", 505, 141),
+            together(
+                "station picker: choose any power",
+                *(click("", 505, 110), click("", 505, 122)),
+            ),
+            together(
+                "station picker: filter by the name of a badge",
+                *(click("", 505, 84), text("", "electric")),
+            ),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        files=BADGE_CLASSES,
+    ),
+    # The same lists from right to left, where the halves of the two arrows change places. The
+    # arrangement is not reset, so that `favs.cfg` shows every move.
+    "gui-badge-right-to-left": Script(
+        "8bpp-optimized",
+        (
+            click("main toolbar: open the railways menu", 178, 11),
+            click("railways menu: open the electrified rail toolbar", 170, 53),
+            key("close the toolbar", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 298, 248),
+            click("available trains: open the configuration", 361, 56),
+            click("configuration: show the hidden class", 352, 118),
+            click("configuration: move the second up past a hidden one", 248, 118),
+            click("configuration: move the other down past two", 236, 118),
+            click("configuration: add a filter", 352, 254),
+            click("available trains: close the configuration", 361, 56),
+            click("available trains: open the filter", 498, 84),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        settings={"misc": {"language": "hebrew.lng"}},
+        files=BADGES_APART,
+    ),
+    # The scenario editor's own lists of road and tram types, at the double interface size.
+    "gui-badge-editor": Script(
+        "32bpp-optimized",
+        (
+            click("editor toolbar: open the roads menu", 421, 22),
+            click("roads menu: open the road toolbar", 480, 64),
+            click("editor toolbar: open the trams menu", 460, 22),
+            unseen(click("trams menu: the entry for no type", 480, 64)),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        editor=True,
+        settings={"misc": {"gui_scale": 200}},
+    ),
+    # Every order of the engines on sale, groups of variants, badges in three columns, hidden
+    # engines and the filter by an additional text; what replaces an engine in use; and a lorry
+    # that is still sorted by its old name.
+    "gui-engine-lists": Script(
+        "32bpp-optimized",
+        (
+            available("trains", "shift+f1"),
+            drag("available trains: make the window higher", (296, 297), (296, 460)),
+            sort_engines("available trains", "cost", 1),
+            sort_engines("available trains", "speed", 2),
+            click("available trains: reverse the order by speed", 49, 58),
+            sort_engines("available trains", "power, downwards", 3),
+            sort_engines("available trains", "tractive effort, downwards", 4),
+            click("available trains: sort upwards", 49, 58),
+            sort_engines("available trains", "introduction", 5),
+            sort_engines("available trains", "name", 6),
+            sort_engines("available trains", "running cost", 7),
+            click("available trains: reverse the order by running cost", 49, 58),
+            sort_engines("available trains", "power for the cost, downwards", 8),
+            click("available trains: sort upwards by it", 49, 58),
+            sort_engines("available trains", "reliability", 9),
+            sort_engines("available trains", "capacity", 10),
+            sort_engines("available trains", "their number", 0),
+            wheel("available trains: scroll to the wagons", 150, 140, -27),
+            click("available trains: open the group of the coal truck", 20, 276),
+            click("available trains: open the group inside it", 28, 308),
+            click("available trains: choose the wagon in it", 150, 324),
+            click("available trains: close the inner group", 28, 308),
+            click("available trains: hide a wagon", 150, 260, ctrl=True),
+            click("available trains: show what is hidden", 47, 70),
+            together(
+                "available trains: filter by an additional text",
+                *(click("", 140, 84), text("", "quiet", 1)),
+            ),
+            together(
+                "open the replacement of trains",
+                *(key("", "shift+delete"), key("", "shift+f1")),
+                *(click("", 535, 248), click("", 535, 262)),
+            ),
+            click("replacement: choose an engine in use", 131, 112),
+            click("replacement: open the group of an engine", 270, 96),
+            drag("replacement: sort by cost", (432, 70), (432, 92)),
+            click("replacement: choose an engine to buy", 400, 112),
+            click("replacement: start", 60, 337),
+            together(
+                "open the available oil lorries",
+                available("", "shift+f2"),
+                drag("", (185, 70), (185, 185)),
+            ),
+            sort_engines("available lorries", "name", 4),
+            together(
+                "available lorries: rename the second",
+                *(click("", 131, 116), click("", 182, 287)),
+                *(key("", "ctrl+backspace", 1),) * 3,
+                *(text("", "Alpha", 1), key("", "return")),
+            ),
+            click("available lorries: reverse the order, by its old name", 49, 58),
+            sort_engines("available lorries", "capacity", 7),
+            together(
+                "available ships: sort by capacity",
+                *(available("", "shift+f3"), sort_engines("", "", 7)),
+            ),
+            available("aircraft", "shift+f4"),
+            sort_engines("available aircraft", "capacity", 7),
+            sort_engines("available aircraft", "range", 8),
+        ),
+        ("CmdSetVehicleVisibility", "CmdRenameEngine", "CmdSetAutoReplace"),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=BADGE_COLUMNS,
+        changes=ENGINE_CHANGES,
+    ),
+    # The details of an engine of each type, as they are sold and refitted, with everything that
+    # a NewGRF adds to them.
+    "gui-engine-details": Script(
+        "32bpp-anim",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 76, 155),
+            click("new vehicles: choose the wagon with power", 140, 274),
+            click("new vehicles: choose a wagon", 140, 290),
+            drag("new vehicles: only for goods", (168, 196), (168, 278)),
+            click("new vehicles: choose the coal truck", 140, 274),
+            key("close the windows of trains", "shift+delete"),
+            available("trains", "shift+f1"),
+            drag("available trains: for any cargo", (185, 70), (185, 82)),
+            click("available trains: choose the maglev", 150, 132),
+            key("close the windows of maglevs", "shift+delete"),
+            at_tile(click("main view: open the road depot", 320, 240), 54, 12),
+            click("road depot: open the new vehicles", 72, 125),
+            drag("new vehicles: only for goods", (494, 56), (494, 118)),
+            click("new vehicles: choose a lorry for goods alone", 466, 86),
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open the ship depot", 320, 240), 122, 15),
+            click("ship depot: open the new ships", 72, 117),
+            click("new ships: choose the one that is slower on canals", 170, 264),
+            drag("new ships: only for mail", (176, 158), (176, 194)),
+            click("new ships: choose the first", 170, 192),
+            key("close the windows of ships", "shift+delete"),
+            at_tile(click("main view: open the hangar", 320, 240), 46, 93),
+            click("hangar: open the new aircraft", 76, 147),
+            click("new aircraft: choose one with mail", 460, 129),
+            wheel("new aircraft: scroll to the end", 460, 130, -20),
+            click("new aircraft: choose the helicopter", 460, 163),
+            drag("new aircraft: only for goods", (489, 56), (489, 118)),
+            click("new aircraft: choose the one with badges", 460, 129),
+        ),
+        files=CLEAR_CONSOLE,
+        settings={"gui": {"show_newgrf_name": "true"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes=REALISTIC,
+    ),
+    # The same lists and details from right to left, with the original acceleration and minutes.
+    "gui-engine-right-to-left": Script(
+        "8bpp-optimized",
+        (
+            together(
+                "open the available trains", key("", "shift+f1"), click("", 298, 248)
+            ),
+            click("available trains: open the group of an engine", 633, 118),
+            click("available trains: choose the engine in it", 460, 150),
+            drag("available trains: sort by name", (496, 44), (496, 106)),
+            wheel("available trains: scroll to the other group", 460, 118, -7),
+            together(
+                "open the replacement of trains",
+                *(key("", "shift+delete"), key("", "shift+f1")),
+                *(click("", 104, 248), click("", 104, 262)),
+            ),
+            click("replacement: choose an engine in use", 508, 112),
+            click("replacement: choose an engine to buy", 240, 112),
+            key("close the windows of trains", "shift+delete"),
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 563, 155),
+            wheel("new vehicles: scroll to the wagons", 450, 290, -4),
+            click("new vehicles: choose a wagon", 450, 290),
+            key("close the windows of rails", "shift+delete"),
+            at_tile(click("main view: open the road depot", 320, 240), 54, 12),
+            click("road depot: open the new vehicles", 567, 125),
+            drag("new vehicles: only for goods", (170, 56), (170, 131)),
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open the ship depot", 320, 240), 122, 15),
+            click("ship depot: open the new ships", 567, 117),
+            click("new ships: choose the one that is slower on canals", 430, 264),
+            key("close the windows of ships", "shift+delete"),
+            at_tile(click("main view: open the hangar", 320, 240), 46, 93),
+            click("hangar: open the new aircraft", 563, 147),
+            wheel("new aircraft: scroll to the end", 180, 130, -20),
+            click("new aircraft: choose the one with badges", 180, 129),
+        ),
+        files={**CLEAR_CONSOLE, **BADGE_COLUMNS},
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},  # Minutes.
+        },
+    ),
+    # A manufacturer's offers, one above the other. A click with Shift closes none of them, nor
+    # does the key that closes other windows.
+    "gui-engine-preview": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: end the pause", 10, 11, 90),
+            click("main toolbar: pause", 10, 11),
+            with_held("shift", click("plane: No with Shift, which keeps it", 286, 325)),
+            unseen(key("a key that closes other windows", "delete")),
+            drag("plane: move the window away", (300, 145), (180, 40)),
+            click("ferry: No", 286, 315),
+            click("bus: Yes", 354, 315),
+            with_held(
+                "shift", click("maglev: Yes with Shift, which only asks", 354, 320)
+            ),
+            click("maglev: Yes", 354, 320),
+            click("train: Yes, which its variant joins", 354, 320),
+            key("close the windows", "shift+delete"),
+            click(
+                "main toolbar: go on until June, when the engines are sold", 10, 11, 260
+            ),
+            click("main toolbar: pause at the news about an engine", 10, 11),
+        ),
+        ("CmdWantEnginePreview",),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={
+            "DATE": {0: {"date": END_OF_MAY, "date_fract": 44}},
+            "PATS": {0: {"vehicle.train_acceleration_model": 1}},
+            "ENGN": {
+                engine: {
+                    "flags": 2,  # EngineFlag::ExclusivePreview.
+                    "company_avail": 0,
+                    "preview_asked": 0,
+                    "preview_company": 0xFF,
+                }
+                for engine in PREVIEWED
+            },
+        },
+    ),
     "gui-vehicle-details": Script(
         "32bpp-optimized",
         (
@@ -2998,7 +3453,11 @@ industry_list = CTRL+SHIFT+J
             HIDE_CARGO,
             key("close the aircraft list", "shift+delete"),
             at_tile(click("main view: open the rail depot", 320, 240), 66, 18),
-            click("rail depot: open the new trains", 76, 155),
+            # The badges of trains make this window a pixel too wide for its place there.
+            together(
+                "rail depot: open the new trains, beside it",
+                *(click("", 76, 155), drag("", (120, 169), (482, 29))),
+            ),
             buy("new trains: buy the articulated engine", (480, 102), (423, 283)),
             click("train window: open the details", 241, 258),
             click("details: show the capacities, below the long picture", 274, 337),
@@ -3076,7 +3535,10 @@ industry_list = CTRL+SHIFT+J
             drag("train list: drag a train", (320, 82), (300, 400)),
             key("close the train list", "shift+delete"),
             at_tile(click("main view: open the rail depot", 320, 240), 66, 18),
-            click("rail depot: open the new trains", 563, 155),
+            together(
+                "rail depot: open the new trains, beside it",
+                *(click("", 563, 155), drag("", (420, 169), (142, 29))),
+            ),
             buy("new trains: buy the articulated engine", (170, 102), (216, 292)),
             buy("new trains: buy a coal truck, which joins", (170, 118), (216, 292)),
             buy("new trains: buy a tanker, which joins", (170, 134), (216, 292)),
@@ -3520,6 +3982,228 @@ industry_list = CTRL+SHIFT+J
         saveless=True,
         without=files.GRAPHICS_SETS,
     ),
+    # The graphs of companies, their key and the details of a performance, in a paused game.
+    # Then a quarter ends, with the second company, and the details follow five days later.
+    "gui-graphs": Script(
+        "32bpp-optimized",
+        (
+            tool("graphs menu: the operating profit", "graphs", 28),
+            click("operating profit: open the key", 511, 30),
+            click("key: hide the second company, which leaves small losses", 125, 280),
+            click("key: hide the first company as well", 125, 268),
+            click("key: show the second company alone", 125, 280),
+            click("key: press the row of a company that does not exist", 125, 292),
+            click("key: show the first company again", 125, 268),
+            click("operating profit: close it", 6, 30),
+            key("open the operating profit by its key", "f10"),
+            drag("operating profit: make it larger", (569, 237), (630, 420)),
+            click("operating profit: close the larger one", 6, 30),
+            drag("key: move it down", (100, 252), (100, 272)),
+            *(
+                step
+                for name, y in (
+                    ("income", 38),
+                    ("cargo delivered", 48),
+                    ("company values", 68),
+                )
+                for step in (
+                    tool(f"graphs menu: the {name}", "graphs", y),
+                    click(f"{name}: hide the second company", 125, 300),
+                    click(f"{name}: show the second company", 125, 300),
+                    click(f"{name}: close the graph", 6, 30),
+                )
+            ),
+            tool("graphs menu: the performance", "graphs", 58),
+            click("performance: hide the second company", 125, 300),
+            click("performance: show the second company", 125, 300),
+            click("performance: open the details", 491, 30),
+            drag("details: move them below the graph", (177, 44), (475, 274)),
+            click("details: choose the second company", 373, 290),
+            unseen(click("details: press the button of no company", 413, 290)),
+            click("details: choose the first company", 333, 290),
+            click("details: choose the second company again", 373, 290),
+            click(
+                "main toolbar: end the pause, and the month a day later", 10, 11, 180
+            ),
+            pause("five days later the details are new", 700),
+            click("main toolbar: pause", 10, 11),
+        ),
+        ("CmdPause", "CmdCompanyCtrl"),
+        # The newspaper would cover the windows.
+        settings={"news_display": {"company_info": "off"}},
+        save=COMPANIES_SAVE,
+        changed_by=last_day,
+    ),
+    # The graphs of cargoes: hidden ones, ranges, scales, and what blinks under the mouse. Steel
+    # was never delivered to the factory, so it has no history. A game that is loaded shows
+    # every cargo again but for those of towns.
+    "gui-graphs-cargoes": Script(
+        "32bpp-optimized",
+        (
+            tool("graphs menu: the cargo payment rates", "graphs", 78),
+            click("payment rates: hide the valuables, for another scale", 522, 172),
+            click("payment rates: hide all", 529, 88),
+            click("payment rates: show all", 529, 80),
+            click("payment rates: hide coal", 522, 116),
+            move("payment rates: goods blink under the mouse", 522, 124, 200),
+            drag("payment rates: make them larger", (562, 220), (630, 400)),
+            click("payment rates: close them", 6, 30),
+            shown_graph(
+                "refinery",
+                at_tile(click("", 320, 240), 85, 14),
+                (189, 187),
+                60,
+            ),
+            click("refinery: hide what it produced", 581, 80),
+            click("refinery: hide what was transported", 581, 88),
+            click("refinery: hide what was delivered", 581, 96),
+            click("refinery: hide what waited, the last line", 581, 104),
+            click("refinery: show what it produced", 581, 80),
+            click("refinery: show what was transported", 581, 88),
+            click("refinery: show what was delivered", 581, 96),
+            click("refinery: show what waited", 581, 104),
+            move("refinery: what it produced blinks under the mouse", 581, 80, 100),
+            click("refinery: show quarters", 581, 236),
+            click("refinery: show years", 581, 244),
+            click("refinery: hide all cargoes", 581, 124),
+            click("refinery: show all cargoes", 581, 116),
+            click("refinery: hide the goods", 574, 136),
+            drag("refinery: make the graph larger", (614, 279), (634, 440)),
+            click("refinery window: close it with its graph", 6, 30),
+            shown_graph(
+                "farm, which only produces",
+                at_tile(click("", 320, 240), 87, 100),
+                (186, 169),
+                60,
+            ),
+            unseen(click("farm: press a range that it does not have", 581, 96)),
+            click("farm: show years", 581, 244),
+            key("close the farm with its graph", "delete"),
+            shown_graph(
+                "power station, which only accepts",
+                at_tile(click("", 320, 240), 83, 21),
+                (186, 159),
+                60,
+            ),
+            key("close the power station with its graph", "delete"),
+            shown_graph(
+                "factory, whose steel has no history",
+                at_tile(click("", 320, 240), 71, 72),
+                (186, 207),
+                60,
+            ),
+            click("factory: hide grain", 574, 144),
+            click("factory: hide livestock, so that only steel is left", 574, 152),
+            move("factory: steel blinks under the mouse", 574, 160, 100),
+            click("factory: show quarters", 581, 236),
+            key("close the factory with its graph", "delete"),
+            shown_graph(
+                "town",
+                at_tile(click("", 355, 226), 41, 87),
+                (210, 179),
+                60,
+            ),
+            click("town: hide what it produced", 581, 80),
+            click("town: show what it produced", 581, 80),
+            click("town: hide what was transported", 581, 88),
+            click("town: show quarters", 581, 220),
+            click("town: hide all cargoes", 581, 108),
+            click("town: show all cargoes", 581, 100),
+            click("town: hide mail", 574, 128),
+            move("town: passengers blink under the mouse", 574, 120, 100),
+            together(
+                "console: load the game again",
+                key("", "backquote", 2),
+                text("", "reload", 1),
+                key("", "return", LOADING),
+            ),
+            tool("payment rates again, with coal", "graphs", 78),
+            key("close the payment rates", "delete"),
+            shown_graph(
+                "factory again, with its goods, grain and livestock",
+                at_tile(click("", 320, 240), 71, 72),
+                (186, 207),
+                60,
+            ),
+            key("close the factory with its graph again", "delete"),
+            shown_graph(
+                "town again, still without mail",
+                at_tile(click("", 355, 226), 41, 87),
+                (210, 179),
+                60,
+            ),
+        ),
+        files=CLEAR_CONSOLE,
+    ),
+    # Graphs from right to left, with the thickest lines. Most are wider than the screen.
+    "gui-graphs-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("graphs menu: the operating profit", (367, 11), 28),
+            click("operating profit: open the key", 65, 30),
+            drag("key: move it down", (515, 30), (515, 365)),
+            drag("operating profit: move it to see the start", (300, 30), (53, 30)),
+            click("key: hide the company", 515, 371),
+            click("key: show the company", 515, 371),
+            key("close both", "delete"),
+            choose("graphs menu: the payment rates", (367, 11), 78),
+            click("payment rates: hide livestock", 119, 116),
+            move("payment rates: valuables blink under the mouse", 119, 124, 60),
+            drag("payment rates: make them larger", (82, 220), (20, 400)),
+            key("close the payment rates", "delete"),
+            shown_graph("factory", at_tile(click("", 320, 240), 71, 72), (456, 207)),
+            click("factory: hide what was transported", 40, 119),
+            click("factory: show quarters", 40, 291),
+            drag("factory: move the graph to see the start", (500, 44), (147, 44)),
+            key("close the factory with its graph", "delete"),
+            choose("graphs menu: the performance", (367, 11), 58),
+            click("performance: open the details", 115, 30),
+            key("close both", "delete"),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"graph_line_thickness": 5},
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
+    # than a graph's list shows at its smallest size.
+    "gui-graphs-wallclock": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: fast forward three minutes", 31, 11, 480),
+            click("main toolbar: pause", 10, 11),
+            shown_graph("copper ore mine", click("", 385, 240), (186, 159)),
+            click("mine: show periods of three minutes", 541, 236),
+            click("mine: show periods of twelve minutes", 541, 244),
+            key("close the mine with its graph", "delete"),
+            shown_graph("town", click("", 63, 189), (210, 209)),
+            key("close the town with its graph", "delete"),
+            tool("graphs menu: the cargo payment rates", "graphs", 78),
+            wheel("payment rates: scroll to the last cargo", 522, 140, -1),
+            wheel("payment rates: scroll back", 522, 140, 1),
+            click("payment rates: scroll by the arrow", 557, 180),
+            click("payment rates: scroll back by the other arrow", 557, 100),
+            drag("payment rates: scroll by the bar", (557, 140), (557, 170)),
+            click("payment rates: hide the last cargo", 522, 180),
+            move("payment rates: the one before blinks under the mouse", 522, 172, 60),
+            drag(
+                "payment rates: make them higher, for all cargoes",
+                (562, 220),
+                (562, 330),
+            ),
+            key("close the payment rates", "delete"),
+            tool("graphs menu: the performance", "graphs", 58),
+            click("performance: open the details", 461, 30),
+            move("details: how vehicles count, by the period", 177, 88, 30),
+            move("details: how the least profit counts", 177, 120, 30),
+        ),
+        settings={
+            "game_creation": {"landscape": "tropic"},
+            "economy": {"timekeeping_units": 1},
+        },
+        seed=1515,
+    ),
     # The object picker, with the objects of the first-party file: each number of views, each text
     # of the callback, the three modes, favourites, badges and filters, and an object, an area and
     # a diagonal one built. The preferences start with lines of every wrong form.
@@ -3710,7 +4394,8 @@ industry_list = CTRL+SHIFT+J
 def steps(name: str) -> list[Step]:
     """The scenario's steps between the two that every script has."""
     script = SCRIPTS[name]
-    loaded = "the save is loaded" if script.loads else "the game has started"
+    saved = script.loads and script.seed is None
+    loaded = "the save is loaded" if saved else "the game has started"
     return [
         Step(loaded, "enter", (), ("enter", "motion 320 240"), LOADING),
         *script.steps,
@@ -3736,13 +4421,22 @@ def described(name: str, mark: int) -> str:
     return f'step {mark // 2} "{step.label}" ({step.what}){moving}'
 
 
+def start(script: Script) -> Scenario:
+    """What the game begins with: a map of 64 by 64 tiles, the save or the title screen."""
+    if script.seed is not None:
+        generated = {"seed": script.seed, "map_log2": 6, "land_generator": 1}
+        return cast(Scenario, {"kind": "generate", **generated})
+    if script.loads:
+        return cast(Scenario, {"kind": "save", "save": str(script.save)})
+    return cast(Scenario, {"kind": "title"})
+
+
 def scenarios(soak: bool) -> list[Scenario]:
     return [
         {
             "name": name,
-            "kind": "save" if script.loads else "title",
             "gui": name,
-            **({"save": str(script.save)} if script.loads else {}),
+            **start(script),
             **({"saveless": True} if script.saveless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
@@ -3752,6 +4446,28 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
         for name, script in SCRIPTS.items()
     ]
+
+
+def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
+    """The scenario's save, with everything that its script changes in it."""
+    save = comparable_save(scenario, job)
+    if script.newgrf_lookups:
+        save = newgrf_drawing.lookup_save(save, save.parent)
+    if script.newgrf_badges:
+        save = newgrf_badges.badge_save(save, save.parent)
+    if script.picker_houses:
+        save = drawn_houses.picker_save(save, save.parent)
+    if script.pickers:
+        save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
+    if script.changes:
+        changed = save.with_name("changed.sav")
+        core.patch(save, changed, script.changes)
+        save = changed
+    if script.additions:
+        save = toolbar_save(save, script.additions)
+    if script.changed_by:
+        save = script.changed_by(save)
+    return save
 
 
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
@@ -3774,21 +4490,10 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         }
     if script.shows_folder:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
-    if script.loads:
-        save = comparable_save(scenario, job)
-        if script.newgrf_lookups:
-            save = newgrf_drawing.lookup_save(save, save.parent)
-        if script.picker_houses:
-            save = drawn_houses.picker_save(save, save.parent)
-        if script.pickers:
-            save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
-        if script.changes:
-            changed = save.with_name("changed.sav")
-            core.patch(save, changed, script.changes)
-            save = changed
-        if script.additions:
-            save = toolbar_save(save, script.additions)
-        prepared["save"] = str(save)
+    if scenario["kind"] == "save":
+        prepared["save"] = str(prepared_save(scenario, script, job))
+    elif scenario["kind"] == "generate":
+        check_base_graphics(job)
     return prepared
 
 
@@ -3853,6 +4558,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_drawing.install_lookups(run_dir)
     if script.picker_houses:
         drawn_houses.install_picker(run_dir)
+    if script.newgrf_badges:
+        newgrf_badges.install_badges(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
@@ -3862,7 +4569,12 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.picker_houses or script.pickers
+    has_newgrf = (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.picker_houses
+        or script.pickers
+    )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -4150,7 +4862,12 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
-    if script.newgrf_lookups or script.picker_houses or script.pickers:
+    if (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.picker_houses
+        or script.pickers
+    ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [

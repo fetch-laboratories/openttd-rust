@@ -1040,6 +1040,11 @@ class OriginalStatic:
 # so whoever renames, moves or retires the static edits the entry (#1411).
 ORIGINAL_STATICS = (
     OriginalStatic(
+        "rust/openttd-gui/src/build_vehicle_gui.rs",
+        "LAST_NAME",
+        "src/build_vehicle_gui.cpp: last_name",
+    ),
+    OriginalStatic(
         f"{RUST}/base_media_func.rs",
         "available_sets",
         "src/base_media_base.h: available_sets",
@@ -1073,6 +1078,11 @@ ORIGINAL_STATICS = (
         f"{RUST}/crashlog.rs",
         "MESSAGE",
         "src/crashlog.h: message",
+    ),
+    OriginalStatic(
+        f"{RUST}/newgrf_badge_config.rs",
+        "BADGE_CONFIG",
+        "src/newgrf_badge_config.cpp: features",
     ),
     OriginalStatic(
         "rust/openttd-gui/src/signs_gui.rs",
@@ -1181,9 +1191,10 @@ def residue(path: str, source: str) -> list[Site]:
     found = [
         Site(s.path, s.line, "long command", s.detail.split(":")[0]) for s in found
     ]
-    # Neither a path nor a name the file gives to a `Vec` type hides a pool (#1411).
+    # Neither a path nor a name the file gives to a `Vec` type hides a pool (#1411), nor does an
+    # array of them.
     vectors = "|".join(["Vec\\s*<", *(rf"{n}\s*>" for n in VEC_ALIAS.findall(source))])
-    pool = re.compile(rf"(?:\w+::)*GameState\s*<\s*(?:\w+::)*(?:{vectors})")
+    pool = re.compile(rf"(?:\w+::)*GameState\s*<\s*\[?\s*(?:\w+::)*(?:{vectors})")
     for node in walk(PARSERS["rust"].parse(data).root_node):
         line = node.start_point[0] + 1
         if node.type == "call_expression":

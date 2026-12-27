@@ -335,15 +335,7 @@ fn gfx_preprocess_line(dpi: &DrawPixelInfo, line: &mut Line) -> bool {
 
 /// `GfxDrawLine`: draw a line of the given `width`. `dash` is the length of dashes for dashed
 /// lines; 0 means solid line.
-pub(crate) fn gfx_draw_line(
-    x: i32,
-    y: i32,
-    x2: i32,
-    y2: i32,
-    colour: PixelColour,
-    width: i32,
-    dash: i32,
-) {
+pub fn gfx_draw_line(x: i32, y: i32, x2: i32, y2: i32, colour: PixelColour, width: i32, dash: i32) {
     let dpi = cur_dpi();
     let mut line = Line {
         video: dpi.dst_ptr,

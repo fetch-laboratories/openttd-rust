@@ -17,6 +17,7 @@ use crate::ship_gui::{draw_ship_details, draw_ship_image};
 use crate::train_gui::{
     Scrolled, draw_train_details, draw_train_image, get_train_details_wnd_vscroll,
 };
+use openttd_core::bitmath_func::has_at_most_one_bit;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::company_type::CompanyID;
@@ -24,21 +25,22 @@ use openttd_kernels::direction_type::Direction;
 use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
     AccelerationModel, AircraftSubType, ArrowWidgetValues, CalendarTime, CmdChangeServiceInt,
-    CommandCallback, Dimension, EconomyTime, EngineImageType, EngineNameContext, EngineRef,
-    FrameFlag, FrameFlags, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE, PALETTE_ALL_BLACK,
+    CommandCallback, Dimension, EconomyTime, EngineID, EngineImageType, EngineNameContext,
+    EngineRef, FrameFlag, FrameFlags, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE, PALETTE_ALL_BLACK,
     PALETTE_CRASH, PalSpriteID, Point, PostedCommand, Rect, RectPadding, RustWindowDesc,
     SPR_ROTOR_STOPPED, TextStyle, TooltipCloseCondition, VEHICLEINFO_FULL_VEHICLE_WIDTH, VehState,
     VehicleAccelerationModel, VehicleID, VehicleInvalidateWindowData, VehicleRef, VehicleSpriteSeq,
     VehicleType, WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, aircraft_range, allocate_window_desc_front,
-    cargo_spec_get, centre_bounds, clear_cursor_sprites, close_window_by_id,
+    cargo_mask, cargo_spec_get, centre_bounds, clear_cursor_sprites, close_window_by_id,
     company_service_interval, company_service_interval_is_percent, ctrl_pressed,
-    date_at_start_of_year, date_to_year, draw_frame_rect, draw_sprite, draw_string, economy_date,
-    get_aircraft_type_text, get_cargo_subtype_text, get_encoded_string, get_height,
-    get_param_max_value, get_service_interval_clamped, get_sprite_size, get_string,
-    get_string_bounding_box, get_string_list_bounding_box, get_vehicle_palette, gui_show_tooltips,
-    gui_zoom, is_valid_cargo_type, local_company, maxdim, move_cursor_sprites, new_window,
-    pack_engine_name_d_param, pack_velocity, push_cursor_sprite, road, settings_game,
+    date_at_start_of_year, date_to_year, draw_frame_rect, draw_sprite, draw_string,
+    draw_string_multi_line, economy_date, engine_capabilities, get_aircraft_type_text,
+    get_cargo_subtype_text, get_encoded_string, get_height, get_param_max_value,
+    get_service_interval_clamped, get_sprite_size, get_string, get_string_bounding_box,
+    get_string_list_bounding_box, get_union_of_articulated_refit_masks, get_vehicle_palette,
+    gui_show_tooltips, gui_zoom, is_valid_cargo_type, local_company, maxdim, move_cursor_sprites,
+    new_window, pack_engine_name_d_param, pack_velocity, push_cursor_sprite, road, settings_game,
     shift_pressed, to_percent16, train, update_cursor_size, using_wallclock_units,
     widget_dimensions,
 };
@@ -47,12 +49,13 @@ use openttd_kernels::services_assert::{not_reached, shared};
 use openttd_kernels::station_type::StationID;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::{
-    STR_EMPTY, STR_ERROR_CAN_T_CHANGE_SERVICING, STR_NULL, STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP,
-    STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS, STR_VEHICLE_DETAIL_TAB_CAPACITIES,
-    STR_VEHICLE_DETAIL_TAB_CARGO, STR_VEHICLE_DETAIL_TAB_INFORMATION,
-    STR_VEHICLE_DETAIL_TAB_TOTAL_CARGO, STR_VEHICLE_DETAILS_CAPTION,
-    STR_VEHICLE_DETAILS_CARGO_EMPTY, STR_VEHICLE_DETAILS_CARGO_FROM, STR_VEHICLE_DETAILS_DAYS,
-    STR_VEHICLE_DETAILS_DECREASE_SERVICING_INTERVAL_TOOLTIP_DAYS,
+    STR_EMPTY, STR_ERROR_CAN_T_CHANGE_SERVICING, STR_JUST_CARGO_LIST, STR_NULL,
+    STR_PURCHASE_INFO_ALL_BUT, STR_PURCHASE_INFO_ALL_TYPES, STR_PURCHASE_INFO_REFITTABLE_TO,
+    STR_SERVICE_INTERVAL_DROPDOWN_TOOLTIP, STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS,
+    STR_VEHICLE_DETAIL_TAB_CAPACITIES, STR_VEHICLE_DETAIL_TAB_CARGO,
+    STR_VEHICLE_DETAIL_TAB_INFORMATION, STR_VEHICLE_DETAIL_TAB_TOTAL_CARGO,
+    STR_VEHICLE_DETAILS_CAPTION, STR_VEHICLE_DETAILS_CARGO_EMPTY, STR_VEHICLE_DETAILS_CARGO_FROM,
+    STR_VEHICLE_DETAILS_DAYS, STR_VEHICLE_DETAILS_DECREASE_SERVICING_INTERVAL_TOOLTIP_DAYS,
     STR_VEHICLE_DETAILS_DECREASE_SERVICING_INTERVAL_TOOLTIP_MINUTES,
     STR_VEHICLE_DETAILS_DECREASE_SERVICING_INTERVAL_TOOLTIP_PERCENT, STR_VEHICLE_DETAILS_DEFAULT,
     STR_VEHICLE_DETAILS_INCREASE_SERVICING_INTERVAL_TOOLTIP_DAYS,
@@ -1291,4 +1294,47 @@ pub extern "C" fn openttd_rust_cargo_subtype_text(v: VehicleRef) -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_vehicle_details_window(v: VehicleRef) {
     show_vehicle_details_window(v);
+}
+
+/// `ShowRefitOptionsList`: display list of cargo types of the engine, for the purchase information
+/// window. Returns the vertical position below it.
+pub(crate) fn show_refit_options_list(left: i32, right: i32, y: i32, engine: EngineID) -> i32 {
+    // List of cargo types of this engine
+    let cmask = get_union_of_articulated_refit_masks(engine_capabilities(), engine, false).base();
+    // List of cargo types available in this climate
+    let lmask = cargo_mask().base();
+
+    // Draw nothing if the engine is not refittable
+    if has_at_most_one_bit(cmask) {
+        return y;
+    }
+
+    let refittable_to = |what: StringID, cargoes| {
+        let what = StringParameterData::Integer(u64::from(what.base()));
+        get_string(STR_PURCHASE_INFO_REFITTABLE_TO, [what, cargoes])
+    };
+    let str = if cmask == lmask {
+        // Engine can be refitted to all types in this climate
+        refittable_to(STR_PURCHASE_INFO_ALL_TYPES, StringParameterData::Empty)
+    } else {
+        // Check if we are able to refit to more cargo types and unable to. If
+        // so, invert the cargo types to list those that we can't refit to.
+        let others = cmask ^ lmask;
+        if others.count_ones() < cmask.count_ones() && others.count_ones() <= 7 {
+            refittable_to(
+                STR_PURCHASE_INFO_ALL_BUT,
+                StringParameterData::Integer(others),
+            )
+        } else {
+            refittable_to(STR_JUST_CARGO_LIST, StringParameterData::Integer(cmask))
+        }
+    };
+
+    let r = Rect {
+        left,
+        top: y,
+        right,
+        bottom: i32::MAX,
+    };
+    draw_string_multi_line(r, &str, TextStyle::DEFAULT)
 }

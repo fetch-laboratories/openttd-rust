@@ -19,10 +19,7 @@ extern "C" {
 uint32_t openttd_rust_engine_grfid(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int64_t openttd_rust_engine_running_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int64_t openttd_rust_engine_cost(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-uint32_t openttd_rust_engine_display_max_speed(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint32_t openttd_rust_engine_power(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-uint32_t openttd_rust_engine_display_weight(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
-uint32_t openttd_rust_engine_display_max_te(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 int32_t openttd_rust_engine_life_days(const OpenTTDEngine *);
 uint16_t openttd_rust_engine_range(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
 uint8_t openttd_rust_engine_can_carry_abi(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *);
@@ -30,9 +27,6 @@ extern "C++" inline bool openttd_rust_engine_can_carry(const OpenTTDEngineCapabi
 uint32_t openttd_rust_engine_capacity(const OpenTTDEngineCapabilitiesServices *, const OpenTTDEngine *, const OpenTTDVehicle *, uint16_t *);
 uint8_t openttd_rust_engine_refittable_abi(const OpenTTDEngineCapabilitiesServices *, uint16_t);
 extern "C++" inline bool openttd_rust_engine_refittable(const OpenTTDEngineCapabilitiesServices *a0, uint16_t a1) { return openttd_rust_engine_refittable_abi(a0, a1) != 0; }
-void openttd_rust_articulated_capacity(const OpenTTDEngineCapabilitiesServices *, uint16_t, uint32_t *);
-uint8_t openttd_rust_articulated_refittable_abi(const OpenTTDEngineCapabilitiesServices *, uint16_t);
-extern "C++" inline bool openttd_rust_articulated_refittable(const OpenTTDEngineCapabilitiesServices *a0, uint16_t a1) { return openttd_rust_articulated_refittable_abi(a0, a1) != 0; }
 uint64_t openttd_rust_articulated_refit_union(const OpenTTDEngineCapabilitiesServices *, uint16_t, bool);
 }
 #endif

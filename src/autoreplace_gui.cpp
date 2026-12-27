@@ -22,6 +22,7 @@
 #include "window_gui.h"
 #include "engine_gui.h"
 #include "settings_func.h"
+#include "core/flatset_type.hpp"
 #include "core/geometry_func.hpp"
 #include "rail_gui.h"
 #include "road_gui.h"
@@ -36,11 +37,6 @@
 #include "table/strings.h"
 
 #include "safeguards.h"
-
-static bool EngineNumberSorter(const GUIEngineListItem &a, const GUIEngineListItem &b)
-{
-	return Engine::Get(a.engine_id)->Record().list_position < Engine::Get(b.engine_id)->Record().list_position;
-}
 
 /**
  * Rebuild the left autoreplace list if an engine is removed or added
@@ -180,10 +176,9 @@ class ReplaceVehicleWindow : public Window {
 
 		this->sel_engine[side] = selected_engine; // update which engine we selected (the same or none, if it's not in the list anymore)
 		if (draw_left) {
-			EngList_Sort(list, &EngineNumberSorter);
+			EngList_Sort(list, type, 0, false); // By number.
 		} else {
-			_engine_sort_direction = this->descending_sort_order;
-			EngList_Sort(list, _engine_sort_functions[this->window_number][this->sort_criteria]);
+			EngList_Sort(list, type, this->sort_criteria, this->descending_sort_order);
 		}
 
 		this->engines[side].clear();
@@ -400,7 +395,7 @@ public:
 				break;
 
 			case WID_RV_SORT_DROPDOWN:
-				return GetString(std::data(_engine_sort_listing[this->window_number])[this->sort_criteria]);
+				return GetString(GetEngineSortString(this->window_number, this->sort_criteria));
 
 			case WID_RV_TRAIN_WAGONREMOVE_TOGGLE:
 				if (const Group *g = _group_pool.GetIfValid(this->sel_group.base()); g != nullptr) {
@@ -489,10 +484,8 @@ public:
 			for (int side = 0; side < 2; side++) {
 				if (this->sel_engine[side] != EngineID::Invalid()) {
 					/* Use default engine details without refitting */
-					const Engine *e = Engine::Get(this->sel_engine[side]);
-					TestedEngineDetails ted;
-					ted.cost = 0;
-					ted.FillDefaultCapacities(e);
+					TestedEngineDetails ted{};
+					FillDefaultCapacities(ted, this->sel_engine[side]);
 
 					const Rect r = this->GetWidget<NWidgetBase>(side == 0 ? WID_RV_LEFT_DETAILS : WID_RV_RIGHT_DETAILS)->GetCurrentRect()
 							.Shrink(WidgetDimensions::scaled.frametext, WidgetDimensions::scaled.framerect);
@@ -539,11 +532,11 @@ public:
 			}
 
 			case WID_RV_RAIL_TYPE_DROPDOWN: // Railtype selection dropdown menu
-				ShowDropDownList(this, GetRailTypeDropDownList(true, true), this->sel_railtype, widget);
+				ShowRailTypeDropDownList(this, true, this->sel_railtype, widget);
 				break;
 
 			case WID_RV_ROAD_TYPE_DROPDOWN: // Roadtype selection dropdown menu
-				ShowDropDownList(this, GetRoadTypeDropDownList(RTTB_ROAD | RTTB_TRAM, true, true), this->sel_roadtype, widget);
+				ShowRoadTypeDropDownList(this, RTTB_ROAD | RTTB_TRAM, true, this->sel_roadtype, widget);
 				break;
 
 			case WID_RV_TRAIN_WAGONREMOVE_TOGGLE: {

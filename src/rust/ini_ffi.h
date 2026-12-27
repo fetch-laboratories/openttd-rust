@@ -16,7 +16,6 @@ OpenTTDIniItem *openttd_rust_ini_group_create_item(OpenTTDIniGroup &group, OpenT
 /** Null where no item has the name; so for the group of openttd_rust_ini_load_file_get_group. */
 OpenTTDIniItem *openttd_rust_ini_group_get_item(const OpenTTDIniGroup &group, OpenTTDByteSpan name);
 OpenTTDIniItem *openttd_rust_ini_group_get_or_create_item(OpenTTDIniGroup &group, OpenTTDByteSpan name);
-void openttd_rust_ini_item_set_value(OpenTTDIniItem *item, OpenTTDByteSpan value);
 OpenTTDIniGroup *openttd_rust_ini_load_file_get_group(const OpenTTDIniLoadFile &ini, OpenTTDByteSpan name);
 OpenTTDIniGroup *openttd_rust_ini_load_file_get_or_create_group(OpenTTDIniLoadFile &ini, OpenTTDByteSpan name);
 }

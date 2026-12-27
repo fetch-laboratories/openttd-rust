@@ -610,17 +610,6 @@ public:
 	/** Return whether the container is empty. */
 	inline bool IsEmpty() { return this->children.empty(); }
 
-
-	/**
-	 * Clears the container, deleting all widgets that were contained.
-	 * @param parent_window Window that contains the container.
-	 */
-	inline void Clear(Window *parent_window)
-	{
-		openttd_rust_nwidget_unfocus_widgets(this, parent_window);
-		openttd_rust_nwidget_clear(this);
-	}
-
 protected:
 	NWidgetContainer() {}
 	NWidgetContainer(NWidgetClass widget_class, WidgetType tp, WidgetID index) { openttd_rust_nwidget_init_base(this, widget_class, tp, index); }
@@ -1006,7 +995,6 @@ public:
 extern template class NWidgetCustom<NWidgetBase>;
 extern template class NWidgetCustom<NWidgetContainer>;
 extern template class NWidgetCustom<NWidgetVertical>;
-extern template class NWidgetCustom<NWidgetLeaf>;
 
 
 /**

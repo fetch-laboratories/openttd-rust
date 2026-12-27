@@ -47,10 +47,6 @@ struct IniItem : OpenTTDIniItem {
 
 	/** The name of this item. */
 	std::string_view Name() const { return RustBytesView(this->name); }
-	/** The value of this item, valid until it is set. */
-	std::optional<std::string_view> Value() const { return this->has_value ? std::make_optional(RustBytesView(this->value)) : std::nullopt; }
-	/** Replace the current value with another value. */
-	void SetValue(std::string_view value) { openttd_rust_ini_item_set_value(this, RustByteSpan(value)); }
 };
 
 /** A group within an ini file. Rust makes and owns it. */

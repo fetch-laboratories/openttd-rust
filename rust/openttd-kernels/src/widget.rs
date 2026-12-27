@@ -114,21 +114,22 @@ mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
-pub use parts::is_container_widget_type;
+pub use parts::{is_container_widget_type, make_nwidgets};
 mod scrollbar;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use parts::make_window_nwidget_tree;
-pub use scrollbar::get_vertical_dimension;
-pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
+pub(crate) use scrollbar::scrollbar_click_handler;
+pub use scrollbar::{get_vertical_dimension, setting_button_size};
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
 #[expect(
     clippy::cast_sign_loss,
     reason = "GetScaledSpriteSize scales the sides as int and casts them to uint (widget.cpp)"
 )]
-pub(crate) fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
+#[must_use]
+pub fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
     let (d, offset) = get_sprite_size(sprid, ZoomLevel::Normal);
     let scale = |size: u32, offset: i32| {
         scale_gui_trad(size.wrapping_sub(offset as u32).cast_signed()) as u32
@@ -563,15 +564,21 @@ impl WidgetRef {
             (custom.destroy)(self.as_ptr());
             return;
         }
-        self.clear();
+        self.delete_children();
         // SAFETY: Every widget without a table of its own lives in a box: that of `make`, or that
         // of `NWidgetBase::operator new`. Its owner gives it up.
         drop(unsafe { Box::from_raw(self.as_ptr()) });
     }
 
-    /// `NWidgetContainer::Clear` without its focus: clears the container, deleting all widgets that
-    /// were contained.
-    fn clear(self) {
+    /// `NWidgetContainer::Clear`: clears the container, deleting all widgets that were contained.
+    /// `parent_window` is the window that contains the container.
+    pub fn clear(self, parent_window: WindowRef) {
+        self.unfocus_widgets(parent_window);
+        self.delete_children();
+    }
+
+    /// `NWidgetContainer::Clear` without its focus.
+    fn delete_children(self) {
         for &child in &self.take_children() {
             if let Some(child) = Self::from_ptr(child) {
                 child.delete();
@@ -581,7 +588,7 @@ impl WidgetRef {
 
     /// `NWidgetContainer::UnfocusWidgets`: unfocuses the focused widget of the window, if the
     /// focused widget is contained inside the container.
-    pub(crate) fn unfocus_widgets(self, parent_window: WindowRef) {
+    fn unfocus_widgets(self, parent_window: WindowRef) {
         if parent_window.nested_focus().is_none() {
             return;
         }

@@ -123,11 +123,6 @@ using EngineFlags = EnumBitSet<EngineFlag, uint8_t>;
 
 #include "rust/cargo_label_ffi.h"
 #include "abi-record-engine_spec.h"
-inline uint ApplyWaterClassSpeedFrac(const ShipVehicleInfo &info, uint raw_speed, bool is_ocean)
-{
-	return raw_speed * (256 - (is_ocean ? info.ocean_speed_frac : info.canal_speed_frac)) / 256;
-}
-
 /**
  * Contexts an engine name can be shown in.
  */
