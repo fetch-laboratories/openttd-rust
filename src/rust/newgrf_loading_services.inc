@@ -21,22 +21,20 @@ static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS
 const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 {
 	static const OpenTTDGrfLoadingServices services{
+		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
 		.finance = &GetRustCompanyFinanceServices(),
+		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.generic = &GetRustGenericServices(),
 		.houses = &GetHouseResolverServices(),
-		.objects = &GetRustObjectServices(),
-		.stations = &GetStationDefinitionServices(),
-
-		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
-		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
-		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
-
-		.add_badge_classes_to_configuration = []() noexcept { AddBadgeClassesToConfiguration(); },
 		.industry_legend = []() noexcept { BuildIndustriesLegend(); },
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
+		.objects = &GetRustObjectServices(),
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
+		.stations = &GetStationDefinitionServices(),
+		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
+		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 	};
 	return services;
 }

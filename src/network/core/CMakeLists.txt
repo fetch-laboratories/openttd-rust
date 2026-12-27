@@ -2,7 +2,6 @@ add_files(
     address.h
     config.h
     core.h
-    network_game_info.cpp
     network_game_info.h
     http.h
     os_abstraction.h
@@ -24,6 +23,4 @@ add_files(
     tcp_stun.h
     tcp_turn.cpp
     tcp_turn.h
-    udp.cpp
-    udp.h
 )

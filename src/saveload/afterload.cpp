@@ -40,7 +40,6 @@
 #include "../rust/service_table_check.hpp"
 #include "../rust/saveload_ffi.h"
 #include "../rust/session_ffi.h"
-#include "../rust/signs_ffi.h"
 #include "../rust/town_command_ffi.h"
 #include "../rust/string_sink_ffi.h"
 #include "../rust/tile_owner_services.h"
@@ -66,7 +65,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 	static const OpenTTDAfterLoadServices services{
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
 		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
-		.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 		.road = &GetRustRoadCommandServices(),
 		.session = &GetRustSessionServices(),
 		.show_script_debug_window_if_script_error = []() noexcept { ShowScriptDebugWindowIfScriptError(); },
@@ -81,7 +79,6 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 		.clock = &GetRustClockServices(),
 		.engines = &EngineServices(),
 		.shared = &GetRustSharedServices(),
-		.signs = &GetRustSignServices(),
 		.town_commands = &GetRustTownCommandServices(),
 	};
 	return services;

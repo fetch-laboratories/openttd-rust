@@ -40,7 +40,7 @@ macro_rules! recorded {
         })+
     };
 }
-recorded!(clear_system_sprites, network_after_newgrf_scan);
+recorded!(clear_system_sprites);
 /// Record each call of `ReInitAllWindows`, whose body does its work.
 fn window_call(effect: &Effect) {
     if let Effect::ReInitAllWindows(zoom_changed) = effect {
@@ -69,7 +69,6 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 pub(crate) fn table() -> Services {
     Services {
         clear_system_sprites,
-        network_after_newgrf_scan,
         queue_real_change_blitter,
         undraw_chat_message: noop0,
         ..Services::TEST_TABLE

@@ -42,7 +42,6 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 	CHECK(_game_mode == GM_EDITOR); CHECK(_switch_mode == SM_RELOADGAME); CHECK(_pause_mode == PauseMode::Normal);
 	std::thread second([&] {
 		CHECK(mode_address == &_game_mode); CHECK(switch_address == &_switch_mode); CHECK(pause_address == &_pause_mode);
-		CHECK(openttd_rust_session_storage() == &GetRustSessionState());
 		CHECK(_game_mode == GM_EDITOR); CHECK(_switch_mode == SM_RELOADGAME); CHECK(_pause_mode == PauseMode::Normal);
 	}); second.join();
 	SessionPauseServices services;

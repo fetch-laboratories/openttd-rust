@@ -114,8 +114,6 @@ crate::abi::service_table! {
         pub delete_invalid_engine_news: extern "C" fn(),
         /// `InvalidateAllPickerWindows()`.
         pub invalidate_all_picker_windows: extern "C" fn(),
-        /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
-        pub reset_vehicle_viewport_hash: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
         /// The session's table, which names the shared, company, town, station, link graph and
@@ -155,16 +153,14 @@ impl Services {
     }
     /// `StartupEngines()`.
     fn startup_engines(&self) {
-        // SAFETY: As `session`.
-        crate::engine::startup_engines(unsafe { &*self.world().engines });
+        crate::engine::startup_engines(self.world().engines());
     }
     /// `ResetVehicleHash()`.
     fn reset_vehicle_hash(&self) {
         // SAFETY: The scheduler table's live pool, which the reset neither fills nor empties.
         unsafe {
-            crate::vehicle::occupancy::reset_vehicle_tile_hash(&self.vehicles().scheduler().pool());
+            crate::vehicle::occupancy::reset_vehicle_hash(self.vehicles().scheduler().pool());
         }
-        (self.reset_vehicle_viewport_hash)();
     }
 }
 impl Services {
@@ -1195,8 +1191,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
      *  To give this prettiness to old savegames, we remove all farmfields and
      *  plant new ones. */
     if version_before(SaveLoadVersion::SLV_32) {
-        // SAFETY: The module's contract: the process-lifetime industry table.
-        super::farm_fields(unsafe { &*world.industry });
+        super::farm_fields(world.industry());
     }
 
     /* Setting no refit flags to all orders in savegames from before refit in orders were added */
@@ -1830,7 +1825,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     }
 
     if version_before(SaveLoadVersion::SLV_SAVEGAME_ID) {
-        (session.generate_id)();
+        crate::misc::generate_savegame_id();
     }
 
     if version_before(SaveLoadVersion::SLV_AI_START_DATE) {

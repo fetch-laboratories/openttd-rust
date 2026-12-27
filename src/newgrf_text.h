@@ -18,8 +18,6 @@
 extern "C" {
 OpenTTDByteSpan openttd_rust_grf_text_list_get(const GRFTextList *list);
 OpenTTDByteSpan openttd_rust_grf_text_wrapper_get(const GRFTextWrapper *text);
-void openttd_rust_grf_text_wrapper_add_default(GRFTextWrapper *list, OpenTTDByteSpan text);
-void openttd_rust_grf_text_wrapper_assign(GRFTextWrapper *dst, const GRFTextWrapper *src);
 }
 
 /** A text the selection found, or none for a null span. */
@@ -43,17 +41,6 @@ inline std::optional<std::string_view> GetGRFStringFromGRFText(const GRFTextList
  * @param text The GRFTextList to get the string from.
  */
 inline std::optional<std::string_view> GetGRFStringFromGRFText(const GRFTextWrapper &text) { return GRFTextSpanView(openttd_rust_grf_text_wrapper_get(&text)); }
-
-/**
- * Add a GRFText to a GRFText list. The text should not contain any text-codes.
- * The text will be added as a 'default language'-text.
- * @param list The list where the text should be added to.
- * @param text_to_add The text to add to the list.
- */
-inline void AddGRFTextToList(GRFTextWrapper &list, std::string_view text_to_add) { openttd_rust_grf_text_wrapper_add_default(&list, {reinterpret_cast<const uint8_t *>(text_to_add.data()), text_to_add.size()}); }
-
-/** GRFTextWrapper's copy assignment: \a dst shares \a src's list. */
-inline void AssignGRFText(GRFTextWrapper &dst, const GRFTextWrapper &src) { openttd_rust_grf_text_wrapper_assign(&dst, &src); }
 
 StringID GetGRFStringID(uint32_t grfid, GRFStringID stringid);
 void SetCurrentGrfLangID(uint8_t language_id);

@@ -128,8 +128,9 @@ crate::abi::service_table! {
         pub reset_signal_variant: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
-        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg})`, both encoded.
-        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan),
+        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg, is_critical})`, the
+        /// messages encoded.
+        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan, bool),
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.
@@ -876,7 +877,12 @@ pub(crate) fn update_client_config_values() {
 
 /// `NetworkServerUpdateGameInfo`.
 pub(crate) fn network_server_update_game_info() {
-    (services().network.update_game_info)();
+    if network_server() {
+        crate::network_game_info::fill_static_network_server_game_info(
+            services().shared,
+            crate::console::services().network_dedicated(),
+        );
+    }
 }
 
 /// `ChangeNetworkRestartTime`.

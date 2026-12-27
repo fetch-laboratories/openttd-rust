@@ -845,10 +845,6 @@ static bool ClickTile_Station(TileIndex tile)
 }
 
 
-/** Economy monthly loop for stations. */
-static const IntervalTimer<TimerGameEconomy> _economy_stations_monthly({TimerGameEconomy::MONTH, TimerGameEconomy::Priority::STATION}, RustClockCallback{openttd_rust_clock_station_monthly, &_rust_station_services});
-
-
 /**
 * Callback function that is called after a name is moved
 * @param result of the operation

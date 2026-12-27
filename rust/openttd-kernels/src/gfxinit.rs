@@ -63,8 +63,6 @@ crate::abi::service_table! {
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
         /// `VideoDriver::GetInstance() != nullptr`.
         pub has_video_driver: extern "C" fn() -> u8,
-        /// `NetworkAfterNewGRFScan`.
-        pub network_after_newgrf_scan: extern "C" fn(),
         /// `VideoDriver::GetInstance()->QueueOnMainThread` of
         /// [`openttd_rust_real_change_blitter`] with the name, which lives for the process.
         pub queue_real_change_blitter: extern "C" fn(ByteSpan),

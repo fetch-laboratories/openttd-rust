@@ -9,8 +9,9 @@ struct OpenTTDNetworkLifecycleServices;
 const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcept;
 extern "C" {
 size_t openttd_rust_parse_full_connection_string(OpenTTDByteSpan connection_string, uint16_t *port) noexcept;
-void openttd_rust_network_initialize(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, bool close_admins);
+void openttd_rust_network_start_up(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *);
+void openttd_rust_network_shut_down(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, OpenTTDNetworkActionsStorage *);
 void openttd_rust_network_disconnect(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, bool close_admins, OpenTTDNetworkActionsStorage *);
-uint8_t openttd_rust_network_connect_game(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, const OpenTTDSessionServices * session, OpenTTDByteSpan connection, uint8_t company, const void * password, void * resolved, OpenTTDNetworkActionsStorage *);
+uint8_t openttd_rust_network_connect_game(const OpenTTDNetworkLifecycleServices *, const OpenTTDNetworkFrameServices *, OpenTTDByteSpan connection, uint8_t company, const void * password, void * resolved, OpenTTDNetworkActionsStorage *);
 }
 #endif /* RUST_NETWORK_LIFECYCLE_FFI_H */

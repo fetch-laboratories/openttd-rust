@@ -261,22 +261,11 @@ impl<T: WindowState> Drop for BaseTimer<T> {
 
 /// `IntervalTimer<TimerWindow>` of a Rust window: a timer that fires every interval, and will
 /// continue to do so until it is dropped, with the state of the window that holds it.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "#1507 PR 5b: the first ported window with a timer"
-    )
-)]
-pub(crate) struct IntervalTimer<T: WindowState>(Rc<BaseTimer<T>>);
+pub(crate) struct IntervalTimer<T: WindowState> {
+    /// Holds the timer in the set.
+    _timer: Rc<BaseTimer<T>>,
+}
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "#1507 PR 5b: the first ported window with a timer"
-    )
-)]
 impl<T: WindowState> IntervalTimer<T> {
     /// Create a new interval timer of a window. `interval` is the interval between each callback.
     pub(crate) fn new(
@@ -285,15 +274,8 @@ impl<T: WindowState> IntervalTimer<T> {
         callback: fn(&T, WindowRef, u32),
     ) -> Self {
         let callback = Callback::Interval(callback);
-        Self(BaseTimer::register(w, interval, false, callback))
-    }
-
-    /// `SetInterval`: set a new interval for the timer. `reset` is whether to reset the timer to
-    /// zero.
-    pub(crate) fn set_interval(&self, interval: Milliseconds, reset: bool) {
-        self.0.change_period(interval);
-        if reset {
-            self.0.elapsed.set(Wrapping(0));
+        Self {
+            _timer: BaseTimer::register(w, interval, false, callback),
         }
     }
 }
@@ -588,18 +570,6 @@ mod tests {
         assert_eq!(pass(30), "crsn");
         drop(older);
         assert_eq!(pass(30), "?sn");
-    }
-
-    /// A timer with a new interval moves among the others, and keeps its time unless it is reset.
-    #[test]
-    fn a_new_interval_moves_a_timer() {
-        let (a, _b) = (interval('a', 10), interval('b', 12));
-        assert_eq!(pass(12), "ab");
-        a.set_interval(14, false);
-        // `a` had 2 milliseconds left over, and `b` none.
-        assert_eq!(pass(12), "ba");
-        a.set_interval(14, true);
-        assert_eq!(pass(5), "");
     }
 
     /// A timeout fires once after it was started, and not after it was aborted.

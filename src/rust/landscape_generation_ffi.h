@@ -14,6 +14,5 @@ struct alignas(16) OpenTTDGenerationLoopStorage { std::byte storage[1024]; };
 struct OpenTTDLandscapeGenerationServices;
 const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() noexcept;
 extern "C" {
-void openttd_rust_initialize_landscape(const OpenTTDLandscapeGenerationServices *);
 }
 #endif /* RUST_LANDSCAPE_GENERATION_FFI_H */

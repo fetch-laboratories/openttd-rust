@@ -11,8 +11,6 @@
 
 #include "../../stdafx.h"
 #include "packet.h"
-#include "../../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDPacketServices.hpp"
 
 #include "../../rust/string_services.h"
 
@@ -46,7 +44,7 @@ Packet::Packet(NetworkSocketHandler *cs, size_t limit, size_t initial_read_size)
  */
 Packet::Packet(NetworkSocketHandler *cs, PacketType type, size_t limit)
 {
-	openttd_rust_packet_init_outgoing(&this->state, cs, &Services(), type, limit);
+	openttd_rust_packet_init_outgoing(&this->state, cs, type, limit);
 }
 
 /**
@@ -54,7 +52,7 @@ Packet::Packet(NetworkSocketHandler *cs, PacketType type, size_t limit)
  */
 void Packet::PrepareToSend()
 {
-	openttd_rust_packet_prepare_to_send(&this->state, &Services());
+	openttd_rust_packet_prepare_to_send(&this->state);
 }
 
 /**
@@ -172,7 +170,7 @@ std::span<const uint8_t> Packet::Send_bytes(const std::span<const uint8_t> span)
  */
 bool Packet::CanReadFromPacket(size_t bytes_to_read, bool close_connection)
 {
-	return openttd_rust_packet_can_read(&this->state, &Services(), bytes_to_read, close_connection);
+	return openttd_rust_packet_can_read(&this->state, bytes_to_read, close_connection);
 }
 
 /**
@@ -198,21 +196,12 @@ size_t Packet::Size() const
 }
 
 /**
- * Reads the packet size from the raw packet and stores it in the packet->size
- * @return True iff the packet size seems plausible.
- */
-bool Packet::ParsePacketSize()
-{
-	return openttd_rust_packet_parse_size(&this->state);
-}
-
-/**
  * Prepares the packet so it can be read
  * @return True when the packet was valid, otherwise false.
  */
 bool Packet::PrepareToRead()
 {
-	return openttd_rust_packet_prepare_to_read(&this->state, &Services());
+	return openttd_rust_packet_prepare_to_read(&this->state);
 }
 
 /**
@@ -221,7 +210,7 @@ bool Packet::PrepareToRead()
  */
 PacketType Packet::GetPacketType() const
 {
-	return openttd_rust_packet_get_type(&this->state, &Services());
+	return openttd_rust_packet_get_type(&this->state);
 }
 
 /**
@@ -230,7 +219,7 @@ PacketType Packet::GetPacketType() const
  */
 bool Packet::Recv_bool()
 {
-	return openttd_rust_packet_recv_bool(&this->state, &Services());
+	return openttd_rust_packet_recv_bool(&this->state);
 }
 
 /**
@@ -239,7 +228,7 @@ bool Packet::Recv_bool()
  */
 uint8_t Packet::Recv_uint8()
 {
-	return openttd_rust_packet_recv_uint8(&this->state, &Services());
+	return openttd_rust_packet_recv_uint8(&this->state);
 }
 
 /**
@@ -248,7 +237,7 @@ uint8_t Packet::Recv_uint8()
  */
 uint16_t Packet::Recv_uint16()
 {
-	return openttd_rust_packet_recv_uint16(&this->state, &Services());
+	return openttd_rust_packet_recv_uint16(&this->state);
 }
 
 /**
@@ -257,7 +246,7 @@ uint16_t Packet::Recv_uint16()
  */
 uint32_t Packet::Recv_uint32()
 {
-	return openttd_rust_packet_recv_uint32(&this->state, &Services());
+	return openttd_rust_packet_recv_uint32(&this->state);
 }
 
 /**
@@ -266,17 +255,7 @@ uint32_t Packet::Recv_uint32()
  */
 uint64_t Packet::Recv_uint64()
 {
-	return openttd_rust_packet_recv_uint64(&this->state, &Services());
-}
-
-/**
- * Extract at most the length of the span bytes from the packet into the span.
- * @param destination The span to write the bytes to.
- * @return The number of bytes that were actually read.
- */
-size_t Packet::Recv_bytes(std::span<uint8_t> destination)
-{
-	return openttd_rust_packet_recv_bytes(&this->state, destination.data(), destination.size());
+	return openttd_rust_packet_recv_uint64(&this->state);
 }
 
 /**
@@ -293,7 +272,7 @@ size_t Packet::Recv_bytes(std::span<uint8_t> destination)
 std::string Packet::Recv_string(size_t length, StringValidationSettings settings)
 {
 	std::string result;
-	openttd_rust_packet_recv_string(&this->state, &Services(), length, settings.base(), &result, RustStringAppend);
+	openttd_rust_packet_recv_string(&this->state, length, settings.base(), &result, RustStringAppend);
 	return result;
 }
 
@@ -305,18 +284,3 @@ size_t Packet::RemainingBytesToTransfer() const
 {
 	return this->state.size - this->state.position;
 }
-
-const OpenTTDPacketServices &Packet::Services()
-{
-	static const OpenTTDPacketServices services{
-		.has_quit = [](const NetworkSocketHandler *socket) noexcept { return socket->HasClientQuit(); },
-		.mac_size = [](const NetworkEncryptionHandler *handler) noexcept { return handler->MACSize(); },
-		.mark_closed = [](NetworkSocketHandler *socket) noexcept { socket->NetworkSocketHandler::MarkClosed(); },
-		.receive_handler = [](const NetworkSocketHandler *socket) noexcept { return socket->receive_encryption_handler.get(); },
-		.send_handler = [](const NetworkSocketHandler *socket) noexcept { return socket->send_encryption_handler.get(); },
-		.stream = [](const NetworkEncryptionHandler *handler) noexcept { return handler->GetRustStream(); },
-	};
-	return services;
-}
-
-bool CheckAbi_packet() { return AbiServicesComplete(Packet::Services()); }

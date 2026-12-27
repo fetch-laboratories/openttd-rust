@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file viewport_services.cpp What the viewport of Rust (`viewport.rs`) calls in C++, and its faces that need complete types. */
 #include "../stdafx.h"
+#include "../bridge.h"
 #include "../landscape.h"
 #include "../linkgraph/linkgraph_gui.h"
 #include "../station_base.h"
@@ -48,6 +49,7 @@ static const OpenTTDViewportServices _rust_viewport_services{
 		return v == nullptr ? nullptr : &v->Record();
 	},
 	.click_tile = [](uint32_t tile) noexcept -> uint8_t { return ClickTile(TileIndex{tile}); },
+	.draw_bridge_middle = [](const TileInfo *ti, uint8_t blocked_pillars) noexcept { DrawBridgeMiddle(ti, BridgePillarFlags{blocked_pillars}); },
 	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {
 		const Viewport &vp = static_cast<const Viewport &>(*record);
 		if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) vp.overlay->Draw(dpi);

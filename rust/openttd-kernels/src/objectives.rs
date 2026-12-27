@@ -11,7 +11,7 @@
 //! string, readable for the call.
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_func::current_company;
+use crate::company_func::{current_company, local_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::goal_base::{GOAL_POOL, Goal, GoalRef};
@@ -187,11 +187,6 @@ impl PostedCommand for CmdCreateLeagueTableElement<EncodedStr<'_>> {
         out.succeed_if(success);
         (id,)
     }
-}
-
-/// `_local_company`.
-fn local_company(s: &Services) -> CompanyID {
-    CompanyID::from_base((s.shared.local_company)())
 }
 
 /// `Company::IsValidID(index)`.
@@ -639,10 +634,10 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
                 return true;
             }
         } else {
-            if company == CompanyID::Invalid && !company_is_valid_id(s, local_company(s)) {
+            if company == CompanyID::Invalid && !company_is_valid_id(s, local_company(s.shared)) {
                 return true;
             }
-            if company != CompanyID::Invalid && company != local_company(s) {
+            if company != CompanyID::Invalid && company != local_company(s.shared) {
                 return true;
             }
         }
@@ -697,7 +692,7 @@ pub(crate) fn cmd_goal_question_answer(
         return true;
     }
 
-    if (s.company.finance.networking)() && local_company(s) == current_company() {
+    if (s.company.finance.networking)() && local_company(s.shared) == current_company() {
         /* Somebody in the same company answered the question. Close the window */
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
@@ -1173,10 +1168,10 @@ pub(crate) fn cmd_show_story_page(
 
     if flags.test(DoCommandFlag::Execute) {
         let company = g.company();
-        if (company != CompanyID::Invalid && company == local_company(s))
-            || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s)))
+        if (company != CompanyID::Invalid && company == local_company(s.shared))
+            || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s.shared)))
         {
-            (s.story_show)(local_company(s), page_id);
+            (s.story_show)(local_company(s.shared), page_id);
         }
     }
 

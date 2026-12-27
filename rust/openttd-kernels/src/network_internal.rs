@@ -1,17 +1,20 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg`, `NetworkTextMessage` and the
-//! parsers of connection strings from `network_internal.h`.
+//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg`, `NetworkTextMessage`, the
+//! querying and adding of servers and the parsers of connection strings from `network_internal.h`.
 //!
 //! `NetworkTextMessage` runs natively (`network.cpp`) until the chat GUI is ported, through the
 //! news table of `news_func.rs`, which is bound once for the process.
 
 use crate::address::NetworkAddress;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
-use crate::debug::{Bytes, format};
+use crate::debug::{Bytes, debug, format};
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
+use crate::network_connection::ClientInfo;
+use crate::network_frame::Services as FrameServices;
+use crate::network_gamelist::{self, NetworkGame, network_game_list_add_item};
 use crate::network_type::{NetworkAction, NetworkErrorCode};
 use crate::openttd::SwitchMode;
 use crate::os_abstraction::system::AF_UNSPEC;
@@ -33,6 +36,8 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_CLIENT_TOO_MANY_COMMANDS, STR_NETWORK_ERROR_CLIENT_WRONG_PASSWORD,
     STR_NETWORK_ERROR_CLIENT_WRONG_REVISION,
 };
+use crate::window_func::invalidate_window_data;
+use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use openttd_core::string_consumer::StringConsumer;
 
 /// `StringList`: a list of strings, as [`crate::network_type::NetworkAuthorizedKeys`] is.
@@ -90,6 +95,167 @@ pub(crate) fn show_network_error(error_string: StringID) {
         &EncodedString::default(),
         CompanyID::Invalid,
     );
+}
+
+/// `UpdateNetworkGameWindow` (`network_gui.cpp`): update the network new window because a new
+/// server is found on the network.
+pub(crate) fn update_network_game_window() {
+    invalidate_window_data(
+        WindowClass::WC_NETWORK_WINDOW,
+        WindowNumber::from(WindowNumberEnum::WN_NETWORK_WINDOW_GAME),
+        0,
+        false,
+    );
+}
+
+/// `NetworkSpectatorCount` (`network.cpp`).
+#[expect(unsafe_code, reason = "reads each live client's info")]
+pub(crate) fn network_spectator_count(f: &FrameServices) -> u8 {
+    let mut count = 0_u8;
+
+    let mut cursor = 0;
+    loop {
+        let ci = ClientInfo::from_iteration((f.command.next_info)(&raw mut cursor));
+        if ci.is_null() {
+            break;
+        }
+        // SAFETY: The pool's iteration returned a live record.
+        if unsafe { ci.client_playas(f.connection) } == CompanyID::COMPANY_SPECTATOR {
+            count = count.wrapping_add(1);
+        }
+    }
+
+    /* Don't count a dedicated server as spectator */
+    if crate::console::services().network_dedicated() {
+        count = count.wrapping_sub(1);
+    }
+
+    count
+}
+
+/// `NetworkQueryServer` (`network.cpp`): query a server to fetch the game-info.
+/// `connection_string` is the address to query.
+pub(crate) fn network_query_server(connection_string: &[u8]) {
+    if !crate::network_lifecycle::network_available() {
+        return;
+    }
+
+    debug!(
+        net,
+        9,
+        "NetworkQueryServer(): connection_string={}",
+        Bytes(connection_string)
+    );
+
+    /* Mark the entry as refreshing, so the GUI can show the refresh is pending. */
+    let item = network_game_list_add_item(connection_string);
+    network_gamelist::set_refreshing(item, true);
+
+    crate::tcp_connect::create_query(connection_string);
+}
+
+/// `NetworkAddServer` (`network.cpp`): validates an address entered as a string and adds the
+/// server to the list. If you use this function, the games will be marked as manually added.
+/// Returns the entry on the game list.
+/// - `connection_string`: the IP:port of the server to add.
+/// - `manually`: whether the enter should be marked as manual added.
+/// - `never_expire`: whether the entry can expire (removed when no longer found in the public
+///   listing).
+#[expect(unsafe_code, reason = "accesses to a live item of the game list")]
+pub(crate) fn network_add_server(
+    connection_string: &[u8],
+    manually: bool,
+    never_expire: bool,
+) -> *mut NetworkGame {
+    if connection_string.is_empty() {
+        return std::ptr::null_mut();
+    }
+
+    /* Ensure the item already exists in the list */
+    let item = network_game_list_add_item(connection_string);
+    // SAFETY: The list's contract: the item is live, and each borrow ends with its statement.
+    if unsafe { (*item).info.server_name.is_empty() } {
+        // SAFETY: As above.
+        crate::newgrf_config::clear_grf_config_list(unsafe { &raw mut (*item).info.grfconfig });
+        // SAFETY: As above.
+        unsafe { (*item).info.server_name = NativeVec::from_vec(connection_string.to_vec()) };
+
+        update_network_game_window();
+
+        network_query_server(connection_string);
+    }
+
+    if manually {
+        network_gamelist::set_manually(item, true);
+    }
+    if never_expire {
+        network_gamelist::set_version(item, i32::MAX);
+    }
+
+    item
+}
+
+/* Generates the list of manually added hosts from NetworkGame and
+ * dumps them into the array _network_host_list. This array is needed
+ * by the function that generates the config file. */
+/// `NetworkRebuildHostList` (`network.cpp`).
+#[expect(unsafe_code, reason = "reads the game list and replaces the host list")]
+pub(crate) fn network_rebuild_host_list() {
+    let hosts = network_gamelist::items()
+        // SAFETY: The list's contract: the item is live, and each borrow ends with its statement.
+        .filter(|&item| unsafe { (*item).manually })
+        // SAFETY: As above.
+        .map(|item| unsafe { (*item).connection_string.clone() })
+        .collect();
+    // SAFETY: The game-state mutex serializes the list, which nothing borrows here.
+    unsafe { *NETWORK_HOST_LIST.get() = NativeVec::from_vec(hosts) };
+}
+
+/// `NetworkSpectatorCount` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_spectator_count() -> u8 {
+    network_spectator_count((crate::settings_table::services().session)().network())
+}
+
+/// `UpdateNetworkGameWindow` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_update_game_window() {
+    update_network_game_window();
+}
+
+/// `NetworkQueryServer` for C++.
+///
+/// # Safety
+/// `connection_string` is readable for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_query_server(connection_string: ByteSpan) {
+    // SAFETY: The caller's contract.
+    network_query_server(unsafe { connection_string.bytes() });
+}
+
+/// `NetworkAddServer` for C++.
+///
+/// # Safety
+/// `connection_string` is readable for the call.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_add_server(
+    connection_string: ByteSpan,
+    manually: bool,
+    never_expire: bool,
+) -> *mut NetworkGame {
+    // SAFETY: The caller's contract.
+    network_add_server(unsafe { connection_string.bytes() }, manually, never_expire)
+}
+
+/// `NetworkRebuildHostList` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_rebuild_host_list() {
+    network_rebuild_host_list();
 }
 
 /// List of possible network errors, used by `PACKET_SERVER_ERROR` and `PACKET_CLIENT_ERROR`.

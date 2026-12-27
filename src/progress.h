@@ -21,6 +21,4 @@ inline bool HasModalProgress()
 	return _in_modal_progress;
 }
 
-void SetModalProgress(bool state);
-
 #endif /* PROGRESS_H */

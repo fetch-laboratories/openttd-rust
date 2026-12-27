@@ -20,6 +20,9 @@ crate::abi::shared_records! {
         /// (compiling from sources without any version control software) and 2 is for modified
         /// revision.
         pub revision_modified: u8,
+        /// `_openttd_revision_tagged`: non-zero if this is a tagged version, whose `revision` is the
+        /// name of the tag.
+        pub revision_tagged: u8,
     }
 }
 

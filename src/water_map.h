@@ -253,41 +253,6 @@ inline TileIndex GetShipDepotNorthTile(Tile t)
 }
 
 /**
- * Is there a lock on a given water tile?
- * @param t Water tile to query.
- * @return \c true if it is a water lock tile.
- * @pre IsTileType(t, MP_WATER)
- */
-inline bool IsLock(Tile t)
-{
-	return GetWaterTileType(t) == WaterTileType::Lock;
-}
-
-/**
- * Get the direction of the water lock.
- * @param t Water tile to query.
- * @return Direction of the lock.
- * @pre IsTileType(t, MP_WATER) && IsLock(t)
- */
-inline DiagDirection GetLockDirection(Tile t)
-{
-	assert(IsLock(t));
-	return (DiagDirection)GB(t.m5(), WBL_LOCK_ORIENT_BEGIN, WBL_LOCK_ORIENT_COUNT);
-}
-
-/**
- * Get the part of a lock.
- * @param t Water tile to query.
- * @return The part.
- * @pre IsTileType(t, MP_WATER) && IsLock(t)
- */
-inline LockPart GetLockPart(Tile t)
-{
-	assert(IsLock(t));
-	return static_cast<LockPart>(GB(t.m5(), WBL_LOCK_PART_BEGIN, WBL_LOCK_PART_COUNT));
-}
-
-/**
  * Set the docking tile state of a tile. This is used by pathfinders to reach their destination.
  * As well as water tiles, half-rail tiles, buoys and aqueduct ends can also be docking tiles.
  * @param t the tile

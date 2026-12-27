@@ -215,7 +215,7 @@ pub(crate) fn mx_close_all_channels() {
     clippy::cast_possible_truncation,
     reason = "MxMixSamples' uint8_t effect_vol of an int quotient (mixer.cpp)"
 )]
-unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
+pub(crate) unsafe fn mx_mix_samples(buffer: *mut i16, samples: u32) {
     static LAST_SAMPLES: AtomicU32 = AtomicU32::new(0);
     let mut storage = MaybeUninit::uninit();
     // SAFETY: The mixing thread is the only one that measures `PFE_SOUND`, whose measurements
@@ -367,10 +367,18 @@ impl FreeChannel {
     }
 }
 
-/* Exports for the C++ sound drivers, music driver and volume sliders (mixer.h). They retire with
- * their callers: #1448, and the drivers' port of phase 5. */
+/// `MxInitialize`: `rate` is the sample rate of the driver.
+pub(crate) fn mx_initialize(rate: u32) {
+    let mut music_stream = lock_music_stream();
+    PLAY_RATE.store(rate, Ordering::Relaxed);
+    MAX_SIZE.store(u32::MAX / rate, Ordering::Relaxed);
+    *music_stream = None; // rate may have changed, any music source is now invalid
+}
 
-/// `MxMixSamples`.
+/* Exports for the C++ music driver, the volume sliders and the sound console (mixer.h). They
+ * retire with their callers: #1521 PR 2, #1448 and #736. */
+
+/// [`mx_mix_samples`].
 ///
 /// # Safety
 /// The caller is the mixing thread of the module's contract, and `buffer` is writable for
@@ -393,14 +401,11 @@ extern "C" fn openttd_rust_mx_set_music_source(music_callback: Option<MxStreamCa
     PLAY_RATE.load(Ordering::Relaxed)
 }
 
-/// `MxInitialize`: `rate` is the sample rate of the driver.
+/// [`mx_initialize`].
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_mx_initialize(rate: u32) {
-    let mut music_stream = lock_music_stream();
-    PLAY_RATE.store(rate, Ordering::Relaxed);
-    MAX_SIZE.store(u32::MAX / rate, Ordering::Relaxed);
-    *music_stream = None; // rate may have changed, any music source is now invalid
+    mx_initialize(rate);
 }
 
 /// `SetEffectVolume`.

@@ -14,7 +14,7 @@ RUNTIME_DIRECTORIES = ("lang", "baseset", "ai", "game", "regression")
 TICKS_PER_DAY = 74
 SNAPSHOT_TICKS = 32 * TICKS_PER_DAY
 
-Kind = Literal["generate", "save", "regression"]
+Kind = Literal["generate", "save", "regression", "title"]
 Role = Literal["reference", "candidate"]
 Mode = Literal["snapshots", "plain"]
 ROLES: tuple[Role, Role] = ("reference", "candidate")
@@ -38,6 +38,8 @@ class Scenario(TypedDict):
     save_config: NotRequired[bool]
     short_checkpoint: NotRequired[bool]
     snapshot_minimum: NotRequired[int]
+    # Whether the original ends without an exit save.
+    saveless: NotRequired[bool]
     witnesses: NotRequired[bool]
     executables: NotRequired[dict[str, Path]]
     role_inputs: NotRequired[dict[str, dict[str, Any]]]

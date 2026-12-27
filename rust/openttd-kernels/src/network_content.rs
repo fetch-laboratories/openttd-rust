@@ -24,6 +24,7 @@ use crate::network_config::{
     NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
     TCP_MTU, network_content_mirror_uri_string,
 };
+use crate::network_core::{self, NetworkSocketHandler};
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::os_abstraction::Socket;
@@ -238,7 +239,7 @@ fn info_mut<'a>(ci: *mut ContentInfo) -> &'a mut ContentInfo {
     unsafe { ci.as_mut() }.expect("content record")
 }
 
-fn socket(s: &Services) -> *mut packet::NetworkSocketHandler {
+fn socket(s: &Services) -> *mut NetworkSocketHandler {
     (s.tcp().base_socket)(s.client)
 }
 
@@ -288,32 +289,23 @@ fn on_download_complete(s: &Services, cid: ContentID) {
 }
 
 fn new_packet(s: &Services, kind: PacketContentType, limit: usize) -> PacketState {
-    unsafe { packet::new_outgoing(socket(s), s.tcp().packet, kind.to_underlying(), limit) }
+    unsafe { packet::new_outgoing(socket(s), kind.to_underlying(), limit) }
 }
 fn send_packet(s: &Services, mut p: PacketState) {
-    unsafe { packet::prepare_to_send(&raw mut p, s.tcp().packet) };
+    unsafe { packet::prepare_to_send(&raw mut p) };
     (s.tcp().packet_enqueue)(s.client, &raw mut p);
 }
 
 fn recv_string(
-    s: &Services,
     p: *mut PacketState,
     text: *mut c_void,
     length: usize,
     settings: StringValidationSettings,
 ) {
     unsafe {
-        packet::recv_string_into(
-            packet::ReceiveContext {
-                state: p,
-                services: s.tcp().packet,
-            },
-            length,
-            settings,
-            |bytes| {
-                append(text, bytes);
-            },
-        );
+        packet::recv_string_into(p, length, settings, |bytes| {
+            append(text, bytes);
+        });
     }
 }
 
@@ -336,8 +328,8 @@ fn close_connection(s: &Services) {
 }
 
 fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
-    let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p, s.tcp().packet) });
-    let quit = unsafe { (s.tcp().packet.has_quit)(socket(s)) };
+    let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p) });
+    let quit = network_core::has_client_quit(socket(s));
     match if quit {
         PacketContentType::PACKET_CONTENT_END
     } else {
@@ -389,7 +381,7 @@ fn receive_packet(s: &Services) -> *mut Packet {
         }
         tcp::Receive::Ready => {
             let p = (s.tcp().receive_packet)(s.client);
-            if !unsafe { packet::prepare_to_read(p, s.tcp().packet) } {
+            if !unsafe { packet::prepare_to_read(p) } {
                 debug!(
                     net,
                     0, "Invalid packet received (too small / decryption error)"
@@ -430,41 +422,39 @@ fn receive_packets(s: &Services) -> bool {
 }
 
 fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
-    let packets = s.tcp().packet;
     let ci = (s.info_new)();
     unsafe {
-        info_mut(ci).r#type = packet::recv_uint8(p, packets);
-        info_mut(ci).id = packet::recv_uint32(p, packets);
-        info_mut(ci).filesize = packet::recv_uint32(p, packets);
+        info_mut(ci).r#type = packet::recv_uint8(p);
+        info_mut(ci).id = packet::recv_uint32(p);
+        info_mut(ci).filesize = packet::recv_uint32(p);
     }
     let plain =
         StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark);
-    recv_string(s, p, (s.name)(ci), NETWORK_CONTENT_NAME_LENGTH, plain);
-    recv_string(s, p, (s.version)(ci), NETWORK_CONTENT_VERSION_LENGTH, plain);
-    recv_string(s, p, (s.url)(ci), NETWORK_CONTENT_URL_LENGTH, plain);
+    recv_string(p, (s.name)(ci), NETWORK_CONTENT_NAME_LENGTH, plain);
+    recv_string(p, (s.version)(ci), NETWORK_CONTENT_VERSION_LENGTH, plain);
+    recv_string(p, (s.url)(ci), NETWORK_CONTENT_URL_LENGTH, plain);
     let multiline =
         plain | StringValidationSettings::from_element(StringValidationSetting::AllowNewline);
     recv_string(
-        s,
         p,
         (s.description)(ci),
         NETWORK_CONTENT_DESC_LENGTH,
         multiline,
     );
     unsafe {
-        info_mut(ci).unique_id = packet::recv_uint32(p, packets);
+        info_mut(ci).unique_id = packet::recv_uint32(p);
         (&mut *p).recv_bytes(&mut info_mut(ci).md5sum);
     }
-    let dependency_count = unsafe { packet::recv_uint8(p, packets) };
+    let dependency_count = unsafe { packet::recv_uint8(p) };
     for _ in 0..dependency_count {
-        let dependency = ContentID::from_base(unsafe { packet::recv_uint32(p, packets) });
+        let dependency = ContentID::from_base(unsafe { packet::recv_uint32(p) });
         (s.dependency_push)(ci, dependency.base());
         let parent = info(ci).id();
         with(|c| c.reverse.entry(dependency).or_default().push(parent));
     }
-    let tag_count = unsafe { packet::recv_uint8(p, packets) };
+    let tag_count = unsafe { packet::recv_uint8(p) };
     for _ in 0..tag_count {
-        recv_string(s, p, (s.tag)(ci), NETWORK_CONTENT_TAG_LENGTH, plain);
+        recv_string(p, (s.tag)(ci), NETWORK_CONTENT_TAG_LENGTH, plain);
     }
 
     if !info(ci).is_valid() {
@@ -721,23 +711,16 @@ fn receive_server_content(s: &Services, p: *mut PacketState) -> bool {
     }
     {
         // Without an open file this is the first packet, with metadata.
-        let packets = s.tcp().packet;
         let ci = replace_cur_info(s);
         unsafe {
-            info_mut(ci).r#type = packet::recv_uint8(p, packets);
-            info_mut(ci).id = packet::recv_uint32(p, packets);
-            info_mut(ci).filesize = packet::recv_uint32(p, packets);
+            info_mut(ci).r#type = packet::recv_uint8(p);
+            info_mut(ci).id = packet::recv_uint32(p);
+            info_mut(ci).filesize = packet::recv_uint32(p);
         }
         let plain = StringValidationSettings::from_element(
             StringValidationSetting::ReplaceWithQuestionMark,
         );
-        recv_string(
-            s,
-            p,
-            (s.filename)(ci),
-            NETWORK_CONTENT_FILENAME_LENGTH,
-            plain,
-        );
+        recv_string(p, (s.filename)(ci), NETWORK_CONTENT_FILENAME_LENGTH, plain);
 
         if !before_download(s) {
             close_connection(s);

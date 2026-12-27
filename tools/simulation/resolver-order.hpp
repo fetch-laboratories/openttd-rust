@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file resolver-order.hpp Connections of both builds: loopback alone, and a resolver behind the game thread's own store. */
+/** @file resolver-order.hpp Connections and datagrams of both builds: loopback alone, and a resolver behind the game thread's own store. */
 #ifndef RESOLVER_ORDER_HPP
 #define RESOLVER_ORDER_HPP
 
@@ -47,21 +47,46 @@ extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const a
 	return error != 0 ? error : __real_getaddrinfo("127.0.0.1", service, &numeric, &(*res)->ai_next);
 }
 
+/** Whether the address is one of this machine's own loopback addresses, or of no network. */
+static bool IsLocal(const sockaddr *address)
+{
+	if (address->sa_family == AF_INET) return ntohl(reinterpret_cast<const sockaddr_in *>(address)->sin_addr.s_addr) >> 24 == 127;
+	if (address->sa_family == AF_INET6) return IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr);
+	return true;
+}
+
 /* A connection that would leave this machine ends the game. */
 extern "C" int __real_connect(int, const sockaddr *, socklen_t);
 extern "C" int __wrap_connect(int sock, const sockaddr *address, socklen_t length)
 {
-	bool local = true;
-	if (address->sa_family == AF_INET) {
-		local = ntohl(reinterpret_cast<const sockaddr_in *>(address)->sin_addr.s_addr) >> 24 == 127;
-	} else if (address->sa_family == AF_INET6) {
-		local = IN6_IS_ADDR_LOOPBACK(&reinterpret_cast<const sockaddr_in6 *>(address)->sin6_addr);
-	}
-	if (!local) {
+	if (!IsLocal(address)) {
 		fmt::print(stderr, "CONNECT leaves this machine\n");
 		std::abort();
 	}
 	return __real_connect(sock, address, length);
+}
+
+static uint _broadcasts; ///< Datagrams sent to the scripted peer in place of a network.
+
+/* A broadcast goes to the peer whose loopback port the scenario names instead, once for each network of
+ * this machine; any other datagram that would leave it ends the game. */
+extern "C" ssize_t __real_sendto(int, const void *, size_t, int, const sockaddr *, socklen_t);
+extern "C" ssize_t __wrap_sendto(int sock, const void *data, size_t size, int flags, const sockaddr *address, socklen_t length)
+{
+	if (address == nullptr || IsLocal(address)) return __real_sendto(sock, data, size, flags, address, length);
+	int broadcast = 0;
+	socklen_t option = sizeof(broadcast);
+	const char *port = std::getenv("CONTENT_PROBE_UDP");
+	if (port == nullptr || address->sa_family != AF_INET || getsockopt(sock, SOL_SOCKET, SO_BROADCAST, &broadcast, &option) != 0 || broadcast == 0) {
+		fmt::print(stderr, "SENDTO leaves this machine\n");
+		std::abort();
+	}
+	sockaddr_in peer{};
+	peer.sin_family = AF_INET;
+	peer.sin_port = htons(static_cast<uint16_t>(std::atoi(port)));
+	peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	_broadcasts++;
+	return __real_sendto(sock, data, size, flags, reinterpret_cast<const sockaddr *>(&peer), sizeof(peer));
 }
 
 extern "C" void __real__Z21NetworkBackgroundLoopv();

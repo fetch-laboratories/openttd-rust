@@ -49,6 +49,16 @@ use std::ptr::NonNull;
 pub struct CanalFeature(u8);
 crate::enum_type::impl_underlying!(CanalFeature, u8);
 impl CanalFeature {
+    /// `CF_WATERSLOPE`.
+    pub const CF_WATERSLOPE: Self = Self(0);
+    /// `CF_LOCKS`.
+    pub const CF_LOCKS: Self = Self(1);
+    /// `CF_DIKES`.
+    pub const CF_DIKES: Self = Self(2);
+    /// `CF_RIVER_SLOPE`.
+    pub const CF_RIVER_SLOPE: Self = Self(5);
+    /// `CF_RIVER_EDGE`.
+    pub const CF_RIVER_EDGE: Self = Self(6);
     /// `CF_END`.
     pub const CF_END: Self = Self(9);
 }

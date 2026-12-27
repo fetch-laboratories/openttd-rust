@@ -11,8 +11,6 @@
 #include "crashlog.h"
 #include "survey.h"
 #include "thread.h"
-#include "music/music_driver.hpp"
-#include "sound/sound_driver.hpp"
 #include "video/video_driver.hpp"
 #include "network/network_survey.h"
 #include "news_func.h"
@@ -104,11 +102,6 @@ static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.has_gui = []() noexcept -> uint8_t { return VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI(); },
 	.shared = &GetRustSharedServices(),
-	.stop_drivers = []() noexcept {
-		if (MusicDriver::GetInstance() != nullptr) MusicDriver::GetInstance()->Stop();
-		if (SoundDriver::GetInstance() != nullptr) SoundDriver::GetInstance()->Stop();
-		if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop();
-	},
 	.survey_compiler = [](void *survey) noexcept { SurveyCompiler(SurveyValue(survey)); },
 	.survey_configuration = [](void *survey) noexcept { SurveyConfiguration(SurveyValue(survey)); },
 	.survey_libraries = [](void *survey) noexcept { SurveyLibraries(SurveyValue(survey)); },

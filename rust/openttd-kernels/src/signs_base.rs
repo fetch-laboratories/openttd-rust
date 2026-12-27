@@ -21,6 +21,7 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
+use crate::signs_gui::delete_rename_sign_window;
 use crate::signs_type::SignID;
 use crate::viewport_type::TrackedViewportSign;
 
@@ -76,8 +77,8 @@ pub extern "C" fn openttd_rust_sign_pool() -> *mut PoolCore {
 /// `delete si`, for the intro game.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_sign_delete(si: *mut Sign, s: &crate::signs_cmd::Services) {
-    SignRef(si).delete(s);
+pub extern "C" fn openttd_rust_sign_delete(si: *mut Sign) {
+    SignRef(si).delete();
 }
 
 /// `Sign::Iterate()`: every sign in ascending index order. A body may delete the sign it
@@ -101,10 +102,10 @@ impl SignRef {
         SIGN_POOL.get_if_valid(index).map(Self)
     }
 
-    /// `delete this`: destroy the sign, which is dead afterwards. Cleaning the pool calls no
-    /// window.
-    pub(crate) fn delete(self, s: &crate::signs_cmd::Services) {
-        (s.delete_rename_sign_window)(self.index());
+    /// `delete this`: destroy the sign, which is dead afterwards. Cleaning the pool closes
+    /// no window.
+    pub(crate) fn delete(self) {
+        delete_rename_sign_window(self.index());
         self.free();
     }
 }

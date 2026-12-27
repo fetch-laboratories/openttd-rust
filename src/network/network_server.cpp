@@ -12,7 +12,6 @@
 #include "core/network_game_info.h"
 #include "network_admin.h"
 #include "network_server.h"
-#include "network_udp.h"
 #include "network_base.h"
 #include "../console_func.h"
 #include "../company_base.h"
@@ -253,19 +252,6 @@ NetworkRecvStatus ServerNetworkGameSocketHandler::SendClientInfo(NetworkClientIn
 
 		this->SendPacket(std::move(p));
 	}
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-/** Send the client information about the server. */
-NetworkRecvStatus ServerNetworkGameSocketHandler::SendGameInfo()
-{
-	Debug(net, 9, "client[{}] SendGameInfo()", this->client_id);
-
-	auto p = std::make_unique<Packet>(this, PACKET_SERVER_GAME_INFO, TCP_MTU);
-	SerializeNetworkGameInfo(*p, GetCurrentNetworkServerGameInfo());
-
-	this->SendPacket(std::move(p));
-
 	return NETWORK_RECV_STATUS_OKAY;
 }
 
@@ -954,12 +940,6 @@ void NetworkServerSendConfigUpdate()
 	}
 }
 
-/** Update the server's NetworkServerGameInfo due to changes in settings. */
-void NetworkServerUpdateGameInfo()
-{
-	if (_network_server) FillStaticNetworkServerGameInfo();
-}
-
 /**
  * Handle the tid-bits of moving a client from one company to another.
  * @param client_id id of the client we want to move.
@@ -1160,12 +1140,9 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
 		},
 		.clients_connected = &_network_clients_connected,
-		.clients_on = &_network_game_info.clients_on,
-		.enable_encryption = [](void *socket, const uint8_t *peer, void *receive, void *send) noexcept {
+		.enable_encryption = [](void *socket, const uint8_t *peer) noexcept {
 			auto *cs = static_cast<NetworkClientSocket *>(socket);
 			cs->peer_public_key = FormatNetworkPublicKey(peer);
-			cs->receive_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(receive));
-			cs->send_encryption_handler = MakeNetworkEncryptionHandler(static_cast<OpenTTDAuthStream *>(send));
 			cs->authentication_handler = nullptr;
 		},
 		.get_client_ip = [](void *socket) noexcept {
@@ -1193,10 +1170,8 @@ const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexc
 			std::string_view key = static_cast<NetworkClientSocket *>(socket)->GetPeerPublicKey();
 			return OpenTTDByteSpan{reinterpret_cast<const uint8_t *>(key.data()), key.size()};
 		},
-		.revision_compatible = [](void *revision) noexcept -> bool { return IsNetworkCompatibleVersion(*static_cast<std::string *>(revision)); },
 		.send_client_info = [](void *socket, void *info) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendClientInfo(static_cast<NetworkClientInfo *>(info)); },
 		.send_config = [](void *socket) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendConfigUpdate(); },
-		.send_game_info = [](void *socket) noexcept -> uint8_t { return static_cast<NetworkClientSocket *>(socket)->SendGameInfo(); },
 		.unique_name = [](void *name) noexcept -> bool { return NetworkMakeClientNameUnique(*static_cast<std::string *>(name)); },
 		.valid_name = [](void *name) noexcept -> bool { return NetworkIsValidClientName(*static_cast<std::string *>(name)); },
 	};

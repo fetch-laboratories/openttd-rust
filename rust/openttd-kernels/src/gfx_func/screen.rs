@@ -722,16 +722,21 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     true
 }
 
-/// `ChangeGameSpeed`.
+/// `_game_speed = speed`.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
+pub(crate) fn set_game_speed(speed: u16) {
+    // SAFETY: The contract of `gfx_func`; one store.
+    unsafe { GAME_SPEED.get().write(speed) };
+}
+
+/// `ChangeGameSpeed`.
 fn change_game_speed(enable_fast_forward: bool) {
     let speed = if enable_fast_forward {
         settings_client().gui.fast_forward_speed_limit.get()
     } else {
         100
     };
-    // SAFETY: The contract of `gfx_func`; one store.
-    unsafe { GAME_SPEED.get().write(speed) };
+    set_game_speed(speed);
 }
 
 /// `AddDirtyBlock`.

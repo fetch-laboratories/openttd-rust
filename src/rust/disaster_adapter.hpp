@@ -4,7 +4,7 @@
  * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
-/** @file disaster_adapter.hpp The disaster table, the members Rust runs and the daily timer. */
+/** @file disaster_adapter.hpp The disaster table. */
 #include "disaster_table.h"
 #include "clock_ffi.h"
 #include "vehicle_services.h"
@@ -24,5 +24,3 @@ static const OpenTTDDisasterServices _disaster_services{
 	.vehicles = &GetRustVehicleServices(),
 };
 const OpenTTDDisasterServices &DisasterServices() noexcept { return _disaster_services; }
-
-static const IntervalTimer<TimerGameEconomy> _economy_disaster_daily({TimerGameEconomy::DAY, TimerGameEconomy::Priority::DISASTER}, RustClockCallback{openttd_rust_clock_disaster_daily, &DisasterServices()});

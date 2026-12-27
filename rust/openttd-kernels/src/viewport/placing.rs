@@ -28,6 +28,7 @@ use crate::landscape::remap_coords;
 use crate::map_func::{Map, World};
 use crate::math::clamp;
 use crate::services_assert::{native_assert, not_reached, shared};
+use crate::sound::snd_click_beep;
 use crate::sprites::{ANIMCURSOR_FLAG, PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::table::animcursors::ANIMCURSORS;
 use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TILE_UNIT_MASK, TileIndex};
@@ -42,7 +43,7 @@ use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
 };
-use crate::window_type::{WindowClass, WindowNumber};
+use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 use std::ptr::NonNull;
 
@@ -620,6 +621,52 @@ pub(crate) fn reset_object_to_place() {
     );
 }
 
+/// `HandlePlacePushButton` (`main_gui.cpp`): this code is shared for the majority of the
+/// pushbuttons. Handles e.g. the pressing of a button (to build things), playing of click sound and
+/// sets certain parameters.
+///
+/// `widget` is the button of the window `w` that was clicked, `cursor` how the cursor image should
+/// change, e.g. a cursor with a depot image in it, and `mode` the tile highlighting mode, e.g.
+/// drawing a rectangle or a dot on the ground. Returns true if the button is clicked, false if it's
+/// unclicked.
+pub(crate) fn handle_place_push_button(
+    w: WindowRef,
+    widget: WidgetID,
+    cursor: CursorID,
+    mode: Style,
+) -> bool {
+    if w.is_widget_disabled(widget) {
+        return false;
+    }
+
+    snd_click_beep();
+    w.set_dirty();
+
+    if w.is_widget_lowered(widget) {
+        reset_object_to_place();
+        return false;
+    }
+
+    set_object_to_place(cursor, PAL_NONE, mode, w.window_class(), w.window_number());
+    w.lower_widget(widget);
+    true
+}
+
+/// `HandlePlacePushButton`.
+///
+/// # Safety
+/// `w` is a live window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_handle_place_push_button(
+    w: *mut WindowRecord,
+    widget: WidgetID,
+    cursor: CursorID,
+    mode: Style,
+) -> u8 {
+    handle_place_push_button(WindowRef::new(w), widget, cursor, mode).into()
+}
+
 /// `_thd.GetCallbackWnd()`: the window that started the current highlighting, if it is available.
 pub(crate) fn callback_window() -> Option<WindowRef> {
     THD.get_callback_wnd()
@@ -693,6 +740,11 @@ pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
     let w = WindowRef::from_ptr(w).expect("a live window");
     let mode = Style::from_underlying(mode);
     set_object_to_place(icon, pal, mode, w.window_class(), w.window_number());
+}
+
+/// `InitializeGame`'s `_thd.redsq = INVALID_TILE`: the map that had the square is gone.
+pub(crate) fn forget_red_error_square() {
+    THD.set_redsq(TileIndex::INVALID_TILE);
 }
 
 /// `SetRedErrorSquare`: set a tile to display a red error square, or none for `INVALID_TILE`.

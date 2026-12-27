@@ -10,7 +10,6 @@
 #include "stdafx.h"
 
 #include "blitter/factory.hpp"
-#include "sound/sound_driver.hpp"
 #include "music/music_driver.hpp"
 #include "video/video_driver.hpp"
 #include "mixer.h"
@@ -86,6 +85,8 @@
 
 #include "table/strings.h"
 
+#include "rust/startup_table.h"
+
 #include "safeguards.h"
 
 void MusicLoop();
@@ -93,7 +94,6 @@ bool HandleBootstrap();
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
 
-std::atomic<bool> _exit_game;
 GameSessionStats _game_session_stats; ///< Statistics about the current session.
 #include "rust/session_native.hpp"
 
@@ -450,6 +450,8 @@ static std::vector<OptionData> CreateOptions()
  */
 int openttd_main(std::span<std::string_view> arguments)
 {
+	openttd_rust_register_simulation_timers(&GetRustSessionServices());
+
 	_game_session_stats.start_time = std::chrono::steady_clock::now();
 
 	std::string musicdriver;
@@ -844,4 +846,12 @@ void GameLoop()
 	frame.Rethrow();
 }
 
+static const OpenTTDStartupServices _rust_startup_services{
+	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
+	.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
+};
+[[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
+#include "abi-visit-OpenTTDStartupServices.hpp"
+
 #include "rust/session_services.inc"
+bool CheckAbi_startup() { return AbiServicesComplete(_rust_startup_services); }

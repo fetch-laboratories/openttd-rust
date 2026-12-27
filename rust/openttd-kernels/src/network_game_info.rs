@@ -1,8 +1,665 @@
-/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Packet serialization helpers of `network/core/network_game_info.h`.
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
 
-use crate::newgrf_config::GRFIdentifier;
-use crate::packet::State as Packet;
+//! `network/core/network_game_info.h` and `.cpp`: convert [`NetworkGameInfo`] to a packet and back.
+//!
+//! Safety contract: the game-state mutex serializes every access to this module's statics and to
+//! a [`NetworkGameInfo`], which C++ reads in place. A pointer a caller passes names a live record
+//! or packet. No borrow of the server's own info spans a call that leaves this module, except of
+//! the packet writers and the readers of the configs, which reach none. Each `SAFETY` line below
+//! cites this contract.
+//!
+//! The game info has several revisions which we still need to support on the wire.
+//! `network_game_info.h` lists the version and size of each field.
+
+use crate::debug::{Bytes, debug};
+use crate::game_state::GameState;
+use crate::industrytype::NativeVec;
+use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
+use crate::map_func::World;
+use crate::math::clamp;
+use crate::network_config::{
+    NETWORK_GAME_INFO_VERSION, NETWORK_GRF_NAME_LENGTH, NETWORK_NAME_LENGTH,
+    NETWORK_REVISION_LENGTH,
+};
+use crate::network_frame::{Services as FrameServices, packet_recv_text};
+use crate::newgrf_config::{
+    self, FindGRFConfigMode, GRFConfig, GRFConfigFlag, GRFConfigList, GRFIdentifier, GRFStatus,
+};
+use crate::packet::{self, State as Packet};
+use crate::raw_field::{read_field, write_field};
+use crate::rev::RevisionVariables;
+use crate::services::Services;
+use crate::services_assert::native_assert;
+use crate::settings_type::{settings_client, settings_game};
+use crate::strings_func::get_string;
+use crate::table::strings::STR_CONFIG_ERROR_INVALID_GRF_UNKNOWN;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime, convert_ymd_to_date};
+use crate::timer_game_common::calendar_date;
+use crate::timer_game_tick::{DAY_TICKS, tick_counter};
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+/// How many hex digits of the git hash to include in network revision string. Determined as 10 hex
+/// digits + 2 characters for -g/-u/-m prefix.
+const GITHASH_SUFFIX_LEN: usize = 12;
+
+/// `NewGRFSerializationType`: the different types/ways a `NewGRF` can be serialized in the
+/// `GameInfo` since version 6.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct NewGRFSerializationType(u8);
+
+impl NewGRFSerializationType {
+    /// Unique GRF ID and MD5 checksum.
+    const NST_GRFID_MD5: Self = Self(0);
+    /// Unique GRF ID, MD5 checksum and name.
+    const NST_GRFID_MD5_NAME: Self = Self(1);
+    /// Unique ID into a lookup table that is sent before.
+    const NST_LOOKUP_ID: Self = Self(2);
+    /// The end of the list (period).
+    const NST_END: Self = Self(3);
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `NetworkGameInfo`: the game information that is sent from the server to the clients, with
+    /// extra information only required at the client side. `NetworkServerGameInfo`, the server's
+    /// own, is the same record, whose last two fields nothing reads.
+    "NetworkGameInfo" ["network_game_info"] => pub struct NetworkGameInfo {
+        /// List of `NewGRF` files used
+        pub grfconfig: GRFConfigList => "GRFConfigList",
+        /// When the game started.
+        pub calendar_start: CalendarDate => "TimerGameCalendar::Date",
+        /// Current calendar date.
+        pub calendar_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Amount of ticks the game has been running unpaused.
+        pub ticks_playing: u64,
+        /// Map width
+        pub map_width: u16,
+        /// Map height
+        pub map_height: u16,
+        /// Server name
+        pub server_name: NativeVec<u8> => "RustText",
+        /// The version number the server is using (e.g.: 'r304' or 0.5.0)
+        pub server_revision: NativeVec<u8> => "RustText",
+        /// Is this a dedicated server?
+        pub dedicated: bool,
+        /// Is this server passworded?
+        pub use_password: bool,
+        /// Current count of clients on server
+        pub clients_on: u8,
+        /// Max clients allowed on server
+        pub clients_max: u8,
+        /// How many started companies do we have
+        pub companies_on: u8,
+        /// Max companies allowed on server
+        pub companies_max: u8,
+        /// How many spectators do we have?
+        pub spectators_on: u8,
+        /// The used landscape
+        pub landscape: LandscapeType => "LandscapeType",
+        /// Version of the gamescript.
+        pub gamescript_version: i32,
+        /// Name of the gamescript.
+        pub gamescript_name: NativeVec<u8> => "RustText",
+        /// Can we connect to this server or not? (based on `server_revision`)
+        pub version_compatible: bool,
+        /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`
+        pub compatible: bool,
+    }
+}
+
+impl NetworkGameInfo {
+    /// `NetworkGameInfo{}`.
+    pub(crate) const fn new() -> Self {
+        Self {
+            grfconfig: GRFConfigList::new(),
+            calendar_start: CalendarDate::from_base(0),
+            calendar_date: CalendarDate::from_base(0),
+            ticks_playing: 0,
+            map_width: 0,
+            map_height: 0,
+            server_name: NativeVec::new(),
+            server_revision: NativeVec::new(),
+            dedicated: false,
+            use_password: false,
+            clients_on: 0,
+            clients_max: 0,
+            companies_on: 0,
+            companies_max: 0,
+            spectators_on: 0,
+            landscape: LandscapeType::Temperate,
+            gamescript_version: 0,
+            gamescript_name: NativeVec::new(),
+            version_compatible: false,
+            compatible: false,
+        }
+    }
+}
+
+impl Drop for NetworkGameInfo {
+    /// The list owns its configs.
+    fn drop(&mut self) {
+        newgrf_config::clear_grf_config_list(&raw mut self.grfconfig);
+    }
+}
+
+/// `NamedGRFIdentifier`: container to hold the GRF identifier (GRF ID + MD5 checksum) and the name
+/// associated with that `NewGRF`.
+#[derive(Clone, Debug)]
+struct NamedGRFIdentifier {
+    /// The unique identifier of the `NewGRF`.
+    ident: GRFIdentifier,
+    /// The name of the `NewGRF`.
+    name: Vec<u8>,
+}
+
+impl NamedGRFIdentifier {
+    const fn new() -> Self {
+        Self {
+            ident: GRFIdentifier::new(),
+            name: Vec::new(),
+        }
+    }
+}
+
+/// `_network_game_info`: information about our game. C++ reads it in place.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_network_game_info")]
+static NETWORK_GAME_INFO: GameState<NetworkGameInfo> = GameState::new(NetworkGameInfo::new());
+
+/// `GameInfoNewGRFLookupTable`: lookup table for the `GameInfo` in case of `NST_LOOKUP_ID`. The
+/// Game Coordinator's client, of which there is one, fills and uses it.
+static NEWGRF_LOOKUP_TABLE: GameState<BTreeMap<u32, NamedGRFIdentifier>> =
+    GameState::new(BTreeMap::new());
+
+/// `_network_game_info = {}`.
+#[expect(unsafe_code, reason = "replaces the process-wide info")]
+pub(crate) fn reset_network_game_info() {
+    // SAFETY: The module's contract; the old info's drop reaches no other state.
+    unsafe { *NETWORK_GAME_INFO.get() = NetworkGameInfo::new() };
+}
+
+/// `_network_game_info.clients_on`.
+#[expect(unsafe_code, reason = "a field-sized load of the process-wide info")]
+pub(crate) fn clients_on() -> u8 {
+    read_field!(NETWORK_GAME_INFO.get(), clients_on)
+}
+
+/// `_network_game_info.clients_on = clients_on`.
+#[expect(unsafe_code, reason = "a field-sized store of the process-wide info")]
+pub(crate) fn set_clients_on(clients_on: u8) {
+    write_field!(NETWORK_GAME_INFO.get(), clients_on, clients_on);
+}
+
+/// `text.find_last_of('-')`.
+fn last_dash(text: &[u8]) -> Option<usize> {
+    text.iter().rposition(|&byte| byte == b'-')
+}
+
+/// The body of `GetNetworkRevisionString`'s first call. The prefixes `dbg_seed-` and `dbg_sync-`
+/// of a developer's `RANDOM_DEBUG` build are left out, as such a build is (`network_frame.rs`).
+fn make_network_revision(rev: &RevisionVariables) -> Vec<u8> {
+    /* Just a standard build. */
+    let mut network_revision = rev.revision().to_vec();
+    if rev.revision_tagged != 0 {
+        /* Tagged; do not mangle further, though ensure it's not too long. */
+        if network_revision.len() >= NETWORK_REVISION_LENGTH {
+            network_revision.truncate(NETWORK_REVISION_LENGTH - 1);
+        }
+    } else {
+        /* Not tagged; add the githash suffix while ensuring the string does not become too long. */
+        native_assert!(rev.revision_modified < 3);
+        let mut githash_suffix = vec![b'-', b"gum"[usize::from(rev.revision_modified)]];
+        githash_suffix.extend_from_slice(rev.revision_hash());
+        githash_suffix.truncate(GITHASH_SUFFIX_LEN);
+
+        /* Where did the hash start in the original string? Overwrite from that position, unless that would create a too long string. */
+        let mut hash_end = last_dash(&network_revision).unwrap_or(network_revision.len());
+        if hash_end + githash_suffix.len() >= NETWORK_REVISION_LENGTH {
+            hash_end = NETWORK_REVISION_LENGTH - githash_suffix.len() - 1;
+        }
+
+        /* Replace the git hash in revision string. */
+        network_revision.truncate(hash_end);
+        network_revision.extend_from_slice(&githash_suffix);
+    }
+    // The size does not include the terminator, the constant does, hence strictly less than.
+    native_assert!(network_revision.len() < NETWORK_REVISION_LENGTH);
+    debug!(
+        net,
+        3,
+        "Network revision name: {}",
+        Bytes(&network_revision)
+    );
+    network_revision
+}
+
+/// `GetNetworkRevisionString`: get the network version string used by this build. The returned
+/// string is guaranteed to be at most `NETWORK_REVISION_LENGTH` bytes including '\0' terminator.
+pub(crate) fn get_network_revision_string(s: &Services) -> &'static [u8] {
+    static NETWORK_REVISION: OnceLock<Vec<u8>> = OnceLock::new();
+    NETWORK_REVISION.get_or_init(|| make_network_revision(crate::rev::revision(s)))
+}
+
+/// `ExtractNetworkRevisionHash`: extract the git hash from the revision string, which is formatted
+/// as DATE-BRANCH-GITHASH.
+fn extract_network_revision_hash(revision_string: &[u8]) -> &[u8] {
+    last_dash(revision_string).map_or(&[], |index| &revision_string[index..])
+}
+
+/// `IsNetworkCompatibleVersion`: checks whether the given version string is compatible with our
+/// version. First tries to match the full string, if that fails, attempts to compare just git
+/// hashes.
+pub(crate) fn is_network_compatible_version(s: &Services, other: &[u8]) -> bool {
+    is_compatible_with(
+        get_network_revision_string(s),
+        crate::rev::revision(s).revision_tagged != 0,
+        other,
+    )
+}
+
+/// `IsNetworkCompatibleVersion` of a build whose revision string is `our_revision`.
+fn is_compatible_with(our_revision: &[u8], tagged: bool, other: &[u8]) -> bool {
+    if our_revision == other {
+        return true;
+    }
+
+    /* If this version is tagged, then the revision string must be a complete match,
+     * since there is no git hash suffix in it.
+     * This is needed to avoid situations like "1.9.0-beta1" comparing equal to "2.0.0-beta1".  */
+    if tagged {
+        return false;
+    }
+
+    /* One of the versions is for some sort of debugging, but not both. */
+    for prefix in [b"dbg_seed", b"dbg_sync"] {
+        if other.starts_with(prefix) != our_revision.starts_with(prefix) {
+            return false;
+        }
+    }
+
+    let hash1 = extract_network_revision_hash(our_revision);
+    let hash2 = extract_network_revision_hash(other);
+    hash1 == hash2
+}
+
+/// `CheckGameCompatibility`: check if an game entry is compatible with our client.
+#[expect(unsafe_code, reason = "the configs of a live list")]
+pub(crate) fn check_game_compatibility(s: &Services, ngi: &mut NetworkGameInfo) {
+    /* Check if we are allowed on this server based on the revision-check. */
+    ngi.version_compatible = is_network_compatible_version(s, &ngi.server_revision);
+    ngi.compatible = ngi.version_compatible;
+
+    /* Check if we have all the GRFs on the client-system too. */
+    for &c in &ngi.grfconfig {
+        // SAFETY: The module's contract: the list's elements are live configs.
+        if unsafe { (*c).status } == GRFStatus::GCS_NOT_FOUND {
+            ngi.compatible = false;
+        }
+    }
+}
+
+/// `FillStaticNetworkServerGameInfo`: fill the server's info with the static content, or things
+/// that are so static they can be updated on request from a settings change. `dedicated` is
+/// `_network_dedicated`.
+#[expect(unsafe_code, reason = "writes the process-wide info")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores the map's size in a `uint16_t`"
+)]
+pub(crate) fn fill_static_network_server_game_info(s: &Services, dedicated: bool) {
+    let revision = get_network_revision_string(s);
+    // SAFETY: The module's contract; nothing below reaches the info but through this borrow.
+    let info = unsafe { &mut *NETWORK_GAME_INFO.get() };
+    let network = &settings_client().network;
+    info.use_password = crate::owned_bytes::span(&network.server_password).size != 0;
+    info.calendar_start =
+        convert_ymd_to_date(settings_game().game_creation.starting_year.get(), 0, 1);
+    info.clients_max = network.max_clients.get();
+    info.companies_max = network.max_companies.get();
+    let map = World::new(s);
+    info.map_width = map.dimensions.size_x() as u16;
+    info.map_height = map.size_y() as u16;
+    info.landscape = settings_game().game_creation.landscape.get();
+    info.dedicated = dedicated;
+    newgrf_config::copy_grf_config_list(&raw mut info.grfconfig, newgrf_config::grfconfig(), false);
+
+    // SAFETY: The setting's bytes are live, and another object's.
+    unsafe {
+        crate::owned_bytes::assign(
+            &raw mut info.server_name,
+            crate::owned_bytes::span(&network.server_name),
+        );
+    }
+    info.server_revision = NativeVec::from_vec(revision.to_vec());
+}
+
+/// `GetCurrentNetworkServerGameInfo`: update the server's info with its latest information.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's cast of the number of companies"
+)]
+#[expect(unsafe_code, reason = "field-sized stores to the process-wide info")]
+fn get_current_network_server_game_info(f: &FrameServices) -> *const NetworkGameInfo {
+    let info = NETWORK_GAME_INFO.get();
+    /* These variables are updated inside _network_game_info as if they are global variables:
+     *  - clients_on
+     *  - invite_code
+     * These don't need to be updated manually here.
+     */
+    write_field!(
+        info,
+        companies_on,
+        crate::company_base::get_num_items(f.command.company) as u8
+    );
+    write_field!(
+        info,
+        spectators_on,
+        crate::network_internal::network_spectator_count(f)
+    );
+    write_field!(info, calendar_date, calendar_date());
+    write_field!(info, ticks_playing, tick_counter());
+    info
+}
+
+/// `HandleIncomingNetworkGameInfoGRFConfig`: function that is called for every `GRFConfig` that is
+/// read when receiving a `NetworkGameInfo`. Only grfid and md5sum are set, the rest is zero. This
+/// function must set all appropriate fields. This GRF is later appended to the grfconfig list of
+/// the `NetworkGameInfo`. `name` is the name of the `NewGRF`, empty when unknown.
+#[expect(unsafe_code, reason = "reads a scanned config")]
+fn handle_incoming_network_game_info_grf_config(config: &mut GRFConfig, name: &[u8]) {
+    /* Find the matching GRF file */
+    let f = newgrf_config::find_grf_config(
+        config.ident.grfid,
+        FindGRFConfigMode::FGCM_EXACT,
+        Some(&config.ident.md5sum),
+        0,
+    );
+    // SAFETY: The module's contract: a found config is a live one of `_all_grfs`, which nothing
+    // here changes.
+    if let Some(f) = unsafe { f.as_ref() } {
+        config.filename.clone_from(&f.filename);
+        config.name.assign(&f.name);
+        config.info.assign(&f.info);
+        config.url.assign(&f.url);
+    } else {
+        let unknown;
+        let name = if name.is_empty() {
+            unknown = get_string(STR_CONFIG_ERROR_INVALID_GRF_UNKNOWN, []);
+            &unknown
+        } else {
+            name
+        };
+        crate::newgrf_text::add_default_grf_text_to_wrapper(&mut config.name, name);
+        config.status = GRFStatus::GCS_NOT_FOUND;
+    }
+    config.flags.set(GRFConfigFlag::Copy);
+}
+
+/// `SerializeNetworkGameInfo(p, GetCurrentNetworkServerGameInfo(), send_newgrf_names)`: serializes
+/// the server's current info to the packet.
+#[expect(unsafe_code, reason = "reads the process-wide info and its configs")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original sends the number of GRFs as a `uint8_t`"
+)]
+pub(crate) fn serialize_current_network_game_info(
+    f: &FrameServices,
+    p: &mut Packet,
+    send_newgrf_names: bool,
+) {
+    // SAFETY: The module's contract; the writers of the packet do not reach the info.
+    let info = unsafe { &*get_current_network_server_game_info(f) };
+    p.send_uint8(NETWORK_GAME_INFO_VERSION);
+
+    /*
+     *              Please observe the order.
+     * The parts must be read in the same order as they are sent!
+     */
+
+    /* Update the documentation in game_info.h on changes
+     * to the NetworkGameInfo wire-protocol! */
+
+    /* NETWORK_GAME_INFO_VERSION = 7 */
+    p.send_uint64(info.ticks_playing);
+
+    /* NETWORK_GAME_INFO_VERSION = 6 */
+    let newgrf_serialisation = if send_newgrf_names {
+        NewGRFSerializationType::NST_GRFID_MD5_NAME
+    } else {
+        NewGRFSerializationType::NST_GRFID_MD5
+    };
+    p.send_uint8(newgrf_serialisation.0);
+
+    /* NETWORK_GAME_INFO_VERSION = 5 */
+    // SAFETY: The selected script's info is live while it is selected.
+    let game_info = unsafe { crate::game::get_info().as_ref() };
+    p.send_uint32(game_info.map_or(-1, |info| info.version).cast_unsigned());
+    p.send_string(game_info.map_or(&[], |info| info.name.as_slice()));
+
+    /* NETWORK_GAME_INFO_VERSION = 4 */
+    {
+        /* Only send the GRF Identification (GRF_ID and MD5 checksum) of
+         * the GRFs that are needed, i.e. the ones that the server has
+         * selected in the NewGRF GUI and not the ones that are used due
+         * to the fact that they are in [newgrf-static] in openttd.cfg */
+        let needed = || {
+            info.grfconfig
+                .iter()
+                // SAFETY: The module's contract: the list's elements are live configs.
+                .map(|&c| unsafe { &*c })
+                .filter(|c| !c.flags.test(GRFConfigFlag::Static))
+        };
+        p.send_uint8(needed().count() as u8); // Send number of GRFs
+
+        /* Send actual GRF Identifications */
+        for c in needed() {
+            serialize_grf_identifier(p, &c.ident);
+            if send_newgrf_names {
+                // SAFETY: The name lives as long as the config, which nothing changes.
+                p.send_string(unsafe { c.get_name().bytes() });
+            }
+        }
+    }
+
+    /* NETWORK_GAME_INFO_VERSION = 3 */
+    p.send_uint32(info.calendar_date.base().cast_unsigned());
+    p.send_uint32(info.calendar_start.base().cast_unsigned());
+
+    /* NETWORK_GAME_INFO_VERSION = 2 */
+    p.send_uint8(info.companies_max);
+    p.send_uint8(info.companies_on);
+    p.send_uint8(info.clients_max); // Used to be max-spectators
+
+    /* NETWORK_GAME_INFO_VERSION = 1 */
+    p.send_string(&info.server_name);
+    p.send_string(&info.server_revision);
+    p.send_bool(info.use_password);
+    p.send_uint8(info.clients_max);
+    p.send_uint8(info.clients_on);
+    p.send_uint8(info.spectators_on);
+    p.send_uint16(info.map_width);
+    p.send_uint16(info.map_height);
+    p.send_uint8(info.landscape.to_underlying());
+    p.send_bool(info.dedicated);
+}
+
+/// `TimerGameCalendar::Date{Clamp(p.Recv_uint32(), 0, CalendarTime::MAX_DATE.base())}`. The mixed
+/// arguments select the `int` overload of `Clamp`, so a value past `INT32_MAX` is negative there
+/// and becomes 0.
+///
+/// # Safety
+/// `p` is a live packet that nothing borrows.
+#[expect(unsafe_code, reason = "reads a live packet")]
+unsafe fn recv_date(p: *mut Packet) -> CalendarDate {
+    // SAFETY: The caller's contract.
+    let date = unsafe { packet::recv_uint32(p) }.cast_signed();
+    CalendarDate::from_base(clamp(date, 0, CalendarTime::MAX_DATE.base()))
+}
+
+/// `DeserializeNetworkGameInfo`: deserializes the `NetworkGameInfo` from the packet.
+/// `newgrf_lookup_table` says whether the sender's `NewGRF`s may be indices in the lookup table.
+///
+/// # Safety
+/// `p` is a live packet that nothing borrows, under the contract of [`deserialize_grf_identifier`].
+#[expect(unsafe_code, reason = "reads a live packet and the lookup table")]
+pub(crate) unsafe fn deserialize_network_game_info(
+    p: *mut Packet,
+    info: &mut NetworkGameInfo,
+    newgrf_lookup_table: bool,
+) {
+    // SAFETY: The caller's contract, which every read of the packet below cites.
+    let game_info_version = unsafe { packet::recv_uint8(p) };
+    let mut newgrf_serialisation = NewGRFSerializationType::NST_GRFID_MD5;
+
+    /*
+     *              Please observe the order.
+     * The parts must be read in the same order as they are sent!
+     */
+
+    /* Update the documentation in game_info.h on changes
+     * to the NetworkGameInfo wire-protocol! */
+
+    if (1..=7).contains(&game_info_version) {
+        if game_info_version >= 7 {
+            // SAFETY: As above.
+            info.ticks_playing = unsafe { packet::recv_uint64(p) };
+        }
+
+        if game_info_version >= 6 {
+            // SAFETY: As above.
+            newgrf_serialisation = NewGRFSerializationType(unsafe { packet::recv_uint8(p) });
+            if newgrf_serialisation >= NewGRFSerializationType::NST_END {
+                return;
+            }
+        }
+
+        if game_info_version >= 5 {
+            // SAFETY: As above.
+            info.gamescript_version = unsafe { packet::recv_uint32(p) }.cast_signed();
+            // SAFETY: As above.
+            let gamescript_name = unsafe { packet_recv_text(p, NETWORK_NAME_LENGTH) };
+            info.gamescript_name = NativeVec::from_vec(gamescript_name);
+        }
+
+        if game_info_version >= 4 {
+            /* Ensure that the maximum number of NewGRFs and the field in the network
+             * protocol are matched to each other. If that is not the case anymore a
+             * check must be added to ensure the received data is still valid. */
+            const _: () = assert!(u8::MAX as u32 == crate::network_config::NETWORK_MAX_GRF_COUNT);
+            // SAFETY: As above.
+            let num_grfs = unsafe { packet::recv_uint8(p) };
+
+            let dst = &raw mut info.grfconfig;
+            for _ in 0..num_grfs {
+                let mut grf = NamedGRFIdentifier::new();
+                match newgrf_serialisation {
+                    NewGRFSerializationType::NST_GRFID_MD5 => {
+                        // SAFETY: As above.
+                        unsafe { deserialize_grf_identifier(p, &mut grf.ident) };
+                    }
+
+                    NewGRFSerializationType::NST_GRFID_MD5_NAME => {
+                        // SAFETY: As above.
+                        unsafe { deserialize_grf_identifier_with_name(p, &mut grf) };
+                    }
+
+                    NewGRFSerializationType::NST_LOOKUP_ID => {
+                        if !newgrf_lookup_table {
+                            return;
+                        }
+                        // SAFETY: As above.
+                        let index = unsafe { packet::recv_uint32(p) };
+                        // SAFETY: The module's contract; the borrow ends with the copy.
+                        let Some(it) = (unsafe { (*NEWGRF_LOOKUP_TABLE.get()).get(&index) }) else {
+                            return;
+                        };
+                        grf.clone_from(it);
+                    }
+
+                    _ => crate::services_assert::not_reached(),
+                }
+
+                let mut c = GRFConfig::new(NativeVec::new());
+                c.ident = grf.ident;
+                handle_incoming_network_game_info_grf_config(&mut c, &grf.name);
+
+                /* Append GRFConfig to the list */
+                let end = newgrf_config::list_len(dst);
+                newgrf_config::insert_grf_config(dst, end, newgrf_config::new_config(c));
+            }
+        }
+
+        if game_info_version >= 3 {
+            // SAFETY: As above.
+            info.calendar_date = unsafe { recv_date(p) };
+            // SAFETY: As above.
+            info.calendar_start = unsafe { recv_date(p) };
+        }
+
+        // SAFETY: As above.
+        unsafe { deserialize_oldest_fields(p, info, game_info_version) };
+    }
+
+    /* For older servers, estimate the ticks running based on the calendar date. */
+    if game_info_version < 7 {
+        let days = (info.calendar_date.base() - info.calendar_start.base()).max(0);
+        info.ticks_playing = u64::from(days.cast_unsigned()) * u64::from(DAY_TICKS.cast_unsigned());
+    }
+}
+
+/// The fields of the first two versions, in `DeserializeNetworkGameInfo`'s order.
+///
+/// # Safety
+/// As [`deserialize_network_game_info`].
+#[expect(unsafe_code, reason = "reads a live packet")]
+unsafe fn deserialize_oldest_fields(
+    p: *mut Packet,
+    info: &mut NetworkGameInfo,
+    game_info_version: u8,
+) {
+    // SAFETY: The caller's contract.
+    unsafe {
+        if game_info_version >= 2 {
+            info.companies_max = packet::recv_uint8(p);
+            info.companies_on = packet::recv_uint8(p);
+            packet::recv_uint8(p); // Used to contain max-spectators.
+        }
+
+        info.server_name = NativeVec::from_vec(packet_recv_text(p, NETWORK_NAME_LENGTH));
+        info.server_revision = NativeVec::from_vec(packet_recv_text(p, NETWORK_REVISION_LENGTH));
+        if game_info_version < 6 {
+            packet::recv_uint8(p); // Used to contain server-lang.
+        }
+        info.use_password = packet::recv_bool(p);
+        info.clients_max = packet::recv_uint8(p);
+        info.clients_on = packet::recv_uint8(p);
+        info.spectators_on = packet::recv_uint8(p);
+        if game_info_version < 3 {
+            // 16 bits dates got scrapped and are read earlier
+            const START: CalendarDate = CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR;
+            info.calendar_date = START + i32::from(packet::recv_uint16(p));
+            info.calendar_start = START + i32::from(packet::recv_uint16(p));
+        }
+        if game_info_version < 6 {
+            while packet::recv_uint8(p) != 0 {} // Used to contain the map-name.
+        }
+        info.map_width = packet::recv_uint16(p);
+        info.map_height = packet::recv_uint16(p);
+        info.landscape = LandscapeType::from_underlying(packet::recv_uint8(p));
+        info.dedicated = packet::recv_bool(p);
+    }
+
+    if info.landscape.to_underlying() >= NUM_LANDSCAPE {
+        info.landscape = LandscapeType::Temperate;
+    }
+}
 
 /// `SerializeGRFIdentifier`: serializes the `GRFIdentifier` (GRF ID and MD5 checksum) to the
 /// packet. `p` is the packet to write the data to and `grf` the `GRFIdentifier` to serialize.
@@ -12,29 +669,95 @@ pub(crate) fn serialize_grf_identifier(p: &mut Packet, grf: &GRFIdentifier) {
 }
 
 /// `DeserializeGRFIdentifier`: deserializes the `GRFIdentifier` (GRF ID and MD5 checksum) from
-/// the packet `p`. The returned identifier starts zeroed, as the original's local one is.
+/// the packet `p` to `grf`.
 ///
 /// # Safety
-/// `p` is a live packet whose services are `services`. As in the original, which checks no
-/// length before `Recv_bytes`, the packet after the GRF ID read has either no bytes left or at
-/// least the checksum's (#41).
-#[allow(
+/// `p` is a live packet that nothing borrows. As in the original, which checks no length before
+/// `Recv_bytes`, the packet after the GRF ID read has either no bytes left or at least the
+/// checksum's (#41).
+#[expect(
     unsafe_code,
     reason = "The packet's receive operations take its raw native record."
 )]
-pub(crate) unsafe fn deserialize_grf_identifier(
-    p: *mut Packet,
-    services: &crate::packet::Services,
-) -> GRFIdentifier {
-    let mut grf = GRFIdentifier {
-        grfid: 0,
-        md5sum: [0; crate::md5::MD5_HASH_BYTES],
-    };
-    // SAFETY: The caller's contract: `p` is live and its services are `services`.
-    grf.grfid = unsafe { crate::packet::recv_uint32(p, services) };
-    // SAFETY: As above; no other borrow of the packet is live, and the caller's contract keeps
-    // `recv_bytes`'s precondition: after the GRF ID read, a nonempty source holds the
-    // checksum's bytes (#41).
-    unsafe { (*p).recv_bytes(&mut grf.md5sum) };
-    grf
+pub(crate) unsafe fn deserialize_grf_identifier(p: *mut Packet, grf: &mut GRFIdentifier) {
+    // SAFETY: The caller's contract, which keeps `recv_bytes`'s precondition: after the GRF ID
+    // read, a nonempty source holds the checksum's bytes (#41).
+    unsafe {
+        grf.grfid = packet::recv_uint32(p);
+        (*p).recv_bytes(&mut grf.md5sum);
+    }
 }
+
+/// `DeserializeGRFIdentifierWithName`: deserializes the `NamedGRFIdentifier` (GRF ID, MD5 checksum
+/// and name) from the packet `p` to `grf`.
+///
+/// # Safety
+/// As [`deserialize_grf_identifier`].
+#[expect(unsafe_code, reason = "reads a live packet")]
+unsafe fn deserialize_grf_identifier_with_name(p: *mut Packet, grf: &mut NamedGRFIdentifier) {
+    // SAFETY: The caller's contract.
+    unsafe {
+        deserialize_grf_identifier(p, &mut grf.ident);
+        grf.name = packet_recv_text(p, NETWORK_GRF_NAME_LENGTH);
+    }
+}
+
+/// `GetNetworkRevisionString` for C++; the text lives for the process.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_revision_string() -> crate::services::ByteSpan {
+    let shared = crate::settings_table::services().shared;
+    crate::services::ByteSpan::of(get_network_revision_string(shared))
+}
+
+/// `CheckGameCompatibility` for C++.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_check_game_compatibility(ngi: &mut NetworkGameInfo) {
+    check_game_compatibility(crate::settings_table::services().shared, ngi);
+}
+
+/// `DeserializeNetworkGameInfo` for C++.
+///
+/// # Safety
+/// As [`deserialize_network_game_info`].
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_game_info_deserialize(
+    p: *mut Packet,
+    info: &mut NetworkGameInfo,
+    newgrf_lookup_table: bool,
+) {
+    // SAFETY: The caller's contract.
+    unsafe { deserialize_network_game_info(p, info, newgrf_lookup_table) };
+}
+
+/// `SerializeNetworkGameInfo(p, GetCurrentNetworkServerGameInfo(), send_newgrf_names)` for the
+/// Game Coordinator's client.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_network_game_info_serialize_current(
+    p: &mut Packet,
+    send_newgrf_names: bool,
+) {
+    let session = (crate::settings_table::services().session)();
+    serialize_current_network_game_info(session.network(), p, send_newgrf_names);
+}
+
+/// `DeserializeGRFIdentifierWithName(p, newgrf_lookup_table[index])` for the Game Coordinator's
+/// client.
+///
+/// # Safety
+/// As [`deserialize_grf_identifier`].
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_network_newgrf_lookup_read(p: *mut Packet, index: u32) {
+    // SAFETY: The module's contract; the reads of the packet do not reach the table.
+    let table = unsafe { &mut *NEWGRF_LOOKUP_TABLE.get() };
+    let grf = table.entry(index).or_insert(NamedGRFIdentifier::new());
+    // SAFETY: The caller's contract.
+    unsafe { deserialize_grf_identifier_with_name(p, grf) };
+}
+
+#[cfg(test)]
+mod tests;

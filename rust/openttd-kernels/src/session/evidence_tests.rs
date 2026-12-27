@@ -271,10 +271,21 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
 
 /// Whether the driver has output, and how often it was asked.
 static SOUND: Mutex<(bool, u32)> = Mutex::new((false, 0));
-extern "C" fn sound_has_output() -> bool {
-    let mut sound = SOUND.lock().unwrap();
-    sound.1 += 1;
-    sound.0
+/// A sound driver that answers from [`SOUND`].
+struct Sound;
+impl crate::sound_driver::SoundDriver for Sound {
+    fn start(&self, _: &[&[u8]]) -> Result<(), std::borrow::Cow<'static, [u8]>> {
+        Ok(())
+    }
+    fn stop(&self) {}
+    fn get_name(&self) -> &'static str {
+        "test"
+    }
+    fn has_output(&self) -> bool {
+        let mut sound = SOUND.lock().unwrap();
+        sound.1 += 1;
+        sound.0
+    }
 }
 
 /// The warning about a fallback sound set needs all three conditions, asks the driver last, and
@@ -284,11 +295,7 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
     use crate::base_media_base::Set;
     use crate::base_media_sounds::SoundsSet;
     use crate::news_func::testing::{encoded, error_message, take};
-    let services = Services {
-        sound_has_output,
-        ..crate::test_tables::SESSION
-    };
-    let session = super::Session::new(&services, std::ptr::null_mut());
+    crate::driver::testing::set_sound_driver(&Sound);
     let warning = error_message(
         encoded(super::STR_WARNING_FALLBACK_SOUNDSET.base(), &[]),
         Vec::new(),
@@ -303,7 +310,7 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
         for (empty, output) in [(false, true), (true, false), (true, true)] {
             crate::base_media_sounds::set_ini_set(if empty { b"" } else { b"Chosen" });
             *SOUND.lock().unwrap() = (output, 0);
-            session.warn_about_fallback_sound_set();
+            super::Session::warn_about_fallback_sound_set();
             let (asked, name, shown): (u32, &[u8], _) = match (empty, fallback, output) {
                 (true, true, true) => (1, b"NoSound", vec![warning.clone()]),
                 (true, true, false) => (1, b"", vec![]),
@@ -317,18 +324,12 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
     }
 }
 
-/// Whether `_exit_game = true` ran.
-static EXITED: Mutex<bool> = Mutex::new(false);
-extern "C" fn set_exit() {
-    *EXITED.lock().unwrap() = true;
-}
 extern "C" fn dedicated() -> bool {
     true
 }
 extern "C" fn dedicated_world() -> *const crate::genworld::WorldServices {
     const DEDICATED: crate::genworld::WorldServices = crate::genworld::WorldServices {
         dedicated,
-        set_exit,
         ..crate::test_tables::WORLD
     };
     &DEDICATED
@@ -349,6 +350,7 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
         ..crate::test_tables::SESSION
     };
     super::set_game_mode(GameMode::GM_MENU);
+    assert!(!crate::openttd::exit_game());
     let session = super::Session::new(&services, std::ptr::null_mut());
     let input = super::LoadInput::File {
         filename: b"missing-folder/game.sav".to_vec(),
@@ -357,5 +359,5 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
         subdir: Subdirectory::NO_DIRECTORY,
     };
     assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
-    assert!(*EXITED.lock().unwrap());
+    assert!(crate::openttd::exit_game());
 }

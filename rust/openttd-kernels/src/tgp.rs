@@ -384,7 +384,7 @@ fn alloc_height_map(hm: &mut HeightMap, s: &Services) {
 /// it runs inside a cancelled `IncreaseGeneratingWorldProgress` too, and keeps the vector's
 /// capacity as `std::vector::clear` does.
 #[allow(unsafe_code)]
-extern "C" fn free_height_map() {
+extern "C-unwind" fn free_height_map() {
     // SAFETY: The module's contract: this runs from a cancelled progress call or at the end
     // of `generate_terrain_perlin`, where none of its borrows is alive.
     unsafe { &mut *HEIGHT_MAP.get() }.h.clear();

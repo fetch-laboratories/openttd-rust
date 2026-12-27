@@ -20,7 +20,6 @@ add_subdirectory(newgrf)
 add_subdirectory(os)
 add_subdirectory(pathfinder)
 add_subdirectory(saveload)
-add_subdirectory(sound)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
@@ -69,7 +68,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat.cpp
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
@@ -259,7 +257,6 @@ add_files(
     map_func.h
     map_type.h
     md5_type.h
-    misc.cpp
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
@@ -361,7 +358,6 @@ add_files(
     picker_func.h
     picker_gui.cpp
     picker_gui.h
-    progress.cpp
     progress.h
     querystring_gui.h
     rail.cpp
@@ -415,7 +411,6 @@ add_files(
     signs_cmd.cpp
     signs_cmd.h
     signs_func.h
-    signs_gui.cpp
     signs_type.h
     slider_func.h
     slope_func.h

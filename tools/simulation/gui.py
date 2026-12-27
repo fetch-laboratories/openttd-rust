@@ -35,7 +35,7 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, newgrf_drawing, preload
+from . import core, files, newgrf_drawing, preload
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -252,6 +252,19 @@ def pause(label: str, rounds: int) -> Step:
     return Step(label, f"wait {rounds}", (), (), rounds)
 
 
+def together(label: str, *steps: Step) -> Step:
+    """Several inputs as one step, for what a script only prepares."""
+    act = tuple(
+        line for s in steps for line in (*s.approach, *s.act, f"round {s.wait}")
+    )
+    return Step(label, ", ".join(s.what for s in steps), (), act, 1)
+
+
+def close(label: str, wait: int = 10) -> Step:
+    """Close the game's window."""
+    return Step(label, "quit", (), ("quit",), wait)
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -277,6 +290,16 @@ class Script:
     files: Mapping[str, str] = field(default_factory=dict)
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
+    # Whether the game loads the save, or else starts at the title screen.
+    loads: bool = True
+    # Whether a last step closes the window; otherwise the last of `steps` ends the game.
+    closes: bool = True
+    # Whether the original ends without an exit save.
+    saveless: bool = False
+    # Whether the title screen shows the revision of the build, which no two share.
+    shows_revision: bool = False
+    # The files beside the game's binary that it has to do without.
+    without: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -343,6 +366,36 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
         click(f"main view: place the sign {name!r}", x, y),
         text(f"sign window: type {name!r}", name),
         key(f"sign window: accept {name!r}", "return"),
+    )
+
+
+def quick_sign(name: str, x: int, y: int) -> Step:
+    """Place a sign by the key of the landscaping toolbar, which is open. One without a name
+    is only closed: an empty name would delete it."""
+    return together(
+        f"main view: place the sign {name!r}" if name else "main view: place a sign",
+        key("", "o", 2),
+        click("", x, y, 4),
+        *(
+            (text("", name, 1), key("", "return", 4))
+            if name
+            else (key("", "escape", 4),)
+        ),
+    )
+
+
+def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
+    """Choose each direction in a depot picker whose left edge is at a position. The picker
+    opens with the one to the north-west."""
+    places = {
+        "north-east": (104, 102),
+        "south-east": (104, 154),
+        "south-west": (36, 154),
+        "north-west": (36, 102),
+    }
+    return tuple(
+        click(f"{kind} depot: to the {direction}", left + across, y)
+        for direction, (across, y) in places.items()
     )
 
 
@@ -1447,6 +1500,80 @@ industry_list = CTRL+SHIFT+J
         ),
         save=LATER_SAVE,
     ),
+    # The sign list with its filter, and the sign window.
+    "gui-sign-list": Script(
+        "32bpp-optimized",
+        (
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            quick_sign("sign 10", 120, 300),
+            quick_sign("Beta", 200, 340),
+            quick_sign("sign 9", 280, 300),
+            quick_sign("", 360, 340),
+            quick_sign("alpha", 440, 300),
+            quick_sign("", 120, 380),
+            quick_sign("Sign 2", 200, 420),
+            quick_sign("Zeta", 280, 380),
+            menu("map"),
+            click("map menu: open the sign list", 130, 58),
+            drag("sign list: make it as small as it gets", (351, 149), (300, 60)),
+            wheel("sign list: scroll by the wheel", 100, 70, -1),
+            click("sign list: scroll by the arrow", 300, 84),
+            drag("sign list: scroll by the bar", (300, 68), (300, 50)),
+            drag("sign list: make it larger", (300, 99), (340, 139)),
+            unseen(key("sign list: enter the filter by its key", "f")),
+            text("sign list: filter", "sIgn"),
+            click("sign list: match the case", 302, 138),
+            text("sign list: a filter that nothing matches", "x"),
+            click("sign list: ignore the case, and still nothing matches", 302, 138),
+            click("sign list: clear the filter by its button", 262, 138),
+            unseen(click("sign list: enter the filter by a click", 100, 138)),
+            click("sign list: open the keyboard on the screen", 100, 138),
+            text("keyboard on the screen: type", "eta"),
+            key("keyboard on the screen: accept", "return"),
+            click("sign list: shade it", 313, 30),
+            click("sign list: unshade it", 313, 30),
+            click("sign list: clear the filter by its button again", 262, 138),
+            click("sign list: shade it again", 313, 30),
+            quick_sign("Newer", 120, 220),
+            click("sign list: unshade it, with a sign more", 313, 30),
+            click("main view: delete a sign by Ctrl", 285, 381, ctrl=True),
+            click("sign list: show the sign of a row", 60, 64),
+            click("main view: open that sign", 320, 236),
+            click("sign window: go to the sign before", 434, 255),
+            click("sign window: go to the first sign", 434, 255),
+            click("sign window: go back, to the last sign", 434, 255),
+            click("sign window: go on, to the first sign", 445, 255),
+            click("sign window: open an extra viewport", 444, 226, ctrl=True),
+            drag("main view: scroll away", (560, 300), (500, 330), button=RIGHT),
+            click("sign window: show the sign", 444, 226),
+            click("sign window: go to the last sign again", 434, 255),
+            click("sign window: go to the last sign but one", 434, 255),
+            text("sign window: type more", "9"),
+            click("sign window: accept, and the list keeps its order", 218, 255),
+            pause("sign list: the timer sorts the renamed sign", 200),
+            click("main view: open the renamed sign", 320, 236),
+            click("sign window: choose to move it", 399, 255),
+            click("sign window: choose not to", 399, 255),
+            click("sign window: choose to move it again", 399, 255),
+            unseen(click("sign window: enter the name", 300, 241)),
+            text("sign window: type more before the move", "th"),
+            click("main view: move the sign there", 500, 400),
+            click("main view: open the moved sign", 500, 400),
+            click("sign window: cancel", 279, 255),
+            click("main view: open the moved sign again", 500, 400),
+            click("sign window: delete it", 339, 255),
+            click("sign list: close it", 6, 30),
+            key("open the sign list by its global key, with the filter", "k"),
+            text("sign list: filter again", "sign"),
+            key("sign list: clear the filter", "escape"),
+            menu("settings"),
+            # Only the player has signs here, which stay in the list.
+            click("settings menu: hide the competitors' signs", 120, 198),
+        ),
+        ("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
+        files={"hotkeys.cfg": "[signlist]\nfocus_filter_box = F,GLOBAL+K\n"},
+    ),
     # The widgets in a language written from right to left. Without NewGRFs only the house
     # picker shows a matrix, and it opens only once a game setting allows it.
     "gui-right-to-left": Script(
@@ -1498,6 +1625,13 @@ industry_list = CTRL+SHIFT+J
             click("house picker: choose another house", 388, 147),
             *(click("house picker: make the pictures larger", 275, 59),) * 5,
             wheel("house picker: scroll its matrix", 388, 122, -1),
+            key("close the house picker", "delete"),
+            click("main toolbar: open the landscaping menu", 68, 11, 4),
+            click("landscaping menu: open the toolbar", 55, 33),
+            quick_sign("Alpha", 320, 300),
+            quick_sign("Beta", 320, 380),
+            click("main toolbar: open the map menu", 546, 11, 4),
+            click("map menu: open the sign list", 520, 58),
         ),
         ("CmdChangeSetting",),
         settings={
@@ -1558,6 +1692,30 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # The pictures of depots in the pickers of ships, two rail types and roads, with each
+    # direction chosen. No tram type is available in the save's year.
+    "gui-depots": Script(
+        "32bpp-optimized",
+        (
+            menu("waterways"),
+            click("waterways menu: open the toolbar", 520, 28),
+            click("waterways toolbar: choose the depot", 563, 49),
+            click("ship depot: along the Y axis", 588, 110),
+            click("ship depot: along the X axis", 488, 110),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the depot", 432, 49),
+            *depot_directions("rail", 285),
+            menu("railways"),
+            click("railways menu: open the electrified rail toolbar", 500, 53),
+            click("electrified rail toolbar: choose the depot", 432, 49),
+            *depot_directions("electrified rail", 285),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the depot", 430, 49),
+            *depot_directions("road", 331),
+        ),
+    ),
     # Every picture the window takes. The game asks before it takes the whole world of this
     # save, whose map has 256 tiles a side, and the view, which is zoomed out, zoomed in.
     "gui-screenshot": Script(
@@ -1583,15 +1741,43 @@ industry_list = CTRL+SHIFT+J
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
         ),
     ),
+    # The title screen asks nothing before the game ends.
+    "gui-close-title": Script(
+        "32bpp-anim", (), loads=False, saveless=True, shows_revision=True
+    ),
+    # A game asks, unless it saves itself, as every other script has it do.
+    "gui-close-game": Script(
+        "32bpp-anim",
+        (
+            close("close the window for the first time"),
+            click("the question: answer no", 270, 260),
+            close("close the window for the second time"),
+            unseen(click("the question: answer yes", 367, 260)),
+        ),
+        settings={"gui": {"autosave_on_exit": "false"}},
+        closes=False,
+        saveless=True,
+    ),
+    # Without a graphics set the game asks whether to download one.
+    "gui-bootstrap": Script(
+        "32bpp-anim",
+        (unseen(click("the question: answer no", 395, 267)),),
+        loads=False,
+        closes=False,
+        saveless=True,
+        without=files.GRAPHICS_SETS,
+    ),
 }
 
 
 def steps(name: str) -> list[Step]:
     """The scenario's steps between the two that every script has."""
+    script = SCRIPTS[name]
+    loaded = "the save is loaded" if script.loads else "the game has started"
     return [
-        Step("the save is loaded", "enter", (), ("enter", "motion 320 240"), LOADING),
-        *SCRIPTS[name].steps,
-        Step("the window is closed", "quit", (), ("quit",), 1, visible=False),
+        Step(loaded, "enter", (), ("enter", "motion 320 240"), LOADING),
+        *script.steps,
+        *([unseen(close("the window is closed", 1))] if script.closes else []),
     ]
 
 
@@ -1617,9 +1803,10 @@ def scenarios(soak: bool) -> list[Scenario]:
     return [
         {
             "name": name,
-            "kind": "save",
+            "kind": "save" if script.loads else "title",
             "gui": name,
-            "save": str(script.save),
+            **({"save": str(script.save)} if script.loads else {}),
+            **({"saveless": True} if script.saveless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
@@ -1640,14 +1827,30 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     ]
     if sanitized():
         libraries.insert(0, preload.address_sanitizer(job.env))
-    save = comparable_save(scenario, job)
-    if SCRIPTS[scenario["gui"]].newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    return {
-        **scenario,
-        "save": str(save),
-        "preload": ":".join(libraries),
-    }
+    script = SCRIPTS[scenario["gui"]]
+    prepared: Scenario = {**scenario, "preload": ":".join(libraries)}
+    if script.without:
+        folder = job.out / scenario["name"] / "runtime"
+        prepared["executables"] = {
+            role: runtime_without(script.without, folder / role, job, role)
+            for role in job.binaries
+        }
+    if script.loads:
+        save = comparable_save(scenario, job)
+        if script.newgrf_lookups:
+            save = newgrf_drawing.lookup_save(save, save.parent)
+        prepared["save"] = str(save)
+    return prepared
+
+
+def runtime_without(
+    without: tuple[str, ...], folder: Path, job: core.Job, role: str
+) -> Path:
+    """A link to the role's binary, in a folder that lacks some files of the build."""
+    folder.mkdir(parents=True)
+    files.bring_along(job.builds[role], folder, without)
+    (folder / "openttd").symlink_to(job.binaries[role])
+    return folder / "openttd"
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -1926,7 +2129,9 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
         return  # There is nothing complete to compare with.
-    parts = {"frames": frame_problem(name, reference, candidate)}
+    parts: dict[str, str | None] = {}
+    if not SCRIPTS[name].shows_revision:
+        parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -1989,9 +2194,8 @@ def _original() -> Generator[tuple[Path, Path, dict[str, str]]]:
 def print_places(name: str, job: core.Job, scenario: Scenario) -> int:
     """Run the original below gdb and print where its windows are after each step."""
     run_dir = job.out / "run"
-    plan = prepare_game(
-        scenario, job.binaries["reference"], job.builds["reference"], run_dir, 900
-    )
+    binary = scenario.get("executables", {}).get("reference", job.binaries["reference"])
+    plan = prepare_game(scenario, binary, job.builds["reference"], run_dir, 900)
     places = run_dir / "places.txt"
     plan["env"]["OPENTTD_GUI_WHERE"] = str(places)
     # gdb starts the launcher, so that the limit on threads and the preloaded library
@@ -2042,7 +2246,8 @@ def main() -> int:
         scenario = prepare(found, job, cast(Result, {}))
         if parsed.where:
             return print_places(name, job, scenario)
-        run = job.reference(scenario, out / "run")
+        executable = scenario.get("executables", {}).get("reference")
+        run = job.reference(scenario, out / "run", executable=executable)
     print(f"exit {run['exit']} after {run['seconds']} s")
     if run["exit"] != 0:
         print("\n".join(run["log"][-5:]))

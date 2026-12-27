@@ -10,8 +10,7 @@
 //! `timer_game_calendar` and `timer_game_economy`, whose modules stand for the classes. This
 //! module also holds the storage of both clocks ([`ClockState`]), which C++ reads in place; the
 //! timer set of each clock's `TimerManager` with its `RegisterTimer`, `UnregisterTimer` and
-//! `Validate`; `IntervalTimer::Elapsed` and `TimeoutTimer::Elapsed` ([`dispatch`]); and the bodies of the timers the owners' C++ files
-//! register.
+//! `Validate`; and `IntervalTimer::Elapsed` and `TimeoutTimer::Elapsed` ([`dispatch`]).
 //!
 //! Safety contract: the clock storage and both timer sets are process-wide statics serialised by
 //! the game-state mutex. C++ placement-constructs the storage's strong-typed members once,
@@ -21,8 +20,8 @@
 //! `binding` live at the addresses it registered until it unregisters. The copy of a timer set
 //! that an `Elapsed` dispatches names timers whose objects live through that dispatch, as the
 //! original's copy of its `std::set` does: a callback may unregister a copied timer, which is
-//! still called, as the original calls it, while its object lives. Each timer callback's context
-//! is the process-lifetime table its registration names.
+//! still called, as the original calls it, while its object lives. The context of a C++ timer's
+//! callback is what its registration names; that of a Rust [`IntervalTimer`] is null.
 
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
@@ -677,6 +676,18 @@ impl IntervalTimer {
             &raw const self.binding,
         );
     }
+
+    /// `TimerManager<TimerGameEconomy>::RegisterTimer(*this)`.
+    #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+    pub(crate) fn register_economy(&'static self) {
+        register_timer(
+            // SAFETY: As `register_calendar`.
+            unsafe { &mut *ECONOMY.get() },
+            std::ptr::from_ref(self).cast(),
+            &raw const self.period,
+            &raw const self.binding,
+        );
+    }
 }
 
 /// `TimerManager<T>::Validate`: whether `period` may register. [`register_timer`] asserts the
@@ -841,219 +852,46 @@ impl ClockServices {
     }
 }
 
-/// The context of the industries' timers.
-#[repr(C)]
-pub struct ClockIndustry {
-    /// The industry table.
-    pub services: *const crate::industry::Services,
-}
-/// The context of the towns' timers.
-#[repr(C)]
-pub struct ClockTown {
-    /// The town leaves.
-    pub leaves: *const crate::town::Leaves,
-    /// The shared table.
-    pub shared: *const crate::services::Services,
-}
-/// The context of the companies' timers.
-#[repr(C)]
-pub struct ClockCompany {
-    /// The company table.
-    pub services: *const crate::company::Services,
-}
-
-/// `_economy_industries_daily` (`industry_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_industry_daily(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockIndustry>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::industry::economy_industries_daily(c.services);
-    }
-    1
-}
-/// `_economy_industries_monthly` (`industry_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_industry_monthly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockIndustry>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::industry::economy_industries_monthly(c.services);
-    }
-    1
-}
-/// `_calendar_engines_daily` (`engine.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_engine_daily(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<crate::engine::Services>() };
-    crate::engine::calendar_engines_daily(c);
-    1
-}
-/// `_calendar_engines_monthly` (`engine.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_engine_monthly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<crate::engine::Services>() };
-    crate::engine::calendar_engines_monthly_loop(c);
-    1
-}
-/// `_economy_stations_monthly` (`station_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_station_monthly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<crate::station_service::World>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::station_service::station_monthly_loop(c);
-    }
-    1
-}
-/// `_economy_subsidies_monthly` (`subsidy.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_subsidy_monthly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<crate::subsidy::Services>() };
-    let mut cargo = [0; crate::cargo_type::CargoType::NUM_CARGO.base() as usize];
-    c.monthly(crate::subsidy::Cargo {
-        data: cargo.as_mut_ptr(),
-    });
-    1
-}
-/// `_economy_towns_monthly` (`town_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_town_monthly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockTown>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::town::economy_towns_monthly(c.leaves, c.shared, economy_month());
-    }
-    1
-}
-/// `_economy_towns_yearly` (`town_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_town_yearly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockTown>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::town::house::economy_towns_yearly(c.leaves, c.shared);
-    }
-    1
-}
-/// `_economy_disaster_daily` (`disaster_vehicle.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_disaster_daily(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<crate::disaster::Services>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::disaster::economy_disaster_daily(c);
-    }
-    1
-}
-/// `_economy_vehicles_yearly` (`vehicle.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the registered context")]
-pub unsafe extern "C" fn openttd_rust_clock_vehicles_yearly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let vs = unsafe { &*context.cast::<crate::vehicle::VehicleServices>() };
-    crate::vehicle::lifecycle::economy_vehicles_yearly(vs);
-    1
-}
-/// `_economy_companies_monthly` (`economy.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_economy_month(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockCompany>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::company::economy_companies_monthly(&*c.services);
-    }
-    1
-}
-/// `_calendar_inflation_monthly` (`economy.cpp`), on its registered context.
+/// `_economy_companies_monthly` (`economy.cpp`) for the C++ test of a month.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "exports the entry under its C name")]
-pub extern "C" fn openttd_rust_clock_economy_calendar_month(
-    _: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    crate::company::calendar_inflation_monthly();
-    1
-}
-/// `_economy_companies_yearly` (`company_cmd.cpp`), on its registered context.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the registered context and the owner's entry")]
-pub unsafe extern "C" fn openttd_rust_clock_company_yearly(
-    context: *const c_void,
-    _: *mut ConsoleException,
-) -> u8 {
-    // SAFETY: The module's contract: the context is the registration's table.
-    let c = unsafe { &*context.cast::<ClockCompany>() };
-    // SAFETY: The owner's entry, on the tables its registration names.
-    unsafe {
-        crate::company::economy_companies_yearly(&*c.services);
-    }
-    1
+pub extern "C" fn openttd_rust_clock_economy_month(s: &crate::company::Services) {
+    crate::company::economy_companies_monthly(s);
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDClockIndustry" ["clocks"] => ClockIndustry { services };
-    "OpenTTDClockTown" ["clocks"] => ClockTown { leaves, shared };
-    "OpenTTDClockCompany" ["clocks"] => ClockCompany { services };
     "OpenTTDClockState" ["clocks"] => ClockState { calendar_year, calendar_date, economy_year, economy_date, days_since_last_month, calendar_date_fract, calendar_sub_date_fract, economy_date_fract, calendar_month, economy_month };
     "OpenTTDClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "OpenTTDEconomyClockPeriod" ["clocks"] => TPeriod { trigger, priority };
     "RustClockCallback" ["clocks"] => Callback { invoke, context };
     "RustClockBinding" ["clocks"] => Binding { callback, fired };
+}
+
+/// What a test sees of the timer sets.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::{CALENDAR, ECONOMY, GameState, Priority, Registry, Trigger};
+
+    /// The periods of a set's timers, in its order.
+    #[expect(unsafe_code, reason = "reads each registered timer's live period")]
+    fn periods(set: &GameState<Registry>) -> Vec<(Trigger, Priority)> {
+        // SAFETY: The module's contract, in the one thread of the test's process.
+        let timers = unsafe { &*set.get() }.iter();
+        timers
+            // SAFETY: As above: a registered timer's period lives.
+            .map(|timer| unsafe { timer.period.read() })
+            .map(|period| (period.trigger, period.priority))
+            .collect()
+    }
+    /// The periods of the calendar's timers.
+    pub(crate) fn calendar_periods() -> Vec<(Trigger, Priority)> {
+        periods(&CALENDAR)
+    }
+    /// The periods of the economy's timers.
+    pub(crate) fn economy_periods() -> Vec<(Trigger, Priority)> {
+        periods(&ECONOMY)
+    }
 }
 
 #[cfg(test)]

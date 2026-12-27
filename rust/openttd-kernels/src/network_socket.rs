@@ -6,9 +6,9 @@
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_command::CommandQueue;
+use crate::network_core::NetworkSocketHandler;
 use crate::network_frame::SocketSync;
 use crate::network_tcp::NetworkTCPSocketHandler;
-use crate::packet::NetworkSocketHandler;
 use crate::raw_field::{read_field, write_field};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
@@ -17,7 +17,7 @@ use std::ffi::c_void;
 crate::abi::shared_records! {
     fn abi_record;
     "OpenTTDNetworkGameSocket" ["probe"] => pub struct GameSocket {
-        pub base: *mut NetworkSocketHandler => class,
+        pub base: *mut NetworkSocketHandler,
         pub game: *mut c_void,
         pub incoming: *mut CommandQueue,
         pub last_packet_ns: i64,

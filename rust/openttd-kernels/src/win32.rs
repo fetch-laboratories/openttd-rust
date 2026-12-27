@@ -577,8 +577,9 @@ pub extern "C" fn openttd_rust_get_clipboard_contents(sink: Sink, target: *mut c
     contents.is_some().into()
 }
 
-/// The function that [`guard`] enters: it calls `body(data)` and returns 0, or 1 if a structured
-/// exception that no frame below handled ended the call. The scope entry and its filter, the
+/// The function that [`guard`] enters: it calls `body(data)` and returns 0, or
+/// the code of a structured exception that no frame below handled and that ended the call, with
+/// bit 32 set. The scope entry and its filter, the
 /// constant `EXCEPTION_EXECUTE_HANDLER`, are what the compiler of the original makes of
 /// `__try` and `__except`; Rust has no form of them.
 macro_rules! define_seh_guard {
@@ -610,8 +611,10 @@ macro_rules! define_seh_guard {
                     "xor eax, eax",
                     "add rsp, 40",
                     "ret",
+                    // The unwinder leaves the exception's code in eax.
                     ".Lopenttd_seh_guard_except:",
-                    "mov eax, 1",
+                    "mov eax, eax",
+                    "bts rax, 32",
                     "add rsp, 40",
                     "ret",
                     ".seh_handler __C_specific_handler, @unwind, @except",
@@ -630,16 +633,20 @@ macro_rules! define_seh_guard {
 }
 define_seh_guard!();
 
-/// `__try { body(); } __except (EXCEPTION_EXECUTE_HANDLER) {}`: whether `body` returned. An
-/// exception that it raises, as by an access violation, ends it where it is, and nothing it
-/// owns is dropped.
+/// `__try { body(); } __except (EXCEPTION_EXECUTE_HANDLER) {}`: `body` returned, or what
+/// `GetExceptionCode()` gives in the handler. An exception that it raises, as by an access
+/// violation, ends it where it is, and nothing it owns is dropped.
 #[expect(unsafe_code, reason = "calls the body through the guard's frame")]
-pub(crate) fn guard<F: FnMut()>(mut body: F) -> bool {
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GetExceptionCode()'s DWORD is the low half of what the frame returns"
+)]
+pub(crate) fn guard<F: FnMut()>(mut body: F) -> Result<(), u32> {
     unsafe extern "C-unwind" {
         fn openttd_seh_guard(
             body: unsafe extern "C-unwind" fn(*mut c_void),
             data: *mut c_void,
-        ) -> u32;
+        ) -> u64;
     }
     /// Call the closure at `data`.
     ///
@@ -650,7 +657,11 @@ pub(crate) fn guard<F: FnMut()>(mut body: F) -> bool {
         unsafe { (*data.cast::<F>())() }
     }
     // SAFETY: The guard passes the closure of this frame to the function of its type.
-    unsafe { openttd_seh_guard(call::<F>, (&raw mut body).cast()) == 0 }
+    let ended = unsafe { openttd_seh_guard(call::<F>, (&raw mut body).cast()) };
+    if ended == 0 {
+        return Ok(());
+    }
+    Err(ended as u32)
 }
 
 #[cfg(test)]

@@ -15,6 +15,16 @@ pub(crate) fn cheats() -> *mut Cheats {
     CHEATS.get()
 }
 
+/// `InitializeCheats`: reinitialise all the cheats.
+#[expect(
+    unsafe_code,
+    reason = "a store to the serialized static, under the module contract"
+)]
+pub(crate) fn initialize_cheats() {
+    // SAFETY: The module's contract.
+    unsafe { cheats().write(Cheats::NONE) };
+}
+
 /// The `value` of the cheat at `offset` in `_cheats`: one field-sized load.
 #[expect(
     unsafe_code,

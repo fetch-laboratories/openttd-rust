@@ -306,7 +306,7 @@ impl NetworkAddress {
     }
 
     /// `ss_family` of the address as it is, without a lookup.
-    fn ss_family(&self) -> c_int {
+    pub(crate) fn ss_family(&self) -> c_int {
         let bytes = self.bytes();
         c_int::from(u16::from_ne_bytes([bytes[0], bytes[1]]))
     }
@@ -760,6 +760,24 @@ fn get_sock_address(sock: Socket) -> NetworkAddress {
         // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
         unsafe { system::getsockname(sock.raw(), addr, addr_len) }
     })
+}
+
+/// `recvfrom(sock, buffer, ...)` into `buffer`: the call's result, on -1 of which the system's last
+/// error is the call's, and the sender.
+#[expect(unsafe_code, reason = "a system call over local buffers")]
+pub(crate) fn receive_from(sock: Socket, buffer: &mut [u8]) -> (isize, NetworkAddress) {
+    let mut addr: Storage = [0; 16];
+    let mut addr_len = system::socklen(int_size_of::<Storage>());
+    // SAFETY: The module's contract; `addr` is writable for `addr_len` bytes.
+    let nbytes = unsafe { sock.recv_from(buffer, (&raw mut addr).cast(), &mut addr_len) };
+    if nbytes <= 0 {
+        return (nbytes, NetworkAddress::default());
+    }
+    // SAFETY: As above; the length is that of the address in the buffer.
+    let sender = unsafe {
+        NetworkAddress::from_sockaddr((&raw const addr).cast(), system::length(addr_len))
+    };
+    (nbytes, sender)
 }
 
 /// `ServerAddressType`: types of server addresses we know. Sorting will prefer entries at the top

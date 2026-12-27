@@ -9,133 +9,14 @@
 
 #include "stdafx.h"
 #include "clear_map.h"
-#include "command_func.h"
-#include "landscape.h"
-#include "genworld.h"
-#include "viewport_func.h"
-#include "core/random_func.hpp"
-#include "newgrf_generic.h"
-#include "landscape_cmd.h"
+#include "economy_type.h"
+#include "tile_cmd.h"
 
 #include "table/strings.h"
-#include "table/sprites.h"
-#include "table/clear_land.h"
-
-#include "rust/ground_ffi.h"
-#include "rust/services_landscape.h"
-#include "rust/environment_services.h"
-#include "rust/command_services.h"
 
 #include "safeguards.h"
 
 static_assert(PR_CLEAR_GRASS == 22 && PR_CLEAR_ROUGH == 23 && PR_CLEAR_ROCKS == 24 && PR_CLEAR_FIELDS == 25);
-
-void DrawClearLandTile(const TileInfo *ti, uint8_t set)
-{
-	DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh) + set * 19, PAL_NONE);
-}
-
-void DrawHillyLandTile(const TileInfo *ti)
-{
-	if (ti->tileh != SLOPE_FLAT) {
-		DrawGroundSprite(SPR_FLAT_ROUGH_LAND + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-	} else {
-		DrawGroundSprite(_landscape_clear_sprites_rough[GB(TileHash(ti->x, ti->y), 0, 3)], PAL_NONE);
-	}
-}
-
-static void DrawClearLandFence(const TileInfo *ti)
-{
-	/* combine fences into one sprite object */
-	StartSpriteCombine();
-
-	SpriteBounds bounds{{}, {TILE_SIZE, TILE_SIZE, 4}, {}};
-
-	bounds.extent.z += GetSlopeMaxPixelZ(ti->tileh);
-
-	uint fence_nw = GetFence(ti->tile, DIAGDIR_NW);
-	if (fence_nw != 0) {
-		bounds.offset.x = 0;
-		bounds.offset.y = -static_cast<int>(TILE_SIZE);
-		bounds.offset.z = GetSlopePixelZInCorner(ti->tileh, CORNER_W);
-		SpriteID sprite = _clear_land_fence_sprites[fence_nw - 1] + _fence_mod_by_tileh_nw[ti->tileh];
-		AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
-	}
-
-	uint fence_ne = GetFence(ti->tile, DIAGDIR_NE);
-	if (fence_ne != 0) {
-		bounds.offset.x = -static_cast<int>(TILE_SIZE);
-		bounds.offset.y = 0;
-		bounds.offset.z = GetSlopePixelZInCorner(ti->tileh, CORNER_E);
-		SpriteID sprite = _clear_land_fence_sprites[fence_ne - 1] + _fence_mod_by_tileh_ne[ti->tileh];
-		AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
-	}
-
-	uint fence_sw = GetFence(ti->tile, DIAGDIR_SW);
-	uint fence_se = GetFence(ti->tile, DIAGDIR_SE);
-
-	if (fence_sw != 0 || fence_se != 0) {
-		bounds.offset.x = 0;
-		bounds.offset.y = 0;
-		bounds.offset.z = GetSlopePixelZInCorner(ti->tileh, CORNER_S);
-
-		if (fence_sw != 0) {
-			SpriteID sprite = _clear_land_fence_sprites[fence_sw - 1] + _fence_mod_by_tileh_sw[ti->tileh];
-			AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
-		}
-
-		if (fence_se != 0) {
-			SpriteID sprite = _clear_land_fence_sprites[fence_se - 1] + _fence_mod_by_tileh_se[ti->tileh];
-			AddSortableSpriteToDraw(sprite, PAL_NONE, *ti, bounds, false);
-
-		}
-	}
-	EndSpriteCombine();
-}
-
-static void DrawTile_Clear(TileInfo *ti)
-{
-	ClearGround real_ground = GetClearGround(ti->tile);
-	ClearGround ground = IsSnowTile(ti->tile) ? CLEAR_SNOW : real_ground;
-
-	switch (ground) {
-		case CLEAR_GRASS:
-			DrawClearLandTile(ti, GetClearDensity(ti->tile));
-			break;
-
-		case CLEAR_ROUGH:
-			DrawHillyLandTile(ti);
-			break;
-
-		case CLEAR_ROCKS:
-			DrawGroundSprite((HasGrfMiscBit(GrfMiscBit::SecondRockyTileSet) && (TileHash(ti->x, ti->y) & 1) ? SPR_FLAT_ROCKY_LAND_2 : SPR_FLAT_ROCKY_LAND_1) + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-			break;
-
-		case CLEAR_FIELDS:
-			DrawGroundSprite(_clear_land_sprites_farmland[GetFieldType(ti->tile)] + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-			DrawClearLandFence(ti);
-			break;
-
-		case CLEAR_SNOW: {
-			uint8_t density = GetClearDensity(ti->tile);
-			DrawGroundSprite(_clear_land_sprites_snow_desert[density] + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-			if (real_ground == CLEAR_ROCKS) {
-				/* There 4 levels of snowy overlay rocks, each with 19 sprites. */
-				++density;
-				DrawGroundSprite(SPR_OVERLAY_ROCKS_BASE + (density * 19) + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-			}
-			break;
-		}
-
-		case CLEAR_DESERT:
-			DrawGroundSprite(_clear_land_sprites_snow_desert[GetClearDensity(ti->tile)] + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-			break;
-	}
-
-	DrawBridgeMiddle(ti, {});
-}
-
-
 
 static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 {
@@ -161,7 +42,7 @@ static void GetTileDesc_Clear(TileIndex tile, TileDesc &td)
 
 
 extern const TileTypeProcs _tile_type_clear_procs = {
-	DrawTile_Clear,           ///< draw_tile_proc
+	nullptr,                     ///< draw_tile_proc, which Rust draws
 	nullptr,                     ///< add_accepted_cargo_proc
 	GetTileDesc_Clear,        ///< get_tile_desc_proc
 	nullptr,                     ///< click_tile_proc

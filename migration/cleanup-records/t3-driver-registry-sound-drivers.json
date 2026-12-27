@@ -1,0 +1,74 @@
+[
+  {
+    "added": {
+      "rust/expanded.rs | driver::Services.create_instance": 1,
+      "rust/expanded.rs | driver::Services.destroy": 1,
+      "rust/expanded.rs | driver::Services.start": 1,
+      "rust/expanded.rs | driver::Services.stop": 1,
+      "rust/expanded.rs | driver::Services.uses_hardware_acceleration": 1
+    },
+    "counter": "callback_slots",
+    "existing_alternatives": "None: each slot runs one virtual function of a driver or a factory that is still a C++ object (CreateInstance, the destructor, Start, Stop, UsesHardwareAcceleration). A fixed table of the C++ drivers in place of the factories would break the driver that drawing-primitives-console.cpp registers.",
+    "kind": "growth",
+    "reason": "Rust selects, starts, stops and destroys every driver, and the music and video drivers are C++ objects. The growth is less the two sound slots and the slot stop_drivers, which are gone.",
+    "retirement_condition": "When the last music and video driver is Rust.",
+    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers"
+  },
+  {
+    "added": {
+      "rust/expanded.rs | _active_music_driver": 1,
+      "rust/expanded.rs | _active_video_driver": 1,
+      "rust/expanded.rs | openttd_rust_driver_active_sound_name": 1,
+      "rust/expanded.rs | openttd_rust_driver_bind": 1,
+      "rust/expanded.rs | openttd_rust_driver_destroy_active": 1,
+      "rust/expanded.rs | openttd_rust_driver_list": 1,
+      "rust/expanded.rs | openttd_rust_driver_mark_video_operational": 1,
+      "rust/expanded.rs | openttd_rust_driver_param": 1,
+      "rust/expanded.rs | openttd_rust_driver_param_int": 1,
+      "rust/expanded.rs | openttd_rust_driver_register": 1,
+      "rust/expanded.rs | openttd_rust_driver_select": 1,
+      "rust/expanded.rs | openttd_rust_driver_shutdown_all": 1,
+      "rust/expanded.rs | openttd_rust_driver_unregister": 1
+    },
+    "counter": "exports",
+    "existing_alternatives": "Keeping the registry in C++, which selects Rust's sound drivers too. The two statics are read in place, because VideoDriver::GetInstance() is on the drawing path.",
+    "kind": "growth",
+    "reason": "The factories of the C++ drivers register from their constructors, those drivers read their parameters through the shared parser, and the start, the end and the help text of the game call the registry.",
+    "retirement_condition": "When the music and video drivers are Rust, and the start of the game (#1400) and the survey (#1523) call Rust.",
+    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers, #1400 for the start of the game, #1523 for the survey"
+  },
+  {
+    "added": {
+      "abi-table-driver.h": 8
+    },
+    "counter": "generated_records",
+    "existing_alternatives": "A handwritten C++ declaration of the table.",
+    "kind": "growth",
+    "reason": "service_table! declares every new table.",
+    "retirement_condition": "When the last music and video driver is Rust.",
+    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers"
+  },
+  {
+    "added": {
+      "generated/abi-layout-driver.inc": 1,
+      "generated/abi-visit-OpenTTDDriverServices.hpp": 9
+    },
+    "counter": "outside_cpp",
+    "existing_alternatives": "None: generate-abi.py writes both files for every table.",
+    "kind": "growth",
+    "reason": "The layout and completeness checks of the new table.",
+    "retirement_condition": "When the last music and video driver is Rust.",
+    "retiring_owner": "#1521 PR 2 for the music drivers, #1522 for the video drivers"
+  },
+  {
+    "added": {
+      "tools/simulation/drawing-primitives-console.cpp": 1
+    },
+    "counter": "tools_cpp",
+    "existing_alternatives": "A Rust test sees only that Rust destroys the active drivers when it is asked. No C++ driver of a Linux build does anything in its destructor that a run can see after the regular Stop.",
+    "kind": "growth",
+    "reason": "The destructor of the fixture's own C++ driver prints a line, which shows that the end of the process destroys the active drivers through the hook in driver.cpp.",
+    "retirement_condition": "With the fixture, once the video drivers are Rust.",
+    "retiring_owner": "#736, with the hook's #1522"
+  }
+]

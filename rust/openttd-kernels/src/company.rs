@@ -25,7 +25,7 @@ use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
-use crate::company_func::{current_company, set_current_company};
+use crate::company_func::{current_company, local_company, set_current_company};
 use crate::company_manager_face::{
     parse_company_manager_face_code, randomise_company_manager_face,
 };
@@ -714,7 +714,14 @@ pub(crate) fn cur_company_tick_index_storage() -> *mut u32 {
     &raw mut CUR_COMPANY_TICK_INDEX
 }
 
-/// `_cur_company_tick_index`, for the savegame and `InitializeCompanies`.
+/// `InitializeCompanies`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn initialize_companies() {
+    // SAFETY: The module's contract: one store, serialized by the game-state mutex.
+    unsafe { CUR_COMPANY_TICK_INDEX = 0 };
+}
+
+/// `_cur_company_tick_index`, for the savegame.
 #[unsafe(no_mangle)]
 #[expect(
     unsafe_code,
@@ -1020,7 +1027,7 @@ pub(crate) fn check_company_has_money(
 
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    CompanyID::from_base((shared.local_company)()) == current_company()
+    local_company(shared) == current_company()
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money
@@ -3465,16 +3472,6 @@ pub(crate) fn initialize_economy() {
     write_field!(e, inflation_payment, 1 << 16);
     crate::cargomonitor::clear_cargo_pickup_monitoring(Owner::INVALID_OWNER);
     crate::cargomonitor::clear_cargo_delivery_monitoring(Owner::INVALID_OWNER);
-}
-
-/// `InitializeEconomy`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_economy_initialize() {
-    initialize_economy();
 }
 
 /// The calendar-month timer body (`_calendar_inflation_monthly`): every calendar month update

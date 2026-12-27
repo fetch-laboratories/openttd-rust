@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 #include "../debug.h"
 #include "../string_func.h"
-#include "../sound/sound_driver.hpp"
 #include "../video/video_driver.hpp"
 #include "../gfx_func.h"
 #include "extmidi.h"
@@ -39,7 +38,7 @@ static FMusicDriver_ExtMidi iFMusicDriver_ExtMidi;
 std::optional<std::string_view> MusicDriver_ExtMidi::Start(const StringList &parm)
 {
 	if (VideoDriver::GetInstance()->GetName() == "allegro" ||
-			SoundDriver::GetInstance()->GetName() == "allegro") {
+			GetActiveSoundDriverName() == "allegro") {
 		return "the extmidi driver does not work when Allegro is loaded.";
 	}
 

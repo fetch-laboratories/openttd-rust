@@ -18,18 +18,21 @@ fn raise(code: u32) {
 fn a_guard_returns_from_every_exception_and_works_again() {
     const CPP_EXCEPTION: u32 = 0xE06D_7363;
     let mut calls = 0;
-    assert!(guard(|| calls += 1));
-    for code in [EXCEPTION_ACCESS_VIOLATION.cast_unsigned(), CPP_EXCEPTION] {
+    assert_eq!(guard(|| calls += 1), Ok(()));
+    // A code of 0 differs from a normal end too.
+    for code in [EXCEPTION_ACCESS_VIOLATION.cast_unsigned(), CPP_EXCEPTION, 0] {
         let mut returned = false;
-        assert!(!guard(|| {
+        let guarded = guard(|| {
             raise(code);
             returned = true;
-        }));
+        });
+        assert_eq!(guarded, Err(code));
         assert!(!returned);
         // An inner guard takes the exception, and the outer one sees a normal end.
-        assert!(guard(|| assert!(!guard(|| raise(code)))));
+        let inner = guard(|| assert_eq!(guard(|| raise(code)), Err(code)));
+        assert_eq!(inner, Ok(()));
     }
-    assert!(guard(|| calls += 1));
+    assert_eq!(guard(|| calls += 1), Ok(()));
     assert_eq!(calls, 2);
 }
 

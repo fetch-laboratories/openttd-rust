@@ -23,23 +23,22 @@ enum NetworkGameStatus : uint8_t {
 	NGLS_TOO_OLD, ///< Server is too old to query.
 };
 
-/** Structure with information shown in the game list (GUI) */
-struct NetworkGame {
-	NetworkGame(std::string_view connection_string) : connection_string(connection_string) {}
+#include "abi-record-network_gamelist.h"
 
-	NetworkGameInfo info{};                  ///< The game information of this server.
-	std::string connection_string;           ///< Address of the server.
-	NetworkGameStatus status = NGLS_OFFLINE; ///< Stats of the server.
-	bool manually = false;                   ///< True if the server was added manually.
-	bool refreshing = false;                 ///< Whether this server is being queried.
-	int version = 0;                         ///< Used to see which servers are no longer available on the Game Coordinator and can be removed.
-};
+/* Rust's (network_gamelist.rs), used in place. */
+extern "C" {
+extern RustVector<NetworkGame *> _network_game_list; ///< Game list of this client.
+extern int _network_game_list_version;               ///< Current version of all items in the list.
+}
 
-extern std::vector<std::unique_ptr<NetworkGame>> _network_game_list;
-extern int _network_game_list_version;
+/** Add a new item to the gamelist, or return the existing one for the address. */
+inline NetworkGame *NetworkGameListAddItem(std::string_view connection_string) { return openttd_rust_network_game_list_add_item(RustByteSpan(connection_string)); }
+/** Remove an item from the gamelist. */
+inline void NetworkGameListRemoveItem(NetworkGame *remove) { openttd_rust_network_game_list_remove_item(remove); }
+/** Remove all servers that have not recently been updated. */
+inline void NetworkGameListRemoveExpired() { openttd_rust_network_game_list_remove_expired(); }
 
-NetworkGame *NetworkGameListAddItem(std::string_view connection_string);
-void NetworkGameListRemoveItem(NetworkGame *remove);
-void NetworkGameListRemoveExpired();
+/** Find all servers. */
+inline void NetworkUDPSearchGame() { openttd_rust_network_udp_search_game(); }
 
 #endif /* NETWORK_GAMELIST_H */

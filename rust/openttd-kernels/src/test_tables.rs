@@ -182,40 +182,9 @@ pub(crate) const SHIP_LEAVES: crate::ship_control::Leaves = crate::ship_control:
 
 /// `crate::services::Services` with every callback unreachable.
 pub(crate) const SHARED: crate::services::Services = crate::services::Services {
-    // Tables of other owners.
-    company_identity: unreachable0,
-    map: ptr::null_mut(),
-    movement: ptr::null(),
-    pbs_services: unreachable1,
-    road_commands: unreachable0,
-    snow_line_support: crate::snow_line::Support {
-        create: unreachable0,
-        destroy: unreachable1,
-    },
-    station_catchment: unreachable0,
-    station_commands: unreachable0,
-    type_availability: unreachable0,
-    vehicles: unreachable0,
-    water_services: unreachable0,
-    // Companies.
-    local_company: unreachable0,
-    set_local_company_id: unreachable1,
-    // Game state, read as values.
-    revision: unreachable0,
-    // Map reads and writes.
-    // Pools.
     station_pool: NO_STATIONS,
     vehicle_pool: NO_VEHICLES,
-    // NewGRF files and callbacks.
-    sprite_groups: unreachable0,
-    // Native library operations.
-    network_client_info: unreachable1,
-    string_data: unreachable2,
-    utf8_length: unreachable2,
-    // Fatal and diagnostic paths.
-    bad_variant_access: unreachable0,
-    fatal_error: unreachable2,
-    not_reached: unreachable3,
+    ..crate::services::Services::TEST_TABLE
 };
 
 /// `crate::services::CommandCostServices` with every callback unreachable.
@@ -401,16 +370,6 @@ pub(crate) const COMPANY_IDENTITY: crate::company_identity::Services =
 /// `crate::company::Services` with every callback unreachable.
 pub(crate) const COMPANY: crate::company::Services = crate::company::Services::TEST_TABLE;
 
-/// `crate::packet::Services` with every callback unreachable.
-pub(crate) const PACKET: crate::packet::Services = crate::packet::Services {
-    has_quit: unreachable1,
-    mac_size: unreachable1,
-    mark_closed: unreachable1,
-    receive_handler: unreachable1,
-    send_handler: unreachable1,
-    stream: unreachable1,
-};
-
 /// `crate::network_connection::Services` with every callback unreachable.
 pub(crate) const NETWORK_CONNECTION: crate::network_connection::Services =
     crate::network_connection::Services::TEST_TABLE;
@@ -467,12 +426,14 @@ pub(crate) const CARGO_STORAGE: crate::cargo_storage::Services = crate::cargo_st
 pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     clock: ptr::null(),
     company: ptr::null(),
+    disaster: ptr::null(),
     engines: ptr::null(),
     links: ptr::null(),
     network: ptr::null(),
     schedule: ptr::null(),
     shared: ptr::null(),
     station: ptr::null(),
+    subsidy: ptr::null(),
     town: ptr::null(),
     trees: ptr::null(),
     visits: ptr::null(),
@@ -483,11 +444,9 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     ask_survey: unreachable0,
     autosave_frequency: unreachable1,
     fix_title_zoom: unreachable0,
-    generate_id: unreachable0,
     has_gui: unreachable0,
     leave_survey: unreachable0,
     music: unreachable0,
-    network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
     pause_change: unreachable2,
@@ -497,8 +456,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     reset_session_stats: unreachable0,
     road_gui: unreachable0,
     scripts_enabled: unreachable0,
-    sound: unreachable0,
-    sound_has_output: unreachable0,
     vehicle_calendar_tables: unreachable0,
 
     console_exception: unreachable1,
@@ -514,45 +471,10 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     vehicle_tick_begin: unreachable1,
     world_frame_begin: unreachable1,
     world_frame_end: unreachable3,
-    world_setup_begin: unreachable1,
-    world_setup_end: unreachable1,
 };
 
 /// `crate::genworld::WorldServices` with every callback unreachable.
-pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-    industry_generation: ptr::null(),
-    engines: ptr::null(),
-    industry: ptr::null(),
-    landscape: ptr::null(),
-    objects: ptr::null(),
-    town: ptr::null(),
-    dedicated: unreachable0,
-    exit_game: unreachable0,
-    prepare_progress: unreachable0,
-    set_exit: unreachable0,
-    set_modal: unreachable1,
-    setup_windows: unreachable0,
-    show_grf_error: unreachable0,
-    show_progress: unreachable0,
-    show_windows: unreachable0,
-    callback: unreachable2,
-    exception_kind: unreachable1,
-    increase_progress: unreachable2,
-    industry_begin: unreachable1,
-    industry_end: unreachable1,
-    initialize: unreachable4,
-    landscape_begin: unreachable1,
-    landscape_end: unreachable1,
-    object_begin: unreachable1,
-    object_end: unreachable1,
-    script_unwind: unreachable1,
-    session_end: unreachable1,
-    session_frame: unreachable1,
-    set_progress: unreachable3,
-    town_begin: unreachable1,
-    town_end: unreachable1,
-    tree_end: unreachable1,
-};
+pub(crate) const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices::TEST_TABLE;
 
 /// `crate::station_cmd::CommandServicesTable` with every callback unreachable.
 pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =

@@ -16,6 +16,7 @@
 #ifdef WITH_RUST
 #include "rust/animation_ffi.h"
 #include "rust/animation_save.hpp"
+static void InitializeAnimatedTiles() { openttd_rust_animation_initialize(); }
 #else
 extern std::vector<TileIndex> _animated_tiles;
 #endif
