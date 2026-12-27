@@ -23,13 +23,13 @@ pub(crate) const TREE_COUNT_BY_LANDSCAPE: [u8; 4] = [12, 8, 12, 9];
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TreePos {
     /// X coordinate.
-    pub(crate) x: i8,
+    pub(crate) x: u8,
     /// Y coordinate.
-    pub(crate) y: i8,
+    pub(crate) y: u8,
 }
 
 /// The place `{ x, y }`.
-const fn at(x: i8, y: i8) -> TreePos {
+const fn at(x: u8, y: u8) -> TreePos {
     TreePos { x, y }
 }
 

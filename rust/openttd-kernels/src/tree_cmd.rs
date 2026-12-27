@@ -128,8 +128,8 @@ pub(crate) fn draw_tile_trees(world: &World<'_>, ti: &TileInfo) {
                 sprite: s[i].sprite + u32::from(stage.to_underlying()),
                 pal: s[i].pal,
             },
-            x: d[i].x,
-            y: d[i].y,
+            x: d[i].x.cast_signed(),
+            y: d[i].y.cast_signed(),
         };
     }
 

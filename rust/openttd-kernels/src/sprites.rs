@@ -737,57 +737,23 @@ pub const SPR_CARGO_FIZZY_DRINKS: SpriteID = 4319;
 /// `SPR_CARGO_NOTHING`: Placeholder for void cargo slots.
 pub const SPR_CARGO_NOTHING: SpriteID = SPR_ASCII_SPACE;
 
-/* Clear land, water and foundations. */
+/* Foundations. */
+/// `HALFTILE_BLOCK_SIZE`: The half tile foundation sprites are organized in blocks of 4.
+pub const HALFTILE_BLOCK_SIZE: u16 = 4;
 /// `SLOPES_INCLINED_OFFSET`: the inclined foundations follow the fifteen leveled ones.
 pub const SLOPES_INCLINED_OFFSET: u16 = 15;
+/// `SPR_FOUNDATION_BASE`: is itself no foundation sprite, because tileh 0 has no foundation.
+pub const SPR_FOUNDATION_BASE: SpriteID = 989;
 /// `SPR_SLOPES_VIRTUAL_BASE`: The original foundations (see `SPR_FOUNDATION_BASE`) are mapped before the additional foundations.
 pub const SPR_SLOPES_VIRTUAL_BASE: SpriteID = SPR_SLOPES_BASE - SLOPES_INCLINED_OFFSET as SpriteID;
 /// `TRKFOUND_BLOCK_SIZE`: The normal track foundation sprites are organized in blocks of 22.
 pub const TRKFOUND_BLOCK_SIZE: u16 = 22;
-/// `HALFTILE_BLOCK_SIZE`: The half tile foundation sprites are organized in blocks of 4.
-pub const HALFTILE_BLOCK_SIZE: u16 = 4;
-/// `SPR_FOUNDATION_BASE`.
-pub const SPR_FOUNDATION_BASE: SpriteID = 989;
-/// `SPR_FLAT_BARE_LAND`.
-pub const SPR_FLAT_BARE_LAND: SpriteID = 3924;
-/// `SPR_FLAT_ROUGH_LAND`.
-pub const SPR_FLAT_ROUGH_LAND: SpriteID = 4000;
-/// `SPR_FLAT_ROUGH_LAND_1`.
-pub const SPR_FLAT_ROUGH_LAND_1: SpriteID = 4019;
-/// `SPR_FLAT_ROUGH_LAND_2`.
-pub const SPR_FLAT_ROUGH_LAND_2: SpriteID = 4020;
-/// `SPR_FLAT_ROUGH_LAND_3`.
-pub const SPR_FLAT_ROUGH_LAND_3: SpriteID = 4021;
-/// `SPR_FLAT_ROUGH_LAND_4`.
-pub const SPR_FLAT_ROUGH_LAND_4: SpriteID = 4022;
-/// `SPR_FLAT_ROCKY_LAND_1`.
-pub const SPR_FLAT_ROCKY_LAND_1: SpriteID = 4023;
-/// `SPR_FLAT_ROCKY_LAND_2`.
-pub const SPR_FLAT_ROCKY_LAND_2: SpriteID = 4042;
-/// `SPR_FLAT_WATER_TILE`.
-pub const SPR_FLAT_WATER_TILE: SpriteID = 4061;
-/// `SPR_FLAT_1_QUART_SNOW_DESERT_TILE`.
-pub const SPR_FLAT_1_QUART_SNOW_DESERT_TILE: SpriteID = 4493;
-/// `SPR_FLAT_2_QUART_SNOW_DESERT_TILE`.
-pub const SPR_FLAT_2_QUART_SNOW_DESERT_TILE: SpriteID = 4512;
-/// `SPR_FLAT_3_QUART_SNOW_DESERT_TILE`.
-pub const SPR_FLAT_3_QUART_SNOW_DESERT_TILE: SpriteID = 4531;
-/// `SPR_FLAT_SNOW_DESERT_TILE`.
-pub const SPR_FLAT_SNOW_DESERT_TILE: SpriteID = 4550;
-/// `SPR_HEDGE_BUSHES`.
-pub const SPR_HEDGE_BUSHES: SpriteID = 4090;
-/// `SPR_HEDGE_BUSHES_WITH_GATE`.
-pub const SPR_HEDGE_BUSHES_WITH_GATE: SpriteID = 4096;
-/// `SPR_HEDGE_FENCE`.
-pub const SPR_HEDGE_FENCE: SpriteID = 4102;
-/// `SPR_HEDGE_BLOOMBUSH_YELLOW`.
-pub const SPR_HEDGE_BLOOMBUSH_YELLOW: SpriteID = 4108;
-/// `SPR_HEDGE_BLOOMBUSH_RED`.
-pub const SPR_HEDGE_BLOOMBUSH_RED: SpriteID = 4114;
-/// `SPR_HEDGE_STONE`.
-pub const SPR_HEDGE_STONE: SpriteID = 4120;
+
+/* Clear land. */
 /// `SPR_FARMLAND_BARE`.
 pub const SPR_FARMLAND_BARE: SpriteID = 4126;
+/// `SPR_FARMLAND_HAYPACKS`.
+pub const SPR_FARMLAND_HAYPACKS: SpriteID = 4278;
 /// `SPR_FARMLAND_STATE_1`.
 pub const SPR_FARMLAND_STATE_1: SpriteID = 4145;
 /// `SPR_FARMLAND_STATE_2`.
@@ -802,47 +768,91 @@ pub const SPR_FARMLAND_STATE_5: SpriteID = 4221;
 pub const SPR_FARMLAND_STATE_6: SpriteID = 4240;
 /// `SPR_FARMLAND_STATE_7`.
 pub const SPR_FARMLAND_STATE_7: SpriteID = 4259;
-/// `SPR_FARMLAND_HAYPACKS`.
-pub const SPR_FARMLAND_HAYPACKS: SpriteID = 4278;
-/// `SPR_WATER_SLOPE_Y_UP`.
-pub const SPR_WATER_SLOPE_Y_UP: SpriteID = SPR_CANALS_BASE;
-/// `SPR_WATER_SLOPE_X_DOWN`.
-pub const SPR_WATER_SLOPE_X_DOWN: SpriteID = SPR_CANALS_BASE + 1;
-/// `SPR_WATER_SLOPE_X_UP`.
-pub const SPR_WATER_SLOPE_X_UP: SpriteID = SPR_CANALS_BASE + 2;
-/// `SPR_WATER_SLOPE_Y_DOWN`.
-pub const SPR_WATER_SLOPE_Y_DOWN: SpriteID = SPR_CANALS_BASE + 3;
-/// `SPR_LOCK_BASE`.
-pub const SPR_LOCK_BASE: SpriteID = SPR_CANALS_BASE + 4;
+/// `SPR_FLAT_1_QUART_SNOW_DESERT_TILE`.
+pub const SPR_FLAT_1_QUART_SNOW_DESERT_TILE: SpriteID = 4493;
+/// `SPR_FLAT_2_QUART_SNOW_DESERT_TILE`.
+pub const SPR_FLAT_2_QUART_SNOW_DESERT_TILE: SpriteID = 4512;
+/// `SPR_FLAT_3_QUART_SNOW_DESERT_TILE`.
+pub const SPR_FLAT_3_QUART_SNOW_DESERT_TILE: SpriteID = 4531;
+/// `SPR_FLAT_BARE_LAND`.
+pub const SPR_FLAT_BARE_LAND: SpriteID = 3924;
+/// `SPR_FLAT_ROCKY_LAND_1`.
+pub const SPR_FLAT_ROCKY_LAND_1: SpriteID = 4023;
+/// `SPR_FLAT_ROCKY_LAND_2`.
+pub const SPR_FLAT_ROCKY_LAND_2: SpriteID = 4042;
+/// `SPR_FLAT_ROUGH_LAND`.
+pub const SPR_FLAT_ROUGH_LAND: SpriteID = 4000;
+/// `SPR_FLAT_ROUGH_LAND_1`.
+pub const SPR_FLAT_ROUGH_LAND_1: SpriteID = 4019;
+/// `SPR_FLAT_ROUGH_LAND_2`.
+pub const SPR_FLAT_ROUGH_LAND_2: SpriteID = 4020;
+/// `SPR_FLAT_ROUGH_LAND_3`.
+pub const SPR_FLAT_ROUGH_LAND_3: SpriteID = 4021;
+/// `SPR_FLAT_ROUGH_LAND_4`.
+pub const SPR_FLAT_ROUGH_LAND_4: SpriteID = 4022;
+/// `SPR_FLAT_SNOW_DESERT_TILE`.
+pub const SPR_FLAT_SNOW_DESERT_TILE: SpriteID = 4550;
+/// `SPR_HEDGE_BLOOMBUSH_RED`.
+pub const SPR_HEDGE_BLOOMBUSH_RED: SpriteID = 4114;
+/// `SPR_HEDGE_BLOOMBUSH_YELLOW`.
+pub const SPR_HEDGE_BLOOMBUSH_YELLOW: SpriteID = 4108;
+/// `SPR_HEDGE_BUSHES`.
+pub const SPR_HEDGE_BUSHES: SpriteID = 4090;
+/// `SPR_HEDGE_BUSHES_WITH_GATE`.
+pub const SPR_HEDGE_BUSHES_WITH_GATE: SpriteID = 4096;
+/// `SPR_HEDGE_FENCE`.
+pub const SPR_HEDGE_FENCE: SpriteID = 4102;
+/// `SPR_HEDGE_STONE`.
+pub const SPR_HEDGE_STONE: SpriteID = 4120;
+
+/* Water-related sprites. */
 /// `SPR_CANAL_DIKES_BASE`.
 pub const SPR_CANAL_DIKES_BASE: SpriteID = SPR_CANALS_BASE + 52;
+/// `SPR_FLAT_WATER_TILE`.
+pub const SPR_FLAT_WATER_TILE: SpriteID = 4061;
+/// `SPR_LOCK_BASE`: sprites for the locks.
+///
+/// there are 4 kinds of locks, each of them is 3 tiles long.
+/// the four kinds are running in the X and Y direction and
+/// are "lowering" either in the "+" or the "-" direction.
+/// the three tiles are the center tile (where the slope is)
+/// and a bottom and a top tile
+pub const SPR_LOCK_BASE: SpriteID = SPR_CANALS_BASE + 4;
+/// `SPR_WATER_SLOPE_X_DOWN`: positive X.
+pub const SPR_WATER_SLOPE_X_DOWN: SpriteID = SPR_CANALS_BASE + 1;
+/// `SPR_WATER_SLOPE_X_UP`: negative X.
+pub const SPR_WATER_SLOPE_X_UP: SpriteID = SPR_CANALS_BASE + 2;
+/// `SPR_WATER_SLOPE_Y_DOWN`: positive Y.
+pub const SPR_WATER_SLOPE_Y_DOWN: SpriteID = SPR_CANALS_BASE + 3;
+/// `SPR_WATER_SLOPE_Y_UP`: Water flowing negative Y direction.
+pub const SPR_WATER_SLOPE_Y_UP: SpriteID = SPR_CANALS_BASE;
 
 /* Recolour sprites. */
-/// `PALETTE_TO_DARK_BLUE`.
-pub const PALETTE_TO_DARK_BLUE: PaletteID = 775;
 /// `PALETTE_RECOLOUR_START`: First recolour sprite for company colours.
 pub const PALETTE_RECOLOUR_START: PaletteID = 775;
+/// `PALETTE_TO_BROWN`.
+pub const PALETTE_TO_BROWN: PaletteID = 788;
+/// `PALETTE_TO_CREAM`.
+pub const PALETTE_TO_CREAM: PaletteID = 784;
+/// `PALETTE_TO_DARK_BLUE`.
+pub const PALETTE_TO_DARK_BLUE: PaletteID = 775;
+/// `PALETTE_TO_GREEN`.
+pub const PALETTE_TO_GREEN: PaletteID = 781;
+/// `PALETTE_TO_GREY`.
+pub const PALETTE_TO_GREY: PaletteID = 789;
+/// `PALETTE_TO_MAUVE`.
+pub const PALETTE_TO_MAUVE: PaletteID = 785;
+/// `PALETTE_TO_ORANGE`.
+pub const PALETTE_TO_ORANGE: PaletteID = 787;
 /// `PALETTE_TO_PALE_GREEN`.
 pub const PALETTE_TO_PALE_GREEN: PaletteID = 776;
 /// `PALETTE_TO_PINK`.
 pub const PALETTE_TO_PINK: PaletteID = 777;
-/// `PALETTE_TO_YELLOW`.
-pub const PALETTE_TO_YELLOW: PaletteID = 778;
-/// `PALETTE_TO_RED`.
-pub const PALETTE_TO_RED: PaletteID = 779;
-/// `PALETTE_TO_GREEN`.
-pub const PALETTE_TO_GREEN: PaletteID = 781;
-/// `PALETTE_TO_CREAM`.
-pub const PALETTE_TO_CREAM: PaletteID = 784;
-/// `PALETTE_TO_MAUVE`.
-pub const PALETTE_TO_MAUVE: PaletteID = 785;
 /// `PALETTE_TO_PURPLE`.
 pub const PALETTE_TO_PURPLE: PaletteID = 786;
-/// `PALETTE_TO_ORANGE`.
-pub const PALETTE_TO_ORANGE: PaletteID = 787;
-/// `PALETTE_TO_BROWN`.
-pub const PALETTE_TO_BROWN: PaletteID = 788;
-/// `PALETTE_TO_GREY`.
-pub const PALETTE_TO_GREY: PaletteID = 789;
+/// `PALETTE_TO_RED`.
+pub const PALETTE_TO_RED: PaletteID = 779;
 /// `PALETTE_TO_WHITE`.
 pub const PALETTE_TO_WHITE: PaletteID = 790;
+/// `PALETTE_TO_YELLOW`.
+pub const PALETTE_TO_YELLOW: PaletteID = 778;

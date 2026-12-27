@@ -24,7 +24,7 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::{CompanyRef, price};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_func::current_company;
+use crate::company_func::{current_company, local_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
@@ -377,10 +377,6 @@ impl<'a> Ctx<'a> {
     /// The station command table.
     fn station_commands(&self) -> *const crate::station_cmd::CommandServicesTable {
         (self.shared.station_commands)()
-    }
-    /// `_local_company`.
-    fn local_company(&self) -> CompanyID {
-        CompanyID::from_base((self.shared.local_company)())
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
@@ -1144,7 +1140,7 @@ impl<'a> Ctx<'a> {
         let c = self.company_get_if_valid(company);
         if !flags.test(DoCommandFlag::QueryCost)
             || c.as_ref()
-                .is_some_and(|c| c.is_ai() && company != self.local_company())
+                .is_some_and(|c| c.is_ai() && company != local_company(self.shared))
         {
             if flags.test(DoCommandFlag::QueryCost) {
                 w::hit(w::TB_AI_QUERY);

@@ -7,9 +7,9 @@
 #![deny(unsafe_code)]
 
 use crate::company_identity::company_colour;
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::game_state::GameState;
-use crate::gfx_type::PaletteID;
+use crate::gfx_type::{Colours, PaletteID};
 use crate::industrytype::NativeVec;
 use crate::services::Services;
 use crate::sprite::get_colour_palette;
@@ -45,10 +45,25 @@ pub(crate) fn local_company(s: &Services) -> CompanyID {
     CompanyID::from_base((s.local_company)())
 }
 
-/// `GetCompanyPalette`: get the palette for recolouring with a company colour. `company` is the
-/// company to get the colour of.
+/// `GetCompanyPalette` (`company_cmd.cpp`): get the palette for recolouring with the colour of a
+/// company.
+///
+/// The sign list of the scenario editor asks for that of `OWNER_DEITY`. The original then reads
+/// behind its array of colours, where its Linux build has a zero, which is dark blue.
 pub(crate) fn get_company_palette(company: CompanyID) -> PaletteID {
-    get_colour_palette(company_colour(company))
+    let colour = if company.base() < MAX_COMPANIES {
+        company_colour(company)
+    } else {
+        Colours::COLOUR_DARK_BLUE
+    };
+    get_colour_palette(colour)
+}
+
+/// `GetCompanyPalette`, for the C++ drawing and windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_get_company_palette(company: u8) -> PaletteID {
+    get_company_palette(CompanyID::from_base(company))
 }
 
 /// `_company_manager_face = value`.

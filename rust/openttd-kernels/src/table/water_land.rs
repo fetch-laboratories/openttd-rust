@@ -11,7 +11,7 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::gfx_type::{PalSpriteID, SpriteID};
 use crate::sprite::{Coord3D, DrawTileSeqStruct, DrawTileSprites, TILE_SIZE_EXTENT};
 use crate::sprites::{PAL_NONE, PALETTE_MODIFIER_COLOUR};
-use crate::water_map::LockPart;
+use crate::water_map::{DepotPart, LockPart};
 
 /// The macro `TILE_SEQ_LINE`: an image without a palette in a sequence, from its offset, its size
 /// and the sprite to draw.
@@ -79,7 +79,8 @@ static SHIPDEPOT_DISPLAY_SE_SEQ: [DrawTileSeqStruct; 2] = [
 ];
 
 /// `_shipdepot_display_data`: the parts of a ship depot along each axis.
-pub(crate) static SHIPDEPOT_DISPLAY_DATA: [[DrawTileSprites; 2];
+pub(crate) static SHIPDEPOT_DISPLAY_DATA: [[DrawTileSprites;
+    DepotPart::End.to_underlying() as usize];
     Axis::AXIS_END.to_underlying() as usize] = [
     [
         // AXIS_X
