@@ -31,6 +31,9 @@ use crate::gfx_func::screen::{FULLSCREEN, GUI_SCALE_CFG, SUPPORT8BPP, mark_whole
 use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::linkgraph_type::DistributionType;
+use crate::network_client::{network_update_client_name, network_validate_client_name};
+use crate::network_lifecycle::{network_update_server_game_type, network_validate_server_name};
+use crate::network_server::change_network_restart_time;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::rail_gui::SignalCycleSettings;
 use crate::saveload::descriptor::{SaveLoad, member_address, setting_save, var_size};
@@ -45,13 +48,11 @@ use crate::settings_internal::{
 };
 use crate::settings_table::{
     can_change_timetable_mode, can_update_service_interval, change_minutes_per_year,
-    change_network_restart_time, change_timekeeping_units, check_dynamic_engines,
-    check_freeform_edges, check_max_height_level, check_road_side, convert_landscape,
-    difficulty_noise_change, get_default_service_interval, get_minutes_per_year_range,
-    get_service_interval_range, invalidate_company_livery_window, invalidate_newgrf_change_windows,
-    max_no_ais_change, max_vehicles_changed, network_server_update_game_info,
-    network_update_client_name, network_update_server_game_type, network_validate_client_name,
-    network_validate_server_name, redraw_smallmap, reinit_all_windows,
+    change_timekeeping_units, check_dynamic_engines, check_freeform_edges, check_max_height_level,
+    check_road_side, convert_landscape, difficulty_noise_change, get_default_service_interval,
+    get_minutes_per_year_range, get_service_interval_range, invalidate_company_livery_window,
+    invalidate_newgrf_change_windows, max_no_ais_change, max_vehicles_changed,
+    network_server_update_game_info, redraw_smallmap, reinit_all_windows,
     replace_asterisk_with_empty_password, reset_signal_variant,
     road_veh_acceleration_model_changed, road_veh_slope_steepness_changed,
     service_interval_settings_value_text, setting_help_wallclock, setting_title_wallclock,

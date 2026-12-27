@@ -250,8 +250,6 @@ pub struct Services {
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     // Native library operations.
-    /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
-    pub network_client_info: extern "C" fn(u32) -> *mut c_void,
     /// `std::string` at `ptr`: `data()`, with `size()` in `length`.
     pub string_data: extern "C" fn(ptr: *const c_void, length: *mut usize) -> *const u8,
     /// `Utf8StringLength`.
@@ -382,7 +380,6 @@ crate::abi::layouts! {
         // NewGRF files and callbacks.
         sprite_groups,
         // Native library operations.
-        network_client_info,
         string_data,
         utf8_length,
         // Fatal and diagnostic paths.
@@ -434,7 +431,6 @@ pub fn fixture() -> Services {
         // NewGRF files and callbacks.
         sprite_groups: crate::test_tables::unreachable0,
         // Native library operations.
-        network_client_info: crate::test_tables::unreachable1,
         string_data: crate::test_tables::unreachable2,
         utf8_length: crate::test_tables::unreachable2,
         // Fatal and diagnostic paths.

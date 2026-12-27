@@ -5,11 +5,13 @@
 #![allow(unsafe_code, missing_docs)]
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
+use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::CommandQueue;
 use crate::network_frame::SocketSync;
 use crate::network_tcp::NetworkTCPSocketHandler;
 use crate::packet::NetworkSocketHandler;
 use crate::raw_field::{read_field, write_field};
+use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::STR_NETWORK_ERROR_LOSTCONNECTION;
@@ -20,6 +22,8 @@ crate::abi::shared_records! {
         pub base: *mut NetworkSocketHandler => class,
         pub game: *mut c_void,
         pub incoming: *mut CommandQueue,
+        /// Client info related to this socket, which its destruction deletes.
+        pub info: *mut NetworkClientInfo,
         pub last_packet_ns: i64,
         pub outgoing: *mut CommandQueue,
         pub pending: bool,
@@ -47,6 +51,15 @@ pub(crate) fn sync(socket: *mut GameSocket) -> *mut SocketSync {
 }
 pub(crate) fn incoming(socket: *mut GameSocket) -> *mut CommandQueue {
     read_field!(socket, incoming)
+}
+/// `GetInfo()`: the client info of this socket handler.
+pub(crate) fn info(socket: *mut GameSocket) -> Option<ClientInfoRef> {
+    ClientInfoRef::from_ptr(read_field!(socket, info))
+}
+/// `SetInfo(info)`: sets the client info for this socket handler.
+pub(crate) fn set_info(socket: *mut GameSocket, info: ClientInfoRef) {
+    native_assert!(read_field!(socket, info).is_null());
+    write_field!(socket, info, info.as_ptr());
 }
 pub(crate) fn outgoing(socket: *mut GameSocket) -> *mut CommandQueue {
     read_field!(socket, outgoing)
@@ -397,3 +410,20 @@ fn receive_finish(
     work.set_received(result);
     result
 }
+
+/// The fields of a socket with no shell, for a test to set its own.
+#[cfg(test)]
+pub(crate) const TEST_SOCKET: GameSocket = GameSocket {
+    base: std::ptr::null_mut(),
+    game: std::ptr::null_mut(),
+    incoming: std::ptr::null_mut(),
+    info: std::ptr::null_mut(),
+    last_packet_ns: 0,
+    outgoing: std::ptr::null_mut(),
+    pending: false,
+    role: 0,
+    server: std::ptr::null_mut(),
+    status: 0,
+    sync: std::ptr::null_mut(),
+    tcp: std::ptr::null_mut(),
+};

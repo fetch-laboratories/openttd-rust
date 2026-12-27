@@ -68,7 +68,7 @@ ClientNetworkGameSocketHandler::~ClientNetworkGameSocketHandler()
 	assert(ClientNetworkGameSocketHandler::my_client == this);
 	ClientNetworkGameSocketHandler::my_client = nullptr;
 
-	delete this->GetInfo();
+	openttd_rust_network_client_info_delete(this->GetInfo());
 }
 
 NetworkRecvStatus ClientNetworkGameSocketHandler::CloseConnection(NetworkRecvStatus status)
@@ -78,11 +78,6 @@ NetworkRecvStatus ClientNetworkGameSocketHandler::CloseConnection(NetworkRecvSta
 
 /** Our client's connection. */
 ClientNetworkGameSocketHandler * ClientNetworkGameSocketHandler::my_client = nullptr;
-
-/** Maximum number of companies of the currently joined server. */
-static uint8_t _network_server_max_companies;
-/** The current name of the server you are on. */
-std::string _network_server_name;
 
 /** Information about the game to join to. */
 NetworkJoinInfo _network_join;
@@ -94,68 +89,6 @@ NetworkJoinInfo _network_join;
 NetworkRecvStatus ClientNetworkGameSocketHandler::SendAuthResponse()
 {
 	return static_cast<NetworkRecvStatus>(openttd_rust_network_auth_send_response(&GetRustNetworkFrameServices()));
-}
-
-/** Send a chat-packet over the network */
-NetworkRecvStatus ClientNetworkGameSocketHandler::SendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data)
-{
-	Debug(net, 9, "Client::SendChat(): action={}, type={}, dest={}", action, type, dest);
-
-	auto p = std::make_unique<Packet>(my_client, PACKET_CLIENT_CHAT);
-
-	p->Send_uint8 (action);
-	p->Send_uint8 (type);
-	p->Send_uint32(dest);
-	p->Send_string(msg);
-	p->Send_uint64(data);
-
-	my_client->SendPacket(std::move(p));
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-/**
- * Tell the server that we like to change the name of the client.
- * @param name The new name.
- */
-NetworkRecvStatus ClientNetworkGameSocketHandler::SendSetName(const std::string &name)
-{
-	Debug(net, 9, "Client::SendSetName()");
-
-	auto p = std::make_unique<Packet>(my_client, PACKET_CLIENT_SET_NAME);
-
-	p->Send_string(name);
-	my_client->SendPacket(std::move(p));
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-/**
- * Send a console command.
- * @param pass The password for the remote command.
- * @param command The actual command.
- */
-NetworkRecvStatus ClientNetworkGameSocketHandler::SendRCon(std::string_view pass, std::string_view command)
-{
-	Debug(net, 9, "Client::SendRCon()");
-
-	auto p = std::make_unique<Packet>(my_client, PACKET_CLIENT_RCON);
-	p->Send_string(pass);
-	p->Send_string(command);
-	my_client->SendPacket(std::move(p));
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-/**
- * Ask the server to move us.
- * @param company The company to move to.
- */
-NetworkRecvStatus ClientNetworkGameSocketHandler::SendMove(CompanyID company)
-{
-	Debug(net, 9, "Client::SendMove(): company={}", company);
-
-	auto p = std::make_unique<Packet>(my_client, PACKET_CLIENT_MOVE);
-	p->Send_uint8(company);
-	my_client->SendPacket(std::move(p));
-	return NETWORK_RECV_STATUS_OKAY;
 }
 
 /**
@@ -171,70 +104,6 @@ bool ClientNetworkGameSocketHandler::IsConnected()
  * Receiving functions
  ************/
 
-/* This packet contains info about the client (playas and name)
- *  as client we save this in NetworkClientInfo, linked via 'client_id'
- *  which is always an unique number on a server. */
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_CLIENT_INFO(Packet &p)
-{
-	NetworkClientInfo *ci;
-	ClientID client_id = (ClientID)p.Recv_uint32();
-	CompanyID playas = (CompanyID)p.Recv_uint8();
-
-	Debug(net, 9, "Client::Receive_SERVER_CLIENT_INFO(): client_id={}, playas={}", client_id, playas);
-
-	std::string name = p.Recv_string(NETWORK_NAME_LENGTH);
-	std::string public_key = p.Recv_string(NETWORK_PUBLIC_KEY_LENGTH);
-
-	if (this->status < STATUS_AUTHORIZED) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-	if (this->HasClientQuit()) return NETWORK_RECV_STATUS_CLIENT_QUIT;
-	/* The server validates the name when receiving it from clients, so when it is wrong
-	 * here something went really wrong. In the best case the packet got malformed on its
-	 * way too us, in the worst case the server is broken or compromised. */
-	if (!NetworkIsValidClientName(name)) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	ci = NetworkClientInfo::GetByClientID(client_id);
-	if (ci != nullptr) {
-		if (playas == ci->client_playas && name != ci->client_name) {
-			/* Client name changed, display the change */
-			NetworkTextMessage(NETWORK_ACTION_NAME_CHANGE, CC_DEFAULT, false, ci->client_name, name);
-		} else if (playas != ci->client_playas) {
-			/* The client changed from client-player..
-			 * Do not display that for now */
-		}
-
-		/* Make sure we're in the company the server tells us to be in,
-		 * for the rare case that we get moved while joining. */
-		if (client_id == _network_own_client_id) SetLocalCompany(!Company::IsValidID(playas) ? COMPANY_SPECTATOR : playas);
-
-		ci->client_playas = playas;
-		ci->client_name = std::move(name);
-		ci->public_key = std::move(public_key);
-
-		InvalidateWindowData(WC_CLIENT_LIST, 0);
-
-		return NETWORK_RECV_STATUS_OKAY;
-	}
-
-	/* There are at most as many ClientInfo as ClientSocket objects in a
-	 * server. Having more info than a server can have means something
-	 * has gone wrong somewhere, i.e. the server has more info than it
-	 * has actual clients. That means the server is feeding us an invalid
-	 * state. So, bail out! This server is broken. */
-	if (!NetworkClientInfo::CanAllocateItem()) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	/* We don't have this client_id yet, find an empty client_id, and put the data there */
-	ci = new NetworkClientInfo(client_id);
-	ci->client_playas = playas;
-	if (client_id == _network_own_client_id) this->SetInfo(ci);
-
-	ci->client_name = std::move(name);
-	ci->public_key = std::move(public_key);
-
-	InvalidateWindowData(WC_CLIENT_LIST, 0);
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
 class ClientGamePasswordRequestHandler : public NetworkAuthenticationPasswordRequestHandler {
 	virtual void SendResponse() override { MyClient::SendAuthResponse(); }
 	virtual void AskUserForPassword(std::shared_ptr<NetworkAuthenticationPasswordRequest> request) override
@@ -247,302 +116,10 @@ class ClientGamePasswordRequestHandler : public NetworkAuthenticationPasswordReq
 	}
 };
 
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_CHAT(Packet &p)
-{
-	if (this->status != STATUS_ACTIVE) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	std::string name;
-	const NetworkClientInfo *ci = nullptr, *ci_to;
-
-	NetworkAction action = (NetworkAction)p.Recv_uint8();
-	ClientID client_id = (ClientID)p.Recv_uint32();
-	bool self_send = p.Recv_bool();
-	std::string msg = p.Recv_string(NETWORK_CHAT_LENGTH);
-	int64_t data = p.Recv_uint64();
-
-	Debug(net, 9, "Client::Receive_SERVER_CHAT(): action={}, client_id={}, self_send={}", action, client_id, self_send);
-
-	ci_to = NetworkClientInfo::GetByClientID(client_id);
-	if (ci_to == nullptr) return NETWORK_RECV_STATUS_OKAY;
-
-	/* Did we initiate the action locally? */
-	if (self_send) {
-		switch (action) {
-			case NETWORK_ACTION_CHAT_CLIENT:
-				/* For speaking to client we need the client-name */
-				name = ci_to->client_name;
-				ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-				break;
-
-			/* For speaking to company, we need the company-name */
-			case NETWORK_ACTION_CHAT_COMPANY: {
-				StringID str = Company::IsValidID(ci_to->client_playas) ? STR_COMPANY_NAME : STR_NETWORK_SPECTATORS;
-
-				name = GetString(str, ci_to->client_playas);
-				ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-				break;
-			}
-
-			default: return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-		}
-	} else {
-		/* Display message from somebody else */
-		name = ci_to->client_name;
-		ci = ci_to;
-	}
-
-	if (ci != nullptr) {
-		NetworkTextMessage(action, GetDrawStringCompanyColour(ci->client_playas), self_send, name, msg, data);
-	}
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_EXTERNAL_CHAT(Packet &p)
-{
-	if (this->status != STATUS_ACTIVE) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	std::string source = p.Recv_string(NETWORK_CHAT_LENGTH);
-	TextColour colour = (TextColour)p.Recv_uint16();
-	std::string user = p.Recv_string(NETWORK_CHAT_LENGTH);
-	std::string msg = p.Recv_string(NETWORK_CHAT_LENGTH);
-
-	Debug(net, 9, "Client::Receive_SERVER_EXTERNAL_CHAT(): source={}", source);
-
-	if (!IsValidConsoleColour(colour)) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	NetworkTextMessage(NETWORK_ACTION_EXTERNAL_CHAT, colour, false, user, msg, source);
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_RCON(Packet &p)
-{
-	if (this->status < STATUS_AUTHORIZED) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	Debug(net, 9, "Client::Receive_SERVER_RCON()");
-
-	TextColour colour_code = (TextColour)p.Recv_uint16();
-	if (!IsValidConsoleColour(colour_code)) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	std::string rcon_out = p.Recv_string(NETWORK_RCONCOMMAND_LENGTH);
-
-	IConsolePrint(colour_code, rcon_out);
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_MOVE(Packet &p)
-{
-	if (this->status < STATUS_AUTHORIZED) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	/* Nothing more in this packet... */
-	ClientID client_id   = (ClientID)p.Recv_uint32();
-	CompanyID company_id = (CompanyID)p.Recv_uint8();
-
-	Debug(net, 9, "Client::Receive_SERVER_MOVE(): client_id={}, company_id={}", client_id, company_id);
-
-	if (client_id == 0) {
-		/* definitely an invalid client id, debug message and do nothing. */
-		Debug(net, 1, "Received invalid client index = 0");
-		return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-	}
-
-	const NetworkClientInfo *ci = NetworkClientInfo::GetByClientID(client_id);
-	/* Just make sure we do not try to use a client_index that does not exist */
-	if (ci == nullptr) return NETWORK_RECV_STATUS_OKAY;
-
-	/* if not valid player, force spectator, else check player exists */
-	if (!Company::IsValidID(company_id)) company_id = COMPANY_SPECTATOR;
-
-	if (client_id == _network_own_client_id) {
-		SetLocalCompany(company_id);
-	}
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
-NetworkRecvStatus ClientNetworkGameSocketHandler::Receive_SERVER_CONFIG_UPDATE(Packet &p)
-{
-	if (this->status < STATUS_ACTIVE) return NETWORK_RECV_STATUS_MALFORMED_PACKET;
-
-	_network_server_max_companies = p.Recv_uint8();
-	_network_server_name = p.Recv_string(NETWORK_NAME_LENGTH);
-
-	InvalidateWindowData(WC_CLIENT_LIST, 0);
-
-	Debug(net, 9, "Client::Receive_SERVER_CONFIG_UPDATE(): max_companies={}", _network_server_max_companies);
-
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
 /** Is called after a client is connected to the server */
 void NetworkClient_Connected()
 {
 	openttd_rust_network_client_connected(&GetRustNetworkClientServices(), &GetRustNetworkFrameServices());
-}
-
-/**
- * Send a remote console command.
- * @param password The password.
- * @param command The command to execute.
- */
-void NetworkClientSendRcon(std::string_view password, std::string_view command)
-{
-	MyClient::SendRCon(password, command);
-}
-
-/**
- * Notify the server of this client wanting to be moved to another company.
- * @param company_id id of the company the client wishes to be moved to.
- */
-void NetworkClientRequestMove(CompanyID company_id)
-{
-	MyClient::SendMove(company_id);
-}
-
-/**
- * Move the clients of a company to the spectators.
- * @param cid The company to move the clients of.
- */
-void NetworkClientsToSpectators(CompanyID cid)
-{
-	Backup<CompanyID> cur_company(_current_company);
-	/* If our company is changing owner, go to spectators */
-	if (cid == _local_company) SetLocalCompany(COMPANY_SPECTATOR);
-
-	for (NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
-		if (ci->client_playas != cid) continue;
-		NetworkTextMessage(NETWORK_ACTION_COMPANY_SPECTATOR, CC_DEFAULT, false, ci->client_name);
-		ci->client_playas = COMPANY_SPECTATOR;
-	}
-
-	cur_company.Restore();
-}
-
-/**
- * Check whether the given client name is deemed valid for use in network games.
- * An empty name (null or '') is not valid as that is essentially no name at all.
- * A name starting with white space is not valid for tab completion purposes.
- * @param client_name The client name to check for validity.
- * @return True iff the name is valid.
- */
-bool NetworkIsValidClientName(std::string_view client_name)
-{
-	if (client_name.empty()) return false;
-	if (client_name[0] == ' ') return false;
-	return true;
-}
-
-/**
- * Trim the given client name in place, i.e. remove leading and trailing spaces.
- * After the trim check whether the client name is valid. A client name is valid
- * whenever the name is not empty and does not start with spaces. This check is
- * done via \c NetworkIsValidClientName.
- * When the client name is valid, this function returns true.
- * When the client name is not valid a GUI error message is shown telling the
- * user to set the client name and this function returns false.
- *
- * This function is not suitable for ensuring a valid client name at the server
- * as the error message will then be shown to the host instead of the client.
- * @param client_name The client name to validate. It will be trimmed of leading
- *                    and trailing spaces.
- * @return True iff the client name is valid.
- */
-bool NetworkValidateClientName(std::string &client_name)
-{
-	StrTrimInPlace(client_name);
-	if (NetworkIsValidClientName(client_name)) return true;
-
-	ShowErrorMessage(GetEncodedString(STR_NETWORK_ERROR_BAD_PLAYER_NAME), {}, WL_ERROR);
-	return false;
-}
-
-/**
- * Convenience method for NetworkValidateClientName on _settings_client.network.client_name.
- * It trims the client name and checks whether it is empty. When it is empty
- * an error message is shown to the GUI user.
- * See \c NetworkValidateClientName(std::string&) for details about the functionality.
- * @return True iff the client name is valid.
- */
-bool NetworkValidateOurClientName()
-{
-	std::string client_name{RustBytesView(_settings_client.network.client_name)};
-	const bool valid = NetworkValidateClientName(client_name);
-	RustBytesAssign(_settings_client.network.client_name, client_name); // A refused name is trimmed too.
-	return valid;
-}
-
-/**
- * Send the server our name as callback from the setting.
- * @param newname The new client name.
- */
-void NetworkUpdateClientName(const std::string &client_name)
-{
-	NetworkClientInfo *ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-	if (ci == nullptr) return;
-
-	/* Don't change the name if it is the same as the old name */
-	if (client_name == ci->client_name) return;
-
-	if (!_network_server) {
-		MyClient::SendSetName(client_name);
-	} else {
-		/* Copy to a temporary buffer so no #n gets added after our name in the settings when there are duplicate names. */
-		std::string temporary_name = client_name;
-		if (NetworkMakeClientNameUnique(temporary_name)) {
-			NetworkTextMessage(NETWORK_ACTION_NAME_CHANGE, CC_DEFAULT, false, ci->client_name, temporary_name);
-			ci->client_name = std::move(temporary_name);
-			NetworkUpdateClientInfo(CLIENT_ID_SERVER);
-		}
-	}
-}
-
-/**
- * Send a chat message.
- * @param action The action associated with the message.
- * @param type The destination type.
- * @param dest The destination index, be it a company index or client id.
- * @param msg The actual message.
- * @param data Arbitrary extra data.
- */
-void NetworkClientSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data)
-{
-	MyClient::SendChat(action, type, dest, msg, data);
-}
-
-/**
- * Tell whether the client has team members who they can chat to.
- * @param cio client to check members of.
- * @return true if there is at least one team member.
- */
-bool NetworkClientPreferTeamChat(const NetworkClientInfo *cio)
-{
-	/* Only companies actually playing can speak to team. Eg spectators cannot */
-	if (!_settings_client.gui.prefer_teamchat || !Company::IsValidID(cio->client_playas)) return false;
-
-	for (const NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
-		if (ci->client_playas == cio->client_playas && ci != cio) return true;
-	}
-
-	return false;
-}
-
-/**
- * Get the maximum number of companies that are allowed by the server.
- * @return The number of companies allowed.
- */
-uint NetworkMaxCompaniesAllowed()
-{
-	return _network_server ? _settings_client.network.max_companies : _network_server_max_companies;
-}
-
-/**
- * Check if max_companies has been reached on the server (local check only).
- * @return true if the max value has been reached or exceeded, false otherwise.
- */
-bool NetworkMaxCompaniesReached()
-{
-	return Company::GetNumItems() >= NetworkMaxCompaniesAllowed();
 }
 
 static ClientNetworkGameSocketHandler *ClientFromGame(void *game) noexcept
@@ -582,7 +159,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			return false;
 		},
 		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
-		.delete_info = [](void *info) noexcept { delete static_cast<NetworkClientInfo *>(info); },
 		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
 		.enable_encryption = [](void *game, void *receive, void *send) noexcept {
 			auto *cs = ClientFromGame(game);
@@ -598,7 +174,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 		.map_buffer = [](void *game) noexcept -> void * { auto *cs = ClientFromGame(game); return cs->savegame.has_value() ? &*cs->savegame : nullptr; },
 		.map_create = [](void *game) noexcept { ClientFromGame(game)->savegame.emplace(); },
 		.map_release = [](void *game) noexcept { ClientFromGame(game)->savegame.reset(); },
-		.own_client_id = reinterpret_cast<uint32_t *>(&_network_own_client_id),
 		.reconnect = &_network_reconnect,
 		.revision = []() noexcept -> OpenTTDByteSpan { auto value = GetNetworkRevisionString(); return {reinterpret_cast<const uint8_t *>(value.data()), value.size()}; },
 		.show_client_list = []() noexcept { ShowClientList(); },

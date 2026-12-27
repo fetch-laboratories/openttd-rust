@@ -40,7 +40,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.network_available = RustNetworkAvailable,
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.news = []() noexcept { NewsLoop(); },
-		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },
 		.pause_query = RustAskUnsafeUnpause,
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },

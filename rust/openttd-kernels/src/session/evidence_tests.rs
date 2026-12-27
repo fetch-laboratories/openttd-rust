@@ -6,7 +6,6 @@ use super::{PauseMode, Services};
 use crate::services::ByteSpan;
 use crate::window_func::testing::Effect;
 use crate::window_type::WindowClass;
-use std::fmt::Write as _;
 use std::sync::Mutex;
 
 struct Observations {
@@ -36,15 +35,7 @@ extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
     observations.events.push_str("query,");
     observations.query = (bytes(caption), bytes(message));
 }
-extern "C" fn changed(previous: u8, mode: PauseMode) {
-    write!(
-        OBSERVATIONS.lock().unwrap().events,
-        "change:{previous}:{},",
-        mode.to_underlying()
-    )
-    .unwrap();
-}
-/// The window calls of `CmdPause`, in the stream with the pause change.
+/// The window calls of `CmdPause`, in the stream with the query.
 fn window(effect: &Effect) {
     let Effect::SetWindowDirty(class, _) = effect else {
         return;
@@ -95,13 +86,30 @@ fn services() -> Services {
     Services {
         company: &COMPANY,
         pause_query: query,
-        pause_change: changed,
         ..crate::test_tables::SESSION
     }
 }
 
+extern "C" fn command() -> &'static crate::services::CommandServices {
+    extern "C" fn company() -> *const crate::company::Services {
+        crate::test_kit::leak(COMPANY)
+    }
+    const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
+        company,
+        ..crate::test_tables::COMMANDS
+    };
+    &COMMANDS
+}
+
 #[test]
 fn pause_input_matrix_matches_original_and_callback_order() {
+    // The text of a pause change formats in a language of empty strings.
+    crate::language::testing::install_empty_strings();
+    crate::news_func::testing::take();
+    crate::command_post::bind(crate::test_kit::leak(crate::command_post::Services {
+        command,
+        ..crate::test_tables::COMMAND_POST
+    }));
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window));
     let saved_pause = super::pause_mode();

@@ -48,27 +48,12 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 	SessionPauseServices services;
 	session_queries = 0;
 	session_pause_services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
-	session_pause_services.pause_change = [](uint8_t, PauseMode) noexcept {};
 	_pause_mode = PauseMode::Normal;
 	std::thread command([&] { CHECK(SessionPause(PauseMode::GameScript, true)); }); command.join();
 	CHECK(_pause_mode.base() == 0x21);
 	_pause_mode = PauseMode::Error;
 	CHECK(SessionPause(PauseMode::Normal, false));
 	CHECK(_pause_mode == PauseMode::Error); CHECK(session_queries == 1);
-}
-static bool session_nested;
-TEST_CASE("Session pause - native callback sees live state and can reenter")
-{
-	AutoRestoreBackup<PauseModes> paused(_pause_mode, {});
-	SessionPauseServices services; session_nested = false;
-	session_pause_services.pause_change = [](uint8_t previous, PauseMode mode) noexcept {
-		if (session_nested) { CHECK(previous == 1); CHECK(mode == PauseMode::GameScript); return; }
-		CHECK(previous == 0); CHECK(_pause_mode == PauseMode::Normal);
-		session_nested = true;
-		CHECK(SessionPause(PauseMode::GameScript, true));
-	};
-	CHECK(SessionPause(PauseMode::Normal, true));
-	CHECK(_pause_mode.base() == 0x21); CHECK(session_nested);
 }
 /* The game's framerate table is bound before main: binding it again returns it, where an
  * unbound game returns null for the discarding table. Retires with framerate_gui.cpp's port. */

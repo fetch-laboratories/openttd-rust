@@ -27,6 +27,8 @@ use crate::session::Frame;
 use crate::settings_type::settings_client;
 use crate::table::strings::STR_NETWORK_ERROR_DESYNC;
 use crate::tcp_game::PacketGameType;
+use crate::timer_game_common::{economy_date, economy_date_fract};
+use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_tick::DAY_TICKS;
 use std::ffi::c_void;
 
@@ -105,8 +107,6 @@ crate::abi::service_table! {
         pub server_poll_end: extern "C" fn(*mut crate::session::OpenTTDSessionFrame),
         /// Delete a native socket handler.
         pub socket_delete: extern "C" fn(*mut c_void),
-        /// The server's daily `sync:` desync log line.
-        pub sync_log: extern "C" fn(),
         /// The TCP table.
         pub tcp: &'static crate::network_tcp::Services = &crate::network_tcp::Services::TEST_TABLE,
         /// Empty a native `std::string`.
@@ -173,6 +173,31 @@ pub(crate) fn packet_recv_string(
     }
 }
 
+/// `Packet::Recv_string(length)` with the default validation: at most `length - 1` bytes, up to the
+/// first NUL.
+///
+/// # Safety
+/// `p` is a live packet that nothing borrows.
+#[expect(unsafe_code, reason = "reads a live packet")]
+pub(crate) unsafe fn packet_recv_text(s: &Services, p: *mut PacketState, length: usize) -> Vec<u8> {
+    let mut text = Vec::new();
+    // SAFETY: The caller's contract; the validated bytes do not come from `text`.
+    unsafe {
+        packet::recv_string_into(
+            packet::ReceiveContext {
+                state: p,
+                services: s.packet,
+            },
+            length,
+            crate::string_type::StringValidationSettings::from_element(
+                crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
+            ),
+            |bytes| text.extend_from_slice(bytes),
+        );
+    }
+    text
+}
+
 static STATE: GameState<NetworkFrameState> = GameState::new(NetworkFrameState {
     frame_counter_server: 0,
     frame_counter_max: 0,
@@ -215,7 +240,7 @@ fn random_state(index: usize) -> u32 {
 ///
 /// # Safety
 /// `sync` is the live record of a server-side client socket.
-pub unsafe fn calculate_lag(sync: *const SocketSync) -> u32 {
+pub(crate) unsafe fn calculate_lag(sync: *const SocketSync) -> u32 {
     let last_frame_server = read_field!(sync, last_frame_server);
     // The original stores the unsigned difference in an int, then returns it as uint.
     let mut lag = last_frame_server.wrapping_sub(read_field!(sync, last_frame));
@@ -229,11 +254,6 @@ pub unsafe fn calculate_lag(sync: *const SocketSync) -> u32 {
         lag = lag.wrapping_add(frame_counter().wrapping_sub(limit));
     }
     lag
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_calculate_lag(sync: *const SocketSync) -> u32 {
-    unsafe { calculate_lag(sync) }
 }
 
 /// `ServerNetworkGameSocketHandler::SendFrame`: tell the client that they may run to a
@@ -700,7 +720,7 @@ pub(crate) fn server_tick_clients(
                  * it knows the server is still there; just someone else is
                  * still receiving the map. */
                 if (s.tcp.now)() > last_packet + 2000 * NANOSECONDS_PER_MILLISECOND {
-                    crate::network_connection::send_wait(s.connection, s, socket);
+                    crate::network_connection::send_wait(s, socket);
                     /* We need to reset the timer, as otherwise we will be
                      * spamming the client. Strictly speaking this variable
                      * tracks when we last received a packet from the client,
@@ -827,6 +847,32 @@ pub(crate) fn game_loop(
     game_loop_received(session, s, frame, result?, work)
 }
 
+/// `last_log` of `NetworkSyncLog`.
+static LAST_LOG: GameState<EconomyDate> = GameState::new(EconomyDate::from_base(0));
+
+/// `NetworkSyncLog`: log the sync state to check for in-syncedness of replays.
+#[expect(unsafe_code, reason = "a load and a store of the serialized static")]
+fn network_sync_log() {
+    let date = economy_date();
+    if economy_date_fract() == 0 {
+        /* We don't want to log multiple times if paused. */
+        // SAFETY: The game-state mutex serializes the static.
+        if unsafe { LAST_LOG.get().read() } != date {
+            debug!(
+                desync,
+                1,
+                "sync: {:08x}; {:02x}; {:08x}; {:08x}",
+                SignedHex(date.base()),
+                economy_date_fract(),
+                random_state(0),
+                random_state(1)
+            );
+            // SAFETY: As above.
+            unsafe { LAST_LOG.get().write(date) };
+        }
+    }
+}
+
 /// `NetworkGameLoop` after `NetworkReceive`, resumed after a deferred close.
 pub(crate) fn game_loop_received(
     session: &crate::session::Services,
@@ -841,7 +887,7 @@ pub(crate) fn game_loop_received(
 
     if (s.command.company.network_server)() {
         /* Log the sync state to check for in-syncedness of replays. */
-        (s.sync_log)();
+        network_sync_log();
         (s.replay_commands)();
 
         if frame_counter() >= frame_counter_max() {

@@ -28,10 +28,6 @@ protected:
 	std::unique_ptr<class NetworkAuthenticationServerHandler> authentication_handler = nullptr; ///< The handler for the authentication.
 	std::string peer_public_key{}; ///< The public key of our client.
 
-	NetworkRecvStatus Receive_CLIENT_CHAT(Packet &p);
-	NetworkRecvStatus Receive_CLIENT_SET_NAME(Packet &p);
-	NetworkRecvStatus Receive_CLIENT_RCON(Packet &p);
-	NetworkRecvStatus Receive_CLIENT_MOVE(Packet &p);
 
 	NetworkRecvStatus SendGameInfo();
 
@@ -61,15 +57,7 @@ public:
 
 	NetworkRecvStatus CloseConnection(NetworkRecvStatus status) override;
 
-
-	NetworkRecvStatus SendRConResult(uint16_t colour, std::string_view command);
-	NetworkRecvStatus SendMove(ClientID client_id, CompanyID company_id);
-
-	NetworkRecvStatus SendClientInfo(NetworkClientInfo *ci);
 	NetworkRecvStatus SendError(NetworkErrorCode error, std::string_view reason = {});
-	NetworkRecvStatus SendChat(NetworkAction action, ClientID client_id, bool self_send, std::string_view msg, int64_t data);
-	NetworkRecvStatus SendExternalChat(std::string_view source, TextColour colour, std::string_view user, std::string_view msg);
-	NetworkRecvStatus SendConfigUpdate();
 
 	static void AcceptConnection(SOCKET s, const NetworkAddress &address, uint32_t client_id);
 	static bool AllowConnection();
@@ -88,7 +76,5 @@ public:
 
 	static ServerNetworkGameSocketHandler *GetByClientID(ClientID client_id);
 };
-
-void ChangeNetworkRestartTime(bool reset);
 
 #endif /* NETWORK_SERVER_H */

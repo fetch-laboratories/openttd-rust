@@ -666,6 +666,18 @@ impl IntervalTimer {
         }
     }
 
+    /// `TimerManager<TimerGameEconomy>::RegisterTimer(*this)`.
+    #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+    pub(crate) fn register_economy(&'static self) {
+        register_timer(
+            // SAFETY: The module's contract: the timer set is serialised.
+            unsafe { &mut *ECONOMY.get() },
+            std::ptr::from_ref(self).cast(),
+            &raw const self.period,
+            &raw const self.binding,
+        );
+    }
+
     /// `TimerManager<TimerGameCalendar>::RegisterTimer(*this)`.
     #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
     pub(crate) fn register_calendar(&'static self) {

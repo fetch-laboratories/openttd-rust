@@ -28,7 +28,6 @@ use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::ServiceSlot;
 use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
-use crate::industrytype::NativeVec;
 use crate::ini_type::IniLoadFile;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -80,7 +79,6 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness::{self, hit};
-use std::ffi::c_void;
 
 /// `IntSettingDesc::GetRange`'s `{min, max}` result, for C++.
 #[repr(C)]
@@ -110,16 +108,6 @@ crate::abi::service_table! {
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The network lifecycle's table.
         pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
-        /// `NetworkServerSendConfigUpdate()`.
-        pub network_server_send_config_update: extern "C" fn(),
-        /// `NetworkUpdateClientName(client_name)`.
-        pub network_update_client_name: extern "C" fn(ByteSpan),
-        /// `NetworkUpdateServerGameType()`.
-        pub network_update_server_game_type: extern "C" fn(),
-        /// `NetworkValidateClientName(client_name)` of a `NativeVec<u8>`, which may change the name.
-        pub network_validate_client_name: extern "C" fn(*mut c_void) -> u8,
-        /// `NetworkValidateServerName(server_name)` of a `NativeVec<u8>`, which may change the name.
-        pub network_validate_server_name: extern "C" fn(*mut c_void) -> u8,
         /// `PickerLoadConfig(ini)`, for every picker.
         pub picker_load_config: extern "C" fn(*const IniLoadFile),
         /// `PickerSaveConfig(ini)`, for every picker.
@@ -870,46 +858,13 @@ pub(crate) fn update_client_config_values() {
     );
 
     if network_server() {
-        (services().network_server_send_config_update)();
+        crate::network_server::network_server_send_config_update();
     }
 }
 
 /// `NetworkServerUpdateGameInfo`.
 pub(crate) fn network_server_update_game_info() {
     (services().network.update_game_info)();
-}
-
-/// `ChangeNetworkRestartTime`.
-pub(crate) fn change_network_restart_time(reset: bool) {
-    (services().network.change_restart_time)(u8::from(reset));
-}
-
-/// `NetworkUpdateServerGameType`.
-pub(crate) fn network_update_server_game_type() {
-    (services().network_update_server_game_type)();
-}
-
-/// `NetworkUpdateClientName`.
-pub(crate) fn network_update_client_name(client_name: &[u8]) {
-    (services().network_update_client_name)(ByteSpan::of(client_name));
-}
-
-/// `NetworkValidateClientName`.
-pub(crate) fn network_validate_client_name(client_name: &mut Vec<u8>) -> bool {
-    validate_name(services().network_validate_client_name, client_name)
-}
-
-/// `NetworkValidateServerName`.
-pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
-    validate_name(services().network_validate_server_name, server_name)
-}
-
-/// Whether `validate` accepts `name`, which it may change also when it refuses.
-fn validate_name(validate: extern "C" fn(*mut c_void) -> u8, name: &mut Vec<u8>) -> bool {
-    let mut bytes = NativeVec::from_vec(std::mem::take(name));
-    let valid = validate((&raw mut bytes).cast()) != 0;
-    *name = bytes.into_vec();
-    valid
 }
 
 /// `ResetSignalVariant`.

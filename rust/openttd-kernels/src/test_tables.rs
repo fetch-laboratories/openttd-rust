@@ -209,7 +209,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // NewGRF files and callbacks.
     sprite_groups: unreachable0,
     // Native library operations.
-    network_client_info: unreachable1,
     string_data: unreachable2,
     utf8_length: unreachable2,
     // Fatal and diagnostic paths.
@@ -490,7 +489,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
-    pause_change: unreachable2,
     pause_query: unreachable2,
     rail_gui: unreachable0,
     reinit_gui_after_toggle_elrail: unreachable1,

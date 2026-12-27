@@ -146,7 +146,7 @@ static bool ConKickOrBan(std::string_view arg, bool ban, std::string_view reason
 			return true;
 		}
 
-		NetworkClientInfo *ci = NetworkClientInfo::GetByClientID(*client_id);
+		NetworkClientInfo *ci = GetNetworkClientInfo(*client_id);
 		if (ci == nullptr) {
 			IConsolePrint(CC_ERROR, "Invalid client-id.");
 			return true;
@@ -336,7 +336,7 @@ static bool ConClientNickChange(std::span<std::string_view> argv)
 		return true;
 	}
 
-	if (NetworkClientInfo::GetByClientID(*client_id) == nullptr) {
+	if (GetNetworkClientInfo(*client_id) == nullptr) {
 		IConsolePrint(CC_ERROR, "Invalid client-id.");
 		return true;
 	}
@@ -375,7 +375,7 @@ static bool ConJoinCompany(std::span<std::string_view> argv)
 		return true;
 	}
 
-	const NetworkClientInfo *info = NetworkClientInfo::GetByClientID(_network_own_client_id);
+	const NetworkClientInfo *info = GetNetworkClientInfo(_network_own_client_id);
 	if (info == nullptr) {
 		IConsolePrint(CC_ERROR, "You have not joined the game yet!");
 		return true;
@@ -397,7 +397,7 @@ static bool ConJoinCompany(std::span<std::string_view> argv)
 		return true;
 	}
 
-	if (!info->CanJoinCompany(*company_id)) {
+	if (!CanJoinCompany(info, *company_id)) {
 		IConsolePrint(CC_ERROR, "You are not allowed to join this company.");
 		return true;
 	}
@@ -425,7 +425,7 @@ static bool ConMoveClient(std::span<std::string_view> argv)
 		IConsolePrint(CC_ERROR, "The given client-id is not a valid number.");
 		return true;
 	}
-	const NetworkClientInfo *ci = NetworkClientInfo::GetByClientID(*client_id);
+	const NetworkClientInfo *ci = GetNetworkClientInfo(*client_id);
 
 	auto company_id = ParseCompanyID(argv[2]);
 	if (!company_id.has_value()) {
@@ -496,7 +496,7 @@ static bool ConResetCompany(std::span<std::string_view> argv)
 		IConsolePrint(CC_ERROR, "Cannot remove company: a client is connected to that company.");
 		return false;
 	}
-	const NetworkClientInfo *ci = NetworkClientInfo::GetByClientID(CLIENT_ID_SERVER);
+	const NetworkClientInfo *ci = GetNetworkClientInfo(CLIENT_ID_SERVER);
 	assert(ci != nullptr);
 	if (ci->client_playas == *index) {
 		IConsolePrint(CC_ERROR, "Cannot remove company: the server is connected to that company.");

@@ -17,38 +17,18 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The handlers of game packets that C++ still runs, and the resources of a packet's frame.
     "OpenTTDNetworkDispatchServices" ["network_dispatch"] => pub struct Services {
-        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`, in the frame.
-        pub client_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// `client_id` of a live server socket.
         pub client_id: extern "C" fn(*mut GameSocket) -> u32,
-        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE`, in the frame.
-        pub client_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_RCON`, in the frame.
-        pub client_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME`, in the frame.
-        pub client_set_name: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// Drop what a packet's handler built in the frame.
         pub packet_end: extern "C" fn(*mut OpenTTDSessionFrame),
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_BANNED`, in the frame.
         pub server_banned: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CHAT`, in the frame.
-        pub server_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CLIENT_INFO`, in the frame.
-        pub server_client_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CONFIG_UPDATE`, in the frame.
-        pub server_config_update: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_ERROR`, in the frame.
         pub server_error: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_EXTERNAL_CHAT`, in the frame.
-        pub server_external_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_FULL`, in the frame.
         pub server_full: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// `QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO`, in the frame.
         pub server_game_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_MOVE`, in the frame.
-        pub server_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
-        /// `ClientNetworkGameSocketHandler::Receive_SERVER_RCON`, in the frame.
-        pub server_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
         /// Construct a string in the frame, which lives until `packet_end`.
         pub text_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut std::ffi::c_void,
     }
@@ -108,7 +88,8 @@ fn handle_packet(
         },
         PacketGameType::PACKET_CLIENT_CHAT => match read_field!(game, role) {
             role::SERVER => {
-                NetworkRecvStatus::from_underlying((s.dispatch.client_chat)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_server::receive_client_chat(s, game, p, work) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -131,14 +112,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_IDENTIFY => match read_field!(game, role) {
-            role::SERVER => crate::network_connection::receive_identify(
-                s.connection,
-                s,
-                game,
-                p,
-                (s.dispatch.text_begin)(frame),
-                work,
-            ),
+            role::SERVER => {
+                crate::network_connection::receive_identify(s.connection, s, game, p, work)
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_JOIN => match read_field!(game, role) {
@@ -158,7 +134,8 @@ fn handle_packet(
         },
         PacketGameType::PACKET_CLIENT_MOVE => match read_field!(game, role) {
             role::SERVER => {
-                NetworkRecvStatus::from_underlying((s.dispatch.client_move)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_server::receive_client_move(s, game, p, work) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -174,13 +151,17 @@ fn handle_packet(
         },
         PacketGameType::PACKET_CLIENT_RCON => match read_field!(game, role) {
             role::SERVER => {
-                NetworkRecvStatus::from_underlying((s.dispatch.client_rcon)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe {
+                    crate::network_server::receive_client_rcon(session, s, game, p, frame, work)
+                }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_SET_NAME => match read_field!(game, role) {
             role::SERVER => {
-                NetworkRecvStatus::from_underlying((s.dispatch.client_set_name)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_server::receive_client_set_name(s, game, p, work) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -197,7 +178,8 @@ fn handle_packet(
         },
         PacketGameType::PACKET_SERVER_CHAT => match read_field!(game, role) {
             role::CLIENT => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_chat)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_chat(s, game, p) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -208,9 +190,10 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CLIENT_INFO => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_client_info)(
-                game, shell, frame,
-            )),
+            role::CLIENT => {
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_client_info(s, game, p) }
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_COMMAND => match read_field!(game, role) {
@@ -218,9 +201,10 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CONFIG_UPDATE => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_config_update)(
-                game, shell, frame,
-            )),
+            role::CLIENT => {
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_config_update(s, game, p) }
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION => match read_field!(game, role) {
@@ -235,13 +219,14 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ERROR_QUIT => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_error_quit(s.client, s, game, p),
+            role::CLIENT => crate::network_client::receive_server_error_quit(s, game, p),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_EXTERNAL_CHAT => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_external_chat)(
-                game, shell, frame,
-            )),
+            role::CLIENT => {
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_external_chat(s, game, p) }
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_FRAME => match read_field!(game, role) {
@@ -292,7 +277,8 @@ fn handle_packet(
         },
         PacketGameType::PACKET_SERVER_MOVE => match read_field!(game, role) {
             role::CLIENT => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_move)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_move(s, game, p) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -301,12 +287,13 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_QUIT => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_quit(s.client, s, game, p),
+            role::CLIENT => crate::network_client::receive_server_quit(s, game, p),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_RCON => match read_field!(game, role) {
             role::CLIENT => {
-                NetworkRecvStatus::from_underlying((s.dispatch.server_rcon)(game, shell, frame))
+                // SAFETY: The live socket of this role, and its packet.
+                unsafe { crate::network_client::receive_server_rcon(s, game, p) }
             }
             _ => receive_invalid_packet(s, game, packet_type),
         },
@@ -325,7 +312,7 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_WELCOME => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_welcome(s.client, s, game, p),
+            role::CLIENT => crate::network_client::receive_server_welcome(s, game, p),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         _ => {

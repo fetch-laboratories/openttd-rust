@@ -1420,9 +1420,17 @@ mod lengths {
     extern "C" fn frame_end(_: *mut crate::session::Frame, _: *mut crate::session::Frame) -> bool {
         true
     }
-    extern "C" fn pause_change(_: u8, mode: PauseMode) {
-        assert_eq!(mode, PauseMode::Error);
-        PAUSES.set(PAUSES.get() + 1);
+    /// Counts the redraws of the status bar, which each pause makes.
+    fn status_bar(effect: &crate::window_func::testing::Effect) {
+        if matches!(
+            effect,
+            crate::window_func::testing::Effect::SetWindowDirty(
+                crate::window_type::WindowClass::WC_STATUS_BAR,
+                _
+            )
+        ) {
+            PAUSES.set(PAUSES.get() + 1);
+        }
     }
     extern "C" fn session() -> &'static crate::session::Services {
         leak(crate::session::Services {
@@ -1431,7 +1439,6 @@ mod lengths {
                 network_server: tt::const_false0,
                 ..tt::COMPANY
             }),
-            pause_change,
             scripts_enabled: tt::const_false0,
             shared: shared(),
             state_frame_begin: frame_begin,
@@ -1531,6 +1538,7 @@ mod lengths {
         crate::session::set_pause_mode(PauseModes::default());
         // Bind the recording tables of the windows and the news.
         crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(status_bar));
         take();
 
         NETWORKING.set(true);

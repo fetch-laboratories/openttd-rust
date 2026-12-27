@@ -24,7 +24,7 @@ use crate::league_base::{
 };
 use crate::league_type::{LeagueTableElementID, LeagueTableID, Link, LinkTargetID, LinkType};
 use crate::map_func::World;
-use crate::network_connection::ClientInfo;
+use crate::network_base::ClientInfoRef;
 use crate::network_type::ClientID;
 use crate::owned_bytes;
 use crate::script_event_types::ScriptEvent;
@@ -618,7 +618,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
          * fact the client is no longer here. */
         if !flags.test(DoCommandFlag::Execute)
             && (s.company.network_server)()
-            && ClientInfo::get_by_client_id(s.shared, client).is_null()
+            && ClientInfoRef::get_by_client_id(client).is_none()
         {
             return false;
         }
@@ -635,7 +635,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
 
     if flags.test(DoCommandFlag::Execute) {
         if is_client {
-            if client != crate::command_post::own_client_id() {
+            if client != crate::network_client::own_client_id() {
                 return true;
             }
         } else {

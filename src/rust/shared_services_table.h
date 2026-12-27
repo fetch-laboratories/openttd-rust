@@ -31,7 +31,6 @@ struct OpenTTDSpriteGroupServices;
 struct WaterFeature;
 struct OpenTTDBaseStation;
 struct ResolverObject;
-struct NetworkClientInfo;
 enum class RoadStopType : uint8_t;
 struct OpenTTDStationCommandServices;
 struct OpenTTDStationCatchmentServices;
@@ -80,7 +79,6 @@ struct OpenTTDSharedServices {
 	/* NewGRF files and callbacks. */
 	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
 	/* Native library operations. */
-	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
 	const uint8_t *(*string_data)(const void *, size_t *) noexcept OPENTTD_SERVICE_DEFAULT(string_data);
 	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
 	/* Fatal and diagnostic paths. */

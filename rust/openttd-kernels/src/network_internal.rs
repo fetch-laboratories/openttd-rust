@@ -1,24 +1,32 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg`, `NetworkTextMessage` and the
-//! parsers of connection strings from `network_internal.h`.
+//! `NetworkJoinStatus`, `ShowNetworkError`, `GetNetworkErrorMsg`, `NetworkTextMessage`,
+//! `NetworkHandlePauseChange` and the parsers of connection strings from `network_internal.h`.
 //!
-//! `NetworkTextMessage` runs natively (`network.cpp`) until the chat GUI is ported, through the
-//! news table of `news_func.rs`, which is bound once for the process.
+//! `NetworkTextMessage` hands its text to the chat box, which is C++ until the chat GUI is ported,
+//! through the news table of `news_func.rs`, which is bound once for the process.
 
 use crate::address::NetworkAddress;
 use crate::company_type::{CompanyID, MAX_COMPANIES};
-use crate::debug::{Bytes, format};
+use crate::console_func::iconsole_print;
+use crate::console_type::CC_DEFAULT;
+use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
+use crate::language::current_text_dir;
 use crate::network_type::{NetworkAction, NetworkErrorCode};
-use crate::openttd::SwitchMode;
+use crate::openttd::{PauseMode, PauseModes, SwitchMode};
 use crate::os_abstraction::system::AF_UNSPEC;
 use crate::services::ByteSpan;
-use crate::strings_func::{descriptor, get_encoded_string};
+use crate::settings_type::settings_client;
+use crate::strings::get_string_with_params;
+use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_internal::StringParameter;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::table::strings::{
+    STR_NETWORK_CHAT_ALL, STR_NETWORK_CHAT_CLIENT, STR_NETWORK_CHAT_COMPANY,
+    STR_NETWORK_CHAT_EXTERNAL, STR_NETWORK_CHAT_TO_CLIENT, STR_NETWORK_CHAT_TO_COMPANY,
     STR_NETWORK_ERROR_CLIENT_CHEATER, STR_NETWORK_ERROR_CLIENT_COMPANY_MISMATCH,
     STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST, STR_NETWORK_ERROR_CLIENT_DESYNC,
     STR_NETWORK_ERROR_CLIENT_GENERAL, STR_NETWORK_ERROR_CLIENT_INVALID_CLIENT_NAME,
@@ -31,9 +39,24 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_CLIENT_TIMEOUT_COMPUTER, STR_NETWORK_ERROR_CLIENT_TIMEOUT_JOIN,
     STR_NETWORK_ERROR_CLIENT_TIMEOUT_MAP, STR_NETWORK_ERROR_CLIENT_TIMEOUT_PASSWORD,
     STR_NETWORK_ERROR_CLIENT_TOO_MANY_COMMANDS, STR_NETWORK_ERROR_CLIENT_WRONG_PASSWORD,
-    STR_NETWORK_ERROR_CLIENT_WRONG_REVISION,
+    STR_NETWORK_ERROR_CLIENT_WRONG_REVISION, STR_NETWORK_MESSAGE_CLIENT_COMPANY_JOIN,
+    STR_NETWORK_MESSAGE_CLIENT_COMPANY_NEW, STR_NETWORK_MESSAGE_CLIENT_COMPANY_SPECTATE,
+    STR_NETWORK_MESSAGE_CLIENT_JOINED, STR_NETWORK_MESSAGE_CLIENT_JOINED_ID,
+    STR_NETWORK_MESSAGE_CLIENT_LEFT, STR_NETWORK_MESSAGE_GIVE_MONEY, STR_NETWORK_MESSAGE_KICKED,
+    STR_NETWORK_MESSAGE_NAME_CHANGE, STR_NETWORK_SERVER_MESSAGE,
+    STR_NETWORK_SERVER_MESSAGE_GAME_PAUSED,
+    STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS,
+    STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT,
+    STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH,
+    STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL,
+    STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS,
+    STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_1, STR_NETWORK_SERVER_MESSAGE_GAME_UNPAUSED,
 };
+use crate::timer_game_common::{economy_date, economy_date_fract};
+use openttd_core::string_builder::put_utf8;
 use openttd_core::string_consumer::StringConsumer;
+use openttd_core::string_type::{CHAR_TD_LRM, CHAR_TD_RLM};
+use openttd_core::strings_type::TextDirection;
 
 /// `StringList`: a list of strings, as [`crate::network_type::NetworkAuthorizedKeys`] is.
 pub(crate) type StringList = NativeVec<NativeVec<u8>>;
@@ -131,31 +154,191 @@ pub(crate) fn get_network_error_msg(mut err: NetworkErrorCode) -> StringID {
     NETWORK_ERROR_STRINGS[usize::from(err.to_underlying())]
 }
 
-fn span(bytes: &[u8]) -> ByteSpan {
-    ByteSpan {
-        data: bytes.as_ptr(),
-        size: bytes.len(),
-    }
-}
-
+/* This puts a text-message to the console, or in the future, the chat-box,
+ *  (to keep it all a bit more general)
+ * If 'self_send' is true, this is the client who is sending the message */
 /// `NetworkTextMessage(action, colour, self_send, name, str, data)`; pass `b""` and
 /// `StringParameterData::Empty` for the original's defaults of `str` and `data`.
 pub(crate) fn network_text_message(
     action: NetworkAction,
-    colour: TextColour,
+    mut colour: TextColour,
     self_send: bool,
     name: &[u8],
     str: &[u8],
     data: StringParameterData<'_>,
 ) {
-    let data = descriptor(data);
-    (crate::news_func::services().network_text_message)(
-        action.to_underlying(),
+    let name = StringParameterData::String(name);
+    let str = StringParameterData::String(str);
+    /* All of these strings start with "***". These characters are interpreted as both left-to-right and
+     * right-to-left characters depending on the context. As the next text might be an user's name, the
+     * user name's characters will influence the direction of the "***" instead of the language setting
+     * of the game. Manually set the direction of the "***" by inserting a text-direction marker. */
+    let mut message = Vec::new();
+    put_utf8(
+        &mut message,
+        if current_text_dir() == TextDirection::TD_LTR {
+            CHAR_TD_LRM
+        } else {
+            CHAR_TD_RLM
+        },
+    );
+
+    let text = match action {
+        NetworkAction::NETWORK_ACTION_SERVER_MESSAGE => {
+            /* Ignore invalid messages */
+            colour = CC_DEFAULT;
+            get_string(STR_NETWORK_SERVER_MESSAGE, [str])
+        }
+        NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR => {
+            colour = CC_DEFAULT;
+            get_string(STR_NETWORK_MESSAGE_CLIENT_COMPANY_SPECTATE, [name])
+        }
+        NetworkAction::NETWORK_ACTION_COMPANY_JOIN => {
+            colour = CC_DEFAULT;
+            get_string(STR_NETWORK_MESSAGE_CLIENT_COMPANY_JOIN, [name, str])
+        }
+        NetworkAction::NETWORK_ACTION_COMPANY_NEW => {
+            colour = CC_DEFAULT;
+            get_string(STR_NETWORK_MESSAGE_CLIENT_COMPANY_NEW, [name, data])
+        }
+        NetworkAction::NETWORK_ACTION_JOIN => {
+            /* Show the Client ID for the server but not for the client. */
+            if crate::command_post::network_server() {
+                get_string(STR_NETWORK_MESSAGE_CLIENT_JOINED_ID, [name, data])
+            } else {
+                get_string(STR_NETWORK_MESSAGE_CLIENT_JOINED, [name])
+            }
+        }
+        NetworkAction::NETWORK_ACTION_LEAVE => {
+            get_string(STR_NETWORK_MESSAGE_CLIENT_LEFT, [name, data])
+        }
+        NetworkAction::NETWORK_ACTION_NAME_CHANGE => {
+            get_string(STR_NETWORK_MESSAGE_NAME_CHANGE, [name, str])
+        }
+        NetworkAction::NETWORK_ACTION_GIVE_MONEY => {
+            get_string(STR_NETWORK_MESSAGE_GIVE_MONEY, [name, data, str])
+        }
+        NetworkAction::NETWORK_ACTION_KICKED => get_string(STR_NETWORK_MESSAGE_KICKED, [name, str]),
+        NetworkAction::NETWORK_ACTION_CHAT_COMPANY => get_string(
+            if self_send {
+                STR_NETWORK_CHAT_TO_COMPANY
+            } else {
+                STR_NETWORK_CHAT_COMPANY
+            },
+            [name, str],
+        ),
+        NetworkAction::NETWORK_ACTION_CHAT_CLIENT => get_string(
+            if self_send {
+                STR_NETWORK_CHAT_TO_CLIENT
+            } else {
+                STR_NETWORK_CHAT_CLIENT
+            },
+            [name, str],
+        ),
+        NetworkAction::NETWORK_ACTION_EXTERNAL_CHAT => {
+            get_string(STR_NETWORK_CHAT_EXTERNAL, [data, name, str])
+        }
+        _ => get_string(STR_NETWORK_CHAT_ALL, [name, str]),
+    };
+    message.extend_from_slice(&text);
+
+    debug!(
+        desync,
+        1,
+        "msg: {:08x}; {:02x}; {}",
+        SignedHex(economy_date().base()),
+        economy_date_fract(),
+        Bytes(&message)
+    );
+    iconsole_print(colour, &message);
+    (crate::news_func::services().network_add_chat_message)(
         colour.to_underlying(),
-        self_send,
-        span(name),
-        span(str),
-        &raw const data,
+        u32::from(settings_client().gui.network_chat_timeout.get()),
+        ByteSpan::of(&message),
+    );
+}
+
+/// `NetworkHandlePauseChange`: handle the pause mode change so we send the right messages to the
+/// chat. `prev_mode` is the previous pause mode and `changed_mode` the pause mode that got
+/// changed.
+pub(crate) fn network_handle_pause_change(prev_mode: PauseModes, changed_mode: PauseMode) {
+    if !crate::command_post::networking() {
+        return;
+    }
+
+    let changed_reason = match changed_mode {
+        PauseMode::Normal => STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL,
+        PauseMode::Join => STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS,
+        PauseMode::GameScript => STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT,
+        PauseMode::ActiveClients => STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS,
+        PauseMode::LinkGraph => STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH,
+        _ => return,
+    };
+
+    let pause_mode = crate::session::pause_mode();
+    let changed = pause_mode.none() != prev_mode.none();
+    let paused = pause_mode.any();
+    if !paused && !changed {
+        return;
+    }
+
+    let reason = |reason: StringID| StringParameterData::Integer(u64::from(reason.base()));
+    let str = if changed {
+        get_string(
+            if paused {
+                STR_NETWORK_SERVER_MESSAGE_GAME_PAUSED
+            } else {
+                STR_NETWORK_SERVER_MESSAGE_GAME_UNPAUSED
+            },
+            [reason(changed_reason)],
+        )
+    } else {
+        let mut params = [(); 5].map(|()| StringParameter::from(StringParameterData::Empty));
+        let mut count = 0_u32;
+        for (mode, text) in [
+            (
+                PauseMode::Normal,
+                STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL,
+            ),
+            (
+                PauseMode::Join,
+                STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS,
+            ),
+            (
+                PauseMode::GameScript,
+                STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT,
+            ),
+            (
+                PauseMode::ActiveClients,
+                STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS,
+            ),
+            (
+                PauseMode::LinkGraph,
+                STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH,
+            ),
+        ] {
+            if pause_mode.test(mode) {
+                params[count as usize] = StringParameter::from(reason(text));
+                count += 1;
+            }
+        }
+        // One text for each number of reasons.
+        let string = StringID::from_base(
+            STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_1
+                .base()
+                .wrapping_add(count)
+                .wrapping_sub(1),
+        );
+        get_string_with_params(string, &mut params[..count as usize])
+    };
+
+    network_text_message(
+        NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
+        CC_DEFAULT,
+        false,
+        b"",
+        &str,
+        StringParameterData::Empty,
     );
 }
 
@@ -272,7 +455,7 @@ pub unsafe extern "C" fn openttd_rust_parse_full_connection_string(
 mod tests {
     use crate::console_type::CC_DEFAULT;
     use crate::network_type::{NetworkAction, NetworkErrorCode};
-    use crate::news_func::testing::{Effect, Parameter};
+    use crate::news_func::testing::Effect;
     use crate::news_func::testing::{encoded, error_message, on_error_message, take};
     use crate::openttd::SwitchMode;
     use crate::strings_type::{StringID, StringParameterData};
@@ -352,73 +535,329 @@ mod tests {
         }
     }
 
-    /// Each of the six arguments reaches the native call unchanged and in its position, for
-    /// each alternative of the string parameter.
-    #[test]
-    fn network_text_message_passes_every_argument() {
-        take();
-        super::network_text_message(
-            NetworkAction::NETWORK_ACTION_JOIN,
-            CC_DEFAULT,
+    /// An action, whether its sender sees it, and the colour, string and parameters of its text,
+    /// for the caller's colour 0x0D.
+    type MessageCase = (NetworkAction, bool, u16, StringID, &'static [u8]);
+    /// `network.cpp`'s switch in `NetworkTextMessage`.
+    const MESSAGE_CASES: [MessageCase; 14] = [
+        (
+            NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
             false,
-            b"n\xE4me",
-            b"",
-            StringParameterData::Empty,
-        );
-        super::network_text_message(
-            NetworkAction::NETWORK_ACTION_KICKED,
-            crate::gfx_type::TextColour::from_underlying(0x0D),
-            true,
-            b"",
-            b"reason\x00x",
-            StringParameterData::Integer(u64::MAX),
-        );
-        super::network_text_message(
+            CC_DEFAULT.to_underlying(),
+            crate::table::strings::STR_NETWORK_SERVER_MESSAGE,
+            b"str" as &[u8],
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR,
+            false,
+            CC_DEFAULT.to_underlying(),
+            crate::table::strings::STR_NETWORK_MESSAGE_CLIENT_COMPANY_SPECTATE,
+            b"n\xC3\xA4me",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_COMPANY_JOIN,
+            false,
+            CC_DEFAULT.to_underlying(),
+            crate::table::strings::STR_NETWORK_MESSAGE_CLIENT_COMPANY_JOIN,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_COMPANY_NEW,
+            false,
+            CC_DEFAULT.to_underlying(),
+            crate::table::strings::STR_NETWORK_MESSAGE_CLIENT_COMPANY_NEW,
+            b"n\xC3\xA4me,7",
+        ),
+        (
             NetworkAction::NETWORK_ACTION_LEAVE,
-            CC_DEFAULT,
             false,
-            b"a",
-            b"b",
-            StringParameterData::String(b"s\xFF"),
-        );
-        let text = |action: NetworkAction, colour, self_send, name: &[u8], str: &[u8], data| {
-            Effect::NetworkTextMessage {
-                action: action.to_underlying(),
-                colour,
-                self_send,
-                name: name.to_vec(),
-                str: str.to_vec(),
-                data,
-            }
+            0x0D,
+            crate::table::strings::STR_NETWORK_MESSAGE_CLIENT_LEFT,
+            b"n\xC3\xA4me,7",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_NAME_CHANGE,
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_MESSAGE_NAME_CHANGE,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_GIVE_MONEY,
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_MESSAGE_GIVE_MONEY,
+            b"n\xC3\xA4me,7,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_KICKED,
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_MESSAGE_KICKED,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_CHAT_COMPANY,
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_COMPANY,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_CHAT_COMPANY,
+            true,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_TO_COMPANY,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_CHAT_CLIENT,
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_CLIENT,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_CHAT_CLIENT,
+            true,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_TO_CLIENT,
+            b"n\xC3\xA4me,str",
+        ),
+        (
+            NetworkAction::NETWORK_ACTION_CHAT,
+            true,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_ALL,
+            b"n\xC3\xA4me,str",
+        ),
+        // An action that the original's switch does not name.
+        (
+            NetworkAction::from_underlying(200),
+            false,
+            0x0D,
+            crate::table::strings::STR_NETWORK_CHAT_ALL,
+            b"n\xC3\xA4me,str",
+        ),
+    ];
+
+    /// Each action's string takes the original's arguments in its order, behind the marker of the
+    /// language's direction. The console and the chat box get the same text; the four actions about
+    /// the server and its companies take the default colour in place of the caller's.
+    #[test]
+    fn network_text_message_formats_each_action() {
+        use super::testing::{installed, shown};
+        use crate::table::strings as t;
+        installed();
+        let colour = crate::gfx_type::TextColour::from_underlying(0x0D);
+        let text = |action, self_send, data| {
+            take();
+            super::network_text_message(action, colour, self_send, b"n\xC3\xA4me", b"str", data);
         };
+        let number = || StringParameterData::Integer(7);
+        for (action, self_send, colour, string, params) in MESSAGE_CASES {
+            text(action, self_send, number());
+            assert_eq!(take(), shown(colour, string, params), "{action:?}");
+        }
+        text(
+            NetworkAction::NETWORK_ACTION_EXTERNAL_CHAT,
+            false,
+            StringParameterData::String(b"source"),
+        );
         assert_eq!(
             take(),
-            [
-                text(
-                    NetworkAction::NETWORK_ACTION_JOIN,
-                    0x01,
-                    false,
-                    b"n\xE4me",
-                    b"",
-                    Parameter::Empty
-                ),
-                text(
-                    NetworkAction::NETWORK_ACTION_KICKED,
-                    0x0D,
-                    true,
-                    b"",
-                    b"reason\x00x",
-                    Parameter::Integer(u64::MAX)
-                ),
-                text(
-                    NetworkAction::NETWORK_ACTION_LEAVE,
-                    0x01,
-                    false,
-                    b"a",
-                    b"b",
-                    Parameter::String(b"s\xFF".to_vec())
-                ),
-            ]
+            shown(
+                0x0D,
+                t::STR_NETWORK_CHAT_EXTERNAL,
+                b"source,n\xC3\xA4me,str"
+            )
         );
+
+        crate::language::testing::set_right_to_left();
+        text(NetworkAction::NETWORK_ACTION_CHAT, false, number());
+        let Some(Effect::NetworkAddChatMessage(_, _, message)) = take().pop() else {
+            panic!("no chat message");
+        };
+        assert!(message.starts_with("\u{200F}S".as_bytes()));
+    }
+
+    thread_local! {
+        static NETWORKING: Cell<bool> = const { Cell::new(true) };
+    }
+    extern "C" fn networking() -> bool {
+        NETWORKING.get()
+    }
+    extern "C" fn command() -> &'static crate::services::CommandServices {
+        extern "C" fn company() -> *const crate::company::Services {
+            crate::test_kit::leak(crate::company::Services {
+                finance: crate::test_kit::leak(crate::company::FinanceServices {
+                    networking,
+                    ..crate::test_tables::FINANCE
+                }),
+                ..crate::test_tables::COMPANY
+            })
+        }
+        crate::test_kit::leak(crate::services::CommandServices {
+            company,
+            ..crate::test_tables::COMMANDS
+        })
+    }
+
+    /// A pause that starts or ends the pause names the reason that changed; one that finds the game
+    /// paused names every reason that holds, by a string for their number, in the original's order.
+    /// A mode without a reason, a game that goes on, and a game without network say nothing.
+    #[test]
+    fn a_pause_change_names_its_reasons() {
+        use super::testing::{installed, server_message};
+        use crate::openttd::{PauseMode, PauseModes};
+        use crate::table::strings as t;
+        installed();
+        crate::command_post::bind(crate::test_kit::leak(crate::command_post::Services {
+            command,
+            ..crate::test_tables::COMMAND_POST
+        }));
+        let modes = |all: &[PauseMode]| {
+            let mut modes = PauseModes::default();
+            for &mode in all {
+                modes.set(mode);
+            }
+            modes
+        };
+        let change = |previous: &[PauseMode], now: &[PauseMode], changed| {
+            crate::session::set_pause_mode(modes(now));
+            take();
+            super::network_handle_pause_change(modes(previous), changed);
+            take()
+        };
+        let (normal, join) = (PauseMode::Normal, PauseMode::Join);
+        let manual = t::STR_NETWORK_SERVER_MESSAGE_GAME_REASON_MANUAL;
+        let connecting = t::STR_NETWORK_SERVER_MESSAGE_GAME_REASON_CONNECTING_CLIENTS;
+        let script = t::STR_NETWORK_SERVER_MESSAGE_GAME_REASON_GAME_SCRIPT;
+        let players = t::STR_NETWORK_SERVER_MESSAGE_GAME_REASON_NOT_ENOUGH_PLAYERS;
+        let graph = t::STR_NETWORK_SERVER_MESSAGE_GAME_REASON_LINK_GRAPH;
+
+        assert_eq!(
+            change(&[], &[join], join),
+            server_message(t::STR_NETWORK_SERVER_MESSAGE_GAME_PAUSED, &[connecting])
+        );
+        assert_eq!(
+            change(&[PauseMode::LinkGraph], &[], PauseMode::LinkGraph),
+            server_message(t::STR_NETWORK_SERVER_MESSAGE_GAME_UNPAUSED, &[graph])
+        );
+        assert_eq!(
+            change(&[normal], &[normal, join], join),
+            server_message(
+                t::STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_2,
+                &[manual, connecting]
+            )
+        );
+        let all = [
+            normal,
+            join,
+            PauseMode::GameScript,
+            PauseMode::ActiveClients,
+            PauseMode::LinkGraph,
+        ];
+        assert_eq!(
+            change(&all[1..], &all, normal),
+            server_message(
+                t::STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_5,
+                &[manual, connecting, script, players, graph]
+            )
+        );
+        for changed in [PauseMode::Error, PauseMode::SaveLoad] {
+            assert_eq!(change(&[], &[changed], changed), []);
+        }
+        assert_eq!(change(&[], &[], normal), []);
+        NETWORKING.set(false);
+        assert_eq!(change(&[], &[normal], normal), []);
+    }
+}
+
+/// The strings of the text messages, and what the messages show, for the tests of every caller.
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::StringID;
+    use crate::console_type::CC_DEFAULT;
+    use crate::control_codes::{SCC_NUM, SCC_RAW_STRING_POINTER};
+    use crate::language::testing::{code, formatted, install_strings, numbers};
+    use crate::news_func::testing::Effect;
+    use crate::table::strings as t;
+
+    /// Load a language whose texts print their number and what they take, separated by commas: a
+    /// text for `r`, and the number for `n`, also where the original's text is a string's or an
+    /// amount's. A chat message stays for 20 seconds.
+    pub(crate) fn installed() {
+        let mut texts = vec![
+            numbers(t::STR_COMPANY_NAME, 1),
+            numbers(t::STR_NETWORK_SPECTATORS, 1),
+            numbers(t::STR_NETWORK_SERVER_MESSAGE_GAME_PAUSED, 1),
+            numbers(t::STR_NETWORK_SERVER_MESSAGE_GAME_UNPAUSED, 1),
+            numbers(t::STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_1, 1),
+            numbers(t::STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_2, 2),
+            numbers(t::STR_NETWORK_SERVER_MESSAGE_GAME_STILL_PAUSED_5, 5),
+        ];
+        for (string, takes) in [
+            (t::STR_NETWORK_CHAT_ALL, "rr"),
+            (t::STR_NETWORK_CHAT_CLIENT, "rr"),
+            (t::STR_NETWORK_CHAT_COMPANY, "rr"),
+            (t::STR_NETWORK_CHAT_EXTERNAL, "rrr"),
+            (t::STR_NETWORK_CHAT_TO_CLIENT, "rr"),
+            (t::STR_NETWORK_CHAT_TO_COMPANY, "rr"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_COMPANY_JOIN, "rr"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_COMPANY_NEW, "rn"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_COMPANY_SPECTATE, "r"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_JOINED, "r"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_JOINED_ID, "rn"),
+            (t::STR_NETWORK_MESSAGE_CLIENT_LEFT, "rn"),
+            (t::STR_NETWORK_MESSAGE_GIVE_MONEY, "rnr"),
+            (t::STR_NETWORK_MESSAGE_KICKED, "rr"),
+            (t::STR_NETWORK_MESSAGE_NAME_CHANGE, "rr"),
+            (t::STR_NETWORK_SERVER_MESSAGE, "r"),
+        ] {
+            let mut text = formatted(string.base(), &[]);
+            for (i, take) in takes.chars().enumerate() {
+                if i != 0 {
+                    text.push(b',');
+                }
+                text.extend(code(if take == 'r' {
+                    SCC_RAW_STRING_POINTER
+                } else {
+                    SCC_NUM
+                }));
+            }
+            texts.push((string, text));
+        }
+        install_strings(&texts);
+        crate::settings_type::settings_client()
+            .gui
+            .network_chat_timeout
+            .set(20);
+    }
+
+    /// The effects of the text message that `string` prints with these parameters: a line on the
+    /// console, whose own validation drops the direction marker, and a chat message.
+    pub(crate) fn shown(colour: u16, string: StringID, params: &[u8]) -> Vec<Effect> {
+        let mut text = formatted(string.base(), &[]);
+        text.extend_from_slice(params);
+        let marked = ["\u{200E}".as_bytes(), &text].concat();
+        let console = crate::string_validation::make_valid(
+            &marked,
+            crate::string_type::StringValidationSettings::EMPTY,
+        );
+        vec![
+            Effect::IConsolePrint(colour, console),
+            Effect::NetworkAddChatMessage(colour, 20, marked),
+        ]
+    }
+
+    /// [`shown`] of a server message with the text of `string`, which takes these strings.
+    pub(crate) fn server_message(string: StringID, reasons: &[StringID]) -> Vec<Effect> {
+        let reasons: Vec<_> = reasons.iter().map(|r| u64::from(r.base())).collect();
+        shown(
+            CC_DEFAULT.to_underlying(),
+            t::STR_NETWORK_SERVER_MESSAGE,
+            &formatted(string.base(), &reasons),
+        )
     }
 }

@@ -1471,7 +1471,7 @@ public:
 
 	void Draw(Rect r) const override
 	{
-		const NetworkClientInfo *ci = NetworkClientInfo::GetIfValid(this->client_pool_id);
+		const NetworkClientInfo *ci = _networkclientinfo_pool.GetIfValid(this->client_pool_id.base());
 		if (ci == nullptr) return;
 
 		bool rtl = _current_text_dir == TD_RTL;
@@ -1492,7 +1492,7 @@ public:
 			tr = tr.Indent(d.width + WidgetDimensions::scaled.hsep_normal, rtl);
 		}
 
-		DrawString(tr, GetString(STR_JUST_RAW_STRING, ci->client_name), TC_BLACK);
+		DrawString(tr, GetString(STR_JUST_RAW_STRING, RustBytesView(ci->client_name)), TC_BLACK);
 	}
 
 	std::optional<EncodedString> GetTooltip(Rect r, const Point &pt) const override
@@ -1501,7 +1501,7 @@ public:
 		Dimension d = GetScaledSpriteSize(SPR_PLAYER_SELF);
 
 		if (r.WithWidth(d.width, rtl).Contains(pt)) {
-			const NetworkClientInfo *ci = NetworkClientInfo::GetIfValid(this->client_pool_id);
+			const NetworkClientInfo *ci = _networkclientinfo_pool.GetIfValid(this->client_pool_id.base());
 			if (ci != nullptr) {
 				if (ci->client_id == _network_own_client_id) {
 					return GetEncodedString(STR_NETWORK_CLIENT_LIST_PLAYER_ICON_SELF_TOOLTIP);
@@ -1626,8 +1626,8 @@ private:
 
 	static void OnClickClientAuthorize([[maybe_unused]] NetworkClientListWindow *w, [[maybe_unused]] Point pt, ClientID client_id)
 	{
-		AutoRestoreBackup<CompanyID> cur_company(_current_company, NetworkClientInfo::GetByClientID(_network_own_client_id)->client_playas);
-		Command<CMD_COMPANY_ALLOW_LIST_CTRL>::Post(CALCA_ADD, NetworkClientInfo::GetByClientID(client_id)->public_key);
+		AutoRestoreBackup<CompanyID> cur_company(_current_company, GetNetworkClientInfo(_network_own_client_id)->client_playas);
+		Command<CMD_COMPANY_ALLOW_LIST_CTRL>::Post(CALCA_ADD, std::string{RustBytesView(GetNetworkClientInfo(client_id)->public_key)});
 	}
 
 	/**
@@ -1644,14 +1644,14 @@ private:
 		if (can_join_company) company_line.AddButton<CompanyButton>(SPR_JOIN, STR_NETWORK_CLIENT_LIST_JOIN_TOOLTIP, COLOUR_ORANGE, company_id, &NetworkClientListWindow::OnClickCompanyJoin, company_id != COMPANY_SPECTATOR && Company::Get(company_id)->Record().is_ai);
 
 		bool has_players = false;
-		for (const NetworkClientInfo *ci : NetworkClientInfo::Iterate()) {
+		for (const NetworkClientInfo *ci : _networkclientinfo_pool.Iterate()) {
 			if (ci->client_playas != company_id) continue;
 			has_players = true;
 
 			ButtonLine &line = *this->buttons.emplace_back(std::make_unique<ClientButtonLine>(ci->index));
 			if (_network_server) line.AddButton<ClientButton>(SPR_ADMIN, STR_NETWORK_CLIENT_LIST_ADMIN_CLIENT_TOOLTIP, COLOUR_RED, ci->client_id, &NetworkClientListWindow::OnClickClientAdmin, _network_own_client_id == ci->client_id);
 			if (_network_own_client_id != ci->client_id) line.AddButton<ClientButton>(SPR_CHAT, STR_NETWORK_CLIENT_LIST_CHAT_CLIENT_TOOLTIP, COLOUR_ORANGE, ci->client_id, &NetworkClientListWindow::OnClickClientChat);
-			if (_network_own_client_id != ci->client_id && client_playas != COMPANY_SPECTATOR && !ci->CanJoinCompany(client_playas)) line.AddButton<ClientButton>(SPR_JOIN, STR_NETWORK_CLIENT_LIST_COMPANY_AUTHORIZE_TOOLTIP, COLOUR_GREEN, ci->client_id, &NetworkClientListWindow::OnClickClientAuthorize);
+			if (_network_own_client_id != ci->client_id && client_playas != COMPANY_SPECTATOR && !CanJoinCompany(ci, client_playas)) line.AddButton<ClientButton>(SPR_JOIN, STR_NETWORK_CLIENT_LIST_COMPANY_AUTHORIZE_TOOLTIP, COLOUR_GREEN, ci->client_id, &NetworkClientListWindow::OnClickClientAuthorize);
 		}
 
 		/* Disable the chat button when there are players in this company. */
@@ -1663,7 +1663,7 @@ private:
 	 */
 	void RebuildList()
 	{
-		const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
+		const NetworkClientInfo *own_ci = GetNetworkClientInfo(_network_own_client_id);
 		CompanyID client_playas = own_ci == nullptr ? COMPANY_SPECTATOR : own_ci->client_playas;
 
 		this->buttons.clear();
@@ -1721,10 +1721,10 @@ public:
 			case WID_CL_CLIENT_NAME: {
 				std::string str;
 				if (widget == WID_CL_SERVER_NAME) {
-					str = GetString(STR_JUST_RAW_STRING, _network_server ? RustBytesView(_settings_client.network.server_name) : _network_server_name);
+					str = GetString(STR_JUST_RAW_STRING, RustBytesView(_network_server ? _settings_client.network.server_name : _network_server_name));
 				} else {
-					const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-					str = GetString(STR_JUST_RAW_STRING, own_ci != nullptr ? own_ci->client_name : RustBytesView(_settings_client.network.client_name));
+					const NetworkClientInfo *own_ci = GetNetworkClientInfo(_network_own_client_id);
+					str = GetString(STR_JUST_RAW_STRING, own_ci != nullptr ? RustBytesView(own_ci->client_name) : RustBytesView(_settings_client.network.client_name));
 				}
 				size = GetStringBoundingBox(str);
 				size.width = std::min(size.width, static_cast<uint>(ScaleGUITrad(200))); // By default, don't open the window too wide.
@@ -1759,7 +1759,7 @@ public:
 	{
 		switch (widget) {
 			case WID_CL_SERVER_NAME:
-				return _network_server ? std::string{RustBytesView(_settings_client.network.server_name)} : _network_server_name;
+				return std::string{RustBytesView(_network_server ? _settings_client.network.server_name : _network_server_name)};
 
 			case WID_CL_SERVER_VISIBILITY:
 				return GetString(STR_NETWORK_SERVER_VISIBILITY_LOCAL + _settings_client.network.server_game_type);
@@ -1771,12 +1771,12 @@ public:
 				return GetString(STR_NETWORK_CLIENT_LIST_SERVER_CONNECTION_TYPE_UNKNOWN + _network_server_connection_type);
 
 			case WID_CL_CLIENT_NAME: {
-				const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
-				return own_ci != nullptr ? own_ci->client_name : std::string{RustBytesView(_settings_client.network.client_name)};
+				const NetworkClientInfo *own_ci = GetNetworkClientInfo(_network_own_client_id);
+				return std::string{own_ci != nullptr ? RustBytesView(own_ci->client_name) : RustBytesView(_settings_client.network.client_name)};
 			}
 
 			case WID_CL_CLIENT_COMPANY_COUNT:
-				return GetString(STR_NETWORK_CLIENT_LIST_CLIENT_COMPANY_COUNT, NetworkClientInfo::GetNumItems(), Company::GetNumItems(), NetworkMaxCompaniesAllowed());
+				return GetString(STR_NETWORK_CLIENT_LIST_CLIENT_COMPANY_COUNT, _networkclientinfo_pool.GetNumItems(), Company::GetNumItems(), NetworkMaxCompaniesAllowed());
 
 			default:
 				return this->Window::GetWidgetString(widget, stringid);
@@ -1794,9 +1794,9 @@ public:
 				break;
 
 			case WID_CL_CLIENT_NAME_EDIT: {
-				const NetworkClientInfo *own_ci = NetworkClientInfo::GetByClientID(_network_own_client_id);
+				const NetworkClientInfo *own_ci = GetNetworkClientInfo(_network_own_client_id);
 				this->query_widget = WID_CL_CLIENT_NAME_EDIT;
-				ShowQueryString(own_ci != nullptr ? own_ci->client_name : RustBytesView(_settings_client.network.client_name), STR_NETWORK_CLIENT_LIST_PLAYER_NAME_QUERY_CAPTION, NETWORK_CLIENT_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
+				ShowQueryString(own_ci != nullptr ? RustBytesView(own_ci->client_name) : RustBytesView(_settings_client.network.client_name), STR_NETWORK_CLIENT_LIST_PLAYER_NAME_QUERY_CAPTION, NETWORK_CLIENT_NAME_LENGTH, this, CS_ALPHANUMERAL, QueryStringFlag::LengthIsInChars);
 				break;
 			}
 			case WID_CL_SERVER_VISIBILITY:
@@ -1864,13 +1864,13 @@ public:
 					case DD_CLIENT_ADMIN_KICK:
 						_admin_client_id = this->dd_client_id;
 						callback = AdminClientKickCallback;
-						text = GetEncodedString(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_KICK, NetworkClientInfo::GetByClientID(_admin_client_id)->client_name);
+						text = GetEncodedString(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_KICK, RustBytesView(GetNetworkClientInfo(_admin_client_id)->client_name));
 						break;
 
 					case DD_CLIENT_ADMIN_BAN:
 						_admin_client_id = this->dd_client_id;
 						callback = AdminClientBanCallback;
-						text = GetEncodedString(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_BAN, NetworkClientInfo::GetByClientID(_admin_client_id)->client_name);
+						text = GetEncodedString(STR_NETWORK_CLIENT_LIST_ASK_CLIENT_BAN, RustBytesView(GetNetworkClientInfo(_admin_client_id)->client_name));
 						break;
 
 					case DD_COMPANY_ADMIN_RESET:

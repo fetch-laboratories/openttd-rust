@@ -211,6 +211,7 @@ mod music;
 mod native_test_support;
 mod network_action;
 mod network_auth;
+pub mod network_base;
 mod network_client;
 mod network_command;
 mod network_config;

@@ -108,6 +108,9 @@ pub const NETWORK_SECRET_KEY_LENGTH: usize = 32 * 2 + 1;
 /// Client name capacity, including its NUL.
 pub const NETWORK_CLIENT_NAME_LENGTH: usize = 25;
 
+/// The maximum length of a rconsole command, in bytes including '\0' (`NETWORK_RCONCOMMAND_LENGTH`).
+pub const NETWORK_RCONCOMMAND_LENGTH: usize = 500;
+
 /// Chat string capacity, including its NUL.
 pub const NETWORK_CHAT_LENGTH: usize = 900;
 /// The maximum length of a content's filename, in bytes including '\0'.

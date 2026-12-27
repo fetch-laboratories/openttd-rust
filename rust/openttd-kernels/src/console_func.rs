@@ -53,19 +53,24 @@ fn iconsole_free() {
 /// used as a history to print them onscreen.
 pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     let services = console::services();
-    let colour_code = colour_code.to_underlying();
-    native_assert!((services.is_valid_console_colour)(colour_code));
+    native_assert!((services.is_valid_console_colour)(
+        colour_code.to_underlying()
+    ));
 
     let client = console::redirect_console_to_client();
     if client != ClientID::INVALID_CLIENT_ID {
         /* Redirect the string to the client */
-        (services.server_send_rcon)(client.to_underlying(), colour_code, ByteSpan::of(string));
+        crate::network_server::network_server_send_rcon(client, colour_code, string);
         return;
     }
 
     let admin = console::redirect_console_to_admin();
     if admin != AdminID::Invalid {
-        (services.server_send_admin_rcon)(admin.base(), colour_code, ByteSpan::of(string));
+        (services.server_send_admin_rcon)(
+            admin.base(),
+            colour_code.to_underlying(),
+            ByteSpan::of(string),
+        );
         return;
     }
 
@@ -85,7 +90,7 @@ pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     }
 
     console::iconsole_write_to_log_file(&str);
-    (services.gui_print)(colour_code, ByteSpan::of(&str));
+    (services.gui_print)(colour_code.to_underlying(), ByteSpan::of(&str));
 }
 
 /// `IConsolePrint(colour_code, format, args...)`: the formatting overload, which formats its

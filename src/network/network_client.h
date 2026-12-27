@@ -50,12 +50,6 @@ protected:
 	friend const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;
 	static ClientNetworkGameSocketHandler *my_client; ///< This is us!
 
-	NetworkRecvStatus Receive_SERVER_CLIENT_INFO(Packet &p);
-	NetworkRecvStatus Receive_SERVER_CHAT(Packet &p);
-	NetworkRecvStatus Receive_SERVER_EXTERNAL_CHAT(Packet &p);
-	NetworkRecvStatus Receive_SERVER_RCON(Packet &p);
-	NetworkRecvStatus Receive_SERVER_MOVE(Packet &p);
-	NetworkRecvStatus Receive_SERVER_CONFIG_UPDATE(Packet &p);
 
 public:
 	ClientNetworkGameSocketHandler(SOCKET s, std::string_view connection_string);
@@ -66,10 +60,6 @@ public:
 
 	static NetworkRecvStatus SendAuthResponse();
 
-	static NetworkRecvStatus SendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data);
-	static NetworkRecvStatus SendSetName(const std::string &name);
-	static NetworkRecvStatus SendRCon(std::string_view password, std::string_view command);
-	static NetworkRecvStatus SendMove(CompanyID company);
 
 	static bool IsConnected();
 

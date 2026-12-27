@@ -139,7 +139,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* NewGRF files and callbacks. */
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	/* Native library operations. */
-	.network_client_info = [](uint32_t id) noexcept { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.string_data = [](const void *ptr, size_t *length) noexcept {
 		const std::string &str = *static_cast<const std::string *>(ptr);
 		*length = str.size();

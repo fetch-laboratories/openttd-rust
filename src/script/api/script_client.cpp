@@ -24,7 +24,7 @@ static NetworkClientInfo *FindClientInfo(ScriptClient::ClientID client)
 {
 	if (client == ScriptClient::CLIENT_INVALID) return nullptr;
 	if (!_networking) return nullptr;
-	return NetworkClientInfo::GetByClientID((::ClientID)client);
+	return GetNetworkClientInfo((::ClientID)client);
 }
 
 /* static */ ScriptClient::ClientID ScriptClient::ResolveClientID(ScriptClient::ClientID client)
@@ -36,7 +36,7 @@ static NetworkClientInfo *FindClientInfo(ScriptClient::ClientID client)
 {
 	NetworkClientInfo *ci = FindClientInfo(client);
 	if (ci == nullptr) return std::nullopt;
-	return ci->client_name;
+	return std::string{RustBytesView(ci->client_name)};
 }
 
 /* static */ ScriptCompany::CompanyID ScriptClient::GetCompany(ScriptClient::ClientID client)
