@@ -144,7 +144,6 @@ inline GRFLoadedFeatures &_loaded_newgrf_features = *openttd_rust_loaded_newgrf_
 
 void ReloadNewGRFData(); // in saveload/afterload.cpp
 void ResetNewGRFData();
-void ResetPersistentNewGRFData();
 
 /**
  * All loaded GRF files, valid until the loader next resets or adds a file.

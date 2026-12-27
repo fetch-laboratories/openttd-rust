@@ -756,7 +756,7 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             "Retain native Windows Rust and test evidence",
         }
         for filename, name, skipped in (
-            ("ci-linux.yml", "linux", {"Test"}),
+            ("ci-linux.yml", "linux", {"Test", "Rust tests of the libcurl client"}),
             ("ci-windows.yml", "windows", windows),
         ):
             steps = job(filename, name)["steps"]
@@ -787,6 +787,48 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                         steps={"compiler-cache": {"outputs": {"cache-hit": "false"}}},
                     )
                 )
+
+    def test_dedicated_runs_the_libcurl_clients_tests_and_needs_one(self) -> None:
+        """No job ran the five tests that only the `curl` feature builds (#1576)."""
+        steps = {s.get("name"): s for s in job("ci-linux.yml", "linux")["steps"]}
+        step = steps["Rust tests of the libcurl client"]
+        calls = workflow("ci-build.yml")["jobs"]["linux"]["with"]
+        for flavour, cache_only, expected in (
+            ("dedicated", False, True),
+            ("dedicated", True, False),
+            ("sdl2", False, False),
+            ("clang", False, False),
+        ):
+            with self.subTest(flavour=flavour, cache_only=cache_only):
+                given = evaluate(
+                    calls["extra-cmake-parameters"],
+                    interpolate=True,
+                    matrix={"flavour": flavour},
+                )
+                inputs = {"cache-only": cache_only, "extra-cmake-parameters": given}
+                self.assertEqual(evaluate(step["if"], inputs=inputs), expected)
+        for said, code, passes in (
+            ("test result: ok. 5 passed; 0 failed", 0, True),
+            ("test result: ok. 0 passed; 0 failed", 0, False),
+            ("test result: ok. 5 passed; 0 failed", 1, False),
+        ):
+            with (
+                self.subTest(said=said, code=code),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                cargo = Path(directory) / "cargo"
+                cargo.write_text(f"#!/bin/sh\necho '{said}'\nexit {code}\n")
+                cargo.chmod(0o755)
+                environment = {
+                    "PATH": f"{directory}:{os.environ['PATH']}",
+                    "RUNNER_TEMP": directory,
+                }
+                ran = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    env=os.environ | environment,
+                    capture_output=True,
+                )
+                self.assertEqual(ran.returncode == 0, passes)
 
     def test_windows_tests_the_build_rules_only_where_a_merge_changes_them(
         self,

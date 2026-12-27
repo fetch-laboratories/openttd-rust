@@ -12,7 +12,6 @@
 use super::*;
 use crate::cargo_type::CargoType;
 use crate::newgrf_config::{GRFConfig, GRFStatus};
-use crate::newgrf_loading::TEST_TABLE as LOADING_TEST_TABLE;
 use crate::test_tables::SHARED;
 use std::cell::RefCell;
 
@@ -71,7 +70,7 @@ impl Fixture {
         let mut f = Box::new(Self {
             shared,
             engine: crate::engine_loading::Services::TEST_TABLE,
-            loading: LOADING_TEST_TABLE,
+            loading: LoadingServices::TEST_TABLE,
             file: Box::new(crate::cargo_registry::test_label_file(&[])),
             config: Box::new(GRFConfig::new(crate::industrytype::NativeVec::new())),
             action: new_sprite_group,

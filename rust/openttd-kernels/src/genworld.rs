@@ -8,7 +8,7 @@
 //! stay behind the table's leaves and frame services; every frame service that can throw
 //! catches into the frame and returns false. `GenWorldInfo` and `_generating_world` are
 //! process-wide cells: each access is one load or store and ends before a progress call or
-//! callback, and C++ reaches `_generating_world` through its address.
+//! callback.
 use crate::backup_type::CompanyBackup;
 use crate::bitmath_func::gb;
 use crate::clear_map::{ClearGround, ClearTile};
@@ -21,9 +21,12 @@ use crate::gfx_func::cursor::set_mouse_cursor_busy;
 use crate::gfx_func::load_string_width_table;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::FontSizes;
-use crate::landscape_generation;
+use crate::industry::OpenTTDIndustryGenerationContext;
+use crate::landscape_generation::{self, OpenTTDGenerationFrame};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
+use crate::script_instance::ScriptUnwind;
+use crate::session::OpenTTDSessionFrame;
 use crate::settings_type::settings_game;
 use crate::sprites::{PAL_NONE, SPR_CURSOR_ZZZ};
 use crate::tile_type::{DEF_SNOWLINE_HEIGHT, MAX_MAP_HEIGHT_LIMIT, TileType};
@@ -106,13 +109,13 @@ pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 /// one that runs in its own session frame.
 #[derive(Clone, Copy)]
 pub(crate) enum GWDoneProc {
-    /// A native procedure, called through the frame.
-    Native(extern "C" fn()),
+    /// A native procedure, which may throw and is called through the frame.
+    Native(extern "C-unwind" fn()),
     /// A Rust procedure of the session, such as `MakeNewGameDone`.
     Session(fn(&crate::session::Session<'_>) -> crate::session::Outcome),
 }
-/// Called when genworld is aborted
-pub type GWAbortProc = extern "C" fn();
+/// Called when genworld is aborted: a native procedure, which may throw.
+pub type GWAbortProc = extern "C-unwind" fn();
 
 /// Current stage of world generation process (`GenWorldProgress : uint8_t`).
 #[repr(transparent)]
@@ -179,44 +182,31 @@ impl GenWorldInfo {
     }
 }
 
-/// Whether we are generating the map or not.
-static GENERATING_WORLD: GameState<Cell<bool>> = GameState::new(Cell::new(false));
-/// `_generating_world`'s cell, which C++ also reaches through its address.
-#[allow(
-    unsafe_code,
-    reason = "the module's contract: serialized access to a static cell C++ aliases"
-)]
-fn generating_world() -> &'static Cell<bool> {
-    // SAFETY: The module's contract: the game-state mutex serializes every access, Rust's
-    // and C++'s, and the cell is read or written by value.
-    unsafe { &*GENERATING_WORLD.get() }
-}
+/// `_generating_world`: whether we are generating the map or not.
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+#[unsafe(export_name = "_generating_world")]
+static GENERATING_WORLD: GameState<bool> = GameState::new(false);
 /// `_generating_world`.
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn generating() -> bool {
-    generating_world().get()
+    // SAFETY: The module's contract; the load takes no reference.
+    unsafe { GENERATING_WORLD.get().read() }
 }
 /// `_generating_world = value`.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_generating(value: bool) {
-    generating_world().set(value);
-}
-/// `&_generating_world`, for the native `extern bool &`.
-#[allow(unsafe_code, reason = "a C ABI export the native alias binds")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_generating_world() -> *mut bool {
-    generating_world().as_ptr()
+    // SAFETY: As for the load.
+    unsafe { GENERATING_WORLD.get().write(value) }
 }
 
 /// The native frame of one `_GenerateWorld`: its `Backup<CompanyID>`, its exception and the
 /// native storage of each phase.
 #[repr(C)]
-pub struct Frame {
+pub struct OpenTTDWorldFrame {
     _private: [u8; 0],
 }
-/// The native frame of `GenerateWorld`'s setup, which holds its exception.
-#[repr(C)]
-pub struct SetupFrame {
-    _private: [u8; 0],
-}
+/// The module's name for it.
+pub type Frame = OpenTTDWorldFrame;
 
 /// The native storage of `GenerateTowns`.
 #[repr(C)]
@@ -237,80 +227,89 @@ pub struct ObjectCall {
     pub aux: *mut crate::services::CommandCost,
 }
 
-/// The tables, native leaves and frame services of world generation.
-#[repr(C)]
-pub struct WorldServices {
-    /// `StartupEngines`' table.
-    pub engines: *const crate::engine::Services,
-    /// `GenerateIndustries`' table.
-    pub industry: *const crate::industry::Services,
-    /// `GenerateIndustries`' generation table.
-    pub industry_generation: *const crate::industry::GenerationServices,
-    /// The landscape generation table.
-    pub landscape: *const landscape_generation::GenerationServices,
-    /// `GenerateObjects`' table.
-    pub objects: *const crate::objects::ObjectServices,
-    /// `GenerateTowns`' table.
-    pub town: *const crate::town::founding::FoundingServices,
-
-    /// `_network_dedicated`.
-    pub dedicated: extern "C" fn() -> bool,
-    /// `_exit_game`.
-    pub exit_game: extern "C" fn() -> bool,
-    /// `SetObjectToPlace(SPR_CURSOR_ZZZ, PAL_NONE, HT_NONE, WC_MAIN_WINDOW, 0)`.
-    /// `PrepareGenerateWorldProgress`.
-    pub prepare_progress: extern "C" fn(),
-    /// `_exit_game = true`.
-    pub set_exit: extern "C" fn(),
-    /// `SetModalProgress(modal)`.
-    pub set_modal: extern "C" fn(bool),
-    /// `SetupColoursAndInitialWindow`.
-    pub setup_windows: extern "C" fn(),
-    /// `ShowNewGRFError`.
-    pub show_grf_error: extern "C" fn(),
-    /// `ShowGenerateWorldProgress`.
-    pub show_progress: extern "C" fn(),
-    /// `ShowVitalWindows`.
-    pub show_windows: extern "C" fn(),
-
-    /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
-    pub callback: extern "C" fn(*mut Frame, extern "C" fn()) -> bool,
-    /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
-    pub exception_kind: extern "C" fn(*mut Frame) -> u8,
-    /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
-    pub increase_progress: extern "C" fn(*mut Frame, GenWorldProgress) -> bool,
-    /// Build `GenerateIndustries`' context in the frame.
-    pub industry_begin:
-        extern "C" fn(*mut Frame) -> *mut crate::industry::OpenTTDIndustryGenerationContext,
-    /// Release the industry generation context, moving its exception to the frame.
-    pub industry_end: extern "C" fn(*mut Frame),
-    /// `InitializeGame(size_x, size_y, true, reset_settings)`, in the setup frame.
-    pub initialize: extern "C" fn(*mut SetupFrame, u32, u32, bool) -> bool,
-    /// Build `GenerateLandscape`'s native storage in the frame.
-    pub landscape_begin:
-        extern "C" fn(*mut Frame) -> *mut landscape_generation::OpenTTDGenerationFrame,
-    /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
-    pub landscape_end: extern "C" fn(*mut Frame) -> bool,
-    /// Build `GenerateObjects`' results in the frame.
-    pub object_begin: extern "C" fn(*mut Frame) -> ObjectCall,
-    /// Release `GenerateObjects`' results.
-    pub object_end: extern "C" fn(*mut Frame),
-    /// The frame's exception slot, for the Game Script core's frames.
-    pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
-    /// Release the session frame, moving its exception to the frame.
-    pub session_end: extern "C" fn(*mut Frame) -> bool,
-    /// Build a session frame in the frame, for a Rust `GWDoneProc` or `SwitchToMode`.
-    pub session_frame: extern "C" fn(*mut Frame) -> *mut crate::session::Frame,
-    /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
-    pub set_progress: extern "C" fn(*mut Frame, GenWorldProgress, u32) -> bool,
-    /// Build `GenerateTowns`' native storage in the frame.
-    pub town_begin: extern "C" fn(*mut Frame) -> TownCall,
-    /// Release `GenerateTowns`' storage, moving its exception to the frame.
-    pub town_end: extern "C" fn(*mut Frame) -> bool,
-    /// Move `GenerateTrees`' exception to the frame.
-    pub tree_end: extern "C" fn(*mut Frame),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables, native leaves and frame services of world generation.
+    "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
+        /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
+        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C-unwind" fn()) -> bool,
+        /// `_network_dedicated`.
+        pub dedicated: extern "C" fn() -> bool,
+        /// `StartupEngines`' table.
+        pub engines: *const crate::engine::Services,
+        /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
+        pub exception_kind: extern "C" fn(*mut OpenTTDWorldFrame) -> u8,
+        /// `IncreaseGeneratingWorldProgress(cls)`, in the frame; false when it threw.
+        pub increase_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress) -> bool,
+        /// `GenerateIndustries`' table.
+        pub industry: *const crate::industry::Services,
+        /// Build `GenerateIndustries`' context in the frame.
+        pub industry_begin:
+            extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDIndustryGenerationContext,
+        /// Release the industry generation context, moving its exception to the frame.
+        pub industry_end: extern "C" fn(*mut OpenTTDWorldFrame),
+        /// `GenerateIndustries`' generation table.
+        pub industry_generation: *const crate::industry::GenerationServices,
+        /// The landscape generation table.
+        pub landscape: *const crate::landscape_generation::GenerationServices,
+        /// Build `GenerateLandscape`'s native storage in the frame.
+        pub landscape_begin:
+            extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDGenerationFrame,
+        /// Release `GenerateLandscape`'s storage, moving its exception to the frame.
+        pub landscape_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Build `GenerateObjects`' results in the frame.
+        pub object_begin: extern "C" fn(*mut OpenTTDWorldFrame) -> ObjectCall,
+        /// Release `GenerateObjects`' results.
+        pub object_end: extern "C" fn(*mut OpenTTDWorldFrame),
+        /// `GenerateObjects`' table.
+        pub objects: *const crate::objects::ObjectServices,
+        /// `PrepareGenerateWorldProgress`.
+        pub prepare_progress: extern "C" fn(),
+        /// The frame's exception slot, for the Game Script core's frames.
+        pub script_unwind: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut ScriptUnwind,
+        /// Release the session frame, moving its exception to the frame.
+        pub session_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Build a session frame in the frame, for a Rust `GWDoneProc` or `SwitchToMode`.
+        pub session_frame: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut OpenTTDSessionFrame,
+        /// `SetGeneratingWorldProgress(cls, total)`, in the frame; false when it threw.
+        pub set_progress: extern "C" fn(*mut OpenTTDWorldFrame, GenWorldProgress, u32) -> bool,
+        /// `SetupColoursAndInitialWindow`.
+        pub setup_windows: extern "C" fn(),
+        /// `ShowNewGRFError`.
+        pub show_grf_error: extern "C" fn(),
+        /// `ShowGenerateWorldProgress`.
+        pub show_progress: extern "C" fn(),
+        /// `ShowVitalWindows`.
+        pub show_windows: extern "C" fn(),
+        /// `GenerateTowns`' table.
+        pub town: *const crate::town::founding::FoundingServices,
+        /// Build `GenerateTowns`' native storage in the frame.
+        pub town_begin: extern "C" fn(*mut OpenTTDWorldFrame) -> TownCall,
+        /// Release `GenerateTowns`' storage, moving its exception to the frame.
+        pub town_end: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
+        /// Move `GenerateTrees`' exception to the frame.
+        pub tree_end: extern "C" fn(*mut OpenTTDWorldFrame),
+    }
 }
 impl WorldServices {
+    /// The engines' table.
+    #[expect(
+        unsafe_code,
+        reason = "the module's contract: the process-lifetime table"
+    )]
+    pub(crate) fn engines(&self) -> &crate::engine::Services {
+        // SAFETY: The module's contract.
+        unsafe { &*self.engines }
+    }
+    /// The industries' table.
+    #[expect(
+        unsafe_code,
+        reason = "the module's contract: the process-lifetime table"
+    )]
+    pub(crate) fn industry(&self) -> &crate::industry::Services {
+        // SAFETY: The module's contract.
+        unsafe { &*self.industry }
+    }
     /// The landscape generation table.
     #[allow(
         unsafe_code,
@@ -386,11 +385,11 @@ fn place_cursor() {
 }
 
 /// Generation is done; show windows again and delete the progress window.
-fn cleanup_generation(s: &WorldServices) {
+fn cleanup_generation() {
     set_generating(false);
 
     set_mouse_cursor_busy(false);
-    (s.set_modal)(false);
+    crate::progress::set_modal_progress(false);
     let info = GenWorldInfo::get();
     info.proc.set(None);
     info.abortp.set(None);
@@ -567,8 +566,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         world.set_generating_world_progress(GenWorldProgress::GWP_GAME_INIT, 3)?;
         crate::company::startup_companies();
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
-        // SAFETY: The module's contract.
-        crate::engine::startup_engines(unsafe { &*s.engines });
+        crate::engine::startup_engines(s.engines());
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_INIT)?;
         crate::disaster::startup_disasters();
         set_generating(false);
@@ -629,7 +627,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         }
         world.increase_generating_world_progress(GenWorldProgress::GWP_GAME_START)?;
 
-        cleanup_generation(s);
+        cleanup_generation();
 
         (s.show_grf_error)();
 
@@ -652,7 +650,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         Ok(()) => 0,
         Err(Failure::Native) if (s.exception_kind)(frame) != 1 => 2,
         Err(_) => 'catch: {
-            cleanup_generation(s);
+            cleanup_generation();
 
             crate::newgrf_storage::switch_mode(
                 crate::newgrf_storage::PersistentStorageMode::PSM_LEAVE_GAMELOOP,
@@ -665,7 +663,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
             if (s.dedicated)() {
                 /* Exit the game to prevent a return to main menu.  */
                 debug!(net, 0, "Generating map failed; closing server");
-                (s.set_exit)();
+                crate::openttd::set_exit_game(true);
             } else {
                 let call = (s.session_frame)(frame);
                 let _ = crate::session::Session::new(parent, call)
@@ -710,14 +708,14 @@ pub extern "C" fn openttd_rust_world_request_abort() {
 }
 
 /// Is the generation being aborted? Returns the 'aborted' status.
-pub(crate) fn is_generating_world_aborted(s: &WorldServices) -> bool {
-    GenWorldInfo::get().abort.get() || (s.exit_game)()
+pub(crate) fn is_generating_world_aborted() -> bool {
+    GenWorldInfo::get().abort.get() || crate::openttd::exit_game()
 }
 /// `IsGeneratingWorldAborted`.
 #[allow(unsafe_code, reason = "a C ABI export for the native callers")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_world_aborted_abi(s: &WorldServices) -> u8 {
-    u8::from(is_generating_world_aborted(s))
+pub extern "C" fn openttd_rust_world_aborted_abi() -> u8 {
+    u8::from(is_generating_world_aborted())
 }
 
 /// Really handle the abortion, i.e. clean up some of the mess. Returns what the original
@@ -810,67 +808,64 @@ pub(crate) fn generate_world(
     let parent = session.services();
     let s = session.world();
     let info = GenWorldInfo::get();
-    let setup = (parent.world_setup_begin)(session.frame());
-    let ready = 'setup: {
-        if crate::progress::has_modal_progress() {
-            break 'setup false;
-        }
-        info.mode.set(mode);
-        info.size_x.set(size_x);
-        info.size_y.set(size_y);
-        (s.set_modal)(true);
-        info.abort.set(false);
-        info.abortp.set(None);
-        info.lc
-            .set(CompanyID::from_base((parent.shared().local_company)()));
-
-        /* This disables some commands and stuff */
-        crate::company::set_local_company(parent.company(), CompanyID::COMPANY_SPECTATOR);
-
-        if !(s.initialize)(setup, info.size_x.get(), info.size_y.get(), reset_settings) {
-            break 'setup false;
-        }
-        (s.prepare_progress)();
-
-        store_automatic_settings(session);
-
-        /* Load the right landscape stuff, and the NewGRFs! */
-        crate::gfxinit::gfx_load_sprites();
-        crate::type_registry::set_current_rail_type_label_list();
-        crate::type_registry::set_current_road_type_label_list();
-        // SAFETY: The module's contract; the counts are the process-wide ones.
-        unsafe {
-            crate::town::resolver::initialize_building_counts(
-                std::ptr::null_mut(),
-                crate::house::house_specs().len(),
-            );
-        }
-        load_string_width_table(FontSizes::REQUIRED);
-
-        /* Re-init the windowing system */
-        reset_window_system();
-
-        /* Create toolbars */
-        (s.setup_windows)();
-        place_cursor();
-
-        (openers().unshow_critical_error)();
-        close_all_non_vital_windows();
-        crate::window_func::hide_vital_windows();
-
-        (s.show_progress)();
-
-        /* Centre the view on the map */
-        let view = crate::map_func::World::new(parent.shared());
-        let map = view.dimensions;
-        scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
-        true
-    };
-    crate::session::complete((parent.world_setup_end)(session.frame()))?;
-    if ready {
-        _generate_world(session)?;
+    if crate::progress::has_modal_progress() {
+        return Ok(());
     }
-    Ok(())
+    info.mode.set(mode);
+    info.size_x.set(size_x);
+    info.size_y.set(size_y);
+    crate::progress::set_modal_progress(true);
+    info.abort.set(false);
+    info.abortp.set(None);
+    info.lc
+        .set(CompanyID::from_base((parent.shared().local_company)()));
+
+    /* This disables some commands and stuff */
+    crate::company::set_local_company(parent.company(), CompanyID::COMPANY_SPECTATOR);
+
+    crate::misc::initialize_game(
+        session,
+        info.size_x.get(),
+        info.size_y.get(),
+        true,
+        reset_settings,
+    )?;
+    (s.prepare_progress)();
+
+    store_automatic_settings(session);
+
+    /* Load the right landscape stuff, and the NewGRFs! */
+    crate::gfxinit::gfx_load_sprites();
+    crate::type_registry::set_current_rail_type_label_list();
+    crate::type_registry::set_current_road_type_label_list();
+    // SAFETY: The module's contract; the counts are the process-wide ones.
+    unsafe {
+        crate::town::resolver::initialize_building_counts(
+            std::ptr::null_mut(),
+            crate::house::house_specs().len(),
+        );
+    }
+    load_string_width_table(FontSizes::REQUIRED);
+
+    /* Re-init the windowing system */
+    reset_window_system();
+
+    /* Create toolbars */
+    (s.setup_windows)();
+    place_cursor();
+
+    (openers().unshow_critical_error)();
+    close_all_non_vital_windows();
+    crate::window_func::hide_vital_windows();
+
+    (s.show_progress)();
+
+    /* Centre the view on the map */
+    let view = crate::map_func::World::new(parent.shared());
+    let map = view.dimensions;
+    scroll_main_window_to_tile(map.tile_xy(map.size_x() / 2, view.size_y() / 2), true);
+
+    _generate_world(session)
 }
 
 /// `GenerateWorld(mode, size_x, size_y, reset_settings, callback)`: a non-null `callback`
@@ -886,7 +881,7 @@ pub unsafe extern "C" fn openttd_rust_generate_world_abi(
     size_x: u32,
     size_y: u32,
     reset_settings: bool,
-    callback: *const Option<extern "C" fn()>,
+    callback: *const Option<extern "C-unwind" fn()>,
 ) -> u8 {
     if !callback.is_null() {
         // SAFETY: This function's contract.
@@ -991,55 +986,19 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDWorldTown" ["genworld"] => TownCall { frame, road, };
     "OpenTTDWorldObject" ["genworld"] => ObjectCall { out, tmp, aux, };
-    "OpenTTDWorldServices" ["genworld"] => WorldServices {
-        engines,
-        industry,
-        industry_generation,
-        landscape,
-        objects,
-        town,
-
-        dedicated,
-        exit_game,
-        prepare_progress,
-        set_exit,
-        set_modal,
-        setup_windows,
-        show_grf_error,
-        show_progress,
-        show_windows,
-
-        callback,
-        exception_kind,
-        increase_progress,
-        industry_begin,
-        industry_end,
-        initialize,
-        landscape_begin,
-        landscape_end,
-        object_begin,
-        object_end,
-        script_unwind,
-        session_end,
-        session_frame,
-        set_progress,
-        town_begin,
-        town_end,
-        tree_end,
-    };
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
         Failure, Frame, GENERATE_NEW_SEED, GWAbortProc, GenWorld, GenWorldInfo, GenWorldMode,
-        SetupFrame, WorldServices, abort_generating_world, generate_world,
-        generate_world_set_abort_callback, handle_generating_world_abortion,
-        is_generating_world_aborted, store_automatic_settings,
+        WorldServices, abort_generating_world, generate_world, generate_world_set_abort_callback,
+        handle_generating_world_abortion, is_generating_world_aborted, store_automatic_settings,
     };
     use crate::company_func::set_current_company;
     use crate::company_type::CompanyID;
     use crate::openttd::{GameMode, SwitchMode};
+    use crate::pool::PoolTypes;
     use crate::random_func::testing::INTERACTIVE;
     use crate::settings_type::settings_game;
     use std::cell::Cell;
@@ -1048,43 +1007,29 @@ mod tests {
         static LOCAL: Cell<u8> = const { Cell::new(3) };
         static INITIALIZED: Cell<Option<(GenWorldMode, u32, u32)>> = const { Cell::new(None) };
     }
-    extern "C" fn no() -> bool {
-        false
-    }
-    extern "C" fn set_modal(_: bool) {}
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
     }
     extern "C" fn set_local_company_id(id: u8) {
         LOCAL.set(id);
     }
-    /// `InitializeGame`: records the `GenWorldInfo` it observes, and ends the setup there.
-    extern "C" fn initialize(_: *mut SetupFrame, size_x: u32, size_y: u32, _: bool) -> bool {
+    /// `PoolBase::Clean` in `InitializeGame`: records the `GenWorldInfo` it observes.
+    extern "C" fn clean_pools(_: PoolTypes) {
         let info = GenWorldInfo::get();
-        assert_eq!((size_x, size_y), (info.size_x.get(), info.size_y.get()));
-        INITIALIZED.set(Some((info.mode.get(), size_x, size_y)));
-        false
-    }
-    extern "C" fn setup_begin(_: *mut crate::session::Frame) -> *mut SetupFrame {
-        std::ptr::null_mut()
-    }
-    extern "C" fn setup_end(_: *mut crate::session::Frame) -> bool {
-        true
-    }
-    const WORLD: WorldServices = WorldServices {
-        set_modal,
-        initialize,
-        ..crate::test_tables::WORLD
-    };
-    extern "C" fn world() -> *const WorldServices {
-        &WORLD
+        INITIALIZED.set(Some((
+            info.mode.get(),
+            info.size_x.get(),
+            info.size_y.get(),
+        )));
+        assert!(crate::progress::has_modal_progress());
     }
 
     /// `GenerateWorld`'s two setting stores, which no scenario reaches since each fixes the
     /// seed: with `map_height_limit` 0 the heightmap arm stores `max(30, min(255, estimate +
     /// 15))`, and `GENERATE_NEW_SEED` takes one `InteractiveRandom` draw. `GenWorldInfo`'s mode
     /// and sizes are written before `InitializeGame` runs, and `_local_company` becomes the
-    /// spectator after `GenWorldInfo::lc` keeps it.
+    /// spectator after `GenWorldInfo::lc` keeps it. A script that raises in `InitializeGame` ends
+    /// the call there.
     #[test]
     fn generate_world_stores_the_height_limit_and_a_new_seed() {
         crate::window_func::testing::take();
@@ -1120,20 +1065,18 @@ mod tests {
             }));
             let session = crate::session::Services {
                 company,
-                shared,
-                world,
-                world_setup_begin: setup_begin,
-                world_setup_end: setup_end,
-                ..crate::test_tables::SESSION
+                ..crate::misc::testing::a_script_raises(shared, clean_pools)
             };
 
             let session = crate::session::Session::new(&session, std::ptr::null_mut());
-            let outcome = generate_world(&session, GenWorldMode::GWM_HEIGHTMAP, 64, 32, true);
+            let outcome = generate_world(&session, GenWorldMode::GWM_HEIGHTMAP, 64, 128, false);
 
             store_automatic_settings(&session);
 
-            assert_eq!(outcome, Ok(()));
-            assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 32)));
+            // The exception of the script stays in the frame, and nothing is generated.
+            assert_eq!(outcome, Err(()));
+            crate::progress::set_modal_progress(false);
+            assert!(INITIALIZED.get() == Some((GenWorldMode::GWM_HEIGHTMAP, 64, 128)));
             assert_eq!(height_limit.get(), limit, "estimate {estimate}");
             assert_eq!(seed.get(), 0x8765_4321);
             assert_eq!(INTERACTIVE.taken(), 1);
@@ -1156,10 +1099,10 @@ mod tests {
         thread_local! {
             static RAN: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
         }
-        extern "C" fn first() {
+        extern "C-unwind" fn first() {
             RAN.set([RAN.get()[0] + 1, RAN.get()[1]]);
         }
-        extern "C" fn second() {
+        extern "C-unwind" fn second() {
             RAN.set([RAN.get()[0], RAN.get()[1] + 1]);
         }
         extern "C" fn callback(_: *mut Frame, proc: GWAbortProc) -> bool {
@@ -1168,14 +1111,13 @@ mod tests {
         }
         const ABORTED: WorldServices = WorldServices {
             callback,
-            exit_game: no,
             ..crate::test_tables::WORLD
         };
-        assert!(!is_generating_world_aborted(&ABORTED));
+        assert!(!is_generating_world_aborted());
         std::thread::spawn(abort_generating_world).join().unwrap();
-        assert!(is_generating_world_aborted(&ABORTED));
+        assert!(is_generating_world_aborted());
         assert!(
-            std::thread::spawn(|| is_generating_world_aborted(&ABORTED))
+            std::thread::spawn(is_generating_world_aborted)
                 .join()
                 .unwrap()
         );

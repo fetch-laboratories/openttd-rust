@@ -633,11 +633,16 @@ pub(crate) fn draw_ground_sprite(image: SpriteID, pal: PaletteID, sub: Sub, extr
     draw_ground_sprite_at(image, pal, Coord3D::default(), sub, extra_offs);
 }
 
+/// `DrawGroundSprite(image, pal)`, with the original's defaults: the whole sprite, at its place.
+pub(crate) fn draw_tile_ground(image: SpriteID, pal: PaletteID) {
+    draw_ground_sprite(image, pal, None, Point::default());
+}
+
 /// `OffsetGroundSprite`: called when a foundation has been drawn for the current tile.
 /// Successive ground sprites for the current tile will be drawn as child sprites of the
 /// "foundation"-`ParentSprite`, not as `TileSprites`. `x` and `y` are the offsets (screen
 /// coordinates) of ground sprites relative to the "foundation"-`ParentSprite`.
-pub(super) fn offset_ground_sprite(x: i32, y: i32) {
+pub(crate) fn offset_ground_sprite(x: i32, y: i32) {
     with_drawer(|vd| vd.offset_ground_sprite(x, y));
 }
 
@@ -682,7 +687,7 @@ pub(crate) fn add_sortable_sprite_to_draw(
 /// The block is terminated by [`end_sprite_combine`].
 ///
 /// You cannot nest "combined" blocks.
-pub(super) fn start_sprite_combine() {
+pub(crate) fn start_sprite_combine() {
     with_drawer(|vd| {
         native_assert!(vd.combine_sprites == SpriteCombineMode::None);
         vd.combine_sprites = SpriteCombineMode::Pending;
@@ -691,7 +696,7 @@ pub(super) fn start_sprite_combine() {
 
 /// `EndSpriteCombine`: terminates a block of sprites started by [`start_sprite_combine`].
 /// Take a look there for details.
-pub(super) fn end_sprite_combine() {
+pub(crate) fn end_sprite_combine() {
     with_drawer(|vd| {
         native_assert!(vd.combine_sprites != SpriteCombineMode::None);
         vd.combine_sprites = SpriteCombineMode::None;

@@ -10,6 +10,7 @@
 use super::saveload_filter::{SaveFilter, SaveLoadError, SaveLoadFormat};
 use super::{Dump, SaveLoadVersion};
 use crate::game_state::GameState;
+use crate::openttd::exit_game;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
 use std::thread::{JoinHandle, ThreadId};
 
@@ -21,8 +22,6 @@ pub(super) struct Job {
     pub(super) writer: Box<dyn SaveFilter>,
     /// The savegame format, and its compression level.
     pub(super) format: (&'static SaveLoadFormat, u8),
-    /// `_exit_game`.
-    pub(super) exit_game: extern "C" fn() -> bool,
 }
 
 impl Job {
@@ -102,7 +101,6 @@ pub(super) fn start_save_thread(job: Job, start: Start) -> Result<(), Job> {
         move || {
             set_save_thread_id(Some(std::thread::current().id()));
             let job = take(&slot).expect("a thread that runs has its job");
-            let exit_game = job.exit_game;
             let result = job.run();
             let exiting = exit_game();
             // Nothing else sets the outcome.

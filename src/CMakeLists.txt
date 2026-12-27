@@ -74,7 +74,6 @@ add_files(
     cargopacket.h
     cargotype.cpp
     cargotype.h
-    cheat.cpp
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
@@ -264,7 +263,6 @@ add_files(
     map_func.h
     map_type.h
     md5_type.h
-    misc.cpp
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp
@@ -366,7 +364,6 @@ add_files(
     picker_func.h
     picker_gui.cpp
     picker_gui.h
-    progress.cpp
     progress.h
     provider_manager.h
     querystring_gui.h

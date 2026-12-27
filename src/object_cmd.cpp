@@ -74,12 +74,6 @@ ObjectType GetObjectType(Tile t)
 	return GetObjectByTile(t)->type;
 }
 
-/** Initialize/reset the objects. */
-void InitializeObjects()
-{
-	openttd_rust_object_counts_reset();
-}
-
 /**
  * Actually build the object.
  * @param type  The type of object to build.

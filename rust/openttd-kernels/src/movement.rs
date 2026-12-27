@@ -435,10 +435,16 @@ impl MovementServices {
     /// `GetFoundationSlope`: the slope on top of the foundation and the z of the
     /// foundation slope.
     pub(crate) fn get_foundation_slope(&self, tile: TileIndex) -> (Slope, i32) {
-        let (mut tileh, z, f) = self.with_context(|c| {
-            let (tileh, z) = c.world.tile_slope_z(tile);
-            (tileh, z, c.get_foundation(tile, tileh))
-        });
+        self.get_foundation_slope_in(&World::new(self.shared()), tile)
+    }
+    /// `GetFoundationSlope` for a caller that already holds the map view.
+    pub(crate) fn get_foundation_slope_in(
+        &self,
+        world: &World<'_>,
+        tile: TileIndex,
+    ) -> (Slope, i32) {
+        let (mut tileh, z) = world.tile_slope_z(tile);
+        let f = Context { s: self, world }.get_foundation(tile, tileh);
         let dz = apply_foundation_to_slope(f, &mut tileh);
         (tileh, z.wrapping_add(dz))
     }

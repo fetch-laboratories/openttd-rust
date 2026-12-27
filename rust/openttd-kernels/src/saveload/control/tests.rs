@@ -43,15 +43,8 @@ impl SaveFilter for Writer {
     }
 }
 
-extern "C" fn playing() -> bool {
-    false
-}
-extern "C" fn exiting() -> bool {
-    true
-}
-
 /// A save of the bytes 1, 2, 3 in the format `none` that runs `hook` at its first write.
-fn job(hook: Option<Hook>, exit_game: extern "C" fn() -> bool) -> (Job, Written) {
+fn job(hook: Option<Hook>) -> (Job, Written) {
     dumper_open();
     for byte in 1..=3 {
         super::super::write_byte(byte);
@@ -65,7 +58,6 @@ fn job(hook: Option<Hook>, exit_game: extern "C" fn() -> bool) -> (Job, Written)
         dump: dumper_take(),
         writer: Box::new(writer),
         format: get_savegame_format(b"none"),
-        exit_game,
     };
     (job, written)
 }
@@ -145,7 +137,7 @@ fn fail_on_word(string: StringID) -> (Sender<()>, Option<Hook>) {
 #[test]
 fn a_refused_thread_leaves_the_save_to_the_caller() {
     start_saving();
-    let (job, written) = job(None, playing);
+    let (job, written) = job(None);
     let refuse: Start = |_, body| {
         drop(body);
         None
@@ -172,7 +164,7 @@ fn a_refused_thread_leaves_the_save_to_the_caller() {
 fn a_threaded_failure_shows_when_its_outcome_is_taken() {
     start_saving();
     let (word, hook) = fail_on_word(STR_NETWORK_ERROR_LOSTCONNECTION);
-    let (lost, _) = job(hook, playing);
+    let (lost, _) = job(hook);
     assert_eq!(
         write_save(lost, Some(START_THREAD)),
         SaveOrLoadResult::SL_OK
@@ -185,7 +177,7 @@ fn a_threaded_failure_shows_when_its_outcome_is_taken() {
     save_file_start();
     take();
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
-    let (failed, _) = job(hook, playing);
+    let (failed, _) = job(hook);
     assert_eq!(
         write_save(failed, Some(START_THREAD)),
         SaveOrLoadResult::SL_OK
@@ -213,7 +205,7 @@ fn a_threaded_failure_shows_when_its_outcome_is_taken() {
 fn a_late_window_names_the_action_of_its_time() {
     start_saving();
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
-    let (failed, _) = job(hook, playing);
+    let (failed, _) = job(hook);
     write_save(failed, Some(START_THREAD));
     shared(|s| s.action = SaveLoadAction::SLA_LOAD.0);
     word.send(()).expect("the thread waits");
@@ -231,7 +223,8 @@ fn a_late_window_names_the_action_of_its_time() {
 fn a_failure_at_exit_leaves_the_save_in_progress() {
     start_saving();
     let (word, hook) = fail_on_word(STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE);
-    let (job, _) = job(hook, exiting);
+    crate::openttd::set_exit_game(true);
+    let (job, _) = job(hook);
     write_save(job, Some(START_THREAD));
     word.send(()).expect("the thread waits");
     assert_eq!(wait_till_saved(), Ok(()));
@@ -255,7 +248,7 @@ fn the_save_thread_does_not_wait_for_itself() {
         answers.send(answer).expect("the test reads");
         Ok(())
     };
-    let (job, _) = job(Some(Box::new(hook)), playing);
+    let (job, _) = job(Some(Box::new(hook)));
     write_save(job, Some(START_THREAD));
     word.send(()).expect("the thread waits");
     assert_eq!(wait_till_saved(), Ok(()));

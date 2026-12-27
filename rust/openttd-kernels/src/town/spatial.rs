@@ -190,10 +190,6 @@ pub(crate) fn get_random_town() -> *mut Town {
         .expect("the draw is below the number of towns")
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_town_rebuild_index(s: *const Services) {
-    rebuild_town_kdtree(unsafe { &*s });
-}
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_closest(
     s: *const Services,
     tile: u32,
@@ -214,10 +210,9 @@ pub extern "C" fn openttd_rust_town_show_local_authority(index: u16, shown: bool
         remove_from(&LOCAL_AUTHORITY_TREE, shared, index);
     }
 }
-/// `_town_local_authority_kdtree.Clear()`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_hide_local_authorities() {
+/// `InitializeTownGui`: `_town_local_authority_kdtree.Clear()`.
+#[expect(unsafe_code, reason = "the serialized tree")]
+pub(crate) fn hide_local_authorities() {
     // SAFETY: The module's contract; the borrow ends here.
     unsafe { (*LOCAL_AUTHORITY_TREE.get()).clear() };
 }

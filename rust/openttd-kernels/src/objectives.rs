@@ -11,8 +11,7 @@
 //! string, readable for the call.
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company::local_company;
-use crate::company_func::current_company;
+use crate::company_func::{current_company, local_company};
 use crate::company_type::{CompanyID, Owner};
 use crate::endian_buffer::command_args;
 use crate::goal_base::{GOAL_POOL, Goal, GoalRef};

@@ -37,7 +37,6 @@ public:
 
 	void Reset() const { openttd_rust_gamelog_reset(); }
 	/** Start the log of a new game: its revision, mode and NewGRFs. */
-	void StartNewGame() const { openttd_rust_gamelog_start_new_game(&GetRustSharedServices()); }
 
 	void Setting(const std::string &name, int32_t oldval, int32_t newval) const { openttd_rust_gamelog_setting({reinterpret_cast<const uint8_t *>(name.data()), name.size()}, oldval, newval); }
 

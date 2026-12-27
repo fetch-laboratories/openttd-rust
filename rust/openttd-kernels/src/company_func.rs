@@ -11,6 +11,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::game_state::GameState;
 use crate::gfx_type::{Colours, PaletteID};
 use crate::industrytype::NativeVec;
+use crate::services::Services;
 use crate::sprite::get_colour_palette;
 
 /// `_current_company`: company currently doing an action.
@@ -38,6 +39,12 @@ pub(crate) fn set_current_company(company: CompanyID) {
     unsafe { CURRENT_COMPANY.get().write(company) };
 }
 
+/// `_local_company`: company controlled by the human player at this client. Can also be
+/// `COMPANY_SPECTATOR`.
+pub(crate) fn local_company(s: &Services) -> CompanyID {
+    CompanyID::from_base((s.local_company)())
+}
+
 /// `GetCompanyPalette` (`company_cmd.cpp`): get the palette for recolouring with the colour of a
 /// company.
 ///
@@ -50,6 +57,13 @@ pub(crate) fn get_company_palette(company: CompanyID) -> PaletteID {
         Colours::COLOUR_DARK_BLUE
     };
     get_colour_palette(colour)
+}
+
+/// `GetCompanyPalette`, for the C++ drawing and windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_get_company_palette(company: u8) -> PaletteID {
+    get_company_palette(CompanyID::from_base(company))
 }
 
 /// `_company_manager_face = value`.

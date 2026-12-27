@@ -55,7 +55,13 @@ def site(error: str, game: str) -> str:
 
 def reports(folder: Path) -> Iterator[tuple[str, str]]:
     """Each report under `folder`: its kind and site, and its text. A game that
-    was stopped leaves its file open, so this reads whole errors, not a tree."""
+    was stopped leaves its file open, so this reads whole errors, not a tree. A
+    game whose folder holds no file did not run under Valgrind: that is a report
+    too, or its silence would read as clean (#1568)."""
+    for games in sorted(folder.rglob(REPORTS)):
+        if games.is_dir() and not any(games.glob("report.*.xml")):
+            where = games.parent.relative_to(folder)
+            yield f"Memcheck wrote no report for {where}", str(games)
     for path in sorted(folder.rglob(f"{REPORTS}/report.*.xml")):
         text = path.read_text(errors="replace")
         # `vargv` before it names Valgrind itself.

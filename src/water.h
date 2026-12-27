@@ -12,6 +12,8 @@
 
 #include "water_map.h"
 #include "economy_func.h"
+#include "tile_cmd.h"
+#include "rust/call_ffi.h"
 
 /**
  * Describes the behaviour of a tile during flooding.
@@ -23,14 +25,19 @@ enum FloodingBehaviour : uint8_t {
 	FLOOD_DRYUP,   ///< The tile drys up if it is not constantly flooded from neighboured tiles.
 };
 
-void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part);
-void DrawWaterClassGround(const struct TileInfo *ti);
-void DrawShoreTile(Slope tileh);
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_draw_ship_depot_sprite(int32_t x, int32_t y, Axis axis, DepotPart part);
+void OPENTTD_RUST_CALL openttd_rust_draw_shore_tile(Slope tileh);
+void OPENTTD_RUST_CALL openttd_rust_draw_water_class_ground(uint32_t tile, Slope tileh);
+}
+
+/* The faces of `water_cmd/draw.rs`, which describes them. */
+
+inline void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part) { openttd_rust_draw_ship_depot_sprite(x, y, axis, part); }
+inline void DrawWaterClassGround(const TileInfo *ti) { openttd_rust_draw_water_class_ground(ti->tile.base(), ti->tileh); }
+inline void DrawShoreTile(Slope tileh) { openttd_rust_draw_shore_tile(tileh); }
 
 void CheckForDockingTile(TileIndex t);
-
-
-bool IsWateredTile(TileIndex tile, Direction from);
 
 /**
  * Calculates the maintenance cost of a number of canal tiles.

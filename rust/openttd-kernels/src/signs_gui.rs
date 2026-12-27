@@ -14,7 +14,7 @@
 //! lists here hold IDs, and neither path reads a dead one.
 
 use crate::command::PostedCommand;
-use crate::company::local_company;
+use crate::company_func::local_company;
 use crate::company_gui::draw_company_icon;
 use crate::company_type::Owner;
 use crate::debug::debug;

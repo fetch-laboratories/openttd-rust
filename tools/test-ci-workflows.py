@@ -575,6 +575,43 @@ class MergeQueueTests(unittest.TestCase):
                 )
                 self.assertEqual(observed, expected)
 
+    def test_a_prs_own_quick_checks_its_commits(self) -> None:
+        """Only Full and `native` did, so a bad title first failed there (#1568)."""
+        names = (
+            "Checkout inherited commit hooks",
+            "Check every introduced commit against captured base",
+        )
+        steps = {s.get("name"): s for s in job("ci-quick.yml", "cleanup")["steps"]}
+        pull = {"head": {"sha": HEAD}, "base": {"ref": "rust-migration", "sha": BASE}}
+        called = {"checkout-ref": MERGE, "base-ref": PARENT}
+        for event, inputs, runs, compared in (
+            ("pull_request", {}, True, ("origin/rust-migration", HEAD)),
+            ("pull_request", called, True, (PARENT, f"{MERGE}^2")),
+            ("workflow_dispatch", called, True, (PARENT, f"{MERGE}^2")),
+            ("merge_group", called, True, (PARENT, f"{MERGE}^2")),
+            ("push", {}, False, None),
+        ):
+            with self.subTest(event=event, inputs=inputs):
+                given = {"checkout-ref": "", "base-ref": "", **inputs}
+                payload = {"pull_request": pull} if event == "pull_request" else {}
+                payload.setdefault("pull_request", {"head": {}, "base": {}})
+                github = {"event_name": event, "event": payload}
+                for name in names:
+                    self.assertEqual(
+                        evaluate(steps[name]["if"], github=github, inputs=given), runs
+                    )
+                if compared:
+                    shown = tuple(
+                        evaluate(
+                            steps[names[1]]["env"][key],
+                            interpolate=True,
+                            github=github,
+                            inputs=given,
+                        )
+                        for key in ("BASE", "HEAD")
+                    )
+                    self.assertEqual(shown, compared)
+
     def test_queue_mode_refuses_an_ordinary_full_for_workflow_changes(self) -> None:
         # Both status writers decide "changes no workflow definition" identically.
         blocks = []

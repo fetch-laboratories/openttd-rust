@@ -14,7 +14,7 @@ use super::kdtree::{ItemID, find_contained, sign_maxwidth};
 use super::{mark_viewport_dirty, with_drawer, with_open_viewports};
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bitmath_func::{has_bit, set_bit};
-use crate::company::local_company;
+use crate::company_func::local_company;
 use crate::company_identity::company_colour;
 use crate::company_type::{CompanyID, Owner};
 use crate::fontcache::get_height;

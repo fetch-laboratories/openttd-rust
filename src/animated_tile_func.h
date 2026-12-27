@@ -14,6 +14,5 @@
 
 void AddAnimatedTile(TileIndex tile, bool mark_dirty = true);
 void DeleteAnimatedTile(TileIndex tile, bool immediate = false);
-void InitializeAnimatedTiles();
 
 #endif /* ANIMATED_TILE_FUNC_H */

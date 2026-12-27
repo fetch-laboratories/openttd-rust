@@ -15,16 +15,25 @@ use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, PALETTE_RECOLOUR_START,
     SPRITE_MASK, SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
 };
+use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
 use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
 use crate::viewport::sprites::{
     add_child_sprite_screen, add_sortable_sprite_to_draw, draw_ground_sprite, make_transparent,
 };
 use crate::zoom_func::{scale_sprite_trad, un_scale_gui};
 
-/// `GetColourPalette`: get recolour palette for a colour.
-pub(crate) fn get_colour_palette(colour: Colours) -> PaletteID {
-    PALETTE_RECOLOUR_START + PaletteID::from(colour.to_underlying())
-}
+/// `TILE_SIZE`, as the byte of a [`SpriteBounds`]' extent.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores TILE_SIZE to the uint8_t of a SpriteBounds' extent"
+)]
+pub(crate) const TILE_SIZE_EXTENT: u8 = TILE_SIZE as u8;
+/// `TILE_HEIGHT`, as the byte of a [`SpriteBounds`]' extent.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores TILE_HEIGHT to the uint8_t of a SpriteBounds' extent"
+)]
+pub(crate) const TILE_HEIGHT_EXTENT: u8 = TILE_HEIGHT as u8;
 
 /// `Coord3D<T>`: a coordinate with three dimensions.
 #[repr(C)]
@@ -77,13 +86,23 @@ impl DrawTileSeqStruct {
     }
 
     /// The base object.
-    const fn bounds(&self) -> SpriteBounds {
+    pub(crate) const fn bounds(&self) -> SpriteBounds {
         SpriteBounds {
             origin: self.origin,
             extent: self.extent,
             offset: self.offset,
         }
     }
+}
+
+/// `DrawTileSprites`: ground palette sprite of a tile, together with its sprite layout, for the
+/// static sprite layouts of `table/xxx_land.h` that are Rust's.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DrawTileSprites {
+    /// Palette and sprite for the ground.
+    pub(crate) ground: PalSpriteID,
+    /// Child sprites.
+    pub(crate) seq: &'static [DrawTileSeqStruct],
 }
 
 /// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
@@ -304,6 +323,34 @@ pub(crate) fn draw_common_tile_seq_in_gui(
             );
         }
     }
+}
+
+/// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.
+pub(crate) fn draw_orig_tile_seq_in_gui(
+    x: i32,
+    y: i32,
+    dts: &DrawTileSprites,
+    default_palette: PaletteID,
+) {
+    let style = TileSeqStyle {
+        orig_offset: 0,
+        newgrf_offset: 0,
+        default_palette,
+        child_offset_is_unsigned: false,
+    };
+    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
+}
+
+/// `GetColourPalette`: get recolour palette for a colour.
+pub(crate) fn get_colour_palette(colour: Colours) -> PaletteID {
+    PALETTE_RECOLOUR_START + PaletteID::from(colour.to_underlying())
+}
+
+/// `GetColourPalette`, for the C++ drawing and windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_get_colour_palette(colour: Colours) -> PaletteID {
+    get_colour_palette(colour)
 }
 
 /// `DrawCommonTileSeq`, whose sequence is a span of a constant table or of a `NewGRF`'s layout.
