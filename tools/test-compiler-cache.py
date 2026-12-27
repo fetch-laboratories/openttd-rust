@@ -400,13 +400,16 @@ class CompileCheckCacheTests(unittest.TestCase):
         (root / "overlay").mkdir()
         (root / "overlay/record.h").write_text("#error the worktree's\n")
         self.enterContext(patch.dict(os.environ, PROBE_COMPILE_ONLY="fresh"))
-        console_adapter.console_adapter(
-            build,
-            root / ".local/adapter",
-            self.env | {"CPATH": "overlay"},
-            root / "tools/fixture.cpp",
-            "fixture",
-        )
+        # Its re-check: CPLUS_INCLUDE_PATH, which GCC reads as -isystem folders.
+        for variable in ("CPATH", "CPLUS_INCLUDE_PATH"):
+            with self.subTest(variable=variable):
+                console_adapter.console_adapter(
+                    build,
+                    root / ".local/adapter",
+                    self.env | {variable: "overlay"},
+                    root / "tools/fixture.cpp",
+                    "fixture",
+                )
         # A relative path in the command itself keeps the build's folder too.
         self.assertEqual(
             probe.compile_folder(["ccache", "g++", "-Ioverlay", "/a.cpp"], build),

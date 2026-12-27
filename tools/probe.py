@@ -254,6 +254,13 @@ def cached(
     # worktree's relative.
     if folders := result.pop("CPATH", None):
         argv += [f"-I{cwd / folder}" for folder in folders.split(os.pathsep)]
+    # The other include variables stay, but each folder named from `cwd`, so a
+    # compile that compile_folder moves still reads the same files.
+    for variable in INCLUDE_VARIABLES[1:]:
+        if folders := result.get(variable):
+            result[variable] = os.pathsep.join(
+                str(cwd / folder) for folder in folders.split(os.pathsep)
+            )
     # The listing changes whenever a port adds or deletes a game source that
     # the reference also has, as 44 of 74 merges of 2026-12-24 to 26 did. In
     # CCACHE_EXTRAFILES, part of every key, it compiled each probe again on
