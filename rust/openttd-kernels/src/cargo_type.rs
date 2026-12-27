@@ -12,6 +12,20 @@
 /// Native `CargoArray`: one amount per cargo type.
 pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
+/// `CargoArray::GetSum<uint>()`: the sum of all amounts.
+#[must_use]
+pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
+    amounts
+        .iter()
+        .fold(0, |sum, amount| sum.wrapping_add(*amount))
+}
+
+/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
+#[must_use]
+pub fn get_count(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> usize {
+    amounts.iter().filter(|amount| **amount != 0).count()
+}
+
 /// Original `CargoArray::GetCount` over the native stack array's actual `data()`.
 ///
 /// # Safety
@@ -178,20 +192,6 @@ impl CargoLabel {
     /// Dummy label for engines with no cargo (zero passengers); the pin defines it as
     /// `CT_PASSENGERS` (`cargo_type.h:68`).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
-}
-
-/// `CargoArray::GetSum<uint>()`: the sum of all amounts.
-#[must_use]
-pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
-    amounts
-        .iter()
-        .fold(0, |sum, amount| sum.wrapping_add(*amount))
-}
-
-/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
-#[must_use]
-pub fn get_count(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> usize {
-    amounts.iter().filter(|amount| **amount != 0).count()
 }
 
 /// `CargoArray::GetSum<OverflowSafeInt32>()`: the saturating sum of all amounts.
