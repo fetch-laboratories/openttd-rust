@@ -410,11 +410,15 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
         text = printed.decode(errors="surrogateescape")
         return [neutral(line) for line in text.splitlines() if RACED not in line]
 
+    errors = lines(output(tree, "stderr"))
+    if case.ends is in_background:
+        # The game that forked and its server print at the same time.
+        errors.sort()
     written = (run / CONFIG_FILE).read_bytes()
     return Observation(
         status,
         lines(output(tree, "stdout")),
-        lines(output(tree, "stderr")),
+        errors,
         lines(run / LOG),
         sorted(
             neutral(str(path.relative_to(run)))
