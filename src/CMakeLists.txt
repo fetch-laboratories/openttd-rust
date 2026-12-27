@@ -134,7 +134,6 @@ add_files(
     effectvehicle.cpp
     effectvehicle_base.h
     effectvehicle_func.h
-    elrail.cpp
     elrail_func.h
     engine.cpp
     rust/engine_lifecycle.hpp

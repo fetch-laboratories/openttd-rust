@@ -176,23 +176,6 @@ inline DiagDirection GetInclinedSlopeDirection(Slope s)
 	}
 }
 
-/**
- * Returns the slope that is inclined in a specific direction.
- *
- * @param dir A #DiagDirection
- * @return The #Slope that goes up in direction dir.
- */
-inline Slope InclinedSlope(DiagDirection dir)
-{
-	switch (dir) {
-		case DIAGDIR_NE: return SLOPE_NE;
-		case DIAGDIR_SE: return SLOPE_SE;
-		case DIAGDIR_SW: return SLOPE_SW;
-		case DIAGDIR_NW: return SLOPE_NW;
-		default: NOT_REACHED();
-	}
-}
-
 
 /**
  * Tests if a foundation is a non-continuous foundation, i.e. halftile-foundation or FOUNDATION_STEEP_BOTH.

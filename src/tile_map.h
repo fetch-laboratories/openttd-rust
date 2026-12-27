@@ -257,16 +257,6 @@ inline std::tuple<Slope, int> GetTilePixelSlope(TileIndex tile)
 
 
 /**
- * Get bottom height of the tile
- * @param tile Tile to compute height of
- * @return Minimum height of the tile
- */
-inline int GetTilePixelZ(TileIndex tile)
-{
-	return GetTileZ(tile) * TILE_HEIGHT;
-}
-
-/**
  * Get top height of the tile
  * @param tile Tile to compute height of
  * @return Maximum height of the tile
