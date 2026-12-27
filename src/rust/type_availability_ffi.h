@@ -16,11 +16,7 @@ extern "C" {
  * Their wire results are uint8_t 0/1; logical APIs and callbacks remain bool. */
 uint8_t openttd_rust_has_rail_type(const OpenTTDTypeAvailabilityServices *, uint8_t, RailType);
 uint8_t openttd_rust_val_rail_type(const OpenTTDSharedServices *, RailType);
-uint64_t openttd_rust_company_rail_types( const OpenTTDTypeAvailabilityServices *, uint8_t, bool);
-uint64_t openttd_rust_rail_types( const OpenTTDTypeAvailabilityServices *, bool);
 uint8_t openttd_rust_val_road_type(const OpenTTDSharedServices *, RoadType);
-uint64_t openttd_rust_add_date_road_types(uint64_t, int32_t);
-uint64_t openttd_rust_company_road_types( const OpenTTDTypeAvailabilityServices *, uint8_t, bool);
 uint64_t openttd_rust_road_types( const OpenTTDTypeAvailabilityServices *, bool);
 }
 #endif

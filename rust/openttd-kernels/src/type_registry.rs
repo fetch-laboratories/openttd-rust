@@ -272,6 +272,12 @@ pub fn iterate_sorted_railtypes() -> impl Iterator<Item = RailType> {
     (0..).map_while(element)
 }
 
+/// `_sorted_roadtypes`, in order. Each step reads the list again.
+pub fn iterate_sorted_roadtypes() -> impl Iterator<Item = RoadType> {
+    let element = |index| with_sorted(&SORTED_ROADTYPES, |list| list.get(index).copied());
+    (0..).map_while(element)
+}
+
 /// Run `f` on one of the two sorted lists. `f` makes no service call, so nothing else reaches the
 /// list while it is borrowed.
 #[expect(
@@ -309,12 +315,14 @@ fn store<T>(global: &GameState<T>, value: T) {
 }
 
 /// `_railtypes_hidden_mask`.
-pub(crate) fn railtypes_hidden_mask() -> RailTypes {
+#[must_use]
+pub fn railtypes_hidden_mask() -> RailTypes {
     load(&RAILTYPES_HIDDEN_MASK)
 }
 
 /// `_roadtypes_hidden_mask`.
-pub(crate) fn roadtypes_hidden_mask() -> RoadTypes {
+#[must_use]
+pub fn roadtypes_hidden_mask() -> RoadTypes {
     load(&ROADTYPES_HIDDEN_MASK)
 }
 

@@ -231,8 +231,7 @@ private:
 	void EnsureSelectedTypeIsVisible();
 
 	GUIBadgeClasses badge_classes;
-	std::pair<WidgetID, WidgetID> badge_filters{};
-	BadgeFilterChoices badge_filter_choices{};
+	BadgeFilters badge_filters{};
 
 	const IntervalTimer<TimerGameCalendar> yearly_interval = {{TimerGameCalendar::YEAR, TimerGameCalendar::Priority::NONE}, [this](auto) {
 		this->SetDirty();

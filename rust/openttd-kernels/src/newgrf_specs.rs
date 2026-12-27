@@ -13,7 +13,9 @@ crate::abi::shared_records! {
     /// Borrowed badge IDs; native storage remains live for one synchronous leaf.
     #[derive(Clone, Copy)]
     "OpenTTDBadgeSpan" ["probe"] => pub struct BadgeSpan {
+        /// The first ID.
         pub data: *const u32 => "const BadgeID *",
+        /// The number of IDs.
         pub len: usize,
     }
 }
@@ -30,6 +32,14 @@ impl BadgeSpan {
     /// `std::ranges::find(badges, index) != std::end(badges)`: whether the span holds `index`.
     pub(crate) fn contains(self, index: crate::newgrf_badge_type::BadgeID) -> bool {
         self.with_ids(|ids| ids.contains(&index))
+    }
+
+    /// The badges, each read when it is reached: what draws one may ask a `NewGRF` for its sprite.
+    #[expect(unsafe_code, reason = "loads one element of the span")]
+    pub fn iter(self) -> impl Iterator<Item = crate::newgrf_badge_type::BadgeID> {
+        let ids = self.data.cast::<crate::newgrf_badge_type::BadgeID>();
+        // SAFETY: The span borrows `len` live badge IDs for the call that got it.
+        (0..self.len).map(move |index| unsafe { ids.add(index).read() })
     }
 
     /// `AppendCopyableBadgeList(dst, badges, feature)`: append the span's copyable badges that

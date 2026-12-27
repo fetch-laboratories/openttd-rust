@@ -34,7 +34,8 @@ use openttd_core::strings_type::TextDirection;
 
 /// Whether a component stands at the right: at the end from left to right, or at the start from
 /// right to left.
-fn at_right(end: bool) -> bool {
+#[must_use]
+pub fn at_right(end: bool) -> bool {
     end ^ (current_text_dir() == TextDirection::TD_RTL)
 }
 
@@ -46,14 +47,15 @@ fn draw_centred(r: Rect, str: &[u8], colour: TextColour, fontsize: FontSize) {
         underline: false,
         fontsize,
     };
-    draw_string_multi_line(r, str, style);
+    let _ = draw_string_multi_line(r, str, style);
 }
 
 /// The methods of a component that the original's class does not override.
+#[macro_export]
 macro_rules! of_base {
-    ($($method:ident),+) => { $(of_base!(@$method);)+ };
+    ($($method:ident),+) => { $($crate::of_base!(@$method);)+ };
     (@members) => {
-        of_base!(result, masked, shaded);
+        $crate::of_base!(result, masked, shaded);
     };
     (@result) => {
         fn result(&self) -> i32 {
@@ -91,16 +93,24 @@ macro_rules! of_base {
         }
     };
     (@on_click) => {
-        fn on_click(&self, r: Rect, pt: Point) -> i32 {
+        fn on_click(&self, r: $crate::gui_api::Rect, pt: $crate::gui_api::Point) -> i32 {
             self.base.on_click(r, pt)
         }
     };
     (@draw) => {
-        fn draw(&self, full: Rect, r: Rect, sel: bool, click_result: i32, bg_colour: Colours) {
+        fn draw(
+            &self,
+            full: $crate::gui_api::Rect,
+            r: $crate::gui_api::Rect,
+            sel: bool,
+            click_result: i32,
+            bg_colour: $crate::gfx_type::Colours,
+        ) {
             self.base.draw(full, r, sel, click_result, bg_colour);
         }
     };
 }
+pub use of_base;
 
 /// `DropDownDivider`: drop down divider component.
 #[derive(Clone, Debug)]

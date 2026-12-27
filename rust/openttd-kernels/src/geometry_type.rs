@@ -170,12 +170,14 @@ impl Rect {
     }
 
     /// `Contains`: test if a point falls inside this `Rect`.
-    pub(crate) fn contains(self, pt: Point) -> bool {
+    #[must_use]
+    pub fn contains(self, pt: Point) -> bool {
         rect_contains(self.left, self.top, self.right, self.bottom, pt.x, pt.y)
     }
 
     /// `CentreToHeight`: centre a vertical dimension within this `Rect`.
-    pub(crate) const fn centre_to_height(self, height: i32) -> Self {
+    #[must_use]
+    pub const fn centre_to_height(self, height: i32) -> Self {
         let top = centre_bounds(self.top, self.bottom, height);
         self.with_y(top, top.wrapping_add(height).wrapping_sub(1))
     }

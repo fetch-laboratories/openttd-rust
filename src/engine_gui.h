@@ -95,14 +95,11 @@ inline void DisplayVehicleSortDropDown(Window *w, VehicleType vehicle_type, int 
 /** Engine drawing loop */
 inline void DrawEngineList(VehicleType type, const Rect &r, const GUIEngineList &eng_list, const Scrollbar &sb, EngineID selected_id, bool show_count, GroupID selected_group, const GUIBadgeClasses &badge_classes)
 {
-	const auto widths = badge_classes.GetColumnWidths();
 	const OpenTTDEngineList list{
 		.eng_list = eng_list.data(),
 		.eng_count = eng_list.size(),
 		.sb = const_cast<NWidgetScrollbar *>(static_cast<const NWidgetScrollbar *>(&sb)),
 		.badge_classes = &badge_classes,
-		.badge_column_widths = widths.data(),
-		.badge_column_count = widths.size(),
 		.r = r,
 		.selected_id = selected_id,
 		.selected_group = selected_group,

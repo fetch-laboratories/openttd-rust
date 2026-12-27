@@ -291,9 +291,18 @@ impl RailTypeInfoRef {
         self => self.0, strings;
         /// `RailTypeInfo::strings.name`: name of this rail type.
         @public get name: StringID;
+        /// `RailTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
+        @public get menu_text: StringID;
+        /// `RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
+        @public get replace_text: StringID;
         /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
         /// preview GUI.
         get new_loco: StringID;
+    }
+    record_accessors! {
+        self => self.0, gui_sprites;
+        /// `RailTypeInfo::gui_sprites.build_x_rail`: button for building single rail in X direction.
+        @public get build_x_rail: SpriteID;
     }
     record_accessors! {
         self => self.0;
@@ -321,7 +330,7 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
         @public both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
         /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
-        both max_speed, set_max_speed: u16;
+        @public both max_speed, set_max_speed: u16;
         /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
         both label, set_label: RailTypeLabel;
         /// Store `RailTypeInfo::map_colour`: colour on mini-map.
@@ -329,7 +338,7 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a vehicle
         /// using this railtype gets introduced earlier, the vehicle's introduction date will be
         /// used instead for this railtype.
-        both introduction_date, set_introduction_date: CalendarDate;
+        @public both introduction_date, set_introduction_date: CalendarDate;
         /// `RailTypeInfo::introduction_required_railtypes`: bitmask of railtypes that are required
         /// for this railtype to be introduced at a given `introduction_date`.
         both introduction_required_railtypes, set_introduction_required_railtypes: RailTypes;
@@ -498,7 +507,8 @@ impl RailTypeInfoRef {
     }
 
     /// `RailTypeInfo::badges`.
-    pub(crate) fn badges(self) -> BadgeSpan {
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
         // SAFETY: As for `alternate_labels_clear`.
         unsafe { &(*self.0).badges }.badge_view()
     }
@@ -836,7 +846,8 @@ pub(crate) fn rail_90_deg_turn_disallowed(rt1: RailType, rt2: RailType, def: boo
 }
 
 /// `RailBuildCost`: returns the cost of building the specified railtype.
-pub(crate) fn rail_build_cost(railtype: RailType) -> i64 {
+#[must_use]
+pub fn rail_build_cost(railtype: RailType) -> i64 {
     native_assert!(railtype < RailType::RAILTYPE_END);
     crate::company::price(Price::PR_BUILD_RAIL)
         .saturating_mul(i64::from(get_rail_type_info(railtype).cost_multiplier()))
@@ -981,11 +992,8 @@ fn engine_rail_types(railtypes: RailTypes, introduces: bool) -> RailTypes {
 }
 
 /// `GetCompanyRailTypes`: get the rail types the given company can build.
-pub(crate) fn get_company_rail_types(
-    s: &Services,
-    company: CompanyID,
-    introduces: bool,
-) -> RailTypes {
+#[must_use]
+pub fn get_company_rail_types(s: &Services, company: CompanyID, introduces: bool) -> RailTypes {
     let mut rts = RailTypes::EMPTY;
     for engine in train_engines(s) {
         if engine
@@ -1009,7 +1017,8 @@ pub(crate) fn get_company_rail_types(
 }
 
 /// `GetRailTypes`: get list of rail types, regardless of company availability.
-pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
+#[must_use]
+pub fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
     let mut rts = RailTypes::EMPTY;
     for engine in train_engines(s) {
         if !engine
@@ -1049,20 +1058,6 @@ pub extern "C" fn openttd_rust_has_rail_type(s: &Services, company: u8, rt: u8) 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_rail_type(shared: &Shared, rt: u8) -> u8 {
     u8::from(val_param_rail_type(shared, RailType::from_underlying(rt)))
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_company_rail_types(
-    s: &Services,
-    company: u8,
-    introduces: bool,
-) -> u64 {
-    get_company_rail_types(s, CompanyID::from_base(company), introduces).base()
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_types(s: &Services, introduces: bool) -> u64 {
-    get_rail_types(s, introduces).base()
 }
 
 /// `RailMaintenanceCost`: calculates the maintenance cost of a number of track bits of

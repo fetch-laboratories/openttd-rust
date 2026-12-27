@@ -876,10 +876,6 @@ impl FormatState<'_, '_> {
     }
 
     /// `{CARGO_LIST}`.
-    #[expect(
-        unsafe_code,
-        reason = "reads the strings while it formats (the module's contract)"
-    )]
     fn format_cargo_list(&mut self, args: &mut StringParameters<'_, '_>) -> Result<(), OutOfRange> {
         let cmask = CargoTypes::from_base(args.get_next_parameter()?);
         let mut first = true;
@@ -893,9 +889,7 @@ impl FormatState<'_, '_> {
                 first = false;
             } else {
                 /* Add a comma if this is not the first item */
-                // SAFETY: The module's contract; the borrow ends with the statement.
-                self.builder
-                    .extend_from_slice(&unsafe { language::langpack() }.list_separator);
+                append_list_separator(self.builder);
             }
 
             get_string_with_args(

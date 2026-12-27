@@ -21,6 +21,7 @@ use crate::engine_gui::{
     EngListSortTypeFunction, eng_list_sort, eng_list_sort_partial,
     get_total_capacity_of_articulated_parts, is_maglev, money, number, rail_type_names, velocity,
 };
+use crate::newgrf_badge_gui::{draw_badge_column, draw_badge_name_list};
 use crate::vehicle_gui::show_refit_options_list;
 use openttd_core::bitmath_func::{has_bit, sb_u16, set_bit};
 use openttd_core::strings_type::TextDirection;
@@ -33,21 +34,21 @@ use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::group_type::GroupID;
 use openttd_kernels::gui_api::{
     AccelerationModel, ColourShade, CompanyRef, Dimension, EngineDisplayFlag, EngineDisplayFlags,
-    EngineID, EngineImageType, EngineNameContext, EnginePicture, EngineRef, GUIBadgeClassesPtr,
+    EngineID, EngineImageType, EngineNameContext, EnginePicture, EngineRef, GUIBadgeClasses,
     GUIEngineListItem, GameState, NativeEngineList, PAL_NONE, PALETTE_CRASH, RailVehicleTypes,
     Rect, RectPadding, RegisterSpan, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
     SPR_GROUP_REPLACE_ACTIVE, ScrollbarRef, TestedEngineDetails, TextStyle, VehicleType, WidgetID,
     WindowRecord, WindowRef, apply_water_class_speed_frac, centre_bounds, clamp_to_i32,
-    convert_date_to_ymd, date_to_year, draw_badge_column, draw_badge_name_list,
-    draw_sprite_ignore_padding, draw_string, draw_string_multi_line, draw_vehicle_engine,
-    engine_capabilities, engine_has_replacement_for_company, error_unknown_callback_result,
-    ffi_slice, ffi_slice_mut, get_aircraft_type_text, get_capacity_of_articulated_parts,
-    get_cargo_type_by_label, get_colour_gradient, get_cost, get_display_default_capacity,
-    get_display_max_speed, get_display_max_tractive_effort, get_display_weight, get_engine_palette,
-    get_grf_config_name, get_grf_string_with_text_stack, get_grfid, get_group_num_engines,
-    get_height, get_life_length_in_days, get_power, get_range, get_running_cost,
-    get_scaled_sprite_size, get_sprite_size, get_string, get_string_bounding_box,
-    get_vehicle_callback, get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
+    convert_date_to_ymd, date_to_year, draw_sprite_ignore_padding, draw_string,
+    draw_string_multi_line, draw_vehicle_engine, engine_capabilities,
+    engine_has_replacement_for_company, error_unknown_callback_result, ffi_slice, ffi_slice_mut,
+    get_aircraft_type_text, get_capacity_of_articulated_parts, get_cargo_type_by_label,
+    get_colour_gradient, get_cost, get_display_default_capacity, get_display_max_speed,
+    get_display_max_tractive_effort, get_display_weight, get_engine_palette, get_grf_config_name,
+    get_grf_string_with_text_stack, get_grfid, get_group_num_engines, get_height,
+    get_life_length_in_days, get_power, get_range, get_running_cost, get_scaled_sprite_size,
+    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback,
+    get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
     is_articulated_vehicle_refittable, iterate_sorted_cargo_specs, local_company,
     pack_engine_name_d_param, settings_client, settings_game, str_natural_compare, to_percent16,
     using_wallclock_units, vehicle_resolver, widget_dimensions,
@@ -1000,7 +1001,7 @@ fn draw_vehicle_purchase_info(
         right,
         bottom: i16::MAX.into(),
     };
-    y = draw_badge_name_list(r, e.badges(), feature_of(e));
+    y = draw_badge_name_list(r, e.badges());
 
     // Additional text from NewGRF
     y = show_additional_text(left, right, y, engine_number);
@@ -1037,9 +1038,7 @@ struct EngineList<'a> {
     /// the group to list the engines of
     selected_group: GroupID,
     /// The classes of badges.
-    badge_classes: GUIBadgeClassesPtr,
-    /// `badge_classes.GetColumnWidths()`
-    badge_column_widths: &'a [u32],
+    badge_classes: &'a GUIBadgeClasses,
 }
 
 /// What is the same for each line of a list.
@@ -1066,7 +1065,7 @@ struct EngineListLayout {
 fn draw_engine_badge_column(
     r: Rect,
     column_group: i32,
-    badge_classes: GUIBadgeClassesPtr,
+    badge_classes: &GUIBadgeClasses,
     e: EngineRef,
     remap: openttd_kernels::gfx_type::PaletteID,
 ) {
@@ -1077,7 +1076,7 @@ fn draw_engine_badge_column(
         badge_classes,
         e.badges(),
         feature_of(e),
-        introduction_date,
+        Some(introduction_date),
         remap,
     );
 }
@@ -1223,7 +1222,7 @@ fn draw_engine_list_item(
     };
 
     let badge_column_width = |column: usize| {
-        let width = list.badge_column_widths.get(column).copied();
+        let width = list.badge_classes.column_widths.get(column).copied();
         width.filter(|width| *width > 0).map(u32::cast_signed)
     };
     let badge_column = |br, column| {
@@ -1554,16 +1553,16 @@ pub unsafe extern "C" fn openttd_rust_gui_engine_list_add_children(
 /// `DrawEngineList`.
 ///
 /// # Safety
-/// What `list` names lives during the call: `eng_count` items, a scrollbar, the badge classes and
-/// `badge_column_count` widths.
+/// What `list` names lives during the call: `eng_count` items, a scrollbar and the badge
+/// classes.
 #[expect(unsafe_code, reason = "a C ABI export that borrows its caller's list")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_draw_engine_list(list: &NativeEngineList) {
     // SAFETY: This function's contract, and the module's.
-    let (eng_list, badge_column_widths) = unsafe {
+    let (eng_list, badge_classes) = unsafe {
         (
             ffi_slice(list.eng_list, list.eng_count),
-            list.badge_column_widths(),
+            &*list.badge_classes,
         )
     };
     draw_engine_list(&EngineList {
@@ -1574,8 +1573,7 @@ pub unsafe extern "C" fn openttd_rust_draw_engine_list(list: &NativeEngineList) 
         selected_id: list.selected_id,
         show_count: list.show_count,
         selected_group: list.selected_group,
-        badge_classes: list.badge_classes(),
-        badge_column_widths,
+        badge_classes,
     });
 }
 

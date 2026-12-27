@@ -407,7 +407,9 @@ mod tests {
                 r"(?m)^\t*(?:static (?:inline )?)?"
                 # `NetworkAddressList`, `CargoSummary` and `ErrorList` are the original's names for a
                 # `std::vector`, another and a `std::list`.
-                rf"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|CargoSummary|ErrorList|std::string) {name}(?:\[\w+\] = [^;]*)?;",
+                r"(?:std::array<)?"
+                r"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|CargoSummary|ErrorList|std::string)"
+                rf"(?:, [\w:]+>)? {name}(?:\[\w+\])?(?: = [^;]*)?;",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
