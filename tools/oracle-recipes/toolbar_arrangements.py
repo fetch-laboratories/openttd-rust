@@ -11,6 +11,7 @@ from typing import Any
 
 # Only gdb's own Python has this module.
 gdb: Any = importlib.import_module("gdb")
+value = gdb.parse_and_eval
 
 SMALLEST_X = 22  # The width of the widest button.
 SPACERS = 6
@@ -20,14 +21,12 @@ EDITOR_ROWS = 22  # `lengthof(arrange_switch)`
 EDITOR_ALL = 19  # `lengthof(arrange_all)`
 
 
-def value(expression: str) -> Any:
-    return gdb.parse_and_eval(expression)
-
-
 def container(kind: str) -> str:
     """The address of an object of a class, all zero, as an expression of that type."""
     size = gdb.lookup_type(kind).sizeof
-    address = int(value(f"((void *(*)(unsigned long, unsigned long))calloc)(1, {size})"))
+    address = int(
+        value(f"((void *(*)(unsigned long, unsigned long))calloc)(1, {size})")
+    )
     # gdb calls a virtual function through the table, as the game does.
     table = f"(long)&'vtable for {kind}' + 16"
     gdb.execute(f"set var *(long *){address} = {table}")
