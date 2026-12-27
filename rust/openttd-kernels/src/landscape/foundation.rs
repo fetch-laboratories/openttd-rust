@@ -11,6 +11,7 @@ use super::{apply_pixel_foundation_to_slope, get_foundation_pixel_slope};
 use crate::direction_type::DiagDirection;
 use crate::gfx_type::SpriteID;
 use crate::map_func::World;
+use crate::raw_field::write_field;
 use crate::services_assert::{native_assert, not_reached, shared};
 use crate::slope_func::{
     get_halftile_foundation_corner, get_halftile_slope_corner, get_highest_slope_corner,
@@ -341,11 +342,14 @@ fn apply_to_tile(ti: &mut TileInfo, f: Foundation) {
 #[expect(unsafe_code, reason = "a C ABI export that updates the caller's tile")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_draw_foundation(ti: *mut TileInfo, f: Foundation) {
+    if !is_foundation(f) {
+        return;
+    }
     // SAFETY: This function's contract.
     let mut tile = unsafe { ti.read() };
     draw_foundation(&World::new(shared()), &mut tile, f);
-    // SAFETY: This function's contract.
-    unsafe { ti.write(tile) };
+    write_field!(ti, z, tile.z);
+    write_field!(ti, tileh, tile.tileh);
 }
 
 #[cfg(test)]
