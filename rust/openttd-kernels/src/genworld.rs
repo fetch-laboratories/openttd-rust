@@ -109,13 +109,13 @@ pub const MAP_HEIGHT_LIMIT_AUTO_CEILING_ROOM: u32 = 15;
 /// one that runs in its own session frame.
 #[derive(Clone, Copy)]
 pub(crate) enum GWDoneProc {
-    /// A native procedure, called through the frame.
-    Native(extern "C" fn()),
+    /// A native procedure, which may throw and is called through the frame.
+    Native(extern "C-unwind" fn()),
     /// A Rust procedure of the session, such as `MakeNewGameDone`.
     Session(fn(&crate::session::Session<'_>) -> crate::session::Outcome),
 }
-/// Called when genworld is aborted
-pub type GWAbortProc = extern "C" fn();
+/// Called when genworld is aborted: a native procedure, which may throw.
+pub type GWAbortProc = extern "C-unwind" fn();
 
 /// Current stage of world generation process (`GenWorldProgress : uint8_t`).
 #[repr(transparent)]
@@ -232,7 +232,7 @@ crate::abi::service_table! {
     /// The tables, native leaves and frame services of world generation.
     "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
         /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
-        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C" fn()) -> bool,
+        pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C-unwind" fn()) -> bool,
         /// `_network_dedicated`.
         pub dedicated: extern "C" fn() -> bool,
         /// `StartupEngines`' table.
@@ -881,7 +881,7 @@ pub unsafe extern "C" fn openttd_rust_generate_world_abi(
     size_x: u32,
     size_y: u32,
     reset_settings: bool,
-    callback: *const Option<extern "C" fn()>,
+    callback: *const Option<extern "C-unwind" fn()>,
 ) -> u8 {
     if !callback.is_null() {
         // SAFETY: This function's contract.
@@ -1099,10 +1099,10 @@ mod tests {
         thread_local! {
             static RAN: Cell<[u32; 2]> = const { Cell::new([0; 2]) };
         }
-        extern "C" fn first() {
+        extern "C-unwind" fn first() {
             RAN.set([RAN.get()[0] + 1, RAN.get()[1]]);
         }
-        extern "C" fn second() {
+        extern "C-unwind" fn second() {
             RAN.set([RAN.get()[0], RAN.get()[1] + 1]);
         }
         extern "C" fn callback(_: *mut Frame, proc: GWAbortProc) -> bool {

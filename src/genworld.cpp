@@ -100,7 +100,7 @@ static uint8_t WorldExceptionKind(OpenTTDWorldFrame *frame) noexcept
 const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
-		.callback = [](OpenTTDWorldFrame *f, void (*proc)() noexcept) noexcept { GWDoneProc *done = proc; return WorldException(f, [=] { done(); }); }, // The procedure may throw, whatever the generated type says.
+		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },
 		.dedicated = RustNetworkDedicated,
 		.engines = &EngineServices(),
 		.exception_kind = WorldExceptionKind,
