@@ -6,6 +6,7 @@ import errno
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -13,7 +14,7 @@ import sys
 import tempfile
 import time
 import unittest
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from typing import cast
 from unittest.mock import patch
@@ -175,9 +176,13 @@ class HousekeepingTests(unittest.TestCase):
     def age(self, tree: Path, seconds: float) -> None:
         """Date the admin HEAD, index, reflog and top-level files SECONDS ago."""
         admin = Path(git(tree, "rev-parse", "--absolute-git-dir").strip())
-        marks = [admin / "HEAD", admin / "index", admin / "logs/HEAD"]
+        marks = [admin / "HEAD", admin / "index"]
         marks += [child for child in tree.iterdir() if child.is_file()]
         when = time.time() - seconds
+        log = admin / "logs/HEAD"
+        if log.exists():
+            entries = log.read_text()
+            log.write_text(re.sub(r"> \d+ ([-+]\d{4})", rf"> {int(when)} \1", entries))
         for mark in marks:
             if mark.exists():
                 os.utime(mark, (when, when))
@@ -200,6 +205,33 @@ class HousekeepingTests(unittest.TestCase):
             items = housekeeping.plan_worktrees(self.main, entries, pr_state)
             item = next(i for i in items if i.path == tree)
             self.assertEqual(item.remove, removable, item.reason)
+
+    def test_a_reflog_that_gc_rewrote_is_no_activity(self) -> None:
+        """`git gc --auto` in one worktree rewrites every worktree's reflog."""
+        tree = self.t3_tree("t3-gc")
+        log = Path(git(tree, "rev-parse", "--absolute-git-dir").strip()) / "logs/HEAD"
+        os.utime(log)
+        self.assertFalse(housekeeping.recently_active(tree))
+        commit = "0" * 40
+        entry = f"{commit} {commit} t <t@t> {int(time.time())} +0000\tcommit: x\n"
+        log.write_text(log.read_text() + entry)
+        os.utime(log, (0, 0))
+        self.assertTrue(housekeeping.recently_active(tree))
+
+    def test_a_reference_names_the_whole_folder(self) -> None:
+        for name, text, kept in (
+            ("trial", "a trial of the trials, trial by trial", False),
+            ("trial", "see `/tmp/x/trial`.", True),
+            ("t3-18", "in t3-185c0669", False),
+            ("t3-18", "in t3-18-b", False),
+            ("t3-18", "kept: t3-18.", True),
+            ("t3-18", "`.t3/worktrees/openttd-rust/t3-18/.local`", True),
+        ):
+            with self.subTest(name=name, text=text):
+                found = housekeeping.retained_refusal(
+                    self.main, Path("/w") / name, text
+                )
+                self.assertEqual(found is not None, kept)
 
     def test_recent_completed_tasks_bypass_only_activity_fallback(self) -> None:
         merged = self.review_checkout("recent-merged", "merged")
@@ -624,6 +656,8 @@ class HousekeepingTests(unittest.TestCase):
         runtime = tree / ".local/runtime"
         runtime.mkdir(parents=True)
         (runtime / "game").symlink_to(self.top / "missing-game")
+        # As `files-search-and-scan` leaves one.
+        (runtime / "loop.obg").symlink_to("loop.obg")
         target = write(self.top / "target.log")
         (runtime / "output").symlink_to(target)
         with held_output(target) as child:
@@ -806,6 +840,24 @@ class HousekeepingTests(unittest.TestCase):
         self.assertIn(path, self.run_main())
         self.assertIsNone(housekeeping.remove(self.main, item))
         self.assertFalse(path.exists())
+
+    def test_a_session_managers_hidden_descriptors_hide_no_output(self) -> None:
+        """Its error made every run ask the kernel about each file of each tree."""
+        process = self.proc / "88"
+        (process / "fd").mkdir(parents=True)
+        original = Path.iterdir
+
+        def iterdir(path: Path) -> Iterator[Path]:
+            if path == process / "fd":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return original(path)
+
+        with patch.object(Path, "iterdir", iterdir):
+            for comm, shown in (("systemd", False), ("(sd-pam)", False), ("a", True)):
+                with self.subTest(comm):
+                    write(process / "comm", f"{comm}\n")
+                    _, error = housekeeping.open_outputs()
+                    self.assertEqual(error is not None, shown)
 
     def test_unreadable_process_does_not_keep_unrelated_closed_outputs(self) -> None:
         path = write(self.main / ".local/private.log")
