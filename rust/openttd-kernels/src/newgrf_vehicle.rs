@@ -2853,7 +2853,7 @@ crate::abi::layouts! {
 }
 
 /// Test-only table with every leaf unreachable; its private fields keep it in this module.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) const TEST_TABLE: Services = {
     use crate::test_tables::unreachable0;
     Services {
@@ -2916,10 +2916,10 @@ impl Services {
 
 /// A resolver table that a test fills after the tables that name it: the vehicle table names the
 /// resolver's, which names that of the engines, which names the vehicle table.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) struct LateTable(*mut Services);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 #[expect(
     unsafe_code,
     reason = "a leaked table that is written before it is read"
@@ -2933,7 +2933,26 @@ impl LateTable {
     pub(crate) fn address(&self) -> *const Services {
         self.0
     }
+    /// Store the test table over those of the engines, whose engines have no sprite groups.
+    pub(crate) fn fill_over(self, capabilities: &'static crate::engine_capabilities::Services) {
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+            Box::leak(Box::new(crate::newgrf_spritegroup::Services::TEST_TABLE))
+        }
+        let shared = Box::leak(Box::new(crate::services::Services {
+            sprite_groups,
+            ..crate::test_tables::SHARED
+        }));
+        // SAFETY: As for `fill`.
+        unsafe {
+            self.0.write(Services {
+                capabilities,
+                shared,
+                ..TEST_TABLE
+            });
+        }
+    }
     /// Store the table.
+    #[cfg(test)]
     pub(crate) fn fill(self, table: Services) {
         // SAFETY: The leaked allocation of `new`, which nothing has a reference to yet.
         unsafe { self.0.write(table) };

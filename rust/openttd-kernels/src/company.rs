@@ -601,7 +601,7 @@ pub(crate) fn price(index: Price) -> i64 {
     unsafe_code,
     reason = "writes an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
-fn set_price(index: Price, value: i64) {
+pub(crate) fn set_price(index: Price, value: i64) {
     // SAFETY: As `price`.
     unsafe {
         (&raw mut PRICE)

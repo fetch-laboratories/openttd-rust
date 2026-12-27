@@ -111,6 +111,10 @@ pub use crate::window_type::{
 // For the tests of windows alone.
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
-    services_assert::bind_test_services, session::set_game_mode, signs_base::fixture::TestSigns,
-    test_tables::SHARED, transparency::set_display_opt,
+    engine_capabilities::fixture::{Train, install_trains},
+    services_assert::bind_test_services,
+    session::set_game_mode,
+    signs_base::fixture::TestSigns,
+    test_tables::SHARED,
+    transparency::set_display_opt,
 };

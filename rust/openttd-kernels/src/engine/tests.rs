@@ -10,6 +10,7 @@ use crate::road_type::RoadTypes;
 use crate::script_event::ScriptEventType;
 use crate::settings_type::GameSettings;
 use crate::test_kit::TestVehicles;
+use crate::window::installed::{NO_WINDOWS, RustWindows, install};
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -21,7 +22,6 @@ enum Call {
     News(News),
     AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType),
     ShowEnginePreviewWindow(EngineID),
-    GetEngineCategoryName(EngineID),
 }
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -30,6 +30,8 @@ thread_local! {
     static ENGINES: RefCell<crate::test_kit::TestEngines> =
         RefCell::new(crate::test_kit::TestEngines::new());
     static VEHICLES: RefCell<TestVehicles> = RefCell::new(TestVehicles::new());
+    static VEHICLE_TABLE: Cell<*const crate::vehicle::VehicleServices> =
+        const { Cell::new(ptr::null()) };
     static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
 }
 
@@ -73,14 +75,18 @@ fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
 extern "C" fn add_remove(r#type: VehicleType) {
     push(Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(r#type));
 }
-extern "C" fn show_preview(engine: EngineID) {
+fn show_preview(engine: EngineID) {
     push(Call::ShowEnginePreviewWindow(engine));
 }
-/// The fixture's engine category name.
+/// The category of the fixture's road vehicles.
 const CATEGORY: StringID = StringID::from_base(0x1234);
-extern "C" fn category_name(engine: EngineID) -> StringID {
-    push(Call::GetEngineCategoryName(engine));
-    CATEGORY
+static WINDOWS: RustWindows = RustWindows {
+    show_engine_preview_window: show_preview,
+    ..NO_WINDOWS
+};
+/// `shared`'s vehicle table, over the fixture's engines.
+extern "C" fn vehicle_table() -> *const crate::vehicle::VehicleServices {
+    VEHICLE_TABLE.get()
 }
 
 /// The engine table over `engines`, the fixture's settings in the temperate climate,
@@ -139,6 +145,16 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         engine_pool,
         ..crate::test_tables::VEHICLE
     }));
+    VEHICLE_TABLE.set(vehicles);
+    crate::services_assert::bind_test_services(
+        &crate::services::Services {
+            vehicles: vehicle_table,
+            ..crate::test_tables::SHARED
+        },
+        true,
+    );
+    set_new_engine(RoadType::ROADTYPE_BEGIN, CATEGORY);
+    install(&WINDOWS);
     let mut capabilities = crate::engine_capabilities::TEST_TABLE;
     capabilities.vehicles = vehicles;
     capabilities.pool = engine_pool;
@@ -165,12 +181,21 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         add_remove_engine_from_autoreplace_and_build_windows: add_remove,
         capabilities,
         company,
-        get_engine_category_name: category_name,
         shared,
-        show_engine_preview_window: show_preview,
         types,
     }));
     (s, settings)
+}
+
+/// `_roadtypes[rt].strings.new_engine = name`.
+#[expect(unsafe_code, reason = "a store to a road type of this process")]
+fn set_new_engine(rt: RoadType, name: StringID) {
+    // SAFETY: An element of the table, which nothing borrows.
+    unsafe {
+        crate::type_registry::roadtypes(rt)
+            .strings_new_engine()
+            .write(name);
+    }
 }
 
 /// The fixture's recorders stop observing.
@@ -236,7 +261,6 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
         [
             refresh.clone(),
             event.clone(),
-            Call::GetEngineCategoryName(id),
             Call::News(News::News {
                 headline: encoded(
                     STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE.base(),

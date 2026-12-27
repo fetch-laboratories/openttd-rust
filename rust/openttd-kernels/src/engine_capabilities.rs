@@ -1304,5 +1304,96 @@ pub(crate) const fn test_table_with_shared(
     }
 }
 
+/// Trains for the tests of windows.
+#[cfg(any(test, feature = "test-kit"))]
+pub mod fixture {
+    use super::{Services, TEST_TABLE};
+    use crate::economy_type::Price;
+    use crate::engine::Lifecycle;
+    use crate::engine::records::{RailVehicleInfo, VehicleInfo};
+    use crate::engine_type::EngineID;
+    use crate::industrytype::NativeVec;
+    use crate::newgrf_vehicle::LateTable;
+    use crate::pool::{PoolDescriptor, PoolSlot};
+    use crate::test_tables::SHARED;
+    use crate::vehicle::VehicleServices;
+    use crate::vehicle_type::VehicleType;
+    use std::ptr;
+    use std::sync::OnceLock;
+
+    /// What a test tells of an engine.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Train {
+        /// `RailVehicleInfo::power`.
+        pub power: u16,
+        /// `Engine::GetRunningCost`.
+        pub running_cost: u8,
+    }
+
+    static VEHICLES: OnceLock<usize> = OnceLock::new();
+
+    /// The vehicle table over the engines.
+    extern "C" fn vehicles() -> *const VehicleServices {
+        let address = VEHICLES.get().expect("install_trains made the table");
+        ptr::with_exposed_provenance(*address)
+    }
+
+    /// Make each train an engine without a `NewGRF`, whose ID and place in the lists are its
+    /// place here, and bind the tables that reach them for the rest of the process.
+    pub fn install_trains(trains: &[Train]) {
+        // `GetPrice` shifts the product by eight bits.
+        let class = Price::PR_RUNNING_TRAIN_STEAM;
+        crate::company::set_price(class, 1 << 8);
+        let slots = (0_u16..).zip(trains).map(|(id, train)| {
+            let mut record = Lifecycle::default();
+            record.index = EngineID::from_base(id);
+            record.list_position = id;
+            record.r#type = VehicleType::VEH_TRAIN;
+            record.vehicle_info_type = VehicleType::VEH_TRAIN;
+            record.vehicle_info = VehicleInfo {
+                rail: RailVehicleInfo {
+                    power: train.power,
+                    running_cost: train.running_cost,
+                    running_cost_class: class.to_underlying(),
+                    ..RailVehicleInfo::default()
+                },
+            };
+            PoolSlot {
+                shell: ptr::without_provenance_mut(usize::from(id) + 1),
+                record: Box::into_raw(Box::new(record)).cast(),
+            }
+        });
+        let pool = Box::leak(Box::new(PoolDescriptor {
+            slots: NativeVec::from_vec(slots.collect()),
+            used_bitmap: NativeVec::from_vec(vec![(1 << trains.len()) - 1]),
+            first_free: 0,
+            first_unused: trains.len(),
+            items: trains.len(),
+            checked: 0,
+            cleaning: false,
+            alloc_cache: ptr::null_mut(),
+            max_size: usize::from(EngineID::End.base()),
+            assertions: false,
+        }));
+        let pool = Box::leak(Box::new(ptr::from_ref(pool)));
+        let resolver = LateTable::new();
+        let table = Box::leak(Box::new(VehicleServices {
+            engine_pool: pool,
+            newgrf: resolver.address(),
+            ..crate::test_tables::VEHICLE
+        }));
+        let capabilities = Box::leak(Box::new(Services {
+            vehicles: table,
+            pool,
+            ..TEST_TABLE
+        }));
+        resolver.fill_over(capabilities);
+        let address = ptr::from_ref(table).expose_provenance();
+        VEHICLES.set(address).expect("one call in a process");
+        let shared = crate::services::Services { vehicles, ..SHARED };
+        crate::services_assert::bind_test_services(&shared, true);
+    }
+}
+
 #[cfg(test)]
 mod tests;
