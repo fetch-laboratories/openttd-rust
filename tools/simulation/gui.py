@@ -28,7 +28,7 @@ import sys
 from collections.abc import Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import NamedTuple, NotRequired, cast
+from typing import Any, NamedTuple, NotRequired, cast
 
 if __name__ == "__main__":
     sys.path[:0] = [str(Path(__file__).resolve().parents[1])]
@@ -271,6 +271,22 @@ def close(label: str, wait: int = 10) -> Step:
     return Step(label, "quit", (), ("quit",), wait)
 
 
+def hold_keys(label: str, *names: str, wait: int = 10) -> tuple[Step, Step]:
+    """Press modifier keys that stay down for the steps after it, and the step that lets
+    them go."""
+    down, up, state = [], [], 0
+    for name in names:
+        scancode, keycode, mask = MODIFIER_KEYS[name]
+        up.insert(0, f"key up {scancode} {keycode} {state}")
+        state |= mask
+        down.append(f"key down {scancode} {keycode} {state}")
+    keys = "+".join(names)
+    return (
+        Step(label, f"hold {keys}", (), tuple(down), wait),
+        Step(f"{label}, and let them go", f"release {keys}", (), tuple(up), wait),
+    )
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -322,6 +338,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Fields of the save's chunks to change, as `core.patch` takes them.
+    changes: Mapping[str, Mapping[int, Mapping[str, Any]]] = field(default_factory=dict)
     # What the toolbars' scenarios add to the save (`toolbar_save`).
     additions: "Additions | None" = None
     # Whether a window shows the path of the game's folder, which no two games share.
@@ -392,6 +410,51 @@ def opens(
         choose(entry, button, y),
         key(f"close what it opened: {entry}", by, 4),
     )
+
+
+# Shift and Ctrl together show the cargo of every vehicle in a window.
+SHOW_CARGO, HIDE_CARGO = hold_keys("show the icons of cargoes", "ctrl", "shift")
+# What the scenarios of vehicles change in the save: commands work while it is paused, and
+# others have carried a part of what a wagon, two lorries, a ship, a plane with its mail and a
+# helicopter have loaded.
+VEHICLE_CHANGES: dict[str, dict[int, dict[str, Any]]] = {
+    "PATS": {0: {"construction.command_pause_level": 3}},
+    "CAPA": {
+        packet - 1: {"feeder_share": share}  # A saved link is an index plus one.
+        for packet, share in {
+            **{70: 1234, 43: 432, 54: 777},
+            **{18: 345, 78: 67, 67: 5678, 82: 9012, 56: 34, 42: 456},
+        }.items()
+    },
+}
+
+
+def details(
+    name: str,
+    vehicles: str,
+    y: int,
+    scroll: int = 0,
+    mirrored: bool = False,
+) -> Step:
+    """Close every window, and open the details of a vehicle that is at a height in the list
+    of its type, which a function key opens, after notches of the wheel. In a language that is
+    read from right to left the windows are mirrored."""
+    row, button = (160, 9) if mirrored else (480, 241)
+    # The window of a lorry has one button less above that one.
+    height = 335 if vehicles == "shift+f2" else 352
+    return together(
+        f"{name}: open the details",
+        key("", "shift+delete"),
+        key("", vehicles),
+        *([wheel("", row, 100, -scroll)] if scroll else []),
+        click("", row, y),
+        click("", button, height),
+    )
+
+
+def buy(label: str, engine: tuple[int, int], button: tuple[int, int]) -> Step:
+    """Choose an engine in the purchase window, and buy it."""
+    return together(label, click("", *engine), click("", *button))
 
 
 # What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
@@ -2539,6 +2602,166 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    "gui-vehicle-details": Script(
+        "32bpp-optimized",
+        (
+            key("open the train list", "shift+f1"),
+            click("train list: open the first train", 480, 80),
+            click("train window: open the orders", 241, 334),
+            drag("orders: move them away", (206, 278), (500, 420)),
+            click("train window: open the details, which closes them", 241, 352),
+            wheel("details: scroll by the wheel", 223, 370, -2),
+            click("details: scroll by the arrow", 440, 406),
+            click("details: show the information", 168, 431),
+            click("details: show the capacities", 274, 431),
+            click("details: show the totals", 380, 431),
+            drag("details: make them larger", (441, 431), (600, 460)),
+            click("details: show the cargo again", 64, 455),
+            drag("details: make them smaller", (600, 460), (380, 380)),
+            click("details: a longer interval", 25, 390),
+            click("details: a shorter one, by half the step", 17, 390, ctrl=True),
+            move("details: rest over the shorter interval", 17, 389, 40),
+            choose("interval menu: percent", (68, 390), 426),
+            unseen(click("details: a longer interval than there is", 25, 390)),
+            click("details: a shorter interval in percent", 17, 390),
+            click("details: a longer one, by half the step", 25, 390, ctrl=True),
+            move("details: rest over the longer interval", 25, 389, 40),
+            choose("interval menu: days", (68, 390), 414),
+            choose("interval menu: the default", (68, 390), 402),
+            details("the train with subtypes", "shift+f1", 115),
+            click("details: show the capacity with its subtype", 274, 431),
+            details("the loaded train", "shift+f1", 150),
+            click("details: show the totals with the transfers", 380, 431),
+            details("the lorry", "shift+f2", 115),
+            details("the crashed bus", "shift+f2", 188, scroll=2),
+            details("the ship", "shift+f3", 80),
+            details("the plane", "shift+f4", 85),
+            details("the helicopter", "shift+f4", 181),
+        ),
+        ("CmdChangeServiceInt",),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes=VEHICLE_CHANGES,
+    ),
+    "gui-vehicle-pictures": Script(
+        "32bpp-anim",
+        (
+            together("trains: show cargo", key("", "shift+f1"), SHOW_CARGO),
+            together(
+                "road vehicles: show cargo",
+                *(HIDE_CARGO, key("", "shift+delete"), key("", "shift+f2"), SHOW_CARGO),
+            ),
+            together(
+                "ships: show cargo",
+                *(HIDE_CARGO, key("", "shift+delete"), key("", "shift+f3"), SHOW_CARGO),
+            ),
+            together(
+                "aircraft: show cargo",
+                *(HIDE_CARGO, key("", "shift+delete"), key("", "shift+f4"), SHOW_CARGO),
+            ),
+            HIDE_CARGO,
+            key("close the aircraft list", "shift+delete"),
+            at_tile(click("main view: open the rail depot", 320, 240), 66, 18),
+            click("rail depot: open the new trains", 76, 155),
+            buy("new trains: buy the articulated engine", (480, 102), (423, 283)),
+            click("train window: open the details", 241, 258),
+            click("details: show the capacities, below the long picture", 274, 337),
+            click("details: close them", 19, 184),
+            buy("new trains: buy a coal truck, which joins", (480, 118), (423, 283)),
+            buy("new trains: buy a tanker, which joins", (480, 134), (423, 283)),
+            drag("rail depot: drag the tanker over the train", (185, 46), (155, 46)),
+            drag("rail depot: drag it to the end", (155, 46), (260, 46)),
+            together(
+                "new trains: make the train longer than its row",
+                *(click("", 423, 283, 4),) * 8,
+            ),
+            drag("rail depot: scroll by the bar", (100, 140), (115, 140)),
+            drag("rail depot: drag a part of it there", (240, 46), (290, 46)),
+            buy("new trains: buy the plain engine", (480, 86), (423, 283)),
+            drag("rail depot: take the articulated one out", (40, 46), (60, 78)),
+            with_ctrl(drag("rail depot: drag a whole row", (70, 78), (200, 46))),
+            key("close the windows of trains", "shift+delete"),
+            at_tile(click("main view: open the road depot", 320, 240), 72, 110),
+            click("road depot: open the new vehicles", 72, 125),
+            wheel("new vehicles: scroll to the bus", 466, 126, -20),
+            buy("new vehicles: buy the bus", (466, 166), (406, 273)),
+            together(
+                "road depot: show both cargoes of the bus", SHOW_CARGO, HIDE_CARGO
+            ),
+            click("bus window: open the refit window", 241, 175),
+            click("refit window: show the subtypes of passengers", 100, 207),
+            click("refit window: choose the second", 100, 235),
+            click("refit window: refit the bus", 126, 340),
+            click("bus window: open the details", 241, 211),
+            SHOW_CARGO,
+            HIDE_CARGO,
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open the hangar", 320, 240), 46, 93),
+            click("hangar: open the new aircraft", 76, 147),
+            wheel("new aircraft: scroll to the helicopter", 480, 126, -20),
+            buy("new aircraft: buy it", (480, 166), (406, 273)),
+            drag("hangar: drag the helicopter", (50, 55), (200, 90)),
+        ),
+        ("CmdBuildVehicle", "CmdMoveRailVehicle", "CmdRefitVehicle"),
+        files=CLEAR_CONSOLE,
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes=VEHICLE_CHANGES,
+    ),
+    "gui-vehicle-details-right-to-left": Script(
+        "32bpp-anim",
+        (
+            details("the first train", "shift+f1", 80, mirrored=True),
+            details("the train with freight", "shift+f1", 115, mirrored=True),
+            click("details: show the information", 365, 431),
+            click(
+                "details: show the capacities, three times those of a wagon", 225, 431
+            ),
+            click("details: show the totals", 85, 431),
+            click("details: a longer interval", 560, 418),
+            click("details: a shorter one by a minute", 568, 418, ctrl=True),
+            move("details: rest over the longer interval", 560, 417, 40),
+            choose("interval menu: the default", (513, 418), 430),
+            choose("interval menu: minutes", (513, 418), 442),
+            details("the lorry", "shift+f2", 115, mirrored=True),
+            details("the crashed bus", "shift+f2", 188, 2, mirrored=True),
+            details("the ship", "shift+f3", 80, mirrored=True),
+            details("the plane", "shift+f4", 85, mirrored=True),
+            details("the helicopter", "shift+f4", 181, mirrored=True),
+            drag("aircraft list: drag the helicopter", (330, 180), (300, 400)),
+            key("close the windows of aircraft", "shift+delete"),
+            key("open the train list", "shift+f1"),
+            SHOW_CARGO,
+            HIDE_CARGO,
+            drag("train list: drag a train", (320, 82), (300, 400)),
+            key("close the train list", "shift+delete"),
+            at_tile(click("main view: open the rail depot", 320, 240), 66, 18),
+            click("rail depot: open the new trains", 563, 155),
+            buy("new trains: buy the articulated engine", (170, 102), (216, 292)),
+            buy("new trains: buy a coal truck, which joins", (170, 118), (216, 292)),
+            buy("new trains: buy a tanker, which joins", (170, 134), (216, 292)),
+            drag("rail depot: drag the tanker into the train", (455, 46), (485, 46)),
+            drag("rail depot: drag it to the end", (485, 46), (380, 46)),
+            drag("rail depot: take the articulated one out", (560, 46), (540, 78)),
+        ),
+        ("CmdBuildVehicle", "CmdChangeServiceInt", "CmdMoveRailVehicle"),
+        files=CLEAR_CONSOLE,
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        changes={
+            **VEHICLE_CHANGES,
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "economy.timekeeping_units": 1,  # Minutes.
+                    "vehicle.freight_trains": 3,
+                    "vehicle.train_acceleration_model": 1,
+                    "vehicle.roadveh_acceleration_model": 1,
+                }
+            },
+        },
+    ),
     # The pictures of depots in the pickers of ships, two rail types and roads, with each
     # direction chosen. No tram type is available in the save's year.
     "gui-depots": Script(
@@ -2856,6 +3079,10 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         save = comparable_save(scenario, job)
         if script.newgrf_lookups:
             save = newgrf_drawing.lookup_save(save, save.parent)
+        if script.changes:
+            changed = save.with_name("changed.sav")
+            core.patch(save, changed, script.changes)
+            save = changed
         if script.additions:
             save = toolbar_save(save, script.additions)
         prepared["save"] = str(save)

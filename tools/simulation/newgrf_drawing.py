@@ -417,9 +417,73 @@ def texts(first: int, *values: bytes) -> bytes:
     return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
 
 
-COAL, MAIL = 1, 2  # Cargoes of the temperate climate.
+PASSENGERS, COAL, MAIL, GOODS = 0, 1, 2, 5  # Cargoes of the temperate climate.
 # CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
 ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
+
+
+# Engines that the save's year still sells, and of which the save has no vehicle: the head of
+# an articulated bus and its last part, and that of an articulated train. The parts of that
+# train are two mail vans and a goods van. And the wagon of a loaded train.
+ARTICULATED_BUS, MAIL_TRAILER = 39, 38
+ARTICULATED_TRAIN, MAIL_VAN, GOODS_VAN, IRON_ORE_WAGON = 55, 58, 62, 35
+ARTICULATED_ENGINE, CARGO_SUFFIX = 0x16, 0x19
+CARGO_SUBTYPE = 0xF2  # The variable of a vehicle's own subtype.
+
+
+def articulated(file: File) -> None:
+    """A train whose head has three more parts, too long for a line of its details. A bus of three parts, the first two of which carry passengers and the last one mail,
+    and which can be refitted to two subtypes of its cargoes: the first has its text from the
+    callback's result, the second from register 0x100 (0x40F). A wagon has a text too."""
+    file.add(
+        texts(0xD020, b" (Lookup seats)", b" (Lookup berths)", b" (Lookup ore)"),
+    )
+    cargoes = 1 << PASSENGERS | 1 << MAIL | 1 << GOODS
+    for local, cargo in ((ARTICULATED_BUS, PASSENGERS), (MAIL_TRAILER, MAIL)):
+        file.add(
+            grf_property(ROADVEHICLES, local, SPRITE_PROPERTY[ROADVEHICLES], b"\xfd"),
+            grf_property(ROADVEHICLES, local, 0x10, bytes((cargo,))),
+            grf_property(ROADVEHICLES, local, 0x16, dword(cargoes)),
+            # The callbacks for the parts and for the subtype.
+            grf_property(ROADVEHICLES, local, 0x17, b"\x30"),
+        )
+    file.add(
+        grf_property(TRAINS, IRON_ORE_WAGON, 0x1E, b"\x20"),
+        grf_property(TRAINS, ARTICULATED_TRAIN, 0x13, b"\0"),  # Without a second head.
+        grf_property(TRAINS, ARTICULATED_TRAIN, 0x1E, b"\x10"),
+        # A part must be an engine that the file names. These need no callback.
+        grf_property(TRAINS, MAIL_VAN, 0x1E, b"\0"),
+        grf_property(TRAINS, GOODS_VAN, 0x1E, b"\0"),
+    )
+    part = adjusts((ADD, 0x10, 0, 0xFF))
+    parts = {1: 0x8000 | ARTICULATED_BUS, 2: 0x8000 | MAIL_TRAILER}
+    vans = {1: 0x8000 | MAIL_VAN, 2: 0x8000 | MAIL_VAN, 3: 0x8000 | GOODS_VAN}
+    berths = adjusts(
+        (ADD, CONSTANT, 0, 0xD021),
+        (STORE, CONSTANT, 0, 0x100),
+        (RESULT, CONSTANT, 0, 0),
+    )
+    subtype = adjusts((ADD, CARGO_SUBTYPE, 0, 0xFF))
+    by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
+    sprites = file.lookup(ROADVEHICLES, VEHICLE_VARIABLES, 8, (-6, -9))
+    file.add(
+        choice(ROADVEHICLES, 20, part, parts, 0xFFFF),
+        choice(ROADVEHICLES, 21, berths, {0: 0x840F}, 0x840F),
+        choice(ROADVEHICLES, 22, subtype, {0: 0x8020, 1: 21}, 0x8400),
+        choice(
+            ROADVEHICLES,
+            23,
+            by_callback,
+            {ARTICULATED_ENGINE: 20, CARGO_SUFFIX: 22},
+            sprites,
+        ),
+        sprite_binding(ROADVEHICLES, [ARTICULATED_BUS, MAIL_TRAILER], [], 23),
+        choice(TRAINS, 0, by_callback, {CARGO_SUFFIX: 0x8022}, FAILED),
+        sprite_binding(TRAINS, [IRON_ORE_WAGON], [], 0),
+        choice(TRAINS, 0, part, vans, 0xFFFF),
+        choice(TRAINS, 1, by_callback, {ARTICULATED_ENGINE: 0}, FAILED),
+        sprite_binding(TRAINS, [ARTICULATED_TRAIN], [], 1),
+    )
 
 
 def airport(file: File) -> None:
@@ -509,6 +573,7 @@ def lookups() -> bytes:
     airport(file)
     station(file)
     cargo_icons(file)
+    articulated(file)
     return grf(file.actions, 2)
 
 
