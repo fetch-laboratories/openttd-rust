@@ -316,7 +316,9 @@ pub mod stacked_zero_size_planes {
     pub(crate) const SZSP_BEGIN: i32 = SZSP_VERTICAL;
 }
 
-/// The class of a widget in the original. A class and those derived from it are neighbours, so
+/// The class of a widget in the original.
+///
+/// A class and those derived from it are neighbours, so
 /// that a cast to it in C++ (`NWidgetCast`) is a test of a range. Of the classes of window files,
 /// which derive from `NWidgetCustom`, it is the class below that one; `NWidgetBase` is 0.
 #[repr(transparent)]

@@ -299,14 +299,14 @@ pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
         .map(ViewportRef::get)
 }
 
-/// What tests see of the calls of this module, and windows for them. Shared by the tests of every
-/// caller.
 /// `DeleteAllMessages` (`window_func.h`): delete all messages and close their window. It goes with
 /// #1510.
 pub fn delete_all_messages() {
     (openers().delete_all_messages)();
 }
 
+/// What tests see of the calls of this module, and windows for them. Shared by the tests of every
+/// caller.
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{Services, openttd_rust_window_bind};

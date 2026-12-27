@@ -85,6 +85,9 @@ struct CustomWidgetBox<T> {
 
 /// `std::make_unique<T>()`: a widget of the class `T`, over a class and a type of the widget
 /// system. The caller owns it.
+///
+/// # Panics
+/// Never: a box has an address.
 pub fn make_custom_widget<T: CustomWidgetClass>(
     widget_class: NWidgetClass,
     tp: WidgetType,

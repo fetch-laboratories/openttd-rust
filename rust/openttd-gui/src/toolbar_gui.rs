@@ -1814,7 +1814,7 @@ impl WindowHandler for MainToolbarWindow {
                 menu_click_save_load(0);
             }
             MTHK_LOADGAME => {
-                show_save_load_dialog(AbstractFileType::FT_SAVEGAME, SaveLoadOperation::SLO_LOAD)
+                show_save_load_dialog(AbstractFileType::FT_SAVEGAME, SaveLoadOperation::SLO_LOAD);
             }
             MTHK_SMALLMAP => show_small_map(),
             MTHK_TOWNDIRECTORY => show_town_directory(),
@@ -1831,7 +1831,7 @@ impl WindowHandler for MainToolbarWindow {
             MTHK_ROADVEH_LIST => show_vehicle_list_window(local_company(), VehicleType::VEH_ROAD),
             MTHK_SHIP_LIST => show_vehicle_list_window(local_company(), VehicleType::VEH_SHIP),
             MTHK_AIRCRAFT_LIST => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_AIRCRAFT)
+                show_vehicle_list_window(local_company(), VehicleType::VEH_AIRCRAFT);
             }
             MTHK_ZOOM_IN => {
                 toolbar_zoom_in_click(w);
@@ -1850,7 +1850,7 @@ impl WindowHandler for MainToolbarWindow {
             MTHK_SMALL_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT),
             MTHK_ZOOMEDIN_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN),
             MTHK_DEFAULTZOOM_SCREENSHOT => {
-                make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM)
+                make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM);
             }
             MTHK_GIANT_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_WORLD),
             MTHK_CHEATS => {
@@ -2159,7 +2159,7 @@ pub(crate) fn get_toolbar_maximal_image_size() -> Dimension {
 }
 
 /// `MakeMainToolbar`: make widgets for the main toolbar.
-fn make_main_toolbar() -> Option<WidgetRef> {
+fn make_main_toolbar() -> WidgetRef {
     let hor = make_main_container();
     for &(widget, tp, sprite) in &TOOLBAR_BUTTON_SPRITES {
         match widget {
@@ -2182,10 +2182,11 @@ fn make_main_toolbar() -> Option<WidgetRef> {
         hor.add(leaf);
     }
 
-    Some(hor)
+    hor
 }
 
-const NESTED_TOOLBAR_NORMAL_WIDGETS: &[NWidgetPart] = &[nwidget_function(make_main_toolbar)];
+const NESTED_TOOLBAR_NORMAL_WIDGETS: &[NWidgetPart] =
+    &[nwidget_function(|| Some(make_main_toolbar()))];
 
 /// `_toolb_normal_desc`.
 pub(crate) static TOOLB_NORMAL_DESC: RustWindowDesc = RustWindowDesc::new(
@@ -2444,7 +2445,7 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
             MTEHK_SMALL_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_VIEWPORT),
             MTEHK_ZOOMEDIN_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_ZOOMEDIN),
             MTEHK_DEFAULTZOOM_SCREENSHOT => {
-                make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM)
+                make_screenshot_with_confirm(ScreenshotType::SC_DEFAULTZOOM);
             }
             MTEHK_GIANT_SCREENSHOT => make_screenshot_with_confirm(ScreenshotType::SC_WORLD),
             MTEHK_ZOOM_IN => {
@@ -2621,14 +2622,15 @@ const NESTED_TOOLB_SCEN_INNER_WIDGETS: &[NWidgetPart] = &[
 ];
 
 /// `MakeScenarioToolbar`.
-fn make_scenario_toolbar() -> Option<WidgetRef> {
-    Some(make_nwidgets(
+fn make_scenario_toolbar() -> WidgetRef {
+    make_nwidgets(
         NESTED_TOOLB_SCEN_INNER_WIDGETS,
         Some(make_scenario_container()),
-    ))
+    )
 }
 
-const NESTED_TOOLB_SCEN_WIDGETS: &[NWidgetPart] = &[nwidget_function(make_scenario_toolbar)];
+const NESTED_TOOLB_SCEN_WIDGETS: &[NWidgetPart] =
+    &[nwidget_function(|| Some(make_scenario_toolbar()))];
 
 /// `_toolb_scen_desc`.
 pub(crate) static TOOLB_SCEN_DESC: RustWindowDesc = RustWindowDesc::new(
