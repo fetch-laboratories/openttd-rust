@@ -76,15 +76,28 @@ unsafe extern "C" fn openttd_rust_fatal_error(message: ByteSpan) -> ! {
     // SAFETY: This function's contract.
     fatal_error_bytes(unsafe { message.bytes() })
 }
+
+/// End the program as an exception that nothing catches does: write its text, `what`, to the
 /// standard error, and raise the C runtime's `SIGABRT`, for which the crash log has a handler on
 /// every system.
 pub(crate) fn terminate(what: &str) -> ! {
+    terminate_with("for an uncaught exception", what)
+}
+
+/// [`terminate`] with the line that the C++ runtime of Linux prints for an exception of the type
+/// `thrown`.
+pub(crate) fn terminate_thrown(thrown: &str, what: &str) -> ! {
+    terminate_with(&format!("after throwing an instance of '{thrown}'"), what)
+}
+
+/// [`terminate`], which `cause` words.
+fn terminate_with(cause: &str, what: &str) -> ! {
     use std::io::Write;
 
     // Nothing can report that the standard error does not take the text.
     let _ = writeln!(
         std::io::stderr(),
-        "terminate called for an uncaught exception\n  what():  {what}"
+        "terminate called {cause}\n  what():  {what}"
     );
     abort()
 }
