@@ -630,22 +630,6 @@ pub unsafe extern "C" fn openttd_rust_get_viewport_station_middle(
     store_place(Some(get_viewport_station_middle(&vp, st)), pt);
 }
 
-/// `HandleZoomMessage`.
-///
-/// # Safety
-/// `w` is a live window, and `vp` a live viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_handle_zoom_message(
-    w: *mut WindowRecord,
-    vp: *const Viewport,
-    widget_zoom_in: WidgetID,
-    widget_zoom_out: WidgetID,
-) {
-    let vp = viewport_ref(vp.cast_mut());
-    handle_zoom_message(window_ref(w), vp, widget_zoom_in, widget_zoom_out);
-}
-
 /// `IsPtInWindowViewport`, for the viewport of the window.
 ///
 /// # Safety

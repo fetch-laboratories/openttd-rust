@@ -644,7 +644,7 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
 }
 
 /// `IConsoleSwitch`: toggle in-game console between opened and closed.
-fn iconsole_switch() {
+pub(crate) fn iconsole_switch() {
     match iconsole_mode() {
         IConsoleModes::ICONSOLE_CLOSED => IConsoleWindow::open(),
 

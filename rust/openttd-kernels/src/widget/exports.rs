@@ -540,20 +540,6 @@ pub unsafe extern "C" fn openttd_rust_get_scaled_sprite_size(
     unsafe { size.write(get_scaled_sprite_size(sprid)) };
 }
 
-/// `GetSquareScaledSpriteSize`.
-///
-/// # Safety
-/// `size` is writable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_get_square_scaled_sprite_size(
-    sprid: SpriteID,
-    size: *mut Dimension,
-) {
-    // SAFETY: This function's contract.
-    unsafe { size.write(get_square_scaled_sprite_size(sprid)) };
-}
-
 /// `NWidgetLeaf::InvalidateDimensionCache`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]

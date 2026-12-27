@@ -19,8 +19,6 @@
 
 #include "safeguards.h"
 
-extern Dimension GetToolbarMaximalImageSize();
-
 /* == The table of the widget classes in window files == */
 
 template <class Base>
@@ -112,7 +110,6 @@ template class NWidgetCustom<NWidgetVertical>;
 static const OpenTTDWindowSystemServices _rust_window_system_services{
 	.edit_box_gained_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxGainedFocus(); },
 	.edit_box_lost_focus = []() noexcept { VideoDriver::GetInstance()->EditBoxLostFocus(); },
-	.get_toolbar_maximal_image_size = [](Dimension *size) noexcept { *size = GetToolbarMaximalImageSize(); },
 	.make_function_widget = [](const NWidgetPart *part) noexcept -> OpenTTDNWidget * { return part->u.func_ptr().release(); },
 	.network_draw_chat_message = []() noexcept { NetworkDrawChatMessage(); },
 	.process_pending_performance_measurements = []() noexcept { ProcessPendingPerformanceMeasurements(); },

@@ -75,7 +75,6 @@ void ShowStoryBook(CompanyID company, StoryPageID page_id = StoryPageID::Invalid
  * @param tile Tile to center the view on. INVALID_TILE means to use the center of main viewport.
  */
 inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
-inline void ShowExtraViewportWindowForTileUnderCursor() { openttd_rust_show_extra_viewport_window_for_tile_under_cursor(); }
 
 /* bridge_gui.cpp */
 void ShowBuildBridgeWindow(TileIndex start, TileIndex end, TransportType transport_type, uint8_t bridge_type);

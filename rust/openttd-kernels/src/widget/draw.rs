@@ -49,16 +49,21 @@ use crate::window_type::WidgetID;
 use crate::zoom_func::{scale_gui_trad, scale_sprite_trad};
 use openttd_core::strings_type::TextDirection;
 
-/// `_draw_widget_outlines`: whether to outline all widgets, which C++ switches.
-#[unsafe(export_name = "_draw_widget_outlines")]
-#[expect(unsafe_code, reason = "a static C++ reads and stores by its symbol")]
+/// `_draw_widget_outlines`: whether to outline all widgets.
 static DRAW_WIDGET_OUTLINES: GameState<bool> = GameState::new(false);
 
 /// `_draw_widget_outlines`.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-fn draw_widget_outlines() -> bool {
+pub(crate) fn draw_widget_outlines() -> bool {
     // SAFETY: The contract of `widget_type.rs`; the load takes no reference.
     unsafe { DRAW_WIDGET_OUTLINES.get().read() }
+}
+
+/// Store `_draw_widget_outlines`.
+#[expect(unsafe_code, reason = "one store to the module's static")]
+pub(crate) fn set_draw_widget_outlines(value: bool) {
+    // SAFETY: The contract of `widget_type.rs`; the store takes no reference.
+    unsafe { DRAW_WIDGET_OUTLINES.get().write(value) };
 }
 
 /// Whether the texts of the interface go from right to left.
@@ -534,7 +539,7 @@ impl WidgetRef {
     }
 
     /// `Draw` of the widget's own class.
-    pub(super) fn base_draw(self, w: WindowRef) {
+    pub fn base_draw(self, w: WindowRef) {
         match self.widget_class() {
             NWidgetClass::Container
             | NWidgetClass::Horizontal

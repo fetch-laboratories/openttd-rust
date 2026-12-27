@@ -522,13 +522,6 @@ pub extern "C" fn openttd_rust_window_init_nested(w: *mut WindowRecord, window_n
     WindowRef::new(w).init_nested(WindowNumber::from_base(window_number));
 }
 
-/// `PositionMainToolbar`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_position_main_toolbar(w: *mut WindowRecord) {
-    position_main_toolbar(WindowRef::from_ptr(w));
-}
-
 /// `PositionStatusbar`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]

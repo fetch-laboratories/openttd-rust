@@ -365,7 +365,8 @@ impl NWidgetClass {
     }
 
     /// Whether it derives from `NWidgetCore`, the base class for a 'real' widget.
-    pub(crate) fn is_core(self) -> bool {
+    #[must_use]
+    pub fn is_core(self) -> bool {
         self >= Self::Background
     }
 }
@@ -390,7 +391,7 @@ pub struct WidgetData {
 
 impl WidgetData {
     /// `WidgetData{}`.
-    pub(crate) const NONE: Self = Self {
+    pub const NONE: Self = Self {
         string: StringID::from_base(0),
         sprite: 0,
         arrow_widget_type: ArrowWidgetValues(0),
@@ -935,40 +936,40 @@ impl WidgetRef {
         /// What the class of a window file overrides, or null for any other widget.
         get custom: *const CustomWidget;
         /// Class of the widget.
-        get widget_class: NWidgetClass;
+        @public get widget_class: NWidgetClass;
         /// Type of the widget / nested widget.
         @public get r#type: WidgetType;
         /// Index of the nested widget (`INVALID_WIDGET` means 'not used').
-        get index: WidgetID;
+        @public get index: WidgetID;
         @private set parent, set_parent: *mut WidgetRecord;
         /// Window's widget lookup, updated when a stacked widget changes its plane.
         both widget_lookup, set_widget_lookup: *mut WidgetLookup;
         /// Horizontal fill stepsize (from initial size, `0` means not resizable).
-        both fill_x, set_fill_x: u32;
+        @public both fill_x, set_fill_x: u32;
         /// Vertical fill stepsize (from initial size, `0` means not resizable).
-        both fill_y, set_fill_y: u32;
+        @public both fill_y, set_fill_y: u32;
         /// Horizontal resize step (`0` means not resizable).
-        both resize_x, set_resize_x: u32;
+        @public both resize_x, set_resize_x: u32;
         /// Vertical resize step (`0` means not resizable).
-        both resize_y, set_resize_y: u32;
+        @public both resize_y, set_resize_y: u32;
         /// Smallest horizontal size of the widget in a filled window.
-        both smallest_x, set_smallest_x: u32;
+        @public both smallest_x, set_smallest_x: u32;
         /// Smallest vertical size of the widget in a filled window.
-        both smallest_y, set_smallest_y: u32;
+        @public both smallest_y, set_smallest_y: u32;
         /// Current horizontal size (after resizing).
-        both current_x, set_current_x: u32;
+        @public both current_x, set_current_x: u32;
         /// Current vertical size (after resizing).
-        both current_y, set_current_y: u32;
+        @public both current_y, set_current_y: u32;
         /// Desired aspect ratio of widget.
         both aspect_ratio, set_aspect_ratio: f32;
         /// Which dimensions can be resized.
         both aspect_flags, set_aspect_flags: AspectFlags;
         /// Horizontal position of top-left corner of the widget in the window.
-        both pos_x, set_pos_x: i32;
+        @public both pos_x, set_pos_x: i32;
         /// Vertical position of top-left corner of the widget in the window.
-        both pos_y, set_pos_y: i32;
+        @public both pos_y, set_pos_y: i32;
         /// Padding added to the widget.
-        both padding, set_padding: RectPadding;
+        @public both padding, set_padding: RectPadding;
         /// Unscaled padding, for resize calculation.
         both uz_padding, set_uz_padding: RectPadding;
         /// Minimal horizontal size of only this widget.
@@ -1156,7 +1157,7 @@ impl WidgetRef {
     }
 
     /// The child widgets, each read when it is reached.
-    pub(crate) fn children(self) -> impl Iterator<Item = Self> {
+    pub fn children(self) -> impl Iterator<Item = Self> {
         (0..).map_while(move |position| self.child_at(position))
     }
 

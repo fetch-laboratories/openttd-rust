@@ -22,6 +22,7 @@ use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowFlag, WindowRef};
+use crate::window_openers::openers;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 #[cfg(test)]
 use testing::{Effect, note};
@@ -140,7 +141,7 @@ pub(crate) fn invalidate_window_data(
 /// `InvalidateWindowClassesData`: mark window data of all windows of a given class as invalid (in
 /// need of re-computing). See [`invalidate_window_data`] for details on GUI-scope vs.
 /// command-scope.
-pub(crate) fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
+pub fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
     #[cfg(test)]
     note(Effect::InvalidateWindowClassesData(cls, data, gui_scope));
     assert_none_borrowed();
@@ -300,6 +301,12 @@ pub(crate) fn viewports_from_back() -> impl Iterator<Item = Viewport> {
 
 /// What tests see of the calls of this module, and windows for them. Shared by the tests of every
 /// caller.
+/// `DeleteAllMessages` (`window_func.h`): delete all messages and close their window. It goes with
+/// #1510.
+pub fn delete_all_messages() {
+    (openers().delete_all_messages)();
+}
+
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{Services, openttd_rust_window_bind};
@@ -500,12 +507,10 @@ pub(crate) mod testing {
         invalidate_newgrf_inspect_window,
     };
 
-    extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
     /// The window system's calls to C++ do nothing.
     static SYSTEM: SystemServices = SystemServices {
         edit_box_gained_focus: noop0,
         edit_box_lost_focus: noop0,
-        get_toolbar_maximal_image_size,
         ..SystemServices::TEST_TABLE
     };
 

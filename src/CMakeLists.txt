@@ -476,7 +476,6 @@ add_files(
     timetable_cmd.cpp
     timetable_cmd.h
     timetable_gui.cpp
-    toolbar_gui.cpp
     toolbar_gui.h
     town.h
     town_cmd.cpp

@@ -52,7 +52,7 @@ impl WindowPosition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowDefaultFlags(u8);
 crate::enum_type::impl_underlying!(WindowDefaultFlags, u8; to_underlying);
-impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, from_element, test);
+impl_enum_bitset!(WindowDefaultFlags, WindowDefaultFlag, u8; EMPTY, from_element, test, set);
 
 /// `WindowDefaultFlag`: window default widget/window handling flags.
 #[repr(transparent)]

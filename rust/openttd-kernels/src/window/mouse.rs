@@ -190,7 +190,7 @@ impl WindowRef {
 
     /// `HandleButtonClick`: do all things to make a button look clicked and mark it to be unclicked
     /// in a few ticks.
-    pub(crate) fn handle_button_click(self, widget: WidgetID) {
+    pub fn handle_button_click(self, widget: WidgetID) {
         let nw = self
             .widget(widget)
             .expect("the window has the button that was clicked");

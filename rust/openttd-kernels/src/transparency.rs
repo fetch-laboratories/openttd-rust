@@ -15,7 +15,7 @@ use crate::game_state::GameState;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::session::game_mode;
 use crate::station_type::StationFacilities;
-use openttd_core::base_bitset_type::set_u32;
+use openttd_core::base_bitset_type::{flip_u8, flip_u32, set_u32};
 
 /// `TransparencyOption`: transparency option bits: which position in `_transparency_opt` stands
 /// for which transparency.
@@ -27,6 +27,8 @@ impl TransparencyOption {
     pub const TO_SIGNS: Self = Self(0);
     /// trees
     pub const TO_TREES: Self = Self(1);
+    /// town buildings
+    pub const TO_HOUSES: Self = Self(2);
     /// industries
     pub const TO_INDUSTRIES: Self = Self(3);
     /// company buildings - depots, stations, HQ, ...
@@ -90,9 +92,15 @@ pub(crate) fn set_transparency_opt(options: TransparencyOptionBits) {
     unsafe { TRANSPARENCY_OPT.get().write(options) };
 }
 
+/// `ToggleTransparency`: toggle the transparency option bit.
+pub fn toggle_transparency(to: TransparencyOption) {
+    set_transparency_opt(flip_u32(transparency_opt(), to.0));
+}
+
 /// `IsTransparencySet`: check if the transparency option bit is set and if we aren't in the game
 /// menu (there's never transparency).
-pub(crate) fn is_transparency_set(to: TransparencyOption) -> bool {
+#[must_use]
+pub fn is_transparency_set(to: TransparencyOption) -> bool {
     has_bit(load(&TRANSPARENCY_OPT), to.0) && game_mode() != GameMode::GM_MENU
 }
 
@@ -104,12 +112,14 @@ pub(crate) fn is_invisibility_set(to: TransparencyOption) -> bool {
 }
 
 /// `_facility_display_opt`.
-pub(crate) fn facility_display_opt() -> StationFacilities {
+#[must_use]
+pub fn facility_display_opt() -> StationFacilities {
     load(&FACILITY_DISPLAY_OPT)
 }
 
 /// `_display_opt`.
-pub(crate) fn display_opt() -> u8 {
+#[must_use]
+pub fn display_opt() -> u8 {
     load(&DISPLAY_OPT)
 }
 
@@ -120,8 +130,20 @@ pub fn set_display_opt(value: u8) {
     unsafe { DISPLAY_OPT.get().write(value) };
 }
 
+/// `ToggleBit(_display_opt, option)`.
+pub fn toggle_display_opt(option: DisplayOptions) {
+    set_display_opt(flip_u8(display_opt(), option.to_underlying()));
+}
+
 /// `HasBit(_display_opt, option)`.
 #[must_use]
 pub fn is_displayed(option: DisplayOptions) -> bool {
     has_bit(display_opt(), option.to_underlying())
+}
+
+/// Store `_facility_display_opt`.
+#[expect(unsafe_code, reason = "a store to the module's static")]
+pub fn set_facility_display_opt(value: StationFacilities) {
+    // SAFETY: The module's contract; one store.
+    unsafe { FACILITY_DISPLAY_OPT.get().write(value) };
 }

@@ -33,7 +33,6 @@ extern "C" fn delete_window(w: *mut WindowRecord) {
 }
 
 extern "C" fn no_edit_box() {}
-extern "C" fn get_toolbar_maximal_image_size(_: *mut Dimension) {}
 
 static WINDOWS: Services = Services {
     delete_window,
@@ -43,7 +42,6 @@ static WINDOWS: Services = Services {
 static SYSTEM: SystemServices = SystemServices {
     edit_box_gained_focus: no_edit_box,
     edit_box_lost_focus: no_edit_box,
-    get_toolbar_maximal_image_size,
     ..SystemServices::TEST_TABLE
 };
 

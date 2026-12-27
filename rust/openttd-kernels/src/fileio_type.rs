@@ -10,11 +10,11 @@ impl AbstractFileType {
     /// nothing to do
     pub(crate) const FT_NONE: Self = Self(0);
     /// old or new savegame
-    pub(crate) const FT_SAVEGAME: Self = Self(1);
+    pub const FT_SAVEGAME: Self = Self(1);
     /// old or new scenario
-    pub(crate) const FT_SCENARIO: Self = Self(2);
+    pub const FT_SCENARIO: Self = Self(2);
     /// heightmap file
-    pub(crate) const FT_HEIGHTMAP: Self = Self(3);
+    pub const FT_HEIGHTMAP: Self = Self(3);
     /// town data file
     pub(crate) const FT_TOWN_DATA: Self = Self(4);
     /// Invalid or unknown file type.
@@ -59,9 +59,9 @@ impl SaveLoadOperation {
     /// Load file for checking and/or preview.
     pub(crate) const SLO_CHECK: Self = Self(0);
     /// File is being loaded.
-    pub(crate) const SLO_LOAD: Self = Self(1);
+    pub const SLO_LOAD: Self = Self(1);
     /// File is being saved.
-    pub(crate) const SLO_SAVE: Self = Self(2);
+    pub const SLO_SAVE: Self = Self(2);
     /// Unknown file operation.
     pub(crate) const SLO_INVALID: Self = Self(3);
 }

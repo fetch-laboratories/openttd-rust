@@ -343,6 +343,13 @@ pub fn snd_click_beep() {
     }
 }
 
+/// `SndConfirmBeep`: play a beep sound for a confirm event if enabled in settings.
+pub fn snd_confirm_beep() {
+    if settings_client().sound.confirm.get() {
+        snd_play_fx(SoundFx::SND_15_BEEP.into());
+    }
+}
+
 /// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`
 /// is whether we should play the sound even if sound effects are muted (horn hotkey). Only trains
 /// and ships have one.

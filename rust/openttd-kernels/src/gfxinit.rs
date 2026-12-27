@@ -550,7 +550,7 @@ fn switch_new_grf_blitter() -> bool {
 }
 
 /// `CheckBlitter`: check whether we still use the right blitter, or use another (better) one.
-fn check_blitter() {
+pub fn check_blitter() {
     if !switch_new_grf_blitter() {
         return;
     }

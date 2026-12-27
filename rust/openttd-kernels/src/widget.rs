@@ -110,7 +110,8 @@ use crate::zoom_type::ZoomLevel;
 use openttd_core::strings_type::TextDirection;
 
 mod containers;
-mod draw;
+pub mod custom;
+pub(crate) mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
@@ -140,7 +141,8 @@ pub(crate) fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
 }
 
 /// `GetSquareScaledSpriteSize`: scale sprite size for GUI, as a square. Offset is ignored.
-fn get_square_scaled_sprite_size(sprid: SpriteID) -> Dimension {
+#[must_use]
+pub fn get_square_scaled_sprite_size(sprid: SpriteID) -> Dimension {
     let d = get_scaled_sprite_size(sprid);
     let x = d.width.max(d.height);
     Dimension {
@@ -548,6 +550,24 @@ impl WidgetRecord {
     }
 }
 
+/// `std::make_unique<NWidgetLeaf>(tp, colour, index, data, tip)`: a leaf, which the caller owns.
+#[must_use]
+pub fn make_leaf(
+    tp: WidgetType,
+    colour: Colours,
+    index: WidgetID,
+    data: WidgetData,
+    tip: StringID,
+) -> WidgetRef {
+    WidgetRef::make(WidgetRecord::leaf(tp, colour, index, data, tip))
+}
+
+/// `std::make_unique<NWidgetSpacer>(width, height)`: a spacer, which the caller owns.
+#[must_use]
+pub fn make_spacer(width: i32, height: i32) -> WidgetRef {
+    WidgetRef::make(WidgetRecord::spacer(width, height))
+}
+
 /// Owning widgets.
 impl WidgetRef {
     /// A new widget, which the caller owns.
@@ -646,7 +666,7 @@ impl WidgetRef {
         clippy::cast_sign_loss,
         reason = "SetToolbarMinimalSize takes the int of the part as uint8_t (widget_type.h)"
     )]
-    fn set_toolbar_minimal_size(self, toolbar_size: i32) {
+    pub fn set_toolbar_minimal_size(self, toolbar_size: i32) {
         self.set_toolbar_size(toolbar_size as u8);
     }
 
@@ -777,7 +797,7 @@ impl WidgetRef {
     ///
     /// After the computation, the results can be queried by accessing `smallest_x` and
     /// `smallest_y` of the widget.
-    pub(crate) fn setup_smallest_size(self, w: WindowRef) {
+    pub fn setup_smallest_size(self, w: WindowRef) {
         if let Some(custom) = self.custom_table() {
             (custom.setup_smallest_size)(self.as_ptr(), w.as_ptr());
         } else {
@@ -786,7 +806,7 @@ impl WidgetRef {
     }
 
     /// `SetupSmallestSize` of the widget's own class.
-    fn base_setup_smallest_size(self, w: WindowRef) {
+    pub fn base_setup_smallest_size(self, w: WindowRef) {
         match self.widget_class() {
             NWidgetClass::Stacked => self.stacked_setup_smallest_size(w),
             NWidgetClass::Layer => self.layer_setup_smallest_size(w),
@@ -817,7 +837,7 @@ impl WidgetRef {
     /// Afterwards, `pos_x` and `pos_y` contain the top-left position of the widget, `smallest_x`
     /// and `smallest_y` contain the smallest size such that all widgets of the window are
     /// consistent, and `current_x` and `current_y` contain the current size.
-    pub(crate) fn assign_size_position(
+    pub fn assign_size_position(
         self,
         sizing: SizingType,
         x: i32,
@@ -1084,7 +1104,7 @@ impl WidgetRef {
     ///
     /// A background behaves as a vertical container: you can add several children to it, and they
     /// are put underneath each other.
-    fn add(self, wid: Self) {
+    pub fn add(self, wid: Self) {
         if self.widget_class() == NWidgetClass::Background {
             self.background_container().push_child(wid);
         } else {

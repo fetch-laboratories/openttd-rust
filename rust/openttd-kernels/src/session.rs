@@ -400,7 +400,8 @@ pub(crate) fn set_switch_mode(value: SwitchMode) {
 }
 /// `_pause_mode`; one field-sized load.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-pub(crate) fn pause_mode() -> PauseModes {
+#[must_use]
+pub fn pause_mode() -> PauseModes {
     // SAFETY: The module's contract; the load takes no reference.
     unsafe { PAUSE_MODE.get().read() }
 }
@@ -444,11 +445,11 @@ pub extern "C" fn openttd_rust_session_scan_abi(callback: *mut NewGRFScanCallbac
 
 /// Arguments of `CmdPause`, in command order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdPause {
+pub struct CmdPause {
     /// The pause mode to change.
-    pub(crate) mode: PauseMode,
+    pub mode: PauseMode,
     /// True pauses, false unpauses this mode.
-    pub(crate) pause: bool,
+    pub pause: bool,
 }
 
 command_args!(CMD_PAUSE: CmdPause { mode, pause });

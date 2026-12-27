@@ -504,7 +504,7 @@ pub(crate) static SIGN_LIST_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `ShowSignList`: open the sign list window. Returns the newly opened window, or none if the
 /// window could not be opened.
-fn show_sign_list() -> Option<WindowRef> {
+pub(crate) fn show_sign_list() -> Option<WindowRef> {
     let window_number = WindowNumber::from_base(0);
     allocate_window_desc_front(&SIGN_LIST_DESC, window_number, SignListWindow::open)
 }
@@ -783,13 +783,6 @@ pub(crate) fn delete_rename_sign_window(sign: SignID) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_rename_sign_window(si: SignID) {
     show_rename_sign_window(SignRef::get(si));
-}
-
-/// `ShowSignList`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_sign_list() {
-    show_sign_list();
 }
 
 #[cfg(test)]

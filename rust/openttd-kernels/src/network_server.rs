@@ -1367,7 +1367,7 @@ pub(crate) fn network_server_send_config_update() {
 /// `NetworkServerDoMove`: handle the tid-bits of moving a client from one company to another.
 /// `client_id` is the id of the client we want to move and `company_id` the id of the company we
 /// want to move the client to.
-fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
+pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
     /* Only allow non-dedicated servers and normal clients to be moved */
     if client_id == ClientID::CLIENT_ID_SERVER && console::services().network_dedicated() {
         return;

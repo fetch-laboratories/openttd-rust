@@ -10,13 +10,16 @@ use crate::company_type::Owner;
 use crate::endian_buffer::command_args;
 use crate::industrytype::NativeVec;
 use crate::landscape::remap_coords;
+use crate::network_command::CommandCallback;
 use crate::openttd::GameMode;
 use crate::services::{ByteSpan, CommandCostServices, Cost, Services as Shared};
 use crate::signs_base::{SIGN_POOL, Sign, SignRef, iterate_signs};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData::Integer;
-use crate::table::strings::{STR_ERROR_TOO_MANY_SIGNS, STR_WHITE_SIGN};
+use crate::table::strings::{
+    STR_ERROR_CAN_T_PLACE_SIGN_HERE, STR_ERROR_TOO_MANY_SIGNS, STR_WHITE_SIGN,
+};
 use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::viewport::kdtree::{self, ItemID};
 use crate::window_func::invalidate_window_data;
@@ -164,6 +167,23 @@ pub(crate) fn cmd_place_sign(
     }
 
     SignID::Invalid
+}
+
+/// `PlaceProc_Sign`: called when someone pressed the button if the sign-tool is selected. `tile` is
+/// the one on which to place the sign.
+pub fn place_proc_sign(tile: TileIndex) {
+    let text: &[u8] = b"";
+    CmdPlaceSign { tile, text }.post(
+        STR_ERROR_CAN_T_PLACE_SIGN_HERE,
+        CommandCallback::CcPlaceSign,
+    );
+}
+
+/// `PlaceProc_Sign`, for the toolbar for terraforming.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_place_proc_sign(tile: u32) {
+    place_proc_sign(TileIndex::from_base(tile));
 }
 
 /// Arguments of `CmdRenameSign`, in command order.

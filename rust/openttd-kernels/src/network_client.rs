@@ -86,8 +86,6 @@ crate::abi::service_table! {
         pub map_release: extern "C" fn(*mut c_void),
         /// `_network_reconnect`.
         pub reconnect: *mut u8,
-        /// `ShowClientList()`.
-        pub show_client_list: extern "C" fn(),
         /// `ShowJoinStatusWindow()`.
         pub show_join_window: extern "C" fn(),
         /// `CSleep(3 * MILLISECONDS_PER_TICK)`.
@@ -811,7 +809,7 @@ pub(crate) fn map_loaded(
     /* As we skipped switch-mode, update the time we "switched". */
     crate::session::reset_session_stats();
 
-    (s.show_client_list)();
+    crate::window_openers::show_client_list();
 
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
@@ -1490,12 +1488,18 @@ pub unsafe extern "C" fn openttd_rust_network_client_send_rcon(
     send_rcon(crate::command_post::network_frame(), password, command);
 }
 
+/// `NetworkClientRequestMove`: notify the server of this client wanting to be moved to another
+/// company.
+pub fn network_client_request_move(company_id: CompanyID) {
+    send_move(crate::command_post::network_frame(), company_id);
+}
+
 /// `NetworkClientRequestMove` for C++: notify the server of this client wanting to be moved to
 /// another company.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_request_move(company_id: CompanyID) {
-    send_move(crate::command_post::network_frame(), company_id);
+    network_client_request_move(company_id);
 }
 
 /// `NetworkIsValidClientName` for C++.
@@ -1516,15 +1520,19 @@ pub extern "C" fn openttd_rust_network_validate_our_client_name() -> u8 {
     u8::from(network_validate_our_client_name())
 }
 
+/// `NetworkCanJoinCompany`: returns whether the given company can be joined by this client.
+#[must_use]
+pub fn network_can_join_company(company_id: CompanyID) -> bool {
+    ClientInfoRef::get_by_client_id(own_client_id())
+        .is_some_and(|info| info.can_join_company(company_id))
+}
+
 /// `NetworkCanJoinCompany` for C++: returns whether the given company can be joined by this
 /// client.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_can_join_company(company_id: CompanyID) -> u8 {
-    u8::from(
-        ClientInfoRef::get_by_client_id(own_client_id())
-            .is_some_and(|info| info.can_join_company(company_id)),
-    )
+    network_can_join_company(company_id).into()
 }
 
 /// `NetworkClientPreferTeamChat` for C++, of a live client.

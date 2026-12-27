@@ -10,54 +10,26 @@
 #ifndef TOOLBAR_GUI_H
 #define TOOLBAR_GUI_H
 
-enum MainToolbarHotkeys : int32_t {
-	MTHK_PAUSE,
-	MTHK_FASTFORWARD,
-	MTHK_SETTINGS,
-	MTHK_SAVEGAME,
-	MTHK_LOADGAME,
-	MTHK_SMALLMAP,
-	MTHK_TOWNDIRECTORY,
-	MTHK_SUBSIDIES,
-	MTHK_STATIONS,
-	MTHK_FINANCES,
-	MTHK_COMPANIES,
-	MTHK_STORY,
-	MTHK_GOAL,
-	MTHK_GRAPHS,
-	MTHK_LEAGUE,
-	MTHK_INDUSTRIES,
-	MTHK_TRAIN_LIST,
-	MTHK_ROADVEH_LIST,
-	MTHK_SHIP_LIST,
-	MTHK_AIRCRAFT_LIST,
-	MTHK_ZOOM_IN,
-	MTHK_ZOOM_OUT,
-	MTHK_BUILD_RAIL,
-	MTHK_BUILD_ROAD,
-	MTHK_BUILD_TRAM,
-	MTHK_BUILD_DOCKS,
-	MTHK_BUILD_AIRPORT,
-	MTHK_BUILD_TREES,
-	MTHK_MUSIC,
-	MTHK_LANDINFO,
-	MTHK_SCRIPT_DEBUG,
-	MTHK_SMALL_SCREENSHOT,
-	MTHK_ZOOMEDIN_SCREENSHOT,
-	MTHK_DEFAULTZOOM_SCREENSHOT,
-	MTHK_GIANT_SCREENSHOT,
-	MTHK_CHEATS,
-	MTHK_TERRAFORM,
-	MTHK_EXTRA_VIEWPORT,
-	MTHK_CLIENT_LIST,
-	MTHK_SIGN_LIST
-};
+#include "rail_type.h"
+#include "road_type.h"
+#include "rust/call_ffi.h"
 
-void AllocateToolbar();
-void ToggleBoundingBoxes();
-void ToggleDirtyBlocks();
-void ToggleWidgetOutlines();
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_allocate_toolbar();
+void OPENTTD_RUST_CALL openttd_rust_toggle_bounding_boxes();
+void OPENTTD_RUST_CALL openttd_rust_toggle_dirty_blocks();
+void OPENTTD_RUST_CALL openttd_rust_toggle_widget_outlines();
 
-extern "C" uint _toolbar_width;
+extern RailType _last_built_railtype;
+extern RoadType _last_built_roadtype;
+extern RoadType _last_built_tramtype;
+extern uint _toolbar_width;
+}
+
+/* toolbar_gui.rs */
+inline void AllocateToolbar() { openttd_rust_allocate_toolbar(); }
+inline void ToggleBoundingBoxes() { openttd_rust_toggle_bounding_boxes(); }
+inline void ToggleDirtyBlocks() { openttd_rust_toggle_dirty_blocks(); }
+inline void ToggleWidgetOutlines() { openttd_rust_toggle_widget_outlines(); }
 
 #endif /* TOOLBAR_GUI_H */

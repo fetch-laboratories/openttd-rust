@@ -65,7 +65,8 @@ pub fn local_company(s: &Services) -> CompanyID {
 ///
 /// The sign list of the scenario editor asks for that of `OWNER_DEITY`. The original then reads
 /// behind its array of colours, where its Linux build has a zero, which is dark blue.
-pub(crate) fn get_company_palette(company: CompanyID) -> PaletteID {
+#[must_use]
+pub fn get_company_palette(company: CompanyID) -> PaletteID {
     let colour = if company.base() < MAX_COMPANIES {
         company_colour(company)
     } else {

@@ -22,6 +22,7 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
+use crate::strings_type::EncodedString;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -114,6 +115,28 @@ pub(crate) static LEAGUE_TABLE_POOL: RecordPool<LeagueTable> = RecordPool::new()
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_league_table_pool() -> *mut PoolCore {
     LEAGUE_TABLE_POOL.core()
+}
+
+/// `_league_table_pool.Iterate()`: the ID of each league table and its title, decoded, which is
+/// copied when the table is reached.
+#[expect(unsafe_code, reason = "reads the records of the live pool")]
+pub fn league_table_titles() -> impl Iterator<Item = (LeagueTableID, Vec<u8>)> {
+    LEAGUE_TABLE_POOL.iter().map(|lt| {
+        // SAFETY: The pool's contract: the record is live, and nothing changes it meanwhile.
+        let (index, title) = unsafe { ((*lt).index, (*lt).title.as_slice().to_vec()) };
+        (
+            index,
+            EncodedString::from_encoded(title).get_decoded_string(),
+        )
+    })
+}
+
+/// The league table with a number, if `_league_table_pool.IsValidID(index)`. A number that no
+/// `LeagueTableID` has is none of the pool's.
+#[must_use]
+pub fn league_table_with_number(index: i32) -> Option<LeagueTableID> {
+    let index = LeagueTableID::from_base(u8::try_from(index).ok()?);
+    LEAGUE_TABLE_POOL.get_if_valid(index).map(|_| index)
 }
 
 /// A live [`LeagueTableElement`], read and written in place.

@@ -19,6 +19,7 @@ use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::timer_game_calendar::CalendarYear;
+use crate::window_openers::openers;
 
 /// Simple value that indicates the house has reached the final stage of construction.
 pub const TOWN_HOUSE_COMPLETED: u8 = 3;
@@ -378,6 +379,11 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
 
 /// The test fixture of the specs: a test that reads or changes `_house_specs` or the empty
 /// spec installs its specs through [`fixture::Specs`], which restores both when dropped.
+/// `ShowBuildHousePicker` (`house.h`): open the window to place houses. It goes with #1513.
+pub fn show_build_house_picker() {
+    (openers().show_build_house_picker)();
+}
+
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{EMPTY, HouseSpec, NativeVec, SPECS};

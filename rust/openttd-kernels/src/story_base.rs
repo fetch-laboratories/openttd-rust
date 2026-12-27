@@ -317,6 +317,12 @@ pub(crate) fn iterate_story_page_elements() -> impl Iterator<Item = StoryPageEle
     STORY_PAGE_ELEMENT_POOL.iter().map(StoryPageElementRef)
 }
 
+/// `_story_page_pool.GetNumItems()`: how many story pages there are.
+#[must_use]
+pub fn num_story_pages() -> usize {
+    STORY_PAGE_POOL.num_items()
+}
+
 /// `StoryPage::Iterate()`: every page in ascending index order. A body may delete the page it
 /// visits.
 pub(crate) fn iterate_story_pages() -> impl Iterator<Item = StoryPageRef> {

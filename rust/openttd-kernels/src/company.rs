@@ -264,8 +264,6 @@ crate::abi::service_table! {
         pub shared: &'static crate::services::Services = &crate::test_tables::SHARED,
         /// `ShowBuyCompanyDialog(company, hostile_takeover)`.
         pub show_buy_company_dialog: extern "C" fn(CompanyID, bool),
-        /// `ShowCompanyFinances(company)`.
-        pub show_company_finances: extern "C" fn(CompanyID),
         /// The station lifecycle table, resolved at the call.
         pub station_lifecycle: extern "C" fn() -> *const crate::station_lifecycle::Services,
     }
@@ -287,6 +285,15 @@ impl CompanyRef {
     #[must_use]
     pub fn from_id(index: CompanyID) -> Self {
         Self::get(crate::services_assert::shared(), index)
+    }
+    /// `Company::Iterate()`, for the windows, which have no table.
+    pub fn iterate_all() -> impl Iterator<Item = Self> {
+        Self::iterate(crate::services_assert::shared())
+    }
+    /// `Company::GetNumItems()`, for the windows, which have no table.
+    #[must_use]
+    pub fn get_num_items() -> usize {
+        crate::company_base::get_num_items(crate::services_assert::shared())
     }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(
@@ -397,7 +404,8 @@ impl CompanyRef {
         unsafe { &raw mut (*self.0).location_of_hq }
     }
     /// `&c->group_all[type]`: statistics of all the company's vehicles of a type.
-    pub(crate) fn group_all(self, r#type: VehicleType) -> crate::group::GroupStatisticsRef {
+    #[must_use]
+    pub fn group_all(self, r#type: VehicleType) -> crate::group::GroupStatisticsRef {
         // SAFETY: As `finances`; `type` is below `VEH_COMPANY_END`, as the original's subscript.
         crate::group::GroupStatisticsRef(unsafe {
             (&raw mut (*self.0).group_all)
@@ -1660,7 +1668,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
     let settings = settings_client();
     let local_company = CompanyID::from_base((s.shared.local_company)());
     if settings.gui.show_finances.get() && local_company != CompanyID::COMPANY_SPECTATOR {
-        (s.show_company_finances)(local_company);
+        crate::company_gui::show_company_finances(local_company);
         let c = CompanyRef::get(s.identity, local_company).finances();
         if read_field!(c, num_valid_stat_ent) > 5
             && read_field!(c, old_economy[0].performance_history)

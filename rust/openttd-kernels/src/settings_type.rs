@@ -984,7 +984,8 @@ pub(crate) static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new
 
 /// `_settings_game`.
 #[expect(unsafe_code, reason = "borrows the process-wide settings")]
-pub(crate) fn settings_game() -> &'static GameSettings {
+#[must_use]
+pub fn settings_game() -> &'static GameSettings {
     // SAFETY: The module's contract: every member is in a `Cell`, so a shared reference permits
     // the writes of both languages.
     unsafe { &*SETTINGS_GAME.get() }
@@ -1308,6 +1309,13 @@ impl ParticipateSurvey {
     pub const PS_NO: Self = Self(1);
     /// Participate in the survey.
     pub const PS_YES: Self = Self(2);
+}
+
+/// `UserIsAllowedToChangeNewGRFs`: returns true when the user has sufficient privileges to edit
+/// newgrfs on a running game.
+#[must_use]
+pub fn user_is_allowed_to_change_newgrfs(gui: &GUISettings) -> bool {
+    gui.scenario_developer.get() || gui.newgrf_developer_tools.get()
 }
 
 #[cfg(test)]

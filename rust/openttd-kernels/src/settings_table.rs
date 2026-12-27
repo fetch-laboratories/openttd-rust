@@ -142,12 +142,14 @@ pub extern "C" fn openttd_rust_settings_bind(table: *const Services) {
 }
 
 /// `_networking`.
-pub(crate) fn networking() -> bool {
+#[must_use]
+pub fn networking() -> bool {
     (services().company.finance.networking)()
 }
 
 /// `_network_server`.
-pub(crate) fn network_server() -> bool {
+#[must_use]
+pub fn network_server() -> bool {
     (services().company.network_server)()
 }
 

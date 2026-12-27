@@ -7,6 +7,7 @@
 
 //! Functions related to the vehicle's GUIs (`vehicle_gui.h`).
 
+use crate::company_type::CompanyID;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use crate::window_openers::openers;
@@ -65,6 +66,12 @@ pub(crate) fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass 
         VehicleType::VEH_AIRCRAFT => WindowClass::WC_AIRCRAFT_LIST,
         _ => crate::services_assert::not_reached(),
     }
+}
+
+/// `ShowVehicleListWindow` (`vehicle_gui.h`): open the list of the vehicles of a company. It goes
+/// with #1511.
+pub fn show_vehicle_list_window(company: CompanyID, vehicle_type: VehicleType) {
+    (openers().show_vehicle_list_window)(company, vehicle_type);
 }
 
 #[cfg(test)]

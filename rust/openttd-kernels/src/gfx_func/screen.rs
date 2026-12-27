@@ -730,6 +730,14 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
     true
 }
 
+/// `_game_speed`: percentage of the normal speed.
+#[expect(unsafe_code, reason = "one load of this module's variable")]
+#[must_use]
+pub fn game_speed() -> u16 {
+    // SAFETY: The contract of `gfx_func`; the load takes no reference.
+    unsafe { GAME_SPEED.get().read() }
+}
+
 /// `_game_speed = speed`.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
 pub(crate) fn set_game_speed(speed: u16) {
@@ -738,7 +746,7 @@ pub(crate) fn set_game_speed(speed: u16) {
 }
 
 /// `ChangeGameSpeed`.
-fn change_game_speed(enable_fast_forward: bool) {
+pub fn change_game_speed(enable_fast_forward: bool) {
     let speed = if enable_fast_forward {
         settings_client().gui.fast_forward_speed_limit.get()
     } else {

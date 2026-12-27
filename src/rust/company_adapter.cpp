@@ -86,7 +86,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },
-		.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID(company)); },
 		.station_lifecycle = RustStationLifecycleServices,
 	};
 	return services;

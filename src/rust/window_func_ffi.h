@@ -41,7 +41,6 @@ void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_input_loop();
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_classes_data(WindowClass cls, int32_t data, bool gui_scope);
 void OPENTTD_RUST_CALL openttd_rust_invalidate_window_data(WindowClass cls, int32_t number, int32_t data, bool gui_scope);
-void OPENTTD_RUST_CALL openttd_rust_position_main_toolbar(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_network_chat_window(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_news_message(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_position_statusbar(OpenTTDWindow *w);

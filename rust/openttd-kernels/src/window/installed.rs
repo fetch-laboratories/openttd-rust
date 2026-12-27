@@ -13,6 +13,7 @@
 //! name beside it, for the callers. One that is still C++ is a row of `window_openers.rs` instead.
 
 use super::desc::RustWindowDesc;
+use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
@@ -27,6 +28,8 @@ pub struct RustWindows {
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
+    /// `GetToolbarMaximalImageSize`.
+    pub get_toolbar_maximal_image_size: fn() -> Dimension,
     /// `HandleClickOnSign`.
     pub handle_click_on_sign: fn(SignRef),
     /// `IConsoleClearBuffer`.
@@ -59,6 +62,11 @@ pub(crate) fn rust_windows() -> &'static RustWindows {
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
 pub(crate) fn delete_rename_sign_window(sign: SignID) {
     (rust_windows().delete_rename_sign_window)(sign);
+}
+
+/// `GetToolbarMaximalImageSize` (`toolbar_gui.cpp`): get maximal square size of a toolbar image.
+pub(crate) fn get_toolbar_maximal_image_size() -> Dimension {
+    (rust_windows().get_toolbar_maximal_image_size)()
 }
 
 /// `HandleClickOnSign` (`signs_func.h`): handle clicking on a sign.
@@ -102,6 +110,7 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     delete_rename_sign_window: |_| {},
+    get_toolbar_maximal_image_size: Dimension::default,
     handle_click_on_sign: |_| {},
     iconsole_clear_buffer: || {},
     iconsole_close: || {},

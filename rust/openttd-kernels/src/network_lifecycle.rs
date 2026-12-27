@@ -633,7 +633,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
                 crate::network_server::new_company(company, Some(ci));
             }
         }
-        (f.client.show_client_list)();
+        crate::window_openers::show_client_list();
     }
 }
 

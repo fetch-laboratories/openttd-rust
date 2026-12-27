@@ -16,13 +16,13 @@
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_show_rename_sign_window(uint16_t si);
-void OPENTTD_RUST_CALL openttd_rust_show_sign_list();
+void OPENTTD_RUST_CALL openttd_rust_place_proc_sign(uint32_t tile);
 }
 
-void PlaceProc_Sign(TileIndex tile);
+/* signs_cmd.rs */
+inline void PlaceProc_Sign(TileIndex tile) { openttd_rust_place_proc_sign(tile.base()); }
 
 /* signs_gui.rs */
 inline void ShowRenameSignWindow(SignID si) { openttd_rust_show_rename_sign_window(si.base()); }
-inline void ShowSignList() { openttd_rust_show_sign_list(); }
 
 #endif /* SIGNS_FUNC_H */

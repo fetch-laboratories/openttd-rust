@@ -12,6 +12,7 @@ use crate::company_type::CompanyID;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::draw_sprite;
 use crate::sprites::SPR_COMPANY_ICON;
+use crate::window_openers::openers;
 
 /// `DrawCompanyIcon` (`company_cmd.cpp`): draw the icon of company `c` at `x` and `y`.
 pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
@@ -30,4 +31,16 @@ pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_draw_company_icon(c: u8, x: i32, y: i32) {
     draw_company_icon(CompanyID::from_base(c), x, y);
+}
+
+/// `ShowCompanyFinances` (`company_gui.h`): open the finances window of a company. It goes with
+/// #1515.
+pub fn show_company_finances(company: CompanyID) {
+    (openers().show_company_finances)(company);
+}
+
+/// `ShowCompanyStations` (`company_gui.h`): open the list of stations of a company. It goes with
+/// #1516.
+pub fn show_company_stations(company: CompanyID) {
+    (openers().show_company_stations)(company);
 }

@@ -210,7 +210,7 @@ pub(crate) fn show_extra_viewport_window(tile: TileIndex) {
 /// `ShowExtraViewportWindowForTileUnderCursor`: show a new Extra Viewport window. Center it on the
 /// tile under the cursor, if the cursor is inside a viewport. If that fails, center it on main
 /// viewport center.
-fn show_extra_viewport_window_for_tile_under_cursor() {
+pub(crate) fn show_extra_viewport_window_for_tile_under_cursor() {
     // Use tile under mouse as center for new viewport.
     // Do this before creating the window, it might appear just below the mouse.
     let pt = get_tile_below_cursor();
@@ -222,11 +222,4 @@ fn show_extra_viewport_window_for_tile_under_cursor() {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_extra_viewport_window(tile: u32) {
     show_extra_viewport_window(TileIndex::from_base(tile));
-}
-
-/// `ShowExtraViewportWindowForTileUnderCursor`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_extra_viewport_window_for_tile_under_cursor() {
-    show_extra_viewport_window_for_tile_under_cursor();
 }

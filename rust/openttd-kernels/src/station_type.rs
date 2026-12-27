@@ -105,7 +105,7 @@ impl StationFacility {
 }
 
 /// Fake 'facility' to allow toggling display of recently-removed station signs.
-pub(crate) const STATION_FACILITY_GHOST: StationFacility = StationFacility(6);
+pub const STATION_FACILITY_GHOST: StationFacility = StationFacility(6);
 
 /// Native `StationHadVehicleOfType`, retaining every underlying `u8` value.
 #[repr(transparent)]
@@ -209,7 +209,7 @@ crate::strong_typedef_type::impl_base!(StationFacilities, u8);
 
 crate::base_bitset_type::impl_enum_bitset!(
     StationFacilities, StationFacility, u8;
-    EMPTY, from_element, test, with, any
+    EMPTY, from_element, test, flip, with, any
 );
 impl StationFacilities {
     /// `BaseBitSet::Count`: the number of facilities in the set.

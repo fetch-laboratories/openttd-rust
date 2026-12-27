@@ -12,6 +12,5 @@ struct OpenTTDObjectivesServices {
 	const OpenTTDVehicleSchedulerServices *scheduler;
 	const OpenTTDSharedServices *shared;
 	void (*question_show)(uint16_t, uint8_t, uint32_t, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(question_show);
-	void (*story_show)(uint8_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(story_show);
 };
 #endif /* RUST_OBJECTIVES_TABLE_H */

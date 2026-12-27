@@ -34,6 +34,7 @@ use crate::settings_type::settings_client;
 use crate::sprite_file_type::GRF_CONT_V2_SIG;
 use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
+use crate::window_openers::openers;
 use crate::window_type::{
     GameOptionsInvalidationData, WindowClass, WindowNumber, WindowNumberEnum,
 };
@@ -1644,4 +1645,10 @@ pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bo
     crate::progress::set_modal_progress(false);
     mark_whole_screen_dirty();
     true
+}
+
+/// `ShowNewGRFSettings` (`newgrf_config.h`): open the window of the `NewGRF` settings, over the
+/// configuration of the game. It goes with #1518.
+pub fn show_newgrf_settings(editable: bool, show_params: bool, exec_changes: bool) {
+    (openers().show_newgrf_settings)(editable, show_params, exec_changes);
 }
