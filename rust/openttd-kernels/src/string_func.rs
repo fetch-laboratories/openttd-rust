@@ -2,7 +2,7 @@
 //! Shared helpers from `string_func.h`, and the natural order and search of `string.cpp`.
 //!
 //! Contract: the comparisons run on the main thread or with the game-state mutex held, which
-//! serialises them with a change of language. The native table is bound once, before `main`.
+//! serialises them with a change of language.
 use crate::byte_strings::{native_str_compare_ignore_case, native_str_contains_ignore_case};
 use crate::control_codes::{SCC_CONTROL_END, SCC_CONTROL_START};
 use crate::services::ByteSpan;

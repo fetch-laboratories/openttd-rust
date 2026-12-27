@@ -268,6 +268,9 @@ pub(crate) fn show_info(str: &[u8]) {
 /// `GetClipboardContents`: the text on the clipboard, if it has any.
 #[expect(unsafe_code, reason = "reads the clipboard's memory while it is open")]
 fn get_clipboard_contents() -> Option<Vec<u8>> {
+    unsafe extern "C" {
+        fn wcslen(text: *const u16) -> usize;
+    }
     // SAFETY: The text ends in a NUL, and stays while the clipboard is open and the memory locked.
     let result = unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT.into()) == 0 {
@@ -277,13 +280,10 @@ fn get_clipboard_contents() -> Option<Vec<u8>> {
         OpenClipboard(null_mut());
         let cbuf = GetClipboardData(CF_UNICODETEXT.into());
 
-        let text = std::ptr::NonNull::new(GlobalLock(cbuf).cast::<u16>())
-            .expect("the original reads the text without a check and crashes");
-        let mut length = 0;
-        while text.add(length).read() != 0 {
-            length += 1;
-        }
-        let result = from_wide(std::slice::from_raw_parts(text.as_ptr(), length));
+        // While another program holds the clipboard open there is no text. The runtime reads the
+        // null then, and the game crashes there as the original does.
+        let text = GlobalLock(cbuf).cast::<u16>();
+        let result = from_wide(std::slice::from_raw_parts(text, wcslen(text)));
         GlobalUnlock(cbuf);
         CloseClipboard();
         result
@@ -324,20 +324,57 @@ pub(crate) fn from_wide(name: &[u16]) -> Vec<u8> {
     utf8_buf
 }
 
-/// `OTTD2FS`: convert from `OpenTTD`'s encoding to a wide string. `OpenTTD` internal encoding is
-/// UTF8. Returns the converted string; if failed string is of zero-length.
+/// The number of UTF-16 units of a text, or 0 if the system cannot convert it.
+#[expect(unsafe_code, reason = "a system call over a live buffer")]
+fn wide_length(name: &[u8]) -> i32 {
+    // SAFETY: A length of 0 asks for the size.
+    unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), int(name.len()), null_mut(), 0) }
+}
+
+/// The text in UTF-16, of [`wide_length`] units.
 #[expect(unsafe_code, reason = "a system call over two live buffers")]
-pub(crate) fn to_wide(name: &[u8]) -> Vec<u16> {
-    let convert = |output: *mut u16, length: i32| {
-        // SAFETY: `output` is writable for `length` units, of which 0 asks for the size.
-        unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), int(name.len()), output, length) }
-    };
-    let len = convert(null_mut(), 0);
+fn to_wide_of_length(name: &[u8], len: i32) -> Vec<u16> {
     let mut system_buf = vec![0; usize::try_from(len).unwrap_or(0)];
     if len > 0 {
-        convert(system_buf.as_mut_ptr(), len);
+        let output = system_buf.as_mut_ptr();
+        // SAFETY: `output` is writable for `len` units.
+        unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), int(name.len()), output, len) };
     }
     system_buf
+}
+
+/// `OTTD2FS`: convert from `OpenTTD`'s encoding to a wide string. `OpenTTD` internal encoding is
+/// UTF8. Returns the converted string; if failed string is of zero-length.
+pub(crate) fn to_wide(name: &[u8]) -> Vec<u16> {
+    to_wide_of_length(name, wide_length(name))
+}
+
+/// `convert_from_fs`: convert to `OpenTTD`'s encoding from that of the environment in UNICODE.
+/// `OpenTTD` encoding is UTF8, local is wide. `src` is the string that will be converted and
+/// `dst_buf` the buffer that will receive the converted string and a NUL. Returns the string; if
+/// conversion fails it is of zero-length.
+#[expect(unsafe_code, reason = "a system call over two live buffers")]
+pub(crate) fn convert_from_fs<'a>(src: &[u16], dst_buf: &'a mut [u8]) -> &'a [u8] {
+    let room = int(dst_buf.len().saturating_sub(1));
+    // SAFETY: Both buffers are live for the lengths given.
+    let len = unsafe {
+        WideCharToMultiByte(
+            CP_UTF8,
+            0,
+            src.as_ptr(),
+            int(src.len()),
+            dst_buf.as_mut_ptr(),
+            room,
+            null(),
+            null_mut(),
+        )
+    };
+    let len = usize::try_from(len).unwrap_or(0);
+    if let Some(end) = dst_buf.get_mut(len) {
+        *end = 0;
+    }
+
+    &dst_buf[..len]
 }
 
 /// `convert_to_fs`: convert from `OpenTTD`'s encoding to that of the environment in
@@ -479,11 +516,13 @@ pub(crate) fn win32_string_contains(
     value: &[u8],
     case_insensitive: bool,
 ) -> Option<bool> {
-    let str = to_wide(str);
-    let value = to_wide(value);
-    if str.is_empty() || value.is_empty() {
+    let len_str = wide_length(str);
+    let len_value = wide_length(value);
+    if len_str == 0 || len_value == 0 {
         return None;
     }
+    let str = to_wide_of_length(str, len_str);
+    let value = to_wide_of_length(value, len_value);
 
     let ignore_case = if case_insensitive {
         LINGUISTIC_IGNORECASE

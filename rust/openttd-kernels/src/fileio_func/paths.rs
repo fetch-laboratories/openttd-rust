@@ -415,7 +415,7 @@ mod unix {
 mod windows {
     use super::super::{PATHSEPCHAR, append_path_separator, set_searchpath};
     use super::{Searchpath, Setup};
-    use crate::win32::{convert_to_fs, debug_last_error, from_wide, until_nul};
+    use crate::win32::{convert_from_fs, convert_to_fs, debug_last_error, from_wide, until_nul};
     use std::ptr::null_mut;
     use windows_sys::Win32::Foundation::MAX_PATH;
     use windows_sys::Win32::Storage::FileSystem::GetFullPathNameW;
@@ -460,11 +460,8 @@ mod windows {
         let mut path = EMPTY;
         // SAFETY: The buffer is longer than the length given.
         unsafe { GetCurrentDirectoryW(MAX_PATH - 1, path.as_mut_ptr()) };
-        let mut cwd = from_wide(until_nul(&path));
-        if cwd.len() >= path.len() {
-            cwd.clear();
-        }
-        cwd
+        let mut cwd = [0; MAX_PATH as usize];
+        convert_from_fs(until_nul(&path), &mut cwd).to_vec()
     }
 
     /// The folder of the file `name`, with its separator, or nothing when the system refuses the
