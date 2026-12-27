@@ -2,19 +2,15 @@
 //! Windows that are Rust without the C++ object around them, for the tests of `openttd-gui`. Each
 //! test has a process of its own.
 
-use super::{Services, openttd_rust_rust_window_bind};
-use crate::blitter::{
-    BlitterKind, Services as BlitterServices, openttd_rust_blitter_bind,
-    openttd_rust_blitter_select,
-};
+use super::{SERVICES, Services};
+use crate::blitter::{Services as BlitterServices, select_blitter};
 use crate::geometry_type::Dimension;
-use crate::gfx_func::screen::screen_address;
-use crate::services::ByteSpan;
+use crate::gfx_func::screen::{resize_dirty_blocks, screen_address};
 use crate::services_assert::native_check;
 use crate::window::desc::WindowDesc;
 use crate::window_gui::{
-    Services as SystemServices, WindowHandlerTable, WindowRecord, openttd_rust_window_destroy,
-    openttd_rust_window_init, openttd_rust_window_system_bind,
+    SERVICES as SYSTEM_SERVICES, Services as SystemServices, WindowHandlerTable, WindowRecord,
+    openttd_rust_window_destroy, openttd_rust_window_init,
 };
 
 /// `new RustWindow(desc, handler)`: the record alone.
@@ -64,16 +60,12 @@ static BLITTERS: BlitterServices = BlitterServices {
 ///
 /// # Panics
 /// There is no such blitter.
-#[expect(unsafe_code, reason = "binds statics and stores to the screen")]
+#[expect(unsafe_code, reason = "stores to the process-wide screen")]
 pub fn install_windows(width: i32, height: i32) {
-    // SAFETY: The tables are statics, and one test uses the screen of its process.
-    unsafe {
-        openttd_rust_rust_window_bind(&raw const WINDOWS);
-        openttd_rust_window_system_bind(&raw const SYSTEM);
-        openttd_rust_blitter_bind(&raw const BLITTERS);
-        let selected = openttd_rust_blitter_select(ByteSpan::of(b"null"));
-        native_check!(selected != BlitterKind::INVALID);
-        ((*screen_address()).width, (*screen_address()).height) = (width, height);
-    }
-    crate::gfx_func::screen::resize_dirty_blocks();
+    SERVICES.exchange(&raw const WINDOWS);
+    SYSTEM_SERVICES.exchange(&raw const SYSTEM);
+    native_check!(select_blitter(&BLITTERS, b"null").is_some());
+    // SAFETY: One test uses the screen of its process, and no borrow of it exists.
+    unsafe { ((*screen_address()).width, (*screen_address()).height) = (width, height) };
+    resize_dirty_blocks();
 }

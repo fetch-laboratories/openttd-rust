@@ -468,7 +468,7 @@ pub(crate) fn get_blitter_factory(services: &Services, name: &[u8]) -> Option<Bl
 ///
 /// The original destroys the blitter it replaces after it constructed the new one. Neither is
 /// used in between, and here the blitters with an animation buffer share their members.
-fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
+pub(crate) fn select_blitter(services: &Services, name: &[u8]) -> Option<BlitterKind> {
     let kind = get_blitter_factory(services, name)?;
     if let Some(replaced) = get_current_blitter() {
         blitter_of(replaced).destroyed();

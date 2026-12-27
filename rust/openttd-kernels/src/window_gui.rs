@@ -924,7 +924,7 @@ pub(crate) fn gui_show_tooltips(
     (openers().gui_show_tooltips)(parent, text.span(), close_tooltip.to_underlying());
 }
 
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+pub(crate) static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
