@@ -241,7 +241,7 @@ impl SignListWindow {
         // check if there is a new filter string
         self.sign_list.with_mut(|list| {
             self.filter_editbox
-                .with_text(|text| list.string_filter.set_filter_term(text));
+                .set_filter_term_of(&mut list.string_filter);
         });
 
         // Rebuild the list of signs

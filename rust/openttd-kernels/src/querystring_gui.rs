@@ -16,9 +16,9 @@
 
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
+use crate::stringfilter_type::StringFilter;
 use crate::strings_type::StringID;
 use crate::window::handler::WindowHandler;
-use crate::window::rust_window::without_entering;
 use crate::window_gui::{WindowRef, services};
 use crate::window_type::WidgetID;
 use std::ops::Deref;
@@ -89,20 +89,26 @@ impl QueryStringRef {
         set cancel_button, set_cancel_button: i32;
     }
 
-    /// `text.GetText()`: lend the text to a closure, which may enter no window: a key that it gets
-    /// changes the text.
-    #[expect(unsafe_code, reason = "borrows the text of the C++ object")]
-    pub(crate) fn with_text<R>(self, read: impl FnOnce(&[u8]) -> R) -> R {
+    /// `text.GetText()`: a view of the text, which the next key, [`Self::assign`] and
+    /// [`Self::delete_all`] end. So it stays in the two functions below.
+    fn view(self) -> ByteSpan {
         let mut text = ByteSpan::EMPTY;
         (services().query_string_text)(self.0.as_ptr(), &raw mut text);
-        // SAFETY: The module's contract: the object lives, and only a key, `assign` and
-        // `delete_all` change its text. The closure does none of them.
-        without_entering(|| read(unsafe { text.bytes() }))
+        text
+    }
+
+    /// `filter.SetFilterTerm(text.GetText())`: make the text the term of a filter.
+    #[expect(unsafe_code, reason = "borrows the text of the C++ object")]
+    pub(crate) fn set_filter_term_of(self, filter: &mut StringFilter) {
+        // SAFETY: The module's contract: the object lives, and the filter only reads the text.
+        filter.set_filter_term(unsafe { self.view().bytes() });
     }
 
     /// `std::string{text.GetText()}`: a copy of the text, for a command.
+    #[expect(unsafe_code, reason = "copies the text of the C++ object")]
     pub(crate) fn text(self) -> Vec<u8> {
-        self.with_text(<[u8]>::to_vec)
+        // SAFETY: The module's contract: the object lives, and the borrow ends with the copy.
+        unsafe { self.view().bytes() }.to_vec()
     }
 
     /// `text.Assign(text)`: replace the text, as much of it as fits, and put the caret at its end.

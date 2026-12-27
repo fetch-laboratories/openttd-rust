@@ -119,11 +119,10 @@
 //! this.townname_editbox.set_cancel_button(QueryString::ACTION_CLEAR);
 //! ```
 //!
-//! Then `on_editbox_changed` runs after each change, `with_text` lends the text to
-//! a closure, and `text()` copies it for a command. Without
-//! `set_cancel_button` Escape leaves the edit box, and without `set_ok_button` Return does nothing.
-//! For a filter, hand the text to a [`StringFilter`](crate::stringfilter_type::StringFilter) in a
-//! [`WindowCell`]. Only the keyboard on the screen edits the text of another window, that of its
+//! Then `on_editbox_changed` runs after each change. `set_filter_term_of` makes the text the term
+//! of a [`StringFilter`](crate::stringfilter_type::StringFilter), which is in a [`WindowCell`], and
+//! `text()` copies the text for a command. Without `set_cancel_button` Escape leaves the edit box,
+//! and without `set_ok_button` Return does nothing. Only the keyboard on the screen edits the text of another window, that of its
 //! parent: `set_query_string_of_parent`.
 //!
 //! # Menus and questions
@@ -264,7 +263,7 @@ pub(crate) fn assert_none_borrowed() {
 }
 
 /// Run a closure in which nothing may enter a window.
-pub(crate) fn without_entering<R>(run: impl FnOnce() -> R) -> R {
+fn without_entering<R>(run: impl FnOnce() -> R) -> R {
     OPEN_BORROWS.fetch_add(1, Relaxed);
     let result = run();
     OPEN_BORROWS.fetch_sub(1, Relaxed);
