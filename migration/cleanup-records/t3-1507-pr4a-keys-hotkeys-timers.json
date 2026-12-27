@@ -2,32 +2,6 @@
   {
     "kind": "suppression",
     "tool": "rust",
-    "site": "rust/openttd-kernels/src/timer_window.rs | impl<T: WindowState> IntervalTimer<T> | allow dead_code",
-    "before": 0,
-    "after": 1,
-    "operation": "timer_window::IntervalTimer",
-    "source_contract": "`IntervalTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
-    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
-    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
-    "retiring_owner": "#1507 PR 5b (the first ported window with a timer)",
-    "retirement_condition": "With its first production caller."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "site": "rust/openttd-kernels/src/timer_window.rs | struct IntervalTimer | allow dead_code",
-    "before": 0,
-    "after": 1,
-    "operation": "timer_window::IntervalTimer",
-    "source_contract": "`IntervalTimer<TimerWindow>` (src/timer/timer.h), for a window whose state is Rust.",
-    "existing_alternatives": "Leaving it out: each of the window owners, who start together, would then add it to a file it does not own.",
-    "reason": "No window is Rust yet. The unit tests of the timers' order, a changed interval and a timeout use it. The first ported window with such a timer makes the expectation fail, which removes it.",
-    "retiring_owner": "#1507 PR 5b (the first ported window with a timer)",
-    "retirement_condition": "With its first production caller."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
     "site": "rust/openttd-kernels/src/timer_window.rs | impl<T: WindowState> TimeoutTimer<T> | allow dead_code",
     "before": 0,
     "after": 1,

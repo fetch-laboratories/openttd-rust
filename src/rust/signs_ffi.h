@@ -9,9 +9,7 @@ struct RustPoolCore;
 struct Sign;
 const OpenTTDSignServices &GetRustSignServices() noexcept;
 extern "C" {
-void openttd_rust_sign_delete(Sign *, const OpenTTDSignServices *);
+void openttd_rust_sign_delete(Sign *);
 RustPoolCore *openttd_rust_sign_pool();
-uint8_t openttd_rust_company_can_edit_sign_abi(const Sign *);
-extern "C++" inline bool openttd_rust_company_can_edit_sign(const Sign *a0) { return openttd_rust_company_can_edit_sign_abi(a0) != 0; }
 }
 #endif /* RUST_SIGNS_FFI_H */

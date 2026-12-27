@@ -197,8 +197,8 @@ impl RectPadding {
     };
 
     /// `Horizontal`: get total horizontal padding.
-    pub(crate) fn horizontal(self) -> u32 {
-        u32::from(self.left) + u32::from(self.right)
+    pub(crate) const fn horizontal(self) -> u32 {
+        self.left as u32 + self.right as u32
     }
 
     /// `Vertical`: get total vertical padding.

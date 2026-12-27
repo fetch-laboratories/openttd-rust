@@ -12,6 +12,7 @@
 //! overlap.
 
 use crate::byte_strings::native_str_contains_ignore_case;
+use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
 use crate::string_func::{
@@ -62,8 +63,35 @@ crate::abi::shared_records! {
 }
 
 impl StringFilter {
+    /// Constructor for filter. `case_sensitive` is a static that controls the case-sensitivity;
+    /// none means always case-insensitive. `locale_aware` is true by default in the original.
+    pub(crate) const fn new(
+        case_sensitive: Option<&'static GameState<bool>>,
+        locale_aware: bool,
+    ) -> Self {
+        Self {
+            word_index: NativeVec::new(),
+            word_matches: 0,
+            case_sensitive: match case_sensitive {
+                Some(flag) => flag.get(),
+                None => std::ptr::null(),
+            },
+            locale_aware,
+        }
+    }
+
+    /// `IsEmpty`: check whether any filter words were entered. Returns true if none were.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.word_index.is_empty()
+    }
+
+    /// `GetState`: get the matching state of the current item. Returns true if matched.
+    pub(crate) fn get_state(&self) -> bool {
+        self.word_matches as usize == self.word_index.len()
+    }
+
     /// `SetFilterTerm`: set the term to filter on.
-    fn set_filter_term(&mut self, str: &[u8]) {
+    pub(crate) fn set_filter_term(&mut self, str: &[u8]) {
         let mut words = Vec::new();
         self.word_matches = 0;
 
@@ -117,7 +145,7 @@ impl StringFilter {
     }
 
     /// `ResetState`: reset the matching state to process a new item.
-    fn reset_state(&mut self) {
+    pub(crate) fn reset_state(&mut self) {
         self.word_matches = 0;
         for ws in &mut self.word_index {
             ws.r#match = false;
@@ -129,7 +157,7 @@ impl StringFilter {
     /// You can call this multiple times for a single item, if the filter shall apply to multiple
     /// things. Before processing the next item you have to call `ResetState()`.
     #[expect(unsafe_code, reason = "one load of the caller's flag")]
-    fn add_line(&mut self, str: &[u8]) {
+    pub(crate) fn add_line(&mut self, str: &[u8]) {
         // SAFETY: The C++ constructor's contract: null, or a flag that outlives the filter.
         let match_case = !self.case_sensitive.is_null() && unsafe { self.case_sensitive.read() };
         let matches = match (self.locale_aware, match_case) {
@@ -204,6 +232,6 @@ mod tests {
         let mut filter: StringFilter = unsafe { std::mem::zeroed() };
         filter.reset_state();
         filter.add_line(b"any line");
-        assert_eq!(filter.word_matches as usize, filter.word_index.len());
+        assert!(filter.get_state());
     }
 }

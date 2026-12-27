@@ -237,6 +237,9 @@ impl WindowClass {
 pub struct WindowNumber(i32);
 crate::strong_typedef_type::impl_base!(WindowNumber, i32);
 
+/// `WN_QUERY_STRING_SIGN`: query string for signs.
+pub const WN_QUERY_STRING_SIGN: WindowNumber = WindowNumber(1);
+
 impl From<CompanyID> for WindowNumber {
     fn from(value: CompanyID) -> Self {
         Self(i32::from(value.base()))

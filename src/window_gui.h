@@ -1273,6 +1273,16 @@ inline Viewport *IsPtInWindowViewport(const Window *w, int x, int y)
 inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }
 inline void SetObjectToPlaceWnd(CursorID icon, PaletteID pal, HighLightStyle mode, Window *w) { openttd_rust_set_object_to_place_wnd(icon, pal, mode, w); }
+
+/**
+ * Handle the pressing of a button (to build things), with the playing of the click sound.
+ * @param w Window which called the function.
+ * @param widget ID of the widget (=button) that called this function.
+ * @param cursor How should the cursor image change? E.g. cursor with depot image in it.
+ * @param mode Tile highlighting mode, e.g. drawing a rectangle or a dot on the ground.
+ * @return true if the button is clicked, false if it's unclicked.
+ */
+inline bool HandlePlacePushButton(Window *w, WidgetID widget, CursorID cursor, HighLightStyle mode) { return openttd_rust_handle_place_push_button(w, widget, cursor, mode) != 0; }
 inline void UpdateViewportPosition(Window *w, uint32_t delta_ms) { openttd_rust_update_viewport_position(w, delta_ms); }
 
 #endif /* WINDOW_GUI_H */

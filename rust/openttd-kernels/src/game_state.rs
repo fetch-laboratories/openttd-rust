@@ -21,6 +21,9 @@ impl<T> GameState<T> {
     pub(crate) const fn get(&self) -> *mut T {
         self.0.get()
     }
+    pub(crate) const fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut()
+    }
 }
 
 /// Canonical global slot for an immutable native service table that outlives every call

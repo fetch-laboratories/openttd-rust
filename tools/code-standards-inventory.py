@@ -1066,6 +1066,11 @@ ORIGINAL_STATICS = (
         "src/crashlog.h: message",
     ),
     OriginalStatic(
+        f"{RUST}/signs_gui.rs",
+        "DEFAULT_NAME",
+        "src/signs_gui.cpp: default_name",
+    ),
+    OriginalStatic(
         f"{RUST}/social_integration.rs",
         "PLUGINS",
         "src/social_integration.cpp: _plugins",

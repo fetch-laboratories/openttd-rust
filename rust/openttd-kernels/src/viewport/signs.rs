@@ -30,6 +30,7 @@ use crate::services_assert::native_assert;
 use crate::session::game_mode;
 use crate::settings_type::settings_client;
 use crate::signs_base::SignRef;
+use crate::signs_gui::handle_click_on_sign;
 use crate::station_type::{STATION_FACILITY_GHOST, StationFacilities};
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -48,7 +49,7 @@ use crate::viewport_type::{
 };
 use crate::window_gui::{FrameFlag, FrameFlags, draw_frame_rect, widget_dimensions};
 use crate::window_openers::{
-    handle_click_on_sign, show_station_view_window, show_town_view_window, show_waypoint_window,
+    show_station_view_window, show_town_view_window, show_waypoint_window,
 };
 use crate::zoom_func::{scale_by_zoom, un_scale_by_zoom};
 use crate::zoom_type::ZoomLevel;
@@ -633,7 +634,7 @@ pub(super) fn check_click_on_viewport_sign(vp: &Viewport, x: i32, y: i32) -> boo
         Some(ItemID::Station(id)) => show_station_view_window(id),
         Some(ItemID::Waypoint(id)) => show_waypoint_window(id),
         Some(ItemID::Town(id)) => show_town_view_window(id),
-        Some(ItemID::Sign(id)) => handle_click_on_sign(id),
+        Some(ItemID::Sign(id)) => handle_click_on_sign(SignRef::get(id)),
     }
     true
 }

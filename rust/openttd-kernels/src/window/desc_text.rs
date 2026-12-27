@@ -10,6 +10,7 @@
 //! `src/tests/test_window_desc.cpp`.
 
 use super::desc::{RUST_WINDOW_DESCS, WindowDescRef};
+use crate::hotkeys::HotkeyListRecord;
 use crate::widget::is_container_widget_type;
 use crate::widget_type::{NWidgetPart, WidgetType};
 use std::collections::HashMap;
@@ -191,9 +192,10 @@ fn text(desc: WindowDescRef) -> String {
     let wd = unsafe { desc.as_ptr().read() };
     // SAFETY: The key is a string literal.
     let key = std::str::from_utf8(unsafe { wd.ini_key.bytes() }).expect("a key in ASCII");
-    assert!(wd.hotkeys.is_null(), "#1507 PR 5b prints the list's name");
+    // SAFETY: Null or a static list.
+    let hotkeys = unsafe { wd.hotkeys.as_ref() }.map_or("-", HotkeyListRecord::ini_group);
     format!(
-        "class {} parent {} position {} flags {} key {} size {}x{} hotkeys - parts {}{}",
+        "class {} parent {} position {} flags {} key {} size {}x{} hotkeys {hotkeys} parts {}{}",
         wd.cls.to_underlying(),
         wd.parent_cls.to_underlying(),
         wd.default_pos.to_underlying(),
