@@ -51,8 +51,8 @@ pub use crate::engine_capabilities::{
     get_union_of_articulated_refit_masks, is_articulated_vehicle_refittable,
 };
 pub use crate::engine_gui::{
-    EnginePicture, GUIBadgeClassesPtr, GUIEngineListItem, NativeEngineList, TestedEngineDetails,
-    VehicleCellSize, draw_vehicle_engine, get_engine_category_name, get_engine_sprite_size,
+    EnginePicture, GUIEngineListItem, NativeEngineList, TestedEngineDetails, VehicleCellSize,
+    draw_vehicle_engine, get_engine_category_name, get_engine_sprite_size,
 };
 pub use crate::engine_type::{
     EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineNameContext, RailVehicleTypes,
@@ -174,9 +174,7 @@ pub use crate::window_gui::{
     FrameFlag, FrameFlags, TooltipCloseCondition, WidgetDimensions, WidgetSize, WindowFlag,
     WindowRecord, WindowRef, draw_frame_rect, gui_show_tooltips, widget_dimensions,
 };
-pub use crate::window_openers::{
-    draw_badge_column, draw_badge_name_list, get_vehicle_image_cell_size,
-};
+pub use crate::window_openers::get_vehicle_image_cell_size;
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };
