@@ -16,17 +16,18 @@ use openttd_kernels::gfx_type::{
     Colours, FontSize, PaletteID, SpriteID, StringAlignment, TextColour,
 };
 use openttd_kernels::gui_api::{
-    BadgeClassConfigItem, BadgeFilters, BadgeRef, BadgeSpan, CalendarDate, Dimension, DropDownList,
-    DropDownListItem, DropDownListItemBase, DropDownListStringItem, DropDownOption,
-    DropDownOptions, DropDownSpacer, DropDownString, DropDownToggle, DropDownUnselectable,
-    GUIBadgeClasses, PAL_NONE, Point, Rect, TextStyle, UpDownButtons, WidgetID, WidgetType,
-    WindowRecord, WindowRef, append_list_separator, append_string_in_place, at_right, badges,
-    draw_sprite_ignore_padding, draw_string_multi_line, draw_up_down_buttons,
-    get_badge_class_config_item, get_badge_maximal_dimension, get_badge_sprite, get_rail_type_info,
-    get_road_type_info, get_string, make_drop_down_list_divider_item,
-    make_drop_down_list_icon_item, make_drop_down_list_string_item, make_nwidgets, of_base,
-    reset_badge_class_configuration, scale_gui_trad, setting_button_size, used_badge_classes,
-    widget_dimensions, with_badge_class_configuration,
+    BadgeFilters, BadgeRef, BadgeSpan, CalendarDate, Dimension, DropDownList, DropDownListItem,
+    DropDownListItemBase, DropDownListStringItem, DropDownOption, DropDownOptions, DropDownSpacer,
+    DropDownString, DropDownToggle, DropDownUnselectable, GUIBadgeClasses, PAL_NONE, Point, Rect,
+    TextStyle, UpDownButtons, WidgetID, WidgetType, WindowRecord, WindowRef, append_list_separator,
+    append_string_in_place, append_to_native_string, at_right, badges, draw_sprite_ignore_padding,
+    draw_string_multi_line, draw_up_down_buttons, flat_set_insert, get_badge_class_config_item,
+    get_badge_maximal_dimension, get_badge_sprite, get_rail_type_info, get_road_type_info,
+    get_string, make_drop_down_list_divider_item, make_drop_down_list_icon_item,
+    make_drop_down_list_string_item, make_nwidgets, move_badge_class_after,
+    move_badge_class_before, of_base, reset_badge_class_configuration, scale_gui_trad,
+    setting_button_size, toggle_badge_class_filter, toggle_badge_class_icon, used_badge_classes,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
@@ -43,7 +44,6 @@ use openttd_kernels::table::strings::{
     STR_JUST_CURRENCY_SHORT, STR_JUST_STRING, STR_NULL,
 };
 use openttd_kernels::widget::part_functions::{nwidget_id, set_fill, set_resize, set_string_tip};
-use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -55,8 +55,10 @@ use crate::dropdown::{replace_drop_down_list, show_drop_down_list};
 pub(crate) fn draw_badge_name_list(mut r: Rect, badges: BadgeSpan) -> i32 {
     let name_of = |badge: BadgeRef| Some(badge.name()).filter(|&name| name != STR_NULL);
 
-    let listed = badges.iter().filter_map(BadgeRef::get);
-    let class_indexes: BTreeSet<_> = listed.map(BadgeRef::class_index).collect();
+    let mut class_indexes = Vec::new();
+    for badge in badges.iter().filter_map(BadgeRef::get) {
+        flat_set_insert(&mut class_indexes, badge.class_index());
+    }
 
     for class_index in class_indexes {
         let Some(class_name) = BadgeRef::get_class_badge(class_index).and_then(name_of) else {
@@ -160,17 +162,17 @@ pub(crate) enum BadgedType {
 }
 
 impl BadgedType {
-    fn badges(self) -> BadgeSpan {
+    /// The badges and the introduction date of the type, whose record is looked up once.
+    fn badges_and_date(self) -> (BadgeSpan, CalendarDate) {
         match self {
-            Self::Rail(rt) => get_rail_type_info(rt).badges(),
-            Self::Road(rt) => get_road_type_info(rt).badges(),
-        }
-    }
-
-    fn introduction_date(self) -> CalendarDate {
-        match self {
-            Self::Rail(rt) => get_rail_type_info(rt).introduction_date(),
-            Self::Road(rt) => get_road_type_info(rt).introduction_date(),
+            Self::Rail(rt) => {
+                let rti = get_rail_type_info(rt);
+                (rti.badges(), rti.introduction_date())
+            }
+            Self::Road(rt) => {
+                let rti = get_road_type_info(rt);
+                (rti.badges(), rti.introduction_date())
+            }
         }
     }
 
@@ -262,13 +264,14 @@ impl<B: DropDownListItem> DropDownListItem for DropDownBadges<B> {
             self.base.draw(full, r, sel, click_result, bg_colour);
         } else {
             let rtl = at_right(true);
+            let (badges, introduction_date) = self.wearer.badges_and_date();
             draw_badge_column(
                 r.with_width(self.dim.width.cast_signed(), rtl),
                 0,
                 &self.gui_classes,
-                self.wearer.badges(),
+                badges,
                 self.wearer.feature(),
-                Some(self.wearer.introduction_date()),
+                Some(introduction_date),
                 PAL_NONE,
             );
             let r = r.indent(self.indent(), rtl);
@@ -399,14 +402,24 @@ impl<B: DropDownListItem> DropDownListItem for DropDownMover<B> {
     }
 }
 
-/// `BADGE_CLICK_MOVE_UP`. No button gives 0, `BADGE_CLICK_NONE`.
-const BADGE_CLICK_MOVE_UP: i32 = 1;
-/// `BADGE_CLICK_MOVE_DOWN`.
-const BADGE_CLICK_MOVE_DOWN: i32 = 2;
-/// `BADGE_CLICK_TOGGLE_ICON`.
-const BADGE_CLICK_TOGGLE_ICON: i32 = 3;
-/// `BADGE_CLICK_TOGGLE_FILTER`.
-const BADGE_CLICK_TOGGLE_FILTER: i32 = 4;
+/// `BadgeClick`: the click results of the items of the configuration.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BadgeClick(i32);
+openttd_core::impl_underlying!(BadgeClick, i32; to_underlying, from_underlying);
+
+impl BadgeClick {
+    /// `BADGE_CLICK_NONE`.
+    const BADGE_CLICK_NONE: Self = Self(0);
+    /// `BADGE_CLICK_MOVE_UP`.
+    const BADGE_CLICK_MOVE_UP: Self = Self(1);
+    /// `BADGE_CLICK_MOVE_DOWN`.
+    const BADGE_CLICK_MOVE_DOWN: Self = Self(2);
+    /// `BADGE_CLICK_TOGGLE_ICON`.
+    const BADGE_CLICK_TOGGLE_ICON: Self = Self(3);
+    /// `BADGE_CLICK_TOGGLE_FILTER`.
+    const BADGE_CLICK_TOGGLE_FILTER: Self = Self(4);
+}
 
 /// The result of an item for a class: `class_index.base()` as the `int` that a list holds.
 const fn class_value(class_index: BadgeClassID) -> i32 {
@@ -427,13 +440,19 @@ fn make_heading(text: StringID) -> DropDownUnselectable<DropDownListStringItem> 
 fn make_toggle_item(
     class_badge: BadgeRef,
     on: bool,
-    click: i32,
+    click: BadgeClick,
     bg_colour: Colours,
 ) -> DropDownToggle<DropDownString<DropDownListItemBase>> {
     let value = class_value(class_badge.class_index());
     let name = get_string(class_badge.name(), []);
     let item = make_drop_down_list_string_item(name, value, false, false);
-    DropDownToggle::new(on, click, Colours::COLOUR_YELLOW, bg_colour, item)
+    DropDownToggle::new(
+        on,
+        click.to_underlying(),
+        Colours::COLOUR_YELLOW,
+        bg_colour,
+        item,
+    )
 }
 
 /// `BuildBadgeClassConfigurationList`. `columns` is the number of columns, and
@@ -460,6 +479,14 @@ fn build_badge_class_configuration_list(
     list.push(make_drop_down_list_divider_item());
     list.push(make_heading(STR_BADGE_CONFIG_ICONS));
 
+    let click = |inactive, click| {
+        let click = if inactive {
+            BadgeClick::BADGE_CLICK_NONE
+        } else {
+            click
+        };
+        click.to_underlying()
+    };
     let mut separators = column_separators.iter();
     for i in 0..columns {
         for gc in classes {
@@ -474,10 +501,15 @@ fn build_badge_class_configuration_list(
             let at_end = i == columns - 1 && gc.class_index == back.class_index;
             let class_badge = BadgeRef::of_class(gc.class_index);
             list.push(DropDownMover {
-                click_up: if at_start { 0 } else { BADGE_CLICK_MOVE_UP },
-                click_down: if at_end { 0 } else { BADGE_CLICK_MOVE_DOWN },
+                click_up: click(at_start, BadgeClick::BADGE_CLICK_MOVE_UP),
+                click_down: click(at_end, BadgeClick::BADGE_CLICK_MOVE_DOWN),
                 button_colour: Colours::COLOUR_YELLOW,
-                base: make_toggle_item(class_badge, gc.visible, BADGE_CLICK_TOGGLE_ICON, bg_colour),
+                base: make_toggle_item(
+                    class_badge,
+                    gc.visible,
+                    BadgeClick::BADGE_CLICK_TOGGLE_ICON,
+                    bg_colour,
+                ),
             });
         }
 
@@ -505,7 +537,7 @@ fn build_badge_class_configuration_list(
         list.push(make_toggle_item(
             badge,
             config.show_filter,
-            BADGE_CLICK_TOGGLE_FILTER,
+            BadgeClick::BADGE_CLICK_TOGGLE_FILTER,
             bg_colour,
         ));
     }
@@ -529,107 +561,55 @@ pub(crate) fn show_badge_configuration_list(
     show_drop_down_list(w, list, -1, button, 0, options);
 }
 
-/// The place of a class in the configuration of a feature.
-fn position_in(config: &[BadgeClassConfigItem], class_badge: BadgeRef) -> Option<usize> {
-    config.iter().position(|item| item.is_of(class_badge))
-}
-
 /// `BadgeClassToggleVisibility`: toggle badge class visibility.
 fn badge_class_toggle_visibility(
     feature: GrfSpecFeature,
     class_badge: BadgeRef,
-    click_result: i32,
+    click_result: BadgeClick,
     choices: &mut BadgeFilters,
 ) {
-    let hides_filter = with_badge_class_configuration(feature, |config| {
-        let Some(it) = position_in(config, class_badge) else {
-            return false;
-        };
-        let display = &mut config[it].display;
-
-        if click_result == BADGE_CLICK_TOGGLE_ICON {
-            display.show_icon = !display.show_icon;
-        }
-        if click_result == BADGE_CLICK_TOGGLE_FILTER {
-            display.show_filter = !display.show_filter;
-            return !display.show_filter;
-        }
-        false
-    });
-    if hides_filter {
+    if click_result == BadgeClick::BADGE_CLICK_TOGGLE_ICON {
+        toggle_badge_class_icon(feature, class_badge);
+    }
+    if click_result == BadgeClick::BADGE_CLICK_TOGGLE_FILTER
+        && toggle_badge_class_filter(feature, class_badge) == Some(false)
+    {
         choices.reset_badge_filter(class_badge.class_index());
     }
 }
 
-/// The class that is shown before or after another, and whether there is any class to show.
-struct Neighbour(Option<BadgeRef>);
-
-impl Neighbour {
-    /// The neighbour `step` places on, or none if no class is shown at all.
-    fn find(feature: GrfSpecFeature, class_badge: BadgeRef, step: isize) -> Option<Self> {
-        let gui_classes = GUIBadgeClasses::new(feature);
-        let class_index = class_badge.class_index();
-        let mut classes = gui_classes.gui_classes.iter();
-        let pos_cur = classes.position(|gc| gc.class_index == class_index)?;
-        let other = pos_cur.checked_add_signed(step);
-        let other = other.and_then(|other| gui_classes.gui_classes.get(other));
-        Some(Self(other.map(|gc| BadgeRef::of_class(gc.class_index))))
-    }
+/// The classes that are shown before and after another, or none if that one is not shown.
+fn find_neighbours(
+    feature: GrfSpecFeature,
+    class_badge: BadgeRef,
+) -> Option<(Option<BadgeRef>, Option<BadgeRef>)> {
+    let gui_classes = GUIBadgeClasses::new(feature);
+    let gui_classes = gui_classes.gui_classes.as_slice();
+    let class_index = class_badge.class_index();
+    let pos_cur = gui_classes
+        .iter()
+        .position(|gc| gc.class_index == class_index)?;
+    let badge_at = |place: usize| gui_classes.get(place);
+    let badge_at = |place| badge_at(place).map(|gc| BadgeRef::of_class(gc.class_index));
+    Some((
+        pos_cur.checked_sub(1).and_then(badge_at),
+        badge_at(pos_cur + 1),
+    ))
 }
 
 /// `BadgeClassMovePrevious`: move the badge class to the previous position.
 fn badge_class_move_previous(feature: GrfSpecFeature, class_badge: BadgeRef) {
-    let Some(Neighbour(previous)) = Neighbour::find(feature, class_badge, -1) else {
-        return;
-    };
-
-    with_badge_class_configuration(feature, |config| {
-        let Some(it) = position_in(config, class_badge) else {
-            return;
-        };
-
-        let Some(pos_prev) = previous.and_then(|previous| position_in(config, previous)) else {
-            if config[it].display.column > 0 {
-                config[it].display.column -= 1;
-            }
-            return;
-        };
-
-        if config[it].display.column > config[pos_prev].display.column {
-            config[it].display.column -= 1;
-        } else {
-            /* Rotate elements right so that it is placed before pos_prev, maintaining order of non-visible elements. */
-            config[pos_prev..=it].rotate_right(1);
-        }
-    });
+    if let Some((previous, _)) = find_neighbours(feature, class_badge) {
+        move_badge_class_before(feature, class_badge, previous);
+    }
 }
 
 /// `BadgeClassMoveNext`: move the badge class to the next position. `columns` is the maximum
 /// column number permitted.
 fn badge_class_move_next(feature: GrfSpecFeature, class_badge: BadgeRef, columns: u32) {
-    let Some(Neighbour(next)) = Neighbour::find(feature, class_badge, 1) else {
-        return;
-    };
-
-    with_badge_class_configuration(feature, |config| {
-        let Some(it) = position_in(config, class_badge) else {
-            return;
-        };
-
-        let Some(pos_next) = next.and_then(|next| position_in(config, next)) else {
-            if config[it].display.column < columns.wrapping_sub(1) {
-                config[it].display.column += 1;
-            }
-            return;
-        };
-
-        if config[it].display.column < config[pos_next].display.column {
-            config[it].display.column += 1;
-        } else {
-            /* Rotate elements left so that it is placed after pos_next, maintaining order of non-visible elements. */
-            config[it..=pos_next].rotate_left(1);
-        }
-    });
+    if let Some((_, next)) = find_neighbours(feature, class_badge) {
+        move_badge_class_after(feature, class_badge, next, columns);
+    }
 }
 
 /// `HandleBadgeConfigurationDropDownClick`: handle the badge configuration drop down selection.
@@ -655,12 +635,13 @@ pub(crate) fn handle_badge_configuration_drop_down_click(
         return false;
     };
 
-    match click_result {
+    match BadgeClick::from_underlying(click_result) {
         // Move down button.
-        BADGE_CLICK_MOVE_DOWN => badge_class_move_next(feature, class_badge, columns),
+        BadgeClick::BADGE_CLICK_MOVE_DOWN => badge_class_move_next(feature, class_badge, columns),
         // Move up button.
-        BADGE_CLICK_MOVE_UP => badge_class_move_previous(feature, class_badge),
-        BADGE_CLICK_TOGGLE_ICON | BADGE_CLICK_TOGGLE_FILTER => {
+        BadgeClick::BADGE_CLICK_MOVE_UP => badge_class_move_previous(feature, class_badge),
+        click_result @ (BadgeClick::BADGE_CLICK_TOGGLE_ICON
+        | BadgeClick::BADGE_CLICK_TOGGLE_FILTER) => {
             badge_class_toggle_visibility(feature, class_badge, click_result, choices);
         }
         _ => {}
@@ -938,17 +919,20 @@ pub unsafe extern "C" fn openttd_rust_add_badge_dropdown_filters(
     unsafe { &mut *filters }.set_row(row);
 }
 
-/// `NWidgetBadgeFilter::GetStringParameter`, whose bytes go to the sink.
-#[expect(unsafe_code, reason = "a C ABI export")]
+/// `NWidgetBadgeFilter::GetStringParameter`: append the text to `result`, a `std::string`.
+///
+/// # Safety
+/// `result` is a live string.
+#[expect(unsafe_code, reason = "a C ABI export that appends to a native string")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_badge_filter_string(
+pub unsafe extern "C" fn openttd_rust_get_badge_filter_string(
     filters: &BadgeFilters,
     widget: WidgetID,
-    append: extern "C" fn(*mut c_void, *const u8, usize),
     result: *mut c_void,
 ) {
     let text = get_badge_filter_string(filters, widget);
-    append(result, text.as_ptr(), text.len());
+    // SAFETY: This function's contract.
+    unsafe { append_to_native_string(result, &text) };
 }
 
 /// `ShowDropDownList(w, GetDropDownList(palette), -1, widget, 0)` of the filter `widget`.

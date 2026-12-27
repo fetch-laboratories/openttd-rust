@@ -20,7 +20,7 @@ use crate::newgrf_badge::{BadgeRef, badges, get_badge_sprite, used_badge_classes
 use crate::newgrf_badge_config::get_badge_class_config_item;
 use crate::newgrf_badge_type::{BadgeClassID, BadgeID};
 use crate::newgrf_specs::BadgeSpan;
-use crate::services_assert::shared;
+use crate::services_assert::{native_assert, shared};
 use crate::sprites::PAL_NONE;
 use crate::table::strings::STR_NULL;
 use crate::window_gui::widget_dimensions;
@@ -254,7 +254,9 @@ impl BadgeFilters {
     /// # Panics
     /// There is no such badge.
     pub fn set_badge_filter(&mut self, badge_index: BadgeID) {
-        let badge = BadgeRef::get(badge_index).expect("a list names badges that exist");
+        let badge = BadgeRef::get(badge_index);
+        native_assert!(badge.is_some());
+        let badge = badge.expect("a list names badges that exist");
         let class_index = badge.class_index();
         self.reset_badge_filter(class_index);
         self.choices.push(BadgeFilterChoice {

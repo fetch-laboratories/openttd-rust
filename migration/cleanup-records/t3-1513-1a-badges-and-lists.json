@@ -26,7 +26,7 @@
     "reason": "The faces of the badges and of the lists of rail and road types for windows that are still C++: making, freeing and testing three records, drawing, the row of filters, the configuration list, and showing the three lists. Six other exports and three service slots go.",
     "existing_alternatives": "Keeping the badges in C++ behind about 17 rows that Rust windows call, with the configuration as C++ state; or making the badges wait for every window that shows them.",
     "retirement_condition": "Each with the last C++ window that calls it.",
-    "retiring_owner": "the later of #1513 PRs 2 and 3 (the pickers); before it #1512 PRs 2 and 3 (autoreplace and purchase windows), #1514 PR 1 (industries), #1509 PR 1 (toolbars), #1513 PRs 1b and 4 (names in the object and airport windows)"
+    "retiring_owner": "Rail and road lists: #1512 PR 2; the editor's list: #1509 PR 1; `GUIBadgeClasses` and the badge columns, the filter row, the configuration list and the tests of badges: the later of #1512 PR 3, #1513 PRs 2 and 3, and for the first two #1514 PR 1; the names: with them, #1513 PRs 1b and 4"
   },
   {
     "kind": "growth",
@@ -38,7 +38,7 @@
     "reason": "The records that C++ windows hold in place: the classes of badges with their columns, the row of filters with its choices, and the badges that match a text, each declared once in Rust.",
     "existing_alternatives": "Opaque handles, which need a call for each width and each test for emptiness.",
     "retirement_condition": "With the last C++ window that holds one.",
-    "retiring_owner": "the later of #1513 PRs 2 and 3 (the pickers); before it #1512 PRs 2 and 3 (autoreplace and purchase windows), #1514 PR 1 (industries), #1509 PR 1 (toolbars), #1513 PRs 1b and 4 (names in the object and airport windows)"
+    "retiring_owner": "`GUIBadgeClasses`: the last of #1512 PRs 2 and 3, #1514 PR 1 and #1513 PRs 2 and 3; `BadgeFilters` and `BadgeTextFilter`: the last of #1512 PR 3 and #1513 PRs 2 and 3"
   },
   {
     "kind": "growth",
@@ -50,6 +50,6 @@
     "reason": "The generated checks of the layout of those records.",
     "existing_alternatives": "None: the generator writes them from the declarations in `newgrf_badge.rs` and `newgrf_badge_gui.rs`.",
     "retirement_condition": "With the last C++ window that holds one.",
-    "retiring_owner": "the later of #1513 PRs 2 and 3 (the pickers); before it #1512 PRs 2 and 3 (autoreplace and purchase windows), #1514 PR 1 (industries), #1509 PR 1 (toolbars), #1513 PRs 1b and 4 (names in the object and airport windows)"
+    "retiring_owner": "`GUIBadgeClasses`: the last of #1512 PRs 2 and 3, #1514 PR 1 and #1513 PRs 2 and 3; `BadgeFilters` and `BadgeTextFilter`: the last of #1512 PR 3 and #1513 PRs 2 and 3"
   }
 ]

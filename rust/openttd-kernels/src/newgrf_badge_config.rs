@@ -9,8 +9,8 @@
 //! badges a player shows for a feature, where, and with which filters.
 //!
 //! The windows of badges read and change it, the loader adds the classes of its files, and
-//! `favs.cfg` keeps it. A borrow of the configuration lasts for one closure, which neither draws,
-//! nor measures, nor resolves a sprite.
+//! `favs.cfg` keeps it. The configuration is borrowed by closures of this module alone, which call
+//! nothing that reaches it again: they neither draw, nor measure, nor resolve a sprite.
 
 use crate::debug::format;
 use crate::game_state::GameState;
@@ -44,11 +44,11 @@ impl BadgeClassDisplay {
 
 /// `BadgeClassConfigItem`.
 #[derive(Clone, Debug)]
-pub struct BadgeClassConfigItem {
+struct BadgeClassConfigItem {
     /// Class label.
     label: Vec<u8>,
     /// How the class is shown.
-    pub display: BadgeClassDisplay,
+    display: BadgeClassDisplay,
 }
 
 impl BadgeClassConfigItem {
@@ -61,8 +61,7 @@ impl BadgeClassConfigItem {
     }
 
     /// Whether this is the item of a class.
-    #[must_use]
-    pub fn is_of(&self, class_badge: BadgeRef) -> bool {
+    fn is_of(&self, class_badge: BadgeRef) -> bool {
         class_badge.with_label(|label| self.label == label)
     }
 }
@@ -112,13 +111,93 @@ fn with_items<R>(
     f(&mut features[usize::from(feature.to_underlying())])
 }
 
-/// `GetBadgeClassConfiguration`: run `f` on the badge user configuration for a feature.
-pub fn with_badge_class_configuration<R>(
+/// `GetBadgeClassConfiguration`: run `f` on the badge user configuration for a feature, and on the
+/// place of a class in it, if it has one.
+fn with_class<R>(
     feature: GrfSpecFeature,
-    f: impl FnOnce(&mut [BadgeClassConfigItem]) -> R,
-) -> R {
+    class_badge: BadgeRef,
+    f: impl FnOnce(&mut [BadgeClassConfigItem], usize) -> R,
+) -> Option<R> {
     native_assert!(CONFIGURABLE_FEATURES.test(feature));
-    with_items(feature, |config| f(config))
+    with_items(feature, |config| {
+        let it = position_in(config, class_badge)?;
+        Some(f(config, it))
+    })
+}
+
+/// The place of a class in the configuration of a feature.
+fn position_in(config: &[BadgeClassConfigItem], class_badge: BadgeRef) -> Option<usize> {
+    config.iter().position(|item| item.is_of(class_badge))
+}
+
+/// Show the icons of a class, or hide them.
+pub fn toggle_badge_class_icon(feature: GrfSpecFeature, class_badge: BadgeRef) {
+    with_class(feature, class_badge, |config, it| {
+        let display = &mut config[it].display;
+        display.show_icon = !display.show_icon;
+    });
+}
+
+/// Add the filter of a class or take it away. Returns whether it is shown now, or none if the
+/// class is not in the configuration.
+#[must_use]
+pub fn toggle_badge_class_filter(feature: GrfSpecFeature, class_badge: BadgeRef) -> Option<bool> {
+    with_class(feature, class_badge, |config, it| {
+        let display = &mut config[it].display;
+        display.show_filter = !display.show_filter;
+        display.show_filter
+    })
+}
+
+/// Move a class before the one that is shown `previous` to it, or to the column before if there is
+/// none in its own.
+pub fn move_badge_class_before(
+    feature: GrfSpecFeature,
+    class_badge: BadgeRef,
+    previous: Option<BadgeRef>,
+) {
+    with_class(feature, class_badge, |config, it| {
+        let previous = previous.and_then(|previous| position_in(config, previous));
+        let Some(pos_prev) = previous else {
+            if config[it].display.column > 0 {
+                config[it].display.column -= 1;
+            }
+            return;
+        };
+
+        if config[it].display.column > config[pos_prev].display.column {
+            config[it].display.column -= 1;
+        } else {
+            /* Rotate elements right so that it is placed before pos_prev, maintaining order of non-visible elements. */
+            config[pos_prev..=it].rotate_right(1);
+        }
+    });
+}
+
+/// Move a class behind the one that is shown `next` to it, or to the column behind if there is
+/// none in its own. `columns` is the maximum column number permitted.
+pub fn move_badge_class_after(
+    feature: GrfSpecFeature,
+    class_badge: BadgeRef,
+    next: Option<BadgeRef>,
+    columns: u32,
+) {
+    with_class(feature, class_badge, |config, it| {
+        let next = next.and_then(|next| position_in(config, next));
+        let Some(pos_next) = next else {
+            if config[it].display.column < columns.wrapping_sub(1) {
+                config[it].display.column += 1;
+            }
+            return;
+        };
+
+        if config[it].display.column < config[pos_next].display.column {
+            config[it].display.column += 1;
+        } else {
+            /* Rotate elements left so that it is placed after pos_next, maintaining order of non-visible elements. */
+            config[it..=pos_next].rotate_left(1);
+        }
+    });
 }
 
 /// `AddBadgeClassesToConfiguration`: add current badge classes to user configuration.
@@ -162,10 +241,9 @@ pub fn get_badge_class_config_item(
     class_badge: BadgeRef,
 ) -> (BadgeClassDisplay, usize) {
     if CONFIGURABLE_FEATURES.test(feature) {
-        let found = with_badge_class_configuration(feature, |config| {
-            let found = config.iter().position(|item| item.is_of(class_badge))?;
+        let found = with_class(feature, class_badge, |config, it| {
             /* Sort order is simply the position in the configuration list. */
-            Some((config[found].display, found))
+            (config[it].display, it)
         });
         if let Some(found) = found {
             return found;

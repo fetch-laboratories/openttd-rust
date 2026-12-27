@@ -18,7 +18,6 @@
 #include "strings_type.h"
 #include "timer/timer_game_calendar.h"
 #include "rust/call_ffi.h"
-#include "rust/string_services.h"
 
 #include "abi-record-newgrf_badge_gui.h"
 
@@ -31,7 +30,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_badge_filters_filter(const OpenTTDBadgeFi
 /** \a introduction_date is null for none. */
 void OPENTTD_RUST_CALL openttd_rust_draw_badge_column(const Rect *r, int32_t column_group, const OpenTTDGUIBadgeClasses &gui_classes, OpenTTDBadgeSpan badges, uint8_t feature, const TimerGameCalendar::Date *introduction_date, uint32_t remap);
 int32_t OPENTTD_RUST_CALL openttd_rust_draw_badge_name_list(const Rect *r, OpenTTDBadgeSpan badges);
-void OPENTTD_RUST_CALL openttd_rust_get_badge_filter_string(const OpenTTDBadgeFilters &filters, int32_t widget, void (*append)(void *, const uint8_t *, size_t), void *result);
+void OPENTTD_RUST_CALL openttd_rust_get_badge_filter_string(const OpenTTDBadgeFilters &filters, int32_t widget, void *result);
 void OPENTTD_RUST_CALL openttd_rust_gui_badge_classes_destroy(OpenTTDGUIBadgeClasses &gui_classes);
 void OPENTTD_RUST_CALL openttd_rust_gui_badge_classes_make(OpenTTDGUIBadgeClasses &gui_classes, uint8_t feature);
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_badge_configuration_drop_down_click(uint8_t feature, uint32_t columns, int32_t result, int32_t click_result, OpenTTDBadgeFilters &choices);
@@ -75,7 +74,7 @@ public:
 	inline std::string GetStringParameter(WidgetID widget) const
 	{
 		std::string result;
-		openttd_rust_get_badge_filter_string(*this, widget, RustStringAppend, &result);
+		openttd_rust_get_badge_filter_string(*this, widget, &result);
 		return result;
 	}
 

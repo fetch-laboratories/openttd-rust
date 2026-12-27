@@ -31,6 +31,7 @@ pub use crate::dropdown_type::{
     DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
     NativeItems, NativeMenu,
 };
+pub use crate::flatset_type::insert as flat_set_insert;
 pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
@@ -48,8 +49,8 @@ pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::network_command::CommandCallback;
 pub use crate::newgrf_badge::{BadgeRef, badges, get_badge_sprite, used_badge_classes};
 pub use crate::newgrf_badge_config::{
-    BadgeClassConfigItem, get_badge_class_config_item, reset_badge_class_configuration,
-    with_badge_class_configuration,
+    get_badge_class_config_item, move_badge_class_after, move_badge_class_before,
+    reset_badge_class_configuration, toggle_badge_class_filter, toggle_badge_class_icon,
 };
 pub use crate::newgrf_badge_gui::{
     BadgeFilters, GUIBadgeClass, GUIBadgeClasses, get_badge_maximal_dimension,
@@ -75,6 +76,7 @@ pub use crate::sprites::{
     PAL_NONE, SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
 pub use crate::string_func::str_natural_compare;
+pub use crate::string_services::append as append_to_native_string;
 pub use crate::stringfilter_type::StringFilter;
 pub use crate::strings::{append_list_separator, append_string_in_place, get_param_max_value};
 pub use crate::strings_func::get_string;
