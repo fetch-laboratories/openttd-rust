@@ -56,7 +56,7 @@ extern ConnectionType _network_server_connection_type;
 extern std::string _network_server_invite_code;
 
 /* Variable available for clients. */
-extern std::string _network_server_name;
+extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of the server you are on; Rust's (network_client.rs), read in place.
 
 extern uint8_t _network_reconnect;
 
@@ -72,10 +72,7 @@ inline void UpdateNetworkGameWindow() { openttd_rust_network_update_game_window(
 /* From network_command.cpp */
 
 void ShowNetworkError(StringID error_string);
-void NetworkTextMessage(NetworkAction action, TextColour colour, bool self_send, std::string_view name, std::string_view str = {}, StringParameter &&data = {});
-uint NetworkCalculateLag(const NetworkClientSocket *cs);
 StringID GetNetworkErrorMsg(NetworkErrorCode err);
-bool NetworkMakeClientNameUnique(std::string &new_name);
 
 void ClientNetworkEmergencySave();
 

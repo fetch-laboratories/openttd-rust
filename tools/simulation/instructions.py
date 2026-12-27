@@ -190,7 +190,10 @@ def speed_budget(
 def verify_debug(archive: Path) -> None:
     """Inspect our compiled objects, excluding bundled standard-library DWARF."""
     members = subprocess.check_output(["ar", "t", str(archive)], text=True).splitlines()
-    members = [m for m in members if ".openttd_kernels." in m and m.endswith(".o")]
+    crates = (".openttd_kernels.", ".openttd_gui.")
+    members = [
+        m for m in members if m.endswith(".o") and any(crate in m for crate in crates)
+    ]
     if not members:
         raise ValueError("missing compiled Rust objects")
     with tempfile.TemporaryDirectory() as directory:

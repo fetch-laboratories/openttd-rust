@@ -1542,10 +1542,13 @@ class StampTests(unittest.TestCase):
             cwd=root,
             text=True,
             capture_output=True,
-            check=True,
-        ).stdout
-        named = {line.split()[2].strip('"') for line in images.splitlines()}
-        self.assertTrue(named)
+        )
+        # Git ends with 1 when no source names an image.
+        self.assertIn(images.returncode, (0, 1), images.stderr)
+        named = {line.split()[2].strip('"') for line in images.stdout.splitlines()}
+        # The images of `elrail/draw.rs`, which no build reads. The workflows list them still,
+        # so a change to one runs CI.
+        named |= {"elrail_tile.png", "elrail_track.png"}
         for name in named:
             self.assertTrue((root / "docs" / name).is_file(), name)
         self.assertEqual(set(preflight_stamp.BUILT_DOCS), built | named)
@@ -3966,7 +3969,7 @@ class Fathom1170RegressionTests(unittest.TestCase):
             build.mkdir()
             target = "x86_64-unknown-linux-gnu"
             target_dir = build / "cargo"
-            archive = target_dir / target / "release" / "libopenttd_kernels.a"
+            archive = target_dir / target / "release" / "libopenttd_gui.a"
             (build / "CMakeCache.txt").write_text(
                 f"RUST_TARGET:STRING={target}\n"
                 "RUST_PLATFORM:STRING=Linux\n"
@@ -3994,7 +3997,7 @@ class Fathom1170RegressionTests(unittest.TestCase):
             ):
                 reason = module.stale_build("origin/rust-migration")
                 self.assertIn("incomplete", reason)
-                self.assertIn("libopenttd_kernels.a", reason)
+                self.assertIn("libopenttd_gui.a", reason)
                 archive.parent.mkdir(parents=True)
                 archive.write_text("")
                 reason = module.stale_build("origin/rust-migration")

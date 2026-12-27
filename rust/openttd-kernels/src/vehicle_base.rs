@@ -211,9 +211,8 @@ pub(crate) fn get_order_station_location(
             crate::train::Handle::from_vehicle(v),
             station,
         ),
-        VehicleType::VEH_ROAD => crate::road::get_order_station_location(v, station, c.vehicle()),
+        VehicleType::VEH_ROAD => crate::road::get_order_station_location(v, station),
         VehicleType::VEH_SHIP => crate::ship_control::get_order_station_location(
-            c.vehicle(),
             crate::ship_control::Ship::of(v),
             station,
         ),

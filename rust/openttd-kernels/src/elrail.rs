@@ -5,21 +5,28 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The `disable_elrails` setting of `elrail.cpp`; the drawing of the wires and pylons stays
-//! there.
+//! Electrified rail (`elrail_func.h`) and the `disable_elrails` setting of `elrail.cpp`, whose
+//! drawing of the wires and pylons is [`draw`]'s.
 //!
-//! The entries run under the game-state mutex over live engines, trains and companies, and
+//! The setting's entries run under the game-state mutex over live engines, trains and companies, and
 //! allocate or delete none.
+
+pub(crate) mod draw;
 
 use crate::company::CompanyRef;
 use crate::engine_capabilities::iterate_type;
-use crate::rail::get_company_rail_types;
+use crate::rail::{RailTypeFlag, get_company_rail_types, get_rail_type_info};
 use crate::rail_type::{RailType, RailTypes};
 use crate::session::Services;
 use crate::train::{CCF_TRACK, Handle, VehicleRailFlag, consist_changed};
 use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle_base::vehicles_of;
 use crate::vehicle_type::VehicleType;
+
+/// `HasRailCatenary`: test if a rail type has catenary.
+pub(crate) fn has_rail_catenary(rt: RailType) -> bool {
+    get_rail_type_info(rt).flags().test(RailTypeFlag::Catenary)
+}
 
 /// `SettingsDisableElrail`: the `disable_elrails` setting's callback.
 #[expect(unsafe_code, reason = "the process-lifetime scheduler table C++ binds")]

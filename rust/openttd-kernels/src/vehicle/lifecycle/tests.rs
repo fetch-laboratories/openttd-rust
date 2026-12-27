@@ -796,6 +796,7 @@ fn depot_tables() -> &'static VehicleServices {
     let shared = bind_company(
         identity,
         &Shared {
+            company_identity: crate::test_kit::no_companies,
             local_company: owner,
             map: crate::map_func::fixture::statics(),
             station_pool: tt::NO_STATIONS,

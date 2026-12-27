@@ -40,8 +40,6 @@ void OPENTTD_RUST_CALL openttd_rust_packet_send_buffer(OpenTTDPacketState *, con
 size_t OPENTTD_RUST_CALL openttd_rust_packet_send_bytes(OpenTTDPacketState *, const uint8_t *, size_t);
 void OPENTTD_RUST_CALL openttd_rust_packet_recv_string(OpenTTDPacketState *, size_t, uint8_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_bool(OpenTTDPacketState *, bool);
-uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_bool_abi(OpenTTDPacketState *);
-extern "C++" inline bool OPENTTD_RUST_CALL openttd_rust_packet_recv_bool(OpenTTDPacketState *a0) { return openttd_rust_packet_recv_bool_abi(a0) != 0; }
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint8(OpenTTDPacketState *, uint8_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint8(OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint16(OpenTTDPacketState *, uint16_t);
@@ -49,6 +47,5 @@ uint16_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint16(OpenTTDPacketState *)
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint32(OpenTTDPacketState *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint32(OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_packet_send_uint64(OpenTTDPacketState *, uint64_t);
-uint64_t OPENTTD_RUST_CALL openttd_rust_packet_recv_uint64(OpenTTDPacketState *);
 }
 #endif /* OPENTTD_RUST_PACKET_FFI_H */

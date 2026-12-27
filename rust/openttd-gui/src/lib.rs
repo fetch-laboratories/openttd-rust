@@ -1,0 +1,42 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! The windows of the game that are Rust, above the window system in `openttd-kernels`, which
+//! names none of them. The one archive that the game links is made from this crate and holds both.
+//!
+//! What a window uses of the core stands in `openttd_kernels::gui_api`. What the core needs of the
+//! windows goes the other way through [`WINDOWS`].
+
+#[cfg(test)]
+mod desc_text;
+mod signs_gui;
+mod viewport_gui;
+
+use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
+
+/// The descriptions that are Rust, sorted: the original's source file, the number of the
+/// description among those of that file, from 0, and the description. Whoever ports a window adds
+/// its row. `desc_text.rs` compares each with the original's.
+static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
+    ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
+];
+
+/// What the core gets of this crate.
+static WINDOWS: RustWindows = RustWindows {
+    descs: RUST_WINDOW_DESCS,
+    delete_rename_sign_window: signs_gui::delete_rename_sign_window,
+    handle_click_on_sign: signs_gui::handle_click_on_sign,
+};
+
+/// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_gui_bind() {
+    install(&WINDOWS);
+}

@@ -201,7 +201,7 @@ impl WidgetDimensions {
 
     /// `WidgetDimensions::unscaled`: unscaled widget dimensions. C++ has the same constant for its
     /// widget parts.
-    pub(crate) const UNSCALED: Self = Self {
+    pub const UNSCALED: Self = Self {
         imgbtn: padding(1, 1, 1, 1),
         inset: padding(2, 1, 2, 1),
         vscrollbar: padding(2, 3, 2, 3),
@@ -254,7 +254,7 @@ impl WidgetDimensions {
     pub(crate) const WD_DROPDOWN_HEIGHT: u32 = 12;
 
     /// `ASPECT_LOCATION`: aspect ratio of a button that scrolls to a location.
-    pub(crate) const ASPECT_LOCATION: f32 = 12.0 / 14.0;
+    pub const ASPECT_LOCATION: f32 = 12.0 / 14.0;
 }
 
 /// `WidgetDimensions::scaled`: widget dimensions scaled for current zoom level. C++ reads it in
@@ -272,7 +272,7 @@ static TOOLBAR_IMAGE_SIZE: GameState<Dimension> = GameState::new(Dimension {
 /// A copy of `WidgetDimensions::scaled`.
 #[inline]
 #[expect(unsafe_code, reason = "copies this module's variable")]
-pub(crate) fn widget_dimensions() -> WidgetDimensions {
+pub fn widget_dimensions() -> WidgetDimensions {
     // SAFETY: The module's contract; the copy takes no reference.
     unsafe { SCALED.get().read() }
 }
@@ -984,7 +984,7 @@ impl WindowRecord {
 
 /// A live window. It is a plain address: a copy of it owns nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WindowRef(NonNull<WindowRecord>);
+pub struct WindowRef(NonNull<WindowRecord>);
 
 impl WindowRef {
     /// The window at an address, which is not null.
@@ -1016,7 +1016,7 @@ impl WindowRef {
         /// Height of the window (number of pixels down in y direction)
         both height, set_height: i32;
         /// Window number within the window class
-        both window_number, set_window_number: WindowNumber;
+        @public both window_number, set_window_number: WindowNumber;
         /// Window class
         both window_class, set_window_class: WindowClass;
         /// Window flags
@@ -1031,7 +1031,7 @@ impl WindowRef {
         /// Scale of this window -- used to determine how to resize.
         both scale, set_scale: i32;
         /// Resize information
-        both resize, set_resize: ResizeInfo;
+        @public both resize, set_resize: ResizeInfo;
         /// Last known unshaded size (only valid while shaded).
         both unshaded_size, set_unshaded_size: Dimension;
         /// Timer value of the `WindowFlag::Timeout` for flags.
@@ -1062,14 +1062,22 @@ impl WindowRef {
 
     /// `GetWidget<NWidgetViewport>`: the widget of the window's viewport, which has the number
     /// `widnum`.
-    pub(crate) fn viewport_widget(self, widnum: WidgetID) -> WidgetRef {
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn viewport_widget(self, widnum: WidgetID) -> WidgetRef {
         let widget = self.widget(widnum).expect("the window has the widget");
         native_assert!(widget.widget_class() == NWidgetClass::Viewport);
         widget
     }
 
     /// `GetScrollbar`: return the scrollbar to a widget index.
-    pub(crate) fn scrollbar(self, widnum: WidgetID) -> ScrollbarRef {
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn scrollbar(self, widnum: WidgetID) -> ScrollbarRef {
         let widget = self.widget(widnum).expect("the window has the scrollbar");
         native_assert!(widget.widget_class() == NWidgetClass::Scrollbar);
         ScrollbarRef(widget)
@@ -1221,7 +1229,8 @@ impl WindowRef {
     }
 
     /// `IsShaded`: is window shaded currently?
-    pub(crate) fn is_shaded(self) -> bool {
+    #[must_use]
+    pub fn is_shaded(self) -> bool {
         self.shade_select()
             .is_some_and(|select| select.shown_plane() == SZSP_HORIZONTAL)
     }
@@ -1244,7 +1253,8 @@ impl WindowRef {
     }
 
     /// `OnHotkey`: a hotkey has been pressed.
-    pub(crate) fn on_hotkey(self, hotkey: i32) -> EventState {
+    #[must_use]
+    pub fn on_hotkey(self, hotkey: i32) -> EventState {
         (self.callbacks().on_hotkey)(self.as_ptr(), hotkey)
     }
 
@@ -1347,7 +1357,7 @@ impl WindowRef {
     }
 
     /// `Close`: hide the window and all its child windows, and mark them for a later deletion.
-    pub(crate) fn close(self, data: i32) {
+    pub fn close(self, data: i32) {
         (self.callbacks().close)(self.as_ptr(), data);
     }
 
@@ -1499,7 +1509,8 @@ impl WindowRef {
     }
 
     /// `Window::GetWidgetString`: get the raw string for a widget, to which `stringid` is assigned.
-    pub(crate) fn base_get_widget_string(stringid: StringID) -> Vec<u8> {
+    #[must_use]
+    pub fn base_get_widget_string(stringid: StringID) -> Vec<u8> {
         if stringid == STR_NULL {
             return Vec::new();
         }
@@ -1508,7 +1519,11 @@ impl WindowRef {
 
     /// `w->viewport.get()`: the viewport of a window that has one, as the original follows the
     /// pointer without a check.
-    pub(crate) fn viewport_data(self) -> ViewportRef {
+    ///
+    /// # Panics
+    /// The window has no viewport.
+    #[must_use]
+    pub fn viewport_data(self) -> ViewportRef {
         self.viewport().expect("the window has a viewport")
     }
 
@@ -1520,12 +1535,13 @@ impl WindowRef {
 
     /// `w->viewport`: the viewport of the window, if it has one.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn viewport(self) -> Option<ViewportRef> {
+    #[must_use]
+    pub fn viewport(self) -> Option<ViewportRef> {
         ViewportRef::from_ptr(read_field!(self.as_ptr(), viewport))
     }
 
     /// `SetDirty`: mark entire window as dirty (in need of re-paint).
-    pub(crate) fn set_dirty(self) {
+    pub fn set_dirty(self) {
         add_dirty_block(
             self.left(),
             self.top(),
@@ -1542,7 +1558,7 @@ impl WindowRef {
     }
 
     /// `DisableWidget`: sets a widget to disabled.
-    pub(crate) fn disable_widget(self, widget_index: WidgetID) {
+    pub fn disable_widget(self, widget_index: WidgetID) {
         self.set_widget_disabled_state(widget_index, true);
     }
 
@@ -1552,7 +1568,7 @@ impl WindowRef {
     }
 
     /// `SetWidgetLoweredState`: sets the lowered/raised status of a widget.
-    pub(crate) fn set_widget_lowered_state(self, widget_index: WidgetID, lowered_stat: bool) {
+    pub fn set_widget_lowered_state(self, widget_index: WidgetID, lowered_stat: bool) {
         self.core_widget(widget_index).set_lowered(lowered_stat);
     }
 
@@ -1579,7 +1595,7 @@ impl WindowRef {
 
     /// `SetWidgetDirty`: invalidate a widget, i.e. mark it as being changed and in need of
     /// redraw.
-    pub(crate) fn set_widget_dirty(self, widget_index: WidgetID) {
+    pub fn set_widget_dirty(self, widget_index: WidgetID) {
         // Sometimes this function is called before the window is even fully initialized
         if let Some(widget) = self.widget(widget_index) {
             widget.set_dirty(self);

@@ -53,13 +53,9 @@ static_assert(LOAN_INTERVAL == 10000 && MAX_LOAN_LIMIT == 2000000000);
 static_assert(sizeof(Owner) == sizeof(uint8_t));
 
 /* Finance services. */
-/* InvalidateCompanyWindows by the company's ID, without the pool lookup: it reads only the index. */
-static void Fin_invalidate_company_windows(uint8_t id) noexcept { InvalidateCompanyWindows(CompanyID(id)); }
-
 const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 {
 	static const OpenTTDCompanyFinanceServices services{
-		.invalidate_company_windows = Fin_invalidate_company_windows,
 		.networking = RustNetworking,
 		.pool = &_company_pool.descriptor,
 	};
@@ -82,12 +78,10 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.cost = &GetRustCommandCostServices(),
 		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
-		.draw_string_company_colour = [](uint8_t company) noexcept { return static_cast<uint16_t>(GetDrawStringCompanyColour(CompanyID(company))); },
 		.engines = []() noexcept { return &EngineServices(); },
 		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
 		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
-		.network_clients_to_spectators = [](uint8_t company) noexcept { NetworkClientsToSpectators(CompanyID(company)); },
 		.network_server = RustNetworkServer,
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),

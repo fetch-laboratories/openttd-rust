@@ -14,6 +14,7 @@
 //! acceptance and production (`add_accepted_cargo_of_house`, `add_produced_cargo_town`,
 //! `add_accepted_cargo_town`), `clear_tile_town`, `get_foundation_town`, `terraform_tile_town`,
 //! rebuilding and placement (`CmdPlaceHouse`),
+//! the description of a house (`get_tile_desc_town`),
 //! `trigger_house_animation_watched_cargo_accepted`, `economy_towns_yearly`, cache rebuild
 //! (`openttd_rust_house_rebuild_caches`), and full update ([`update_houses_and_towns`]).
 //! Sprite callbacks and animation control delegate to `town::resolver::HouseAnimationBase` and
@@ -30,7 +31,7 @@
 //! mutex with immutable `Leaves`, `Services`, and `HouseServices` tables, and no owner or map
 //! reference survives a service call or callback.
 use super::record::get_by_tile;
-use super::resolver::HouseAnimationBase;
+use super::resolver::{CallbackArgs, HouseAnimationBase, get_house_callback_args};
 use super::{
     Leaves, TOWN_POOL, Town, TownCouncilAttitudes, TownFlag, change_population, engine,
     update_town_radius,
@@ -51,18 +52,22 @@ use crate::history_type::THIS_MONTH;
 use crate::house::{BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
 use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
-use crate::map_func::Map;
+use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiff;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CALLBACK_HOUSEPRODCARGO_END, CallbackID, HouseCallbackMask,
 };
+use crate::newgrf_commons::error_unknown_callback_result;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
-use crate::newgrf_spritegroup::ResolverObjectMethods;
+use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::newgrf_text::get_grf_string_id;
+use crate::newgrf_text_type::GRFStringID;
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::random_func::chance16_i;
+use crate::raw_field::read_field;
 use crate::services::Cost;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::services_assert::native_assert;
@@ -74,8 +79,10 @@ use crate::table::strings::{
     STR_ERROR_BUILDING_IS_PROTECTED, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
-    STR_ERROR_MUST_FOUND_TOWN_FIRST,
+    STR_ERROR_MUST_FOUND_TOWN_FIRST, STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION,
+    STR_NULL, STR_UNDEFINED,
 };
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 use crate::town_type::{
@@ -1678,46 +1685,6 @@ pub(crate) unsafe fn add_accepted_cargo_town(
 ) {
     house(leaves, services).add_accepted_cargo_town(tile, acceptance, always);
 }
-/// `AddAcceptedCargo_Town`, for the native tile procedure.
-/// # Safety
-/// Live tables; `acceptance` names 64 values and `always` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_accepted_tile(
-    leaves: *const Leaves,
-    services: *const Services,
-    tile: u32,
-    acceptance: *mut u32,
-    always: *mut u64,
-) {
-    unsafe {
-        add_accepted_cargo_town(
-            leaves,
-            services,
-            TileIndex::from_base(tile),
-            &mut *acceptance.cast::<CargoArray>(),
-            &mut *always.cast::<CargoTypes>(),
-        );
-    }
-}
-/// `AddProducedCargo_Town`, for the native tile procedure.
-/// # Safety
-/// Live tables; `produced` names 64 values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_produced(
-    leaves: *const Leaves,
-    services: *const Services,
-    tile: u32,
-    produced: *mut u32,
-) {
-    unsafe {
-        add_produced_cargo_town(
-            leaves,
-            services,
-            TileIndex::from_base(tile),
-            &mut *produced.cast::<CargoArray>(),
-        );
-    }
-}
 /// `TriggerHouseAnimation_WatchedCargoAccepted`.
 /// # Safety
 /// Live immutable tables; `tile` is a house tile.
@@ -1771,4 +1738,52 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
         unsafe { &mut *acceptance.cast::<CargoArray>() },
         &mut always,
     );
+}
+
+/// `GetTileDesc_Town`.
+#[expect(unsafe_code, reason = "field-sized loads of the live spec")]
+pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let house = world.get_house_type(tile);
+    let hs = HouseSpec::get(house);
+    let house_completed = world.is_house_completed(tile);
+
+    td.str = read_field!(hs, building_name);
+    td.has_town_can_upgrade = 1;
+    td.town_can_upgrade = u8::from(!world.is_house_protected(tile));
+
+    let grfid = read_field!(hs, grf_prop.props.grfid);
+    // `std::array<int32_t, 1> regs100`, which the original leaves uninitialised.
+    let mut regs100 = [0; 1];
+    let callback_res = get_house_callback_args(
+        &CallbackArgs::custom_name(house, tile, get_by_tile(world, tile), house_completed),
+        RegisterSpan::from(&mut regs100[..]),
+    );
+    if callback_res != CALLBACK_FAILED && callback_res != 0x400 {
+        let mut new_name = STR_NULL;
+        if callback_res == 0x40F {
+            new_name = get_grf_string_id(grfid, GRFStringID::from_base(regs100[0].cast_unsigned()));
+        } else if callback_res > 0x400 {
+            error_unknown_callback_result(grfid, CallbackID::CBID_HOUSE_CUSTOM_NAME, callback_res);
+        } else {
+            new_name = get_grf_string_id(
+                grfid,
+                GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(callback_res),
+            );
+        }
+        if new_name != STR_NULL && new_name != STR_UNDEFINED {
+            td.str = new_name;
+        }
+    }
+
+    if !house_completed {
+        td.dparam = td.str.base().into();
+        td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+    }
+
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*hs).grf_prop.has_grf_file() } {
+        td.set_grf(grfid);
+    }
+
+    td.owner[0] = Owner::OWNER_TOWN;
 }

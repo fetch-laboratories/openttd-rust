@@ -43,19 +43,23 @@ crate::abi::shared_records! {
 /// and hand it to [`WindowRef::set_query_string`] in the constructor. Its functions are those of
 /// [`QueryStringRef`].
 #[derive(Debug)]
-pub(crate) struct QueryString(QueryStringRef);
+pub struct QueryString(QueryStringRef);
 
 impl QueryString {
     /// Special action when hitting ENTER or ESC (only keyboard, not OSK): clear the edit box.
-    pub(crate) const ACTION_CLEAR: i32 = -3;
+    pub const ACTION_CLEAR: i32 = -3;
 
     /// Initialize string. `size` is the maximum size in bytes, and `chars` that in characters, by
     /// default `u16::MAX` in the original.
+    ///
+    /// # Panics
+    /// Never: C++ makes the object.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the original's constructor takes uint16_t"
     )]
-    pub(crate) fn new(size: usize, chars: usize) -> Self {
+    #[must_use]
+    pub fn new(size: usize, chars: usize) -> Self {
         let query = NonNull::new((services().new_query_string)(size as u16, chars as u16));
         Self(QueryStringRef(query.expect("C++ makes a QueryString")))
     }
@@ -76,17 +80,17 @@ impl Drop for QueryString {
 
 /// A live `QueryString` of a window of either language. It is a plain address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct QueryStringRef(NonNull<QueryStringRecord>);
+pub struct QueryStringRef(NonNull<QueryStringRecord>);
 
 impl QueryStringRef {
     record_accessors! {
         self => self.0.as_ptr();
         /// The title of the keyboard on the screen, where the edit box has no string of its own.
-        both caption, set_caption: StringID;
+        @public both caption, set_caption: StringID;
         /// The button to click for Return: a widget ID or an action.
-        set ok_button, set_ok_button: i32;
+        @public set ok_button, set_ok_button: i32;
         /// The button to click for Escape: a widget ID or an action.
-        set cancel_button, set_cancel_button: i32;
+        @public set cancel_button, set_cancel_button: i32;
     }
 
     /// `text.GetText()`: a view of the text, which the next key, [`Self::assign`] and
@@ -99,25 +103,25 @@ impl QueryStringRef {
 
     /// `filter.SetFilterTerm(text.GetText())`: make the text the term of a filter.
     #[expect(unsafe_code, reason = "borrows the text of the C++ object")]
-    pub(crate) fn set_filter_term_of(self, filter: &mut StringFilter) {
+    pub fn set_filter_term_of(self, filter: &mut StringFilter) {
         // SAFETY: The module's contract: the object lives, and the filter only reads the text.
         filter.set_filter_term(unsafe { self.view().bytes() });
     }
 
     /// `std::string{text.GetText()}`: a copy of the text, for a command.
     #[expect(unsafe_code, reason = "copies the text of the C++ object")]
-    pub(crate) fn text(self) -> Vec<u8> {
+    pub fn text(self) -> Vec<u8> {
         // SAFETY: The module's contract: the object lives, and the borrow ends with the copy.
         unsafe { self.view().bytes() }.to_vec()
     }
 
     /// `text.Assign(text)`: replace the text, as much of it as fits, and put the caret at its end.
-    pub(crate) fn assign(self, text: &[u8]) {
+    pub fn assign(self, text: &[u8]) {
         (services().query_string_assign)(self.0.as_ptr(), ByteSpan::of(text));
     }
 
     /// `text.DeleteAll()`: delete the text.
-    pub(crate) fn delete_all(self) {
+    pub fn delete_all(self) {
         (services().query_string_delete_all)(self.0.as_ptr());
     }
 }
@@ -131,7 +135,10 @@ impl WindowRef {
     /// ```
     ///
     /// The core draws the edit box, gives it its keys and calls `on_editbox_changed` after a change.
-    pub(crate) fn set_query_string<T: WindowHandler>(
+    ///
+    /// # Panics
+    /// The window's own data is not of type `T`.
+    pub fn set_query_string<T: WindowHandler>(
         self,
         widget: WidgetID,
         query: fn(&T) -> &QueryString,

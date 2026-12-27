@@ -24,11 +24,10 @@ struct RustSessionVehicleCosts { CommandCost refit, temporary; OpenTTDRoadComman
 struct OpenTTDSessionFrame {
 	OpenTTDNetworkActionsStorage network_actions;
 	OpenTTDSessionFrame() { openttd_rust_network_actions_init(&this->network_actions); }
-	~OpenTTDSessionFrame() { this->packet_text.reset(); openttd_rust_network_actions_drop(&this->network_actions); }
+	~OpenTTDSessionFrame() { openttd_rust_network_actions_drop(&this->network_actions); }
 	std::optional<std::pair<fd_set, fd_set>> socket_poll;
 	std::optional<std::pair<SOCKET, NetworkAddress>> socket_accept;
 	size_t socket_listener = 0;
-	std::optional<std::string> packet_text;
 	std::optional<std::pair<std::string, std::string>> reconnect;
 	std::exception_ptr exception;
 	std::optional<RustSessionVehicleCosts> vehicle;

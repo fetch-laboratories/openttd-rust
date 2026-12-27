@@ -361,7 +361,7 @@ fn get_current_network_server_game_info(f: &FrameServices) -> *const NetworkGame
     write_field!(
         info,
         spectators_on,
-        crate::network_internal::network_spectator_count(f)
+        crate::network_internal::network_spectator_count()
     );
     write_field!(info, calendar_date, calendar_date());
     write_field!(info, ticks_playing, tick_counter());

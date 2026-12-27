@@ -25,7 +25,10 @@ use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
-use crate::company_func::{current_company, local_company, set_current_company};
+use crate::company_func::{
+    current_company, get_draw_string_company_colour, invalidate_company_windows, local_company,
+    set_current_company,
+};
 use crate::company_manager_face::{
     parse_company_manager_face_code, randomise_company_manager_face,
 };
@@ -227,8 +230,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The finance services the money paths of other owners share.
     "OpenTTDCompanyFinanceServices" ["company_finance"] => pub struct FinanceServices {
-        /// `InvalidateCompanyWindows(Company::Get(id))`, which reads only the company's index.
-        pub invalidate_company_windows: extern "C" fn(u8),
         /// `_networking`.
         pub networking: extern "C" fn() -> bool,
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
@@ -247,8 +248,6 @@ crate::abi::service_table! {
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `delete c`.
         pub delete_company: extern "C" fn(*mut OpenTTDCompany),
-        /// `GetDrawStringCompanyColour(company)`.
-        pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
         /// The engine table, resolved at the call.
         pub engines: extern "C" fn() -> *const crate::engine::Services,
         /// The finance table.
@@ -257,8 +256,6 @@ crate::abi::service_table! {
         pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
         /// `NetworkAdminCompanyNew(c)`.
         pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
-        /// `NetworkClientsToSpectators(company)`.
-        pub network_clients_to_spectators: extern "C" fn(CompanyID),
         /// `_network_server`.
         pub network_server: extern "C" fn() -> bool,
         /// The objectives table, resolved at the call.
@@ -327,6 +324,14 @@ impl CompanyRef {
         get engine_renew_months: i16;
         get engine_renew_money: u32;
         get renew_keep_length: bool;
+    }
+}
+
+/// The finances' counts of the company cleaning.
+impl CompanyRef {
+    record_accessors! {
+        self => self.0, finances;
+        both months_empty, set_months_empty: u8;
     }
 }
 
@@ -889,7 +894,6 @@ const RUNNING_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_RUN.to_underlyin
     reason = "field-sized access to live native records, under the module contract"
 )]
 pub(crate) unsafe fn subtract_money_from_any_company(
-    f: &FinanceServices,
     c: *mut Finances,
     company: CompanyID,
     cost: i64,
@@ -922,7 +926,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
         );
     }
 
-    (f.invalidate_company_windows)(company.base());
+    invalidate_company_windows(company);
 }
 
 /// `SubtractMoneyFromCompany`: subtract money from the `_current_company`, if the company is
@@ -939,7 +943,7 @@ pub(crate) fn subtract_money_from_company(
     let company = current_company();
     if let Some(c) = CompanyRef::get_if_valid(f, company) {
         // SAFETY: The pool returned the live record of `company`.
-        unsafe { subtract_money_from_any_company(f, c.finances(), company, cost, expenses_type) };
+        unsafe { subtract_money_from_any_company(c.finances(), company, cost, expenses_type) };
     }
 }
 
@@ -959,13 +963,7 @@ pub(crate) fn subtract_money_from_company_cost(f: &FinanceServices, cost: Cost<'
         }
         // SAFETY: The pool returned the live record of `company`.
         unsafe {
-            subtract_money_from_any_company(
-                f,
-                c.finances(),
-                company,
-                money,
-                (cost.1.expense)(cost.0),
-            );
+            subtract_money_from_any_company(c.finances(), company, money, (cost.1.expense)(cost.0));
         }
     }
 }
@@ -1059,7 +1057,7 @@ pub(crate) fn subtract_money_from_company_fract(
     }
     if cost != 0 {
         // SAFETY: `Company::Get` returned the live record of `company`.
-        unsafe { subtract_money_from_any_company(f, c, company, cost, expenses_type) };
+        unsafe { subtract_money_from_any_company(c, company, cost, expenses_type) };
     }
 }
 
@@ -1120,6 +1118,16 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
     });
 }
 
+/// `GetEncodedStringWithArgs(STR_ERROR_OWNED_BY, GetParamsForOwnedBy(owner, tile))`.
+pub(crate) fn owned_by_message(
+    shared: &crate::services::Services,
+    owner: Owner,
+    tile: TileIndex,
+) -> crate::strings_type::EncodedString {
+    let params = crate::company_func::get_params_for_owned_by(shared, owner, tile);
+    crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &params)
+}
+
 /// `CheckOwnership`: check whether the current owner owns something. If that isn't the case
 /// an appropriate error will be given. `tile` is optional, to get the right town; if `tile`
 /// is 0 then the owner can't be `OWNER_TOWN`. A succeeded command iff it's owned by the
@@ -1135,7 +1143,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
 
     out.error(STR_ERROR_OWNED_BY);
     if is_local_company(s.shared) {
-        (out.1.encode_owned_by)(out.0, owner, tile);
+        out.set_encoded_message(&owned_by_message(s.shared, owner, tile));
         if owner != Owner::OWNER_TOWN {
             (out.1.error_owner)(out.0, owner);
         }
@@ -1659,11 +1667,6 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
     }
 }
 
-/// The network frame table, through the command post table.
-fn network_frame() -> &'static crate::network_frame::Services {
-    ((crate::command_post::services().network)().network)()
-}
-
 /// Arguments of `CmdCompanyCtrl`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdCompanyCtrl {
@@ -1710,10 +1713,6 @@ impl PostedCommand for CmdCompanyCtrl {
     clippy::too_many_lines,
     reason = "`CmdCompanyCtrl`'s four actions in one body, as the original"
 )]
-#[expect(
-    unsafe_code,
-    reason = "calls unsafe network client/company helpers with live pool records or null client"
-)]
 pub(crate) fn cmd_company_ctrl(
     s: &Services,
     ownership: &crate::tile_owner::Context,
@@ -1751,8 +1750,7 @@ pub(crate) fn cmd_company_ctrl(
                     return Ok(());
                 }
 
-                let ci =
-                    crate::network_connection::ClientInfo::get_by_client_id(s.shared, client_id);
+                let ci = crate::network_base::ClientInfoRef::get_by_client_id(client_id);
 
                 // Delete multiplayer progress bar
                 close_window_by_id(
@@ -1768,28 +1766,20 @@ pub(crate) fn cmd_company_ctrl(
                 if c.is_null() {
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
-                    if (s.network_server)() && !ci.is_null() {
-                        let f = network_frame();
-                        let lifecycle = f.lifecycle;
-                        (lifecycle.set_info_company)(
-                            ci.as_ptr(),
-                            CompanyID::COMPANY_SPECTATOR.base(),
-                        );
-                        // SAFETY: `ci` is not null here, and the pool's record of the client.
-                        let client_id = unsafe { ci.client_id(f.connection) };
-                        (lifecycle.update_client_info)(client_id.to_underlying());
+                    if let Some(ci) = ci
+                        && (s.network_server)()
+                    {
+                        ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
+                        crate::network_server::network_update_client_info(ci.client_id());
                     }
                 } else {
                     let c = CompanyRef(c);
                     let index = c.index();
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame();
-                    // SAFETY: `ci` is null or the pool's record of the client, which the call
-                    // keeps.
-                    unsafe { crate::network_server::new_company(f.lifecycle, f, c, ci) };
+                    crate::network_server::new_company(c, ci);
 
                     // This is the client (or non-dedicated server) who wants a new company
-                    if client_id == crate::network_client::own_client_id(f.client) {
+                    if client_id == crate::network_client::own_client_id() {
                         native_assert!(
                             CompanyID::from_base((s.shared.local_company)())
                                 == CompanyID::COMPANY_SPECTATOR
@@ -1851,16 +1841,7 @@ pub(crate) fn cmd_company_ctrl(
                 if !c.is_null() {
                     let c = CompanyRef(c);
                     (s.network_admin_company_new)(c.company());
-                    let f = network_frame();
-                    // SAFETY: No client: `nullptr`.
-                    unsafe {
-                        crate::network_server::new_company(
-                            f.lifecycle,
-                            f,
-                            c,
-                            crate::network_connection::ClientInfo::NONE,
-                        );
-                    }
+                    crate::network_server::new_company(c, None);
                 }
             }
 
@@ -2116,9 +2097,9 @@ pub(crate) fn cmd_give_money(
 
             crate::network_internal::network_text_message(
                 NetworkAction::NETWORK_ACTION_GIVE_MONEY,
-                (s.draw_string_company_colour)(current),
+                get_draw_string_company_colour(s.shared, current),
                 false,
-                &from_company_name,
+                crate::network_internal::MessageName::Text(&from_company_name),
                 &dest_company_name,
                 Integer(amount.cast_unsigned()),
             );
@@ -2510,7 +2491,7 @@ pub(crate) fn change_ownership_of_company_items(
     set_current_company(old_owner);
     // In all cases, make spectators of clients connected to that company
     if (s.finance.networking)() {
-        (s.network_clients_to_spectators)(old_owner);
+        crate::network_client::network_clients_to_spectators(s, old_owner);
     }
     if old_owner == CompanyID::from_base((s.shared.local_company)()) {
         // Single player cheated to AI company.
@@ -3759,7 +3740,7 @@ pub(crate) fn cmd_increase_loan(
             current_loan,
             read_field!(c, current_loan).saturating_add(loan)
         );
-        (s.finance.invalidate_company_windows)(current.base());
+        invalidate_company_windows(current);
     }
 
     (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), 0);
@@ -3830,7 +3811,7 @@ pub(crate) fn cmd_decrease_loan(
             current_loan,
             read_field!(c, current_loan).saturating_sub(loan)
         );
-        (s.finance.invalidate_company_windows)(current.base());
+        invalidate_company_windows(current);
     }
     out.zero();
 }
@@ -3891,7 +3872,7 @@ pub(crate) fn cmd_set_company_max_loan(
         }
 
         write_field!(c, max_loan, amount);
-        (s.finance.invalidate_company_windows)(company.base());
+        invalidate_company_windows(company);
     }
     out.zero();
 }

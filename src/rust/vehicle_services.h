@@ -30,7 +30,6 @@ inline const Vehicle *VehicleOf(const OpenTTDVehicle *v) noexcept { return Vehic
 
 /** The deletion's last operation, over the shell. */
 void RustVehicleDestroy(OpenTTDVehicle *v) noexcept;
-inline void RustVehicleShowNewGRFError(EngineID engine, StringID first, StringID second, GRFBug bug, bool critical) noexcept { ShowNewGrfVehicleError(engine, first, second, bug, critical); }
 
 /** Shared native field definitions, also used by bundled observations. */
 inline const OpenTTDEngine *RustEngine(const Engine *e) noexcept { return e == nullptr ? nullptr : &e->Record(); }

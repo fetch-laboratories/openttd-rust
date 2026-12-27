@@ -31,6 +31,10 @@ impl TransparencyOption {
     pub const TO_INDUSTRIES: Self = Self(3);
     /// company buildings - depots, stations, HQ, ...
     pub const TO_BUILDINGS: Self = Self(4);
+    /// bridges
+    pub const TO_BRIDGES: Self = Self(5);
+    /// catenary
+    pub const TO_CATENARY: Self = Self(7);
     /// loading and cost/income text
     pub const TO_TEXT: Self = Self(8);
     /// `TO_INVALID`: no option.
@@ -111,12 +115,13 @@ pub(crate) fn display_opt() -> u8 {
 
 /// Store `_display_opt`.
 #[expect(unsafe_code, reason = "a store to the module's static")]
-pub(crate) fn set_display_opt(value: u8) {
+pub fn set_display_opt(value: u8) {
     // SAFETY: The module's contract; one store.
     unsafe { DISPLAY_OPT.get().write(value) };
 }
 
 /// `HasBit(_display_opt, option)`.
-pub(crate) fn is_displayed(option: DisplayOptions) -> bool {
+#[must_use]
+pub fn is_displayed(option: DisplayOptions) -> bool {
     has_bit(display_opt(), option.to_underlying())
 }

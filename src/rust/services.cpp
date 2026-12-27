@@ -114,7 +114,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.local_company = RustLocalCompanyID,
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
-	.network_client_info = [](uint32_t id) noexcept -> void * { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.not_reached = [](const uint8_t *file, size_t length, uint32_t line) noexcept { RustNotReached(reinterpret_cast<const char *>(file), length, line); },
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.revision = []() noexcept {
@@ -173,6 +172,13 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #endif
 #if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
 #	error "The Rust archive's lzo feature must match this game's WITH_LZO"
+#endif
+/* And the libraries of the sound drivers (cargo features sdl2 and allegro). */
+#if defined(WITH_SDL2) != defined(OPENTTD_RUST_SDL2)
+#	error "The Rust archive's sdl2 feature must match this game's WITH_SDL2"
+#endif
+#if defined(WITH_ALLEGRO) != defined(OPENTTD_RUST_ALLEGRO)
+#	error "The Rust archive's allegro feature must match this game's WITH_ALLEGRO"
 #endif
 /* And zlib (cargo feature zlib). */
 #if defined(WITH_ZLIB) != defined(OPENTTD_RUST_ZLIB)

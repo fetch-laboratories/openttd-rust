@@ -21,10 +21,6 @@
 
 #include "table/control_codes.h"
 
-#ifdef WITH_UNISCRIBE
-#	include "os/windows/string_uniscribe.h"
-#endif
-
 #include "safeguards.h"
 
 
@@ -316,34 +312,14 @@ bool ConvertHexToBytes(std::string_view hex, std::span<uint8_t> bytes)
 	return openttd_rust_bytes_hex_decode(reinterpret_cast<const uint8_t *>(hex.data()), hex.size(), bytes.data(), bytes.size()) != 0;
 }
 
-#ifdef WITH_UNISCRIBE
-
 /* static */ std::unique_ptr<StringIterator> StringIterator::Create()
 {
-	return std::make_unique<UniscribeStringIterator>();
+	return std::unique_ptr<StringIterator>(new StringIterator());
 }
 
-#else
-
-/** The iterator Rust owns, over ICU or without it. */
-class RustStringIterator : public StringIterator {
-	OpenTTDStringIterator *iterator = openttd_rust_string_iterator_create();
-
-public:
-	RustStringIterator() = default;
-	RustStringIterator(const RustStringIterator &) = delete;
-	RustStringIterator &operator=(const RustStringIterator &) = delete;
-	~RustStringIterator() override { openttd_rust_string_iterator_destroy(this->iterator); }
-
-	void SetString(std::string_view s) override { openttd_rust_string_iterator_set_string(this->iterator, RustByteSpan(s)); }
-	size_t SetCurPosition(size_t pos) override { return openttd_rust_string_iterator_set_cur_position(this->iterator, pos); }
-	size_t Next(IterType what) override { return openttd_rust_string_iterator_next(this->iterator, what); }
-	size_t Prev(IterType what) override { return openttd_rust_string_iterator_prev(this->iterator, what); }
-};
-
-/* static */ std::unique_ptr<StringIterator> StringIterator::Create()
-{
-	return std::make_unique<RustStringIterator>();
-}
-
-#endif
+StringIterator::StringIterator() : iterator(openttd_rust_string_iterator_create()) {}
+StringIterator::~StringIterator() { openttd_rust_string_iterator_destroy(this->iterator); }
+void StringIterator::SetString(std::string_view s) { openttd_rust_string_iterator_set_string(this->iterator, RustByteSpan(s)); }
+size_t StringIterator::SetCurPosition(size_t pos) { return openttd_rust_string_iterator_set_cur_position(this->iterator, pos); }
+size_t StringIterator::Next(IterType what) { return openttd_rust_string_iterator_next(this->iterator, what); }
+size_t StringIterator::Prev(IterType what) { return openttd_rust_string_iterator_prev(this->iterator, what); }

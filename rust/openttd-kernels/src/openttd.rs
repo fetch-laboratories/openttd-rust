@@ -60,6 +60,7 @@ use crate::cargo_type::CargoType;
 use crate::game_state::{GameState, ServiceSlot};
 use crate::genworld::WorldServices;
 use crate::pool::PoolTypes;
+use crate::services::ByteSpan;
 use crate::session::Services;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, economy_month,
@@ -345,6 +346,39 @@ impl PauseModes {
     pub const fn none(self) -> bool {
         self.0 == 0
     }
+}
+
+/// `ShowInfoI`: show some information on the console or, on Windows without one, in a window.
+///
+/// # Safety
+/// `str` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
+    // SAFETY: This function's contract.
+    crate::os::show_info(unsafe { str.bytes() });
+}
+
+/// `ShowOSErrorBox`: show an error message box with the operating system's own means.
+///
+/// # Safety
+/// `buf` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_show_os_error_box(buf: ByteSpan) {
+    // SAFETY: This function's contract.
+    crate::os::show_os_error_box(unsafe { buf.bytes() });
+}
+
+/// `OSOpenBrowser`: open the address in the player's browser.
+///
+/// # Safety
+/// `url` views live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_os_open_browser(url: ByteSpan) {
+    // SAFETY: This function's contract.
+    crate::os::os_open_browser(unsafe { url.bytes() });
 }
 
 #[cfg(test)]

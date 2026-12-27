@@ -1,0 +1,299 @@
+"""What the peers of network-protocol-loopback say to each other: names, chat, moves, remote
+console and settings, while the game is paused."""
+
+import re
+import struct
+import time
+from typing import TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    from .network_protocol import Peer
+
+# PacketGameType of the packets that every peer's receiver compares.
+CLIENT_INFO = 17
+CLIENT_CHAT, SERVER_CHAT = 31, 32
+CLIENT_RCON, SERVER_RCON = 34, 35
+CLIENT_MOVE, SERVER_MOVE = 36, 37
+CLIENT_SET_NAME, SERVER_CONFIG_UPDATE = 38, 39
+COMPARED = (CLIENT_INFO, *range(CLIENT_CHAT, SERVER_CONFIG_UPDATE + 1))
+CONSOLE_LOG = "talk.txt"
+LOG_PREFIX = re.compile(r"^\[[-0-9: ]+\] ")
+Received = tuple["Peer", int, int]
+LAG = re.compile(r"frame-lag: \d+")
+
+
+class Said(TypedDict):
+    """One peer's part: its received packets by type, its lines in the desync log up to the
+    end of the pause, the text of those after it, its console, and what a server logs of its
+    first days for a replay."""
+
+    packets: dict[str, list[str]]
+    messages: list[str]
+    pauses: list[str]
+    console: list[str]
+    sync: list[str]
+
+
+class Talk:
+    """The steps of one session, each ordered by the last packet or line that it causes."""
+
+    def __init__(self, server: "Peer", issuer: "Peer", joiner: "Peer") -> None:
+        self.server, self.issuer, self.joiner = server, issuer, joiner
+        self.peers = (server, issuer, joiner)
+        self.clients = (issuer, joiner)
+        self.said: dict[str, Said] = {}
+        self.marks: dict[str, int] = {}
+
+    def received(self, peer: "Peer", kind: int) -> list[bytes]:
+        with peer.condition:
+            lines = list(peer.lines)
+        return [
+            bytes.fromhex(parts[6])
+            for line in lines
+            if line.startswith("NET574 packet ")
+            and (parts := line.split())[5] == str(kind)
+        ]
+
+    def act(self, peer: "Peer", action: str, *expected: Received) -> None:
+        """Run a console line at `peer`; `expected` holds a receiver, a packet type and how
+        many of them the line causes there."""
+        before = [len(self.received(receiver, kind)) for receiver, kind, _ in expected]
+        done = f"NET574 action {action}"
+        with peer.condition:
+            ran = sum(done in line for line in peer.lines)
+        peer.trigger(action)
+        peer.wait(done, ran + 1)
+        for (receiver, kind, count), start in zip(expected, before, strict=True):
+            receiver.wait(f" {kind} {kind:02x}", start + count)
+
+    def both(self, kind: int, count: int = 1) -> list[Received]:
+        return [(peer, kind, count) for peer in self.clients]
+
+    def desync(self, peer: "Peer", *kinds: str) -> list[str]:
+        """The lines of these kinds in the peer's desync log."""
+        log = peer.folder / "save/autosave/commands-out.log"
+        found = [
+            LOG_PREFIX.sub("", line)
+            for line in log.read_text(errors="surrogateescape").splitlines()
+        ]
+        return [line for line in found if line.startswith(kinds)]
+
+    def messages(self, peer: "Peer") -> list[str]:
+        """The peer's text messages and client changes, which only the desync log holds."""
+        return self.desync(peer, "msg: ", "client: ")
+
+    def wait_text(self, peer: "Peer", text: str, count: int = 1) -> None:
+        """Wait for messages with this text after the peer's mark."""
+        deadline = time.monotonic() + peer.step
+        start = self.marks.get(peer.folder.name, 0)
+        while sum(text in line for line in self.messages(peer)[start:]) < count:
+            if time.monotonic() >= deadline or peer.ended:
+                raise RuntimeError(
+                    f"{peer.folder.name}: missing message {text!r} of {count}"
+                )
+            time.sleep(0.05)
+
+    def identity(self, peer: "Peer") -> int:
+        """The client ID of the peer's last welcome."""
+        return struct.unpack_from("<I", self.received(peer, 16)[-1], 1)[0]
+
+    def begin(self) -> None:
+        """Open the consoles' logs, once every peer has heard that the last join is over: it
+        ends a pause by a command, and the two of a further reason follow it."""
+        deadline = time.monotonic() + self.server.step
+        while "still paused (manual)" not in self.messages(self.server)[-1]:
+            if time.monotonic() >= deadline or self.server.ended:
+                raise RuntimeError("server: the last join did not end its pause")
+            time.sleep(0.05)
+        self.still_paused()
+        for peer in self.peers:
+            self.act(peer, f"script {peer.folder / CONSOLE_LOG}")
+
+    def names(self) -> None:
+        """A free, a used and the same name; the server's rename, name and limit."""
+        server, issuer = self.server, self.issuer
+        named = [(server, CLIENT_SET_NAME, 1), *self.both(CLIENT_INFO)]
+        self.act(issuer, "name Protocol574free", *named)
+        self.act(issuer, "name Protocol574server", *named)
+        # It has this name since the last step, so no packet follows.
+        self.act(issuer, 'name "Protocol574server #1"')
+        self.act(
+            server,
+            f"client_name {self.identity(self.joiner)} Renamed574",
+            *self.both(CLIENT_INFO),
+        )
+        self.act(server, f"client_name {self.identity(self.joiner)} Renamed574")
+        self.act(server, "server_name Talk574", *self.both(SERVER_CONFIG_UPDATE))
+        self.act(
+            server, "set network.max_companies 12", *self.both(SERVER_CONFIG_UPDATE)
+        )
+
+    def chat(self) -> None:
+        """Every destination, from the server and from a client."""
+        server, issuer, joiner = self.peers
+        first, second = map(self.identity, self.clients)
+        heard = self.both(SERVER_CHAT)
+        said = (server, CLIENT_CHAT, 1)
+        self.act(server, 'say "server to all"', *heard)
+        self.act(issuer, 'say "issuer to all"', said, *heard)
+        self.act(joiner, 'say "joiner to all"', said, *heard)
+        self.act(server, f'say_client {first} "server"', (issuer, SERVER_CHAT, 1))
+        self.act(server, 'say_client 1 "server to itself"')
+        self.act(server, 'say_client 574 "server to nobody"')
+        self.act(issuer, f'say_client {second} "issuer"', said, *heard)
+        self.act(issuer, 'say_client 1 "issuer"', said, (issuer, SERVER_CHAT, 1))
+        self.act(issuer, f'say_client {first} "own"', said, (issuer, SERVER_CHAT, 1))
+        self.act(server, 'say_company 1 "server"', *heard)
+        self.act(issuer, 'say_company 1 "issuer"', said, *heard)
+
+    def moves(self) -> None:
+        """To the spectators by the server and back by request, with chat to a company that
+        has no member, one member, and an author outside it."""
+        server, issuer, joiner = self.peers
+        moved = [*self.both(CLIENT_INFO), *self.both(SERVER_CHAT)]
+        said = (server, CLIENT_CHAT, 1)
+        self.act(issuer, "join 255")
+        for peer in self.clients:
+            self.act(
+                server,
+                f"move {self.identity(peer)} 255",
+                (peer, SERVER_MOVE, 1),
+                *moved,
+            )
+        self.act(server, 'say_company 1 "server to no member"')
+        self.act(issuer, 'say_company 1 "issuer to no member"', said)
+        for peer in self.clients:
+            self.act(
+                peer, "join 1", (server, CLIENT_MOVE, 1), (peer, SERVER_MOVE, 1), *moved
+            )
+            if peer is issuer:
+                self.act(server, 'say_company 1 "server"', (issuer, SERVER_CHAT, 1))
+                self.act(
+                    joiner,
+                    'say_company 1 "from outside"',
+                    said,
+                    *self.both(SERVER_CHAT),
+                )
+
+    def remote_console(self) -> None:
+        """No password set, a wrong and a right one, and an authorized key."""
+        server, issuer = self.server, self.issuer
+        key = f"rcon client:{self.identity(issuer)}"
+        asked = (server, CLIENT_RCON, 1)
+        self.act(issuer, "rcon wrong574 status", asked)
+        self.act(server, "rcon_pw right574")
+        self.act(issuer, "rcon wrong574 status", asked)
+        server.wait("[rcon] Wrong password from client-id")
+        self.act(issuer, "rcon right574 status", asked, (issuer, SERVER_RCON, 2))
+        self.act(issuer, "rcon right574 clients", asked, (issuer, SERVER_RCON, 3))
+        self.act(server, f"authorized_key add {key}")
+        self.act(issuer, 'rcon wrong574 "echo by_key"', asked, (issuer, SERVER_RCON, 1))
+        self.act(server, f"authorized_key remove {key}")
+        for peer in self.peers:
+            self.act(peer, "clients")
+        self.act(server, "status")
+        self.act(server, "talk574 stats")
+
+    def still_paused(self) -> None:
+        """A second reason to pause, and its end, while the first one holds."""
+        for players, text in ((5, "(manual, number of players)"), (0, "(manual)")):
+            for peer in self.peers:
+                self.marks[peer.folder.name] = len(self.messages(peer))
+            self.act(self.server, f"set network.min_active_clients {players}")
+            for peer in self.peers:
+                self.wait_text(peer, text)
+
+    def before(self) -> None:
+        """Everything that is said before the game goes on."""
+        self.begin()
+        self.names()
+        self.chat()
+        self.moves()
+        self.remote_console()
+        self.still_paused()
+        for peer in self.peers:
+            self.act(peer, "script")
+            self.marks[peer.folder.name] = len(self.messages(peer))
+            self.said[peer.folder.name] = {
+                "packets": {},
+                "messages": self.messages(peer),
+                "pauses": [],
+                "console": self.console(peer),
+                "sync": [],
+            }
+        for peer in self.peers:
+            self.said[peer.folder.name]["packets"] = {
+                str(kind): [
+                    self.shown(kind, data) for data in self.received(peer, kind)
+                ]
+                for kind in COMPARED
+            }
+
+    def after(self) -> None:
+        """The game stops and goes on once more, after its world was saved."""
+        for command, text in (("pause", "Game paused"), ("unpause", "Game unpaused")):
+            count = 1 if command == "pause" else 2
+            self.act(self.server, command)
+            for peer in self.peers:
+                self.wait_text(peer, text, count)
+        for peer in self.peers:
+            said = self.said[peer.folder.name]
+            # Each peer pauses at a date of its own run.
+            said["pauses"] = [
+                line.split("; ", 2)[2]
+                for line in self.messages(peer)[self.marks[peer.folder.name] :]
+            ]
+        self.said[self.server.folder.name]["sync"] = self.days()
+
+    def days(self) -> list[str]:
+        """The first two days that start in the server's game, whose lines hold the date and the
+        state of the random numbers. More days may start before the server ends."""
+        deadline = time.monotonic() + self.server.step
+        while len(found := self.desync(self.server, "sync: ")) < 2:
+            if time.monotonic() >= deadline or self.server.ended:
+                raise RuntimeError(
+                    f"server: {len(found)} days in the desync log, not 2"
+                )
+            time.sleep(0.05)
+        return found[:2]
+
+    def shown(self, kind: int, data: bytes) -> str:
+        """A packet in hex; the answers of `status` hold a lag, which is masked."""
+        if kind != SERVER_RCON:
+            return data.hex()
+        text = data[3:].decode(errors="surrogateescape")
+        return f"{data[:3].hex()} {LAG.sub('frame-lag: <lag>', text)!a}"
+
+    def console(self, peer: "Peer") -> list[str]:
+        log = (peer.folder / CONSOLE_LOG).read_text(errors="surrogateescape")
+        return [
+            LAG.sub("frame-lag: <lag>", LOG_PREFIX.sub("", line))
+            for line in log.splitlines()
+            if "Console log" not in line
+        ]
+
+
+def compare(reference: dict[str, Said], candidate: dict[str, Said]) -> None:
+    """Fail on the first difference between the sessions of the two servers."""
+    for name, first in reference.items():
+        second = candidate[name]
+        for part, one, other in (
+            *(
+                (f"packets {kind}", first["packets"][kind], second["packets"][kind])
+                for kind in first["packets"]
+            ),
+            ("messages", first["messages"], second["messages"]),
+            ("pauses", first["pauses"], second["pauses"]),
+            ("console", first["console"], second["console"]),
+            ("sync", first["sync"], second["sync"]),
+        ):
+            if one == other:
+                continue
+            index = next(
+                (i for i, (a, b) in enumerate(zip(one, other, strict=False)) if a != b),
+                min(len(one), len(other)),
+            )
+            raise RuntimeError(
+                f"{name}: {part} differ at {index}: "
+                f"reference {one[index : index + 1]}, candidate {other[index : index + 1]}"
+            )

@@ -33,16 +33,6 @@
 
 #include "../safeguards.h"
 
-/** Call a validation of a name, a RustVector<uint8_t>, which may change the name also when it refuses. */
-static uint8_t ValidateSettingName(bool (*validate)(std::string &), void *bytes) noexcept
-{
-	auto *name = static_cast<RustVector<uint8_t> *>(bytes);
-	std::string text{RustBytesView(*name)};
-	bool valid = validate(text);
-	RustBytesAssign(*name, text);
-	return valid;
-}
-
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
@@ -53,16 +43,11 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.network = &GetRustNetworkLifecycleServices(),
-		.network_server_send_config_update = []() noexcept { NetworkServerSendConfigUpdate(); },
-		.network_update_client_name = [](OpenTTDByteSpan client_name) noexcept { NetworkUpdateClientName(std::string{RustByteSpanView(client_name)}); },
-		.network_update_server_game_type = []() noexcept { NetworkUpdateServerGameType(); },
-		.network_validate_client_name = [](void *client_name) noexcept { return ValidateSettingName(NetworkValidateClientName, client_name); },
-		.network_validate_server_name = [](void *server_name) noexcept { return ValidateSettingName(NetworkValidateServerName, server_name); },
 		.picker_load_config = [](const OpenTTDIniLoadFile *ini) noexcept { PickerLoadConfig(static_cast<const IniFile &>(*ini)); },
 		.picker_save_config = [](OpenTTDIniLoadFile *ini) noexcept { PickerSaveConfig(static_cast<IniFile &>(*ini)); },
 		.reset_signal_variant = []() noexcept { ResetSignalVariant(); },
 		.schedule = &LinkGraphSchedule::services,
-		.schedule_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg) noexcept { ScheduleErrorMessage(ErrorMessageData{RustEncodedString(summary_msg), RustEncodedString(detailed_msg)}); },
+		.schedule_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, bool is_critical) noexcept { ScheduleErrorMessage(ErrorMessageData{RustEncodedString(summary_msg), RustEncodedString(detailed_msg), is_critical}); },
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),

@@ -10,8 +10,12 @@
 #ifndef DRIVER_H
 #define DRIVER_H
 
-#include "core/enum_type.hpp"
 #include "string_type.h"
+#include "rust/driver_ffi.h"
+#include "rust/owned_bytes.h"
+#include "rust/string_services.h"
+
+struct OpenTTDDriverServices;
 
 std::optional<std::string_view> GetDriverParam(const StringList &parm, std::string_view name);
 bool GetDriverParamBool(const StringList &parm, std::string_view name);
@@ -36,11 +40,9 @@ public:
 
 	/** The type of driver */
 	enum Type : uint8_t {
-		DT_BEGIN = 0, ///< Helper for iteration
 		DT_MUSIC = 0, ///< A music driver, needs to be before sound to properly shut down extmidi forked music players
-		DT_SOUND,     ///< A sound driver
+		DT_SOUND,     ///< A sound driver, which is Rust's
 		DT_VIDEO,     ///< A video driver
-		DT_END,       ///< Helper for iteration
 	};
 
 	/**
@@ -50,57 +52,33 @@ public:
 	virtual std::string_view GetName() const = 0;
 };
 
-DECLARE_INCREMENT_DECREMENT_OPERATORS(Driver::Type)
+/* The active drivers that are C++ objects: Rust's statics (driver.rs), read in place. */
+extern "C" {
+extern Driver *_active_music_driver; ///< The active music driver.
+extern Driver *_active_video_driver; ///< The active video driver.
+extern RustVector<uint8_t> _ini_sounddriver; ///< The sound driver as stored in the configuration file.
+}
 
+/**
+ * Get the name of the active sound driver, which is Rust's.
+ * @return The name, or std::nullopt without an active driver.
+ */
+inline std::optional<std::string_view> GetActiveSoundDriverName()
+{
+	OpenTTDByteSpan name = openttd_rust_driver_active_sound_name();
+	if (name.data == nullptr) return std::nullopt;
+	return RustByteSpanView(name);
+}
 
-/** Base for all driver factories. */
+/** Base for the factories of the drivers that are C++ objects. Rust (driver.rs) keeps them, selects the drivers and stops them. */
 class DriverFactoryBase {
 private:
-	friend class MusicDriver;
-	friend class SoundDriver;
 	friend class VideoDriver;
 
 	Driver::Type type;       ///< The type of driver.
-	int priority;            ///< The priority of this factory.
 	std::string_view name;        ///< The name of the drivers of this factory.
-	std::string_view description; ///< The description of this driver.
 
-	typedef std::map<std::string, DriverFactoryBase *> Drivers; ///< Type for a map of drivers.
-
-	/**
-	 * Get the map with drivers.
-	 */
-	static Drivers &GetDrivers()
-	{
-		static Drivers &s_drivers = *new Drivers();
-		return s_drivers;
-	}
-
-	/**
-	 * Get the active driver for the given type.
-	 * @param type The type to get the driver for.
-	 * @return The active driver.
-	 */
-	static std::unique_ptr<Driver> &GetActiveDriver(Driver::Type type)
-	{
-		static std::array<std::unique_ptr<Driver>, Driver::DT_END> s_driver{};
-		return s_driver[type];
-	}
-
-	/**
-	 * Get the driver type name.
-	 * @param type The type of driver to get the name of.
-	 * @return The name of the type.
-	 */
-	static std::string_view GetDriverTypeName(Driver::Type type)
-	{
-		static const std::string_view driver_type_name[] = { "music", "sound", "video" };
-		return driver_type_name[type];
-	}
-
-	static bool SelectDriverImpl(const std::string &name, Driver::Type type);
-
-	static void MarkVideoDriverOperational();
+	static void MarkVideoDriverOperational() { openttd_rust_driver_mark_video_operational(); }
 
 protected:
 	DriverFactoryBase(Driver::Type type, int priority, std::string_view name, std::string_view description);
@@ -120,25 +98,19 @@ public:
 	/**
 	 * Shuts down all active drivers
 	 */
-	static void ShutdownDrivers()
-	{
-		for (Driver::Type dt = Driver::DT_BEGIN; dt < Driver::DT_END; dt++) {
-			auto &driver = GetActiveDriver(dt);
-			if (driver != nullptr) driver->Stop();
-		}
-	}
-
-	static void SelectDriver(const std::string &name, Driver::Type type);
-	static void GetDriversInfo(std::back_insert_iterator<std::string> &output_iterator);
+	static void ShutdownDrivers() { openttd_rust_driver_shutdown_all(); }
 
 	/**
-	 * Get a nice description of the driver-class.
-	 * @return The description.
+	 * Find the requested driver and make it the active one.
+	 * @param name the driver to select.
+	 * @param type the type of driver to select
 	 */
-	std::string_view GetDescription() const
-	{
-		return this->description;
-	}
+	static void SelectDriver(const std::string &name, Driver::Type type) { openttd_rust_driver_select(RustByteSpan(name), type); }
+
+	static void GetDriversInfo(std::back_insert_iterator<std::string> &output_iterator);
+
+	/** The table through which Rust reaches the factories and their drivers. */
+	static const OpenTTDDriverServices &GetRustServices() noexcept;
 
 	/**
 	 * Create an instance of this driver-class.

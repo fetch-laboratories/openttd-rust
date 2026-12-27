@@ -152,7 +152,15 @@ def has_test(check: str, root: Path) -> bool:
     nothing fails before anything is built (#1411)."""
     _, target, name = check.split(":", 2)
     *modules, function = name.split("::")
-    crate = root / "rust/openttd-kernels"
+    crates = ("openttd-kernels", "openttd-gui")
+    return any(
+        crate_has_test(root / "rust" / crate, target, modules, function)
+        for crate in crates
+    )
+
+
+def crate_has_test(crate: Path, target: str, modules: list[str], function: str) -> bool:
+    """Whether a target of one crate holds the test."""
     file = crate / ("src/lib.rs" if target == "lib" else f"tests/{target}.rs")
     if not file.is_file():
         file = crate / f"tests/{target}/main.rs"

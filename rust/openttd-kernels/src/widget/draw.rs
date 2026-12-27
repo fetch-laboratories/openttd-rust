@@ -470,7 +470,10 @@ fn draw_button_dropdown(
 /// What a window draws.
 impl WindowRef {
     /// `DrawWidgets`: paint all widgets of a window.
-    pub(crate) fn draw_widgets(self) {
+    ///
+    /// # Panics
+    /// The window has no widgets yet.
+    pub fn draw_widgets(self) {
         self.root()
             .expect("a window has widgets before it is drawn")
             .draw(self);

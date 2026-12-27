@@ -209,6 +209,11 @@ pub(crate) fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
 
 impl RoadTypeInfoRef {
     record_accessors! {
+        self => self.0, strings;
+        /// `RoadTypeInfo::strings.name`: name of this rail type.
+        get name: StringID;
+    }
+    record_accessors! {
         self => self.0;
         /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of
         /// THIS roadtype generates power.
@@ -3586,11 +3591,7 @@ pub(crate) fn find_closest_depot(v: VehicleRef, leaves: &Leaves) -> ClosestDepot
     entry!(leaves).find_closest_depot(Part::of(v))
 }
 /// `RoadVehicle::GetOrderStationLocation`.
-pub(crate) fn get_order_station_location(
-    v: VehicleRef,
-    station: StationID,
-    vs: &VehicleServices,
-) -> TileIndex {
+pub(crate) fn get_order_station_location(v: VehicleRef, station: StationID) -> TileIndex {
     if station == v.last_station_visited() {
         v.set_last_station_visited(StationID::Invalid);
     }
@@ -3599,7 +3600,7 @@ pub(crate) fn get_order_station_location(
     let st = Station::get(runtime.shared(), station);
     if !crate::vehicle_func::can_vehicle_use_station(v, st, runtime) {
         /* There is no stop left at the station, so don't even TRY to go there */
-        crate::orders::increment_real_order_index(v, vs.orders());
+        crate::orders::increment_real_order_index(v);
         return TileIndex::from_base(0);
     }
 

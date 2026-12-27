@@ -59,7 +59,6 @@ static const OpenTTDOrdersLeaves _rust_orders_leaves{
 	.allocate_list_at = [](uint16_t index) noexcept { return (new (OrderListID(index)) OrderList())->record.get(); },
 	.base = &GetRustVehicleServices(),
 	.delete_list = [](NativeOrderList *list) noexcept { delete reinterpret_cast<OrderList *>(list); },
-	.invalidate_vehicle_order = [](OpenTTDVehicle *v, int32_t data) noexcept { InvalidateVehicleOrder(VehicleOf(v), data); },
 	.pool = &_orderlist_pool.descriptor,
 	.scheduler = &GetRustVehicleSchedulerServices(),
 	.station_commands = &GetRustStationCommandServices(),
@@ -145,26 +144,6 @@ void Order::MakeImplicit(StationID destination)
 bool Order::Equals(const Order &other) const
 {
 	return openttd_rust_order_equals(const_cast<Order *>(this), &other) != 0;
-}
-
-/**
- *
- * Updates the widgets of a vehicle which contains the order-data
- *
- */
-void InvalidateVehicleOrder(const Vehicle *v, int data)
-{
-	SetWindowDirty(WC_VEHICLE_VIEW, v->index);
-
-	if (data != 0) {
-		/* Calls SetDirty() too */
-		InvalidateWindowData(WC_VEHICLE_ORDERS,    v->index, data);
-		InvalidateWindowData(WC_VEHICLE_TIMETABLE, v->index, data);
-		return;
-	}
-
-	SetWindowDirty(WC_VEHICLE_ORDERS,    v->index);
-	SetWindowDirty(WC_VEHICLE_TIMETABLE, v->index);
 }
 
 /**

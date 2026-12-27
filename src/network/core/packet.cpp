@@ -214,15 +214,6 @@ PacketType Packet::GetPacketType() const
 }
 
 /**
- * Read a boolean from the packet.
- * @return The read data.
- */
-bool Packet::Recv_bool()
-{
-	return openttd_rust_packet_recv_bool(&this->state);
-}
-
-/**
  * Read a 8 bits integer from the packet.
  * @return The read data.
  */
@@ -247,15 +238,6 @@ uint16_t Packet::Recv_uint16()
 uint32_t Packet::Recv_uint32()
 {
 	return openttd_rust_packet_recv_uint32(&this->state);
-}
-
-/**
- * Read a 64 bits integer from the packet.
- * @return The read data.
- */
-uint64_t Packet::Recv_uint64()
-{
-	return openttd_rust_packet_recv_uint64(&this->state);
 }
 
 /**

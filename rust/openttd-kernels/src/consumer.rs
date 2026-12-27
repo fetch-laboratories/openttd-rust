@@ -82,7 +82,7 @@ pub fn little_endian(bytes: &[u8], width: u8) -> ByteResult {
 
 /// `PeekIf`, `ReadIf` and `SkipIf`'s check: whether the data starts with `pattern`.
 pub fn prefix(bytes: &[u8], pattern: &[u8]) -> MatchResult {
-    let matched = bytes.starts_with(pattern);
+    let matched = string_consumer::prefix(bytes, pattern);
     MatchResult {
         length: if matched { pattern.len() } else { 0 },
         matched: u8::from(matched),

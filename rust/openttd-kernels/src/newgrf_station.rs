@@ -1974,12 +1974,22 @@ pub(crate) fn perform_station_tile_slope_check(
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 pub(crate) fn get_station_spec(shared: &Shared, t: TileIndex) -> *const StationSpec {
-    let world = World::new(shared);
+    let world = &World::new(shared);
+    station_spec_of(world, t, || BaseStation::get_by_tile(world, t))
+}
+
+/// [`get_station_spec`] over an entry's `World`, with the station of the tile, which the original
+/// looks up only for a custom spec.
+pub(crate) fn station_spec_of(
+    world: &World<'_>,
+    t: TileIndex,
+    station: impl FnOnce() -> *mut BaseStation,
+) -> *const StationSpec {
     if !world.is_custom_station_spec_index(t) {
         return ptr::null();
     }
 
-    let st = BaseStation::get_by_tile(&world, t);
+    let st = station();
     let specindex = usize::from(world.get_custom_station_spec_index(t));
     let list = base_station_base::speclist(st);
     if specindex < list.size() {

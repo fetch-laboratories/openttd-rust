@@ -9,7 +9,9 @@ use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::http;
+use crate::industrytype::NativeVec;
 use crate::network_action::{Actions, Resume};
+use crate::network_base::ClientInfoRef;
 use crate::network_command::next_client;
 use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_core;
@@ -20,15 +22,16 @@ use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::network_udp::{network_udp_close, network_udp_initialize, network_udp_server_listen};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::session::Services as SessionServices;
 use crate::settings_type::settings_client;
 use crate::string_services::append;
-use crate::table::strings::STR_SV_UNNAMED;
+use crate::table::strings::{STR_NETWORK_ERROR_BAD_SERVER_NAME, STR_SV_UNNAMED};
 use std::ffi::c_void;
 crate::abi::service_table! {
     fn abi_service_table;
-    /// Native leaves of the session's connection and server lifecycle. An info is a
-    /// `NetworkClientInfo *`, a native string a `std::string *`.
+    /// Native leaves of the session's connection and server lifecycle. A native string is a
+    /// `std::string *`.
     "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
         /// `as->CloseConnection(true)` of every admin socket.
         pub admins_close: extern "C" fn(),
@@ -38,16 +41,9 @@ crate::abi::service_table! {
         pub admins_shutdown: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::WelcomeAll()`.
         pub admins_welcome: extern "C" fn(),
-        /// A new `NetworkClientInfo` for the server's own client: a spectator with the name of
-        /// the settings.
-        pub allocate_server_info: extern "C" fn() -> *mut c_void,
         /// `NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey` of the
         /// settings' key pair.
         pub auth_client_key: extern "C" fn(),
-        /// `ChangeNetworkRestartTime(reset)`.
-        pub change_restart_time: extern "C" fn(u8),
-        /// `CheckClientAndServerName()`.
-        pub check_names: extern "C" fn(),
         /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
         pub close_admin_listeners: extern "C" fn(),
         /// `ServerNetworkGameSocketHandler::CloseListeners()`.
@@ -71,20 +67,12 @@ crate::abi::service_table! {
         pub listen_admins: extern "C" fn(u16) -> bool,
         /// `ServerNetworkGameSocketHandler::Listen(port)`.
         pub listen_clients: extern "C" fn(u16) -> bool,
-        /// `ci->client_playas = company`.
-        pub set_info_company: extern "C" fn(*mut c_void, u8),
         /// Fill `_network_join` from the resolved connection string, the company and the password.
         pub set_join_info: extern "C" fn(*mut c_void, u8, *const c_void),
         /// `_network_server = value`.
         pub set_network_server: extern "C" fn(bool),
         /// `_networking = value`.
         pub set_networking: extern "C" fn(bool),
-        /// `ci->public_key = _settings_client.network.client_public_key`.
-        pub set_server_info_key: extern "C" fn(*mut c_void),
-        /// `NetworkUpdateClientInfo(client_id)`.
-        pub update_client_info: extern "C" fn(u32),
-        /// `NetworkValidateOurClientName()`.
-        pub validate_client_name: extern "C" fn() -> bool,
     }
 }
 
@@ -387,7 +375,7 @@ fn connect_game(s: &Services, f: &FrameServices, args: ConnectGame, work: Action
     if !network_available() {
         return false;
     }
-    if !(s.validate_client_name)() {
+    if !crate::network_client::network_validate_our_client_name() {
         return false;
     }
     (s.set_join_info)(resolved, join_as.base(), join_server_password);
@@ -405,6 +393,13 @@ fn connect_game(s: &Services, f: &FrameServices, args: ConnectGame, work: Action
     true
 }
 
+/// The bytes of a setting.
+#[expect(unsafe_code, reason = "borrows a live setting for its copy")]
+fn copy(setting: &std::cell::Cell<NativeVec<u8>>) -> Vec<u8> {
+    // SAFETY: The live setting, which nothing changes before the copy ends.
+    unsafe { crate::owned_bytes::span(setting).bytes() }.to_vec()
+}
+
 /// `NetworkInitGameInfo`.
 fn init_game_info(s: &Services, f: &FrameServices, session: &SessionServices) {
     let dedicated = (unsafe { &*(session.world)() }.dedicated)();
@@ -412,9 +407,15 @@ fn init_game_info(s: &Services, f: &FrameServices, session: &SessionServices) {
     /* The server is a client too */
     network_game_info::set_clients_on(u8::from(!dedicated));
     /* There should be always space for the server. */
-    let info = (s.allocate_server_info)();
+    native_assert!(ClientInfoRef::can_allocate_item());
+    let ci = ClientInfoRef::allocate(f.command.company.shared, ClientID::CLIENT_ID_SERVER);
+    ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
+
+    let network = &settings_client().network;
+    ci.set_client_name(copy(&network.client_name));
+
     (s.auth_client_key)();
-    (s.set_server_info_key)(info);
+    ci.set_public_key(copy(&network.client_public_key));
 }
 
 /// `IConsoleCmdExec(command_string)`, which leaves what a command throws in the frame.
@@ -425,6 +426,102 @@ fn exec(
 ) -> Result<(), crate::console::Threw> {
     let exception = (session.console_exception)(frame);
     crate::console_func::iconsole_cmd_exec(command_string, 0, exception)
+}
+
+/// `CheckClientAndServerName`: check whether the client and server name are set, for a dedicated
+/// server and if not set them to some default value and tell the user to change this as soon as
+/// possible. If the saved name is the default value, then the user is told to override this value
+/// too. This is only meant dedicated servers, as for the other servers the GUI ensures a name has
+/// been entered.
+fn check_client_and_server_name() {
+    let network = &settings_client().network;
+
+    let fallback_client_name = b"Unnamed Client";
+    if trimmed_or(&network.client_name, fallback_client_name) {
+        debug!(
+            net,
+            1,
+            "No \"client_name\" has been set, using \"{}\" instead. Please set this now using the \"name <new name>\" command",
+            Bytes(fallback_client_name)
+        );
+    }
+
+    let fallback_server_name = b"Unnamed Server";
+    if trimmed_or(&network.server_name, fallback_server_name) {
+        debug!(
+            net,
+            1,
+            "No \"server_name\" has been set, using \"{}\" instead. Please set this now using the \"server_name <new name>\" command",
+            Bytes(fallback_server_name)
+        );
+    }
+}
+
+/// Trim the name in the setting, and store `fallback` where nothing is left. Returns whether the
+/// setting now holds the fallback.
+fn trimmed_or(setting: &std::cell::Cell<NativeVec<u8>>, fallback: &[u8]) -> bool {
+    let mut name = setting.take().into_vec();
+    crate::network_client::str_trim_in_place(&mut name);
+    let unset = name.is_empty() || name == fallback;
+    if unset {
+        name = fallback.to_vec();
+    }
+    setting.set(NativeVec::from_vec(name));
+    unset
+}
+
+/// `NetworkValidateServerName`: trim the given server name in place, i.e. remove leading and
+/// trailing spaces. After the trim check whether the server name is not empty. When the server
+/// name is empty a GUI error message is shown telling the user to set the servername and this
+/// function returns false.
+pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
+    crate::network_client::str_trim_in_place(server_name);
+    network_check_server_name(server_name)
+}
+
+/// `NetworkValidateServerName` after its trim, which the C++ face does in its own string.
+fn network_check_server_name(server_name: &[u8]) -> bool {
+    if !server_name.is_empty() {
+        return true;
+    }
+
+    crate::network_client::show_name_error(STR_NETWORK_ERROR_BAD_SERVER_NAME);
+    false
+}
+
+/// `NetworkUpdateServerGameType`: the setting `server_game_type` was updated; possibly we need to
+/// take some action.
+pub(crate) fn network_update_server_game_type() {
+    if !crate::command_post::networking() {
+        return;
+    }
+
+    let s = crate::command_post::network_frame().lifecycle;
+    match settings_client().network.server_game_type.get() {
+        ServerGameType::SERVER_GAME_TYPE_LOCAL => (s.coordinator_close_server)(),
+        ServerGameType::SERVER_GAME_TYPE_INVITE_ONLY | ServerGameType::SERVER_GAME_TYPE_PUBLIC => {
+            (s.coordinator_register)();
+        }
+        _ => crate::services_assert::not_reached(),
+    }
+}
+
+/// `NetworkValidateServerName` for C++, of a name that its face has trimmed.
+///
+/// # Safety
+/// `server_name` is readable for the call.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_validate_server_name(server_name: ByteSpan) -> u8 {
+    // SAFETY: The caller's contract.
+    u8::from(network_check_server_name(unsafe { server_name.bytes() }))
+}
+
+/// `NetworkUpdateServerGameType` for C++.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_update_server_game_type() {
+    network_update_server_game_type();
 }
 
 /// `NetworkServerStart` up to its disconnect; `Err` is a recorded script exception or a
@@ -450,7 +547,7 @@ pub(crate) fn server_start(
     }
     /* Check for the client and server names to be set, but only after the scripts had a chance to set them.*/
     if (unsafe { &*(session.world)() }.dedicated)() {
-        (s.check_names)();
+        check_client_and_server_name();
     }
     disconnect(s, f, false, work);
     if work.pending() {
@@ -486,7 +583,7 @@ pub(crate) fn server_start_after_close(
     (s.set_network_server)(true);
     (s.set_networking)(true);
     crate::network_frame::server_started();
-    crate::network_client::set_own_client_id(f.client, ClientID::CLIENT_ID_SERVER);
+    crate::network_client::set_own_client_id(ClientID::CLIENT_ID_SERVER);
     unsafe { f.connection.clients_connected.write(0) };
     init_game_info(s, f, session);
     if settings_client().network.server_game_type.get() != ServerGameType::SERVER_GAME_TYPE_LOCAL {
@@ -515,7 +612,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     let dedicated = (unsafe { &*(session.world)() }.dedicated)();
     /* Update the static game info to set the values from the new game. */
     network_game_info::fill_static_network_server_game_info(f.command.company.shared, dedicated);
-    (s.change_restart_time)(1);
+    crate::network_server::change_network_restart_time(true);
     if dedicated {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
         (s.admins_welcome)();
@@ -523,21 +620,16 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
         let company_services = f.command.company;
         let id = crate::company::get_first_playable_company_id(company_services);
         let company = crate::company::CompanyRef::get_if_valid(company_services, id);
-        let info = crate::network_connection::ClientInfo::get_by_client_id(
-            f.command.company.shared,
-            ClientID::CLIENT_ID_SERVER,
-        );
         if let Some(company) = company
-            && !info.is_null()
+            && let Some(ci) = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER)
         {
-            (s.set_info_company)(info.as_ptr(), company.index().base());
+            ci.set_client_playas(company.index());
             /*
              * If the company has not been named yet, the company was just started.
              * Otherwise it would have gotten a name already, so announce it as a new company.
              */
             if company.name_1() == STR_SV_UNNAMED && company.name().size == 0 {
-                // SAFETY: `info` is the server's own non-null pool record.
-                unsafe { crate::network_server::new_company(s, f, company, info) };
+                crate::network_server::new_company(company, Some(ci));
             }
         }
         (f.client.show_client_list)();
@@ -676,14 +768,14 @@ mod tests {
     }
     extern "C" fn nothing() {}
     extern "C" fn nothing1<A>(_: A) {}
-    extern "C" fn null() -> *mut std::ffi::c_void {
-        std::ptr::null_mut()
-    }
-    extern "C" fn check_names() {
-        event(String::from("check_names"));
-    }
+    /// The end of the connection, with the names that the server has by then.
     extern "C" fn coordinator_close_client() {
-        event(String::from("coordinator_close_client"));
+        let network = &settings_client().network;
+        let names = [&network.client_name, &network.server_name].map(super::copy);
+        event(format!(
+            "coordinator_close_client {}",
+            String::from_utf8_lossy(&names.join(&b", "[..]))
+        ));
     }
     /// The end of the connecter that is pending when the server starts.
     extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
@@ -771,7 +863,6 @@ mod tests {
             ..crate::test_tables::NETWORK_COMMAND
         }));
         let client = Box::leak(Box::new(crate::network_client::Services {
-            own_client_id: Box::leak(Box::new(0_u32)),
             reconnect: Box::leak(Box::new(0_u8)),
             ..crate::network_client::Services::TEST_TABLE
         }));
@@ -780,15 +871,12 @@ mod tests {
             ..crate::test_tables::NETWORK_CONNECTION
         }));
         let s = Services {
-            allocate_server_info: null,
             auth_client_key: nothing,
-            check_names,
             coordinator_close_client,
             initialize_pools: nothing1,
             listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
-            set_server_info_key: nothing1,
             ..Services::TEST_TABLE
         };
         let f = crate::network_frame::Services {
@@ -856,10 +944,9 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 10] = [
-            "check_names",
+        let started: [&str; 9] = [
             &join_window,
-            "coordinator_close_client",
+            "coordinator_close_client Unnamed Client, Unnamed Server",
             "kill_connecters",
             "udp_close",
             "udp_initialize",
@@ -921,17 +1008,7 @@ mod tests {
             ..s
         };
         let mut socket = crate::network_socket::GameSocket {
-            base: crate::network_core::test_socket(),
-            game: std::ptr::null_mut(),
-            incoming: std::ptr::null_mut(),
-            last_packet_ns: 0,
-            outgoing: std::ptr::null_mut(),
-            pending: false,
-            role: 0,
-            server: std::ptr::null_mut(),
-            status: 0,
-            sync: std::ptr::null_mut(),
-            tcp: std::ptr::null_mut(),
+            ..crate::network_socket::test_socket()
         };
         let mut storage = crate::network_action::Storage { words: [0; 64] };
         // SAFETY: Test-local storage, initialized before the owner is made from it.

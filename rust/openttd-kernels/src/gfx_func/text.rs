@@ -46,7 +46,7 @@ crate::abi::shared_records! {
 
 impl TextStyle {
     /// The default arguments of `DrawString`.
-    pub(crate) const DEFAULT: Self = Self {
+    pub const DEFAULT: Self = Self {
         colour: TextColour::TC_FROMSTRING,
         align: StringAlignment::SA_LEFT,
         underline: false,
@@ -312,7 +312,11 @@ fn is_clipped(r: Rect, extra: i32) -> bool {
 ///
 /// Returns in case of left or center alignment the right most pixel we have drawn to, and in case
 /// of right alignment the left most pixel we have drawn to.
-pub(crate) fn draw_string(left: i32, right: i32, top: i32, str: &[u8], style: TextStyle) -> i32 {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
+pub fn draw_string(left: i32, right: i32, top: i32, str: &[u8], style: TextStyle) -> i32 {
     // The string may contain control chars to change the font, just use the biggest font for
     // clipping.
     let max_height = max_character_height();
@@ -432,12 +436,14 @@ pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: T
     true
 }
 
-/// `GetStringBoundingBox`: return the string dimension in pixels. The height and width are
-/// returned in a single [`Dimension`] value. TINYFONT, BIGFONT modifiers are only supported as the
+/// `GetStringBoundingBox`: return the string dimension in pixels.
+///
+/// The height and width are returned in a single [`Dimension`] value. TINYFONT, BIGFONT modifiers are only supported as the
 /// first character of the string. The returned dimensions are therefore a rough estimation correct
 /// for all the current strings but not every possible combination. `start_fontsize` is the font
 /// size to start the text with.
-pub(crate) fn get_string_bounding_box(str: &[u8], start_fontsize: FontSize) -> Dimension {
+#[must_use]
+pub fn get_string_bounding_box(str: &[u8], start_fontsize: FontSize) -> Dimension {
     let (width, height) = Layouter::new(str, i32::MAX, start_fontsize).get_bounds();
     Dimension { width, height }
 }

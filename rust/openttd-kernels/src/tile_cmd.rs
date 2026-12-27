@@ -5,12 +5,19 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `tile_cmd.h`: vehicle tile-admission results and the tile-type cargo procedures.
+//! `tile_cmd.h`: vehicle tile-admission results, and the dispatch on the type of a tile of the
+//! cargo procedures, the descriptions and the clicks.
 #![allow(unsafe_code)]
 use crate::cargo_type::{CargoArray, CargoTypes};
+use crate::company_type::Owner;
+use crate::map_func::World;
+use crate::services::ByteSpan;
+use crate::services_assert::shared;
 use crate::slope_type::Slope;
 use crate::sprite::Coord3D;
+use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
+use crate::timer_game_calendar::CalendarDate;
 
 /// `TileInfo`: tile information, used while rendering the tile, with the members of its base
 /// `Coord3D<int>`.
@@ -54,6 +61,138 @@ impl TileInfo {
 crate::abi::layouts! {
     fn abi_layout;
     "TileInfo" ["sprite"] => TileInfo { x, y, z, tileh, tile };
+}
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `TileDesc`: tile description for the 'land area information' tool, which the C++ window
+    /// makes and Rust fills in place.
+    #[derive(Debug)]
+    "OpenTTDTileDesc" ["tile_desc"] => pub struct TileDesc {
+        /// Description of the tile
+        pub str: StringID => "StringID",
+        /// Parameter of the `str` string
+        pub dparam: u64,
+        /// Name of the owner(s)
+        pub owner: [Owner; 4] => "std::array<Owner, 4>",
+        /// Type of each owner
+        pub owner_type: [StringID; 4] => "std::array<StringID, 4>",
+        /// Date of construction of tile contents
+        pub build_date: CalendarDate => "TimerGameCalendar::Date",
+        /// Class of station
+        pub station_class: StringID => "StringID",
+        /// Type of station within the class
+        pub station_name: StringID => "StringID",
+        /// Name of the airport class
+        pub airport_class: StringID => "StringID",
+        /// Name of the airport
+        pub airport_name: StringID => "StringID",
+        /// Name of the airport tile
+        pub airport_tile_name: StringID => "StringID",
+        /// newGRF used for the tile contents: its name, live until the list of configs or the
+        /// config changes, or null for none
+        pub grf: ByteSpan => "OpenTTDByteSpan",
+        /// Type of rail on the tile.
+        pub railtype: StringID => "StringID",
+        /// Speed limit of rail (bridges and track)
+        pub rail_speed: u16,
+        /// Type of road on the tile.
+        pub roadtype: StringID => "StringID",
+        /// Speed limit of road (bridges and track)
+        pub road_speed: u16,
+        /// Type of tram on the tile.
+        pub tramtype: StringID => "StringID",
+        /// Speed limit of tram (bridges and track)
+        pub tram_speed: u16,
+        /// Whether `town_can_upgrade` has a value.
+        pub has_town_can_upgrade: u8,
+        /// Whether the town can upgrade this house during town growth.
+        pub town_can_upgrade: u8,
+    }
+}
+
+impl TileDesc {
+    /// `td.railtype` and `td.rail_speed` of the tile's rail type.
+    pub(crate) fn set_rail_type(&mut self, world: &World<'_>, tile: TileIndex) {
+        let rti = crate::rail::get_rail_type_info(world.get_rail_type(tile));
+        self.rail_speed = rti.max_speed();
+        self.railtype = rti.name();
+    }
+
+    /// `td.grf` of a file: the name of its current config, which the original takes untested.
+    #[expect(unsafe_code, reason = "reads the live config of a file in use")]
+    pub(crate) fn set_grf(&mut self, grfid: u32) {
+        let config = crate::newgrf_config::get_grf_config(grfid, u32::MAX);
+        // SAFETY: As in the original, a file that defines something on the map has a live config
+        // in the current list; the borrow ends with the statement.
+        self.grf = unsafe { (*config).get_name() };
+    }
+}
+
+/// `GetTileDesc`: get a description of a tile (for the 'land area information' tool).
+///
+/// `td` already has what a tile without that member shows: the caller sets `owner_type[0]`.
+#[expect(
+    unsafe_code,
+    reason = "the original indexes its table by the type unchecked, and the map holds only its types"
+)]
+pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
+    let world = &World::new(shared());
+    match world.kind(tile) {
+        TileType::MP_CLEAR => crate::clear_cmd::get_tile_desc_clear(world, tile, td),
+        TileType::MP_RAILWAY => crate::rail_cmd::get_tile_desc_track(world, tile, td),
+        TileType::MP_ROAD => crate::road_cmd::get_tile_desc_road(world, tile, td),
+        TileType::MP_HOUSE => crate::town::house::get_tile_desc_town(world, tile, td),
+        TileType::MP_TREES => crate::tree_cmd::get_tile_desc_trees(world, tile, td),
+        TileType::MP_STATION => {
+            crate::station_cmd::describe::get_tile_desc_station(world, tile, td);
+        }
+        TileType::MP_WATER => crate::water_cmd::get_tile_desc_water(world, tile, td),
+        TileType::MP_VOID => crate::void_cmd::get_tile_desc_void(td),
+        TileType::MP_INDUSTRY => crate::industry::tile::get_tile_desc_industry(world, tile, td),
+        TileType::MP_TUNNELBRIDGE => {
+            crate::tunnelbridge_cmd::get_tile_desc_tunnel_bridge(world, tile, td);
+        }
+        TileType::MP_OBJECT => crate::objects::get_tile_desc_object(world, tile, td),
+        // SAFETY: `_tile_type_procs[GetTileType(tile)]` indexes its 16 entries without a check,
+        // and only the original tile types above are ever stored.
+        _ => unsafe { std::hint::unreachable_unchecked() },
+    }
+}
+
+/// `GetTileDesc`, for the land information window.
+///
+/// # Safety
+/// `td` is the window's live record.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: TileIndex, td: *mut TileDesc) {
+    // SAFETY: The caller's record, which nothing else reaches during the call.
+    get_tile_desc(tile, unsafe { &mut *td });
+}
+
+/// `ClickTile`: called when a tile is clicked. Returns whether the click did something.
+#[expect(
+    unsafe_code,
+    reason = "the original indexes its table by the type unchecked, and the map holds only its types"
+)]
+pub(crate) fn click_tile(tile: TileIndex) -> bool {
+    let world = &World::new(shared());
+    match world.kind(tile) {
+        TileType::MP_RAILWAY => crate::rail_cmd::click_tile_track(world, tile),
+        TileType::MP_ROAD => crate::road_cmd::click_tile_road(world, tile),
+        TileType::MP_STATION => crate::station_cmd::describe::click_tile_station(world, tile),
+        TileType::MP_WATER => crate::water_cmd::click_tile_water(world, tile),
+        TileType::MP_INDUSTRY => crate::industry::tile::click_tile_industry(world, tile),
+        TileType::MP_OBJECT => crate::objects::click_tile_object(world, tile),
+        TileType::MP_CLEAR
+        | TileType::MP_HOUSE
+        | TileType::MP_TREES
+        | TileType::MP_VOID
+        | TileType::MP_TUNNELBRIDGE => false,
+        // SAFETY: As in `get_tile_desc`.
+        _ => unsafe { std::hint::unreachable_unchecked() },
+    }
 }
 
 /// `MayAnimateTile`: test if a tile may be animated: whether the type of the tile has a
@@ -168,3 +307,47 @@ pub(crate) fn add_produced_cargo(
         }
     }
 }
+
+/// `AddAcceptedCargo`, for the land information window.
+///
+/// # Safety
+/// `acceptance` is the caller's live `CargoArray`, and `always_accepted` its live mask or null.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
+    tile: TileIndex,
+    acceptance: *mut u32,
+    always_accepted: *mut u64,
+) {
+    let world = &World::new(shared());
+    // SAFETY: The caller's array, which nothing else reaches during the call.
+    let acceptance = unsafe { &mut *acceptance.cast::<CargoArray>() };
+    add_accepted_cargo(
+        world,
+        tile,
+        acceptance,
+        always_accepted.cast(),
+        &crate::station::Ctx::from_world(world),
+    );
+}
+
+/// `AddProducedCargo`, for the console fixtures of objects and towns.
+///
+/// # Safety
+/// `produced` is the caller's live `CargoArray`.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_add_produced_cargo(tile: TileIndex, produced: *mut u32) {
+    let world = &World::new(shared());
+    // SAFETY: The caller's array, which nothing else reaches during the call.
+    let produced = unsafe { &mut *produced.cast::<CargoArray>() };
+    add_produced_cargo(
+        world,
+        tile,
+        produced,
+        &crate::station::Ctx::from_world(world),
+    );
+}
+
+#[cfg(test)]
+mod tests;

@@ -113,8 +113,11 @@ mod financial_command_tests {
     extern "C" fn networking() -> bool {
         NETWORKING.get()
     }
-    extern "C" fn invalidate(id: u8) {
-        record([3, i64::from(id), 0]);
+    /// The trace of the companies whose windows were invalidated.
+    fn trace_invalidated() {
+        for id in crate::company_func::testing::take_dirty_finances() {
+            record([3, i64::from(id), 0]);
+        }
     }
     /// The trace of the text that `ShowCostOrIncomeAnimation` shows for `cost`, or none for a
     /// cost of zero, at the flat map's tile 1.
@@ -142,19 +145,15 @@ mod financial_command_tests {
         }
         record([53, 1, cost]);
     }
-    extern "C" fn colour(_: CompanyID) -> crate::gfx_type::TextColour {
-        crate::gfx_type::TextColour::from_underlying(0)
-    }
     /// The probe's `NetworkTextMessage` records the destination name's number and the amount.
     fn message(effect: &crate::news_func::testing::Effect) {
-        use crate::news_func::testing::{Effect, Parameter};
-        if let Effect::NetworkTextMessage { str, data, .. } = effect {
-            let text = String::from_utf8(str.clone()).unwrap();
+        // The source's name, the amount and the destination's name.
+        if let crate::news_func::testing::Effect::NetworkAddChatMessage(_, _, message) = effect {
+            let text = String::from_utf8(message.clone()).unwrap();
             let dest = text.rsplit(':').next().unwrap().parse::<i64>().unwrap();
-            let Parameter::Integer(amount) = data else {
-                panic!("give money passes an integer")
-            };
-            record([52, dest, *amount as i64]);
+            let amount = text.split(',').nth(1).unwrap().parse::<i64>().unwrap();
+            trace_invalidated();
+            record([52, dest, amount]);
         }
     }
     thread_local! {
@@ -168,7 +167,6 @@ mod financial_command_tests {
                 leak(FinanceServices {
                     networking,
                     pool: slot,
-                    invalidate_company_windows: invalidate,
                 }),
                 leak(crate::company_identity::Services {
                     pool: slot,
@@ -209,7 +207,6 @@ mod financial_command_tests {
             finance: finance(),
             identity: identity(),
             shared,
-            draw_string_company_colour: colour,
             ..crate::test_tables::COMPANY
         }
     }
@@ -219,10 +216,7 @@ mod financial_command_tests {
     }
     impl Run {
         fn start() -> Self {
-            crate::language::testing::install_strings(&[crate::language::testing::numbers(
-                crate::table::strings::STR_COMPANY_NAME,
-                1,
-            )]);
+            crate::network_internal::testing::installed();
             crate::viewport::testing::bind();
             crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
@@ -351,8 +345,10 @@ mod financial_command_tests {
                 && result.error == CLEAR.error
                 && !variant.is_multiple_of(2)
             {
+                trace_invalidated();
                 trace_animation(super::super::neg(self.amount));
             }
+            trace_invalidated();
             assert_eq!(crate::texteff::testing::take(), []);
             result
         }
@@ -437,6 +433,7 @@ mod financial_command_tests {
         );
         assert_eq!(read_field!(owner, money_fraction), 0xC0);
         assert_eq!(read_field!(owner, money), 97);
+        trace_invalidated();
         TRACE.with_borrow(|t| assert_eq!(*t, [[3, 1, 0]]));
     }
 }
@@ -542,12 +539,19 @@ mod control_tests {
     extern "C" fn error(_: *mut crate::services::CommandCost, message: u32) {
         log(format!("error {message}"));
     }
-    extern "C" fn encode_owned_by(
+    extern "C" fn set_encoded_message(
         _: *mut crate::services::CommandCost,
-        owner: Owner,
-        tile: TileIndex,
+        message: crate::services::ByteSpan,
     ) {
-        log(format!("encode {} {}", owner.base(), tile.base()));
+        log(format!(
+            "encoded {:?}",
+            crate::news_func::testing::bytes(message)
+        ));
+    }
+    /// The log of the owned-by message with these parameters.
+    fn encoded(params: &[crate::strings_type::StringParameterData<'_>]) -> String {
+        let message = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, params);
+        format!("encoded {:?}", message.as_bytes())
     }
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
         log(format!("owner {}", owner.base()));
@@ -566,9 +570,9 @@ mod control_tests {
             ..SHARED
         });
         let costs = leak(crate::services::CommandCostServices {
-            encode_owned_by,
             error,
             error_owner,
+            set_encoded_message,
             zero,
             ..COMMAND_COSTS
         });
@@ -755,10 +759,15 @@ mod control_tests {
     }
 
     /// The current company owns; another owner fails with the owned-by error, encoded with its
-    /// owner only for the local company.
+    /// owner only for the local company: the name of a company, or someone.
     #[test]
     fn ownership_errors() {
+        use crate::strings_type::StringParameterData::{Empty, Integer};
+        use crate::table::strings::{STR_COMPANY_NAME, STR_COMPANY_SOMEONE};
         let s = services();
+        set(CompanyID::from_base(3), Some(false));
+        let name = [Integer(STR_COMPANY_NAME.base().into()), Integer(3)];
+        let someone = [Integer(STR_COMPANY_SOMEONE.base().into()), Empty];
         set_current_company(CompanyID::from_base(0));
         for observer in [0, CompanyID::COMPANY_SPECTATOR.base()] {
             LOCAL.set(observer);
@@ -766,13 +775,14 @@ mod control_tests {
                 check(&s, CompanyID::from_base(0), TileIndex::from_base(1)),
                 ["zero"]
             );
-            for owner in [CompanyID::from_base(3), Owner::OWNER_NONE] {
+            for (owner, params) in [
+                (CompanyID::from_base(3), name),
+                (CompanyID::from_base(4), someone),
+                (Owner::OWNER_NONE, someone),
+            ] {
                 let mut expected = vec![format!("error {}", STR_ERROR_OWNED_BY.base())];
                 if observer == 0 {
-                    expected.extend([
-                        format!("encode {} 1", owner.base()),
-                        format!("owner {}", owner.base()),
-                    ]);
+                    expected.extend([encoded(&params), format!("owner {}", owner.base())]);
                 }
                 assert_eq!(
                     check(&s, owner, TileIndex::from_base(1)),
@@ -809,15 +819,35 @@ mod control_tests {
             );
         }
         LOCAL.set(0);
+        // Tile 0 is a house of town 5. The parameters of the message assert the tile again.
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        let tile = TileIndex::from_base(0);
+        map.set_tile_type(tile, crate::tile_type::TileType::MP_HOUSE);
+        map.set_m2(tile, 5);
+        let towns = crate::town::record::fixture::TestTowns::new();
+        towns.add_at(5, |_| {});
+        let s = Services {
+            shared: leak(crate::services::Services {
+                map: crate::map_func::fixture::statics(),
+                ..*s.shared
+            }),
+            ..s
+        };
         crate::services_assert::clear_failures();
+        let town = [
+            crate::strings_type::StringParameterData::Integer(
+                crate::table::strings::STR_TOWN_NAME.base().into(),
+            ),
+            crate::strings_type::StringParameterData::Integer(5),
+        ];
         assert_eq!(
-            check(&s, Owner::OWNER_TOWN, TileIndex::from_base(0)),
+            check(&s, Owner::OWNER_TOWN, tile),
             [
                 format!("error {}", STR_ERROR_OWNED_BY.base()),
-                format!("encode {} 0", Owner::OWNER_TOWN.base()),
+                encoded(&town),
             ]
         );
-        assert_eq!(crate::services_assert::failure_count(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 2);
     }
 }
 
@@ -984,7 +1014,6 @@ mod startup_tests {
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        static OWN_CLIENT: Cell<u32> = const { Cell::new(0) };
         static NETWORK: Cell<*const crate::network_command::Services> = const { Cell::new(std::ptr::null()) };
         static FRAME: Cell<*const crate::network_frame::Services> = const { Cell::new(std::ptr::null()) };
         static ENGINES: Cell<*const crate::engine::Services> = const { Cell::new(std::ptr::null()) };
@@ -1069,9 +1098,6 @@ mod startup_tests {
         // SAFETY: Leaked by `services` for the test process.
         unsafe { (*ENGINES.get()).types }
     }
-    extern "C" fn no_client(_: u32) -> *mut std::ffi::c_void {
-        std::ptr::null_mut()
-    }
 
     extern "C" fn networking() -> bool {
         NETWORKING.get()
@@ -1149,19 +1175,7 @@ mod startup_tests {
         trace("face");
     }
     extern "C" fn client_game() -> *mut crate::network_socket::GameSocket {
-        Box::into_raw(Box::new(crate::network_socket::GameSocket {
-            base: std::ptr::null_mut(),
-            game: std::ptr::null_mut(),
-            incoming: std::ptr::null_mut(),
-            last_packet_ns: 0,
-            outgoing: std::ptr::null_mut(),
-            pending: false,
-            role: 0,
-            server: std::ptr::null_mut(),
-            status: 0,
-            sync: std::ptr::null_mut(),
-            tcp: std::ptr::null_mut(),
-        }))
+        Box::into_raw(Box::new(crate::network_socket::test_socket()))
     }
 
     use crate::test_kit::leak;
@@ -1171,7 +1185,6 @@ mod startup_tests {
             company_identity,
             local_company: local,
             set_local_company_id: set_local,
-            network_client_info: no_client,
             type_availability,
             movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
             ..SHARED
@@ -1259,10 +1272,6 @@ mod startup_tests {
             tcp: leak(crate::network_tcp::Services {
                 packet_enqueue: enqueue,
                 ..crate::network_tcp::Services::TEST_TABLE
-            }),
-            client: leak(crate::network_client::Services {
-                own_client_id: OWN_CLIENT.with(Cell::as_ptr),
-                ..crate::network_client::Services::TEST_TABLE
             }),
             ..NETWORK_FRAME
         }));
@@ -1666,7 +1675,9 @@ mod startup_tests {
                 let s = services(true, false);
                 LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
                 set_current_company(CompanyID::COMPANY_SPECTATOR);
-                OWN_CLIENT.set(if matching_client { 7 } else { 8 });
+                crate::network_client::set_own_client_id(ClientID::from_underlying(
+                    if matching_client { 7 } else { 8 },
+                ));
                 control(s, CompanyCtrlAction::CCA_NEW, ClientID::from_underlying(7));
                 let mut expected = vec!["window".to_owned(), "window".to_owned()];
                 expected.extend(STARTED.iter().map(|&e| e.replace("ai true", "ai false")));
@@ -1857,7 +1868,6 @@ mod evidence_tests {
     extern "C" fn no() -> bool {
         false
     }
-    extern "C" fn invalidate(_: u8) {}
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
         trace(format!("admin {}", index(c).base()));
     }
@@ -2026,7 +2036,6 @@ mod evidence_tests {
             finance: leak(FinanceServices {
                 networking: no,
                 pool: pool().slot(),
-                invalidate_company_windows: invalidate,
             }),
             identity: leak(crate::company_identity::Services {
                 shared,
@@ -2624,19 +2633,16 @@ mod evidence_tests {
     fn subtracting_an_invalid_expense_fails_the_assertion() {
         crate::services_assert::isolate_test!(isolate_test_exit);
         let world = World::new();
-        let s = services();
         let f = finances_of(1);
         // SAFETY: The world's live record of company 1.
         unsafe {
             subtract_money_from_any_company(
-                s.finance,
                 f,
                 CompanyID::from_base(1),
                 0,
                 ExpensesType::INVALID_EXPENSES,
             );
             subtract_money_from_any_company(
-                s.finance,
                 f,
                 CompanyID::from_base(1),
                 5,

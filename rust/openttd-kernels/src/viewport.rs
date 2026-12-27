@@ -116,8 +116,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
-        pub click_tile: extern "C" fn(u32) -> u8,
         /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
         pub draw_bridge_middle: extern "C" fn(*const TileInfo, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
@@ -241,7 +239,7 @@ fn vehicle_place(vp: &Viewport, vehicle: VehicleID) -> Point {
 
 /// What a new viewport shows.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ViewportFocus {
+pub enum ViewportFocus {
     /// The tile, or the centre of the main view for `INVALID_TILE`.
     Tile(TileIndex),
     /// The vehicle, which the view follows.

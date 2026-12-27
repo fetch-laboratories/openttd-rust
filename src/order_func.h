@@ -16,7 +16,6 @@
 
 /* Functions */
 void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool hangar = false);
-void InvalidateVehicleOrder(const Vehicle *v, int data);
 bool ProcessOrders(Vehicle *v);
 uint GetOrderDistance(VehicleOrderID prev, VehicleOrderID cur, const Vehicle *v, int conditional_depth = 0);
 

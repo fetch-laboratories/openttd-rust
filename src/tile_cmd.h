@@ -12,11 +12,15 @@
 
 #include "core/geometry_type.hpp"
 #include "command_type.h"
+#include "company_type.h"
+#include "strings_type.h"
 #include "vehicle_type.h"
 #include "cargo_type.h"
 #include "track_type.h"
 #include "tile_map.h"
 #include "timer/timer_game_calendar.h"
+#include "rust/byte_span_ffi.h"
+#include "abi-record-tile_desc.h"
 
 enum class VehicleEnterTileState : uint8_t {
 	EnteredStation, ///< The vehicle entered a station
@@ -32,26 +36,9 @@ struct TileInfo : Coord3D<int> {
 	TileIndex tile; ///< Tile index
 };
 
-/** Tile description for the 'land area information' tool */
-struct TileDesc {
-	StringID str{}; ///< Description of the tile
-	uint64_t dparam = 0; ///< Parameter of the \a str string
-	std::array<Owner, 4> owner{}; ///< Name of the owner(s)
-	std::array<StringID, 4> owner_type{}; ///< Type of each owner
-	TimerGameCalendar::Date build_date = CalendarTime::INVALID_DATE; ///< Date of construction of tile contents
-	StringID station_class{}; ///< Class of station
-	StringID station_name{}; ///< Type of station within the class
-	StringID airport_class{}; ///< Name of the airport class
-	StringID airport_name{}; ///< Name of the airport
-	StringID airport_tile_name{}; ///< Name of the airport tile
-	std::optional<std::string> grf = std::nullopt; ///< newGRF used for the tile contents
-	StringID railtype{}; ///< Type of rail on the tile.
-	uint16_t rail_speed = 0; ///< Speed limit of rail (bridges and track)
-	StringID roadtype{}; ///< Type of road on the tile.
-	uint16_t road_speed = 0; ///< Speed limit of road (bridges and track)
-	StringID tramtype{}; ///< Type of tram on the tile.
-	uint16_t tram_speed = 0; ///< Speed limit of tram (bridges and track)
-	std::optional<bool> town_can_upgrade = std::nullopt; ///< Whether the town can upgrade this house during town growth.
+/** Tile description for the 'land area information' tool, Rust's record (`tile_cmd.rs`). */
+struct TileDesc : OpenTTDTileDesc {
+	TileDesc() : OpenTTDTileDesc{} { this->build_date = CalendarTime::INVALID_DATE; }
 };
 
 /**
@@ -61,38 +48,11 @@ struct TileDesc {
 typedef void DrawTileProc(TileInfo *ti);
 
 /**
- * Tile callback function signature for obtaining cargo acceptance of a tile
- * @param tile            Tile queried for its accepted cargo
- * @param acceptance      Storage destination of the cargo acceptance in 1/8
- * @param always_accepted Bitmask of always accepted cargo types
- */
-typedef void AddAcceptedCargoProc(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted);
-
-/**
- * Tile callback function signature for obtaining a tile description
- * @param tile Tile being queried
- * @param td   Storage pointer for returned tile description
- */
-typedef void GetTileDescProc(TileIndex tile, TileDesc &td);
-
-/**
- * Tile callback function signature for obtaining the produced cargo of a tile.
- * @param tile      Tile being queried
- * @param produced  Destination array for produced cargo
- */
-typedef void AddProducedCargoProc(TileIndex tile, CargoArray &produced);
-typedef bool ClickTileProc(TileIndex tile);
-
-/**
  * Set of callback functions for performing tile operations of a given tile type.
  * @see TileType
  */
 struct TileTypeProcs {
-	DrawTileProc *draw_tile_proc;                  ///< Called to render the tile and its contents to the screen
-	AddAcceptedCargoProc *add_accepted_cargo_proc; ///< Adds accepted cargo of the tile to cargo array supplied as parameter
-	GetTileDescProc *get_tile_desc_proc;           ///< Get a description of a tile (for the 'land area information' tool)
-	ClickTileProc *click_tile_proc;                ///< Called when tile is clicked
-	AddProducedCargoProc *add_produced_cargo_proc; ///< Adds produced cargo of the tile to cargo array supplied as parameter
+	DrawTileProc *draw_tile_proc; ///< Called to render the tile and its contents to the screen
 };
 
 extern const TileTypeProcs * const _tile_type_procs[16];
@@ -100,22 +60,14 @@ extern const TileTypeProcs * const _tile_type_procs[16];
 TrackStatus GetTileTrackStatus(TileIndex tile, TransportType mode, uint sub_mode, DiagDirection side = INVALID_DIAGDIR);
 VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y);
 void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
-void GetTileDesc(TileIndex tile, TileDesc &td);
 
-inline void AddAcceptedCargo(TileIndex tile, CargoArray &acceptance, CargoTypes *always_accepted)
-{
-	AddAcceptedCargoProc *proc = _tile_type_procs[GetTileType(tile)]->add_accepted_cargo_proc;
-	if (proc == nullptr) return;
-	CargoTypes dummy = 0; // use dummy bitmask so there don't need to be several 'always_accepted != nullptr' checks
-	proc(tile, acceptance, always_accepted == nullptr ? dummy : *always_accepted);
-}
-
-inline void AddProducedCargo(TileIndex tile, CargoArray &produced)
-{
-	AddProducedCargoProc *proc = _tile_type_procs[GetTileType(tile)]->add_produced_cargo_proc;
-	if (proc == nullptr) return;
-	proc(tile, produced);
-}
+/* The faces of `tile_cmd.rs`: the first two for the land information window, the last for console fixtures. */
+extern "C" void openttd_rust_get_tile_desc(uint32_t tile, OpenTTDTileDesc *td);
+extern "C" void openttd_rust_add_accepted_cargo(uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted);
+extern "C" void openttd_rust_add_produced_cargo(uint32_t tile, uint32_t *produced);
+inline void GetTileDesc(TileIndex tile, TileDesc &td) { openttd_rust_get_tile_desc(tile.base(), &td); }
+inline void AddAcceptedCargo(TileIndex tile, CargoArray &acceptance, CargoTypes *always_accepted) { openttd_rust_add_accepted_cargo(tile.base(), acceptance.data(), always_accepted); }
+inline void AddProducedCargo(TileIndex tile, CargoArray &produced) { openttd_rust_add_produced_cargo(tile.base(), produced.data()); }
 
 /**
  * Test if a tile may be animated.
@@ -125,12 +77,5 @@ inline void AddProducedCargo(TileIndex tile, CargoArray &produced)
 extern "C" uint8_t openttd_rust_may_animate_abi(uint32_t);
 extern "C++" inline bool openttd_rust_may_animate(uint32_t a0) { return openttd_rust_may_animate_abi(a0) != 0; }
 inline bool MayAnimateTile(TileIndex tile) { return openttd_rust_may_animate(tile.base()); }
-
-inline bool ClickTile(TileIndex tile)
-{
-	ClickTileProc *proc = _tile_type_procs[GetTileType(tile)]->click_tile_proc;
-	if (proc == nullptr) return false;
-	return proc(tile);
-}
 
 #endif /* TILE_CMD_H */

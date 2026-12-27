@@ -5,35 +5,16 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file unix.cpp Implementation of Unix specific file handling. */
+/** @file unix.cpp The clipboard of Unix, through SDL. */
 
 #include "../../stdafx.h"
 #include "../../textbuf_gui.h"
-#include "../../debug.h"
-#include "../../string_func.h"
-
-#include <unistd.h>
 
 #ifdef WITH_SDL2
 #include <SDL.h>
 #endif
 
 #include "../../safeguards.h"
-
-void ShowInfoI(std::string_view str)
-{
-	fmt::print(stderr, "{}\n", str);
-}
-
-void ShowOSErrorBox(std::string_view buf, bool)
-{
-	/* All unix systems. Only use escape codes on a TTY. */
-	if (isatty(fileno(stderr))) {
-		fmt::print(stderr, "\033[1;31mError: {}\033[0;39m\n", buf);
-	} else {
-		fmt::print(stderr, "Error: {}\n", buf);
-	}
-}
 
 std::optional<std::string> GetClipboardContents()
 {
@@ -49,18 +30,4 @@ std::optional<std::string> GetClipboardContents()
 #endif
 
 	return std::nullopt;
-}
-
-void OSOpenBrowser(const std::string &url)
-{
-	pid_t child_pid = fork();
-	if (child_pid != 0) return;
-
-	const char *args[3];
-	args[0] = "xdg-open";
-	args[1] = url.c_str();
-	args[2] = nullptr;
-	execvp(args[0], const_cast<char * const *>(args));
-	Debug(misc, 0, "Failed to open url: {}", url);
-	exit(0);
 }

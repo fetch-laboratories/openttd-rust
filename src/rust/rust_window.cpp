@@ -103,6 +103,6 @@ static const OpenTTDRustWindowServices _rust_window_services{
 	.new_viewport_data = []() noexcept -> ViewportRecord * { return new ViewportData(); },
 };
 /* Bound before main, as the other tables are. */
-[[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_rust_window_bind(&_rust_window_services), true);
+[[maybe_unused]] static const bool _rust_window_bound = (openttd_rust_rust_window_bind(&_rust_window_services), openttd_rust_gui_bind(), true);
 #include "abi-visit-OpenTTDRustWindowServices.hpp"
 bool CheckAbi_rust_window() { return AbiServicesComplete(_rust_window_services); }

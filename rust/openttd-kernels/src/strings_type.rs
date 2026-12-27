@@ -96,8 +96,8 @@ impl StringTab {
 
 /// Call-local borrowed projection of `StringParameterData` from `strings_type.h`.
 /// Native parameter owners retain their strings throughout synchronous encoding.
-#[derive(Clone, Copy)]
-pub(crate) enum StringParameterData<'a> {
+#[derive(Clone, Copy, Debug)]
+pub enum StringParameterData<'a> {
     /// `std::monostate`.
     Empty,
     /// Unsigned numeric parameter.

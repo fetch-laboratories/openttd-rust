@@ -4,8 +4,6 @@
 #define RUST_STRING_FFI_H
 #include "../string_base.h"
 #include "byte_span_ffi.h"
-/** A text cursor, which only Rust reads. */
-struct OpenTTDStringIterator;
 extern "C" {
 uint8_t openttd_rust_is_valid_char(uint32_t key, CharSetFilter afilter);
 int32_t openttd_rust_str_natural_compare(OpenTTDByteSpan s1, OpenTTDByteSpan s2, bool ignore_garbage_at_front);

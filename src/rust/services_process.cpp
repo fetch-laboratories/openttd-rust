@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, text-collation, window and framerate tables bound once for Rust. */
+/** @file services_process.cpp Process-lifetime encoded-string, news, script-event, script-object, window and framerate tables bound once for Rust. */
 #include "../stdafx.h"
 #include "encoded_adapter.hpp"
 #include "framerate_ffi.h"
@@ -15,7 +15,6 @@
 #include "service_table_check.hpp"
 #include "session_ffi.h"
 #include "string_services.h"
-#include "string_table.h"
 #include "window_ffi.h"
 #include "../console_func.h"
 #include "../console_type.h"
@@ -40,9 +39,6 @@
 #include "../widgets/vehicle_widget.h"
 #include "../window_func.h"
 #include "../window_type.h"
-#ifdef _WIN32
-#	include "../os/windows/win32.h"
-#endif
 #include "../safeguards.h"
 
 /** An EncodedString that Rust encoded with GetEncodedStringWithArgs's encoding. */
@@ -84,17 +80,6 @@ static NewsReference RustNewsReference(const OpenTTDNewsReference &reference) no
 	}
 }
 
-/** The string parameter a Rust descriptor borrows. */
-static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &parameter) noexcept
-{
-	switch (parameter.kind) {
-		case 0: return std::monostate{};
-		case 1: return parameter.value;
-		case 2: return std::string_view{reinterpret_cast<const char *>(parameter.bytes), parameter.length};
-		default: NOT_REACHED();
-	}
-}
-
 static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
 {
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
@@ -116,13 +101,7 @@ static const OpenTTDNewsServices _rust_news_services{
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
-		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
-	},
-	.network_text_message = [](uint8_t action, uint16_t colour, bool self_send, OpenTTDByteSpan name, OpenTTDByteSpan str, const OpenTTDRustEncodedParameter *data) noexcept {
-		NetworkTextMessage(static_cast<NetworkAction>(action), static_cast<TextColour>(colour), self_send, {reinterpret_cast<const char *>(name.data), name.size},
-			{reinterpret_cast<const char *>(str.data), str.size}, RustStringParameter(*data));
-	},
+	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
 	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
 		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
 	},
@@ -198,25 +177,6 @@ static const OpenTTDScriptObjectServices _rust_script_object_services{
 #include "abi-visit-OpenTTDScriptObjectServices.hpp"
 
 static_assert(GOID_NEWGRF_RESCANNED == 1);
-static const OpenTTDStringServices _rust_string_services{
-	.os_string_compare = []([[maybe_unused]] OpenTTDByteSpan s1, [[maybe_unused]] OpenTTDByteSpan s2) noexcept -> int32_t {
-#if defined(_WIN32)
-		return OTTDStringCompare(RustByteSpanView(s1), RustByteSpanView(s2));
-#else
-		return 0;
-#endif
-	},
-	.os_string_contains = []([[maybe_unused]] OpenTTDByteSpan str, [[maybe_unused]] OpenTTDByteSpan value, [[maybe_unused]] bool case_insensitive) noexcept -> int32_t {
-#if defined(_WIN32)
-		return Win32StringContains(RustByteSpanView(str), RustByteSpanView(value), case_insensitive);
-#else
-		return -1;
-#endif
-	},
-};
-[[maybe_unused]] static const bool _rust_string_bound = (openttd_rust_string_bind(&_rust_string_services), true);
-#include "abi-visit-OpenTTDStringServices.hpp"
-
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);
 static_assert(WC_COMPANY_COLOUR == 28 && WC_SELECT_STATION == 30 && WC_TOWN_DIRECTORY == 32 && WC_SUBSIDIES_LIST == 33 && WC_SIGN_LIST == 36 && WC_GOALS_LIST == 38 && WC_STORY_BOOK == 39);
 static_assert(WC_STATION_LIST == 40 && WC_TRAINS_LIST == 41 && WC_ROADVEH_LIST == 42 && WC_SHIPS_LIST == 43 && WC_AIRCRAFT_LIST == 44 && WC_TOWN_VIEW == 45);
@@ -261,4 +221,4 @@ const OpenTTDFramerateServices &GetRustFramerateServices() noexcept { return _ru
 [[maybe_unused]] static const bool _rust_framerate_bound = (openttd_rust_framerate_bind(&_rust_framerate_services), true);
 #include "abi-visit-OpenTTDFramerateServices.hpp"
 /** The tables bound once for the process. */
-bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_string_services) && AbiServicesComplete(_rust_window_services); }
+bool CheckAbi_process() { return AbiServicesComplete(_rust_framerate_services) && AbiServicesComplete(_rust_news_services) && AbiServicesComplete(_rust_script_event_services) && AbiServicesComplete(_rust_script_object_services) && AbiServicesComplete(_rust_window_services); }

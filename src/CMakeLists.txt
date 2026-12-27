@@ -20,18 +20,12 @@ add_subdirectory(newgrf)
 add_subdirectory(os)
 add_subdirectory(pathfinder)
 add_subdirectory(saveload)
-add_subdirectory(sound)
 add_subdirectory(spriteloader)
 add_subdirectory(table)
 add_subdirectory(tests)
 add_subdirectory(timer)
 add_subdirectory(video)
 add_subdirectory(widgets)
-
-add_files(
-    gfx_layout_native.cpp
-    CONDITION WIN32
-)
 
 add_files(
     aircraft.h
@@ -77,7 +71,6 @@ add_files(
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
-    clear_cmd.cpp
     clear_func.h
     clear_map.h
     command.cpp
@@ -133,7 +126,6 @@ add_files(
     effectvehicle.cpp
     effectvehicle_base.h
     effectvehicle_func.h
-    elrail.cpp
     elrail_func.h
     engine.cpp
     rust/engine_lifecycle.hpp
@@ -238,6 +230,7 @@ add_files(
     rust/services_ffi.h
     rust/command_cost_ffi.h
     rust/command_cost_services.h
+    rust/command_cost_table.h
     rust/command_services_ffi.h
     rust/object_ffi.h
     rust/object_resolver_ffi.h
@@ -365,7 +358,6 @@ add_files(
     picker_gui.cpp
     picker_gui.h
     progress.h
-    provider_manager.h
     querystring_gui.h
     rail.cpp
     rail.h
@@ -538,7 +530,6 @@ add_files(
     viewport_cmd.h
     viewport_func.h
     viewport_type.h
-    void_cmd.cpp
     void_map.h
     water.h
     water_cmd.cpp

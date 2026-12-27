@@ -12,32 +12,30 @@
 
 #include "network_type.h"
 #include "core/address.h"
-#include "../core/pool_type.hpp"
 #include "../company_type.h"
 #include "../timer/timer_game_economy.h"
+#include "../rust/network_base_ffi.h"
+#include "../rust/owned_bytes.h"
+#include "../rust/pool.hpp"
+#include "abi-record-network_base.h"
+/* NetworkClientInfo, all information known about a client, is defined in Rust (network_base.rs). */
 
-/** Type for the pool with client information. */
-using NetworkClientInfoPool = Pool<NetworkClientInfo, ClientPoolID, 8, PoolType::NetworkClient>;
-extern NetworkClientInfoPool _networkclientinfo_pool;
+/** The pool with client information: Rust's, read in place. */
+inline const RustPoolView<NetworkClientInfo, ClientPoolID> _networkclientinfo_pool{openttd_rust_network_client_info_pool()};
 
-/** Container for all information known about a client. */
-struct NetworkClientInfo : NetworkClientInfoPool::PoolItem<&_networkclientinfo_pool> {
-	ClientID client_id = INVALID_CLIENT_ID; ///< Client identifier (same as ClientState->client_id)
-	std::string client_name{}; ///< Name of the client
-	std::string public_key{}; ///< The public key of the client.
-	CompanyID client_playas = CompanyID::Invalid(); ///< As which company is this client playing (CompanyID)
-	TimerGameEconomy::Date join_date{}; ///< Gamedate the client has joined
+/**
+ * Return the CI given it's client-identifier
+ * @param client_id the ClientID to search for
+ * @return return a pointer to the corresponding NetworkClientInfo struct or nullptr when not found
+ */
+inline NetworkClientInfo *GetNetworkClientInfo(ClientID client_id) { return openttd_rust_network_client_info_by_id(client_id); }
 
-	/**
-	 * Create a new client.
-	 * @param client_id The unique identifier of the client.
-	 */
-	NetworkClientInfo(ClientID client_id = INVALID_CLIENT_ID) : client_id(client_id) {}
-	~NetworkClientInfo();
-
-	static NetworkClientInfo *GetByClientID(ClientID client_id);
-
-	bool CanJoinCompany(CompanyID company_id) const;
-};
+/**
+ * Returns whether the given company can be joined by this client.
+ * @param ci The client.
+ * @param company_id The id of the company.
+ * @return \c true when this company is allowed to join, otherwise \c false.
+ */
+inline bool CanJoinCompany(const NetworkClientInfo *ci, CompanyID company_id) { return openttd_rust_network_client_info_can_join(ci, company_id.base()) != 0; }
 
 #endif /* NETWORK_BASE_H */

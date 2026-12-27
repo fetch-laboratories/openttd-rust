@@ -2,7 +2,6 @@ add_files(
     airporttile_ids.h
     bridge_land.h
     control_codes.h
-    elrail_data.h
     heightmap_colours.h
     industry_land.h
     newgrf_debug_data.h

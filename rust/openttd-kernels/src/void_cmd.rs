@@ -5,16 +5,17 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Handling of void tiles (`void_cmd.cpp`): drawing them, and the clear and terraform procs,
+//! Handling of void tiles (`void_cmd.cpp`): drawing and describing them, and the clear and terraform procs,
 //! which the landscape dispatch calls.
 use crate::command_type::DoCommandFlags;
+use crate::company_type::Owner;
 use crate::services::Cost;
 use crate::settings_type::settings_game;
 use crate::slope_func::slope_to_sprite_offset;
 use crate::slope_type::Slope;
 use crate::sprites::{PAL_NONE, PALETTE_ALL_BLACK, SPR_FLAT_BARE_LAND, SPR_FLAT_WATER_TILE};
-use crate::table::strings::STR_ERROR_OFF_EDGE_OF_MAP;
-use crate::tile_cmd::TileInfo;
+use crate::table::strings::{STR_EMPTY, STR_ERROR_OFF_EDGE_OF_MAP};
+use crate::tile_cmd::{TileDesc, TileInfo};
 use crate::tile_type::TileIndex;
 use crate::viewport::sprites::draw_tile_ground;
 
@@ -44,4 +45,10 @@ pub(crate) fn terraform_tile_void(
     _: Slope,
 ) {
     cost.error(STR_ERROR_OFF_EDGE_OF_MAP);
+}
+
+/// `GetTileDesc_Void`.
+pub(crate) const fn get_tile_desc_void(td: &mut TileDesc) {
+    td.str = STR_EMPTY;
+    td.owner[0] = Owner::OWNER_NONE;
 }

@@ -41,7 +41,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.music = []() noexcept { MusicLoop(); },
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.news = []() noexcept { NewsLoop(); },
-		.pause_change = [](uint8_t prev, PauseMode mode) noexcept { NetworkHandlePauseChange(PauseModes{prev}, mode); },
 		.pause_query = RustAskUnsafeUnpause,
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
@@ -54,8 +53,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 			return true;
 #endif
 		},
-		.sound = []() noexcept { SoundDriver::GetInstance()->MainLoop(); },
-		.sound_has_output = []() noexcept { return SoundDriver::GetInstance()->HasOutput(); },
 		.vehicle_calendar_tables = []() noexcept { return RustVehicleSchedulerTables(); },
 
 		.console_exception = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<OpenTTDConsoleException *>(&f->exception); },

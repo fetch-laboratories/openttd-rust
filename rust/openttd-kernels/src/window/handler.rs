@@ -32,7 +32,7 @@ use std::marker::PhantomData;
 /// base class. Those of an edit box (`GetFocusedTextbuf`, `GetCaretPosition`,
 /// `GetTextBoundingRect`, `GetTextCharacterAtPosition`, `InsertTextString`) are missing until
 /// #1508 ports it; no window but the console overrides them.
-pub(crate) trait WindowHandler: Sized + 'static {
+pub trait WindowHandler: Sized + 'static {
     /// `Close`: hide the window and all its child windows, and mark them for a later deletion.
     /// `data` is what the caller of `CloseWindowById` passed.
     fn close(&self, w: WindowRef, _data: i32) {

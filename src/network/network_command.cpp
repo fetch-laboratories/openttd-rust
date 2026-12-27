@@ -197,10 +197,6 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 			}
 			return false;
 		},
-		.next_info = [](uint32_t *from) noexcept -> void * {
-			for (NetworkClientInfo *info : NetworkClientInfo::Iterate(*from)) { *from = info->index.base() + 1; return info; }
-			return nullptr;
-		},
 	};
 	return services;
 }

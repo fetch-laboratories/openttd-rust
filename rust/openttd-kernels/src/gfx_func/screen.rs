@@ -87,20 +87,27 @@ globals! {
     DIRTY_BLOCK_COLOUR ("_dirty_block_colour"): u32 = 0;
 }
 
-/// Declare a load of each of these variables.
+/// Declare a load of each of these variables, with this visibility.
 macro_rules! loads {
-    ($($(#[$doc:meta])* $function:ident: $type:ty = $name:ident;)+) => {$(
+    ($vis:vis, $($(#[$doc:meta])* $function:ident: $type:ty = $name:ident;)+) => {$(
         $(#[$doc])*
         #[expect(unsafe_code, reason = "one load of a variable of this module")]
-        pub(crate) fn $function() -> $type {
+        #[must_use]
+        $vis fn $function() -> $type {
             // SAFETY: The contract of `gfx_func`; the load takes no reference.
             unsafe { $name.get().read() }
         }
     )+};
 }
 loads! {
+    pub,
     /// `_ctrl_pressed`: is Ctrl pressed?
     ctrl_pressed: bool = CTRL_PRESSED;
+    /// `_gui_zoom`: GUI zoom level.
+    gui_zoom: ZoomLevel = GUI_ZOOM;
+}
+loads! {
+    pub(crate),
     /// `_dirkeys`: 1 = left, 2 = up, 4 = right, 8 = down
     dirkeys: u8 = DIRKEYS;
     /// `_dirty_block_colour`: the colour of the dirty blocks that are shown.
@@ -111,8 +118,6 @@ loads! {
     fullscreen: bool = FULLSCREEN;
     /// `_gui_scale`: GUI scale, 100 is 100%.
     gui_scale: i32 = GUI_SCALE;
-    /// `_gui_zoom`: GUI zoom level.
-    gui_zoom: ZoomLevel = GUI_ZOOM;
     /// `_left_button_clicked`: is left mouse button clicked?
     left_button_clicked: bool = LEFT_BUTTON_CLICKED;
     /// `_left_button_down`: is left mouse button pressed?
@@ -136,6 +141,14 @@ loads! {
 pub(crate) fn set_left_button_clicked(clicked: bool) {
     // SAFETY: The contract of `gfx_func`; the store takes no reference.
     unsafe { LEFT_BUTTON_CLICKED.get().write(clicked) };
+}
+
+/// `_left_button_down = down`, for the messages of Windows, which take the mouse from the game.
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "one store of a variable of this module")]
+pub(crate) fn set_left_button_down(down: bool) {
+    // SAFETY: The contract of `gfx_func`; the store takes no reference.
+    unsafe { LEFT_BUTTON_DOWN.get().write(down) };
 }
 
 /// `_right_button_clicked = clicked`.

@@ -134,7 +134,7 @@ pub struct Directions(u8);
 
 crate::base_bitset_type::impl_enum_bitset!(
     Directions, Direction, u8;
-    EMPTY, from_element, test, with
+    EMPTY, from_element, test, with, without, any
 );
 
 /// Native `DiagDirections`, retaining every underlying `u8` value.

@@ -8,7 +8,7 @@
 //! Service tables C++ fills for Rust and the carriers they pass.
 //!
 //! Covers `shared_services_table.h`, `services_ffi.h`, `command_services_ffi.h` and
-//! `command_cost_ffi.h`. C++ wrappers are noexcept: environmental failures terminate
+//! `command_cost_table.h`. C++ wrappers are noexcept: environmental failures terminate
 //! there. No world reference or borrow crosses a leaf call.
 //!
 //! Safety contract: a table and the statics it points at outlive every entry; the
@@ -17,7 +17,6 @@
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
-use std::ffi::c_void;
 
 /// Shared scalar result of `TimerGameCalendar::ConvertDateToYMD`.
 #[repr(C)]
@@ -44,55 +43,6 @@ pub struct CommandCostStorage {
     /// Uninterpreted, uninitialized capacity lent to native lifetime operations.
     pub storage: [std::mem::MaybeUninit<u8>; 128],
 }
-/// Copied immutable command-result operations.
-///
-/// Every input/output denotes a live native object for this call; C++ owns construction,
-/// storage and destruction. Moves and additions use the original native implementation
-/// without snapshots.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CommandCostServices {
-    /// `AddCost(CommandCost &&)`: add the moved result, keeping the first error.
-    pub add: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// `AddCost(Money)`, with `Money`'s saturation.
-    pub amount: extern "C" fn(*mut CommandCost, i64),
-    /// `std::construct_at` of a `CommandCost` in pinned opaque stack storage.
-    pub construct: unsafe extern "C" fn(*mut CommandCostStorage) -> *mut CommandCost,
-    /// `std::destroy_at` of the `CommandCost` `construct` began.
-    pub destroy: unsafe extern "C" fn(*mut CommandCost),
-    /// `RustEncodeOwnedBy`: `CheckOwnership`'s owned-by error parameters, after its
-    /// local-company decision.
-    pub encode_owned_by:
-        extern "C" fn(*mut CommandCost, crate::company_type::Owner, crate::tile_type::TileIndex),
-    /// `CommandCost(msg)`, including `INVALID_STRING_ID`.
-    pub error: extern "C" fn(*mut CommandCost, u32),
-    /// `CommandCost(msg, extra_msg)`.
-    pub error_extra: extern "C" fn(*mut CommandCost, u32, u32),
-    /// `GetErrorMessage()`.
-    pub error_message: extern "C" fn(*const CommandCost) -> u32,
-    /// `SetErrorOwner(owner)`.
-    pub error_owner: extern "C" fn(*mut CommandCost, crate::company_type::Owner),
-    /// `CommandCostWithParam(str, value)`.
-    pub error_param: extern "C" fn(*mut CommandCost, u32, u64),
-    /// `GetExpensesType()`; read only for a nonzero successful execution.
-    pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
-    /// `CommandCost(ex_t, cst)`, with `Money`'s saturation.
-    pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
-    /// `MakeError(message)`.
-    pub make_error: extern "C" fn(*mut CommandCost, u32),
-    /// `GetCost()`.
-    pub money: extern "C" fn(*const CommandCost) -> i64,
-    /// `CommandCost &operator=(CommandCost &&)`: move every field, including encoded
-    /// parameters.
-    pub move_cost: extern "C" fn(*mut CommandCost, *mut CommandCost),
-    /// `SetEncodedMessage(message)` of the encoded bytes.
-    pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
-    /// `Succeeded()`.
-    pub success: extern "C" fn(*const CommandCost) -> bool,
-    /// `CommandCost()`: a successful result of no cost.
-    pub zero: extern "C" fn(*mut CommandCost),
-}
-
 /// Ordinary direct commands.
 ///
 /// Native result storage retains complete errors and parameters; owner accesses must end
@@ -175,7 +125,8 @@ impl ByteSpan {
         unsafe_code,
         reason = "a slice over native bytes whose lifetime the producing entry states"
     )]
-    pub(crate) unsafe fn bytes<'a>(self) -> &'a [u8] {
+    #[must_use]
+    pub unsafe fn bytes<'a>(self) -> &'a [u8] {
         // SAFETY: The caller's obligation: the span denotes live readable bytes for
         // the returned lifetime.
         unsafe { ffi_slice(self.data, self.size) }
@@ -198,6 +149,49 @@ pub(crate) use crate::services_assert::shared;
 
 crate::abi::service_table! {
     fn abi_service_table;
+    /// Copied immutable command-result operations.
+    ///
+    /// Every input/output denotes a live native object for this call; C++ owns construction,
+    /// storage and destruction. Moves and additions use the original native implementation
+    /// without snapshots.
+    #[derive(Clone, Copy)]
+    "OpenTTDCommandCostServices" ["command_cost"] => pub struct CommandCostServices {
+        /// `AddCost(CommandCost &&)`: add the moved result, keeping the first error.
+        pub add: extern "C" fn(*mut CommandCost, *mut CommandCost),
+        /// `AddCost(Money)`, with `Money`'s saturation.
+        pub amount: extern "C" fn(*mut CommandCost, i64),
+        /// `std::construct_at` of a `CommandCost` in pinned opaque stack storage.
+        pub construct: unsafe extern "C" fn(*mut CommandCostStorage) -> *mut CommandCost,
+        /// `std::destroy_at` of the `CommandCost` `construct` began.
+        pub destroy: unsafe extern "C" fn(*mut CommandCost),
+        /// `CommandCost(msg)`, including `INVALID_STRING_ID`.
+        pub error: extern "C" fn(*mut CommandCost, u32),
+        /// `CommandCost(msg, extra_msg)`.
+        pub error_extra: extern "C" fn(*mut CommandCost, u32, u32),
+        /// `GetErrorMessage()`.
+        pub error_message: extern "C" fn(*const CommandCost) -> u32,
+        /// `SetErrorOwner(owner)`.
+        pub error_owner: extern "C" fn(*mut CommandCost, crate::company_type::Owner),
+        /// `CommandCostWithParam(str, value)`.
+        pub error_param: extern "C" fn(*mut CommandCost, u32, u64),
+        /// `GetExpensesType()`; read only for a nonzero successful execution.
+        pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
+        /// `CommandCost(ex_t, cst)`, with `Money`'s saturation.
+        pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
+        /// `MakeError(message)`.
+        pub make_error: extern "C" fn(*mut CommandCost, u32),
+        /// `GetCost()`.
+        pub money: extern "C" fn(*const CommandCost) -> i64,
+        /// `CommandCost &operator=(CommandCost &&)`: move every field, including encoded
+        /// parameters.
+        pub move_cost: extern "C" fn(*mut CommandCost, *mut CommandCost),
+        /// `SetEncodedMessage(message)` of the encoded bytes.
+        pub set_encoded_message: extern "C" fn(*mut CommandCost, ByteSpan),
+        /// `Succeeded()`.
+        pub success: extern "C" fn(*const CommandCost) -> bool,
+        /// `CommandCost()`: a successful result of no cost.
+        pub zero: extern "C" fn(*mut CommandCost),
+    }
     /// Immutable call table supplied by the game (or isolated test world).
     ///
     /// No global registration or game symbol imports are needed by standalone Cargo binaries.
@@ -220,8 +214,6 @@ crate::abi::service_table! {
         pub map: *mut crate::map::MapStorage,
         /// `_rust_movement_services`: the movement owner table.
         pub movement: *const crate::movement::MovementServices,
-        /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
-        pub network_client_info: extern "C" fn(u32) -> *mut c_void,
         /// Native `NOT_REACHED`.
         pub not_reached: extern "C" fn(*const u8, usize, u32),
         /// `GetPbsServices`: the path reservation table.
@@ -334,26 +326,6 @@ crate::abi::layouts! {
         landscape_commands,
         shared,
     };
-    "OpenTTDCommandCostServices" ["probe"] => crate::services::CommandCostServices {
-        add,
-        amount,
-        construct,
-        destroy,
-        encode_owned_by,
-        error,
-        error_extra,
-        error_message,
-        error_owner,
-        error_param,
-        expense,
-        expense_money,
-        make_error,
-        money,
-        move_cost => move,
-        set_encoded_message,
-        success,
-        zero,
-    };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
         size,
@@ -379,7 +351,7 @@ pub fn fixture() -> Services {
 
 /// A live native `CommandCost` borrowed for the synchronous entry.
 #[derive(Clone, Copy)]
-pub(crate) struct Cost<'a>(
+pub struct Cost<'a>(
     pub(crate) *mut CommandCost,
     pub(crate) &'a CommandCostServices,
 );

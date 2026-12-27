@@ -61,7 +61,7 @@ fn cmd_scroll_viewport(flags: DoCommandFlags, args: CmdScrollViewport) -> bool {
             }
         }
         ViewportScrollTarget::VST_CLIENT => {
-            if crate::command_post::own_client_id() != ClientID::from_underlying(r#ref) {
+            if crate::network_client::own_client_id() != ClientID::from_underlying(r#ref) {
                 return true;
             }
         }

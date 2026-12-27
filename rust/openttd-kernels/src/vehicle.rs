@@ -13,6 +13,8 @@
 //! A handle names a record that stays live until its shell is deleted, and every access to
 //! it is serialized by the game-state mutex. Callers end every owner borrow before a service
 //! that can reenter Rust.
+#[cfg(test)]
+pub(crate) mod error_tests;
 pub(crate) mod lifecycle;
 pub(crate) mod maintenance;
 pub(crate) mod occupancy;
@@ -21,13 +23,22 @@ pub(crate) mod scheduler;
 pub(crate) mod viewport;
 pub(crate) mod visits;
 
+use crate::command::{PostedCommand, command_do_discard};
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::debug::{Bytes, debug};
 use crate::direction_func::{change_dir, dir_difference};
 use crate::direction_type::{DirDiff, Direction};
 use crate::engine::Lifecycle;
+use crate::engine_type::EngineID;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_config::GRFBug;
-use crate::services_assert::native_assert;
+use crate::openttd::PauseMode;
+use crate::services_assert::{native_assert, shared};
+use crate::session::CmdPause;
+use crate::string_validation::str_make_valid;
+use crate::strings_func::{get_encoded_string, get_string};
+use crate::strings_type::{StringID, StringParameterData};
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_VEHICLE_LENGTH};
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
@@ -87,8 +98,6 @@ crate::abi::service_table! {
         pub newgrf: *const crate::newgrf_vehicle::Services,
         /// The same canonical orders table used by visits/refit.
         pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-        /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
-        pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
         /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
         pub stop_global_follow: extern "C" fn(VehicleRef),
         /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
@@ -159,6 +168,91 @@ impl VehicleServices {
     }
 }
 
+/// `ShowNewGrfVehicleError`: displays a "`NewGrf` Bug" error message for a engine, and pauses the
+/// game if not networking.
+///
+/// - `engine`: the engine that caused the problem.
+/// - `part1`: part 1 of the error message, taking the grfname as parameter 1.
+/// - `part2`: part 2 of the error message, taking the engine as parameter 2.
+/// - `bug_type`: flag to check and set in grfconfig.
+/// - `critical`: shall the "`OpenTTD` might crash"-message be shown when the player tries to
+///   unpause?
+#[expect(
+    unsafe_code,
+    reason = "field-sized accesses to the current config of the engine's file, and its name"
+)]
+pub(crate) fn show_newgrf_vehicle_error(
+    vs: &VehicleServices,
+    engine: EngineID,
+    part1: StringID,
+    part2: StringID,
+    bug_type: GRFBug,
+    critical: bool,
+) {
+    use StringParameterData::{Empty, Integer, String};
+
+    let capabilities = vs.newgrf().capabilities;
+    let e = crate::engine_capabilities::get(capabilities, engine);
+    let grfconfig = crate::newgrf_config::get_grf_config(
+        crate::engine_capabilities::get_grfid(capabilities, e),
+        u32::MAX,
+    );
+
+    // Missing GRF. Nothing useful can be done in this situation.
+    if grfconfig.is_null() {
+        return;
+    }
+
+    // `GetName(*grfconfig)`: a view of the config's name.
+    // SAFETY: The config stays live and its name unchanged: nothing below changes the list of
+    // configs, and each view ends with the call that reads it.
+    let name = move || unsafe { (*grfconfig).get_name().bytes() };
+    let params2 = [Empty, Integer(engine.base().into())];
+
+    // SAFETY: A field-sized load of the live config.
+    let bugs = unsafe { (*grfconfig).grf_bugs };
+    if !bugs.test(bug_type) {
+        // SAFETY: A field-sized store to the live config.
+        unsafe { (*grfconfig).grf_bugs = bugs.set(bug_type) };
+        crate::error::show_error_message(
+            &get_encoded_string(part1, &[String(name())]),
+            &get_encoded_string(part2, &params2),
+            crate::error::WarningLevel::WL_CRITICAL,
+            0,
+            0,
+            &crate::strings_type::EncodedString::default(),
+            crate::company_type::CompanyID::Invalid,
+        );
+        if !crate::command_post::networking() {
+            let mode = if critical {
+                PauseMode::Error
+            } else {
+                PauseMode::Normal
+            };
+            command_do_discard(
+                shared(),
+                DoCommandFlags::from_element(DoCommandFlag::Execute),
+                |out, flags| CmdPause { mode, pause: true }.proc(out, flags),
+            );
+        }
+    }
+
+    // debug output
+    debug!(
+        grf,
+        0,
+        "{}",
+        Bytes(&str_make_valid(&get_string(part1, [String(name())])))
+    );
+
+    debug!(
+        grf,
+        0,
+        "{}",
+        Bytes(&str_make_valid(&get_string(part2, params2)))
+    );
+}
+
 /// `VehicleLengthChanged`: logs a bug in GRF and shows a warning message if this is for the
 /// first time this happened. `u` is the first vehicle of the chain.
 #[expect(
@@ -174,10 +268,11 @@ pub(crate) fn vehicle_length_changed(vs: &VehicleServices, u: VehicleRef) {
         // SAFETY: As in the original, the engine's file has a live config in the current list.
         || !unsafe { (*grfconfig).grf_bugs }.test(GRFBug::VehLength)
     {
-        (vs.show_newgrf_vehicle_error)(
-            u.engine_type().base(),
-            STR_NEWGRF_BROKEN.base(),
-            STR_NEWGRF_BROKEN_VEHICLE_LENGTH.base(),
+        show_newgrf_vehicle_error(
+            vs,
+            u.engine_type(),
+            STR_NEWGRF_BROKEN,
+            STR_NEWGRF_BROKEN_VEHICLE_LENGTH,
             GRFBug::VehLength,
             true,
         );

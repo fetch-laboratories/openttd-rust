@@ -30,6 +30,8 @@ use crate::table::strings::{
     LANGUAGE_MAX_PLURAL, LANGUAGE_PACK_VERSION, LANGUAGE_TOTAL_STRINGS, STR_LIST_SEPARATOR,
     STR_TRUNCATION_ELLIPSIS,
 };
+#[cfg(windows)]
+use crate::win32::get_current_locale;
 use openttd_core::strings_type::{TEXT_TAB_END, TextDirection};
 use std::ffi::{CStr, OsStr};
 use std::path::Path;
@@ -179,7 +181,7 @@ pub(crate) unsafe fn get_ellipsis<'a>() -> &'a [u8] {
 
 /// `_current_text_dir`.
 #[expect(unsafe_code, reason = "a load of the static")]
-pub(crate) fn current_text_dir() -> TextDirection {
+pub fn current_text_dir() -> TextDirection {
     // SAFETY: The module's contract.
     unsafe { *CURRENT_TEXT_DIR.get() }
 }
@@ -327,6 +329,9 @@ fn read_language_pack(lang: &'static LanguageMetadata) -> bool {
 
     #[cfg(feature = "harfbuzz")]
     crate::gfx_layout_icu::initialize_layouter(isocode(&lang.header));
+
+    #[cfg(windows)]
+    crate::win32::win32_set_current_locale_name(isocode(&lang.header).to_bytes());
 
     true
 }
@@ -522,7 +527,7 @@ pub unsafe extern "C" fn openttd_rust_choose_language(
 ///
 /// # Safety
 /// `param` is null or a live terminated string.
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(not(target_os = "macos"))]
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export over the caller's terminated string")]
 pub unsafe extern "C" fn openttd_rust_get_current_locale(
@@ -617,6 +622,17 @@ pub(crate) mod testing {
         let mut header = NO_HEADER;
         header.num_cases = num_cases;
         header.num_genders = num_genders;
+        install_language(LanguageMetadata {
+            header,
+            file: NativeVec::new(),
+        });
+    }
+
+    /// Make a language with this Windows language ID the current one.
+    #[cfg(windows)]
+    pub(crate) fn install_winlangid(winlangid: u16) {
+        let mut header = NO_HEADER;
+        header.winlangid = winlangid;
         install_language(LanguageMetadata {
             header,
             file: NativeVec::new(),

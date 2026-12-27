@@ -6,7 +6,7 @@ Local builds, checks, and harness. CI: [ci.md](ci.md).
 
 - Fork/`origin`: `https://github.com/fetch-laboratories/openttd-rust`; `upstream`: `https://github.com/OpenTTD/OpenTTD.git`; branch: `rust-migration`.
 - Original: OpenTTD 15.3 (`14ec60f248547d4d062a1160f0fc26d742319888`, `migration/baseline.json`). Reference: `.local/reference/openttd`, `.local/build-reference` (main checkout). Candidate: `build-rust/openttd-rust`.
-- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-gui-input` (preloaded by the [`gui-*` scenarios](#windows-gui-)), `openttd-kernels` (staticlib), `openttd-strgen` (the language compiler `strgen`).
+- Crates: `openttd-core`, `openttd-crypto` (network auth/encryption), `openttd-gui` (the windows, above `openttd-kernels`; its staticlib is the one Rust archive of the game and holds both), `openttd-gui-input` (preloaded by the [`gui-*` scenarios](#windows-gui-)), `openttd-kernels` (the rest of the game, which names no window), `openttd-strgen` (the language compiler `strgen`).
 - Read original: `python3 tools/migration.py original show FILE[:A-B] | grep PATTERN [PATH ...] | path`. Direct CMake needs `git fetch --no-tags --depth=1 origin 14ec60f248547d4d062a1160f0fc26d742319888`.
 
 ## Prerequisites and host
@@ -94,6 +94,8 @@ A `gui-*` scenario gives both games one script of mouse and keyboard input on a 
 
 - **Add one** to `SCRIPTS`, from `click`, `drag`, `wheel`, `key`, `text`, `move` and `pause`. Give each step a label that says what it does, and name the commands the script must send. Positions are pixels at 640x480.
 - **Read positions** from `python3 -m tools.simulation.gui NAME --where`, which prints every window that is open after each step of the original, with the ID, type and middle of each widget (`gdb` reads them, `gui_where.py`). Then look at every image that the command writes without `--where`, one for each step: a missed click gives equal frames too. The check fails a step that changes nothing on the original's screen, unless it is `unseen(...)`, but moving water or vehicles hide a miss from it.
+- **A menu entry** is two steps (`opens`): the one chooses it, the other closes the window. In a scene where nothing else moves, the second fails if no window opened. Any other change of the frame satisfies it too, so pause the game, use a blitter without palette animation, and look at the images.
+- **Options of a script:** `editor` starts the scenario editor; `additions` pauses the save, gives the player money and adds what a game script would have (a goal, a story page, league tables); `shows_folder` gives both games one path and one amount of free space, for the windows that show them.
 - **A failure** names the first step that differs, its rectangle, and an image of the original, the candidate and the differing pixels in red. Frames alone point to drawing or layout; frames and commands to input or a click handler; configuration alone to settings or window sizes.
 - **Not observed:** fast forward without a speed limit (it never sleeps, so the library stops the game), threads, OpenGL, full screen, other screen sizes, input methods and the clipboard.
 

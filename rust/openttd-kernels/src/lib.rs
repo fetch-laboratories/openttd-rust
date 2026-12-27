@@ -22,6 +22,8 @@ mod ai_scanner;
 mod aircraft;
 mod airport;
 mod airport_definitions;
+#[cfg(feature = "allegro")]
+mod allegro_s;
 mod alternating;
 mod animated_tile;
 mod animated_tile_map;
@@ -144,7 +146,6 @@ mod gfx_layout;
 mod gfx_layout_fallback;
 #[cfg(feature = "harfbuzz")]
 mod gfx_layout_icu;
-mod gfx_layout_native;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;
@@ -154,6 +155,7 @@ mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
 pub mod group_type;
+pub mod gui_api;
 #[cfg(feature = "harfbuzz")]
 mod harfbuzz;
 mod heightmap;
@@ -215,6 +217,7 @@ mod music;
 mod native_test_support;
 mod network_action;
 mod network_auth;
+pub mod network_base;
 mod network_client;
 mod network_command;
 mod network_config;
@@ -292,6 +295,7 @@ mod news_func;
 pub mod news_type;
 mod node_hash;
 mod nodelist;
+mod null_s;
 mod object_base;
 mod object_map;
 pub mod object_type;
@@ -414,6 +418,8 @@ mod script_waypoint;
 mod script_waypointlist;
 #[cfg(any(feature = "harfbuzz", test))]
 mod scriptrun;
+#[cfg(feature = "sdl2")]
+mod sdl2_s;
 pub mod services;
 pub mod services_assert;
 mod session;
@@ -430,7 +436,6 @@ pub mod signal_type;
 mod signature;
 pub mod signs_base;
 mod signs_cmd;
-mod signs_gui;
 pub mod signs_type;
 mod slider;
 mod slope_func;
@@ -439,6 +444,7 @@ mod snow_line;
 mod social_integration;
 mod sortlist_type;
 mod sound;
+mod sound_driver;
 mod sound_type;
 mod soundloader;
 pub mod source_type;
@@ -469,6 +475,8 @@ mod string_base;
 mod string_func;
 mod string_services;
 pub mod string_type;
+#[cfg(windows)]
+mod string_uniscribe;
 mod string_validation;
 mod stringfilter_type;
 mod strings;
@@ -482,6 +490,7 @@ pub mod subsidy_type;
 mod survey;
 pub mod table;
 mod tar_type;
+pub mod tcp_admin;
 mod tcp_connect;
 mod tcp_content_type;
 pub mod tcp_game;
@@ -489,7 +498,7 @@ pub mod tcp_game;
 mod test_alloc;
 #[cfg(test)]
 mod test_kit;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 mod test_tables;
 mod textbuf_gui;
 mod texteff;
@@ -536,6 +545,8 @@ mod type_availability;
 pub mod type_definitions;
 pub mod type_registry;
 mod udp;
+#[cfg(unix)]
+mod unix;
 mod utf8;
 mod vehicle;
 mod vehicle_base;
@@ -550,7 +561,6 @@ mod video_driver;
 mod viewport;
 mod viewport_cmd;
 mod viewport_func;
-mod viewport_gui;
 mod viewport_type;
 mod void_cmd;
 mod void_map;
@@ -564,12 +574,16 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(all(windows, not(openttd_dedicated)))]
+mod win32_s;
 mod window;
 mod window_func;
 mod window_gui;
 mod window_openers;
 mod window_type;
 mod witness;
+#[cfg(all(windows, not(openttd_dedicated)))]
+mod xaudio2_s;
 mod yapf_base;
 mod yapf_common;
 mod yapf_costbase;
@@ -583,6 +597,11 @@ pub mod zoom_type;
 
 /// `table/control_codes.h`, which `openttd-core` defines for the build tools too.
 use openttd_core::control_codes;
+/// The system calls of the system that the game runs on.
+#[cfg(unix)]
+use unix as os;
+#[cfg(windows)]
+use win32 as os;
 
 // These modules define the original's enumerators and constants whether or not Rust code names
 // each yet; the root exports them so that the unused-item lint does not fire on those not yet

@@ -527,10 +527,13 @@ class BaseCoverageTests(BaseReviewRepo):
         )
         self.refused(fix, [merged, later, apart, fix])
 
-    def test_a_commit_before_every_named_merge_is_not(self) -> None:
+    def test_a_commit_before_the_named_merge_is_covered(self) -> None:
+        """#1537: e74ad38515 readied the branch for the merge that followed it."""
         early = self.add({"tools/mine.py": "early\n"})
         merged = self.base_merge({"tools/x.py": "base\n"})
-        self.refused(merged, [early, merged])
+        self.refused(merged, [merged])
+        self.refused(merged, [early])
+        self.gate(merged, [early, merged])
 
     def pending(
         self, reviewed: str, named: list[str], *items: str, owned: bool = False
@@ -601,7 +604,7 @@ class BaseCoverageTests(BaseReviewRepo):
                 found = ci.changed_unsafe_since_review(replace(ctx, reports=reports))
                 self.assertEqual(found[1], pending)
 
-    def test_a_listed_item_a_named_merge_changed_is_judged(self) -> None:
+    def test_a_listed_item_is_judged_while_its_code_is_equal(self) -> None:
         merged = self.base_merge({self.PATH: self.text(read=1, other=1)})
         self.assertEqual(self.pending(merged, [merged], self.SITE), [self.OTHER])
         spelled = self.SITE.replace("allow", "expect")
@@ -614,26 +617,34 @@ class BaseCoverageTests(BaseReviewRepo):
             self.pending(merged, [merged], self.SITE), [self.SITE, self.OTHER]
         )
 
-    def test_a_listed_item_only_an_unnamed_merge_changed_is_not(self) -> None:
-        first = self.base_merge({self.PATH: self.text(other=1)})
-        second = self.base_merge({self.PATH: self.text(read=1, other=1)})
-        items = (self.SITE, self.OTHER)
-        self.assertEqual(self.pending(second, [first], *items), [self.SITE])
-        self.assertEqual(self.pending(second, [first, second], *items), [])
-
-    def test_an_item_in_a_file_the_merge_added_counts_as_changed(self) -> None:
-        self.git("rm", "-q", self.PATH)
-        self.start = self.commit("Feature: Without the file")
-        merged = self.git("rev-parse", "HEAD")
-        added = self.add({self.PATH: self.text(), "tools/x.py": "b\n"})
-        self.assertEqual(
-            self.pending(added, [merged, added], self.SITE), [self.SITE, self.OTHER]
-        )
+    def test_a_listed_item_is_judged_whatever_changed_it(self) -> None:
+        """#1590: review fixes had changed the four items the report listed."""
         merged = self.base_merge({"tools/x.py": "b\n"})
-        self.git("rm", "-q", self.PATH)
-        self.commit("Fix: Drop")
-        again = self.add({self.PATH: self.text(), "tools/x.py": "c\n"})
-        self.assertEqual(self.pending(again, [merged, again], self.SITE), [self.OTHER])
+        fix = self.add(
+            {self.PATH: self.text(read=1, other=1)}, "Fix: Bound\n\nFound-by: review"
+        )
+        items = (self.SITE, self.OTHER)
+        self.assertEqual(self.pending(fix, [merged], *items), [])
+        # The report judged the item at its commit, not as a later one left it.
+        self.assertEqual(self.pending(merged, [merged], *items), [*items])
+
+    def test_only_an_accepted_report_on_the_pr_judges_its_items(self) -> None:
+        reviewed = self.add({self.PATH: self.text(read=1)})
+        ctx, found_reviews = self.facts(reviewed, [], (self.SITE,))
+        report = found_reviews.reports[-1]
+        for name, changed, judged in (
+            ("simulation", {"agent": "/root/review-170-simulation"}, {self.SITE}),
+            ("findings", {"disposition": "findings to remediate"}, set()),
+            ("another commit", {"sha": "f" * 40}, set()),
+        ):
+            with (
+                self.subTest(name),
+                patch.dict(os.environ, {"GIT_DIR": str(self.repo / ".git")}),
+            ):
+                found = ci.judged_by_report(
+                    ctx, [replace(report, **changed)], [self.SITE, self.OTHER]
+                )
+                self.assertEqual(found, judged)
 
 
 def cadence_job(

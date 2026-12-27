@@ -18,7 +18,6 @@
 #include "rust/owned_bytes.h"
 
 void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner);
-std::array<StringParameter, 2> GetParamsForOwnedBy(Owner owner, TileIndex tile);
 void SetLocalCompany(CompanyID new_company);
 void ShowBuyCompanyDialog(CompanyID company, bool hostile_takeover);
 void CompanyAdminUpdate(const Company *company);
@@ -36,6 +35,15 @@ extern "C" RustVector<uint8_t> _company_manager_face; ///< For company manager f
 extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_company_palette(uint8_t company);
 /** The face of `company_func.rs`. */
 inline PaletteID GetCompanyPalette(CompanyID company) { return openttd_rust_get_company_palette(company.base()); }
+
+extern "C" uint32_t OPENTTD_RUST_CALL openttd_rust_get_params_for_owned_by(uint8_t owner, uint32_t tile, uint64_t *values);
+/** The face of `company_func.rs`, for the land information window. */
+inline std::array<StringParameter, 2> GetParamsForOwnedBy(Owner owner, TileIndex tile)
+{
+	uint64_t values[2];
+	if (openttd_rust_get_params_for_owned_by(owner.base(), tile.base(), values) == 1) return {values[0], std::monostate{}};
+	return {values[0], values[1]};
+}
 
 /**
  * Is the current company the local company?

@@ -17,7 +17,7 @@ use crate::tile_type::TileIndex;
 
 /// The destination an [`EndianBufferWriter`] appends to: the original's `Tcont`, written
 /// through its back-insert iterator.
-pub(crate) trait Destination {
+pub trait Destination {
     /// Append `bytes` at the end.
     fn append(&mut self, bytes: &[u8]);
 }
@@ -30,7 +30,8 @@ impl Destination for Vec<u8> {
 
 /// `EndianBufferWriter<Tcont>`: endian-aware buffer adapter that always writes values in little
 /// endian order.
-pub(crate) struct EndianBufferWriter<D: Destination = Vec<u8>> {
+#[derive(Debug)]
+pub struct EndianBufferWriter<D: Destination = Vec<u8>> {
     /// The destination buffer.
     buffer: D,
 }
@@ -60,7 +61,8 @@ impl<D: Destination> EndianBufferWriter<D> {
 
 /// `EndianBufferReader`: endian-aware buffer adapter that always reads values in little endian
 /// order. A read past the end of the buffer yields the type's empty value.
-pub(crate) struct EndianBufferReader<'a> {
+#[derive(Debug)]
+pub struct EndianBufferReader<'a> {
     /// Reference to storage buffer.
     buffer: &'a [u8],
     /// Current read position.
@@ -380,7 +382,7 @@ impl ReadArg<'_> for CargoArray {
 
 /// A command's argument struct, packed as the command's argument tuple. Written by
 /// [`command_args!`].
-pub(crate) trait PackCommand {
+pub trait PackCommand {
     /// The command.
     const CMD: Commands;
 
@@ -444,7 +446,7 @@ pub(crate) trait UnpackCommand<'a>: PackCommand + Sized {
 }
 
 /// A command's result tuple, without the `CommandCost`.
-pub(crate) trait CommandResults: Sized {
+pub trait CommandResults: Sized {
     /// The original types of the values.
     const TYPES: &'static [&'static str];
 

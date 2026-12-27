@@ -1004,14 +1004,6 @@ mod settlement_tests {
         assert_eq!(current_company().base(), 3, "the front's owner");
         SETTLEMENT.with(|s| s.borrow_mut().push((operation, first, second)));
     }
-    extern "C" fn invalidate_company_windows(id: u8) {
-        assert_eq!(
-            VehicleRef::of(FRONT.get()).profit_this_year(),
-            1000,
-            "the profit is stored after the windows are invalidated"
-        );
-        log(3, i64::from(id), 0);
-    }
     fn sound() {
         log(6, 0, 0);
     }
@@ -1055,8 +1047,7 @@ mod settlement_tests {
 
     /// The fixture's expected operation order for one settled payment.
     fn expected_order(case: Case) -> Vec<u8> {
-        let mut order = if case.valid() { vec![3] } else { vec![] };
-        order.extend([4, 5]);
+        let mut order = vec![4, 5];
         if case.local() {
             order.push(6);
         }
@@ -1163,6 +1154,11 @@ mod settlement_tests {
             )
         };
         let shown = shown_texts();
+        assert_eq!(
+            crate::company_func::testing::take_dirty_finances(),
+            Vec::from_iter((valid && !cleaning).then_some(3)),
+            "{inputs}: the company whose windows are invalidated"
+        );
         if cleaning {
             assert!(settlement.is_empty(), "{inputs}: cleanup settles nothing");
             assert_eq!(shown, [], "{inputs}: cleanup shows nothing");
@@ -1183,7 +1179,7 @@ mod settlement_tests {
         let expected = if valid { (-i64::MAX, i64::MAX) } else { (0, 0) };
         assert_eq!((money, revenue), expected, "{inputs}: money, revenue");
         assert_eq!(
-            settlement[usize::from(valid)].1,
+            settlement[0].1,
             if transfer { 744 } else { 1000 },
             "{inputs}: written profit"
         );
@@ -1204,7 +1200,6 @@ mod settlement_tests {
         let mut finance = FINANCE;
         let companies = crate::test_kit::TestCompanies::new().leak();
         finance.pool = companies.slot();
-        finance.invalidate_company_windows = invalidate_company_windows;
         crate::sound::testing::listen(Some(sound));
         let vehicles = crate::sound::testing::with_event_sounds(
             &VEHICLE,

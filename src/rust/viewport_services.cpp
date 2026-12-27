@@ -43,7 +43,6 @@ static void RebuildViewportOverlay(Window *w)
 }
 
 static const OpenTTDViewportServices _rust_viewport_services{
-	.click_tile = [](uint32_t tile) noexcept -> uint8_t { return ClickTile(TileIndex{tile}); },
 	.draw_bridge_middle = [](const TileInfo *ti, uint8_t blocked_pillars) noexcept { DrawBridgeMiddle(ti, BridgePillarFlags{blocked_pillars}); },
 	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {
 		const Viewport &vp = static_cast<const Viewport &>(*record);

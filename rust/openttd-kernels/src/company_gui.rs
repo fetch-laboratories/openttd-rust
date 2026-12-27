@@ -14,7 +14,7 @@ use crate::gfx_func::sprites::draw_sprite;
 use crate::sprites::SPR_COMPANY_ICON;
 
 /// `DrawCompanyIcon` (`company_cmd.cpp`): draw the icon of company `c` at `x` and `y`.
-pub(crate) fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
+pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
     draw_sprite(
         SPR_COMPANY_ICON,
         get_company_palette(c),

@@ -1011,7 +1011,7 @@ class HousekeepingTests(unittest.TestCase):
     def build(self, tree: Path, seconds: float) -> Path:
         """A git-ignored build-rust; the tree's marks and every build entry SECONDS old."""
         build = tree / "build-rust"
-        write(build / "cargo/release/libopenttd_kernels.a")
+        write(build / "cargo/release/libopenttd_gui.a")
         write(build / "CMakeCache.txt")
         self.age(tree, seconds)
         when = time.time() - seconds
