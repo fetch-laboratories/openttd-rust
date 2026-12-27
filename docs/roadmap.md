@@ -75,7 +75,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)); open PRs 
 No reviewer has read the last corrections of the plans below: name them to the PR's behaviour reviewer.
 
 Planned and reviewed; each waits only for a slot unless its line says otherwise:
-- **#1447 PR 3b** (rail; 2,300 to 2,900) once #1607 (#1448 PR 1) has queued: both edit `rail_cmd.cpp`.
+- **#1447 PR 4a** (road tiles; 2,700 to 3,300) waits for nothing (#1607 has queued), beside PR 3b (rail, dispatched), whose first commit holds what both need. No reviewer has read the corrections on the owners of wires, the ten local scenarios and `transparency.rs`. **PR 4b** (bridges, tunnels; outlined) needs its plan once 4a is in review.
 - **#730 PR 4a** (map transfer; 2,500 to 3,000) after #1602. No reviewer has read the seven corrections made after its plan's review. **PR 4b** (game sockets, listener) needs its plan when 4a is about to merge; #1199 and #668 wait on 4b. PR 5 takes the 19 console commands and four hooks left of #1399 (closed).
 - **#1521 PR 2a** (MIDI reader, `dumpsmf`, `null`, `extmidi`, `fluidsynth` and `allegro` music; about 4,900) once #1602 has queued. No reviewer has read the corrections to decisions 6 to 9 and 14 and the siblings list. **PR 2b** (`win32_m.cpp`, `dmusic.cpp`; about 4,000, outlined only) needs its plan, after 2a and #1598.
 - **#1523 PR 3** (`main` and `WinMain`, crash dump, two survey bodies; about 1,200, outlined only) needs its plan, after #1400 PR 2b; PR 2 is dispatched.
