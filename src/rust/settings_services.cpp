@@ -7,7 +7,6 @@
 #include "../linkgraph/linkgraphschedule.h"
 #include "../network/network.h"
 #include "../network/network_func.h"
-#include "../newgrf_badge_config.h"
 #include "../order_func.h"
 #include "../picker_func.h"
 #include "../rail_gui.h"
@@ -36,8 +35,6 @@
 const OpenTTDSettingServices &GetRustSettingServices() noexcept
 {
 	static const OpenTTDSettingServices services{
-		.badge_class_load_config = [](const OpenTTDIniLoadFile *ini) noexcept { BadgeClassLoadConfig(static_cast<const IniFile &>(*ini)); },
-		.badge_class_save_config = [](OpenTTDIniLoadFile *ini) noexcept { BadgeClassSaveConfig(static_cast<IniFile &>(*ini)); },
 		.build_land_legend = []() noexcept { BuildLandLegend(); },
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),

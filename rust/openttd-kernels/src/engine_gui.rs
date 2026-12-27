@@ -18,11 +18,11 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::PaletteID;
 use crate::group_type::GroupID;
 use crate::math::clamp;
+use crate::newgrf_badge_gui::GUIBadgeClasses;
 use crate::newgrf_vehicle::vehicle_resolver;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::RailType;
 use crate::road::get_road_type_info;
-use crate::services::ffi_slice;
 use crate::services_assert::{native_assert, not_reached};
 use crate::sprites::PALETTE_CRASH;
 use crate::strings_type::StringID;
@@ -32,12 +32,6 @@ use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::widget_type::{ScrollbarRef, WidgetRecord, WidgetRef};
 use crate::zoom_func::un_scale_gui;
-use std::ffi::c_void;
-
-/// `GUIBadgeClasses *`: the badge classes of a list of engines, which a C++ window holds until
-/// #1513 ports them. Rust only passes it on.
-#[derive(Clone, Copy, Debug)]
-pub struct GUIBadgeClassesPtr(pub(crate) *const c_void);
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -78,12 +72,8 @@ crate::abi::shared_records! {
         pub eng_count: usize,
         /// Scrollbar of list.
         pub sb: *mut WidgetRecord => "OpenTTDNWidget *",
-        /// The badge classes, which `DrawBadgeColumn` takes.
-        pub badge_classes: *const c_void,
-        /// `badge_classes.GetColumnWidths()`
-        pub badge_column_widths: *const u32,
-        /// Their number.
-        pub badge_column_count: usize,
+        /// The badge classes.
+        pub badge_classes: *const GUIBadgeClasses => "const struct OpenTTDGUIBadgeClasses *",
         /// The Rect of the list
         pub r: Rect => "Rect",
         /// what engine to highlight as selected, if any
@@ -108,12 +98,6 @@ crate::abi::shared_records! {
 }
 
 impl NativeEngineList {
-    /// The classes of badges.
-    #[must_use]
-    pub const fn badge_classes(&self) -> GUIBadgeClassesPtr {
-        GUIBadgeClassesPtr(self.badge_classes)
-    }
-
     /// The scrollbar.
     ///
     /// # Panics
@@ -121,18 +105,6 @@ impl NativeEngineList {
     #[must_use]
     pub fn scrollbar(&self) -> ScrollbarRef {
         ScrollbarRef(WidgetRef::from_ptr(self.sb).expect("a list has a scrollbar"))
-    }
-
-    /// The widths of the columns of badges.
-    ///
-    /// # Safety
-    /// `badge_column_widths` are `badge_column_count` numbers that do not change while the result
-    /// is used.
-    #[expect(unsafe_code, reason = "a borrow of the caller's numbers")]
-    #[must_use]
-    pub unsafe fn badge_column_widths(&self) -> &[u32] {
-        // SAFETY: The caller's contract.
-        unsafe { ffi_slice(self.badge_column_widths, self.badge_column_count) }
     }
 }
 

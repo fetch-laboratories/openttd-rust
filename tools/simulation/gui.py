@@ -36,7 +36,15 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, files, newgrf_drawing, newgrf_pickers, preload, savegame
+from . import (
+    core,
+    files,
+    newgrf_badges,
+    newgrf_drawing,
+    newgrf_pickers,
+    preload,
+    savegame,
+)
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -368,6 +376,8 @@ class Script:
     save: Path = SAVE
     # Whether the save has the first-party NewGRF of `newgrf_drawing.py`.
     newgrf_lookups: bool = False
+    # Whether the save has that of `newgrf_badges.py`.
+    newgrf_badges: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -580,6 +590,19 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
 
 # The console's first lines name the build.
 CLEAR_CONSOLE = {"scripts/autoexec.scr": "clear\n"}
+
+
+# The classes of `newgrf_badges.py` that a player arranged for trains: one hidden, and one that has
+# no sprite between two that have.
+BADGE_CLASSES = {
+    "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\nera = 1\n"
+}
+
+# All in one column, with classes that have no sprite or no badge between them. The file that the
+# game writes shows where a move leaves those.
+BADGES_APART = {
+    "favs.cfg": "[badges_trains]\npower = 0\nnotes = 0\nmaker = !0\ngone = 0\nera = 0\n"
+}
 
 
 def at_tile(step: Step, x: int, y: int) -> Step:
@@ -2945,6 +2968,156 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
     ),
+    # The lists of rail, road and tram types with their badges and speeds, in the toolbar, which
+    # leaves out hidden types and has no other for trams, and in the replacement of vehicles, and the names of badges of a station, an industry and an engine.
+    "gui-badge-lists": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the electrified rail toolbar", 500, 53),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the class with badges", 350, 114),
+            click("station picker: choose its second station", 538, 135),
+            click("station picker: choose its third", 470, 186),
+            key("close the rail toolbar", "delete"),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            menu("trams"),
+            unseen(click("trams menu: the entry for no type", 500, 33)),
+            key("close the toolbars", "delete"),
+            menu("industries"),
+            click("industries menu: open the funding", 340, 53),
+            click("industry funding: choose the one with badges", 90, 101),
+            key("close the funding", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            click("available trains: choose the one with badges", 150, 166),
+            wheel("available trains: scroll on", 150, 140, -5),
+            click("available trains: choose one with every kind of note", 150, 100),
+            key("close the windows of trains", "shift+delete"),
+            key("open the train list again", "shift+f1"),
+            click("train list: open what to do with it", 535, 248),
+            click("the list: replace the vehicles", 535, 262),
+            click("replacement: open the rail types", 107, 70),
+            click("rail types: choose one", 107, 98),
+            click("replacement: open the rail types again", 107, 70),
+            click("rail types: choose all of them", 107, 82),
+            key("close the windows of trains again", "shift+delete"),
+            key("open the road vehicle list", "shift+f2"),
+            click("road vehicle list: open what to do with it", 535, 248),
+            click("the list: replace the road vehicles", 535, 262),
+            click("replacement: open the road types", 107, 70),
+            click("road types: choose one", 107, 98),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+    ),
+    # The arrangement of badges in the purchase list and in the station picker: every button of the
+    # configuration, a filter by each kind of badge, two at once, and the text. The game writes the
+    # arrangement to `favs.cfg`.
+    "gui-badge-filters": Script(
+        "32bpp-optimized",
+        (
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 342, 248),
+            click("available trains: open the configuration", 291, 70),
+            click(
+                "configuration: a line between two columns, which closes it", 349, 144
+            ),
+            click("available trains: open the configuration again", 291, 70),
+            click("configuration: show the hidden class", 301, 132),
+            click("configuration: move the first down past a hidden one", 403, 116),
+            click("configuration: move it up again", 392, 132),
+            click("configuration: move the second into the next column", 403, 132),
+            click("configuration: move the last into the last column", 403, 158),
+            click("configuration: move the first into the next column", 403, 116),
+            click("configuration: move the first back", 392, 128),
+            click("configuration: hide a class", 301, 116),
+            click("configuration: add a filter", 301, 268),
+            click("configuration: add another", 301, 236),
+            click("configuration: add a third", 301, 252),
+            click("available trains: close the configuration", 321, 70),
+            click("available trains: open the filter by power", 170, 122),
+            click("power: choose the electric ones", 170, 177),
+            click("available trains: open the filter by maker", 170, 98),
+            click("makers: choose the one with the wide sprite", 170, 138),
+            click("available trains: open the filter by maker again", 170, 98),
+            click("makers: choose any", 170, 110),
+            click("available trains: open the configuration with a choice", 321, 70),
+            click("configuration: take that filter away", 331, 268),
+            click("available trains: close the configuration again", 321, 70),
+            click("available trains: open the filter by notes", 170, 110),
+            click("notes: choose one", 170, 160),
+            click("available trains: open the configuration to reset it", 321, 70),
+            click("configuration: reset, which keeps the choice", 340, 82),
+            click("available trains: close the configuration once more", 321, 70),
+            together(
+                "available trains: filter by the name of a badge",
+                *(click("", 150, 84), text("", "plain")),
+            ),
+            together(
+                "open the station picker",
+                key("", "shift+delete"),
+                menu("railways"),
+                *(click("", 500, 33), click("", 488, 49), click("", 350, 114)),
+            ),
+            click("station picker: open the configuration", 582, 84),
+            click("configuration: hide the icons of the only class", 550, 132),
+            click("configuration: add the filter by notes", 550, 167),
+            click("configuration: add the filter by power", 550, 183),
+            click("station picker: close the configuration", 582, 84),
+            click("station picker: open the filter by power", 505, 110),
+            click("power: choose diesel", 505, 141),
+            together(
+                "station picker: choose any power",
+                *(click("", 505, 110), click("", 505, 122)),
+            ),
+            together(
+                "station picker: filter by the name of a badge",
+                *(click("", 505, 84), text("", "electric")),
+            ),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        files=BADGE_CLASSES,
+    ),
+    # The same lists from right to left, where the halves of the two arrows change places. The
+    # arrangement is not reset, so that `favs.cfg` shows every move.
+    "gui-badge-right-to-left": Script(
+        "8bpp-optimized",
+        (
+            click("main toolbar: open the railways menu", 178, 11),
+            click("railways menu: open the electrified rail toolbar", 170, 53),
+            key("close the toolbar", "delete"),
+            key("open the train list", "shift+f1"),
+            click("train list: open the available trains", 298, 248),
+            click("available trains: open the configuration", 361, 56),
+            click("configuration: show the hidden class", 352, 118),
+            click("configuration: move the second up past a hidden one", 248, 118),
+            click("configuration: move the other down past two", 236, 118),
+            click("configuration: add a filter", 352, 254),
+            click("available trains: close the configuration", 361, 56),
+            click("available trains: open the filter", 498, 84),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        settings={"misc": {"language": "hebrew.lng"}},
+        files=BADGES_APART,
+    ),
+    # The scenario editor's own lists of road and tram types, at the double interface size.
+    "gui-badge-editor": Script(
+        "32bpp-optimized",
+        (
+            click("editor toolbar: open the roads menu", 421, 22),
+            click("roads menu: open the road toolbar", 480, 64),
+            click("editor toolbar: open the trams menu", 460, 22),
+            unseen(click("trams menu: the entry for no type", 480, 64)),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_badges=True,
+        editor=True,
+        settings={"misc": {"gui_scale": 200}},
+    ),
     # Every order of the engines on sale, groups of variants, badges in three columns, hidden
     # engines and the filter by an additional text; what replaces an engine in use; and a lorry
     # that is still sorted by its old name.
@@ -3990,6 +4163,8 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         save = comparable_save(scenario, job)
         if script.newgrf_lookups:
             save = newgrf_drawing.lookup_save(save, save.parent)
+        if script.newgrf_badges:
+            save = newgrf_badges.badge_save(save, save.parent)
         if script.pickers:
             save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
         if script.changes:
@@ -4061,6 +4236,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         link.symlink_to(run_dir.absolute())
     if script.newgrf_lookups:
         newgrf_drawing.install_lookups(run_dir)
+    if script.newgrf_badges:
+        newgrf_badges.install_badges(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
@@ -4070,7 +4247,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.pickers
+    has_newgrf = script.newgrf_lookups or script.newgrf_badges or script.pickers
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -4357,7 +4534,8 @@ def original_differs(snapshots: Path, plain: Path) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
-    if SCRIPTS[name].newgrf_lookups or SCRIPTS[name].pickers:
+    script = SCRIPTS[name]
+    if script.newgrf_lookups or script.newgrf_badges or script.pickers:
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [

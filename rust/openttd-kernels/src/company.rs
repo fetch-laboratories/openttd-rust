@@ -308,15 +308,18 @@ impl CompanyRef {
 impl CompanyRef {
     record_accessors! {
         self => self.0;
-        get index: CompanyID;
+        /// `Company::index`: index of the company.
+        @public get index: CompanyID;
         both colour, set_colour: crate::gfx_type::Colours;
         both is_ai, set_is_ai: bool;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
         both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
         set inaugurated_year_calendar, set_inaugurated_year_calendar:
             crate::timer_game_calendar::CalendarYear;
-        both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
-        both avail_roadtypes, set_avail_roadtypes: crate::road_type::RoadTypes;
+        /// `Company::avail_railtypes`: rail types available to this company.
+        @public both avail_railtypes, set_avail_railtypes: crate::rail_type::RailTypes;
+        /// `Company::avail_roadtypes`: road types available to this company.
+        @public both avail_roadtypes, set_avail_roadtypes: crate::road_type::RoadTypes;
         both name_1, set_name_1: crate::strings_type::StringID;
         both name_2, set_name_2: u32;
         both president_name_1, set_president_name_1: crate::strings_type::StringID;

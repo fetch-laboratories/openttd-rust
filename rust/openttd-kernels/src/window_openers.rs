@@ -14,27 +14,21 @@
 //! original header, or here if that has none yet.
 
 use crate::company_type::CompanyID;
-use crate::engine_gui::{GUIBadgeClassesPtr, VehicleCellSize};
+use crate::engine_gui::VehicleCellSize;
 use crate::game_state::ServiceSlot;
-use crate::geometry_type::Rect;
-use crate::gfx_type::PaletteID;
 use crate::industry_type::IndustryID;
-use crate::newgrf::GrfSpecFeature;
-use crate::newgrf_specs::BadgeSpan;
 use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::string_type::CharSetFilter;
 use crate::strings_type::StringID;
 use crate::textbuf_gui::QueryStringFlags;
 use crate::tile_type::TileIndex;
-use crate::timer_game_calendar::CalendarDate;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_type::WidgetID;
-use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -42,10 +36,6 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
-        /// `DrawBadgeColumn(r, column_group, gui_classes, badges, feature, introduction_date, remap)`.
-        pub draw_badge_column: extern "C" fn(*const Rect, i32, *const c_void, BadgeSpan, GrfSpecFeature, i32, PaletteID),
-        /// `DrawBadgeNameList(r, badges, feature)`.
-        pub draw_badge_name_list: extern "C" fn(*const Rect, BadgeSpan, GrfSpecFeature) -> i32,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
@@ -131,40 +121,6 @@ pub unsafe extern "C" fn openttd_rust_window_openers_bind(openers: *const Opener
 /// current center of the viewport, if it is open.
 pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
-}
-
-/// `DrawBadgeColumn` (`newgrf_badge_gui.h`): draw a badge column group.
-///
-/// `r` is the rect to draw within, `column_group` the column to draw, `gui_classes` the gui badge
-/// classes, `badges` the badges to draw, `feature` the feature being used, `introduction_date` that
-/// of the item and `remap` the palette remap to for company-coloured badges. It goes with #1513.
-pub fn draw_badge_column(
-    r: Rect,
-    column_group: i32,
-    gui_classes: GUIBadgeClassesPtr,
-    badges: BadgeSpan,
-    feature: GrfSpecFeature,
-    introduction_date: CalendarDate,
-    remap: PaletteID,
-) {
-    let draw = openers().draw_badge_column;
-    let date = introduction_date.base();
-    draw(
-        &raw const r,
-        column_group,
-        gui_classes.0,
-        badges,
-        feature,
-        date,
-        remap,
-    );
-}
-
-/// `DrawBadgeNameList` (`newgrf_badge_gui.h`): draw names for a list of badge labels. Returns the
-/// vertical position after drawing is complete. It goes with #1513.
-#[must_use]
-pub fn draw_badge_name_list(r: Rect, badges: BadgeSpan, feature: GrfSpecFeature) -> i32 {
-    (openers().draw_badge_name_list)(&raw const r, badges, feature)
 }
 
 /// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes

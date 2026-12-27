@@ -1080,6 +1080,11 @@ ORIGINAL_STATICS = (
         "src/crashlog.h: message",
     ),
     OriginalStatic(
+        f"{RUST}/newgrf_badge_config.rs",
+        "BADGE_CONFIG",
+        "src/newgrf_badge_config.cpp: features",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/signs_gui.rs",
         "DEFAULT_NAME",
         "src/signs_gui.cpp: default_name",

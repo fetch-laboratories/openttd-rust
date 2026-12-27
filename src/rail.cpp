@@ -73,27 +73,6 @@ bool ValParamRailType(const RailType rail)
 }
 
 /**
- * Get the rail types the given company can build.
- * @param company the company to get the rail types for.
- * @param introduces If true, include rail types introduced by other rail types
- * @return the rail types.
- */
-RailTypes GetCompanyRailTypes(CompanyID company, bool introduces)
-{
-	return RailTypes{openttd_rust_company_rail_types( &GetRustTypeAvailabilityServices(), company.base(), introduces)};
-}
-
-/**
- * Get list of rail types, regardless of company availability.
- * @param introduces If true, include rail types introduced by other rail types
- * @return the rail types.
- */
-RailTypes GetRailTypes(bool introduces)
-{
-	return RailTypes{openttd_rust_rail_types( &GetRustTypeAvailabilityServices(), introduces)};
-}
-
-/**
  * Get the rail type for a given label.
  * @param label the railtype label.
  * @param allow_alternate_labels Search in the alternate label lists as well.

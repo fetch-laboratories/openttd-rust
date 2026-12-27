@@ -266,20 +266,6 @@ impl IniLoadFile {
     }
 }
 
-/// `IniItem::SetValue`: replace the current value with another value.
-///
-/// # Safety
-/// `value` is readable for its length; it may lie in the item's own value.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_item_set_value(item: *mut IniItem, value: ByteSpan) {
-    // SAFETY: The module's contract and this function's.
-    unsafe {
-        crate::owned_bytes::assign(&raw mut (*item).value, value);
-        (*item).has_value = true;
-    }
-}
-
 /// `IniGroup::Clear`: clear all items in the group.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "export")]

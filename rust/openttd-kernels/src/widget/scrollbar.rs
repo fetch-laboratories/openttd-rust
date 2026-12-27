@@ -88,7 +88,8 @@ pub(super) fn get_horizontal_dimension() -> Dimension {
 }
 
 /// `SETTING_BUTTON_WIDTH` and `SETTING_BUTTON_HEIGHT`: the size of setting buttons.
-pub(crate) fn setting_button_size() -> Dimension {
+#[must_use]
+pub fn setting_button_size() -> Dimension {
     let button = get_horizontal_dimension();
     Dimension {
         width: button.width.wrapping_mul(2),
