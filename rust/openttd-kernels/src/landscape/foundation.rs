@@ -82,26 +82,6 @@ pub(crate) fn get_slope_pixel_z_on_edge(tileh: Slope, edge: DiagDirection) -> (i
     (z1, z2)
 }
 
-/// `GetSlopePixelZOnEdge`, for the C++ drawing.
-///
-/// # Safety
-/// `z1` and `z2` are the caller's two heights.
-#[expect(unsafe_code, reason = "a C ABI export that adds to its results")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_slope_pixel_z_on_edge(
-    tileh: Slope,
-    edge: DiagDirection,
-    z1: *mut i32,
-    z2: *mut i32,
-) {
-    let (dz1, dz2) = get_slope_pixel_z_on_edge(tileh, edge);
-    // SAFETY: This function's contract.
-    unsafe {
-        z1.write(z1.read().wrapping_add(dz1));
-        z2.write(z2.read().wrapping_add(dz2));
-    }
-}
-
 /// Whether an edge of a tile, which has `slope_here` at the height `z_here`, has a corner higher
 /// than the tile beyond it, whose edge there is `edge_beyond`.
 fn is_edge_higher(

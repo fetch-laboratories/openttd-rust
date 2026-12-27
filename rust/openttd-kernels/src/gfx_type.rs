@@ -314,6 +314,13 @@ pub struct PalSpriteID {
     pub pal: PaletteID,
 }
 
+impl PalSpriteID {
+    /// `{sprite, pal}`.
+    pub(crate) const fn new(sprite: SpriteID, pal: PaletteID) -> Self {
+        Self { sprite, pal }
+    }
+}
+
 /// `CursorSprite`: a sprite of the cursor.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

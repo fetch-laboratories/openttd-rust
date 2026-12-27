@@ -33,7 +33,7 @@ use crate::table::water_land::{LOCK_DISPLAY_DATA, SHIPDEPOT_DISPLAY_DATA};
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::TileIndex;
 use crate::transparency::{TransparencyOption, is_invisibility_set, is_transparency_set};
-use crate::tunnelbridge_cmd::draw_bridge_middle;
+use crate::tunnelbridge_cmd::draw::draw_bridge_middle;
 use crate::viewport::sprites::{add_sortable_sprite_to_draw, draw_tile_ground};
 use crate::water::is_watered_tile;
 use crate::water_map::{DepotPart, LockPart, WaterClass, WaterTileType};

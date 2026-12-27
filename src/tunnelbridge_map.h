@@ -43,19 +43,6 @@ inline TransportType GetTunnelBridgeTransportType(Tile t)
 }
 
 /**
- * Tunnel: Is this tunnel entrance in a snowy or desert area?
- * Bridge: Does the bridge ramp lie in a snow or desert area?
- * @param t The tile to analyze
- * @pre IsTileType(t, MP_TUNNELBRIDGE)
- * @return true if and only if the tile is in a snowy/desert area
- */
-inline bool HasTunnelBridgeSnowOrDesert(Tile t)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	return HasBit(t.m7(), 5);
-}
-
-/**
  * Determines type of the wormhole and returns its other end
  * @param t one end
  * @pre IsTileType(t, MP_TUNNELBRIDGE)
@@ -65,20 +52,6 @@ inline TileIndex GetOtherTunnelBridgeEnd(Tile t)
 {
 	assert(IsTileType(t, MP_TUNNELBRIDGE));
 	return IsTunnel(t) ? GetOtherTunnelEnd(t) : GetOtherBridgeEnd(t);
-}
-
-
-/**
- * Get the reservation state of the rail tunnel/bridge
- * @pre IsTileType(t, MP_TUNNELBRIDGE) && GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL
- * @param t the tile
- * @return reservation state
- */
-inline bool HasTunnelBridgeReservation(Tile t)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	assert(GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL);
-	return HasBit(t.m5(), 4);
 }
 
 #endif /* TUNNELBRIDGE_MAP_H */

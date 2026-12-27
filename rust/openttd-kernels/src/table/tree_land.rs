@@ -50,12 +50,12 @@ const fn plain(sprites: [SpriteID; 4]) -> [PalSpriteID; 4] {
 /// The four trees of a layout, each with its palette.
 const fn recoloured(trees: [(SpriteID, PaletteID); 4]) -> [PalSpriteID; 4] {
     let [a, b, c, d] = trees;
-    [tree(a), tree(b), tree(c), tree(d)]
-}
-
-/// One tree.
-const fn tree((sprite, pal): (SpriteID, PaletteID)) -> PalSpriteID {
-    PalSpriteID { sprite, pal }
+    [
+        PalSpriteID::new(a.0, a.1),
+        PalSpriteID::new(b.0, b.1),
+        PalSpriteID::new(c.0, c.1),
+        PalSpriteID::new(d.0, d.1),
+    ]
 }
 
 /// `_tree_layout_sprite`: the trees of each tree type, four layouts for each, and from 164 on

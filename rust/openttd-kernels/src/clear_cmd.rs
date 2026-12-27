@@ -38,7 +38,7 @@ use crate::table::strings::{
 use crate::tile_cmd::{TileDesc, TileInfo};
 use crate::tile_map::tile_hash;
 use crate::tile_type::TileIndex;
-use crate::tunnelbridge_cmd::draw_bridge_middle;
+use crate::tunnelbridge_cmd::draw::draw_bridge_middle;
 use crate::viewport::sprites::{
     add_sortable_sprite_to_draw, draw_tile_ground, end_sprite_combine, start_sprite_combine,
 };

@@ -71,6 +71,22 @@ pub const CANALS_SPRITE_COUNT: u16 = 65;
 
 /// Sprites for the Aqueduct (`SPR_AQUEDUCT_BASE`).
 pub const SPR_AQUEDUCT_BASE: SpriteID = SPR_CANALS_BASE + CANALS_SPRITE_COUNT as SpriteID;
+/// `SPR_AQUEDUCT_RAMP_SW`.
+pub(crate) const SPR_AQUEDUCT_RAMP_SW: SpriteID = SPR_AQUEDUCT_BASE;
+/// `SPR_AQUEDUCT_RAMP_SE`.
+pub(crate) const SPR_AQUEDUCT_RAMP_SE: SpriteID = SPR_AQUEDUCT_BASE + 1;
+/// `SPR_AQUEDUCT_RAMP_NE`.
+pub(crate) const SPR_AQUEDUCT_RAMP_NE: SpriteID = SPR_AQUEDUCT_BASE + 2;
+/// `SPR_AQUEDUCT_RAMP_NW`.
+pub(crate) const SPR_AQUEDUCT_RAMP_NW: SpriteID = SPR_AQUEDUCT_BASE + 3;
+/// `SPR_AQUEDUCT_MIDDLE_X`.
+pub(crate) const SPR_AQUEDUCT_MIDDLE_X: SpriteID = SPR_AQUEDUCT_BASE + 4;
+/// `SPR_AQUEDUCT_MIDDLE_Y`.
+pub(crate) const SPR_AQUEDUCT_MIDDLE_Y: SpriteID = SPR_AQUEDUCT_BASE + 5;
+/// `SPR_AQUEDUCT_PILLAR_X`.
+pub(crate) const SPR_AQUEDUCT_PILLAR_X: SpriteID = SPR_AQUEDUCT_BASE + 6;
+/// `SPR_AQUEDUCT_PILLAR_Y`.
+pub(crate) const SPR_AQUEDUCT_PILLAR_Y: SpriteID = SPR_AQUEDUCT_BASE + 7;
 /// `AQUEDUCT_SPRITE_COUNT`.
 pub const AQUEDUCT_SPRITE_COUNT: u16 = 8;
 
@@ -169,6 +185,10 @@ pub const SPR_TRAMWAY_DEPOT_WITH_TRACK: SpriteID = SPR_TRAMWAY_BASE + 49;
 pub const SPR_TRAMWAY_BACK_WIRES_SLOPED: SpriteID = SPR_TRAMWAY_BASE + 68;
 /// `SPR_TRAMWAY_FRONT_WIRES_SLOPED`.
 pub const SPR_TRAMWAY_FRONT_WIRES_SLOPED: SpriteID = SPR_TRAMWAY_BASE + 72;
+/// `SPR_TRAMWAY_TUNNEL_WIRES`.
+pub(crate) const SPR_TRAMWAY_TUNNEL_WIRES: SpriteID = SPR_TRAMWAY_BASE + 80;
+/// `SPR_TRAMWAY_BRIDGE`.
+pub(crate) const SPR_TRAMWAY_BRIDGE: SpriteID = SPR_TRAMWAY_BASE + 107;
 /// `SPR_TRAMWAY_DEPOT_NO_TRACK`.
 pub const SPR_TRAMWAY_DEPOT_NO_TRACK: SpriteID = SPR_TRAMWAY_BASE + 113;
 /// `TRAMWAY_SPRITE_COUNT`.
@@ -235,6 +255,8 @@ pub const SPR_BRIDGE_DECKS_RAIL: SpriteID = SPR_BRIDGE_DECKS_BASE;
 pub const SPR_BRIDGE_DECKS_MONO: SpriteID = SPR_BRIDGE_DECKS_BASE + 6;
 /// `SPR_BRIDGE_DECKS_MGLV`.
 pub const SPR_BRIDGE_DECKS_MGLV: SpriteID = SPR_BRIDGE_DECKS_BASE + 12;
+/// `SPR_BRIDGE_DECKS_ROAD`.
+pub(crate) const SPR_BRIDGE_DECKS_ROAD: SpriteID = SPR_BRIDGE_DECKS_BASE + 18;
 /// `SPR_RAIL_SNOW_OFFSET`.
 pub const SPR_RAIL_SNOW_OFFSET: u16 = 26;
 /// `SPR_MONO_SNOW_OFFSET`.
@@ -303,6 +325,8 @@ pub const SPR_TUNNEL_ENTRY_REAR_RAIL: SpriteID = 2365;
 pub const SPR_TUNNEL_ENTRY_REAR_MONO: SpriteID = 2373;
 /// `SPR_TUNNEL_ENTRY_REAR_MAGLEV`.
 pub const SPR_TUNNEL_ENTRY_REAR_MAGLEV: SpriteID = 2381;
+/// `SPR_TUNNEL_ENTRY_REAR_ROAD`.
+pub(crate) const SPR_TUNNEL_ENTRY_REAR_ROAD: SpriteID = 2389;
 /// `SPR_CROSSING_OFF_X_RAIL`.
 pub const SPR_CROSSING_OFF_X_RAIL: SpriteID = 1370;
 /// `SPR_CROSSING_OFF_X_MONO`.
@@ -523,6 +547,8 @@ pub const PALETTE_SEL_TILE_RED: PaletteID = 772;
 pub const PALETTE_SEL_TILE_BLUE: PaletteID = 773;
 /// Sets bridge or structure to brown (e.g. cantilever bridge) (`PALETTE_TO_STRUCT_BROWN`).
 pub const PALETTE_TO_STRUCT_BROWN: PaletteID = 796;
+/// Sets bridge or structure to white (e.g. some town houses) (`PALETTE_TO_STRUCT_WHITE`).
+pub const PALETTE_TO_STRUCT_WHITE: PaletteID = 797;
 /// Sets bridge or structure to red (e.g. concrete and cantilever bridge) (`PALETTE_TO_STRUCT_RED`).
 pub const PALETTE_TO_STRUCT_RED: PaletteID = 798;
 /// Sets the suspension bridge to concrete, also other structures use it (`PALETTE_TO_STRUCT_CONCRETE`).
@@ -876,6 +902,371 @@ pub const SPR_WATER_SLOPE_X_UP: SpriteID = SPR_CANALS_BASE + 2;
 pub const SPR_WATER_SLOPE_Y_DOWN: SpriteID = SPR_CANALS_BASE + 3;
 /// `SPR_WATER_SLOPE_Y_UP`: Water flowing negative Y direction.
 pub const SPR_WATER_SLOPE_Y_UP: SpriteID = SPR_CANALS_BASE;
+
+/* Wooden bridge (type 0). */
+/// `SPR_BTWDN_RAIL_Y_REAR`.
+pub(crate) const SPR_BTWDN_RAIL_Y_REAR: SpriteID = 2545;
+/// `SPR_BTWDN_RAIL_X_REAR`.
+pub(crate) const SPR_BTWDN_RAIL_X_REAR: SpriteID = 2546;
+/// `SPR_BTWDN_ROAD_Y_REAR`.
+pub(crate) const SPR_BTWDN_ROAD_Y_REAR: SpriteID = 2547;
+/// `SPR_BTWDN_ROAD_X_REAR`.
+pub(crate) const SPR_BTWDN_ROAD_X_REAR: SpriteID = 2548;
+/// `SPR_BTWDN_Y_FRONT`.
+pub(crate) const SPR_BTWDN_Y_FRONT: SpriteID = 2549;
+/// `SPR_BTWDN_X_FRONT`.
+pub(crate) const SPR_BTWDN_X_FRONT: SpriteID = 2550;
+/// `SPR_BTWDN_Y_PILLAR`.
+pub(crate) const SPR_BTWDN_Y_PILLAR: SpriteID = 2551;
+/// `SPR_BTWDN_X_PILLAR`.
+pub(crate) const SPR_BTWDN_X_PILLAR: SpriteID = 2552;
+/// `SPR_BTWDN_MONO_Y_REAR`.
+pub(crate) const SPR_BTWDN_MONO_Y_REAR: SpriteID = 4360;
+/// `SPR_BTWDN_MONO_X_REAR`.
+pub(crate) const SPR_BTWDN_MONO_X_REAR: SpriteID = 4361;
+/// `SPR_BTWDN_MGLV_Y_REAR`.
+pub(crate) const SPR_BTWDN_MGLV_Y_REAR: SpriteID = 4400;
+/// `SPR_BTWDN_MGLV_X_REAR`.
+pub(crate) const SPR_BTWDN_MGLV_X_REAR: SpriteID = 4401;
+/// `SPR_BTWDN_ROAD_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTWDN_ROAD_RAMP_Y_DOWN: SpriteID = 2529;
+/// `SPR_BTWDN_ROAD_RAMP_X_DOWN`.
+pub(crate) const SPR_BTWDN_ROAD_RAMP_X_DOWN: SpriteID = 2530;
+/// `SPR_BTWDN_ROAD_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
+pub(crate) const SPR_BTWDN_ROAD_RAMP_X_UP: SpriteID = 2531;
+/// `SPR_BTWDN_ROAD_RAMP_Y_UP`.
+pub(crate) const SPR_BTWDN_ROAD_RAMP_Y_UP: SpriteID = 2532;
+/// `SPR_BTWDN_ROAD_Y_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_ROAD_Y_SLOPE_UP: SpriteID = 2533;
+/// `SPR_BTWDN_ROAD_X_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_ROAD_X_SLOPE_UP: SpriteID = 2534;
+/// `SPR_BTWDN_ROAD_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_ROAD_Y_SLOPE_DOWN: SpriteID = 2535;
+/// `SPR_BTWDN_ROAD_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_ROAD_X_SLOPE_DOWN: SpriteID = 2536;
+/// `SPR_BTWDN_RAIL_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTWDN_RAIL_RAMP_Y_DOWN: SpriteID = 2537;
+/// `SPR_BTWDN_RAIL_RAMP_X_DOWN`.
+pub(crate) const SPR_BTWDN_RAIL_RAMP_X_DOWN: SpriteID = 2538;
+/// `SPR_BTWDN_RAIL_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
+pub(crate) const SPR_BTWDN_RAIL_RAMP_X_UP: SpriteID = 2539;
+/// `SPR_BTWDN_RAIL_RAMP_Y_UP`.
+pub(crate) const SPR_BTWDN_RAIL_RAMP_Y_UP: SpriteID = 2540;
+/// `SPR_BTWDN_RAIL_Y_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_RAIL_Y_SLOPE_UP: SpriteID = 2541;
+/// `SPR_BTWDN_RAIL_X_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_RAIL_X_SLOPE_UP: SpriteID = 2542;
+/// `SPR_BTWDN_RAIL_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_RAIL_Y_SLOPE_DOWN: SpriteID = 2543;
+/// `SPR_BTWDN_RAIL_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_RAIL_X_SLOPE_DOWN: SpriteID = 2544;
+/// `SPR_BTWDN_MONO_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTWDN_MONO_RAMP_Y_DOWN: SpriteID = 4352;
+/// `SPR_BTWDN_MONO_RAMP_X_DOWN`.
+pub(crate) const SPR_BTWDN_MONO_RAMP_X_DOWN: SpriteID = 4353;
+/// `SPR_BTWDN_MONO_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
+pub(crate) const SPR_BTWDN_MONO_RAMP_X_UP: SpriteID = 4354;
+/// `SPR_BTWDN_MONO_RAMP_Y_UP`.
+pub(crate) const SPR_BTWDN_MONO_RAMP_Y_UP: SpriteID = 4355;
+/// `SPR_BTWDN_MONO_Y_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_MONO_Y_SLOPE_UP: SpriteID = 4356;
+/// `SPR_BTWDN_MONO_X_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_MONO_X_SLOPE_UP: SpriteID = 4357;
+/// `SPR_BTWDN_MONO_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_MONO_Y_SLOPE_DOWN: SpriteID = 4358;
+/// `SPR_BTWDN_MONO_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_MONO_X_SLOPE_DOWN: SpriteID = 4359;
+/// `SPR_BTWDN_MGLV_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTWDN_MGLV_RAMP_Y_DOWN: SpriteID = 4392;
+/// `SPR_BTWDN_MGLV_RAMP_X_DOWN`.
+pub(crate) const SPR_BTWDN_MGLV_RAMP_X_DOWN: SpriteID = 4393;
+/// `SPR_BTWDN_MGLV_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
+pub(crate) const SPR_BTWDN_MGLV_RAMP_X_UP: SpriteID = 4394;
+/// `SPR_BTWDN_MGLV_RAMP_Y_UP`.
+pub(crate) const SPR_BTWDN_MGLV_RAMP_Y_UP: SpriteID = 4395;
+/// `SPR_BTWDN_MGLV_Y_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_MGLV_Y_SLOPE_UP: SpriteID = 4396;
+/// `SPR_BTWDN_MGLV_X_SLOPE_UP`.
+pub(crate) const SPR_BTWDN_MGLV_X_SLOPE_UP: SpriteID = 4397;
+/// `SPR_BTWDN_MGLV_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_MGLV_Y_SLOPE_DOWN: SpriteID = 4398;
+/// `SPR_BTWDN_MGLV_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTWDN_MGLV_X_SLOPE_DOWN: SpriteID = 4399;
+
+/* Steel Girder with arches
+ * BTSGA == Bridge Type Steel Girder Arched
+ * This is bridge type number 2 */
+/// `SPR_BTSGA_RAIL_X_REAR`.
+pub(crate) const SPR_BTSGA_RAIL_X_REAR: SpriteID = 2499;
+/// `SPR_BTSGA_RAIL_Y_REAR`.
+pub(crate) const SPR_BTSGA_RAIL_Y_REAR: SpriteID = 2500;
+/// `SPR_BTSGA_ROAD_X_REAR`.
+pub(crate) const SPR_BTSGA_ROAD_X_REAR: SpriteID = 2501;
+/// `SPR_BTSGA_ROAD_Y_REAR`.
+pub(crate) const SPR_BTSGA_ROAD_Y_REAR: SpriteID = 2502;
+/// `SPR_BTSGA_X_FRONT`.
+pub(crate) const SPR_BTSGA_X_FRONT: SpriteID = 2503;
+/// `SPR_BTSGA_Y_FRONT`.
+pub(crate) const SPR_BTSGA_Y_FRONT: SpriteID = 2504;
+/// `SPR_BTSGA_X_PILLAR`.
+pub(crate) const SPR_BTSGA_X_PILLAR: SpriteID = 2505;
+/// `SPR_BTSGA_Y_PILLAR`.
+pub(crate) const SPR_BTSGA_Y_PILLAR: SpriteID = 2506;
+/// `SPR_BTSGA_MONO_X_REAR`.
+pub(crate) const SPR_BTSGA_MONO_X_REAR: SpriteID = 4324;
+/// `SPR_BTSGA_MONO_Y_REAR`.
+pub(crate) const SPR_BTSGA_MONO_Y_REAR: SpriteID = 4325;
+/// `SPR_BTSGA_MGLV_X_REAR`.
+pub(crate) const SPR_BTSGA_MGLV_X_REAR: SpriteID = 4364;
+/// `SPR_BTSGA_MGLV_Y_REAR`.
+pub(crate) const SPR_BTSGA_MGLV_Y_REAR: SpriteID = 4365;
+
+/* BTSUS == Suspension bridge
+ * TILE_* denotes the different tiles a suspension bridge
+ * can have
+ * TILE_A and TILE_B are the "beginnings" and "ends" of the
+ *   suspension system. They have small rectangular endcaps
+ * TILE_C and TILE_D look almost identical to TILE_A and
+ *   TILE_B, but they do not have the "endcaps". They form the
+ *   middle part
+ * TILE_E is a condensed configuration of two pillars. while they
+ *   are usually 2 pillars apart, they only have 1 pillar separation
+ *   here
+ * TILE_F is an extended configuration of pillars. They are
+ *   plugged in when pillars should be 3 tiles apart
+ */
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_A: SpriteID = 2453;
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_B: SpriteID = 2454;
+/// `SPR_BTSUS_Y_FRONT_TILE_A`.
+pub(crate) const SPR_BTSUS_Y_FRONT_TILE_A: SpriteID = 2455;
+/// `SPR_BTSUS_Y_FRONT_TILE_B`.
+pub(crate) const SPR_BTSUS_Y_FRONT_TILE_B: SpriteID = 2456;
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_D: SpriteID = 2457;
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_C: SpriteID = 2458;
+/// `SPR_BTSUS_Y_FRONT_TILE_D`.
+pub(crate) const SPR_BTSUS_Y_FRONT_TILE_D: SpriteID = 2459;
+/// `SPR_BTSUS_Y_FRONT_TILE_C`.
+pub(crate) const SPR_BTSUS_Y_FRONT_TILE_C: SpriteID = 2460;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_A: SpriteID = 2461;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_B: SpriteID = 2462;
+/// `SPR_BTSUS_X_FRONT_TILE_A`.
+pub(crate) const SPR_BTSUS_X_FRONT_TILE_A: SpriteID = 2463;
+/// `SPR_BTSUS_X_FRONT_TILE_B`.
+pub(crate) const SPR_BTSUS_X_FRONT_TILE_B: SpriteID = 2464;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_D: SpriteID = 2465;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_C: SpriteID = 2466;
+/// `SPR_BTSUS_X_FRONT_TILE_D`.
+pub(crate) const SPR_BTSUS_X_FRONT_TILE_D: SpriteID = 2467;
+/// `SPR_BTSUS_X_FRONT_TILE_C`.
+pub(crate) const SPR_BTSUS_X_FRONT_TILE_C: SpriteID = 2468;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_A: SpriteID = 2469;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_B: SpriteID = 2470;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_D: SpriteID = 2471;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_C: SpriteID = 2472;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_A: SpriteID = 2473;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_B: SpriteID = 2474;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_D: SpriteID = 2475;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_C: SpriteID = 2476;
+/// `SPR_BTSUS_Y_PILLAR_TILE_A`.
+pub(crate) const SPR_BTSUS_Y_PILLAR_TILE_A: SpriteID = 2477;
+/// `SPR_BTSUS_Y_PILLAR_TILE_B`.
+pub(crate) const SPR_BTSUS_Y_PILLAR_TILE_B: SpriteID = 2478;
+/// `SPR_BTSUS_Y_PILLAR_TILE_D`.
+pub(crate) const SPR_BTSUS_Y_PILLAR_TILE_D: SpriteID = 2479;
+/// `SPR_BTSUS_Y_PILLAR_TILE_C`.
+pub(crate) const SPR_BTSUS_Y_PILLAR_TILE_C: SpriteID = 2480;
+/// `SPR_BTSUS_X_PILLAR_TILE_A`.
+pub(crate) const SPR_BTSUS_X_PILLAR_TILE_A: SpriteID = 2481;
+/// `SPR_BTSUS_X_PILLAR_TILE_B`.
+pub(crate) const SPR_BTSUS_X_PILLAR_TILE_B: SpriteID = 2482;
+/// `SPR_BTSUS_X_PILLAR_TILE_D`.
+pub(crate) const SPR_BTSUS_X_PILLAR_TILE_D: SpriteID = 2483;
+/// `SPR_BTSUS_X_PILLAR_TILE_C`.
+pub(crate) const SPR_BTSUS_X_PILLAR_TILE_C: SpriteID = 2484;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_E: SpriteID = 2485;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_E: SpriteID = 2486;
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_E: SpriteID = 2487;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_E: SpriteID = 2488;
+/// `SPR_BTSUS_Y_FRONT_TILE_E`.
+pub(crate) const SPR_BTSUS_Y_FRONT_TILE_E: SpriteID = 2489;
+/// `SPR_BTSUS_X_FRONT_TILE_E`.
+pub(crate) const SPR_BTSUS_X_FRONT_TILE_E: SpriteID = 2490;
+/// `SPR_BTSUS_Y_PILLAR_TILE_E`.
+pub(crate) const SPR_BTSUS_Y_PILLAR_TILE_E: SpriteID = 2491;
+/// `SPR_BTSUS_X_PILLAR_TILE_E`.
+pub(crate) const SPR_BTSUS_X_PILLAR_TILE_E: SpriteID = 2492;
+/// `SPR_BTSUS_RAIL_X_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_RAIL_X_REAR_TILE_F: SpriteID = 2493;
+/// `SPR_BTSUS_RAIL_Y_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_RAIL_Y_REAR_TILE_F: SpriteID = 2494;
+/// `SPR_BTSUS_ROAD_X_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_ROAD_X_REAR_TILE_F: SpriteID = 2495;
+/// `SPR_BTSUS_ROAD_Y_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_ROAD_Y_REAR_TILE_F: SpriteID = 2496;
+/// `SPR_BTSUS_X_FRONT`.
+pub(crate) const SPR_BTSUS_X_FRONT: SpriteID = 2497;
+/// `SPR_BTSUS_Y_FRONT`.
+pub(crate) const SPR_BTSUS_Y_FRONT: SpriteID = 2498;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_A: SpriteID = 4334;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_B: SpriteID = 4335;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_D: SpriteID = 4336;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_C: SpriteID = 4337;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_A: SpriteID = 4338;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_B: SpriteID = 4339;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_D: SpriteID = 4340;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_C: SpriteID = 4341;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_E: SpriteID = 4342;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_E: SpriteID = 4343;
+/// `SPR_BTSUS_MONO_X_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_MONO_X_REAR_TILE_F: SpriteID = 4344;
+/// `SPR_BTSUS_MONO_Y_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_MONO_Y_REAR_TILE_F: SpriteID = 4345;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_A: SpriteID = 4374;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_B: SpriteID = 4375;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_D: SpriteID = 4376;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_C: SpriteID = 4377;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_A`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_A: SpriteID = 4378;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_B`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_B: SpriteID = 4379;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_D`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_D: SpriteID = 4380;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_C`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_C: SpriteID = 4381;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_E: SpriteID = 4382;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_E`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_E: SpriteID = 4383;
+/// `SPR_BTSUS_MGLV_X_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_MGLV_X_REAR_TILE_F: SpriteID = 4384;
+/// `SPR_BTSUS_MGLV_Y_REAR_TILE_F`.
+pub(crate) const SPR_BTSUS_MGLV_Y_REAR_TILE_F: SpriteID = 4385;
+
+/* little concrete bridge. */
+/// `SPR_BTCON_RAIL_X`.
+pub(crate) const SPR_BTCON_RAIL_X: SpriteID = 2493;
+/// `SPR_BTCON_RAIL_Y`.
+pub(crate) const SPR_BTCON_RAIL_Y: SpriteID = 2494;
+/// `SPR_BTCON_ROAD_X`.
+pub(crate) const SPR_BTCON_ROAD_X: SpriteID = 2495;
+/// `SPR_BTCON_ROAD_Y`.
+pub(crate) const SPR_BTCON_ROAD_Y: SpriteID = 2496;
+/// `SPR_BTCON_X_FRONT`.
+pub(crate) const SPR_BTCON_X_FRONT: SpriteID = 2497;
+/// `SPR_BTCON_Y_FRONT`.
+pub(crate) const SPR_BTCON_Y_FRONT: SpriteID = 2498;
+/// `SPR_BTCON_X_PILLAR`.
+pub(crate) const SPR_BTCON_X_PILLAR: SpriteID = 2505;
+/// `SPR_BTCON_Y_PILLAR`.
+pub(crate) const SPR_BTCON_Y_PILLAR: SpriteID = 2506;
+/// `SPR_BTCON_MONO_X`.
+pub(crate) const SPR_BTCON_MONO_X: SpriteID = 4344;
+/// `SPR_BTCON_MONO_Y`.
+pub(crate) const SPR_BTCON_MONO_Y: SpriteID = 4345;
+/// `SPR_BTCON_MGLV_X`.
+pub(crate) const SPR_BTCON_MGLV_X: SpriteID = 4384;
+/// `SPR_BTCON_MGLV_Y`.
+pub(crate) const SPR_BTCON_MGLV_Y: SpriteID = 4385;
+
+/* ramps (for all bridges except wood and tubular?). */
+/// `SPR_BTGEN_RAIL_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_RAIL_X_SLOPE_DOWN: SpriteID = 2437;
+/// `SPR_BTGEN_RAIL_X_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_RAIL_X_SLOPE_UP: SpriteID = 2438;
+/// `SPR_BTGEN_RAIL_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_RAIL_Y_SLOPE_DOWN: SpriteID = 2439;
+/// `SPR_BTGEN_RAIL_Y_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_RAIL_Y_SLOPE_UP: SpriteID = 2440;
+/// `SPR_BTGEN_RAIL_RAMP_X_UP`.
+pub(crate) const SPR_BTGEN_RAIL_RAMP_X_UP: SpriteID = 2441;
+/// `SPR_BTGEN_RAIL_RAMP_X_DOWN`.
+pub(crate) const SPR_BTGEN_RAIL_RAMP_X_DOWN: SpriteID = 2442;
+/// `SPR_BTGEN_RAIL_RAMP_Y_UP`.
+pub(crate) const SPR_BTGEN_RAIL_RAMP_Y_UP: SpriteID = 2443;
+/// `SPR_BTGEN_RAIL_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTGEN_RAIL_RAMP_Y_DOWN: SpriteID = 2444;
+/// `SPR_BTGEN_ROAD_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_ROAD_X_SLOPE_DOWN: SpriteID = 2445;
+/// `SPR_BTGEN_ROAD_X_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_ROAD_X_SLOPE_UP: SpriteID = 2446;
+/// `SPR_BTGEN_ROAD_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_ROAD_Y_SLOPE_DOWN: SpriteID = 2447;
+/// `SPR_BTGEN_ROAD_Y_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_ROAD_Y_SLOPE_UP: SpriteID = 2448;
+/// `SPR_BTGEN_ROAD_RAMP_X_UP`.
+pub(crate) const SPR_BTGEN_ROAD_RAMP_X_UP: SpriteID = 2449;
+/// `SPR_BTGEN_ROAD_RAMP_X_DOWN`.
+pub(crate) const SPR_BTGEN_ROAD_RAMP_X_DOWN: SpriteID = 2450;
+/// `SPR_BTGEN_ROAD_RAMP_Y_UP`.
+pub(crate) const SPR_BTGEN_ROAD_RAMP_Y_UP: SpriteID = 2451;
+/// `SPR_BTGEN_ROAD_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTGEN_ROAD_RAMP_Y_DOWN: SpriteID = 2452;
+/// `SPR_BTGEN_MONO_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_MONO_X_SLOPE_DOWN: SpriteID = 4326;
+/// `SPR_BTGEN_MONO_X_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_MONO_X_SLOPE_UP: SpriteID = 4327;
+/// `SPR_BTGEN_MONO_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_MONO_Y_SLOPE_DOWN: SpriteID = 4328;
+/// `SPR_BTGEN_MONO_Y_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_MONO_Y_SLOPE_UP: SpriteID = 4329;
+/// `SPR_BTGEN_MONO_RAMP_X_UP`.
+pub(crate) const SPR_BTGEN_MONO_RAMP_X_UP: SpriteID = 4330;
+/// `SPR_BTGEN_MONO_RAMP_X_DOWN`.
+pub(crate) const SPR_BTGEN_MONO_RAMP_X_DOWN: SpriteID = 4331;
+/// `SPR_BTGEN_MONO_RAMP_Y_UP`.
+pub(crate) const SPR_BTGEN_MONO_RAMP_Y_UP: SpriteID = 4332;
+/// `SPR_BTGEN_MONO_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTGEN_MONO_RAMP_Y_DOWN: SpriteID = 4333;
+/// `SPR_BTGEN_MGLV_X_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_MGLV_X_SLOPE_DOWN: SpriteID = 4366;
+/// `SPR_BTGEN_MGLV_X_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_MGLV_X_SLOPE_UP: SpriteID = 4367;
+/// `SPR_BTGEN_MGLV_Y_SLOPE_DOWN`.
+pub(crate) const SPR_BTGEN_MGLV_Y_SLOPE_DOWN: SpriteID = 4368;
+/// `SPR_BTGEN_MGLV_Y_SLOPE_UP`.
+pub(crate) const SPR_BTGEN_MGLV_Y_SLOPE_UP: SpriteID = 4369;
+/// `SPR_BTGEN_MGLV_RAMP_X_UP`.
+pub(crate) const SPR_BTGEN_MGLV_RAMP_X_UP: SpriteID = 4370;
+/// `SPR_BTGEN_MGLV_RAMP_X_DOWN`.
+pub(crate) const SPR_BTGEN_MGLV_RAMP_X_DOWN: SpriteID = 4371;
+/// `SPR_BTGEN_MGLV_RAMP_Y_UP`.
+pub(crate) const SPR_BTGEN_MGLV_RAMP_Y_UP: SpriteID = 4372;
+/// `SPR_BTGEN_MGLV_RAMP_Y_DOWN`.
+pub(crate) const SPR_BTGEN_MGLV_RAMP_Y_DOWN: SpriteID = 4373;
 
 /* Recolour sprites. */
 /// `PALETTE_RECOLOUR_START`: First recolour sprite for company colours.

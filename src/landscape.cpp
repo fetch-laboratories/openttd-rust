@@ -77,7 +77,6 @@ extern const TileTypeProcs
 	_tile_type_town_procs,
 	_tile_type_station_procs,
 	_tile_type_industry_procs,
-	_tile_type_tunnelbridge_procs,
 	_tile_type_object_procs;
 
 /**
@@ -95,7 +94,7 @@ const TileTypeProcs * const _tile_type_procs[16] = {
 	nullptr,                        ///< MP_WATER tiles
 	nullptr,                        ///< MP_VOID tiles
 	&_tile_type_industry_procs,     ///< Callback functions for MP_INDUSTRY tiles
-	&_tile_type_tunnelbridge_procs, ///< Callback functions for MP_TUNNELBRIDGE tiles
+	nullptr,                        ///< MP_TUNNELBRIDGE tiles
 	&_tile_type_object_procs,       ///< Callback functions for MP_OBJECT tiles
 };
 
