@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer, network_protocol
+from . import core, multiplayer, network_protocol, newgrf_loading
 from .network_protocol import Peer, StepExpired, clean_up
 
 NAME = "admin-protocol"
@@ -36,6 +36,16 @@ BANNED = "127.0.0.3"
 PASSWORD = "admin574"
 VERSION = "574"
 SEED, NEW_SEED = 1999, 2024
+# The server's NewGRFs, by file: one of its game, and one of its [newgrf-static].
+GRFS = {
+    f"{name}.grf": newgrf_loading.grf(
+        [b"\x08\x08OR\x57" + mark + f"{label}\0Fixture.\0".encode()], 1
+    )
+    for name, mark, label in (
+        ("named", b"\x01", "Named574"),
+        ("static", b"\x02", "Static574"),
+    )
+}
 GAME = core.ROOT / "tools/simulation/admin-protocol-game"
 # A public key the server accepts as authorized; no peer holds its secret.
 AUTHORIZED_KEY = "AB" * 32
@@ -416,6 +426,12 @@ def launch(
     return Peer(start(binary, folder, arguments, env), folder, timeout)
 
 
+def install_grfs(folder: Path) -> None:
+    (folder / "newgrf").mkdir()
+    for name, data in GRFS.items():
+        (folder / "newgrf" / name).write_bytes(data)
+
+
 def start_server(
     binary: Path,
     folder: Path,
@@ -444,11 +460,14 @@ def start_server(
         config.write(
             f"\n[server_bind_addresses]\n{HOST} = \n"
             "[game_scripts]\nAdminProtocolEcho = \n"
+            "[newgrf]\nnamed.grf = \n"
+            "[newgrf-static]\nstatic.grf = \n"
             # A configuration without a version reads its private and secret
             # sections from this file too.
             f"[admin_authorized_keys]\n{AUTHORIZED_KEY} = \n"
         )
     shutil.copytree(GAME, folder / "game/admin-protocol-game")
+    install_grfs(folder)
     (folder / "scripts").mkdir()
     (folder / "scripts/game_start.scr").write_text("pause\n")
     for name, script in SERVER_SCRIPTS.items():
@@ -467,6 +486,7 @@ def start_client(
         binary,
         {"client_name": "Client574", "client_secret_key": multiplayer.AUTH_SECRET},
     )
+    install_grfs(folder)
     # At the first month start after it connects, the client says a line and
     # renames itself: its own chat and set-name packets, paced by the date.
     scripts = folder / "scripts"
@@ -602,6 +622,7 @@ def session_steps(
     client = start_client(binary, folder / "client", run.game_port, timeout, env)
     run.peers.append(client)
     client_id = client_join(run, events)
+    game_info(run)
     polls = poll(run, events, client_id)
     rcon_console(run)
     server_commands(run)
@@ -644,6 +665,13 @@ def client_join(run: Session, events: Admin) -> int:
     )[0]
     run.record("client-join")
     return client_id
+
+
+def game_info(run: Session) -> None:
+    """What the server tells a peer of its game: its NewGRF and its Game Script."""
+    info = network_protocol.game_info(HOST, run.game_port)
+    run.record("game-info")
+    run.steps["game-info"]["packets"]["peer"] = [info[2:].hex()]
 
 
 def poll(run: Session, events: Admin, client_id: int) -> Admin:
@@ -997,6 +1025,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
         "events:127*3",
         "poll-and-automatic:silent",
     ),
+    "game-info": ("peer:6",),
     "poll-0-0": ("polls:107",),
     "poll-1-ffffffff": ("polls:109*2",),
     "poll-1-1": ("polls:109",),
@@ -1132,6 +1161,20 @@ def joined_client(steps: dict[str, Step]) -> list[str]:
     return absent
 
 
+def described(record: Step) -> list[str]:
+    """The game info names the NewGRF and the Game Script, and no static NewGRF."""
+    info = bytes.fromhex("".join(record["packets"].get("peer", [])))
+    return [
+        f"game-info: {text.decode()}"
+        for text, held in (
+            (b"Named574", True),
+            (b"Static574", False),
+            (b"AdminProtocolEcho", True),
+        )
+        if (text in info) != held
+    ]
+
+
 def missing(observed: Observation) -> list[str]:
     """What a run lacks of REQUIRED, the pushes and the client's chats, and
     any step it ran that REQUIRED does not plan."""
@@ -1145,6 +1188,8 @@ def missing(observed: Observation) -> list[str]:
         absent += [f"{step}: {need}" for need in needs if not holds(record, need)]
     if "pushes" in steps:
         absent += pushed(steps["pushes"])
+    if "game-info" in steps:
+        absent += described(steps["game-info"])
     absent += joined_client(steps)
     log = " ".join(observed["chat"])
     absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
@@ -1193,12 +1238,17 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     executables = job.prepared_console(
         "network_protocol", network_protocol.adapter, folder
     )
+    closed, services = network_protocol.closed_services()
     # Each session waits out a game month at the game's own speed, nearly idle, so the
     # two builds' sessions run side by side.
-    with ThreadPoolExecutor(len(core.ROLES)) as pool:
+    with closed, ThreadPoolExecutor(len(core.ROLES)) as pool:
         running = {
             role: pool.submit(
-                session, executables[role], folder / role / "game", job.timeout, job.env
+                session,
+                executables[role],
+                folder / role / "game",
+                job.timeout,
+                job.env | services,
             )
             for role in core.ROLES
         }

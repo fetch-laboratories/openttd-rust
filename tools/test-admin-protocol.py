@@ -19,6 +19,7 @@ def date_packet(day: datetime.date) -> str:
 
 
 CLIENT = "02000000"
+GAME_INFO = (b"Named574", b"AdminProtocolEcho")
 PONG = f"{admin.PONG:02x}01000000"
 QUIT_PACKET = f"{admin.CLIENT_QUIT:02x}{CLIENT}"
 ERROR_PACKET = f"{admin.CLIENT_ERROR:02x}{CLIENT}03"
@@ -57,6 +58,7 @@ def complete() -> admin.Observation:
         PONG,
     ]
     steps["client-quit"]["packets"]["events"] = [QUIT_PACKET, ERROR_PACKET]
+    steps["game-info"]["packets"]["peer"] = [(b"\6" + b"".join(GAME_INFO)).hex()]
     weekly = [f"{admin.COMPANY_ECONOMY:02x}", f"{admin.COMPANY_STATS:02x}"]
     steps["pushes"]["packets"]["pushes"] = [
         date_packet(datetime.date(1950, 1, 29)),
@@ -135,6 +137,17 @@ class Check(unittest.TestCase):
             run = complete()
             run["steps"]["poll-1-client"]["packets"]["polls"] = polls
             self.assertEqual(admin.missing(run), ["poll-1-client: not one pong"])
+
+    def test_the_game_info_must_name_the_grf_and_script_and_no_static_grf(
+        self,
+    ) -> None:
+        for text, held in ((GAME_INFO[0], 1), (GAME_INFO[1], 1), (b"Static574", 0)):
+            run = complete()
+            packets = run["steps"]["game-info"]["packets"]
+            info = bytes.fromhex(packets["peer"][0])
+            info = info.replace(text, b"") if held else info + text
+            packets["peer"] = [info.hex()]
+            self.assertEqual(admin.missing(run), [f"game-info: {text.decode()}"])
 
     def test_truncated_console_packets_do_not_match_rcon_debug(self) -> None:
         valid = bytes([admin.CONSOLE]) + b"\0".join(admin.RCON_DEBUG) + b"\0"

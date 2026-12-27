@@ -4,7 +4,9 @@ A scripted TCP content server and HTTP mirror on loopback replace the live conte
 service. Both record every request; the console adapter records callbacks, state and
 errors. Inputs are synthesized here, so no third-party content is fetched or stored.
 Transfers with redirects, errors and an untrusted certificate, a survey, and addresses and
-listening sockets are observed on the same run; every server is this scenario's own.
+listening sockets are observed on the same run. So is the game list: servers that answer a
+query in every version of the game info, a peer that answers a search over UDP, servers added
+by hand, and a rescan of the NewGRFs. Every server is this scenario's own.
 """
 
 import gzip
@@ -13,6 +15,7 @@ import http.server
 import io
 import json
 import re
+import selectors
 import socket
 import ssl
 import struct
@@ -188,6 +191,112 @@ CONTENT = (
     installed_map(HEIGHTMAP, "scenario/heightmap", "offered.png", 139402),
 )
 FIRST_CONTENT = 200
+
+# A second NewGRF, which only the `rescan` step puts in place.
+LATER_ID = b"OR\x13\x95"
+LATER = newgrf_loading.grf(
+    [b"\x08\x08" + LATER_ID + b"Later\0Found by a later scan.\0"], 1
+)
+
+# The revision both builds take here: that of no tag, so that its hash alone can match.
+GITHASH = "14ec60f248547d4d062a1160f0fc26d742319888"
+REVISION = b"20261227-fixture-g14ec60f248"
+
+
+def fixture_revision(text: str) -> str:
+    """A build's `rev.cpp` with the fixture's revision."""
+    for name, value in (
+        ("_openttd_revision", f'"{REVISION.decode()}"'),
+        ("_openttd_revision_hash", f'"{GITHASH}"'),
+        ("_openttd_revision_modified", "0"),
+        ("_openttd_revision_tagged", "0"),
+    ):
+        text, count = re.subn(
+            rf"^(const .* {name} = ).*;$", rf"\g<1>{value};", text, flags=re.M
+        )
+        if count != 1:
+            raise RuntimeError(f"missing/ambiguous fixture identity: {name}")
+    return text
+
+
+@dataclass(frozen=True)
+class GameInfo:
+    """The game info as a server of the version sends it (`network_game_info.h`), with four
+    NewGRFs, of which the first is installed and the last has no name."""
+
+    version: int
+    storage: int = 1
+    revision: bytes = REVISION
+    name: bytes = b"Server730"
+    date: int = 730000
+    start: int = 712000
+    landscape: int = 1
+    # Whether the server knows the names of its NewGRFs.
+    names: bool = True
+
+    def grfs(self) -> bytes:
+        """The NewGRFs, each with its name in storage type 1."""
+        out = b""
+        for grfid, md5, name in (
+            (GRF_ID, hashlib.md5(GRF).digest(), b"Known by the server"),
+            (GRF_ID, bytes(16), b"Another version"),
+            (LATER_ID, hashlib.md5(LATER).digest(), b"Later on the server"),
+            (b"NONE", MD5, b""),
+        ):
+            out += grfid + md5
+            if self.version >= 6 and self.storage == 1:
+                out += (name if self.names else b"") + b"\0"
+        return bytes([4]) + out
+
+    def encode(self) -> bytes:
+        version = self.version
+        parts = (
+            (True, bytes([version])),
+            (version >= 7, struct.pack("<Q", 0x123456789A)),
+            (version >= 6, bytes([self.storage])),
+            (version >= 5, struct.pack("<I", 574) + b"Script730\0"),
+            (version >= 4, self.grfs()),
+            (version >= 3, struct.pack("<II", self.date, self.start)),
+            # The companies, and once the most spectators.
+            (version >= 2, bytes((9, 3, 77))),
+            (True, self.name + b"\0" + self.revision + b"\0"),
+            # Once the server's language.
+            (version < 6, bytes([2])),
+            (True, bytes((1, 25, 7, 4))),
+            (version < 3, struct.pack("<HH", 20000, 11000)),
+            (version < 6, b"An old map\0"),
+            (True, struct.pack("<HHBB", 512, 1024, self.landscape, 1)),
+        )
+        return b"".join(data for sent, data in parts if sent)
+
+
+OTHER_NAME = REVISION.replace(b"fixture", b"branch")
+# What each scripted game server answers a query with.
+GAMES = {
+    **{f"V{version}": GameInfo(version).encode() for version in range(1, 8)},
+    "V0": b"\0" + GameInfo(7).encode()[1:],
+    "V8": b"\x08" + GameInfo(7).encode()[1:],
+    **{
+        f"V{version}S{storage}": GameInfo(version, storage=storage).encode()
+        for version in (6, 7)
+        for storage in (0, 2, 3)
+    },
+    "UNNAMED": GameInfo(7, names=False).encode(),
+    "LANDSCAPE": GameInfo(7, landscape=4).encode(),
+    "LATEST": GameInfo(7, date=0xFFFFFFFF, start=0xFFFFFFFF).encode(),
+    "BACKWARDS": GameInfo(5, date=712000, start=730000).encode(),
+    "LONG": GameInfo(7, name=b"n" * 100, revision=b"r" * 50).encode(),
+    # The name has no end, and nothing follows it.
+    "ENDLESS": GameInfo(7, name=b"cut").encode().partition(b"cut")[0] + b"cut",
+    "HASH": GameInfo(7, revision=OTHER_NAME).encode(),
+    "FOREIGN": GameInfo(7, revision=REVISION[:-1] + b"9").encode(),
+    "NOHASH": GameInfo(7, revision=b"15.3").encode(),
+    # The peer of the search, and two servers added by hand.
+    "PEER": GameInfo(7, name=b"Peer730").encode(),
+    "ADDED": GameInfo(7, name=b"Added730").encode(),
+    "REMOVED": GameInfo(7, name=b"Removed730").encode(),
+}
+QUERIED = [name for name in GAMES if name not in ("PEER", "ADDED", "REMOVED")]
 
 LISTS = {
     AI: [
@@ -565,6 +674,26 @@ STEPS = [
     "query REFUSED 1",
     "query FULL 1",
     "query CODE 2",
+    # The game info of every version, and what each answer leaves in the game list.
+    *[step for name in QUERIED for step in (f"query {name} 1", f"game {name}")],
+    # A search over UDP, whose peer answers with a good and with bad datagrams.
+    "search",
+    "game PEER",
+    # Servers added by hand and not, one of them twice, and one removed.
+    "add EMPTY 1 0",
+    "add ADDED 0 0",
+    "game ADDED",
+    "add ADDED 1 1",
+    "game ADDED",
+    "add REMOVED 1 0",
+    "add V7 1 0",
+    "add FULL 0 1",
+    "games",
+    "remove REMOVED",
+    "games",
+    "hosts",
+    # The last step: the scan runs after it, without one file and with another.
+    "rescan offered.grf later.grf",
 ]
 
 
@@ -589,6 +718,7 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
         target.mkdir(parents=True, exist_ok=True)
         for file, data in item.files.items():
             (target / file).write_bytes(data)
+    (run_dir / "newgrf" / "later.grf.off").write_bytes(LATER)
     folder = run_dir / "ai" / "library"
     for name, files in LIBRARIES.items():
         if name == "ContentTar":
@@ -636,13 +766,20 @@ INSTALLED_STATES = {
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / "content-protocol.cpp"
+    source.write_text(
+        f'#include "{core.ROOT / "tools/simulation/content_protocol-console.cpp"}"\n'
+        + fixture_revision((build / "generated/rev.cpp").read_text())
+    )
     return console_adapter(
         build,
         folder,
         env,
-        core.ROOT / "tools/simulation/content_protocol-console.cpp",
+        source,
         "content_protocol",
         wraps=RESOLVER_ORDER,
+        replace_objects=("generated/rev.cpp.o",),
     )
 
 
@@ -681,7 +818,7 @@ def observe(
         for line in log
         if re.match(r"dbg: \[net:\d\] " + pattern, line)
     ]
-    trace += [line for line in log if line.startswith("ADDRESS ")]
+    trace += [line for line in log if line.startswith(("ADDRESS ", "server "))]
     return trace + server.log + mirror
 
 
@@ -696,6 +833,9 @@ LINES = (
     # The connecter's own, from the game's thread and the resolver's.
     r"(\S+ (resolved in:|did not resolve)|- |Attempting to connect|Connected to|Timeout)",
     r"(NetworkQueryServer|Query::|Coordinator::)",
+    # Discovery.
+    r"(\[udp\]|Received a packet with|Searching server|Broadcasting to|sendto\(|Server response)",
+    r"(Network revision name|Initializing UDP|Closed UDP|Starting network|Network online|Shutting)",
 )
 
 
@@ -725,6 +865,16 @@ REQUIRED = (
     "CONTENT queried FULL status=2",
     "CONTENT queried CODE status=0",
     "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
+    *[f"CONTENT queried {name} status=1" for name in QUERIED],
+    "CONTENT ended search",
+    "dbg: [net:0] [udp] Received illegal packet from 127.0.0.1:<PEER> (IPv4)",
+    "dbg: [net:0] [udp] Received packet type 0 on wrong port from 127.0.0.1:<PEER> (IPv4)",
+    "dbg: [net:1] Received a packet with mismatching size from 127.0.0.1:<PEER> (IPv4)",
+    "dbg: [net:3] Server response from 127.0.0.1:<PEER> (IPv4)",
+    "peer datagram 030000",
+    "server 127.0.0.1:<ADDED>",
+    "server 127.0.0.1:<V7>",
+    "CONTENT rescanned",
     "CONTENT event complete 120",
     "get /files/s120.tar.gz",
     "get /files/stall/s123.tar.gz",
@@ -818,6 +968,106 @@ class FullServer:
         self.listener.close()
 
 
+class GameServers:
+    """A game server per answer of `GAMES`, and the peer that a search over UDP finds."""
+
+    def __init__(self) -> None:
+        self.log: list[str] = []
+        self.selector = selectors.DefaultSelector()
+        self.ports: dict[int, str] = {}
+        for name in GAMES:
+            listener = socket.create_server(("127.0.0.1", 0))
+            self.ports[listener.getsockname()[1]] = name
+            self.selector.register(listener, selectors.EVENT_READ, name)
+        peer = next(port for port, name in self.ports.items() if name == "PEER")
+        self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.udp.bind(("127.0.0.1", peer))
+        self.selector.register(self.udp, selectors.EVENT_READ, "")
+        self.wake, self.waker = socket.socketpair()
+        self.selector.register(self.wake, selectors.EVENT_READ, None)
+        self.answered = False
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def environment(self) -> dict[str, str]:
+        """The address of each server, by its name."""
+        out = {
+            f"CONTENT_PROBE_{name}": f"127.0.0.1:{port}"
+            for port, name in self.ports.items()
+        }
+        return out | {"CONTENT_PROBE_UDP": out["CONTENT_PROBE_PEER"].split(":")[1]}
+
+    def serve(self) -> None:
+        while True:
+            for key, _ in self.selector.select():
+                if key.data is None:
+                    return
+                if key.data == "":
+                    self.discover()
+                else:
+                    self.answer(cast(socket.socket, key.fileobj), key.data)
+
+    def answer(self, listener: socket.socket, name: str) -> None:
+        conn, _ = listener.accept()
+        with conn:
+            conn.settimeout(10)
+            request = conn.recv(3)
+            self.log.append(f"game {name} {request.hex()}")
+            conn.sendall(packet(6, GAMES[name]))
+
+    def discover(self) -> None:
+        data, sender = self.udp.recvfrom(2048)
+        self.log.append(f"peer datagram {data.hex()}")
+        if self.answered:
+            return
+        self.answered = True
+        # A wrong size, no type, an unknown type, a client's own type, and the answer.
+        for answer in ("090001", "0200", "030007", "030000", "030001"):
+            self.udp.sendto(bytes.fromhex(answer), sender)
+
+    def close(self) -> None:
+        """End the servers; their log is complete afterwards."""
+        self.waker.send(b"x")
+        self.thread.join(timeout=30)
+        alive = self.thread.is_alive()
+        for key in list(self.selector.get_map().values()):
+            cast(socket.socket, key.fileobj).close()
+        self.waker.close()
+        self.selector.close()
+        if alive:
+            raise RuntimeError("the game servers do not end")
+
+
+def host_list(run_dir: Path) -> list[str]:
+    """The servers the game keeps in its configuration file."""
+    text = (run_dir / "openttd.cfg").read_text()
+    section = text.partition("\n[servers]\n")[2].partition("\n[")[0]
+    return [
+        f"server {line.partition(' =')[0]}" for line in section.splitlines() if line
+    ]
+
+
+def check_trace(role: str, trace: list[str], status: int | str | None) -> None:
+    """A build's trace holds what every step provokes, and the original's answers."""
+    missing = [marker for marker in REQUIRED if marker not in trace]
+    missing += [
+        f"{cid}: {state}"
+        for cid, state in installed_states(trace).items()
+        if state != INSTALLED_STATES[cid]
+    ]
+    cases = [
+        f"ADDRESS {line}"
+        for line in CASES.read_text().splitlines()
+        if not line.startswith("#")
+    ]
+    answers = [line for line in trace if line.startswith("ADDRESS ")]
+    if answers != cases:
+        first = core.first_difference(cases, answers)
+        raise RuntimeError(f"{role}: {CASES.name} differs at {first}")
+    if status or missing or any("CONTENT timeout" in line for line in trace):
+        raise RuntimeError(f"{role}: missing content protocol evidence {missing}")
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "content_protocol" not in scenario:
         return scenario
@@ -826,11 +1076,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     scenario = {**scenario, "save": str(source)}
     executables = job.prepared_console("content_protocol", adapter, folder)
     context = certificate(folder)
-    cases = [
-        f"ADDRESS {line}"
-        for line in CASES.read_text().splitlines()
-        if not line.startswith("#")
-    ]
     traces: dict[str, list[str]] = {}
     for role in core.ROLES:
         server = ContentServer()
@@ -845,21 +1090,30 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         closed.bind(("127.0.0.1", 0))
         refused = closed.getsockname()[1]
         full = FullServer()
+        games = GameServers()
+        run_dir = folder / role / "capture"
         address = f"http://127.0.0.1:{httpd.server_address[1]}"
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         try:
             capture = cast(
                 core.Scenario,
-                {**scenario, "console": [f"content_probe {step}" for step in STEPS]},
+                {
+                    **scenario,
+                    # The scan that the last step asks for runs in the next game loop.
+                    "ticks": 4,
+                    "console": [f"content_probe {step}" for step in STEPS],
+                },
             )
             run = core.run_game(
                 capture,
                 executables[role],
                 job.builds[role],
-                folder / role / "capture",
+                run_dir,
                 job.timeout,
                 {
                     **job.env,
+                    **games.environment(),
+                    "CONTENT_PROBE_NEWGRF": str(run_dir / "newgrf"),
                     "OTTD_CONTENT_SERVER_CS": f"127.0.0.1:{server.port}",
                     "OTTD_CONTENT_MIRROR_URI": address + "/mirror",
                     "OTTD_SURVEY_URI": address + "/survey",
@@ -884,30 +1138,19 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             server.close()
             secure.close()
             full.close()
+            games.close()
             closed.close()
         ports = {server.port: "server", refused: "refused", full.port: "full"}
-        traces[role] = observe(run, server, mirror + secure.log + full.log, ports)
+        ports |= games.ports
+        run["log"] += host_list(run_dir)
+        traces[role] = observe(
+            run, server, mirror + secure.log + full.log + games.log, ports
+        )
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"
         )
-        missing = [marker for marker in REQUIRED if marker not in traces[role]]
-        states = installed_states(traces[role])
-        missing += [
-            f"{cid}: {state}"
-            for cid, state in states.items()
-            if state != INSTALLED_STATES[cid]
-        ]
-        answers = [line for line in traces[role] if line.startswith("ADDRESS ")]
-        if answers != cases:
-            first = core.first_difference(cases, answers)
-            raise RuntimeError(f"{role}: {CASES.name} differs at {first}")
-        if (
-            run["exit"]
-            or missing
-            or any("CONTENT timeout" in line for line in traces[role])
-        ):
-            raise RuntimeError(f"{role}: missing content protocol evidence {missing}")
+        check_trace(role, traces[role], run["exit"])
     if traces["reference"] != traces["candidate"]:
         first = core.first_difference(traces["reference"], traces["candidate"])
         raise RuntimeError(f"content protocol traces differ at {first}")
