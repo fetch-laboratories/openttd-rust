@@ -49,16 +49,22 @@ pub(crate) trait TCPListenHandler {
     fn tcp(client: Self::Client) -> *mut NetworkTCPSocketHandler;
 }
 
-/// The bytes of the first entry of the ban list whose netmask holds the address.
+/// The place in the ban list of the first entry whose netmask holds the address.
 #[expect(unsafe_code, reason = "reads the process-wide list")]
-fn banned_by(address: &mut NetworkAddress) -> Option<Vec<u8>> {
+fn banned_by(address: &mut NetworkAddress) -> Option<usize> {
     // SAFETY: The module's contract; the borrow ends with this function, and matching an address
     // changes no list.
     let ban_list = unsafe { &*NETWORK_BAN_LIST.get() };
     ban_list
         .iter()
-        .find(|entry| address.is_in_netmask(entry))
-        .map(|entry| entry.to_vec())
+        .position(|entry| address.is_in_netmask(entry))
+}
+
+/// A copy of the entry at this place of the ban list, for a debug line that is printed.
+#[expect(unsafe_code, reason = "reads the process-wide list")]
+fn ban_entry(index: usize) -> Vec<u8> {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    unsafe { (&*NETWORK_BAN_LIST.get())[index].to_vec() }
 }
 
 /// Send the packet of this type, which only tells why we refuse, and close the connection.
@@ -97,13 +103,13 @@ pub(crate) fn validate_client<T: TCPListenHandler>(
     address: &mut NetworkAddress,
 ) -> bool {
     /* Check if the client is banned. */
-    if let Some(entry) = banned_by(address) {
+    if let Some(index) = banned_by(address) {
         debug!(
             net,
             2,
             "[{}] Banned ip tried to join ({}), refused",
             T::get_name(),
-            Bytes(&entry)
+            Bytes(&ban_entry(index))
         );
         refuse::<T>(s, T::BAN_PACKET);
         return false;
