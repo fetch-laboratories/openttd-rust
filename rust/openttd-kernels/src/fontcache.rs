@@ -27,7 +27,9 @@ pub(crate) mod testing;
 pub(crate) mod truetypefontcache;
 
 use crate::blitter::{blitter_of, get_current_blitter};
+#[cfg(any(windows, feature = "freetype"))]
 use crate::fileio_func::fio_find_full_path;
+#[cfg(any(windows, feature = "freetype"))]
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_layout::reset_font_cache;
