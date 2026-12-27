@@ -2,6 +2,7 @@
 """Exercise simulation determinism, runtime isolation and semantic speed reports."""
 
 import contextlib
+import dataclasses
 import fcntl
 import gzip
 import hashlib
@@ -3679,7 +3680,7 @@ class GuiTests(unittest.TestCase):
                 "'cmd: 0; 2 (CmdPause)'",
                 "snapshots/configuration: line 2: 'openttd.cfg: zoom = 1' -> "
                 "'openttd.cfg: zoom = 2'",
-                "snapshots: equal in both games: frames",
+                "snapshots: equal in both games: frames, complaints",
             ],
         )
 
@@ -3687,8 +3688,33 @@ class GuiTests(unittest.TestCase):
         self.game("reference", self.FRAMES)
         run = self.game("candidate", self.FRAMES, settings="zoom = 2")
         self.assertEqual(
-            self.problems(run, mode="plain")[1:], ["plain: equal in both games: frames"]
+            self.problems(run, mode="plain")[1:],
+            ["plain: equal in both games: frames, complaints"],
         )
+
+    def test_what_the_games_say_of_a_newgrf_is_compared(self) -> None:
+        runs = [self.game(role, self.FRAMES) for role in ("reference", "candidate")]
+        said = "[{}] dbg: [grf:0] Callback 0x15C returned 0x401\n"
+        for second, run in enumerate(runs):
+            with (run["dir"] / "stderr.log").open("a") as log:
+                log.write(said.format(second))
+        self.assertEqual(self.problems(runs[1]), [])
+        self.game("candidate", self.FRAMES)
+        found = self.problems(runs[1])
+        self.assertIn("snapshots/complaints: line 1: '[grf:0] Callback", found[0])
+
+    def test_what_the_original_must_write_and_say_is_required(self) -> None:
+        run = self.game("reference", self.FRAMES)
+        (run["dir"] / "favs.cfg").write_text("[fav_houses]\n1|2\n[fav_objects]\n")
+        script = dataclasses.replace(
+            gui.SCRIPTS["gui-test"],
+            favourites=("objects", "houses"),
+            complaints=("0x401",),
+        )
+        with patch.dict(gui.SCRIPTS, {"gui-test": script}):
+            found = self.problems(run)
+        self.assertIn("wrote the groups ('houses', 'objects') to favs.cfg", found[0])
+        self.assertIn("the original did not say '0x401'", found[1])
 
     def test_the_games_may_write_their_configuration(self) -> None:
         written: dict[str, Any] = {**gui.scenarios(False)[0]}
