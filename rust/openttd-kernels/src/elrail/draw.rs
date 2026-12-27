@@ -468,20 +468,23 @@ impl TrackTile {
 
 /// The PPPs of a PCP that a tile's tracks use.
 struct PylonPoints {
+    /// Whether a wire ends at the PCP.
+    is_used: bool,
     /// Those perpendicular to the tracks, or in extension of a track that ends here.
     preferred: Directions,
     /// Those that no track runs over.
     allowed: Directions,
 }
 
-/// Find the PPPs of the PCP at the edge `i` between two tiles, or `None` if no wire ends there.
+/// Find the PPPs of the PCP at the edge `i` between two tiles, of which there are none if no wire
+/// ends there.
 /// `is_far_ramp` is whether the neighbour is a bridge head that shows away from the home tile.
 fn find_pylon_points(
     i: DiagDirection,
     home: &TrackTile,
     neighbour: &TrackTile,
     is_far_ramp: bool,
-) -> Option<PylonPoints> {
+) -> PylonPoints {
     let mut is_used = false;
     // We start with preferring everything (end-of-line in any direction)
     let mut preferred = Directions::DIRECTIONS_ALL;
@@ -519,7 +522,16 @@ fn find_pylon_points(
     }
 
     /* Deactivate all PPPs if PCP is not used */
-    is_used.then_some(PylonPoints { preferred, allowed })
+    if !is_used {
+        preferred = Directions::EMPTY;
+        allowed = Directions::EMPTY;
+    }
+
+    PylonPoints {
+        is_used,
+        preferred,
+        allowed,
+    }
 }
 
 /// Find where the tile that owns a PPP of the PCP `i` draws its pylon there, of the `allowed`
@@ -655,9 +667,7 @@ fn draw_pylons(
 
         let is_far_ramp = world.is_bridge_tile(neighbour_tile)
             && world.get_tunnel_bridge_direction(neighbour_tile) == reverse_diag_dir(i);
-        let Some(points) = find_pylon_points(i, home, &neighbour, is_far_ramp) else {
-            continue;
-        };
+        let mut points = find_pylon_points(i, home, &neighbour, is_far_ramp);
 
         /* If we have a straight (and level) track, we want a pylon only every 2 tiles
          * Delete the PCP if this is the case.
@@ -667,9 +677,11 @@ fn draw_pylons(
                 .iter()
                 .any(|group| points.preferred == group[usize::from(tlg.to_underlying())][index(i)])
         {
-            continue;
+            points.is_used = false;
         }
-        pcp_status = pcp_status.with(DiagDirections::from_element(i));
+        if points.is_used {
+            pcp_status = pcp_status.with(DiagDirections::from_element(i));
+        }
 
         /* Now decide where we draw our pylons. First try the preferred PPPs, but they may not exist.
          * In that case, we try the any of the allowed ones. if they don't exist either, don't draw
@@ -694,7 +706,8 @@ fn draw_pylons(
             }
         }
 
-        if !override_pcp.test(i)
+        if points.is_used
+            && !override_pcp.test(i)
             && (!world.is_rail_station_tile(ti.tile) || world.can_station_tile_have_pylons(ti.tile))
             && let Some(place) = find_pylon_place(i, tlg, allowed, &neighbour)
         {
