@@ -134,7 +134,7 @@ static_assert(ScriptEvent::ET_SUBSIDY_OFFER == 2 && ScriptEvent::ET_SUBSIDY_OFFE
 static_assert(ScriptEvent::ET_ENGINE_PREVIEW == 6 && ScriptEvent::ET_ENGINE_AVAILABLE == 18);
 static_assert(ScriptEvent::ET_VEHICLE_CRASHED == 12 && ScriptEvent::ET_VEHICLE_LOST == 13 && ScriptEvent::ET_VEHICLE_WAITING_IN_DEPOT == 14 && ScriptEvent::ET_VEHICLE_UNPROFITABLE == 15 && ScriptEvent::ET_INDUSTRY_OPEN == 16 && ScriptEvent::ET_INDUSTRY_CLOSE == 17 && ScriptEvent::ET_STATION_FIRST_VEHICLE == 19);
 static_assert(ScriptEvent::ET_DISASTER_ZEPPELINER_CRASHED == 20 && ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED == 21);
-static_assert(ScriptEvent::ET_TOWN_FOUNDED == 22 && ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR == 23 && ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS == 27 && ScriptEvent::ET_ROAD_RECONSTRUCTION == 28);
+static_assert(ScriptEvent::ET_TOWN_FOUNDED == 22 && ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR == 23 && ScriptEvent::ET_WINDOW_WIDGET_CLICK == 25 && ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS == 27 && ScriptEvent::ET_ROAD_RECONSTRUCTION == 28);
 static_assert(ScriptEvent::ET_VEHICLE_AUTOREPLACED == 29);
 static_assert(ScriptEvent::ET_GOAL_QUESTION_ANSWER == 26 && ScriptEvent::ET_STORYPAGE_BUTTON_CLICK == 30 && ScriptEvent::ET_STORYPAGE_TILE_SELECT == 31 && ScriptEvent::ET_STORYPAGE_VEHICLE_SELECT == 32);
 static_assert(ScriptEvent::ET_COMPANY_RENAMED == 33 && ScriptEvent::ET_PRESIDENT_RENAMED == 34);
@@ -166,6 +166,7 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 		case ScriptEvent::ET_DISASTER_ZEPPELINER_CLEARED: return new ScriptEventDisasterZeppelinerCleared(StationID{e.station});
 		case ScriptEvent::ET_TOWN_FOUNDED: return new ScriptEventTownFounded(TownID{e.town});
 		case ScriptEvent::ET_AIRCRAFT_DEST_TOO_FAR: return new ScriptEventAircraftDestTooFar(VehicleID{e.vehicle});
+		case ScriptEvent::ET_WINDOW_WIDGET_CLICK: return new ScriptEventWindowWidgetClick(static_cast<ScriptWindow::WindowClass>(e.window), e.number, e.widget);
 		case ScriptEvent::ET_GOAL_QUESTION_ANSWER: return new ScriptEventGoalQuestionAnswer(e.unique_id, CompanyID{e.company}, static_cast<ScriptGoal::QuestionButton>(e.button));
 		case ScriptEvent::ET_EXCLUSIVE_TRANSPORT_RIGHTS: return new ScriptEventExclusiveTransportRights(CompanyID{e.company}, TownID{e.town});
 		case ScriptEvent::ET_ROAD_RECONSTRUCTION: return new ScriptEventRoadReconstruction(CompanyID{e.company}, TownID{e.town});

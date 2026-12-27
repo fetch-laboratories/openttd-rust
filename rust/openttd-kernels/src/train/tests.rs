@@ -347,26 +347,9 @@ mod bodies {
 
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
-        r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
         vehicle: VEHICLE_ID.base(),
-        other_vehicle: 0,
-        tile: 0,
-        crash_reason: CrashReason::from_underlying(0),
-        victims: 0,
-        button: 0,
         station: STATION.base(),
-        subsidy: 0,
-        industry: 0,
-        engine: 0,
-        town: 0,
-        unique_id: 0,
-        page: 0,
-        element: 0,
-        company: 0,
-        other_company: 0,
-        value: 0,
-        text: std::ptr::null(),
-        text_length: 0,
+        ..ScriptEvent::of(ScriptEventType::ET_STATION_FIRST_VEHICLE)
     };
     /// The arrival's station bits.
     fn had() -> u8 {
@@ -559,27 +542,13 @@ mod bodies {
             // `new ScriptEventVehicleCrashed(v->index, v->tile, CRASH_TRAIN, victims,
             // v->owner)`, field by field.
             let crashed = ScriptEvent {
-                r#type: ScriptEventType::ET_VEHICLE_CRASHED,
                 vehicle: VEHICLE_ID.base(),
-                other_vehicle: 0,
                 tile: TILE.base(),
                 // `CRASH_TRAIN`, pinned here: the body supplies `CrashReason::CRASH_TRAIN`.
                 crash_reason: CrashReason::from_underlying(0),
                 victims: 4,
-                button: 0,
-                station: 0,
-                subsidy: 0,
-                industry: 0,
-                engine: 0,
-                town: 0,
-                unique_id: 0,
-                page: 0,
-                element: 0,
                 company: owner.base(),
-                other_company: 0,
-                value: 0,
-                text: std::ptr::null(),
-                text_length: 0,
+                ..ScriptEvent::of(ScriptEventType::ET_VEHICLE_CRASHED)
             };
             assert_eq!(
                 MARKED.with(std::cell::RefCell::take),

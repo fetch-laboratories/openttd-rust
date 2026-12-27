@@ -36,6 +36,7 @@ use crate::math::round_div_su;
 use crate::newgrf_debug::start_sprite_picking;
 use crate::openttd::GameMode;
 use crate::progress::has_modal_progress;
+use crate::script_event_types::ScriptEvent;
 use crate::services_assert::{native_assert, shared};
 use crate::session::game_mode;
 use crate::settings_type::{
@@ -344,7 +345,11 @@ fn dispatch_left_click_event(w: WindowRef, pt: Point, click_count: i32) {
         .is_some_and(WidgetRef::is_highlighted)
     {
         w.set_widget_highlight(widget_index, TextColour::TC_INVALID);
-        (services().script_window_widget_click)(w.window_class(), w.window_number(), widget_index);
+        crate::game::new_event(&ScriptEvent::window_widget_click(
+            w.window_class(),
+            w.window_number(),
+            widget_index,
+        ));
     }
 
     w.on_click(pt, widget_index, click_count);

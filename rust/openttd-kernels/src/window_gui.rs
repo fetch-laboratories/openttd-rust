@@ -842,8 +842,6 @@ crate::abi::service_table! {
         pub network_draw_chat_message: extern "C" fn(),
         /// `ProcessPendingPerformanceMeasurements()`.
         pub process_pending_performance_measurements: extern "C" fn(),
-        /// `Game::NewEvent(new ScriptEventWindowWidgetClick(window_class, number, widget))`.
-        pub script_window_widget_click: extern "C" fn(WindowClass, WindowNumber, WidgetID),
         /// Update the size of the text of a `QueryString`: `text.UpdateSize()`.
         pub update_text_size: extern "C" fn(*mut c_void),
     }

@@ -15,6 +15,7 @@ use crate::company_type::CompanyID;
 use crate::geometry_type::Rect;
 use crate::gfx_func::screen::{press_right_button, set_ctrl_and_left_button};
 use crate::gfx_func::testing::watch_screen_of;
+use crate::news_func::testing::{Effect, take};
 use crate::services::Services;
 use crate::services_assert::isolate_test;
 use crate::session::set_game_mode;
@@ -387,5 +388,32 @@ fn a_click_keeps_its_widget() {
 
         dispatch_left_click_event(w, Point { x: 10, y: 10 }, 1);
         assert_eq!(take_calls(), calls);
+    }
+}
+
+/// A click on a widget that a Game Script highlighted ends the highlight and sends the script an
+/// event with the window and the widget, before the window hears of the click.
+#[test]
+fn a_click_on_a_highlighted_widget_tells_the_game_script() {
+    isolate_test!(isolate_test_record);
+    install([]);
+    assert_eq!(take(), []);
+    let w = open(TOWN, 7, [0, 0, 100, 50], &SWAPS);
+    let button = w.widget(0).expect("the panel");
+    for events in [
+        vec![Effect::ScriptEventNew(ScriptEvent::window_widget_click(
+            TOWN,
+            WindowNumber::from_base(7),
+            0,
+        ))],
+        vec![],
+    ] {
+        if !events.is_empty() {
+            w.set_widget_highlight(0, TextColour::TC_WHITE);
+            assert!(button.is_highlighted());
+        }
+        dispatch_left_click_event(w, Point { x: 10, y: 10 }, 1);
+        assert!(!button.is_highlighted());
+        assert_eq!(take(), events);
     }
 }
