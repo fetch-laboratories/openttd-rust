@@ -52,8 +52,8 @@ macro_rules! allegro_functions {
 }
 
 allegro_functions! {
-    static allegro_error: [c_char; 256];
-    static digi_card: c_int;
+    static mut allegro_error: [c_char; 256];
+    static mut digi_card: c_int;
     fn _install_allegro_version_check(
         system_id: c_int,
         errno_ptr: *mut c_int,
