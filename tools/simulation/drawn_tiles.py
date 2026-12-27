@@ -13,7 +13,7 @@ finished arrays and names what each tile shows, and a scene stops if one of the 
 claims (`CASES`, `SCENES`) is missing: an equal image of an empty field proves nothing.
 
 `draw-tiles-*` draw the scenes, with transparent and with invisible objects and with a NewGRF
-too. `draw-generated-*` draw a map of each other climate as the original generates it.
+too, there once more with hidden depots and no wires. `draw-generated-*` draw a map of each other climate as the original generates it.
 """
 
 import itertools
@@ -1311,6 +1311,7 @@ class Sight(NamedTuple):
     seed: int = 1
     signals_left: bool = False
     newgrf: bool = False
+    no_wires: bool = False  # `disable_elrails`.
     desert: bool = False  # The tropical climate and `desert_newgrf`.
 
 
@@ -1329,6 +1330,9 @@ MIXED_CLAIMS = (
     *("wires at depot", "wires at bridge", "wires on bridge", "last wire"),
     "wires at joined heads",
 )
+
+
+TO_BUILDINGS = 4
 
 
 def debug_view(invisible: bool, details: bool = False) -> dict[str, dict[str, Any]]:
@@ -1453,6 +1457,17 @@ SCENES: dict[str, Sight] = {
     ),
     "draw-tiles-road-desert": Sight(ROAD_PARTS, ROAD_CLAIMS, desert=True),
 }
+# The track in front of a depot that is hidden, from a track type's own sprites, and electric
+# track without wires because of the setting and not because the wires are hidden.
+SCENES["draw-tiles-newgrf-depots"] = SCENES["draw-tiles-newgrf"]._replace(
+    settings={
+        "misc": dict.fromkeys(
+            ("transparency_options", "invisibility_options"), 1 << TO_BUILDINGS
+        ),
+        "gui": {"show_track_reservation": "true"},
+    },
+    no_wires=True,
+)
 
 
 def census(scene: Scene, claims: Iterable[str]) -> dict[str, tuple[int, int]]:
@@ -1594,6 +1609,8 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     settings = {"game_creation.landscape": TROPIC if sight.desert else ARCTIC}
     if sight.signals_left:
         settings["construction.train_signal_side"] = 0
+    if sight.no_wires:
+        settings["vehicle.disable_elrails"] = 1
     patched = folder / "patched.sav"
     core.patch(
         source,

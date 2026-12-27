@@ -53,7 +53,6 @@
 #include "../road_func.h"
 #include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
-#include "../pbs.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
 #include "services_linkgraph.h"

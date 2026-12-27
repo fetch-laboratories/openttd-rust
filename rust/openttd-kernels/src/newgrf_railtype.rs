@@ -305,29 +305,6 @@ pub unsafe extern "C" fn openttd_rust_custom_rail_sprite(
     )
 }
 
-/// `GetCustomSignalSprite` of a tile on the map, for the C++ drawing.
-///
-/// # Safety
-/// `rti` is an element of `_railtypes`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_signal_sprite(
-    rti: *const RailTypeInfo,
-    tile: TileIndex,
-    r#type: u8,
-    var: u8,
-    state: u8,
-) -> SpriteID {
-    get_custom_signal_sprite(
-        RailTypeInfoRef(rti.cast_mut()),
-        tile,
-        SignalType::from_underlying(r#type),
-        SignalVariant::from_underlying(var),
-        SignalState::from_underlying(state),
-        false,
-    )
-}
-
 /// `RailTypeScopeResolver::GetVariable` of an object without a rail type, for the `NewGRF`
 /// inspect window.
 ///

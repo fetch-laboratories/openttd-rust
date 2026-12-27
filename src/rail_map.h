@@ -140,17 +140,6 @@ inline bool HasTrack(Tile tile, Track track)
 }
 
 /**
- * Returns the direction the depot is facing to
- * @param t the tile to get the depot facing from
- * @pre IsRailDepotTile(t)
- * @return the direction the depot is facing
- */
-inline DiagDirection GetRailDepotDirection(Tile t)
-{
-	return (DiagDirection)GB(t.m5(), 0, 2);
-}
-
-/**
  * Returns the reserved track bits of the tile
  * @pre IsPlainRailTile(t)
  * @param t the tile to query
@@ -180,18 +169,6 @@ inline void SetTrackReservation(Tile t, TrackBits b)
 	AssignBit(t.m2(), 11, b != TRACK_BIT_NONE);
 }
 
-/**
- * Get the reservation state of the depot
- * @pre IsRailDepot(t)
- * @param t the depot tile
- * @return reservation state
- */
-inline bool HasDepotReservation(Tile t)
-{
-	assert(IsRailDepot(t));
-	return HasBit(t.m5(), 4);
-}
-
 inline bool IsPbsSignal(SignalType s)
 {
 	return s == SIGTYPE_PBS || s == SIGTYPE_PBS_ONEWAY;
@@ -204,33 +181,6 @@ inline SignalType GetSignalType(Tile t, Track track)
 	return (SignalType)GB(t.m2(), pos, 3);
 }
 
-inline SignalVariant GetSignalVariant(Tile t, Track track)
-{
-	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 7 : 3;
-	return (SignalVariant)GB(t.m2(), pos, 1);
-}
-
-/**
- * Set the states of the signals (Along/AgainstTrackDir)
- * @param tile  the tile to set the states for
- * @return the state of the signals
- */
-inline uint GetSignalStates(Tile tile)
-{
-	return GB(tile.m4(), 4, 4);
-}
-
-/**
- * Get the state of a single signal
- * @param t         the tile to get the signal state for
- * @param signalbit the signal
- * @return the state of the signal
- */
-inline SignalState GetSingleSignalState(Tile t, uint8_t signalbit)
-{
-	return (SignalState)HasBit(GetSignalStates(t), signalbit);
-}
-
 /**
  * Get whether the given signals are present (Along/AgainstTrackDir)
  * @param tile the tile to get the present signals for
@@ -239,17 +189,6 @@ inline SignalState GetSingleSignalState(Tile t, uint8_t signalbit)
 inline uint GetPresentSignals(Tile tile)
 {
 	return GB(tile.m3(), 4, 4);
-}
-
-/**
- * Checks whether the given signals is present
- * @param t         the tile to check on
- * @param signalbit the signal
- * @return true if and only if the signal is present
- */
-inline bool IsSignalPresent(Tile t, uint8_t signalbit)
-{
-	return HasBit(GetPresentSignals(t), signalbit);
 }
 
 /**
@@ -282,16 +221,6 @@ enum class RailGroundType : uint8_t {
 	HalfTileWater = 13, ///< Grass with a fence and shore or water on the free halftile
 	HalfTileSnow = 14, ///< Snow only on higher part of slope (steep or one corner raised)
 };
-
-inline RailGroundType GetRailGroundType(Tile t)
-{
-	return static_cast<RailGroundType>(GB(t.m4(), 0, 4));
-}
-
-inline bool IsSnowRailGround(Tile t)
-{
-	return GetRailGroundType(t) == RailGroundType::SnowOrDesert;
-}
 
 
 #endif /* RAIL_MAP_H */

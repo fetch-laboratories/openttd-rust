@@ -56,19 +56,6 @@ inline TrackBits TrackToTrackBits(Track track)
 }
 
 /**
- * Returns a single horizontal/vertical trackbit that is in a specific tile corner.
- *
- * @param corner The corner of a tile.
- * @return The TrackBits of the track in the corner.
- */
-inline TrackBits CornerToTrackBits(Corner corner)
-{
-	extern const TrackBits _corner_to_trackbits[];
-	assert(IsValidCorner(corner));
-	return _corner_to_trackbits[corner];
-}
-
-/**
  * Removes first Track from TrackBits and returns it
  *
  * This function searches for the first bit in the TrackBits,

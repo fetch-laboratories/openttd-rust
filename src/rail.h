@@ -85,29 +85,6 @@ enum RailTrackBridgeOffset : uint8_t {
 	RTBO_SLOPE, ///< Sloped rail pieces, in order NE, SE, SW, NW
 };
 
-/**
- * Offsets from base sprite for fence sprites. These are in the order of
- *  the sprites in the original data files.
- */
-enum RailFenceOffset : uint8_t {
-	RFO_FLAT_X_NW,     //!< Slope FLAT, Track X,     Fence NW
-	RFO_FLAT_Y_NE,     //!< Slope FLAT, Track Y,     Fence NE
-	RFO_FLAT_LEFT,     //!< Slope FLAT, Track LEFT,  Fence E
-	RFO_FLAT_UPPER,    //!< Slope FLAT, Track UPPER, Fence S
-	RFO_SLOPE_SW_NW,   //!< Slope SW,   Track X,     Fence NW
-	RFO_SLOPE_SE_NE,   //!< Slope SE,   Track Y,     Fence NE
-	RFO_SLOPE_NE_NW,   //!< Slope NE,   Track X,     Fence NW
-	RFO_SLOPE_NW_NE,   //!< Slope NW,   Track Y,     Fence NE
-	RFO_FLAT_X_SE,     //!< Slope FLAT, Track X,     Fence SE
-	RFO_FLAT_Y_SW,     //!< Slope FLAT, Track Y,     Fence SW
-	RFO_FLAT_RIGHT,    //!< Slope FLAT, Track RIGHT, Fence W
-	RFO_FLAT_LOWER,    //!< Slope FLAT, Track LOWER, Fence N
-	RFO_SLOPE_SW_SE,   //!< Slope SW,   Track X,     Fence SE
-	RFO_SLOPE_SE_SW,   //!< Slope SE,   Track Y,     Fence SW
-	RFO_SLOPE_NE_SE,   //!< Slope NE,   Track X,     Fence SE
-	RFO_SLOPE_NW_SW,   //!< Slope NW,   Track Y,     Fence SW
-};
-
 #include "rust/rust_vector.h"
 #include "abi-record-rail_type_info.h"
 
@@ -227,10 +204,9 @@ inline Money SignalMaintenanceCost(uint32_t num)
 	return (_price[PR_INFRASTRUCTURE_RAIL] * 15 * num * (1 + IntSqrt(num))) >> 8; // 1 bit fraction for the multiplier and 7 bits scaling.
 }
 
-void DrawTrainDepotSprite(int x, int y, int image, RailType railtype);
-
-Foundation GetRailFoundation(Slope tileh, TrackBits bits);
-
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_train_depot_sprite(int32_t x, int32_t y, DiagDirection dir, RailType railtype);
+/** The face of `rail_cmd/draw.rs`, which describes it. */
+inline void DrawTrainDepotSprite(int x, int y, int dir, RailType railtype) { openttd_rust_draw_train_depot_sprite(x, y, static_cast<DiagDirection>(dir), railtype); }
 
 bool HasRailTypeAvail(const CompanyID company, const RailType railtype);
 bool ValParamRailType(const RailType rail);

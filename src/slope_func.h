@@ -50,19 +50,6 @@ static constexpr inline bool IsHalftileSlope(Slope s)
 }
 
 /**
- * Removes a halftile slope from a slope
- *
- * Non-halftile slopes remain unmodified.
- *
- * @param s A #Slope.
- * @return The slope s without its halftile slope.
- */
-static constexpr inline Slope RemoveHalftileSlope(Slope s)
-{
-	return s & ~SLOPE_HALFTILE_MASK;
-}
-
-/**
  * Return the complement of a slope.
  *
  * This method returns the complement of a slope. The complement of a
@@ -89,41 +76,6 @@ inline Slope SlopeWithOneCornerRaised(Corner corner)
 {
 	assert(IsValidCorner(corner));
 	return (Slope)(1 << corner);
-}
-
-/**
- * Returns the highest corner of a slope (one corner raised or a steep slope).
- *
- * @pre      The slope must be a slope with one corner raised or a steep slope. A halftile slope is ignored.
- * @param s  The #Slope.
- * @return   Highest corner.
- */
-inline Corner GetHighestSlopeCorner(Slope s)
-{
-	switch (RemoveHalftileSlope(s)) {
-		case SLOPE_W:
-		case SLOPE_STEEP_W: return CORNER_W;
-		case SLOPE_S:
-		case SLOPE_STEEP_S: return CORNER_S;
-		case SLOPE_E:
-		case SLOPE_STEEP_E: return CORNER_E;
-		case SLOPE_N:
-		case SLOPE_STEEP_N: return CORNER_N;
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Returns the leveled halftile of a halftile slope.
- *
- * @pre     The slope must be a halftile slope.
- * @param s The #Slope.
- * @return  The corner of the leveled halftile.
- */
-static constexpr inline Corner GetHalftileSlopeCorner(Slope s)
-{
-	assert(IsHalftileSlope(s));
-	return (Corner)((s >> 6) & 3);
 }
 
 /**
@@ -176,43 +128,6 @@ inline DiagDirection GetInclinedSlopeDirection(Slope s)
 	}
 }
 
-
-/**
- * Tests if a foundation is a non-continuous foundation, i.e. halftile-foundation or FOUNDATION_STEEP_BOTH.
- *
- * @param f  The #Foundation.
- * @return   true iff f is a non-continuous foundation
- */
-inline bool IsNonContinuousFoundation(Foundation f)
-{
-	return IsInsideMM(f, FOUNDATION_STEEP_BOTH, FOUNDATION_HALFTILE_N + 1);
-}
-
-/**
- * Returns the halftile corner of a halftile-foundation
- *
- * @pre f != FOUNDATION_STEEP_BOTH
- *
- * @param f  The #Foundation.
- * @return   The #Corner with track.
- */
-inline Corner GetHalftileFoundationCorner(Foundation f)
-{
-	assert(IsInsideMM(f, FOUNDATION_HALFTILE_W, FOUNDATION_HALFTILE_N + 1));
-	return (Corner)(f - FOUNDATION_HALFTILE_W);
-}
-
-/**
- * Returns the halftile foundation for single horizontal/vertical track.
- *
- * @param corner The #Corner with the track.
- * @return       The wanted #Foundation.
- */
-inline Foundation HalftileFoundation(Corner corner)
-{
-	assert(IsValidCorner(corner));
-	return static_cast<Foundation>(static_cast<uint>(FOUNDATION_HALFTILE_W) + static_cast<uint>(corner));
-}
 
 extern "C" const uint8_t _slope_to_sprite_offset[32]; ///< landscape slope => sprite
 
