@@ -11,7 +11,9 @@
 #include "network/network_gamelist.h"
 #include "network/network_internal.h"
 #include "network/network_survey.h"
+#ifndef WITH_RUST
 #include "network/network_udp.h"
+#endif
 #include "newgrf_config.h"
 #include "openttd.h"
 #include "settings_func.h"

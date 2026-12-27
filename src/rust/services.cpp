@@ -130,6 +130,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
 			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
 			.revision_modified = _openttd_revision_modified,
+			.revision_tagged = _openttd_revision_tagged,
 		};
 		return &revision;
 	},

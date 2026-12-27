@@ -19,25 +19,7 @@
 #include "../misc/endian_buffer.hpp"
 #include "../strings_type.h"
 #include "../rust/network_frame_ffi.h"
-
-#ifdef RANDOM_DEBUG
-/**
- * If this line is enable, every frame will have a sync test
- *  this is not needed in normal games. Normal is like 1 sync in 100
- *  frames. You can enable this if you have a lot of desyncs on a certain
- *  game.
- * Remember: both client and server have to be compiled with this
- *  option enabled to make it to work. If one of the two has it disabled
- *  nothing will happen.
- */
-#define ENABLE_NETWORK_SYNC_EVERY_FRAME
-
-/**
- * In theory sending 1 of the 2 seeds is enough to check for desyncs
- *   so in theory, this next define can be left off.
- */
-#define NETWORK_SEND_DOUBLE_SEED
-#endif /* RANDOM_DEBUG */
+#include "../rust/string_services.h"
 
 typedef class ServerNetworkGameSocketHandler NetworkClientSocket;
 
@@ -77,11 +59,13 @@ extern std::string _network_server_name;
 
 extern uint8_t _network_reconnect;
 
-void NetworkQueryServer(std::string_view connection_string);
+/** Query a server to fetch the game-info. */
+inline void NetworkQueryServer(std::string_view connection_string) { openttd_rust_network_query_server(RustByteSpan(connection_string)); }
 
 void GetBindAddresses(NetworkAddressList *addresses, uint16_t port);
-struct NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually = true, bool never_expire = false);
-void NetworkRebuildHostList();
+/** Adds the server to the game list, and queries it when nothing is known of it. */
+inline struct NetworkGame *NetworkAddServer(std::string_view connection_string, bool manually = true, bool never_expire = false) { return openttd_rust_network_add_server(RustByteSpan(connection_string), manually, never_expire); }
+inline void NetworkRebuildHostList() { openttd_rust_network_rebuild_host_list(); }
 void UpdateNetworkGameWindow();
 
 /* From network_command.cpp */

@@ -7,12 +7,17 @@
 use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
+use crate::game_state::GameState;
+use crate::http;
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
 use crate::network_config::NETWORK_DEFAULT_PORT;
+use crate::network_core;
 use crate::network_frame::Services as FrameServices;
+use crate::network_game_info;
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
+use crate::network_udp::{network_udp_close, network_udp_initialize, network_udp_server_listen};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::services::ByteSpan;
 use crate::session::Services as SessionServices;
@@ -58,8 +63,6 @@ crate::abi::service_table! {
         pub coordinator_close_server: extern "C" fn(),
         /// `_network_coordinator_client.Register()`.
         pub coordinator_register: extern "C" fn(),
-        /// `FillStaticNetworkServerGameInfo()`.
-        pub fill_game_info: extern "C" fn(),
         /// `InitializeNetworkPools(close_admins)`.
         pub initialize_pools: extern "C" fn(bool),
         /// `_network_join.connection_string`.
@@ -78,17 +81,67 @@ crate::abi::service_table! {
         pub set_networking: extern "C" fn(bool),
         /// `ci->public_key = _settings_client.network.client_public_key`.
         pub set_server_info_key: extern "C" fn(*mut c_void),
-        /// `NetworkUDPInitialize()`.
-        pub udp_initialize: extern "C" fn(),
-        /// `NetworkUDPServerListen()`.
-        pub udp_listen: extern "C" fn(),
         /// `NetworkUpdateClientInfo(client_id)`.
         pub update_client_info: extern "C" fn(u32),
-        /// `NetworkServerUpdateGameInfo()`.
-        pub update_game_info: extern "C" fn(),
         /// `NetworkValidateOurClientName()`.
         pub validate_client_name: extern "C" fn() -> bool,
     }
+}
+
+/// `_network_available`: is network mode available? C++ reads it by this name.
+#[unsafe(export_name = "_network_available")]
+static NETWORK_AVAILABLE: GameState<bool> = GameState::new(false);
+
+/// `_network_available`.
+pub(crate) fn network_available() -> bool {
+    // SAFETY: The game-state mutex serializes the static; one load.
+    unsafe { *NETWORK_AVAILABLE.get() }
+}
+
+/// `_network_available = available`.
+fn set_network_available(available: bool) {
+    // SAFETY: As `network_available`; one store.
+    unsafe { *NETWORK_AVAILABLE.get() = available };
+}
+
+/// `NetworkStartUp`: this tries to launch the network for a given OS.
+fn start_up(s: &Services, f: &FrameServices) {
+    debug!(net, 3, "Starting network");
+
+    /* Network is available */
+    set_network_available(network_core::network_core_initialize());
+
+    network_game_info::reset_network_game_info();
+
+    initialize(s, f, true);
+    network_udp_initialize();
+    debug!(net, 3, "Network online, multiplayer available");
+    crate::host::find_broadcast_ips();
+    http::network_http_initialize(network_game_info::get_network_revision_string(
+        f.command.company.shared,
+    ));
+}
+
+/// `NetworkShutDown`: this shuts the network down.
+fn shut_down(s: &Services, f: &FrameServices, work: Actions) {
+    disconnect(s, f, true, work);
+    if work.pending() {
+        work.push(Resume::ShutDownEnd);
+        return;
+    }
+    shut_down_end();
+}
+
+/// `NetworkShutDown` after its disconnect.
+pub(crate) fn shut_down_end() {
+    http::network_http_uninitialize();
+    network_udp_close();
+
+    debug!(net, 3, "Shutting down network");
+
+    set_network_available(false);
+
+    network_core::network_core_shutdown();
 }
 
 /// `NetworkClose`: close current connections. `close_admins` says whether the admin
@@ -210,12 +263,12 @@ fn disconnect_close(s: &Services, f: &FrameServices, close_admins: bool, work: A
         work.push(Resume::DisconnectEnd);
         return;
     }
-    disconnect_end(s);
+    disconnect_end();
 }
 
-pub(crate) fn disconnect_end(s: &Services) {
+pub(crate) fn disconnect_end() {
     /* Reinitialize the UDP stack, i.e. close all existing connections. */
-    (s.udp_initialize)();
+    network_udp_initialize();
 }
 
 /* The server is rebooting...
@@ -311,7 +364,6 @@ pub(crate) struct ConnectGame {
 fn connect_game(
     s: &Services,
     f: &FrameServices,
-    session: &SessionServices,
     args: ConnectGame,
     work: Actions,
 ) -> bool {
@@ -334,7 +386,7 @@ fn connect_game(
     let address = ServerAddress::parse(connection_string, NETWORK_DEFAULT_PORT, Some(&mut join_as));
     // SAFETY: `resolved` is the caller's live, empty string.
     unsafe { append(resolved, &address.connection_string) };
-    if !(session.network_available)() {
+    if !network_available() {
         return false;
     }
     if !(s.validate_client_name)() {
@@ -357,13 +409,10 @@ fn connect_game(
 
 /// `NetworkInitGameInfo`.
 fn init_game_info(s: &Services, f: &FrameServices, session: &SessionServices) {
-    (s.fill_game_info)();
+    let dedicated = (unsafe { &*(session.world)() }.dedicated)();
+    network_game_info::fill_static_network_server_game_info(f.command.company.shared, dedicated);
     /* The server is a client too */
-    unsafe {
-        f.connection
-            .clients_on
-            .write(u8::from(!((*(session.world)()).dedicated)()));
-    };
+    network_game_info::set_clients_on(u8::from(!dedicated));
     /* There should be always space for the server. */
     let info = (s.allocate_server_info)();
     (s.auth_client_key)();
@@ -389,7 +438,7 @@ pub(crate) fn server_start(
     frame: *mut crate::session::Frame,
     work: Actions,
 ) -> Result<bool, ()> {
-    if !(session.network_available)() {
+    if !network_available() {
         return Ok(false);
     }
     /* Call the pre-scripts */
@@ -421,7 +470,7 @@ pub(crate) fn server_start_after_close(
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
     initialize(s, f, false);
-    (s.udp_initialize)();
+    network_udp_initialize();
     debug!(net, 5, "Starting listeners for clients");
     if !(s.listen_clients)(settings_client().network.server_port.get()) {
         return Ok(false);
@@ -435,7 +484,7 @@ pub(crate) fn server_start_after_close(
     }
     /* Try to start UDP-server */
     debug!(net, 5, "Starting listeners for incoming server queries");
-    (s.udp_listen)();
+    network_udp_server_listen();
     (s.set_network_server)(true);
     (s.set_networking)(true);
     crate::network_frame::server_started();
@@ -465,7 +514,10 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
         return;
     }
     /* Update the static game info to set the values from the new game. */
-    (s.update_game_info)();
+    network_game_info::fill_static_network_server_game_info(
+        f.command.company.shared,
+        (unsafe { &*(session.world)() }.dedicated)(),
+    );
     (s.change_restart_time)(1);
     if (unsafe { &*(session.world)() }.dedicated)() {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
@@ -521,7 +573,6 @@ pub(crate) fn reconnect(
     connect_game(
         s,
         f,
-        session,
         ConnectGame {
             connection_string: crate::owned_bytes::span(&settings_client().network.last_joined),
             default_company: CompanyID::COMPANY_SPECTATOR,
@@ -541,13 +592,16 @@ pub(crate) fn reconnect_end(s: &Services, frame: *mut crate::session::Frame) {
     (s.connect_text_end)(frame);
 }
 
+/// `NetworkStartUp` for C++, which clears `_network_dedicated` itself.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_initialize(
-    s: &Services,
-    f: &FrameServices,
-    close_admins: bool,
-) {
-    initialize(s, f, close_admins);
+pub extern "C" fn openttd_rust_network_start_up(s: &Services, f: &FrameServices) {
+    start_up(s, f);
+}
+/// `NetworkShutDown` for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_shut_down(s: &Services, f: &FrameServices, work: Actions) {
+    work.network(f);
+    shut_down(s, f, work);
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_disconnect(
@@ -564,7 +618,6 @@ pub extern "C" fn openttd_rust_network_disconnect(
 pub extern "C" fn openttd_rust_network_connect_game(
     s: &Services,
     f: &FrameServices,
-    session: &SessionServices,
     connection: ByteSpan,
     company: u8,
     password: *const c_void,
@@ -575,7 +628,6 @@ pub extern "C" fn openttd_rust_network_connect_game(
     u8::from(connect_game(
         s,
         f,
-        session,
         ConnectGame {
             connection_string: connection,
             default_company: CompanyID::from_base(company),

@@ -59,8 +59,7 @@ private:
 	std::map<std::string, std::unique_ptr<ClientNetworkTurnSocketHandler>, std::less<>> turn_handlers; ///< Pending TURN handler (if any), stored by token.
 	TCPConnecterHandle game_connecter{}; ///< Pending connecter to the game server.
 
-	uint32_t newgrf_lookup_table_cursor = 0; ///< Last received cursor for the #GameInfoNewGRFLookupTable updates.
-	GameInfoNewGRFLookupTable newgrf_lookup_table; ///< Table to look up NewGRFs in the GC_LISTING packets.
+	uint32_t newgrf_lookup_table_cursor = 0; ///< Last received cursor for the updates of Rust's NewGRF lookup table (network_game_info.rs).
 
 protected:
 	bool Receive_GC_ERROR(Packet &p) override;

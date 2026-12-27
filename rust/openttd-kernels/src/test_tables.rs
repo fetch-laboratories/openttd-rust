@@ -477,7 +477,6 @@ pub(crate) const SESSION: crate::session::Services = crate::session::Services {
     has_gui: unreachable0,
     leave_survey: unreachable0,
     music: unreachable0,
-    network_available: unreachable0,
     network_background: unreachable0,
     news: unreachable0,
     pause_change: unreachable2,

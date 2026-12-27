@@ -20,7 +20,6 @@
 #include "network_coordinator.h"
 #include "network_survey.h"
 #include "../gui.h"
-#include "network_udp.h"
 #include "../window_func.h"
 #include "../gfx_func.h"
 #include "../dropdown_type.h"
@@ -207,12 +206,12 @@ protected:
 
 		bool found_current_server = false;
 		bool found_last_joined = false;
-		for (const auto &ngl : _network_game_list) {
-			this->servers.push_back(ngl.get());
-			if (ngl.get() == this->server) {
+		for (NetworkGame *ngl : _network_game_list) {
+			this->servers.push_back(ngl);
+			if (ngl == this->server) {
 				found_current_server = true;
 			}
-			if (ngl.get() == this->last_joined) {
+			if (ngl == this->last_joined) {
 				found_last_joined = true;
 			}
 		}
@@ -248,7 +247,7 @@ protected:
 	static bool NGameNameSorter(NetworkGame * const &a, NetworkGame * const &b)
 	{
 		int r = StrNaturalCompare(a->info.server_name, b->info.server_name, true); // Sort by name (natural sorting).
-		if (r == 0) r = a->connection_string.compare(b->connection_string);
+		if (r == 0) r = std::string_view(a->connection_string).compare(b->connection_string);
 
 		return r < 0;
 	}
@@ -622,10 +621,10 @@ public:
 
 			tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_MAP_SIZE, sel->info.map_width, sel->info.map_height)); // map size
 
-			tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_SERVER_VERSION, sel->info.server_revision)); // server version
+			tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_SERVER_VERSION, std::string_view(sel->info.server_revision))); // server version
 
-			StringID invite_or_address = sel->connection_string.starts_with("+") ? STR_NETWORK_SERVER_LIST_INVITE_CODE : STR_NETWORK_SERVER_LIST_SERVER_ADDRESS;
-			tr.top = DrawStringMultiLine(tr, GetString(invite_or_address, sel->connection_string)); // server address / invite code
+			StringID invite_or_address = std::string_view(sel->connection_string).starts_with("+") ? STR_NETWORK_SERVER_LIST_INVITE_CODE : STR_NETWORK_SERVER_LIST_SERVER_ADDRESS;
+			tr.top = DrawStringMultiLine(tr, GetString(invite_or_address, std::string_view(sel->connection_string))); // server address / invite code
 
 			tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_START_DATE, sel->info.calendar_start)); // start date
 
@@ -635,7 +634,7 @@ public:
 			tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_PLAY_TIME, play_time / 60 / 60, (play_time / 60) % 60)); // play time
 
 			if (sel->info.gamescript_version != -1) {
-				tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_GAMESCRIPT, sel->info.gamescript_name, sel->info.gamescript_version)); // gamescript name and version
+				tr.top = DrawStringMultiLine(tr, GetString(STR_NETWORK_SERVER_LIST_GAMESCRIPT, std::string_view(sel->info.gamescript_name), sel->info.gamescript_version)); // gamescript name and version
 			}
 
 			tr.top += WidgetDimensions::scaled.vsep_wide;

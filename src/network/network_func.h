@@ -24,6 +24,7 @@
 #include "../openttd.h"
 #include "../company_type.h"
 #include "../string_type.h"
+#include "../rust/network_game_ffi.h"
 #include "../rust/owned_bytes.h"
 
 extern ClientID _network_own_client_id;
@@ -41,7 +42,7 @@ void openttd_rust_string_list_assign(RustVector<RustVector<uint8_t>> *list, cons
 void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_t index);
 }
 
-uint8_t NetworkSpectatorCount();
+inline uint8_t NetworkSpectatorCount() { return openttd_rust_network_spectator_count(); }
 bool NetworkIsValidClientName(std::string_view client_name);
 bool NetworkValidateOurClientName();
 bool NetworkValidateClientName(std::string &client_name);
@@ -71,7 +72,6 @@ void NetworkHandlePauseChange(PauseModes prev_mode, PauseMode changed_mode);
 
 /*** Commands ran by the server ***/
 void NetworkServerSendConfigUpdate();
-void NetworkServerUpdateGameInfo();
 void NetworkServerShowStatusToConsole();
 bool NetworkServerChangeClientName(ClientID client_id, const std::string &new_name);
 
@@ -91,6 +91,5 @@ void NetworkReInitChatBoxSize();
 void CDECL NetworkAddChatMessage(TextColour colour, uint duration, const std::string &message);
 void NetworkUndrawChatMessage();
 
-void NetworkAfterNewGRFScan();
 
 #endif /* NETWORK_FUNC_H */

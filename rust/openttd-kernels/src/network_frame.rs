@@ -167,6 +167,27 @@ pub(crate) fn packet_recv_string(
     }
 }
 
+/// `Packet::Recv_string(length)` with the default validation: at most `length - 1` bytes, up to the
+/// first NUL.
+///
+/// # Safety
+/// `p` is a live packet that nothing borrows.
+pub(crate) unsafe fn packet_recv_text(p: *mut PacketState, length: usize) -> Vec<u8> {
+    let mut text = Vec::new();
+    // SAFETY: The caller's contract; the validated bytes do not come from `text`.
+    unsafe {
+        packet::recv_string_into(
+            p,
+            length,
+            crate::string_type::StringValidationSettings::from_element(
+                crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
+            ),
+            |bytes| text.extend_from_slice(bytes),
+        );
+    }
+    text
+}
+
 static STATE: GameState<NetworkFrameState> = GameState::new(NetworkFrameState {
     frame_counter_server: 0,
     frame_counter_max: 0,

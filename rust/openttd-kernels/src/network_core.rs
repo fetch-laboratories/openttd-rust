@@ -140,28 +140,14 @@ pub(crate) fn network_core_initialize() -> bool {
 /// `NetworkCoreShutdown`: shuts down the network core (as that is needed for some platforms).
 #[cfg(windows)]
 #[expect(unsafe_code, reason = "a system call without arguments")]
-fn network_core_shutdown() {
+pub(crate) fn network_core_shutdown() {
     // SAFETY: The call takes nothing, and fails where no start came before.
     unsafe { windows_sys::Win32::Networking::WinSock::WSACleanup() };
 }
 
 /// `NetworkCoreShutdown`: shuts down the network core (as that is needed for some platforms).
 #[cfg(unix)]
-fn network_core_shutdown() {}
-
-/// `NetworkCoreInitialize` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_core_initialize() -> u8 {
-    u8::from(network_core_initialize())
-}
-
-/// `NetworkCoreShutdown` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_core_shutdown() {
-    network_core_shutdown();
-}
+pub(crate) fn network_core_shutdown() {}
 
 /// A socket that lives as long as the test's process, for packets that a test makes.
 #[cfg(test)]

@@ -23,6 +23,8 @@ use crate::vehicle_type::{VehicleID, VehicleType};
 pub struct WindowNumberEnum(u8);
 
 impl WindowNumberEnum {
+    /// Network game window.
+    pub const WN_NETWORK_WINDOW_GAME: Self = Self(0);
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
     /// Network content download status.

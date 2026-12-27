@@ -37,7 +37,10 @@ use crate::debug::{Bytes, debug};
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
-use crate::network_frame::{packet_new, packet_recv_string, packet_send, packet_send_string};
+use crate::network_frame::{
+    packet_new, packet_recv_string, packet_recv_text, packet_send, packet_send_string,
+};
+use crate::network_game_info;
 use crate::network_internal::{get_network_error_msg, network_text_message};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
@@ -93,8 +96,6 @@ crate::abi::service_table! {
         pub client_public_key: extern "C" fn(*const c_void) -> crate::services::ByteSpan,
         /// `&_network_clients_connected`.
         pub clients_connected: *mut u8,
-        /// `&_network_game_info.clients_on`.
-        pub clients_on: *mut u8,
         /// Keep the peer's public key, and drop the authentication, whose encryption the socket
         /// now has.
         pub enable_encryption: extern "C" fn(*mut c_void, *const u8),
@@ -128,14 +129,10 @@ crate::abi::service_table! {
         /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
         /// changes.
         pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-        /// `IsNetworkCompatibleVersion` of a `std::string`.
-        pub revision_compatible: extern "C" fn(*mut c_void) -> bool,
         /// `SendClientInfo(info)` of a server socket.
         pub send_client_info: extern "C" fn(*mut c_void, *mut c_void) -> u8,
         /// `SendConfigUpdate()` of a server socket.
         pub send_config: extern "C" fn(*mut c_void) -> u8,
-        /// `SendGameInfo()` of a server socket.
-        pub send_game_info: extern "C" fn(*mut c_void) -> u8,
         /// `NetworkMakeClientNameUnique` of a `std::string`.
         pub unique_name: extern "C" fn(*mut c_void) -> bool,
         /// `NetworkIsValidClientName` of a `std::string`.
@@ -420,7 +417,7 @@ pub(crate) fn send_welcome(
     /* Reset 'lag' counters */
     reset_lag(socket);
 
-    unsafe { s.clients_on.write(s.clients_on.read().wrapping_add(1)) };
+    network_game_info::set_clients_on(network_game_info::clients_on().wrapping_add(1));
 
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_WELCOME);
     p.send_uint32((f.dispatch.client_id)(socket));
@@ -933,7 +930,6 @@ pub(crate) fn receive_newgrfs_checked(
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_GAME_INFO`.
 pub(crate) fn receive_game_info(
-    s: &Services,
     f: &FrameServices,
     socket: *mut socket::GameSocket,
 ) -> NetworkRecvStatus {
@@ -943,7 +939,30 @@ pub(crate) fn receive_game_info(
         "client[{}] Receive_CLIENT_GAME_INFO()",
         (f.dispatch.client_id)(socket)
     );
-    NetworkRecvStatus::from_underlying((s.send_game_info)(socket::server(socket)))
+    send_game_info(f, socket)
+}
+
+/// `ServerNetworkGameSocketHandler::SendGameInfo`: send the client information about the server.
+fn send_game_info(f: &FrameServices, socket: *mut socket::GameSocket) -> NetworkRecvStatus {
+    debug!(
+        net,
+        9,
+        "client[{}] SendGameInfo()",
+        (f.dispatch.client_id)(socket)
+    );
+
+    let mut p = unsafe {
+        packet::new_outgoing(
+            socket::base(socket),
+            PacketGameType::PACKET_SERVER_GAME_INFO.to_underlying(),
+            crate::network_config::TCP_MTU,
+        )
+    };
+    network_game_info::serialize_current_network_game_info(f, &mut p, true);
+
+    packet_send(f, socket, &mut p);
+
+    NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
 /// An empty `std::string_view` reason.
@@ -979,7 +998,6 @@ pub(crate) fn receive_join(
     f: &FrameServices,
     socket: *mut socket::GameSocket,
     p: *mut PacketState,
-    client_revision: *mut c_void,
     work: Actions,
 ) -> NetworkRecvStatus {
     work.network(f);
@@ -995,7 +1013,7 @@ pub(crate) fn receive_join(
         );
     }
 
-    if unsafe { s.clients_on.read() } >= settings_client().network.max_clients.get() {
+    if network_game_info::clients_on() >= settings_client().network.max_clients.get() {
         /* Turns out we are full. Inform the user about this. */
         return send_error(
             s,
@@ -1007,12 +1025,8 @@ pub(crate) fn receive_join(
         );
     }
 
-    packet_recv_string(
-        f,
-        p,
-        client_revision,
-        crate::network_config::NETWORK_REVISION_LENGTH,
-    );
+    let client_revision =
+        unsafe { packet_recv_text(p, crate::network_config::NETWORK_REVISION_LENGTH) };
     let newgrf_version = unsafe { packet::recv_uint32(p) };
 
     debug!(
@@ -1020,17 +1034,15 @@ pub(crate) fn receive_join(
         9,
         "client[{}] Receive_CLIENT_JOIN(): client_revision={}, newgrf_version={}",
         (f.dispatch.client_id)(socket),
-        Bytes(unsafe {
-            let mut size = 0;
-            let data = (f.command.company.shared.string_data)(client_revision, &raw mut size);
-            crate::utf8::borrow(data, size)
-        }),
+        Bytes(&client_revision),
         newgrf_version
     );
 
     /* Check if the client has revision control enabled */
-    if !(s.revision_compatible)(client_revision)
-        || crate::rev::revision(f.command.company.shared).newgrf_version != newgrf_version
+    if !network_game_info::is_network_compatible_version(
+        f.command.company.shared,
+        &client_revision,
+    ) || crate::rev::revision(f.command.company.shared).newgrf_version != newgrf_version
     {
         /* Different revisions!! */
         return send_error(
@@ -1637,7 +1649,7 @@ pub(crate) fn close_tail(
 
     /* We just lost one client :( */
     if server::status(socket) >= ClientStatus::STATUS_AUTHORIZED {
-        unsafe { s.clients_on.write(s.clients_on.read().wrapping_sub(1)) };
+        network_game_info::set_clients_on(network_game_info::clients_on().wrapping_sub(1));
     }
     unsafe {
         s.clients_connected

@@ -5,17 +5,19 @@
 use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
-use crate::debug::debug;
+use crate::debug::{Bytes, debug};
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{FiosType, SaveLoadOperation};
 use crate::industrytype::NativeVec;
 use crate::network_connection::ClientInfo;
 use crate::network_core;
+use crate::network_game_info;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_send, packet_send_string};
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
+use crate::newgrf_config::{FindGRFConfigMode, GRFIdentifier, find_grf_config, format_md5sum};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
 use crate::saveload::control::file_to_saveload;
@@ -50,8 +52,6 @@ crate::abi::service_table! {
         pub auth: extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
         /// Create the `authentication_handler` for a game password.
         pub auth_create: extern "C" fn(*mut c_void),
-        /// Whether `FindGRFConfig` has the `NewGRF` of this ID and checksum; logs one that is missing.
-        pub check_grf: extern "C" fn(u32, *const u8) -> bool,
         /// `ClearErrorMessages()`.
         pub clear_error_messages: extern "C" fn(),
         /// Delete a `NetworkClientInfo`.
@@ -80,8 +80,6 @@ crate::abi::service_table! {
         pub own_client_id: *mut u32,
         /// `_network_reconnect`.
         pub reconnect: *mut u8,
-        /// `GetNetworkRevisionString()`.
-        pub revision: extern "C" fn() -> crate::services::ByteSpan,
         /// `ShowClientList()`.
         pub show_client_list: extern "C" fn(),
         /// `ShowJoinStatusWindow()`.
@@ -174,7 +172,9 @@ pub(crate) fn send_join(s: &Services, f: &FrameServices) -> NetworkRecvStatus {
     );
 
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_JOIN);
-    packet_send_string(&mut p, (s.revision)());
+    p.send_string(network_game_info::get_network_revision_string(
+        f.command.company.shared,
+    ));
     p.send_uint32(crate::rev::revision(f.command.company.shared).newgrf_version);
     packet_send(f, my_client, &mut p);
 
@@ -386,7 +386,6 @@ pub(crate) fn receive_server_error(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_CHECK_NEWGRFS`.
 pub(crate) fn receive_server_check_newgrfs(
-    s: &Services,
     f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -402,7 +401,7 @@ pub(crate) fn receive_server_check_newgrfs(
         9, "Client::Receive_SERVER_CHECK_NEWGRFS(): grf_count={}", grf_count
     );
 
-    let ret = check_newgrfs(p, grf_count, s.check_grf);
+    let ret = check_newgrfs(p, grf_count);
 
     if ret == NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
         /* Start receiving the map */
@@ -1177,22 +1176,34 @@ pub extern "C" fn openttd_rust_network_client_connected(s: &Services, f: &FrameS
     network_client_connected(s, f);
 }
 
-/// The `Receive_SERVER_CHECK_NEWGRFS` loop over `grf_count` identifiers; `find` is the native
-/// `FindGRFConfig(FGCM_EXACT)` lookup with its not-found debug line.
+/// The `Receive_SERVER_CHECK_NEWGRFS` loop over `grf_count` identifiers.
 fn check_newgrfs(
     p: *mut PacketState,
     mut grf_count: u32,
-    find: extern "C" fn(u32, *const u8) -> bool,
 ) -> NetworkRecvStatus {
     let mut ret = NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
 
     /* Check all GRFs */
     while grf_count > 0 {
-        let c = unsafe { crate::network_game_info::deserialize_grf_identifier(p) };
+        let mut c = GRFIdentifier::new();
+        unsafe { network_game_info::deserialize_grf_identifier(p, &mut c) };
 
         /* Check whether we know this GRF */
-        if !find(c.grfid, c.md5sum.as_ptr()) {
+        let f = find_grf_config(
+            c.grfid,
+            FindGRFConfigMode::FGCM_EXACT,
+            Some(&c.md5sum),
+            0,
+        );
+        if f.is_null() {
             /* We do not know this GRF, bail out of initialization */
+            debug!(
+                grf,
+                0,
+                "NewGRF {:08X} not found; checksum {}",
+                c.grfid.swap_bytes(),
+                Bytes(&format_md5sum(&c.md5sum))
+            );
             ret = NetworkRecvStatus::NETWORK_RECV_STATUS_NEWGRF_MISMATCH;
         }
         grf_count -= 1;

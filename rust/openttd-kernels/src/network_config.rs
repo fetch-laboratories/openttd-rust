@@ -123,6 +123,13 @@ pub const NETWORK_CONTENT_DESC_LENGTH: usize = 512;
 /// The maximum length of a content's tag, in bytes including '\0'.
 pub const NETWORK_CONTENT_TAG_LENGTH: usize = 32;
 
+/// What version of game-info do we use? (`NETWORK_GAME_INFO_VERSION`)
+pub const NETWORK_GAME_INFO_VERSION: u8 = 7;
+/// Maximum length of the name of a GRF, in bytes including '\0' (`NETWORK_GRF_NAME_LENGTH`).
+pub const NETWORK_GRF_NAME_LENGTH: usize = 80;
+
+/// Number of bytes we can pack in a single UDP packet (`UDP_MTU`).
+pub const UDP_MTU: usize = 1460;
 /// Number of bytes in a single packet for backward compatibility (`COMPAT_MTU`).
 pub const COMPAT_MTU: usize = 1460;
 /* Technically a TCP packet could be 64 KiB, but the high bit is reserved for

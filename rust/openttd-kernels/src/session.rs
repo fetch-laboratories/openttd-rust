@@ -164,8 +164,6 @@ pub struct Services {
     pub leave_survey: extern "C" fn(),
     /// `MusicLoop()`.
     pub music: extern "C" fn(),
-    /// `_network_available`.
-    pub network_available: extern "C" fn() -> bool,
     /// `NetworkBackgroundLoop()`.
     pub network_background: extern "C" fn(),
     /// `NewsLoop()`.
@@ -1548,7 +1546,7 @@ impl<'a> Session<'a> {
         let s = self.s;
         if game_mode() == GameMode::GM_BOOTSTRAP {
             /* Check for UDP stuff */
-            if (s.network_available)() {
+            if crate::network_lifecycle::network_available() {
                 (s.network_background)();
             }
             return Ok(());
@@ -1607,7 +1605,7 @@ impl<'a> Session<'a> {
         crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
-        if (s.network_available)() {
+        if crate::network_lifecycle::network_available() {
             (s.network_background)();
         }
 
@@ -1743,7 +1741,6 @@ crate::abi::layouts! {
         has_gui,
         leave_survey,
         music,
-        network_available,
         network_background,
         news,
         pause_change,

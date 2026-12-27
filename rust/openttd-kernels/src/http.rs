@@ -22,7 +22,9 @@ use crate::http_curl as client;
 use crate::http_winhttp as client;
 use crate::services::ByteSpan;
 
-pub(crate) use client::{connect, http_receive};
+pub(crate) use client::{
+    connect, http_receive, network_http_initialize, network_http_uninitialize,
+};
 
 /// `HTTP_429_TOO_MANY_REQUESTS`.
 #[cfg(any(windows, feature = "curl"))]
@@ -134,24 +136,6 @@ pub unsafe extern "C" fn openttd_rust_http_connect(
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_http_receive() {
     http_receive();
-}
-
-/// `NetworkHTTPInitialize` for C++, with `GetNetworkRevisionString()`.
-///
-/// # Safety
-/// `revision` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_http_initialize(revision: ByteSpan) {
-    // SAFETY: The caller's contract.
-    client::network_http_initialize(unsafe { revision.bytes() });
-}
-
-/// `NetworkHTTPUninitialize` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_http_uninitialize() {
-    client::network_http_uninitialize();
 }
 
 #[cfg(all(test, any(windows, feature = "curl")))]

@@ -307,6 +307,14 @@ crate::abi::shared_records! {
 pub type GRFConfigList = NativeVec<*mut GRFConfig>;
 
 impl GRFIdentifier {
+    /// `GRFIdentifier{}`.
+    pub(crate) const fn new() -> Self {
+        Self {
+            grfid: 0,
+            md5sum: [0; crate::md5::MD5_HASH_BYTES],
+        }
+    }
+
     /// Does the identification match the provided values? `md5sum` may be `None`, in which
     /// case it is not checked.
     #[must_use]
@@ -840,7 +848,7 @@ pub(crate) fn reset_grf_config(defaults: bool) {
 }
 
 /// `FormatArrayAsHex` of a checksum.
-fn format_md5sum(md5sum: &MD5Hash) -> [u8; 2 * crate::md5::MD5_HASH_BYTES] {
+pub(crate) fn format_md5sum(md5sum: &MD5Hash) -> [u8; 2 * crate::md5::MD5_HASH_BYTES] {
     let mut hex = [0; 2 * crate::md5::MD5_HASH_BYTES];
     crate::byte_strings::format_array_as_hex(md5sum, &mut hex);
     hex
@@ -1652,7 +1660,7 @@ pub(crate) fn scan_newgrf_files(
     edit_list(ALL_GRFS.get(), |all| {
         crate::std_sort::sort(all, |&c1, &c2| grf_sorter(c1, c2));
     });
-    (crate::gfxinit::services().network_after_newgrf_scan)();
+    crate::network_gamelist::network_after_newgrf_scan();
 
     // Yes... these are the NewGRF windows
     crate::window_func::invalidate_window_classes_data(WindowClass::WC_SAVELOAD, 0, true);

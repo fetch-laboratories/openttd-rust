@@ -17,11 +17,6 @@
 #include "config.h"
 #include "../../rust/packet_ffi.h"
 
-extern "C" uint8_t openttd_rust_network_core_initialize() noexcept;
-extern "C" void openttd_rust_network_core_shutdown() noexcept;
-inline bool NetworkCoreInitialize() { return openttd_rust_network_core_initialize() != 0; }
-inline void NetworkCoreShutdown() { openttd_rust_network_core_shutdown(); }
-
 /** Status of a network client; reasons why a client has quit */
 enum NetworkRecvStatus : uint8_t {
 	NETWORK_RECV_STATUS_OKAY,             ///< Everything is okay.
