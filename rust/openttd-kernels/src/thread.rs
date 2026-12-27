@@ -57,7 +57,7 @@ pub(crate) fn set_current_thread_name(name: &[u8]) {
         flags: 0,
     };
     // Without a debugger nothing handles the exception, and the guard ends it.
-    crate::win32::guard(|| {
+    let _ = crate::win32::guard(|| {
         // SAFETY: The arguments are the record's words, which live for the call.
         unsafe { RaiseException(MS_VC_EXCEPTION, 0, ARGUMENTS, (&raw const info).cast()) };
     });

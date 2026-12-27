@@ -22,6 +22,8 @@ mod ai_scanner;
 mod aircraft;
 mod airport;
 mod airport_definitions;
+#[cfg(feature = "allegro")]
+mod allegro_s;
 mod alternating;
 mod animated_tile;
 mod animated_tile_map;
@@ -291,6 +293,7 @@ mod news_func;
 pub mod news_type;
 mod node_hash;
 mod nodelist;
+mod null_s;
 mod object_base;
 mod object_map;
 pub mod object_type;
@@ -413,6 +416,8 @@ mod script_waypoint;
 mod script_waypointlist;
 #[cfg(any(feature = "harfbuzz", test))]
 mod scriptrun;
+#[cfg(feature = "sdl2")]
+mod sdl2_s;
 pub mod services;
 pub mod services_assert;
 mod session;
@@ -438,6 +443,7 @@ mod snow_line;
 mod social_integration;
 mod sortlist_type;
 mod sound;
+mod sound_driver;
 mod sound_type;
 mod soundloader;
 pub mod source_type;
@@ -563,12 +569,16 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(all(windows, not(openttd_dedicated)))]
+mod win32_s;
 mod window;
 mod window_func;
 mod window_gui;
 mod window_openers;
 mod window_type;
 mod witness;
+#[cfg(all(windows, not(openttd_dedicated)))]
+mod xaudio2_s;
 mod yapf_base;
 mod yapf_common;
 mod yapf_costbase;

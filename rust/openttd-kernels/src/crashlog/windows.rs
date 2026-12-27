@@ -380,7 +380,7 @@ pub(super) fn survey_stacktrace(ep: Cause, survey: &mut Value) {
 /// `TryExecute`: the result of `section`, or false if it crashed.
 pub(super) fn try_execute(mut section: impl FnMut() -> bool) -> bool {
     let mut res = false;
-    if guard(|| res = section()) {
+    if guard(|| res = section()).is_ok() {
         return res;
     }
     print_crashed_section();

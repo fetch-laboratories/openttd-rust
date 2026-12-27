@@ -103,6 +103,12 @@ static_assert(sizeof(OpenTTDWindow) == offsetof(OpenTTDWindow, unused) + sizeof(
 #ifdef WITH_HARFBUZZ
 #include <hb.h>
 #endif /* WITH_HARFBUZZ */
+#ifdef WITH_ALLEGRO
+#include <allegro.h>
+#endif /* WITH_ALLEGRO */
+#ifdef WITH_SDL2
+#include <SDL.h>
+#endif /* WITH_SDL2 */
 #ifdef WITH_ICU_I18N
 #include <unicode/ubidi.h>
 #include <unicode/ubrk.h>
@@ -226,6 +232,21 @@ static_assert(FcResultMatch == 0 && FcMatchPattern == 0 && std::is_same_v<FcBool
 static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, fonts) == 8);
 #	endif
 #endif /* WITH_FONTCONFIG */
+
+#ifdef WITH_SDL2
+/* The library's values and record of sdl2_s.rs. */
+static_assert(SDL_INIT_AUDIO == 0x10 && SDL_INIT_EVERYTHING == 0xF231 && AUDIO_S16SYS == (std::endian::native == std::endian::little ? 0x8010 : 0x9010) && SDL_AUDIO_ALLOW_FREQUENCY_CHANGE == 1);
+#	if defined(__LP64__)
+static_assert(sizeof(SDL_AudioSpec) == 32 && offsetof(SDL_AudioSpec, freq) == 0 && offsetof(SDL_AudioSpec, format) == 4 && offsetof(SDL_AudioSpec, channels) == 6 && offsetof(SDL_AudioSpec, samples) == 8);
+static_assert(offsetof(SDL_AudioSpec, size) == 12 && offsetof(SDL_AudioSpec, callback) == 16 && offsetof(SDL_AudioSpec, userdata) == 24);
+#	endif
+#endif /* WITH_SDL2 */
+
+#ifdef WITH_ALLEGRO
+/* The library's values and variables of allegro_s.rs. */
+static_assert(SYSTEM_AUTODETECT == 0 && DIGI_AUTODETECT == -1 && DIGI_NONE == 0 && MIDI_AUTODETECT == -1);
+static_assert(ALLEGRO_ERROR_SIZE == 256 && std::is_same_v<decltype(allegro_error), char[]> && std::is_same_v<decltype(digi_card), int>);
+#endif /* WITH_ALLEGRO */
 
 #ifdef WITH_HARFBUZZ
 /* The library's values and records of harfbuzz.rs. */
