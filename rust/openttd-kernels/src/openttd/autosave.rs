@@ -112,8 +112,8 @@ mod tests {
         let dir = TestDir::new();
         let _paths = TestSearchPaths::new(&[&dir]);
         crate::saveload::control::testing::start_save();
-        crate::debug::set_debug_string(b"sl=2", |_| unreachable!("a level"));
         crate::debug::tests::take();
+        crate::debug::set_debug_string(b"sl=2", |_| unreachable!("a level"));
         crate::window_func::testing::bind();
         observe(Some(|effect| {
             if matches!(effect, Effect::SetWindowDirty(..)) {
