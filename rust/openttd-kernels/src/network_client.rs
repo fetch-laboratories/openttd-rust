@@ -1138,7 +1138,10 @@ pub(crate) unsafe fn receive_server_chat(
     if let Some(ci) = ci {
         network_text_message(
             action,
-            (f.command.company.draw_string_company_colour)(ci.client_playas()),
+            crate::company_func::get_draw_string_company_colour(
+                f.command.company.shared,
+                ci.client_playas(),
+            ),
             self_send,
             MessageName::Text(&name),
             &msg,

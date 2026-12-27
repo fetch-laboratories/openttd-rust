@@ -41,9 +41,6 @@
 #include "timer/timer.h"
 #include "timer/timer_game_economy.h"
 #include "timer/timer_game_tick.h"
-#include "timer/timer_window.h"
-
-#include "widgets/statusbar_widget.h"
 
 #include "table/strings.h"
 
@@ -54,7 +51,6 @@
 #include "rust/tile_owner_services.h"
 #include "rust/company_services.h"
 #include "rust/command_services_ffi.h"
-#include "rust/command_cost_native_services.h"
 
 #include "rust/clock_ffi.h"
 
@@ -131,17 +127,6 @@ void SetLocalCompany(CompanyID new_company)
 }
 
 /**
- * Get the colour for DrawString-subroutines which matches the colour of the company.
- * @param company Company to get the colour of.
- * @return Colour of \a company.
- */
-TextColour GetDrawStringCompanyColour(CompanyID company)
-{
-	if (!Company::IsValidID(company)) return GetColourGradient(COLOUR_WHITE, SHADE_NORMAL).ToTextColour();
-	return GetColourGradient(_company_colours[company], SHADE_NORMAL).ToTextColour();
-}
-
-/**
  * Draw the icon of a company.
  * @param c Company that needs its icon drawn.
  * @param x Horizontal coordinate of the icon.
@@ -159,37 +144,6 @@ void DrawCompanyIcon(CompanyID c, int x, int y)
  * @return true if and only if the face is valid
  */
 
-static CompanyMask _dirty_company_finances{}; ///< Bitmask of company finances that should be marked dirty.
-
-/**
- * Mark all finance windows owned by a company as needing a refresh.
- * The actual refresh is deferred until the end of the gameloop to reduce duplicated work.
- * @param cid Company that changed, and needs its windows refreshed.
- */
-void InvalidateCompanyWindows(CompanyID cid)
-{
-	_dirty_company_finances.Set(cid);
-}
-
-/**
- * Refresh all company finance windows previously marked dirty.
- */
-static const IntervalTimer<TimerWindow> invalidate_company_windows_interval(std::chrono::milliseconds(1), [](auto) {
-	for (CompanyID cid : _dirty_company_finances) {
-		if (cid == _local_company) SetWindowWidgetDirty(WC_STATUS_BAR, 0, WID_S_RIGHT);
-		Window *w = FindWindowById(WC_FINANCES, cid);
-		if (w != nullptr) {
-			w->SetWidgetDirty(WID_CF_EXPS_PRICE3);
-			w->SetWidgetDirty(WID_CF_OWN_VALUE);
-			w->SetWidgetDirty(WID_CF_LOAN_VALUE);
-			w->SetWidgetDirty(WID_CF_BALANCE_VALUE);
-			w->SetWidgetDirty(WID_CF_MAXLOAN_VALUE);
-		}
-		SetWindowWidgetDirty(WC_COMPANY, cid, WID_C_DESC_COMPANY_VALUE);
-	}
-	_dirty_company_finances.Reset();
-});
-
 /**
  * Get the amount of money that a company has available, or INT64_MAX
  * if there is no such valid company.
@@ -203,27 +157,6 @@ Money GetAvailableMoney(CompanyID company)
 }
 
 
-
-/**
- * Set the right DParams for STR_ERROR_OWNED_BY.
- * @param owner the owner to get the name of.
- * @param tile  optional tile to get the right town.
- * @pre if tile == 0, then owner can't be OWNER_TOWN.
- */
-std::array<StringParameter, 2> GetParamsForOwnedBy(Owner owner, TileIndex tile)
-{
-	if (owner == OWNER_TOWN) {
-		assert(tile != 0);
-		const Town *t = ClosestTownFromTile(tile, UINT_MAX);
-		return {STR_TOWN_NAME, t->index};
-	}
-
-	if (!Company::IsValidID(owner)) {
-		return {STR_COMPANY_SOMEONE, std::monostate{}};
-	}
-
-	return {STR_COMPANY_NAME, owner};
-}
 
 /**
  * Check whether the current owner owns something.

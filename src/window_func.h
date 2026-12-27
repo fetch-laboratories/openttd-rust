@@ -45,7 +45,6 @@ void ShowVitalWindows();
  */
 inline void ReInitAllWindows(bool zoom_changed) { openttd_rust_re_init_all_windows(zoom_changed); }
 
-inline void SetWindowWidgetDirty(WindowClass cls, WindowNumber number, WidgetID widget_index) { openttd_rust_set_window_widget_dirty(cls, number, widget_index); }
 inline void SetWindowDirty(WindowClass cls, WindowNumber number) { openttd_rust_set_window_dirty(cls, number); }
 inline void SetWindowClassesDirty(WindowClass cls) { openttd_rust_set_window_classes_dirty(cls); }
 

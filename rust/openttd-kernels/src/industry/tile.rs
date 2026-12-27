@@ -5,12 +5,13 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Industry tile construction, builtin animation and tile-loop control. Map writes and
+//! Industry tile construction, builtin animation, tile-loop control, cargo, description and click.
+//! Map writes and
 //! resolver callbacks can reenter.
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
 use super::resolver::IndustryAnimationBase;
-use super::{IndustryCost, IndustryCostServices, Services, SpecHandle};
+use super::{IndustryCost, Services, SpecHandle};
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
@@ -34,6 +35,8 @@ use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTileCallbackMasks};
 use crate::openttd::GameMode;
 use crate::random_func;
+use crate::raw_field::read_field;
+use crate::services::CommandCostServices;
 use crate::settings_type::settings_client;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
@@ -41,9 +44,12 @@ use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
+use crate::table::strings::STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::window_openers::show_industry_view_window;
 
 #[repr(C)]
 pub struct TileAcceptance {
@@ -608,24 +614,6 @@ pub(crate) unsafe fn tile_loop(
     }
 }
 
-/// # Safety
-/// Live industry tile, 64 native `CargoArray` entries and a live `CargoTypes` mask.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_acceptance(
-    tile: u32,
-    acceptance: *mut u32,
-    always_accepted: *mut u64,
-    services: *const TileServices,
-) {
-    unsafe {
-        add_accepted_cargo_industry(
-            TileIndex::from_base(tile),
-            &mut *acceptance.cast::<CargoArray>(),
-            &mut *always_accepted.cast::<CargoTypes>(),
-            &*services,
-        );
-    }
-}
 /// `AddAcceptedCargo_Industry`.
 ///
 /// # Safety
@@ -756,7 +744,7 @@ pub(crate) unsafe fn clear_tile_industry(
     flags: DoCommandFlags,
     tiles: *const TileServices,
     policy: *const TilePolicyServices,
-    costs: *const IndustryCostServices,
+    costs: *const CommandCostServices,
 ) {
     let (tiles, policy, costs) = unsafe { (&*tiles, &*policy, &*costs) };
     let world = World::new(tiles.shared());
@@ -785,7 +773,7 @@ pub(crate) unsafe fn clear_tile_industry(
         if flags.test(DoCommandFlag::Auto) {
             unsafe { (policy.object_in_way)(out, indspec) };
         } else {
-            unsafe { (costs.error)(out, StringID::INVALID_STRING_ID.base()) };
+            (costs.error)(out.cast(), StringID::INVALID_STRING_ID.base());
         }
         return;
     }
@@ -804,20 +792,18 @@ pub(crate) unsafe fn clear_tile_industry(
         }
     }
     let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };
-    unsafe {
-        (costs.expense_money)(
-            out,
-            ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-            removal,
-        );
-    }
+    (costs.expense_money)(
+        out.cast(),
+        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+        removal,
+    );
 }
 /// The tables `TerraformTile_Industry` reaches.
 pub(crate) struct TerraformServices<'a> {
     pub shared: &'a crate::services::Services,
     pub tiles: &'a TileServices,
     pub policy: &'a TilePolicyServices,
-    pub costs: &'a IndustryCostServices,
+    pub costs: &'a CommandCostServices,
 }
 /// `GetFoundation_Industry`.
 pub(crate) fn get_foundation_industry(
@@ -921,16 +907,42 @@ pub(crate) unsafe fn terraform_tile_industry(
             };
             if allow {
                 let foundation = crate::company::price(Price::PR_BUILD_FOUNDATION);
-                unsafe {
-                    (c.expense_money)(
-                        out,
-                        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-                        foundation,
-                    );
-                };
+                (c.expense_money)(
+                    out.cast(),
+                    ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+                    foundation,
+                );
                 return;
             }
         }
     }
     crate::landscape_cmd::clear_command(unsafe { &*p.command_checks }, out.cast(), tile, flags);
+}
+
+/// `GetTileDesc_Industry`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of the live industry and its spec"
+)]
+pub(crate) fn get_tile_desc_industry(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let i = super::get_by_tile(&world.types, tile);
+    let is = super::spec_of(i);
+
+    td.owner[0] = read_field!(i, owner);
+    td.str = StringID::from_base(read_field!(is, name));
+    if !world.is_industry_completed(tile) {
+        td.dparam = td.str.base().into();
+        td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+    }
+
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*is).grf_prop.has_grf_file() } {
+        td.set_grf(read_field!(is, grf_prop.props.grfid));
+    }
+}
+
+/// `ClickTile_Industry`.
+pub(crate) fn click_tile_industry(world: &World<'_>, tile: TileIndex) -> bool {
+    show_industry_view_window(world.get_industry_index(tile));
+    true
 }

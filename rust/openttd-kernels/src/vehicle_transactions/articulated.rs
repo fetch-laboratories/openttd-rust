@@ -231,10 +231,11 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
     }
     /* show a warning once for each GRF after each game load */
     if real_union != purchase_union || real_intersection != purchase_intersection || more {
-        (c.vehicles.show_newgrf_vehicle_error)(
-            engine.index().base(),
-            crate::table::strings::STR_NEWGRF_BUGGY.base(),
-            crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.base(),
+        crate::vehicle::show_newgrf_vehicle_error(
+            c.vehicles,
+            engine.index(),
+            crate::table::strings::STR_NEWGRF_BUGGY,
+            crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO,
             crate::newgrf_config::GRFBug::VehRefit,
             false,
         );

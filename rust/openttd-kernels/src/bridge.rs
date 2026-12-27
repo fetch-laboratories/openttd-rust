@@ -29,6 +29,7 @@ use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
 use crate::table::bridge_land::ORIG_BRIDGE;
 use crate::timer_game_calendar::CalendarYear;
+use crate::transport_type::TransportType;
 
 /// Maximal number of available bridge specs.
 pub(crate) const MAX_BRIDGES: u32 = 13;
@@ -189,6 +190,13 @@ impl BridgeSpecRef {
     pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
         // SAFETY: As for `material`.
         unsafe { &raw mut (*self.0).transport_name[index] }
+    }
+
+    /// `BridgeSpec::transport_name[tt]`, for road or rail.
+    #[expect(unsafe_code, reason = "a field-sized load of the live spec")]
+    pub(crate) fn description(self, tt: TransportType) -> StringID {
+        // SAFETY: The module contract: a place in a live element.
+        unsafe { self.transport_name(usize::from(tt.to_underlying())).read() }
     }
 
     /// Store `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.

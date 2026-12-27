@@ -248,14 +248,20 @@ fn clearing_water_follows_the_flags_the_owner_and_the_map_edge() {
     c.map.with_world(|w| w.make_canal(tile, OTHER, 0, freeform));
     let refused = clear(tile, EXECUTE);
     assert_eq!(amount(&refused), Err(STR_ERROR_OWNED_BY));
+    let name = crate::table::strings::STR_COMPANY_NAME.base().into();
+    let owner = [name, OTHER.base().into()].map(crate::strings_type::StringParameterData::Integer);
+    let message = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &owner);
     assert_eq!(
-        (refused.error_owner, refused.error_tile),
-        (Some(OTHER), Some(tile))
+        (refused.error_owner, refused.encoded_message_len),
+        (Some(OTHER), Some(message.as_bytes().len()))
     );
     Commands::watch_as(OTHER);
     let refused = clear(tile, EXECUTE);
     assert_eq!(amount(&refused), Err(STR_ERROR_OWNED_BY));
-    assert_eq!((refused.error_owner, refused.error_tile), (None, None));
+    assert_eq!(
+        (refused.error_owner, refused.encoded_message_len),
+        (None, None)
+    );
     Commands::watch_as(OWN);
     Commands::act_as(Owner::OWNER_WATER);
     assert_eq!(amount(&clear(tile, none)), Err(STR_ERROR_OWNED_BY));

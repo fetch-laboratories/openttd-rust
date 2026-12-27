@@ -121,8 +121,6 @@ crate::abi::service_table! {
         pub add_vehicles: extern "C" fn(*mut DrawPixelInfo),
         /// `CheckClickOnVehicle(vp, x, y)`: the closest vehicle on a clicked place, or null.
         pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
-        /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
-        pub click_tile: extern "C" fn(u32) -> u8,
         /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
         pub draw_bridge_middle: extern "C" fn(*const TileInfo, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has

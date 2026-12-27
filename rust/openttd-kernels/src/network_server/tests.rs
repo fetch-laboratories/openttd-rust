@@ -4,9 +4,11 @@
 
 use super::*;
 use crate::command_type::Commands;
+use crate::gfx_type::Colours;
 use crate::network_base::testing::client;
 use crate::network_internal::testing::{installed, shown};
 use crate::news_func::testing::{Effect, take};
+use crate::palette_func::ColourShade;
 use crate::test_kit::{TestCompanies, leak, valid_companies};
 use crate::test_tables as tt;
 use std::cell::{Cell, RefCell};
@@ -26,9 +28,6 @@ const COMPANY: fn(u8) -> CompanyID = CompanyID::from_base;
 
 #[expect(unsafe_code, reason = "borrows the test's leaked table")]
 extern "C" fn company() -> *const crate::company::Services {
-    extern "C" fn colour(company: CompanyID) -> TextColour {
-        TextColour::from_underlying(u16::from(company.base()))
-    }
     extern "C" fn local_company() -> u8 {
         LOCAL_COMPANY.get()
     }
@@ -50,11 +49,9 @@ extern "C" fn company() -> *const crate::company::Services {
         ..tt::SHARED
     });
     leak(crate::company::Services {
-        draw_string_company_colour: colour,
         finance: leak(crate::company::FinanceServices {
             networking: tt::const_true0,
             pool: identity.pool,
-            ..tt::FINANCE
         }),
         identity,
         network_server: tt::const_true0,
@@ -528,6 +525,13 @@ fn the_clients_of_a_company_become_spectators() {
 #[test]
 fn chat_keeps_the_original_destinations() {
     server(&[1]);
+    // The text of each company has the pixel of its number, and that of a spectator, which is
+    // white, 255.
+    let pale_green = Colours::COLOUR_PALE_GREEN;
+    crate::company_identity::set_company_colour(COMPANY(1), pale_green);
+    for (colour, pixel) in [(pale_green, 1), (Colours::COLOUR_WHITE, 255)] {
+        crate::palette::openttd_rust_set_colour_gradient(colour, ColourShade::SHADE_NORMAL, pixel);
+    }
     let own = client(1, b"server", COMPANY(1));
     connect(&[
         (b"a", COMPANY(1)),
@@ -556,7 +560,7 @@ fn chat_keeps_the_original_destinations() {
     };
     let text = |company: u16, name: &[u8]| {
         shown(
-            company,
+            0x100 | company, // `TC_IS_PALETTE_COLOUR`
             crate::table::strings::STR_NETWORK_CHAT_COMPANY,
             &[name, b",hi"].concat(),
         )

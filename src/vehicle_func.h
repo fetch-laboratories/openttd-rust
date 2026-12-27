@@ -97,7 +97,6 @@ uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_ca
 
 void ViewportAddVehicles(DrawPixelInfo *dpi);
 
-void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical);
 
 
 void VehicleEnterDepot(Vehicle *v);

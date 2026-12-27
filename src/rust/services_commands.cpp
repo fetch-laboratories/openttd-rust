@@ -7,7 +7,7 @@
 
 /** @file services_commands.cpp Native CommandCost and ordinary command lifecycle services for Rust. */
 #include "../stdafx.h"
-#include "command_cost_ffi.h"
+#include "command_cost_table.h"
 #include "command_post_table.h"
 #include "command_cost_native_services.h"
 #include "command_services.h"
@@ -26,49 +26,28 @@
 #include "../texteff.hpp"
 #include "../safeguards.h"
 
-static CommandCost *NativeCost(OpenTTDCommandCost *cost) noexcept { return reinterpret_cast<CommandCost *>(cost); }
-static const CommandCost *NativeCost(const OpenTTDCommandCost *cost) noexcept { return reinterpret_cast<const CommandCost *>(cost); }
 static_assert(sizeof(CommandCost) <= sizeof(OpenTTDCommandCostStorage));
 static_assert(alignof(CommandCost) <= alignof(OpenTTDCommandCostStorage));
-static OpenTTDCommandCost *CostConstruct(OpenTTDCommandCostStorage *p) noexcept { return reinterpret_cast<OpenTTDCommandCost *>(std::construct_at(reinterpret_cast<CommandCost *>(p))); }
-static void CostDestroy(OpenTTDCommandCost *p) noexcept { std::destroy_at(reinterpret_cast<CommandCost *>(p)); }
-static void CostZero(OpenTTDCommandCost *out) noexcept { OpenTTDCommandCostZero(NativeCost(out)); }
-static void CostError(OpenTTDCommandCost *out, uint32_t message) noexcept { OpenTTDCommandCostError(NativeCost(out), message); }
-static void CostExpenseMoney(OpenTTDCommandCost *out, uint8_t expense, int64_t amount) noexcept { OpenTTDCommandCostExpenseMoney(NativeCost(out), static_cast<ExpensesType>(expense), Money(amount)); }
-static void CostErrorParam(OpenTTDCommandCost *out, uint32_t message, uint64_t parameter) noexcept { *NativeCost(out) = CommandCostWithParam(message, parameter); }
-static void CostErrorExtra(OpenTTDCommandCost *out, uint32_t message, uint32_t extra_message) noexcept { *NativeCost(out) = CommandCost(message, extra_message); }
-static void CostAdd(OpenTTDCommandCost *out, OpenTTDCommandCost *item) noexcept { NativeCost(out)->AddCost(std::move(*NativeCost(item))); }
-static void CostMove(OpenTTDCommandCost *out, OpenTTDCommandCost *item) noexcept { *NativeCost(out) = std::move(*NativeCost(item)); }
-static void CostAmount(OpenTTDCommandCost *out, int64_t amount) noexcept { NativeCost(out)->AddCost(Money(amount)); }
-static bool CostSuccess(const OpenTTDCommandCost *cost) noexcept { return OpenTTDCommandCostSuccess(NativeCost(cost)); }
-static uint32_t CostErrorMessage(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetErrorMessage(); }
-static int64_t CostMoney(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetCost(); }
-static ExpensesType CostExpense(const OpenTTDCommandCost *cost) noexcept { return NativeCost(cost)->GetExpensesType(); }
-static void CostMakeError(OpenTTDCommandCost *cost, uint32_t message) noexcept { NativeCost(cost)->MakeError(message); }
-static void CostSetEncodedMessage(OpenTTDCommandCost *cost, OpenTTDByteSpan message) noexcept { NativeCost(cost)->SetEncodedMessage(RustEncodedString(message)); }
-static void CostEncodeOwnedBy(OpenTTDCommandCost *out, uint8_t owner, uint32_t tile) noexcept { RustEncodeOwnedBy(*NativeCost(out), Owner(owner), TileIndex(tile)); }
-static void CostErrorOwner(OpenTTDCommandCost *out, uint8_t owner) noexcept { NativeCost(out)->SetErrorOwner(Owner(owner)); }
 const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 {
 	static const OpenTTDCommandCostServices services{
-		.add = CostAdd,
-		.amount = CostAmount,
-		.construct = CostConstruct,
-		.destroy = CostDestroy,
-		.encode_owned_by = CostEncodeOwnedBy,
-		.error = CostError,
-		.error_extra = CostErrorExtra,
-		.error_message = CostErrorMessage,
-		.error_owner = CostErrorOwner,
-		.error_param = CostErrorParam,
-		.expense = CostExpense,
-		.expense_money = CostExpenseMoney,
-		.make_error = CostMakeError,
-		.money = CostMoney,
-		.move = CostMove,
-		.set_encoded_message = CostSetEncodedMessage,
-		.success = CostSuccess,
-		.zero = CostZero,
+		.add = [](CommandCost *out, CommandCost *item) noexcept { out->AddCost(std::move(*item)); },
+		.amount = [](CommandCost *out, int64_t amount) noexcept { out->AddCost(Money(amount)); },
+		.construct = [](OpenTTDCommandCostStorage *p) noexcept { return std::construct_at(reinterpret_cast<CommandCost *>(p)); },
+		.destroy = [](CommandCost *p) noexcept { std::destroy_at(p); },
+		.error = OpenTTDCommandCostError,
+		.error_extra = [](CommandCost *out, uint32_t message, uint32_t extra_message) noexcept { *out = CommandCost(message, extra_message); },
+		.error_message = [](const CommandCost *cost) noexcept { return cost->GetErrorMessage(); },
+		.error_owner = [](CommandCost *out, uint8_t owner) noexcept { out->SetErrorOwner(Owner(owner)); },
+		.error_param = [](CommandCost *out, uint32_t message, uint64_t parameter) noexcept { *out = CommandCostWithParam(message, parameter); },
+		.expense = [](const CommandCost *cost) noexcept -> uint8_t { return cost->GetExpensesType(); },
+		.expense_money = [](CommandCost *out, uint8_t expense, int64_t amount) noexcept { OpenTTDCommandCostExpenseMoney(out, static_cast<ExpensesType>(expense), Money(amount)); },
+		.make_error = [](CommandCost *out, uint32_t message) noexcept { out->MakeError(message); },
+		.money = [](const CommandCost *cost) noexcept -> int64_t { return cost->GetCost(); },
+		.move_cost = [](CommandCost *out, CommandCost *item) noexcept { *out = std::move(*item); },
+		.set_encoded_message = [](CommandCost *out, OpenTTDByteSpan message) noexcept { out->SetEncodedMessage(RustEncodedString(message)); },
+		.success = OpenTTDCommandCostSuccess,
+		.zero = OpenTTDCommandCostZero,
 	};
 	return services;
 }
@@ -77,7 +56,7 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
  * allocation or error-formatting failure terminates under noexcept. */
 static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
 {
-	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(NativeCost(res)));
+	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(reinterpret_cast<const CommandCost *>(res)));
 }
 static void CommandEstimate(int64_t cost, int32_t x, int32_t y) noexcept { ShowEstimatedCostOrIncome(cost, x, y); }
 

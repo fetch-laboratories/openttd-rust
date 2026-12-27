@@ -71,7 +71,6 @@ add_files(
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
-    clear_cmd.cpp
     clear_func.h
     clear_map.h
     command.cpp
@@ -231,6 +230,7 @@ add_files(
     rust/services_ffi.h
     rust/command_cost_ffi.h
     rust/command_cost_services.h
+    rust/command_cost_table.h
     rust/command_services_ffi.h
     rust/object_ffi.h
     rust/object_resolver_ffi.h
@@ -530,7 +530,6 @@ add_files(
     viewport_cmd.h
     viewport_func.h
     viewport_type.h
-    void_cmd.cpp
     void_map.h
     water.h
     water_cmd.cpp

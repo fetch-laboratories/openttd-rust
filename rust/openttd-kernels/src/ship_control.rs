@@ -561,11 +561,7 @@ pub(crate) fn mark_dirty(v: VehicleRef, leaves: &Leaves, shared: &Services) {
 }
 
 /// `Ship::GetOrderStationLocation`.
-pub(crate) fn get_order_station_location(
-    vs: &VehicleServices,
-    v: Ship,
-    station: StationID,
-) -> TileIndex {
+pub(crate) fn get_order_station_location(v: Ship, station: StationID) -> TileIndex {
     if station == v.v.last_station_visited() {
         v.v.set_last_station_visited(StationID::Invalid);
     }
@@ -575,7 +571,7 @@ pub(crate) fn get_order_station_location(
     if crate::vehicle_func::can_vehicle_use_station(v.v, st, runtime) {
         base_station_base::xy(st)
     } else {
-        crate::orders::increment_real_order_index(v.v, vs.orders());
+        crate::orders::increment_real_order_index(v.v);
         TileIndex::from_base(0)
     }
 }
@@ -1096,7 +1092,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                              * next order */
                             crate::witness::hit(crate::witness::SHIP_BUOY);
                             crate::orders::update_vehicle_timetable(v.v, true);
-                            crate::orders::increment_real_order_index(v.v, t.vs.orders());
+                            crate::orders::increment_real_order_index(v.v);
                             crate::orders::make_dummy(v.v);
                         } else if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
                             && v.v.dest_tile() == gp.new_tile
@@ -1131,7 +1127,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                                 } else {
                                     // leave stations without docks right away
                                     crate::orders::make_leave_station(v.v);
-                                    crate::orders::increment_real_order_index(v.v, t.vs.orders());
+                                    crate::orders::increment_real_order_index(v.v);
                                 }
                             }
                         }

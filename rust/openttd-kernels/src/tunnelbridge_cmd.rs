@@ -6,7 +6,7 @@
  */
 
 //! The tunnel and bridge commands of `tunnelbridge_cmd.cpp`, with the tunnel/bridge clear,
-//! owner, terraform and build-above tile procs. Every
+//! owner, terraform, build-above and description tile procs. Every
 //! `CommandCost` stays native. Nested commands run through their Rust owners and may reenter this module. No entry draws
 //! `Random`.
 //!
@@ -40,7 +40,7 @@ use crate::rail_type::RailType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::val_param_road_type;
 use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type_is_tram};
-use crate::road_cmd::RoadCommandServices;
+use crate::road_cmd::{RoadCommandServices, describe_road_owners, describe_road_types};
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
@@ -59,8 +59,10 @@ use crate::table::strings::{
     STR_ERROR_SITE_UNSUITABLE_FOR_TUNNEL, STR_ERROR_START_AND_END_MUST_BE_IN,
     STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP, STR_ERROR_TUNNEL_THROUGH_MAP_BORDER,
     STR_ERROR_TUNNEL_TOO_LONG, STR_ERROR_UNABLE_TO_EXCAVATE_LAND,
+    STR_LAI_BRIDGE_DESCRIPTION_AQUEDUCT, STR_LAI_TUNNEL_DESCRIPTION_RAILROAD,
+    STR_LAI_TUNNEL_DESCRIPTION_ROAD,
 };
-use crate::tile_cmd::TileInfo;
+use crate::tile_cmd::{TileDesc, TileInfo};
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::Town;
 use crate::town::{RatingChange, TownRatingCheckType};
@@ -2053,6 +2055,63 @@ crate::abi::layouts! {
         road,
         water,
     };
+}
+
+/// `GetTileDesc_TunnelBridge`.
+pub(crate) fn get_tile_desc_tunnel_bridge(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    /// The speed of a bridge as the limits show it: 0 for unlimited.
+    fn bridge_speed(world: &World<'_>, tile: TileIndex) -> u16 {
+        let spd = get_bridge_spec(world.get_bridge_type(tile)).speed();
+        if spd == u16::MAX { 0 } else { spd }
+    }
+
+    let tt = world.get_tunnel_bridge_transport_type(tile);
+
+    td.str = if world.is_tunnel(tile) {
+        if tt == TransportType::TRANSPORT_RAIL {
+            STR_LAI_TUNNEL_DESCRIPTION_RAILROAD
+        } else {
+            STR_LAI_TUNNEL_DESCRIPTION_ROAD
+        }
+    } else if tt == TransportType::TRANSPORT_WATER {
+        // `IsBridge(tile)`, also below
+        STR_LAI_BRIDGE_DESCRIPTION_AQUEDUCT
+    } else {
+        get_bridge_spec(world.get_bridge_type(tile)).description(tt)
+    };
+    td.owner[0] = world.owner(tile);
+
+    let (road_rt, tram_rt) = if tt == TransportType::TRANSPORT_ROAD {
+        (
+            world.get_road_type_road(tile),
+            world.get_road_type_tram(tile),
+        )
+    } else {
+        (RoadType::INVALID_ROADTYPE, RoadType::INVALID_ROADTYPE)
+    };
+    let (road_owner, tram_owner) = describe_road_types(world, tile, road_rt, tram_rt, td);
+    describe_road_owners(road_owner, tram_owner, td);
+
+    if tt == TransportType::TRANSPORT_RAIL {
+        td.set_rail_type(world, tile);
+
+        if !world.is_tunnel(tile) {
+            // rail speed special-cases 0 as unlimited, hides display of limit etc.
+            let spd = bridge_speed(world, tile);
+            if td.rail_speed == 0 || spd < td.rail_speed {
+                td.rail_speed = spd;
+            }
+        }
+    } else if tt == TransportType::TRANSPORT_ROAD && !world.is_tunnel(tile) {
+        // road speed special-cases 0 as unlimited, hides display of limit etc.
+        let spd = bridge_speed(world, tile);
+        if road_rt != RoadType::INVALID_ROADTYPE && (td.road_speed == 0 || spd < td.road_speed) {
+            td.road_speed = spd;
+        }
+        if tram_rt != RoadType::INVALID_ROADTYPE && (td.tram_speed == 0 || spd < td.tram_speed) {
+            td.tram_speed = spd;
+        }
+    }
 }
 
 #[cfg(test)]

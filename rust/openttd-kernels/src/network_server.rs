@@ -11,6 +11,7 @@
 use crate::command::PostedCommand;
 use crate::company::{CmdCompanyAllowListCtrl, CmdCompanyCtrl, CompanyRef};
 use crate::company_base;
+use crate::company_func::get_draw_string_company_colour;
 use crate::company_identity::CmdRenamePresident;
 use crate::company_type::{
     CompanyAllowListCtrlAction, CompanyCtrlAction, CompanyID, CompanyMask, CompanyRemoveReason,
@@ -132,7 +133,7 @@ fn is_valid_company(f: &FrameServices, company: CompanyID) -> bool {
 /// `NetworkClientInfo::GetByClientID(client_id)->client_playas`'s colour in text:
 /// `GetDrawStringCompanyColour(ci->client_playas)`.
 fn client_colour(f: &FrameServices, ci: ClientInfoRef) -> TextColour {
-    (f.command.company.draw_string_company_colour)(ci.client_playas())
+    get_draw_string_company_colour(f.command.company.shared, ci.client_playas())
 }
 
 /// `InvalidateWindowData(WC_CLIENT_LIST, 0)`.

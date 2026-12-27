@@ -1049,7 +1049,6 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
 /// into `VehicleServices::handle_loading` (`vehicle.rs`), so this body stays out of line.
 #[inline(never)]
 pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
-    let o = s.orders();
     match v.current_order().get_type() {
         OrderType::OT_LOADING => {
             let wait_time = i32::from(v.current_order().timetabled_wait())
@@ -1086,7 +1085,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
         _ => return,
     }
 
-    crate::orders::increment_implicit_order_index(v, o);
+    crate::orders::increment_implicit_order_index(v);
 }
 
 /// `_vehicles_to_autoreplace[index] = value`.
@@ -1193,7 +1192,6 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     if v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
         set_window_dirty(WindowClass::WC_VEHICLE_VIEW, view);
 
-        let o = s.orders();
         let real_order = crate::orders::get_order(v, v.cur_real_order_index())
             .map(crate::orders::OrderRef::view);
 
@@ -1228,9 +1226,9 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             .test(OrderDepotTypeFlag::PartOfOrders)
         {
             /* Part of orders */
-            crate::orders::delete_unreached_implicit_orders(v, o);
+            crate::orders::delete_unreached_implicit_orders(v);
             crate::orders::update_vehicle_timetable(v, true);
-            crate::orders::increment_implicit_order_index(v, o);
+            crate::orders::increment_implicit_order_index(v);
         }
         if v.current_order()
             .get_depot_action_type()

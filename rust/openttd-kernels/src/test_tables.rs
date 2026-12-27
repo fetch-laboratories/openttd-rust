@@ -198,26 +198,7 @@ pub const SHARED: crate::services::Services = crate::services::Services {
 
 /// `crate::services::CommandCostServices` with every callback unreachable.
 pub(crate) const COMMAND_COSTS: crate::services::CommandCostServices =
-    crate::services::CommandCostServices {
-        construct: unreachable1,
-        destroy: unreachable1,
-        zero: unreachable1,
-        error: unreachable2,
-        expense_money: unreachable3,
-        error_extra: unreachable3,
-        error_param: unreachable3,
-        add: unreachable2,
-        move_cost: unreachable2,
-        amount: unreachable2,
-        success: unreachable1,
-        error_message: unreachable1,
-        money: unreachable1,
-        expense: unreachable1,
-        make_error: unreachable2,
-        encode_owned_by: unreachable3,
-        error_owner: unreachable2,
-        set_encoded_message: unreachable2,
-    };
+    crate::services::CommandCostServices::TEST_TABLE;
 
 /// `crate::town::Leaves` with every callback unreachable.
 #[cfg(test)]
@@ -306,7 +287,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
 #[cfg(test)]
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        industry_costs: ptr::null(),
         industry_policy: ptr::null(),
         owners: ptr::null(),
         trees: ptr::null(),

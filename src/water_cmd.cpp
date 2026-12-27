@@ -90,30 +90,6 @@ const OpenTTDWaterCommandServices &GetRustWaterCommandServices() noexcept
 }
 
 
-static void GetTileDesc_Water(TileIndex tile, TileDesc &td)
-{
-	switch (GetWaterTileType(tile)) {
-		case WaterTileType::Clear:
-			switch (GetWaterClass(tile)) {
-				case WaterClass::Sea:   td.str = STR_LAI_WATER_DESCRIPTION_WATER; break;
-				case WaterClass::Canal: td.str = STR_LAI_WATER_DESCRIPTION_CANAL; break;
-				case WaterClass::River: td.str = STR_LAI_WATER_DESCRIPTION_RIVER; break;
-				default: NOT_REACHED();
-			}
-			break;
-		case WaterTileType::Coast: td.str = STR_LAI_WATER_DESCRIPTION_COAST_OR_RIVERBANK; break;
-		case WaterTileType::Lock : td.str = STR_LAI_WATER_DESCRIPTION_LOCK;               break;
-		case WaterTileType::Depot:
-			td.str = STR_LAI_WATER_DESCRIPTION_SHIP_DEPOT;
-			td.build_date = GetDepotByTile(tile)->build_date;
-			break;
-		default: NOT_REACHED();
-	}
-
-	td.owner[0] = GetTileOwner(tile);
-}
-
-
 /* Only leaves remain native. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 {
@@ -129,21 +105,3 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	};
 	return services;
 }
-
-
-static bool ClickTile_Water(TileIndex tile)
-{
-	if (GetWaterTileType(tile) == WaterTileType::Depot) {
-		ShowDepotWindow(GetShipDepotNorthTile(tile), VEH_SHIP);
-		return true;
-	}
-	return false;
-}
-
-extern const TileTypeProcs _tile_type_water_procs = {
-	nullptr,                     // draw_tile_proc, which Rust draws
-	nullptr,                     // add_accepted_cargo_proc
-	GetTileDesc_Water,        // get_tile_desc_proc
-	ClickTile_Water,          // click_tile_proc
-	nullptr,                     // add_produced_cargo_proc
-};

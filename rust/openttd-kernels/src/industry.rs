@@ -74,8 +74,8 @@ pub mod resolver;
 pub(crate) mod transaction;
 pub use transaction::{ConflictKinds, TransactionContext};
 pub(crate) mod commands;
+pub use commands::IndustryCost;
 pub(crate) use commands::change_tile_owner_industry;
-pub use commands::{IndustryCost, IndustryCostServices};
 pub(crate) mod tile;
 pub(crate) use tile::{
     TerraformServices, clear_tile_industry, get_foundation_industry, terraform_tile_industry,
@@ -2377,12 +2377,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryTilePolicyServices" ["industry"] => crate::industry::TilePolicyServices {
         object_in_way,
         command_checks,
-    };
-    "OpenTTDIndustryCostServices" ["industry"] => crate::industry::IndustryCostServices {
-        zero,
-        error,
-        expense_money,
-        success,
     };
     "OpenTTDIndustryTileAcceptance" ["industry"] => crate::industry::TileAcceptance {
         cargo,
