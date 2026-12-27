@@ -7,6 +7,7 @@
 
 #include "command_cost_services.h"
 #include "engine_services.h"
+#include "fleet_table.h"
 #include "services_ffi.h"
 #include "shared_services_table.h"
 #include "vehicle_refit_ffi.h"

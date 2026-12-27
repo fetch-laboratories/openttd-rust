@@ -319,16 +319,7 @@ pub(crate) const ANIMATION: crate::animated_tile::Services =
 
 /// `crate::fleet::transactions::Services` with every callback unreachable.
 pub(crate) const FLEET_TRANSACTIONS: crate::fleet::transactions::Services =
-    crate::fleet::transactions::Services {
-        build: unreachable0,
-        capabilities: &crate::engine_capabilities::TEST_TABLE,
-        commands: ptr::null(),
-        vehicles: &VEHICLE,
-        change_vehicle_news: unreachable2,
-        change_vehicle_view_window: unreachable2,
-        get_best_fitting_sub_type: unreachable3,
-        invalidate_autoreplace_window: unreachable2,
-    };
+    crate::fleet::transactions::Services::TEST_TABLE;
 
 /// `crate::fleet::GroupServices` with every callback unreachable.
 pub(crate) const FLEET_GROUPS: crate::fleet::GroupServices = crate::fleet::GroupServices {

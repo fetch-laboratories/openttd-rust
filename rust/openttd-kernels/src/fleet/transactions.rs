@@ -61,29 +61,31 @@ use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_type::{WindowClass, WindowNumber};
 
-/// The tables of the autoreplace bodies and the native bodies they call that are not ported.
-#[repr(C)]
-pub struct Services {
-    // Tables.
-    /// The vehicle build table, which reaches the refit, common and base transaction tables
-    /// and the group table; resolved at the call, since its initialiser reaches this table.
-    pub(crate) build: extern "C" fn() -> &'static build::Services,
-    /// The engine capabilities table.
-    pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    /// The command table.
-    pub(crate) commands: *const CommandServices,
-    /// The base vehicle table.
-    pub(crate) vehicles: &'static crate::vehicle::VehicleServices,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables of the autoreplace bodies and the native bodies they call that are not ported.
+    "OpenTTDFleetTransactionServices" ["fleet_transaction"] => pub struct Services {
+        // Tables.
+        /// The vehicle build table, which reaches the refit, common and base transaction tables
+        /// and the group table; resolved at the call, since its initialiser reaches this table.
+        pub(crate) build: extern "C" fn() -> &'static build::Services,
+        /// The engine capabilities table.
+        pub(crate) capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        /// The command table.
+        pub(crate) commands: *const CommandServices,
+        /// The base vehicle table.
+        pub(crate) vehicles: &'static crate::vehicle::VehicleServices = &crate::test_tables::VEHICLE,
 
-    // Unported native bodies.
-    /// `ChangeVehicleNews(from_index, to_index)` (`news_gui.cpp`).
-    pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
-    /// `ChangeVehicleViewWindow(from_index, to_index)` (`vehicle_gui.cpp`).
-    pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
-    /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
-    pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
-    /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
-    pub(crate) invalidate_autoreplace_window: extern "C" fn(u16, u16),
+        // Unported native bodies.
+        /// `ChangeVehicleNews(from_index, to_index)` (`news_gui.cpp`).
+        pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
+        /// `ChangeVehicleViewWindow(from_index, to_index)` (`vehicle_gui.cpp`).
+        pub(crate) change_vehicle_view_window: extern "C" fn(u32, u32),
+        /// `GetBestFittingSubType(v_from, v_for, dest_cargo_type)` (`vehicle_gui.cpp`).
+        pub(crate) get_best_fitting_sub_type: extern "C" fn(VehicleRef, VehicleRef, CargoType) -> u8,
+        /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
+        pub(crate) invalidate_autoreplace_window: extern "C" fn(u16, u16),
+    }
 }
 
 impl Services {
@@ -1615,20 +1617,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
         EngineID::from_base(to),
         CompanyID::from_base(company),
     ))
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDFleetTransactionServices" ["fleet"] => Services {
-        build,
-        capabilities,
-        commands,
-        vehicles,
-        change_vehicle_news,
-        change_vehicle_view_window,
-        get_best_fitting_sub_type,
-        invalidate_autoreplace_window,
-    };
 }
 
 #[cfg(test)]
