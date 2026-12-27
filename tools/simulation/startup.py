@@ -98,15 +98,16 @@ def holds(path: Path, text: str) -> bool:
 
 
 def output(tree: Tree, stream: str) -> Path:
-    """Where the game of a tree prints: a file beside the tree."""
-    return tree.run.with_name(f"{tree.run.name}.{stream}")
+    """Where the game of a tree prints: a file in a folder beside the tree, which holds a
+    sanitized game's reports too."""
+    return tree.run.with_name(f"{tree.run.name}-game") / f"{stream}.log"
 
 
-def to_its_end(tree: Tree, game: "subprocess.Popen[bytes]") -> tuple[int, ...]:
+def to_its_end(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     return (game.wait(tree.timeout),)
 
 
-def terminated(tree: Tree, game: "subprocess.Popen[bytes]") -> tuple[int, ...]:
+def terminated(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     """Ask a server to end once it stands still."""
     wait_until(
         tree,
@@ -144,7 +145,7 @@ with open(sys.argv[1], "w") as file:
 """
 
 
-def in_background(tree: Tree, adopter: "subprocess.Popen[bytes]") -> tuple[int, ...]:
+def in_background(tree: Tree, adopter: "subprocess.Popen[str]") -> tuple[int, ...]:
     """The exits of the game that forked and of the server it leaves behind, which ends by
     itself, or by a signal once it stands still."""
 
@@ -173,7 +174,7 @@ def small_save() -> bytes:
 
 
 # It gives the exit of the game, and that of a server it left in the background.
-Ending = Callable[[Tree, "subprocess.Popen[bytes]"], tuple[int, ...]]
+Ending = Callable[[Tree, "subprocess.Popen[str]"], tuple[int, ...]]
 
 
 @dataclass(frozen=True)
@@ -373,19 +374,21 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     env = job.env | {name: str(run / folder) for name, folder in folders.items()}
     tree = Tree(run, env, job.timeout, game)
     command = [str(run / "bin/openttd"), *case.options]
+    output(tree, "stdout").parent.mkdir()
     if case.ends is in_background:
         exits = str(output(tree, "exits"))
         command = [sys.executable, "-c", ADOPTER, exits, *command]
     with (
         output(tree, "stdout").open("wb") as stdout,
         output(tree, "stderr").open("wb") as stderr,
-        subprocess.Popen(
+        core.open_own_game(
             command,
-            cwd=run / "work",
-            env=env,
+            output(tree, "stdout").parent,
+            env,
+            stdout.fileno(),
+            run / "work",
             stdin=subprocess.DEVNULL,
-            stdout=stdout,
-            stderr=stderr,
+            stderr=stderr.fileno(),
         ) as process,
     ):
         try:
@@ -403,7 +406,8 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     def lines(path: Path) -> list[str]:
         if not path.is_file():
             return []
-        text = path.read_text(errors="surrogateescape")
+        printed = core.without_reports(path.read_bytes())
+        text = printed.decode(errors="surrogateescape")
         return [neutral(line) for line in text.splitlines() if RACED not in line]
 
     written = (run / CONFIG_FILE).read_bytes()

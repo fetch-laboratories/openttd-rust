@@ -85,13 +85,27 @@ def run_own_game(
         **options,
     )
     if sanitized():
-        from . import sanitizers
-
         (folder / "stderr.log").write_bytes(completed.stderr)
-        lines = completed.stderr.decode(errors="surrogateescape").split("\n")
-        kept = "\n".join(sanitizers.split_log(lines, ())[0])
-        completed.stderr = kept.encode(errors="surrogateescape")
+        completed.stderr = without_reports(completed.stderr)
     return completed
+
+
+def without_reports(stderr: bytes) -> bytes:
+    """What a game itself wrote to stderr, without a sanitizer's reports."""
+    if not sanitized():
+        return stderr
+    from . import sanitizers
+
+    lines = stderr.decode(errors="surrogateescape").split("\n")
+    kept = "\n".join(sanitizers.split_log(lines, ())[0])
+    return kept.encode(errors="surrogateescape")
+
+
+class Streams(TypedDict, total=False):
+    """The streams of `open_own_game`'s game that are not its caller's."""
+
+    stdin: int
+    stderr: int
 
 
 def open_own_game(
@@ -100,15 +114,16 @@ def open_own_game(
     env: Mapping[str, str],
     output: int = subprocess.PIPE,
     cwd: Path | None = None,
+    **streams: Unpack[Streams],
 ) -> subprocess.Popen[str]:
-    """Start a game that a module talks to, in its own `folder` or in `cwd`."""
+    """Start a game that a module talks to or ends, in its own `folder` or in `cwd`."""
     return subprocess.Popen(
         command,
         cwd=cwd or folder,
         env={**env, **sanitizer_environment(folder)},
-        stdin=subprocess.PIPE,
+        stdin=streams.get("stdin", subprocess.PIPE),
         stdout=output,
-        stderr=subprocess.STDOUT,
+        stderr=streams.get("stderr", subprocess.STDOUT),
         text=True,
         bufsize=1,
     )
