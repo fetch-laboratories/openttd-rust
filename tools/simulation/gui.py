@@ -361,6 +361,36 @@ def placed_sign(name: str, x: int, y: int) -> tuple[Step, ...]:
     )
 
 
+# The console's first lines name the build.
+CLEAR_CONSOLE = {"scripts/autoexec.scr": "clear\n"}
+
+
+def at_tile(step: Step, x: int, y: int) -> Step:
+    """The step, on the middle of the window at 320,240, after the console has scrolled the
+    main view there to a tile."""
+    typed = text("", f"scrollto instant {x} {y}").act
+    scroll = (*key("", "backquote").act, "round 2", *typed, *key("", "return").act)
+    # The console takes the key that opened it as typed text.
+    leave = ("round 1", *text("", "`").act, "round 2")
+    return replace(
+        step,
+        what=f"{step.what} on tile {x},{y}",
+        approach=(*scroll, *leave, *step.approach),
+    )
+
+
+def land_info(tiles: Mapping[str, tuple[int, int]]) -> tuple[Step, ...]:
+    """Take the tool that describes land, and click one tile after another with it."""
+    return (
+        menu("help"),
+        click("help menu: choose the land area information", 560, 28),
+        *(
+            at_tile(click(f"land information: {thing}", 320, 240), *tile)
+            for thing, tile in tiles.items()
+        ),
+    )
+
+
 def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
     """Choose each direction in a depot picker whose left edge is at a position. The picker
     opens with the one to the north-west."""
@@ -1217,10 +1247,10 @@ pref_width = 100
             pause("main toolbar: the button rises after its timeout", 40),
         ),
         settings={"gui": {"auto_scrolling": 0}},
-        # The console's first lines, which are cleared, name the build. The keys are names that the
-        # original knows, in both spellings, and does not know, and keys that several lists claim.
+        # The keys are names that the original knows, in both spellings, and does not know, and keys
+        # that several lists claim.
         files={
-            "scripts/autoexec.scr": "clear\n",
+            **CLEAR_CONSOLE,
             "hotkeys.cfg": """\
 [scenedit_maintoolbar]
 pause = SHIFT+A,CTRL+A,ALT+A,META+A,GLOBAL+A,GLOBAL+SHIFT+CTRL+ALT+META+Z
@@ -1653,6 +1683,104 @@ industry_list = CTRL+SHIFT+J
         settings={"gui": {"autosave_on_exit": "false"}},
         closes=False,
         saveless=True,
+    ),
+    # The land information window on each kind of tile of a game of four computer companies.
+    # A headquarters is the only object that a click opens a window for.
+    "gui-land-info": Script(
+        "32bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            *land_info(
+                {
+                    "bare land": (32, 168),
+                    "grass": (208, 179),
+                    "snowy grass": (62, 76),
+                    "rough land": (183, 177),
+                    "snowy rough land": (90, 79),
+                    "rocks": (241, 158),
+                    "snowy rocks": (95, 82),
+                    "a field": (228, 170),
+                    "trees": (124, 109),
+                    "a house": (60, 187),
+                    "a house under construction": (21, 189),
+                    "an industry": (108, 119),
+                    "an industry under construction": (41, 94),
+                    "plain rail": (135, 168),
+                    "block signals": (87, 138),
+                    "entry signals": (33, 90),
+                    "one-way path signals": (49, 102),
+                    "a rail depot": (144, 166),
+                    "a town's road": (119, 132),
+                    "a road with street lights": (73, 189),
+                    "a road with trees": (87, 195),
+                    "a level crossing with two owners": (59, 92),
+                    "a road depot": (84, 189),
+                    "a rail station": (152, 159),
+                    "a bus stop": (83, 190),
+                    "a lorry stop": (166, 194),
+                    "a dock": (24, 177),
+                    "a rail bridge": (97, 171),
+                    "a road bridge": (94, 153),
+                    "a rail tunnel": (41, 163),
+                    "a road tunnel": (150, 224),
+                    "a transmitter": (42, 167),
+                    "a lighthouse": (238, 48),
+                    "a headquarters": (73, 180),
+                    "the sea": (240, 109),
+                    "a river": (215, 125),
+                    "a coast": (12, 90),
+                    "a ship depot": (22, 176),
+                }
+            ),
+            key("put the tool away", "escape"),
+            key("close the land information", "delete"),
+            at_tile(click("main view: click the headquarters", 320, 240), 73, 180),
+        ),
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+    ),
+    # What that save does not have, and a click on each thing that opens a window.
+    "gui-land-info-later": Script(
+        "32bpp-optimized",
+        (
+            *land_info(
+                {
+                    "an airport": (17, 96),
+                    "a hangar": (21, 96),
+                    "a buoy": (31, 102),
+                    "a canal": (32, 95),
+                    "a lock": (32, 97),
+                    "a road on a bridge": (48, 104),
+                    "a road on a slower bridge": (40, 113),
+                    "an electrified rail depot": (88, 98),
+                    "a monorail depot": (66, 18),
+                }
+            ),
+            key("put the tool away", "escape"),
+            key("close the land information", "delete"),
+            *(
+                step
+                for thing, tile in {
+                    "a rail depot": (88, 98),
+                    "a road depot": (69, 77),
+                    "a ship depot": (9, 104),
+                    "the first hangar of an airport": (46, 93),
+                    "its second hangar": (52, 91),
+                    "an airport": (17, 96),
+                    "a rail station": (69, 36),
+                    "a buoy": (31, 102),
+                    "an industry": (84, 22),
+                }.items()
+                for step in (
+                    at_tile(click(f"main view: click {thing}", 320, 240), *tile),
+                    key(f"close the window of {thing}", "delete"),
+                )
+            ),
+            unseen(at_tile(click("main view: click a road", 320, 240), 61, 86)),
+        ),
+        save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
+        files=CLEAR_CONSOLE,
     ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(

@@ -209,6 +209,8 @@
   "gui-extra-viewport",
   "gui-highlight",
   "gui-keys",
+  "gui-land-info",
+  "gui-land-info-later",
   "gui-mouse",
   "gui-mouse-settings",
   "gui-newgrf-lookups",
