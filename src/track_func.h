@@ -56,16 +56,6 @@ inline TrackBits TrackToTrackBits(Track track)
 }
 
 /**
- * Maps an Axis to the corresponding TrackBits value
- * @param a the axis to convert
- * @return the converted TrackBits value of the axis
- */
-inline TrackBits AxisToTrackBits(Axis a)
-{
-	return TrackToTrackBits(AxisToTrack(a));
-}
-
-/**
  * Returns a single horizontal/vertical trackbit that is in a specific tile corner.
  *
  * @param corner The corner of a tile.
@@ -182,30 +172,6 @@ inline TrackdirBits TrackStatusToTrackdirBits(TrackStatus ts)
 inline TrackBits TrackStatusToTrackBits(TrackStatus ts)
 {
 	return TrackdirBitsToTrackBits(TrackStatusToTrackdirBits(ts));
-}
-
-/**
- * Maps a (4-way) direction to the diagonal track incidating with that diagdir
- *
- * @param diagdir The direction
- * @return The resulting Track
- */
-inline Track DiagDirToDiagTrack(DiagDirection diagdir)
-{
-	assert(IsValidDiagDirection(diagdir));
-	return (Track)(diagdir & 1);
-}
-
-/**
- * Maps a (4-way) direction to the diagonal track bits incidating with that diagdir
- *
- * @param diagdir The direction
- * @return The resulting TrackBits
- */
-inline TrackBits DiagDirToDiagTrackBits(DiagDirection diagdir)
-{
-	assert(IsValidDiagDirection(diagdir));
-	return TrackToTrackBits(DiagDirToDiagTrack(diagdir));
 }
 
 /**

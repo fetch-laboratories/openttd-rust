@@ -95,6 +95,12 @@ pub const AUTORAIL_SPRITE_COUNT: u16 = 55;
 pub const SPR_ELRAIL_BASE: SpriteID = SPR_AUTORAIL_BASE + AUTORAIL_SPRITE_COUNT as SpriteID;
 /// `ELRAIL_SPRITE_COUNT`.
 pub const ELRAIL_SPRITE_COUNT: u16 = 48;
+/// `SPR_WIRE_BASE`.
+///
+/// Offsets via an enum are used so a complete list of absolute sprite numbers is unnecessary.
+pub const SPR_WIRE_BASE: SpriteID = SPR_ELRAIL_BASE;
+/// `SPR_PYLON_BASE`, as [`SPR_WIRE_BASE`].
+pub const SPR_PYLON_BASE: SpriteID = SPR_ELRAIL_BASE + 28;
 
 /// `SPR_2CCMAP_BASE`.
 pub const SPR_2CCMAP_BASE: SpriteID = SPR_ELRAIL_BASE + ELRAIL_SPRITE_COUNT as SpriteID;

@@ -18,6 +18,7 @@ pub(crate) mod build_industry;
 pub(crate) mod cargo_const;
 pub(crate) mod clear_land;
 pub(crate) mod company_face;
+pub(crate) mod elrail_data;
 pub(crate) mod engines;
 pub(crate) mod industry_land;
 pub(crate) mod landscape_sprite;
