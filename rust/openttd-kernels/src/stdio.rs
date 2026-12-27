@@ -112,6 +112,13 @@ macro_rules! standard_stream {
     };
 }
 standard_stream!(
+    /// `stdin`.
+    #[cfg(windows)]
+    stdin,
+    stdin,
+    0
+);
+standard_stream!(
     /// `stdout`.
     stdout,
     stdout,
@@ -408,97 +415,27 @@ pub(crate) fn fs2ottd(name: &OsStr) -> Vec<u8> {
     name.as_bytes().to_vec()
 }
 
-/// `CP_UTF8`.
-#[cfg(windows)]
-const CP_UTF8: u32 = 65001;
-
-/// `OTTD2FS(name)` with the conversion of the system, whose replacement of malformed bytes
-/// file names must share with the C++ side; empty where it fails.
-#[cfg(windows)]
-#[expect(unsafe_code, reason = "two system calls over live buffers")]
-fn ottd2fs_wide(name: &[u8]) -> Vec<u16> {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn MultiByteToWideChar(
-            code_page: u32,
-            flags: u32,
-            multi_byte: *const u8,
-            multi_byte_length: c_int,
-            wide: *mut u16,
-            wide_length: c_int,
-        ) -> c_int;
-    }
-    let name = until_nul(name);
-    let name_len = c_int::try_from(name.len()).unwrap_or(c_int::MAX);
-    // SAFETY: `name` is readable for `name_len` bytes, and a length of zero asks for the size.
-    let len = unsafe {
-        MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), name_len, std::ptr::null_mut(), 0)
-    };
-    let mut wide = vec![0; usize::try_from(len).unwrap_or(0)];
-    if len > 0 {
-        // SAFETY: As above, and `wide` is writable for `len` units.
-        unsafe { MultiByteToWideChar(CP_UTF8, 0, name.as_ptr(), name_len, wide.as_mut_ptr(), len) };
-    }
-    wide
-}
-
 /// `OTTD2FS(name).c_str()`.
 #[cfg(windows)]
 pub(crate) fn ottd2fs_terminated(name: &[u8]) -> Vec<u16> {
-    let mut wide = ottd2fs_wide(name);
+    let mut wide = crate::win32::to_wide(until_nul(name));
     wide.push(0);
     wide
 }
 
-/// `OTTD2FS(name)` as a path.
+/// `OTTD2FS(name)` as a path, which ends at the first NUL as the system reads it.
 #[cfg(windows)]
 pub(crate) fn ottd2fs(name: &[u8]) -> PathBuf {
     use std::os::windows::ffi::OsStringExt;
-    PathBuf::from(std::ffi::OsString::from_wide(&ottd2fs_wide(name)))
+    let wide = crate::win32::to_wide(until_nul(name));
+    PathBuf::from(std::ffi::OsString::from_wide(&wide))
 }
 
 /// `FS2OTTD(name)`: the UTF-8 form of a wide name; empty where the conversion fails.
 #[cfg(windows)]
-#[expect(unsafe_code, reason = "two system calls over live buffers")]
 pub(crate) fn fs2ottd(name: &OsStr) -> Vec<u8> {
     use std::os::windows::ffi::OsStrExt;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn WideCharToMultiByte(
-            code_page: u32,
-            flags: u32,
-            wide: *const u16,
-            wide_length: c_int,
-            multi_byte: *mut u8,
-            multi_byte_length: c_int,
-            default_char: *const u8,
-            used_default_char: *mut c_int,
-        ) -> c_int;
-    }
-    let name: Vec<u16> = name.encode_wide().collect();
-    let name_len = c_int::try_from(name.len()).unwrap_or(c_int::MAX);
-    let convert = |output: *mut u8, length: c_int| {
-        // SAFETY: `name` is readable for `name_len` units, and `output` is writable for
-        // `length` bytes; a length of zero asks for the size.
-        unsafe {
-            WideCharToMultiByte(
-                CP_UTF8,
-                0,
-                name.as_ptr(),
-                name_len,
-                output,
-                length,
-                std::ptr::null(),
-                std::ptr::null_mut(),
-            )
-        }
-    };
-    let len = convert(std::ptr::null_mut(), 0);
-    let mut utf8 = vec![0; usize::try_from(len).unwrap_or(0)];
-    if len > 0 {
-        convert(utf8.as_mut_ptr(), len);
-    }
-    utf8
+    crate::win32::from_wide(&name.encode_wide().collect::<Vec<u16>>())
 }
 
 #[cfg(test)]

@@ -168,15 +168,6 @@ bool ExtractTar(const std::string &tar_filename, Subdirectory subdir)
 	return openttd_rust_extract_tar(RustByteSpan(tar_filename), subdir) != 0;
 }
 
-#if defined(_WIN32)
-/**
- * Determine the base (personal dir and game data dir) paths
- * @param exe the path from the current path to the executable
- * @note defined in win32.cpp
- */
-extern void DetermineBasePaths(std::string_view exe);
-#endif /* defined(_WIN32) */
-
 /**
  * Acquire the base paths (personal dir and game data dir),
  * fill all other paths (save dir, autosave dir etc) and
@@ -188,24 +179,19 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 {
 	const OpenTTDPathSetup setup{
 #if defined(WITH_PERSONAL_DIR)
-		.personal_dir = RustByteSpan(PERSONAL_DIR),
+		.personal = RustByteSpan(PERSONAL_DIR),
 #else
-		.personal_dir = {},
+		.personal = {},
 #endif
 #if defined(WITH_SHARED_DIR)
-		.shared_dir = RustByteSpan(SHARED_DIR),
+		.shared = RustByteSpan(SHARED_DIR),
 #else
-		.shared_dir = {},
+		.shared = {},
 #endif
 #if defined(GLOBAL_DATA_DIR)
-		.global_data_dir = RustByteSpan(GLOBAL_DATA_DIR),
+		.global_data = RustByteSpan(GLOBAL_DATA_DIR),
 #else
-		.global_data_dir = {},
-#endif
-#if defined(_WIN32)
-		.determine_base_paths = [](OpenTTDByteSpan path) noexcept { DetermineBasePaths(RustByteSpanView(path)); },
-#else
-		.determine_base_paths = [](OpenTTDByteSpan) noexcept {}, // Rust has the body.
+		.global_data = {},
 #endif
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);

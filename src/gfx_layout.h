@@ -33,51 +33,6 @@ public:
 	Font(FontSize size, TextColour colour) : fc(FontCache::Get(size)), colour(colour) {}
 };
 
-#ifdef WITH_UNISCRIBE
-/** Mapping from index to font. The pointer is owned by the paragraph of gfx_layout_native.cpp. */
-using FontMap = std::vector<std::pair<int, Font *>>;
-
-/**
- * Interface of the layouts of the platforms that have one of their own.
- */
-class ParagraphLayouter {
-public:
-	virtual ~ParagraphLayouter() = default;
-
-	/** Position of a glyph within a VisualRun. */
-	class Position : public GlyphPosition {
-	public:
-		constexpr inline Position(int16_t left, int16_t right, int16_t top) : GlyphPosition{left, right, top} { }
-	};
-
-	/** Visual run contains data about the bit of text with the same font. */
-	class VisualRun {
-	public:
-		virtual ~VisualRun() = default;
-		virtual const Font *GetFont() const = 0;
-		virtual int GetGlyphCount() const = 0;
-		virtual std::span<const GlyphID> GetGlyphs() const = 0;
-		virtual std::span<const Position> GetPositions() const = 0;
-		virtual int GetLeading() const = 0;
-		virtual std::span<const int> GetGlyphToCharMap() const = 0;
-	};
-
-	/** A single line worth of VisualRuns. */
-	class Line {
-	public:
-		virtual ~Line() = default;
-		virtual int GetLeading() const = 0;
-		virtual int GetWidth() const = 0;
-		virtual int CountRuns() const = 0;
-		virtual const VisualRun &GetVisualRun(int run) const = 0;
-		virtual int GetInternalCharLength(char32_t c) const = 0;
-	};
-
-	virtual void Reflow() = 0;
-	virtual std::unique_ptr<const Line> NextLine(int max_width) = 0;
-};
-#endif /* WITH_UNISCRIBE */
-
 /** Visual run contains data about the bit of text with the same font. Rust owns it (`gfx_layout.rs`). */
 class LayoutRun : LayoutRunRecord {
 public:

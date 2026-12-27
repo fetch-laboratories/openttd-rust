@@ -116,6 +116,12 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
         &mut self.data[index].data
     }
 
+    /// The number of items.
+    #[cfg(all(test, windows))]
+    pub(crate) const fn len(&self) -> usize {
+        self.data.len()
+    }
+
     /// Clear the cache.
     pub(crate) fn clear(&mut self) {
         self.lookup.clear();

@@ -145,7 +145,6 @@ mod gfx_layout;
 mod gfx_layout_fallback;
 #[cfg(feature = "harfbuzz")]
 mod gfx_layout_icu;
-mod gfx_layout_native;
 pub mod gfx_type;
 mod gfxinit;
 mod goal_base;
@@ -474,6 +473,8 @@ mod string_base;
 mod string_func;
 mod string_services;
 pub mod string_type;
+#[cfg(windows)]
+mod string_uniscribe;
 mod string_validation;
 mod stringfilter_type;
 mod strings;
@@ -541,6 +542,8 @@ mod type_availability;
 pub mod type_definitions;
 pub mod type_registry;
 mod udp;
+#[cfg(unix)]
+mod unix;
 mod utf8;
 mod vehicle;
 mod vehicle_base;
@@ -592,6 +595,11 @@ pub mod zoom_type;
 
 /// `table/control_codes.h`, which `openttd-core` defines for the build tools too.
 use openttd_core::control_codes;
+/// The system calls of the system that the game runs on.
+#[cfg(unix)]
+use unix as os;
+#[cfg(windows)]
+use win32 as os;
 
 // These modules define the original's enumerators and constants whether or not Rust code names
 // each yet; the root exports them so that the unused-item lint does not fire on those not yet

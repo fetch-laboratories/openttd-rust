@@ -7,8 +7,8 @@
 
 //! `string_base.h`: the text cursor of `string.cpp`, over characters and words.
 //!
-//! The C++ base class stays, because Uniscribe derives from it; one C++ class forwards
-//! to [`StringIterator`]. A C++ caller holds its iterator alone, so no two calls on it overlap.
+//! A C++ class of the same name forwards to [`StringIterator`]. A C++ caller holds its iterator
+//! alone, so no two calls on it overlap.
 
 use crate::services::ByteSpan;
 use crate::services_assert::not_reached;
@@ -29,10 +29,10 @@ impl IterType {
 }
 
 /// `StringIterator::END`: sentinel to indicate end-of-iteration.
-const END: usize = usize::MAX;
+pub(crate) const END: usize = usize::MAX;
 
 /// The virtual functions of `StringIterator`. Positions are in bytes.
-trait Iterate {
+pub(crate) trait Iterate {
     /// `SetString`: set a new iteration string. Must also be called if the string contents
     /// changed. The cursor is reset to the start of the string.
     fn set_string(&mut self, s: &[u8]);
@@ -334,6 +334,12 @@ impl StringIterator {
         #[cfg(feature = "icu-i18n")]
         if cfg!(feature = "icu-i18n") {
             return Self(Box::new(IcuStringIterator::new()));
+        }
+        #[cfg(windows)]
+        if cfg!(windows) {
+            return Self(Box::new(
+                crate::string_uniscribe::UniscribeStringIterator::default(),
+            ));
         }
         Self(Box::new(DefaultStringIterator::default()))
     }
