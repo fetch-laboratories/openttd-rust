@@ -105,5 +105,3 @@ const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept
 	};
 	return services;
 }
-
-

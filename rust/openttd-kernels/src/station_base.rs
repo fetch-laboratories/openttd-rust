@@ -529,6 +529,19 @@ impl AirportHangars {
         }
     }
 
+    /// The loop of `IsHangar`: whether one of the airport's hangars is at a specific tile.
+    #[expect(unsafe_code, reason = "views the spec's constant depot table")]
+    #[inline]
+    pub(crate) fn has_hangar_at(self, tile: TileIndex, r#as: &AirportSpec) -> bool {
+        // SAFETY: The module's contract: a constant table.
+        for depot in unsafe { r#as.depots.as_slice() } {
+            if self.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
+                return true;
+            }
+        }
+        false
+    }
+
     /// `Airport::GetHangarTile`: get the first tile of the given hangar.
     /// @param `hangar_num` The hangar to get the location of.
     /// @pre `hangar_num < GetNumHangars()`.

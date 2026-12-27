@@ -287,7 +287,6 @@ static_assert(LM_LEVEL == 0 && LM_LOWER == 1 && LM_RAISE == 2);
 const OpenTTDLandscapeCommandServices &GetRustLandscapeCommandServices() noexcept
 {
 	static const OpenTTDLandscapeTileServices tiles{
-		.industry_costs = &GetIndustryCostServices(),
 		.industry_policy = &GetIndustryTilePolicyServices(),
 		.owners = &GetRustTileOwnerServices(),
 		.trees = &GetRustTreeServices(),

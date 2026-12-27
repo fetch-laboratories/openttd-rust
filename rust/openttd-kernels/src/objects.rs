@@ -1527,12 +1527,14 @@ pub(crate) fn add_produced_cargo_object(
 /// `GetTileDesc_Object`.
 #[expect(unsafe_code, reason = "field-sized loads of the live spec")]
 pub(crate) fn get_tile_desc_object(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
-    let spec = spec_get_by_tile(world, tile);
+    let o = ObjectRef::get_by_tile(world, tile);
+    let spec = ObjectSpec::get(o.r#type());
     td.str = read_field!(spec, name);
     td.owner[0] = world.owner(tile);
-    td.build_date = ObjectRef::get_by_tile(world, tile).build_date();
+    td.build_date = o.build_date();
 
-    if !read_field!(spec, grf_prop.grffile).is_null() {
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*spec).grf_prop.has_grf_file() } {
         td.set_grf(read_field!(spec, grf_prop.grfid));
     }
 }

@@ -202,6 +202,11 @@ pub(crate) fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
 
 impl RoadTypeInfoRef {
     record_accessors! {
+        self => self.0, strings;
+        /// `RoadTypeInfo::strings.name`: name of this rail type.
+        get name: StringID;
+    }
+    record_accessors! {
         self => self.0;
         /// `RoadTypeInfo::powered_roadtypes`: bitmask to the OTHER roadtypes on which a vehicle of
         /// THIS roadtype generates power.
@@ -248,12 +253,6 @@ impl RoadTypeInfoRef {
         // SAFETY: The contract of `RoadTypeInfoRef`: a live element, which always holds a value
         // and to which no reference is live.
         unsafe { *self.0 = rti };
-    }
-
-    /// `RoadTypeInfo::strings.name`: name of this rail type.
-    pub(crate) fn name(self) -> StringID {
-        // SAFETY: A field-sized load of the place in the live element.
-        unsafe { self.strings_name().read() }
     }
 
     /// `&RoadTypeInfo::strings.name`: name of this rail type.

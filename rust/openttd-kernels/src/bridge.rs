@@ -22,7 +22,7 @@ use crate::game_state::GameState;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industrytype::NativeVec;
 use crate::landscape::apply_foundation_to_slope;
-use crate::raw_field::{read_field, record_accessors, write_field};
+use crate::raw_field::{record_accessors, write_field};
 use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
@@ -193,8 +193,10 @@ impl BridgeSpecRef {
     }
 
     /// `BridgeSpec::transport_name[tt]`, for road or rail.
+    #[expect(unsafe_code, reason = "a field-sized load of the live spec")]
     pub(crate) fn description(self, tt: TransportType) -> StringID {
-        read_field!(self.0, transport_name[usize::from(tt.to_underlying())])
+        // SAFETY: The module contract: a place in a live element.
+        unsafe { self.transport_name(usize::from(tt.to_underlying())).read() }
     }
 
     /// Store `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.

@@ -68,8 +68,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables of the Rust tile owners whose clear and terraform procs the dispatches call.
     "OpenTTDLandscapeTileServices" ["landscape_tile"] => pub struct TileServices {
-        /// The industry tiles' cost services.
-        pub industry_costs: *const crate::industry::IndustryCostServices,
         /// The industry tiles' policy services.
         pub industry_policy: *const crate::industry::TilePolicyServices,
         /// The tile owners' tables.
@@ -426,7 +424,7 @@ impl<'a> World<'a> {
                     flags,
                     owners.industry,
                     procs.industry_policy,
-                    procs.industry_costs,
+                    self.c,
                 ),
                 TileType::MP_TUNNELBRIDGE => with_cost(self.c, |ret| {
                     crate::tunnelbridge_cmd::clear_tile_tunnel_bridge(
@@ -525,7 +523,7 @@ impl<'a> World<'a> {
                         shared: self.s,
                         tiles: &*owners.industry,
                         policy: &*procs.industry_policy,
-                        costs: &*procs.industry_costs,
+                        costs: self.c,
                     },
                 ),
                 TileType::MP_TUNNELBRIDGE => with_cost(self.c, |res| {

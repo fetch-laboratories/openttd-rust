@@ -217,13 +217,7 @@ pub(crate) fn is_hangar_in(
     let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
     let r#as = unsafe { &*spec };
-    // SAFETY: `depots` views a constant table.
-    for depot in unsafe { r#as.depots.as_slice() } {
-        if airport.get_rotated_tile_from_offset(depot.ti, r#as) == tile {
-            return true;
-        }
-    }
-    false
+    airport.has_hangar_at(tile, r#as)
 }
 /// Original `IsHangarTile`: is tile `t` a hangar tile? Includes its
 /// non-station early return.

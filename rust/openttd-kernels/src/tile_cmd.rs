@@ -132,6 +132,10 @@ impl TileDesc {
 /// `GetTileDesc`: get a description of a tile (for the 'land area information' tool).
 ///
 /// `td` already has what a tile without that member shows: the caller sets `owner_type[0]`.
+#[expect(
+    unsafe_code,
+    reason = "the original indexes its table by the type unchecked, and the map holds only its types"
+)]
 pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
     let world = &World::new(shared());
     match world.kind(tile) {
@@ -160,6 +164,7 @@ pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
 ///
 /// # Safety
 /// `td` is the window's live record.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: TileIndex, td: *mut TileDesc) {
     // SAFETY: The caller's record, which nothing else reaches during the call.
@@ -167,6 +172,10 @@ pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: TileIndex, td: *mut Ti
 }
 
 /// `ClickTile`: called when a tile is clicked. Returns whether the click did something.
+#[expect(
+    unsafe_code,
+    reason = "the original indexes its table by the type unchecked, and the map holds only its types"
+)]
 pub(crate) fn click_tile(tile: TileIndex) -> bool {
     let world = &World::new(shared());
     match world.kind(tile) {
@@ -303,21 +312,22 @@ pub(crate) fn add_produced_cargo(
 ///
 /// # Safety
 /// `acceptance` is the caller's live `CargoArray`, and `always_accepted` its live mask or null.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
     tile: TileIndex,
     acceptance: *mut u32,
     always_accepted: *mut u64,
 ) {
-    let shared = shared();
+    let world = &World::new(shared());
     // SAFETY: The caller's array, which nothing else reaches during the call.
     let acceptance = unsafe { &mut *acceptance.cast::<CargoArray>() };
     add_accepted_cargo(
-        &World::new(shared),
+        world,
         tile,
         acceptance,
         always_accepted.cast(),
-        &crate::station::Ctx::from_shared(shared),
+        &crate::station::Ctx::from_world(world),
     );
 }
 
@@ -325,16 +335,17 @@ pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
 ///
 /// # Safety
 /// `produced` is the caller's live `CargoArray`.
+#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_add_produced_cargo(tile: TileIndex, produced: *mut u32) {
-    let shared = shared();
+    let world = &World::new(shared());
     // SAFETY: The caller's array, which nothing else reaches during the call.
     let produced = unsafe { &mut *produced.cast::<CargoArray>() };
     add_produced_cargo(
-        &World::new(shared),
+        world,
         tile,
         produced,
-        &crate::station::Ctx::from_shared(shared),
+        &crate::station::Ctx::from_world(world),
     );
 }
 

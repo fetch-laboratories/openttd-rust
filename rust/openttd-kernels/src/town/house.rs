@@ -1741,6 +1741,7 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
 }
 
 /// `GetTileDesc_Town`.
+#[expect(unsafe_code, reason = "field-sized loads of the live spec")]
 pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
     let house = world.get_house_type(tile);
     let hs = HouseSpec::get(house);
@@ -1779,7 +1780,8 @@ pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut Ti
         td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
     }
 
-    if !read_field!(hs, grf_prop.props.grffile).is_null() {
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*hs).grf_prop.has_grf_file() } {
         td.set_grf(grfid);
     }
 

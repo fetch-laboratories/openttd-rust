@@ -286,6 +286,11 @@ pub(crate) fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
 
 impl RailTypeInfoRef {
     record_accessors! {
+        self => self.0, strings;
+        /// `RailTypeInfo::strings.name`: name of this rail type.
+        get name: StringID;
+    }
+    record_accessors! {
         self => self.0;
         /// `RailTypeInfo::powered_railtypes`: bitmask to the OTHER railtypes on which an engine of
         /// THIS railtype generates power.
@@ -357,12 +362,6 @@ impl RailTypeInfoRef {
         // SAFETY: The module contract: a live element, which always holds a value and to which no
         // reference is live.
         unsafe { *self.0 = rti };
-    }
-
-    /// `RailTypeInfo::strings.name`: name of this rail type.
-    pub(crate) fn name(self) -> StringID {
-        // SAFETY: A field-sized load of the place in the live element.
-        unsafe { self.strings_name().read() }
     }
 
     /// `&RailTypeInfo::strings.name`: name of this rail type.

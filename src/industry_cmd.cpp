@@ -62,11 +62,9 @@
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
 #include "rust/industry_table.h"
-#include "rust/command_cost_table.h"
 #include "rust/orders_ffi.h"
 #include "rust/session_ffi.h"
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
-const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept;
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept;
 
 #include "rust/services_landscape.h"
@@ -403,17 +401,6 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 	return services;
 }
 
-const OpenTTDIndustryCostServices &GetIndustryCostServices() noexcept
-{
-	const OpenTTDCommandCostServices &costs = GetRustCommandCostServices();
-	static const OpenTTDIndustryCostServices services = {
-		.zero = costs.zero,
-		.error = costs.error,
-		.expense_money = costs.expense_money,
-		.success = costs.success,
-	};
-	return services;
-}
 const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcept
 {
 	static const OpenTTDIndustryTilePolicyServices services = {
@@ -428,7 +415,6 @@ const OpenTTDIndustryTilePolicyServices &GetIndustryTilePolicyServices() noexcep
 #include "abi-visit-OpenTTDIndustryServices.hpp"
 #include "abi-visit-OpenTTDIndustryGenerationServices.hpp"
 #include "abi-visit-OpenTTDIndustryTileServices.hpp"
-#include "abi-visit-OpenTTDIndustryCostServices.hpp"
 #include "abi-visit-OpenTTDIndustryTilePolicyServices.hpp"
 bool CheckAbi_industry_cmd()
 {
@@ -436,6 +422,5 @@ bool CheckAbi_industry_cmd()
 		AbiServicesComplete(GetIndustryRustServices()) &&
 		AbiServicesComplete(GetIndustryGenerationServices()) &&
 		AbiServicesComplete(GetIndustryTileServices()) &&
-		AbiServicesComplete(GetIndustryCostServices()) &&
 		AbiServicesComplete(GetIndustryTilePolicyServices());
 }

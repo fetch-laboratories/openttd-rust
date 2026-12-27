@@ -274,7 +274,6 @@ pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =
 /// `crate::landscape_cmd::TileServices` with every table null.
 pub(crate) const LANDSCAPE_TILES: crate::landscape_cmd::TileServices =
     crate::landscape_cmd::TileServices {
-        industry_costs: ptr::null(),
         industry_policy: ptr::null(),
         owners: ptr::null(),
         trees: ptr::null(),

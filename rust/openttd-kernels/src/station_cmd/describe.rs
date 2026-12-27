@@ -11,15 +11,16 @@
 //! copies the members it reads. The specs are those of the static tables of their modules.
 
 use crate::base_station_base::{self, BaseStation};
-use crate::industrytype::get_industry_spec;
+use crate::engine::bindings::CargoGrfPropsSpec as _;
 use crate::map_func::World;
-use crate::newgrf_airport::{self, AirportClass, AirportTileSpec};
-use crate::newgrf_station::{StationClass, get_station_spec};
+use crate::newgrf_airport::{self, AirportClass, AirportSpec, AirportTileSpec};
+use crate::newgrf_class::ClassSpec as _;
+use crate::newgrf_station::{StationClass, StationSpec, station_spec_of};
 use crate::raw_field::read_field;
 use crate::road_cmd::{describe_road_owners, describe_road_types};
-use crate::services_assert::{not_reached, shared};
-use crate::station_base::{AirportHangars, station_airport_get_spec};
-use crate::station_map::{is_any_road_stop, is_hangar_in};
+use crate::services_assert::not_reached;
+use crate::station_base::AirportHangars;
+use crate::station_map::is_any_road_stop;
 use crate::station_type::{StationFacility, StationType};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -44,66 +45,80 @@ fn fill_tile_desc_road_stop(world: &World<'_>, tile: TileIndex, td: &mut TileDes
     }
 }
 
-/// `FillTileDescRailStation`.
+/// `FillTileDescRailStation`, of the tile's station `bst`.
 #[expect(unsafe_code, reason = "field-sized loads of the live spec")]
-fn fill_tile_desc_rail_station(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
-    let spec = get_station_spec(shared(), tile);
+fn fill_tile_desc_rail_station(
+    world: &World<'_>,
+    tile: TileIndex,
+    bst: *mut BaseStation,
+    td: &mut TileDesc,
+) {
+    let spec = station_spec_of(world, tile, || bst);
 
     if !spec.is_null() {
-        td.station_class = StationClass::get(read_field!(spec, class_index)).name();
+        td.station_class = StationClass::get(StationSpec::class_index(spec)).name();
         td.station_name = read_field!(spec, name);
 
-        if !read_field!(spec, grf_prop.grffile).is_null() {
-            td.set_grf(read_field!(spec, grf_prop.grfid));
+        let grf_prop = StationSpec::grf_prop_of(spec);
+        if grf_prop.has_grf_file() {
+            td.set_grf(grf_prop.grfid());
         }
     }
 
     td.set_rail_type(world, tile);
 }
 
-/// `FillTileDescAirport`.
+/// `FillTileDescAirport`, of the airport's spec.
 #[expect(
     unsafe_code,
     reason = "field-sized loads of the airport's and the tile's spec"
 )]
-fn fill_tile_desc_airport(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
-    let r#as = station_airport_get_spec(BaseStation::get_by_tile(world, tile));
-    td.airport_class = AirportClass::get(read_field!(r#as, class_index)).name();
+fn fill_tile_desc_airport(tile: TileIndex, r#as: *const AirportSpec, td: &mut TileDesc) {
+    td.airport_class = AirportClass::get(AirportSpec::class_index(r#as)).name();
     td.airport_name = read_field!(r#as, name);
 
     let ats = AirportTileSpec::get_by_tile(tile, newgrf_airport::runtime());
     td.airport_tile_name = read_field!(ats, name);
 
-    if !read_field!(r#as, grf_prop.props.grffile).is_null() {
+    // SAFETY: Specs of the live tables, which nothing writes during the call.
+    let (as_has_file, ats_has_file) = unsafe {
+        (
+            (*r#as).grf_prop.has_grf_file(),
+            (*ats).grf_prop.has_grf_file(),
+        )
+    };
+    if as_has_file {
         td.set_grf(read_field!(r#as, grf_prop.props.grfid));
-    } else if !read_field!(ats, grf_prop.props.grffile).is_null() {
+    } else if ats_has_file {
         td.set_grf(read_field!(ats, grf_prop.props.grfid));
     }
 }
 
-/// `GetTileDesc_Station`.
+/// `GetTileDesc_Station`. The original looks the station up again in each part.
 #[expect(
     unsafe_code,
-    reason = "field-sized loads of the live industry and its spec"
+    reason = "field-sized loads of the live industry and its spec, and the airport's spec in place"
 )]
 pub(crate) fn get_tile_desc_station(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let bst = BaseStation::get_by_tile(world, tile);
     td.owner[0] = world.owner(tile);
-    td.build_date = base_station_base::build_date(BaseStation::get_by_tile(world, tile));
+    td.build_date = base_station_base::build_date(bst);
 
     if world.asserted(move |m| is_any_road_stop(m, tile)) {
         fill_tile_desc_road_stop(world, tile, td);
     }
     if world.has_station_rail(tile) {
-        fill_tile_desc_rail_station(world, tile, td);
-    }
-    if world.is_airport(tile) {
-        fill_tile_desc_airport(world, tile, td);
+        fill_tile_desc_rail_station(world, tile, bst, td);
     }
 
     td.str = match world.get_station_type(tile) {
         StationType::Rail => STR_LAI_STATION_DESCRIPTION_RAILROAD_STATION,
         StationType::Airport => {
-            if is_hangar_in(world, tile, newgrf_airport::runtime()) {
+            let (airport, spec) = AirportHangars::of_station(bst, newgrf_airport::runtime());
+            fill_tile_desc_airport(tile, spec, td);
+
+            // SAFETY: A slot of the static array or the dummy constant, which nothing writes.
+            if airport.has_hangar_at(tile, unsafe { &*spec }) {
                 STR_LAI_STATION_DESCRIPTION_AIRCRAFT_HANGAR
             } else {
                 STR_LAI_STATION_DESCRIPTION_AIRPORT
@@ -112,10 +127,11 @@ pub(crate) fn get_tile_desc_station(world: &World<'_>, tile: TileIndex, td: &mut
         StationType::Truck => STR_LAI_STATION_DESCRIPTION_TRUCK_LOADING_AREA,
         StationType::Bus => STR_LAI_STATION_DESCRIPTION_BUS_STATION,
         StationType::Oilrig => {
-            let i = base_station_base::industry(BaseStation::get_by_tile(world, tile));
-            let is = get_industry_spec(read_field!(i, r#type));
+            let i = base_station_base::industry(bst);
+            let is = crate::industry::spec_of(i);
             td.owner[0] = read_field!(i, owner);
-            if !read_field!(is, grf_prop.props.grffile).is_null() {
+            // SAFETY: A spec of the live table, which nothing writes during the call.
+            if unsafe { (*is).grf_prop.has_grf_file() } {
                 td.set_grf(read_field!(is, grf_prop.props.grfid));
             }
             StringID::from_base(read_field!(is, name))
@@ -129,21 +145,33 @@ pub(crate) fn get_tile_desc_station(world: &World<'_>, tile: TileIndex, td: &mut
     };
 }
 
-/// `ClickTile_Station`.
-#[expect(unsafe_code, reason = "reads the airport's spec in place")]
+/// `ClickTile_Station`. The original looks the station up again for `IsHangar` and the hangar.
 pub(crate) fn click_tile_station(world: &World<'_>, tile: TileIndex) -> bool {
     let bst = BaseStation::get_by_tile(world, tile);
 
     if base_station_base::facilities(bst).test(StationFacility::Waypoint) {
         show_waypoint_window(base_station_base::index(bst));
-    } else if is_hangar_in(world, tile, newgrf_airport::runtime()) {
-        let (airport, spec) = AirportHangars::of_station(bst, newgrf_airport::runtime());
-        // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
-        let spec = unsafe { &*spec };
-        let hangar = airport.get_hangar_tile(airport.get_hangar_num(tile, spec), spec);
+    } else if let Some(hangar) = first_hangar_tile(world, tile, bst) {
         show_depot_window(hangar, VehicleType::VEH_AIRCRAFT);
     } else {
         show_station_view_window(base_station_base::index(bst));
     }
     true
+}
+
+/// `GetHangarTile(GetHangarNum(tile))` of the airport of `bst`, if `IsHangar(tile)`.
+#[expect(unsafe_code, reason = "reads the airport's spec in place")]
+fn first_hangar_tile(
+    world: &World<'_>,
+    tile: TileIndex,
+    bst: *mut BaseStation,
+) -> Option<TileIndex> {
+    if !world.is_airport(tile) {
+        return None;
+    }
+    let (airport, spec) = AirportHangars::of_station(bst, newgrf_airport::runtime());
+    // SAFETY: A slot of the static array or the dummy constant, which nothing writes.
+    let spec = unsafe { &*spec };
+    let is_hangar = airport.has_hangar_at(tile, spec);
+    is_hangar.then(|| airport.get_hangar_tile(airport.get_hangar_num(tile, spec), spec))
 }

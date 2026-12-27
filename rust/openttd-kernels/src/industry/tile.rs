@@ -11,7 +11,7 @@
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
 use super::resolver::IndustryAnimationBase;
-use super::{IndustryCost, IndustryCostServices, Services, SpecHandle};
+use super::{IndustryCost, Services, SpecHandle};
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
@@ -36,6 +36,7 @@ use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTile
 use crate::openttd::GameMode;
 use crate::random_func;
 use crate::raw_field::read_field;
+use crate::services::CommandCostServices;
 use crate::settings_type::settings_client;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
@@ -743,7 +744,7 @@ pub(crate) unsafe fn clear_tile_industry(
     flags: DoCommandFlags,
     tiles: *const TileServices,
     policy: *const TilePolicyServices,
-    costs: *const IndustryCostServices,
+    costs: *const CommandCostServices,
 ) {
     let (tiles, policy, costs) = unsafe { (&*tiles, &*policy, &*costs) };
     let world = World::new(tiles.shared());
@@ -772,7 +773,7 @@ pub(crate) unsafe fn clear_tile_industry(
         if flags.test(DoCommandFlag::Auto) {
             unsafe { (policy.object_in_way)(out, indspec) };
         } else {
-            unsafe { (costs.error)(out, StringID::INVALID_STRING_ID.base()) };
+            (costs.error)(out.cast(), StringID::INVALID_STRING_ID.base());
         }
         return;
     }
@@ -791,20 +792,18 @@ pub(crate) unsafe fn clear_tile_industry(
         }
     }
     let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };
-    unsafe {
-        (costs.expense_money)(
-            out,
-            ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-            removal,
-        );
-    }
+    (costs.expense_money)(
+        out.cast(),
+        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+        removal,
+    );
 }
 /// The tables `TerraformTile_Industry` reaches.
 pub(crate) struct TerraformServices<'a> {
     pub shared: &'a crate::services::Services,
     pub tiles: &'a TileServices,
     pub policy: &'a TilePolicyServices,
-    pub costs: &'a IndustryCostServices,
+    pub costs: &'a CommandCostServices,
 }
 /// `GetFoundation_Industry`.
 pub(crate) fn get_foundation_industry(
@@ -908,13 +907,11 @@ pub(crate) unsafe fn terraform_tile_industry(
             };
             if allow {
                 let foundation = crate::company::price(Price::PR_BUILD_FOUNDATION);
-                unsafe {
-                    (c.expense_money)(
-                        out,
-                        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
-                        foundation,
-                    );
-                };
+                (c.expense_money)(
+                    out.cast(),
+                    ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+                    foundation,
+                );
                 return;
             }
         }
@@ -929,7 +926,7 @@ pub(crate) unsafe fn terraform_tile_industry(
 )]
 pub(crate) fn get_tile_desc_industry(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
     let i = super::get_by_tile(&world.types, tile);
-    let is = get_industry_spec(read_field!(i, r#type));
+    let is = super::spec_of(i);
 
     td.owner[0] = read_field!(i, owner);
     td.str = StringID::from_base(read_field!(is, name));
@@ -938,7 +935,8 @@ pub(crate) fn get_tile_desc_industry(world: &World<'_>, tile: TileIndex, td: &mu
         td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
     }
 
-    if !read_field!(is, grf_prop.props.grffile).is_null() {
+    // SAFETY: A spec of the live table, which nothing writes during the call.
+    if unsafe { (*is).grf_prop.has_grf_file() } {
         td.set_grf(read_field!(is, grf_prop.props.grfid));
     }
 }
