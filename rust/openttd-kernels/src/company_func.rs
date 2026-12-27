@@ -6,9 +6,13 @@
 //! no reference to the static is formed: each access is one load or store of its byte.
 #![deny(unsafe_code)]
 
+use crate::company_identity::company_colour;
 use crate::company_type::CompanyID;
 use crate::game_state::GameState;
+use crate::gfx_type::PaletteID;
 use crate::industrytype::NativeVec;
+use crate::services::Services;
+use crate::sprite::get_colour_palette;
 
 /// `_current_company`: company currently doing an action.
 #[expect(unsafe_code, reason = "the exported symbol")]
@@ -33,6 +37,18 @@ pub(crate) fn current_company() -> CompanyID {
 pub(crate) fn set_current_company(company: CompanyID) {
     // SAFETY: The module's contract.
     unsafe { CURRENT_COMPANY.get().write(company) };
+}
+
+/// `_local_company`: company controlled by the human player at this client. Can also be
+/// `COMPANY_SPECTATOR`.
+pub(crate) fn local_company(s: &Services) -> CompanyID {
+    CompanyID::from_base((s.local_company)())
+}
+
+/// `GetCompanyPalette`: get the palette for recolouring with a company colour. `company` is the
+/// company to get the colour of.
+pub(crate) fn get_company_palette(company: CompanyID) -> PaletteID {
+    get_colour_palette(company_colour(company))
 }
 
 /// `_company_manager_face = value`.

@@ -87,7 +87,7 @@ pub fn is_valid_water_class(wc: WaterClass) -> bool {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotPart(u8);
-crate::enum_type::impl_underlying!(DepotPart, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(DepotPart, u8; to_underlying);
 impl DepotPart {
     /// Northern part of a depot.
     pub const North: Self = Self(0);

@@ -250,6 +250,11 @@ pub const fn is_non_continuous_foundation(f: Foundation) -> bool {
         Foundation::FOUNDATION_HALFTILE_N.to_underlying() as usize + 1,
     )
 }
+/// `IsInclinedFoundation`: tests if the foundation is an inclined foundation.
+#[must_use]
+pub fn is_inclined_foundation(f: Foundation) -> bool {
+    f == Foundation::FOUNDATION_INCLINED_X || f == Foundation::FOUNDATION_INCLINED_Y
+}
 /// `IsSpecialRailFoundation`: tests if a foundation is a special rail foundation for single
 /// horizontal/vertical track.
 pub const fn is_special_rail_foundation(f: Foundation) -> bool {

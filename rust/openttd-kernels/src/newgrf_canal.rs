@@ -9,6 +9,7 @@
 //! original's point. A water feature's file and group are live while a lookup resolves them,
 //! and a scope's record is live for its object's evaluation, whose map does not change. A
 //! lookup changes nothing but the registers, which each resolve clears.
+use crate::bitmath_func::has_bit;
 use crate::debug::debug;
 use crate::direction_type::Direction;
 use crate::game_state::GameState;
@@ -46,6 +47,15 @@ crate::abi::shared_records! {
         /// Flags controlling display.
         pub flags: u8,
     }
+}
+
+/// `CanalFeatureFlag`: flags controlling the display of canals, by their bit.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CanalFeatureFlag(u8);
+impl CanalFeatureFlag {
+    /// Additional flat ground sprite in the beginning.
+    pub(crate) const CFF_HAS_FLAT_SPRITE: Self = Self(0);
 }
 
 /// `WaterFeature{}`.
@@ -96,6 +106,13 @@ impl WaterFeatureRef {
         both grffile, set_grffile: *const GRFFile;
         /// `WaterFeature::callback_mask`: bitmask of canal callbacks that have to be called.
         get callback_mask: CanalCallbackMasks;
+        /// `WaterFeature::flags`: flags controlling display.
+        get flags: u8;
+    }
+
+    /// `HasBit(this->flags, flag)`.
+    pub(crate) fn has_flag(self, flag: CanalFeatureFlag) -> bool {
+        has_bit(self.flags(), flag.0)
     }
 }
 
@@ -336,17 +353,6 @@ pub(crate) fn get_canal_sprite_offset(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_canal_sprite(feature: u8, tile: TileIndex) -> SpriteID {
     get_canal_sprite(CanalFeature::from_underlying(feature), tile)
-}
-
-/// `GetCanalSpriteOffset`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_canal_sprite_offset(
-    feature: u8,
-    tile: TileIndex,
-    cur_offset: u32,
-) -> u32 {
-    get_canal_sprite_offset(CanalFeature::from_underlying(feature), tile, cur_offset)
 }
 
 #[cfg(test)]

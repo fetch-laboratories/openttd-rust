@@ -8,29 +8,11 @@
 /** @file void_cmd.cpp Handling of void tiles. */
 
 #include "stdafx.h"
-#include "landscape.h"
-#include "command_func.h"
-#include "viewport_func.h"
-#include "slope_func.h"
-#include "water.h"
+#include "tile_cmd.h"
 
 #include "table/strings.h"
-#include "table/sprites.h"
 
 #include "safeguards.h"
-
-static void DrawTile_Void(TileInfo *ti)
-{
-	/* If freeform edges are off, draw infinite water off the edges of the map. */
-	if (!_settings_game.construction.freeform_edges) {
-		DrawGroundSprite(SPR_FLAT_WATER_TILE + SlopeToSpriteOffset(ti->tileh), PAL_NONE);
-	} else {
-		DrawGroundSprite(SPR_FLAT_BARE_LAND + SlopeToSpriteOffset(ti->tileh), PALETTE_ALL_BLACK);
-	}
-}
-
-
-
 
 static void GetTileDesc_Void(TileIndex, TileDesc &td)
 {
@@ -41,7 +23,7 @@ static void GetTileDesc_Void(TileIndex, TileDesc &td)
 
 
 extern const TileTypeProcs _tile_type_void_procs = {
-	DrawTile_Void,            // draw_tile_proc
+	nullptr,                     // draw_tile_proc, which Rust draws
 	nullptr,                     // add_accepted_cargo_proc
 	GetTileDesc_Void,         // get_tile_desc_proc
 	nullptr,                     // click_tile_proc
