@@ -420,8 +420,11 @@ REALISTIC = {
         }
     },
 }
-# An electric train, a maglev, a bus, a ferry and a plane, which are not sold in the later save.
-PREVIEWED = (54, MAGLEV_ENGINE, 117, 206, 236)
+# An electric train and the diesel unit that joins its preview, a maglev, a bus, a ferry and a
+# plane, which are not sold.
+PREVIEWED = (24, 12, MAGLEV_ENGINE, 117, 206, 236)
+# 30 May 2016, so that a script can let one day pass, and later the month end.
+END_OF_MAY = 736479
 
 
 def sort_engines(where: str, order: str, place: int, right: int = 193) -> Step:
@@ -2757,12 +2760,18 @@ industry_list = CTRL+SHIFT+J
                 click("maglev: Yes with Shift, which only asks", 354, 320), "shift"
             ),
             click("maglev: Yes", 354, 320),
-            click("train: Yes", 354, 320),
+            click("train: Yes, which its variant joins", 354, 320),
             key("close the windows", "shift+delete"),
+            click(
+                "main toolbar: go on until June, when the engines are sold", 10, 11, 260
+            ),
+            click("main toolbar: pause at the news about an engine", 10, 11),
         ),
         ("CmdWantEnginePreview",),
-        save=LATER_SAVE,
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
         changes={
+            "DATE": {0: {"date": END_OF_MAY, "date_fract": 44}},
             "PATS": {0: {"vehicle.train_acceleration_model": 1}},
             "ENGN": {
                 engine: {

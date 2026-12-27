@@ -614,6 +614,8 @@ def purchase_lists(file: File) -> None:
         grf_property(AIRCRAFT, LONGER_JET, 0x1F, word(450)),
     )
     variant(file, TRAINS, DIESEL_UNIT, ELECTRIC_ENGINE)
+    # ExtraEngineFlag::JoinPreview: whoever accepts an offer of the other gets this one too.
+    file.add(grf_property(TRAINS, DIESEL_UNIT, 0x30, dword(1 << 2)))
     variant(file, TRAINS, OIL_WAGON, COAL_WAGON)
     variant(file, TRAINS, WOOD_WAGON, OIL_WAGON)
     variant(file, ROADVEHICLES, LATER_COAL_LORRY, COAL_LORRY)
