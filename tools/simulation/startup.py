@@ -185,7 +185,7 @@ class Case:
     prints: tuple[str, ...] = ()
     exits: tuple[int, ...] = (0,)
     # Whether the original leaves an exit save, whether it writes its configuration, and
-    # whether its world is a random one, which two runs do not share.
+    # whether its world is a random one (`drawn_world`).
     save: bool = True
     writes: bool = True
     drawn: bool = False
@@ -440,6 +440,39 @@ def unmet(case: Case, original: Observation) -> list[str]:
     return problems
 
 
+def seed_of(save: Path) -> str:
+    settings = core.rows(core.read_save(save), "PATS")[0]
+    return str(settings["game_creation.generation_seed"])
+
+
+def drawn_world(case: Case, folder: Path, job: core.Job) -> list[str]:
+    """What is wrong with the port's world of a seed that it drew.
+
+    Two games draw two seeds, so their exit saves are not compared. The port must draw another
+    seed when it starts again, and the original must make the same world from the port's first
+    seed, which compares the whole exit save.
+    """
+    first = folder / "candidate"
+    # The games seed `InteractiveRandom` by the second.
+    before = int(time.time())
+    while int(time.time()) == before:
+        time.sleep(0.02)
+    start(case, "candidate", folder / "again", job)
+    drawn, again = (seed_of(run / EXIT_SAVE) for run in (first, folder / "again"))
+    if NONE in (drawn, again) or drawn == again:
+        return [f"the port did not draw its seeds, {drawn} and {again}"]
+    options = tuple(drawn if option == NONE else option for option in case.options)
+    start(replace(case, options=options), "reference", folder / "replay", job)
+    saves = {
+        "reference": folder / "replay" / EXIT_SAVE,
+        "candidate": first / EXIT_SAVE,
+    }
+    differences = core.compare_pair(saves)
+    if not differences:
+        return []
+    return [f"the exit save of the seed {drawn} differs: {differences[:3]}"]
+
+
 def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
     """Both games on one case: the lines the original printed, and every departure."""
     runs = {role: folder / case.name / role for role in core.ROLES}
@@ -457,8 +490,10 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
         )
         if original != port
     ]
-    if case.save and not case.drawn and not problems:
-        saves = {role: run / EXIT_SAVE for role, run in runs.items()}
+    if case.drawn and not problems:
+        problems = drawn_world(case, folder / case.name, job)
+    elif case.save and not problems:
+        saves: dict[str, Path] = {role: run / EXIT_SAVE for role, run in runs.items()}
         differences = [
             difference
             for difference in core.compare_pair(saves)
