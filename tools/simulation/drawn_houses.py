@@ -741,7 +741,15 @@ def picker_newgrf() -> bytes:
     file = File([info(GRFID)])
     file.add(grf_property(HOUSES, CHURCH, 0x08, b"\xff"))
     sprite_sets(file)
-    houses = (Kind(root=None), by_view(), Kind((plain(),), wide=True))
+    houses = (
+        Kind(root=None),
+        by_view(),
+        # Its random colour is the first at every view.
+        Kind((layout(0, painted_ground(), painted_walls()),)),
+        # The window leaves its picture empty, for its own group for purchase gives no layout.
+        Kind((plain(), by_callback(1, {0: FAILED}, FAILED)), purchase=1),
+        Kind((plain(),), wide=True),
+    )
     for local, kind in enumerate(houses):
         define(file, local, kind)
         file.add(grf_property(HOUSES, local, 0x13, word(AT_EDGE)))
