@@ -425,15 +425,6 @@ impl VehicleSpriteSeq {
     pub(crate) const fn clear(&mut self) {
         self.count = 0;
     }
-    /// Store the whole sequence to a C++ caller's, which may be uninitialised.
-    ///
-    /// # Safety
-    /// `result` is writable.
-    #[expect(unsafe_code, reason = "stores to the caller's sequence")]
-    pub(crate) unsafe fn store(&self, result: *mut Self) {
-        // SAFETY: The caller's contract; the store forms no reference.
-        unsafe { result.write(*self) };
-    }
     /// `seq[count] = {sprite, pal}; count++`, of a sequence with a free entry.
     pub(crate) fn push(&mut self, sprite: SpriteID, pal: PaletteID) {
         self.seq[self.count as usize] = PalSpriteID { sprite, pal };
@@ -1253,6 +1244,9 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetNextVehicle`: get the next real (non-articulated part) vehicle
     /// in the consist.
+    ///
+    /// # Panics
+    /// The next part, which the loop has just found, is gone.
     #[must_use]
     pub fn next_vehicle(self) -> Option<Self> {
         let mut v = self;
@@ -1743,8 +1737,10 @@ impl crate::vehicle::VehicleRef {
         both x_pos, set_x_pos: i32;
         both y_pos, set_y_pos: i32;
         both z_pos, set_z_pos: i32;
+        /// `engine_type`: the type of engine used for this vehicle.
         @public both engine_type, set_engine_type: EngineID;
         both cur_speed, set_cur_speed: u16;
+        /// `cargo_cap`: total capacity.
         @public both cargo_cap, set_cargo_cap: u16;
         both refit_cap, set_refit_cap: u16;
         both last_station_visited, set_last_station_visited: StationID;
@@ -1758,9 +1754,12 @@ impl crate::vehicle::VehicleRef {
         get cargo: *mut VehicleCargoList;
         /// `Vehicle::type`: type of vehicle.
         @public get r#type: VehicleType;
+        /// `subtype`: subtype for the type of vehicle.
         @public both subtype, set_subtype: u8;
+        /// `owner`: which company owns the vehicle.
         @public both owner, set_owner: Owner;
         both direction, set_direction: Direction;
+        /// `vehstatus`: status of the vehicle.
         @public both vehstatus, set_vehstatus: VehStates;
         both subspeed, set_subspeed: u8;
         both progress, set_progress: u8;
@@ -1947,8 +1946,11 @@ impl GroundCacheRef {
     }
     record_accessors! {
         self => self.0;
+        /// `gcache.cached_power`: total power of the consist (valid only for the first engine).
         @public get cached_power: u32;
+        /// `gcache.cached_weight`: total weight of the consist (valid only for the first engine).
         @public get cached_weight: u32;
+        /// `gcache.cached_max_te`: maximum tractive effort of consist (valid only for the first engine).
         @public get cached_max_te: u32;
         both cached_veh_length, set_cached_veh_length: u8;
         both cached_total_length, set_cached_total_length: u16;
@@ -1985,23 +1987,6 @@ mod record_tests {
         assert_ne!(fresh, reused);
         fresh.push(701, 1);
         assert_ne!(fresh, reused);
-    }
-
-    /// The C++ caller's sequence is uninitialised, and its `operator==` and copies read it, so the
-    /// store leaves none of its bytes as they were.
-    #[test]
-    #[expect(unsafe_code, reason = "stores to and reads the test's own sequence")]
-    fn a_stored_sequence_initialises_the_entries_not_in_use() {
-        let mut image = VehicleSpriteSeq::EMPTY;
-        image.push(700, 5);
-        let mut result = std::mem::MaybeUninit::<VehicleSpriteSeq>::uninit();
-        // SAFETY: The test's own sequence, whose every byte the first call sets.
-        let result = unsafe {
-            result.as_mut_ptr().write_bytes(0xA5, 1);
-            image.store(result.as_mut_ptr());
-            result.assume_init()
-        };
-        assert_eq!((result.count, result.seq), (1, image.seq));
     }
 
     /// A private train chain of `subtypes`, linked in order.
