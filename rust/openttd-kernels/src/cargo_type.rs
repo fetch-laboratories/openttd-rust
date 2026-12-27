@@ -180,53 +180,35 @@ impl CargoLabel {
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 }
 
-/// The pairs of amounts that `CargoArray::GetSum` adds first, two for each four elements.
+/// `CargoArray::GetSum<OverflowSafeInt32>()`: the sum of all amounts, or `i32::MAX` if it is
+/// larger.
 ///
-/// `std::reduce` over random access iterators (libstdc++'s `<numeric>`) adds each four elements
-/// as two pairs before the running total. A pair of `uint` amounts wraps, and only its result
-/// converts to the type of the sum.
-fn summed_pairs(
-    amounts: &[u32; CargoType::NUM_CARGO.base() as usize],
-) -> impl Iterator<Item = [u32; 2]> {
-    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
-    let fours = amounts.as_chunks::<4>().0.iter();
-    fours.map(|&[a, b, c, d]| [a.wrapping_add(b), c.wrapping_add(d)])
-}
-
-/// `CargoArray::GetSum<OverflowSafeInt32>()`: the sum of all amounts, saturating but for
-/// [`summed_pairs`].
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "OverflowSafeInt32's construction from uint"
-)]
+/// Correct where the original is not, by the user's decision
+/// (docs/adr/0002-original-game-is-the-specification.md): there an amount of 2^31 or more counts
+/// as negative, and with libstdc++ two neighbouring amounts wrap at 32 bits.
 pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i32 {
-    summed_pairs(amounts).fold(0_i32, |sum, [first, second]| {
-        sum.saturating_add((first as i32).saturating_add(second as i32))
-    })
+    i32::try_from(get_sum_i64(amounts)).unwrap_or(i32::MAX)
 }
 
-/// `CargoArray::GetSum<OverflowSafeInt64>()`: the sum of all amounts, saturating but for
-/// [`summed_pairs`].
+/// `CargoArray::GetSum<OverflowSafeInt64>()`: the sum of all amounts, as the original's on
+/// Windows.
+///
+/// Correct where the original is not, by the user's decision
+/// (docs/adr/0002-original-game-is-the-specification.md): with libstdc++ two neighbouring amounts
+/// wrap at 32 bits there.
 pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
-    summed_pairs(amounts).fold(0_i64, |sum, [first, second]| {
-        sum.saturating_add(i64::from(first).saturating_add(i64::from(second)))
-    })
+    amounts.iter().copied().map(i64::from).sum()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The delivered amounts of a quarter, zero but for the first four.
-    fn delivered(first: [u32; 4]) -> [u32; CargoType::NUM_CARGO.base() as usize] {
-        let mut amounts = [0; CargoType::NUM_CARGO.base() as usize];
-        amounts[..4].copy_from_slice(&first);
-        amounts
-    }
-
     #[test]
-    fn only_a_pair_of_amounts_wraps() {
-        assert_eq!(get_sum_i64(&delivered([u32::MAX, 7, 40, 0])), 46);
-        assert_eq!(get_sum_i64(&delivered([u32::MAX, 0, 7, 0])), 0x1_0000_0006);
+    fn neighbouring_amounts_do_not_wrap() {
+        let mut amounts = [0; CargoType::NUM_CARGO.base() as usize];
+        amounts[..3].copy_from_slice(&[u32::MAX, 7, 40]);
+        assert_eq!(get_sum_i64(&amounts), 0x1_0000_002E);
+        assert_eq!(get_sum_i64(&[u32::MAX; 64]), 0x3F_FFFF_FFC0);
     }
 }

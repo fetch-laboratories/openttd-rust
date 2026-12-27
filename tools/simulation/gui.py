@@ -605,13 +605,14 @@ def display_options(verb: str) -> tuple[Step, ...]:
 
 
 # What the graphs show of the second company: sums that saturate at either end of 64 bits, the
-# value that marks a missing point, and two neighbouring amounts whose sum passes 32 bits.
+# value that marks a missing point, and amounts whose sum passes 32 bits. No two of them are
+# neighbours: the original wraps such a pair, and the port does not (ADR 0002).
 LEAST, MOST = -(2**63), 2**63 - 1
 EXTREMES = {
     "old_economy[0]/income": MOST - 1000,
     "old_economy[0]/expenses": 5000,
     "old_economy[0]/company_value": MOST,
-    "old_economy[0]/delivered_cargo": (2**32 - 1, 7, 40, *[0] * 61),
+    "old_economy[0]/delivered_cargo": (2**32 - 1, 0, 7, 0, 40, *[0] * 59),
     "old_economy[1]/income": LEAST + 1000,
     "old_economy[1]/expenses": -5000,
 }
