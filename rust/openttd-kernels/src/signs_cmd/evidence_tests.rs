@@ -428,7 +428,6 @@ fn sign_test_mode_matches_original_without_mutations() {
     let services = Services {
         shared: &SHARED,
         costs: &COSTS,
-        ..Services::TEST_TABLE
     };
     let signs = TestSigns::new();
     let before = Record {
@@ -492,7 +491,6 @@ fn sign_test_mode_matches_original_without_mutations() {
         // and mutations except allocation/cost therefore use aborting defaults.
         shared: &crate::test_tables::SHARED,
         costs: &COSTS,
-        ..Services::TEST_TABLE
     };
     // SAFETY: The live pool, whose limit only this test's calls read until it is restored.
     let max_size = unsafe { &raw mut (*PoolCore::descriptor(SIGN_POOL.core())).max_size };

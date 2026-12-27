@@ -37,8 +37,8 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 		ShowDropDownMenu(static_cast<Window *>(w), items, selected, button, disabled_mask, hidden_mask, width);
 	},
 	.show_first_error = []() noexcept { ShowFirstError(); },
-	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, CharSetFilter afilter, uint8_t flags) noexcept {
-		ShowQueryString(RustByteSpanView(str), StringID{caption}, maxsize, static_cast<Window *>(parent), afilter, QueryStringFlags{flags});
+	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {
+		ShowQueryString(RustByteSpanView(str), StringID{caption}, maxsize, static_cast<Window *>(parent), static_cast<CharSetFilter>(afilter), QueryStringFlags{flags});
 	},
 	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },

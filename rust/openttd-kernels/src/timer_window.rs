@@ -261,7 +261,10 @@ impl<T: WindowState> Drop for BaseTimer<T> {
 
 /// `IntervalTimer<TimerWindow>` of a Rust window: a timer that fires every interval, and will
 /// continue to do so until it is dropped, with the state of the window that holds it.
-pub(crate) struct IntervalTimer<T: WindowState>(Rc<BaseTimer<T>>);
+pub(crate) struct IntervalTimer<T: WindowState> {
+    /// Holds the timer in the set.
+    _timer: Rc<BaseTimer<T>>,
+}
 
 impl<T: WindowState> IntervalTimer<T> {
     /// Create a new interval timer of a window. `interval` is the interval between each callback.
@@ -271,7 +274,9 @@ impl<T: WindowState> IntervalTimer<T> {
         callback: fn(&T, WindowRef, u32),
     ) -> Self {
         let callback = Callback::Interval(callback);
-        Self(BaseTimer::register(w, interval, false, callback))
+        Self {
+            _timer: BaseTimer::register(w, interval, false, callback),
+        }
     }
 }
 

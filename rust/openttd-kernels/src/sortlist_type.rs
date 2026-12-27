@@ -273,6 +273,9 @@ mod tests {
 
         // The order is toggled at once, and needs no sort.
         list.toggle_sort_order();
+        assert_eq!(list.sort_type(), 1);
+        let listing = list.get_listing();
+        assert_eq!((listing.order, listing.criteria), (true, 1));
         assert_eq!(*list, [3, 2, 1]);
         assert!(!list.sort(less));
         list.force_resort();
