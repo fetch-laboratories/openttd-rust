@@ -73,12 +73,14 @@ impl<T> Deref for GUIList<T> {
     }
 }
 
+impl<T: Copy> Default for GUIList<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<T: Copy> GUIList<T> {
     /// An empty list, which neither has to be sorted nor rebuilt.
-    #[expect(
-        clippy::new_without_default,
-        reason = "the original's constructors have no other name"
-    )]
     #[must_use]
     pub const fn new() -> Self {
         Self {

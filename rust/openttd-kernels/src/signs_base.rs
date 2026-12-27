@@ -153,11 +153,6 @@ impl SignRef {
 
 /// The production pool in a test.
 #[cfg(any(test, feature = "test-kit"))]
-#[expect(
-    clippy::missing_panics_doc,
-    clippy::new_without_default,
-    reason = "fixtures of tests"
-)]
 pub mod fixture {
     use super::{SIGN_POOL, Sign, SignRef};
     use crate::pool::RecordPool;
@@ -168,12 +163,19 @@ pub mod fixture {
 
     impl TestSigns {
         /// The production pool, which holds no sign.
+        ///
+        /// # Panics
+        /// It holds one.
+        #[must_use]
         pub fn new() -> Self {
             assert_eq!(SIGN_POOL.num_items(), 0);
             Self(&SIGN_POOL)
         }
 
         /// A new sign in slot `index`, changed by `edit`.
+        ///
+        /// # Panics
+        /// The slot is taken.
         pub fn add_at(&self, index: u16, edit: impl FnOnce(&mut Sign)) -> SignRef {
             SignRef(
                 self.0
@@ -184,6 +186,12 @@ pub mod fixture {
                     })
                     .expect("a free slot"),
             )
+        }
+    }
+
+    impl Default for TestSigns {
+        fn default() -> Self {
+            Self::new()
         }
     }
 

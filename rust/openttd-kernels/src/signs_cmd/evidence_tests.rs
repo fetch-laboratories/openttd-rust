@@ -20,7 +20,7 @@ use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::viewport::kdtree::ItemID;
 use crate::viewport::testing::signs_in_tree;
-use crate::window::installed::{RustWindows, install as install_windows};
+use crate::window::installed::{NO_WINDOWS, RustWindows, install as install_windows};
 use crate::window_func::testing::Effect;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
@@ -108,9 +108,8 @@ fn delete_rename_sign_window(index: SignID) {
     record(Call::DeleteRenameSignWindow(index, state(si), in_tree));
 }
 static WINDOWS: RustWindows = RustWindows {
-    descs: &[],
     delete_rename_sign_window,
-    handle_click_on_sign: |_| unreachable!("no command clicks"),
+    ..NO_WINDOWS
 };
 extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
     text_bytes(ByteSpan { data, size }).len()

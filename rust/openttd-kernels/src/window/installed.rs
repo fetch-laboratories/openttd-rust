@@ -51,3 +51,11 @@ pub(crate) fn delete_rename_sign_window(sign: SignID) {
 pub(crate) fn handle_click_on_sign(si: SignRef) {
     (rust_windows().handle_click_on_sign)(si);
 }
+
+/// No windows, for the tests of the core.
+#[cfg(test)]
+pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
+    descs: &[],
+    delete_rename_sign_window: |_| {},
+    handle_click_on_sign: |_| {},
+};
