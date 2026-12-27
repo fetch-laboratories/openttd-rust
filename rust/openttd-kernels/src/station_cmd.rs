@@ -1283,9 +1283,7 @@ impl Ctx<'_> {
         let text = args.text;
         let reset = text.size == 0;
         if !reset {
-            if (self.shared.utf8_length)(text.data, text.size)
-                >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS
-            {
+            if text.utf8_string_length() >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS {
                 return crate::command_func::cmd_error(out);
             }
             // `IsUniqueStationName`.
@@ -3433,7 +3431,7 @@ impl Ctx<'_> {
                         .with(read_field!(roadstopspec, animation.triggers)),
                 );
             }
-            let road_stop = RoadStop::create(self.shared, cur_tile);
+            let road_stop = RoadStop::create(cur_tile);
             /* Insert into linked list of RoadStops. */
             Self::find_road_stop_spot_insert(st, is_truck_stop, road_stop);
             self.area_add(stop_area(st, is_truck_stop), cur_tile);

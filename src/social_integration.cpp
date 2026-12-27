@@ -16,9 +16,7 @@
 #include "safeguards.h"
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_social_integration_initialize(const OpenTTDSharedServices *shared, bool allow_invalid_signature);
 OpenTTDSocialIntegrationPlugin *OPENTTD_RUST_CALL openttd_rust_social_integration_plugin(size_t index);
-void OPENTTD_RUST_CALL openttd_rust_social_integration_shutdown();
 }
 
 std::vector<SocialIntegrationPlugin *> SocialIntegration::GetPlugins()
@@ -30,19 +28,4 @@ std::vector<SocialIntegrationPlugin *> SocialIntegration::GetPlugins()
 	}
 
 	return plugins;
-}
-
-void SocialIntegration::Initialize()
-{
-#if defined(ALLOW_INVALID_SIGNATURE)
-	constexpr bool allow_invalid_signature = true;
-#else
-	constexpr bool allow_invalid_signature = false;
-#endif
-	openttd_rust_social_integration_initialize(&GetRustSharedServices(), allow_invalid_signature);
-}
-
-void SocialIntegration::Shutdown()
-{
-	openttd_rust_social_integration_shutdown();
 }

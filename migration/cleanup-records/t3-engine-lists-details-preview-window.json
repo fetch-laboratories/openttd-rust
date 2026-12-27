@@ -1,0 +1,103 @@
+[
+ {
+  "kind": "growth",
+  "counter": "callback_slots",
+  "added": {
+   "rust/expanded.rs | window_openers::Openers.draw_badge_column": 1,
+   "rust/expanded.rs | window_openers::Openers.draw_badge_name_list": 1,
+   "rust/expanded.rs | window_openers::Openers.get_vehicle_image_cell_size": 1
+  },
+  "reason": "The engine lists and details, now in Rust, draw badges and take the cell size of a vehicle picture from windows that are still C++. Two slots of the engine table go.",
+  "existing_alternatives": "Porting the badge drawing or the depot window in this change, which their own issues plan; or leaving the lists in C++.",
+  "retirement_condition": "Each with the C++ function behind it.",
+  "retiring_owner": "#1513 PR 1 (the badge rows), #1511 PR 4 (the cell size)"
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | _engine_sort_last_criteria": 1,
+   "rust/expanded.rs | _engine_sort_last_order": 1,
+   "rust/expanded.rs | _engine_sort_show_hidden_engines": 1,
+   "rust/expanded.rs | openttd_rust_display_vehicle_sort_drop_down": 1,
+   "rust/expanded.rs | openttd_rust_draw_engine_list": 1,
+   "rust/expanded.rs | openttd_rust_draw_vehicle_purchase_info": 1,
+   "rust/expanded.rs | openttd_rust_eng_list_sort": 1,
+   "rust/expanded.rs | openttd_rust_engine_sort_string": 1,
+   "rust/expanded.rs | openttd_rust_fill_default_capacities": 1,
+   "rust/expanded.rs | openttd_rust_get_engine_category_name": 1,
+   "rust/expanded.rs | openttd_rust_get_engine_info_string": 1,
+   "rust/expanded.rs | openttd_rust_get_engine_list_height": 1,
+   "rust/expanded.rs | openttd_rust_get_newgrf_additional_text": 1,
+   "rust/expanded.rs | openttd_rust_gui_engine_list_add_children": 1,
+   "rust/expanded.rs | openttd_rust_sort_train_engines_then_wagons": 1
+  },
+  "reason": "The faces of the ported lists for C++ windows: the purchase and autoreplace windows call them by the original names, and read the three remembered sort settings by their symbols. Exports of the engine kernel that only the C++ drawing used go in the same change.",
+  "existing_alternatives": "The bodies kept in C++ beside the Rust ones, or callback tables, which would run the other way.",
+  "retirement_condition": "Each with the last C++ window that calls it.",
+  "retiring_owner": "the later of #1512 PR 2 and PR 3 (the lists, the sorting, the purchase details and the three settings); #1510 (the category name and the info string, in the news window)"
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-engine_gui.h": 22,
+   "abi-record-vehicle_gui.h": 14,
+   "abi-table-window_openers.h": 5
+  },
+  "reason": "The records that cross to the C++ windows: an item of an engine list, the details of a tested engine, the list handed over for drawing and the cell size of a picture, with the rows for the three window functions. All are generated, none is written by hand.",
+  "existing_alternatives": "Loose pointers and counts in each signature, or records written by hand on both sides, which porting.md forbids.",
+  "retirement_condition": "With the C++ windows that pass the records.",
+  "retiring_owner": "the later of #1512 PR 2 and PR 3; #1511 PR 4 (the cell size); #1513 PR 1 (the badge rows)"
+ },
+ {
+  "kind": "growth",
+  "counter": "outside_cpp",
+  "added": {
+   "generated/abi-layout-engine_gui.inc": 2,
+   "generated/abi-layout-vehicle_gui.inc": 2,
+   "generated/abi-visit-OpenTTDWindowOpeners.hpp": 3
+  },
+  "reason": "The generated layout checks and table visitor for the same records and rows.",
+  "existing_alternatives": "None: the generator writes them for each record and row.",
+  "retirement_condition": "With the records and rows.",
+  "retiring_owner": "the later of #1512 PR 2 and PR 3; #1511 PR 4; #1513 PR 1"
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/simulation/engine-record-fixture.hpp": 10
+  },
+  "reason": "The engine loading and NewGRF loading consoles check the capacity and the life length of an engine through members of Engine that the game no longer calls, so the members go from src/ and the fixture asks the Rust function or the original member.",
+  "existing_alternatives": "Keeping an unused member in src/, which orphan-exports refuses; or dropping the assertion.",
+  "retirement_condition": "With the two consoles.",
+  "retiring_owner": "#736 (the last C++ consoles)"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-gui/src/build_vehicle_gui.rs | fn engine_power_vs_running_cost_sorter | allow clippy::cast_precision_loss",
+  "before": 0,
+  "after": 1,
+  "operation": "build_vehicle_gui::engine_power_vs_running_cost_sorter",
+  "source_contract": "`EnginePowerVsRunningCostSorter` (src/build_vehicle_gui.cpp) divides by `static_cast<double>(r_a)`, a Money.",
+  "existing_alternatives": "No lossless conversion from i64 to f64 exists; f64::from refuses it.",
+  "reason": "The order of engines depends on the rounded quotient, so the conversion must be the original's.",
+  "retiring_owner": "#1505 (the stocktake of the window crate)",
+  "retirement_condition": "With the function, or when the order is defined without floating point."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "site": "rust/openttd-gui/src/build_vehicle_gui.rs | fn engine_power_vs_running_cost_sorter | allow clippy::float_cmp",
+  "before": 0,
+  "after": 1,
+  "operation": "build_vehicle_gui::engine_power_vs_running_cost_sorter",
+  "source_contract": "`EnginePowerVsRunningCostSorter` compares the quotients with `==`, also with 0.",
+  "existing_alternatives": "A tolerance or `total_cmp` would order some engines differently.",
+  "reason": "Two engines whose quotients are both 0 are sorted by running cost with the two swapped, other equal ones by their number; only exact equality gives the original order.",
+  "retiring_owner": "#1505 (the stocktake of the window crate)",
+  "retirement_condition": "With the function, or when the order is defined without floating point."
+ }
+]

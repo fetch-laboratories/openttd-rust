@@ -38,7 +38,7 @@ fn snapshot(list: *const CargoList) -> Vec<*mut CargoPacket> {
 /// A new packet of one piece of the pool.
 fn packet_aged(periods: u32) -> *mut CargoPacket {
     assert!(CARGOPACKET_POOL.can_allocate(1));
-    CARGOPACKET_POOL.allocate(&SHARED, |index| CargoPacket {
+    CARGOPACKET_POOL.allocate(|index| CargoPacket {
         count: 1,
         periods_in_transit: u16::try_from(periods).unwrap(),
         ..CargoPacket::new(index)

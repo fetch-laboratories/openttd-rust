@@ -179,12 +179,18 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
     );
 }
 
-/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of a save to a folder that does not exist.
-fn error_detail() -> Vec<u8> {
+/// `GetEncodedString(_sl.error_str, _sl.extra_msg)` of a file in a folder that does not exist.
+fn error_detail(saving: bool) -> Vec<u8> {
     use crate::news_func::testing::{Param, encoded};
-    use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE;
+    use crate::table::strings::{
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE, STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE,
+    };
     encoded(
-        STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE.base(),
+        if saving {
+            STR_GAME_SAVELOAD_ERROR_FILE_NOT_WRITEABLE.base()
+        } else {
+            STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.base()
+        },
         &[Param::S(b"")],
     )
 }
@@ -201,25 +207,13 @@ fn error_title(saving: bool) -> Vec<u8> {
         &[],
     )
 }
-extern "C" fn nothing() {}
-extern "C" fn nothing_bool(_: bool) {}
-extern "C" fn not_dedicated() -> bool {
-    false
-}
-const WORLD: crate::genworld::WorldServices = crate::genworld::WorldServices {
-    dedicated: not_dedicated,
-    ..crate::test_tables::WORLD
-};
-extern "C" fn world() -> *const crate::genworld::WorldServices {
-    &WORLD
-}
-
 /// `SwitchToMode`'s failed `SM_LOAD_GAME` and `SM_LOAD_SCENARIO` show the save/load error
 /// critically and its failed `SM_SAVE_GAME` as an error, each with the title and detail of
 /// `GetSaveLoadErrorType()` and `GetSaveLoadErrorMessage()` byte for byte, centred, with no
 /// extra message or face (`openttd.cpp:1104`, `:1146`, `:1181`).
 #[test]
 fn failed_switch_loads_and_saves_show_the_save_load_error() {
+    use crate::fileio_type::{FiosType, SaveLoadOperation};
     use crate::news_func::testing::take;
     use crate::openttd::{GameMode, SwitchMode};
     // The social plugins are told the size of the map after each switch.
@@ -229,19 +223,19 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     crate::language::testing::install_empty_strings();
     let company = crate::test_kit::leak(crate::company::Services {
         finance: crate::test_kit::leak(crate::company::FinanceServices {
-            networking: not_dedicated,
+            networking: crate::test_tables::const_false0,
             ..crate::test_tables::FINANCE
         }),
         ..crate::test_tables::COMPANY
     });
     let services = Services {
-        shared,
         company,
-        world,
-        autosave_frequency: nothing_bool,
-        reset_session_stats: nothing,
+        is_network_server: Box::into_raw(Box::new(false)),
+        shared,
+        world: dedicated_world,
         ..crate::test_tables::SESSION
     };
+    crate::saveload::test_codec::bind_control(shared);
     // A failed load resets the window system.
     crate::window_func::testing::bind();
     let saved_mode = super::game_mode();
@@ -251,18 +245,18 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     crate::saveload::control::file_to_saveload(|file| {
         let name = b"missing-folder/game.sav".to_vec();
         file.name = crate::industrytype::NativeVec::from_vec(name);
+        file.set_mode(FiosType::FIOS_TYPE_FILE, SaveLoadOperation::SLO_LOAD);
     });
-    assert_eq!(
-        session.switch_to_mode_game(SwitchMode::SM_SAVE_GAME),
-        Ok(())
-    );
-    session.switch_to_mode_load_failed(GameMode::GM_NORMAL);
+    assert_eq!(session.switch_to_mode(SwitchMode::SM_SAVE_GAME), Ok(()));
+    // A dedicated server whose first load fails stops, and restores no game before the error.
+    assert_eq!(session.switch_to_mode(SwitchMode::SM_LOAD_GAME), Ok(()));
+    assert!(crate::openttd::exit_game());
     let shown = take();
     super::set_game_mode(saved_mode);
     let error = |saving: bool, wl: crate::error::WarningLevel| {
         crate::news_func::testing::error_message(
             error_title(saving),
-            error_detail(),
+            error_detail(saving),
             wl.to_underlying(),
         )
     };
@@ -270,11 +264,7 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         crate::error::WarningLevel::WL_CRITICAL,
         crate::error::WarningLevel::WL_ERROR,
     );
-    assert_eq!(
-        shown,
-        // The codec's action still says that the game was saved.
-        [error(true, error_level), error(true, critical)]
-    );
+    assert_eq!(shown, [error(true, error_level), error(false, critical)]);
 }
 
 /// Whether the driver has output, and how often it was asked.
@@ -368,4 +358,53 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
     };
     assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
     assert!(crate::openttd::exit_game());
+}
+
+/// A request of a scan is refused while another waits or runs, whichever kind each is. The scan
+/// takes its callback once, and the next request is taken again.
+#[test]
+fn a_scan_request_waits_for_the_one_before_it() {
+    use super::{Frame, NewGRFScanCallback, ScanRequest, Session, request_newgrf_scan};
+    use crate::openttd::set_exit_game;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SCANNED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn scanned(_: *mut Frame, callback: *mut NewGRFScanCallback) -> bool {
+        assert_eq!(callback, NonNull::dangling().as_ptr());
+        assert!(!request_newgrf_scan(None), "the scan still runs");
+        SCANNED.fetch_add(1, Ordering::Relaxed);
+        // The loop then goes no further than the scan.
+        set_exit_game(true);
+        true
+    }
+    crate::services_assert::isolate_test!(isolate_test_record);
+    crate::gfxinit::testing::install_default();
+    let services = Services {
+        newgrfs_scanned: scanned,
+        ..crate::test_tables::SESSION
+    };
+    let session = Session::new(&services, std::ptr::null_mut());
+    super::set_game_mode(crate::openttd::GameMode::GM_MENU);
+
+    // The callback of Rust checks and counts what `scanned` does.
+    let rust = || {
+        ScanRequest::Rust(Box::new(|session: &Session<'_>| {
+            super::complete(scanned(session.frame(), NonNull::dangling().as_ptr()))
+        }))
+    };
+    let native = || ScanRequest::Native(NonNull::dangling());
+    for (count, request) in [(1, native()), (2, rust()), (3, native())] {
+        set_exit_game(false);
+        assert!(request_newgrf_scan(Some(request)));
+        assert!(!request_newgrf_scan(Some(rust())));
+        assert!(!request_newgrf_scan(Some(native())));
+        assert!(!request_newgrf_scan(None));
+        assert_eq!(session.game_loop(), Ok(()));
+        assert_eq!(SCANNED.load(Ordering::Relaxed), count);
+    }
+    // A scan without a callback runs none of those before it.
+    set_exit_game(true);
+    assert!(request_newgrf_scan(None));
+    assert_eq!(session.game_loop(), Ok(()));
+    assert_eq!(SCANNED.load(Ordering::Relaxed), 3);
 }

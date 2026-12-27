@@ -34,9 +34,6 @@ protected:
 public:
 	virtual ~FontCache() = default;
 
-	/** Free everything allocated w.r.t. fonts. */
-	static void UninitializeFontCaches() { openttd_rust_uninitialize_font_caches(); }
-
 	/**
 	 * (Re)initialize the font cache related things, i.e. load the non-sprite fonts.
 	 * @param fontsizes Font sizes to be initialised.

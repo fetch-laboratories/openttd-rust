@@ -250,7 +250,7 @@ fn get_string_with_args(
         StringTab::TEXT_TAB_OLD_CUSTOM => {
             /* Old table for custom names. This is no longer used */
             if !game_script {
-                fatal_error(shared(), "Incorrect conversion of custom name string.");
+                fatal_error("Incorrect conversion of custom name string.");
             }
         }
 
@@ -279,13 +279,10 @@ fn get_string_with_args(
         if game_script {
             return get_string_with_args(builder, STR_UNDEFINED, args, 0, false);
         }
-        fatal_error(
-            shared(),
-            &format!(
-                "String 0x{:X} is invalid. You are probably using an old version of the .lng file.\n",
-                string.base()
-            ),
-        );
+        fatal_error(&format!(
+            "String 0x{:X} is invalid. You are probably using an old version of the .lng file.\n",
+            string.base()
+        ));
     }
 
     format_string_id(builder, string, args, case_index);
@@ -322,6 +319,23 @@ fn format_with<const N: usize>(
         &mut StringParameters::new(&mut tmp_params),
         case_index,
     );
+}
+
+/// Append `GetListSeparator()`, the list separator string for the current language, to `builder`.
+#[expect(unsafe_code, reason = "a borrow of the language pack")]
+pub fn append_list_separator(builder: &mut Vec<u8>) {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    builder.extend_from_slice(&unsafe { language::langpack() }.list_separator);
+}
+
+/// `AppendStringInPlace(builder, string, args...)`: resolve the given string with the given
+/// parameters and append the result to `builder`.
+pub fn append_get_string<const N: usize>(
+    builder: &mut Vec<u8>,
+    string: StringID,
+    args: [StringParameterData<'_>; N],
+) {
+    uncaught(append_string(builder, string, args));
 }
 
 /// `GetStringWithArgs(builder, string, MakeParameters(args...))`.

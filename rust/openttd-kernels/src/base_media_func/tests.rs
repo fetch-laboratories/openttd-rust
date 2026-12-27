@@ -162,27 +162,13 @@ fn the_windows_number_the_usable_sets_and_the_used_one() {
 /// The message names what is left of the index after the sets before the end.
 #[test]
 fn an_index_past_the_sets_is_fatal() {
-    #[expect(unsafe_code, reason = "the message's live bytes")]
-    extern "C" fn fatal_error(message: *const u8, size: usize) {
-        let span = ByteSpan {
-            data: message,
-            size,
-        };
-        // SAFETY: `fatal_error` passes a live message.
-        eprintln!("{}", String::from_utf8_lossy(unsafe { span.bytes() }));
-        std::process::exit(4);
-    }
     crate::services_assert::isolate_test!(
-        isolate_test_ends,
-        4,
-        "Basesounds::GetSet(): index 2 out of range",
+        isolate_test_aborts,
+        "Error: Basesounds::GetSet(): index 2 out of range",
     );
     crate::gfxinit::testing::install(
         &crate::gfxinit::testing::table(),
-        &crate::services::Services {
-            fatal_error,
-            ..crate::test_tables::SHARED
-        },
+        &crate::test_tables::SHARED,
         |_| {},
     );
     let media = SoundsSet::media();

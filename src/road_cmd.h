@@ -18,7 +18,9 @@
 
 enum RoadStopClassID : uint16_t;
 
-void DrawRoadDepotSprite(int x, int y, DiagDirection dir, RoadType rt);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_road_depot_sprite(int32_t x, int32_t y, DiagDirection dir, RoadType rt);
+/** The face of `road_cmd/draw.rs`, which describes it. */
+inline void DrawRoadDepotSprite(int x, int y, DiagDirection dir, RoadType rt) { openttd_rust_draw_road_depot_sprite(x, y, dir, rt); }
 void UpdateNearestTownForRoadTiles(bool invalidate);
 
 CommandCost CmdBuildLongRoad(DoCommandFlags flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, DisallowedRoadDirections drd, bool start_half, bool end_half, bool is_ai);

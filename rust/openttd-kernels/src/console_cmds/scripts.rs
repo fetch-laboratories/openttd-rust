@@ -120,7 +120,7 @@ pub(super) fn con_exec(argv: &[&[u8]], exception: *mut ConsoleException) -> Resu
     set_script_current_depth(script_current_depth().wrapping_add(1));
     let script_depth = script_current_depth();
 
-    let mut buffer = [0; ICON_CMDLN_SIZE];
+    let mut buffer = [0; ICON_CMDLN_SIZE as usize];
     while let Some(mut cmdline) = stdio::read_line(script_file.as_ptr(), &mut buffer) {
         /* Remove newline characters from the executing script */
         let last_non_newline = cmdline.iter().rposition(|c| !b"\r\n".contains(c));

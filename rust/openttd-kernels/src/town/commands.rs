@@ -58,8 +58,6 @@ crate::abi::service_table! {
         pub founding: *const FoundingServices,
         /// The object table.
         pub objects: *const ObjectServices,
-        /// The subsidy table.
-        pub subsidies: *const crate::subsidy::Services,
     }
 }
 /// `TownActionRoadRebuild`'s news and script events for `current`'s road works in `town`;
@@ -1328,7 +1326,6 @@ pub(super) mod fixture {
         leak(CommandServices {
             assertions: true,
             founding,
-            subsidies: leak(crate::subsidy::Services::TEST_TABLE),
             ..CommandServices::TEST_TABLE
         })
     }

@@ -143,7 +143,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     let text = cmd.text;
     let reset = text.size == 0;
     if !reset {
-        if (s.shared.utf8_length)(text.data, text.size) >= s.max_name {
+        if text.utf8_string_length() >= s.max_name {
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
@@ -159,16 +159,16 @@ pub(crate) unsafe fn cmd_rename_vehicle(
 }
 
 /// `CmdChangeServiceInt`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdChangeServiceInt {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdChangeServiceInt {
     /// Vehicle ID that is being service-interval-changed.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// New service interval.
-    pub(crate) serv_int: u16,
+    pub serv_int: u16,
     /// Service interval is custom flag.
-    pub(crate) is_custom: bool,
+    pub is_custom: bool,
     /// Service interval is percentage flag.
-    pub(crate) is_percent: bool,
+    pub is_percent: bool,
 }
 
 command_args!(CMD_CHANGE_SERVICE_INT: CmdChangeServiceInt {
@@ -612,7 +612,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     );
     if flags.test(DoCommandFlag::Execute) {
         if front.is_primary_vehicle() && backup_order {
-            crate::orders::order_backup_backup(front, client_id.to_underlying(), s.orders);
+            crate::orders::order_backup_backup(front, client_id.to_underlying());
         }
         crate::vehicle::lifecycle::delete_vehicle(front, s.vehicles);
     }

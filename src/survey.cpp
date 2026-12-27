@@ -12,7 +12,6 @@
 #include "survey.h"
 
 #include "network/network.h"
-#include "rev.h"
 #include "settings_type.h"
 #include "3rdparty/fmt/ranges.h"
 
@@ -103,29 +102,7 @@ void SurveyCompiler(JsonRef survey)
  */
 void SurveyOpenTTD(JsonRef survey)
 {
-	survey["version"]["revision"] = std::string(_openttd_revision);
-	survey["version"]["modified"] = _openttd_revision_modified;
-	survey["version"]["tagged"] = _openttd_revision_tagged;
-	survey["version"]["hash"] = std::string(_openttd_revision_hash);
-	survey["version"]["newgrf"] = fmt::format("{:X}", _openttd_newgrf_version);
-	survey["version"]["content"] = std::string(_openttd_content_version);
-	survey["build_date"] = std::string(_openttd_build_date);
-	survey["bits"] =
-#ifdef POINTER_IS_64BIT
-			64
-#else
-			32
-#endif
-		;
-	if constexpr (std::endian::native == std::endian::little) survey["endian"] = "little";
-	if constexpr (std::endian::native == std::endian::big) survey["endian"] = "big";
-	survey["dedicated_build"] =
-#ifdef DEDICATED
-			"yes"
-#else
-			"no"
-#endif
-		;
+	openttd_rust_survey_openttd(survey.Get(), &GetRustSharedServices());
 }
 
 /**
@@ -135,12 +112,7 @@ void SurveyOpenTTD(JsonRef survey)
  */
 void SurveyGameSession(JsonRef survey)
 {
-	survey["id"] = GetSavegameId();
-	survey["seconds"] = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - _game_session_stats.start_time).count();
-	size_t savegame_size;
-	if (openttd_rust_savegame_size(&savegame_size) != 0) {
-		survey["savegame_size"] = savegame_size;
-	}
+	openttd_rust_survey_game_session(survey.Get());
 }
 
 /**

@@ -34,9 +34,7 @@ const OpenTTDEngineServices &EngineServices() noexcept
 		.add_remove_engine_from_autoreplace_and_build_windows = [](uint8_t type) noexcept { AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType(type)); },
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.company = &GetRustCompanyServices(),
-		.get_engine_category_name = [](uint16_t engine) noexcept { return GetEngineCategoryName(EngineID{engine}); },
 		.shared = &GetRustSharedServices(),
-		.show_engine_preview_window = [](uint16_t engine) noexcept { ShowEnginePreviewWindow(EngineID{engine}); },
 		.types = &GetRustTypeAvailabilityServices(),
 	};
 	return services;

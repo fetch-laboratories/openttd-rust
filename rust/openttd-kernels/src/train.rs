@@ -3212,7 +3212,7 @@ impl Game<'_> {
         if invalid_rail {
             /* We've reached end of line?? */
             if prev != Handle::NONE {
-                crate::error_func::fatal_error(self.services, "Disconnecting train");
+                crate::error_func::fatal_error("Disconnecting train");
             }
         }
 
@@ -4491,8 +4491,29 @@ fn is_flipped(vs: &VehicleServices, v: VehicleRef) -> bool {
             .test(EngineMiscFlag::RailFlips)
 }
 
+/// `FreightWagonMult`: return the cargo weight multiplier to use for a rail vehicle.
+#[must_use]
+pub fn freight_wagon_mult(cargo: crate::cargo_type::CargoType) -> u8 {
+    if !crate::cargotype::cargo_spec_get(cargo).is_freight() {
+        return 1;
+    }
+    crate::settings_type::settings_game()
+        .vehicle
+        .freight_trains
+        .get()
+}
+
+/// `Train::GetAccelerationType`: allows to know the acceleration type of a vehicle.
+#[must_use]
+pub fn get_acceleration_type(v: VehicleRef) -> crate::engine_type::VehicleAccelerationModel {
+    let shared = crate::services_assert::shared();
+    let train = crate::movement::table(shared).train();
+    Game::new(train, shared).get_acceleration_type(Handle::from_vehicle(v))
+}
+
 /// `Train::GetCursorImageOffset`.
-pub(crate) fn get_cursor_image_offset(v: VehicleRef) -> i32 {
+#[must_use]
+pub fn get_cursor_image_offset(v: VehicleRef) -> i32 {
     let length = i32::from(v.cached_veh_length());
     if length != 8 && is_flipped(crate::services_assert::shared().vehicles(), v) {
         let (reference_width, _) = reference_width_and_pitch(v);
@@ -4506,7 +4527,8 @@ pub(crate) fn get_cursor_image_offset(v: VehicleRef) -> i32 {
 
 /// `Train::GetDisplayImageWidth`: get the width of a train vehicle image in the GUI, in pixels, and
 /// store an additional offset for positioning the sprite, if it is needed.
-pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
+#[must_use]
+pub fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
     let (reference_width, vehicle_pitch) = reference_width_and_pitch(v);
     let length = i32::from(v.cached_veh_length());
 
@@ -4522,13 +4544,6 @@ pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>)
         offset.y = scale_sprite_trad(vehicle_pitch);
     }
     scale_sprite_trad((length.wrapping_mul(reference_width) as u32 / VEHICLE_LENGTH) as i32)
-}
-
-/// `Train::GetCursorImageOffset`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_train_cursor_image_offset(v: VehicleRef) -> i32 {
-    get_cursor_image_offset(v)
 }
 
 /// `Train::UpdateDeltaXY`.

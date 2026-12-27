@@ -458,9 +458,10 @@ pub(crate) fn get_error_message_from_location_callback_result(
 }
 
 /// `ErrorUnknownCallbackResult`: record that a `NewGRF` returned an unknown/invalid callback
-/// result, and show an error to the user. `grfid` is the ID of the `NewGRF` causing the
-/// problem, `cbid` the callback causing the problem and `cb_res` the invalid result returned
-/// by the callback.
+/// result, and show an error to the user.
+///
+/// `grfid` is the ID of the `NewGRF` causing the problem, `cbid` the callback causing the problem
+/// and `cb_res` the invalid result returned by the callback.
 ///
 /// The error box shows only when the config already has `GRFBug::UnknownCbResult`, as the
 /// original tests the bug, not its absence; the two debug lines always print.
@@ -468,7 +469,7 @@ pub(crate) fn get_error_message_from_location_callback_result(
     unsafe_code,
     reason = "the current config, which the original dereferences untested"
 )]
-pub(crate) fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) {
+pub fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) {
     use crate::newgrf_config::GRFBug;
     use StringParameterData::{Empty, Integer, String};
     let grfconfig = crate::newgrf_config::get_grf_config(grfid, u32::MAX);

@@ -1,5 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `openttd.h`: some generic types.
+//! `openttd.h`: some generic types; and `openttd.cpp`: how the game starts and ends.
+//!
+//! The start is in [`startup`], its command line in [`options`], the end in [`shutdown`] and the
+//! timer of the autosaves in [`autosave`]. The modes, the game loop and the state loop are in
+//! `session.rs`.
+//!
+//! Start and exit run on the main thread. No borrow and no lock spans the video driver's main loop,
+//! as its game thread enters the game loop meanwhile. No static here has a destructor: C++ statics
+//! are destroyed after `main` returned, and their timers still leave Rust's sets then.
+
+pub(crate) mod autosave;
+mod options;
+pub(crate) mod shutdown;
+pub(crate) mod startup;
 
 /// `GameMode : uint8_t`: mode which defines the state of the game, retaining every underlying
 /// `u8` value.
@@ -81,6 +94,13 @@ pub(crate) fn save_config() -> bool {
     unsafe { SAVE_CONFIG.get().read() }
 }
 
+/// `_save_config = save`.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_save_config(save: bool) {
+    // SAFETY: The static's contract.
+    unsafe { SAVE_CONFIG.get().write(save) }
+}
+
 /// `_exit_game`: whether the game ends. Every access is sequentially consistent, as those of the
 /// C++ `std::atomic<bool>` are: a signal handler stores it, and the video driver's threads and
 /// the save thread load it.
@@ -101,8 +121,30 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original C++ that start, exit and a new game call and that no other table holds.
     "OpenTTDStartupServices" ["startup"] => pub struct StartupServices {
+        /// `ALLOW_INVALID_SIGNATURE`: whether the build loads plugins without a valid signature.
+        pub(crate) allow_invalid_signature: bool,
+        /// `AskExitGame()`.
+        pub(crate) ask_exit_game: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->ClaimMousePointer()`.
+        pub(crate) claim_mouse_pointer: extern "C" fn(),
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
+        /// `HandleBootstrap()`.
+        pub(crate) handle_bootstrap: extern "C" fn() -> u8,
+        /// `InitializeGUI()`.
+        pub(crate) initialize_gui: extern "C" fn(),
+        /// `InitializeLanguagePacks()`.
+        pub(crate) initialize_language_packs: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->MainLoop()`.
+        pub(crate) main_loop: extern "C" fn(),
+        /// `MusicDriver::GetInstance()->SetVolume(vol)`.
+        pub(crate) music_set_volume: extern "C" fn(u8),
+        /// The folders of the build, which `DeterminePaths` uses.
+        pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
+        /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
+        pub(crate) transmit_survey: extern "C" fn(),
+        /// `VideoDriver::GetInstance()->HasGUI()`.
+        pub(crate) video_has_gui: extern "C" fn(*mut c_void) -> u8,
     }
 }
 static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();
@@ -113,6 +155,18 @@ pub(crate) fn startup_services() -> &'static StartupServices {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { STARTUP_SERVICES.table() }
 }
+/// Bind `services` for a test's process.
+#[cfg(test)]
+pub(crate) fn bind_startup_services_for_test(services: &'static StartupServices) {
+    STARTUP_SERVICES.exchange(services);
+}
+/// The folders of the build.
+#[expect(unsafe_code, reason = "borrows the table's constant record")]
+fn path_setup() -> &'static crate::fileio_func::paths::PathSetup {
+    // SAFETY: The table names a constant, which lives for the process.
+    unsafe { &*startup_services().path_setup }
+}
+
 /// Bind the native table.
 ///
 /// # Safety
@@ -121,6 +175,24 @@ pub(crate) fn startup_services() -> &'static StartupServices {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_startup_bind(services: *const StartupServices) {
     STARTUP_SERVICES.exchange(services);
+}
+
+/// `OpenBrowser`: open the site `url`.
+fn open_browser(url: &[u8]) {
+    /* Make sure we only accept urls that are sure to open a browser. */
+    if url.starts_with(b"http://") || url.starts_with(b"https://") {
+        crate::os::os_open_browser(url);
+    }
+}
+/// [`open_browser`] for `OpenBrowser`.
+///
+/// # Safety
+/// `url` views live bytes.
+#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn openttd_rust_open_browser(url: ByteSpan) {
+    // SAFETY: This function's contract.
+    open_browser(unsafe { url.bytes() });
 }
 
 /// `PoolBase::Clean`: clean all pools of the given types.
@@ -263,12 +335,6 @@ fn register_simulation_timers(s: &'static Services) {
         timer.register_economy();
     }
 }
-/// [`register_simulation_timers`] for `openttd_main`, which calls it once, first of all.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_register_simulation_timers(s: &'static Services) {
-    register_simulation_timers(s);
-}
 
 /// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
 #[repr(transparent)]
@@ -357,28 +423,6 @@ impl PauseModes {
 pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
     // SAFETY: This function's contract.
     crate::os::show_info(unsafe { str.bytes() });
-}
-
-/// `ShowOSErrorBox`: show an error message box with the operating system's own means.
-///
-/// # Safety
-/// `buf` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_show_os_error_box(buf: ByteSpan) {
-    // SAFETY: This function's contract.
-    crate::os::show_os_error_box(unsafe { buf.bytes() });
-}
-
-/// `OSOpenBrowser`: open the address in the player's browser.
-///
-/// # Safety
-/// `url` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_os_open_browser(url: ByteSpan) {
-    // SAFETY: This function's contract.
-    crate::os::os_open_browser(unsafe { url.bytes() });
 }
 
 #[cfg(test)]

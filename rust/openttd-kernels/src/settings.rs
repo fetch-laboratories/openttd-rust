@@ -1122,6 +1122,15 @@ pub(crate) fn iconsole_set_setting(name: &[u8], value: &[u8], force_newgame: boo
     }
 }
 
+/// `IConsoleSetSetting(name, value)`: set an integer setting with its value.
+pub(crate) fn iconsole_set_int_setting(name: &[u8], value: i32) {
+    let sd = get_setting_from_name(name);
+    native_assert!(sd.is_some());
+    if let Some(sd) = sd {
+        set_int_setting_value(sd, value, false);
+    }
+}
+
 /// `IConsoleGetSetting`: output value of a specific setting to the console. `force_newgame`
 /// forces the newgame settings.
 pub(crate) fn iconsole_get_setting(name: &[u8], force_newgame: bool) {

@@ -14,20 +14,27 @@
 //! original header, or here if that has none yet.
 
 use crate::company_type::CompanyID;
+use crate::engine_gui::{GUIBadgeClassesPtr, VehicleCellSize};
 use crate::game_state::ServiceSlot;
+use crate::geometry_type::Rect;
+use crate::gfx_type::PaletteID;
 use crate::industry_type::IndustryID;
+use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_specs::BadgeSpan;
 use crate::services::ByteSpan;
 use crate::station_type::StationID;
 use crate::string_type::CharSetFilter;
 use crate::strings_type::StringID;
 use crate::textbuf_gui::QueryStringFlags;
 use crate::tile_type::TileIndex;
+use crate::timer_game_calendar::CalendarDate;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{WindowRecord, WindowRef};
 use crate::window_type::WidgetID;
+use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -35,12 +42,14 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
+        /// `DrawBadgeColumn(r, column_group, gui_classes, badges, feature, introduction_date, remap)`.
+        pub draw_badge_column: extern "C" fn(*const Rect, i32, *const c_void, BadgeSpan, GrfSpecFeature, i32, PaletteID),
+        /// `DrawBadgeNameList(r, badges, feature)`.
+        pub draw_badge_name_list: extern "C" fn(*const Rect, BadgeSpan, GrfSpecFeature) -> i32,
+        /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
+        pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
-        /// `IConsoleClose()`.
-        pub iconsole_close: extern "C" fn(),
-        /// `IConsoleResize(w)`.
-        pub iconsole_resize: extern "C" fn(*mut WindowRecord),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -61,6 +70,8 @@ crate::abi::service_table! {
         pub initialize_road_gui: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
+        /// `IsOSKOpenedFor(w, button)`.
+        pub is_osk_opened_for: extern "C" fn(*const WindowRecord, WidgetID) -> u8,
         /// `NetworkInitChatMessage()`.
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
@@ -69,13 +80,12 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowDepotWindow(tile, type)`.
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
-        /// `ShowDropDownMenu(w, strings, selected, button, disabled_mask, hidden_mask, width)`, with
-        /// the strings and their number.
-        pub show_drop_down_menu: extern "C" fn(*mut WindowRecord, *const StringID, usize, i32, WidgetID, u32, u32, u32),
         /// `ShowFirstError()`.
         pub show_first_error: extern "C" fn(),
         /// `ShowIndustryViewWindow(industry)`.
         pub show_industry_view_window: extern "C" fn(IndustryID),
+        /// `ShowOnScreenKeyboard(parent, button)`.
+        pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
         pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
         /// `ShowStationViewWindow(station)`.
@@ -123,36 +133,63 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
-/// `ShowDropDownMenu` (`dropdown_func.h`): show a dropdown menu window near a widget of the window
-/// `w`, which gets the choice as `on_dropdown_select(button, index in strings, ..)`.
+/// `DrawBadgeColumn` (`newgrf_badge_gui.h`): draw a badge column group.
 ///
-/// `strings` are the items, `selected` the index of the initial selected item, and `button` the
-/// widget that wants the menu. An item whose bit is set in `disabled_mask` is displayed, but not
-/// selectable; one with its bit in `hidden_mask` is left out. `width` is the minimum width of the
-/// menu, 0 by default in the original.
-#[expect(dead_code, reason = "#1508 to #1519: the windows with a menu")]
-pub(crate) fn show_drop_down_menu(
-    w: WindowRef,
-    strings: &[StringID],
-    selected: i32,
-    button: WidgetID,
-    disabled_mask: u32,
-    hidden_mask: u32,
-    width: u32,
+/// `r` is the rect to draw within, `column_group` the column to draw, `gui_classes` the gui badge
+/// classes, `badges` the badges to draw, `feature` the feature being used, `introduction_date` that
+/// of the item and `remap` the palette remap to for company-coloured badges. It goes with #1513.
+pub fn draw_badge_column(
+    r: Rect,
+    column_group: i32,
+    gui_classes: GUIBadgeClassesPtr,
+    badges: BadgeSpan,
+    feature: GrfSpecFeature,
+    introduction_date: CalendarDate,
+    remap: PaletteID,
 ) {
-    let (data, count) = (strings.as_ptr(), strings.len());
-    let w = w.as_ptr();
-    let show = openers().show_drop_down_menu;
-    show(
-        w,
-        data,
-        count,
-        selected,
-        button,
-        disabled_mask,
-        hidden_mask,
-        width,
+    let draw = openers().draw_badge_column;
+    let date = introduction_date.base();
+    draw(
+        &raw const r,
+        column_group,
+        gui_classes.0,
+        badges,
+        feature,
+        date,
+        remap,
     );
+}
+
+/// `DrawBadgeNameList` (`newgrf_badge_gui.h`): draw names for a list of badge labels. Returns the
+/// vertical position after drawing is complete. It goes with #1513.
+#[must_use]
+pub fn draw_badge_name_list(r: Rect, badges: BadgeSpan, feature: GrfSpecFeature) -> i32 {
+    (openers().draw_badge_name_list)(&raw const r, badges, feature)
+}
+
+/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes
+/// with #1511.
+#[must_use]
+pub fn get_vehicle_image_cell_size(
+    r#type: VehicleType,
+    image_type: EngineImageType,
+) -> VehicleCellSize {
+    let mut size = VehicleCellSize::default();
+    (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
+    size
+}
+
+/// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
+/// the editbox `button` of the window `w`.
+pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
+    (openers().is_osk_opened_for)(w.as_ptr(), button) != 0
+}
+
+/// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
+/// given textbox. `parent` is the window where this keyboard originated from, and `button` the
+/// widget number of parent's textbox.
+pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
+    (openers().show_on_screen_keyboard)(parent.as_ptr(), button);
 }
 
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.

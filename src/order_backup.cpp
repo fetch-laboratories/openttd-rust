@@ -36,7 +36,7 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
  */
 /* static */ void OrderBackup::Backup(const Vehicle *v, uint32_t user)
 {
-	openttd_rust_backup_create(RustVehicle(v), user, &GetRustOrdersLeaves());
+	openttd_rust_backup_create(RustVehicle(v), user);
 }
 
 /**
@@ -59,17 +59,6 @@ static RustRecordPoolBase _order_backup_pool(PoolType::Normal, openttd_rust_orde
 /* static */ void OrderBackup::ResetOfUser(TileIndex tile, uint32_t user)
 {
 	openttd_rust_backup_clear_user(tile.base(), user);
-}
-
-/**
- * Reset an user's OrderBackup if needed.
- * @param user The user associated with the OrderBackup.
- * @pre _network_server.
- * @note Must not be used from a command.
- */
-/* static */ void OrderBackup::ResetUser(uint32_t user)
-{
-	openttd_rust_backup_reset(user);
 }
 
 /**

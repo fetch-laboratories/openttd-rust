@@ -266,6 +266,12 @@ pub extern "C" fn openttd_rust_sorted_roadtypes() -> *mut NativeVec<RoadType> {
     SORTED_ROADTYPES.get()
 }
 
+/// `_sorted_railtypes`, in order. Each step reads the list again.
+pub fn iterate_sorted_railtypes() -> impl Iterator<Item = RailType> {
+    let element = |index| with_sorted(&SORTED_RAILTYPES, |list| list.get(index).copied());
+    (0..).map_while(element)
+}
+
 /// Run `f` on one of the two sorted lists. `f` makes no service call, so nothing else reaches the
 /// list while it is borrowed.
 #[expect(

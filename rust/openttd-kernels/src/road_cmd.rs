@@ -13,6 +13,9 @@
 //! game-state mutex; Rust holds no reference to native state across a call, and every
 //! `CommandCost` pointer is a distinct live native object for the synchronous call.
 #![allow(clippy::too_many_lines, reason = "the original's long command bodies")]
+
+pub(crate) mod draw;
+
 use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_func::cmd_error;
@@ -2182,7 +2185,7 @@ impl<'a> Ctx<'a> {
                 w::hit(w::ROAD_COMMANDS_DEPOT_ROTATE);
                 self.world.set_road_depot_exit_direction(tile, dir);
             } else {
-                let dep = DepotRef::allocate(self.shared, tile);
+                let dep = DepotRef::allocate(tile);
                 self.world
                     .make_road_depot(tile, current_company(), dep.index(), dir, rt);
                 make_default_name(&self.world, dep);

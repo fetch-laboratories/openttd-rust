@@ -55,6 +55,7 @@ void OPENTTD_RUST_CALL openttd_rust_gfx_fill_polygon(const Point *shape, size_t 
 void OPENTTD_RUST_CALL openttd_rust_gfx_fill_rect(int32_t left, int32_t top, int32_t right, int32_t bottom, uint32_t colour, uint8_t mode);
 void OPENTTD_RUST_CALL openttd_rust_gfx_scroll(int32_t left, int32_t top, int32_t width, int32_t height, int32_t xo, int32_t yo);
 void OPENTTD_RUST_CALL openttd_rust_handle_ctrl_changed();
+void OPENTTD_RUST_CALL openttd_rust_handle_text_input(OpenTTDByteSpan str, bool marked, const size_t *caret);
 void OPENTTD_RUST_CALL openttd_rust_handle_keypress(uint32_t keycode, uint32_t key);
 void OPENTTD_RUST_CALL openttd_rust_handle_mouse_events();
 void OPENTTD_RUST_CALL openttd_rust_mark_whole_screen_dirty();
@@ -62,7 +63,6 @@ void OPENTTD_RUST_CALL openttd_rust_redraw_screen_rect(int32_t left, int32_t top
 void OPENTTD_RUST_CALL openttd_rust_screen_size_changed();
 void OPENTTD_RUST_CALL openttd_rust_set_animated_mouse_cursor(const AnimCursor *table, size_t count);
 /** Replace all sprites of the cursor, and update its size. */
-void OPENTTD_RUST_CALL openttd_rust_set_cursor_sprites(const CursorSprite *sprites, size_t count);
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor(uint32_t sprite, uint32_t pal);
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();

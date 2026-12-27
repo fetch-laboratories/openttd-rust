@@ -8,9 +8,7 @@ struct OpenTTDCompanyRecord;
 struct OpenTTDSharedServices;
 extern "C" {
 OpenTTDHighScore openttd_rust_highscore_get(size_t difficulty, size_t rank);
-void openttd_rust_highscore_load();
 uint32_t openttd_rust_highscore_performance_title(uint32_t value);
-void openttd_rust_highscore_save();
 int8_t openttd_rust_highscore_save_value(const OpenTTDCompanyRecord *c);
 int8_t openttd_rust_highscore_save_value_network(const OpenTTDSharedServices *shared);
 }

@@ -13,9 +13,7 @@
 #include "vehicle_type.h"
 #include "engine_type.h"
 
-CargoArray GetCapacityOfArticulatedParts(EngineID engine);
 CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type);
-bool IsArticulatedVehicleRefittable(EngineID engine);
 
 
 #endif /* ARTICULATED_VEHICLES_H */

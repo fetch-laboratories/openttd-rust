@@ -168,11 +168,12 @@ pub extern "C" fn openttd_rust_cargo_spec_lists() -> *mut CargoSpecLists {
 
 /// A `CargoSpec *`: an element of `CargoSpec::array`, which lives for the process, so that a
 /// handle may be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
-pub(crate) struct CargoSpecRef(*mut CargoSpec);
+#[derive(Clone, Copy, Debug)]
+pub struct CargoSpecRef(*mut CargoSpec);
 
 /// `CargoSpec::Get`: retrieve cargo details for the given cargo type.
-pub(crate) fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
+#[must_use]
+pub fn cargo_spec_get(index: CargoType) -> CargoSpecRef {
     native_assert!(usize::from(index.base()) < ARRAY_SIZE);
     CargoSpecRef(
         ARRAY
@@ -207,7 +208,8 @@ impl CargoSpecRef {
         clippy::cast_possible_truncation,
         reason = "CargoSpec::Index's conversion of this - CargoSpec::array to CargoType"
     )]
-    pub(crate) fn index(self) -> CargoType {
+    #[must_use]
+    pub fn index(self) -> CargoType {
         let offset = self.0.addr().wrapping_sub(ARRAY.get().addr());
         CargoType::from_base((offset / size_of::<CargoSpec>()) as u8)
     }
@@ -219,12 +221,14 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::WeightOfNUnits`.
-    pub(crate) fn weight_of_n_units(self, n: u32) -> u64 {
+    #[must_use]
+    pub fn weight_of_n_units(self, n: u32) -> u64 {
         u64::from(n.wrapping_mul(u32::from(self.weight())) / 16)
     }
 
     /// `CargoSpec::WeightOfNUnitsInTrain`.
-    pub(crate) fn weight_of_n_units_in_train(self, n: u32) -> u64 {
+    #[must_use]
+    pub fn weight_of_n_units_in_train(self, n: u32) -> u64 {
         let n = if self.is_freight() {
             n.wrapping_mul(u32::from(settings_game().vehicle.freight_trains.get()))
         } else {
@@ -469,7 +473,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.
-    pub(crate) fn get_cargo_icon(self) -> SpriteID {
+    #[must_use]
+    pub fn get_cargo_icon(self) -> SpriteID {
         let mut sprite = self.sprite();
         if sprite == 0xFFFF {
             /* A value of 0xFFFF indicates we should draw a custom icon */
@@ -485,7 +490,8 @@ impl CargoSpecRef {
 }
 
 /// `GetLargestCargoIconSize`: get dimensions of largest cargo icon.
-pub(crate) fn get_largest_cargo_icon_size() -> Dimension {
+#[must_use]
+pub fn get_largest_cargo_icon_size() -> Dimension {
     let mut size = Dimension {
         width: 0,
         height: 0,

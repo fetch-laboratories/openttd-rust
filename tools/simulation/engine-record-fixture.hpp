@@ -26,6 +26,7 @@ static decltype(auto) EngineBindings(E *engine)
 #endif
 }
 #ifdef WITH_RUST
+#include "rust/engine_capabilities_ffi.h"
 #include "rust/services_ffi.h"
 extern "C" {
 OpenTTDEngineBindings *openttd_test_engine_bindings_clone(const OpenTTDEngineBindings *);
@@ -69,6 +70,24 @@ inline void FixtureClearEngineSprites(Engine *e) { e->grf_prop.spritegroups.clea
 inline void FixtureSetEngineSprite(Engine *e, CargoType cargo, const SpriteGroup *group) { e->grf_prop.SetSpriteGroup(cargo, group); }
 inline void FixtureSetEngineBadges(Engine *e, std::span<const BadgeID> badges) { e->badges.assign(badges.begin(), badges.end()); }
 #endif
+/** The capacity of an engine in the purchase list. */
+inline uint FixtureEngineCapacity(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return openttd_rust_engine_capacity(&GetRustEngineCapabilitiesServices(), &engine->Record(), nullptr, nullptr);
+#else
+	return engine->DetermineCapacity(nullptr);
+#endif
+}
+/** The life length in days of a vehicle of an engine. */
+inline TimerGameCalendar::Date FixtureEngineLifeLength(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return TimerGameCalendar::Date{openttd_rust_engine_life_days(&engine->Record())};
+#else
+	return engine->GetLifeLengthInDays();
+#endif
+}
 inline const SpriteGroup *FixtureEngineSprite(const Engine *engine, CargoType cargo)
 {
 #ifdef WITH_RUST

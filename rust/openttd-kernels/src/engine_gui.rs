@@ -5,38 +5,196 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The pictures of engines in windows (`engine_gui.h`): `DrawVehicleEngine`, and the size of an
-//! engine's sprite, which the original has once for each vehicle type. They find their tables
-//! themselves, for the windows.
+//! What of `engine_gui.h` the core has: the pictures of engines in windows, which are
+//! `DrawVehicleEngine` and the size of an engine's sprite, which the original has once for each
+//! vehicle type; the name of an engine's category, for a news text; and the records of the lists
+//! of engines that both languages use. They find their tables themselves, for the windows.
+//! `engine_gui.rs` and `build_vehicle_gui.rs` of `openttd-gui` have the rest.
 
-use crate::engine_type::EngineID;
+use crate::base_bitset_type::get_nth_set_bit;
+use crate::cargo_type::{CargoArray, CargoType};
+use crate::engine_type::{EngineDisplayFlags, EngineID};
 use crate::geometry_type::Rect;
 use crate::gfx_type::PaletteID;
+use crate::group_type::GroupID;
 use crate::math::clamp;
-use crate::newgrf_vehicle::Services;
-use crate::services_assert::not_reached;
+use crate::newgrf_vehicle::vehicle_resolver;
+use crate::rail::get_rail_type_info;
+use crate::rail_type::RailType;
+use crate::road::get_road_type_info;
+use crate::services::ffi_slice;
+use crate::services_assert::{native_assert, not_reached};
 use crate::sprites::PALETTE_CRASH;
+use crate::strings_type::StringID;
+use crate::table::strings::{STR_ENGINE_PREVIEW_AIRCRAFT, STR_ENGINE_PREVIEW_SHIP};
+use crate::vehicle::EngineRef;
 use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_type::{EngineImageType, VehicleType};
+use crate::widget_type::{ScrollbarRef, WidgetRecord, WidgetRef};
 use crate::zoom_func::un_scale_gui;
+use std::ffi::c_void;
+
+/// `GUIBadgeClasses *`: the badge classes of a list of engines, which a C++ window holds until
+/// #1513 ports them. Rust only passes it on.
+#[derive(Clone, Copy, Debug)]
+pub struct GUIBadgeClassesPtr(pub(crate) *const c_void);
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// `GUIEngineListItem`: an engine in a list of engines.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "GUIEngineListItem" ["engine_gui"] => pub struct GUIEngineListItem {
+        /// Engine to display in build purchase list
+        pub engine_id: EngineID => "EngineID",
+        /// Variant group of the engine.
+        pub variant_id: EngineID => "EngineID",
+        /// Flags for toggling/drawing (un)folded status and controlling indentation.
+        pub flags: EngineDisplayFlags => "EngineDisplayFlags",
+        /// Display indentation level.
+        pub indent: u8,
+        /// Mask of level continuations.
+        pub level_mask: u16,
+    }
+    /// `TestedEngineDetails`: extra information about refitted cargo and capacity.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "TestedEngineDetails" ["vehicle_gui"] => pub struct TestedEngineDetails {
+        /// Refit cost
+        pub cost: i64 => "Money",
+        /// Cargo type
+        pub cargo: CargoType => "CargoType",
+        /// Cargo capacity
+        pub capacity: u32,
+        /// Mail capacity if available
+        pub mail_capacity: u16,
+        /// Capacities for all cargoes
+        pub all_capacities: CargoArray => "CargoArray",
+    }
+    /// The arguments of `DrawEngineList`, from a C++ window.
+    #[derive(Clone, Copy, Debug)]
+    "OpenTTDEngineList" ["engine_gui"] => pub struct NativeEngineList {
+        /// What engines to draw
+        pub eng_list: *const GUIEngineListItem => "const GUIEngineListItem *",
+        /// Their number.
+        pub eng_count: usize,
+        /// Scrollbar of list.
+        pub sb: *mut WidgetRecord => "OpenTTDNWidget *",
+        /// The badge classes, which `DrawBadgeColumn` takes.
+        pub badge_classes: *const c_void,
+        /// `badge_classes.GetColumnWidths()`
+        pub badge_column_widths: *const u32,
+        /// Their number.
+        pub badge_column_count: usize,
+        /// The Rect of the list
+        pub r: Rect => "Rect",
+        /// what engine to highlight as selected, if any
+        pub selected_id: EngineID => "EngineID",
+        /// the group to list the engines of
+        pub selected_group: GroupID => "GroupID",
+        /// Type of vehicle (VEH_*)
+        pub r#type: VehicleType => "VehicleType",
+        /// Whether to show the amount of engines or not
+        pub show_count: bool,
+    }
+    /// `VehicleCellSize`: dimensions of a cell in the purchase/depot windows.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    "VehicleCellSize" ["vehicle_gui"] => pub struct VehicleCellSize {
+        /// Vehicle cell height.
+        pub height: u32,
+        /// Extend of the cell to the left.
+        pub extend_left: u32,
+        /// Extend of the cell to the right.
+        pub extend_right: u32,
+    }
+}
+
+impl NativeEngineList {
+    /// The classes of badges.
+    #[must_use]
+    pub const fn badge_classes(&self) -> GUIBadgeClassesPtr {
+        GUIBadgeClassesPtr(self.badge_classes)
+    }
+
+    /// The scrollbar.
+    ///
+    /// # Panics
+    /// There is none, which no C++ caller passes.
+    #[must_use]
+    pub fn scrollbar(&self) -> ScrollbarRef {
+        ScrollbarRef(WidgetRef::from_ptr(self.sb).expect("a list has a scrollbar"))
+    }
+
+    /// The widths of the columns of badges.
+    ///
+    /// # Safety
+    /// `badge_column_widths` are `badge_column_count` numbers that do not change while the result
+    /// is used.
+    #[expect(unsafe_code, reason = "a borrow of the caller's numbers")]
+    #[must_use]
+    pub unsafe fn badge_column_widths(&self) -> &[u32] {
+        // SAFETY: The caller's contract.
+        unsafe { ffi_slice(self.badge_column_widths, self.badge_column_count) }
+    }
+}
+
+impl GUIEngineListItem {
+    /// The constructor, which leaves the mask empty.
+    #[must_use]
+    pub const fn new(
+        engine_id: EngineID,
+        variant_id: EngineID,
+        flags: EngineDisplayFlags,
+        indent: u8,
+    ) -> Self {
+        Self {
+            engine_id,
+            variant_id,
+            flags,
+            indent,
+            level_mask: 0,
+        }
+    }
+}
+
+/// `GetEngineCategoryName`: return the category of an engine: the string describing the category
+/// ("road veh", "train". "airplane", or "ship") of the engine.
+///
+/// # Panics
+/// A train has no rail type, in a build without assertions.
+#[must_use]
+pub fn get_engine_category_name(engine: EngineID) -> StringID {
+    let e = EngineRef::get(engine);
+    match e.r#type() {
+        VehicleType::VEH_ROAD => get_road_type_info(e.road_veh_info().roadtype()).new_engine(),
+        VehicleType::VEH_AIRCRAFT => STR_ENGINE_PREVIEW_AIRCRAFT,
+        VehicleType::VEH_SHIP => STR_ENGINE_PREVIEW_SHIP,
+        VehicleType::VEH_TRAIN => {
+            let railtypes = e.rail_veh_info().railtypes();
+            native_assert!(railtypes.any());
+            let first = get_nth_set_bit(railtypes.base(), 0);
+            let first = first.expect("an engine of a train has a rail type");
+            get_rail_type_info(RailType::from_underlying(first)).new_loco()
+        }
+        _ => not_reached(),
+    }
+}
 
 /// The arguments of `DrawVehicleEngine`, and of the original's function for each vehicle type.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct EnginePicture {
+pub struct EnginePicture {
     /// Minimum horizontal position to use for drawing the engine
-    pub(crate) left: i32,
+    pub left: i32,
     /// Maximum horizontal position to use for drawing the engine
-    pub(crate) right: i32,
+    pub right: i32,
     /// Horizontal position to use for drawing the engine.
-    pub(crate) preferred_x: i32,
+    pub preferred_x: i32,
     /// Vertical position to use for drawing the engine.
-    pub(crate) y: i32,
+    pub y: i32,
     /// Engine to draw.
-    pub(crate) engine: EngineID,
+    pub engine: EngineID,
     /// Palette to use for drawing.
-    pub(crate) pal: PaletteID,
+    pub pal: PaletteID,
     /// Context the sprite is used in.
-    pub(crate) image_type: EngineImageType,
+    pub image_type: EngineImageType,
 }
 
 impl EnginePicture {
@@ -61,15 +219,15 @@ impl EnginePicture {
 
 /// The size of the sprite of an engine heading west, or of both heads (used for lists).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct EngineSpriteSize {
+pub struct EngineSpriteSize {
     /// The width of the sprite.
-    pub(crate) width: u32,
+    pub width: u32,
     /// The height of the sprite.
-    pub(crate) height: u32,
+    pub height: u32,
     /// Number of pixels to shift the sprite to the right.
-    pub(crate) xoffs: i32,
+    pub xoffs: i32,
     /// Number of pixels to shift the sprite downwards.
-    pub(crate) yoffs: i32,
+    pub yoffs: i32,
 }
 
 impl EngineSpriteSize {
@@ -84,14 +242,9 @@ impl EngineSpriteSize {
     }
 }
 
-/// The table of the vehicles' sprites.
-fn sprites() -> &'static Services {
-    crate::services_assert::shared().vehicles().newgrf()
-}
-
 /// `DrawVehicleEngine`: draw an engine.
-pub(crate) fn draw_vehicle_engine(picture: &EnginePicture) {
-    let s = sprites();
+pub fn draw_vehicle_engine(picture: &EnginePicture) {
+    let s = vehicle_resolver();
     let e = crate::engine_capabilities::get(s.capabilities, picture.engine);
 
     match e.r#type() {
@@ -105,12 +258,11 @@ pub(crate) fn draw_vehicle_engine(picture: &EnginePicture) {
 
 /// `GetTrainSpriteSize`, `GetRoadVehSpriteSize`, `GetShipSpriteSize` or `GetAircraftSpriteSize`, by
 /// the engine's own type: get the size of the sprite of an engine heading west (used for lists).
+///
 /// `image_type` is the context the sprite is used in.
-pub(crate) fn get_engine_sprite_size(
-    engine: EngineID,
-    image_type: EngineImageType,
-) -> EngineSpriteSize {
-    let s = sprites();
+#[must_use]
+pub fn get_engine_sprite_size(engine: EngineID, image_type: EngineImageType) -> EngineSpriteSize {
+    let s = vehicle_resolver();
     let e = crate::engine_capabilities::get(s.capabilities, engine);
 
     match e.r#type() {
@@ -169,4 +321,11 @@ pub unsafe extern "C" fn openttd_rust_get_engine_sprite_size(
         xoffs.write(size.xoffs);
         yoffs.write(size.yoffs);
     }
+}
+
+/// `GetEngineCategoryName`, for `news_gui.cpp`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_get_engine_category_name(engine: u16) -> u32 {
+    get_engine_category_name(EngineID::from_base(engine)).base()
 }

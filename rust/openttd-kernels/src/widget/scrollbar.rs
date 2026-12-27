@@ -77,7 +77,8 @@ fn button_dimension(vertical: bool) -> Dimension {
 }
 
 /// `NWidgetScrollbar::GetVerticalDimension`: the size of a button of a vertical scrollbar.
-pub(super) fn get_vertical_dimension() -> Dimension {
+#[must_use]
+pub fn get_vertical_dimension() -> Dimension {
     button_dimension(true)
 }
 
@@ -251,7 +252,7 @@ fn clamp_to_size_type(value: usize) -> i32 {
 /// `Scrollbar`.
 impl ScrollbarRef {
     /// `SetStepSize`: set the distance to scroll when using the buttons or the wheel.
-    pub(crate) fn set_step_size(self, stepsize: usize) {
+    pub fn set_step_size(self, stepsize: usize) {
         native_assert!(stepsize > 0);
 
         self.store_stepsize(clamp_to_size_type(stepsize));
@@ -271,7 +272,7 @@ impl ScrollbarRef {
     /// `SetCapacity`: set the capacity of visible elements.
     ///
     /// Note: updates the position if needed.
-    pub(crate) fn set_capacity(self, capacity: usize) {
+    pub fn set_capacity(self, capacity: usize) {
         native_assert!(capacity < MAX_SIZE_TYPE as usize);
 
         self.store_cap(clamp_to_size_type(capacity));
@@ -283,6 +284,9 @@ impl ScrollbarRef {
     /// properties of a widget of the window, less a padding.
     ///
     /// Note: updates the position if needed.
+    ///
+    /// # Panics
+    /// The window does not have the widget.
     #[expect(
         clippy::cast_sign_loss,
         reason = "Scrollbar::SetCapacityFromWidget passes its int quotient as size_t (widget.cpp)"
@@ -312,7 +316,8 @@ impl ScrollbarRef {
     /// `UpdatePosition`: updates the position of the first visible element by the given amount of
     /// a stepping unit. If the position would be too low or high it will be clamped appropriately.
     /// Returns true iff the position has changed.
-    pub(crate) fn update_position(self, difference: i32, unit: ScrollbarStepping) -> bool {
+    #[must_use]
+    pub fn update_position(self, difference: i32, unit: ScrollbarStepping) -> bool {
         if difference == 0 {
             return false;
         }
@@ -362,6 +367,7 @@ impl ScrollbarRef {
 
     /// `GetVisibleRangeIterators`: the places of the visible elements of the list with `len`
     /// elements that this scrollbar scrolls: `&towns[w.scrollbar(ID).visible_range(towns.len())]`.
+    #[must_use]
     pub fn visible_range(self, len: usize) -> Range<usize> {
         native_assert!(self.count().cast_unsigned() as usize == len); // Scrollbar and container size must match.
         let first = self.pos().cast_unsigned() as usize;
@@ -374,6 +380,7 @@ impl ScrollbarRef {
     ///
     /// The other parameters are those of [`WindowRef::get_row_from_widget`]; the original's defaults
     /// are 0 and -1 for the last two. Returns none if clicked at a wrong position.
+    #[must_use]
     pub fn scrolled_item(
         self,
         len: usize,

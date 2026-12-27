@@ -173,22 +173,6 @@ StringID GetNetworkErrorMsg(NetworkErrorCode err)
 }
 
 /**
- * Converts a string to ip/port.
- *
- * Returns the IP part as a string view into the passed string. This view is
- * valid as long the passed connection string is valid. If there is no port
- * present in the connection string, the port reference will not be touched.
- *
- * @param connection_string The string with the connection data.
- * @param port              The port reference to set.
- * @return A std::string_view into the connection string with the (IP) address part.
- */
-std::string_view ParseFullConnectionString(std::string_view connection_string, uint16_t &port)
-{
-	return connection_string.substr(0, openttd_rust_parse_full_connection_string({reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, &port));
-}
-
-/**
  * Handle the accepting of a connection to the server.
  * @param s The socket of the new connection.
  * @param address The address of the peer.
@@ -251,10 +235,7 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
 bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, const std::string &join_server_password)
 {
 	std::string resolved;
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved, &frame.network_actions);
-	frame.Rethrow();
-	return result != 0;
+	return openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved) != 0;
 }
 
 /**
@@ -263,9 +244,7 @@ bool NetworkClientConnectGame(std::string_view connection_string, CompanyID defa
  */
 void NetworkDisconnect(bool close_admins)
 {
-	OpenTTDSessionFrame frame;
-	openttd_rust_network_disconnect(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins, &frame.network_actions);
-	frame.Rethrow();
+	openttd_rust_network_disconnect(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), close_admins);
 }
 
 /**
@@ -474,21 +453,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 bool CheckAbi_network_frame()
 {
 	return AbiServicesComplete(GetRustNetworkFrameServices());
-}
-
-/** This tries to launch the network for a given OS */
-void NetworkStartUp()
-{
-	_network_dedicated = false;
-	openttd_rust_network_start_up(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices());
-}
-
-/** This shuts the network down */
-void NetworkShutDown()
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_network_shut_down(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), &frame.network_actions);
-	frame.Rethrow();
 }
 
 static_assert(CMD_RENAME_PRESIDENT == 63 && CMD_COMPANY_ALLOW_LIST_CTRL == 91 && CALCA_ADD == 0);

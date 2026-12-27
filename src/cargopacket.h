@@ -59,8 +59,6 @@ public:
 class VehicleCargoList : public CargoList<VehicleCargoList, CargoPacketList> {
 public:
 	explicit VehicleCargoList(OpenTTDCargoList *state) : CargoList(state) {}
-	StationID GetFirstStation() const;
-	Money GetFeederShare() const { return openttd_rust_cargo_list_feeder(this->state); }
 	uint StoredCount() const { return openttd_rust_cargo_list_stored(this->state); }
 	uint TotalCount() const { return openttd_rust_cargo_list_count(this->state); }
 	void Append(CargoPacket *cp, MoveToAction action = MTA_KEEP);
@@ -71,7 +69,6 @@ class StationCargoList : public CargoList<StationCargoList, StationCargoPacketMa
 public:
 	explicit StationCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	void Append(CargoPacket *cp, StationID next);
-	StationID GetFirstStation() const;
 	uint AvailableCount() const { return openttd_rust_cargo_list_count(this->state); }
 	uint ReservedCount() const { return openttd_rust_cargo_list_reserved(this->state); }
 	uint TotalCount() const { return openttd_rust_cargo_list_station_total(this->state); }

@@ -30,7 +30,6 @@ add_subdirectory(widgets)
 add_files(
     aircraft.h
     aircraft_cmd.cpp
-    aircraft_gui.cpp
     airport.h
     airport_cmd.h
     airport_gui.cpp
@@ -86,8 +85,6 @@ add_files(
     company_type.h
     console_cmds.cpp
     console_func.h
-    console_gui.cpp
-    console_gui.h
     console_internal.h
     console_type.h
     crashlog.cpp
@@ -98,7 +95,6 @@ add_files(
     date_gui.h
     debug.cpp
     debug.h
-    dedicated.cpp
     depot_base.h
     depot_cmd.cpp
     depot_cmd.h
@@ -134,7 +130,6 @@ add_files(
     engine_base.h
     engine_cmd.h
     engine_func.h
-    engine_gui.cpp
     engine_gui.h
     engine_type.h
     error.h
@@ -167,6 +162,7 @@ add_files(
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
+    rust/vehicle_gui_ffi.h
     ground_vehicle.cpp
     ground_vehicle.hpp
     group.h
@@ -384,7 +380,6 @@ add_files(
     roadveh.h
     roadveh_cmd.cpp
     roadveh_cmd.h
-    roadveh_gui.cpp
     safeguards.h
     screenshot_gui.cpp
     screenshot_gui.h
@@ -400,7 +395,6 @@ add_files(
     ship.h
     ship_cmd.cpp
     ship_cmd.h
-    ship_gui.cpp
     signal.cpp
     signal_func.h
     signal_type.h
@@ -463,7 +457,6 @@ add_files(
     terraform_cmd.h
     terraform_gui.cpp
     terraform_gui.h
-    textbuf.cpp
     textbuf_gui.h
     textbuf_type.h
     texteff.hpp
@@ -499,7 +492,6 @@ add_files(
     train.h
     train_cmd.cpp
     train_cmd.h
-    train_gui.cpp
     transparency.h
     transparency_gui.cpp
     transparency_gui.h

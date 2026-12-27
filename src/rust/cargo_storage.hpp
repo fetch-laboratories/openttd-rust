@@ -17,7 +17,7 @@ bool CanAllocateCargoPacket(size_t count) { return openttd_rust_pool_can_allocat
 /** A new cargo packet of the pool, as loading an old save makes one. */
 CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, StationID first_station, TileIndex source_xy, Money feeder_share)
 {
-	return openttd_rust_cargo_packet_new(&_rust_shared_services, count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
+	return openttd_rust_cargo_packet_new(count, periods_in_transit, first_station.base(), source_xy.base(), feeder_share.base());
 }
 
 template <class Tinst, class Tcont>
@@ -38,8 +38,6 @@ std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }
 
-StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
-StationID StationCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
 void VehicleCargoList::Append(CargoPacket *cp, MoveToAction action) { openttd_rust_vehicle_cargo_list_append(this->state, cp, action); }
 void StationCargoList::Append(CargoPacket *cp, StationID next) { openttd_rust_station_cargo_list_append(this->state, cp, next.base()); }
 

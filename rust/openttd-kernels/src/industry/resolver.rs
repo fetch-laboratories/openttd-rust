@@ -923,12 +923,7 @@ pub(crate) fn industry_tile_get_variable(
 ///
 /// # Safety
 /// `c` is a live scope's context, whose industry and storage stay live for the call.
-pub(crate) unsafe fn store_psa(
-    shared: &crate::services::Services,
-    c: ResolverContext,
-    pos: u32,
-    value: i32,
-) {
+pub(crate) unsafe fn store_psa(c: ResolverContext, pos: u32, value: i32) {
     let index = super::industry_index(c.industry);
     if index == IndustryID::Invalid {
         return;
@@ -947,7 +942,6 @@ pub(crate) unsafe fn store_psa(
         // SAFETY: a valid industry's owner and spec are live.
         let indsp = unsafe { &*get_industry_spec(super::industry_type(c.industry)) };
         let psa = PersistentStorageRef::new(
-            shared,
             indsp.grf_prop.grfid,
             GrfSpecFeature::GSF_INDUSTRIES,
             // SAFETY: A live industry under the game-state mutex; the callee keeps no reference
@@ -968,13 +962,12 @@ pub(crate) unsafe fn store_psa(
 /// As [`store_psa`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_storage_industry(
-    shared: &crate::services::Services,
     c: *const ResolverContext,
     pos: u32,
     value: i32,
 ) {
     // SAFETY: the caller's contract.
-    unsafe { store_psa(shared, *c, pos, value) }
+    unsafe { store_psa(*c, pos, value) }
 }
 
 /// # Safety
@@ -2130,17 +2123,17 @@ mod tests {
         // A scope that captured a valid index, of an industry whose index is now invalid.
         set_index(IndustryID::Invalid);
         unsafe {
-            store_psa(&crate::test_tables::SHARED, context(four), 15, 7);
+            store_psa(context(four), 15, 7);
         }
         assert_eq!((psa(), storages.members()), (ptr::null_mut(), vec![]));
         set_index(four);
         unsafe {
-            store_psa(&crate::test_tables::SHARED, context(four), 15, 0);
+            store_psa(context(four), 15, 0);
         }
         assert_eq!(psa(), ptr::null_mut());
         assert_eq!(storages.members(), []);
         unsafe {
-            store_psa(&crate::test_tables::SHARED, context(four), 256, 7);
+            store_psa(context(four), 256, 7);
         }
         let created = [(
             0x4142_4344,
@@ -2154,10 +2147,10 @@ mod tests {
         let array = unsafe { PersistentStorageRef::of_live(storage) };
         assert_eq!(array.get_value(256), 0);
         unsafe {
-            store_psa(&crate::test_tables::SHARED, context(four), 15, 7);
+            store_psa(context(four), 15, 7);
         }
         unsafe {
-            store_psa(&crate::test_tables::SHARED, context(four), 16, -1);
+            store_psa(context(four), 16, -1);
         }
         assert_eq!(storages.members(), created);
         assert_eq!(

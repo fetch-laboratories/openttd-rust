@@ -142,6 +142,16 @@ impl ByteSpan {
             // the producing entry.
             && unsafe { ffi_slice(self.data, self.size) == ffi_slice(other.data, other.size) }
     }
+    /// `Utf8StringLength` of a live span.
+    #[expect(
+        unsafe_code,
+        reason = "a slice over native bytes, live for the producing entry"
+    )]
+    pub(crate) fn utf8_string_length(self) -> usize {
+        // SAFETY: The module's contract: the span names live readable bytes for the
+        // producing entry.
+        crate::string_func::utf8_string_length(unsafe { self.bytes() })
+    }
 }
 
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
@@ -206,8 +216,6 @@ crate::abi::service_table! {
         /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
         /// native static-init cycles.
         pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-        /// Native `FatalErrorI` of a formatted message; it does not return.
-        pub fatal_error: extern "C" fn(*const u8, usize),
         /// `_local_company`, read at the original's observation point.
         pub local_company: extern "C" fn() -> u8,
         /// `_rust_map`: the map's storage, loaded at each observation.
@@ -240,8 +248,6 @@ crate::abi::service_table! {
         pub station_pool: *const *const crate::pool::PoolDescriptor,
         /// `GetRustTypeAvailabilityServices`: the type availability table.
         pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
-        /// `Utf8StringLength`.
-        pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
         /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
         pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
         /// `GetRustVehicleServices`: the vehicle table, resolved lazily to avoid native static-init

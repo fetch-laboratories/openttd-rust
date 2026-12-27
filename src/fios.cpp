@@ -114,44 +114,6 @@ std::string FiosMakeHeightmapName(std::string_view name)
 	return filename;
 }
 
-/** The type and the title of a file, as one of Rust's callbacks finds them. */
-static std::tuple<FiosType, std::string> TypeAndTitle(decltype(openttd_rust_fios_get_savegame_list_callback) *callback, SaveLoadOperation fop, std::string_view file, std::string_view ext)
-{
-	std::tuple<FiosType, std::string> result{FIOS_TYPE_INVALID, {}};
-	callback(fop, RustByteSpan(file), RustByteSpan(ext), &std::get<0>(result), RustStringAppend, &std::get<1>(result));
-	return result;
-}
-
-/**
- * Tells if a file is a savegame or not.
- * @param fop Purpose of collecting the list.
- * @param file Name of the file to check.
- * @param ext A pointer to the extension identifier inside file
- * @return a FIOS_TYPE_* type of the found file, FIOS_TYPE_INVALID if not a savegame, and the title of the file (if any).
- */
-std::tuple<FiosType, std::string> FiosGetSavegameListCallback(SaveLoadOperation fop, std::string_view file, std::string_view ext)
-{
-	return TypeAndTitle(openttd_rust_fios_get_savegame_list_callback, fop, file, ext);
-}
-
-/**
- * Tells if a file is a scenario or not.
- * @param fop Purpose of collecting the list.
- * @param file Name of the file to check.
- * @param ext A pointer to the extension identifier inside file
- * @return a FIOS_TYPE_* type of the found file, FIOS_TYPE_INVALID if not a scenario and the title of the file (if any).
- */
-std::tuple<FiosType, std::string> FiosGetScenarioListCallback(SaveLoadOperation fop, std::string_view file, std::string_view ext)
-{
-	return TypeAndTitle(openttd_rust_fios_get_scenario_list_callback, fop, file, ext);
-}
-
-/** Tells if a file is a heightmap or not, as #FiosGetSavegameListCallback does for savegames. */
-std::tuple<FiosType, std::string> FiosGetHeightmapListCallback(SaveLoadOperation fop, std::string_view file, std::string_view ext)
-{
-	return TypeAndTitle(openttd_rust_fios_get_heightmap_list_callback, fop, file, ext);
-}
-
 /**
  * Get the directory for screenshots.
  * @return path to screenshots
@@ -181,22 +143,4 @@ std::optional<std::string_view> FindScenario(const ContentInfo &ci, bool md5sum)
 void ScanScenarios()
 {
 	openttd_rust_scan_scenarios();
-}
-
-/**
- * Constructs FiosNumberedSaveName. Initial number is the most recent save, or -1 if not found.
- * @param prefix The prefix to use to generate a filename.
- */
-FiosNumberedSaveName::FiosNumberedSaveName(const std::string &prefix) : OpenTTDFiosNumberedSaveName{}
-{
-	openttd_rust_fios_numbered_save_name_init(this, RustByteSpan(prefix));
-}
-
-/**
- * Create an autosave or netsave.
- * @param counter A reference to the counter variable to be used for rotating the file name.
- */
-void DoAutoOrNetsave(FiosNumberedSaveName &counter)
-{
-	openttd_rust_do_auto_or_netsave(&counter);
 }

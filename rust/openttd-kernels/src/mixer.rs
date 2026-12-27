@@ -409,10 +409,15 @@ pub extern "C" fn openttd_rust_mx_initialize(rate: u32) {
 }
 
 /// `SetEffectVolume`.
+pub(crate) fn set_effect_volume(volume: u8) {
+    EFFECT_VOL.store(volume, Ordering::Relaxed);
+}
+
+/// [`set_effect_volume`] for C++.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_effect_volume(volume: u8) {
-    EFFECT_VOL.store(volume, Ordering::Relaxed);
+    set_effect_volume(volume);
 }
 
 /// What the mixing thread would play, for the tests of every caller.

@@ -25,8 +25,8 @@ use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
 use crate::viewport::ViewportFocus;
 use crate::widget_type::{
-    NWidContainerFlags, NWidgetClass, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
-    WidgetData, WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
+    NWidContainerFlags, NWidgetClass, NWidgetPart, ScrollbarRef, SizingType, WidgetData,
+    WidgetLookup, WidgetRecord, WidgetRef, WidgetType,
 };
 use crate::window_gui::{NativeWindow, SortButtonState, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID};
@@ -733,20 +733,6 @@ pub unsafe extern "C" fn openttd_rust_scrollbar_set_position(
     position: i32,
 ) -> u8 {
     scrollbar_of(sb).set_position(position).into()
-}
-
-/// `Scrollbar::UpdatePosition`.
-///
-/// # Safety
-/// `sb` is a live scrollbar widget.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live objects")]
-pub unsafe extern "C" fn openttd_rust_scrollbar_update_position(
-    sb: *mut WidgetRecord,
-    difference: i32,
-    unit: ScrollbarStepping,
-) -> u8 {
-    scrollbar_of(sb).update_position(difference, unit).into()
 }
 
 /// `Scrollbar::ScrollTowards`.

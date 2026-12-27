@@ -17,9 +17,7 @@ using OpenTTDScanAddFile = uint8_t (OPENTTD_RUST_CALL *)(void *target, Subdirect
 using OpenTTDAllocate = uint8_t *(OPENTTD_RUST_CALL *)(void *target, size_t length) noexcept;
 /* These records name the callbacks above. */
 #include "abi-record-file_scanner.h"
-#include "abi-record-path_setup.h"
 extern "C" {
-void openttd_rust_determine_paths(OpenTTDByteSpan exe, bool only_local_path, const OpenTTDPathSetup &setup);
 uint8_t openttd_rust_extract_tar(OpenTTDByteSpan tar_filename, Subdirectory subdir);
 uint8_t openttd_rust_file_exists(OpenTTDByteSpan filename);
 FILE *openttd_rust_file_open(OpenTTDByteSpan filename, OpenTTDByteSpan mode);

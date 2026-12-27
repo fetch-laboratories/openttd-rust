@@ -95,7 +95,7 @@ static void CloseWindowsConsoleThread()
 static std::unique_ptr<uint8_t[]> _dedicated_video_mem;
 
 /* Whether a fork has been done. */
-bool _dedicated_forks;
+extern "C" bool _dedicated_forks; ///< Whether the server goes on in the background; Rust's static (dedicated.rs).
 
 
 static FVideoDriver_Dedicated iFVideoDriver_Dedicated;

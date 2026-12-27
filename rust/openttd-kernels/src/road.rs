@@ -212,6 +212,9 @@ impl RoadTypeInfoRef {
         self => self.0, strings;
         /// `RoadTypeInfo::strings.name`: name of this rail type.
         get name: StringID;
+        /// `RoadTypeInfo::strings.new_engine`: name of an engine for this type of road in the
+        /// engine preview GUI.
+        get new_engine: StringID;
     }
     record_accessors! {
         self => self.0;
@@ -322,6 +325,11 @@ impl RoadTypeInfoRef {
                 .alternate_labels
                 .edit(|data| flatset_type::insert(data, label));
         }
+    }
+
+    /// `RoadTypeInfo::UsesOverlay`.
+    pub(crate) fn uses_overlay(self) -> bool {
+        !self.group(RoadTypeSpriteGroup::ROTSG_GROUND).is_null()
     }
 
     /// `RoadTypeInfo::Index`: get the `RoadType` for this `RoadTypeInfo`: the `RoadType` in static
@@ -2596,7 +2604,7 @@ impl<'a> Game<'a> {
 
             if dir == Trackdir::INVALID_TRACKDIR {
                 if !v.v.is_front_engine() {
-                    crate::error_func::fatal_error(self.ss, "Disconnecting road vehicle.");
+                    crate::error_func::fatal_error("Disconnecting road vehicle.");
                 }
                 v.v.set_cur_speed(0);
                 return false;
@@ -3738,7 +3746,8 @@ pub(crate) fn get_road_veh_sprite_size(
 
 /// `RoadVehicle::GetDisplayImageWidth`: get the width of a road vehicle image in the GUI, in
 /// pixels, and store an additional offset for positioning the sprite, if it is needed.
-pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
+#[must_use]
+pub fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
     let reference_width = ROADVEHINFO_DEFAULT_VEHICLE_WIDTH;
 
     if let Some(offset) = offset {

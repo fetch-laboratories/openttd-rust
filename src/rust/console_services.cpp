@@ -23,8 +23,6 @@ static std::string_view ConsoleView(OpenTTDByteSpan span)
 	return {reinterpret_cast<const char *>(span.data), span.size};
 }
 
-void IConsoleInit() { openttd_rust_console_init(); }
-void IConsoleFree() { openttd_rust_console_free(); }
 void IConsolePrint(TextColour colour_code, std::string_view string) { openttd_rust_console_print(colour_code, ConsoleSpan(string)); }
 
 /**
@@ -81,11 +79,7 @@ static const OpenTTDConsoleServices _rust_console_services{
 		}
 		return false;
 	},
-	.clear_buffer = []() noexcept { IConsoleClearBuffer(); },
-	.gui_free = []() noexcept { IConsoleGUIFree(); },
-	.gui_init = []() noexcept { IConsoleGUIInit(); },
-	.gui_print = [](uint16_t colour_code, OpenTTDByteSpan string) noexcept { IConsoleGUIPrint(static_cast<TextColour>(colour_code), std::string{ConsoleView(string)}); },
-	.is_valid_console_colour = [](uint16_t colour_code) noexcept { return IsValidConsoleColour(static_cast<TextColour>(colour_code)); },
+	.cmd_exec = [](OpenTTDByteSpan command_string) noexcept { IConsoleCmdExec(ConsoleView(command_string)); },
 	.network_dedicated = &_network_dedicated,
 	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,

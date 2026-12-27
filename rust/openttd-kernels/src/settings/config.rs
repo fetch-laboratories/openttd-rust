@@ -933,13 +933,6 @@ fn delete_grf_preset_from_config(config_name: &[u8]) {
 
 /* Exports for the C++ facades of settings_func.h. */
 
-/// `LoadFromConfig`.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_load_from_config(startup: u8) {
-    load_from_config(startup != 0);
-}
-
 /// `SaveToConfig`.
 #[expect(unsafe_code, reason = "exports the function under a C name")]
 #[unsafe(no_mangle)]

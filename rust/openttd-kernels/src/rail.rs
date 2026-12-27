@@ -276,11 +276,12 @@ impl RailTypeInfo {
 /// A `RailTypeInfo *`: an element of `_railtypes`, which lives for the process, so that a handle
 /// may be kept across any call. What a member holds is read again at each call.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RailTypeInfoRef(pub(crate) *mut RailTypeInfo);
+pub struct RailTypeInfoRef(pub(crate) *mut RailTypeInfo);
 
 /// `GetRailTypeInfo`: returns a pointer to the Railtype information for a given railtype.
 #[inline]
-pub(crate) fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
+#[must_use]
+pub fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
     native_assert!(railtype < RailType::RAILTYPE_END);
     railtypes(railtype)
 }
@@ -289,7 +290,10 @@ impl RailTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
         /// `RailTypeInfo::strings.name`: name of this rail type.
-        get name: StringID;
+        @public get name: StringID;
+        /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
+        /// preview GUI.
+        get new_loco: StringID;
     }
     record_accessors! {
         self => self.0;
@@ -315,7 +319,7 @@ impl RailTypeInfoRef {
         /// type.
         both maintenance_multiplier, set_maintenance_multiplier: u16;
         /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
-        both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
+        @public both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
         /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
         both max_speed, set_max_speed: u16;
         /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
@@ -364,6 +368,8 @@ impl RailTypeInfoRef {
         get single_w: SpriteID;
         /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
         get single_sloped: SpriteID;
+        /// `RailTypeInfo::base_sprites.crossing`: level crossing, rail in X direction.
+        get crossing: SpriteID;
     }
 
     /// `RailTypeInfo::UsesOverlay`.

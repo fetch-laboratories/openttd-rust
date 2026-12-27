@@ -79,14 +79,6 @@ crate::abi::shared_records! {
         /// The full path of a file, or the name of a directory or drive.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
     }
-    /// A savegame name automatically numbered.
-    #[derive(Debug)]
-    "OpenTTDFiosNumberedSaveName" ["fios"] => pub struct FiosNumberedSaveName {
-        /// What each name starts with.
-        pub prefix: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The number of the last name, or -1.
-        pub number: i32,
-    }
     /// `LoadCheckData`: container for loading in mode `SL_LOAD_CHECK`.
     #[derive(Debug)]
     "OpenTTDLoadCheckData" ["load_check_data"] => pub struct LoadCheckData {
@@ -111,6 +103,13 @@ crate::abi::shared_records! {
         pub grfconfig: GRFConfigList => "GRFConfigList",
         /// Summary state of `NewGrfs`, whether missing files or only compatible found.
         pub grf_compatibility: GRFListCompatibility => "GRFListCompatibility",
+    }
+}
+
+impl LoadCheckData {
+    /// `HasErrors`: whether loading the game resulted in errors.
+    pub(crate) fn has_errors(&self) -> bool {
+        self.checkable && self.error != StringID::INVALID_STRING_ID
     }
 }
 
@@ -652,7 +651,11 @@ fn get_file_title(file: &[u8], subdir: Subdirectory) -> Vec<u8> {
 /// `FiosGetSavegameListCallback`: callback for [`fios_get_file_list`]. It tells if a file is a
 /// savegame or not. `fop` is the purpose of collecting the list, `file` the name of the file to
 /// check and `ext` the extension inside `file`.
-fn fios_get_savegame_list_callback(fop: SaveLoadOperation, file: &[u8], ext: &[u8]) -> TypeAndName {
+pub(crate) fn fios_get_savegame_list_callback(
+    fop: SaveLoadOperation,
+    file: &[u8],
+    ext: &[u8],
+) -> TypeAndName {
     // Show savegame files
     // .SAV OpenTTD saved game
     // .SS1 Transport Tycoon Deluxe preset game
@@ -690,7 +693,11 @@ fn fios_get_savegame_list(fop: SaveLoadOperation, show_dirs: bool, file_list: &m
 }
 
 /// `FiosGetScenarioListCallback`: as [`fios_get_savegame_list_callback`], for scenarios.
-fn fios_get_scenario_list_callback(fop: SaveLoadOperation, file: &[u8], ext: &[u8]) -> TypeAndName {
+pub(crate) fn fios_get_scenario_list_callback(
+    fop: SaveLoadOperation,
+    file: &[u8],
+    ext: &[u8],
+) -> TypeAndName {
     // Show scenario files
     // .SCN OpenTTD style scenario file
     // .SV0 Transport Tycoon Deluxe (Patch) scenario
@@ -736,7 +743,7 @@ fn fios_get_scenario_list(fop: SaveLoadOperation, show_dirs: bool, file_list: &m
 }
 
 /// `FiosGetHeightmapListCallback`: as [`fios_get_savegame_list_callback`], for heightmaps.
-fn fios_get_heightmap_list_callback(
+pub(crate) fn fios_get_heightmap_list_callback(
     _fop: SaveLoadOperation,
     file: &[u8],
     ext: &[u8],
@@ -965,10 +972,19 @@ pub(crate) fn has_scenario(ci: &ContentInfo, md5sum: bool) -> bool {
     find_scenario(ci, md5sum).is_some()
 }
 
+/// A savegame name automatically numbered.
+#[derive(Debug)]
+pub(crate) struct FiosNumberedSaveName {
+    /// What each name starts with.
+    pub(crate) prefix: Vec<u8>,
+    /// The number of the last name, or -1.
+    pub(crate) number: i32,
+}
+
 impl FiosNumberedSaveName {
     /// Constructs `FiosNumberedSaveName`. Initial number is the most recent save, or -1 if not
     /// found. `prefix` is the prefix to use to generate a filename.
-    fn new(prefix: &[u8]) -> Self {
+    pub(crate) fn new(prefix: &[u8]) -> Self {
         static AUTOSAVE_PATH: OnceLock<Vec<u8>> = OnceLock::new();
 
         let autosave_path =
@@ -1021,7 +1037,7 @@ impl FiosNumberedSaveName {
         });
 
         Self {
-            prefix: NativeVec::from_vec(prefix.to_vec()),
+            prefix: prefix.to_vec(),
             number: number.map_or(-1, u32::cast_signed),
         }
     }
@@ -1164,42 +1180,25 @@ pub unsafe extern "C" fn openttd_rust_fios_make_heightmap_name(
     sink(target, filename.as_ptr(), filename.len());
 }
 
-/// Declare the export of a callback: the type goes to `type` and the title to `sink`.
-macro_rules! callback_export {
-    ($name:ident, $callback:ident) => {
-        #[doc = concat!("[`", stringify!($callback), "`]: the type goes to `type`, the title to `sink`.")]
-        ///
-        /// # Safety
-        /// `file` and `ext` view live bytes.
-        #[unsafe(no_mangle)]
-        #[expect(unsafe_code, reason = "export over the caller's live bytes")]
-        pub unsafe extern "C" fn $name(
-            fop: SaveLoadOperation,
-            file: ByteSpan,
-            ext: ByteSpan,
-            r#type: &mut FiosType,
-            sink: Sink,
-            target: *mut c_void,
-        ) {
-            // SAFETY: This function's contract.
-            let (found, title) = unsafe { $callback(fop, file.bytes(), ext.bytes()) };
-            *r#type = found;
-            sink(target, title.as_ptr(), title.len());
-        }
-    };
+/// [`fios_get_savegame_list_callback`]: the type goes to `type`, the title to `sink`.
+///
+/// # Safety
+/// `file` and `ext` view live bytes.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live bytes")]
+pub unsafe extern "C" fn openttd_rust_fios_get_savegame_list_callback(
+    fop: SaveLoadOperation,
+    file: ByteSpan,
+    ext: ByteSpan,
+    r#type: &mut FiosType,
+    sink: Sink,
+    target: *mut c_void,
+) {
+    // SAFETY: This function's contract.
+    let (found, title) = unsafe { fios_get_savegame_list_callback(fop, file.bytes(), ext.bytes()) };
+    *r#type = found;
+    sink(target, title.as_ptr(), title.len());
 }
-callback_export!(
-    openttd_rust_fios_get_savegame_list_callback,
-    fios_get_savegame_list_callback
-);
-callback_export!(
-    openttd_rust_fios_get_scenario_list_callback,
-    fios_get_scenario_list_callback
-);
-callback_export!(
-    openttd_rust_fios_get_heightmap_list_callback,
-    fios_get_heightmap_list_callback
-);
 
 /// `ScanScenarios`: force a (re)scan of the scenarios.
 #[unsafe(no_mangle)]
@@ -1213,27 +1212,6 @@ pub extern "C" fn openttd_rust_scan_scenarios() {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_find_scenario(ci: &ContentInfo, md5sum: bool) -> ByteSpan {
     find_scenario(ci, md5sum).unwrap_or(ByteSpan::EMPTY)
-}
-
-/// [`FiosNumberedSaveName::new`], for the record the constructor fills.
-///
-/// # Safety
-/// `prefix` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_fios_numbered_save_name_init(
-    save_name: &mut FiosNumberedSaveName,
-    prefix: ByteSpan,
-) {
-    // SAFETY: This function's contract.
-    *save_name = FiosNumberedSaveName::new(unsafe { prefix.bytes() });
-}
-
-/// The destructor of a `FiosNumberedSaveName`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_numbered_save_name_free(save_name: &mut FiosNumberedSaveName) {
-    save_name.prefix = NativeVec::new();
 }
 
 #[cfg(test)]

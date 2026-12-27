@@ -15,7 +15,7 @@
 #include "textbuf_gui.h"
 #include "viewport_func.h"
 #include "command_func.h"
-#include "console_gui.h"
+#include "console_func.h"
 #include "progress.h"
 #include "transparency_gui.h"
 #include "map_func.h"

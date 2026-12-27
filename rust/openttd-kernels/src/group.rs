@@ -195,12 +195,8 @@ impl GroupRef {
         GROUP_POOL.can_allocate(1)
     }
     /// `new Group(owner, vehicle_type)`.
-    pub(crate) fn allocate(
-        shared: &crate::services::Services,
-        owner: CompanyID,
-        vehicle_type: VehicleType,
-    ) -> Self {
-        Self(GROUP_POOL.allocate(shared, |index| Group {
+    pub(crate) fn allocate(owner: CompanyID, vehicle_type: VehicleType) -> Self {
+        Self(GROUP_POOL.allocate(|index| Group {
             owner,
             vehicle_type,
             ..Group::new(index)
@@ -369,7 +365,7 @@ pub(crate) mod fixture {
         /// A new group in the lowest free slot, changed by `edit`.
         pub(crate) fn add(&self, edit: impl FnOnce(&mut Group)) -> GroupRef {
             assert!(self.0.can_allocate(1));
-            GroupRef(self.0.allocate(&crate::test_tables::SHARED, |index| {
+            GroupRef(self.0.allocate(|index| {
                 let mut g = Group::new(index);
                 edit(&mut g);
                 g

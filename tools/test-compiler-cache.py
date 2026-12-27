@@ -342,16 +342,16 @@ class CompileCheckCacheTests(unittest.TestCase):
         from simulation import console_adapter
 
         build = self.root / "build-reference"
-        (build / "src").mkdir(parents=True)
-        (build / "src/console_gui.cpp").write_text("")
+        (build / "src/script").mkdir(parents=True)
+        (build / "src/script/squirrel.cpp").write_text("")
         (build / "compile_commands.json").write_text(
             json.dumps(
                 [
                     {
                         "directory": str(build),
-                        "file": str(build / "src/console_gui.cpp"),
-                        "command": "g++ -o CMakeFiles/console_gui.cpp.o -c "
-                        + str(build / "src/console_gui.cpp"),
+                        "file": str(build / "src/script/squirrel.cpp"),
+                        "command": "g++ -o CMakeFiles/squirrel.cpp.o -c "
+                        + str(build / "src/script/squirrel.cpp"),
                     }
                 ]
             )
@@ -379,7 +379,7 @@ class CompileCheckCacheTests(unittest.TestCase):
 
         build = self.root / "build-reference"
         for path, text in (
-            ("src/console_gui.cpp", ""),
+            ("src/script/squirrel.cpp", ""),
             ("overlay/record.h", "struct R {};\n"),
         ):
             (build / path).parent.mkdir(parents=True, exist_ok=True)
@@ -389,9 +389,9 @@ class CompileCheckCacheTests(unittest.TestCase):
                 [
                     {
                         "directory": str(build),
-                        "file": str(build / "src/console_gui.cpp"),
-                        "command": "g++ -o CMakeFiles/console_gui.cpp.o -c "
-                        + str(build / "src/console_gui.cpp"),
+                        "file": str(build / "src/script/squirrel.cpp"),
+                        "command": "g++ -o CMakeFiles/squirrel.cpp.o -c "
+                        + str(build / "src/script/squirrel.cpp"),
                     }
                 ]
             )

@@ -2287,11 +2287,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
 
     /// Original `AircraftEventHandler_General`.
-    fn aircraft_event_handler_general(&self) -> ! {
-        crate::error_func::fatal_error(
-            self.ss,
-            "OK, you shouldn't be here, check your Airport Scheme!",
-        )
+    fn aircraft_event_handler_general() -> ! {
+        crate::error_func::fatal_error("OK, you shouldn't be here, check your Airport Scheme!")
     }
 
     /// Original `AircraftEventHandler_TakeOff`.
@@ -2475,7 +2472,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 self.aircraft_event_handler_heli_end_landing(v, apc);
             }
             /* TO_ALL, the table's first entry. */
-            _ => self.aircraft_event_handler_general(),
+            _ => Self::aircraft_event_handler_general(),
         }
     }
 
@@ -3014,13 +3011,22 @@ pub(crate) const fn is_primary_vehicle(subtype: u8) -> bool {
 }
 
 /// `Aircraft::IsNormalAircraft`: check if the aircraft type is a normal flying device;
-/// eg not a rotor or a shadow. Returns true if the aircraft is a helicopter/airplane and
+/// eg not a rotor or a shadow.
+///
+/// Returns true if the aircraft is a helicopter/airplane and
 /// false if it is a shadow or a rotor.
-pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
+#[must_use]
+pub const fn is_normal_aircraft(subtype: u8) -> bool {
     /* To be fully correct the commented out functionality is the proper one,
      * but since value can only be 0 or 2, it is sufficient to only check <= 2
      * return (this->subtype == AIR_HELICOPTER) || (this->subtype == AIR_AIRCRAFT); */
     subtype <= AircraftSubType::AIR_AIRCRAFT.to_underlying()
+}
+
+/// `Aircraft::GetRange`: get the range of this aircraft, or 0 if it has none.
+#[must_use]
+pub fn get_range(v: VehicleRef) -> u16 {
+    Vehicle::of(v).cached_max_range()
 }
 
 /// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:

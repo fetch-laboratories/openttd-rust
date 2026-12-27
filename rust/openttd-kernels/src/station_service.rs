@@ -776,8 +776,6 @@ unsafe fn update_station_waiting(
     if amount == 0 {
         return 0;
     }
-    let links = visits.links;
-    let storage = links.storage();
     let index = base_station_base::index(st);
     let flows = GoodsEntry::flows(ge);
     // SAFETY: The goods entry's flows, null or live, which the draw does not change.
@@ -785,7 +783,7 @@ unsafe fn update_station_waiting(
         crate::station_base::goods_get_via_source(flows, index, random_func::random_range)
     };
     let list = GoodsEntry::get_or_create_cargo(ge);
-    let packet = CargoPacket::create(storage.shared(), index, amount as u16, source);
+    let packet = CargoPacket::create(index, amount as u16, source);
     // SAFETY: The goods entry's live list and the new packet, which no list holds.
     unsafe { StationCargoList::append(list, packet, next) };
     unsafe {
@@ -1341,12 +1339,10 @@ impl VehicleCargo {
         unsafe { (*self.0).action_count(action) }
     }
     /// `Reassign<from, to>(amount)`.
-    fn reassign(self, l: &Loading, from: MoveToAction, to: MoveToAction, amount: u32) {
+    fn reassign(self, from: MoveToAction, to: MoveToAction, amount: u32) {
         // SAFETY: The live vehicle's list and the immutable cargo services; no Rust
         // borrow of the list spans the reassignment.
-        unsafe {
-            crate::cargo_storage::VehicleCargoList::reassign(self.0, l.storage(), from, to, amount)
-        };
+        unsafe { crate::cargo_storage::VehicleCargoList::reassign(self.0, from, to, amount) };
     }
 }
 /// `front->GetNextStoppingStation(next_station)`: the next station(s) the vehicle may stop at.
@@ -1796,7 +1792,7 @@ pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading) {
         );
     }
     native_assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-    let payment = CargoPayment::create(l.storage().shared(), front_v);
+    let payment = CargoPayment::create(front_v);
     front_v.set_cargo_payment(payment);
     let next_station = get_next_stopping_station(front_v);
     if !has_orders(front_v) || front_v.current_order().unload_type() != OrderUnloadType::NoUnload {
@@ -1961,7 +1957,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 {
                     /* Transfer instead of delivering. */
                     v_cargo.reassign(
-                        l,
                         MoveToAction::MTA_DELIVER,
                         MoveToAction::MTA_TRANSFER,
                         v_cargo.action_count(MoveToAction::MTA_DELIVER),
@@ -1988,7 +1983,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     }
                     /* Keep instead of delivering. This may lead to no cargo being unloaded, so ...*/
                     v_cargo.reassign(
-                        l,
                         MoveToAction::MTA_DELIVER,
                         MoveToAction::MTA_KEEP,
                         v_cargo.action_count(MoveToAction::MTA_DELIVER),
@@ -2535,7 +2529,6 @@ pub(crate) mod fixture {
     ) -> *mut CargoPacket {
         assert!(CARGOPACKET_POOL.can_allocate(1));
         let packet = CargoPacket::create_loaded(
-            &crate::test_tables::SHARED,
             count,
             0,
             base_station_base::index(st),
@@ -2672,7 +2665,6 @@ mod tests {
         front.set_cargo_cap(1);
         assert!(CARGOPACKET_POOL.can_allocate(1));
         let packet = CargoPacket::create_loaded(
-            &shared,
             1,
             0,
             StationID::Invalid,

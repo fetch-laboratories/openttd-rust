@@ -32,6 +32,7 @@ use crate::tile_type::TileIndex;
 use crate::vehicle::occupancy::{Near, OnTile};
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_type::VehicleType;
+use std::ops::ControlFlow;
 
 /// `VEHICLE_PROFIT_MIN_AGE`: only vehicles older than this have a meaningful profit.
 pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
@@ -347,6 +348,19 @@ pub(crate) fn vehicles_on_tile(map: Map, tile: TileIndex, mut visit: impl FnMut(
         visit(v);
         false
     });
+}
+
+/// [`vehicles_on_tile`], for a loop that the original may leave early: `visit` breaks it.
+pub(crate) fn try_vehicles_on_tile(
+    map: Map,
+    tile: TileIndex,
+    mut visit: impl FnMut(VehicleRef) -> ControlFlow<()>,
+) -> ControlFlow<()> {
+    if has_vehicle_on_tile(map, tile, |v| visit(v).is_break()) {
+        ControlFlow::Break(())
+    } else {
+        ControlFlow::Continue(())
+    }
 }
 
 /// `HasVehicleOnTile`: loop over vehicles on a tile, and check whether a predicate is true

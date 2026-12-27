@@ -151,11 +151,6 @@ pub(crate) fn town_founding() -> &'static crate::town::founding::FoundingService
     named(world().town)
 }
 
-/// The subsidy table.
-pub(crate) fn subsidies() -> &'static crate::subsidy::Services {
-    named(town_commands().subsidies)
-}
-
 /// The vehicle construction table.
 pub(crate) fn vehicle_build() -> &'static crate::vehicle_transactions::build::Services {
     (services().vehicle_clone)().build
@@ -167,7 +162,8 @@ pub(crate) fn vehicles() -> &'static crate::vehicle_transactions::CommonServices
 }
 
 /// The group table.
-pub(crate) fn groups() -> &'static crate::fleet::GroupServices {
+#[must_use]
+pub fn groups() -> &'static crate::fleet::GroupServices {
     vehicles().base.groups
 }
 

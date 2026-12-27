@@ -8,13 +8,14 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 
 - **What a window needs of the core** it imports from [`gui_api.rs`](../rust/openttd-kernels/src/gui_api.rs), or from the module itself where that is public. If it is missing there, make the item `pub` where it is defined and add its row. Mark a row of `record_accessors!` `@public`. Clippy then asks a public function for `#[must_use]`, `# Panics` or `# Errors`.
 - **What the core calls in a window** is a field of `RustWindows` ([`window/installed.rs`](../rust/openttd-kernels/src/window/installed.rs)), with a function of the original's name beside it for the callers.
-- **What several windows share** (a list, a timer, an edit box, a service table, a shared record) stays in the core.
+- **What several windows share** (a list, a timer, an edit box, the items of drop-down lists, a service table, a shared record) stays in the core.
 
 ## Steps
 
 1. **Scenario first.** Add a `gui-*` script ([windows](rust-migration.md#windows-gui-)) and pass it while the window is C++ in both games. It can merge as a PR of its own.
    - Open the window by its real button and by its hotkey. Use every widget once, every sort order up and down, the filter, the wheel and the scrollbar, the smallest and a larger size, right to left if it draws text beside icons, what its timer changes, and closing it with a child open.
    - Keep it to about 40 steps, and name each command it must send.
+   - A choice in a drop-down list counts four rounds after the click. With Ctrl, hold the button until then: `with_ctrl(hold(label, x, y, 8))`. `carry` holds the button from the drop-down button into the list.
    - Take positions from `python3 -m tools.simulation.gui NAME --where`, then look at every image.
    - A record ends the game at 512 MiB, about 400 whole screens. Leave the game paused where you can, above all while a view follows a vehicle.
 2. **Description.** Copy the parts in the original's order and indentation, under `#[rustfmt::skip]`, with the functions of `widget/part_functions.rs`. `NWidget` and `SetPadding` have a name there for each of their forms. Import the widget IDs from `widgets`; the build writes them from `src/widgets/*.h`. Add the row to `RUST_WINDOW_DESCS` (`rust/openttd-gui/src/lib.rs`): source file, place among the descriptions of that file, description. Then run `cargo test -p openttd-gui`, which names the first line that differs from the original's. A window with a `HotkeyList` gets it by `.with_hotkeys(..)`.
@@ -29,8 +30,12 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 - **Order in the constructor.** What stands before `FinishInitNested` in the original stays before it: the call measures every widget, through the window's own callbacks.
 - **`OnInvalidateData` without GUI scope** can run on the game thread, during a command. Keep the original's split between the two scopes.
 - **A description that is deleted without a row** in `RUST_WINDOW_DESCS` fails `WindowDesc - number` in `src/tests/test_window_desc.cpp`: both kinds together stay 163.
+- **The callback of a command** (`CcBuildWagon`) goes in the core module named after the original's file, as `cc_*`. In `callbacks!` ([`network_command.rs`](../rust/openttd-kernels/src/network_command.rs)) take `native` off its row, and keep the row at its place: the index goes over the network. If it opens a window, it calls the opener of the core. While C++ still posts with it, C++ finds the index by the function's address: keep its declaration, with a body of `NOT_REACHED()` in `src/network/network_command.cpp`, and delete both with the last C++ command that names it.
+- **A static of the original that only keeps storage** is a `GameState<Vec<..>>` used with `take` and `put`. Name it in `ORIGINAL_STATICS` (`tools/code-standards-inventory.py`).
 - **A file ported in parts** needs nothing special: the C++ descriptions left in it keep the original's numbers.
 - **A list can name what is deleted.** A command deletes at once, and the list is rebuilt at the next paint; a click or `OnInit` may come before. Look up with `get_if_valid` there.
+- **A drop-down list that another window builds.** `show_drop_down_list` takes a list built in Rust, and `ShowDropDownList` one built in C++; neither takes the other's. So a function that builds a list and is called from C++ too (`GetRailTypeDropDownList`, the badge lists, `BuildSetDropDownList`) stays in C++ until its last C++ caller is ported.
+- **What the C++ window called last.** Run `tools/orphan-exports.py` once the C++ body is gone, and delete each member, export and declaration that it names. It goes by the name of a member, so it can also name one of another class that only a fixture calls: that one goes too, and the fixture calls the export.
 - **The first caller of an unused helper** makes its `expect(dead_code)` fail under Clippy. Delete the attribute and its cleanup record in the same commit.
-- **A unit test** of a window stands in its own file. The helpers of the core that it can use are the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
+- **A unit test** of a window stands in its own file. `install_windows` lets it open Rust windows, as `dropdown/tests.rs` does. The helpers of the core that it can use are the last rows of `gui_api.rs`, behind the feature `test-kit`; open another one there. A core test that needs a window installs a `RustWindows` of its own, as `signs_cmd/evidence_tests.rs` does.
 - **Preferences.** `windows.cfg` needs no code: it reads and writes the descriptions of both languages by their key.

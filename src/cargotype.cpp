@@ -65,12 +65,6 @@ void InitializeSortedCargoSpecs()
 	openttd_rust_cargo_sort(&GetRustSharedServices());
 }
 
-uint64_t CargoSpec::WeightOfNUnitsInTrain(uint32_t n) const
-{
-	if (this->is_freight) n *= _settings_game.vehicle.freight_trains;
-	return this->WeightOfNUnits(n);
-}
-
 /**
  * Build comma-separated cargo acceptance string.
  * @param acceptance CargoArray filled with accepted cargo.

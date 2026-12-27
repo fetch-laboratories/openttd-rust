@@ -523,9 +523,19 @@ pub(crate) mod testing {
             company,
         });
     }
-    extern "C" fn gui_print(colour_code: u16, string: crate::services::ByteSpan) {
-        push(Effect::IConsolePrint(colour_code, bytes(string)));
+    /// `IConsoleGUIPrint`, for the windows of a test.
+    pub(crate) fn iconsole_gui_print(colour_code: crate::gfx_type::TextColour, string: &[u8]) {
+        push(Effect::IConsolePrint(
+            colour_code.to_underlying(),
+            string.to_vec(),
+        ));
     }
+    /// No windows but the recorded console.
+    pub(crate) static WINDOWS: crate::window::installed::RustWindows =
+        crate::window::installed::RustWindows {
+            iconsole_gui_print,
+            ..crate::window::installed::NO_WINDOWS
+        };
     extern "C" fn admin_console(
         origin: crate::services::ByteSpan,
         string: crate::services::ByteSpan,
@@ -539,9 +549,7 @@ pub(crate) mod testing {
         leak(crate::console::Services {
             admin_console,
             admin_console_updates: crate::test_tables::const_false0,
-            gui_print,
-            is_valid_console_colour: crate::test_tables::const_true1,
-            network_dedicated: leak(false),
+            network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
             shared: &crate::test_tables::SHARED,
             ..crate::console::Services::TEST_TABLE
         })
@@ -830,7 +838,7 @@ mod tests {
     fn an_encoded_string_parameter_reaches_the_native_assertion() {
         crate::services_assert::isolate_test!(isolate_test_record);
         let inner = encoded(1, &[]);
-        crate::strings_func::get_encoded_string(
+        let _ = crate::strings_func::get_encoded_string(
             StringID::from_base(2),
             &[StringParameterData::String(&inner)],
         );

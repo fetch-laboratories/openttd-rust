@@ -223,7 +223,7 @@ pub(crate) fn draw_sprite_viewport(
 /// `DrawSprite`: draw a sprite, not in a viewport. `x` and `y` are the left and top coordinate of
 /// image in pixels. If `sub` is available, draw only specified part of the sprite. `zoom` is the
 /// zoom level of sprite.
-pub(crate) fn draw_sprite(
+pub fn draw_sprite(
     img: SpriteID,
     pal: PaletteID,
     x: i32,
@@ -273,12 +273,7 @@ pub(crate) fn get_sprite_size_without_offset(img: SpriteID) -> (Dimension, Point
 
 /// `DrawSpriteIgnorePadding`: draw a sprite aligned in a rectangle, without the empty space of its
 /// offset.
-pub(crate) fn draw_sprite_ignore_padding(
-    img: SpriteID,
-    pal: PaletteID,
-    r: Rect,
-    align: StringAlignment,
-) {
+pub fn draw_sprite_ignore_padding(img: SpriteID, pal: PaletteID, r: Rect, align: StringAlignment) {
     let (d, offset) = get_sprite_size_without_offset(img);
     let Point { x, y } = get_aligned_position(r, d, align);
     draw_sprite(

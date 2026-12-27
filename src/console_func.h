@@ -12,14 +12,13 @@
 
 #include "console_type.h"
 #include "core/format.hpp"
+#include "rust/console_ffi.h"
 
 /* console modes */
-extern IConsoleModes _iconsole_mode;
+extern "C" IConsoleModes _iconsole_mode; ///< Rust's static (console_gui.rs).
 
 /* console functions */
-void IConsoleInit();
-void IConsoleFree();
-void IConsoleClose();
+inline void IConsoleSwitch() { openttd_rust_iconsole_switch(); }
 
 /* console output */
 void IConsolePrint(TextColour colour_code, std::string_view string);
@@ -48,6 +47,6 @@ inline void IConsolePrint(TextColour colour_code, fmt::format_string<A, Args...>
 /* Parser */
 void IConsoleCmdExec(std::string_view command_string, const uint recurse_count = 0);
 
-bool IsValidConsoleColour(TextColour c);
+inline bool IsValidConsoleColour(TextColour c) { return openttd_rust_is_valid_console_colour(c) != 0; }
 
 #endif /* CONSOLE_FUNC_H */

@@ -55,5 +55,40 @@ pub(crate) fn os_open_browser(url: &[u8]) {
     unsafe { libc::exit(0) }
 }
 
+/// `GetClipboardContents`: try to retrieve the current clipboard contents, which SDL has. Without
+/// SDL there is no clipboard.
+#[cfg(feature = "sdl2")]
+#[expect(unsafe_code, reason = "calls the SDL library and copies its string")]
+pub(crate) fn get_clipboard_contents() -> Option<Vec<u8>> {
+    use std::ffi::{CStr, c_char, c_int, c_void};
+    unsafe extern "C" {
+        fn SDL_HasClipboardText() -> c_int;
+        fn SDL_GetClipboardText() -> *mut c_char;
+        fn SDL_free(mem: *mut c_void);
+    }
+
+    // SAFETY: Neither has a precondition, and the string is null or ends in a NUL and is ours
+    // until it is freed.
+    unsafe {
+        if SDL_HasClipboardText() == 0 {
+            return None;
+        }
+
+        let clip = SDL_GetClipboardText();
+        if clip.is_null() {
+            return None;
+        }
+        let result = CStr::from_ptr(clip).to_bytes().to_vec();
+        SDL_free(clip.cast());
+        Some(result)
+    }
+}
+
+/// `GetClipboardContents`: without SDL there is no clipboard.
+#[cfg(not(feature = "sdl2"))]
+pub(crate) const fn get_clipboard_contents() -> Option<Vec<u8>> {
+    None
+}
+
 #[cfg(test)]
 mod tests;

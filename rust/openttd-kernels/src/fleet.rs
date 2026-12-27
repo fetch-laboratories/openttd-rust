@@ -185,10 +185,6 @@ impl GroupServices {
     fn orders(&self) -> &'static crate::orders::Leaves {
         self.vehicles.orders()
     }
-    /// `Utf8StringLength(text)`.
-    fn utf8_length(&self, text: &[u8]) -> usize {
-        (self.shared().utf8_length)(text.as_ptr(), text.len())
-    }
     /// `Engine::Get(engine)`.
     pub(crate) fn engine(&self, engine: EngineID) -> crate::vehicle::EngineRef {
         let capabilities = self.vehicles.newgrf().capabilities;
@@ -586,7 +582,7 @@ pub(crate) fn cmd_create_group(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let g = GroupRef::allocate(w.shared(), current_company, vt);
+        let g = GroupRef::allocate(current_company, vt);
 
         let c = CompanyRef::get(w.company(), g.owner());
         let freegroups = c.freegroups();
@@ -786,7 +782,7 @@ pub(crate) fn cmd_alter_group(
         /* Rename group */
         let reset = text.is_empty();
 
-        if !reset && w.utf8_length(text) >= MAX_LENGTH_GROUP_NAME_CHARS {
+        if !reset && crate::string_func::utf8_string_length(text) >= MAX_LENGTH_GROUP_NAME_CHARS {
             return cmd_error(cost);
         }
 
@@ -1412,7 +1408,8 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
 
 /// `GetGroupNumEngines`: get the number of engines with engine ID `id_e` in the group with
 /// group ID `id_g` and its sub-groups; `company` is the company the group belongs to.
-pub(crate) fn get_group_num_engines(
+#[must_use]
+pub fn get_group_num_engines(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,

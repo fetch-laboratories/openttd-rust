@@ -151,15 +151,6 @@ public:
 	/** The interval for (automatic) servicing; either in days or %. */
 	inline uint16_t GetServiceInterval() const { return this->record->consist->service_interval; }
 
-	/**
-	 * Calculates the weight value that this vehicle will have when fully loaded with its current cargo.
-	 * @return Weight value in tonnes.
-	 */
-	virtual uint16_t GetMaxWeight() const
-	{
-		return 0;
-	}
-
 	Vehicle(VehicleType type = VEH_INVALID);
 
 	GroundVehicleCache *GetGroundVehicleCache();
@@ -179,14 +170,6 @@ public:
 	virtual bool IsPrimaryVehicle() const { return false; }
 
 	const Engine *GetEngine() const;
-
-	/**
-	 * Gets the sprite to show for the given direction
-	 * @param direction the direction the vehicle is facing
-	 * @param image_type Visualisation context.
-	 * @param[out] result Vehicle sprite sequence.
-	 */
-	void GetImage(Direction direction, EngineImageType image_type, VehicleSpriteSeq *result) const;
 
 	const GRFFile *GetGRF() const;
 	uint32_t GetGRFID() const;
@@ -223,19 +206,6 @@ public:
 	 * @return the vehicle's speed
 	 */
 	int GetDisplaySpeed() const;
-
-	/**
-	 * Gets the maximum speed in km-ish/h that can be sent into string parameters for string processing.
-	 * @return the vehicle's maximum speed
-	 */
-	virtual int GetDisplayMaxSpeed() const { return 0; }
-
-
-	/**
-	 * Gets the running cost of a vehicle
-	 * @return the vehicle's running cost
-	 */
-	Money GetRunningCost() const;
 
 	/**
 	 * Check whether the vehicle is in the depot.
@@ -276,12 +246,6 @@ public:
 	 * @return the trackdir of the vehicle
 	 */
 	virtual Trackdir GetVehicleTrackdir() const { return INVALID_TRACKDIR; }
-
-	/**
-	 * Gets the running cost of a vehicle  that can be sent into string parameters for string processing.
-	 * @return the vehicle's running cost
-	 */
-	Money GetDisplayRunningCost() const { return (this->GetRunningCost() >> 8); }
 
 	/**
 	 * Gets the profit vehicle had this year. It can be sent into string parameters for string processing.
@@ -426,8 +390,6 @@ public:
 
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
-	void UpdatePosition();
-
 	inline bool ServiceIntervalIsCustom() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsCustom); }
 
 	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }
@@ -517,9 +479,6 @@ public:
 		/* v now contains the last articulated part in the engine */
 		return v->Next();
 	}
-
-	uint32_t GetDisplayMaxWeight() const;
-	uint32_t GetDisplayMinPowerToWeight() const;
 
 protected:
 	/* Only the pool and the end of Rust's deletion free a shell; everything else calls openttd_rust_vehicle_delete. */

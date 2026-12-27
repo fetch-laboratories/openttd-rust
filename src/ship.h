@@ -51,7 +51,6 @@ protected:
 public:
 
 	bool IsPrimaryVehicle() const override { return true; }
-	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }
 	void SetDestTile(TileIndex tile) override;
 };

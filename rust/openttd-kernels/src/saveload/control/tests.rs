@@ -272,7 +272,7 @@ fn an_automatic_save_has_a_number_or_the_default_name() {
     )]);
     crate::saveload::test_codec::bind_control(&crate::services::fixture());
     let mut counter = FiosNumberedSaveName {
-        prefix: NativeVec::from_vec(b"autosave".to_vec()),
+        prefix: b"autosave".to_vec(),
         number: 3,
     };
     let gui = &settings_client().gui;

@@ -120,6 +120,7 @@ mod scrollbar;
 mod tests;
 
 pub(crate) use parts::make_window_nwidget_tree;
+pub use scrollbar::get_vertical_dimension;
 pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
 
 /// `GetScaledSpriteSize`: scale sprite size for GUI. Offset is ignored.
@@ -127,7 +128,8 @@ pub(crate) use scrollbar::{scrollbar_click_handler, setting_button_size};
     clippy::cast_sign_loss,
     reason = "GetScaledSpriteSize scales the sides as int and casts them to uint (widget.cpp)"
 )]
-fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
+#[must_use]
+pub fn get_scaled_sprite_size(sprid: SpriteID) -> Dimension {
     let (d, offset) = get_sprite_size(sprid, ZoomLevel::Normal);
     let scale = |size: u32, offset: i32| {
         scale_gui_trad(size.wrapping_sub(offset as u32).cast_signed()) as u32
@@ -437,7 +439,7 @@ impl WidgetRecord {
 
     /// `NWidgetLeaf`: nested leaf widget. A colour where the type has none ends the game: nothing
     /// catches the exception that the original throws.
-    fn leaf(
+    pub(crate) fn leaf(
         tp: WidgetType,
         colour: Colours,
         index: WidgetID,
@@ -970,7 +972,7 @@ impl WidgetRef {
     }
 
     /// `SetDirty`: mark the widget as 'dirty' (in need of repaint) in the window owning it.
-    pub(crate) fn set_dirty(self, w: WindowRef) {
+    pub fn set_dirty(self, w: WindowRef) {
         if self.widget_class() == NWidgetClass::Spacer {
             // Spacer widget never need repainting.
             return;

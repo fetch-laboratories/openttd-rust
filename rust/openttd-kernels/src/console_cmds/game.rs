@@ -40,7 +40,6 @@ use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::ZoomStateChange;
 use crate::window_func::get_main_window;
-use crate::window_openers::openers;
 use crate::zoom_type::ZoomLevel;
 
 /// `ParseInteger(arg, base)`, of a `uint32_t`.
@@ -401,7 +400,7 @@ pub(super) fn con_rescan_newgrf(argv: &[&[u8]]) -> bool {
         return help(&["Rescan the data dir for NewGRFs. Usage: 'rescan_newgrf'."]);
     }
 
-    if !session::request_newgrf_scan(std::ptr::null_mut()) {
+    if !session::request_newgrf_scan(None) {
         iconsole_print(
             CC_ERROR,
             b"NewGRF scanning is already running. Please wait until completed to run again.",
@@ -537,7 +536,7 @@ pub(super) fn con_screen_shot(argv: &[&[u8]]) -> bool {
             );
             return true;
         }
-        (openers().iconsole_close)();
+        crate::window::installed::iconsole_close();
         arguments = rest;
     }
 

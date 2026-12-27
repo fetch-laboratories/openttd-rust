@@ -472,7 +472,7 @@ mod tests {
 
         let tile = TileIndex::from_base(77);
         assert!(INDUSTRY_POOL.can_allocate(1));
-        let i = INDUSTRY_POOL.allocate(shared, |index| Industry::new(index, tile));
+        let i = INDUSTRY_POOL.allocate(|index| Industry::new(index, tile));
         // SAFETY: The new item, which nothing changes for the borrow.
         let i = unsafe { &*i };
         assert_eq!(

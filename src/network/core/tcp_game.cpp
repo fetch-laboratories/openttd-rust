@@ -46,7 +46,7 @@ static struct DeferredNetworkSockets {
  */
 NetworkGameSocketHandler::NetworkGameSocketHandler(SOCKET s, uint8_t role) : NetworkTCPSocketHandler(s),
 		OpenTTDNetworkSocketSync{.receive_limit = 0, .last_frame = _frame_counter, .last_frame_server = _frame_counter, .last_token_frame = 0, .lag_test = 0, .last_token = 0, .token = 0},
-		OpenTTDNetworkGameSocket{.base = this, .game = this, .incoming = &this->incoming_queue, .info = nullptr, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
+		OpenTTDNetworkGameSocket{.base = this, .game = this, .incoming = &this->incoming_queue, .info = nullptr, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .savegame = nullptr, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
 static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::nanoseconds>);
 
 /**
@@ -58,18 +58,15 @@ static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::n
  */
 NetworkRecvStatus NetworkGameSocketHandler::CloseConnection(bool)
 {
-	OpenTTDSessionFrame frame;
-	auto result = openttd_rust_network_game_close(&GetRustNetworkFrameServices(), this, &frame.network_actions);
-	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(result);
+	return static_cast<NetworkRecvStatus>(openttd_rust_network_game_close(&GetRustNetworkFrameServices(), this));
 }
 
 NetworkRecvStatus NetworkGameSocketHandler::ReceivePackets()
 {
 	OpenTTDSessionFrame frame;
-	openttd_rust_network_receive_packets(&GetRustSessionServices(), &GetRustNetworkFrameServices(), this, &frame, &frame.network_actions);
+	auto result = openttd_rust_network_receive_packets(&GetRustSessionServices(), &GetRustNetworkFrameServices(), this, &frame);
 	frame.Rethrow();
-	return static_cast<NetworkRecvStatus>(openttd_rust_network_actions_result(&frame.network_actions));
+	return static_cast<NetworkRecvStatus>(result);
 }
 
 /* static */ void NetworkGameSocketHandler::ProcessDeferredDeletions()

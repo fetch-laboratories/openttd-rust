@@ -60,14 +60,3 @@ static OpenTTDByteSpan BlitterName(std::string_view name) { return {reinterpret_
 	Debug(driver, 1, "Successfully {} blitter '{}'", name.empty() ? "probed" : "loaded", GetCurrentBlitter()->GetName());
 	return GetCurrentBlitter();
 }
-
-/**
- * Fill a buffer with information about the blitters.
- * @param output_iterator The buffer to fill.
- */
-/* static */ void BlitterFactory::GetBlittersInfo(std::back_insert_iterator<std::string> &output_iterator)
-{
-	std::string info;
-	openttd_rust_blitters_info(&info);
-	fmt::format_to(output_iterator, "{}", info);
-}

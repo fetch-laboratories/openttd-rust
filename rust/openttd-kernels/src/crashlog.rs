@@ -73,8 +73,6 @@ crate::abi::service_table! {
     /// What the crash log asks of C++. Each slot runs one body of the original, on the thread
     /// that crashed. A survey slot fills the live null [`Value`] it is given.
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
-        /// `VideoDriver::GetInstance() == nullptr || VideoDriver::GetInstance()->HasGUI()`.
-        pub has_gui: extern "C" fn() -> u8,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
         /// `SurveyCompiler`.
@@ -83,12 +81,8 @@ crate::abi::service_table! {
         pub survey_configuration: extern "C" fn(*mut c_void),
         /// `SurveyLibraries`.
         pub survey_libraries: extern "C" fn(*mut c_void),
-        /// `SurveyOpenTTD`.
-        pub survey_openttd: extern "C" fn(*mut c_void),
         /// `SurveyRecentNews`.
         pub survey_recent_news: extern "C" fn(*mut c_void),
-        /// `SurveyGameSession`.
-        pub survey_session: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
         pub transmit_survey: extern "C" fn(),
         /// Breakpad's `WriteMinidump` to the personal directory, then the dump's renaming to
@@ -234,12 +228,10 @@ static STEPS: &[Step] = &[
         let cause = with(CURRENT.load(Ordering::SeqCst), |log| log.cause);
         system::survey_stacktrace(cause, survey);
     }),
-    survey("", "session", |survey| {
-        (services().survey_session)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("", "session", survey::survey_game_session),
     survey("info", "os", survey::survey_os),
     survey("info", "openttd", |survey| {
-        (services().survey_openttd)(std::ptr::from_mut(survey).cast());
+        survey::survey_openttd(survey, services().shared);
     }),
     survey("info", "configuration", |survey| {
         (services().survey_configuration)(std::ptr::from_mut(survey).cast());
@@ -612,7 +604,7 @@ fn after_crash_log_cleanup() {
 
 /// `CrashLog::SetErrorMessage`: sets a message for the error message handler.
 #[expect(unsafe_code, reason = "a store to the static message")]
-fn set_error_message(message: Vec<u8>) {
+pub(crate) fn set_error_message(message: Vec<u8>) {
     // SAFETY: As in the original, the thread that ends the game is alone in setting it.
     unsafe { *MESSAGE.get() = message };
 }
@@ -666,17 +658,6 @@ pub extern "C" fn openttd_rust_crash_log_initialise(services: &'static Services)
 #[expect(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_crash_log_init_thread() {
     init_thread();
-}
-
-/// [`set_error_message`].
-///
-/// # Safety
-/// `message` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_crash_log_set_error_message(message: ByteSpan) {
-    // SAFETY: This function's contract.
-    set_error_message(unsafe { message.bytes() }.to_vec());
 }
 
 #[cfg(test)]

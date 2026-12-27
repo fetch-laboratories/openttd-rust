@@ -34,11 +34,6 @@ crate::abi::service_table! {
     }
 }
 
-/// `Utf8StringLength(text)`.
-pub(crate) fn utf8_string_length(shared: &Shared, text: ByteSpan) -> usize {
-    (shared.utf8_length)(text.data, text.size)
-}
-
 /// `TileX(tile) * TILE_SIZE` and `TileY(tile) * TILE_SIZE`, as the `int` the commands store.
 fn tile_pixel_xy(s: &Services, tile: TileIndex) -> (i32, i32) {
     let map = s.shared.map();
@@ -131,7 +126,7 @@ pub(crate) fn cmd_place_sign(
     }
 
     /* Check sign text length if any */
-    if utf8_string_length(s.shared, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
+    if text.utf8_string_length() >= MAX_LENGTH_SIGN_NAME_CHARS {
         crate::command_func::cmd_error(out);
         return SignID::Invalid;
     }
@@ -141,7 +136,7 @@ pub(crate) fn cmd_place_sign(
         let (x, y) = tile_pixel_xy(s, tile);
 
         // The pool takes the slot before the constructor's arguments are evaluated.
-        let si = SignRef(SIGN_POOL.allocate(s.shared, |index| {
+        let si = SignRef(SIGN_POOL.allocate(|index| {
             let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
                 Owner::OWNER_DEITY
             } else {
@@ -185,7 +180,6 @@ command_args!(CMD_RENAME_SIGN: for<'a> CmdRenameSign<&'a [u8]> { sign_id, text }
 impl PostedCommand for CmdRenameSign<&[u8]> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
         cmd_rename_sign(
-            (crate::command_post::services().signs)(),
             out,
             flags,
             CmdRenameSign {
@@ -199,12 +193,7 @@ impl PostedCommand for CmdRenameSign<&[u8]> {
 /// `CmdRenameSign`: rename a sign. If the new name of the sign is empty, we assume the user
 /// wanted to delete it. So delete it. Ownership of signs has no meaning/effect whatsoever
 /// except for eyecandy. `out` starts as `CommandCost()`; only errors are written.
-pub(crate) fn cmd_rename_sign(
-    s: &Services,
-    out: Cost<'_>,
-    flags: DoCommandFlags,
-    cmd: CmdRenameSign,
-) {
+pub(crate) fn cmd_rename_sign(out: Cost<'_>, flags: DoCommandFlags, cmd: CmdRenameSign) {
     let CmdRenameSign { sign_id, text } = cmd;
     let Some(si) = SignRef::get_if_valid(sign_id) else {
         return crate::command_func::cmd_error(out);
@@ -215,7 +204,7 @@ pub(crate) fn cmd_rename_sign(
 
     /* Rename the sign when the text is not empty, otherwise remove it */
     if text.size != 0 {
-        if utf8_string_length(s.shared, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
+        if text.utf8_string_length() >= MAX_LENGTH_SIGN_NAME_CHARS {
             return crate::command_func::cmd_error(out);
         }
 

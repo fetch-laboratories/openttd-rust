@@ -52,7 +52,6 @@ protected:
 public:
 
 	bool IsPrimaryVehicle() const override                  { return this->IsNormalAircraft(); }
-	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
 
 	bool IsInDepot() const override
 	{

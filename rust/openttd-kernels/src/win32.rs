@@ -16,7 +16,6 @@
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::gfx_func::screen::{set_left_button_clicked, set_left_button_down};
-use crate::news_func::Sink;
 use crate::stdio::{ottd2fs_terminated, print, stderr};
 use std::ffi::{c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
@@ -43,9 +42,8 @@ use windows_sys::Win32::System::Threading::ExitProcess;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, ReleaseCapture};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DialogBoxParamW, MB_ICONINFORMATION, MB_ICONSTOP, MB_OK, MB_TASKMODAL, MessageBoxW,
-    SW_SHOWNORMAL, SendDlgItemMessageW, SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND,
-    WM_INITDIALOG, WM_SETFONT,
+    DialogBoxParamW, MB_ICONINFORMATION, MB_OK, MessageBoxW, SW_SHOWNORMAL, SendDlgItemMessageW,
+    SetDlgItemTextW, ShowCursor, WM_CLOSE, WM_COMMAND, WM_INITDIALOG, WM_SETFONT,
 };
 use windows_sys::w;
 
@@ -77,8 +75,22 @@ fn my_show_cursor(show: bool, toggle: bool) -> bool {
 }
 
 /// `ShowOSErrorBox`: show an error message box with the operating system's own means.
-#[expect(unsafe_code, reason = "a system call over local strings")]
 pub(crate) fn show_os_error_box(buf: &[u8]) {
+    // Nobody can close the box of a test, so there the text goes where Unix writes it.
+    #[cfg(test)]
+    {
+        use std::io::Write;
+        let _ = std::io::stderr().write_all(&[b"Error: ", buf, b"\n"].concat());
+    }
+    #[cfg(not(test))]
+    message_box(buf);
+}
+
+/// The box of [`show_os_error_box`].
+#[cfg(not(test))]
+#[expect(unsafe_code, reason = "a system call over local strings")]
+fn message_box(buf: &[u8]) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONSTOP, MB_TASKMODAL};
     my_show_cursor(true, false);
     let text = ottd2fs_terminated(buf);
     // SAFETY: Both strings are terminated and live for the call.
@@ -116,7 +128,7 @@ pub(crate) fn os_open_browser(url: &[u8]) {
     unsafe_code,
     reason = "system calls, and C runtime calls over its own streams"
 )]
-fn create_console() {
+pub(crate) fn create_console() {
     /// `_O_TEXT`.
     const O_TEXT: c_int = 0x4000;
     /// `_IONBF`.
@@ -267,7 +279,7 @@ pub(crate) fn show_info(str: &[u8]) {
 
 /// `GetClipboardContents`: the text on the clipboard, if it has any.
 #[expect(unsafe_code, reason = "reads the clipboard's memory while it is open")]
-fn get_clipboard_contents() -> Option<Vec<u8>> {
+pub(crate) fn get_clipboard_contents() -> Option<Vec<u8>> {
     // SAFETY: The text ends in a NUL, and stays while the clipboard is open and the memory locked.
     let result = unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT.into()) == 0 {
@@ -564,17 +576,6 @@ pub extern "C" fn openttd_rust_my_show_cursor(show: bool, toggle: bool) -> u8 {
 #[expect(unsafe_code, reason = "a C ABI export")]
 pub extern "C" fn openttd_rust_create_console() {
     create_console();
-}
-
-/// `GetClipboardContents`: give the text to `target` through `sink`. Returns whether there is one.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "a C ABI export")]
-pub extern "C" fn openttd_rust_get_clipboard_contents(sink: Sink, target: *mut c_void) -> u8 {
-    let contents = get_clipboard_contents();
-    if let Some(contents) = &contents {
-        sink(target, contents.as_ptr(), contents.len());
-    }
-    contents.is_some().into()
 }
 
 /// The function that [`guard`] enters: it calls `body(data)` and returns 0, or
