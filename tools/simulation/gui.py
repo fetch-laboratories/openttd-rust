@@ -385,7 +385,7 @@ def choose(entry: str, button: tuple[int, int], y: int, wait: int = 10) -> Step:
 
 def opens(
     entry: str, button: tuple[int, int], y: int, by: str = "delete"
-) -> tuple[Step, ...]:
+) -> tuple[Step, Step]:
     """Choose an entry that opens a window, and close it by a key. If nothing opened,
     closing it changes nothing on the screen, which fails."""
     return (
@@ -488,6 +488,8 @@ CLOSED_BY = {
         "shift+delete",
     ),
 }
+# The menus whose first entry opens a window for saving or chooses a tool.
+RELEASED_BY = {"save": "shift+delete", "help": "escape"}
 # The buttons that `MENUS` leaves out, as they are disabled in most saves.
 STORY, GOALS = 220, 241
 
@@ -503,17 +505,29 @@ def entries(menu: str, x: int, *places: tuple[str, int]) -> tuple[Step, ...]:
     )
 
 
-def scaled_entries(scale: int, *places: tuple[str, int, int]) -> tuple[Step, ...]:
+def scaled_entries(
+    scale: int, *places: tuple[str, int, int], held: bool = False
+) -> tuple[Step, ...]:
     """Entries that open a window, of a toolbar whose interface is this many times as large:
-    the middle of the button, and the height that the entry has at the usual size."""
+    the middle of the button, and the height that the entry has at the usual size. `held`
+    keeps the mouse button down from the toolbar to the entry."""
+    steps = []
+    for name, x, y in places:
+        button, by = (x, 11 * scale), CLOSED_BY.get(name.rpartition(": ")[2], "delete")
+        chosen, closed = opens(name, button, y * scale, by)
+        steps += [drag(name, button, (x, y * scale)) if held else chosen, closed]
+    return tuple(steps)
+
+
+def released(scale: int, *menus: tuple[str, int, str]) -> tuple[Step, ...]:
+    """With `toolbar_dropdown_autoselect`, letting a menu's button go chooses the entry that
+    the menu has chosen. Each menu by its button and by what closes the entry's window."""
     return tuple(
         step
-        for name, x, y in places
-        for step in opens(
-            name,
-            (x, 11 * scale),
-            y * scale,
-            CLOSED_BY.get(name.rpartition(": ")[2], "delete"),
+        for name, x, by in menus
+        for step in (
+            click(f"{name} menu: let the button go, which chooses", x, 11 * scale),
+            key(f"close what the {name} menu chose", by, 4),
         )
     )
 
@@ -784,11 +798,37 @@ SCRIPTS = {
                 for number in range(1, count + 1)
             ),
             unseen(click("main toolbar: zoom out no further", 430, 11)),
+            tool("help menu: open the console again", "help", 58, 20),
+            text(
+                "console: have the menus choose",
+                "setting toolbar_dropdown_autoselect 1",
+            ),
+            key("console: accept", "return"),
+            text("console: the typed key closes it again", "`", 20),
+            *released(
+                1,
+                *(
+                    (name, x, RELEASED_BY.get(name, "delete"))
+                    for name, x in (
+                        *MENUS.items(),
+                        ("story book", STORY),
+                        ("goals", GOALS),
+                    )
+                    if name not in {"trams", "messages"}
+                ),
+            ),
+            *(
+                click(f"{name} menu: let the button go, with nothing to open", x, 11)
+                for name, x in MENUS.items()
+                if name in {"trams", "messages"}
+            ),
+            drag("map menu: let the button go beside it", (94, 11), (300, 300)),
         ),
         ("CmdPlaceSign", "CmdFoundTown"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
         additions=Additions(),
+        shows_folder=True,
         # The console's first lines name the build.
         files={"scripts/autoexec.scr": "clear\n"},
     ),
@@ -1173,6 +1213,7 @@ giant_screenshot = SHIFT+X
                 ("upper row, map: the town directory", 265, 58),
                 ("towns: found a town", 343, 28),
                 ("roads: the toolbar", 421, 33),
+                held=True,
             ),
             unseen(click("upper row: the trams, of which there are none", 460, 22)),
             *(
@@ -1202,6 +1243,7 @@ giant_screenshot = SHIFT+X
                 ("lower row, map: the map", 421, 28),
                 ("sound: the music", 540, 28),
                 ("help: the manual", 580, 38),
+                held=True,
             ),
             click("lower row: the starting year one back", 174, 22, 40),
             click("lower row: the starting year one on", 384, 22, 40),
@@ -1210,10 +1252,27 @@ giant_screenshot = SHIFT+X
             key("starting year: accept", "return"),
             click("lower row: zoom in", 460, 22, 40),
             click("lower row: zoom out", 500, 22, 40),
+            *released(
+                2,
+                ("settings", 97, "delete"),
+                ("save", 136, "shift+delete"),
+                ("lower row, map", 421, "delete"),
+                ("sound", 540, "delete"),
+                ("help", 580, "escape"),
+            ),
             click("lower row: change to the upper one", 620, 22),
+            *released(
+                2,
+                ("upper row, map", 265, "delete"),
+                ("towns", 343, "delete"),
+                ("roads", 421, "delete"),
+            ),
         ),
         ("CmdPause",),
-        settings={"misc": {"gui_scale": 200}},
+        settings={
+            "misc": {"gui_scale": 200},
+            "gui": {"toolbar_dropdown_autoselect": "true"},
+        },
         save=COMPANIES_SAVE,
         additions=Additions(),
         shows_folder=True,
