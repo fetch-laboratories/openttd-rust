@@ -114,7 +114,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.local_company = RustLocalCompanyID,
 	.map = &_rust_map,
 	.movement = &_rust_movement_services,
-	.network_client_info = [](uint32_t id) noexcept -> void * { return NetworkClientInfo::GetByClientID(ClientID(id)); },
 	.not_reached = [](const uint8_t *file, size_t length, uint32_t line) noexcept { RustNotReached(reinterpret_cast<const char *>(file), length, line); },
 	.pbs_services = [](const OpenTTDSharedServices *) noexcept { return &GetPbsServices(); },
 	.revision = []() noexcept {

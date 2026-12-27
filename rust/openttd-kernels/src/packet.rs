@@ -918,14 +918,6 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint64(state: *mut State, valu
     }
 }
 
-/// Native facade for `recv_bool`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_bool_abi(state: *mut State) -> u8 {
-    u8::from(unsafe { recv_bool(state) })
-}
-
 /// Native facade for `recv_uint8`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
@@ -948,14 +940,6 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_uint16(state: *mut State) -> u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_recv_uint32(state: *mut State) -> u32 {
     unsafe { recv_uint32(state) }
-}
-
-/// Native facade for `recv_uint64`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_recv_uint64(state: *mut State) -> u64 {
-    unsafe { recv_uint64(state) }
 }
 
 /// Observations of the retired `packet-comparison.cpp` probe (#736 P), frozen from the unchanged
@@ -1138,13 +1122,13 @@ mod comparison_tests {
                 let values = format!(
                     "{} {} {} {} {} {} {} {}",
                     openttd_rust_packet_recv_uint8(c),
-                    openttd_rust_packet_recv_bool_abi(c),
-                    openttd_rust_packet_recv_bool_abi(c),
-                    openttd_rust_packet_recv_bool_abi(c),
+                    u8::from(recv_bool(c)),
+                    u8::from(recv_bool(c)),
+                    u8::from(recv_bool(c)),
                     openttd_rust_packet_recv_uint8(c),
                     openttd_rust_packet_recv_uint16(c),
                     openttd_rust_packet_recv_uint32(c),
-                    openttd_rust_packet_recv_uint64(c)
+                    recv_uint64(c)
                 );
                 [
                     wire,
@@ -1323,7 +1307,7 @@ mod comparison_tests {
                     1 => u64::from(openttd_rust_packet_recv_uint8(p)),
                     2 => u64::from(openttd_rust_packet_recv_uint16(p)),
                     4 => u64::from(openttd_rust_packet_recv_uint32(p)),
-                    _ => openttd_rust_packet_recv_uint64(p),
+                    _ => recv_uint64(p),
                 };
                 format!("{value} {}", (*p).remaining())
             };

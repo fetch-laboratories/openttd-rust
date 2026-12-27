@@ -13,9 +13,10 @@
 //! pointers that function takes, live and writable where it writes. The games draw and poll
 //! on one thread, and the launcher lets them start no other.
 
-use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
 use std::io::Write;
+use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
@@ -118,6 +119,17 @@ impl TimeSpec {
     }
 }
 
+/// A `struct statvfs`.
+#[repr(C)]
+struct FileSystem {
+    _block_size: u64,
+    fragment_size: u64,
+    _blocks: u64,
+    _blocks_free: u64,
+    blocks_available: u64,
+    _rest: [u64; 9],
+}
+
 /// The start of an `SDL_Surface`.
 #[repr(C)]
 struct Surface {
@@ -208,6 +220,66 @@ extern "C" fn getrandom(buffer: *mut u8, length: usize, _flags: c_uint) -> isize
     // SAFETY: The module's contract; the caller passes a buffer of this length.
     unsafe { buffer.write_bytes(RANDOM, length) };
     length.cast_signed()
+}
+
+/// The free space that the windows for saving and loading show: 1 GiB.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn statvfs(path: *const c_char, place: *mut FileSystem) -> c_int {
+    type StatVfs = extern "C" fn(*const c_char, *mut FileSystem) -> c_int;
+    // SAFETY: The C library declares the function with this type.
+    let found = unsafe { std::mem::transmute::<*mut c_void, StatVfs>(next(c"statvfs")) };
+    let result = found(path, place);
+    if result == 0 {
+        // SAFETY: The module's contract; the function filled the caller's place.
+        let system = unsafe { &mut *place };
+        (system.fragment_size, system.blocks_available) = (4096, 1 << 18);
+    }
+    result
+}
+
+/// The two games of a scenario run in folders of their own, whose path the windows for saving
+/// and loading show. `OPENTTD_GUI_FOLDER` names the link that leads each game to its folder;
+/// the game asks for the path behind the link and gets the link.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn realpath(path: *const c_char, place: *mut c_char) -> *mut c_char {
+    unsafe extern "C" {
+        fn free(place: *mut c_void);
+        fn strdup(text: *const c_char) -> *mut c_char;
+    }
+    type RealPath = extern "C" fn(*const c_char, *mut c_char) -> *mut c_char;
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, RealPath>(next(c"realpath")) };
+    let Some(link) = std::env::var_os("OPENTTD_GUI_FOLDER").filter(|_| place.is_null()) else {
+        return real(path, place);
+    };
+    let link = CString::new(link.into_vec()).unwrap_or_else(|_| stop("a link with a NUL"));
+    let (folder, found) = (
+        real(link.as_ptr(), std::ptr::null_mut()),
+        real(path, std::ptr::null_mut()),
+    );
+    if folder.is_null() || found.is_null() {
+        // SAFETY: The function allocated the folder, or it is null.
+        unsafe { free(folder.cast()) };
+        return found;
+    }
+    // SAFETY: Both are strings that the function allocated.
+    let (from, whole) = unsafe { (CStr::from_ptr(folder), CStr::from_ptr(found)) };
+    let shown = whole
+        .to_bytes()
+        .strip_prefix(from.to_bytes())
+        .filter(|rest| rest.is_empty() || rest.starts_with(b"/"))
+        .map(|rest| [link.to_bytes(), rest].concat())
+        .and_then(|bytes| CString::new(bytes).ok());
+    // SAFETY: The function allocated the folder, whose last use is above.
+    unsafe { free(folder.cast()) };
+    let Some(shown) = shown else { return found };
+    // SAFETY: The function allocated the path; the caller frees the copy instead.
+    unsafe {
+        free(found.cast());
+        strdup(shown.as_ptr())
+    }
 }
 
 /// It asks SDL for nothing, so no event of the system arrives.

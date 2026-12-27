@@ -80,17 +80,6 @@ static NewsReference RustNewsReference(const OpenTTDNewsReference &reference) no
 	}
 }
 
-/** The string parameter a Rust descriptor borrows. */
-static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &parameter) noexcept
-{
-	switch (parameter.kind) {
-		case 0: return std::monostate{};
-		case 1: return parameter.value;
-		case 2: return std::string_view{reinterpret_cast<const char *>(parameter.bytes), parameter.length};
-		default: NOT_REACHED();
-	}
-}
-
 static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
 {
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
@@ -112,13 +101,7 @@ static const OpenTTDNewsServices _rust_news_services{
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.network_server_send_chat = [](uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin) noexcept {
-		NetworkServerSendChat(static_cast<NetworkAction>(action), static_cast<DestType>(type), dest, {reinterpret_cast<const char *>(msg.data), msg.size}, static_cast<ClientID>(from_id), data, from_admin);
-	},
-	.network_text_message = [](uint8_t action, uint16_t colour, bool self_send, OpenTTDByteSpan name, OpenTTDByteSpan str, const OpenTTDRustEncodedParameter *data) noexcept {
-		NetworkTextMessage(static_cast<NetworkAction>(action), static_cast<TextColour>(colour), self_send, {reinterpret_cast<const char *>(name.data), name.size},
-			{reinterpret_cast<const char *>(str.data), str.size}, RustStringParameter(*data));
-	},
+	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
 	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
 		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
 	},

@@ -344,7 +344,7 @@ struct MainWindow : Window
 
 			case GHK_CHAT: // smart chat; send to team if any, otherwise to all
 				if (_networking) {
-					const NetworkClientInfo *cio = NetworkClientInfo::GetByClientID(_network_own_client_id);
+					const NetworkClientInfo *cio = GetNetworkClientInfo(_network_own_client_id);
 					if (cio == nullptr) break;
 
 					ShowNetworkChatQueryWindow(NetworkClientPreferTeamChat(cio) ? DESTTYPE_TEAM : DESTTYPE_BROADCAST, cio->client_playas.base());
@@ -357,7 +357,7 @@ struct MainWindow : Window
 
 			case GHK_CHAT_COMPANY: // send text to all team mates
 				if (_networking) {
-					const NetworkClientInfo *cio = NetworkClientInfo::GetByClientID(_network_own_client_id);
+					const NetworkClientInfo *cio = GetNetworkClientInfo(_network_own_client_id);
 					if (cio == nullptr) break;
 
 					ShowNetworkChatQueryWindow(DESTTYPE_TEAM, cio->client_playas.base());

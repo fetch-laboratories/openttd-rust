@@ -6672,7 +6672,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool) {
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
     let user = if crate::command_post::networking() && !crate::command_post::network_server() {
-        crate::command_post::own_client_id().to_underlying()
+        crate::network_client::own_client_id().to_underlying()
     } else {
         ClientID::CLIENT_ID_SERVER.to_underlying()
     };

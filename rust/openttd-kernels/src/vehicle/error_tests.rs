@@ -41,11 +41,9 @@ extern "C" fn company() -> *const Company {
         ..crate::test_tables::COMPANY
     })
 }
-extern "C" fn pause_change(_: u8, _: PauseMode) {}
 extern "C" fn session() -> &'static crate::session::Services {
     leak(crate::session::Services {
         company: company(),
-        pause_change,
         ..crate::test_tables::SESSION
     })
 }

@@ -696,12 +696,17 @@ pub(crate) fn isolate_test_not_reached(name: &str, failures: usize) -> bool {
 
 /// Run the one test `name` in a child of this test binary, with `variable` naming it, and
 /// return its status and output. A child that does not end within a minute is killed, and fails.
+/// The child's temporary directory is this process's to delete, since a child that ends by
+/// design drops nothing.
 #[cfg(test)]
 fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, String, String) {
+    let temporary = crate::test_kit::TestDir::new();
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--test-threads", "1", "--nocapture"])
         .env(variable, name)
         .env(ISOLATED_CHILD, "1")
+        // `std::env::temp_dir` reads the first on Unix and the others on Windows.
+        .envs(["TMPDIR", "TMP", "TEMP"].map(|variable| (variable, temporary.path())))
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -812,6 +817,26 @@ mod tests {
         assert!(std::env::var_os(super::ISOLATED_CHILD).is_some());
         native_check!(super::failure_count() == 1);
         assert_eq!(super::failure_count(), 1);
+    }
+
+    /// A child that ends by design drops nothing: its directory goes with its parent's (#1599).
+    #[test]
+    fn the_directory_of_a_child_that_ends_is_deleted() {
+        const CHILD: &str = "OPENTTD_DIRECTORY_TEST_CHILD";
+        let name = "services_assert::tests::the_directory_of_a_child_that_ends_is_deleted";
+        if std::env::var(CHILD).is_ok_and(|child| child == name) {
+            let directory = crate::test_kit::TestDir::new();
+            directory.write("file", b"");
+            eprintln!("directory={}", directory.path().display());
+            std::process::exit(3);
+        }
+        let (status, _, stderr) = super::run_isolated_child(CHILD, name);
+        assert_eq!(status.code(), Some(3), "{stderr}");
+        let path = stderr
+            .lines()
+            .find_map(|line| line.strip_prefix("directory="))
+            .expect("the child's directory");
+        assert!(!std::path::Path::new(path).exists(), "{path}");
     }
 
     #[test]

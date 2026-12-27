@@ -52,7 +52,6 @@ struct OpenTTDSessionServices {
 	void (*music)() noexcept OPENTTD_SERVICE_DEFAULT(music);
 	void (*network_background)() noexcept OPENTTD_SERVICE_DEFAULT(network_background);
 	void (*news)() noexcept OPENTTD_SERVICE_DEFAULT(news);
-	void (*pause_change)(uint8_t, PauseMode) noexcept OPENTTD_SERVICE_DEFAULT(pause_change);
 	void (*pause_query)(OpenTTDByteSpan, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(pause_query);
 	void (*rail_gui)() noexcept OPENTTD_SERVICE_DEFAULT(rail_gui);
 	void (*reinit_gui_after_toggle_elrail)(bool) noexcept OPENTTD_SERVICE_DEFAULT(reinit_gui_after_toggle_elrail);

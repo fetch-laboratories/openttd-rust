@@ -30,6 +30,9 @@ enum NetworkVehicleType : uint8_t {
 	NETWORK_VEH_END
 };
 
+#include "abi-record-network_type.h"
+/* NetworkCompanyStats, simple calculated statistics of a company, is defined in Rust (network_server.rs). */
+
 /**
  * Game type the server can be using.
  * Used on the network protocol to communicate with Game Coordinator.
@@ -52,13 +55,6 @@ using ClientPoolID = PoolID<uint16_t, struct ClientPoolIDTag, MAX_CLIENTS + 1 /*
 
 /** Indices into the admin tables. */
 using AdminID = PoolID<uint8_t, struct AdminIDTag, 16, 0xFF>;
-
-/** Simple calculated statistics of a company */
-struct NetworkCompanyStats {
-	uint16_t num_vehicle[NETWORK_VEH_END];            ///< How many vehicles are there of this type?
-	uint16_t num_station[NETWORK_VEH_END];            ///< How many stations are there of this type?
-	bool ai;                                        ///< Is this company an AI
-};
 
 struct NetworkClientInfo;
 

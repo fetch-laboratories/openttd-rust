@@ -147,15 +147,13 @@ mod financial_command_tests {
     }
     /// The probe's `NetworkTextMessage` records the destination name's number and the amount.
     fn message(effect: &crate::news_func::testing::Effect) {
-        use crate::news_func::testing::{Effect, Parameter};
-        if let Effect::NetworkTextMessage { str, data, .. } = effect {
-            let text = String::from_utf8(str.clone()).unwrap();
+        // The source's name, the amount and the destination's name.
+        if let crate::news_func::testing::Effect::NetworkAddChatMessage(_, _, message) = effect {
+            let text = String::from_utf8(message.clone()).unwrap();
             let dest = text.rsplit(':').next().unwrap().parse::<i64>().unwrap();
-            let Parameter::Integer(amount) = data else {
-                panic!("give money passes an integer")
-            };
+            let amount = text.split(',').nth(1).unwrap().parse::<i64>().unwrap();
             trace_invalidated();
-            record([52, dest, *amount as i64]);
+            record([52, dest, amount]);
         }
     }
     thread_local! {
@@ -218,10 +216,7 @@ mod financial_command_tests {
     }
     impl Run {
         fn start() -> Self {
-            crate::language::testing::install_strings(&[crate::language::testing::numbers(
-                crate::table::strings::STR_COMPANY_NAME,
-                1,
-            )]);
+            crate::network_internal::testing::installed();
             crate::viewport::testing::bind();
             crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
             assert!(OWNERS.get().iter().all(|p| p.is_null()));
@@ -1019,7 +1014,6 @@ mod startup_tests {
         static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SERVER: Cell<bool> = const { Cell::new(false) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
-        static OWN_CLIENT: Cell<u32> = const { Cell::new(0) };
         static NETWORK: Cell<*const crate::network_command::Services> = const { Cell::new(std::ptr::null()) };
         static FRAME: Cell<*const crate::network_frame::Services> = const { Cell::new(std::ptr::null()) };
         static ENGINES: Cell<*const crate::engine::Services> = const { Cell::new(std::ptr::null()) };
@@ -1104,9 +1098,6 @@ mod startup_tests {
         // SAFETY: Leaked by `services` for the test process.
         unsafe { (*ENGINES.get()).types }
     }
-    extern "C" fn no_client(_: u32) -> *mut std::ffi::c_void {
-        std::ptr::null_mut()
-    }
 
     extern "C" fn networking() -> bool {
         NETWORKING.get()
@@ -1184,19 +1175,7 @@ mod startup_tests {
         trace("face");
     }
     extern "C" fn client_game() -> *mut crate::network_socket::GameSocket {
-        Box::into_raw(Box::new(crate::network_socket::GameSocket {
-            base: std::ptr::null_mut(),
-            game: std::ptr::null_mut(),
-            incoming: std::ptr::null_mut(),
-            last_packet_ns: 0,
-            outgoing: std::ptr::null_mut(),
-            pending: false,
-            role: 0,
-            server: std::ptr::null_mut(),
-            status: 0,
-            sync: std::ptr::null_mut(),
-            tcp: std::ptr::null_mut(),
-        }))
+        Box::into_raw(Box::new(crate::network_socket::test_socket()))
     }
 
     use crate::test_kit::leak;
@@ -1206,7 +1185,6 @@ mod startup_tests {
             company_identity,
             local_company: local,
             set_local_company_id: set_local,
-            network_client_info: no_client,
             type_availability,
             movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
             ..SHARED
@@ -1294,10 +1272,6 @@ mod startup_tests {
             tcp: leak(crate::network_tcp::Services {
                 packet_enqueue: enqueue,
                 ..crate::network_tcp::Services::TEST_TABLE
-            }),
-            client: leak(crate::network_client::Services {
-                own_client_id: OWN_CLIENT.with(Cell::as_ptr),
-                ..crate::network_client::Services::TEST_TABLE
             }),
             ..NETWORK_FRAME
         }));
@@ -1701,7 +1675,9 @@ mod startup_tests {
                 let s = services(true, false);
                 LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
                 set_current_company(CompanyID::COMPANY_SPECTATOR);
-                OWN_CLIENT.set(if matching_client { 7 } else { 8 });
+                crate::network_client::set_own_client_id(ClientID::from_underlying(
+                    if matching_client { 7 } else { 8 },
+                ));
                 control(s, CompanyCtrlAction::CCA_NEW, ClientID::from_underlying(7));
                 let mut expected = vec!["window".to_owned(), "window".to_owned()];
                 expected.extend(STARTED.iter().map(|&e| e.replace("ai true", "ai false")));

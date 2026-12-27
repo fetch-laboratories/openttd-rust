@@ -10,12 +10,10 @@
 //! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
 //! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
 //! bound once for the process, as `console.rs` binds its table; it also carries
-//! `ShowErrorMessage` of `error.rs`, `NetworkTextMessage` of
-//! `network_internal.rs`, `NetworkServerSendChat` of `network_server.rs` and the
-//! `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
+//! `ShowErrorMessage` of `error.rs`, the chat box of `network_internal.rs`'s
+//! `NetworkTextMessage` and the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
 //! `noexcept` call that holds no Rust borrow.
 
-use crate::encoded::Descriptor;
 use crate::industry_type::IndustryID;
 use crate::news_type::{
     AdviceType, NewsAllocatedData, NewsFlag, NewsFlags, NewsReference, NewsReferenceRecord,
@@ -54,12 +52,9 @@ crate::abi::service_table! {
         pub delete_station_news: extern "C" fn(u16),
         /// `DeleteVehicleNews`.
         pub delete_vehicle_news: extern "C" fn(u32, u8),
-        /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`, with the
-        /// message's bytes borrowed for the call.
-        pub network_server_send_chat: extern "C" fn(u8, u8, i32, ByteSpan, u32, i64, bool),
-        /// `NetworkTextMessage(action, colour, self_send, name, str, data)`, with the bytes and
-        /// the parameter's descriptor borrowed for the call.
-        pub network_text_message: extern "C" fn(u8, u16, bool, ByteSpan, ByteSpan, *const Descriptor),
+        /// `NetworkAddChatMessage(colour, duration, message)`, with the message's bytes borrowed
+        /// for the call.
+        pub network_add_chat_message: extern "C" fn(u16, u32, ByteSpan),
         /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with the
         /// encoded strings' bytes borrowed for the call.
         pub show_error_message: extern "C" fn(ByteSpan, ByteSpan, u8, i32, i32, ByteSpan, u8),
@@ -140,25 +135,7 @@ extern "C" fn unbound_delete_id(_: u16) {
 extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
     std::process::abort()
 }
-extern "C" fn unbound_network_server_send_chat(
-    _: u8,
-    _: u8,
-    _: i32,
-    _: ByteSpan,
-    _: u32,
-    _: i64,
-    _: bool,
-) {
-    std::process::abort()
-}
-extern "C" fn unbound_network_text_message(
-    _: u8,
-    _: u16,
-    _: bool,
-    _: ByteSpan,
-    _: ByteSpan,
-    _: *const Descriptor,
-) {
+extern "C" fn unbound_network_add_chat_message(_: u16, _: u32, _: ByteSpan) {
     std::process::abort()
 }
 extern "C" fn unbound_show_error_message(
@@ -181,8 +158,7 @@ static UNBOUND: Services = Services {
     delete_industry_news: unbound_delete_id,
     delete_station_news: unbound_delete_id,
     delete_vehicle_news: unbound_delete_vehicle_news,
-    network_server_send_chat: unbound_network_server_send_chat,
-    network_text_message: unbound_network_text_message,
+    network_add_chat_message: unbound_network_add_chat_message,
     show_error_message: unbound_show_error_message,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
@@ -332,7 +308,6 @@ pub(crate) fn delete_industry_news(iid: IndustryID) {
 #[cfg(test)]
 pub(crate) mod testing {
     use super::{AddNewsItemArgs, Services, Sink};
-    use crate::encoded::Descriptor;
     use crate::news_type::NewsAllocatedData;
     use crate::script_event_types::ScriptEvent;
     use std::cell::RefCell;
@@ -361,25 +336,8 @@ pub(crate) mod testing {
         IConsolePrint(u16, Vec<u8>),
         /// `NetworkAdminConsole(origin, string)`.
         NetworkAdminConsole(Vec<u8>, Vec<u8>),
-        /// `NetworkServerSendChat(action, type, dest, msg, from_id, data, from_admin)`.
-        NetworkServerSendChat {
-            action: u8,
-            r#type: u8,
-            dest: i32,
-            msg: Vec<u8>,
-            from_id: u32,
-            data: i64,
-            from_admin: bool,
-        },
-        /// `NetworkTextMessage(action, colour, self_send, name, str, data)`.
-        NetworkTextMessage {
-            action: u8,
-            colour: u16,
-            self_send: bool,
-            name: Vec<u8>,
-            str: Vec<u8>,
-            data: Parameter,
-        },
+        /// `NetworkAddChatMessage(colour, duration, message)`.
+        NetworkAddChatMessage(u16, u32, Vec<u8>),
         /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with
         /// the encoded strings' bytes.
         ShowErrorMessage {
@@ -565,13 +523,6 @@ pub(crate) mod testing {
             company,
         });
     }
-    /// A `StringParameter` as the native service receives it.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub(crate) enum Parameter {
-        Empty,
-        Integer(u64),
-        String(Vec<u8>),
-    }
     extern "C" fn gui_print(colour_code: u16, string: crate::services::ByteSpan) {
         push(Effect::IConsolePrint(colour_code, bytes(string)));
     }
@@ -595,49 +546,16 @@ pub(crate) mod testing {
             ..crate::console::Services::TEST_TABLE
         })
     }
-    extern "C" fn network_server_send_chat(
-        action: u8,
-        r#type: u8,
-        dest: i32,
-        msg: crate::services::ByteSpan,
-        from_id: u32,
-        data: i64,
-        from_admin: bool,
-    ) {
-        push(Effect::NetworkServerSendChat {
-            action,
-            r#type,
-            dest,
-            msg: bytes(msg),
-            from_id,
-            data,
-            from_admin,
-        });
-    }
-    extern "C" fn network_text_message(
-        action: u8,
+    extern "C" fn network_add_chat_message(
         colour: u16,
-        self_send: bool,
-        name: crate::services::ByteSpan,
-        str: crate::services::ByteSpan,
-        data: *const Descriptor,
+        duration: u32,
+        message: crate::services::ByteSpan,
     ) {
-        let d = copied(data, 1).remove(0);
-        let data = match d.kind {
-            0 => Parameter::Empty,
-            1 => Parameter::Integer(d.value),
-            2 if d.length == 0 => Parameter::String(Vec::new()),
-            2 => Parameter::String(copied(d.bytes, d.length)),
-            _ => unreachable!(),
-        };
-        push(Effect::NetworkTextMessage {
-            action,
+        push(Effect::NetworkAddChatMessage(
             colour,
-            self_send,
-            name: bytes(name),
-            str: bytes(str),
-            data,
-        });
+            duration,
+            bytes(message),
+        ));
     }
     /// The recorded `ShowErrorMessage(summary_msg, detailed_msg, wl)` with the original's
     /// defaults for the other arguments.
@@ -660,8 +578,7 @@ pub(crate) mod testing {
         delete_industry_news,
         delete_station_news,
         delete_vehicle_news,
-        network_server_send_chat,
-        network_text_message,
+        network_add_chat_message,
         show_error_message,
     };
     /// The event without its borrowed text, and the text's bytes while they live.

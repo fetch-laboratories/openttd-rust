@@ -46,7 +46,7 @@ static struct DeferredNetworkSockets {
  */
 NetworkGameSocketHandler::NetworkGameSocketHandler(SOCKET s, uint8_t role) : NetworkTCPSocketHandler(s),
 		OpenTTDNetworkSocketSync{.receive_limit = 0, .last_frame = _frame_counter, .last_frame_server = _frame_counter, .last_token_frame = 0, .lag_test = 0, .last_token = 0, .token = 0},
-		OpenTTDNetworkGameSocket{.base = this, .game = this, .incoming = &this->incoming_queue, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
+		OpenTTDNetworkGameSocket{.base = this, .game = this, .incoming = &this->incoming_queue, .info = nullptr, .last_packet_ns = std::chrono::steady_clock::now().time_since_epoch().count(), .outgoing = nullptr, .pending = false, .role = role, .server = nullptr, .status = 0, .sync = this, .tcp = this} {}
 static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::nanoseconds>);
 
 /**
@@ -88,23 +88,11 @@ static uint8_t ReceiveGamePacket(OpenTTDNetworkGameSocket *socket, Packet *packe
 const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept
 {
 	static const OpenTTDNetworkDispatchServices services{
-		.client_chat = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT>,
 		.client_id = [](OpenTTDNetworkGameSocket *socket) noexcept -> uint32_t { return static_cast<NetworkGameSocketHandler *>(socket->game)->client_id; },
-		.client_move = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE>,
-		.client_rcon = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_RCON>,
-		.client_set_name = ReceiveGamePacket<ServerNetworkGameSocketHandler, &ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME>,
-		.packet_end = [](OpenTTDSessionFrame *frame) noexcept { frame->packet_text.reset(); },
 		.server_banned = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_BANNED>,
-		.server_chat = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_CHAT>,
-		.server_client_info = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_CLIENT_INFO>,
-		.server_config_update = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_CONFIG_UPDATE>,
 		.server_error = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_ERROR>,
-		.server_external_chat = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_EXTERNAL_CHAT>,
 		.server_full = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_FULL>,
 		.server_game_info = ReceiveGamePacket<QueryNetworkGameSocketHandler, &QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO>,
-		.server_move = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_MOVE>,
-		.server_rcon = ReceiveGamePacket<ClientNetworkGameSocketHandler, &ClientNetworkGameSocketHandler::Receive_SERVER_RCON>,
-		.text_begin = [](OpenTTDSessionFrame *frame) noexcept -> void * { return &frame->packet_text.emplace(); },
 	};
 	return services;
 }

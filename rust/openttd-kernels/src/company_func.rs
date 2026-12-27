@@ -91,13 +91,6 @@ pub(crate) fn get_draw_string_company_colour(s: &Services, company: CompanyID) -
     get_colour_gradient(colour, ColourShade::SHADE_NORMAL).to_text_colour()
 }
 
-/// `GetDrawStringCompanyColour`, for the C++ network code.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_draw_string_company_colour(company: CompanyID) -> u16 {
-    get_draw_string_company_colour(shared(), company).to_underlying()
-}
-
 /// `_dirty_company_finances`: bitmask of company finances that should be marked dirty.
 static DIRTY_COMPANY_FINANCES: GameState<CompanyMask> = GameState::new(CompanyMask::EMPTY);
 
