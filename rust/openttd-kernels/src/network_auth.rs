@@ -5,7 +5,6 @@
 #![allow(unsafe_code, missing_docs)]
 use crate::auth;
 use crate::debug::debug;
-use crate::network_action::Actions;
 use crate::network_client::ServerStatus;
 use crate::network_core;
 use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
@@ -17,11 +16,7 @@ use crate::packet::State;
 use crate::tcp_game::PacketGameType;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
-pub(crate) fn send_auth_request(
-    f: &Services,
-    socket: *mut GameSocket,
-    work: Actions,
-) -> NetworkRecvStatus {
+pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> NetworkRecvStatus {
     let s = f.connection;
     let native = socket::server(socket);
     debug!(
@@ -40,7 +35,6 @@ pub(crate) fn send_auth_request(
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
-            work,
         );
     }
 
@@ -169,7 +163,6 @@ fn send_enable_encryption(
     f: &Services,
     socket: *mut GameSocket,
     owner: *mut auth::Handler,
-    work: Actions,
 ) -> NetworkRecvStatus {
     debug!(
         net,
@@ -184,7 +177,6 @@ fn send_enable_encryption(
             f,
             socket,
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
-            work,
         );
     }
 
@@ -201,7 +193,6 @@ pub(crate) fn receive_client_auth_response(
     f: &Services,
     socket: *mut GameSocket,
     p: *mut State,
-    work: Actions,
 ) -> NetworkRecvStatus {
     let s = f.connection;
     if server::status(socket) != ClientStatus::STATUS_AUTH_GAME {
@@ -211,7 +202,6 @@ pub(crate) fn receive_client_auth_response(
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
             crate::network_connection::EMPTY_TEXT,
-            work,
         );
     }
 
@@ -228,7 +218,7 @@ pub(crate) fn receive_client_auth_response(
     match unsafe { auth::receive_response(owner, p) } {
         ResponseResult::Authenticated => (),
 
-        ResponseResult::RetryNextMethod => return send_auth_request(f, socket, work),
+        ResponseResult::RetryNextMethod => return send_auth_request(f, socket),
 
         _ => {
             return crate::network_connection::send_error(
@@ -237,12 +227,11 @@ pub(crate) fn receive_client_auth_response(
                 socket,
                 get_error_for_authentication_method(authentication_method),
                 crate::network_connection::EMPTY_TEXT,
-                work,
             );
         }
     }
 
-    let status = send_enable_encryption(f, socket, owner, work);
+    let status = send_enable_encryption(f, socket, owner);
     if status != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
         return status;
     }

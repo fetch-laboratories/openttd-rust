@@ -52,7 +52,8 @@ pub const MAX_SERVINT_PERCENT: u32 = 90;
     clippy::cast_sign_loss,
     reason = "every bound fits the `uint16_t` the original returns"
 )]
-pub(crate) fn get_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
+#[must_use]
+pub fn get_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
     let within = |min: u32, max: u32| clamp(interval, min.cast_signed(), max.cast_signed()) as u16;
 
     // Service intervals are in percents.
@@ -67,11 +68,4 @@ pub(crate) fn get_service_interval_clamped(interval: i32, ispercent: bool) -> u1
 
     // Service intervals are in days.
     within(MIN_SERVINT_DAYS, MAX_SERVINT_DAYS)
-}
-
-/// [`get_service_interval_clamped`] for `GetServiceIntervalClamped`.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_service_interval_clamped(interval: i32, ispercent: bool) -> u16 {
-    get_service_interval_clamped(interval, ispercent)
 }

@@ -984,7 +984,8 @@ pub(crate) static OLD_DIFF_LEVEL: GameState<Cell<u8>> = GameState::new(Cell::new
 
 /// `_settings_game`.
 #[expect(unsafe_code, reason = "borrows the process-wide settings")]
-pub(crate) fn settings_game() -> &'static GameSettings {
+#[must_use]
+pub fn settings_game() -> &'static GameSettings {
     // SAFETY: The module's contract: every member is in a `Cell`, so a shared reference permits
     // the writes of both languages.
     unsafe { &*SETTINGS_GAME.get() }

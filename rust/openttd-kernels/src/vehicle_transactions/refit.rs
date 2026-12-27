@@ -290,7 +290,7 @@ unsafe fn refit_vehicle(
             }
             /* Determine best fitting subtype if requested */
             if actual_subtype == 0xff {
-                actual_subtype = (c.transactions.get_best_fitting_sub_type)(
+                actual_subtype = crate::vehicle_gui::get_best_fitting_sub_type(
                     v,
                     v,
                     crate::cargo_type::CargoType::from_base(cargo),

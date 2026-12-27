@@ -11,11 +11,16 @@
 //! What a window uses of the core stands in `openttd_kernels::gui_api`. What the core needs of the
 //! windows goes the other way through [`WINDOWS`].
 
+mod aircraft_gui;
 mod console_gui;
 #[cfg(test)]
 mod desc_text;
 mod dropdown;
+mod roadveh_gui;
+mod ship_gui;
 mod signs_gui;
+mod train_gui;
+mod vehicle_gui;
 mod viewport_gui;
 
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
@@ -28,6 +33,16 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    (
+        "vehicle_gui.cpp",
+        5,
+        &vehicle_gui::TRAIN_VEHICLE_DETAILS_DESC,
+    ),
+    (
+        "vehicle_gui.cpp",
+        6,
+        &vehicle_gui::NONTRAIN_VEHICLE_DETAILS_DESC,
+    ),
     ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
 ];
 

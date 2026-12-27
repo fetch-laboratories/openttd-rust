@@ -46,6 +46,7 @@ openttd_rust_occupancy_update | src/tests/vehicle_scheduler.cpp | #736
 openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #736
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #736
+openttd_rust_packet_send_bytes | tools/migration/core-boundary-comparison.cpp | #730
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #736
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #736
 openttd_rust_session_state_loop_abi | tools/simulation/session-console.cpp | #736

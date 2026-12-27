@@ -58,6 +58,9 @@
 
 #include "../safeguards.h"
 
+/** Only a name for #GetNetworkCallbackIndex: the callback is `cc_build_wagon` in `train_gui.rs`. */
+void CcBuildWagon(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID) { NOT_REACHED(); }
+
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(
 	(CommandCallback *)nullptr, // Make sure this is actually a pointer-to-function.

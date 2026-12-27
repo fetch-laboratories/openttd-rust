@@ -15,7 +15,6 @@
 struct NewGRFScanCallback;
 struct OpenTTDSessionFrame;
 struct ScriptUnwind;
-struct OpenTTDNetworkActionsStorage;
 struct OpenTTDNetworkFrameServices;
 struct OpenTTDDisasterServices;
 struct OpenTTDEngineLoadingServices;

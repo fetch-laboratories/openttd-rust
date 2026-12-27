@@ -92,7 +92,6 @@ private:
 
 void ResetVehicleHash();
 
-uint8_t GetBestFittingSubType(Vehicle *v_from, Vehicle *v_for, CargoType dest_cargo_type);
 
 
 
@@ -130,7 +129,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
  * @return A ready-to-use palette modifier
  */
 inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { return openttd_rust_get_engine_palette(engine_type.base(), company.base()); }
-PaletteID GetVehiclePalette(const Vehicle *v);
 
 extern const StringID _veh_build_msg_table[];
 extern const StringID _veh_sell_msg_table[];

@@ -409,7 +409,8 @@ fn gradient_entry(colour: Colours, shade: ColourShade) -> *mut PixelColour {
 
 /// `GetColourGradient`: get colour gradient palette index of a colour at a shade level from 1 to 7.
 #[expect(unsafe_code, reason = "loads one entry of the static table")]
-pub(crate) fn get_colour_gradient(colour: Colours, shade: ColourShade) -> PixelColour {
+#[must_use]
+pub fn get_colour_gradient(colour: Colours, shade: ColourShade) -> PixelColour {
     // SAFETY: The module's contract.
     unsafe { gradient_entry(colour, shade).read() }
 }

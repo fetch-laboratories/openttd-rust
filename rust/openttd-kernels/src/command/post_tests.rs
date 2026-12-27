@@ -5,24 +5,36 @@ use super::{
     CommandPosting, PostedCommand, Posting, RecursiveCommandCounter, do_unwinding, is_top_level,
 };
 use crate::command_type::{
-    CommandFlag, CommandFlags, CommandType, Commands, DoCommandFlag, DoCommandFlags,
+    CommandFlag, CommandFlags, CommandPauseLevel, CommandType, Commands, DoCommandFlag,
+    DoCommandFlags,
 };
 use crate::company_type::Owner;
+use crate::depot_type::DepotID;
+use crate::direction_type::DiagDirection;
 use crate::geometry_type::Rect;
+use crate::ground_vehicle::{set_engine, set_front_engine};
+use crate::map_func::World;
 use crate::network_command::CommandCallback;
+use crate::openttd::{PauseMode, PauseModes};
+use crate::rail_type::RailType;
 use crate::script_instance::{Raised, ScriptUnwind};
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_type::StringID;
-use crate::test_kit::{FAKE_COMMAND_COSTS, leak};
+use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
 use crate::test_tables::const_true0;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::HighLightStyle;
 use crate::town_type::TownID;
+use crate::track_type::TrackBits;
+use crate::vehicle::VehicleRef;
+use crate::vehicle::occupancy::update_position;
+use crate::vehicle_base::{VehState, VehStates, VehicleRecord};
+use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::viewport::placing::set_object_to_place;
 use crate::viewport_cmd::CmdScrollViewport;
 use crate::viewport_type::{ViewportRef, ViewportScrollTarget};
-use crate::window_func::testing::{open_window, take};
+use crate::window_func::testing::{Effect, open_window, take};
 use crate::window_gui::{WindowHandlerTable, WindowRecord};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::{Cell, RefCell};
@@ -127,6 +139,13 @@ fn install() {
         ..*crate::map_func::fixture::recording()
     });
     movement.shared = shared;
+    movement.train = leak(crate::train::Leaves {
+        physics: leak(crate::ground_vehicle::Services {
+            capabilities: leak(crate::engine_capabilities::test_table_with_shared(shared)),
+            ..crate::test_tables::GROUND_VEHICLE
+        }),
+        ..crate::test_tables::TRAIN_LEAVES
+    });
     let finance = leak(crate::company::FinanceServices {
         networking,
         pool: crate::test_kit::no_company_pool(),
@@ -435,4 +454,59 @@ fn a_raised_native_do_leaves_its_nesting_level() {
         });
         assert_eq!((returned, runs), (false, raise_in));
     }
+}
+
+/// A train of one stopped engine in the rail depot at [`TILE`].
+#[expect(unsafe_code, reason = "fills the test's own record")]
+fn stopped_train() -> VehicleRef {
+    let record = VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
+    // SAFETY: The test's own record, of which nothing else holds a reference.
+    unsafe {
+        (*record).subtype = set_front_engine(set_engine(0));
+        (*record).tile = TILE;
+        (*(*record).train).track = TrackBits::TRACK_BIT_DEPOT;
+    }
+    let v = VehicleRef::of(record);
+    v.set_vehstatus(VehStates::from_element(VehState::Stopped));
+    v
+}
+
+/// `CcBuildWagon` moves the bought wagon to the one stopped train in its depot, and then tells the
+/// train lists outside GUI scope. Without a train, or with two, it does neither. The paused game
+/// here refuses each command, which shows the error at the depot.
+#[test]
+fn a_bought_wagon_joins_only_a_single_train() {
+    install();
+    let shared = crate::services_assert::shared();
+    let map = shared.map();
+    World::new(shared).make_rail_depot(
+        TILE,
+        Owner::OWNER_DEITY,
+        DepotID::from_base(0),
+        DiagDirection::DIAGDIR_NE,
+        RailType::RAILTYPE_RAIL,
+    );
+    crate::settings_type::settings_game()
+        .construction
+        .command_pause_level
+        .set(CommandPauseLevel::NoActions);
+    crate::session::set_pause_mode(PauseModes::from_element(PauseMode::Normal));
+    let bought = || {
+        crate::news_func::testing::take();
+        take();
+        let result = FakeCost::new();
+        crate::train_gui::cc_build_wagon(result.cost(), VehicleID::from_base(7), TILE);
+        let told: Vec<_> = take()
+            .into_iter()
+            .filter(|effect| matches!(effect, Effect::InvalidateWindowClassesData(..)))
+            .collect();
+        (crate::news_func::testing::take().len(), told)
+    };
+
+    assert_eq!(bought(), (0, vec![]));
+    update_position(stopped_train(), map);
+    let lists = Effect::InvalidateWindowClassesData(WindowClass::WC_TRAINS_LIST, 0, false);
+    assert_eq!(bought(), (1, vec![lists]));
+    update_position(stopped_train(), map);
+    assert_eq!(bought(), (0, vec![]));
 }

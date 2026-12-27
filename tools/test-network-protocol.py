@@ -157,7 +157,7 @@ class SessionTests(unittest.TestCase):
         started = time.monotonic()
         with stubs() as peers:
 
-            def start(*args: object) -> Peer:
+            def start(*args: object, **_: object) -> Peer:
                 name = Path(str(args[1])).name
                 return peers.start(name, texts[name])
 

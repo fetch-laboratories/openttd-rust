@@ -9,6 +9,7 @@
 
 #include "stdafx.h"
 #include "command_func.h"
+#include "vehicle_gui.h"
 #include "viewport_func.h"
 #include "depot_map.h"
 #include "roadveh.h"

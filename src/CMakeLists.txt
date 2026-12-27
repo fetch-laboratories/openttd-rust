@@ -30,7 +30,6 @@ add_subdirectory(widgets)
 add_files(
     aircraft.h
     aircraft_cmd.cpp
-    aircraft_gui.cpp
     airport.h
     airport_cmd.h
     airport_gui.cpp
@@ -164,6 +163,7 @@ add_files(
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
+    rust/vehicle_gui_ffi.h
     ground_vehicle.cpp
     ground_vehicle.hpp
     group.h
@@ -381,7 +381,6 @@ add_files(
     roadveh.h
     roadveh_cmd.cpp
     roadveh_cmd.h
-    roadveh_gui.cpp
     safeguards.h
     screenshot_gui.cpp
     screenshot_gui.h
@@ -397,7 +396,6 @@ add_files(
     ship.h
     ship_cmd.cpp
     ship_cmd.h
-    ship_gui.cpp
     signal.cpp
     signal_func.h
     signal_type.h
@@ -495,7 +493,6 @@ add_files(
     train.h
     train_cmd.cpp
     train_cmd.h
-    train_gui.cpp
     transparency.h
     transparency_gui.cpp
     transparency_gui.h

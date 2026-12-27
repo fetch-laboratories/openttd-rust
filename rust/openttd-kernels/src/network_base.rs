@@ -198,7 +198,7 @@ impl ClientInfoRef {
     }
 }
 
-/// `delete info` for the C++ sockets, which takes null.
+/// `delete info` for the C++ client socket, which takes null.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_info_delete(info: *mut NetworkClientInfo) {

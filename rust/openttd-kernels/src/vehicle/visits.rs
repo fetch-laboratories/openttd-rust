@@ -376,7 +376,7 @@ impl Refresher {
             // `GetBestFittingSubType(v, v, cargo)` changes and restores the cargo type and
             // subtype, invalidates NewGRF caches and runs cargo suffix callbacks, and no Rust
             // borrow of the vehicle spans the call.
-            let subtype = (r.common.transactions.get_best_fitting_sub_type)(v, v, self.cargo);
+            let subtype = crate::vehicle_gui::get_best_fitting_sub_type(v, v, self.cargo);
             v.set_cargo_subtype(subtype);
 
             let mut mail_capacity = 0_u16;

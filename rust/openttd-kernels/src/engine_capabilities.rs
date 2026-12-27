@@ -89,6 +89,22 @@ pub(crate) fn get(s: &(impl EnginePoolSource + ?Sized), index: EngineID) -> Engi
     EngineRef::of(unsafe { s.engine_pool().get(index) })
 }
 
+impl EngineRef {
+    /// `Engine::Get(index)`.
+    #[must_use]
+    pub fn get(index: EngineID) -> Self {
+        get(crate::services_assert::shared().vehicles(), index)
+    }
+
+    /// `Engine::GetGRF()->traininfo_vehicle_pitch`: vertical offset for drawing train images in
+    /// depot GUI and vehicle details, or `None` for an engine without a `NewGRF`.
+    #[must_use]
+    pub fn traininfo_vehicle_pitch(self) -> Option<i32> {
+        let grf = self.get_grf(crate::services_assert::shared());
+        grf.map(crate::newgrf::GRFFileRef::traininfo_vehicle_pitch)
+    }
+}
+
 /// `Engine::Get(index)` where the original tests its result: the engine, or `None` for a free
 /// slot. The lookup keeps `Engine::Get`'s index assertion.
 #[expect(unsafe_code, reason = "reads the live pool descriptor")]
@@ -190,7 +206,8 @@ pub(crate) fn get_grfid(s: &Services, e: EngineRef) -> u32 {
 /// `Engine::CanCarryCargo`: determines whether an engine can carry something. A vehicle cannot
 /// carry anything if its capacity is zero, or none of the possible cargoes is available in
 /// the climate.
-pub(crate) fn can_carry_cargo(e: EngineRef) -> bool {
+#[must_use]
+pub fn can_carry_cargo(e: EngineRef) -> bool {
     /* For engines that can appear in a consist (i.e. rail vehicles and (articulated) road vehicles), a capacity
      * of zero is a special case, to define the vehicle to not carry anything. The default cargotype is still used
      * for livery selection etc.

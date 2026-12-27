@@ -38,8 +38,6 @@ std::unique_ptr<const Tcont> CargoList<Tinst, Tcont>::Packets() const
 template <class Tinst, class Tcont>
 void CargoList<Tinst, Tcont>::InvalidateCache() { openttd_rust_cargo_list_rebuild(this->state); }
 
-StationID VehicleCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
-StationID StationCargoList::GetFirstStation() const { return StationID(openttd_rust_cargo_list_first(this->state)); }
 void VehicleCargoList::Append(CargoPacket *cp, MoveToAction action) { openttd_rust_vehicle_cargo_list_append(this->state, cp, action); }
 void StationCargoList::Append(CargoPacket *cp, StationID next) { openttd_rust_station_cargo_list_append(this->state, cp, next.base()); }
 

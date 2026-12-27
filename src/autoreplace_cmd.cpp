@@ -35,7 +35,6 @@
 #include "safeguards.h"
 
 extern void ChangeVehicleNews(VehicleID from_index, VehicleID to_index);
-extern void ChangeVehicleViewWindow(VehicleID from_index, VehicleID to_index);
 
 #include "rust/fleet_transaction_services.hpp"
 const OpenTTDFleetTransactionServices &FleetTransactionServices() { return _fleet_transaction_services; }

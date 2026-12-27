@@ -148,7 +148,6 @@ impl AfterNewGrfScan {
             set_switch_mode(SwitchMode::SM_NONE);
 
             let network = session.services().network();
-            let work = session.actions();
             crate::network_lifecycle::connect_in_frame(
                 network.lifecycle,
                 network,
@@ -156,11 +155,7 @@ impl AfterNewGrfScan {
                 ByteSpan::of(&self.connection_string),
                 CompanyID::COMPANY_NEW_COMPANY,
                 &self.join_server_password,
-                work,
             );
-            if work.pending() {
-                return Err(());
-            }
         }
         Ok(())
     }

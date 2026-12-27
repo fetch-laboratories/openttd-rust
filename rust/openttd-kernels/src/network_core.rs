@@ -10,9 +10,8 @@
 //!
 //! Safety contract: a pointer to a [`NetworkSocketHandler`] names a live socket, whose native
 //! object starts with the record or holds it as its base. The game-state mutex serializes its
-//! use, except that the thread that saves a map for a client reads the send stream as it makes
-//! the packets, which the map writer's own mutex orders. The record owns both streams. Each
-//! `SAFETY` line below cites this contract.
+//! use: the thread that saves a map for a client makes packets without a socket. The record owns
+//! both streams. Each `SAFETY` line below cites this contract.
 
 use crate::auth;
 use crate::raw_field::record_accessors;

@@ -365,10 +365,20 @@ pub(super) fn save_chunk(
     check_table_header()
 }
 
+/// `ChunkHandlers()`.
+fn chunk_handlers() -> &'static [&'static dyn RustChunkHandler] {
+    #[cfg(test)]
+    if testing::EMPTY.get() {
+        return &[];
+    }
+    /* These define the chunks */
+    &CHUNK_HANDLERS
+}
+
 /// `SlSaveChunks`: save all chunks.
 pub(super) fn save_chunks(services: &OpenTTDSaveLoadServices) -> Status {
-    for chunk in CHUNK_HANDLERS {
-        save_chunk(services, chunk)?;
+    for chunk in chunk_handlers() {
+        save_chunk(services, *chunk)?;
     }
 
     // Terminator
@@ -449,6 +459,21 @@ pub(super) fn null_pointers(services: &OpenTTDSaveLoadServices) -> Status {
 
     native_assert!(action() == SaveLoadAction::SLA_NULL);
     Ok(())
+}
+
+/// What the tests of the callers set.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static EMPTY: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Have this thread save games without a chunk, for a test that has no whole game.
+    pub(crate) fn save_no_chunks() {
+        EMPTY.set(true);
+    }
 }
 
 #[cfg(test)]

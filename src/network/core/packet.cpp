@@ -141,18 +141,6 @@ void Packet::Send_buffer(std::span<const uint8_t> data)
 	openttd_rust_packet_send_buffer(&this->state, data.data(), data.size());
 }
 
-/**
- * Send as many of the bytes as possible in the packet. This can mean
- * that it is possible that not all bytes are sent. To cope with this
- * the function returns the span of bytes that were not sent.
- * @param span The span describing the range of bytes to send.
- * @return The span of bytes that were not written.
- */
-std::span<const uint8_t> Packet::Send_bytes(const std::span<const uint8_t> span)
-{
-	return span.subspan(openttd_rust_packet_send_bytes(&this->state, span.data(), span.size()));
-}
-
 /*
  * Receiving commands
  * Again, the next couple of functions are endian-safe
