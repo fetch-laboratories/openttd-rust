@@ -66,7 +66,9 @@ KEYS = {
     **{str((i + 1) % 10): (30 + i, ord(str((i + 1) % 10))) for i in range(10)},
     **{f"f{i + 1}": (58 + i, 0x4000003A + i) for i in range(12)},
     **{"return": (40, 13), "escape": (41, 27), "backspace": (42, 8), "space": (44, 32)},
-    **{"backquote": (53, 96), "pause": (72, 0x40000048)},
+    **{"backquote": (53, 96), "pause": (72, 0x40000048), "tab": (43, 9)},
+    **{"insert": (73, 0x40000049), "page up": (75, 0x4000004B)},
+    **{"page down": (78, 0x4000004E)},
     **{"minus": (45, 45), "equals": (46, 61)},
     **{"numpad minus": (86, 0x40000056), "numpad plus": (87, 0x40000057)},
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
@@ -251,6 +253,14 @@ def text(label: str, typed: str, wait: int = 10) -> Step:
     """Type into the edit box that has the focus, a character a round."""
     act = tuple(line for c in typed for line in (f"text {c}", "round 1"))
     return Step(label, f"type {typed!r}", (), act, wait)
+
+
+def paste(label: str, contents: str, by: str = "ctrl+v") -> Step:
+    """Put a text on the clipboard and press the keys that paste it."""
+    step = key(label, by)
+    line = contents.replace("\n", "\\n")
+    act = (f"clipboard {line}", *step.act)
+    return replace(step, what=f"paste {contents!r} by {by}", act=act)
 
 
 def pause(label: str, rounds: int) -> Step:
@@ -502,6 +512,19 @@ def entries(menu: str, x: int, *places: tuple[str, int]) -> tuple[Step, ...]:
         for step in opens(
             f"{menu} menu: {name}", (x, 11), y, CLOSED_BY.get(name, "delete")
         )
+    )
+
+
+def caret(box: str, *names: str) -> tuple[Step, ...]:
+    """Move the caret of an edit box by these keys, and wait until it has blinked."""
+    return tuple(key(f"{box}: {name}", name, 24) for name in names)
+
+
+def command(typed: str, wait: int = 10) -> tuple[Step, Step]:
+    """Type a command into the console and run it."""
+    return (
+        text(f"console: type {typed.strip()[:20]!r}", typed),
+        key(f"console: run {typed.strip()[:20]!r}", "return", wait),
     )
 
 
@@ -2425,7 +2448,11 @@ industry_list = CTRL+SHIFT+J
             drag("game options: scroll by the bar", (84, 185), (84, 250)),
             # The caret may be in the dark half of its blinking.
             unseen(click("game options: enter the filter", 300, 141)),
-            text("game options: filter", "placing", 20),
+            text("game options: filter", "placimg", 20),
+            *caret("game options", "right", "right", "left"),
+            key("game options: delete the letter before the caret", "backspace"),
+            text("game options: type the right one", "n", 20),
+            *caret("game options", "home"),
             click("game options: open the choices for houses", 505, 192),
             click("game options: allow the placing of houses", 480, 217),
             key("close the game options", "delete"),
@@ -2451,6 +2478,152 @@ industry_list = CTRL+SHIFT+J
     ),
     # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
     # of the file on flat land and on a slope.
+    # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
+    # the screen, a box for numbers, and what a new interface size does to a text. The caret may
+    # be in the dark half of its blinking, so a step that moves it alone may change nothing.
+    "gui-text-boxes": Script(
+        "32bpp-optimized",
+        (
+            key("open the town directory", "f5"),
+            unseen(click("town directory: enter the filter", 175, 43)),
+            paste("town directory: paste a filter", "dun"),
+            click("town directory: show the first town", 60, 56, 90),
+            click("main view: open the town", 320, 226),
+            click("town window: rename the town", 249, 29),
+            key("town name: delete all", "ctrl+u"),
+            text(
+                "town name: type words, one with a combining mark",
+                "One two e\u0301x four",
+            ),
+            *caret("town name", "left", "ctrl+left", "ctrl+left", "right"),
+            key("town name: delete the character with its mark", "backspace"),
+            text("town name: type it again", "ae\u0301"),
+            key("town name: delete the mark alone", "backspace"),
+            text("town name: type the mark again", "\u0301"),
+            *caret("town name", "left"),
+            key(
+                "town name: delete the character after the caret, and its mark",
+                "delete",
+            ),
+            key("town name: delete the word before the caret", "ctrl+backspace"),
+            *caret("town name", "home", "ctrl+right"),
+            key("town name: delete the word after the caret", "ctrl+delete"),
+            *caret("town name", "end"),
+            paste("town name: paste up to a line break", " five\nsix"),
+            paste(
+                "town name: paste more than it takes",
+                " " + "W\u00c9 " * 20,
+                "shift+insert",
+            ),
+            unseen(text("town name: type into the full box", "z")),
+            *caret("town name", "ctrl+left", "ctrl+left", "ctrl+left", "home"),
+            unseen(paste("town name: paste from an empty clipboard", "")),
+            click("town name: clear it by the button", 438, 241),
+            unseen(key("town name: delete before the start", "backspace")),
+            double_click("town name: open the keyboard on the screen", 300, 241),
+            click("keyboard on the screen: q", 230, 244),
+            click("keyboard on the screen: shift", 207, 280),
+            click("keyboard on the screen: a, large by shift", 239, 262),
+            click("keyboard on the screen: s, small again", 257, 262),
+            click("keyboard on the screen: caps", 212, 262),
+            click("keyboard on the screen: d, large by caps", 275, 262),
+            click("keyboard on the screen: end caps", 212, 262),
+            click("keyboard on the screen: space", 324, 298),
+            click("keyboard on the screen: f", 293, 262),
+            click("keyboard on the screen: backspace", 428, 210),
+            click("keyboard on the screen: left", 419, 298, 24),
+            click("keyboard on the screen: left again", 419, 298, 24),
+            click("keyboard on the screen: g, before the last letter", 311, 262),
+            click("keyboard on the screen: right", 437, 298, 24),
+            click("keyboard on the screen: accept", 356, 210),
+            double_click("town directory: open the keyboard on the screen", 175, 43),
+            click("keyboard on the screen: x", 266, 280),
+            click("keyboard on the screen: cancel, which takes x back", 248, 210),
+            click("town directory: enter the filter again", 175, 43, 40),
+            paste("town directory: paste more than the filter shows", "WWW " * 6),
+            *caret("town directory", "ctrl+left", "ctrl+left", "ctrl+left", "home"),
+            menu("settings"),
+            click("settings menu: open the game options", 80, 28),
+            click("game options: turn to advanced", 474, 81),
+            click("game options: enter the filter", 300, 141, 24),
+            text("game options: filter", "scroll", 20),
+            click("game options: choose a setting", 316, 270),
+            click("game options: enter its number", 316, 270),
+            key("number: delete all", "ctrl+u"),
+            unseen(text("number: type a letter", "a")),
+            paste("number: paste digits before a letter", "3b7"),
+            key("number: accept", "return"),
+            click("game options: turn to graphics", 240, 81),
+            click("game options: set the interface to twice its size", 282, 128, 24),
+            click("game options: turn to the filter, whose text has grown", 590, 108),
+            *caret("filter", "home"),
+        ),
+        ("CmdRenameTown",),
+    ),
+    # The console: its command line, history, suggestions, backlog and sizes, and commands that
+    # close it from inside its own key press. Its first lines, which are cleared, name the build.
+    "gui-console": Script(
+        "8bpp-optimized",
+        (
+            choose("help menu: open the console", (MENUS["help"], 11), 58, 20),
+            *command("echo one"),
+            *command("nonsense"),
+            key("console: accept nothing", "return"),
+            *command("  echo two"),
+            *command("echo two"),
+            *(key("console: go back in the history", "up"),) * 3,
+            unseen(key("console: go back past its end", "up", 24)),
+            *(key("console: go on in the history", "down"),) * 3,
+            unseen(key("console: go on past its end", "down", 24)),
+            text("console: type the start of commands", "scr"),
+            *(key("console: complete it", "tab"),) * 5,
+            key("console: delete all", "ctrl+u"),
+            text("console: type the start of a command to help with", "help ec"),
+            *(key("console: complete that", "tab"),) * 3,
+            key("console: delete all of it", "ctrl+u"),
+            text("console: type what is no command", "echo ec"),
+            unseen(key("console: suggest nothing", "tab")),
+            key("console: delete that", "ctrl+u"),
+            *command('echo "' + "many words that wrap " * 8 + '"'),
+            *command("list_cmds"),
+            key("console: scroll back by a page", "shift+page up"),
+            key("console: scroll back by a line", "shift+up"),
+            key("console: scroll on by a line", "shift+down"),
+            key("console: scroll on by a page", "shift+page down"),
+            wheel("console: scroll back by the wheel", 100, 100, 3),
+            key("console: end the scrolling", "escape"),
+            wheel("console: scroll back by the wheel again", 100, 100, 200),
+            text("console: type, which ends the scrolling", "x"),
+            key("console: show it on the whole screen", "ctrl+return"),
+            key("console: show it on a third of the screen", "ctrl+return"),
+            text("console: type more than fits", " many words that do not wrap" * 5),
+            *caret("console", "ctrl+left", "left", "home", "end"),
+            key("console: delete the last word", "ctrl+backspace"),
+            paste("console: paste", "p\u00e4ste\nd"),
+            key("console: clear the backlog", "ctrl+l"),
+            click("main view: click beside the console", 400, 400, 24),
+            click("console: enter it again", 300, 100, 24),
+            key("console: delete the long line", "ctrl+u"),
+            *command("help"),
+            *command("list_aliases"),
+            text("console: type before it closes", "echo kept"),
+            wheel("console: scroll back before it closes", 100, 100, 9),
+            text("console: close it by its key", "`", 20),
+            key("open the console by its key", "backquote", 20),
+            pause("the timer cuts the backlog", 2400),
+            key("console: delete what was kept", "ctrl+u"),
+            *command("screenshot viewport no_con shot", 20),
+            key("open the console again", "backquote", 20),
+            *command("save one", 20),
+            *command("load one", 60),
+        ),
+        settings={
+            "gui": {"console_backlog_timeout": 10, "console_backlog_length": 10},
+            "misc": {"screenshot_format": "bmp"},
+        },
+        files={"scripts/autoexec.scr": "clear\n"},
+        screenshots=("shot.bmp",),
+    ),
     "gui-newgrf-lookups": Script(
         "32bpp-optimized",
         (

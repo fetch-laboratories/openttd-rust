@@ -17,6 +17,7 @@
 //! | `wheel X Y` | The mouse wheel, positive to the right and away from the user |
 //! | `key down\|up SCANCODE KEYCODE MODIFIERS` | A key, with the modifiers held after it |
 //! | `text TEXT` | Typed text of at most 31 bytes |
+//! | `clipboard TEXT` | The clipboard gets this text, in which `\n` is a line break |
 //! | `quit` | The window is closed |
 //!
 //! A round is one draw tick of the game: its calls for events up to the one that gets none.
@@ -117,6 +118,7 @@ impl Event {
 enum Instruction {
     Step(u32),
     Round(u32),
+    Clipboard(String),
     Event(Event),
 }
 
@@ -124,6 +126,9 @@ enum Instruction {
 fn instruction(line: &str) -> Option<Instruction> {
     if let Some(text) = line.strip_prefix("text ") {
         return (text.len() < 32).then(|| Instruction::Event(Event::Text(text.to_owned())));
+    }
+    if let Some(text) = line.strip_prefix("clipboard ") {
+        return Some(Instruction::Clipboard(text.replace("\\n", "\n")));
     }
     let words: Vec<&str> = line.split(' ').collect();
     let down = |word: &str| match word {
@@ -202,6 +207,8 @@ pub struct Player {
     pub round: u32,
     /// The step in progress, once the first has begun.
     pub step: Option<u32>,
+    /// The text that the clipboard has to get before the event that the last poll gave.
+    pub clipboard: Option<String>,
     after_end: u32,
 }
 
@@ -219,6 +226,7 @@ impl Player {
             script,
             round: 0,
             step: None,
+            clipboard: None,
             after_end: 0,
         })
     }
@@ -229,6 +237,7 @@ impl Player {
         loop {
             match self.script.pop_front() {
                 Some(Instruction::Step(step)) => self.step = Some(step),
+                Some(Instruction::Clipboard(text)) => self.clipboard = Some(text),
                 Some(Instruction::Event(event)) => return Ok(Some(event)),
                 Some(Instruction::Round(count)) => {
                     if count > 1 {
@@ -282,6 +291,16 @@ mod tests {
             assert_eq!(player.poll(), Ok(None));
         }
         player.poll().unwrap_err();
+    }
+
+    #[test]
+    fn the_clipboard_gets_its_text_before_the_next_event() {
+        let mut player =
+            Player::new("clipboard two\\nlines \nenter\nclipboard \nround 1").expect("a script");
+        assert_eq!(player.poll(), Ok(Some(Event::Enter)));
+        assert_eq!(player.clipboard.take().as_deref(), Some("two\nlines "));
+        assert_eq!(player.poll(), Ok(None));
+        assert_eq!(player.clipboard.as_deref(), Some(""));
     }
 
     #[test]
