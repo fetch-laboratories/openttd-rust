@@ -23,21 +23,23 @@ use openttd_kernels::direction_type::Direction;
 use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
     AccelerationModel, AircraftSubType, ArrowWidgetValues, CalendarTime, CmdChangeServiceInt,
-    CommandCallback, CursorSprite, Dimension, EconomyTime, EngineImageType, EngineNameContext,
-    EngineRef, FrameFlag, FrameFlags, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE, PALETTE_ALL_BLACK,
+    CommandCallback, Dimension, EconomyTime, EngineImageType, EngineNameContext, EngineRef,
+    FrameFlag, FrameFlags, MAX_SERVINT_DAYS, NWidgetPart, PAL_NONE, PALETTE_ALL_BLACK,
     PALETTE_CRASH, PalSpriteID, Point, PostedCommand, Rect, RectPadding, RustWindowDesc,
     SPR_ROTOR_STOPPED, TextStyle, TooltipCloseCondition, VEHICLEINFO_FULL_VEHICLE_WIDTH, VehState,
     VehicleAccelerationModel, VehicleID, VehicleInvalidateWindowData, VehicleRef, VehicleSpriteSeq,
     VehicleType, WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, aircraft_range, allocate_window_desc_front,
-    cargo_spec_get, centre_bounds, close_window_by_id, company_vehicle_settings, ctrl_pressed,
+    cargo_spec_get, centre_bounds, clear_cursor_sprites, close_window_by_id,
+    company_service_interval, company_service_interval_is_percent, ctrl_pressed,
     date_at_start_of_year, date_to_year, draw_frame_rect, draw_sprite, draw_string, economy_date,
     get_aircraft_type_text, get_cargo_subtype_text, get_encoded_string, get_height,
     get_param_max_value, get_service_interval_clamped, get_sprite_size, get_string,
     get_string_bounding_box, get_string_list_bounding_box, get_vehicle_palette, gui_show_tooltips,
-    gui_zoom, is_valid_cargo_type, local_company, maxdim, new_window, pack_engine_name_d_param,
-    pack_velocity, road, set_cursor_sprites, settings_game, shift_pressed, show_drop_down_menu,
-    to_percent16, train, using_wallclock_units, widget_dimensions,
+    gui_zoom, is_valid_cargo_type, local_company, maxdim, move_cursor_sprites, new_window,
+    pack_engine_name_d_param, pack_velocity, push_cursor_sprite, road, settings_game,
+    shift_pressed, show_drop_down_menu, to_percent16, train, update_cursor_size,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{not_reached, shared};
@@ -404,7 +406,7 @@ fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
     let rtl = current_text_dir() == TextDirection::TD_RTL;
     let full_width = VEHICLEINFO_FULL_VEHICLE_WIDTH.cast_signed();
 
-    let mut sprites = Vec::new();
+    clear_cursor_sprites();
     let mut total_width = 0_i32;
     let mut y_offset = 0;
     let mut rotor_seq = false; // Whether to draw the rotor of the vehicle in this step.
@@ -438,16 +440,16 @@ fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
                 image.pal
             };
             let start = if rtl { -total_width } else { total_width };
-            sprites.push(CursorSprite {
-                image: PalSpriteID {
+            push_cursor_sprite(
+                PalSpriteID {
                     sprite: image.sprite,
                     pal: pal2,
                 },
-                pos: Point {
+                Point {
                     x: start.wrapping_add(x_offs),
                     y: y_offset,
                 },
-            });
+            );
         }
 
         if v.r#type() == VehicleType::VEH_AIRCRAFT
@@ -468,13 +470,10 @@ fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
     if front.is_ground_vehicle() {
         // Center trains and road vehicles on the front vehicle
         let offs = scale_sprite_trad(full_width).wrapping_sub(total_width) / 2;
-        let offs = if rtl { -offs } else { offs };
-        for cs in &mut sprites {
-            cs.pos.x = cs.pos.x.wrapping_add(offs);
-        }
+        move_cursor_sprites(if rtl { -offs } else { offs });
     }
 
-    set_cursor_sprites(&sprites);
+    update_cursor_size();
 }
 
 // Unified vehicle GUI - Vehicle Details Window
@@ -687,14 +686,7 @@ impl VehicleDetailsWindow {
             return false;
         }
 
-        let vds = company_vehicle_settings(company_id);
-        match vehicle_type {
-            VehicleType::VEH_TRAIN => vds.servint_trains != 0,
-            VehicleType::VEH_ROAD => vds.servint_roadveh != 0,
-            VehicleType::VEH_SHIP => vds.servint_ships != 0,
-            VehicleType::VEH_AIRCRAFT => vds.servint_aircraft != 0,
-            _ => not_reached(),
-        }
+        company_service_interval(company_id, vehicle_type) != 0
     }
 
     /// `DrawVehicleDetails`: draw the details for the given vehicle at the position of the Details
@@ -1205,7 +1197,7 @@ impl WindowHandler for VehicleDetailsWindow {
             let ispercent = if iscustom {
                 index == 2
             } else {
-                company_vehicle_settings(v.owner()).servint_ispercent
+                company_service_interval_is_percent(v.owner())
             };
             let interval = get_service_interval_clamped(v.get_service_interval().into(), ispercent);
             CmdChangeServiceInt {

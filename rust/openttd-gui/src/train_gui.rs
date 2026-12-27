@@ -16,11 +16,12 @@ use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::gfx_type::{Colours, FontSize, TextColour};
 use openttd_kernels::gui_api::{
-    ColourShade, EngineImageType, EngineRef, Fill, FrameFlag, FrameFlags, GameState, Point,
-    RailVehicleTypes, Rect, TextStyle, VehState, VehicleID, VehicleRef, can_carry_cargo,
-    centre_bounds, cursor, draw_clipped_to, draw_frame_rect, draw_string, freight_wagon_mult,
-    get_cargo_subtype_text, get_colour_gradient, get_height, get_string, gfx_fill_rect,
-    is_valid_cargo_type, iterate_sorted_cargo_specs, settings_game, train, widget_dimensions,
+    ColourShade, EMPTY_CARGO_ARRAY, EngineImageType, EngineRef, Fill, FrameFlag, FrameFlags,
+    GameState, Point, RailVehicleTypes, Rect, TextStyle, VehState, VehicleID, VehicleRef,
+    can_carry_cargo, cargo_array_get_count, centre_bounds, cursor, draw_clipped_to,
+    draw_frame_rect, draw_string, freight_wagon_mult, get_cargo_subtype_text, get_colour_gradient,
+    get_height, get_string, gfx_fill_rect, is_valid_cargo_type, iterate_sorted_cargo_specs,
+    settings_game, train, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached};
@@ -189,11 +190,12 @@ pub(crate) fn draw_train_image(picture: &VehicleDraw, drag_dest: VehicleID) {
         let height = scale_sprite_trad(12);
         let top = centre_bounds(r.top, r.bottom, height);
         let hr = Rect {
-            left: highlight_l.wrapping_add(r.left),
+            left: highlight_l,
             top,
-            right: highlight_r.wrapping_add(r.left),
+            right: highlight_r,
             bottom: top + height - 1,
-        };
+        }
+        .translate(r.left, 0);
         draw_frame_rect(
             hr.expand(widget_dimensions().bevel),
             Colours::COLOUR_WHITE,
@@ -355,7 +357,7 @@ pub(crate) fn get_train_details_wnd_vscroll(
     let front = VehicleRef::get(veh_id);
     if det_tab == TrainDetailsWindowTabs::TDW_TAB_TOTALS {
         // Total cargo tab
-        let mut max_cargo = [0_u32; CargoType::NUM_CARGO.base() as usize];
+        let mut max_cargo = EMPTY_CARGO_ARRAY;
         let mut u = Some(front);
         while let Some(v) = u {
             let capacity = &mut max_cargo[usize::from(v.cargo_type().base())];
@@ -365,7 +367,7 @@ pub(crate) fn get_train_details_wnd_vscroll(
 
         // needs two more because the first line is the description string and the last is the feeder
         // share
-        return max_cargo.iter().filter(|&&amount| amount != 0).count() + 2;
+        return cargo_array_get_count(&max_cargo) as usize + 2;
     }
 
     let mut num = 0;
@@ -537,14 +539,13 @@ fn line_of(
 
 /// The last tab of [`draw_train_details`]: the cargo of the whole train.
 fn draw_total_cargo_tab(front: VehicleRef, r: Rect, mut vscroll: Scrolled) {
-    const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
     let rtl = current_text_dir() == TextDirection::TD_RTL;
     let line_height = r.height();
     let text_y_offset = (line_height - get_height(FontSize::FS_NORMAL)) / 2;
 
     let mut y = r.top;
-    let mut act_cargo = [0_u32; NUM_CARGO];
-    let mut max_cargo = [0_u32; NUM_CARGO];
+    let mut act_cargo = EMPTY_CARGO_ARRAY;
+    let mut max_cargo = EMPTY_CARGO_ARRAY;
     let mut feeder_share = 0_i64;
 
     let mut next = Some(front);

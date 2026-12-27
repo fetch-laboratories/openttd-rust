@@ -1008,6 +1008,12 @@ impl WidgetRef {
         both align, set_align: StringAlignment;
     }
     record_accessors! {
+        self => self.0.as_ptr(), widget_data;
+        /// `SetString`: set string of the nested widget.
+        @public set string, set_string: StringID;
+    }
+
+    record_accessors! {
         self => self.0.as_ptr(), pip;
         /// Flags of the container.
         get flags: NWidContainerFlags;
@@ -1075,14 +1081,6 @@ impl WidgetRef {
             right: edge(self.pos_x(), self.current_x()),
             bottom: edge(self.pos_y(), self.current_y()),
         }
-    }
-
-    /// `SetString`: set string of the nested widget.
-    pub fn set_string(self, string: StringID) {
-        self.set_widget_data(WidgetData {
-            string,
-            ..self.widget_data()
-        });
     }
 
     /// `SetLowered`: lower or raise the widget.

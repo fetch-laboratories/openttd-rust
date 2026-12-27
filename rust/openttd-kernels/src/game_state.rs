@@ -29,21 +29,24 @@ impl<T> GameState<T> {
     pub(crate) const fn get_mut(&mut self) -> &mut T {
         self.0.get_mut()
     }
+    /// Store `value` and return the one before it.
+    #[expect(unsafe_code, reason = "the one access of the static")]
+    fn replace(&self, value: T) -> T {
+        // SAFETY: Serialized access, as for every value here; the exchange forms no reference and
+        // runs no code of `T`.
+        unsafe { std::ptr::replace(self.get(), value) }
+    }
     /// Take the value out to use it without a borrow, and leave the empty one. The original
     /// keeps the storage of some lists in a static; [`Self::put`] gives it back.
-    #[expect(unsafe_code, reason = "the one access of the static")]
     pub fn take(&self) -> T
     where
         T: Default,
     {
-        // SAFETY: Serialized access, as for every value here; the borrow ends in this function.
-        std::mem::take(unsafe { &mut *self.get() })
+        self.replace(T::default())
     }
     /// Store what [`Self::take`] took.
-    #[expect(unsafe_code, reason = "the one access of the static")]
     pub fn put(&self, value: T) {
-        // SAFETY: Serialized access, as for every value here; the borrow ends in this function.
-        unsafe { *self.get() = value };
+        drop(self.replace(value));
     }
 }
 

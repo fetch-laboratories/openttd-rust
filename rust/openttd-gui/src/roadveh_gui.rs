@@ -16,9 +16,10 @@ use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::gfx_type::{Colours, FontSize, TextColour};
 use openttd_kernels::gui_api::{
-    FrameFlag, FrameFlags, GameState, Point, Rect, TextStyle, VehicleRef, centre_bounds,
-    draw_clipped_to, draw_frame_rect, draw_string, get_cargo_subtype_text, get_height,
-    get_list_separator, get_string, iterate_sorted_cargo_specs, road, widget_dimensions,
+    EMPTY_CARGO_ARRAY, FrameFlag, FrameFlags, GameState, Point, Rect, TextStyle, VehicleRef,
+    append_get_string, append_list_separator, centre_bounds, draw_clipped_to, draw_frame_rect,
+    draw_string, get_cargo_subtype_text, get_height, get_string, iterate_sorted_cargo_specs, road,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::strings_type::StringParameterData;
@@ -29,9 +30,8 @@ use openttd_kernels::zoom_func::scale_sprite_trad;
 
 /// The capacity of an articulated road vehicle, for each cargo that it can carry, with its subtype.
 fn articulated_capacity(v: VehicleRef) -> Vec<u8> {
-    const NUM_CARGO: usize = CargoType::NUM_CARGO.base() as usize;
-    let mut max_cargo = [0_u32; NUM_CARGO];
-    let mut subtype_text = [STR_NULL; NUM_CARGO];
+    let mut max_cargo = EMPTY_CARGO_ARRAY;
+    let mut subtype_text = [STR_NULL; EMPTY_CARGO_ARRAY.len()];
 
     for u in parts_of_consist(v) {
         let cargo = usize::from(u.cargo_type().base());
@@ -45,7 +45,6 @@ fn articulated_capacity(v: VehicleRef) -> Vec<u8> {
     }
 
     let mut capacity = Vec::new();
-    let list_separator = get_list_separator();
 
     let mut first = true;
     for cs in iterate_sorted_cargo_specs() {
@@ -53,14 +52,14 @@ fn articulated_capacity(v: VehicleRef) -> Vec<u8> {
         let cargo = usize::from(cargo_type.base());
         if max_cargo[cargo] > 0 {
             if !first {
-                capacity.extend_from_slice(&list_separator);
+                append_list_separator(&mut capacity);
             }
 
             let params = [integer(cargo_type.base()), integer(max_cargo[cargo])];
-            capacity.extend(get_string(STR_JUST_CARGO, params));
+            append_get_string(&mut capacity, STR_JUST_CARGO, params);
 
             if subtype_text[cargo] != STR_NULL {
-                capacity.extend(get_string(subtype_text[cargo], []));
+                append_get_string(&mut capacity, subtype_text[cargo], []);
             }
 
             first = false;
@@ -178,11 +177,12 @@ pub(crate) fn draw_road_veh_image(picture: &VehicleDraw) {
             let top = centre_bounds(r.top, r.bottom, height);
             let (left, right) = if rtl { (px, max_width) } else { (0, px) };
             let hr = Rect {
-                left: left.wrapping_add(r.left),
+                left,
                 top,
-                right: right.wrapping_sub(1).wrapping_add(r.left),
+                right: right.wrapping_sub(1),
                 bottom: top + height - 1,
-            };
+            }
+            .translate(r.left, 0);
             draw_frame_rect(
                 hr.expand(widget_dimensions().bevel),
                 Colours::COLOUR_WHITE,

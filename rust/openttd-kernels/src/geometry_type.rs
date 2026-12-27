@@ -122,6 +122,17 @@ impl Rect {
         }
     }
 
+    /// `Translate`: copy and translate `Rect` by `x`, `y` pixels.
+    #[must_use]
+    pub const fn translate(self, x: i32, y: i32) -> Self {
+        Self {
+            left: self.left.wrapping_add(x),
+            top: self.top.wrapping_add(y),
+            right: self.right.wrapping_add(x),
+            bottom: self.bottom.wrapping_add(y),
+        }
+    }
+
     /// `WithWidth`: copy `Rect` and set its width, at the end of `Rect`, i.e. on right, if `end`
     /// is set.
     #[must_use]

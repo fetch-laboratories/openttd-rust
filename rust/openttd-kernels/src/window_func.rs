@@ -620,8 +620,9 @@ mod tests {
         ];
         let open = |number| {
             classes.map(|class| {
-                let viewport = (class == WindowClass::WC_VEHICLE_VIEW).then(|| view(nowhere));
-                open_window(class, number, nowhere, viewport, &HANDLER)
+                // Only the vehicle's view has a viewport in the game. Here each has one, since the
+                // original looks for it in each.
+                open_window(class, number, nowhere, Some(view(nowhere)), &HANDLER)
             })
         };
         for (class, dragged, moved) in [
@@ -649,7 +650,10 @@ mod tests {
             change_vehicle_view_window(OLD, NEW);
 
             assert_eq!(windows.map(WindowRef::window_number), [NEW.into(); 5]);
-            assert_eq!(windows[0].viewport_data().follow_vehicle(), NEW);
+            assert_eq!(
+                windows.map(|w| w.viewport_data().follow_vehicle()),
+                [NEW; 5]
+            );
             let notice = VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying();
             assert_eq!(NOTICES.take(), [(NEW.into(), notice, false); 5]);
             assert!(
