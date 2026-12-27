@@ -34,7 +34,7 @@
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-record-dropdown.h": 21,
+      "abi-record-dropdown.h": 22,
       "abi-table-dropdown_item.h": 10
     },
     "reason": "The members of an item, the arguments of the faces of lists and menus, and the table of the items' virtual methods, each declared once in Rust.",
