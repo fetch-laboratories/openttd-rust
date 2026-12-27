@@ -14,11 +14,12 @@ use crate::services::Cost;
 use crate::table::strings::STR_NULL;
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::is_stopped_in_depot;
-use crate::vehicle_func::has_vehicle_on_tile;
+use crate::vehicle_func::try_vehicles_on_tile;
 use crate::vehicle_transactions::rail::CmdMoveRailVehicle;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
+use std::ops::ControlFlow;
 
 /// `CcBuildWagon`: callback for building wagons. `result` is the result of the command, `new_veh_id`
 /// the ID of the new vehicle, and `tile` the tile the command was executed on.
@@ -34,13 +35,20 @@ pub(crate) fn cc_build_wagon(result: Cost<'_>, new_veh_id: VehicleID, tile: Tile
     let mut found = None;
     // The non-deterministic order returned from VehiclesOnTile() does not matter here as there must
     // only be one locomotive for anything to happen.
-    let several = has_vehicle_on_tile(shared.map(), tile, |v| {
-        v.r#type() == VehicleType::VEH_TRAIN
-            && v.is_front_engine()
-            && is_stopped_in_depot(v, physics)
-            && found.replace(v).is_some() // must be exactly one.
+    let one = try_vehicles_on_tile(shared.map(), tile, |v| {
+        if v.r#type() != VehicleType::VEH_TRAIN {
+            return ControlFlow::Continue(());
+        }
+
+        if v.is_front_engine() && is_stopped_in_depot(v, physics) {
+            if found.is_some() {
+                return ControlFlow::Break(()); // must be exactly one.
+            }
+            found = Some(v);
+        }
+        ControlFlow::Continue(())
     });
-    if several {
+    if one.is_break() {
         return;
     }
 
@@ -54,6 +62,6 @@ pub(crate) fn cc_build_wagon(result: Cost<'_>, new_veh_id: VehicleID, tile: Tile
             move_chain: false,
         }
         .post_at(last.tile(), STR_NULL, CommandCallback::NONE);
-        invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, true);
+        invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, 0, false);
     }
 }

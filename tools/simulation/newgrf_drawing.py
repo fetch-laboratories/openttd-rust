@@ -427,14 +427,16 @@ ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
 # train are two mail vans and a goods van. And the wagon of a loaded train.
 ARTICULATED_BUS, MAIL_TRAILER = 39, 38
 ARTICULATED_TRAIN, MAIL_VAN, GOODS_VAN, IRON_ORE_WAGON = 55, 58, 62, 35
-ARTICULATED_ENGINE, CARGO_SUFFIX = 0x16, 0x19
+REFIT_CAPACITY, ARTICULATED_ENGINE, CARGO_SUFFIX = 0x15, 0x16, 0x19
 CARGO_SUBTYPE = 0xF2  # The variable of a vehicle's own subtype.
 
 
 def articulated(file: File) -> None:
-    """A train whose head has three more parts, too long for a line of its details. A bus of three parts, the first two of which carry passengers and the last one mail,
-    and which can be refitted to two subtypes of its cargoes: the first has its text from the
-    callback's result, the second from register 0x100 (0x40F). A wagon has a text too."""
+    """A train whose head has three more parts, too long for a line of its details. A bus of
+    three parts, the first two of which carry passengers and the last one mail, and which can
+    be refitted to two subtypes of its cargoes: the first has its text from the callback's
+    result, the second from register 0x100 (0x40F) and no room in the last part, so that its
+    details need a line less. A wagon has a text too."""
     file.add(
         texts(0xD020, b" (Lookup seats)", b" (Lookup berths)", b" (Lookup ore)"),
     )
@@ -444,8 +446,8 @@ def articulated(file: File) -> None:
             grf_property(ROADVEHICLES, local, SPRITE_PROPERTY[ROADVEHICLES], b"\xfd"),
             grf_property(ROADVEHICLES, local, 0x10, bytes((cargo,))),
             grf_property(ROADVEHICLES, local, 0x16, dword(cargoes)),
-            # The callbacks for the parts and for the subtype.
-            grf_property(ROADVEHICLES, local, 0x17, b"\x30"),
+            # The callbacks for the capacity, the parts and the subtype.
+            grf_property(ROADVEHICLES, local, 0x17, b"\x38"),
         )
     file.add(
         grf_property(TRAINS, IRON_ORE_WAGON, 0x1E, b"\x20"),
@@ -477,7 +479,16 @@ def articulated(file: File) -> None:
             {ARTICULATED_ENGINE: 20, CARGO_SUFFIX: 22},
             sprites,
         ),
-        sprite_binding(ROADVEHICLES, [ARTICULATED_BUS, MAIL_TRAILER], [], 23),
+        sprite_binding(ROADVEHICLES, [ARTICULATED_BUS], [], 23),
+        choice(ROADVEHICLES, 24, subtype, {1: 0x8000}, FAILED),
+        choice(
+            ROADVEHICLES,
+            25,
+            by_callback,
+            {REFIT_CAPACITY: 24, CARGO_SUFFIX: 22},
+            sprites,
+        ),
+        sprite_binding(ROADVEHICLES, [MAIL_TRAILER], [], 25),
         choice(TRAINS, 0, by_callback, {CARGO_SUFFIX: 0x8022}, FAILED),
         sprite_binding(TRAINS, [IRON_ORE_WAGON], [], 0),
         choice(TRAINS, 0, part, vans, 0xFFFF),

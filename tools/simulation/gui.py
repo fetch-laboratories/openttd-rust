@@ -2679,6 +2679,9 @@ industry_list = CTRL+SHIFT+J
             drag("rail depot: drag a part of it there", (240, 46), (290, 46)),
             buy("new trains: buy the plain engine", (480, 86), (423, 283)),
             drag("rail depot: take the articulated one out", (40, 46), (60, 78)),
+            buy(
+                "new trains: buy a tanker, which joins neither", (480, 134), (423, 283)
+            ),
             with_ctrl(drag("rail depot: drag a whole row", (70, 78), (200, 46))),
             key("close the windows of trains", "shift+delete"),
             at_tile(click("main view: open the road depot", 320, 240), 72, 110),
@@ -2688,11 +2691,12 @@ industry_list = CTRL+SHIFT+J
             together(
                 "road depot: show both cargoes of the bus", SHOW_CARGO, HIDE_CARGO
             ),
+            click("bus window: open the details", 241, 211),
+            drag("details: move them off the bus window", (230, 152), (230, 330)),
             click("bus window: open the refit window", 241, 175),
             click("refit window: show the subtypes of passengers", 100, 207),
             click("refit window: choose the second", 100, 235),
-            click("refit window: refit the bus", 126, 340),
-            click("bus window: open the details", 241, 211),
+            click("refit window: refit the bus, whose details shrink", 126, 340),
             SHOW_CARGO,
             HIDE_CARGO,
             key("close the windows of road vehicles", "shift+delete"),
