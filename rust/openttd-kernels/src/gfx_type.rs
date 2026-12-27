@@ -143,7 +143,7 @@ impl Colours {
 /// Colour of the strings, see `_string_colourmap` in `table/string_colours.rs` or
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Hash)]
 pub struct TextColour(u16);
 crate::enum_type::impl_underlying!(TextColour, u16);
 

@@ -15,6 +15,8 @@
 //! back here.
 
 use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view};
+use openttd_core::string_builder::put_utf8;
+use openttd_core::string_type::CHAR_TD_LRM;
 use openttd_kernels::gfx_type::{
     Colours, Fill, FontSize, StringAlignment, TextColour, WindowKeyCodes,
 };
@@ -40,9 +42,6 @@ use std::collections::VecDeque;
 const ICON_HISTORY_SIZE: usize = 20;
 const ICON_RIGHT_BORDERWIDTH: i32 = 10;
 const ICON_BOTTOM_BORDERWIDTH: i32 = 12;
-
-/// `LRM`: the left-to-right marker.
-const LRM: &[u8] = b"\xE2\x80\x8E";
 
 /// `IConsoleLine`: container for a single line of console output.
 struct IConsoleLine {
@@ -158,9 +157,11 @@ impl Console {
     }
 
     /// `IConsoleHistoryAdd`: add the entered line into the history so you can look it back
-    /// scroll, etc. Put it to the beginning as it is the latest text. `cmd` is the text to be
-    /// entered into the 'history'. Returns the command to execute.
-    fn history_add(&mut self, cmd: &[u8]) -> Option<Vec<u8>> {
+    /// scroll, etc. Put it to the beginning as it is the latest text. The text to be entered
+    /// into the 'history' is that of the command line. Returns the command to execute.
+    fn history_add(&mut self) -> Option<Vec<u8>> {
+        let cmd = self.cmdline.text();
+
         // Strip all spaces at the begin
         let begin = cmd.iter().position(|&c| !is_whitespace(c.into()));
 
@@ -330,9 +331,12 @@ impl IConsoleWindow {
         // We always want the ] at the left side; we always force these strings to be left
         // aligned anyway. So enforce this in all cases by adding a left-to-right marker,
         // otherwise it will be drawn at the wrong side with right-to-left texts.
-        let text = with_console(|console| console.cmdline.text().to_vec());
-        iconsole_print(CC_COMMAND, &[LRM, b"] ", &text].concat());
-        let cmd = with_console(|console| console.history_add(&text));
+        let mut line = Vec::new();
+        put_utf8(&mut line, CHAR_TD_LRM);
+        line.extend_from_slice(b"] ");
+        with_console(|console| line.extend_from_slice(console.cmdline.text()));
+        iconsole_print(CC_COMMAND, &line);
+        let cmd = with_console(Console::history_add);
         iconsole_clear_command();
 
         if let Some(cmd) = cmd {
@@ -404,11 +408,10 @@ impl WindowHandler for IConsoleWindow {
             }
         }
 
-        let (text, line, mark, caret) = with_console(|console| {
+        let (line, mark, caret) = with_console(|console| {
             let cmdline = &console.cmdline;
             let mark = (i32::from(cmdline.markxoffs), i32::from(cmdline.marklength));
-            let line = CommandLine::of(cmdline);
-            (cmdline.text().to_vec(), line, mark, cmdline.caret)
+            (CommandLine::of(cmdline), mark, cmdline.caret)
         });
         let top = w.height() - line_height;
         let draw = |left: i32, str: &[u8], colour| {
@@ -436,7 +439,7 @@ impl WindowHandler for IConsoleWindow {
             gfx_fill_rect(area, Fill::Opaque(PC_DARK_RED));
         }
 
-        draw(line_offset + delta, &text, CC_COMMAND);
+        with_console(|console| draw(line_offset + delta, console.cmdline.text(), CC_COMMAND));
 
         if focused_window() == Some(w) && caret {
             draw(

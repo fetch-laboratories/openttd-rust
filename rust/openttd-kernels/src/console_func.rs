@@ -52,17 +52,15 @@ fn iconsole_free() {
 /// `IsValidConsoleColour`: check whether the given [`TextColour`] is valid for console usage.
 pub(crate) fn is_valid_console_colour(c: TextColour) -> bool {
     /* A normal text colour is used. */
-    let c = c.to_underlying();
-    if c & TextColour::TC_IS_PALETTE_COLOUR.to_underlying() == 0 {
-        return c < TextColour::TC_END.to_underlying();
+    if !c.has_flag(TextColour::TC_IS_PALETTE_COLOUR) {
+        return (TextColour::TC_BEGIN..TextColour::TC_END).contains(&c);
     }
 
     /* A text colour from the palette is used; must be the company
      * colour gradient, so it must be one of those. */
-    let c = c & !TextColour::TC_IS_PALETTE_COLOUR.to_underlying();
     (Colours::COLOUR_BEGIN.to_underlying()..Colours::COLOUR_END.to_underlying())
         .map(Colours::from_underlying)
-        .any(|i| u16::from(get_colour_gradient(i, ColourShade::SHADE_NORMAL).p) == c)
+        .any(|i| get_colour_gradient(i, ColourShade::SHADE_NORMAL).to_text_colour() == c)
 }
 
 /// `IConsoleCmdExec(command_string)` of a command that a player typed. What it throws ends the

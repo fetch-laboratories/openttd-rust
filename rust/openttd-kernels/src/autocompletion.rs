@@ -56,12 +56,16 @@ impl AutoCompletion {
 
     /// `Reset`: forget the suggestions, as the text has changed.
     pub fn reset(&mut self) {
-        *self = Self::default();
+        self.initial_buf.clear();
+        self.query = 0;
+        self.suggestions.clear();
+        self.current_suggestion_index = 0;
     }
 
     /// `InitSuggestions`.
     fn init_suggestions(&mut self, text: &[u8], source: &impl Suggestions) {
-        self.initial_buf = text.to_vec();
+        self.initial_buf.clear();
+        self.initial_buf.extend_from_slice(text);
         let space_pos = text.iter().rposition(|&c| c == b' ');
         self.query = space_pos.map_or(0, |space_pos| space_pos + 1);
 
