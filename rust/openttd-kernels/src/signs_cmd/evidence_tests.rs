@@ -483,7 +483,7 @@ fn sign_test_mode_matches_original_without_mutations() {
     actual.push(("delete-test".into(), result(None)));
     assert_unchanged("delete-test");
     let full_services = Services {
-        // Exhaustion must refuse before even the native length read. All reads
+        // A full pool refuses with its own error, before a tile or a sign is read. All reads
         // and mutations except allocation/cost therefore use aborting defaults.
         shared: &crate::test_tables::SHARED,
         costs: &COSTS,
