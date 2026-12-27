@@ -3529,8 +3529,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
-    if SCRIPTS[name].complaints:
-        parts["complaints"] = first_change(complaints(reference), complaints(candidate))
+    parts["complaints"] = first_change(complaints(reference), complaints(candidate))
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
