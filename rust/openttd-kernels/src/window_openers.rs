@@ -32,7 +32,8 @@ use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::WindowRecord;
+use crate::window_gui::{WindowRecord, WindowRef};
+use crate::window_type::WidgetID;
 use std::ffi::c_void;
 
 crate::abi::service_table! {
@@ -49,10 +50,6 @@ crate::abi::service_table! {
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
         pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
-        /// `IConsoleClose()`.
-        pub iconsole_close: extern "C" fn(),
-        /// `IConsoleResize(w)`.
-        pub iconsole_resize: extern "C" fn(*mut WindowRecord),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -73,6 +70,8 @@ crate::abi::service_table! {
         pub initialize_road_gui: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
+        /// `IsOSKOpenedFor(w, button)`.
+        pub is_osk_opened_for: extern "C" fn(*const WindowRecord, WidgetID) -> u8,
         /// `NetworkInitChatMessage()`.
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
@@ -85,6 +84,8 @@ crate::abi::service_table! {
         pub show_first_error: extern "C" fn(),
         /// `ShowIndustryViewWindow(industry)`.
         pub show_industry_view_window: extern "C" fn(IndustryID),
+        /// `ShowOnScreenKeyboard(parent, button)`.
+        pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
         pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
         /// `ShowStationViewWindow(station)`.
@@ -176,6 +177,19 @@ pub fn get_vehicle_image_cell_size(
     let mut size = VehicleCellSize::default();
     (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
+}
+
+/// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
+/// the editbox `button` of the window `w`.
+pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
+    (openers().is_osk_opened_for)(w.as_ptr(), button) != 0
+}
+
+/// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
+/// given textbox. `parent` is the window where this keyboard originated from, and `button` the
+/// widget number of parent's textbox.
+pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
+    (openers().show_on_screen_keyboard)(parent.as_ptr(), button);
 }
 
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.

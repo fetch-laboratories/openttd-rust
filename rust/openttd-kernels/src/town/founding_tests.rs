@@ -179,7 +179,7 @@ fn a_town_that_cannot_be_founded_leaves_nothing() {
 )]
 fn a_thousand_taken_names_exhaust_the_retries() {
     let stations = TestStations::new();
-    let fixture = Fixture::new(&stations);
+    let _fixture = Fixture::new(&stations);
     // SAFETY: The process's one test reads the town-name list; a built-in generator reads none.
     let parameters = unsafe { TownNameParams::new(0) };
     let start = Randomizer {
@@ -206,7 +206,6 @@ fn a_thousand_taken_names_exhaust_the_retries() {
         // SAFETY: The test's own randomizer, result and scratch, live for the call.
         let named = unsafe {
             generate_town_name(
-                fixture.shared,
                 &raw mut random,
                 &raw mut parts,
                 &raw const parameters,

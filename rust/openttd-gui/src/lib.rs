@@ -12,6 +12,7 @@
 //! windows goes the other way through [`WINDOWS`].
 
 mod build_vehicle_gui;
+mod console_gui;
 #[cfg(test)]
 mod desc_text;
 mod dropdown;
@@ -26,6 +27,7 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
@@ -38,6 +40,12 @@ static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
+    iconsole_clear_buffer: console_gui::iconsole_clear_buffer,
+    iconsole_close: console_gui::iconsole_close,
+    iconsole_gui_free: console_gui::iconsole_gui_free,
+    iconsole_gui_init: console_gui::iconsole_gui_init,
+    iconsole_gui_print: console_gui::iconsole_gui_print,
+    iconsole_resize: console_gui::iconsole_resize,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 
@@ -45,5 +53,6 @@ static WINDOWS: RustWindows = RustWindows {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_gui_bind() {
+    console_gui::make_console();
     install(&WINDOWS);
 }

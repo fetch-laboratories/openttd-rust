@@ -35,19 +35,6 @@
  * @return Length and character. Length is zero, if the input data is invalid.
  */
 
-/**
- * Create iterator pointing at codepoint, which occupies the byte position "offset".
- * "offset" does not need to point at the first byte of the UTF-8 sequence,
- * the iterator will still address the correct position of the first byte.
- * @param offset Byte offset into view.
- * @return Iterator pointing at start of codepoint, of which "offset" is part of.
- */
-Utf8View::iterator Utf8View::GetIterAtByte(size_t offset) const
-{
-	assert(offset <= this->src.size());
-	return iterator(this->src, openttd_rust_utf8_at_byte(reinterpret_cast<const uint8_t *>(this->src.data()), this->src.size(), offset));
-}
-
 Utf8View::iterator& Utf8View::iterator::operator++()
 {
 	auto size = this->src.size();

@@ -439,7 +439,7 @@ impl WidgetRecord {
 
     /// `NWidgetLeaf`: nested leaf widget. A colour where the type has none ends the game: nothing
     /// catches the exception that the original throws.
-    fn leaf(
+    pub(crate) fn leaf(
         tp: WidgetType,
         colour: Colours,
         index: WidgetID,

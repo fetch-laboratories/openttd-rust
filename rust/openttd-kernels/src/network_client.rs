@@ -1150,11 +1150,6 @@ pub(crate) unsafe fn receive_server_chat(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `IsValidConsoleColour(colour)`.
-fn is_valid_console_colour(colour: TextColour) -> bool {
-    (crate::console::services().is_valid_console_colour)(colour.to_underlying())
-}
-
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_EXTERNAL_CHAT`.
 ///
 /// # Safety
@@ -1186,7 +1181,7 @@ pub(crate) unsafe fn receive_server_external_chat(
         Bytes(&source)
     );
 
-    if !is_valid_console_colour(colour) {
+    if !crate::console_func::is_valid_console_colour(colour) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
@@ -1219,7 +1214,7 @@ pub(crate) unsafe fn receive_server_rcon(
 
     // SAFETY: This function's contract.
     let colour_code = TextColour::from_underlying(unsafe { packet::recv_uint16(p) });
-    if !is_valid_console_colour(colour_code) {
+    if !crate::console_func::is_valid_console_colour(colour_code) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 

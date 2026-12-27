@@ -10,6 +10,7 @@
 //! A window that needs more adds a row here and makes the item `pub`; its module stays private.
 //! What stands in a public module is imported from there.
 
+pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
 pub use crate::backup_type::with_cur_dpi;
 pub use crate::cargo_registry::{cargo_mask, get_cargo_type_by_label, iterate_sorted_cargo_specs};
@@ -18,6 +19,9 @@ pub use crate::command_post::groups;
 pub use crate::company::CompanyRef;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
+pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
+pub use crate::console_func::{iconsole_exec_typed, iconsole_print};
+pub use crate::console_type::{CC_COMMAND, CC_WHITE, IConsoleModes};
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{level as debug_level, print as debug_print};
@@ -55,8 +59,10 @@ pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
 pub use crate::gfx_func::cursor::cursor;
+pub use crate::gfx_func::get_character_width;
 pub use crate::gfx_func::screen::{
-    ctrl_pressed, fill_draw_pixel_info, gui_zoom, left_button_clicked, shift_pressed,
+    ctrl_pressed, fill_draw_pixel_info, gui_zoom, left_button_clicked, mark_whole_screen_dirty,
+    screen_size, shift_pressed,
 };
 pub use crate::gfx_func::shapes::{gfx_draw_line, gfx_fill_rect};
 pub use crate::gfx_func::sprites::{draw_sprite_ignore_padding, get_sprite_size};
@@ -72,9 +78,10 @@ pub use crate::newgrf_spritegroup::RegisterSpan;
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
 pub use crate::palette::get_colour_gradient;
-pub use crate::palette_func::{ColourShade, PC_BLACK};
+pub use crate::palette_func::{ColourShade, PC_BLACK, PC_DARK_RED};
 pub use crate::querystring_gui::QueryString;
 pub use crate::rail::get_rail_type_info;
+pub use crate::rev::openttd_revision;
 pub use crate::session::game_mode;
 pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client, settings_game};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
@@ -85,10 +92,11 @@ pub use crate::sprites::{
     SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
 pub use crate::std_sort::sort as std_sort;
-pub use crate::string_func::str_natural_compare;
+pub use crate::string_func::{is_whitespace, str_natural_compare};
 pub use crate::stringfilter_type::StringFilter;
 pub use crate::strings::{append_list_separator, append_string_in_place, get_param_max_value};
 pub use crate::strings_func::{get_string, pack_velocity};
+pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 pub use crate::tilehighlight_type::HighLightStyle;
 pub use crate::timer_game_calendar::{convert_date_to_ymd, date_to_year};
 pub use crate::timer_game_economy::using_wallclock_units;
@@ -115,9 +123,12 @@ pub use crate::window::desc::{
 };
 pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
-pub use crate::window::placing::{get_main_view_bottom, get_main_view_top};
+pub use crate::window::placing::{get_main_view_bottom, get_main_view_top, resize_window};
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
-pub use crate::window_func::{close_window_by_class, find_window_by_id, get_main_window};
+pub use crate::window::{edit_box_gained_focus, edit_box_lost_focus, focused_window};
+pub use crate::window_func::{
+    close_window_by_class, close_window_by_id, find_window_by_id, get_main_window, set_window_dirty,
+};
 pub use crate::window_gui::{
     WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, widget_dimensions,
 };

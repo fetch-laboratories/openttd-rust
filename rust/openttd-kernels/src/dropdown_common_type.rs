@@ -46,7 +46,7 @@ fn draw_centred(r: Rect, str: &[u8], colour: TextColour, fontsize: FontSize) {
         underline: false,
         fontsize,
     };
-    let _ = draw_string_multi_line(r, str, style);
+    draw_string_multi_line(r, str, style);
 }
 
 /// The methods of a component that the original's class does not override.

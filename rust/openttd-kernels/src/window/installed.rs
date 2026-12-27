@@ -14,8 +14,10 @@
 
 use super::desc::RustWindowDesc;
 use crate::engine_type::EngineID;
+use crate::gfx_type::TextColour;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
+use crate::window_gui::WindowRef;
 use std::sync::OnceLock;
 
 /// The windows that are Rust, as the core sees them.
@@ -28,6 +30,18 @@ pub struct RustWindows {
     pub delete_rename_sign_window: fn(SignID),
     /// `HandleClickOnSign`.
     pub handle_click_on_sign: fn(SignRef),
+    /// `IConsoleClearBuffer`.
+    pub iconsole_clear_buffer: fn(),
+    /// `IConsoleClose`.
+    pub iconsole_close: fn(),
+    /// `IConsoleGUIFree`.
+    pub iconsole_gui_free: fn(),
+    /// `IConsoleGUIInit`.
+    pub iconsole_gui_init: fn(),
+    /// `IConsoleGUIPrint`.
+    pub iconsole_gui_print: fn(TextColour, &[u8]),
+    /// `IConsoleResize`.
+    pub iconsole_resize: fn(WindowRef),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
 }
@@ -55,6 +69,37 @@ pub(crate) fn handle_click_on_sign(si: SignRef) {
     (rust_windows().handle_click_on_sign)(si);
 }
 
+/// `IConsoleClearBuffer` (`console_internal.h`): forget the lines that the console shows.
+pub(crate) fn iconsole_clear_buffer() {
+    (rust_windows().iconsole_clear_buffer)();
+}
+
+/// `IConsoleClose` (`console_func.h`): close the in-game console.
+pub(crate) fn iconsole_close() {
+    (rust_windows().iconsole_close)();
+}
+
+/// `IConsoleGUIFree` (`console_internal.h`): free what the console shows.
+pub(crate) fn iconsole_gui_free() {
+    (rust_windows().iconsole_gui_free)();
+}
+
+/// `IConsoleGUIInit` (`console_internal.h`): start the console, with its first lines.
+pub(crate) fn iconsole_gui_init() {
+    (rust_windows().iconsole_gui_init)();
+}
+
+/// `IConsoleGUIPrint` (`console_internal.h`): show a line in the console.
+pub(crate) fn iconsole_gui_print(colour_code: TextColour, str: &[u8]) {
+    (rust_windows().iconsole_gui_print)(colour_code, str);
+}
+
+/// `IConsoleResize` (`console_gui.h`): change the size of the in-game console window after the
+/// screen size changed, or the window state changed.
+pub(crate) fn iconsole_resize(w: WindowRef) {
+    (rust_windows().iconsole_resize)(w);
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -66,5 +111,11 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     delete_rename_sign_window: |_| {},
     handle_click_on_sign: |_| {},
+    iconsole_clear_buffer: || {},
+    iconsole_close: || {},
+    iconsole_gui_free: || {},
+    iconsole_gui_init: || {},
+    iconsole_gui_print: |_, _| {},
+    iconsole_resize: |_| {},
     show_engine_preview_window: |_| {},
 };

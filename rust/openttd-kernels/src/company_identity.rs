@@ -29,6 +29,7 @@ use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
 use crate::services::{ByteSpan, CommandServices, Cost, Services as Shared};
 use crate::services_assert::{native_assert, not_reached};
+use crate::string_func::utf8_string_length;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::strings_type::{
@@ -94,11 +95,6 @@ fn span(bytes: &[u8]) -> ByteSpan {
         data: bytes.as_ptr(),
         size: bytes.len(),
     }
-}
-
-/// `Utf8StringLength(text)`.
-fn utf8_string_length(s: &Services, text: &[u8]) -> usize {
-    (s.shared.utf8_length)(text.as_ptr(), text.len())
 }
 
 /// `_company_colours`: the company colours, indexed by company.
@@ -267,7 +263,7 @@ pub(crate) fn generate_company_name(s: &Services, c: CompanyRef) {
             let unique = companies(s, |cc| cc.name_1() != str || cc.name_2() != strp);
             if unique {
                 let name = get_string(str, [Integer(u64::from(strp))]);
-                if utf8_string_length(s, &name) < MAX_LENGTH_COMPANY_NAME_CHARS {
+                if utf8_string_length(&name) < MAX_LENGTH_COMPANY_NAME_CHARS {
                     break 'set_name (str, strp, name);
                 }
             }
@@ -327,7 +323,7 @@ pub(crate) fn generate_president_name(s: &Services, c: CompanyRef) {
         // Reserve space for extra unicode character. We need to do this to be able
         // to detect too long president name.
         let name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from(c.index().base()))]);
-        if utf8_string_length(s, &name) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
+        if utf8_string_length(&name) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
             continue;
         }
 
@@ -634,7 +630,7 @@ pub(crate) fn cmd_rename_company(
     let reset = text.is_empty();
 
     if !reset {
-        if utf8_string_length(s, text) >= MAX_LENGTH_COMPANY_NAME_CHARS {
+        if utf8_string_length(text) >= MAX_LENGTH_COMPANY_NAME_CHARS {
             crate::command_func::cmd_error(out);
             return;
         }
@@ -698,7 +694,7 @@ pub(crate) fn cmd_rename_president(
     let reset = text.is_empty();
 
     if !reset {
-        if utf8_string_length(s, text) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
+        if utf8_string_length(text) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
             crate::command_func::cmd_error(out);
             return;
         }

@@ -17,10 +17,10 @@ use crate::script_host::{self, Services};
 use crate::script_object::{CommandPlan, FatalError};
 use crate::script_text::{self, TextInput};
 use crate::script_types::ScriptErrorType;
-use crate::services::ByteSpan;
 use crate::signs_base::SignRef;
-use crate::signs_cmd::{CmdPlaceSign, CmdRenameSign, utf8_string_length};
+use crate::signs_cmd::{CmdPlaceSign, CmdRenameSign};
 use crate::signs_type::{MAX_LENGTH_SIGN_NAME_CHARS, SignID};
+use crate::string_func::utf8_string_length;
 use crate::tile_type::TileIndex;
 
 /// `ScriptSign::IsValidSign`: checks whether the given sign index is valid.
@@ -46,7 +46,7 @@ pub(crate) fn get_owner(s: &Services, sign_id: SignID) -> CompanyID {
 
 /// `name->GetDecodedText()` and its checks, shared by `SetName` and `BuildSign`: the
 /// decoded text, or `None` when a check refused it.
-fn decoded_name(s: &Services, name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
+fn decoded_name(name: &TextInput) -> Result<Option<Vec<u8>>, FatalError> {
     if !enforce_precondition(!name.is_null()) {
         return Ok(None);
     }
@@ -55,7 +55,7 @@ fn decoded_name(s: &Services, name: &TextInput) -> Result<Option<Vec<u8>>, Fatal
         return Ok(None);
     }
     if !enforce_precondition_custom_error(
-        utf8_string_length(s.command.shared, ByteSpan::of(&text)) < MAX_LENGTH_SIGN_NAME_CHARS,
+        utf8_string_length(&text) < MAX_LENGTH_SIGN_NAME_CHARS,
         ScriptErrorType::ERR_PRECONDITION_STRING_TOO_LONG,
     ) {
         return Ok(None);
@@ -76,7 +76,7 @@ pub(crate) fn set_name(
     if !enforce_precondition(is_valid_sign(s, sign_id)) {
         return Ok(false);
     }
-    let Some(text) = decoded_name(s, name)? else {
+    let Some(text) = decoded_name(name)? else {
         return Ok(false);
     };
 
@@ -128,7 +128,7 @@ pub(crate) fn build_sign(
     if !enforce_precondition(script_host::world(s).is_valid_tile(location)) {
         return Ok(false);
     }
-    let Some(text) = decoded_name(s, name)? else {
+    let Some(text) = decoded_name(name)? else {
         return Ok(false);
     };
 

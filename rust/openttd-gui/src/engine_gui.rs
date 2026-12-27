@@ -194,8 +194,7 @@ impl WindowHandler for EnginePreviewWindow {
             align: StringAlignment::SA_CENTER,
             ..style
         };
-        let _ =
-            draw_string_multi_line(Rect { top: y, ..r }, &get_engine_info_string(engine), style);
+        draw_string_multi_line(Rect { top: y, ..r }, &get_engine_info_string(engine), style);
     }
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
