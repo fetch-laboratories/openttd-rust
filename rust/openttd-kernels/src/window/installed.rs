@@ -13,6 +13,7 @@
 //! name beside it, for the callers. One that is still C++ is a row of `window_openers.rs` instead.
 
 use super::desc::RustWindowDesc;
+use crate::engine_type::EngineID;
 use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::signs_base::SignRef;
@@ -44,6 +45,8 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `ShowEnginePreviewWindow`.
+    pub show_engine_preview_window: fn(EngineID),
 }
 
 static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
@@ -105,6 +108,11 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `ShowEnginePreviewWindow`: offer an engine to the local company.
+pub(crate) fn show_engine_preview_window(engine: EngineID) {
+    (rust_windows().show_engine_preview_window)(engine);
+}
+
 /// No windows, for the tests of the core.
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
@@ -118,4 +126,5 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    show_engine_preview_window: |_| {},
 };

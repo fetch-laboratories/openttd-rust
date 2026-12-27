@@ -11,16 +11,23 @@
 //! What a window uses of the core stands in `openttd_kernels::gui_api`. What the core needs of the
 //! windows goes the other way through [`WINDOWS`].
 
+mod aircraft_gui;
+mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
 mod desc_text;
 mod dropdown;
+mod engine_gui;
 mod league_gui;
 mod newgrf_badge_gui;
 mod rail_gui;
 mod road_gui;
+mod roadveh_gui;
+mod ship_gui;
 mod signs_gui;
 mod toolbar_gui;
+mod train_gui;
+mod vehicle_gui;
 mod viewport_gui;
 
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
@@ -31,10 +38,21 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
+    ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
+    (
+        "vehicle_gui.cpp",
+        5,
+        &vehicle_gui::TRAIN_VEHICLE_DETAILS_DESC,
+    ),
+    (
+        "vehicle_gui.cpp",
+        6,
+        &vehicle_gui::NONTRAIN_VEHICLE_DETAILS_DESC,
+    ),
     ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
 ];
 
@@ -50,6 +68,7 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

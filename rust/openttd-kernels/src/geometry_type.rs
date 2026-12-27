@@ -29,7 +29,8 @@ pub fn rect_height(top: i32, bottom: i32) -> i32 {
 
 /// `CentreBounds`: determine where to position a centred object. `min` is the top or left
 /// coordinate, `max` the bottom or right one and `size` the height or width of the object to draw.
-pub(crate) const fn centre_bounds(min: i32, max: i32, size: i32) -> i32 {
+#[must_use]
+pub const fn centre_bounds(min: i32, max: i32, size: i32) -> i32 {
     min.wrapping_add(max).wrapping_sub(size).wrapping_add(1) / 2
 }
 
@@ -82,7 +83,8 @@ impl Rect {
     }
 
     /// `Shrink(h, v)`: copy and shrink `Rect` by `h` horizontal and `v` vertical pixels.
-    pub(crate) const fn shrink_by(self, h: i32, v: i32) -> Self {
+    #[must_use]
+    pub const fn shrink_by(self, h: i32, v: i32) -> Self {
         Self {
             left: self.left.wrapping_add(h),
             top: self.top.wrapping_add(v),
@@ -110,7 +112,8 @@ impl Rect {
     }
 
     /// `Expand(other)`: copy and expand `Rect` by a `RectPadding`.
-    pub(crate) fn expand(self, other: RectPadding) -> Self {
+    #[must_use]
+    pub fn expand(self, other: RectPadding) -> Self {
         Self {
             left: self.left.wrapping_sub(other.left.into()),
             top: self.top.wrapping_sub(other.top.into()),

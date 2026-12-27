@@ -19,8 +19,8 @@ use openttd_kernels::gui_api::{
     BadgeFilters, BadgeRef, BadgeSpan, CalendarDate, Dimension, DropDownList, DropDownListItem,
     DropDownListItemBase, DropDownListStringItem, DropDownOption, DropDownOptions, DropDownSpacer,
     DropDownString, DropDownToggle, DropDownUnselectable, GUIBadgeClasses, PAL_NONE, Point, Rect,
-    TextStyle, UpDownButtons, WidgetID, WidgetType, WindowRecord, WindowRef, append_list_separator,
-    append_string_in_place, append_to_native_string, at_right, badges, draw_sprite_ignore_padding,
+    TextStyle, UpDownButtons, WidgetID, WidgetType, WindowRecord, WindowRef, append_get_string,
+    append_list_separator, append_to_native_string, at_right, badges, draw_sprite_ignore_padding,
     draw_string_multi_line, draw_up_down_buttons, flat_set_insert, get_badge_class_config_item,
     get_badge_maximal_dimension, get_badge_sprite, get_rail_type_info, get_road_type_info,
     get_string, make_drop_down_list_divider_item, make_drop_down_list_icon_item,
@@ -84,7 +84,7 @@ pub(crate) fn draw_badge_name_list(mut r: Rect, badges: BadgeSpan) -> i32 {
                 }
                 append_list_separator(&mut s);
             }
-            append_string_in_place(&mut s, name);
+            append_get_string(&mut s, name, []);
             if flags.test(BadgeFlag::NameListStop) {
                 break;
             }

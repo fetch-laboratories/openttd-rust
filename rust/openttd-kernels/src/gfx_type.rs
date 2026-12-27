@@ -197,7 +197,8 @@ impl TextColour {
     }
 
     /// `self | flag`.
-    pub(crate) const fn with_flag(self, flag: Self) -> Self {
+    #[must_use]
+    pub const fn with_flag(self, flag: Self) -> Self {
         Self(self.0 | flag.0)
     }
 
@@ -311,6 +312,13 @@ pub struct PalSpriteID {
     pub sprite: SpriteID,
     /// The palette (use `PAL_NONE`) if not needed).
     pub pal: PaletteID,
+}
+
+impl PalSpriteID {
+    /// `{sprite, pal}`.
+    pub(crate) const fn new(sprite: SpriteID, pal: PaletteID) -> Self {
+        Self { sprite, pal }
+    }
 }
 
 /// `CursorSprite`: a sprite of the cursor.

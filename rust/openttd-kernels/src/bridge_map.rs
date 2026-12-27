@@ -11,8 +11,6 @@
 //! Each reader reads its field in place at the original's observation point and keeps the
 //! original's assertions through `World::assert_with`, so that the read runs only where the
 //! native build asserts. The setters and the ramp makers write their fields in place.
-//! The export at the end serves `bridge_map.cpp`; the shared service table it takes is the
-//! immutable process-lifetime table the native facade supplies.
 use crate::bitmath_func::{clr_bit8, gb, gb_u8, has_bit, sb, sb_u8, set_bit8};
 use crate::bridge::get_bridge_foundation;
 use crate::bridge_type::BridgeType;
@@ -23,7 +21,6 @@ use crate::landscape::apply_foundation_to_slope;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
 use crate::road_type::{RoadTramType, RoadType};
-use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
 use crate::transport_type::TransportType;
@@ -255,20 +252,6 @@ impl World<'_> {
         self.get_bridge_height(tile)
             .wrapping_mul(TILE_HEIGHT.cast_signed())
     }
-}
-
-/// `GetBridgeHeight` for `bridge_map.cpp`.
-/// # Safety
-/// `s` is the native facade's immutable process-lifetime shared table, and the caller holds
-/// the map in place as a game-loop entry does.
-#[allow(
-    unsafe_code,
-    reason = "the export's #[unsafe(no_mangle)] and the table pointer it reads"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, t: u32) -> i32 {
-    // SAFETY: `s` is the canonical immutable table from the native facade.
-    World::new(unsafe { &*s }).get_bridge_height(TileIndex::from_base(t))
 }
 
 #[cfg(test)]

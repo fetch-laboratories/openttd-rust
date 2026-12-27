@@ -11,9 +11,6 @@
 //! The tables, and the addresses in them, live for the process. Each field-sized load or store
 //! through an address ends before the next call that can yield the mutex or reenter, and no
 //! borrow of Rust state spans a frame service, a network call, a load or a generation.
-//!
-//! A map save can unwind out of a network call, so where the original runs one in the middle
-//! of a body, the body here is split at the statement `network_action.rs` resumes it at.
 use crate::backup_type::CompanyBackup;
 use crate::base_media_base::Set;
 use crate::base_media_sounds::SoundsSet;
@@ -35,7 +32,6 @@ use crate::gfx_func::cursor::cursor;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
 use crate::misc::steady_clock_nanoseconds;
-use crate::network_action::{Actions, Resume};
 use crate::network_client::MapReader;
 use crate::network_command::CommandCallback;
 use crate::openttd::autosave::change_autosave_frequency;
@@ -161,8 +157,6 @@ crate::abi::service_table! {
         pub music: extern "C" fn(),
         /// The network game loop's table.
         pub network: *const crate::network_frame::Services,
-        /// The frame's network continuation storage.
-        pub network_actions: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut crate::network_action::Storage,
         /// `NetworkBackgroundLoop()`.
         pub network_background: extern "C" fn(),
         /// `callback->OnNewGRFsScanned()` in the frame.
@@ -560,8 +554,8 @@ pub extern "C" fn openttd_rust_session_settings() {
     make_newgame_settings_live();
 }
 
-/// `Err` means the native frame holds an exception or a network continuation is queued: each
-/// `?` is a point where the original would have unwound.
+/// `Err` means the native frame holds an exception: each `?` is a point where the original would
+/// have unwound, and nothing that follows it there runs.
 pub(crate) type Outcome<T = ()> = Result<T, ()>;
 /// A frame service's success as an [`Outcome`].
 pub(crate) fn complete(success: bool) -> Outcome {
@@ -622,14 +616,6 @@ impl<'a> Session<'a> {
             );
             crate::base_media_sounds::set_ini_set(&used_set.name);
         }
-    }
-    /// The frame's network continuations, bound to this entry.
-    #[expect(unsafe_code, reason = "the frame's continuation storage")]
-    pub(crate) fn actions(&self) -> Actions {
-        // SAFETY: The frame is live for this entry, and its storage with it.
-        let work = unsafe { Actions::from_storage((self.s.network_actions)(self.frame)) };
-        work.bind(self.s.network(), self.s, self.frame);
-        work
     }
     /// The frame's exception slot, for the script cores' frames.
     pub(crate) fn script_unwind(&self) -> *mut crate::script_instance::ScriptUnwind {
@@ -909,8 +895,7 @@ impl<'a> Session<'a> {
     /// `SafeLoad`: load the specified savegame but on error do different things. If loading
     /// fails due to corrupt savegame, bad version, etc. go back to a previous correct state. In
     /// the menu for example load the intro game again. `newgm` is the mode to switch to.
-    /// `Ok(false)` where the original returns false; `Err` where the frame holds an exception or
-    /// a network disconnect queued the restoration, which `safe_load_restore` resumes.
+    /// `Ok(false)` where the original returns false.
     pub(crate) fn safe_load(&self, input: LoadInput, newgm: GameMode) -> Outcome<bool> {
         let s = self.s;
         if let LoadInput::File { fop, dft, .. } = &input {
@@ -973,30 +958,29 @@ impl<'a> Session<'a> {
 
         if (s.company().network_server)() {
             /* We can't load the intro game as server, so disconnect first. */
-            let work = self.actions();
-            crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true, work);
-            if work.pending() {
-                work.push(Resume::LoadRestore(ogm));
-                return Err(());
-            }
+            crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
         }
 
-        self.safe_load_restore(ogm)?;
+        if ogm == GameMode::GM_EDITOR {
+            self.make_new_editor_world()?;
+        } else {
+            self.load_intro_game(true)?;
+        }
         Ok(false)
     }
-    /// `SafeLoad` from its `switch (ogm)`, where a network disconnect resumes it.
-    pub(crate) fn safe_load_restore(&self, ogm: GameMode) -> Outcome {
-        if ogm == GameMode::GM_EDITOR {
-            self.make_new_editor_world()
-        } else {
-            self.load_intro_game(true)
-        }
-    }
 
-    /// `SwitchToMode` to its `if (_is_network_server)`.
+    /// `SwitchToMode`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one original body, SwitchToMode's switch"
+    )]
+    #[expect(unsafe_code, reason = "the serialized asked_once static")]
+    #[expect(
+        clippy::if_not_else,
+        reason = "`if (new_mode != SM_MENU)`, `if (!SafeLoad(...))` and `!= SL_OK` (openttd.cpp SwitchToMode)"
+    )]
     pub(crate) fn switch_to_mode(&self, new_mode: SwitchMode) -> Outcome {
         let s = self.s;
-        let work = self.actions();
         /* If we are saving something, the network stays in its current state */
         if new_mode != SwitchMode::SM_SAVE_GAME {
             /* If the network is active, make it not-active */
@@ -1006,32 +990,12 @@ impl<'a> Session<'a> {
                         || new_mode == SwitchMode::SM_NEWGAME
                         || new_mode == SwitchMode::SM_RESTARTGAME)
                 {
-                    crate::network_lifecycle::reboot(s.network().lifecycle, s.network(), s, work);
+                    crate::network_lifecycle::reboot(s.network().lifecycle, s.network(), s);
                 } else {
-                    crate::network_lifecycle::disconnect(
-                        s.network().lifecycle,
-                        s.network(),
-                        true,
-                        work,
-                    );
-                }
-                if work.pending() {
-                    work.push(Resume::SwitchNetwork(new_mode));
-                    return Err(());
+                    crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
                 }
             }
-        }
-        self.switch_to_mode_server(new_mode, work)
-    }
-    /// `SwitchToMode` from its `if (_is_network_server)`, where a network reboot or
-    /// disconnect resumes it, to its `AI::KillAll()`.
-    #[expect(
-        clippy::if_not_else,
-        reason = "`if (new_mode != SM_MENU)` (openttd.cpp SwitchToMode)"
-    )]
-    pub(crate) fn switch_to_mode_server(&self, new_mode: SwitchMode, work: Actions) -> Outcome {
-        let s = self.s;
-        if new_mode != SwitchMode::SM_SAVE_GAME {
+
             /* If we are a server, we restart the server */
             if s.is_network_server() {
                 /* But not if we are going to the menu */
@@ -1042,38 +1006,19 @@ impl<'a> Session<'a> {
                         make_newgame_settings_live();
                         crate::newgrf_config::reset_grf_config(false);
                     }
-                    if crate::network_lifecycle::server_start(
+                    crate::network_lifecycle::server_start(
                         s.network().lifecycle,
                         s.network(),
                         s,
                         self.frame,
-                        work,
-                    )
-                    .is_err()
-                    {
-                        work.push(Resume::SwitchStartup(new_mode));
-                        return Err(());
-                    }
+                    )?;
                 } else {
                     /* This client no longer wants to be a network-server */
                     s.set_is_network_server(false);
                 }
             }
         }
-        self.switch_to_mode_game(new_mode)
-    }
-    /// `SwitchToMode` from its `AI::KillAll()`, where a network server start resumes it.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one original body, SwitchToMode's switch"
-    )]
-    #[expect(unsafe_code, reason = "the serialized asked_once static")]
-    #[expect(
-        clippy::if_not_else,
-        reason = "`if (!SafeLoad(...))` and `!= SL_OK` (openttd.cpp SwitchToMode)"
-    )]
-    pub(crate) fn switch_to_mode_game(&self, new_mode: SwitchMode) -> Outcome {
-        let s = self.s;
+
         /* Make sure all AI controllers are gone at quitting game */
         if new_mode != SwitchMode::SM_SAVE_GAME {
             crate::ai::kill_all();
@@ -1146,11 +1091,7 @@ impl<'a> Session<'a> {
                 crate::newgrf_config::reset_grf_config(true);
                 reset_window_system();
 
-                let Ok(loaded) = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_NORMAL)
-                else {
-                    self.actions().push(Resume::SwitchLoad(GameMode::GM_NORMAL));
-                    return Err(());
-                };
+                let loaded = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_NORMAL)?;
                 if !loaded {
                     Self::show_save_load_error(WarningLevel::WL_CRITICAL);
                 } else {
@@ -1202,11 +1143,7 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_LOAD_SCENARIO => {
                 // Load scenario from scenario editor
-                let Ok(loaded) = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_EDITOR)
-                else {
-                    self.actions().push(Resume::SwitchLoad(GameMode::GM_EDITOR));
-                    return Err(());
-                };
+                let loaded = self.safe_load(LoadInput::file_to_saveload(), GameMode::GM_EDITOR)?;
                 if loaded {
                     crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
                     crate::misc::generate_savegame_id();
@@ -1233,12 +1170,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_JOIN_GAME => {
                 // Join a multiplayer game
                 self.load_intro_game(true)?;
-                let work = self.actions();
-                crate::network_lifecycle::join_game(s.network().lifecycle, s.network(), work);
-                if work.pending() {
-                    work.push(Resume::JoiningSocial);
-                    return Err(());
-                }
+                crate::network_lifecycle::join_game(s.network().lifecycle, s.network());
 
                 crate::social_integration::event_joining_multiplayer();
             }
@@ -1251,6 +1183,7 @@ impl<'a> Session<'a> {
                     /* No matter how often you go back to the main menu, only ask the first time. */
                     // SAFETY: The module's contract; one load and one store.
                     if !unsafe { *ASKED_ONCE.get() } {
+                        // SAFETY: As above.
                         unsafe { *ASKED_ONCE.get() = true };
                         (s.ask_survey)();
                     }
@@ -1308,14 +1241,6 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
-    /// `SwitchToMode`'s load branches from the `ShowErrorMessage` of a failed `SafeLoad`,
-    /// where a network continuation of that load resumes them, to the end.
-    pub(crate) fn switch_to_mode_load_failed(&self, game_mode: GameMode) {
-        Self::show_save_load_error(WarningLevel::WL_CRITICAL);
-
-        self.update_social_integration(game_mode);
-    }
-
     /// `UpdateSocialIntegration(game_mode)`.
     fn update_social_integration(&self, game_mode: GameMode) {
         let networking = self.s.company().finance.networking;
@@ -1490,7 +1415,7 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
-    /// `GameLoop` to its `_switch_mode = SM_NONE`.
+    /// `GameLoop`.
     #[expect(unsafe_code, reason = "the serialized scan request globals")]
     pub(crate) fn game_loop(&self) -> Outcome {
         let s = self.s;
@@ -1530,28 +1455,13 @@ impl<'a> Session<'a> {
 
         /* switch game mode? */
         if switch_mode() != SwitchMode::SM_NONE && !crate::progress::has_modal_progress() {
-            if self.switch_to_mode(switch_mode()).is_err() {
-                self.actions().push(Resume::LoopSwitch);
-                return Err(());
+            self.switch_to_mode(switch_mode())?;
+            set_switch_mode(SwitchMode::SM_NONE);
+            if crate::openttd::exit_game() {
+                return Ok(());
             }
-            return self.game_loop_switched();
         }
 
-        self.game_loop_network()
-    }
-    /// `GameLoop` from its `_switch_mode = SM_NONE`, where a network continuation of
-    /// `SwitchToMode` resumes it.
-    pub(crate) fn game_loop_switched(&self) -> Outcome {
-        set_switch_mode(SwitchMode::SM_NONE);
-        if crate::openttd::exit_game() {
-            return Ok(());
-        }
-        self.game_loop_network()
-    }
-    /// `GameLoop` from its `IncreaseSpriteLRU()`.
-    fn game_loop_network(&self) -> Outcome {
-        let s = self.s;
-        let work = self.actions();
         crate::spritecache::increase_sprite_lru();
 
         /* Check for UDP stuff */
@@ -1563,42 +1473,17 @@ impl<'a> Session<'a> {
 
         if (s.company().finance.networking)() && !crate::progress::has_modal_progress() {
             /* Multiplayer */
-            if crate::network_frame::game_loop(s, s.network(), self.frame, work).is_err() {
-                work.push(Resume::LoopEnd);
-                return Err(());
-            }
+            crate::network_frame::game_loop(s, s.network(), self.frame)?;
         } else {
             if crate::network_lifecycle::reconnect_due(s.network()) {
                 /* This means that we want to reconnect to the last host
                  * We do this here, because it means that the network is really closed */
-                crate::network_lifecycle::reconnect(
-                    s.network().lifecycle,
-                    s.network(),
-                    self.frame,
-                    work,
-                );
-                if work.pending() {
-                    work.push(Resume::LoopState);
-                    return Err(());
-                }
+                crate::network_lifecycle::reconnect(s.network().lifecycle, s.network(), self.frame);
             }
-            return self.game_loop_state();
+            /* Singleplayer */
+            complete(state_game_loop(s, self.frame))?;
         }
 
-        self.game_loop_end();
-        Ok(())
-    }
-    /// `GameLoop` from its singleplayer `StateGameLoop()`, where a network reconnect resumes
-    /// it.
-    pub(crate) fn game_loop_state(&self) -> Outcome {
-        /* Singleplayer */
-        complete(state_game_loop(self.s, self.frame))?;
-        self.game_loop_end();
-        Ok(())
-    }
-    /// `GameLoop` from its palette test, where the network game loop resumes it.
-    pub(crate) fn game_loop_end(&self) {
-        let s = self.s;
         if pause_mode().none()
             && crate::transparency::is_displayed(DisplayOptions::DO_FULL_ANIMATION)
         {
@@ -1608,6 +1493,7 @@ impl<'a> Session<'a> {
         crate::sound_driver::instance().main_loop();
         (s.music)();
         crate::social_integration::run_callbacks();
+        Ok(())
     }
 }
 

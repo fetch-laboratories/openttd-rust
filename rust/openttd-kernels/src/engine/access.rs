@@ -36,9 +36,9 @@ impl EngineRef {
     record_accessors! {
         self => self.0.as_ptr();
         /// `Engine::index`: the engine's pool index, or a staged record's position.
-        get index: EngineID;
+        @public get index: EngineID;
         /// `Engine::type`: vehicle type, ie `VEH_ROAD`, `VEH_TRAIN`, etc.
-        get r#type: VehicleType;
+        @public get r#type: VehicleType;
         /// `Engine::flags`: flags of the engine. @see `EngineFlags`
         get flags: EngineFlags as base;
         /// `Engine::company_avail`: bit for each company whether the engine is available for that
@@ -48,7 +48,7 @@ impl EngineRef {
         /// the overridden vehicle.
         get original_image_index: u8;
         /// `Engine::reliability`: current reliability of the engine.
-        get reliability: u16;
+        @public get reliability: u16;
         /// `Engine::reliability_spd_dec`: speed of reliability decay between services (per day).
         get reliability_spd_dec: u16;
     }
@@ -64,13 +64,15 @@ impl EngineRef {
     }
 
     /// `Engine::info`.
-    pub(crate) fn info(self) -> EngineInfoRef {
+    #[must_use]
+    pub fn info(self) -> EngineInfoRef {
         // SAFETY: The record is live (the type's contract); this takes its address only.
         EngineInfoRef(unsafe { &raw const (*self.0.as_ptr()).info })
     }
 
     /// `VehInfo<RailVehicleInfo>()`, as `RailVehInfo` reads it.
-    pub(crate) fn rail_veh_info(self) -> RailVehicleInfoRef {
+    #[must_use]
+    pub fn rail_veh_info(self) -> RailVehicleInfoRef {
         // SAFETY: The record is live (the type's contract).
         RailVehicleInfoRef(unsafe { Lifecycle::rail(self.0.as_ptr()) })
     }
@@ -82,7 +84,8 @@ impl EngineRef {
     }
 
     /// `VehInfo<ShipVehicleInfo>()`, as `ShipVehInfo` reads it.
-    pub(crate) fn ship_veh_info(self) -> ShipVehicleInfoRef {
+    #[must_use]
+    pub fn ship_veh_info(self) -> ShipVehicleInfoRef {
         // SAFETY: The record is live (the type's contract).
         ShipVehicleInfoRef(unsafe { Lifecycle::ship(self.0.as_ptr()) })
     }
@@ -102,7 +105,8 @@ impl EngineRef {
     }
 
     /// `Engine::badges`.
-    pub(crate) fn badges(self) -> crate::newgrf_specs::BadgeSpan {
+    #[must_use]
+    pub fn badges(self) -> crate::newgrf_specs::BadgeSpan {
         // SAFETY: The record is live (the type's contract); the view ends before any write
         // to the vector.
         unsafe { &(*self.0.as_ptr()).bindings.badges }.badge_view()
@@ -127,7 +131,8 @@ impl EngineRef {
 
     /// `Engine::GetGRF`: the `NewGRF` the engine is tied to, the GRF providing the Action 3;
     /// `None` where it is null.
-    pub(crate) fn get_grf(
+    #[must_use]
+    pub fn get_grf(
         self,
         shared: &crate::services::Services,
     ) -> Option<crate::newgrf::GRFFileRef<'_>> {
@@ -144,17 +149,17 @@ impl EngineRef {
         self => self.0.as_ptr();
         /// `Engine::company_hidden`: bit for each company whether the engine is normally hidden in
         /// the build gui for that company.
-        both company_hidden, set_company_hidden: CompanyMask as base;
+        @public both company_hidden, set_company_hidden: CompanyMask as base;
         /// `Engine::preview_asked`: bit for each company which has already been offered a preview.
         both preview_asked, set_preview_asked: CompanyMask as base;
         /// `Engine::preview_company`: company which is currently being offered a preview
         /// `CompanyID::Invalid()` means no company.
-        both preview_company, set_preview_company: CompanyID as base;
+        @public both preview_company, set_preview_company: CompanyID as base;
         /// `Engine::preview_wait`: daily countdown timer for timeout of offering the engine to the
         /// `preview_company` company.
         both preview_wait, set_preview_wait: u8;
         /// `Engine::intro_date`: date of introduction of the engine.
-        both intro_date, set_intro_date: CalendarDate as base;
+        @public both intro_date, set_intro_date: CalendarDate as base;
         /// `Engine::age`: age of the engine in months.
         both age, set_age: i32;
         /// `Engine::reliability_start`: initial reliability of the engine.
@@ -173,14 +178,15 @@ impl EngineRef {
         /// `reliability_final`.
         both duration_phase_3, set_duration_phase_3: u16;
         /// `Engine::display_last_variant`: NOSAVE client-side-only last variant selected.
-        both display_last_variant, set_display_last_variant: EngineID as base;
+        @public both display_last_variant, set_display_last_variant: EngineID as base;
         set flags, set_flags: EngineFlags as base;
         set company_avail, set_company_avail: CompanyMask as base;
         set reliability, set_reliability: u16;
         set reliability_spd_dec, set_reliability_spd_dec: u16;
         /// `Engine::display_flags`: NOSAVE client-side-only display flags for build engine list.
-        both display_flags, set_display_flags: EngineDisplayFlags as base;
-        set list_position, set_list_position: u16;
+        @public both display_flags, set_display_flags: EngineDisplayFlags as base;
+        /// `Engine::list_position`: the place of the engine in the lists.
+        @public both list_position, set_list_position: u16;
     }
 }
 
@@ -236,7 +242,8 @@ impl EngineRef {
     ///
     /// Vehicles with `INVALID_CARGO` as default cargo are usually not available, but it can
     /// appear as default cargo of articulated parts.
-    pub(crate) fn get_default_cargo_type(self) -> CargoType {
+    #[must_use]
+    pub fn get_default_cargo_type(self) -> CargoType {
         self.info().cargo_type()
     }
 
@@ -290,8 +297,8 @@ impl Lifecycle {
 }
 
 /// `Engine::info` of a live engine, under [`EngineRef`]'s contract.
-#[derive(Clone, Copy)]
-pub(crate) struct EngineInfoRef(*const EngineInfo);
+#[derive(Clone, Copy, Debug)]
+pub struct EngineInfoRef(*const EngineInfo);
 impl EngineInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
@@ -312,7 +319,7 @@ impl EngineInfoRef {
         /// `EngineInfo::cargo_age_period`: number of ticks before carried cargo is aged.
         both cargo_age_period, set_cargo_age_period: u16;
         /// `EngineInfo::base_intro`: basic date of engine introduction (without random parts).
-        both base_intro, set_base_intro: CalendarDate as base;
+        @public both base_intro, set_base_intro: CalendarDate as base;
         /// `EngineInfo::base_life`: basic duration of engine availability (without random parts).
         /// `0xFF` = infinite life.
         both base_life, set_base_life: CalendarYear as base;
@@ -322,25 +329,25 @@ impl EngineInfoRef {
         both extra_flags, set_extra_flags: ExtraEngineFlags as base;
         /// `EngineInfo::variant_id`: engine variant ID. If set, will be treated specially in
         /// purchase lists.
-        both variant_id, set_variant_id: EngineID;
+        @public both variant_id, set_variant_id: EngineID;
         both cargo_label, set_cargo_label: CargoLabelChoice;
     }
 }
 
 /// `VehInfo<RailVehicleInfo>()` of a live train engine, under [`EngineRef`]'s contract:
 /// information about a rail vehicle.
-#[derive(Clone, Copy)]
-pub(crate) struct RailVehicleInfoRef(*const RailVehicleInfo);
+#[derive(Clone, Copy, Debug)]
+pub struct RailVehicleInfoRef(*const RailVehicleInfo);
 impl RailVehicleInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
         both image_index, set_image_index: u8;
-        both railveh_type, set_railveh_type: RailVehicleTypes as underlying;
+        @public both railveh_type, set_railveh_type: RailVehicleTypes as underlying;
         /// `RailVehicleInfo::cost_factor`: purchase cost factor; for multiheaded engines the sum
         /// of both engine prices.
         both cost_factor, set_cost_factor: u8;
         /// `RailVehicleInfo::railtypes`: railtypes, mangled if elrail is disabled.
-        both railtypes, set_railtypes: RailTypes as base;
+        @public both railtypes, set_railtypes: RailTypes as base;
         /// `RailVehicleInfo::intended_railtypes`: intended railtypes, regardless of elrail being
         /// enabled or disabled.
         both intended_railtypes, set_intended_railtypes: RailTypes as base;
@@ -355,7 +362,7 @@ impl RailVehicleInfoRef {
         /// `RailVehicleInfo::running_cost`: running cost of engine; for multiheaded engines the
         /// sum of both running costs.
         both running_cost, set_running_cost: u8;
-        both running_cost_class, set_running_cost_class: Price as underlying;
+        @public both running_cost_class, set_running_cost_class: Price as underlying;
         /// `RailVehicleInfo::engclass`: class of engine for this vehicle.
         both engclass, set_engclass: EngineClass as underlying;
         /// `RailVehicleInfo::capacity`: cargo capacity of vehicle; for multiheaded engines the
@@ -363,10 +370,10 @@ impl RailVehicleInfoRef {
         both capacity, set_capacity: u8;
         /// `RailVehicleInfo::pow_wag_power`: extra power applied to consist if wagon should be
         /// powered.
-        both pow_wag_power, set_pow_wag_power: u16;
+        @public both pow_wag_power, set_pow_wag_power: u16;
         /// `RailVehicleInfo::pow_wag_weight`: extra weight applied to consist if wagon should be
         /// powered.
-        both pow_wag_weight, set_pow_wag_weight: u8;
+        @public both pow_wag_weight, set_pow_wag_weight: u8;
         /// `RailVehicleInfo::visual_effect`: bitstuffed `NewGRF` visual effect data.
         both visual_effect, set_visual_effect: u8;
         /// `RailVehicleInfo::shorten_factor`: length on main map for this type is 8 -
@@ -423,8 +430,8 @@ impl RoadVehicleInfoRef {
 
 /// `VehInfo<ShipVehicleInfo>()` of a live ship engine, under [`EngineRef`]'s contract:
 /// information about a ship vehicle.
-#[derive(Clone, Copy)]
-pub(crate) struct ShipVehicleInfoRef(*const ShipVehicleInfo);
+#[derive(Clone, Copy, Debug)]
+pub struct ShipVehicleInfoRef(*const ShipVehicleInfo);
 impl ShipVehicleInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
@@ -440,9 +447,9 @@ impl ShipVehicleInfoRef {
         /// `ShipVehicleInfo::visual_effect`: bitstuffed `NewGRF` visual effect data.
         both visual_effect, set_visual_effect: u8;
         /// `ShipVehicleInfo::ocean_speed_frac`: fraction of maximum speed for ocean tiles.
-        both ocean_speed_frac, set_ocean_speed_frac: u8;
+        @public both ocean_speed_frac, set_ocean_speed_frac: u8;
         /// `ShipVehicleInfo::canal_speed_frac`: fraction of maximum speed for canal/river tiles.
-        both canal_speed_frac, set_canal_speed_frac: u8;
+        @public both canal_speed_frac, set_canal_speed_frac: u8;
         /// `ShipVehicleInfo::old_refittable`: is ship refittable; only used during initialisation.
         /// Later use `EngineInfo::refit_mask`.
         both old_refittable, set_old_refittable: bool;

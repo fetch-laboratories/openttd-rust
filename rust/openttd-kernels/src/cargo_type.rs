@@ -12,23 +12,43 @@
 /// Native `CargoArray`: one amount per cargo type.
 pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
-/// Original `CargoArray::GetCount` over the native stack array's actual `data()`.
-///
-/// # Safety
-/// `data` is a live `CargoArray`'s `data()`, as the module states.
-#[allow(
-    unsafe_code,
-    reason = "reads the elements of a native CargoArray through its data() pointer"
-)]
+/// `CargoArray{}`.
+pub const EMPTY_CARGO_ARRAY: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
+
+/// `CargoArray::GetSum<uint>()`: the sum of all amounts.
+#[must_use]
+pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
+    amounts
+        .iter()
+        .fold(0, |sum, amount| sum.wrapping_add(*amount))
+}
+
+/// The amounts that are not zero.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "GetCount's conversion of a count of at most NUM_CARGO to uint"
 )]
+fn count_non_zero(amounts: impl Iterator<Item = u32>) -> u32 {
+    amounts.filter(|&amount| amount != 0).count() as u32
+}
+
+/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
+#[must_use]
+pub fn cargo_array_get_count(amounts: &CargoArray) -> u32 {
+    count_non_zero(amounts.iter().copied())
+}
+
+/// [`cargo_array_get_count`] over the native stack array's actual `data()`.
+///
+/// # Safety
+/// `data` is a live `CargoArray`'s `data()`, as the module states.
+#[expect(
+    unsafe_code,
+    reason = "reads the elements of a native CargoArray through its data() pointer"
+)]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
-    (0..usize::from(CargoType::NUM_CARGO.0))
-        // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
-        .filter(|i| unsafe { data.add(*i).read() != 0 })
-        .count() as u32
+    // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
+    count_non_zero((0..EMPTY_CARGO_ARRAY.len()).map(|i| unsafe { data.add(i).read() }))
 }
 
 /// `MixedCargoType`: mixed cargo types for definitions with cargo that can vary depending on
@@ -180,23 +200,35 @@ impl CargoLabel {
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 }
 
-/// `CargoArray::GetSum<OverflowSafeInt32>()`: the saturating sum of all amounts.
+/// `CargoArray::GetSum<OverflowSafeInt32>()`: the sum of all amounts, or `i32::MAX` if it is
+/// larger.
 ///
-/// `std::reduce` over random access iterators (libstdc++'s `<numeric>`) adds each four elements
-/// as two pairs before the running total. A pair of `uint` amounts wraps, and only its result
-/// converts to `OverflowSafeInt32`; every later addition saturates.
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "OverflowSafeInt32's construction from uint"
-)]
+/// Correct where the original is not, by the user's decision
+/// (docs/adr/0002-original-game-is-the-specification.md): there an amount of 2^31 or more counts
+/// as negative, and with libstdc++ two neighbouring amounts wrap at 32 bits.
 pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i32 {
-    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
-    amounts
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .fold(0_i32, |sum, &[a, b, c, d]| {
-            let four = (a.wrapping_add(b) as i32).saturating_add(c.wrapping_add(d) as i32);
-            sum.saturating_add(four)
-        })
+    i32::try_from(get_sum_i64(amounts)).unwrap_or(i32::MAX)
+}
+
+/// `CargoArray::GetSum<OverflowSafeInt64>()`: the sum of all amounts, as the original's on
+/// Windows.
+///
+/// Correct where the original is not, by the user's decision
+/// (docs/adr/0002-original-game-is-the-specification.md): with libstdc++ two neighbouring amounts
+/// wrap at 32 bits there.
+pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
+    amounts.iter().copied().map(i64::from).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbouring_amounts_do_not_wrap() {
+        let mut amounts = [0; CargoType::NUM_CARGO.base() as usize];
+        amounts[..3].copy_from_slice(&[u32::MAX, 7, 40]);
+        assert_eq!(get_sum_i64(&amounts), 0x1_0000_002E);
+        assert_eq!(get_sum_i64(&[u32::MAX; 64]), 0x3F_FFFF_FFC0);
+    }
 }

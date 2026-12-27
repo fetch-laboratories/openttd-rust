@@ -36,7 +36,5 @@ inline bool HasRailCatenaryDrawn(RailType rt)
 /* The faces of `elrail/draw.rs`, which describes them. */
 
 inline void DrawRailCatenary(const TileInfo *ti) { openttd_rust_draw_rail_catenary(ti); }
-inline void DrawRailCatenaryOnTunnel(const TileInfo *ti) { openttd_rust_draw_rail_catenary_on_tunnel(ti); }
-inline void DrawRailCatenaryOnBridge(const TileInfo *ti) { openttd_rust_draw_rail_catenary_on_bridge(ti); }
 
 #endif /* ELRAIL_FUNC_H */

@@ -388,16 +388,6 @@ pub(crate) fn get_running_cost(
     }
 }
 
-/// [`get_running_cost`] for the native `Vehicle::GetRunningCost`.
-#[expect(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_running_cost(
-    s: &crate::vehicle::scheduler::SchedulerServices,
-    v: crate::vehicle::VehicleRef,
-) -> i64 {
-    get_running_cost(v, s)
-}
-
 /// `Vehicle::IsGroundVehicle`: is this a ground vehicle (train or road vehicle)?
 pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
     kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD
@@ -408,7 +398,9 @@ pub(crate) fn is_ground_vehicle(kind: VehicleType) -> bool {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleSpriteSeq {
+    /// The sprites, of which the first `count` are in use.
     pub seq: [PalSpriteID; 8],
+    /// The number of sprites.
     pub count: u32,
 }
 impl PartialEq for VehicleSpriteSeq {
@@ -425,21 +417,13 @@ impl VehicleSpriteSeq {
         count: 0,
     };
     /// `VehicleSpriteSeq::IsValid`: check whether the sequence contains any sprites.
-    pub(crate) const fn is_valid(&self) -> bool {
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
         self.count != 0
     }
     /// `VehicleSpriteSeq::Clear`: clear all information.
     pub(crate) const fn clear(&mut self) {
         self.count = 0;
-    }
-    /// Store the whole sequence to a C++ caller's, which may be uninitialised.
-    ///
-    /// # Safety
-    /// `result` is writable.
-    #[expect(unsafe_code, reason = "stores to the caller's sequence")]
-    pub(crate) unsafe fn store(&self, result: *mut Self) {
-        // SAFETY: The caller's contract; the store forms no reference.
-        unsafe { result.write(*self) };
     }
     /// `seq[count] = {sprite, pal}; count++`, of a sequence with a free entry.
     pub(crate) fn push(&mut self, sprite: SpriteID, pal: PaletteID) {
@@ -447,14 +431,15 @@ impl VehicleSpriteSeq {
         self.count += 1;
     }
     /// `VehicleSpriteSeq::Set`: assign a single sprite to the sequence.
-    pub(crate) fn set(&mut self, sprite: SpriteID) {
+    pub fn set(&mut self, sprite: SpriteID) {
         self.count = 1;
         self.seq[0].sprite = sprite;
         self.seq[0].pal = 0;
     }
     /// `VehicleSpriteSeq::GetBounds`: determine shared bounds of all sprites.
     #[expect(unsafe_code, reason = "reads the header of a loaded sprite")]
-    pub(crate) fn get_bounds(&self) -> Rect {
+    #[must_use]
+    pub fn get_bounds(&self) -> Rect {
         let mut bounds = Rect::default();
         for (i, image) in self.seq[..self.count as usize].iter().enumerate() {
             // SAFETY: The sprite cache returned the sprite just now, and the borrow makes no call
@@ -484,7 +469,7 @@ impl VehicleSpriteSeq {
     /// `VehicleSpriteSeq::Draw`: draw the sprite sequence at `x` and `y`. `default_pal` is the
     /// vehicle palette, and `force_pal` whether to ignore individual palettes, and draw everything
     /// with `default_pal`.
-    pub(crate) fn draw(&self, x: i32, y: i32, default_pal: PaletteID, force_pal: bool) {
+    pub fn draw(&self, x: i32, y: i32, default_pal: PaletteID, force_pal: bool) {
         for image in &self.seq[..self.count as usize] {
             let pal = if force_pal || image.pal == 0 {
                 default_pal
@@ -494,29 +479,6 @@ impl VehicleSpriteSeq {
             draw_sprite(image.sprite, pal, x, y, None, gui_zoom());
         }
     }
-}
-
-/// `VehicleSpriteSeq::GetBounds`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_sprite_seq_get_bounds(
-    seq: &VehicleSpriteSeq,
-    bounds: &mut Rect,
-) {
-    *bounds = seq.get_bounds();
-}
-
-/// `VehicleSpriteSeq::Draw`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_sprite_seq_draw(
-    seq: &VehicleSpriteSeq,
-    x: i32,
-    y: i32,
-    default_pal: PaletteID,
-    force_pal: bool,
-) {
-    seq.draw(x, y, default_pal, force_pal);
 }
 
 /// Virtual `Vehicle::UpdateDeltaXY`: updates the x and y offsets and the size of the sprite used
@@ -568,25 +530,6 @@ pub(crate) fn update_image(s: &crate::newgrf_vehicle::Services, v: crate::vehicl
     let mut seq = VehicleSpriteSeq::EMPTY;
     get_image(s, v, v.direction(), EngineImageType::EIT_ON_MAP, &mut seq);
     v.store_sprite_seq(seq);
-}
-
-/// `Vehicle::GetImage`, for the C++ windows.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_get_image(
-    s: &crate::newgrf_vehicle::Services,
-    v: crate::vehicle::VehicleRef,
-    direction: Direction,
-    image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
-    let mut seq = VehicleSpriteSeq::EMPTY;
-    get_image(s, v, direction, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
 }
 
 /// Opaque native `Vehicle` shell: pool identity, virtual operations and unmoved fields.
@@ -1192,7 +1135,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::Next`: get the next vehicle of this vehicle; articulated parts
     /// are also counted as vehicles.
-    pub(crate) fn next(self) -> Option<Self> {
+    #[must_use]
+    pub fn next(self) -> Option<Self> {
         std::ptr::NonNull::new(read_field!(self.0.as_ptr(), next)).map(Self)
     }
     /// `Vehicle::Next` where the original dereferences the result without a test.
@@ -1204,7 +1148,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::Previous`: get the previous vehicle of this vehicle; articulated
     /// parts are also counted as vehicles.
-    pub(crate) fn previous(self) -> Option<Self> {
+    #[must_use]
+    pub fn previous(self) -> Option<Self> {
         std::ptr::NonNull::new(read_field!(self.0.as_ptr(), previous)).map(Self)
     }
     /// `&hash_tile_next`, the address the successor's `hash_tile_prev` stores.
@@ -1249,7 +1194,8 @@ impl crate::vehicle::VehicleRef {
         }
     }
     /// `Vehicle::IsGroundVehicle`: check if the vehicle is a ground vehicle.
-    pub(crate) fn is_ground_vehicle(self) -> bool {
+    #[must_use]
+    pub fn is_ground_vehicle(self) -> bool {
         is_ground_vehicle(self.r#type())
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
@@ -1257,17 +1203,21 @@ impl crate::vehicle::VehicleRef {
         is_front_engine(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::IsArticulatedPart`: is the vehicle an articulated part of an engine?
-    pub(crate) fn is_articulated_part(self) -> bool {
+    #[must_use]
+    pub fn is_articulated_part(self) -> bool {
         is_articulated_part(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::HasArticulatedPart`: does the engine have an articulated part?
-    pub(crate) fn has_articulated_part(self) -> bool {
+    #[must_use]
+    pub fn has_articulated_part(self) -> bool {
         self.next().is_some_and(Self::is_articulated_part)
     }
     /// `Vehicle::GetNextArticulatedPart`: get the next part of an articulated engine.
     ///
-    /// Precondition: the vehicle is an articulated engine.
-    pub(crate) fn get_next_articulated_part(self) -> Option<Self> {
+    /// # Panics
+    /// The vehicle is no articulated engine.
+    #[must_use]
+    pub fn get_next_articulated_part(self) -> Option<Self> {
         native_assert!(self.has_articulated_part());
         self.next()
     }
@@ -1294,7 +1244,11 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetNextVehicle`: get the next real (non-articulated part) vehicle
     /// in the consist.
-    pub(crate) fn next_vehicle(self) -> Option<Self> {
+    ///
+    /// # Panics
+    /// The next part, which the loop has just found, is gone.
+    #[must_use]
+    pub fn next_vehicle(self) -> Option<Self> {
         let mut v = self;
         while v.has_articulated_part() {
             // `HasArticulatedPart()` has just found `Next()`.
@@ -1408,7 +1362,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
     /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
-    pub(crate) fn get_ground_vehicle_cache(self) -> GroundCacheRef {
+    #[must_use]
+    pub fn get_ground_vehicle_cache(self) -> GroundCacheRef {
         native_assert!(self.is_ground_vehicle());
         if self.r#type() == VehicleType::VEH_TRAIN {
             crate::train::Handle::assert_from(|| self.r#type());
@@ -1453,7 +1408,8 @@ impl crate::vehicle::VehicleRef {
     /// Virtual `Vehicle::GetDisplayMaxSpeed`: the maximum speed in km-ish/h as displayed to
     /// the player, dispatched on the vehicle's type to each override; other types take the
     /// base class's 0.
-    pub(crate) fn get_display_max_speed(self) -> i32 {
+    #[must_use]
+    pub fn get_display_max_speed(self) -> i32 {
         use crate::ground_vehicle::{GroundVehicleType, RoadVehicle, Train};
         match self.r#type() {
             VehicleType::VEH_TRAIN => Train::get_display_max_speed(self),
@@ -1513,14 +1469,77 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::GetDisplayProfitLastYear`: gets the profit vehicle had last year. It can be
     /// sent into `SetDParam` for string processing.
     #[inline]
-    pub(crate) fn get_display_profit_last_year(self) -> i64 {
+    #[must_use]
+    pub fn get_display_profit_last_year(self) -> i64 {
         self.profit_last_year() >> 8
     }
     /// `Vehicle::GetDisplayProfitThisYear`: gets the profit vehicle had this year. It can be
     /// sent into `SetDParam` for string processing.
     #[inline]
-    pub(crate) fn get_display_profit_this_year(self) -> i64 {
+    #[must_use]
+    pub fn get_display_profit_this_year(self) -> i64 {
         self.profit_this_year() >> 8
+    }
+    /// `Vehicle::GetDisplayRunningCost`: gets the running cost of a vehicle that can be sent into
+    /// string parameters for string processing.
+    #[must_use]
+    pub fn get_display_running_cost(self) -> i64 {
+        let scheduler = crate::services_assert::shared().vehicles().scheduler();
+        get_running_cost(self, scheduler) >> 8
+    }
+    /// `Vehicle::GetDisplayMaxWeight`: calculates the maximum weight of the ground vehicle when
+    /// loaded, in tonnes.
+    fn get_display_max_weight(self) -> u32 {
+        let shared = crate::services_assert::shared();
+        let physics = crate::movement::table(shared).train().physics;
+        let mut max_weight = 0_u32;
+
+        let mut u = Some(self);
+        while let Some(part) = u {
+            let weight = crate::ground_vehicle::get_max_weight(physics, part);
+            max_weight = max_weight.wrapping_add(weight.into());
+            u = part.next();
+        }
+
+        max_weight
+    }
+    /// `Vehicle::GetDisplayMinPowerToWeight`: calculates the minimum power-to-weight ratio using the
+    /// maximum weight of the ground vehicle, in 10ths of hp(I) per tonne.
+    #[must_use]
+    pub fn get_display_min_power_to_weight(self) -> u32 {
+        let max_weight = self.get_display_max_weight();
+        if max_weight == 0 {
+            return 0;
+        }
+        self.get_ground_vehicle_cache()
+            .cached_power()
+            .wrapping_mul(10)
+            / max_weight
+    }
+    /// `Vehicle::Get(index)`, of a vehicle that is there.
+    ///
+    /// # Panics
+    /// The slot is free.
+    #[must_use]
+    pub fn get(index: VehicleID) -> Self {
+        let pool = pool(crate::services_assert::shared());
+        get_asserted(&pool, index).expect("the vehicle is in the pool")
+    }
+    /// `Vehicle::GetImage`: the sprites to show for the given direction.
+    #[must_use]
+    pub fn get_image(self, direction: Direction, image_type: EngineImageType) -> VehicleSpriteSeq {
+        let resolver = crate::services_assert::shared().vehicles().newgrf();
+        let mut result = VehicleSpriteSeq::EMPTY;
+        get_image(resolver, self, direction, image_type, &mut result);
+        result
+    }
+    /// `GetCustomRotorSprite`: the sprites that its `NewGRF` gives the rotor of a helicopter.
+    #[must_use]
+    pub fn get_custom_rotor_sprite(self, image_type: EngineImageType) -> VehicleSpriteSeq {
+        let resolver = crate::services_assert::shared().vehicles().newgrf();
+        let mut result = VehicleSpriteSeq::EMPTY;
+        crate::newgrf_vehicle::get_custom_rotor_sprite(resolver, self, image_type, &mut result);
+        result
     }
     /// `Vehicle::IsEngineCountable`: check if a vehicle is counted in `num_engines` in each
     /// company struct.
@@ -1559,7 +1578,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetServiceInterval`.
     #[inline]
-    pub(crate) fn get_service_interval(self) -> u16 {
+    #[must_use]
+    pub fn get_service_interval(self) -> u16 {
         crate::orders::consist(self).service_interval()
     }
     /// `Vehicle::SetServiceInterval`.
@@ -1584,13 +1604,15 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::ServiceIntervalIsCustom`.
     #[inline]
-    pub(crate) fn service_interval_is_custom(self) -> bool {
+    #[must_use]
+    pub fn service_interval_is_custom(self) -> bool {
         self.vehicle_flags()
             .test(VehicleFlag::ServiceIntervalIsCustom)
     }
     /// `Vehicle::ServiceIntervalIsPercent`.
     #[inline]
-    pub(crate) fn service_interval_is_percent(self) -> bool {
+    #[must_use]
+    pub fn service_interval_is_percent(self) -> bool {
         self.vehicle_flags()
             .test(VehicleFlag::ServiceIntervalIsPercent)
     }
@@ -1692,7 +1714,8 @@ impl crate::vehicle::VehicleRef {
         get effect: *mut crate::effect::State;
         both acceleration, set_acceleration: u8;
         both sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
-        get index: VehicleID;
+        /// `Vehicle::index`: the vehicle's index in the pool.
+        @public get index: VehicleID;
         both tile, set_tile: TileIndex;
         both dest_tile, set_dest_tile: TileIndex;
         /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
@@ -1714,9 +1737,11 @@ impl crate::vehicle::VehicleRef {
         both x_pos, set_x_pos: i32;
         both y_pos, set_y_pos: i32;
         both z_pos, set_z_pos: i32;
-        both engine_type, set_engine_type: EngineID;
+        /// `engine_type`: the type of engine used for this vehicle.
+        @public both engine_type, set_engine_type: EngineID;
         both cur_speed, set_cur_speed: u16;
-        both cargo_cap, set_cargo_cap: u16;
+        /// `cargo_cap`: total capacity.
+        @public both cargo_cap, set_cargo_cap: u16;
         both refit_cap, set_refit_cap: u16;
         both last_station_visited, set_last_station_visited: StationID;
         both cached_max_speed, set_cached_max_speed: u16;
@@ -1727,11 +1752,15 @@ impl crate::vehicle::VehicleRef {
         both cargo_age_counter, set_cargo_age_counter: u16;
         /// `&v->cargo`: the cargo this vehicle is carrying.
         get cargo: *mut VehicleCargoList;
-        get r#type: VehicleType;
-        both subtype, set_subtype: u8;
-        both owner, set_owner: Owner;
+        /// `Vehicle::type`: type of vehicle.
+        @public get r#type: VehicleType;
+        /// `subtype`: subtype for the type of vehicle.
+        @public both subtype, set_subtype: u8;
+        /// `owner`: which company owns the vehicle.
+        @public both owner, set_owner: Owner;
         both direction, set_direction: Direction;
-        both vehstatus, set_vehstatus: VehStates;
+        /// `vehstatus`: status of the vehicle.
+        @public both vehstatus, set_vehstatus: VehStates;
         both subspeed, set_subspeed: u8;
         both progress, set_progress: u8;
         both tick_counter, set_tick_counter: u8;
@@ -1743,28 +1772,28 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
         both profit_last_year, set_profit_last_year: i64;
         /// `Vehicle::value`: value of the vehicle.
-        both value, set_value: i64;
+        @public both value, set_value: i64;
         /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle
         /// has stopped at a station and could possibly leave with any cargo loaded.
         both last_loading_tick, set_last_loading_tick: u64;
         /// `Vehicle::build_year`: year the vehicle has been built.
-        both build_year, set_build_year: CalendarYear;
+        @public both build_year, set_build_year: CalendarYear;
         /// `Vehicle::age`: age in calendar days.
-        both age, set_age: CalendarDate;
+        @public both age, set_age: CalendarDate;
         /// `Vehicle::economy_age`: age in economy days.
         both economy_age, set_economy_age: EconomyDate;
         /// `Vehicle::max_age`: maximum age.
-        both max_age, set_max_age: CalendarDate;
+        @public both max_age, set_max_age: CalendarDate;
         /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
         /// depot.
-        both date_of_last_service, set_date_of_last_service: EconomyDate;
+        @public both date_of_last_service, set_date_of_last_service: EconomyDate;
         /// `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
         /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
         both date_of_last_service_newgrf, set_date_of_last_service_newgrf: CalendarDate;
         /// `Vehicle::colourmap`: cached colour mapping.
         both colourmap, set_colourmap: crate::gfx_type::PaletteID;
         /// `Vehicle::reliability`: reliability.
-        both reliability, set_reliability: u16;
+        @public both reliability, set_reliability: u16;
         /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
         both reliability_spd_dec, set_reliability_spd_dec: u16;
         /// `Vehicle::unitnumber`: unit number, for display purposes only.
@@ -1783,7 +1812,7 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
         both breakdown_delay, set_breakdown_delay: u8;
         /// `Vehicle::breakdowns_since_last_service`: counter for the amount of breakdowns.
-        both breakdowns_since_last_service, set_breakdowns_since_last_service: u8;
+        @public both breakdowns_since_last_service, set_breakdowns_since_last_service: u8;
         /// `Vehicle::breakdown_chance`: current chance of breakdowns.
         both breakdown_chance, set_breakdown_chance: u8;
         /// `Vehicle::spritenum`: currently displayed sprite index.
@@ -1792,7 +1821,7 @@ impl crate::vehicle::VehicleRef {
         /// rerandomizing the random bits.
         both waiting_random_triggers, set_waiting_random_triggers: VehicleRandomTriggers;
         /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
-        both cargo_type, set_cargo_type: CargoType;
+        @public both cargo_type, set_cargo_type: CargoType;
         /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
         both cargo_subtype, set_cargo_subtype: u8;
         /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
@@ -1865,9 +1894,24 @@ impl crate::vehicle::VehicleRef {
     }
     /// `v->cargo.StoredCount()`.
     #[expect(unsafe_code, reason = "reads the live record's cargo list")]
-    pub(crate) fn cargo_stored_count(self) -> u32 {
+    #[must_use]
+    pub fn cargo_stored_count(self) -> u32 {
         // SAFETY: The live record's list; the borrow ends with the count.
         unsafe { (*self.cargo()).stored_count() }
+    }
+    /// `v->cargo.GetFirstStation()`.
+    #[expect(unsafe_code, reason = "reads the live record's cargo list")]
+    #[must_use]
+    pub fn cargo_first_station(self) -> StationID {
+        // SAFETY: The live record's list, whose packets are live; the borrow ends with the read.
+        unsafe { (*self.cargo()).get_first_station() }
+    }
+    /// `v->cargo.GetFeederShare()`.
+    #[expect(unsafe_code, reason = "reads the live record's cargo list")]
+    #[must_use]
+    pub fn cargo_feeder_share(self) -> i64 {
+        // SAFETY: The live record's list; the borrow ends with the read.
+        unsafe { (*self.cargo()).get_feeder_share() }
     }
     /// `v->sprite_cache.sprite_seq.Set(sprite)`.
     #[expect(unsafe_code, reason = "stores the live record's sequence")]
@@ -1891,8 +1935,8 @@ impl crate::vehicle::VehicleRef {
 
 /// The `GroundVehicle::gcache` of a live train or road vehicle part. Each accessor is one
 /// field-sized load from the cache in place; the handle lives no longer than the part.
-#[derive(Clone, Copy)]
-pub(crate) struct GroundCacheRef(*mut crate::ground_vehicle::GroundCache);
+#[derive(Clone, Copy, Debug)]
+pub struct GroundCacheRef(*mut crate::ground_vehicle::GroundCache);
 impl GroundCacheRef {
     /// The cache of a live train or road vehicle's resolved ground owner.
     #[expect(unsafe_code, reason = "the address of a live ground owner's cache")]
@@ -1902,8 +1946,12 @@ impl GroundCacheRef {
     }
     record_accessors! {
         self => self.0;
-        get cached_power: u32;
-        get cached_weight: u32;
+        /// `gcache.cached_power`: total power of the consist (valid only for the first engine).
+        @public get cached_power: u32;
+        /// `gcache.cached_weight`: total weight of the consist (valid only for the first engine).
+        @public get cached_weight: u32;
+        /// `gcache.cached_max_te`: maximum tractive effort of consist (valid only for the first engine).
+        @public get cached_max_te: u32;
         both cached_veh_length, set_cached_veh_length: u8;
         both cached_total_length, set_cached_total_length: u16;
         /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this
@@ -1939,23 +1987,6 @@ mod record_tests {
         assert_ne!(fresh, reused);
         fresh.push(701, 1);
         assert_ne!(fresh, reused);
-    }
-
-    /// The C++ caller's sequence is uninitialised, and its `operator==` and copies read it, so the
-    /// store leaves none of its bytes as they were.
-    #[test]
-    #[expect(unsafe_code, reason = "stores to and reads the test's own sequence")]
-    fn a_stored_sequence_initialises_the_entries_not_in_use() {
-        let mut image = VehicleSpriteSeq::EMPTY;
-        image.push(700, 5);
-        let mut result = std::mem::MaybeUninit::<VehicleSpriteSeq>::uninit();
-        // SAFETY: The test's own sequence, whose every byte the first call sets.
-        let result = unsafe {
-            result.as_mut_ptr().write_bytes(0xA5, 1);
-            image.store(result.as_mut_ptr());
-            result.assume_init()
-        };
-        assert_eq!((result.count, result.seq), (1, image.seq));
     }
 
     /// A private train chain of `subtypes`, linked in order.

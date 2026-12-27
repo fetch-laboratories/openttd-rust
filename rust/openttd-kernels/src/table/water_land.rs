@@ -25,22 +25,7 @@ const fn tile_seq_line(origin: [i8; 3], extent: [u8; 3], img: SpriteID) -> DrawT
             z: sz,
         },
         offset: Coord3D { x: 0, y: 0, z: 0 },
-        image: PalSpriteID {
-            sprite: img,
-            pal: PAL_NONE,
-        },
-    }
-}
-
-/// The macro `TILE_SPRITE_LINE`: the ground sprite without palette of the tile, and the sequence
-/// of its child sprites.
-const fn tile_sprite_line(img: SpriteID, seq: &'static [DrawTileSeqStruct]) -> DrawTileSprites {
-    DrawTileSprites {
-        ground: PalSpriteID {
-            sprite: img,
-            pal: PAL_NONE,
-        },
-        seq,
+        image: PalSpriteID::new(img, PAL_NONE),
     }
 }
 
@@ -84,13 +69,13 @@ pub(crate) static SHIPDEPOT_DISPLAY_DATA: [[DrawTileSprites;
     Axis::AXIS_END.to_underlying() as usize] = [
     [
         // AXIS_X
-        tile_sprite_line(0xFDD, &SHIPDEPOT_DISPLAY_NE_SEQ), // DepotPart::North
-        tile_sprite_line(0xFDD, &SHIPDEPOT_DISPLAY_SW_SEQ), // DepotPart::South
+        DrawTileSprites::new(0xFDD, &SHIPDEPOT_DISPLAY_NE_SEQ), // DepotPart::North
+        DrawTileSprites::new(0xFDD, &SHIPDEPOT_DISPLAY_SW_SEQ), // DepotPart::South
     ],
     [
         // AXIS_Y
-        tile_sprite_line(0xFDD, &SHIPDEPOT_DISPLAY_NW_SEQ), // DepotPart::North
-        tile_sprite_line(0xFDD, &SHIPDEPOT_DISPLAY_SE_SEQ), // DepotPart::South
+        DrawTileSprites::new(0xFDD, &SHIPDEPOT_DISPLAY_NW_SEQ), // DepotPart::North
+        DrawTileSprites::new(0xFDD, &SHIPDEPOT_DISPLAY_SE_SEQ), // DepotPart::South
     ],
 ];
 
@@ -257,23 +242,23 @@ pub(crate) static LOCK_DISPLAY_DATA: [[DrawTileSprites;
     LockPart::End.to_underlying() as usize] = [
     [
         // LockPart::Middle
-        tile_sprite_line(1, &LOCK_DISPLAY_MIDDLE_NE_SEQ), // NE
-        tile_sprite_line(0, &LOCK_DISPLAY_MIDDLE_SE_SEQ), // SE
-        tile_sprite_line(2, &LOCK_DISPLAY_MIDDLE_SW_SEQ), // SW
-        tile_sprite_line(3, &LOCK_DISPLAY_MIDDLE_NW_SEQ), // NW
+        DrawTileSprites::new(1, &LOCK_DISPLAY_MIDDLE_NE_SEQ), // NE
+        DrawTileSprites::new(0, &LOCK_DISPLAY_MIDDLE_SE_SEQ), // SE
+        DrawTileSprites::new(2, &LOCK_DISPLAY_MIDDLE_SW_SEQ), // SW
+        DrawTileSprites::new(3, &LOCK_DISPLAY_MIDDLE_NW_SEQ), // NW
     ],
     [
         // LockPart::Lower
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_LOWER_NE_SEQ), // NE
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_LOWER_SE_SEQ), // SE
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_LOWER_SW_SEQ), // SW
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_LOWER_NW_SEQ), // NW
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_LOWER_NE_SEQ), // NE
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_LOWER_SE_SEQ), // SE
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_LOWER_SW_SEQ), // SW
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_LOWER_NW_SEQ), // NW
     ],
     [
         // LockPart::Upper
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_UPPER_NE_SEQ), // NE
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_UPPER_SE_SEQ), // SE
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_UPPER_SW_SEQ), // SW
-        tile_sprite_line(0xFDD, &LOCK_DISPLAY_UPPER_NW_SEQ), // NW
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_UPPER_NE_SEQ), // NE
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_UPPER_SE_SEQ), // SE
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_UPPER_SW_SEQ), // SW
+        DrawTileSprites::new(0xFDD, &LOCK_DISPLAY_UPPER_NW_SEQ), // NW
     ],
 ];

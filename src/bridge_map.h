@@ -47,44 +47,7 @@ inline bool IsBridgeAbove(Tile t)
 	return GB(t.type(), 2, 2) != 0;
 }
 
-/**
- * Determines the type of bridge on a tile
- * @param t The tile to analyze
- * @pre IsBridgeTile(t)
- * @return The bridge type
- */
-inline BridgeType GetBridgeType(Tile t)
-{
-	assert(IsBridgeTile(t));
-	return GB(t.m6(), 2, 4);
-}
-
-/**
- * Get the axis of the bridge that goes over the tile. Not the axis or the ramp.
- * @param t The tile to analyze
- * @pre IsBridgeAbove(t)
- * @return the above mentioned axis
- */
-inline Axis GetBridgeAxis(Tile t)
-{
-	assert(IsBridgeAbove(t));
-	return (Axis)(GB(t.type(), 2, 2) - 1);
-}
-
-TileIndex GetNorthernBridgeEnd(TileIndex t);
-TileIndex GetSouthernBridgeEnd(TileIndex t);
 TileIndex GetOtherBridgeEnd(TileIndex t);
-
-int GetBridgeHeight(TileIndex tile);
-/**
- * Get the height ('z') of a bridge in pixels.
- * @param tile the bridge ramp tile to get the bridge height from
- * @return the height of the bridge in pixels
- */
-inline int GetBridgePixelHeight(TileIndex tile)
-{
-	return GetBridgeHeight(tile) * TILE_HEIGHT;
-}
 
 /**
  * Remove the bridge over the given axis.

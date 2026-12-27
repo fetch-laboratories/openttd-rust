@@ -1,4 +1,5 @@
-"""Scenes that show how each type of tile is drawn: land, water, rail and catenary (#1447).
+"""Scenes that show how each type of tile is drawn: land, water, rail, catenary and roads
+(#1447).
 
 A scene is a save whose map arrays this module writes. It takes a played map, fills the
 largest part of it that has no building, and leaves the rest and nearly every pool alone. The
@@ -25,7 +26,7 @@ from typing import Any, NamedTuple
 
 from . import core, drawing, newgrf_drawing, savegame
 from .core import ROOT
-from .newgrf_loading import grf, grf_property, info, param
+from .newgrf_loading import Real, grf, grf_property, info, param
 from .tile_rules import (
     AXIS_X,
     BLOCKED,
@@ -34,7 +35,9 @@ from .tile_rules import (
     CANAL,
     CLEAR,
     COAST,
+    COMPANY,
     CROSSING_SLOPES,
+    EDGE_ROADS,
     EDGE_TRACKS,
     ELECTRIC,
     FENCES,
@@ -42,21 +45,26 @@ from .tile_rules import (
     GRASS_LAND,
     HALF_WATER,
     INCLINED,
+    LAMPS,
     LOCK,
     LOWER,
     MAGLEV,
     MONORAIL,
     NEIGHBOURS,
+    NO_ROAD,
+    NOBODY,
     NONE,
-    ONE_CORNER,
     OPEN,
     PARALLEL,
+    PAVED,
     PYLONS,
     RAIL,
     RAILWAY,
     RIGHT,
     RIVER,
     ROAD,
+    ROAD_X,
+    ROADSIDES,
     SEA,
     SHIP_DEPOT,
     SHORES,
@@ -66,17 +74,24 @@ from .tile_rules import (
     STATION,
     STEEP,
     STEPS,
+    STRAIGHT_ROADS,
+    TOWN,
     TRACKS,
     TREES,
+    VALID_ROADS,
     VALID_TRACKS,
     WALLS,
     WATER,
     WIRES,
+    WOODED,
     WOODED_SHORES,
+    WORKS,
     Foundation,
     Tile,
     X,
     Y,
+    bridge_foundation,
+    bridge_head_slope,
     clear,
     crossing,
     depot_slope,
@@ -88,6 +103,11 @@ from .tile_rules import (
     rail_depot,
     rail_foundation,
     rail_grounds,
+    road,
+    road_depot,
+    road_foundation,
+    road_tunnel,
+    road_waypoint,
     slope_of,
     station,
     trees,
@@ -123,7 +143,11 @@ ARRAYS = {
 # A rail station of the save and its tiles, west of the area. The scenes with stations add
 # tiles to it within the original's largest spread, 12 tiles.
 STATION_ID, STATION_TILE = 7, 8663
+FIRST_WAYPOINT = 14  # Behind the save's stations.
+WAYPOINT_NAME = 0x6018  # STR_SV_STNAME_WAYPOINT.
+WPF_ROAD = 1 << 0  # Of `Waypoint::waypoint_flags`.
 STATION_COLUMNS, STATION_ROWS = range(94, 99), range(62, 74)
+LARGEST_SPREAD = 64  # Of the setting `station.station_spread`.
 
 # The flags of the four pairs of layouts of the station type in `newgrf`: those that no
 # station of the original has.
@@ -147,6 +171,8 @@ class Heads(NamedTuple):
     kind: int = RAIL
     rise: int = 0
     inclined: bool = False
+    # A head for its direction, in place of a wooden bridge's of the rail type `kind`.
+    make: Callable[[int], Tile] | None = None
 
 
 class Scene:
@@ -165,6 +191,9 @@ class Scene:
         self.rng = random.Random(seed)
         self.fixed: set[int] = set()
         self.shown: Counter[Case] = Counter()
+        self.waypoints: list[
+            tuple[int, int, int]
+        ] = []  # Northern tile, width and height.
 
     def arrays(self) -> dict[str, bytes]:
         return {
@@ -284,43 +313,48 @@ class Scene:
         under: Sequence[Tile | None],
         heads: "Heads",
     ) -> None:
-        """A wooden rail bridge. None under it is a tile that something else puts there."""
+        """None under the bridge is a tile that something else puts there."""
         step = WIDTH if axis else 1
         south = north + step * (len(under) + 1)
-        z = self.slope(north)[1]
+        z = self.slope(north)[1] + heads.rise
+        if heads.rise or not heads.inclined:
+            for head in (north, south):
+                self.lift(head, z)
         if heads.inclined:
             across = 1 if axis else WIDTH
             for corner in (north, south + step):
                 self.lift_corner(corner, z + 1)
                 self.lift_corner(corner + across, z + 1)
-        else:
-            for head in (north, south):
-                self.lift(head, z + heads.rise)
         reserved = self.rng.random() < 0.5
         for head, direction in ((north, 2 - axis), (south, 3 * axis)):
-            self.put(
-                head,
-                tunnel_or_bridge(direction, heads.kind, True, reserved),
-                fixed=True,
-            )
+            made = tunnel_or_bridge(direction, heads.kind, True, reserved)
+            self.put(head, heads.make(direction) if heads.make else made, fixed=True)
         for i, values in enumerate(under, 1):
             tile = north + step * i
             self.members["type"][tile] |= axis + 1 << 2
             if values is not None:
                 self.put(tile, values, fixed=True)
 
-    def tunnel(self, north: int, axis: int, kind: int) -> None:
-        """Through a hill two tiles wide."""
+    def tunnel(self, north: int, axis: int, entrance: Callable[[int], Tile]) -> None:
+        """Through a hill two tiles wide. An entrance is made for its direction."""
         step, across = (WIDTH, 1) if axis else (1, WIDTH)
         z = self.slope(north)[1]
         for i in range(1, 4):
             self.lift_corner(north + step * i, z + 1)
             self.lift_corner(north + step * i + across, z + 1)
         for tile, direction in ((north, 2 - axis), (north + 3 * step, 3 * axis)):
-            reserved = self.rng.random() < 0.5
-            self.put(
-                tile, tunnel_or_bridge(direction, kind, False, reserved), fixed=True
-            )
+            self.put(tile, entrance(direction), fixed=True)
+
+    def waypoint(self, north: int, axis: int) -> None:
+        """A road waypoint across several roads."""
+        looks = [(side, snow) for snow in (False, True) for side in range(3)]
+        index = FIRST_WAYPOINT + len(self.waypoints)
+        for i, look in enumerate(looks):
+            tile = north + i * (1 if axis else WIDTH)
+            types = ROADS[(i + axis) % len(ROADS)]
+            self.put(tile, road_waypoint(index, axis, look, types), fixed=True)
+        width, height = (len(looks), 1) if axis else (1, len(looks))
+        self.waypoints.append((north, width, height))
 
     def canals(self, top: int, rows: int, families: Sequence[str]) -> int:
         """A field of canals, rivers and land with every case of the families: each pattern
@@ -391,6 +425,12 @@ class Scene:
             self.put(tile, best)
             self.shown.update(cases(self, tile))
 
+    def grass(self, rows: range) -> None:
+        """Grass on each tile without a fixture."""
+        for y, x in itertools.product(rows, COLUMNS):
+            if y * WIDTH + x not in self.fixed:
+                self.put(y * WIDTH + x, GRASS_LAND)
+
     def foundation(self, tile: int) -> Foundation:
         """`GetFoundation_*` of the tiles that a scene has."""
         slope, _ = self.slope(tile)
@@ -399,12 +439,12 @@ class Scene:
             found = rail_foundation(slope, m5 & 63)
             assert found is not None
             return found
+        if kind == ROAD and m5 >> 6 == 0:
+            found = road_foundation(slope, m5 & 15 | self.member("m3", tile) & 15)
+            assert found is not None
+            return found
         if kind == BRIDGE and m5 & 0x80:
-            axis = m5 & 1
-            if slope in (0, INCLINED[axis], INCLINED[axis + 2]):
-                return NONE
-            single = slope in ONE_CORNER or slope & STEEP
-            return ("inclined", axis) if single else FLAT
+            return bridge_foundation(slope, m5 & 1)
         built = kind in (RAILWAY, ROAD, STATION)
         return FLAT if built and slope else NONE
 
@@ -444,6 +484,8 @@ def cases(scene: Scene, tile: int) -> Iterator[Case]:
         yield from water_cases(scene, tile, slope, z)
     elif kind == RAILWAY:
         yield from rail_cases(scene, tile, slope)
+    elif kind == ROAD or has_other_road(scene, tile):
+        yield from road_cases(scene, tile, slope)
     electric = scene.member("m8", tile) & 63 == ELECTRIC
     if electric and kind in (RAILWAY, ROAD, STATION, BRIDGE):
         yield from catenary_cases(scene, tile, kind, slope)
@@ -546,6 +588,113 @@ def signal_cases(tracks: int, m2: int, m3: int, m4: int) -> Iterator[Case]:
                 )
 
 
+def has_other_road(scene: Scene, tile: int) -> bool:
+    """Whether a tile is the entrance of a road tunnel or a road waypoint."""
+    kind = scene.member("type", tile) >> 4
+    if kind == BRIDGE:
+        return scene.member("m5", tile) >> 2 & 3 == 1
+    return kind == STATION and scene.member("m6", tile) >> 3 & 15 == 8
+
+
+def road_types(scene: Scene, tile: int) -> tuple[bool, bool]:
+    """Whether a tile of roads has a road and a tram track."""
+    road_type = scene.member("m4", tile) & 63
+    tram_type = scene.member("m8", tile) >> 6 & 63
+    return road_type != NO_ROAD, tram_type != NO_ROAD
+
+
+def road_cases(scene: Scene, tile: int, slope: int) -> Iterator[Case]:
+    m5 = scene.member("m5", tile)
+    has_road, has_tram = road_types(scene, tile)
+    types = "both" if has_road and has_tram else "road" if has_road else "tram"
+    kind = scene.member("type", tile) >> 4
+    if kind == BRIDGE:
+        yield ("road tunnel", types, m5 & 3)
+    elif kind == STATION:
+        side, snow = scene.member("m3", tile) >> 2 & 3, scene.member("m8", tile) >> 15
+        yield ("road waypoint", types, m5 & 1)
+        yield ("road waypoint ground", side, snow)
+    elif m5 >> 6 == 2:
+        yield ("road depot", types, m5 & 3)
+        yield ("road depot slope", m5 & 3, slope)
+    elif m5 >> 6 == 1:
+        yield from crossing_cases(scene, tile, slope, types)
+    else:
+        yield from plain_road_cases(scene, tile, slope, types)
+
+
+def crossing_cases(scene: Scene, tile: int, slope: int, types: str) -> Iterator[Case]:
+    m5, side = scene.member("m5", tile), scene.member("m6", tile) >> 3 & 7
+    snow = scene.member("m7", tile) >> 5 & 1
+    axis, kind = m5 & 1, scene.member("m8", tile) & 63
+    ground = 3 if snow else min(side, PAVED)
+    yield ("crossing slope", axis, slope)
+    yield ("crossing ground", kind, axis, m5 >> 5 & 1, ground)
+    yield ("crossing roads", types, m5 >> 4 & 1)
+    if kind != MONORAIL:
+        yield ("crossings beside", axis, *crossings_beside(scene, tile, axis))
+
+
+def plain_road_cases(scene: Scene, tile: int, slope: int, types: str) -> Iterator[Case]:
+    m5, side = scene.member("m5", tile), scene.member("m6", tile) >> 3 & 7
+    snow = scene.member("m7", tile) >> 5 & 1
+    pieces, tram = m5 & 15, scene.member("m3", tile) & 15
+    every, top = pieces | tram, scene.top(tile)[0]
+    yield ("road", types, slope, every)
+    if slope == 0 and types == "both":
+        yield ("road and tram", pieces, tram)
+    yield ("roadside", side, snow, types, top != 0)
+    if one_way := m5 >> 4 & 3:
+        yield ("one way", one_way, pieces, top)
+    if side in WORKS:
+        yield ("road works", side, bool(every & ROAD_X))
+        return
+    if side in (LAMPS, WOODED):
+        # Only a road with two pieces has details, but the table is read at those of both.
+        if pieces & (pieces - 1):
+            yield ("road details", side, every, top)
+        elif every & (every - 1):
+            yield ("no road details", side)
+    yield from road_wire_cases(scene, tile, top)
+
+
+def road_wire_cases(scene: Scene, tile: int, top: int) -> Iterator[Case]:
+    pieces, tram = scene.member("m5", tile) & 15, scene.member("m3", tile) & 15
+    if pieces:
+        yield ("road wires", pieces, top)
+        yield ("road owner", scene.member("m1", tile))
+    if tram:
+        yield ("tram wires", tram, top)
+        yield ("tram owner", scene.member("m3", tile) >> 4)
+        if tram.bit_count() > 2:
+            yield ("tram junction", tram, wired_edges(scene, tile, tram))
+
+
+def crossings_beside(scene: Scene, tile: int, axis: int) -> tuple[bool, bool]:
+    """Whether a level crossing of the same road lies to the north and to the south."""
+    step = WIDTH if axis else 1
+    found = (
+        scene.member("type", near) >> 4 == ROAD
+        and scene.member("m5", near) >> 6 == 1
+        and scene.member("m5", near) & 1 == axis
+        for near in (tile - step, tile + step)
+    )
+    north, south = found
+    return north, south
+
+
+def wired_edges(scene: Scene, tile: int, tram: int) -> int:
+    """The pieces of a tram junction that lead to a tile with wires, which a tram has: none
+    if there is only one, since the junction then keeps all of its wires."""
+    edges = 0
+    for (dx, dy), piece in zip(STEPS, EDGE_ROADS, strict=True):
+        near = tile + dy * WIDTH + dx
+        is_road = scene.member("type", near) >> 4 == ROAD or has_other_road(scene, near)
+        if tram & piece and is_road:
+            edges |= piece * road_types(scene, near)[1]
+    return edges if edges & (edges - 1) else 0
+
+
 def ground_case(slope: int, foundation: Foundation, ground: int) -> Case:
     if ground in FENCES.values():
         return ("rail fence", ground, founded(slope, foundation)[0])
@@ -574,12 +723,31 @@ def bridge_cases(scene: Scene, tile: int, kind: int, z: int) -> Iterator[Case]:
         yield ("bridge over rail", axis - 1, m5 & 63, min(clearance, 2))
         if electric and scene.member("m8", tile) == ELECTRIC:
             yield ("wires at bridge", axis - 1, m5 & 63, min(clearance, 2))
+    elif kind == ROAD and m5 >> 6 == 0:
+        yield from road_bridge_cases(scene, tile, axis - 1, min(clearance, 3))
     if electric:
         yield ("wires on bridge", axis - 1, tile % WIDTH & 1, tile // WIDTH & 1)
         if scene.member("type", tile + step) >> 4 == BRIDGE:
             # The last wire is a short one if the length is odd.
             length = (tile - head) // step
             yield ("last wire", axis - 1, length % 2)
+
+
+def road_bridge_cases(
+    scene: Scene, tile: int, axis: int, clearance: int
+) -> Iterator[Case]:
+    """Lamps and trees need more room below a bridge than wires, and pillars stand at the edges
+    without a road."""
+    pieces, tram = scene.member("m5", tile) & 15, scene.member("m3", tile) & 15
+    side = scene.member("m6", tile) >> 3 & 7
+    yield ("bridge pillars at road", axis, pieces | tram)
+    if side in WORKS:
+        yield ("bridge over road", axis, "works", clearance)
+        return
+    if tram:
+        yield ("bridge over road", axis, "wires", clearance)
+    if side in (LAMPS, WOODED) and pieces & (pieces - 1):
+        yield ("bridge over road", axis, side, clearance)
 
 
 NEAR_WIRES = ("track", "plain rail", "station", "crossing", "tunnel", "bridge", "depot")
@@ -653,6 +821,12 @@ RAIL_CASES = [
     for ground in rail_grounds(slope, tracks, True)
 ]
 NOT_OVERLAPPING = (*TRACKS, *PARALLEL)
+ROADS = ("road", "tram", "both")
+JUNCTIONS = tuple(pieces for pieces in range(16) if pieces.bit_count() > 1)
+# A straight road and each slope that it can rise on.
+ROAD_SLOPES = [
+    (STRAIGHT_ROADS[direction & 1], slope) for direction, slope in enumerate(INCLINED)
+]
 
 # Every case of each family, from the original's rules and not from what a scene shows.
 CASES: dict[str, set[Case]] = {
@@ -740,6 +914,63 @@ CASES: dict[str, set[Case]] = {
     "wires on bridge": product("wires on bridge", range(2), range(2), range(2)),
     "last wire": product("last wire", range(2), range(2)),
     "wires at joined heads": product("wires at joined heads", range(4)),
+    "road": {
+        ("road", types, slope, pieces | tram)
+        for slope, valid in VALID_ROADS.items()
+        for pieces, tram in valid
+        for types in ("both" if pieces and tram else "road" if pieces else "tram",)
+    },
+    "road and tram": product("road and tram", range(1, 16), range(1, 16)),
+    # The game starts works where road and tram have at least two pieces together, on a flat
+    # foundation surface.
+    "roadside": product("roadside", ROADSIDES, range(2), ROADS, (False, True))
+    | product("roadside", WORKS, range(2), ROADS, (False,)),
+    "road works": product("road works", WORKS, (False, True)),
+    "road details": product("road details", (LAMPS, WOODED), JUNCTIONS, (0,))
+    | {("road details", s, r, t) for s in (LAMPS, WOODED) for r, t in ROAD_SLOPES},
+    "no road details": product("no road details", (LAMPS, WOODED)),
+    "one way": product("one way", range(1, 4), STRAIGHT_ROADS, (0,))
+    | {("one way", d, r, t) for d in range(1, 4) for r, t in ROAD_SLOPES},
+    **{
+        family: product(family, range(1, 16), (0,))
+        | {(family, r, t) for r, t in ROAD_SLOPES}
+        for family in ("road wires", "tram wires")
+    },
+    # A tram's owner has four bits, so nobody is saved as the town.
+    "tram owner": product("tram owner", (COMPANY, TOWN)),
+    "tram junction": {
+        ("tram junction", tram, wired)
+        for tram in JUNCTIONS
+        if tram.bit_count() > 2
+        for wired in (0, *JUNCTIONS)
+        if not wired & ~tram
+    },
+    "road depot": product("road depot", ("road", "tram"), range(4)),
+    "road depot slope": {
+        ("road depot slope", d, slope)
+        for d in range(4)
+        for slope in SLOPES
+        if depot_slope(d, slope)
+    },
+    "road tunnel": product("road tunnel", ROADS, range(4)),
+    "road waypoint": product("road waypoint", ROADS, range(2)),
+    "road waypoint ground": product("road waypoint ground", range(3), range(2)),
+    "crossing slope": product("crossing slope", range(2), CROSSING_SLOPES),
+    # Barren land, grass, pavement and snow or desert.
+    "crossing ground": product(
+        "crossing ground", range(4), range(2), range(2), range(4)
+    ),
+    "crossing roads": product("crossing roads", ROADS, range(2)),
+    "bridge over road": product(
+        "bridge over road", range(2), ("works", "wires", LAMPS, WOODED), (1, 2, 3)
+    ),
+    "bridge pillars at road": product("bridge pillars at road", range(2), range(1, 16)),
+    # What `newgrf` changes too: crossings of track that lies on a ground of its own, and roads
+    # with wires.
+    "crossings beside": product(
+        "crossings beside", range(2), (False, True), (False, True)
+    ),
+    "road owner": product("road owner", (COMPANY, TOWN, NOBODY)),
     # What `newgrf` changes: stations of its type, maglev track and rocks.
     "station flags": product(
         "station flags", range(2), (WIRES, WIRES | PYLONS, *STATION_FLAGS)
@@ -826,10 +1057,76 @@ def propose_wires(scene: Scene, spot: Spot) -> Tile:
         if near_station and spot.slope == 0 and rng.random() < 0.5:
             return station(STATION_ID, rng.randrange(8), kind, reserved)
         if spot.slope in CROSSING_SLOPES and rng.random() < 0.1:
-            return crossing(rng.randrange(2), kind, reserved)
+            return crossing(rng.randrange(2), kind, (reserved, False))
         if rng.random() < 0.05:
             return GRASS_LAND
     return propose_rail(scene, spot, (kind,))
+
+
+def propose_road(scene: Scene, spot: Spot) -> Tile:
+    """Roads, tram tracks and both, with some level crossings and depots."""
+    rng, slope = scene.rng, spot.slope
+    share = rng.random()
+    if share < 0.1:
+        return GRASS_LAND  # Which has no wires for a junction beside it.
+    if share < 0.13 and not spot.bridged:
+        turned = rng.sample(range(4), 4)
+        family = "road depot slope"
+        direction = min(turned, key=lambda d: scene.shown[family, d, slope])
+        if depot_slope(direction, slope):
+            return road_depot(direction, tram=rng.random() < 0.5)
+    snow = rng.random() < 0.3
+    if share < 0.25 and not spot.bridged and slope in CROSSING_SLOPES:
+        types = rng.choice(ROADS)
+        return crossing(
+            rng.randrange(2),
+            rng.randrange(4),
+            (rng.random() < 0.5, rng.random() < 0.5),
+            look=(rng.choice(ROADSIDES), snow),
+            types=types,
+        )
+    return propose_plain_road(scene, slope, snow)
+
+
+def propose_plain_road(scene: Scene, slope: int, snow: bool) -> Tile:
+    rng = scene.rng
+    # Most combinations are of both.
+    types = rng.choice((*ROADS, "both", "both"))
+    valid = [
+        (pieces, tram)
+        for pieces, tram in VALID_ROADS[slope]
+        if bool(pieces) == (types != "tram") and bool(tram) == (types != "road")
+    ]
+    if slope or types != "both":
+        unions = {pieces | tram for pieces, tram in valid}
+        wanted = min(
+            rng.choices(sorted(unions), k=6),
+            key=lambda every: scene.shown["road", types, slope, every],
+        )
+        valid = [road for road in valid if road[0] | road[1] == wanted]
+    pieces, tram = min(
+        rng.choices(valid, k=12), key=lambda road: scene.shown["road and tram", *road]
+    )
+    every = pieces | tram
+    foundation = road_foundation(slope, every)
+    assert foundation is not None
+    level = founded(slope, foundation)[0] == 0
+    sides = ROADSIDES
+    if level and every & (every - 1) and rng.random() < 0.2:
+        sides = WORKS
+    one_way = 0
+    if pieces in STRAIGHT_ROADS and rng.random() < 0.5:
+        one_way = rng.randrange(1, 4)
+    return road(
+        pieces,
+        tram,
+        (rng.choice(sides), snow),
+        one_way,
+        owners=(
+            rng.choice((COMPANY, TOWN, NOBODY)) if pieces else COMPANY,
+            rng.choice((COMPANY, NOBODY)),
+        ),
+    )
 
 
 # The fixtures of each kind of scene, on a plain.
@@ -923,7 +1220,16 @@ def wire_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None
     """Tunnels, and bridges of an odd length and of none, from inclined heads."""
     for axis in range(2):
         size = (6, 3) if axis == AXIS_X else (3, 6)
-        yield *size, lambda at, a=axis: scene.tunnel(at + WIDTH + 1, a, ELECTRIC)
+        yield (
+            *size,
+            lambda at, a=axis: scene.tunnel(
+                at + WIDTH + 1,
+                a,
+                lambda d: tunnel_or_bridge(
+                    d, ELECTRIC, False, scene.rng.random() < 0.5
+                ),
+            ),
+        )
         for length in (0, 3):
             size = (length + 4, 3) if axis == AXIS_X else (3, length + 4)
             under = [rail((Y, X)[axis], ELECTRIC)] * length
@@ -936,6 +1242,72 @@ def wire_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None
     yield from rail_bridges(scene, ELECTRIC)
 
 
+def road_fixtures(scene: Scene) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """Bridges at three heights over each road, and crossings side by side."""
+    looks = itertools.cycle((LAMPS, WOODED, *WORKS))
+    for axis, rise in itertools.product(range(2), range(3)):
+        under = []
+        for pieces in range(1, 16):
+            both = pieces.bit_count() > 1
+            side = next(looks) if both else ROADSIDES[rise]
+            under.append(road(pieces, pieces, (side, False)))
+        # The heads stand on hills, which straight roads climb.
+        slope = [road(STRAIGHT_ROADS[axis], look=(PAVED, False))] * rise
+        under = [*slope, *under, *slope]
+        size = (len(under) + 4, 5) if axis == AXIS_X else (5, len(under) + 4)
+        yield (
+            *size,
+            lambda at, a=axis, r=rise, u=under: scene.bridge(
+                at + WIDTH + 1, a, u, Heads(rise=r)
+            ),
+        )
+    for axis, kind, length in itertools.product(
+        range(2), (RAIL, MONORAIL), range(1, 4)
+    ):
+        size = (length + 2, 3) if axis == AXIS_X else (3, length + 2)
+        yield *size, lambda at, a=axis, k=kind, n=length: crossings(scene, at, a, k, n)
+
+
+def road_passages(
+    scene: Scene,
+) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """Tunnels for each kind of road, and waypoints."""
+    for axis in range(2):
+        for types in ROADS:
+            size = (6, 3) if axis == AXIS_X else (3, 6)
+            yield (
+                *size,
+                lambda at, a=axis, t=types: scene.tunnel(
+                    at + WIDTH + 1, a, lambda d: road_tunnel(d, t)
+                ),
+            )
+        size = (3, 8) if axis == AXIS_X else (8, 3)
+        yield *size, lambda at, a=axis: scene.waypoint(at + WIDTH + 1, a)
+
+
+def tram_junctions(
+    scene: Scene,
+) -> Iterator[tuple[int, int, Callable[[int], None]]]:
+    """A junction to all sides for each choice of sides with wires."""
+
+    def place(at: int, wired: int) -> None:
+        middle = at + WIDTH + 1
+        scene.put(middle, road(0, 15), fixed=True)
+        for (dx, dy), piece in zip(STEPS, EDGE_ROADS, strict=True):
+            beside = road(0, 15) if wired & piece else GRASS_LAND
+            scene.put(middle + dy * WIDTH + dx, beside, fixed=True)
+
+    for wired in JUNCTIONS:
+        yield 3, 3, lambda at, w=wired: place(at, w)
+
+
+def crossings(scene: Scene, at: int, axis: int, kind: int, length: int) -> None:
+    """A road over parallel tracks."""
+    for i in range(length):
+        tile = at + WIDTH + 1 + i * (WIDTH if axis else 1)
+        scene.put(tile, crossing(axis, kind, (False, False)), fixed=True)
+
+
 class Part(NamedTuple):
     """Rows of the area with one kind of tiles."""
 
@@ -943,6 +1315,9 @@ class Part(NamedTuple):
     kind: str
     level: int | None = None  # Of a plain, for fixtures.
     still: float = 0.0
+    # Places the fixtures of another module's scene, and returns the row behind them. The rest
+    # of such a part is grass.
+    place: Callable[["Scene", "Part"], int] | None = None
 
 
 PROPOSALS: dict[str, Callable[..., Tile]] = {
@@ -952,6 +1327,7 @@ PROPOSALS: dict[str, Callable[..., Tile]] = {
     "edges": propose_water,
     "rail": propose_rail,
     "catenary": propose_wires,
+    "road": propose_road,
 }
 
 
@@ -976,14 +1352,19 @@ def build(chunks: core.Chunks, parts: Sequence[Part], seed: int) -> Scene:
         if part.level is not None:
             place_fixtures(scene, part)
     for part in parts:
-        scene.fill(part.rows, PROPOSALS[part.kind])
+        if part.place is None:
+            scene.fill(part.rows, PROPOSALS[part.kind])
+        else:
+            scene.grass(part.rows)
     check_heights(scene)
     return scene
 
 
 def place_fixtures(scene: Scene, part: Part) -> None:
     top = part.rows[0] + 2
-    if part.kind == "canals":
+    if part.place:
+        end = part.place(scene, part)
+    elif part.kind == "canals":
         end = scene.canals(top, 46, ("canal", "edges"))
     elif part.kind == "edges":
         items = (*locks(scene), *ship_depots(scene, (CANAL, RIVER)))
@@ -995,6 +1376,10 @@ def place_fixtures(scene: Scene, part: Part) -> None:
     else:
         electric = part.kind == "catenary"
         fixtures = wire_fixtures(scene) if electric else rail_bridges(scene, RAIL)
+        if part.kind == "road":
+            fixtures = itertools.chain(
+                road_fixtures(scene), road_passages(scene), tram_junctions(scene)
+            )
         end = scene.shelve(top, fixtures)
     if end > part.rows.stop:
         raise RuntimeError(f"{part}: its fixtures end at row {end}")
@@ -1007,15 +1392,44 @@ def check_heights(scene: Scene) -> None:
             if abs(scene.height[at] - scene.height[near]) > 1:
                 raise RuntimeError(f"a cliff at {(x, y)}")
         if scene.member("type", at) >> 4 == BRIDGE:
-            direction = scene.member("m5", at) & 3
-            dx, dy = STEPS[direction]
-            other = at + dy * WIDTH + dx
-            while scene.member("type", other) >> 4 != BRIDGE:
-                other += dy * WIDTH + dx
-            if scene.top(at)[1] != scene.top(other)[1]:
-                raise RuntimeError(f"a bridge or tunnel with uneven ends at {(x, y)}")
-            if scene.foundation(at) != NONE:
-                raise RuntimeError(f"a bridge on a foundation at {(x, y)}")
+            check_passage(scene, at)
+
+
+def check_passage(scene: Scene, at: int) -> None:
+    """`CmdBuildBridge` and `CmdBuildTunnel`: the ends are level and their slopes fit, and
+    no land below a bridge is higher than its ends."""
+    place = divmod(at, WIDTH)[::-1]
+    m5 = scene.member("m5", at)
+    direction = m5 & 3
+    between = tiles_between(scene, at)
+    dx, dy = STEPS[direction]
+    slope, level = scene.top(at)
+    if level != scene.top(at + (dy * WIDTH + dx) * (len(between) + 1))[1]:
+        raise RuntimeError(f"a bridge or tunnel with uneven ends at {place}")
+    if not m5 & 0x80:
+        if slope != INCLINED[direction]:
+            raise RuntimeError(f"a tunnel without a hill at {place}")
+        return
+    if not bridge_head_slope(direction, scene.slope(at)[0]):
+        raise RuntimeError(f"a bridge on a wrong slope at {place}")
+    for tile in between:
+        land, z = scene.slope(tile)
+        if z + (2 if land & STEEP else bool(land)) > level:
+            raise RuntimeError(f"a bridge in the ground at {place}")
+
+
+def tiles_between(scene: Scene, end: int) -> list[int]:
+    """The tiles from one end of a bridge or a tunnel to the other. Ends of others may lie
+    between them."""
+    m5 = scene.member("m5", end)
+    dx, dy = STEPS[m5 & 3]
+    step, between = dy * WIDTH + dx, []
+    while True:
+        end += step
+        same = scene.member("type", end) >> 4 == BRIDGE
+        if same and (scene.member("m5", end) ^ m5) & 0x83 == 2:
+            return between
+        between.append(end)
 
 
 class Sight(NamedTuple):
@@ -1030,6 +1444,12 @@ class Sight(NamedTuple):
     signals_left: bool = False
     newgrf: bool = False
     no_wires: bool = False  # `disable_elrails`.
+    partial: bool = False  # `newgrf` without some groups of the roads.
+    # The whole width of these rows belongs to the save's station.
+    station_rows: range | None = None
+    # A file of the scene's own: its name, ID and contents.
+    file: tuple[str, bytes, bytes] | None = None
+    desert: bool = False  # The tropical climate and `desert_newgrf`.
 
 
 # Land, track of every type, catenary and water, in one scene.
@@ -1049,16 +1469,33 @@ MIXED_CLAIMS = (
 )
 
 
-TO_BUILDINGS = 4
+TO_BUILDINGS, TO_CATENARY = 4, 7
 
 
-def debug_view(invisible: bool) -> dict[str, dict[str, Any]]:
-    """Every kind of object transparent or invisible, reserved track shown, and no details."""
+def debug_view(
+    invisible: bool, details: bool = False, solid: int = 0
+) -> dict[str, dict[str, Any]]:
+    """Every kind of object transparent or invisible but for the bits of `solid`, reserved
+    track shown, and no details unless they are asked for."""
     shown = "SHOW_TOWN_NAMES|SHOW_STATION_NAMES|SHOW_SIGNS|WAYPOINTS"
-    misc = {"transparency_options": 0x1FF, "display_opt": shown}
-    misc["invisibility_options"] = 0xFF if invisible else 0  # The setting's maximum.
+    shown += "|FULL_DETAIL" if details else ""
+    misc = {"transparency_options": 0x1FF & ~solid, "display_opt": shown}
+    # The setting's maximum.
+    misc["invisibility_options"] = 0xFF & ~solid if invisible else 0
     return {"misc": misc, "gui": {"show_track_reservation": "true"}}
 
+
+ROAD_PARTS = (
+    Part(range(18, 78), "road", level=1),
+    Part(range(78, 88), "road", still=0.7),
+    Part(range(88, 127), "road"),
+)
+ROAD_CLAIMS = (
+    *("roadside", "road works", "road details", "no road details", "one way"),
+    *("tram wires", "tram owner", "road depot", "crossing ground", "crossing roads"),
+    *("bridge over road", "bridge pillars at road", "road tunnel"),
+    *("road waypoint", "road waypoint ground"),
+)
 
 SCENES: dict[str, Sight] = {
     "draw-tiles-land": Sight(
@@ -1133,9 +1570,45 @@ SCENES: dict[str, Sight] = {
             "blocked at junction",
         ),
         {"gui": {"show_track_reservation": "true"}},
-        seed=2,
+        seed=3,
         newgrf=True,
     ),
+    "draw-tiles-road": Sight(
+        ROAD_PARTS,
+        (
+            *ROAD_CLAIMS,
+            "road",
+            "road and tram",
+            "tram junction",
+            "road depot slope",
+            "crossing slope",
+        ),
+        seed=3,
+    ),
+    "draw-tiles-road-transparent": Sight(
+        ROAD_PARTS, ROAD_CLAIMS, debug_view(invisible=False, details=True)
+    ),
+    "draw-tiles-road-invisible": Sight(
+        ROAD_PARTS, ROAD_CLAIMS, debug_view(invisible=True, details=True)
+    ),
+    "draw-tiles-road-newgrf": Sight(
+        ROAD_PARTS,
+        (*ROAD_CLAIMS, "crossings beside", "road wires", "road owner"),
+        {"gui": {"show_track_reservation": "true"}},
+        newgrf=True,
+    ),
+    # Behind transparent wires, the posts of a crossing are transparent too.
+    "draw-tiles-road-newgrf-partial": Sight(
+        ROAD_PARTS,
+        (*ROAD_CLAIMS, "crossings beside", "road wires", "road owner"),
+        {
+            "misc": {"transparency_options": 1 << TO_CATENARY},
+            "gui": {"show_track_reservation": "true"},
+        },
+        newgrf=True,
+        partial=True,
+    ),
+    "draw-tiles-road-desert": Sight(ROAD_PARTS, ROAD_CLAIMS, desert=True),
 }
 # The track in front of a depot that is hidden, from a track type's own sprites, and electric
 # track without wires because of the setting and not because the wires are hidden.
@@ -1150,33 +1623,52 @@ SCENES["draw-tiles-newgrf-depots"] = SCENES["draw-tiles-newgrf"]._replace(
 )
 
 
-def census(scene: Scene, claims: Iterable[str]) -> dict[str, tuple[int, int]]:
+def census(
+    scene: Scene,
+    claims: Iterable[str],
+    families: Mapping[str, set[Case]] = CASES,
+    show: Callable[[Scene, int], Iterable[Case]] = cases,
+) -> dict[str, tuple[int, int]]:
     """How many tiles show the claimed cases, by family, and how many cases it has."""
     shown = Counter(
-        case for y in ROWS for x in COLUMNS for case in cases(scene, y * WIDTH + x)
+        case for y in ROWS for x in COLUMNS for case in show(scene, y * WIDTH + x)
     )
     counts = {}
     for family in claims:
-        missing = CASES[family] - shown.keys()
+        wanted = families[family]
+        missing = wanted - shown.keys()
         if missing:
             raise RuntimeError(
-                f"{len(missing)} of {len(CASES[family])} cases of {family!r} are"
-                f" missing: {sorted(missing)[:5]}"
+                f"{len(missing)} of {len(wanted)} cases of {family!r} are"
+                f" missing: {sorted(missing, key=repr)[:5]}"
             )
-        counts[family] = (sum(shown[c] for c in CASES[family]), len(CASES[family]))
+        counts[family] = (sum(shown[c] for c in wanted), len(wanted))
     return counts
 
 
 GRFID, FILENAME = b"DT47", "drawn-tiles.grf"
+DESERT_GRFID, DESERT_FILENAME = b"DR47", "drawn-desert.grf"
 ARCTIC, TROPIC, TOYLAND = 1, 2, 3
 
 
-def newgrf() -> bytes:
+# The wires of tunnels and of bridges stand behind the 19 of a road (ROTSG_CATENARY_*).
+ROAD_GROUPS = {**newgrf_drawing.ROAD_GROUPS, 4: 29, 5: 29}
+# Without a front or a back of the wires and without a depot, whose default graphics then stand
+# on the type's own overlay. The road has no ground of its own for tunnels either, and none for
+# bridges: the offset is then added to nothing and draws one of the first sprites.
+PARTIAL_ROADS = {g: n for g, n in ROAD_GROUPS.items() if g not in (3, 5, 6, 8)}
+PARTIAL_TRAMS = {g: n for g, n in ROAD_GROUPS.items() if g not in (4, 8)}
+
+
+def newgrf(partial: bool = False) -> bytes:
     """The track types and canal features of `newgrf_drawing`, whose sprites tell each lookup
     apart. Rocks take the second set of the original's, and maglev is a type whose flat track
     is one sprite for each combination (`NoSpriteCombine`)."""
     file = newgrf_drawing.File([info(GRFID), param(0x9E, 1 << 6)])
-    newgrf_drawing.track_types(file)
+    if partial:
+        newgrf_drawing.track_types(file, PARTIAL_ROADS, PARTIAL_TRAMS)
+    else:
+        newgrf_drawing.track_types(file, ROAD_GROUPS, ROAD_GROUPS)
     newgrf_drawing.canals(file)
     groups = {1: 16, 2: 16, 8: 8, 12: 63}
     newgrf_drawing.track_type(file, newgrf_drawing.RAILTYPES, 3, b"MGLV", groups)
@@ -1191,6 +1683,27 @@ def newgrf() -> bytes:
         layouts = sum(on * 3 << 2 * pair for pair, on in enumerate(pairs))
         file.add(grf_property(newgrf_drawing.STATIONS, 0, number, bytes((layouts,))))
     return grf(file.actions, 2)
+
+
+def desert_newgrf() -> bytes:
+    """Roads in the desert with pavement (`DesertPavedRoads`), and depots for trams with track
+    alone (`TRAMWAY_REPLACE_DEPOT_WITH_TRACK`): six sprites behind the 49th of Action 5's
+    type 0x0B."""
+    file = newgrf_drawing.File([info(DESERT_GRFID), param(0x9E, 1 << 1)])
+    file.add(bytes((5, 0x80 | 0x0B, 6, 49)))
+    file.add(*(Real(1 + n * 7, 20 + n, 12, -10, -6) for n in range(6)))
+    return grf(file.actions, 2)
+
+
+def scene_file(sight: Sight) -> tuple[str, bytes, bytes] | None:
+    """The name, ID and contents of a scene's NewGRF."""
+    if sight.file:
+        return sight.file
+    if sight.newgrf:
+        return FILENAME, GRFID, newgrf(sight.partial)
+    if sight.desert:
+        return DESERT_FILENAME, DESERT_GRFID, desert_newgrf()
+    return None
 
 
 def meets_junction(scene: Scene, tile: int) -> bool:
@@ -1241,6 +1754,31 @@ def with_station_type(data: bytes) -> bytes:
     return savegame.set_elements(data, "STNN", header, {STATION_ID: body})
 
 
+def with_waypoints(data: bytes, waypoints: Sequence[tuple[int, int, int]]) -> bytes:
+    """Add the rows of road waypoints of company 0 near the first town to the station pool."""
+    chunk = savegame.parse_save(data)["STNN"]
+    header, elements = chunk["header"], dict(chunk["elements"])
+    assert header is not None
+    if max(elements) + 1 != FIRST_WAYPOINT:
+        raise RuntimeError("the save's stations end elsewhere")
+    facilities = 1 << 7 | 1 << 2 | 1 << 1  # Waypoint, bus stop and truck stop.
+    rows: dict[int, bytes] = {}
+    for number, (north, width, height) in enumerate(waypoints):
+        base = struct.pack(
+            ">IIHBBBBiHB", north, 1, WAYPOINT_NAME, 0, 0, COMPANY, facilities, 0, 0, 0
+        )
+        rails = struct.pack(">IBB", 0xFFFFFFFF, 0, 0)
+        roads = struct.pack(">HIBB", WPF_ROAD, north, width, height)
+        # No station, one waypoint and its one base, and no types or road stops.
+        start = bytes((facilities, 0, 1, 1))
+        row = start + base + struct.pack(">H", number) + rails + roads + bytes(3)
+        savegame.field_spans(
+            row, header
+        )  # Fails if the row does not have the save's fields.
+        rows[FIRST_WAYPOINT + number] = row
+    return savegame.set_elements(data, "STNN", header, rows)
+
+
 def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
     """Give each depot of the area an ID from the first free one on, and return the rows of
     the depot pool: the tile, the town and its count, no name and a build date."""
@@ -1253,7 +1791,7 @@ def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
                 north = tile - (WIDTH if m5 & 2 else 1)
                 scene.members["m2"][tile] = scene.member("m2", north)
                 continue
-        elif (kind, m5 >> 6) != (RAILWAY, 3):
+        elif (kind, m5 >> 6) not in ((RAILWAY, 3), (ROAD, 2)):
             continue
         index = first + len(added)
         scene.members["m2"][tile] = index
@@ -1261,15 +1799,27 @@ def depot_elements(scene: Scene, first: int) -> dict[int, bytes]:
     return added
 
 
-def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
-    """The arctic climate, which has snow, and a station that reaches the area."""
+def scene_save(
+    source: Path,
+    folder: Path,
+    sight: Sight,
+    count: Callable[[Scene, Iterable[str]], object] = census,
+) -> Path:
+    """The arctic climate, which has snow, or the tropical one, and a station that reaches the
+    area."""
     x, y = STATION_TILE % WIDTH, STATION_TILE // WIDTH
+    rows, columns = STATION_ROWS, STATION_COLUMNS
     area = "normal[0]/train_station."
-    settings = {"game_creation.landscape": ARCTIC}
+    settings = {"game_creation.landscape": TROPIC if sight.desert else ARCTIC}
     if sight.signals_left:
         settings["construction.train_signal_side"] = 0
     if sight.no_wires:
         settings["vehicle.disable_elrails"] = 1
+    if sight.station_rows:
+        rows, columns = sight.station_rows, COLUMNS
+        settings["station.station_spread"] = LARGEST_SPREAD
+        if max(len(rows), columns[-1] + 1 - x) > LARGEST_SPREAD:
+            raise RuntimeError("the station is larger than any can be")
     patched = folder / "patched.sav"
     core.patch(
         source,
@@ -1278,30 +1828,34 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
             "PATS": {0: settings},
             "STNN": {
                 STATION_ID: {
-                    area + "tile": STATION_ROWS[0] * WIDTH + x,
-                    area + "w": STATION_COLUMNS[-1] + 1 - x,
-                    area + "h": len(STATION_ROWS),
+                    area + "tile": rows[0] * WIDTH + x,
+                    area + "w": columns[-1] + 1 - x,
+                    area + "h": len(rows),
                 }
             },
         },
     )
-    if y not in STATION_ROWS:
+    if y not in rows:
         raise RuntimeError("the save's station lies outside its new area")
     data = patched.read_bytes()
     chunks = savegame.parse_save(data)
     scene = build(chunks, sight.parts, sight.seed)
     if sight.newgrf:
         own_stations(scene)
-    census(scene, sight.claims)
+    count(scene, sight.claims)
     depots = depot_elements(scene, 1 + max(i for i, _ in chunks["DEPT"]["elements"]))
     header = chunks["DEPT"]["header"]
     assert header is not None
     data = savegame.set_elements(data, "DEPT", header, depots)
     data = savegame.set_map_arrays(data, scene.arrays())
+    if scene.waypoints:
+        data = with_waypoints(data, scene.waypoints)
+    if file := scene_file(sight):
+        filename, grfid, contents = file
+        row = savegame.NewGRFRow(filename, grfid, newgrf_drawing.md5sum(contents))
+        data = savegame.set_newgrfs(data, [row])
     if sight.newgrf:
-        md5sum = newgrf_drawing.md5sum(newgrf())
-        row = savegame.NewGRFRow(FILENAME, GRFID, md5sum)
-        data = with_station_type(savegame.set_newgrfs(data, [row]))
+        data = with_station_type(data)
     target = folder / "scene.sav"
     target.write_bytes(data)
     return target
@@ -1346,13 +1900,19 @@ def check_climate(name: str, save: Path) -> None:
 
 def scenarios(soak: bool) -> list[Scenario]:
     drawn = drawing.scenarios(soak)[0]
-    drawn.pop("save")
+    return [
+        *scene_scenarios(SCENES),
+        *({**drawn, "name": name, "save": ""} for name in CLIMATES),
+    ]
+
+
+def scene_scenarios(scenes: Mapping[str, Sight]) -> list[Scenario]:
+    drawn = drawing.scenarios(False)[0]
     made: list[Scenario] = []
-    for name, sight in SCENES.items():
+    for name, sight in scenes.items():
         settings = {section: dict(s) for section, s in sight.settings.items()}
         settings.setdefault("misc", {}).update(drawn["settings"]["misc"])
         made.append({**drawn, "name": name, "save": str(SAVE), "settings": settings})
-    made += [{**drawn, "name": name, "save": ""} for name in CLIMATES]
     return made
 
 
@@ -1380,8 +1940,14 @@ def generated_save(name: str, job: core.Job) -> Path:
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
-    if scenario["name"] in SCENES and SCENES[scenario["name"]].newgrf:
-        newgrf_drawing.install_file(run_dir, FILENAME, newgrf())
+    if sight := SCENES.get(scenario["name"]):
+        install_file(sight, run_dir)
+
+
+def install_file(sight: Sight, run_dir: Path) -> None:
+    if file := scene_file(sight):
+        filename, _, contents = file
+        newgrf_drawing.install_file(run_dir, filename, contents)
 
 
 def game_args(scenario: Scenario) -> list[str]:

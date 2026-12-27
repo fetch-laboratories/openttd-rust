@@ -344,7 +344,8 @@ pub fn draw_string(left: i32, right: i32, top: i32, str: &[u8], style: TextStyle
 
 /// `GetStringHeight`: calculates height of string (in pixels). The string is changed to a
 /// multiline string if needed. `maxw` is the maximum string width.
-pub(crate) fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
+#[must_use]
+pub fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
     native_assert!(maxw > 0);
     let (_, height) = Layouter::new(str, maxw, fontsize).get_bounds();
     height.cast_signed()
@@ -436,7 +437,7 @@ pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: T
         return false;
     }
 
-    let _ = draw_string_multi_line(r, str, style);
+    draw_string_multi_line(r, str, style);
     true
 }
 
@@ -461,7 +462,8 @@ pub(crate) fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u3
 
 /// `GetStringListBoundingBox`: get maximum dimension of a list of strings, that of the highest and
 /// longest string within the list.
-pub(crate) fn get_string_list_bounding_box(list: &[StringID], fontsize: FontSize) -> Dimension {
+#[must_use]
+pub fn get_string_list_bounding_box(list: &[StringID], fontsize: FontSize) -> Dimension {
     list.iter().fold(Dimension::default(), |d, &str| {
         maxdim(d, get_string_bounding_box(&get_string(str, []), fontsize))
     })

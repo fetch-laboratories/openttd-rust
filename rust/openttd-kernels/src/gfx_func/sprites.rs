@@ -223,7 +223,7 @@ pub(crate) fn draw_sprite_viewport(
 /// `DrawSprite`: draw a sprite, not in a viewport. `x` and `y` are the left and top coordinate of
 /// image in pixels. If `sub` is available, draw only specified part of the sprite. `zoom` is the
 /// zoom level of sprite.
-pub(crate) fn draw_sprite(
+pub fn draw_sprite(
     img: SpriteID,
     pal: PaletteID,
     x: i32,

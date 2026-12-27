@@ -27,6 +27,7 @@ pub(crate) mod palette_convert;
 pub(crate) mod palettes;
 pub(crate) mod pricebase;
 pub(crate) mod railtypes;
+pub(crate) mod road_land;
 pub(crate) mod roadtypes;
 pub(crate) mod settings;
 pub(crate) mod string_colours;

@@ -500,13 +500,6 @@ pub(crate) fn wait_till_saved() -> Result<(), OnSaveThread> {
     Ok(())
 }
 
-/// `WaitTillSaved` for its C++ callers, which never run on the save thread.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_wait_till_saved() {
-    let _ = wait_till_saved();
-}
-
 /// `DoSave`: actually perform the saving of the savegame.
 ///
 /// General tactics is to first save the game to memory, then write it to file using the writer,
@@ -1006,13 +999,6 @@ pub(crate) fn do_auto_or_netsave(counter: &mut FiosNumberedSaveName) {
             WarningLevel::WL_ERROR,
         );
     }
-}
-
-/// [`do_auto_or_netsave`] for its C++ callers.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_do_auto_or_netsave(counter: &mut FiosNumberedSaveName) {
-    do_auto_or_netsave(counter);
 }
 
 /// `DoExitSave`: do a save when exiting the game (`_settings_client.gui.autosave_on_exit`).

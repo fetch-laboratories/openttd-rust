@@ -29,7 +29,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.links = &GetRustStationLinks(),
 		.music = []() noexcept { MusicLoop(); },
 		.network = &GetRustNetworkFrameServices(),
-		.network_actions = [](OpenTTDSessionFrame *f) noexcept { return &f->network_actions; },
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.news = []() noexcept { NewsLoop(); },

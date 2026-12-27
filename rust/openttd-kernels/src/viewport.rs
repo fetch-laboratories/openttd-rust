@@ -90,6 +90,7 @@ use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
 use crate::rail_cmd::draw::draw_tile_track;
 use crate::raw_field::{read_field, write_field};
+use crate::road_cmd::draw::draw_tile_road;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
@@ -99,7 +100,9 @@ use crate::tile_cmd::TileInfo;
 use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
+use crate::town::draw::draw_tile_town;
 use crate::tree_cmd::draw_tile_trees;
+use crate::tunnelbridge_cmd::draw::draw_tile_tunnel_bridge;
 use crate::vehicle_base;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
@@ -117,8 +120,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
-        pub draw_bridge_middle: extern "C" fn(*const TileInfo, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
@@ -353,9 +354,12 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
     match tile_type {
         TileType::MP_CLEAR => draw_tile_clear(world, &cur_ti()),
         TileType::MP_RAILWAY => draw_tile_track(world, &mut cur_ti()),
+        TileType::MP_ROAD => draw_tile_road(world, &mut cur_ti()),
+        TileType::MP_HOUSE => draw_tile_town(world, &mut cur_ti()),
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),
+        TileType::MP_TUNNELBRIDGE => draw_tile_tunnel_bridge(world, &mut cur_ti()),
         // Each other type gets an arm when its procedure is Rust.
         _ => (services().draw_tile)(tile_type, CUR_TI.get()),
     }

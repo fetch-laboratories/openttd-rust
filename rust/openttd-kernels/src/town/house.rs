@@ -195,14 +195,14 @@ impl<'a> House<'a> {
         self.world
             .get_or_init(|| crate::map_func::World::new(self.s))
     }
-    /// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the
-    /// house's callback has answered.
-    fn spec_grffile(&self, hs: *const HouseSpec) -> crate::newgrf::GRFFileRef<'_> {
-        // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized
-        // load. A spec's file is live until the loader's next reset, and a house whose
-        // callback answered has one.
-        unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.props.grffile.cast()) }
-    }
+}
+/// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the house's callback
+/// has answered.
+#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
+fn spec_grffile(s: &Services, hs: *const HouseSpec) -> crate::newgrf::GRFFileRef<'_> {
+    // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized load. A spec's
+    // file is live until the loader's next reset, and a house whose callback answered has one.
+    unsafe { crate::newgrf::GRFFileRef::of(s, (*hs).grf_prop.props.grffile.cast()) }
 }
 pub(super) fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
     // SAFETY: Native immutable static tables outlive every synchronous entry.
@@ -326,7 +326,7 @@ impl<'a> House<'a> {
             };
             callback_res == CALLBACK_FAILED
                 || !crate::newgrf_commons::convert_boolean_callback(
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     callback,
                     callback_res,
                 )
@@ -790,7 +790,7 @@ impl<'a> House<'a> {
                 }
                 let cargo = crate::cargo_registry::get_cargo_translation(
                     gb(u32::from(callback), 8, 7) as u8,
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     false,
                 );
                 if !is_valid_cargo_type(cargo) {
@@ -1046,23 +1046,9 @@ impl<'a> House<'a> {
          */
         if hid >= NEW_HOUSE_OFFSET {
             let hs = HouseSpec::get(hid);
-            // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-            if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
-                let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-                let town = get_by_tile(self.world(), tile);
-                // SAFETY: Live town; no owner borrow spans the callback.
-                let callback_res = unsafe {
-                    super::resolver::get_house_callback(callback, 0, 0, hid, town, tile, false)
-                };
-                if callback_res != CALLBACK_FAILED
-                    && !crate::newgrf_commons::convert_boolean_callback(
-                        self.spec_grffile(hs),
-                        callback,
-                        callback_res,
-                    )
-                {
-                    return Foundation::FOUNDATION_NONE;
-                }
+            let town = || get_by_tile(self.world(), tile);
+            if !draws_foundation(self.world(), hs, hid, town, tile) {
+                return Foundation::FOUNDATION_NONE;
             }
         }
         flattening_foundation(tileh)
@@ -1104,7 +1090,7 @@ impl<'a> House<'a> {
                     };
                     if res != CALLBACK_FAILED
                         && crate::newgrf_commons::convert_boolean_callback(
-                            self.spec_grffile(hs),
+                            spec_grffile(self.s, hs),
                             callback,
                             res,
                         )
@@ -1296,17 +1282,17 @@ impl<'a> House<'a> {
                 let callback = u32::from(callback);
                 accepts[0] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 0, 5) as u8,
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     false,
                 );
                 accepts[1] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 5, 5) as u8,
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     false,
                 );
                 accepts[2] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 10, 5) as u8,
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     false,
                 );
             }
@@ -1389,7 +1375,7 @@ impl<'a> House<'a> {
                 }
                 let cargo = crate::cargo_registry::get_cargo_translation(
                     gb(u32::from(callback), 8, 7) as u8,
-                    self.spec_grffile(hs),
+                    spec_grffile(self.s, hs),
                     false,
                 );
                 if !is_valid_cargo_type(cargo) {
@@ -1625,6 +1611,31 @@ pub(crate) unsafe fn clear_tile_town(
     flags: DoCommandFlags,
 ) {
     house(leaves, services).clear_tile_town(result, tile, flags);
+}
+/// Whether the leveled foundation is drawn below a `NewGRF` house on a slope: what its callback says,
+/// if it has the callback. `hs` is the spec of the house, and `town` gives the tile's town, for which
+/// only the callback asks.
+#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
+pub(super) fn draws_foundation(
+    world: &World<'_>,
+    hs: *const HouseSpec,
+    house_id: HouseID,
+    town: impl FnOnce() -> *mut Town,
+    tile: TileIndex,
+) -> bool {
+    // SAFETY: The spec storage's contract (`house.rs`).
+    if !unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations) {
+        return true;
+    }
+    // Called to determine the type (if any) of foundation to draw for the house tile
+    let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
+    let callback_res =
+        super::resolver::get_house_tile_callback(world, callback, house_id, town(), tile);
+    if callback_res == CALLBACK_FAILED {
+        return true;
+    }
+    let grffile = spec_grffile(world.shared, hs);
+    crate::newgrf_commons::convert_boolean_callback(grffile, callback, callback_res)
 }
 /// `GetFoundation_Town`, for the movement foundation dispatch.
 pub(crate) fn get_foundation_town(

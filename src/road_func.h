@@ -13,6 +13,7 @@
 #include "core/bitmath_func.hpp"
 #include "road.h"
 #include "economy_func.h"
+#include "rust/viewport_ffi.h"
 #include "transparency.h"
 
 /**
@@ -59,31 +60,14 @@ inline Money RoadMaintenanceCost(RoadType roadtype, uint32_t num, uint32_t total
 	return (_price[PR_INFRASTRUCTURE_ROAD] * GetRoadTypeInfo(roadtype)->maintenance_multiplier * num * (1 + IntSqrt(total_num))) >> 12;
 }
 
-/**
- * Test if a road type has catenary
- * @param roadtype Road type to test
- */
-inline bool HasRoadCatenary(RoadType roadtype)
-{
-	assert(roadtype < ROADTYPE_END);
-	return GetRoadTypeInfo(roadtype)->flags.Test(RoadTypeFlag::Catenary);
-}
-
-/**
- * Test if we should draw road catenary
- * @param roadtype Road type to test
- */
-inline bool HasRoadCatenaryDrawn(RoadType roadtype)
-{
-	return HasRoadCatenary(roadtype) && !IsInvisibilitySet(TO_CATENARY);
-}
-
 bool ValParamRoadType(RoadType roadtype);
 RoadTypes GetRoadTypes(bool introduces);
 
-struct TileInfo;
 enum class Roadside : uint8_t;
-void DrawRoadOverlays(const TileInfo *ti, PaletteID pal, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rit, uint road_offset, uint tram_offset, bool draw_underlay = true);
-void DrawRoadGroundSprites(const TileInfo *ti, RoadBits road, RoadBits tram, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, Roadside roadside, bool snow_or_desert);
+
+/* The faces of `road_cmd/draw.rs`, which describes them. */
+
+inline void DrawRoadOverlays(const TileInfo *ti, PaletteID pal, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, uint road_offset, uint tram_offset, bool draw_underlay = true) { openttd_rust_draw_road_overlays(ti, pal, road_rti, tram_rti, road_offset, tram_offset, draw_underlay); }
+inline void DrawRoadGroundSprites(const TileInfo *ti, RoadBits road, RoadBits tram, const RoadTypeInfo *road_rti, const RoadTypeInfo *tram_rti, Roadside roadside, bool snow_or_desert) { openttd_rust_draw_road_ground_sprites(ti, road, tram, road_rti, tram_rti, to_underlying(roadside), snow_or_desert); }
 
 #endif /* ROAD_FUNC_H */

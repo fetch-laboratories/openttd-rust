@@ -109,12 +109,14 @@ fn get_engine_colour_map(
 
 /// `GetEnginePalette`: get the colour map for an engine. This used for unbuilt engines in the user
 /// interface. Returns a ready-to-use palette modifier.
-pub(crate) fn get_engine_palette(engine_type: EngineID, company: CompanyID) -> PaletteID {
+#[must_use]
+pub fn get_engine_palette(engine_type: EngineID, company: CompanyID) -> PaletteID {
     get_engine_colour_map(engine_type, company, EngineID::Invalid, None)
 }
 
 /// `GetVehiclePalette`: get the colour map for a vehicle. Returns a ready-to-use palette modifier.
-pub(crate) fn get_vehicle_palette(v: VehicleRef) -> PaletteID {
+#[must_use]
+pub fn get_vehicle_palette(v: VehicleRef) -> PaletteID {
     let first_engine = if v.is_ground_vehicle() {
         v.get_ground_vehicle_cache().first_engine()
     } else {
@@ -131,13 +133,6 @@ pub extern "C" fn openttd_rust_get_engine_palette(engine_type: u16, company: u8)
         EngineID::from_base(engine_type),
         CompanyID::from_base(company),
     )
-}
-
-/// `GetVehiclePalette`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_vehicle_palette(v: VehicleRef) -> PaletteID {
-    get_vehicle_palette(v)
 }
 
 #[cfg(test)]

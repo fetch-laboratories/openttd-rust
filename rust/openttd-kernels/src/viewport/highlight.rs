@@ -54,9 +54,9 @@ static STORAGE: GameState<TileHighlightData> = GameState::new(TileHighlightData:
 /// `_thd`, whose members are loaded and stored one at a time: no reference to it is ever formed,
 /// as C++ and the callbacks of windows change it too.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Thd(());
+pub(crate) struct Thd(());
 /// `_thd`.
-pub(super) const THD: Thd = Thd(());
+pub(crate) const THD: Thd = Thd(());
 
 impl Thd {
     record_accessors! {

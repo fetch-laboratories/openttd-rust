@@ -47,9 +47,6 @@ struct VehicleSpriteSeq {
 		this->seq[0].pal = 0;
 	}
 
-
-	inline void GetBounds(Rect *bounds) const;
-	inline void Draw(int x, int y, PaletteID default_pal, bool force_pal) const;
 };
 
 #include "abi-record-vehicle.h"
@@ -74,20 +71,5 @@ void OPENTTD_RUST_CALL openttd_rust_vehicle_record_delete(OpenTTDVehicle *);
 void OPENTTD_RUST_CALL openttd_rust_vehicle_set_next(OpenTTDVehicle *, OpenTTDVehicle *);
 /* Vehicle::ShiftDates. */
 void OPENTTD_RUST_CALL openttd_rust_vehicle_shift_dates(OpenTTDVehicle *, int32_t);
-void OPENTTD_RUST_CALL openttd_rust_vehicle_sprite_seq_draw(const VehicleSpriteSeq *, int x, int y, PaletteID default_pal, bool force_pal);
-void OPENTTD_RUST_CALL openttd_rust_vehicle_sprite_seq_get_bounds(const VehicleSpriteSeq *, Rect *bounds);
 }
-/**
- * Determine shared bounds of all sprites.
- * @param[out] bounds Shared bounds.
- */
-inline void VehicleSpriteSeq::GetBounds(Rect *bounds) const { openttd_rust_vehicle_sprite_seq_get_bounds(this, bounds); }
-/**
- * Draw the sprite sequence.
- * @param x X position
- * @param y Y position
- * @param default_pal Vehicle palette
- * @param force_pal Whether to ignore individual palettes, and draw everything with \a default_pal.
- */
-inline void VehicleSpriteSeq::Draw(int x, int y, PaletteID default_pal, bool force_pal) const { openttd_rust_vehicle_sprite_seq_draw(this, x, y, default_pal, force_pal); }
 #endif /* RUST_VEHICLE_RECORD_FFI_H */

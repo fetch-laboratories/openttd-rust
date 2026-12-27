@@ -32,6 +32,5 @@ uint32_t openttd_rust_movement_track_status(const OpenTTDMovementServices *, uin
 int32_t openttd_rust_movement_pixel_z(const OpenTTDMovementServices *, int32_t, int32_t, bool);
 OpenTTDFoundationSlope openttd_rust_movement_foundation_slope(const OpenTTDMovementServices *, uint32_t);
 Foundation openttd_rust_movement_foundation(const OpenTTDMovementServices *, uint32_t, Slope);
-Foundation openttd_rust_road_foundation(Slope, RoadBits);
 }
 #endif

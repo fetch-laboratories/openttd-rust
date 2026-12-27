@@ -27,15 +27,6 @@
 /* This file handles all the client-commands */
 
 /**
- * Create an emergency savegame when the network connection is lost.
- */
-void ClientNetworkEmergencySave()
-{
-	static FiosNumberedSaveName _netsave_ctr("netsave");
-	DoAutoOrNetsave(_netsave_ctr);
-}
-
-/**
  * Create a new socket for the client side of the game connection.
  * @param s The socket to connect with.
  */
@@ -133,7 +124,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
 		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
-		.emergency_save = []() noexcept { ClientNetworkEmergencySave(); },
 		.enable_encryption = [](void *game) noexcept { ClientFromGame(game)->authentication_handler = nullptr; },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,

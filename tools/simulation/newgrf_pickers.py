@@ -1,0 +1,287 @@
+"""The objects and houses of the picker scenarios (`gui.py`, #1513).
+
+The first-party file `pickers()` has what the pickers of objects and houses tell apart: classes
+of which one offers nothing, one, two and four views, the four answers of the callback for a text,
+houses of each size, both forms of the callback for a name, cargo by a callback, and badges. It
+draws with sprites of the original.
+"""
+
+from pathlib import Path
+from typing import Literal
+
+from . import savegame
+from .newgrf_drawing import (
+    ADD,
+    CONSTANT,
+    GLOBAL,
+    RESULT,
+    STORE,
+    File,
+    adjusts,
+    choice,
+    install_file,
+    md5sum,
+    result,
+    texts,
+)
+from .newgrf_loading import (
+    Real,
+    change,
+    dword,
+    grf,
+    grf_property,
+    info,
+    sprite_binding,
+    word,
+)
+
+# Every class, or only one that offers something, for which the picker leaves out the class list.
+Contents = Literal["all", "one class"]
+
+GRFID = b"PK13"
+FILENAME = "newgrf-pickers.grf"
+
+HOUSES, OBJECTS, BADGES = 7, 15, 21  # GrfSpecFeature.
+BADGE_ROWS = (
+    (b"style", b"Style"),
+    (b"style/plain", b"Plain"),
+    (b"style/fancy", b"Fancy"),
+)
+PLAIN, FANCY = 1, 2
+OBJECT_BADGES, HOUSE_BADGES = 0x19, 0x24  # The properties that list badges.
+
+CALLBACK, PARAMETER, VIEW = 0x0C, 0x10, 0x48  # Variables.
+FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E  # CallbackID.
+IS_RESULT = 0x8000
+NO_TEXT, UNKNOWN, IN_REGISTER, CARGO_END = 0x400, 0x401, 0x40F, 0x20FF
+ONLY_IN_EDITOR = 1 << 0  # ObjectFlag::OnlyInScenedit.
+BARE_LAND = 0xF54  # SPR_FLAT_BARE_LAND.
+FAR_FUTURE = 800_000  # Days, in the year 2190.
+
+# The texts from 0xD000 on; a callback gives one by its place.
+TEXTS = (
+    *(b"Picker garden", b"Picker works", b"Picker nothing"),
+    *(b"Bench", b"Pavilion", b"Fountain", b"Monorail statue"),
+    *(b"Editor's own", b"Crane", b"Never seen"),
+    b"A short text",
+    # A line for each of the parameters that the registers after the first hold.
+    b"Grown for \x7b years\x0dby \x7b gardeners\x0dwho want this box to be taller than it was",
+    *(
+        b"Picker lodge",
+        b"Picker shop",
+        b"Picker square",
+        b"Picker row",
+        b"Picker terrace",
+    ),
+    *(b"Unfinished lodge", b"Unfinished shop"),
+    *(b"Filler class", b"Filler"),
+)
+IDS = {text.split(b"\x0d")[0].decode(): place for place, text in enumerate(TEXTS)}
+GROWING = "Grown for \x7b years"
+
+
+def named(text: str) -> bytes:
+    return word(0xD000 + IDS[text])
+
+
+def tile(feature: int, setid: int, building: int) -> bytes:
+    """A tile of bare land and one building, both sprites of the original."""
+    ground = word(BARE_LAND) + word(0)
+    return (
+        bytes((2, feature, setid, 0))
+        + ground
+        + word(building)
+        + word(0)
+        + bytes((2, 2, 12, 12, 20))
+    )
+
+
+def by(
+    feature: int, setid: int, variable: int, groups: dict[int, int], default: int
+) -> bytes:
+    """A group by the value of a variable."""
+    terms = adjusts((ADD, variable, 0, 0xFFFF))
+    return choice(feature, setid, terms, groups, default)
+
+
+def from_registers(feature: int, setid: int, text: str, *stack: int) -> bytes:
+    """The callback result that takes the text of register 0x100, with what stands on its stack
+    in the registers behind it."""
+    terms = []
+    for register, value in enumerate((0xD000 + IDS[text], *stack)):
+        terms += [
+            (RESULT if terms else ADD, CONSTANT, 0, value),
+            (STORE, CONSTANT, 0, 0x100 + register),
+        ]
+    answer = IS_RESULT | IN_REGISTER
+    return choice(feature, setid, adjusts(*terms), {0: answer}, answer)
+
+
+def define_object(
+    file: File, local: int, label: bytes, class_name: str, name: str, **other: bytes
+) -> None:
+    """`other` gives a property by `p` and its number."""
+    for prop, value in (
+        (0x08, label),
+        (0x09, named(class_name)),
+        (0x0A, named(name)),
+        (0x0B, b"\x0f"),  # In every climate.
+        (0x0D, b"\x01"),
+        *((int(key[1:], 16), value) for key, value in other.items()),
+    ):
+        file.add(grf_property(OBJECTS, local, prop, value))
+
+
+def badge_list(*badges: int) -> bytes:
+    return word(len(badges)) + b"".join(map(word, badges))
+
+
+def objects(file: File, contents: Contents) -> None:
+    """A garden with one, two and four views, and one of its objects not yet introduced; a class
+    with an object of the scenario editor beside another; one with nothing else; and four classes
+    more, so that the list of classes scrolls."""
+    garden = (b"PKGA", "Picker garden")
+    define_object(file, 0, *garden, "Bench", p19=badge_list(PLAIN))
+    # Two tiles along the X axis by three.
+    pavilion = {"p0C": b"\x32", "p17": b"\x02", "p19": badge_list(FANCY)}
+    define_object(file, 1, *garden, "Pavilion", **pavilion)
+    fountain = {"p15": word(1 << 4), "p17": b"\x04", "p19": badge_list(PLAIN, FANCY)}
+    define_object(file, 2, *garden, "Fountain", **fountain)
+    define_object(file, 3, *garden, "Monorail statue", p0E=dword(FAR_FUTURE))
+    editor = {"p10": word(ONLY_IN_EDITOR)}
+    bound = [0, 1, 2, 3, 6]
+    define_object(file, 6, b"PKNO", "Picker nothing", "Never seen", **editor)
+    if contents == "all":
+        works = (b"PKWO", "Picker works")
+        define_object(file, 4, *works, "Editor's own", **editor)
+        define_object(file, 5, *works, "Crane", p19=badge_list(FANCY))
+        for local in range(7, 11):
+            label = b"PKF" + bytes((ord("0") + local - 7,))
+            define_object(file, local, label, "Filler class", "Filler")
+        bound += [4, 5, *range(7, 11)]
+    # A building for each view.
+    for view, building in enumerate((0x58F, 0x5A6, 0x5B0, 0x5C4)):
+        file.add(tile(OBJECTS, view, building))
+    file.add(by(OBJECTS, 4, VIEW, {view: view for view in range(4)}, 0))
+    file.add(from_registers(OBJECTS, 5, GROWING, 25, 3))
+    answers = {
+        0: IS_RESULT | NO_TEXT,
+        1: IS_RESULT | IDS["A short text"],
+        2: 5,
+        3: IS_RESULT | UNKNOWN,
+    }
+    file.add(by(OBJECTS, 6, VIEW, answers, IS_RESULT | NO_TEXT))
+    file.add(by(OBJECTS, 7, CALLBACK, {FUND_MORE_TEXT: 6}, 4))
+    file.add(sprite_binding(OBJECTS, bound, [], 7))
+
+
+# HouseZones: the edge of the town, the zone after it, and the temperate climate.
+EDGE, OUTSKIRT, TEMPERATE = 1 << 0, 1 << 1, 1 << 12
+SINGLE, WIDE, DEEP, SQUARE = 1 << 0, 1 << 2, 1 << 3, 1 << 4  # BuildingFlags.
+ALWAYS = 0xFFFF  # No last year.
+CHURCH = 3  # The first house of the original that stands at the edge of a town.
+
+
+# A house of the original for each size, and how many tiles follow the first.
+SUBSTITUTES = {SINGLE: (6, 0), WIDE: (74, 1), DEEP: (7, 1), SQUARE: (20, 3)}
+
+
+def define_house(file: File, local: int, size: int, name: str, zones: int) -> None:
+    """A house of every year in place of one of the original's of its size. Its other tiles are
+    houses of their own that follow it, without a size, people or a zone."""
+    substitute, others = SUBSTITUTES[size]
+    for part in range(others + 1):
+        first = part == 0
+        for prop, value in (
+            (0x08, bytes((substitute + part,))),
+            (0x09, bytes((size if first else 0,))),
+            (0x0B, bytes((40 if first else 0,))),
+            (0x12, named(name)),
+            (0x13, word(TEMPERATE | zones if first else 0)),
+            (0x21, word(0)),
+            (0x22, word(ALWAYS)),
+        ):
+            file.add(grf_property(HOUSES, local + part, prop, value))
+
+
+LODGE, SHOP, SQUARE_HOUSE, ROW, TERRACE = 0, 1, 2, 6, 8
+
+
+def houses(file: File) -> None:
+    """A protected house and one that produces cargo by its callback, both of one tile and with a
+    name by a callback, and a house of each larger size, whose years say each kind of text."""
+    # The picker would open on the original's church. About one game of the original in 45 broke
+    # its line about cargo elsewhere, since it reads a text there that is already freed
+    # (`line_break_preceding` in `gfx_layout_icu.rs`). No line of another length did, so no
+    # house that the scenario chooses accepts one cargo alone. The save has churches, which now
+    # count as used houses that the list must leave out.
+    file.add(grf_property(HOUSES, CHURCH, 0x08, b"\xff"))
+    define_house(file, LODGE, SINGLE, "Unfinished lodge", EDGE)
+    define_house(file, SHOP, SINGLE, "Unfinished shop", EDGE | OUTSKIRT)
+    define_house(file, SQUARE_HOUSE, SQUARE, "Picker square", EDGE)
+    define_house(file, ROW, WIDE, "Picker row", EDGE)
+    define_house(file, TERRACE, DEEP, "Picker terrace", OUTSKIRT)
+    # Mail, goods and coal, each with its amount.
+    cargoes = bytes((3, 1, 8, 2, 4, 3, 2))
+    for local, prop, value in (
+        (LODGE, 0x19, b"\x02"),  # HouseExtraFlag::BuildingIsProtected.
+        (LODGE, HOUSE_BADGES, badge_list(PLAIN)),
+        (SHOP, 0x1D, b"\x02"),  # HouseCallbackMask::ProduceCargo.
+        (SHOP, 0x23, cargoes),
+        (SHOP, HOUSE_BADGES, badge_list(FANCY)),
+        (SQUARE_HOUSE, 0x23, bytes((2, 0, 4, 1, 2))),  # Passengers and mail.
+        (SQUARE_HOUSE, 0x21, word(1930)),
+        (SQUARE_HOUSE, 0x22, word(1960)),
+        (ROW, 0x21, word(1940)),
+        (TERRACE, 0x22, word(1970)),
+    ):
+        file.add(grf_property(HOUSES, local, prop, value))
+    # The picker asks for the name with 1 in this variable, as for a finished house.
+    name = {1: IS_RESULT | IDS["Picker lodge"]}
+    unfinished = IS_RESULT | IDS["Unfinished lodge"]
+    file.add(tile(HOUSES, 0, 0x5A6), by(HOUSES, 1, PARAMETER, name, unfinished))
+    file.add(by(HOUSES, 2, CALLBACK, {CUSTOM_NAME: 1}, 0))
+    file.add(sprite_binding(HOUSES, [LODGE], [], 2))
+    file.add(tile(HOUSES, 0, 0x5B0), from_registers(HOUSES, 1, "Picker shop"))
+    unfinished = IS_RESULT | IDS["Unfinished shop"]
+    file.add(by(HOUSES, 2, PARAMETER, {1: 1}, unfinished))
+    # Eight of coal, five of a cargo that does not exist, none of mail, four of goods.
+    produced = (0x0308, 0x7E05, 0x0100, 0x0204)
+    answers = {turn: IS_RESULT | answer for turn, answer in enumerate(produced)}
+    file.add(by(HOUSES, 3, PARAMETER, answers, IS_RESULT | CARGO_END))
+    file.add(by(HOUSES, 4, CALLBACK, {CUSTOM_NAME: 2, PRODUCE_CARGO: 3}, 0))
+    file.add(sprite_binding(HOUSES, [SHOP], [], 4))
+
+
+def badges(file: File) -> None:
+    table = b"".join(label + b"\0" for label, _ in BADGE_ROWS)
+    file.add(change(GLOBAL, 0, len(BADGE_ROWS), [(0x18, table)]))
+    file.add(change(BADGES, 0, len(BADGE_ROWS), [(0x08, table)]))
+    for local, (_, name) in enumerate(BADGE_ROWS):
+        file.add(bytes((4, BADGES, 0x7F, 1, local)) + name + b"\0")
+    for badge, shape in ((PLAIN, Real(0x2F, 9, 8)), (FANCY, Real(0x9A, 12, 6))):
+        file.add(bytes((1, BADGES, 1, 1)), shape, result(BADGES, 0, 0))
+        file.add(sprite_binding(BADGES, [badge], [], 0))
+
+
+def pickers(contents: Contents) -> bytes:
+    file = File([info(GRFID)])
+    file.add(change(GLOBAL, 0, 4, [(0x09, b"PASSMAILGOODCOAL")]))
+    file.add(texts(0xD000, *TEXTS))
+    badges(file)
+    objects(file, contents)
+    if contents == "all":
+        houses(file)
+    return grf(file.actions, 2)
+
+
+def picker_save(save: Path, folder: Path, contents: Contents) -> Path:
+    """The save as if it had been played with the file."""
+    row = savegame.NewGRFRow(FILENAME, GRFID, md5sum(pickers(contents)))
+    target = folder / "pickers.sav"
+    target.write_bytes(savegame.set_newgrfs(save.read_bytes(), [row]))
+    return target
+
+
+def install_pickers(run_dir: Path, contents: Contents) -> None:
+    install_file(run_dir, FILENAME, pickers(contents))

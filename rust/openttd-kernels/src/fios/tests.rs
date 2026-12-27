@@ -369,7 +369,7 @@ fn a_numbered_name_continues_after_the_newest_file() {
     assert_eq!(numbered(&["autosave2147483648.sav"]), -1);
 
     let mut name = FiosNumberedSaveName {
-        prefix: NativeVec::from_vec(b"netsave".to_vec()),
+        prefix: b"netsave".to_vec(),
         number: -1,
     };
     let names: Vec<_> = (0..4).map(|_| name.filename(3)).collect();

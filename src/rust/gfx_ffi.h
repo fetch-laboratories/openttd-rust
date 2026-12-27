@@ -62,7 +62,6 @@ void OPENTTD_RUST_CALL openttd_rust_redraw_screen_rect(int32_t left, int32_t top
 void OPENTTD_RUST_CALL openttd_rust_screen_size_changed();
 void OPENTTD_RUST_CALL openttd_rust_set_animated_mouse_cursor(const AnimCursor *table, size_t count);
 /** Replace all sprites of the cursor, and update its size. */
-void OPENTTD_RUST_CALL openttd_rust_set_cursor_sprites(const CursorSprite *sprites, size_t count);
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor(uint32_t sprite, uint32_t pal);
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();

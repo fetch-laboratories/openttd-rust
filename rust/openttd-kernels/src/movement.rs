@@ -674,10 +674,6 @@ pub(crate) fn get_road_foundation(mut tileh: Slope, bits: RoadBits) -> Foundatio
         Foundation::FOUNDATION_INCLINED_Y
     }
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_foundation(tileh: Slope, bits: RoadBits) -> Foundation {
-    get_road_foundation(tileh, bits)
-}
 
 /// # Safety
 /// The table and native tile remain valid for the synchronous call.

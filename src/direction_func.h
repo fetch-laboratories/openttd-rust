@@ -89,21 +89,4 @@ inline Axis DiagDirToAxis(DiagDirection d)
 }
 
 
-/**
- * Converts an Axis to a DiagDirection
- *
- * This function returns the DiagDirection which
- * belongs to the axis. As 2 directions are mapped to an axis
- * this function returns the one which points to south,
- * either south-west (on X axis) or south-east (on Y axis)
- *
- * @param a The axis
- * @return The direction pointed to south
- */
-inline DiagDirection AxisToDiagDir(Axis a)
-{
-	assert(IsValidAxis(a));
-	return (DiagDirection)(2 - a);
-}
-
 #endif /* DIRECTION_FUNC_H */

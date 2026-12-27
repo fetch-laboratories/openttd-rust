@@ -7,7 +7,7 @@
 
 //! `ScriptCompany` where no scenario shows it: the delivered cargo at the limit of `int32_t`,
 //! the bank balance with infinite money, and the packed arguments of the company and object
-//! commands. Expectations are `script_company.cpp`'s, `cargo_type.h`'s and those of
+//! commands. Expectations are `script_company.cpp`'s and those of
 //! `company_cmd.h`, `misc_cmd.h` and `object_cmd.h`.
 
 use super::*;
@@ -66,8 +66,8 @@ fn with_company(
     with_active_host(COMPANY, || body(&s, finances));
 }
 
-/// `GetSum<OverflowSafeInt32>` saturates between its groups of four amounts and wraps inside a
-/// pair, as libstdc++'s `std::reduce` adds `uint` amounts.
+/// The delivered cargo is the true total, held at `i32::MAX`. The original, built with
+/// libstdc++, gets the last three wrong (docs/adr/0002-original-game-is-the-specification.md).
 #[test]
 #[expect(unsafe_code, reason = "writes the fixture's live finances")]
 fn the_delivered_cargo_saturates_at_the_limit() {
@@ -79,8 +79,9 @@ fn the_delivered_cargo_saturates_at_the_limit() {
             (&[(0, MAX - 1), (4, 1)][..], i64::from(i32::MAX)),
             (&[(0, MAX), (4, 1)][..], i64::from(i32::MAX)),
             (&[(0, MAX), (2, 1)][..], i64::from(i32::MAX)),
-            (&[(0, MAX), (1, 1)][..], i64::from(i32::MIN)),
-            (&[(0, u32::MAX), (1, 3)][..], 2),
+            (&[(0, MAX), (1, 1)][..], i64::from(i32::MAX)),
+            (&[(0, u32::MAX), (1, 3)][..], i64::from(i32::MAX)),
+            (&[(0, MAX + 1)][..], i64::from(i32::MAX)),
         ] {
             let mut delivered = [0; 64];
             for &(cargo, amount) in amounts {

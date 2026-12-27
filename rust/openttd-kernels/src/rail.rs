@@ -290,11 +290,14 @@ impl RailTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
         /// `RailTypeInfo::strings.name`: name of this rail type.
-        get name: StringID;
+        @public get name: StringID;
         /// `RailTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
         @public get menu_text: StringID;
         /// `RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
         @public get replace_text: StringID;
+        /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
+        /// preview GUI.
+        get new_loco: StringID;
     }
     record_accessors! {
         self => self.0, gui_sprites;
@@ -315,6 +318,8 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::fallback_railtype`: original railtype number to use when drawing
         /// non-newgrf railtypes, or when drawing stations.
         both fallback_railtype, set_fallback_railtype: u8;
+        /// `RailTypeInfo::bridge_offset`: bridge offset.
+        get bridge_offset: u8;
         /// `RailTypeInfo::curve_speed`: multiplier for curve maximum speed advantage.
         both curve_speed, set_curve_speed: u8;
         /// `RailTypeInfo::flags`: bit mask of rail type flags.
@@ -325,7 +330,7 @@ impl RailTypeInfoRef {
         /// type.
         both maintenance_multiplier, set_maintenance_multiplier: u16;
         /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
-        both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
+        @public both acceleration_type, set_acceleration_type: VehicleAccelerationModel;
         /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
         @public both max_speed, set_max_speed: u16;
         /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
@@ -374,6 +379,12 @@ impl RailTypeInfoRef {
         get single_w: SpriteID;
         /// `RailTypeInfo::base_sprites.single_sloped`: single piece of rail for slopes.
         get single_sloped: SpriteID;
+        /// `RailTypeInfo::base_sprites.crossing`: level crossing, rail in X direction.
+        get crossing: SpriteID;
+        /// `RailTypeInfo::base_sprites.tunnel`: tunnel sprites base.
+        get tunnel: SpriteID;
+        /// `RailTypeInfo::base_sprites.bridge_deck`: bridge deck sprites base.
+        get bridge_deck: SpriteID;
     }
 
     /// `RailTypeInfo::UsesOverlay`.
@@ -625,6 +636,21 @@ impl RailTrackOffset {
     pub(crate) const RTO_JUNCTION_NW: Self = Self(14);
     /// Ballast for full junction
     pub(crate) const RTO_JUNCTION_NSEW: Self = Self(15);
+}
+
+/// `RailTrackBridgeOffset`: offsets for sprites within a bridge surface overlay set.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RailTrackBridgeOffset(u8);
+crate::enum_type::impl_underlying!(RailTrackBridgeOffset, u8; to_underlying);
+
+impl RailTrackBridgeOffset {
+    /// Piece of rail in X direction
+    pub(crate) const RTBO_X: Self = Self(0);
+    /// Piece of rail in Y direction
+    pub(crate) const RTBO_Y: Self = Self(1);
+    /// Sloped rail pieces, in order NE, SE, SW, NW
+    pub(crate) const RTBO_SLOPE: Self = Self(2);
 }
 
 /// `RailFenceOffset`: offsets from base sprite for fence sprites. These are in the order of the sprites

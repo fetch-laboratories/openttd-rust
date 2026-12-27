@@ -273,6 +273,13 @@ fn native(callback: CommandCallback, reply: &Reply<'_>) {
 /// CcBuildAirport: tile => crate::airport_gui::cc_build_airport;
 /// CcAI: data => crate::ai_core::cc_ai;
 /// ```
+///
+/// A function has at most seven parameters. If the original's has more, the row passes on those
+/// that it reads, from the reply and the tuple of all values:
+///
+/// ```text
+/// CcBuildWagon: (VehicleID, u32, ..) => |reply, values| crate::train_gui::cc_build_wagon(..);
+/// ```
 macro_rules! callback {
     (none) => {
         Callback { form: CallbackForm::None, function: |_, _| {} }
@@ -290,6 +297,17 @@ macro_rules! callback {
         Callback {
             form: CallbackForm::Tile,
             function: |_, reply| $function(reply.cmd, reply.result, reply.tile),
+        }
+    };
+    (($($value:ty),+) => |$reply:ident, $values:ident| $call:expr) => {
+        Callback {
+            form: callback!(@typed $($value),+),
+            function: |_, $reply| {
+                let values = $reply.values();
+                let mut r = EndianBufferReader::new(&values);
+                let $values = ($(<$value as ReadArg<'_>>::read(&mut r)),+);
+                $call
+            },
         }
     };
     (data => $function:path) => {
@@ -368,9 +386,12 @@ callbacks! {
     CcFoundTown: (native tile);
     CcBuildRoadTunnel: (native tile);
     CcBuildRailTunnel: (native tile);
-    CcBuildWagon: (native(
+    CcBuildWagon: ((
         VehicleID, u32, u16, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID
-    ));
+    ) => |reply, values| {
+        let (new_veh_id, _, _, _, tile, _, _, _, _) = values;
+        crate::train_gui::cc_build_wagon(reply.result, new_veh_id, tile);
+    });
     CcRoadDepot: (native(TileIndex, RoadType, DiagDirection));
     CcRailDepot: (native(TileIndex, RailType, DiagDirection));
     CcPlaceSign: (native(SignID));
@@ -908,7 +929,6 @@ pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
     p: *mut crate::packet::State,
-    work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
     use crate::company_type::CompanyCtrlAction;
     use crate::network_type::{DestType, NetworkAction};
@@ -919,7 +939,6 @@ pub(crate) fn receive_client(
             game,
             error,
             crate::network_connection::EMPTY_TEXT,
-            work,
         )
     };
     /* The client was never joined.. so this is impossible, right?
@@ -1207,9 +1226,7 @@ pub(crate) mod tests {
             p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
             p.send_bytes(data);
             p.send_bytes(&[0]);
-            // SAFETY: A null owner is never touched: no branch of this command errors.
-            let work = unsafe { crate::network_action::Actions::from_storage(null_mut()) };
-            let status = receive_client(&f, &raw mut game, &raw mut p, work);
+            let status = receive_client(&f, &raw mut game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
             let size = queue.size;
             // SAFETY: The queue holds parts from this module.

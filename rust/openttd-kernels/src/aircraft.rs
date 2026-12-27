@@ -3011,13 +3011,22 @@ pub(crate) const fn is_primary_vehicle(subtype: u8) -> bool {
 }
 
 /// `Aircraft::IsNormalAircraft`: check if the aircraft type is a normal flying device;
-/// eg not a rotor or a shadow. Returns true if the aircraft is a helicopter/airplane and
+/// eg not a rotor or a shadow.
+///
+/// Returns true if the aircraft is a helicopter/airplane and
 /// false if it is a shadow or a rotor.
-pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
+#[must_use]
+pub const fn is_normal_aircraft(subtype: u8) -> bool {
     /* To be fully correct the commented out functionality is the proper one,
      * but since value can only be 0 or 2, it is sufficient to only check <= 2
      * return (this->subtype == AIR_HELICOPTER) || (this->subtype == AIR_AIRCRAFT); */
     subtype <= AircraftSubType::AIR_AIRCRAFT.to_underlying()
+}
+
+/// `Aircraft::GetRange`: get the range of this aircraft, or 0 if it has none.
+#[must_use]
+pub fn get_range(v: VehicleRef) -> u16 {
+    Vehicle::of(v).cached_max_range()
 }
 
 /// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:

@@ -1014,6 +1014,12 @@ impl WidgetRef {
         both align, set_align: StringAlignment;
     }
     record_accessors! {
+        self => self.0.as_ptr(), widget_data;
+        /// `SetString`: set string of the nested widget.
+        @public set string, set_string: StringID;
+    }
+
+    record_accessors! {
         self => self.0.as_ptr(), pip;
         /// Flags of the container.
         get flags: NWidContainerFlags;
@@ -1265,7 +1271,8 @@ impl ScrollbarRef {
         /// `GetCount`: number of elements in the list.
         @public both count, store_count: i32;
         /// `GetCapacity`: number of visible elements of the scroll bar.
-        both cap, store_cap: i32;
+        @public get cap: i32;
+        set cap, store_cap: i32;
         /// `GetPosition`: index of first visible item of the list.
         @public both pos, store_pos: i32;
         /// Distance to scroll, when pressing the buttons or using the wheel.
