@@ -33,6 +33,7 @@ struct GRFFile;
 #include "abi-record-engine.h"
 using OpenTTDEngineLifecycle = OpenTTDEngine;
 extern "C" {
+uint32_t openttd_rust_aircraft_type_text(const OpenTTDEngineLifecycle *);
 OpenTTDEngineLifecycle *openttd_rust_engine_new();
 void openttd_rust_engine_construct(OpenTTDEngineLifecycle *, VehicleType, uint16_t);
 void openttd_rust_engine_destroy(OpenTTDEngineLifecycle *);

@@ -105,7 +105,6 @@ public:
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
 
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
-	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	/**
 	 * Get the width of a road vehicle image in the GUI.
 	 * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
@@ -135,12 +134,6 @@ protected: // These functions should not be called outside acceleration code.
 	 * Allows to know the weight value that this vehicle will use.
 	 * @return Weight value from the engine in tonnes.
 	 */
-
-	/**
-	 * Calculates the weight value that this vehicle will have when fully loaded with its current cargo.
-	 * @return Weight value in tonnes.
-	 */
-	uint16_t GetMaxWeight() const override;
 
 	/**
 	 * Allows to know the tractive effort value that this vehicle will use.

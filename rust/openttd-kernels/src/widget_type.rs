@@ -958,7 +958,7 @@ impl WidgetRef {
         /// Current horizontal size (after resizing).
         both current_x, set_current_x: u32;
         /// Current vertical size (after resizing).
-        both current_y, set_current_y: u32;
+        @public both current_y, set_current_y: u32;
         /// Desired aspect ratio of widget.
         both aspect_ratio, set_aspect_ratio: f32;
         /// Which dimensions can be resized.
@@ -1010,6 +1010,12 @@ impl WidgetRef {
         /// Alignment of text/image within widget.
         both align, set_align: StringAlignment;
     }
+    record_accessors! {
+        self => self.0.as_ptr(), widget_data;
+        /// `SetString`: set string of the nested widget.
+        @public set string, set_string: StringID;
+    }
+
     record_accessors! {
         self => self.0.as_ptr(), pip;
         /// Flags of the container.
@@ -1262,7 +1268,8 @@ impl ScrollbarRef {
         /// `GetCount`: number of elements in the list.
         @public both count, store_count: i32;
         /// `GetCapacity`: number of visible elements of the scroll bar.
-        both cap, store_cap: i32;
+        @public get cap: i32;
+        set cap, store_cap: i32;
         /// `GetPosition`: index of first visible item of the list.
         @public both pos, store_pos: i32;
         /// Distance to scroll, when pressing the buttons or using the wheel.

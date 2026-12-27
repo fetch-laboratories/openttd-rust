@@ -105,6 +105,8 @@ loads! {
     ctrl_pressed: bool = CTRL_PRESSED;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_shift_pressed`: is Shift pressed?
+    shift_pressed: bool = SHIFT_PRESSED;
     /// `_left_button_clicked`: is left mouse button clicked?
     left_button_clicked: bool = LEFT_BUTTON_CLICKED;
 }
@@ -130,8 +132,6 @@ loads! {
     screen: DrawPixelInfo = SCREEN;
     /// `_screen_disable_anim`.
     screen_disable_anim: bool = SCREEN_DISABLE_ANIM;
-    /// `_shift_pressed`.
-    shift_pressed: bool = SHIFT_PRESSED;
     /// `_support8bpp`.
     support8bpp: Support8bpp = SUPPORT8BPP;
 }
@@ -571,6 +571,15 @@ pub(crate) fn add_dirty_block(mut left: i32, mut top: i32, mut right: i32, mut b
             dirty.blocks[offset + rows.start..offset + rows.end].fill(0xFF);
         }
     });
+}
+
+/// `FillDrawPixelInfo`, and `AutoRestoreBackup` of `_cur_dpi` around `draw`, which draws relative to
+/// `area` and cannot draw outside of it. Without a call of `draw` if nothing of the area is visible.
+pub fn draw_clipped_to(area: Rect, draw: impl FnOnce()) {
+    if let Some(mut tmp_dpi) = fill_draw_pixel_info(area) {
+        let _dpi_backup = CurDpiBackup::with(&raw mut tmp_dpi);
+        draw();
+    }
 }
 
 /// `MarkWholeScreenDirty`: this function mark the whole screen as dirty.

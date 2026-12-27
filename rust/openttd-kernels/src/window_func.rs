@@ -17,7 +17,9 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::game_state::ServiceSlot;
 use crate::services_assert::native_assert;
+use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
+use crate::viewport::highlight::THD;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::window::list::windows_from_back;
 use crate::window::rust_window::assert_none_borrowed;
@@ -261,6 +263,44 @@ pub(crate) fn change_vehicle_viewports(from_index: VehicleID, to_index: VehicleI
             vp.set_follow_vehicle(to_index);
             w.set_dirty();
         }
+    }
+}
+
+/// `ChangeVehicleWindow`: assign a vehicle window of the class `window_class` a new vehicle.
+fn change_vehicle_window(window_class: WindowClass, from_index: VehicleID, to_index: VehicleID) {
+    let from = WindowNumber::from(from_index);
+    if let Some(w) = find_window_by_id(window_class, from) {
+        // Update window_number
+        let to = WindowNumber::from(to_index);
+        w.set_window_number(to);
+        if let Some(vp) = w.viewport() {
+            vp.set_follow_vehicle(to_index);
+        }
+
+        // Update vehicle drag data
+        if THD.window_class() == window_class && THD.window_number() == from {
+            THD.set_window_number(to);
+        }
+
+        // Notify the window.
+        w.invalidate_data(
+            VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying(),
+            false,
+        );
+    }
+}
+
+/// `ChangeVehicleViewWindow` (`vehicle_gui.cpp`): report a change in vehicle IDs (due to autoreplace)
+/// to affected vehicle windows.
+pub(crate) fn change_vehicle_view_window(from_index: VehicleID, to_index: VehicleID) {
+    for window_class in [
+        WindowClass::WC_VEHICLE_VIEW,
+        WindowClass::WC_VEHICLE_ORDERS,
+        WindowClass::WC_VEHICLE_REFIT,
+        WindowClass::WC_VEHICLE_DETAILS,
+        WindowClass::WC_VEHICLE_TIMETABLE,
+    ] {
+        change_vehicle_window(window_class, from_index, to_index);
     }
 }
 
@@ -524,5 +564,94 @@ pub(crate) mod testing {
     pub(crate) fn take() -> Vec<Effect> {
         bind();
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{NO_HANDLER, open_window};
+    use super::{THD, change_vehicle_view_window};
+    use crate::geometry_type::Rect;
+    use crate::vehicle_gui::VehicleInvalidateWindowData;
+    use crate::vehicle_type::VehicleID;
+    use crate::viewport::testing::view;
+    use crate::window_gui::{WindowHandlerTable, WindowRecord, WindowRef};
+    use crate::window_type::{WindowClass, WindowNumber};
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// The number and the notice of each window that is notified, without GUI scope or with it.
+        static NOTICES: RefCell<Vec<(WindowNumber, i32, bool)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    extern "C" fn on_invalidate_data(w: *mut WindowRecord, data: i32, gui_scope: u8) {
+        let number = WindowRef::new(w).window_number();
+        NOTICES.with_borrow_mut(|notices| notices.push((number, data, gui_scope != 0)));
+    }
+    static HANDLER: WindowHandlerTable = WindowHandlerTable {
+        on_invalidate_data,
+        ..WindowHandlerTable::TEST_TABLE
+    };
+
+    /// `ChangeVehicleViewWindow`: a window of each of the five classes takes the new vehicle, with
+    /// what its view follows, and hears of it. A drag moves on only if it began in such a window.
+    #[test]
+    fn the_windows_of_a_replaced_vehicle_take_the_new_one() {
+        const OLD: VehicleID = VehicleID::from_base(3);
+        const NEW: VehicleID = VehicleID::from_base(8);
+        let nowhere = Rect::default();
+        let classes = [
+            WindowClass::WC_VEHICLE_VIEW,
+            WindowClass::WC_VEHICLE_ORDERS,
+            WindowClass::WC_VEHICLE_REFIT,
+            WindowClass::WC_VEHICLE_DETAILS,
+            WindowClass::WC_VEHICLE_TIMETABLE,
+        ];
+        let open = |number| {
+            classes.map(|class| {
+                // Only the vehicle's view has a viewport in the game. Here each has one, since the
+                // original looks for it in each.
+                open_window(class, number, nowhere, Some(view(nowhere)), &HANDLER)
+            })
+        };
+        for (class, dragged, moved) in [
+            (WindowClass::WC_VEHICLE_ORDERS, OLD, NEW),
+            (
+                WindowClass::WC_VEHICLE_ORDERS,
+                VehicleID::from_base(4),
+                VehicleID::from_base(4),
+            ),
+            (WindowClass::WC_STATION_VIEW, OLD, OLD),
+        ] {
+            super::testing::set_open(None);
+            let windows = open(OLD.into());
+            let others = open(VehicleID::from_base(5).into());
+            let station = open_window(
+                WindowClass::WC_STATION_VIEW,
+                OLD.into(),
+                nowhere,
+                None,
+                &NO_HANDLER,
+            );
+            THD.set_window_class(class);
+            THD.set_window_number(dragged.into());
+
+            change_vehicle_view_window(OLD, NEW);
+
+            assert_eq!(windows.map(WindowRef::window_number), [NEW.into(); 5]);
+            assert_eq!(
+                windows.map(|w| w.viewport_data().follow_vehicle()),
+                [NEW; 5]
+            );
+            let notice = VehicleInvalidateWindowData::VIWD_AUTOREPLACE.to_underlying();
+            assert_eq!(NOTICES.take(), [(NEW.into(), notice, false); 5]);
+            assert!(
+                others
+                    .iter()
+                    .all(|w| w.window_number() == VehicleID::from_base(5).into())
+            );
+            assert_eq!(station.window_number(), OLD.into());
+            assert_eq!(THD.window_number(), moved.into());
+        }
     }
 }

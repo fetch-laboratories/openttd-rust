@@ -58,7 +58,8 @@ impl EconomyTime {
 
 /// `TimerGameEconomy::UsingWallclockUnits`: whether the game, or with `newgame` the settings for
 /// a new game, use wallclock units.
-pub(crate) fn using_wallclock_units(newgame: bool) -> bool {
+#[must_use]
+pub fn using_wallclock_units(newgame: bool) -> bool {
     let settings = if newgame {
         settings_newgame()
     } else {

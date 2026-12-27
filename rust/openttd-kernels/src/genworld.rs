@@ -44,7 +44,7 @@ use std::cell::Cell;
 /// enums has to be the same as in `lang/english.txt`. Otherwise you will get inconsistent
 /// behaviour.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LandscapeGenerator(u8);
 crate::enum_type::impl_underlying!(LandscapeGenerator, u8; from_underlying);
 impl LandscapeGenerator {

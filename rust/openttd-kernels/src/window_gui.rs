@@ -348,7 +348,7 @@ pub(crate) fn setup_widget_dimensions() {
 ///
 /// `r` is the outside of the frame, `colour` the colour table to use, and `flags` control how to
 /// draw the frame.
-pub(crate) fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
+pub fn draw_frame_rect(r: Rect, colour: Colours, flags: FrameFlags) {
     if flags.test(FrameFlag::Transparent) {
         gfx_fill_rect(r, Fill::Recolour(PALETTE_TO_TRANSPARENT));
         return;
@@ -898,7 +898,7 @@ impl TooltipCloseCondition {
 
 /// `GuiShowTooltips` (`misc_gui.cpp`): shows a tooltip. `parent` is the window this tooltip is
 /// related to, if there is one, and `text` an encoded string.
-pub(crate) fn gui_show_tooltips(
+pub fn gui_show_tooltips(
     parent: Option<WindowRef>,
     text: &EncodedString,
     close_tooltip: TooltipCloseCondition,
@@ -1012,7 +1012,7 @@ impl WindowRef {
         /// Set if window has been resized.
         both scheduled_resize, set_scheduled_resize: bool;
         /// The owner of the content shown in this window.
-        both owner, set_owner: Owner;
+        @public both owner, set_owner: Owner;
         /// ID of current mouse capture widget (e.g. dragged scrollbar). `INVALID_WIDGET` if no
         /// widget has mouse capture.
         both mouse_capture_widget, set_mouse_capture_widget: WidgetID;
@@ -1611,7 +1611,7 @@ impl WindowRef {
     }
 
     /// `SetWidgetDisabledState`: sets the enabled/disabled status of a widget.
-    pub(crate) fn set_widget_disabled_state(self, widget_index: WidgetID, disab_stat: bool) {
+    pub fn set_widget_disabled_state(self, widget_index: WidgetID, disab_stat: bool) {
         if let Some(widget) = self.widget(widget_index) {
             widget.set_disabled(disab_stat);
         }
@@ -1633,7 +1633,7 @@ impl WindowRef {
     }
 
     /// `LowerWidget`: marks a widget as lowered.
-    pub(crate) fn lower_widget(self, widget_index: WidgetID) {
+    pub fn lower_widget(self, widget_index: WidgetID) {
         self.set_widget_lowered_state(widget_index, true);
     }
 

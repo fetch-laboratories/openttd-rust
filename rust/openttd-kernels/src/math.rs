@@ -91,7 +91,8 @@ pub(crate) fn to_percent8(i: u32) -> u32 {
 
 /// `ToPercent16`: converts a "fract" value 0..65535 to "percent" value 0..100. `i` is the
 /// value to convert, range 0..65535; returns a value in range 0..100.
-pub(crate) fn to_percent16(i: u32) -> u32 {
+#[must_use]
+pub fn to_percent16(i: u32) -> u32 {
     native_assert!(i < 65536);
     (i * 101) >> 16
 }

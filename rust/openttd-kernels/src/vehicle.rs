@@ -74,7 +74,7 @@ impl VehicleRef {
 
 /// Non-null live engine handle.
 #[repr(transparent)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct EngineRef(pub NonNull<Lifecycle>);
 
 crate::abi::service_table! {

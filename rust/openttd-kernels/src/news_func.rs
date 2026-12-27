@@ -838,7 +838,7 @@ mod tests {
     fn an_encoded_string_parameter_reaches_the_native_assertion() {
         crate::services_assert::isolate_test!(isolate_test_record);
         let inner = encoded(1, &[]);
-        crate::strings_func::get_encoded_string(
+        let _ = crate::strings_func::get_encoded_string(
             StringID::from_base(2),
             &[StringParameterData::String(&inner)],
         );

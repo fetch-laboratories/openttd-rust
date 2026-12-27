@@ -53,17 +53,6 @@ static_assert(std::is_trivially_copyable_v<Order> && std::is_trivially_destructi
 
 
 /**
- * Return the cargo weight multiplier to use for a rail vehicle
- * @param cargo Cargo type to get multiplier for
- * @return Cargo weight multiplier
- */
-uint8_t FreightWagonMult(CargoType cargo)
-{
-	if (!CargoSpec::Get(cargo)->is_freight) return 1;
-	return _settings_game.vehicle.freight_trains;
-}
-
-/**
  * Get the stop location of (the center) of the front vehicle of a train at
  * a platform of a station.
  * @param station_id     the ID of the station where we're stopping
@@ -308,11 +297,6 @@ uint8_t FreightWagonMult(CargoType cargo)
 Trackdir Train::GetVehicleTrackdir() const
 {
 	return static_cast<Trackdir>(openttd_rust_train_trackdir(TrainHandle(this), &GetTrainServices(), &GetRustSharedServices()));
-}
-
-uint16_t Train::GetMaxWeight() const
-{
-	return openttd_rust_ground_max_weight(&GetRustGroundPhysicsServices(), this->record);
 }
 
 

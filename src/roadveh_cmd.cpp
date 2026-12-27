@@ -152,11 +152,6 @@ Trackdir RoadVehicle::GetVehicleTrackdir() const
 	return static_cast<Trackdir>(openttd_rust_road_trackdir(RustVehicle(this), this->GetRustState(), &GetRoadLeaves()));
 }
 
-uint16_t RoadVehicle::GetMaxWeight() const
-{
-	return openttd_rust_ground_max_weight(&GetRustGroundPhysicsServices(), this->record);
-}
-
 #include "rust/road_services.h"
 
 

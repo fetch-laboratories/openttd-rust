@@ -34,7 +34,7 @@ use crate::engine_capabilities::{
     iterate_type,
 };
 use crate::engine_type::{
-    EngineFlag, EngineFlags, EngineID, EngineNameContext, ExtraEngineFlag,
+    AircraftSubTypeBits, EngineFlag, EngineFlags, EngineID, EngineNameContext, ExtraEngineFlag,
     MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, pack_engine_name_d_param,
 };
 use crate::error::{WarningLevel, show_error_message};
@@ -67,7 +67,8 @@ use crate::table::engines::{
 use crate::table::strings::{
     STR_ERROR_NAME_MUST_BE_UNIQUE, STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL,
     STR_ERROR_NO_VEHICLES_AVAILABLE_AT_ALL_EXPLANATION, STR_ERROR_NO_VEHICLES_AVAILABLE_YET,
-    STR_ERROR_NO_VEHICLES_AVAILABLE_YET_EXPLANATION, STR_NEWGRF_INVALID_ENGINE,
+    STR_ERROR_NO_VEHICLES_AVAILABLE_YET_EXPLANATION, STR_LIVERY_HELICOPTER, STR_LIVERY_LARGE_PLANE,
+    STR_LIVERY_SMALL_PLANE, STR_NEWGRF_INVALID_ENGINE,
     STR_NEWS_NEW_VEHICLE_NOW_AVAILABLE_WITH_TYPE,
 };
 use crate::timer_game_calendar::{
@@ -1390,6 +1391,31 @@ pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
         EngineRef::of(e),
         CompanyID::from_base(c),
     ))
+}
+
+/// `Engine::GetAircraftTypeText`: get the name of the aircraft type for display purposes.
+#[must_use]
+pub fn get_aircraft_type_text(e: EngineRef) -> StringID {
+    const AIR_HELI: u8 = AircraftSubTypeBits::AIR_HELI.to_underlying();
+    const AIR_CTOL: u8 = AircraftSubTypeBits::AIR_CTOL.to_underlying();
+    const AIR_FAST_CTOL: u8 = AIR_CTOL | AircraftSubTypeBits::AIR_FAST.to_underlying();
+
+    if e.r#type() != VehicleType::VEH_AIRCRAFT {
+        not_reached();
+    }
+    match e.aircraft_veh_info().subtype() {
+        AIR_HELI => STR_LIVERY_HELICOPTER,
+        AIR_CTOL => STR_LIVERY_SMALL_PLANE,
+        AIR_FAST_CTOL => STR_LIVERY_LARGE_PLANE,
+        _ => not_reached(),
+    }
+}
+
+/// `Engine::GetAircraftTypeText`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_aircraft_type_text(e: EngineRef) -> u32 {
+    get_aircraft_type_text(e).base()
 }
 
 /// `CalcEngineReliability`.
