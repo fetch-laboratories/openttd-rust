@@ -92,10 +92,17 @@ pub(crate) struct RoadAndTram {
 impl RoadAndTram {
     /// The types on a tile that may have a road.
     pub(crate) fn of_tile(world: &World<'_>, tile: TileIndex) -> Self {
+        let road_rt = world.get_road_type_road(tile);
+        let tram_rt = world.get_road_type_tram(tile);
+        Self::of_types([road_rt, tram_rt])
+    }
+
+    /// The information of a road type and a tram type, each of which may be `INVALID_ROADTYPE`.
+    pub(crate) fn of_types([road_rt, tram_rt]: [RoadType; 2]) -> Self {
         let info = |rt| (rt != RoadType::INVALID_ROADTYPE).then(|| get_road_type_info(rt));
         Self {
-            road: info(world.get_road_type_road(tile)),
-            tram: info(world.get_road_type_tram(tile)),
+            road: info(road_rt),
+            tram: info(tram_rt),
         }
     }
 

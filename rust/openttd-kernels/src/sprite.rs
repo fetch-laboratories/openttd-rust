@@ -141,10 +141,7 @@ impl DrawTileSprites {
     /// sprites.
     pub(crate) const fn new(sprite: SpriteID, seq: &'static [DrawTileSeqStruct]) -> Self {
         Self {
-            ground: PalSpriteID {
-                sprite,
-                pal: PAL_NONE,
-            },
+            ground: PalSpriteID::new(sprite, PAL_NONE),
             seq,
         }
     }

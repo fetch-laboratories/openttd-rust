@@ -25,10 +25,7 @@ const fn tile_seq_line(origin: [i8; 3], extent: [u8; 3], img: SpriteID) -> DrawT
             z: sz,
         },
         offset: Coord3D { x: 0, y: 0, z: 0 },
-        image: PalSpriteID {
-            sprite: img,
-            pal: PAL_NONE,
-        },
+        image: PalSpriteID::new(img, PAL_NONE),
     }
 }
 

@@ -34,6 +34,7 @@ use crate::rail_cmd::draw::{is_reservation_shown, piece};
 use crate::road::{RoadTypeInfoRef, RoadTypeSpriteGroup};
 use crate::road_cmd::draw::{RoadAndTram, draw_road_overlays};
 use crate::road_func::has_road_catenary_drawn;
+use crate::road_type::RoadType;
 use crate::services_assert::{native_assert, not_reached, shared};
 use crate::slope_func::slope_to_sprite_offset;
 use crate::slope_type::Slope;
@@ -274,13 +275,13 @@ fn draw_bridge_pillars(
     }
 }
 
-/// The type of road whose wires a tile draws, if any. Road catenary takes precedence over tram.
-fn wired_type(types: RoadAndTram) -> Option<RoadTypeInfoRef> {
-    let is_drawn = |rti: &RoadTypeInfoRef| has_road_catenary_drawn(rti.index());
+/// The type of road whose wires a tile draws, if any, from the road and the tram type of the tile
+/// and their information. Road catenary takes precedence over tram.
+fn wired_type([road_rt, tram_rt]: [RoadType; 2], types: RoadAndTram) -> Option<RoadTypeInfoRef> {
     types
         .road
-        .filter(is_drawn)
-        .or_else(|| types.tram.filter(is_drawn))
+        .filter(|_| has_road_catenary_drawn(road_rt))
+        .or_else(|| types.tram.filter(|_| has_road_catenary_drawn(tram_rt)))
 }
 
 /// The context of the sprites of a bridge head, or of the middle of a bridge.
@@ -353,7 +354,7 @@ struct BridgeRoadSprites {
 /// are those of [`draw_bridge_road_bits`].
 fn get_bridge_road_sprites(
     head_tile: TileIndex,
-    types: RoadAndTram,
+    road_types: [RoadType; 2],
     offset: usize,
     head: bool,
     is_custom_layout: bool,
@@ -363,6 +364,7 @@ fn get_bridge_road_sprites(
 
     let sprite = |rti, rtsg| get_custom_road_sprite(rti, head_tile, rtsg, context(head), None);
     let is_bridge_transparent = || !head && is_transparency_set(TransparencyOption::TO_BRIDGES);
+    let types = RoadAndTram::of_types(road_types);
     let bridge_offset = sprite_offset(offset);
     let mut sprites = BridgeRoadSprites::default();
     let [underlay, road_overlay, tram_overlay, wires] = &mut sprites.back;
@@ -407,7 +409,7 @@ fn get_bridge_road_sprites(
     // Road catenary takes precedence over tram
     wires.1 = is_transparency_set(TransparencyOption::TO_CATENARY);
     sprites.front.1 = is_transparency_set(TransparencyOption::TO_CATENARY);
-    if let Some(rti) = wired_type(types) {
+    if let Some(rti) = wired_type(road_types, types) {
         [wires.0, sprites.front.0] = get_bridge_road_catenary(rti, head_tile, offset, head);
     }
     sprites
@@ -437,10 +439,13 @@ fn draw_bridge_road_bits(
     /// `front_bounds`.
     static FRONT_BOUNDS: [SpriteBounds; 6] = [FRONT_X, FRONT_Y, FRONT_Y, FRONT_X, FRONT_Y, FRONT_X];
 
-    let types = RoadAndTram::of_tile(world, head_tile);
+    let road_types = [
+        world.get_road_type_road(head_tile),
+        world.get_road_type_tram(head_tile),
+    ];
 
     let sprites = if head || !is_invisibility_set(TransparencyOption::TO_BRIDGES) {
-        get_bridge_road_sprites(head_tile, types, offset, head, is_custom_layout)
+        get_bridge_road_sprites(head_tile, road_types, offset, head, is_custom_layout)
     } else {
         BridgeRoadSprites::default()
     };
@@ -606,7 +611,11 @@ fn draw_tunnel_road(
     tunnelbridge_direction: DiagDirection,
     catenary_bounds: &SpriteBounds,
 ) -> bool {
-    let types = RoadAndTram::of_tile(world, ti.tile);
+    let road_types = [
+        world.get_road_type_road(ti.tile),
+        world.get_road_type_tram(ti.tile),
+    ];
+    let types = RoadAndTram::of_types(road_types);
     let sprite = |rti, rtsg| get_custom_road_sprite(rti, ti.tile, rtsg, context(true), None);
     let sprite_offset = u32::from(diag_dir_to_axis(tunnelbridge_direction) == Axis::AXIS_X);
     let mut draw_underlay = true;
@@ -623,7 +632,7 @@ fn draw_tunnel_road(
 
     draw_road_overlays(ti.tile, PAL_NONE, types, [sprite_offset; 2], draw_underlay);
 
-    let Some(rti) = wired_type(types) else {
+    let Some(rti) = wired_type(road_types, types) else {
         return false;
     };
     let mut catenary_sprite_base = sprite(rti, RoadTypeSpriteGroup::ROTSG_CATENARY_FRONT);
@@ -736,8 +745,10 @@ fn draw_bridge_head(
         let snow = SPR_FLAT_SNOW_DESERT_TILE + slope_to_sprite_offset(ti.tileh);
         draw_tile_ground(snow, PAL_NONE);
     } else {
-        let dimensions = &world.dimensions;
-        let next = dimensions.tile_add_by_diag_dir(ti.tile, tunnelbridge_direction);
+        let delta = world
+            .dimensions
+            .tile_offs_by_diag_dir(tunnelbridge_direction);
+        let next = ti.tile + delta;
         if ti.tileh != Slope::SLOPE_FLAT
             && ti.z == 0
             && world.has_tile_water_class(next)
@@ -1111,11 +1122,9 @@ fn draw_bridge_middle_rail(
 /// `ti` is the caller's tile. It may be `_cur_ti`, to which no reference is formed.
 #[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_bridge_middle(
-    ti: *const TileInfo,
-    blocked_pillars: BridgePillarFlags,
-) {
+pub unsafe extern "C" fn openttd_rust_draw_bridge_middle(ti: *const TileInfo, blocked_pillars: u8) {
     // SAFETY: This function's contract.
     let ti = unsafe { ti.read() };
+    let blocked_pillars = BridgePillarFlags::from_base(blocked_pillars);
     draw_bridge_middle(&World::new(shared()), &ti, blocked_pillars);
 }

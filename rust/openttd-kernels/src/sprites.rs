@@ -926,7 +926,7 @@ pub(crate) const SPR_BTWDN_MGLV_X_REAR: SpriteID = 4401;
 pub(crate) const SPR_BTWDN_ROAD_RAMP_Y_DOWN: SpriteID = 2529;
 /// `SPR_BTWDN_ROAD_RAMP_X_DOWN`.
 pub(crate) const SPR_BTWDN_ROAD_RAMP_X_DOWN: SpriteID = 2530;
-/// `SPR_BTWDN_ROAD_RAMP_X_UP`.
+/// `SPR_BTWDN_ROAD_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
 pub(crate) const SPR_BTWDN_ROAD_RAMP_X_UP: SpriteID = 2531;
 /// `SPR_BTWDN_ROAD_RAMP_Y_UP`.
 pub(crate) const SPR_BTWDN_ROAD_RAMP_Y_UP: SpriteID = 2532;
@@ -942,7 +942,7 @@ pub(crate) const SPR_BTWDN_ROAD_X_SLOPE_DOWN: SpriteID = 2536;
 pub(crate) const SPR_BTWDN_RAIL_RAMP_Y_DOWN: SpriteID = 2537;
 /// `SPR_BTWDN_RAIL_RAMP_X_DOWN`.
 pub(crate) const SPR_BTWDN_RAIL_RAMP_X_DOWN: SpriteID = 2538;
-/// `SPR_BTWDN_RAIL_RAMP_X_UP`.
+/// `SPR_BTWDN_RAIL_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
 pub(crate) const SPR_BTWDN_RAIL_RAMP_X_UP: SpriteID = 2539;
 /// `SPR_BTWDN_RAIL_RAMP_Y_UP`.
 pub(crate) const SPR_BTWDN_RAIL_RAMP_Y_UP: SpriteID = 2540;
@@ -958,7 +958,7 @@ pub(crate) const SPR_BTWDN_RAIL_X_SLOPE_DOWN: SpriteID = 2544;
 pub(crate) const SPR_BTWDN_MONO_RAMP_Y_DOWN: SpriteID = 4352;
 /// `SPR_BTWDN_MONO_RAMP_X_DOWN`.
 pub(crate) const SPR_BTWDN_MONO_RAMP_X_DOWN: SpriteID = 4353;
-/// `SPR_BTWDN_MONO_RAMP_X_UP`.
+/// `SPR_BTWDN_MONO_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
 pub(crate) const SPR_BTWDN_MONO_RAMP_X_UP: SpriteID = 4354;
 /// `SPR_BTWDN_MONO_RAMP_Y_UP`.
 pub(crate) const SPR_BTWDN_MONO_RAMP_Y_UP: SpriteID = 4355;
@@ -974,7 +974,7 @@ pub(crate) const SPR_BTWDN_MONO_X_SLOPE_DOWN: SpriteID = 4359;
 pub(crate) const SPR_BTWDN_MGLV_RAMP_Y_DOWN: SpriteID = 4392;
 /// `SPR_BTWDN_MGLV_RAMP_X_DOWN`.
 pub(crate) const SPR_BTWDN_MGLV_RAMP_X_DOWN: SpriteID = 4393;
-/// `SPR_BTWDN_MGLV_RAMP_X_UP`.
+/// `SPR_BTWDN_MGLV_RAMP_X_UP`: for some weird reason the order is swapped between X and Y.
 pub(crate) const SPR_BTWDN_MGLV_RAMP_X_UP: SpriteID = 4394;
 /// `SPR_BTWDN_MGLV_RAMP_Y_UP`.
 pub(crate) const SPR_BTWDN_MGLV_RAMP_Y_UP: SpriteID = 4395;
