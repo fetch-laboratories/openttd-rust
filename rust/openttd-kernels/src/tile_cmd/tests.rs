@@ -182,6 +182,88 @@ fn bind_openers() {
     unsafe { crate::window_openers::openttd_rust_window_openers_bind(openers) };
 }
 
+/// Clear land is named by its ground, and by a text of its own under snow; grass without any
+/// density is bare land. Trees have three names: for the rainforest, for a cactus, and for the rest.
+#[test]
+fn grounds_and_trees_have_their_names() {
+    use crate::clear_map::ClearGround;
+    use crate::tree_map::{TreeGround, TreeGrowthStage, TreeType};
+    isolate_test!(isolate_test_record);
+    let game = Game::new();
+    for (ground, density, plain, snowy) in [
+        (
+            ClearGround::CLEAR_GRASS,
+            0,
+            text::STR_LAI_CLEAR_DESCRIPTION_BARE_LAND,
+            Some(text::STR_LAI_CLEAR_DESCRIPTION_SNOWY_GRASS),
+        ),
+        (
+            ClearGround::CLEAR_GRASS,
+            1,
+            text::STR_LAI_CLEAR_DESCRIPTION_GRASS,
+            Some(text::STR_LAI_CLEAR_DESCRIPTION_SNOWY_GRASS),
+        ),
+        (
+            ClearGround::CLEAR_ROUGH,
+            0,
+            text::STR_LAI_CLEAR_DESCRIPTION_ROUGH_LAND,
+            Some(text::STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROUGH_LAND),
+        ),
+        (
+            ClearGround::CLEAR_ROCKS,
+            0,
+            text::STR_LAI_CLEAR_DESCRIPTION_ROCKS,
+            Some(text::STR_LAI_CLEAR_DESCRIPTION_SNOWY_ROCKS),
+        ),
+        (
+            ClearGround::CLEAR_FIELDS,
+            3,
+            text::STR_LAI_CLEAR_DESCRIPTION_FIELDS,
+            None,
+        ),
+        (
+            ClearGround::CLEAR_DESERT,
+            0,
+            text::STR_LAI_CLEAR_DESCRIPTION_DESERT,
+            None,
+        ),
+    ] {
+        let td = game.describe(|w| w.make_clear(TILE, ground, density));
+        assert_eq!(
+            (td.str, owners(&td)),
+            (plain, vec![(LABEL, Owner::OWNER_NONE)])
+        );
+        if let Some(snowy) = snowy {
+            let td = game.describe(|w| w.make_snow(TILE, density));
+            assert_eq!(td.str, snowy);
+        }
+    }
+
+    // The rainforest's trees are 0x14 to 0x1A, and the cactus is 0x1B.
+    for tree in 0..0x29 {
+        let td = game.describe(|w| {
+            w.make_tree(
+                TILE,
+                TreeType::from_underlying(tree),
+                1,
+                TreeGrowthStage::Grown,
+                TreeGround::TREE_GROUND_GRASS,
+                0,
+            );
+        });
+        let name = match tree {
+            0x14..=0x1A => text::STR_LAI_TREE_NAME_RAINFOREST,
+            0x1B => text::STR_LAI_TREE_NAME_CACTUS_PLANTS,
+            _ => text::STR_LAI_TREE_NAME_TREES,
+        };
+        assert_eq!(
+            (td.str, owners(&td)),
+            (name, vec![(LABEL, Owner::OWNER_NONE)])
+        );
+    }
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}
+
 /// The text of a track with signals names the types of both tracks, whichever has which. In
 /// `english.txt` the six texts for one type come first, in the order of the types, and then one for
 /// each pair, sorted by the lower and then by the higher type.

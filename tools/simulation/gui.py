@@ -1566,7 +1566,7 @@ industry_list = CTRL+SHIFT+J
         },
     ),
     # Every window that asks a NewGRF for a sprite without a tile or a vehicle, and a station
-    # of the file on flat land and on a slope.
+    # of the file on flat land and on a slope, which the land information names with the file.
     "gui-newgrf-lookups": Script(
         "32bpp-optimized",
         (
@@ -1613,6 +1613,10 @@ industry_list = CTRL+SHIFT+J
             click("airport picker: choose the large ones", 480, 116),
             click("airport picker: choose the file's", 480, 265),
             click("airport picker: choose the next layout", 631, 331),
+            key("close the airport toolbar", "shift+delete"),
+            menu("help"),
+            click("help menu: choose the land area information", 560, 28),
+            click("land information: the station of the file", 120, 430),
         ),
         ("CmdBuildRailStation",),
         save=newgrf_drawing.SAVE,
