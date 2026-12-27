@@ -200,3 +200,35 @@ pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize])
             sum.saturating_add(four)
         })
 }
+
+/// `CargoArray::GetSum<OverflowSafeInt64>()`: as [`get_sum_i32`], each pair of amounts wraps
+/// before it is widened.
+pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
+    const { assert!(CargoType::NUM_CARGO.base().is_multiple_of(4)) };
+    amounts
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .fold(0_i64, |sum, &[a, b, c, d]| {
+            let four = i64::from(a.wrapping_add(b)).saturating_add(i64::from(c.wrapping_add(d)));
+            sum.saturating_add(four)
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The delivered amounts of a quarter, zero but for the first four.
+    fn delivered(first: [u32; 4]) -> [u32; CargoType::NUM_CARGO.base() as usize] {
+        let mut amounts = [0; CargoType::NUM_CARGO.base() as usize];
+        amounts[..4].copy_from_slice(&first);
+        amounts
+    }
+
+    #[test]
+    fn only_a_pair_of_amounts_wraps() {
+        assert_eq!(get_sum_i64(&delivered([u32::MAX, 7, 40, 0])), 46);
+        assert_eq!(get_sum_i64(&delivered([u32::MAX, 0, 7, 0])), 0x1_0000_0006);
+    }
+}
