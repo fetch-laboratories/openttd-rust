@@ -48,6 +48,7 @@ const _: u32 = 2 * MIN_MAP_SIZE_BITS - TILE_UPDATE_FREQUENCY_LOG;
 static mut CUR_TILELOOP_TILE: TileIndex = TileIndex::from_base(0);
 
 /// `_cur_tileloop_tile = tile`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
 pub(crate) fn set_cur_tileloop_tile(tile: TileIndex) {
     // SAFETY: The static's contract: one store.
     unsafe { CUR_TILELOOP_TILE = tile };
