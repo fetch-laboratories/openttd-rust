@@ -100,7 +100,7 @@ static uint8_t WorldExceptionKind(OpenTTDWorldFrame *frame) noexcept
 const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
-		.callback = [](OpenTTDWorldFrame *f, void (*proc)() noexcept) noexcept { return WorldException(f, [=] { proc(); }); },
+		.callback = [](OpenTTDWorldFrame *f, void (*proc)() noexcept) noexcept { GWDoneProc *done = proc; return WorldException(f, [=] { done(); }); }, // The procedure may throw, whatever the generated type says.
 		.dedicated = RustNetworkDedicated,
 		.engines = &EngineServices(),
 		.exception_kind = WorldExceptionKind,
@@ -116,7 +116,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 		.object_end = [](OpenTTDWorldFrame *f) noexcept { f->objects.reset(); },
 		.objects = &GetRustObjectServices(),
 		.prepare_progress = []() noexcept { PrepareGenerateWorldProgress(); },
-		.save = [](OpenTTDWorldFrame *f) noexcept { return WorldException(f, RustSaveDesyncGame); },
 		.script_unwind = [](OpenTTDWorldFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->cancellation); },
 		.session_end = [](OpenTTDWorldFrame *f) noexcept { f->cancellation = f->session->exception; f->session.reset(); return !f->cancellation; },
 		.session_frame = [](OpenTTDWorldFrame *f) noexcept { return &f->session.emplace(); },

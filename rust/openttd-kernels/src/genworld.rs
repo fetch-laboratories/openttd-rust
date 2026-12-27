@@ -265,8 +265,6 @@ crate::abi::service_table! {
         pub objects: *const crate::objects::ObjectServices,
         /// `PrepareGenerateWorldProgress`.
         pub prepare_progress: extern "C" fn(),
-        /// `SaveOrLoad` of the desync dump, in the frame.
-        pub save: extern "C" fn(*mut OpenTTDWorldFrame) -> bool,
         /// The frame's exception slot, for the Game Script core's frames.
         pub script_unwind: extern "C" fn(*mut OpenTTDWorldFrame) -> *mut ScriptUnwind,
         /// Release the session frame, moving its exception to the frame.
@@ -627,7 +625,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         );
 
         if crate::debug::level(|l| l.desync) > 0 {
-            native((s.save)(frame))?;
+            crate::session::save_desync_game();
         }
         Ok(())
     })();

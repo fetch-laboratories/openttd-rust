@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Game packet dispatch and receive iteration. Packet ownership lives in the call-local
 //! action frame, including the previous packet during the next receive, as in `ReceivePackets`.
-//! Native retained handlers use that frame for exceptions and temporary strings/load arguments.
+//! Native retained handlers use that frame for exceptions and temporary strings.
 #![allow(unsafe_code, missing_docs)]
 use crate::debug::debug;
 use crate::network_action::{Actions, Resume};
@@ -11,28 +11,47 @@ use crate::network_tcp::{self as tcp, Packet};
 use crate::network_type::NetworkRecvStatus;
 use crate::packet;
 use crate::raw_field::{read_field, write_field};
-use crate::session::{Frame, Services as Session};
+use crate::session::{Frame, OpenTTDSessionFrame, Services as Session};
 use crate::tcp_game::PacketGameType;
-#[repr(C)]
-pub struct Services {
-    pub client_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub client_id: extern "C" fn(*mut GameSocket) -> u32,
-    pub client_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub client_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub client_set_name: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub map_load_args: extern "C" fn(*mut Frame) -> *mut crate::session::Load,
-    pub packet_end: extern "C" fn(*mut Frame),
-    pub server_banned: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_client_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_config_update: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_error: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_external_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_full: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_game_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub server_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut Frame) -> u8,
-    pub text_begin: extern "C" fn(*mut Frame) -> *mut std::ffi::c_void,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The handlers of game packets that C++ still runs, and the resources of a packet's frame.
+    "OpenTTDNetworkDispatchServices" ["network_dispatch"] => pub struct Services {
+        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`, in the frame.
+        pub client_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `client_id` of a live server socket.
+        pub client_id: extern "C" fn(*mut GameSocket) -> u32,
+        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE`, in the frame.
+        pub client_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_RCON`, in the frame.
+        pub client_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME`, in the frame.
+        pub client_set_name: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// Drop what a packet's handler built in the frame.
+        pub packet_end: extern "C" fn(*mut OpenTTDSessionFrame),
+        /// `QueryNetworkGameSocketHandler::Receive_SERVER_BANNED`, in the frame.
+        pub server_banned: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CHAT`, in the frame.
+        pub server_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CLIENT_INFO`, in the frame.
+        pub server_client_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_CONFIG_UPDATE`, in the frame.
+        pub server_config_update: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `QueryNetworkGameSocketHandler::Receive_SERVER_ERROR`, in the frame.
+        pub server_error: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_EXTERNAL_CHAT`, in the frame.
+        pub server_external_chat: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `QueryNetworkGameSocketHandler::Receive_SERVER_FULL`, in the frame.
+        pub server_full: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `QueryNetworkGameSocketHandler::Receive_SERVER_GAME_INFO`, in the frame.
+        pub server_game_info: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_MOVE`, in the frame.
+        pub server_move: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// `ClientNetworkGameSocketHandler::Receive_SERVER_RCON`, in the frame.
+        pub server_rcon: extern "C" fn(*mut GameSocket, *mut Packet, *mut OpenTTDSessionFrame) -> u8,
+        /// Construct a string in the frame, which lives until `packet_end`.
+        pub text_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *mut std::ffi::c_void,
+    }
 }
 
 /// `NetworkGameSocketHandler::ReceiveInvalidPacket`: the base class's handler of every packet
@@ -262,14 +281,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_MAP_DONE => match read_field!(game, role) {
-            role::CLIENT => crate::network_client::receive_server_map_done(
-                s.client,
-                s,
-                session,
-                game,
-                frame,
-                (s.dispatch.map_load_args)(frame),
-            ),
+            role::CLIENT => {
+                crate::network_client::receive_server_map_done(s.client, s, session, game, frame)
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_MAP_SIZE => match read_field!(game, role) {
@@ -445,27 +459,4 @@ pub unsafe extern "C" fn openttd_rust_network_receive_packets(
 ) {
     work.bind(s, session, frame);
     let _ = receive_packets(session, s, game, frame, work);
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDNetworkDispatchServices" ["probe"] => Services {
-        client_chat,
-        client_id,
-        client_move,
-        client_rcon,
-        client_set_name,
-        map_load_args,
-        packet_end,
-        server_banned,
-        server_chat,
-        server_client_info,
-        server_config_update,
-        server_error,
-        server_external_chat,
-        server_full,
-        server_game_info,
-        server_move,
-        server_rcon,
-        text_begin,
-    };
 }

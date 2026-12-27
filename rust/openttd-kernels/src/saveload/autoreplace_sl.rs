@@ -109,7 +109,7 @@ impl RustChunkHandler for ErnwChunkHandler {
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
         let slt = sl_compat_table_header(services, &ENGINE_RENEW_DESC, &ENGINE_RENEW_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let er = new_at(groups(services), index)?;
             sl_object(services, er.as_ptr().cast(), &slt)?;
 

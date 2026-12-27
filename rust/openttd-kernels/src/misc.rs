@@ -199,22 +199,6 @@ pub(crate) fn initialize_game(
     Ok(())
 }
 
-/// [`initialize_game`] for `InitializeGame`, which a load calls.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_initialize_game(
-    s: &crate::session::Services,
-    frame: *mut crate::session::Frame,
-    size_x: u32,
-    size_y: u32,
-    reset_date: bool,
-    reset_settings: bool,
-) {
-    let session = Session::new(s, frame);
-    // The frame holds the exception, which its caller rethrows.
-    let _ = initialize_game(&session, size_x, size_y, reset_date, reset_settings);
-}
-
 /// What a test's `InitializeGame` runs over.
 #[cfg(test)]
 pub(crate) mod testing {

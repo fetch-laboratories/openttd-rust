@@ -2,18 +2,14 @@
 //! `gamelog.h` and `gamelog.cpp`: logging of fundamental changes to the game, and printing the
 //! log.
 //!
-//! The log is process-wide. Contract: every access holds the game-state mutex, but for two
-//! kinds of caller.
-//!
-//! - [`stop_any_action`] also runs on the save thread, when a threaded save fails. It loads
-//!   the action type alone and touches nothing else while no action is active.
-//! - The crash handler reads the log and logs the emergency savegame. The log, and the state it
-//!   names, may be damaged or in the middle of a change, and reading it can crash again, as in
-//!   the original. On Unix a `longjmp` then leaves the entry, so what an entry holds is memory
-//!   alone. On Windows the native handler catches the second crash but not a panic. So nothing
-//!   here takes a lock or marks the log as in use, and nothing indexes it with a check of its
-//!   own. [`test_emergency`] runs before a second crash can be caught at all: it only walks the
-//!   records.
+//! The log is process-wide. Contract: every access holds the game-state mutex, but for the crash
+//! handler, which reads the log and logs the emergency savegame. The log, and the state it
+//! names, may be damaged or in the middle of a change, and reading it can crash again, as in
+//! the original. On Unix a `longjmp` then leaves the entry, so what an entry holds is memory
+//! alone. On Windows the native handler catches the second crash but not a panic. So nothing
+//! here takes a lock or marks the log as in use, and nothing indexes it with a check of its
+//! own. [`test_emergency`] runs before a second crash can be caught at all: it only walks the
+//! records.
 //!
 //! No borrow of the log spans a call to a service: a body reads one record, ends the borrow and
 //! takes the next record by its index.
@@ -127,7 +123,7 @@ pub(crate) fn stop_action() {
 }
 
 /// `StopAnyAction`: [`stop_action`] if an action is in progress.
-fn stop_any_action() {
+pub(crate) fn stop_any_action() {
     if action_type() != GamelogActionType::GLAT_NONE {
         stop_action();
     }
@@ -135,7 +131,7 @@ fn stop_any_action() {
 
 /// `Reset`: resets and frees all memory allocated - used before loading or starting a new game.
 #[expect(unsafe_code, reason = "accesses of the serialized global")]
-fn reset() {
+pub(crate) fn reset() {
     native_assert!(action_type() == GamelogActionType::GLAT_NONE);
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (*data()).action.clear() };

@@ -24,6 +24,7 @@ use crate::math::clamp;
 use crate::random_func::random_stream;
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SavegameType;
+use crate::saveload::control::savegame_type;
 use crate::saveload::misc_sl::{age_cargo_skip_counter_storage, saved_scrollpos};
 use crate::saveload::oldloader::{
     OldChunkType, State, Threw, load_chunk, ocl_assert, ocl_cchunk, ocl_chunk, ocl_cnull, ocl_null,
@@ -83,7 +84,7 @@ fn load_old_sign(ls: State, num: i32) -> Result<bool, Threw> {
     skip(ls, 6)?; // Width of sign, no longer in use
 
     if old_string_id != 0 {
-        if ls.savegame_type() == SavegameType::SGT_TTO {
+        if savegame_type() == SavegameType::SGT_TTO {
             if old_string_id != 0x140A {
                 si.take_name(copy_from_old_name(StringID::from_base(
                     old_string_id + 0x2A00,

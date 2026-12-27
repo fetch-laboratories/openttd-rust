@@ -137,11 +137,11 @@ fn load_settings(
     let slt = sl_compat_table_header(services, &get_settings_desc(settings.clone(), true), compat)?;
 
     let array = !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY);
-    if array && iterate_array(services)? == -1 {
+    if array && iterate_array()? == -1 {
         return Ok(());
     }
     sl_object(services, object, &slt)?;
-    if array && iterate_array(services)? != -1 {
+    if array && iterate_array()? != -1 {
         return Err(corrupt("Too many settings entries"));
     }
 
@@ -176,9 +176,7 @@ fn save_settings(
 /// `ResetSettings`: reset all settings to their default, so any settings missing in the savegame
 /// are their default, and not "value of last game". `AfterLoad` might still fix up values to
 /// become non-default, depending on the saveload version.
-#[expect(unsafe_code, reason = "exports the function under a C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_reset_settings() {
+pub(super) fn reset_settings() {
     for sd in get_save_load_setting_table() {
         if sd.test(SettingFlag::NotInSave) || client_keeps(sd) {
             continue;
@@ -227,10 +225,6 @@ impl RustChunkHandler for Pats {
         )
     }
 
-    #[expect(
-        unsafe_code,
-        reason = "stores to the preview's addresses, which C++ binds for the process"
-    )]
     fn load_check(&self, services: &OpenTTDSaveLoadServices, _len: usize) -> Status {
         let settings = GameSettings::zeroed();
         load_settings(
@@ -240,16 +234,10 @@ impl RustChunkHandler for Pats {
             &SETTINGS_SL_COMPAT,
         )?;
         /* We're only interested in landscape and starting year. */
-        // SAFETY: `_load_check_data`, which lives for the process.
-        unsafe {
-            let addresses = &*services.date_addresses;
-            addresses
-                .landscape
-                .write(settings.game_creation.landscape.get());
-            addresses
-                .starting_year
-                .write(settings.game_creation.starting_year.get().base());
-        }
+        crate::fios::load_check_data(|data| {
+            data.landscape = settings.game_creation.landscape.get();
+            data.starting_year = settings.game_creation.starting_year.get();
+        });
         Ok(())
     }
 

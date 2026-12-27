@@ -261,7 +261,6 @@ add_files(
     map_func.h
     map_type.h
     md5_type.h
-    misc.cpp
     misc_cmd.cpp
     misc_cmd.h
     misc_gui.cpp

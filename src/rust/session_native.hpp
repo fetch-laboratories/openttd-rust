@@ -21,25 +21,13 @@ static_assert(FT_SAVEGAME == 1 && FT_SCENARIO == 2 && FT_HEIGHTMAP == 3 && SL_OK
 /* The vehicle tick's native storage: the fleet and refit costs, and the one road command
  * slot every road vehicle's tick reuses; a built context is rebuilt at each use. */
 struct RustSessionVehicleCosts { CommandCost refit, temporary; OpenTTDRoadCommandSlot road; };
-struct OpenTTDSessionLoad {
-	const std::string &filename;
-	SaveLoadOperation operation;
-	DetailedFileType type;
-	Subdirectory subdir;
-	std::shared_ptr<LoadFilter> filter;
-};
-struct RustNetworkPacketLoad {
-	const std::string filename;
-	OpenTTDSessionLoad args{filename, SLO_LOAD, DFT_GAME_FILE, NO_DIRECTORY, {}};
-};
 struct OpenTTDSessionFrame {
 	OpenTTDNetworkActionsStorage network_actions;
 	OpenTTDSessionFrame() { openttd_rust_network_actions_init(&this->network_actions); }
-	~OpenTTDSessionFrame() { this->packet_load.reset(); this->packet_text.reset(); openttd_rust_network_actions_drop(&this->network_actions); }
+	~OpenTTDSessionFrame() { this->packet_text.reset(); openttd_rust_network_actions_drop(&this->network_actions); }
 	std::optional<std::pair<fd_set, fd_set>> socket_poll;
 	std::optional<std::pair<SOCKET, NetworkAddress>> socket_accept;
 	size_t socket_listener = 0;
-	std::optional<RustNetworkPacketLoad> packet_load;
 	std::optional<std::string> packet_text;
 	std::optional<std::pair<std::string, std::string>> reconnect;
 	std::exception_ptr exception;

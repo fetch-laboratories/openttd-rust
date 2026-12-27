@@ -55,7 +55,7 @@ pub(crate) fn install_handler(signum: c_int, handler: extern "C" fn(c_int)) -> u
 
 /// `SetSignalHandlers`: replaces signal handlers of SIGSEGV and SIGABRT and stores pointers to
 /// original handlers in memory.
-fn set_signal_handlers() {
+pub(super) fn set_signal_handlers() {
     for (signum, previous) in [
         (SIGSEGV, &PREV_SEGFAULT),
         (SIGABRT, &PREV_ABORT),
@@ -173,20 +173,6 @@ extern "C" fn handle_savegame_load_crash(signum: c_int) {
         let call = unsafe { std::mem::transmute::<usize, extern "C" fn(c_int)>(call) };
         call(signum);
     }
-}
-
-/// [`set_signal_handlers`], at the start of `AfterLoadGame`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_set_signal_handlers() {
-    set_signal_handlers();
-}
-
-/// [`reset_signal_handlers`], where `AfterLoadGame` returns false.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_reset_signal_handlers() {
-    reset_signal_handlers();
 }
 
 #[cfg(test)]

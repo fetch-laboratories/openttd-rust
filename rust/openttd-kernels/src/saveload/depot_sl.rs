@@ -121,7 +121,7 @@ impl RustChunkHandler for DeptChunkHandler {
         let description = depot_desc(name.addresses(), town_index.as_ptr());
         let slt = sl_compat_table_header(services, &description, &DEPOT_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let depot = DEPOT_POOL
                 .allocate_at(DepotID::from_base(index as u16), Depot::new)
                 .map_err(corrupt)?;

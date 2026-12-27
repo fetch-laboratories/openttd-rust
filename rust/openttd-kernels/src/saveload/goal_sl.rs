@@ -100,7 +100,7 @@ impl RustChunkHandler for GoalChunkHandler {
         let description = goals_desc(texts.addresses());
         let slt = sl_compat_table_header(services, &description, &GOALS_SL_COMPAT)?;
 
-        while let Some(index) = next_row(services)? {
+        while let Some(index) = next_row()? {
             let s = GOAL_POOL
                 .allocate_at(GoalID::from_base(index as u16), Goal::new)
                 .map_err(corrupt)?;

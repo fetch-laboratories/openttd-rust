@@ -79,7 +79,7 @@ pub(super) fn load_vector<V: Container>(
     make: impl Fn() -> V::Item,
     description: &[SaveLoad],
 ) -> Status {
-    let count = get_struct_list_length(services, max_length)?;
+    let count = get_struct_list_length(max_length)?;
     load_items(services, vector, count, make, description)
 }
 
