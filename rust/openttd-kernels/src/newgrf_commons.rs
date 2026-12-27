@@ -361,12 +361,8 @@ impl<'a> SpriteLayoutProcessor<'a> {
     /// `resolved_sprite` the result sprite of the action-1-2-3 chain.
     pub(crate) fn process_registers(&mut self, resolved_var10: u8, resolved_sprite: u32) {
         for (i, result) in self.result_seq.iter_mut().enumerate() {
-            let regs = self
-                .raw_layout
-                .registers
-                .get(i)
-                .copied()
-                .unwrap_or_default();
+            let regs = self.raw_layout.registers.get(i);
+            let regs = regs.unwrap_or(&TileLayoutRegisters::NONE);
             let flags = regs.flags;
             let default_var10 = u8::from(i == 0 && self.separate_ground);
 
@@ -435,6 +431,19 @@ fn add_register(origin: &mut i8, i: u8) {
 }
 
 impl TileLayoutRegisters {
+    /// The registers of a sprite whose layout has none.
+    const NONE: Self = Self {
+        flags: TileLayoutFlags::TLF_NOTHING,
+        dodraw: 0,
+        sprite: 0,
+        palette: 0,
+        max_sprite_offset: 0,
+        max_palette_offset: 0,
+        delta: [0; 3],
+        sprite_var10: 0,
+        palette_var10: 0,
+    };
+
     /// Apply registers to a sprite and its bounding box.
     fn apply_to_sprite(&self, result: &mut DrawTileSeqStruct, resolved_sprite: u32) {
         let flags = self.flags;
