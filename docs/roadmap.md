@@ -123,7 +123,7 @@ Running since 2026-12-27 01:23 UTC; the state of each PR is in its status commen
 | Item | Next action |
 | --- | --- |
 | #1447 PRs 4b and 6a; #730 PR 4b; #1512 PR 1 (#1615); #1513 PR 1a (#1617); #1515 PR 0 (#1613, held for the user's answer); #1509 PR 1 (#1620); the scenarios of #1508 PR 2 and #1513 PR 1b | Queued, in CI, or being written |
-| Cadences | Platform passed at merge 425 ([52092815602](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52092815602)); next at 435, running as [52141763918](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52141763918). Stocktake taken at merge 430; next at 442. Housekeeping ran at 435 |
+| Cadences | Platform passed at merge 435 ([52141763918](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52141763918)); next at 445. Stocktake taken at merge 430; next at 442. Housekeeping ran at 435 |
 | Tools batch | [#1599](https://github.com/fetch-laboratories/openttd-rust/issues/1599) merged as #1605. [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; none is dispatched, since the 12 merges since 418 had one failed CI run, in a test of #1602, and no item has a measured cost |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
