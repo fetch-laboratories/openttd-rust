@@ -25,7 +25,7 @@
     "added": {
       "abi-record-rev.h": 2,
       "abi-table-session.h": 66,
-      "abi-table-startup.h": 15
+      "abi-table-startup.h": 13
     },
     "reason": "service_table! declares the session's table, whose handwritten declaration in session_ffi.h goes, and the new members of the start-up table. SurveyOpenTTD reads the build date and the content version from the one record of the revision.",
     "existing_alternatives": "The handwritten declaration of the session's table.",
@@ -36,7 +36,7 @@
     "kind": "growth",
     "counter": "outside_cpp",
     "added": {
-      "generated/abi-visit-OpenTTDStartupServices.hpp": 15
+      "generated/abi-visit-OpenTTDStartupServices.hpp": 12
     },
     "reason": "The completeness check of the start-up table's new members.",
     "existing_alternatives": "None: generate-abi.py writes the file for every table.",
