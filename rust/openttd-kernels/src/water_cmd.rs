@@ -383,7 +383,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let depot = DepotRef::allocate(self.shared, tile);
+            let depot = DepotRef::allocate(tile);
             let current_company = current_company();
 
             let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;

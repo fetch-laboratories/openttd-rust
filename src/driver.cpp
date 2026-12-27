@@ -18,7 +18,6 @@
 #include "safeguards.h"
 
 std::vector<Dimension> _resolutions; ///< List of resolutions.
-bool _blitter_autodetected;          ///< Was the blitter autodetected or specified by the user?
 
 /**
  * Change the resolution of the screen, unless it is this one already.
@@ -87,17 +86,6 @@ int GetDriverParamInt(const StringList &parm, std::string_view name, int def)
 	auto p = GetDriverParam(parm, name);
 	if (!p.has_value()) return def;
 	return openttd_rust_driver_param_int(RustByteSpan(name), RustByteSpan(*p));
-}
-
-/**
- * Build a human readable list of available drivers, grouped by type.
- * @param output_iterator The iterator to write the string to.
- */
-void DriverFactoryBase::GetDriversInfo(std::back_insert_iterator<std::string> &output_iterator)
-{
-	openttd_rust_driver_list([](void *target, const uint8_t *bytes, size_t length) noexcept {
-		std::copy_n(bytes, length, *static_cast<std::back_insert_iterator<std::string> *>(target));
-	}, &output_iterator);
 }
 
 /**

@@ -108,11 +108,12 @@ fn set_network_available(available: bool) {
 }
 
 /// `NetworkStartUp`: this tries to launch the network for a given OS.
-fn start_up(s: &Services, f: &FrameServices) {
+pub(crate) fn start_up(s: &Services, f: &FrameServices) {
     debug!(net, 3, "Starting network");
 
     /* Network is available */
     set_network_available(network_core::network_core_initialize());
+    crate::console::services().clear_network_dedicated();
 
     network_game_info::reset_network_game_info();
 
@@ -126,7 +127,7 @@ fn start_up(s: &Services, f: &FrameServices) {
 }
 
 /// `NetworkShutDown`: this shuts the network down.
-fn shut_down(s: &Services, f: &FrameServices, work: Actions) {
+pub(crate) fn shut_down(s: &Services, f: &FrameServices, work: Actions) {
     disconnect(s, f, true, work);
     if work.pending() {
         work.push(Resume::ShutDownEnd);
@@ -588,19 +589,6 @@ pub(crate) fn reconnect_end(s: &Services, frame: *mut crate::session::Frame) {
     (s.connect_text_end)(frame);
 }
 
-/// `NetworkStartUp` for C++, which clears `_network_dedicated` itself.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_start_up(s: &Services, f: &FrameServices) {
-    start_up(s, f);
-}
-/// `NetworkShutDown` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_shut_down(s: &Services, f: &FrameServices, work: Actions) {
-    work.network(f);
-    shut_down(s, f, work);
-}
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_disconnect(
     s: &Services,
@@ -707,6 +695,8 @@ mod tests {
     }
     extern "C" fn revision() -> *const crate::rev::RevisionVariables {
         crate::test_kit::leak(crate::rev::RevisionVariables {
+            build_date: crate::services::ByteSpan::EMPTY,
+            content_version: crate::services::ByteSpan::EMPTY,
             newgrf_version: 0,
             revision: crate::services::ByteSpan::of(b"15.3"),
             revision_hash: crate::services::ByteSpan::EMPTY,
@@ -945,7 +935,8 @@ mod tests {
         crate::debug::tests::take();
         crate::debug::tests::observe(Some(debug_line));
 
-        super::openttd_rust_network_shut_down(&s, &f, work);
+        work.network(&f);
+        super::shut_down(&s, &f, work);
         assert!(work.pending());
         assert!(super::network_available());
         assert_eq!(EVENTS.with(RefCell::take), [""; 0]);

@@ -87,6 +87,7 @@ mod crypto;
 mod currency;
 mod dbg_helpers;
 mod debug;
+mod dedicated;
 mod depot_base;
 mod depot_cmd;
 mod depot_func;

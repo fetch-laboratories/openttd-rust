@@ -168,7 +168,7 @@ thread_local! {
 /// periods.
 fn loaded_packet(first_station: u16, source_xy: u32, count: u16, periods: u16) -> *mut CargoPacket {
     assert!(CARGOPACKET_POOL.can_allocate(1));
-    CARGOPACKET_POOL.allocate(&crate::test_tables::SHARED, |index| CargoPacket {
+    CARGOPACKET_POOL.allocate(|index| CargoPacket {
         first_station,
         source_xy,
         count,

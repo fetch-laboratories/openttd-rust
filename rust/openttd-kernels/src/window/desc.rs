@@ -364,7 +364,7 @@ pub(crate) fn set_windows_file(name: Vec<u8>) {
 }
 
 /// `WindowDesc::LoadFromConfig`: load all settings of descriptions from `_windows_file`.
-fn load_from_config() {
+pub(crate) fn load_from_config() {
     let ini = IniLoadFile::from_disk(&windows_file(), Subdirectory::NO_DIRECTORY);
     for wd in stored_descs() {
         load_window_settings(&ini, wd.key(), wd.preferences());
@@ -372,7 +372,7 @@ fn load_from_config() {
 }
 
 /// `WindowDesc::SaveToConfig`: save all settings of descriptions to `_windows_file`.
-fn save_to_config() {
+pub(crate) fn save_to_config() {
     let file = windows_file();
     let mut ini = IniLoadFile::from_disk(&file, Subdirectory::NO_DIRECTORY);
     // Sort the stuff to get a nice ini file on first write
@@ -421,18 +421,4 @@ pub extern "C" fn openttd_rust_window_desc_get_default_width(desc: WindowDescRef
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_window_desc_get_default_height(desc: WindowDescRef) -> i16 {
     desc.get_default_height()
-}
-
-/// `WindowDesc::LoadFromConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_load_from_config() {
-    load_from_config();
-}
-
-/// `WindowDesc::SaveToConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_window_desc_save_to_config() {
-    save_to_config();
 }

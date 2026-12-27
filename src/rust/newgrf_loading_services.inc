@@ -34,7 +34,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
 		.stations = &GetStationDefinitionServices(),
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
-		.user_error = [](const uint8_t *data, size_t size) noexcept { UserError("{}", std::string_view{reinterpret_cast<const char *>(data), size}); },
 	};
 	return services;
 }

@@ -324,7 +324,7 @@ pub(crate) fn set_hotkeys_file(name: Vec<u8>) {
 }
 
 /// `LoadHotkeysFromConfig`: load the hotkeys from the config file.
-fn load_hotkeys_from_config() {
+pub(crate) fn load_hotkeys_from_config() {
     let ini = IniLoadFile::from_disk(&hotkeys_file(), Subdirectory::NO_DIRECTORY);
     with_lists(|lists| {
         for list in lists {
@@ -334,7 +334,7 @@ fn load_hotkeys_from_config() {
 }
 
 /// `SaveHotkeysToConfig`: save the hotkeys to the config file.
-fn save_hotkeys_to_config() {
+pub(crate) fn save_hotkeys_to_config() {
     let file = hotkeys_file();
     let mut ini = IniLoadFile::from_disk(&file, Subdirectory::NO_DIRECTORY);
     with_lists(|lists| {
@@ -414,18 +414,4 @@ pub extern "C" fn openttd_rust_hotkey_list_check_match(
     keycode: u16,
 ) -> i32 {
     list.check_match(keycode)
-}
-
-/// `LoadHotkeysFromConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_load_hotkeys_from_config() {
-    load_hotkeys_from_config();
-}
-
-/// `SaveHotkeysToConfig`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_save_hotkeys_to_config() {
-    save_hotkeys_to_config();
 }

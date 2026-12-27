@@ -690,14 +690,13 @@ pub(crate) fn receive_server_map_done(
             NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
         };
     };
-    map_loaded(s, f, session, game, load_success)
+    map_loaded(s, f, game, load_success)
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DONE` after its `SafeLoad`.
 pub(crate) fn map_loaded(
     s: &Services,
     f: &FrameServices,
-    session: &crate::session::Services,
     game: *mut socket::GameSocket,
     load_success: bool,
 ) -> NetworkRecvStatus {
@@ -725,7 +724,7 @@ pub(crate) fn map_loaded(
     send_map_ok(f);
 
     /* As we skipped switch-mode, update the time we "switched". */
-    crate::session::reset_session_stats(session);
+    crate::session::reset_session_stats();
 
     (s.show_client_list)();
 

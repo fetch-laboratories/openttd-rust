@@ -473,25 +473,21 @@ pub unsafe extern "C" fn openttd_test_sprite_group_new(
     // SAFETY: Fixtures run serialized.
     unsafe {
         match kind {
-            SpriteGroupKind::REAL => allocate_group(shared, RealSpriteGroup::new).cast(),
-            SpriteGroupKind::DETERMINISTIC => {
-                allocate_group(shared, DeterministicSpriteGroup::new).cast()
-            }
-            SpriteGroupKind::RANDOMIZED => {
-                allocate_group(shared, RandomizedSpriteGroup::new).cast()
-            }
+            SpriteGroupKind::REAL => allocate_group(RealSpriteGroup::new).cast(),
+            SpriteGroupKind::DETERMINISTIC => allocate_group(DeterministicSpriteGroup::new).cast(),
+            SpriteGroupKind::RANDOMIZED => allocate_group(RandomizedSpriteGroup::new).cast(),
             SpriteGroupKind::CALLBACK => {
-                allocate_group(shared, |base| CallbackResultSpriteGroup { base, result: 0 }).cast()
+                allocate_group(|base| CallbackResultSpriteGroup { base, result: 0 }).cast()
             }
-            SpriteGroupKind::RESULT => allocate_group(shared, |base| ResultSpriteGroup {
+            SpriteGroupKind::RESULT => allocate_group(|base| ResultSpriteGroup {
                 base,
                 num_sprites: 0,
                 sprite: 0,
             })
             .cast(),
-            SpriteGroupKind::LAYOUT => allocate_group(shared, TileLayoutSpriteGroup::new).cast(),
+            SpriteGroupKind::LAYOUT => allocate_group(TileLayoutSpriteGroup::new).cast(),
             SpriteGroupKind::PRODUCTION => {
-                allocate_group(shared, IndustryProductionSpriteGroup::new).cast()
+                allocate_group(IndustryProductionSpriteGroup::new).cast()
             }
             _ => crate::services_assert::not_reached(),
         }

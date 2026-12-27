@@ -23,11 +23,9 @@ int32_t openttd_rust_base_media_get_index_of_used_set(OpenTTDBaseSetKind kind);
 int32_t openttd_rust_base_media_get_num_sets(OpenTTDBaseSetKind kind);
 /** The record at the start of the kind's set, which is never freed; so for the used set, which may be null. */
 const OpenTTDBaseSet *openttd_rust_base_media_get_set(OpenTTDBaseSetKind kind, int32_t index);
-void openttd_rust_base_media_get_sets_list(OpenTTDBaseSetKind kind, OpenTTDRustStringSink sink, void *target);
 const OpenTTDBaseSet *openttd_rust_base_media_get_used_set(OpenTTDBaseSetKind kind);
 uint8_t openttd_rust_base_media_set_set(OpenTTDBaseSetKind kind, const OpenTTDBaseSet *set);
 uint8_t openttd_rust_base_media_set_set_by_name(OpenTTDBaseSetKind kind, OpenTTDByteSpan name);
-uint8_t openttd_rust_base_media_set_set_by_shortname(OpenTTDBaseSetKind kind, uint32_t shortname);
 /** The name of the first file, or null data where no available set matches. */
 OpenTTDByteSpan openttd_rust_base_media_try_get_file(OpenTTDBaseSetKind kind, const OpenTTDContentInfo &ci);
 OpenTTDByteSpan openttd_rust_base_set_get_description(const OpenTTDBaseSet &set, OpenTTDByteSpan isocode);

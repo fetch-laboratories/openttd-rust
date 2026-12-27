@@ -44,6 +44,14 @@ impl<T> GameState<*const T> {
         // SAFETY: The caller's installation contract; the slot read is serialized.
         unsafe { &**self.get() }
     }
+    /// The installed table, or `None` before one is.
+    ///
+    /// # Safety
+    /// An installed table outlives the returned borrow.
+    pub(crate) unsafe fn bound<'a>(&self) -> Option<&'a T> {
+        // SAFETY: The caller's contract; the slot read is serialized.
+        unsafe { (*self.get()).as_ref() }
+    }
 }
 
 /// Temporarily installs a service table in a [`ServiceSlot`] for the duration of a test

@@ -104,7 +104,6 @@ add_files(
     date_gui.h
     debug.cpp
     debug.h
-    dedicated.cpp
     depot_base.h
     depot_cmd.cpp
     depot_cmd.h

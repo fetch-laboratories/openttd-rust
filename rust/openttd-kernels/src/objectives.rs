@@ -340,7 +340,7 @@ pub(crate) fn cmd_create_goal(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let g = GoalRef(GOAL_POOL.allocate(s.shared, |index| Goal {
+        let g = GoalRef(GOAL_POOL.allocate(|index| Goal {
             company,
             r#type,
             dst: dest,
@@ -880,7 +880,7 @@ pub(crate) fn cmd_create_story_page(
             set_story_page_next_sort_value(0);
         }
 
-        let p = StoryPageRef(STORY_PAGE_POOL.allocate(s.shared, |index| StoryPage {
+        let p = StoryPageRef(STORY_PAGE_POOL.allocate(|index| StoryPage {
             sort_value: story_page_next_sort_value(),
             date: crate::timer_game_common::calendar_date(),
             company,
@@ -950,13 +950,11 @@ pub(crate) fn cmd_create_story_page_element(
             set_story_page_element_next_sort_value(0);
         }
 
-        let pe = StoryPageElementRef(STORY_PAGE_ELEMENT_POOL.allocate(s.shared, |index| {
-            StoryPageElement {
-                sort_value: story_page_element_next_sort_value(),
-                r#type,
-                page: page_id,
-                ..StoryPageElement::new(index)
-            }
+        let pe = StoryPageElementRef(STORY_PAGE_ELEMENT_POOL.allocate(|index| StoryPageElement {
+            sort_value: story_page_element_next_sort_value(),
+            r#type,
+            page: page_id,
+            ..StoryPageElement::new(index)
         }));
         update_element(pe, tile, reference, text);
 
@@ -1390,7 +1388,7 @@ impl PostedCommand for CmdCreateLeagueTable<EncodedStr<'_>> {
             header: ByteSpan::of(self.header.0),
             footer: ByteSpan::of(self.footer.0),
         };
-        let (success, id) = cmd_create_league_table(crate::command_post::objectives(), flags, cmd);
+        let (success, id) = cmd_create_league_table(flags, cmd);
         out.succeed_if(success);
         (id,)
     }
@@ -1399,7 +1397,6 @@ impl PostedCommand for CmdCreateLeagueTable<EncodedStr<'_>> {
 /// `CmdCreateLeagueTable`: create a new league table.
 #[expect(unsafe_code, reason = "copies the command's texts")]
 pub(crate) fn cmd_create_league_table(
-    s: &Services,
     flags: DoCommandFlags,
     cmd: CmdCreateLeagueTable,
 ) -> (bool, LeagueTableID) {
@@ -1420,7 +1417,7 @@ pub(crate) fn cmd_create_league_table(
 
     if flags.test(DoCommandFlag::Execute) {
         // SAFETY: The module's contract: the texts are readable for the call.
-        let lt = LEAGUE_TABLE_POOL.allocate(s.shared, |index| unsafe {
+        let lt = LEAGUE_TABLE_POOL.allocate(|index| unsafe {
             LeagueTable {
                 index,
                 title: owned_bytes::copy(title),
@@ -1469,7 +1466,7 @@ pub(crate) fn cmd_create_league_table_element(
 
     if flags.test(DoCommandFlag::Execute) {
         // SAFETY: The module's contract: the texts are readable for the call.
-        let lte = LEAGUE_TABLE_ELEMENT_POOL.allocate(s.shared, |index| unsafe {
+        let lte = LEAGUE_TABLE_ELEMENT_POOL.allocate(|index| unsafe {
             LeagueTableElement {
                 index,
                 table,
@@ -1702,7 +1699,7 @@ pub(crate) mod fixture {
         /// A goal of `company` in the lowest free slot.
         pub(crate) fn add_goal(company: CompanyID) {
             assert!(GOAL_POOL.can_allocate(1));
-            GOAL_POOL.allocate(&crate::test_tables::SHARED, |index| Goal {
+            GOAL_POOL.allocate(|index| Goal {
                 company,
                 ..Goal::new(index)
             });
@@ -1711,23 +1708,19 @@ pub(crate) mod fixture {
         /// A page of `company` with a one-byte title, in the lowest free slot.
         pub(crate) fn add_page(company: CompanyID) -> StoryPageRef {
             assert!(STORY_PAGE_POOL.can_allocate(1));
-            StoryPageRef(
-                STORY_PAGE_POOL.allocate(&crate::test_tables::SHARED, |index| StoryPage {
-                    company,
-                    title: NativeVec::from_vec(vec![b't']),
-                    ..StoryPage::new(index)
-                }),
-            )
+            StoryPageRef(STORY_PAGE_POOL.allocate(|index| StoryPage {
+                company,
+                title: NativeVec::from_vec(vec![b't']),
+                ..StoryPage::new(index)
+            }))
         }
 
         /// An element of `page` in the lowest free slot.
         pub(crate) fn add_element(page: StoryPageRef) {
             assert!(STORY_PAGE_ELEMENT_POOL.can_allocate(1));
-            STORY_PAGE_ELEMENT_POOL.allocate(&crate::test_tables::SHARED, |index| {
-                StoryPageElement {
-                    page: page.index(),
-                    ..StoryPageElement::new(index)
-                }
+            STORY_PAGE_ELEMENT_POOL.allocate(|index| StoryPageElement {
+                page: page.index(),
+                ..StoryPageElement::new(index)
             });
         }
     }

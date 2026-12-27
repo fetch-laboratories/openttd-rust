@@ -18,11 +18,12 @@ use super::{
 use crate::bitmath_func::has_bit;
 use crate::control_codes::{SCC_SPRITE_END, SCC_SPRITE_START};
 use crate::debug::{Bytes, debug, format};
+use crate::error_func::user_error;
 use crate::fileio_func::fio_find_full_path;
 use crate::fileio_type::Subdirectory;
 use crate::freetype::{self, Error, Face, c_str};
 use crate::gfx_type::{FontSize, SpriteType, font_size_to_name};
-use crate::gfxinit::{show_info, user_error};
+use crate::gfxinit::show_info;
 use crate::services_assert::native_assert;
 use crate::spritecache::encode_sprite;
 use crate::spriteloader::{SpriteCollection, SpriteComponent, SpriteComponents};

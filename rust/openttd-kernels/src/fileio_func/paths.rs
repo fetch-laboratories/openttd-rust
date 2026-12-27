@@ -567,7 +567,7 @@ fn determine_paths(exe: &[u8], only_local_path: bool, setup: &Setup) {
     }
 }
 
-/// `DeterminePaths`. The facade sets `_log_file` from `_personal_dir` when this returns.
+/// `DeterminePaths`.
 ///
 /// # Safety
 /// `exe` and the paths of `setup` view live bytes.
@@ -594,6 +594,9 @@ pub unsafe extern "C" fn openttd_rust_determine_paths(
     };
     // SAFETY: This function's contract.
     determine_paths(unsafe { exe.bytes() }, only_local_path, &setup);
+
+    #[cfg(unix)]
+    crate::dedicated::set_log_file([super::personal_dir(), b"openttd.log"].concat());
 }
 
 /// `_searchpaths[sp] = path`, for the `DetermineBasePaths` of `win32.cpp`.

@@ -419,21 +419,6 @@ pub(crate) fn parse_connection_string(
     NetworkAddress::new(ip, port, AF_UNSPEC)
 }
 
-/// `ParseFullConnectionString` for C++ without a company: returns the length of the IP part, which
-/// starts the string.
-///
-/// # Safety
-/// `connection_string` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_parse_full_connection_string(
-    connection_string: ByteSpan,
-    port: &mut u16,
-) -> usize {
-    // SAFETY: The caller's contract.
-    parse_full_connection_string(unsafe { connection_string.bytes() }, port, None).len()
-}
-
 #[cfg(test)]
 mod tests {
     use crate::console_type::CC_DEFAULT;

@@ -23,8 +23,6 @@ static std::string_view ConsoleView(OpenTTDByteSpan span)
 	return {reinterpret_cast<const char *>(span.data), span.size};
 }
 
-void IConsoleInit() { openttd_rust_console_init(); }
-void IConsoleFree() { openttd_rust_console_free(); }
 void IConsolePrint(TextColour colour_code, std::string_view string) { openttd_rust_console_print(colour_code, ConsoleSpan(string)); }
 
 /**

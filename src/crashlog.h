@@ -21,12 +21,6 @@ public:
 
 	/** Prepare crash log handler for a newly started thread. */
 	static void InitThread();
-
-	/**
-	 * Sets a message for the error message handler.
-	 * @param message The error message of the error.
-	 */
-	static void SetErrorMessage(const std::string &message);
 };
 
 #endif /* CRASHLOG_H */

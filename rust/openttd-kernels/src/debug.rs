@@ -20,12 +20,11 @@ use crate::console_type::CC_DEBUG;
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::local_time::DateTime;
-use crate::news_func::Sink;
 use crate::services::ByteSpan;
 use crate::settings_type::settings_client;
 use crate::stdio::{self, FileHandle};
 use openttd_core::string_consumer::StringConsumer;
-use std::ffi::{c_int, c_void};
+use std::ffi::c_int;
 use std::fmt::{self, Write as _};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
@@ -314,7 +313,7 @@ macro_rules! grf_msg {
 pub(crate) use grf_msg;
 
 /// `DumpDebugFacilityNames`: dump the available debug facility names in the help text.
-fn dump_debug_facility_names() -> String {
+pub(crate) fn dump_debug_facility_names() -> String {
     let names: Vec<&str> = DEBUG_LEVELS.iter().map(|level| level.name).collect();
     format!("List of debug facility names:\n{}\n\n", names.join(", "))
 }
@@ -465,31 +464,6 @@ pub unsafe extern "C" fn openttd_rust_debug_print(
 ) {
     // SAFETY: This function's contract.
     print_line(category, level, unsafe { message.bytes() });
-}
-
-/// `DumpDebugFacilityNames`, whose text `sink` gives to `target`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_debug_facility_names(sink: Sink, target: *mut c_void) {
-    let names = dump_debug_facility_names();
-    sink(target, names.as_ptr(), names.len());
-}
-
-/// `SetDebugString`, whose parse error `error_func` gives to `target`.
-///
-/// # Safety
-/// `s` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_set_debug_string(
-    s: ByteSpan,
-    error_func: Sink,
-    target: *mut c_void,
-) {
-    // SAFETY: This function's contract.
-    set_debug_string(unsafe { s.bytes() }, |error| {
-        error_func(target, error.as_ptr(), error.len());
-    });
 }
 
 /// `DebugReconsiderSendRemoteMessages`.

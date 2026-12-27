@@ -3431,7 +3431,7 @@ impl Ctx<'_> {
                         .with(read_field!(roadstopspec, animation.triggers)),
                 );
             }
-            let road_stop = RoadStop::create(self.shared, cur_tile);
+            let road_stop = RoadStop::create(cur_tile);
             /* Insert into linked list of RoadStops. */
             Self::find_road_stop_spot_insert(st, is_truck_stop, road_stop);
             self.area_add(stop_area(st, is_truck_stop), cur_tile);

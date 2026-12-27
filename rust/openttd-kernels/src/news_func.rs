@@ -590,7 +590,7 @@ pub(crate) mod testing {
             admin_console_updates: crate::test_tables::const_false0,
             gui_print,
             is_valid_console_colour: crate::test_tables::const_true1,
-            network_dedicated: leak(false),
+            network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
             shared: &crate::test_tables::SHARED,
             ..crate::console::Services::TEST_TABLE
         })

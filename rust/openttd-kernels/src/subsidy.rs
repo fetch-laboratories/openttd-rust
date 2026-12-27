@@ -218,7 +218,7 @@ impl Services {
     }
     /// Creates a subsidy with the given parameters.
     fn create_subsidy(&self, cargo_type: CargoType, src: Source, dst: Source) {
-        let s = SUBSIDY_POOL.allocate(self.shared(), |index| Subsidy {
+        let s = SUBSIDY_POOL.allocate(|index| Subsidy {
             cargo_type,
             remaining: SUBSIDY_OFFER_MONTHS,
             src,

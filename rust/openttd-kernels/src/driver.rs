@@ -30,15 +30,14 @@
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug, format};
 use crate::error::schedule_error_message;
+use crate::error_func::user_error;
 use crate::fileio_func::{fio_find_full_path, fio_fopen_file, fio_remove};
 use crate::fileio_type::Subdirectory;
 use crate::fmt::compute_width;
 use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::Dimension;
-use crate::gfxinit::user_error;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
-use crate::news_func::Sink;
 use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
 use crate::strings_func::get_encoded_string;
@@ -54,11 +53,9 @@ use std::ffi::c_void;
 use std::io::Write as _;
 use std::ptr::null_mut;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 /// `_ini_videodriver`: the video driver as stored in the configuration file.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_ini_videodriver")]
 pub(crate) static INI_VIDEODRIVER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_cur_resolution`: the current resolution.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
@@ -72,16 +69,10 @@ pub(crate) static CUR_RESOLUTION: GameState<Dimension> = GameState::new(Dimensio
 #[unsafe(export_name = "_rightclick_emulate")]
 pub(crate) static RIGHTCLICK_EMULATE: GameState<bool> = GameState::new(false);
 /// `_ini_sounddriver`: the sound driver as stored in the configuration file.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_ini_sounddriver")]
 pub(crate) static INI_SOUNDDRIVER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_ini_musicdriver`: the music driver as stored in the configuration file.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_ini_musicdriver")]
 pub(crate) static INI_MUSICDRIVER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 /// `_ini_blitter`: the blitter as stored in the configuration file.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_ini_blitter")]
 pub(crate) static INI_BLITTER: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
 
 /// Filename to test if we crashed last time we tried to use hardware acceleration.
@@ -258,6 +249,18 @@ fn factories(r#type: DriverType) -> impl Iterator<Item = Rc<DriverFactory>> {
     (0..)
         .map_while(|index| with_drivers(|drivers| drivers.values().nth(index).cloned()))
         .filter(move |d| d.r#type == r#type)
+}
+
+/// `_blitter_autodetected`: was the blitter autodetected or specified by the user?
+static BLITTER_AUTODETECTED: AtomicBool = AtomicBool::new(false);
+
+/// `_blitter_autodetected`.
+pub(crate) fn blitter_autodetected() -> bool {
+    BLITTER_AUTODETECTED.load(Ordering::Relaxed)
+}
+/// `_blitter_autodetected = autodetected`.
+pub(crate) fn set_blitter_autodetected(autodetected: bool) {
+    BLITTER_AUTODETECTED.store(autodetected, Ordering::Relaxed);
 }
 
 /// `GetActiveDriver`: the active driver of each type.
@@ -520,6 +523,18 @@ fn load_driver(name: &[u8], r#type: DriverType) {
     )));
 }
 
+/// `VideoDriver::GetInstance() != nullptr`.
+pub(crate) fn has_video_driver() -> bool {
+    active_driver(DriverType::DT_VIDEO).is_some()
+}
+
+/// `if (VideoDriver::GetInstance() != nullptr) VideoDriver::GetInstance()->Stop()`.
+pub(crate) fn stop_video_driver() {
+    if let Some(driver) = active_driver(DriverType::DT_VIDEO) {
+        driver.stop();
+    }
+}
+
 /// `ShutdownDrivers`: shuts down all active drivers.
 pub(crate) fn shutdown_drivers() {
     for driver in DriverType::ALL.into_iter().filter_map(active_driver) {
@@ -539,7 +554,7 @@ fn mark_video_driver_operational() {
 }
 
 /// `GetDriversInfo`: build a human readable list of available drivers, grouped by type.
-fn get_drivers_info() -> Vec<u8> {
+pub(crate) fn get_drivers_info() -> Vec<u8> {
     let mut output = Vec::new();
     // Writing to a `Vec` reports no error.
     for r#type in DriverType::ALL {
@@ -636,37 +651,11 @@ pub extern "C" fn openttd_rust_driver_destroy_active() {
     }
 }
 
-/// [`select_driver`].
-///
-/// # Safety
-/// `name` views live bytes, and `type` is a `Driver::Type`.
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_driver_select(name: ByteSpan, r#type: u8) {
-    // SAFETY: This function's contract.
-    select_driver(unsafe { name.bytes() }, DriverType(r#type));
-}
-
-/// [`shutdown_drivers`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_shutdown_all() {
-    shutdown_drivers();
-}
-
 /// [`mark_video_driver_operational`].
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_driver_mark_video_operational() {
     mark_video_driver_operational();
-}
-
-/// [`get_drivers_info`].
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_list(sink: Sink, target: *mut c_void) {
-    let list = get_drivers_info();
-    sink(target, list.as_ptr(), list.len());
 }
 
 /// The name of the active sound driver, which lives for the process; a null pointer without one.

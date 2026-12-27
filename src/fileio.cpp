@@ -17,7 +17,6 @@
 
 #include "safeguards.h"
 
-extern std::string _log_file;
 
 /* fileio_type.rs and fileio_func.rs number these. */
 static_assert(BASE_DIR == 0 && SAVE_DIR == 1 && AUTOSAVE_DIR == 2 && SCENARIO_DIR == 3 && HEIGHTMAP_DIR == 4 && OLD_GM_DIR == 5 && OLD_DATA_DIR == 6 && BASESET_DIR == 7 && NEWGRF_DIR == 8);
@@ -209,8 +208,6 @@ void DeterminePaths(std::string_view exe, bool only_local_path)
 #endif
 	};
 	openttd_rust_determine_paths(RustByteSpan(exe), only_local_path, setup);
-
-	_log_file = fmt::format("{}openttd.log", RustBytesView(_personal_dir));
 }
 
 /**

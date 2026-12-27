@@ -1247,7 +1247,7 @@ fn a_backup_carries_the_name_unless_another_vehicle_took_it() {
             (*consist(rebuilt)).service_interval = 50;
         }
 
-        super::order_backup_backup(v, 9, s);
+        super::order_backup_backup(v, 9);
         assert_eq!(backups.at(0).name, b"Flying Scotsman");
         assert_eq!(backups.at(0).tile, tile);
 

@@ -507,7 +507,7 @@ mod tests {
 
         let tile = TileIndex::from_base(41);
         assert!(TOWN_POOL.can_allocate(1));
-        let t = TOWN_POOL.allocate(map.shared(), |index| Town::new(index, tile));
+        let t = TOWN_POOL.allocate(|index| Town::new(index, tile));
         // SAFETY: The new town, which nothing changes for the borrow.
         let t = unsafe { &*t };
         assert_eq!((t.index.base(), t.xy, t.grow_counter), (1, tile, 0));

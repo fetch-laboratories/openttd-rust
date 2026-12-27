@@ -2286,10 +2286,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `AircraftEventHandler_General`.
     fn aircraft_event_handler_general(&self) -> ! {
-        crate::error_func::fatal_error(
-            self.ss,
-            "OK, you shouldn't be here, check your Airport Scheme!",
-        )
+        crate::error_func::fatal_error("OK, you shouldn't be here, check your Airport Scheme!")
     }
 
     /// Original `AircraftEventHandler_TakeOff`.

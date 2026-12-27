@@ -13,9 +13,7 @@
 /** The function that prints every debug line, which a fixture replaces. */
 using OpenTTDDebugPrint = void(OpenTTDByteSpan category, int level, OpenTTDByteSpan message) noexcept;
 extern "C" {
-void openttd_rust_debug_facility_names(OpenTTDRustStringSink sink, void *target);
 void openttd_rust_debug_print(OpenTTDByteSpan category, int level, OpenTTDByteSpan message);
 void openttd_rust_debug_reconsider_send_remote_messages();
-void openttd_rust_set_debug_string(OpenTTDByteSpan s, OpenTTDRustStringSink error_func, void *target);
 }
 #endif /* RUST_DEBUG_FFI_H */

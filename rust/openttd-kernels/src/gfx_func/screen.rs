@@ -638,7 +638,7 @@ pub(crate) fn fill_draw_pixel_info(area: Rect) -> Option<DrawPixelInfo> {
     clippy::cast_precision_loss,
     reason = "stores to this module's variables; the original computes the scale in `float` and cuts it to `int`"
 )]
-fn update_gui_zoom() {
+pub(crate) fn update_gui_zoom() {
     // SAFETY: The contract of `gfx_func`; one load.
     let gui_scale_cfg = unsafe { GUI_SCALE_CFG.get().read() };
     // Determine real GUI zoom to use.

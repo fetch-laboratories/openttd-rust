@@ -449,7 +449,7 @@ unsafe extern "system" fn exception_handler(ep: *const EXCEPTION_POINTERS) -> i3
     close_console_log_if_active();
 
     let safe_esp = SAFE_ESP.get();
-    if (services().has_gui)() != 0 && safe_esp != 0 {
+    if crate::video_driver::no_driver_or_has_gui() && safe_esp != 0 {
         let show: extern "system" fn() = show_crashlog_window;
         // SAFETY: The module's contract: the system resumes the thread with this context. The
         // stack below the pointer belongs to frames that never run again.

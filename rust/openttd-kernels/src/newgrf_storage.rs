@@ -14,7 +14,6 @@ use crate::game_state::GameState;
 use crate::newgrf::GrfSpecFeature;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
-use crate::services::Services;
 use crate::services_assert;
 use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
@@ -270,18 +269,13 @@ impl PersistentStorageRef {
     /// `new PersistentStorage(grfid, feature, tile)`, after the
     /// `assert(PersistentStorage::CanAllocateItem())` that precedes each one.
     #[expect(unsafe_code, reason = "the new storage")]
-    pub(crate) fn new(
-        shared: &Services,
-        grfid: u32,
-        feature: GrfSpecFeature,
-        tile: TileIndex,
-    ) -> Self {
+    pub(crate) fn new(grfid: u32, feature: GrfSpecFeature, tile: TileIndex) -> Self {
         native_assert!(STORAGE_POOL.can_allocate(1));
         // SAFETY: The allocation returns its live item.
         unsafe {
-            Self::of_live(STORAGE_POOL.allocate(shared, |index| {
-                PersistentStorage::new(index, grfid, feature, tile)
-            }))
+            Self::of_live(
+                STORAGE_POOL.allocate(|index| PersistentStorage::new(index, grfid, feature, tile)),
+            )
         }
     }
 

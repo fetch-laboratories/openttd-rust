@@ -450,8 +450,8 @@ impl CargoPayment {
 
     /// `new CargoPayment(front)`: makes us a new cargo payment helper for `front`, the front of
     /// the train.
-    pub(crate) fn create(shared: &crate::services::Services, front: VehicleRef) -> *mut Self {
-        CARGO_PAYMENT_POOL.allocate(shared, |index| Self {
+    pub(crate) fn create(front: VehicleRef) -> *mut Self {
+        CARGO_PAYMENT_POOL.allocate(|index| Self {
             front: front.0.as_ptr(),
             current_station: front.last_station_visited(),
             ..Self::new(index)
@@ -1129,7 +1129,7 @@ mod settlement_tests {
         VehicleRef::of(front).set_engine_type(ENGINE);
         FRONT.set(front);
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(&SHARED, VehicleRef::of(front));
+        let payment = CargoPayment::create(VehicleRef::of(front));
         VehicleRef::of(front).set_cargo_payment(payment);
         // SAFETY: The live payment created above, which the delete or the cleaning frees.
         unsafe {
@@ -1235,7 +1235,7 @@ mod settlement_tests {
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         ));
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(&SHARED, front);
+        let payment = CargoPayment::create(front);
         front.set_cargo_payment(payment);
         // SAFETY: The live payment and record created above, each freed once.
         unsafe {
@@ -1263,7 +1263,7 @@ mod settlement_tests {
         });
         let create = |front: VehicleRef| {
             assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-            let payment = CargoPayment::create(&SHARED, front);
+            let payment = CargoPayment::create(front);
             front.set_cargo_payment(payment);
             payment
         };

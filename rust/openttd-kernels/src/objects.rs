@@ -533,7 +533,7 @@ pub(crate) fn build_object(
     let spec = ObjectSpec::get(r#type);
 
     let ta = object_area(tile, read_field!(spec, size), view);
-    let o = ObjectRef(OBJECT_POOL.allocate(c.shared, |index| Object {
+    let o = ObjectRef(OBJECT_POOL.allocate(|index| Object {
         r#type,
         town: if town.is_null() {
             crate::town::spatial::calc_closest_town_from_tile(c.shared, tile, u32::MAX).cast_mut()

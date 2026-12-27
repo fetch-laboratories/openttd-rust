@@ -97,7 +97,6 @@ enum FindGRFConfigMode : uint8_t {
 
 extern "C" {
 extern const uint _missing_extra_graphics; ///< Number of sprites provided by the fallback extra GRF, i.e. missing in the baseset.
-extern int _skip_all_newgrf_scanning;      ///< Set this flag to prevent any NewGRF scanning from being done, 1 for the next scan alone.
 }
 
 /** GRFConfig::MAX_NUM_PARAMS: the number of parameters of a GRF. */
@@ -118,7 +117,6 @@ GRFConfig *openttd_rust_grf_config_new(OpenTTDByteSpan filename);
 GRFConfig *openttd_rust_grf_config_clone(const GRFConfig *config);
 void openttd_rust_grf_config_delete(GRFConfig *config);
 OpenTTDByteSpan openttd_rust_grf_config_name(const GRFConfig *config);
-void openttd_rust_grf_config_set_params(GRFConfig *config, const uint32_t *pars, size_t count);
 void openttd_rust_grf_config_copy_params(GRFConfig *config, const GRFConfig *src);
 uint8_t openttd_rust_grf_config_is_compatible(const GRFConfig *config, uint32_t old_version);
 uint32_t openttd_rust_grf_config_get_value(const GRFConfig *config, const GRFParameterInfo *info);
@@ -195,8 +193,6 @@ inline std::optional<std::string> GetURL(const GRFConfig &config)
 }
 /** GRFConfig::IsCompatible: whether this NewGRF can replace an older version of the same NewGRF. */
 inline bool IsCompatible(const GRFConfig &config, uint32_t old_version) { return openttd_rust_grf_config_is_compatible(&config, old_version) != 0; }
-/** GRFConfig::SetParams. */
-inline void SetParams(GRFConfig &config, std::span<const uint32_t> pars) { openttd_rust_grf_config_set_params(&config, pars.data(), pars.size()); }
 /** GRFConfig::CopyParams: copy the parameter information from the \a src config. */
 inline void CopyParams(GRFConfig &config, const GRFConfig &src) { openttd_rust_grf_config_copy_params(&config, &src); }
 /** GRFConfig::GetValue: the value of the given user-changeable parameter. */
@@ -277,6 +273,5 @@ void ShowNewGRFSettings(bool editable, bool show_params, bool exec_changes, GRFC
 void OpenGRFParameterWindow(bool is_baseset, GRFConfig &c, bool editable);
 
 void UpdateNewGRFScanStatus(uint num, std::string &&name);
-void UpdateNewGRFConfigPalette(int32_t new_value = 0);
 
 #endif /* NEWGRF_CONFIG_H */

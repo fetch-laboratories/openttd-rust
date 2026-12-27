@@ -440,7 +440,7 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     packet.update_loading_tile(shared, at(12, 10));
     let deliver = || {
         assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-        let payment = CargoPayment::create(shared, crate::vehicle::VehicleRef::of(front));
+        let payment = CargoPayment::create(crate::vehicle::VehicleRef::of(front));
         let context = FinalDelivery {
             payment,
             services: &payments,

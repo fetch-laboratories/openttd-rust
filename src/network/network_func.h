@@ -37,8 +37,6 @@ extern RustVector<RustVector<uint8_t>> _network_bind_list; ///< The addresses to
 extern RustVector<RustVector<uint8_t>> _network_host_list; ///< The servers we know.
 extern RustVector<RustVector<uint8_t>> _network_ban_list; ///< The banned clients.
 void openttd_rust_string_list_append(RustVector<RustVector<uint8_t>> *list, OpenTTDByteSpan item);
-/** Replaces the strings of the list; no item is one of them. */
-void openttd_rust_string_list_assign(RustVector<RustVector<uint8_t>> *list, const OpenTTDByteSpan *items, size_t count);
 void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_t index);
 }
 
@@ -52,7 +50,6 @@ void NetworkUpdateServerGameType();
 bool NetworkCompanyHasClients(CompanyID company);
 void NetworkDisconnect(bool close_admins = true);
 void NetworkBackgroundLoop();
-std::string_view ParseFullConnectionString(std::string_view connection_string, uint16_t &port);
 using NetworkCompanyStatsArray = TypedIndexContainer<std::array<NetworkCompanyStats, MAX_COMPANIES>, CompanyID>;
 NetworkCompanyStatsArray NetworkGetCompanyStats();
 

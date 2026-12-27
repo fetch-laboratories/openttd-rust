@@ -230,8 +230,6 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
         shared,
         company,
         world,
-        autosave_frequency: nothing_bool,
-        reset_session_stats: nothing,
         ..crate::test_tables::SESSION
     };
     // A failed load resets the window system.

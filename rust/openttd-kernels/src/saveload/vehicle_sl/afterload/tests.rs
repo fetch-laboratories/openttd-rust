@@ -709,7 +709,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     let station = stations.add(StationID::from_base(3), |st| {
         Airport::set_blocks(st, AirportBlocks::from_element(AirportBlock::Term1));
     });
-    let (vs, shared) = aircraft_tables(&vehicles, stations);
+    let (vs, _) = aircraft_tables(&vehicles, stations);
 
     let stopped = VehStates::from_element(VehState::Stopped);
     let plane: Vec<_> = [
@@ -741,7 +741,7 @@ fn old_aircraft_leave_the_ground_and_the_loading_queue() {
     helicopter[0].set_xy(330, 170);
     give_order(helicopter[0], OrderType::OT_LEAVESTATION);
     assert!(CARGO_PAYMENT_POOL.can_allocate(1));
-    let payment = CargoPayment::create(shared, helicopter[0]);
+    let payment = CargoPayment::create(helicopter[0]);
     helicopter[0].set_cargo_payment(payment);
 
     let queue = [

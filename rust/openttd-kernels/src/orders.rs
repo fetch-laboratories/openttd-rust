@@ -6570,7 +6570,7 @@ fn order_backup_do_restore(ob: OrderBackupRef, v: VehicleRef, s: &Leaves) {
 ///
 /// The pool's exhaustion is fatal, as `new OrderBackup(v, user)` makes it; `CanAllocateItem`
 /// is tested first.
-pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
+pub(crate) fn order_backup_backup(v: VehicleRef, user: u32) {
     /* Don't use reset as that broadcasts over the network to reset the variable,
      * which is what we are doing at the moment. */
     for ob in iterate_order_backups() {
@@ -6580,7 +6580,7 @@ pub(crate) fn order_backup_backup(v: VehicleRef, user: u32, s: &Leaves) {
     }
     if ORDER_BACKUP_POOL.can_allocate(1) {
         let mut slot = 0;
-        let ob = ORDER_BACKUP_POOL.allocate(s.shared(), |index| {
+        let ob = ORDER_BACKUP_POOL.allocate(|index| {
             slot = index.index();
             OrderBackup::new(index)
         });
@@ -7005,8 +7005,8 @@ pub extern "C" fn openttd_rust_order_backup_pool() -> *mut PoolCore {
 /// `OrderBackup::Backup`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_backup_create(v: VehicleRef, user: u32, s: &'static Leaves) {
-    order_backup_backup(v, user, s);
+pub extern "C" fn openttd_rust_backup_create(v: VehicleRef, user: u32) {
+    order_backup_backup(v, user);
 }
 /// `OrderBackup::Restore`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

@@ -476,7 +476,7 @@ fn build_drive_through(shared: &Shared) {
         crate::station_type::StationType::Bus.to_underlying() << 3,
     );
     assert!(crate::roadstop_base::ROADSTOP_POOL.can_allocate(1));
-    STOP.set(crate::roadstop_base::RoadStop::create(shared, TILE));
+    STOP.set(crate::roadstop_base::RoadStop::create(TILE));
 }
 /// Give `front` what its deletion takes back: cargo, a payment, its place in the stop and the
 /// station's queue, the disaster that targets it, and its unit number and counts.
@@ -488,11 +488,9 @@ fn load_at_stop(
     front: VehicleRef,
     station: *mut crate::base_station_base::BaseStation,
     c: CompanyRef,
-    shared: &Shared,
 ) {
     assert!(crate::cargopacket::CARGOPACKET_POOL.can_allocate(1));
     let packet = crate::cargopacket::CargoPacket::create(
-        shared,
         STATION,
         3,
         crate::source_type::Source {
@@ -518,7 +516,7 @@ fn load_at_stop(
         front.fill_percent_te_id_address().write(show_loading());
     }
     assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
-    front.set_cargo_payment(CargoPayment::create(shared, front));
+    front.set_cargo_payment(CargoPayment::create(front));
     let road = VehicleType::VEH_ROAD;
     c.freeunits(road).use_id(UNIT);
     c.group_all(road).set_num_vehicle(1);
@@ -672,7 +670,7 @@ fn a_deletion_runs_each_step_once_and_frees_the_shell_last() {
     front.set_unitnumber(UNIT);
     front.set_last_station_visited(STATION);
     crate::vehicle::occupancy::update_position(front, shared.map());
-    load_at_stop(front, station, c, shared);
+    load_at_stop(front, station, c);
 
     let recording = Recording::start();
     let watched = leak(Watched {
@@ -741,7 +739,7 @@ fn a_crash_marks_each_part_counts_the_passengers_and_draws_once() {
         }
         parts[0].set_subtype(crate::ground_vehicle::set_front_engine(0));
         assert!(crate::cargo_payment::CARGO_PAYMENT_POOL.can_allocate(1));
-        parts[0].set_cargo_payment(CargoPayment::create(shared, parts[0]));
+        parts[0].set_cargo_payment(CargoPayment::create(parts[0]));
         GAME.set(draw, 0);
         let recording = Recording::start();
         assert_eq!(crash(parts[0], vs), victims);

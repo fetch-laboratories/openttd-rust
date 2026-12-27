@@ -939,6 +939,13 @@ pub(crate) fn save_or_load(
     })
 }
 
+/// `_do_autosave = autosave`.
+#[expect(unsafe_code, reason = "a store of the serialized global")]
+pub(crate) fn set_do_autosave(autosave: bool) {
+    // SAFETY: The module's contract.
+    unsafe { *DO_AUTOSAVE.get() = autosave };
+}
+
 /// `_do_autosave`.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
 fn do_autosave() -> bool {

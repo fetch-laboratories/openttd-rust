@@ -35,14 +35,11 @@ public:
 	void StopAction() const { openttd_rust_gamelog_stop_action(); }
 	void StopAnyAction() const { openttd_rust_gamelog_stop_any_action(); }
 
-	void Reset() const { openttd_rust_gamelog_reset(); }
 	/** Start the log of a new game: its revision, mode and NewGRFs. */
 
 	void Setting(const std::string &name, int32_t oldval, int32_t newval) const { openttd_rust_gamelog_setting({reinterpret_cast<const uint8_t *>(name.data()), name.size()}, oldval, newval); }
 
 	void GRFUpdate(const GRFConfigList &oldc, const GRFConfigList &newc) const { openttd_rust_gamelog_grf_update(&oldc, &newc); }
-
-	void Info(uint32_t *last_ottd_rev, uint8_t *ever_modified, bool *removed_newgrfs) const { openttd_rust_gamelog_info(last_ottd_rev, ever_modified, removed_newgrfs); }
 };
 
 inline constexpr Gamelog _gamelog{}; ///< Gamelog instance
