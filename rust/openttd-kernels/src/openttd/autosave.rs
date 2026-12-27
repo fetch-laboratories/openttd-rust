@@ -128,6 +128,7 @@ mod tests {
         assert!(elapsed(600_000, std::ptr::null_mut()));
         assert_eq!(STATES.take(), [], "no interval yet");
 
+        settings_client().gui.max_num_autosaves.set(16);
         settings_client().gui.autosave_interval.set(1);
         change_autosave_frequency(true);
         assert!(elapsed(59_999, std::ptr::null_mut()));
