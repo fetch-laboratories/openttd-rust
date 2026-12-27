@@ -27,6 +27,6 @@
     "reason": "network-protocol-loopback prints the length of each packet of map data and holds the server's save thread before its body where the scenario asks for it, so that a client can leave in the middle of a save, and reports when the game waits for that thread, which it does once it has cancelled the save; a client that waits for its map in the menu also takes the scenario's actions there. The kept probe of the packet calls the export of Send_bytes, whose C++ member had no caller left.",
     "existing_alternatives": "A Rust test drives the writer with a cancelled save, but not the original's. Without the hold the save of the test map ends in milliseconds, before any client can leave.",
     "retirement_condition": "When the harness no longer runs the original beside the port; the probe's line with the C++ Packet.",
-    "retiring_owner": "#736 (the harness); #1199 (the C++ Packet, whose last user is the admin protocol)"
+    "retiring_owner": "#736 (the harness); whichever of #1199 and #668 lands second (the C++ Packet)"
   }
 ]
