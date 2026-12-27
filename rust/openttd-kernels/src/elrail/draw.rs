@@ -52,7 +52,7 @@
 //! `docs/elrail_tile.png` and `docs/elrail_track.png` show them.
 
 use super::has_rail_catenary;
-use crate::bitmath_func::{has_at_most_one_bit, has_bit};
+use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit};
 use crate::bridge::get_bridge_foundation;
 use crate::direction_func::{diag_dir_to_axis, reverse_diag_dir, reverse_dir};
 use crate::direction_type::{Axis, DiagDirection, DiagDirections, Direction, Directions};
@@ -77,7 +77,7 @@ use crate::table::elrail_data::{
     PCP_POSITIONS, PPP_ORDER, PREFERRED_PPP_OF_TRACK_AT_PCP, PYLON_SPRITES,
     RAIL_CATENARY_SPRITE_DATA, RAIL_CATENARY_SPRITE_DATA_DEPOT, RAIL_CATENARY_SPRITE_DATA_TUNNEL,
     RAIL_WIRES, RailCatenarySprite, SortableSpriteStruct, TRACK_SOURCE_TILE, TRACKS_AT_PCP,
-    TileSource, X_PCP_OFFSETS, X_PPP_OFFSETS, Y_PCP_OFFSETS, Y_PPP_OFFSETS,
+    TileLocationGroup, TileSource, X_PCP_OFFSETS, X_PPP_OFFSETS, Y_PCP_OFFSETS, Y_PPP_OFFSETS,
 };
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
@@ -115,9 +115,14 @@ fn has_track_bit(tracks: TrackBits, track: Track) -> bool {
 }
 
 /// `GetTileLocationGroup`: get the tile location group of a tile.
-fn get_tile_location_group(world: &World<'_>, t: TileIndex) -> u8 {
-    let odd = |coordinate: u32| u8::from(has_bit(coordinate, 0));
-    (odd(world.dimensions.tile_x(t)) << 1) + odd(world.dimensions.tile_y(t))
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original casts the sum, at most 3, to the uint8_t of a TileLocationGroup"
+)]
+fn get_tile_location_group(world: &World<'_>, t: TileIndex) -> TileLocationGroup {
+    TileLocationGroup::from_underlying(
+        ((gb(world.dimensions.tile_x(t), 0, 1) << 1) + gb(world.dimensions.tile_y(t), 0, 1)) as u8,
+    )
 }
 
 /// `GetRailTrackBitsUniversal`: finds which Electrified Rail Bits are present on a given tile `t`.
@@ -521,11 +526,11 @@ fn find_pylon_points(
 /// PPPs. `None` if there is no such place, or if the neighbour draws the pylon.
 fn find_pylon_place(
     i: DiagDirection,
-    tlg: u8,
+    tlg: TileLocationGroup,
     allowed: Directions,
     neighbour: &TrackTile,
 ) -> Option<Direction> {
-    for &temp in &PPP_ORDER[index(i)][usize::from(tlg)] {
+    for &temp in &PPP_ORDER[index(i)][usize::from(tlg.to_underlying())] {
         if allowed.test(temp) {
             /* Don't build the pylon if it would be outside the tile */
             if OWNED_PPP_ON_PCP[index(i)].test(temp) {
@@ -660,7 +665,7 @@ fn draw_pylons(
         if (home.tileh == neighbour.tileh || (home.is_flat && neighbour.is_flat))
             && IGNORED_PCP
                 .iter()
-                .any(|group| points.preferred == group[usize::from(tlg)][index(i)])
+                .any(|group| points.preferred == group[usize::from(tlg.to_underlying())][index(i)])
         {
             continue;
         }
@@ -758,7 +763,7 @@ fn draw_wires(
     }
 }
 
-/// `DrawRailCatenaryOnBridge`: draws wires on a tunnel tile.
+/// `DrawRailCatenaryOnBridge`: draws the wires and pylons over a tile of a bridge's span.
 ///
 /// `DrawTile_TunnelBridge` calls this function to draw the wires on the bridge.
 #[inline(never)] // Callgrind names it.
@@ -810,7 +815,7 @@ fn draw_rail_catenary_on_bridge(world: &World<'_>, ti: &TileInfo) {
         } else {
             (edge_y, Direction::DIR_NE, 1)
         };
-        if has_bit(tlg, tlg_bit) {
+        if has_bit(tlg.to_underlying(), tlg_bit) {
             place = reverse_dir(place);
         }
         add_pylon(pylon_base, ti, edge, place, height);

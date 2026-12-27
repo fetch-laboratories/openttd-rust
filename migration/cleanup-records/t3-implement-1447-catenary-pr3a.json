@@ -10,6 +10,6 @@
     "reason": "The three drawing functions of the catenary that the C++ procedures of rail, road, station, tunnel and bridge tiles still call, each under one inline face with the original's name.",
     "existing_alternatives": "None: the bodies are Rust, and a C++ copy beside them would keep elrail.cpp and its tables.",
     "retirement_condition": "Each export with its last C++ caller, as the table 'Faces and slots' of #1447 lists.",
-    "retiring_owner": "#1447 PRs 4b and 5"
+    "retiring_owner": "#1447 PRs 3b, 4b and 5"
   }
 ]

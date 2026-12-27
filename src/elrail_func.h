@@ -13,7 +13,7 @@
 #include "rail.h"
 #include "tile_cmd.h"
 #include "transparency.h"
-#include "rust/call_ffi.h"
+#include "rust/viewport_ffi.h"
 
 /**
  * Test if a rail type has catenary
@@ -31,12 +31,6 @@ inline bool HasRailCatenary(RailType rt)
 inline bool HasRailCatenaryDrawn(RailType rt)
 {
 	return HasRailCatenary(rt) && !IsInvisibilitySet(TO_CATENARY) && !_settings_game.vehicle.disable_elrails;
-}
-
-extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary(const TileInfo *ti);
-void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_bridge(const TileInfo *ti);
-void OPENTTD_RUST_CALL openttd_rust_draw_rail_catenary_on_tunnel(const TileInfo *ti);
 }
 
 /* The faces of `elrail/draw.rs`, which describes them. */

@@ -21,10 +21,17 @@ type S = TileSource;
 type T = Track;
 type W = WireSpriteOffset;
 
-/// `TLG_END`: how many values `TileLocationGroup` has. A tile's group defines whether the X and
-/// or Y coordinate of a tile is even: X is the group's bit 1, Y its bit 0, and a set bit is an odd
-/// coordinate.
-pub(crate) const TLG_END: usize = 4;
+/// `TileLocationGroup`: this defines whether the X and or Y coordinate of a tile is even.
+///
+/// `XEVEN_YEVEN` is 0, `XEVEN_YODD` 1, `XODD_YEVEN` 2 and `XODD_YODD` 3. No code
+/// uses these names: a group is worked out from the coordinates.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TileLocationGroup(u8);
+crate::enum_type::impl_underlying!(TileLocationGroup, u8);
+
+/// `TLG_END`, as the size of a table.
+const TLG_END: usize = 4;
 
 /// `TileSource`: when determining the pylon configuration on the edge, two tiles are taken into
 /// account: the tile being drawn itself (the home tile, the one in `ti.tile`), and the
