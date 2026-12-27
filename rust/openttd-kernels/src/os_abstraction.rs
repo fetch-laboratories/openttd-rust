@@ -158,7 +158,7 @@ impl Socket {
 
     /// The socket of the system with this number.
     #[cfg(any(test, feature = "native-test-support"))]
-    pub(crate) const fn from_raw(raw: system::RawSocket) -> Self {
+    pub(crate) const fn numbered(raw: system::RawSocket) -> Self {
         Self(raw)
     }
 

@@ -506,7 +506,7 @@ pub(crate) mod testing {
         #[cfg(windows)]
         let raw = usize::try_from(std::os::windows::io::IntoRawSocket::into_raw_socket(stream))
             .expect("a number of the system");
-        let socket = Socket::from_raw(raw);
+        let socket = Socket::numbered(raw);
         crate::os_abstraction::set_non_blocking(socket)
             .then_some(())
             .expect("a socket that does not block");

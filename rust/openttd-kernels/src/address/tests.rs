@@ -242,7 +242,7 @@ fn the_socket_list_is_ordered_by_socket() {
     for (sock, port) in [(5, 1), (3, 2), (9, 3), (5, 4)] {
         insert_or_assign(
             &mut sockets,
-            Socket::from_raw(sock),
+            Socket::numbered(sock),
             NetworkAddress::new(b"", port, AF_INET),
         );
     }
