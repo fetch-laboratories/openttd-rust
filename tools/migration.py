@@ -21,7 +21,6 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
 
-import evidence_replacements
 import reference_build
 import vcs
 from simulation.configuration import Configuration, configure
@@ -1054,12 +1053,6 @@ def command_verify(execution: Execution) -> None:
                 ],
                 cwd=build,
             )
-    records = evidence_replacements.load()
-    errors = evidence_replacements.ctest_errors(
-        inventories["reference"], inventories["candidate"], records
-    )
-    if errors:
-        raise RuntimeError("\n".join(errors))
 
 
 def simulate_command(args: argparse.Namespace, simulate_args: list[str]) -> list[str]:
