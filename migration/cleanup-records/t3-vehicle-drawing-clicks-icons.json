@@ -15,10 +15,10 @@
       "rust/expanded.rs | openttd_rust_vehicle_sprite_seq_draw": 1,
       "rust/expanded.rs | openttd_rust_vehicle_sprite_seq_get_bounds": 1
     },
-    "reason": "The faces of ported drawing for C++ windows: eleven functions, each called by the original's name through one inline line. Seven exports go, among them the five icons that the C++ drawing asked for and the redraw of all viewports, so four are net growth. One face serves the four Draw*Engine, another the four Get*SpriteSize, and a third the two GetDisplayImageWidth.",
+    "reason": "The faces of ported drawing for C++ windows: eleven functions, each called by the original's name through a face of one call (GetVehiclePalette's stands in vehicle.cpp, the others are inline). Seven exports go, among them the five icons that the C++ drawing asked for and the redraw of all viewports, so four are net growth. One face serves the four Draw*Engine, another the four Get*SpriteSize, and a third the two GetDisplayImageWidth.",
     "existing_alternatives": "The bodies kept in C++ beside the Rust ones, or callback tables, which would run the other way.",
     "retirement_condition": "Each with the last C++ window that calls it.",
-    "retiring_owner": "#1511 (the sprite sequence, the vehicle palette, the widths and the cursor offset); #1510, #1511 and #1512 (the engine picture, its size and its palette); #1511, #1512, #1514 and #1516 (the cargo icons); the eight owners of windows with a company icon"
+    "retiring_owner": "#1511 (the sprite sequence, the vehicle palette, the widths and the cursor offset); #1518 (the widths, in the inspect window); #1510, #1511 and #1512 (the engine picture, its size and its palette); #1511, #1512, #1514 and #1516 (the cargo icons); #1510, #1514, #1515, #1516, #1518 and #1519 (the company icon)"
   },
   {
     "kind": "growth",
