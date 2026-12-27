@@ -9,47 +9,49 @@
 //! and file names. The C runtime converts, so that Rust and the C++ that remains read the time
 //! zone from one source.
 
+#[cfg(unix)]
+use libc::{gmtime_r, localtime_r, tm as Tm};
+#[cfg(windows)]
 use std::ffi::c_int;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::mem::MaybeUninit;
 
-/// The fields of `struct tm` this module reads, in the layout both runtimes share, and room
-/// for the members a runtime adds behind them.
+#[cfg(windows)]
+use CrtTime as Tm;
+
+/// `struct tm` of the Windows runtime, for which `windows-sys` has no binding.
+#[cfg(windows)]
 #[repr(C)]
-#[derive(Default)]
-struct Tm {
-    /// `tm_sec`.
-    sec: c_int,
-    /// `tm_min`.
-    min: c_int,
-    /// `tm_hour`.
-    hour: c_int,
-    /// `tm_mday`.
-    mday: c_int,
-    /// `tm_mon`, from zero.
-    mon: c_int,
-    /// `tm_year`, from 1900.
-    year: c_int,
+struct CrtTime {
+    tm_sec: c_int,
+    tm_min: c_int,
+    tm_hour: c_int,
+    tm_mday: c_int,
+    /// From zero.
+    tm_mon: c_int,
+    /// From 1900.
+    tm_year: c_int,
     /// `tm_wday`, `tm_yday` and `tm_isdst`.
     rest: [c_int; 3],
-    /// `tm_gmtoff` and `tm_zone`.
-    runtime: [usize; 2],
 }
 
 /// A date and time of day.
 pub(crate) struct DateTime(Tm);
 
-/// `time_t`, which has 32 bits on 32-bit Linux.
-#[cfg(not(windows))]
-type Time = libc::time_t;
-/// `__time64_t`.
-#[cfg(windows)]
-type Time = i64;
+/// `time(nullptr)`.
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "a C runtime call without arguments")]
+fn time() -> libc::time_t {
+    // SAFETY: A null pointer asks for the returned value alone.
+    unsafe { libc::time(std::ptr::null_mut()) }
+}
 
 /// `time(nullptr)`.
-fn time() -> Time {
+#[cfg(windows)]
+fn time() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| {
-        Time::try_from(since.as_secs()).unwrap_or(Time::MAX)
+        i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
     })
 }
 
@@ -57,49 +59,39 @@ impl DateTime {
     /// The present: `fmt::localtime(time(nullptr))`.
     #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
     pub(crate) fn local() -> Self {
+        #[cfg(windows)]
         unsafe extern "C" {
-            #[cfg(not(windows))]
-            fn localtime_r(time: *const Time, result: *mut Tm) -> *mut Tm;
-            #[cfg(windows)]
-            fn _localtime64_s(result: *mut Tm, time: *const Time) -> c_int;
+            fn _localtime64_s(result: *mut Tm, time: *const i64) -> c_int;
         }
         let time = time();
-        let mut tm = Tm::default();
-        // SAFETY: Both variables live for the call, and `Tm` is at least a `struct tm`.
-        #[cfg(not(windows))]
+        let mut tm = MaybeUninit::<Tm>::zeroed();
+        // SAFETY: Both variables live for the call, and a zeroed `struct tm` is a valid one.
         unsafe {
-            localtime_r(&raw const time, &raw mut tm)
-        };
-        // SAFETY: As above.
-        #[cfg(windows)]
-        unsafe {
-            _localtime64_s(&raw mut tm, &raw const time)
-        };
-        Self(tm)
+            #[cfg(unix)]
+            localtime_r(&raw const time, tm.as_mut_ptr());
+            #[cfg(windows)]
+            _localtime64_s(tm.as_mut_ptr(), &raw const time);
+            Self(tm.assume_init())
+        }
     }
 
     /// The present in Coordinated Universal Time: `fmt::gmtime(time(nullptr))`.
     #[expect(unsafe_code, reason = "a C runtime call on two live variables")]
     pub(crate) fn utc() -> Self {
+        #[cfg(windows)]
         unsafe extern "C" {
-            #[cfg(not(windows))]
-            fn gmtime_r(time: *const Time, result: *mut Tm) -> *mut Tm;
-            #[cfg(windows)]
-            fn _gmtime64_s(result: *mut Tm, time: *const Time) -> c_int;
+            fn _gmtime64_s(result: *mut Tm, time: *const i64) -> c_int;
         }
         let time = time();
-        let mut tm = Tm::default();
-        // SAFETY: As in `local`.
-        #[cfg(not(windows))]
+        let mut tm = MaybeUninit::<Tm>::zeroed();
+        // SAFETY: Both variables live for the call, and a zeroed `struct tm` is a valid one.
         unsafe {
-            gmtime_r(&raw const time, &raw mut tm)
-        };
-        // SAFETY: As above.
-        #[cfg(windows)]
-        unsafe {
-            _gmtime64_s(&raw mut tm, &raw const time)
-        };
-        Self(tm)
+            #[cfg(unix)]
+            gmtime_r(&raw const time, tm.as_mut_ptr());
+            #[cfg(windows)]
+            _gmtime64_s(tm.as_mut_ptr(), &raw const time);
+            Self(tm.assume_init())
+        }
     }
 
     /// `{:%Y-%m-%d %H:%M:%S}`.
@@ -107,12 +99,12 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min,
-            tm.sec
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
         )
     }
 
@@ -121,11 +113,11 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}{:02}{:02}-{:02}{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min
         )
     }
     /// `{:%Y%m%d%H%M%S}`.
@@ -133,12 +125,12 @@ impl DateTime {
         let tm = &self.0;
         format!(
             "{:04}{:02}{:02}{:02}{:02}{:02}",
-            tm.year + 1900,
-            tm.mon + 1,
-            tm.mday,
-            tm.hour,
-            tm.min,
-            tm.sec
+            tm.tm_year + 1900,
+            tm.tm_mon + 1,
+            tm.tm_mday,
+            tm.tm_hour,
+            tm.tm_min,
+            tm.tm_sec
         )
     }
 }
