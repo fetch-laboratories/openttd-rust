@@ -36,7 +36,15 @@ if __name__ == "__main__":
 
     sys.exit(gui.main())
 
-from . import core, files, newgrf_badges, newgrf_drawing, preload, savegame
+from . import (
+    core,
+    files,
+    newgrf_badges,
+    newgrf_drawing,
+    newgrf_pickers,
+    preload,
+    savegame,
+)
 from .core import ROOT
 from .drawing import check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
@@ -103,16 +111,16 @@ def move(label: str, x: int, y: int, wait: int = 10) -> Step:
     return Step(label, f"move {x},{y}", (), (f"motion {x} {y}",), wait)
 
 
-def with_key(step: Step, name: str) -> Step:
-    """The step, with a modifier key held during its input."""
-    scancode, keycode, mask = MODIFIER_KEYS[name]
+def with_held(modifier: str, step: Step) -> Step:
+    """The step, with `ctrl`, `shift` or `alt` held during its input."""
+    scancode, keycode, mask = MODIFIER_KEYS[modifier]
     down = f"key down {scancode} {keycode} {mask}"
     act = (down, "round 1", *step.act, "round 1", f"key up {scancode} {keycode} 0")
-    return replace(step, what=f"{name}+{step.what}", act=act)
+    return replace(step, what=f"{modifier}+{step.what}", act=act)
 
 
 def with_ctrl(step: Step) -> Step:
-    return with_key(step, "ctrl")
+    return with_held("ctrl", step)
 
 
 def click(label: str, x: int, y: int, wait: int = 10, ctrl: bool = False) -> Step:
@@ -370,6 +378,10 @@ class Script:
     newgrf_lookups: bool = False
     # Whether the save has that of `newgrf_badges.py`.
     newgrf_badges: bool = False
+    # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
+    pickers: newgrf_pickers.Contents | None = None
+    # The groups of `favs.cfg`, in the order in which the original must write them.
+    favourites: tuple[str, ...] = ()
     # Fields of the save's chunks to change, as `core.patch` takes them.
     changes: Mapping[str, Mapping[int, Mapping[str, Any]]] = field(default_factory=dict)
     # What the toolbars' scenarios add to the save (`toolbar_save`).
@@ -380,6 +392,8 @@ class Script:
     editor: bool = False
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str] = field(default_factory=dict)
+    # What the original must say about a NewGRF.
+    complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
     screenshots: tuple[str, ...] = ()
     # Whether the game loads the save, or else starts at the title screen.
@@ -605,6 +619,17 @@ def at_tile(step: Step, x: int, y: int) -> Step:
     )
 
 
+def by_console(label: str, command: str) -> Step:
+    """Open the console, run a command and close the console by its key."""
+    return together(
+        f"console: {label}",
+        key("", "backquote", 2),
+        text("", command, 1),
+        key("", "return", 2),
+        text("", "`", 2),
+    )
+
+
 def land_info(tiles: Mapping[str, tuple[int, int]]) -> tuple[Step, ...]:
     """Take the tool that describes land, and click one tile after another with it."""
     return (
@@ -748,6 +773,32 @@ def typed_year(what: str, typed: str) -> Step:
 def tool(what: str, menu: str, y: int, wait: int = 10) -> Step:
     """Choose an entry of a menu of the main toolbar that opens no window to close."""
     return choose(what, (MENUS[menu], 11), y, wait)
+
+
+# The groups of `favs.cfg` for the pickers, in the order in which the original writes new ones:
+# that of its files in the build, and of the pickers in each.
+PICKER_GROUPS = (
+    *("objects", "stations", "waypoints"),
+    *("passenger_roadstops", "freight_roadstops", "road_waypoints", "houses"),
+)
+
+
+def favourites(group: str, *known: str) -> str:
+    """A group of `favs.cfg` with these favourites, two that no file has, and lines of every
+    wrong form. Each wrong line has a number of its own, so that reading it adds a favourite."""
+    wrong = (
+        *("504B3133|50", "DEADBEEF|1", "504B313|60", "504B3133|+61", "504B3133|65598"),
+        *(
+            "504B313363",
+            "504B3133|64x",
+            "504G3133|65",
+            "504B3133|",
+            "|66",
+            "504B3133|-67",
+        ),
+    )
+    lines = "\n".join((*known, *wrong, known[0]))
+    return f"[fav_{group}]\n{lines}\n"
 
 
 def display_options(verb: str) -> tuple[Step, ...]:
@@ -3232,13 +3283,13 @@ industry_list = CTRL+SHIFT+J
         (
             click("main toolbar: end the pause", 10, 11, 90),
             click("main toolbar: pause", 10, 11),
-            with_key(click("plane: No with Shift, which keeps it", 286, 325), "shift"),
+            with_held("shift", click("plane: No with Shift, which keeps it", 286, 325)),
             unseen(key("a key that closes other windows", "delete")),
             drag("plane: move the window away", (300, 145), (180, 40)),
             click("ferry: No", 286, 315),
             click("bus: Yes", 354, 315),
-            with_key(
-                click("maglev: Yes with Shift, which only asks", 354, 320), "shift"
+            with_held(
+                "shift", click("maglev: Yes with Shift, which only asks", 354, 320)
             ),
             click("maglev: Yes", 354, 320),
             click("train: Yes, which its variant joins", 354, 320),
@@ -3670,6 +3721,181 @@ industry_list = CTRL+SHIFT+J
         save=ROOT / "migration/saves/padhattan-ridge-2016.sav",
         files=CLEAR_CONSOLE,
     ),
+    # The window that asks yes or no (`misc_gui.cpp`): every way to answer it, two that stand
+    # side by side, one asked twice, and its place beside the edge. The second company has
+    # vehicles that stand in depots.
+    "gui-questions": Script(
+        "32bpp-optimized",
+        (
+            key("open the sandbox options", "ctrl+alt+c"),
+            click("sandbox options: play as the second company", 20, 62),
+            key("close the sandbox options", "delete"),
+            at_tile(click("main view: open a road depot", 320, 240), 137, 130),
+            click("road depot: ask whether to sell all", 316, 75),
+            click("road depot's question: answer no", 122, 93),
+            at_tile(click("main view: open a train depot", 320, 240), 44, 92),
+            click("road depot: ask again", 316, 75),
+            click("train depot: ask the same beside it", 337, 221),
+            click("road depot: press a button, which its question refuses", 316, 75),
+            key("train depot's question: Escape", "escape"),
+            click("road depot's question: close it by its box", 56, 42),
+            drag("road depot: move it over the left edge", (157, 30), (19, 300)),
+            click("road depot: ask, for a question inside the screen", 178, 345),
+            key("close the depots, one of them under its question", "delete"),
+            at_tile(click("main view: open the train depot again", 320, 240), 44, 92),
+            click("train depot: ask again", 337, 121),
+            click("train depot's question: answer yes", 228, 116),
+            at_tile(click("main view: open the road depot again", 320, 240), 137, 130),
+            click("road depot: ask a last time", 316, 221),
+            key("road depot's question: Return, for yes", "return"),
+            key("ask whether to abandon the game", "ctrl+w"),
+            drag("abandoning: move the question", (326, 210), (480, 400)),
+            key("ask that again, which closes the first question", "ctrl+w"),
+            drag("abandoning: move the new question", (326, 210), (480, 400)),
+            key("ask whether to exit, which leaves that question open", "ctrl+q"),
+            unseen(key("exiting: Return, which ends the game", "return")),
+        ),
+        ("CmdDepotSellAllVehicles",),
+        settings={"gui": {"autosave_on_exit": "false"}},
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        files=CLEAR_CONSOLE,
+        closes=False,
+        saveless=True,
+    ),
+    # The window that asks for a text (`misc_gui.cpp`), what else ends it, and moving the name
+    # of a station and of a waypoint. The keyboard on the screen has fewer keys than the
+    # original's, one of them for a character that the configuration may not hold.
+    "gui-queries": Script(
+        "32bpp-optimized",
+        (
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            at_tile(click("main view: open a station", 320, 240), 87, 67),
+            click("station window: rename the station", 19, 30),
+            drag("station name: move the window down", (326, 226), (326, 400)),
+            click("station name: choose to move it", 417, 429),
+            click("main view: move the name to another tile", 336, 248),
+            click("station name: choose to move it again", 417, 429),
+            click("main view: fail to move it beside the station", 160, 300),
+            click("error message: close it", 188, 216),
+            key("main view: Escape, which ends the moving", "escape"),
+            click("station name: choose to move it a third time", 417, 429),
+            click("station name: choose not to", 417, 429),
+            click("station name: choose to move it a last time", 417, 429),
+            # The caret may be in the dark half of its blinking.
+            unseen(click("station name: enter it, while the moving goes on", 300, 415)),
+            key("station name: Escape, which closes it and ends the moving", "escape"),
+            click("station window: rename the station again", 19, 30),
+            text("station name: type more", " Port"),
+            click("station name: accept", 352, 255),
+            click("station window: rename it once more", 19, 30),
+            click("station name: accept it as it is, which sends nothing", 352, 255),
+            click("station window: rename it to the default", 19, 30),
+            click("station name: the default", 222, 255),
+            click("station window: rename it with the keyboard", 19, 30),
+            double_click("station name: open the keyboard on the screen", 320, 241),
+            click("keyboard: accept the same text, which closes it alone", 356, 210),
+            # Until its white border goes, which would paint what the next step changes.
+            double_click("station name: open the keyboard again", 320, 241, 40),
+            click("keyboard: shift, for the other row", 207, 280),
+            click("keyboard: a capital, which ends the shift", 221, 226),
+            click("keyboard: accept, which answers the query", 356, 210),
+            click("station window: rename it a last time", 19, 30),
+            click("station window: close it with the query", 6, 30),
+            at_tile(click("main view: open a buoy", 320, 240), 50, 120),
+            click("buoy window: rename the buoy", 19, 30),
+            drag("buoy name: move the window down", (326, 226), (326, 400)),
+            click("buoy name: choose to move it", 417, 429),
+            click("main view: move it to where it is", 320, 240),
+            click("buoy name: choose to move it again", 417, 429),
+            click("main view: fail to move it away", 160, 300),
+            click("error message: close it", 188, 216),
+            key("main view: Escape, which ends the moving of the buoy", "escape"),
+            click("buoy name: choose to move it a third time", 417, 429),
+            click("buoy name: choose not to", 417, 429),
+            unseen(click("buoy name: enter it again", 300, 415)),
+            text("buoy name: type more", " 2"),
+            click("buoy name: accept", 352, 429),
+            click("buoy window: rename it again", 19, 30),
+            key("open the sandbox options", "ctrl+alt+c"),
+            click("sandbox options: a query that replaces the open one", 450, 158),
+            click("map height: accept it as it is, which counts", 352, 255),
+        ),
+        (
+            *("CmdMoveStationName", "CmdRenameStation"),
+            *("CmdMoveWaypointName", "CmdRenameWaypoint"),
+        ),
+        settings={"misc": {"keyboard": "abc\x07def", "keyboard_caps": "ABC"}},
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+    ),
+    # Error messages (`error_gui.cpp`) with one, two and three lines and with a competitor's
+    # face, above and below the mouse, and what closes them. The player has a company of their
+    # own, and later plays as one that has lorries.
+    "gui-errors": Script(
+        "32bpp-optimized",
+        (
+            click("the script debug window: close it", 6, 29),
+            click("main toolbar: pause", 10, 11),
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose autorail", 384, 48),
+            at_tile(click("main view: build a rail", 100, 400), 51, 120),
+            click("main view: fail on a competitor's rail, near the top", 200, 110),
+            click("main view: fail on a road, which replaces the message", 400, 345),
+            right_click("main view: close the message by the right button", 500, 250),
+            click("main view: fail on the road again", 400, 345),
+            key("close the message by its key", "f8"),
+            with_held("shift", click("main view: estimate a cost", 60, 430)),
+            click("rail toolbar: remove", 607, 48),
+            with_held("shift", click("main view: estimate an income", 100, 400)),
+            key("close the message and the toolbar", "delete"),
+            key("open the sandbox options", "ctrl+alt+c"),
+            *(click("sandbox options: play as the company before", 8, 62),) * 3,
+            key("close the sandbox options", "delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the first, a lorry", 450, 80),
+            click("road vehicles: close them", 6, 30),
+            click("lorry window: open its orders", 252, 317),
+            click("orders: choose where to go", 396, 367),
+            at_tile(click("orders: fail on a bus stop", 544, 320), 79, 178),
+        ),
+        ("CmdBuildSingleRail",),
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        # By default the key that closes a message is that of the news, which takes it.
+        files={**CLEAR_CONSOLE, "hotkeys.cfg": "[global]\nclose_error = F8\n"},
+    ),
+    # Tips at two edges of the screen, by a resting mouse and by the right button, and the
+    # buttons of the land information (`misc_gui.cpp`), one of which a setting adds, until
+    # the rail that it inspects is gone.
+    "gui-tips": Script(
+        "32bpp-optimized",
+        (
+            move("main toolbar: rest on the last button, for three lines", 619, 11, 40),
+            move("status bar: rest on it, for a tip above", 320, 474, 40),
+            key("open the sandbox options", "ctrl+alt+c"),
+            move("sandbox options: rest on a setting, for its help", 172, 191, 40),
+            key("close the sandbox options", "delete"),
+            *land_info({"a rail of the player's": (87, 30)}),
+            drag("main view: scroll away", (400, 300), (300, 200), button=RIGHT),
+            click("land information: go back there", 180, 30),
+            by_console("add the debug button", "setting newgrf_developer_tools 1"),
+            click("land information: inspect the rail", 180, 30),
+            click("rail's variables: close them", 193, 30),
+            by_console("allow all in the pause", "setting command_pause_level 3"),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 410, 49),
+            click("main view: demolish the rail, which ends its button", 320, 240),
+            key("stop placing", "escape"),
+            by_console("tips by the right button", "setting hover_delay_ms 0"),
+            right_click("main toolbar: hold the right button for a tip", 619, 11, 20),
+            with_ctrl(click("land information: open a view of the tile", 137, 30)),
+        ),
+        ("CmdClearArea",),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -3678,6 +3904,190 @@ industry_list = CTRL+SHIFT+J
         closes=False,
         saveless=True,
         without=files.GRAPHICS_SETS,
+    ),
+    # The object picker, with the objects of the first-party file: each number of views, each text
+    # of the callback, the three modes, favourites, badges and filters, and an object, an area and
+    # a diagonal one built. The preferences start with lines of every wrong form.
+    "gui-object-picker": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 470, 300, 1),
+            menu("landscaping"),
+            click("landscaping menu: open the toolbar", 575, 33),
+            click("landscaping toolbar: open the object picker", 618, 49),
+            click("object picker: choose the second class", 67, 78),
+            wheel("object picker: scroll its classes", 67, 92, -1),
+            wheel("object picker: scroll them back", 67, 92, 1),
+            click("object picker: choose the first class", 67, 64),
+            click("object picker: choose its second view", 109, 195),
+            at_tile(click("main view: build it", 470, 240), 99, 62),
+            click("object picker: choose the object with four views", 184, 146),
+            click("object picker: its third view, whose text grows", 40, 220),
+            click("object picker: its fourth, with an unknown answer", 109, 220),
+            click("object picker: its first, without a text", 40, 170),
+            click("object picker: choose the object with one view", 184, 94),
+            drag("main view: build an area of it", (420, 280), (470, 290)),
+            with_ctrl(drag("main view: build a diagonal", (540, 280), (580, 280))),
+            # The save has no free edges, and the area ends on the last tile before them.
+            at_tile(
+                drag(
+                    "main view: build over the edge of the map", (470, 240), (470, 440)
+                ),
+                *(250, 250),
+            ),
+            unseen(click("object picker: choose one not yet introduced", 252, 146)),
+            click("object picker: make it a favourite", 252, 146, ctrl=True),
+            click("object picker: the second is one no more", 252, 94, ctrl=True),
+            pause("object picker: the used ones appear", 200),
+            click("object picker: show the used, which shows all classes", 214, 60),
+            click("object picker: and the saved", 258, 60),
+            click("object picker: only the saved", 214, 60),
+            click("object picker: no longer the saved", 258, 60),
+            click("object picker: larger pictures", 296, 60),
+            click("object picker: the largest", 296, 60, ctrl=True),
+            wheel("object picker: scroll its objects", 218, 162, -2),
+            click("object picker: smaller pictures", 285, 60),
+            click("object picker: the smallest", 285, 60, ctrl=True),
+            click("object picker: choose a class, which ends showing all", 67, 64),
+            unseen(key("object picker: enter the filter of objects", "ctrl+j", 4)),
+            text("object picker: filter by the name of a badge", "fancy"),
+            unseen(key("object picker: enter the filter of classes", "ctrl+j", 4)),
+            text("object picker: filter the classes", "fill"),
+            click("object picker: clear the filter of classes", 138, 46),
+            click("object picker: clear the filter of objects", 279, 46),
+            click("object picker: open the configuration of badges", 295, 46),
+            click("configuration: hide the icons", 302, 94),
+            click("configuration: add a filter", 302, 129),
+            click("object picker: close the configuration", 295, 46),
+            click("object picker: open the filter by badge", 225, 60),
+            click("badges: choose the fancy ones", 225, 95),
+            click("object picker: open the configuration again", 295, 46),
+            key("object picker: close it with its list open", "delete"),
+            key("open the object picker by its global key", "j"),
+        ),
+        ("CmdBuildObject", "CmdBuildObjectArea"),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="all",
+        complaints=("Callback 0x15C returned unknown/invalid result 0x401",),
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("objects", "504B3133|1", "504b3133|2"),
+            "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,CTRL+J,GLOBAL+J\n",
+        },
+    ),
+    # The original's own objects in the scenario editor. No `favs.cfg` is there at the start, so
+    # that the file shows the order of new groups.
+    "gui-object-picker-editor": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 470, 300, 1),
+            click("editor toolbar: open the land generation", 410, 11),
+            click("land generation: open the object picker", 137, 51),
+            at_tile(click("main view: build a lighthouse", 540, 300), 99, 62),
+            click("object picker: choose the class of transmitters", 231, 78),
+            click("object picker: make them a favourite", 348, 94, ctrl=True),
+            click("main view: build a transmitter", 540, 340),
+            click("object picker: show the used", 378, 60),
+        ),
+        ("CmdBuildObjectArea",),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        editor=True,
+        files=CLEAR_CONSOLE,
+        favourites=PICKER_GROUPS,
+    ),
+    # The object picker without its list of classes, as only one class offers anything, in a
+    # language written from right to left and twice as large.
+    "gui-object-picker-one-class": Script(
+        "8bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            text("object picker: filter by name", "pavi"),
+            click("object picker: clear the filter", 48, 92),
+            click("object picker: choose the object with four views", 100, 188),
+            click("object picker: larger pictures", 11, 120),
+            click("object picker: smaller pictures", 33, 120),
+            drag("object picker: make it larger", (14, 345), (14, 375)),
+            drag("object picker: move it to show its views", (500, 60), (400, 60)),
+            click("object picker: choose the view on the left", 430, 240),
+            at_tile(click("main view: build it", 300, 430), 71, 51),
+            pause("object picker: the used one appears", 200),
+        ),
+        ("CmdBuildObjectArea",),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="one class",
+        settings={"misc": {"language": "hebrew.lng", "gui_scale": 200}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
+        },
+    ),
+    # The house picker, with the houses of the first-party file: their names, years and cargo, a
+    # protected one, one of each size placed, one replaced, the modes, favourites and the filter
+    # by badge. `gui-house-picker` is for the pictures. The groups of `favs.cfg` that are there
+    # keep their places, and the others follow.
+    "gui-house-picker-choices": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 470, 300, 1),
+            menu("towns"),
+            click("towns menu: open the house picker", 115, 48),
+            unseen(key("house picker: enter the filter of houses by its key", "f")),
+            text("house picker: filter by name", "picker"),
+            click("house picker: choose the protected house", 184, 106),
+            click("house picker: choose the one with cargo by a callback", 252, 106),
+            click("house picker: end the protection, which stayed", 74, 240),
+            click(
+                "house picker: make the protected one a favourite", 184, 106, ctrl=True
+            ),
+            at_tile(click("main view: place the other", 470, 240), 99, 62),
+            click("house picker: choose the house of four tiles", 184, 158),
+            click("main view: place it", 420, 290),
+            click("house picker: choose one of two tiles", 252, 158),
+            click("main view: place it too", 540, 290),
+            click("house picker: show every class", 170, 72),
+            click("house picker: choose one of two tiles the other way", 184, 210),
+            click("main view: place it as well", 480, 340),
+            click("house picker: choose the protected house again", 184, 106),
+            unseen(click("main view: it cannot stand on another", 470, 240)),
+            click("house picker: allow it to replace one", 74, 253),
+            click("main view: replace the house", 470, 240),
+            # The marks go by the original's own numbers.
+            unseen(pause("house picker: the used ones get no mark", 200)),
+            click("house picker: show the used", 214, 72),
+            click(
+                "house picker: make one a favourite, as the original's",
+                252,
+                106,
+                ctrl=True,
+            ),
+            click("house picker: show the saved of the used", 258, 72),
+            click("house picker: show only the saved", 214, 72),
+            click("house picker: clear the filter of houses", 279, 46),
+            click("house picker: no longer the saved", 258, 72),
+            click("house picker: open the filter by badge", 225, 60),
+            click("badges: choose the fancy ones", 225, 95),
+            click("house picker: choose the last class", 67, 120),
+            click("house picker: open the filter by badge again", 225, 60),
+            click("badges: choose any", 225, 72),
+            pause("house picker: the houses show another view", 200),
+            click("house picker: choose one of them", 252, 158),
+            key("house picker: close it", "delete"),
+        ),
+        ("CmdPlaceHouse",),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="all",
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites(
+                "houses", "00000000|6", "504B3133|1", "00000000|4095"
+            )
+            + "[fav_objects]\n[badges_houses]\nstyle = ?!0\n",
+        },
+        favourites=("houses", *PICKER_GROUPS[:-1]),
     ),
 }
 
@@ -3755,6 +4165,8 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
             save = newgrf_drawing.lookup_save(save, save.parent)
         if script.newgrf_badges:
             save = newgrf_badges.badge_save(save, save.parent)
+        if script.pickers:
+            save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
         if script.changes:
             changed = save.with_name("changed.sav")
             core.patch(save, changed, script.changes)
@@ -3826,6 +4238,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_drawing.install_lookups(run_dir)
     if script.newgrf_badges:
         newgrf_badges.install_badges(run_dir)
+    if script.pickers:
+        newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
         (run_dir / file).parent.mkdir(exist_ok=True)
         (run_dir / file).write_text(contents)
@@ -3833,7 +4247,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.newgrf_badges
+    has_newgrf = script.newgrf_lookups or script.newgrf_badges or script.pickers
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -4035,6 +4449,23 @@ def configuration_lines(run_dir: Path) -> list[str]:
     ]
 
 
+def complaints(run_dir: Path) -> list[str]:
+    """What a game said about faults of a NewGRF, without the time."""
+    log = (run_dir / "stderr.log").read_text(errors="replace").splitlines()
+    return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
+
+
+def favourite_groups(run_dir: Path) -> tuple[str, ...]:
+    """The groups of the pickers in `favs.cfg`, in the order of the file."""
+    path = run_dir / "favs.cfg"
+    written = path.read_text().splitlines() if path.is_file() else []
+    return tuple(
+        line.strip("[]").removeprefix("fav_")
+        for line in written
+        if line.startswith("[fav_")
+    )
+
+
 def screenshots(run_dir: Path) -> list[Path]:
     return sorted((run_dir / "screenshot").glob("*"))
 
@@ -4066,6 +4497,15 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     written = tuple(path.name for path in screenshots(run_dir))
     if set(written) != set(SCRIPTS[name].screenshots):
         problems.append(f"the original wrote the screenshots {written}")
+    favourites = favourite_groups(run_dir)
+    if (expected := SCRIPTS[name].favourites) and favourites != expected:
+        problems.append(f"the original wrote the groups {favourites} to favs.cfg")
+    said = complaints(run_dir)
+    problems += [
+        f"the original did not say {complaint!r}"
+        for complaint in SCRIPTS[name].complaints
+        if not any(complaint in line for line in said)
+    ]
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -4094,7 +4534,8 @@ def original_differs(snapshots: Path, plain: Path) -> list[str]:
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
-    if SCRIPTS[name].newgrf_lookups or SCRIPTS[name].newgrf_badges:
+    script = SCRIPTS[name]
+    if script.newgrf_lookups or script.newgrf_badges or script.pickers:
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [
@@ -4116,6 +4557,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     parts["configuration"] = first_change(
         configuration_lines(reference), configuration_lines(candidate)
     )
+    parts["complaints"] = first_change(complaints(reference), complaints(candidate))
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
     if differing := {part: found for part, found in parts.items() if found}:
