@@ -17,7 +17,7 @@ use crate::fontconfig::{
     FC_WEIGHT, FC_WEIGHT_MEDIUM, FC_WEIGHT_NORMAL, Pattern,
 };
 use crate::freetype::{Error, Face, c_str};
-use crate::gfxinit::show_info;
+use crate::os::show_info;
 use crate::services_assert::native_assert;
 use crate::strings::MissingGlyphSearcher;
 use std::ptr;
@@ -120,7 +120,7 @@ const fn get_preferred_weight_distance(weight: i32) -> i32 {
 /// glyph the searcher needs, and load it. Returns whether there is one.
 pub(crate) fn font_config_find_fallback_font(
     language_isocode: &[u8],
-    searcher: &MissingGlyphSearcher<'_>,
+    searcher: MissingGlyphSearcher<'_>,
 ) -> bool {
     if !fontconfig::init() {
         return false;

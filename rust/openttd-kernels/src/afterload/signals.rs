@@ -159,7 +159,7 @@ extern "C" fn handle_savegame_load_crash(signum: c_int) {
     let (message, missing_newgrfs) = crash_message(&configs);
     SAVELOAD_CRASH_WITH_MISSING_NEWGRFS.store(missing_newgrfs, Ordering::SeqCst);
 
-    crate::gfxinit::show_info(&message);
+    crate::os::show_info(&message);
 
     let call = match signum {
         SIGSEGV => &PREV_SEGFAULT,

@@ -17,6 +17,8 @@
 //! longer than one [`with_caches`], which makes no such call. A font above the sprite font stays
 //! loaded until [`load_font_caches`] or [`uninitialize_font_caches`] unloads it.
 
+#[cfg(windows)]
+pub(crate) mod font_win32;
 #[cfg(feature = "freetype")]
 pub(crate) mod freetypefontcache;
 pub(crate) mod spritefontcache;
@@ -25,7 +27,9 @@ pub(crate) mod testing;
 pub(crate) mod truetypefontcache;
 
 use crate::blitter::{blitter_of, get_current_blitter};
+#[cfg(any(windows, feature = "freetype"))]
 use crate::fileio_func::fio_find_full_path;
+#[cfg(any(windows, feature = "freetype"))]
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_layout::reset_font_cache;
@@ -105,6 +109,7 @@ impl FontCacheSubSetting {
     };
 
     /// `IsDefaultFont`: true iff the font is not configured and no fallback font data is present.
+    #[cfg(any(windows, feature = "freetype"))]
     fn is_default_font(&self) -> bool {
         self.font.is_empty() && self.os_handle.is_null()
     }
@@ -255,6 +260,7 @@ pub(crate) fn get_font_aa_state() -> bool {
 }
 
 /// `GetFontCacheFontSize`: get the scalable font size to use for a `FontSize`.
+#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "reads the settings of a size")]
 pub(crate) fn get_font_cache_font_size(fs: FontSize) -> u32 {
     // SAFETY: The module's contract; the borrow makes no call.
@@ -267,6 +273,7 @@ pub(crate) fn get_font_cache_font_size(fs: FontSize) -> u32 {
 }
 
 /// `GetDefaultTruetypeFont`: get name of default font file for a given font size.
+#[cfg(any(windows, feature = "freetype"))]
 fn get_default_truetype_font(fs: FontSize) -> &'static str {
     match fs {
         FontSize::FS_NORMAL => "OpenTTD-Sans.ttf",
@@ -277,12 +284,9 @@ fn get_default_truetype_font(fs: FontSize) -> &'static str {
     }
 }
 
-/// `GetDefaultTruetypeFontFile`: get path of default font file for a given font size, or nothing
-/// in a build that has sprite fonts only.
+/// `GetDefaultTruetypeFontFile`: get path of default font file for a given font size.
+#[cfg(any(windows, feature = "freetype"))]
 fn get_default_truetype_font_file(fs: FontSize) -> Vec<u8> {
-    if !truetypefontcache::is_supported() {
-        return Vec::new();
-    }
     // Find font file.
     fio_find_full_path(
         Subdirectory::BASESET_DIR,
@@ -292,6 +296,7 @@ fn get_default_truetype_font_file(fs: FontSize) -> Vec<u8> {
 
 /// `GetFontCacheFontName`: get font to use for a given font size. If configured, the font name to
 /// use, or the path of the default `TrueType` font if sprites are not preferred.
+#[cfg(any(windows, feature = "freetype"))]
 #[expect(unsafe_code, reason = "reads the settings")]
 pub(crate) fn get_font_cache_font_name(fs: FontSize) -> Vec<u8> {
     // SAFETY: The module's contract; the borrows end before the file search.
@@ -446,25 +451,6 @@ pub extern "C" fn openttd_rust_clear_font_caches(fontsizes: FontSizes) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_uninitialize_font_caches() {
     uninitialize_font_caches();
-}
-
-/// `GetFontCacheFontSize`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_cache_font_size(fs: FontSize) -> u32 {
-    get_font_cache_font_size(fs)
-}
-
-/// `GetFontCacheFontName`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_font_cache_font_name(
-    fs: FontSize,
-    sink: Sink,
-    target: *mut c_void,
-) {
-    let name = get_font_cache_font_name(fs);
-    sink(target, name.as_ptr(), name.len());
 }
 
 /// `FontCache::Get(fs)->GetFontName()`.
