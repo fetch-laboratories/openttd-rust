@@ -273,8 +273,11 @@ jobs:
       run: |
         python3 .github/unused-strings.py
         python3 .github/script-missing-mode-enforcement.py
+    # A PR's own Quick checks its commits too, so that a bad title fails before the
+    # queue (#1568). There the recorded base may predate merges the branch has taken,
+    # whose commits are not the PR's: the merge base with the live branch is not.
     - name: Checkout inherited commit hooks
-      if: inputs.base-ref != ''
+      if: inputs.base-ref != '' || github.event_name == 'pull_request'
       uses: actions/checkout@v6
       with:
         repository: OpenTTD/OpenTTD-git-hooks
@@ -282,10 +285,10 @@ jobs:
         path: .local/commit-hooks
         persist-credentials: false
     - name: Check every introduced commit against captured base
-      if: inputs.base-ref != ''
+      if: inputs.base-ref != '' || github.event_name == 'pull_request'
       env:
-        BASE: ${{ inputs.base-ref }}
-        HEAD: ${{ inputs.checkout-ref }}^2
+        BASE: ${{ inputs.base-ref || format('origin/{0}', github.event.pull_request.base.ref) }}
+        HEAD: ${{ inputs.checkout-ref && format('{0}^2', inputs.checkout-ref) || github.event.pull_request.head.sha }}
       run: |
         hooks="$GITHUB_WORKSPACE/.local/commit-hooks"
         echo "::add-matcher::$hooks/action/check-diff-matcher.json"
