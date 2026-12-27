@@ -179,7 +179,7 @@ fn draw_new_house_tile(
     house_id: HouseID,
 ) {
     let town = get_by_tile(world, ti.tile);
-    if ti.tileh != Slope::SLOPE_FLAT && draws_foundation(world, hs, house_id, ti.tile) {
+    if ti.tileh != Slope::SLOPE_FLAT && draws_foundation(world, hs, house_id, || town, ti.tile) {
         draw_foundation(world, ti, Foundation::FOUNDATION_LEVELED);
     }
 
