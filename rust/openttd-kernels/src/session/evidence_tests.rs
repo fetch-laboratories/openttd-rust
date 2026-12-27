@@ -317,18 +317,12 @@ fn a_fallback_sound_set_is_warned_about_when_heard_and_not_chosen() {
     }
 }
 
-/// Whether `_exit_game = true` ran.
-static EXITED: Mutex<bool> = Mutex::new(false);
-extern "C" fn set_exit() {
-    *EXITED.lock().unwrap() = true;
-}
 extern "C" fn dedicated() -> bool {
     true
 }
 extern "C" fn dedicated_world() -> *const crate::genworld::WorldServices {
     const DEDICATED: crate::genworld::WorldServices = crate::genworld::WorldServices {
         dedicated,
-        set_exit,
         ..crate::test_tables::WORLD
     };
     &DEDICATED
@@ -349,6 +343,7 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
         ..crate::test_tables::SESSION
     };
     super::set_game_mode(GameMode::GM_MENU);
+    assert!(!crate::openttd::exit_game());
     let session = super::Session::new(&services, std::ptr::null_mut());
     let input = super::LoadInput::File {
         filename: b"missing-folder/game.sav".to_vec(),
@@ -357,5 +352,5 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
         subdir: Subdirectory::NO_DIRECTORY,
     };
     assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
-    assert!(*EXITED.lock().unwrap());
+    assert!(crate::openttd::exit_game());
 }

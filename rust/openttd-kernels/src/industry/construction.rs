@@ -22,7 +22,7 @@ use crate::newgrf_commons::error_unknown_callback_result;
 use crate::openttd::GameMode;
 use crate::settings_type::settings_game;
 use crate::water_map::WaterClass;
-use crate::window_func::set_window_dirty;
+use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 
 use crate::history::update_valid_history;
@@ -568,12 +568,15 @@ pub(crate) unsafe fn do_create_new_industry(
             });
         }
     }
-    unsafe {
-        (prod.directory_dirty)(
+    invalidate_window_data(
+        WindowClass::WC_INDUSTRY_DIRECTORY,
+        WindowNumber::from_base(0),
+        i32::from(
             super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.to_underlying(),
-        );
-        set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
-    }
+        ),
+        false,
+    );
+    set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
     if !crate::genworld::generating() {
         populate(i, id, prod);
     }

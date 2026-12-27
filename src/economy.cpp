@@ -174,14 +174,6 @@ void ChangeOwnershipOfCompanyItems(Owner old_owner, Owner new_owner)
 
 
 /**
- * Resets economy to initial values
- */
-void InitializeEconomy()
-{
-	openttd_rust_economy_initialize();
-}
-
-/**
  * Determine a certain price
  * @param index Price base
  * @param cost_factor Price factor
@@ -230,18 +222,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
  * @param st the station to do the loading/unloading for
  */
 const OpenTTDStationLoading &GetRustStationLoading() noexcept { return _rust_station_loading; }
-
-
-/**
- * Every calendar month update of inflation.
- */
-static const IntervalTimer<TimerGameCalendar> _calendar_inflation_monthly({TimerGameCalendar::MONTH, TimerGameCalendar::Priority::COMPANY}, RustClockCallback{openttd_rust_clock_economy_calendar_month, &GetRustClockCompanyServices()});
-
-
-/**
- * Every economy month update of company economic data, plus economy fluctuations.
- */
-static const IntervalTimer<TimerGameEconomy> _economy_companies_monthly({ TimerGameEconomy::MONTH, TimerGameEconomy::Priority::COMPANY }, RustClockCallback{openttd_rust_clock_economy_month, &GetRustClockCompanyServices()});
 
 
 #include "rust/service_table_check.hpp"

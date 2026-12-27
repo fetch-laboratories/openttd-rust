@@ -35,7 +35,6 @@ Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_per
 
 Money GetPrice(Price index, uint cost_factor, const struct GRFFile *grf_file, int shift = 0);
 
-void InitializeEconomy();
 
 /**
  * Scale a number by the inverse of the cargo scale setting, e.g. a scale of 25% multiplies the number by 4.

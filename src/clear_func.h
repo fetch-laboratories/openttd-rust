@@ -11,8 +11,11 @@
 #define CLEAR_FUNC_H
 
 #include "tile_cmd.h"
+#include "rust/call_ffi.h"
 
-void DrawHillyLandTile(const TileInfo *ti);
-void DrawClearLandTile(const TileInfo *ti, uint8_t set);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_clear_land_tile(Slope tileh, uint8_t set);
+
+/** The face of `clear_cmd.rs`. */
+inline void DrawClearLandTile(const TileInfo *ti, uint8_t set) { openttd_rust_draw_clear_land_tile(ti->tileh, set); }
 
 #endif /* CLEAR_FUNC_H */

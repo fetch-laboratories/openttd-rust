@@ -44,10 +44,10 @@ use crate::table::strings::{
     STR_ERROR_CAN_T_BUILD_ON_WATER, STR_ERROR_SITE_UNSUITABLE, STR_ERROR_TREE_ALREADY_HERE,
     STR_ERROR_TREE_PLANT_LIMIT_REACHED, STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE,
 };
+use crate::table::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::timer_game_tick::tick_counter;
 use crate::town::Town;
-use crate::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tree_map::{
     TREE_COUNT_RAINFOREST, TREE_COUNT_SUB_ARCTIC, TREE_COUNT_SUB_TROPICAL, TREE_COUNT_TEMPERATE,
     TREE_COUNT_TOYLAND, TreeGround, TreeGrowthStage, TreeType, get_tree_count, get_tree_density,
@@ -1497,12 +1497,6 @@ pub(crate) unsafe fn tick(services: *const TreeServices, shared: *const Services
 pub(crate) unsafe fn generate(services: *const TreeServices, shared: *const Services) -> bool {
     // SAFETY: The caller supplies live immutable tables for this serialized entry.
     generate_trees(&unsafe { Trees::new(services, shared) })
-}
-
-/// `InitializeTrees`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_trees_initialize() {
-    initialize_trees();
 }
 
 /// `PlaceTreesRandomly`; 1 when a progress service reported a world-generation abort.

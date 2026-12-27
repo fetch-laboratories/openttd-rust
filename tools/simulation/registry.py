@@ -66,11 +66,13 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         signs,
         sound,
         sprite_cache,
+        startup,
         stations,
         strings,
         towns,
         trees,
         vehicles,
+        widget_layout,
     )
 
     return (
@@ -88,6 +90,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         fonts,
         file_lists,
         base_sets,
+        startup,
         gamelog,
         ini_files,
         strings,
@@ -101,6 +104,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         newgrf_loading,
         sprite_cache,
         drawing_primitives,
+        widget_layout,
         network_protocol,
         content_protocol,
         admin_protocol,

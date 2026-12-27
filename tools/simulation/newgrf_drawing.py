@@ -233,8 +233,8 @@ def track_type(
 
 
 def canals(file: File) -> None:
-    """Each canal feature. The dikes and the locks have the sprite offset callback, which
-    turns a tile's edges by its variables; the slopes start with a flat sprite."""
+    """Each canal feature. Those that a water tile draws have the sprite offset callback, which
+    turns the tile's sprites by its variables; the slopes start with a flat sprite."""
     counts = {0: 5, 1: 24, 2: 24, 3: 1, 4: 4, 5: 5, 6: 60, 7: 5, 8: 1}
     offsets = 100
     callbacks = [0x8000 + offset for offset in range(3)]
@@ -242,7 +242,7 @@ def canals(file: File) -> None:
         hashed(CANALS, offsets, (*CANAL_VARIABLES, CALLBACK_PARAMETER_1), callbacks)
     )
     for feature, sprites in counts.items():
-        called = feature in (1, 2)
+        called = feature in (0, 1, 2, 5, 6)
         chosen = file.lookup(
             CANALS, CANAL_VARIABLES, sprites + 3 * called, (-20 + feature * 4, 6)
         )

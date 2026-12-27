@@ -25,6 +25,7 @@ use crate::movement::get_slope_pixel_z;
 use crate::newgrf_sound::{VehicleSoundEvent, allocate_sound, get_sound, play_vehicle_sound};
 use crate::random_access_file_type::RandomAccessFile;
 use crate::services::Services;
+use crate::settings_type::settings_client;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundEntry, SoundFx, SoundID, SoundSource};
 use crate::soundloader::load_sound;
 use crate::stdio::SEEK_SET;
@@ -136,7 +137,7 @@ fn set_bank_source(mc: &mut FreeChannel, sound: &mut SoundEntry, sound_id: Sound
 }
 
 /// `InitializeSound`.
-fn initialize_sound() {
+pub(crate) fn initialize_sound() {
     debug!(misc, 1, "Loading sound effects...");
     let used_set = SoundsSet::media().used_base_set();
     let used_set = used_set.expect("the game starts with a sound set");
@@ -335,6 +336,13 @@ pub(crate) fn snd_play_fx(sound: SoundID) {
     start_sound(sound, 0.5, u32::from(u8::MAX));
 }
 
+/// `SndClickBeep`: play a beep sound for a click event if enabled in settings.
+pub(crate) fn snd_click_beep() {
+    if settings_client().sound.click_beep.get() {
+        snd_play_fx(SoundFx::SND_15_BEEP.into());
+    }
+}
+
 /// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`
 /// is whether we should play the sound even if sound effects are muted (horn hotkey). Only trains
 /// and ships have one.
@@ -361,8 +369,7 @@ pub(crate) fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, forc
     snd_play_vehicle_fx(sound(v.get_engine(vs)), v);
 }
 
-/* Exports for the C++ facades of sound_func.h, which retire with the windows (#1448), and
- * InitializeSound with InitializeGame (#1400). */
+/* Exports for the C++ facades of sound_func.h, which retire with the windows (#1448). */
 
 /// `ChangeSoundSet`.
 #[expect(unsafe_code, reason = "export")]
@@ -371,11 +378,11 @@ pub extern "C" fn openttd_rust_change_sound_set(index: i32) {
     change_sound_set(index);
 }
 
-/// `InitializeSound`.
+/// `SndClickBeep`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-extern "C" fn openttd_rust_initialize_sound() {
-    initialize_sound();
+extern "C" fn openttd_rust_snd_click_beep() {
+    snd_click_beep();
 }
 
 /// `SndPlayFx`.

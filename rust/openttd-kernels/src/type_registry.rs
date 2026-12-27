@@ -1017,14 +1017,6 @@ pub(crate) fn push_road_type_label(lo: LabelObject<RoadTypeLabel>) {
     with_registry(|r| r.roadtype_list.push(lo));
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRailTypeLabels" ["engine"] => RailTypeLabels { data, size };
-    "OpenTTDRoadTypeLabels" ["engine"] => RoadTypeLabels { data, size };
-    "OpenTTDRailTypeMap" ["engine"] => RailTypeMap { data, size };
-    "OpenTTDRoadTypeMap" ["engine"] => RoadTypeMap { data, size };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

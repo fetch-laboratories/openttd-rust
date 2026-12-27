@@ -784,7 +784,7 @@ fn grf_update(oldc: *const GRFConfigList, newc: *const GRFConfigList) {
 }
 
 /// `InitializeGame`'s gamelog statements: the log of a new game.
-fn start_new_game(s: &Services) {
+pub(crate) fn start_new_game(s: &Services) {
     reset();
     start_action(GamelogActionType::GLAT_START);
     log_revision(s);
@@ -872,13 +872,6 @@ pub extern "C" fn openttd_rust_gamelog_reset() {
 pub unsafe extern "C" fn openttd_rust_gamelog_setting(name: ByteSpan, oldval: i32, newval: i32) {
     // SAFETY: The caller's contract.
     setting(unsafe { name.bytes() }, oldval, newval);
-}
-
-/// `_gamelog.StartNewGame()`.
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_gamelog_start_new_game(s: &Services) {
-    start_new_game(s);
 }
 
 /// `_gamelog.GRFUpdate(oldc, newc)`.

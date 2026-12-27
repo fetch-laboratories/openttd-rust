@@ -11,23 +11,6 @@ struct OpenTTDEngineLoadingServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;
 struct OpenTTDCompanyFinanceServices;
-struct OpenTTDGrfLoadingServices {
-	const OpenTTDEngineLoadingServices *engine;
-	const OpenTTDEngineServices *engines;
-	const OpenTTDCompanyFinanceServices *finance;
-	const OpenTTDGenericServices *generic;
-	const OpenTTDHouseResolverServices *houses;
-	const OpenTTDObjectServices *objects;
-	const OpenTTDStationDefinitionServices *stations;
-
-	void (*game_loop_pause)() noexcept OPENTTD_SERVICE_DEFAULT(game_loop_pause);
-	void (*update_newgrf_scan_status)(uint32_t, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(update_newgrf_scan_status);
-	void (*user_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(user_error);
-
-	void (*add_badge_classes_to_configuration)() noexcept OPENTTD_SERVICE_DEFAULT(add_badge_classes_to_configuration);
-	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
-	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);
-	void (*sort_industries)() noexcept OPENTTD_SERVICE_DEFAULT(sort_industries);
-};
+#include "abi-table-newgrf_loading.h"
 
 #endif

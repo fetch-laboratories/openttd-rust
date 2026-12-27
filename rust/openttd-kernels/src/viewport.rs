@@ -78,6 +78,7 @@ pub(crate) mod testing;
 
 use crate::backup_type::CurDpiBackup;
 use crate::blitter::current_blitter;
+use crate::clear_cmd::draw_tile_clear;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Point, Rect};
@@ -97,10 +98,13 @@ use crate::tile_cmd::TileInfo;
 use crate::tile_type::{
     MAX_BUILDING_PIXELS, TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TileIndex, TileType,
 };
+use crate::tree_cmd::draw_tile_trees;
 use crate::vehicle_base;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
+use crate::void_cmd::draw_tile_void;
+use crate::water_cmd::draw::draw_tile_water;
 use crate::window::rust_window;
 use crate::window_func::get_main_window;
 use crate::window_gui::{WindowRecord, WindowRef};
@@ -119,6 +123,8 @@ crate::abi::service_table! {
         pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
         /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
         pub click_tile: extern "C" fn(u32) -> u8,
+        /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
+        pub draw_bridge_middle: extern "C" fn(*const TileInfo, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
@@ -133,7 +139,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound native table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
+pub(crate) fn services() -> &'static Services {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { SERVICES.table() }
 }
@@ -320,9 +326,18 @@ fn get_viewport_y(world: &World<'_>, tile: Point) -> i32 {
 }
 
 /// `_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti)`: draw the tile and its contents.
-fn draw_tile(tile_type: TileType) {
-    // Each type gets an arm when its procedure is Rust.
-    (services().draw_tile)(tile_type, CUR_TI.get());
+///
+/// A Rust procedure gets a copy of `_cur_ti`, which [`sprites::draw_ground_sprite`] reads while
+/// the procedure runs.
+fn draw_tile(world: &World<'_>, tile_type: TileType) {
+    match tile_type {
+        TileType::MP_CLEAR => draw_tile_clear(world, &cur_ti()),
+        TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
+        TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
+        TileType::MP_VOID => draw_tile_void(&cur_ti()),
+        // Each other type gets an arm when its procedure is Rust.
+        _ => (services().draw_tile)(tile_type, CUR_TI.get()),
+    }
 }
 
 /// Whether a tile, or anything on it, may be visible, and whether one of a later row may be.
@@ -513,7 +528,7 @@ fn viewport_add_landscape(world: &World<'_>, area: Rect) {
             if visible.tile {
                 with_drawer(ViewportDrawer::begin_tile);
 
-                draw_tile(tile_type);
+                draw_tile(world, tile_type);
                 // The tile's foundation may have changed its slope and height.
                 let ti = cur_ti();
                 if ti.tile != TileIndex::INVALID_TILE {

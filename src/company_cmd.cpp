@@ -142,16 +142,6 @@ TextColour GetDrawStringCompanyColour(CompanyID company)
 }
 
 /**
- * Get the palette for recolouring with a company colour.
- * @param company Company to get the colour of.
- * @return Palette for recolouring.
- */
-PaletteID GetCompanyPalette(CompanyID company)
-{
-	return GetColourPalette(_company_colours[company]);
-}
-
-/**
  * Draw the icon of a company.
  * @param c Company that needs its icon drawn.
  * @param x Horizontal coordinate of the icon.
@@ -275,21 +265,8 @@ Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid(
 	return c;
 }
 
-/** Initialize the pool of companies. */
-void InitializeCompanies()
-{
-	_cur_company_tick_index = 0;
-}
-
 
 /** Called every tick for updating some company info. */
-
-
-/**
- * A year has passed, update the economic data of all companies, and perhaps show the
- * financial overview window of the local company.
- */
-static const IntervalTimer<TimerGameEconomy> _economy_companies_yearly({TimerGameEconomy::YEAR, TimerGameEconomy::Priority::COMPANY}, RustClockCallback{openttd_rust_clock_company_yearly, &GetRustClockCompanyServices()});
 
 
 /**

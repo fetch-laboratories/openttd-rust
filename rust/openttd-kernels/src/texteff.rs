@@ -204,7 +204,7 @@ pub(crate) fn move_all_text_effects(count: u32) {
 }
 
 /// `InitTextEffects`.
-fn init_text_effects() {
+pub(crate) fn init_text_effects() {
     with_text_effects(|effects| *effects = Vec::new());
 }
 
@@ -338,13 +338,6 @@ pub unsafe extern "C" fn openttd_rust_add_rising_text(msg: ByteSpan, center: i32
     // SAFETY: This function's contract.
     let msg = unsafe { msg.bytes() }.to_vec();
     add_rising_text(EncodedString::from_encoded(msg), Point { x: center, y });
-}
-
-/// `InitTextEffects`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_init_text_effects() {
-    init_text_effects();
 }
 
 /// What a test sees of the text effects.

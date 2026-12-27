@@ -1,97 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file shared_services_table.h The shared service table C++ fills for Rust; only the C++ that fills or calls them includes this header. */
+/** @file shared_services_table.h The shared service table C++ fills for Rust; only the C++ that fills or calls it includes this header. */
 #ifndef RUST_SHARED_SERVICES_TABLE_H
 #define RUST_SHARED_SERVICES_TABLE_H
 #include "services_ffi.h"
 #include "pool_ffi.h"
-#include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 #include "abi-record-rev.h"
-#include "../strings_type.h"
-#include "../direction_type.h"
-#include "../gfx_type.h"
-
-struct Livery;
-enum class LandscapeType : uint8_t;
-enum RailType : uint8_t;
-enum RoadType : uint8_t;
-/** A `std::span<const RailTypeLabel>`: a `GRFFile::railtype_list`, live until its owner changes. */
-struct OpenTTDRailTypeLabels { const uint32_t *data; size_t size; };
-/** A `std::span<const RoadTypeLabel>`: a `GRFFile::roadtype_list` or `tramtype_list`, live until its owner changes. */
-struct OpenTTDRoadTypeLabels { const uint32_t *data; size_t size; };
-/** A `GRFFile::railtype_map` (`std::array<RailType, RAILTYPE_END>`), read and written in place. */
-struct OpenTTDRailTypeMap { RailType *data; size_t size; };
-/** A `GRFFile::roadtype_map` or `tramtype_map` (`std::array<RoadType, ROADTYPE_END>`), read and written in place. */
-struct OpenTTDRoadTypeMap { RoadType *data; size_t size; };
-enum GrfSpecFeature : uint8_t;
-enum class StationType : uint8_t;
-struct OpenTTDCommandCost;
-struct SpriteGroup;
-struct OpenTTDSpriteGroupServices;
-struct WaterFeature;
-struct OpenTTDBaseStation;
-struct ResolverObject;
-struct NetworkClientInfo;
-enum class RoadStopType : uint8_t;
-struct OpenTTDStationCommandServices;
-struct OpenTTDStationCatchmentServices;
-struct OpenTTDRoadCommandServices;
-enum class RoadTileType : uint8_t;
-
-/* Immutable table of world services. Map predicates take a TileIndex value and return the original accessor's
- * underlying type (TileType, TropicZone and Slope are uint8_t, GetTileZ is int). Train reservation
- * services can reenter the Rust train owners. */
-enum Foundation : uint8_t;
-enum DiagDirection : uint8_t;
-struct OpenTTDVehicle;
-enum RoadType : uint8_t;
-enum RoadBits : uint8_t;
-enum Trackdir : uint8_t;
-struct OpenTTDWaterGroundServices;
-enum RoadTramType : bool;
-struct OpenTTDTypeAvailabilityServices;
-struct CargoSpec;
-struct OpenTTDPbsServices;
-struct OpenTTDMovementServices;
-struct GRFFile;
-struct OpenTTDCompanyIdentityServices;
-struct OpenTTDVehicleServices;
-struct OpenTTDSharedServices {
-	/* Tables of other owners. */
-	const OpenTTDCompanyIdentityServices *(*company_identity)() noexcept OPENTTD_SERVICE_DEFAULT(company_identity);
-	OpenTTDMapStorage *map = nullptr;
-	const OpenTTDMovementServices *movement = nullptr;
-	const OpenTTDPbsServices *(*pbs_services)(const OpenTTDSharedServices *) noexcept OPENTTD_SERVICE_DEFAULT(pbs_services);
-	const OpenTTDRoadCommandServices *(*road_commands)() noexcept OPENTTD_SERVICE_DEFAULT(road_commands);
-	OpenTTDSnowLineSupport snow_line_support;
-	const OpenTTDStationCatchmentServices *(*station_catchment)() noexcept OPENTTD_SERVICE_DEFAULT(station_catchment);
-	const OpenTTDStationCommandServices *(*station_commands)() noexcept OPENTTD_SERVICE_DEFAULT(station_commands);
-	const OpenTTDTypeAvailabilityServices *(*type_availability)() noexcept OPENTTD_SERVICE_DEFAULT(type_availability);
-	const OpenTTDVehicleServices *(*vehicles)() noexcept OPENTTD_SERVICE_DEFAULT(vehicles);
-	const OpenTTDWaterGroundServices *(*water_services)() noexcept OPENTTD_SERVICE_DEFAULT(water_services); ///< Immutable table; getter avoids recursive static initialization.
-	/* Companies. */
-	uint8_t (*local_company)() noexcept OPENTTD_SERVICE_DEFAULT(local_company);
-	void (*set_local_company_id)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_local_company_id);
-	/* Game state and settings, read as values. */
-	const OpenTTDRevision *(*revision)() noexcept OPENTTD_SERVICE_DEFAULT(revision);
-	/* Pools. */
-	const RustPoolDescriptor *const *station_pool = nullptr; ///< &_station_pool.descriptor.
-	const RustPoolDescriptor *const *vehicle_pool = nullptr; ///< &_vehicle_pool.descriptor.
-	/* NewGRF files and callbacks. */
-	const OpenTTDSpriteGroupServices *(*sprite_groups)() noexcept OPENTTD_SERVICE_DEFAULT(sprite_groups);
-	/* Native library operations. */
-	NetworkClientInfo *(*network_client_info)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(network_client_info);
-	size_t (*utf8_length)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(utf8_length);
-	/* Fatal and diagnostic paths. */
-	void (*bad_variant_access)() noexcept OPENTTD_SERVICE_DEFAULT(bad_variant_access);
-	void (*fatal_error)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(fatal_error);
-	void (*not_reached)(const char *, size_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(not_reached);
-};
-/* Standalone fixtures without a game map. */
-inline OpenTTDSharedServices OpenTTDFixtureSharedServices() noexcept
-{
-	return {
-		.snow_line_support = {},
-	};
-}
+#include "abi-table-shared.h"
 #endif /* RUST_SHARED_SERVICES_TABLE_H */

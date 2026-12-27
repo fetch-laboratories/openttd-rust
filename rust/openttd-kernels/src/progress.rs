@@ -9,8 +9,7 @@
 
 use crate::game_state::GameState;
 
-/// `_in_modal_progress`: are we in a modal progress or not? `SetModalProgress` stores it, which is
-/// still C++.
+/// `_in_modal_progress`: are we in a modal progress or not?
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_in_modal_progress")]
 static IN_MODAL_PROGRESS: GameState<bool> = GameState::new(false);
@@ -22,8 +21,7 @@ pub(crate) fn has_modal_progress() -> bool {
     unsafe { IN_MODAL_PROGRESS.get().read() }
 }
 
-/// `SetModalProgress` for a test.
-#[cfg(test)]
+/// `SetModalProgress`: set the modal progress state; `state` is whether we are modal or not.
 #[expect(unsafe_code, reason = "one store of the module's static")]
 pub(crate) fn set_modal_progress(state: bool) {
     // SAFETY: As for the load.

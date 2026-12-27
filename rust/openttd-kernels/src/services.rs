@@ -196,71 +196,69 @@ impl ByteSpan {
 pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 pub(crate) use crate::services_assert::shared;
 
-/// Immutable call table supplied by the game (or isolated test world).
-///
-/// No global registration or game symbol imports are needed by standalone Cargo binaries.
-/// The function addresses outlive the component invocation; callbacks do not
-/// throw; world operations may reenter after owner accesses end. Output pointers are
-/// borrowed for that call only. Map predicates take a `TileIndex` value and return the
-/// accessor's underlying type.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct Services {
-    // Tables of other owners.
-    /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
-    /// native static-init cycles.
-    pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
-    /// `_rust_map`: the map's storage, loaded at each observation.
-    pub map: *mut crate::map::MapStorage,
-    /// `_rust_movement_services`: the movement owner table.
-    pub movement: *const crate::movement::MovementServices,
-    /// `GetPbsServices`: the path reservation table.
-    pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
-    /// `GetRustRoadCommandServices`: the road command table.
-    pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
-    /// The snow line table: `DestroySnowLine`.
-    pub snow_line_support: crate::snow_line::Support,
-    /// `GetRustStationCatchmentServices`: the station catchment table.
-    pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
-    /// `GetRustStationCommandServices`: the station command table.
-    pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
-    /// `GetRustTypeAvailabilityServices`: the type availability table.
-    pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
-    /// `GetRustVehicleServices`: the vehicle table, resolved lazily to avoid native static-init
-    /// cycles.
-    pub vehicles: extern "C" fn() -> *const crate::vehicle::VehicleServices,
-    /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
-    /// static-init cycles.
-    pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
-    // Companies.
-    /// `_local_company`, read at the original's observation point.
-    pub local_company: extern "C" fn() -> u8,
-    /// `_local_company = company`.
-    pub set_local_company_id: extern "C" fn(u8),
-    // Game state, read as values.
-    /// The variables of `rev.h`: a record constant for the process, read through
-    /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
-    pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
-    // Pools.
-    /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
-    pub station_pool: *const *const crate::pool::PoolDescriptor,
-    /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
-    pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
-    // NewGRF files and callbacks.
-    /// The sprite-group table, `GetRustSpriteGroupServices()`.
-    pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
-    // Native library operations.
-    /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
-    pub network_client_info: extern "C" fn(u32) -> *mut c_void,
-    /// `Utf8StringLength`.
-    pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
-    // Fatal and diagnostic paths.
-    /// Native `std::bad_variant_access` of `std::get`; it does not return.
-    pub bad_variant_access: extern "C" fn(),
-    /// Native `FatalErrorI` of a formatted message; it does not return.
-    pub fatal_error: extern "C" fn(*const u8, usize),
-    /// Native `NOT_REACHED`.
-    pub not_reached: crate::services_assert::NotReached,
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// Immutable call table supplied by the game (or isolated test world).
+    ///
+    /// No global registration or game symbol imports are needed by standalone Cargo binaries.
+    /// The function addresses outlive the component invocation; callbacks do not
+    /// throw; world operations may reenter after owner accesses end. Output pointers are
+    /// borrowed for that call only. Map predicates take a `TileIndex` value and return the
+    /// accessor's underlying type.
+    #[derive(Clone, Copy)]
+    "OpenTTDSharedServices" ["shared"] => pub struct Services {
+        /// Native `std::bad_variant_access` of `std::get`; it does not return.
+        pub bad_variant_access: extern "C" fn(),
+        /// `GetRustCompanyIdentityServices`: the company identity table, resolved lazily to avoid
+        /// native static-init cycles.
+        pub company_identity: extern "C" fn() -> *const crate::company_identity::Services,
+        /// Native `FatalErrorI` of a formatted message; it does not return.
+        pub fatal_error: extern "C" fn(*const u8, usize),
+        /// `_local_company`, read at the original's observation point.
+        pub local_company: extern "C" fn() -> u8,
+        /// `_rust_map`: the map's storage, loaded at each observation.
+        pub map: *mut crate::map::MapStorage,
+        /// `_rust_movement_services`: the movement owner table.
+        pub movement: *const crate::movement::MovementServices,
+        /// `NetworkClientInfo::GetByClientID(client_id)`; null when the ID is unknown.
+        pub network_client_info: extern "C" fn(u32) -> *mut c_void,
+        /// Native `NOT_REACHED`.
+        pub not_reached: extern "C" fn(*const u8, usize, u32),
+        /// `GetPbsServices`: the path reservation table.
+        pub pbs_services: extern "C" fn(*const Services) -> *const crate::pbs::PbsServices,
+        /// The variables of `rev.h`: a record constant for the process, read through
+        /// [`crate::rev::revision`]. It retires with the generated `rev.cpp`.
+        pub revision: extern "C" fn() -> *const crate::rev::RevisionVariables,
+        /// `GetRustRoadCommandServices`: the road command table.
+        pub road_commands: extern "C" fn() -> *const crate::road_cmd::RoadCommandServices,
+        /// `_local_company = company`.
+        pub set_local_company_id: extern "C" fn(u8),
+        /// The snow line table: `DestroySnowLine`.
+        pub snow_line_support: crate::snow_line::Support = crate::snow_line::Support {
+            create: crate::test_tables::unreachable0,
+            destroy: crate::test_tables::unreachable1,
+        },
+        /// The sprite-group table, `GetRustSpriteGroupServices()`.
+        pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
+        /// `GetRustStationCatchmentServices`: the station catchment table.
+        pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
+        /// `GetRustStationCommandServices`: the station command table.
+        pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
+        /// `&_station_pool.descriptor`: the station pool's descriptor, Rust's own record.
+        pub station_pool: *const *const crate::pool::PoolDescriptor,
+        /// `GetRustTypeAvailabilityServices`: the type availability table.
+        pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
+        /// `Utf8StringLength`.
+        pub utf8_length: extern "C" fn(*const u8, usize) -> usize,
+        /// `&_vehicle_pool.descriptor`: the vehicle pool's descriptor, Rust's own record.
+        pub vehicle_pool: *const *const crate::pool::PoolDescriptor,
+        /// `GetRustVehicleServices`: the vehicle table, resolved lazily to avoid native static-init
+        /// cycles.
+        pub vehicles: extern "C" fn() -> *const crate::vehicle::VehicleServices,
+        /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
+        /// static-init cycles.
+        pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
+    }
 }
 /// `GetFoundationSlope` result: height and slope after the tile's foundation.
 #[repr(C)]
@@ -356,37 +354,6 @@ crate::abi::layouts! {
         success,
         zero,
     };
-    "OpenTTDSharedServices" ["probe"] => crate::services::Services {
-        // Tables of other owners.
-        company_identity,
-        map,
-        movement,
-        pbs_services,
-        road_commands,
-        snow_line_support,
-        station_catchment,
-        station_commands,
-        type_availability,
-        vehicles,
-        water_services,
-        // Companies.
-        local_company,
-        set_local_company_id,
-        // Game state, read as values.
-        revision,
-        // Pools.
-        station_pool,
-        vehicle_pool,
-        // NewGRF files and callbacks.
-        sprite_groups,
-        // Native library operations.
-        network_client_info,
-        utf8_length,
-        // Fatal and diagnostic paths.
-        bad_variant_access,
-        fatal_error,
-        not_reached,
-    };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
         size,
@@ -395,48 +362,18 @@ crate::abi::layouts! {
     };
 }
 
-/// Standalone test table: queries return zero and writes do nothing.
+/// `crate::test_tables::SHARED` over this thread's map, without companies or a local company.
 #[cfg(test)]
 #[must_use]
-#[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture() -> Services {
     extern "C" fn local_company() -> u8 {
         u8::MAX
     }
     Services {
-        // Tables of other owners.
         company_identity: crate::test_kit::no_companies,
-        map: crate::map_func::fixture::statics(),
-        movement: std::ptr::null(),
-        pbs_services: crate::test_tables::unreachable1,
-        road_commands: crate::test_tables::unreachable0,
-        // Zeroed/false defaults for the standalone fixture.
-        snow_line_support: crate::snow_line::Support {
-            create: crate::test_tables::unreachable0,
-            destroy: crate::test_tables::unreachable1,
-        },
-        station_catchment: crate::test_tables::unreachable0,
-        station_commands: crate::test_tables::unreachable0,
-        type_availability: crate::test_tables::unreachable0,
-        vehicles: crate::test_tables::unreachable0,
-        water_services: crate::test_tables::unreachable0,
-        // Companies.
         local_company,
-        set_local_company_id: crate::test_tables::unreachable1,
-        // Game state, read as values.
-        revision: crate::test_tables::unreachable0,
-        // Pools.
-        station_pool: crate::test_tables::NO_STATIONS,
-        vehicle_pool: crate::test_tables::NO_VEHICLES,
-        // NewGRF files and callbacks.
-        sprite_groups: crate::test_tables::unreachable0,
-        // Native library operations.
-        network_client_info: crate::test_tables::unreachable1,
-        utf8_length: crate::test_tables::unreachable2,
-        // Fatal and diagnostic paths.
-        bad_variant_access: crate::test_tables::unreachable0,
-        fatal_error: crate::test_tables::unreachable2,
-        not_reached: crate::test_tables::unreachable3,
+        map: crate::map_func::fixture::statics(),
+        ..crate::test_tables::SHARED
     }
 }
 

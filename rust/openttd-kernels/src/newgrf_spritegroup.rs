@@ -471,7 +471,7 @@ pub union ScopeData {
     /// `BadgeScopeResolver`.
     pub badge: *const crate::newgrf_badge::BadgeScopeResolver,
     /// `CanalScopeResolver`.
-    pub canal: *const crate::newgrf_canal::CanalScopeResolver,
+    pub canal: *const crate::newgrf_canal::CanalScopeResolver<'static>,
     /// `RailTypeScopeResolver`.
     pub rail_type: *const crate::newgrf_railtype::RailTypeScopeResolver,
     /// `RoadTypeScopeResolver`.

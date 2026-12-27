@@ -103,26 +103,9 @@ mod controller {
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field,
     /// independent of its constructor.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
-        r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
         vehicle: VEHICLE_ID.base(),
-        other_vehicle: 0,
-        tile: 0,
-        crash_reason: CrashReason::from_underlying(0),
-        victims: 0,
-        button: 0,
         station: STATION.base(),
-        subsidy: 0,
-        industry: 0,
-        engine: 0,
-        town: 0,
-        unique_id: 0,
-        page: 0,
-        element: 0,
-        company: 0,
-        other_company: 0,
-        value: 0,
-        text: std::ptr::null(),
-        text_length: 0,
+        ..ScriptEvent::of(ScriptEventType::ET_STATION_FIRST_VEHICLE)
     };
     const BUS_CARGO: u8 = 0;
     const TRUCK_CARGO: u8 = 1;
@@ -340,7 +323,6 @@ mod controller {
     /// each effect still sees unchanged; then the explosion, where the setting has it. Each case
     /// runs in a child, for its station index.
     #[test]
-    #[expect(unsafe_code, reason = "indexes the child's station")]
     fn road_veh_crash_reports_events_then_news_before_the_ratings() {
         const NAME: &str =
             "road::tests::controller::road_veh_crash_reports_events_then_news_before_the_ratings";
@@ -378,16 +360,13 @@ mod controller {
             .set(true);
         let (station_pool, st) = crate::test_kit::TestStations::rated(RATED, TILE, owner);
         RATED_STATION.set(st);
-        let mut f = Fixture::new(
-            owner,
-            &crate::services::Services {
-                map: crate::map_func::fixture::statics(),
-                station_pool,
-                ..SHARED
-            },
-        );
-        // SAFETY: The fixture's shared table; the child's station index is its own.
-        unsafe { crate::station::spatial::openttd_rust_station_rebuild_index(f.leaves.shared) };
+        let shared = crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            station_pool,
+            ..SHARED
+        };
+        let mut f = Fixture::new(owner, &shared);
+        crate::station::spatial::rebuild_station_kdtree(&shared);
         let ground = Box::leak(Box::new(GroundServices { physics }));
         let leaves = Leaves {
             ground,
@@ -407,27 +386,13 @@ mod controller {
         // `new ScriptEventVehicleCrashed(v->index, v->tile, CRASH_RV_LEVEL_CROSSING,
         // victims, v->owner)`, field by field, independent of its constructor.
         let crashed = ScriptEvent {
-            r#type: ScriptEventType::ET_VEHICLE_CRASHED,
             vehicle: VEHICLE_ID.base(),
-            other_vehicle: 0,
             tile: TILE.base(),
             // `CRASH_RV_LEVEL_CROSSING`, pinned here: the body supplies the named constant.
             crash_reason: CrashReason::from_underlying(1),
             victims,
-            button: 0,
-            station: 0,
-            subsidy: 0,
-            industry: 0,
-            engine: 0,
-            town: 0,
-            unique_id: 0,
-            page: 0,
-            element: 0,
             company: owner.base(),
-            other_company: 0,
-            value: 0,
-            text: std::ptr::null(),
-            text_length: 0,
+            ..ScriptEvent::of(ScriptEventType::ET_VEHICLE_CRASHED)
         };
         let headline = if victims == 1 {
             encoded(STR_NEWS_ROAD_VEHICLE_CRASH_DRIVER.base(), &[])

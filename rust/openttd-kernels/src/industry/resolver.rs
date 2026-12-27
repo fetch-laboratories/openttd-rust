@@ -15,8 +15,7 @@
 //! `industry_temporarily_refuses_cargo`, and `IndustryAnimationBase` (implementing
 //! `crate::newgrf_animation_base::AnimationBase`).
 //!
-//! `ResolverServices` bundles shared `Services`, `LifecycleServices`, `TileServices`,
-//! the town index,
+//! `ResolverServices` bundles shared `Services`, `TileServices`, the town index,
 //! unhandled-callback reporting, and hooks (`existing_town`, `make_town`) for C++-built objects
 //! holding an optional town scope, backing the `extern "C"` exports
 //! (`openttd_rust_storage_industry`, `openttd_rust_industry_*`,
@@ -31,8 +30,7 @@
 //! the active resolution; `Action2`, town, and storage calls may reenter, so no mutable borrow
 //! survives across them.
 use super::{
-    INDUSTRY_POOL, Industry, LifecycleServices, TileServices, industries_of_type_at,
-    industries_of_type_count,
+    INDUSTRY_POOL, Industry, TileServices, industries_of_type_at, industries_of_type_count,
 };
 use crate::bitmath_func::{gb, has_bit, set_bit};
 use crate::cargo_registry::get_cargo_translation;
@@ -96,7 +94,6 @@ impl ResolverContext {
 #[repr(C)]
 pub struct ResolverServices {
     pub shared: *const crate::services::Services,
-    pub lifecycle: *const LifecycleServices,
     pub tile: *const TileServices,
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
@@ -113,9 +110,6 @@ impl ResolverServices {
     fn resolver_grffile(&self, ro: *const ResolverObject) -> GRFFileRef<'_> {
         // SAFETY: The evaluating record; a resolver's file is live while it resolves.
         unsafe { GRFFileRef::of(self.shared(), (*ro).grffile) }
-    }
-    pub(crate) fn lifecycle(&self) -> &LifecycleServices {
-        unsafe { &*self.lifecycle }
     }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
@@ -1910,7 +1904,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryResolverContext" ["industry"] => ResolverContext { industry, town, tile, random_bits, id, kind => type, };
     "OpenTTDIndustryResolverServices" ["industry"] => ResolverServices {
         shared,
-        lifecycle,
         tile,
         unhandled,
         existing_town,

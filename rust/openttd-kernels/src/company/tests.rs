@@ -2732,15 +2732,7 @@ mod evidence_tests {
         write_field!(e, fluct, 100);
         let month = crate::timer_game_common::economy_month();
         crate::timer_game_common::set_economy_month(1);
-        let clock = crate::timer_game_common::ClockCompany { services: s };
-        // SAFETY: The clock context outlives the call; no exception slot is used.
-        let ok = unsafe {
-            crate::timer_game_common::openttd_rust_clock_economy_month(
-                (&raw const clock).cast(),
-                std::ptr::null_mut(),
-            )
-        };
-        assert_eq!(ok, 1);
+        crate::company::economy_companies_monthly(s);
         crate::timer_game_common::set_economy_month(month);
         // SAFETY: As above.
         unsafe { e.write(saved) };

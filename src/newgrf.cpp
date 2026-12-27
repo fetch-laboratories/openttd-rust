@@ -101,12 +101,4 @@ void ResetNewGRFData()
 	openttd_rust_grf_reset(&GetRustGrfLoadingServices());
 }
 
-/**
- * Reset NewGRF data which is stored persistently in savegames.
- */
-void ResetPersistentNewGRFData()
-{
-	openttd_rust_grf_reset_persistent();
-}
-
 #include "rust/newgrf_loading_services.inc"

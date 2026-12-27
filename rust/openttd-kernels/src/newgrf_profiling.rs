@@ -376,13 +376,6 @@ pub(crate) fn abort_all() {
     with_profilers(|profilers| profilers.iter_mut().for_each(NewGRFProfiler::abort));
 }
 
-/// `_newgrf_profilers.clear()` of `InitializeGame`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_newgrf_profilers_clear() {
-    clear();
-}
-
 #[cfg(test)]
 mod tests {
     use super::{

@@ -811,6 +811,27 @@ class CandidateTests(unittest.TestCase):
             {("unsuffixed adapter", "foo"), ("unsuffixed adapter", "bar")},
         )
 
+    def test_drop_keeps_the_name_the_language_gives_it(self) -> None:
+        body = "fn drop(&mut self) { self.leave(); }"
+        self.assertEqual(
+            self.rows(f"impl<T: W> Drop for Timer<T> {{ {body} }}\n"), set()
+        )
+        for other in (f"impl Timer {{ {body} }}\n", f"impl Shed for T {{ {body} }}\n"):
+            self.assertEqual(self.rows(other), {("unsuffixed adapter", "drop")})
+
+    def test_an_original_static_is_no_listed_pool(self) -> None:
+        source = "static OLD: GameState<Vec<u8>> = GameState::new(Vec::new());\n"
+        entry = INVENTORY.OriginalStatic(RUST, "OLD", "src/x.cpp: _old")
+
+        def listed() -> list[str]:
+            rows = INVENTORY.listed_rows("head", {RUST: source}, {RUST}, set(), False)
+            return [row.detail for row in rows]
+
+        with patch.object(INVENTORY, "ORIGINAL_STATICS", ()):
+            self.assertEqual(listed(), ["OLD"])
+        with patch.object(INVENTORY, "ORIGINAL_STATICS", (entry,)):
+            self.assertEqual(listed(), [])
+
     def test_flag_bits_and_integer_flag_sets(self) -> None:
         self.assertEqual(
             self.rows(FLAGS),

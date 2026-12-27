@@ -25,6 +25,7 @@ from .game import read_game as read_game
 from .game import run_game as run_game
 from .game import run_own_game as run_own_game
 from .game import set_option as set_option
+from .game import without_reports as without_reports
 from .game import witness_counts as witness_counts
 from .game import write_config as write_config
 from .models import ROLES as ROLES
