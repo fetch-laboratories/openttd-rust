@@ -270,7 +270,7 @@ pub use crate::{
 pub use crate::{
     engine_capabilities::fixture::{Train, install_trains},
     services_assert::bind_test_services,
-    session::set_game_mode,
+    session::{fixture::install_pausing, set_game_mode},
     signs_base::fixture::TestSigns,
     sound::beeps::beeps_of,
     test_tables::SHARED,

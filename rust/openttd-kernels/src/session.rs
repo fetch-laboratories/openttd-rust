@@ -1544,5 +1544,99 @@ crate::abi::layouts! {
     "OpenTTDWorldFrameStorage" ["session"] => WorldFrameStorage { storage, };
 }
 
+/// A game that can be paused, for the tests of windows.
+#[cfg(any(test, feature = "test-kit"))]
+pub mod fixture {
+    use crate::command_type::{CommandFlag, CommandFlags, CommandType};
+    use crate::game_state::ServiceSlot;
+    use crate::map::MapStorage;
+    use crate::services::{CommandCost, CommandCostServices, CommandCostStorage, CommandServices};
+    use crate::test_tables::{const_false0, const_true1, noop1, noop2};
+
+    static COMMANDS: ServiceSlot<CommandServices> = ServiceSlot::null();
+
+    #[expect(unsafe_code, reason = "reads the slot of this module")]
+    extern "C" fn command() -> &'static CommandServices {
+        // SAFETY: `install_pausing` put a leaked table there before it bound this function.
+        unsafe { COMMANDS.table() }
+    }
+    extern "C" fn session() -> &'static super::Services {
+        const SESSION: super::Services = super::Services {
+            company: &COMPANY,
+            ..crate::test_tables::SESSION
+        };
+        &SESSION
+    }
+    const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
+        networking: const_false0,
+        ..crate::test_tables::FINANCE
+    };
+    const COMPANY: crate::company::Services = crate::company::Services {
+        finance: &FINANCE,
+        ..crate::test_tables::COMPANY
+    };
+    extern "C" fn company() -> *const crate::company::Services {
+        const TABLE: &crate::company::Services = &COMPANY;
+        TABLE
+    }
+
+    /// `CMD_PAUSE` in `misc_cmd.h`.
+    extern "C" fn command_flags(_: u8) -> u16 {
+        CommandFlags::from_element(CommandFlag::Server)
+            .with(CommandFlags::from_element(CommandFlag::NoEst))
+            .base()
+    }
+    extern "C" fn command_type(_: u8) -> u8 {
+        CommandType::ServerSetting.to_underlying()
+    }
+
+    /// The results stand for themselves: each succeeds and costs nothing.
+    extern "C" fn construct(storage: *mut CommandCostStorage) -> *mut CommandCost {
+        storage.cast()
+    }
+    extern "C" fn money(_: *const CommandCost) -> i64 {
+        0
+    }
+    const COSTS: CommandCostServices = CommandCostServices {
+        construct,
+        destroy: noop1,
+        money,
+        move_cost: noop2,
+        success: const_true1,
+        zero: noop1,
+        ..crate::test_tables::COMMAND_COSTS
+    };
+
+    /// Bind the tables through which a single-player game posts and runs `CmdPause`, for the rest
+    /// of the process.
+    pub fn install_pausing() {
+        let shared = Box::leak(Box::new(crate::services::Services {
+            map: Box::leak(Box::new(MapStorage::EMPTY)),
+            ..crate::test_tables::SHARED
+        }));
+        COMMANDS.exchange(Box::leak(Box::new(CommandServices {
+            command_flags,
+            command_type,
+            command_valid: const_true1,
+            company,
+            cost: &COSTS,
+            finance: &FINANCE,
+            shared,
+            ..crate::test_tables::COMMANDS
+        })));
+        crate::command_post::bind(Box::leak(Box::new(crate::command_post::Services {
+            command,
+            session,
+            ..crate::test_tables::COMMAND_POST
+        })));
+        crate::settings_table::openttd_rust_settings_bind(Box::leak(Box::new(
+            crate::settings_table::Services {
+                company: &COMPANY,
+                ..crate::settings_table::Services::TEST_TABLE
+            },
+        )));
+    }
+}
+
 #[cfg(test)]
 mod evidence_tests;
