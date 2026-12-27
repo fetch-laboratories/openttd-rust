@@ -609,7 +609,7 @@ pub(crate) fn receive_server_map_size(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_DATA`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "the original stores the size_t in the uint32_t `_network_join_bytes`"
