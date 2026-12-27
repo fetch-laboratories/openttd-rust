@@ -121,13 +121,6 @@ struct CargoSpec : OpenTTDCargoSpec {
 	 */
 	inline SpriteID GetCargoIcon() const;
 
-	inline uint64_t WeightOfNUnits(uint32_t n) const
-	{
-		return n * this->weight / 16u;
-	}
-
-	uint64_t WeightOfNUnitsInTrain(uint32_t n) const;
-
 	/**
 	 * Iterator to iterate all valid CargoSpec
 	 */

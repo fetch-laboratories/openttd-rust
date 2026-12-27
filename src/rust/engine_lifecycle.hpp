@@ -35,6 +35,7 @@ using OpenTTDEngineLifecycle = OpenTTDEngine;
 extern "C" {
 OpenTTDEngineLifecycle *openttd_rust_engine_new();
 void openttd_rust_engine_construct(OpenTTDEngineLifecycle *, VehicleType, uint16_t);
+uint32_t openttd_rust_aircraft_type_text(const OpenTTDEngineLifecycle *);
 void openttd_rust_engine_destroy(OpenTTDEngineLifecycle *);
 }
 #endif /* RUST_ENGINE_LIFECYCLE_HPP */

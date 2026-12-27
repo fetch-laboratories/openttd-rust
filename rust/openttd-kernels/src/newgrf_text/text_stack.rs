@@ -305,7 +305,8 @@ pub(crate) fn get_grf_string_text_stack_parameters(
 }
 
 /// `GetGRFStringWithTextStack`: format a GRF string using the text ref stack for parameters.
-pub(crate) fn get_grf_string_with_text_stack(
+#[must_use]
+pub fn get_grf_string_with_text_stack(
     grffile: GRFFileRef<'_>,
     grfstringid: GRFStringID,
     textstack: &[i32],

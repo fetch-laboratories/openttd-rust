@@ -468,7 +468,7 @@ pub(crate) fn get_error_message_from_location_callback_result(
     unsafe_code,
     reason = "the current config, which the original dereferences untested"
 )]
-pub(crate) fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) {
+pub fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) {
     use crate::newgrf_config::GRFBug;
     use StringParameterData::{Empty, Integer, String};
     let grfconfig = crate::newgrf_config::get_grf_config(grfid, u32::MAX);

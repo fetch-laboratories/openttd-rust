@@ -996,6 +996,17 @@ pub(crate) fn find_grf_config(
     best
 }
 
+/// `GetName(*GetGRFConfig(grfid))`: the name of a `NewGRF` of the current config, or none if the
+/// config does not have it.
+#[expect(unsafe_code, reason = "a live config (the module's contract)")]
+#[must_use]
+pub fn get_grf_config_name(grfid: u32) -> Option<Vec<u8>> {
+    // SAFETY: The module's contract; the borrow ends with the copy of the name.
+    let config = unsafe { get_grf_config(grfid, u32::MAX).as_ref() }?;
+    // SAFETY: As above.
+    Some(unsafe { config.get_name().bytes() }.to_vec())
+}
+
 /// `GetGRFConfig`: retrieve a `NewGRF` from the current config by its grfid, with a GRFID
 /// mask to allow for partial matching. Returns the grf config, if it exists, else null.
 #[expect(unsafe_code, reason = "the current configs (the module's contract)")]

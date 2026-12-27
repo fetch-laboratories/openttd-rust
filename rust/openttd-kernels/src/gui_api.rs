@@ -10,37 +10,75 @@
 //! A window that needs more adds a row here and makes the item `pub`; its module stays private.
 //! What stands in a public module is imported from there.
 
+pub use crate::autoreplace_func::engine_has_replacement_for_company;
+pub use crate::cargo_registry::{cargo_mask, get_cargo_type_by_label, iterate_sorted_cargo_specs};
 pub use crate::command::PostedCommand;
+pub use crate::command_post::groups;
+pub use crate::company::CompanyRef;
 pub use crate::company_func::local_company;
 pub use crate::company_gui::draw_company_icon;
 pub use crate::debug::debug;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{level as debug_level, print as debug_print};
+pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text};
+pub use crate::engine_capabilities::{
+    engine_capabilities, get_capacity_of_articulated_parts, get_cost, get_display_default_capacity,
+    get_display_max_speed, get_display_max_tractive_effort, get_display_weight, get_grfid,
+    get_life_length_in_days, get_power, get_range, get_running_cost,
+    get_union_of_articulated_refit_masks, is_articulated_vehicle_refittable,
+};
+pub use crate::engine_gui::{
+    EnginePicture, GUIBadgeClassesPtr, GUIEngineListItem, NativeEngineList, TestedEngineDetails,
+    VehicleCellSize, draw_vehicle_engine, get_engine_category_name, get_engine_sprite_size,
+};
+pub use crate::engine_type::{
+    EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineNameContext, RailVehicleTypes,
+    VehicleAccelerationModel, apply_water_class_speed_frac, pack_engine_name_d_param,
+};
+pub use crate::fleet::get_group_num_engines;
 pub use crate::fontcache::get_height;
 pub use crate::game_state::GameState;
 pub use crate::geometry_func::maxdim;
-pub use crate::geometry_type::{Dimension, Point, Rect};
-pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom};
-pub use crate::gfx_func::sprites::get_sprite_size;
-pub use crate::gfx_func::text::{TextStyle, draw_string, get_string_bounding_box};
+pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
+pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom, shift_pressed};
+pub use crate::gfx_func::shapes::gfx_draw_line;
+pub use crate::gfx_func::sprites::{draw_sprite_ignore_padding, get_sprite_size};
+pub use crate::gfx_func::text::{
+    TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box, get_string_height,
+};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
+pub use crate::math::{clamp_to_i32, to_percent16};
 pub use crate::network_command::CommandCallback;
+pub use crate::newgrf_commons::error_unknown_callback_result;
+pub use crate::newgrf_config::get_grf_config_name;
+pub use crate::newgrf_spritegroup::RegisterSpan;
+pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
+pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
+pub use crate::palette::get_colour_gradient;
+pub use crate::palette_func::ColourShade;
 pub use crate::querystring_gui::QueryString;
+pub use crate::rail::get_rail_type_info;
 pub use crate::session::game_mode;
-pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client};
+pub use crate::settings_type::{ScrollWheelScrollingSetting, settings_client, settings_game};
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign};
 pub use crate::sortlist_type::GUIList;
 pub use crate::sprites::{
-    SPR_COMPANY_ICON, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    PAL_NONE, PALETTE_CRASH, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON,
+    SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
 };
+pub use crate::std_sort::sort as std_sort;
 pub use crate::string_func::str_natural_compare;
 pub use crate::stringfilter_type::StringFilter;
-pub use crate::strings::get_param_max_value;
-pub use crate::strings_func::get_string;
+pub use crate::strings::{get_list_separator, get_param_max_value};
+pub use crate::strings_func::{get_string, pack_velocity};
 pub use crate::tilehighlight_type::HighLightStyle;
+pub use crate::timer_game_calendar::{convert_date_to_ymd, date_to_year};
+pub use crate::timer_game_economy::using_wallclock_units;
 pub use crate::timer_window::IntervalTimer;
 pub use crate::transparency::is_displayed;
-pub use crate::vehicle_type::VehicleID;
+pub use crate::vehicle::EngineRef;
+pub use crate::vehicle::palette::get_engine_palette;
+pub use crate::vehicle_type::{AccelerationModel, EngineImageType, VehicleID, VehicleType};
 pub use crate::viewport::ViewportFocus;
 pub use crate::viewport::movement::{
     get_tile_below_cursor, handle_zoom_message, scroll_main_window_to_tile,
@@ -48,9 +86,10 @@ pub use crate::viewport::movement::{
 pub use crate::viewport::placing::{handle_place_push_button, tile_virt_xy};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
+pub use crate::widget::get_scaled_sprite_size;
 pub use crate::widget_type::{
     ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
-    WidgetRef, WidgetType,
+    ScrollbarRef, WidgetRef, WidgetType,
 };
 pub use crate::window::desc::{
     RustWindowDesc, WindowDefaultFlag, WindowDefaultFlags, WindowDescRef, WindowPosition,
@@ -59,7 +98,12 @@ pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
 pub use crate::window_func::{close_window_by_class, find_window_by_id, get_main_window};
-pub use crate::window_gui::{WidgetDimensions, WidgetSize, WindowRef, widget_dimensions};
+pub use crate::window_gui::{
+    WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, widget_dimensions,
+};
+pub use crate::window_openers::{
+    draw_badge_column, draw_badge_name_list, get_vehicle_image_cell_size, show_drop_down_menu,
+};
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
 };

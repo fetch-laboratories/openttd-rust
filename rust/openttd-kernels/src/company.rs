@@ -276,12 +276,17 @@ crate::abi::service_table! {
 /// `company_base`'s contract.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
-pub(crate) struct CompanyRef(pub(crate) *mut crate::company_base::Company);
+pub struct CompanyRef(pub(crate) *mut crate::company_base::Company);
 
 impl CompanyRef {
     /// `Company::Get(index)`: the pool asserts `index` is below its extent.
     pub(crate) fn get(s: &(impl CompanyPoolSource + ?Sized), index: CompanyID) -> Self {
         Self(crate::company_base::get(s, index))
+    }
+    /// `Company::Get(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn from_id(index: CompanyID) -> Self {
+        Self::get(crate::services_assert::shared(), index)
     }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(

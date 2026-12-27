@@ -18,6 +18,7 @@ use crate::strings_type::{
     EncodedString, StringID, StringIndexInTab, StringParameterData, StringTab, TAB_SIZE,
     TAB_SIZE_BITS, TAB_SIZE_GAMESCRIPT, TAB_SIZE_NEWGRF,
 };
+use crate::vehicle_type::VehicleType;
 use std::ffi::c_void;
 
 /// `GetStringTab`: extract the `StringTab` from a `StringID`.
@@ -61,6 +62,15 @@ pub fn make_string_id(tab: StringTab, index: StringIndexInTab) -> StringID {
     StringID::from_base(
         (u32::from(tab.to_underlying()) << TAB_SIZE_BITS).wrapping_add(index.base()),
     )
+}
+
+/// `PackVelocity`: pack velocity and vehicle type for use with `SCC_VELOCITY` string parameter.
+/// `speed` is the display speed and `type` the type of the vehicle for the parameter.
+#[must_use]
+pub fn pack_velocity(speed: u32, r#type: VehicleType) -> u64 {
+    // Vehicle type is a byte, so packed into the top 8 bits of the 64-bit parameter, although only
+    // values from 0-3 are relevant.
+    u64::from(speed) | u64::from(r#type.to_underlying()) << 56
 }
 
 /// `GetEncodedString`: encode a string with its parameters into an encoded string.

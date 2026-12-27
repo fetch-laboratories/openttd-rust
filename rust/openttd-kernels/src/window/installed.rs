@@ -13,6 +13,7 @@
 //! name beside it, for the callers. One that is still C++ is a row of `window_openers.rs` instead.
 
 use super::desc::RustWindowDesc;
+use crate::engine_type::EngineID;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use std::sync::OnceLock;
@@ -27,6 +28,8 @@ pub struct RustWindows {
     pub delete_rename_sign_window: fn(SignID),
     /// `HandleClickOnSign`.
     pub handle_click_on_sign: fn(SignRef),
+    /// `ShowEnginePreviewWindow`.
+    pub show_engine_preview_window: fn(EngineID),
 }
 
 static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
@@ -52,10 +55,16 @@ pub(crate) fn handle_click_on_sign(si: SignRef) {
     (rust_windows().handle_click_on_sign)(si);
 }
 
+/// `ShowEnginePreviewWindow`: offer an engine to the local company.
+pub(crate) fn show_engine_preview_window(engine: EngineID) {
+    (rust_windows().show_engine_preview_window)(engine);
+}
+
 /// No windows, for the tests of the core.
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
     delete_rename_sign_window: |_| {},
     handle_click_on_sign: |_| {},
+    show_engine_preview_window: |_| {},
 };

@@ -134,7 +134,6 @@ add_files(
     engine_base.h
     engine_cmd.h
     engine_func.h
-    engine_gui.cpp
     engine_gui.h
     engine_type.h
     error.h

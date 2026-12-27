@@ -36,7 +36,6 @@
 
 #include "table/strings.h"
 
-void ShowEnginePreviewWindow(EngineID engine);
 #include "rust/engine_adapter.hpp"
 #include "rust/engine_capabilities_services.hpp"
 
@@ -118,15 +117,6 @@ Money Engine::GetCost() const
 }
 
 /**
- * Returns max speed of the engine for display purposes
- * @return max speed in km-ish/h
- */
-uint Engine::GetDisplayMaxSpeed() const
-{
-	return openttd_rust_engine_display_max_speed(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
  * Returns the power of the engine for display
  * and sorting purposes.
  * Only trains and road vehicles have power
@@ -135,26 +125,6 @@ uint Engine::GetDisplayMaxSpeed() const
 uint Engine::GetPower() const
 {
 	return openttd_rust_engine_power(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the weight of the engine for display purposes.
- * For dual-headed train-engines this is the weight of both heads
- * @return weight in display units metric tons
- */
-uint Engine::GetDisplayWeight() const
-{
-	return openttd_rust_engine_display_weight(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Returns the tractive effort of the engine for display purposes.
- * For dual-headed train-engines this is the tractive effort of both heads
- * @return tractive effort in display units kN
- */
-uint Engine::GetDisplayMaxTractiveEffort() const
-{
-	return openttd_rust_engine_display_max_te(&GetRustEngineCapabilitiesServices(), RustEngine(this));
 }
 
 /**
@@ -173,25 +143,6 @@ TimerGameCalendar::Date Engine::GetLifeLengthInDays() const
 uint16_t Engine::GetRange() const
 {
 	return openttd_rust_engine_range(&GetRustEngineCapabilitiesServices(), RustEngine(this));
-}
-
-/**
- * Get the name of the aircraft type for display purposes.
- * @return Aircraft type string.
- */
-StringID Engine::GetAircraftTypeText() const
-{
-	switch (this->Record().type) {
-		case VEH_AIRCRAFT:
-			switch (this->VehInfo<AircraftVehicleInfo>().subtype) {
-				case AIR_HELI: return STR_LIVERY_HELICOPTER;
-				case AIR_CTOL: return STR_LIVERY_SMALL_PLANE;
-				case AIR_CTOL | AIR_FAST: return STR_LIVERY_LARGE_PLANE;
-				default: NOT_REACHED();
-			}
-
-		default: NOT_REACHED();
-	}
 }
 
 /**

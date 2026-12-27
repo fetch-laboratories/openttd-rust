@@ -273,7 +273,8 @@ pub extern "C" fn openttd_rust_standard_cargo_mask() -> *mut u64 {
 
 /// `_cargo_mask`: bitmask of cargo types available. This includes phony cargoes like
 /// regearing cargoes. One field-sized load.
-pub(crate) fn cargo_mask() -> CargoTypes {
+#[must_use]
+pub fn cargo_mask() -> CargoTypes {
     global!(cargo_mask: CargoTypes).load()
 }
 
@@ -398,7 +399,8 @@ pub(crate) fn cargo_mask_clr_bit(cargo: CargoType) {
 }
 
 /// `GetCargoTypeByLabel`: get the cargo type of `label`, or `INVALID_CARGO`.
-pub(crate) fn get_cargo_type_by_label(label: CargoLabel) -> CargoType {
+#[must_use]
+pub fn get_cargo_type_by_label(label: CargoLabel) -> CargoType {
     with_registry(|r| {
         r.label_map
             .get(&label)
@@ -457,7 +459,8 @@ impl TownProductionCargoes {
 }
 
 /// `_sorted_cargo_specs`, in order.
-pub(crate) fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
+#[must_use]
+pub fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
     (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
 }
 

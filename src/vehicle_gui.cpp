@@ -1354,35 +1354,6 @@ void ShowVehicleRefitWindow(const Vehicle *v, VehicleOrderID order, Window *pare
 	w->parent = parent;
 }
 
-/** Display list of cargo types of the engine, for the purchase information window */
-uint ShowRefitOptionsList(int left, int right, int y, EngineID engine)
-{
-	/* List of cargo types of this engine */
-	CargoTypes cmask = GetUnionOfArticulatedRefitMasks(engine, false);
-	/* List of cargo types available in this climate */
-	CargoTypes lmask = _cargo_mask;
-
-	/* Draw nothing if the engine is not refittable */
-	if (HasAtMostOneBit(cmask)) return y;
-
-	std::string str;
-	if (cmask == lmask) {
-		/* Engine can be refitted to all types in this climate */
-		str = GetString(STR_PURCHASE_INFO_REFITTABLE_TO, STR_PURCHASE_INFO_ALL_TYPES, std::monostate{});
-	} else {
-		/* Check if we are able to refit to more cargo types and unable to. If
-		 * so, invert the cargo types to list those that we can't refit to. */
-		if (CountBits(cmask ^ lmask) < CountBits(cmask) && CountBits(cmask ^ lmask) <= 7) {
-			cmask ^= lmask;
-			str = GetString(STR_PURCHASE_INFO_REFITTABLE_TO, STR_PURCHASE_INFO_ALL_BUT, cmask);
-		} else {
-			str = GetString(STR_PURCHASE_INFO_REFITTABLE_TO, STR_JUST_CARGO_LIST, cmask);
-		}
-	}
-
-	return DrawStringMultiLine(left, right, y, INT32_MAX, str);
-}
-
 /** Get the cargo subtype text from NewGRF for the vehicle details window. */
 StringID GetCargoSubtypeText(const Vehicle *v)
 {

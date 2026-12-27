@@ -89,6 +89,20 @@ pub(crate) fn get(s: &(impl EnginePoolSource + ?Sized), index: EngineID) -> Engi
     EngineRef::of(unsafe { s.engine_pool().get(index) })
 }
 
+impl EngineRef {
+    /// `Engine::Get(index)`.
+    #[must_use]
+    pub fn get(index: EngineID) -> Self {
+        get(crate::services_assert::shared().vehicles(), index)
+    }
+}
+
+/// The table of this module's queries, for the windows.
+#[must_use]
+pub fn engine_capabilities() -> &'static Services {
+    crate::newgrf_vehicle::vehicle_resolver().capabilities
+}
+
 /// `Engine::Get(index)` where the original tests its result: the engine, or `None` for a free
 /// slot. The lookup keeps `Engine::Get`'s index assertion.
 #[expect(unsafe_code, reason = "reads the live pool descriptor")]
@@ -180,7 +194,8 @@ fn engine_property(
 
 /// `Engine::GetGRFID`: retrieve the GRF ID of the `NewGRF` the engine is tied to. This is the
 /// GRF providing the Action 3.
-pub(crate) fn get_grfid(s: &Services, e: EngineRef) -> u32 {
+#[must_use]
+pub fn get_grfid(s: &Services, e: EngineRef) -> u32 {
     match e.get_grf(s.shared) {
         None => 0,
         Some(file) => file.grfid(),
@@ -414,7 +429,8 @@ fn multiplier(cargo: CargoType) -> u16 {
 /// multiheaded engines this is the capacity of both heads. For articulated engines use
 /// [`get_capacity_of_articulated_parts`]. `mail_capacity` returns the secondary cargo (mail)
 /// capacity of aircraft.
-pub(crate) fn get_display_default_capacity(
+#[must_use]
+pub fn get_display_default_capacity(
     s: &Services,
     e: EngineRef,
     mail_capacity: Option<NonNull<u16>>,
@@ -424,7 +440,8 @@ pub(crate) fn get_display_default_capacity(
 
 /// `Engine::GetRunningCost`: return how much the running costs of this engine are. The
 /// result is the yearly running cost of the engine.
-pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
+#[must_use]
+pub fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
     let base_price;
     let cost_factor;
     match e.r#type() {
@@ -485,7 +502,8 @@ pub(crate) fn get_running_cost(s: &Services, e: EngineRef) -> i64 {
 }
 
 /// `Engine::GetCost`: return how much a new engine costs.
-pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
+#[must_use]
+pub fn get_cost(s: &Services, e: EngineRef) -> i64 {
     let base_price;
     let cost_factor;
     match e.r#type() {
@@ -552,7 +570,8 @@ pub(crate) fn get_cost(s: &Services, e: EngineRef) -> i64 {
 
 /// `Engine::GetDisplayMaxSpeed`: returns max speed of the engine for display purposes, in
 /// km-ish/h.
-pub(crate) fn get_display_max_speed(s: &Services, e: EngineRef) -> u32 {
+#[must_use]
+pub fn get_display_max_speed(s: &Services, e: EngineRef) -> u32 {
     match e.r#type() {
         VehicleType::VEH_TRAIN => engine_property(
             s,
@@ -595,7 +614,8 @@ pub(crate) fn get_display_max_speed(s: &Services, e: EngineRef) -> u32 {
 
 /// `Engine::GetPower`: returns the power of the engine for display and sorting purposes, in
 /// display units hp. Only trains and road vehicles have power.
-pub(crate) fn get_power(s: &Services, e: EngineRef) -> u32 {
+#[must_use]
+pub fn get_power(s: &Services, e: EngineRef) -> u32 {
     /* Only trains and road vehicles have 'power'. */
     match e.r#type() {
         VehicleType::VEH_TRAIN => engine_property(
@@ -620,7 +640,8 @@ pub(crate) fn get_power(s: &Services, e: EngineRef) -> u32 {
 
 /// `Engine::GetDisplayWeight`: returns the weight of the engine for display purposes, in
 /// display units metric tons. For dual-headed train-engines this is the weight of both heads.
-pub(crate) fn get_display_weight(s: &Services, e: EngineRef) -> u32 {
+#[must_use]
+pub fn get_display_weight(s: &Services, e: EngineRef) -> u32 {
     /* Only trains and road vehicles have 'weight'. */
     match e.r#type() {
         VehicleType::VEH_TRAIN => {
@@ -653,7 +674,8 @@ pub(crate) fn get_display_weight(s: &Services, e: EngineRef) -> u32 {
 /// `Engine::GetDisplayMaxTractiveEffort`: returns the tractive effort of the engine for display
 /// purposes, in display units kN. For dual-headed train-engines this is the tractive effort of
 /// both heads. The products wrap in the original's `uint`.
-pub(crate) fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32 {
+#[must_use]
+pub fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32 {
     /* Only trains and road vehicles have 'tractive effort'. */
     match e.r#type() {
         VehicleType::VEH_TRAIN => {
@@ -686,7 +708,8 @@ pub(crate) fn get_display_max_tractive_effort(s: &Services, e: EngineRef) -> u32
 }
 
 /// `Engine::GetLifeLengthInDays`: returns the vehicle's (not model's!) life length in days.
-pub(crate) fn get_life_length_in_days(e: EngineRef) -> CalendarDate {
+#[must_use]
+pub fn get_life_length_in_days(e: EngineRef) -> CalendarDate {
     let extend_vehicle_life = settings_game().vehicle.extend_vehicle_life.get();
     /* Assume leap years; this gives the player a bit more than the given amount of years, but never less. */
     CalendarDate::from_base(
@@ -703,7 +726,8 @@ pub(crate) fn get_life_length_in_days(e: EngineRef) -> CalendarDate {
     clippy::cast_possible_truncation,
     reason = "`GetRange` returns `GetEngineProperty`'s `int` as `uint16_t`"
 )]
-pub(crate) fn get_range(s: &Services, e: EngineRef) -> u16 {
+#[must_use]
+pub fn get_range(s: &Services, e: EngineRef) -> u16 {
     match e.r#type() {
         VehicleType::VEH_AIRCRAFT => engine_property(
             s,
@@ -926,7 +950,8 @@ pub(crate) fn get_available_vehicle_cargo_types(
 }
 
 /// `GetCapacityOfArticulatedParts`: get the capacity of the parts of a given engine.
-pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) -> CargoArray {
+#[must_use]
+pub fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) -> CargoArray {
     let mut capacity: CargoArray = [0; CargoType::NUM_CARGO.base() as usize];
     let e = get(s, engine);
 
@@ -1002,7 +1027,8 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
 
 /// `IsArticulatedVehicleRefittable`: checks whether any of the articulated parts of the
 /// first part `engine` is refittable.
-pub(crate) fn is_articulated_vehicle_refittable(s: &Services, engine: EngineID) -> bool {
+#[must_use]
+pub fn is_articulated_vehicle_refittable(s: &Services, engine: EngineID) -> bool {
     if is_engine_refittable(s, engine) {
         return true;
     }
@@ -1085,7 +1111,8 @@ pub(crate) fn get_articulated_refit_masks(
 /// first part `engine`. If `include_initial_cargo_type`, the default cargo type of the
 /// vehicle is included; if false only the `refit_mask`. Returns the mask of `CargoTypes` which
 /// are a refit option for at least one articulated part.
-pub(crate) fn get_union_of_articulated_refit_masks(
+#[must_use]
+pub fn get_union_of_articulated_refit_masks(
     s: &Services,
     engine: EngineID,
     include_initial_cargo_type: bool,
@@ -1196,32 +1223,11 @@ pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) ->
     get_cost(s, EngineRef::of(e))
 }
 
-/// [`get_display_max_speed`] for `Engine::GetDisplayMaxSpeed`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_display_max_speed(s: &Services, e: *const Lifecycle) -> u32 {
-    get_display_max_speed(s, EngineRef::of(e))
-}
-
 /// [`get_power`] for `Engine::GetPower`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_power(s: &Services, e: *const Lifecycle) -> u32 {
     get_power(s, EngineRef::of(e))
-}
-
-/// [`get_display_weight`] for `Engine::GetDisplayWeight`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_display_weight(s: &Services, e: *const Lifecycle) -> u32 {
-    get_display_weight(s, EngineRef::of(e))
-}
-
-/// [`get_display_max_tractive_effort`] for `Engine::GetDisplayMaxTractiveEffort`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_display_max_te(s: &Services, e: *const Lifecycle) -> u32 {
-    get_display_max_tractive_effort(s, EngineRef::of(e))
 }
 
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
@@ -1236,33 +1242,6 @@ pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
     get_range(s, EngineRef::of(e))
-}
-
-/// [`get_capacity_of_articulated_parts`] for `GetCapacityOfArticulatedParts`, into the
-/// caller's `CargoArray`.
-///
-/// # Safety
-/// `capacity` is writable for `NUM_CARGO` elements.
-#[expect(unsafe_code, reason = "export attribute and the caller's output array")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_articulated_capacity(
-    s: &Services,
-    engine: u16,
-    capacity: *mut CargoArray,
-) {
-    let result = get_capacity_of_articulated_parts(s, EngineID::from_base(engine));
-    // SAFETY: The caller's writable array (the caller's contract).
-    unsafe { capacity.write(result) };
-}
-
-/// [`is_articulated_vehicle_refittable`] for `IsArticulatedVehicleRefittable`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_articulated_refittable_abi(s: &Services, engine: u16) -> u8 {
-    u8::from(is_articulated_vehicle_refittable(
-        s,
-        EngineID::from_base(engine),
-    ))
 }
 
 /// [`get_union_of_articulated_refit_masks`] for `GetUnionOfArticulatedRefitMasks`.

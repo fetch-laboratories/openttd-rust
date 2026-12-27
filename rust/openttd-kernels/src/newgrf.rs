@@ -714,7 +714,7 @@ pub(crate) fn set_tram(tram: TramReplacement) {
 /// that makes no call: no method forms a reference to the whole record, which C++ reads in
 /// place too.
 #[derive(Clone, Copy)]
-pub(crate) struct GRFFileRef<'a> {
+pub struct GRFFileRef<'a> {
     shared: &'a Shared,
     grffile: NonNull<GRFFile>,
 }
@@ -758,7 +758,7 @@ impl<'a> GRFFileRef<'a> {
 impl GRFFileRef<'_> {
     crate::raw_field::record_accessors! {
         self => self.record();
-        both grfid, set_grfid: u32;
+        @public both grfid, set_grfid: u32;
         both grf_version, set_grf_version: u8;
         /// `GRFFile::grf_features`: the bitset of `GrfSpecFeature` the file uses.
         get grf_features: GrfSpecFeatures;

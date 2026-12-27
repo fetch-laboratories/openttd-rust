@@ -105,6 +105,8 @@ loads! {
     ctrl_pressed: bool = CTRL_PRESSED;
     /// `_gui_zoom`: GUI zoom level.
     gui_zoom: ZoomLevel = GUI_ZOOM;
+    /// `_shift_pressed`: is Shift pressed?
+    shift_pressed: bool = SHIFT_PRESSED;
 }
 loads! {
     pub(crate),
@@ -130,8 +132,6 @@ loads! {
     screen: DrawPixelInfo = SCREEN;
     /// `_screen_disable_anim`.
     screen_disable_anim: bool = SCREEN_DISABLE_ANIM;
-    /// `_shift_pressed`.
-    shift_pressed: bool = SHIFT_PRESSED;
     /// `_support8bpp`.
     support8bpp: Support8bpp = SUPPORT8BPP;
 }

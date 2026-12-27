@@ -212,6 +212,9 @@ impl RoadTypeInfoRef {
         self => self.0, strings;
         /// `RoadTypeInfo::strings.name`: name of this rail type.
         get name: StringID;
+        /// `RoadTypeInfo::strings.new_engine`: name of an engine for this type of road in the
+        /// engine preview GUI.
+        get new_engine: StringID;
     }
     record_accessors! {
         self => self.0;

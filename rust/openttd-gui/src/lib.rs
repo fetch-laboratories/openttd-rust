@@ -11,9 +11,12 @@
 //! What a window uses of the core stands in `openttd_kernels::gui_api`. What the core needs of the
 //! windows goes the other way through [`WINDOWS`].
 
+mod build_vehicle_gui;
 #[cfg(test)]
 mod desc_text;
+mod engine_gui;
 mod signs_gui;
+mod vehicle_gui;
 mod viewport_gui;
 
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
@@ -22,6 +25,7 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
@@ -32,6 +36,7 @@ static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
+    show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

@@ -23,6 +23,4 @@ void SetYearEngineAgingStops();
 void CalcEngineReliability(Engine *e, bool new_month);
 void StartupOneEngine(Engine *e, const TimerGameCalendar::YearMonthDay &aging_ymd, uint32_t seed);
 
-uint GetTotalCapacityOfArticulatedParts(EngineID engine);
-
 #endif /* ENGINE_FUNC_H */

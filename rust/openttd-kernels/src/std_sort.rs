@@ -15,7 +15,7 @@ use std::cmp::Ordering;
 const THRESHOLD: usize = 16;
 
 /// `std::sort(range, less)`, `less` being a strict weak ordering.
-pub(crate) fn sort<T: Copy>(range: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
+pub fn sort<T: Copy>(range: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {
     let Some(log2) = range.len().checked_ilog2() else {
         return;
     };
@@ -204,9 +204,19 @@ fn sift<T: Copy>(heap: &mut [T], top: usize, value: T, less: &mut impl FnMut(&T,
 }
 
 /// Sorts `range`, keeping the order of elements that compare equal.
+///
+/// Each of the first [`THRESHOLD`] elements is compared with the front of the range before the
+/// search from behind. That changes no order, as an element less than the front is less than all
+/// between, but the comparisons of a list of engines call `NewGRF` callbacks, which the profiler
+/// writes down.
 fn insertion_sort<T: Copy>(range: &mut [T], less: &mut impl FnMut(&T, &T) -> bool) {
     for i in 1..range.len() {
         let value = range[i];
+        if i < THRESHOLD && less(&value, &range[0]) {
+            range.copy_within(..i, 1);
+            range[0] = value;
+            continue;
+        }
         let mut hole = i;
         while hole > 0 && less(&value, &range[hole - 1]) {
             range[hole] = range[hole - 1];

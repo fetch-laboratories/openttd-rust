@@ -2448,13 +2448,20 @@ pub unsafe extern "C" fn openttd_rust_custom_rotor_sprite(
     unsafe { seq.store(result) };
 }
 
+/// The table of the vehicles' resolvers, for a body that no table reaches as a parameter.
+#[must_use]
+pub fn vehicle_resolver() -> &'static Services {
+    crate::services_assert::shared().vehicles().newgrf()
+}
+
 /// `GetVehicleCallback`: evaluate a newgrf callback for vehicles. `callback` is the callback
 /// to evaluate, `param1` and `param2` its first and second parameters, `engine` the engine
 /// type of the vehicle to evaluate the callback for, `v` the vehicle to evaluate the callback
 /// for, or `None` if it doesn't exist yet, and `regs100` receives additional result values
 /// from registers 100+. Returns the value the callback returned, or `CALLBACK_FAILED` if it
 /// failed.
-pub(crate) fn get_vehicle_callback(
+#[must_use]
+pub fn get_vehicle_callback(
     s: &Services,
     callback: CallbackID,
     param1: u32,

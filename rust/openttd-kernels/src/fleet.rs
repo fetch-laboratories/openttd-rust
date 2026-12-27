@@ -1412,7 +1412,8 @@ pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
 
 /// `GetGroupNumEngines`: get the number of engines with engine ID `id_e` in the group with
 /// group ID `id_g` and its sub-groups; `company` is the company the group belongs to.
-pub(crate) fn get_group_num_engines(
+#[must_use]
+pub fn get_group_num_engines(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
