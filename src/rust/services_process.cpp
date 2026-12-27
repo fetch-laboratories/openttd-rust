@@ -105,7 +105,7 @@ static const OpenTTDNewsServices _rust_news_services{
 	.delete_industry_news = [](uint16_t industry) noexcept { DeleteIndustryNews(IndustryID{industry}); },
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
-	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, std::string{RustByteSpanView(message)}); },
+	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
 	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
 		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
 	},

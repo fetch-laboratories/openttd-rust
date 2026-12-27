@@ -48,6 +48,7 @@ use crate::station_type::StationFacility;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData::{Integer, String as Text};
 use crate::table::strings::{STR_COMPANY_NAME, STR_NETWORK_SPECTATORS, STR_NULL};
+use crate::tcp_admin::AdminUpdateFrequency;
 use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, calendar_year, economy_date,
@@ -389,7 +390,7 @@ impl Chat<'_> {
         if dest == ClientID::CLIENT_ID_SERVER {
             /* Display the text locally, and that is it */
             if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id) {
-                self.show(ci, false, name_of(ci));
+                ci.with_name(|name| self.show(ci, false, name));
 
                 if settings_client().network.server_admin_chat.get() {
                     self.show_admins();
@@ -406,7 +407,7 @@ impl Chat<'_> {
                 if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id)
                     && let Some(ci_to) = ClientInfoRef::get_by_client_id(dest)
                 {
-                    self.show(ci, true, name_of(ci_to));
+                    ci_to.with_name(|name| self.show(ci, true, name));
                 }
             } else {
                 self.send_to(self.from_id, dest, true, true);
@@ -455,7 +456,7 @@ impl Chat<'_> {
             && let Some(ci_own) = ci_own
             && usize::from(ci_own.client_playas().base()) == dest as usize
         {
-            self.show(ci, false, name_of(ci));
+            ci.with_name(|name| self.show(ci, false, name));
             if self.from_id == ClientID::CLIENT_ID_SERVER {
                 show_local = false;
             }
@@ -492,17 +493,9 @@ impl Chat<'_> {
         self.show_admins();
 
         if let Some(ci) = ClientInfoRef::get_by_client_id(self.from_id) {
-            self.show(ci, false, name_of(ci));
+            ci.with_name(|name| self.show(ci, false, name));
         }
     }
-}
-
-/// `ci->client_name`, for a call that neither renames nor deletes the client.
-#[expect(unsafe_code, reason = "borrows a live client's name")]
-pub(crate) fn name_of<'a>(ci: ClientInfoRef) -> &'a [u8] {
-    // SAFETY: The module's contract: the callers' next call formats the name and changes no
-    // client.
-    unsafe { ci.client_name().bytes() }
 }
 
 /// The name of the company, or of the spectators where it is no valid one:
@@ -721,14 +714,16 @@ pub(crate) unsafe fn receive_client_set_name(
 
 /// `NetworkTextMessage(NETWORK_ACTION_NAME_CHANGE, CC_DEFAULT, self_send, ci->client_name, name)`.
 pub(crate) fn show_name_change(ci: ClientInfoRef, self_send: bool, name: &[u8]) {
-    network_text_message(
-        NetworkAction::NETWORK_ACTION_NAME_CHANGE,
-        CC_DEFAULT,
-        self_send,
-        name_of(ci),
-        name,
-        crate::strings_type::StringParameterData::Empty,
-    );
+    ci.with_name(|old_name| {
+        network_text_message(
+            NetworkAction::NETWORK_ACTION_NAME_CHANGE,
+            CC_DEFAULT,
+            self_send,
+            old_name,
+            name,
+            crate::strings_type::StringParameterData::Empty,
+        );
+    });
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_RCON`. What the command throws stays in the
@@ -879,13 +874,16 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     "NetworkCompanyStats" ["network_type"] => pub struct NetworkCompanyStats {
         /// How many vehicles are there of this type?
-        pub num_vehicle: [u16; 5],
+        pub num_vehicle: [u16; NETWORK_VEH_COUNT],
         /// How many stations are there of this type?
-        pub num_station: [u16; 5],
+        pub num_station: [u16; NETWORK_VEH_COUNT],
         /// Is this company an AI
         pub ai: bool,
     }
 }
+
+/// `NETWORK_VEH_END`, as a count.
+const NETWORK_VEH_COUNT: usize = NetworkVehicleType::NETWORK_VEH_END.to_underlying() as usize;
 
 /// `NetworkCompanyStatsArray`, by `CompanyID`.
 type NetworkCompanyStatsArray = [NetworkCompanyStats; MAX_COMPANIES as usize];
@@ -894,7 +892,7 @@ type NetworkCompanyStatsArray = [NetworkCompanyStats; MAX_COMPANIES as usize];
 fn network_get_company_stats() -> NetworkCompanyStatsArray {
     let s = crate::command_post::company();
     let mut stats = NetworkCompanyStatsArray::default();
-    let add = |counts: &mut [u16; 5], r#type: NetworkVehicleType| {
+    let add = |counts: &mut [u16; NETWORK_VEH_COUNT], r#type: NetworkVehicleType| {
         let count = &mut counts[usize::from(r#type.to_underlying())];
         *count = count.wrapping_add(1);
     };
@@ -1212,24 +1210,9 @@ fn network_check_restart_map_year() {
     }
 }
 
-/// `AdminUpdateFrequency`: the update frequencies that the timers push.
-mod admin_update_frequency {
-    /// The admin gets information about this on a daily basis.
-    pub(super) const DAILY: u8 = 1;
-    /// The admin gets information about this on a weekly basis.
-    pub(super) const WEEKLY: u8 = 2;
-    /// The admin gets information about this on a monthly basis.
-    pub(super) const MONTHLY: u8 = 3;
-    /// The admin gets information about this on a quarterly basis.
-    pub(super) const QUARTERLY: u8 = 4;
-    /// The admin gets information about this on a yearly basis.
-    pub(super) const ANNUALLY: u8 = 5;
-}
-use admin_update_frequency::{ANNUALLY, DAILY, MONTHLY, QUARTERLY, WEEKLY};
-
 /// `NetworkAdminUpdate(freq)`.
-fn network_admin_update(freq: u8) {
-    (crate::command_post::network_frame().connection.admin_update)(freq);
+fn network_admin_update(freq: AdminUpdateFrequency) {
+    (crate::command_post::network_frame().connection.admin_update)(freq.to_underlying());
 }
 
 /// `if (!_network_server) return;`, then `callback`: the body of each clock's timer, none of which
@@ -1275,29 +1258,29 @@ extern "C" fn calendar_yearly(_: *const c_void, _: *mut ConsoleException) -> u8 
 }
 /// The callback of [`ECONOMY_NETWORK_YEARLY`].
 extern "C" fn economy_yearly(_: *const c_void, _: *mut ConsoleException) -> u8 {
-    on_server(|| network_admin_update(ANNUALLY))
+    on_server(|| network_admin_update(AdminUpdateFrequency::Annually))
 }
 /// The callback of [`NETWORK_QUARTERLY`].
 extern "C" fn quarterly(_: *const c_void, _: *mut ConsoleException) -> u8 {
     on_server(|| {
         network_auto_clean_companies();
-        network_admin_update(QUARTERLY);
+        network_admin_update(AdminUpdateFrequency::Quarterly);
     })
 }
 /// The callback of [`NETWORK_MONTHLY`].
 extern "C" fn monthly(_: *const c_void, _: *mut ConsoleException) -> u8 {
     on_server(|| {
         network_auto_clean_companies();
-        network_admin_update(MONTHLY);
+        network_admin_update(AdminUpdateFrequency::Monthly);
     })
 }
 /// The callback of [`NETWORK_WEEKLY`].
 extern "C" fn weekly(_: *const c_void, _: *mut ConsoleException) -> u8 {
-    on_server(|| network_admin_update(WEEKLY))
+    on_server(|| network_admin_update(AdminUpdateFrequency::Weekly))
 }
 /// The callback of [`ECONOMY_NETWORK_DAILY`].
 extern "C" fn daily(_: *const c_void, _: *mut ConsoleException) -> u8 {
-    on_server(|| network_admin_update(DAILY))
+    on_server(|| network_admin_update(AdminUpdateFrequency::Daily))
 }
 
 /// Register the server's timers with their clocks, once, while C++ constructs its statics.
@@ -1347,17 +1330,19 @@ fn network_server_show_status_to_console() {
             .get(usize::from(status(cs).0))
             .copied()
             .unwrap_or("unknown");
-        iconsole_print!(
-            CC_INFO,
-            "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
-            socket_client_id(f, cs).to_underlying(),
-            Bytes(name_of(ci)),
-            status,
-            lag,
-            company_number(f, ci),
-            // SAFETY: The socket is live, and its address does not change.
-            Bytes(unsafe { get_client_ip(f, cs) })
-        );
+        ci.with_name(|name| {
+            iconsole_print!(
+                CC_INFO,
+                "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
+                socket_client_id(f, cs).to_underlying(),
+                Bytes(name),
+                status,
+                lag,
+                company_number(f, ci),
+                // SAFETY: The socket is live, and its address does not change.
+                Bytes(unsafe { get_client_ip(f, cs) })
+            );
+        });
     }
 }
 
@@ -1471,22 +1456,26 @@ fn network_print_clients() {
                 // SAFETY: The socket is live, and its address does not change.
                 unsafe { get_client_ip(f, cs) }
             };
-            iconsole_print!(
-                CC_INFO,
-                "Client #{}  name: '{}'  company: {}  IP: {}",
-                client_id.to_underlying(),
-                Bytes(name_of(ci)),
-                company_number(f, ci),
-                Bytes(ip)
-            );
+            ci.with_name(|name| {
+                iconsole_print!(
+                    CC_INFO,
+                    "Client #{}  name: '{}'  company: {}  IP: {}",
+                    client_id.to_underlying(),
+                    Bytes(name),
+                    company_number(f, ci),
+                    Bytes(ip)
+                );
+            });
         } else {
-            iconsole_print!(
-                CC_INFO,
-                "Client #{}  name: '{}'  company: {}",
-                client_id.to_underlying(),
-                Bytes(name_of(ci)),
-                company_number(f, ci)
-            );
+            ci.with_name(|name| {
+                iconsole_print!(
+                    CC_INFO,
+                    "Client #{}  name: '{}'  company: {}",
+                    client_id.to_underlying(),
+                    Bytes(name),
+                    company_number(f, ci)
+                );
+            });
         }
     }
 }
@@ -1494,10 +1483,11 @@ fn network_print_clients() {
 /// `ServerNetworkGameSocketHandler::GetClientName`: get the name of the client, if the user
 /// did not send it yet, Client ID is used.
 pub(crate) fn get_client_name(f: &FrameServices, cs: *mut GameSocket) -> Vec<u8> {
-    if let Some(ci) = socket::info(cs)
-        && !name_of(ci).is_empty()
-    {
-        return name_of(ci).to_vec();
+    if let Some(ci) = socket::info(cs) {
+        let name = ci.with_name(<[u8]>::to_vec);
+        if !name.is_empty() {
+            return name;
+        }
     }
 
     std::format!("Client #{}", (f.dispatch.client_id)(cs)).into_bytes()
@@ -1529,12 +1519,14 @@ pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
          * different state/president/company name in the different clients, we need to
          * circumvent the normal ::Post logic and go directly to sending the command.
          */
-        CmdCompanyAllowListCtrl {
-            action: CompanyAllowListCtrlAction::CALCA_ADD,
-            public_key: key_of(ci),
-        }
-        .send_net(STR_NULL, index);
-        CmdRenamePresident { text: name_of(ci) }.send_net(STR_NULL, index);
+        ci.with_public_key(|public_key| {
+            CmdCompanyAllowListCtrl {
+                action: CompanyAllowListCtrlAction::CALCA_ADD,
+                public_key,
+            }
+            .send_net(STR_NULL, index);
+        });
+        ci.with_name(|text| CmdRenamePresident { text }.send_net(STR_NULL, index));
 
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_COMPANY_NEW,
@@ -1546,13 +1538,6 @@ pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
             false,
         );
     }
-}
-
-/// `ci->public_key`, for a call that neither changes the key nor deletes the client.
-#[expect(unsafe_code, reason = "borrows a live client's key")]
-fn key_of<'a>(ci: ClientInfoRef) -> &'a [u8] {
-    // SAFETY: The module's contract: the command packs the bytes before it is sent.
-    unsafe { ci.public_key().bytes() }
 }
 
 /* Exports for the C++ faces of network_func.h. */

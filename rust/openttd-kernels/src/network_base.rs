@@ -137,34 +137,20 @@ impl ClientInfoRef {
 
     /// `client_name == name`.
     pub(crate) fn has_name(self, name: &[u8]) -> bool {
-        text_is(self.client_name(), name)
+        self.with_name(|own| own == name)
     }
 
     /// `public_key == key`.
     pub(crate) fn has_public_key(self, key: &[u8]) -> bool {
-        text_is(self.public_key(), key)
+        self.with_public_key(|own| own == key)
     }
 
     /// `NetworkClientInfo::CanJoinCompany`: returns whether the given company can be joined by
     /// this client.
     pub(crate) fn can_join_company(self, company_id: CompanyID) -> bool {
         crate::company::CompanyRef::get_if_valid(crate::command_post::shared(), company_id)
-            .is_some_and(|c| allows_public_key(c, self.public_key()))
+            .is_some_and(|c| self.with_public_key(|key| c.allow_list_contains(key)))
     }
-}
-
-/// Whether the live text is `other`.
-#[expect(unsafe_code, reason = "borrows a live text for one comparison")]
-fn text_is(text: ByteSpan, other: &[u8]) -> bool {
-    // SAFETY: The module's contract; the borrow ends with the comparison.
-    unsafe { text.bytes() == other }
-}
-
-/// `c->allow_list.Contains(key)`.
-#[expect(unsafe_code, reason = "borrows a live key for the search")]
-fn allows_public_key(c: crate::company::CompanyRef, key: ByteSpan) -> bool {
-    // SAFETY: The module's contract; the search changes nothing.
-    c.allow_list_contains(unsafe { key.bytes() })
 }
 
 #[expect(unsafe_code, reason = "field-sized access to a live client info")]
@@ -173,6 +159,12 @@ impl ClientInfoRef {
     pub(crate) fn client_name(self) -> ByteSpan {
         // SAFETY: The module's contract; the borrow ends with the span's making.
         ByteSpan::of(unsafe { &(*self.0).client_name })
+    }
+
+    /// Lend `client_name` to `use_name`, which neither renames nor deletes a client.
+    pub(crate) fn with_name<R>(self, use_name: impl FnOnce(&[u8]) -> R) -> R {
+        // SAFETY: The module's contract; the borrow ends with the call.
+        use_name(unsafe { self.client_name().bytes() })
     }
 
     /// `client_name = name`.
@@ -185,6 +177,12 @@ impl ClientInfoRef {
     pub(crate) fn public_key(self) -> ByteSpan {
         // SAFETY: As for the name.
         ByteSpan::of(unsafe { &(*self.0).public_key })
+    }
+
+    /// Lend `public_key` to `use_key`, which neither changes the key nor deletes a client.
+    pub(crate) fn with_public_key<R>(self, use_key: impl FnOnce(&[u8]) -> R) -> R {
+        // SAFETY: As for the name.
+        use_key(unsafe { self.public_key().bytes() })
     }
 
     /// `public_key = key`.

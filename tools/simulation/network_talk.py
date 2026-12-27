@@ -24,12 +24,14 @@ LAG = re.compile(r"frame-lag: \d+")
 
 class Said(TypedDict):
     """One peer's part: its received packets by type, its lines in the desync log up to the
-    end of the pause, the text of those after it, and its console."""
+    end of the pause, the text of those after it, its console, and what a server logs of its
+    first days for a replay."""
 
     packets: dict[str, list[str]]
     messages: list[str]
     pauses: list[str]
     console: list[str]
+    sync: list[str]
 
 
 class Talk:
@@ -67,14 +69,18 @@ class Talk:
     def both(self, kind: int, count: int = 1) -> list[Received]:
         return [(peer, kind, count) for peer in self.clients]
 
-    def messages(self, peer: "Peer") -> list[str]:
-        """The peer's text messages and client changes, which only the desync log holds."""
+    def desync(self, peer: "Peer", *kinds: str) -> list[str]:
+        """The lines of these kinds in the peer's desync log."""
         log = peer.folder / "save/autosave/commands-out.log"
         found = [
             LOG_PREFIX.sub("", line)
             for line in log.read_text(errors="surrogateescape").splitlines()
         ]
-        return [line for line in found if line.startswith(("msg: ", "client: "))]
+        return [line for line in found if line.startswith(kinds)]
+
+    def messages(self, peer: "Peer") -> list[str]:
+        """The peer's text messages and client changes, which only the desync log holds."""
+        return self.desync(peer, "msg: ", "client: ")
 
     def wait_text(self, peer: "Peer", text: str, count: int = 1) -> None:
         """Wait for messages with this text after the peer's mark."""
@@ -92,6 +98,14 @@ class Talk:
         return struct.unpack_from("<I", self.received(peer, 16)[-1], 1)[0]
 
     def begin(self) -> None:
+        """Open the consoles' logs, once every peer has heard that the last join is over: it
+        ends a pause by a command, and the two of a further reason follow it."""
+        deadline = time.monotonic() + self.server.step
+        while "still paused (manual)" not in self.messages(self.server)[-1]:
+            if time.monotonic() >= deadline or self.server.ended:
+                raise RuntimeError("server: the last join did not end its pause")
+            time.sleep(0.05)
+        self.still_paused()
         for peer in self.peers:
             self.act(peer, f"script {peer.folder / CONSOLE_LOG}")
 
@@ -205,6 +219,7 @@ class Talk:
                 "messages": self.messages(peer),
                 "pauses": [],
                 "console": self.console(peer),
+                "sync": [],
             }
         for peer in self.peers:
             self.said[peer.folder.name]["packets"] = {
@@ -228,6 +243,19 @@ class Talk:
                 line.split("; ", 2)[2]
                 for line in self.messages(peer)[self.marks[peer.folder.name] :]
             ]
+        self.said[self.server.folder.name]["sync"] = self.days()
+
+    def days(self) -> list[str]:
+        """The first two days that start in the server's game, whose lines hold the date and the
+        state of the random numbers. More days may start before the server ends."""
+        deadline = time.monotonic() + self.server.step
+        while len(found := self.desync(self.server, "sync: ")) < 2:
+            if time.monotonic() >= deadline or self.server.ended:
+                raise RuntimeError(
+                    f"server: {len(found)} days in the desync log, not 2"
+                )
+            time.sleep(0.05)
+        return found[:2]
 
     def shown(self, kind: int, data: bytes) -> str:
         """A packet in hex; the answers of `status` hold a lag, which is masked."""
@@ -257,6 +285,7 @@ def compare(reference: dict[str, Said], candidate: dict[str, Said]) -> None:
             ("messages", first["messages"], second["messages"]),
             ("pauses", first["pauses"], second["pauses"]),
             ("console", first["console"], second["console"]),
+            ("sync", first["sync"], second["sync"]),
         ):
             if one == other:
                 continue

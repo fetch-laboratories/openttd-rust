@@ -34,6 +34,6 @@ void openttd_rust_network_server_show_status();
 
 void openttd_rust_network_update_server_game_type();
 /** Appends the trimmed name to the std::string. */
-uint8_t openttd_rust_network_validate_server_name(OpenTTDByteSpan server_name, void *trimmed);
+uint8_t openttd_rust_network_validate_server_name(OpenTTDByteSpan server_name);
 }
 #endif /* RUST_NETWORK_BASE_FFI_H */

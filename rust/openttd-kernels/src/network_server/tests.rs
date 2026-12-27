@@ -17,6 +17,9 @@ thread_local! {
     /// The chat packets that the server queued: the receiver's ID and the packet behind its size.
     static SENT: RefCell<Vec<(u32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     static ADMINS: Cell<usize> = const { Cell::new(0) };
+    /// The frequencies of the updates that the admins got.
+    static UPDATES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static LOCAL_COMPANY: Cell<u8> = const { Cell::new(CompanyID::COMPANY_SPECTATOR.base()) };
 }
 
 const COMPANY: fn(u8) -> CompanyID = CompanyID::from_base;
@@ -27,7 +30,10 @@ extern "C" fn company() -> *const crate::company::Services {
         TextColour::from_underlying(u16::from(company.base()))
     }
     extern "C" fn local_company() -> u8 {
-        CompanyID::COMPANY_SPECTATOR.base()
+        LOCAL_COMPANY.get()
+    }
+    extern "C" fn set_local_company_id(company: u8) {
+        LOCAL_COMPANY.set(company);
     }
     /// The table that the context of a command names, which no command here calls.
     extern "C" fn road_commands() -> *const crate::road_cmd::RoadCommandServices {
@@ -40,6 +46,7 @@ extern "C" fn company() -> *const crate::company::Services {
         local_company,
         map: crate::map_func::fixture::statics(),
         road_commands,
+        set_local_company_id,
         ..tt::SHARED
     });
     leak(crate::company::Services {
@@ -77,10 +84,14 @@ extern "C" fn network() -> &'static crate::network_frame::Services {
     extern "C" fn admin_chat(_: u8, _: u8, _: u32, _: ByteSpan, _: i64, _: bool) {
         ADMINS.set(ADMINS.get() + 1);
     }
+    extern "C" fn admin_update(frequency: u8) {
+        UPDATES.with_borrow_mut(|updates| updates.push(frequency));
+    }
     leak(crate::network_frame::Services {
         command: network_command(),
         connection: leak(crate::network_connection::Services {
             admin_chat,
+            admin_update,
             ..tt::NETWORK_CONNECTION
         }),
         dispatch: leak(crate::network_dispatch::Services {
@@ -272,6 +283,71 @@ fn companies_without_clients_are_cleaned() {
     assert_eq!(months(), [u8::MAX, u8::MAX, 0, u8::MAX - 1]);
 }
 
+/// The registered timers of the economy's clock, each at its own boundary: the admins hear of the
+/// day, the week, the month, the quarter and the year. A month start that also starts a quarter
+/// cleans the companies twice. A client's game does none of it.
+#[test]
+fn the_clocks_run_the_registered_timers() {
+    use crate::timer_game_economy::{EconomyYear, convert_ymd_to_date, elapsed, set_date};
+    extern "C" fn is_client() -> *const crate::company::Services {
+        #[expect(unsafe_code, reason = "borrows the test's leaked table")]
+        // SAFETY: Leaked by `company`.
+        let table = unsafe { &*company() };
+        leak(crate::company::Services {
+            network_server: tt::const_false0,
+            ..*table
+        })
+    }
+    extern "C" fn client_command() -> &'static crate::services::CommandServices {
+        leak(crate::services::CommandServices {
+            company: is_client,
+            ..*command()
+        })
+    }
+    let companies = server(&[0]);
+    let company = CompanyRef::get(companies.identity(&tt::COMPANY_IDENTITY), COMPANY(0));
+    client(1, b"server", CompanyID::COMPANY_SPECTATOR);
+    let network = &settings_client().network;
+    network.autoclean_companies.set(true);
+    network.autoclean_protected.set(0);
+    network.autoclean_novehicles.set(0);
+    crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
+    openttd_rust_network_register_timers();
+    let clocks = crate::timer_game_common::ClockServices {
+        graphs: std::ptr::null(),
+        scheduler: std::ptr::null(),
+        shared: std::ptr::null(),
+    };
+    // The updates and the months that are counted on the day that starts here.
+    let started = |year: i32, month, day| {
+        let date = convert_ymd_to_date(EconomyYear::from_base(year), month, day);
+        set_date(date - 1, 0);
+        crate::timer_game_common::set_economy_date_fract(73);
+        company.set_months_empty(0);
+        assert!(elapsed(&clocks, 1, std::ptr::null_mut()));
+        assert_eq!(crate::timer_game_common::economy_date(), date);
+        (UPDATES.take(), company.months_empty())
+    };
+
+    // The week starts on the days whose number leaves 3 when divided by 7.
+    assert_eq!(started(1950, 0, 1), (vec![1, 3, 4, 5], 2));
+    assert_eq!(started(1950, 1, 1), (vec![1, 3], 1));
+    assert_eq!(started(1950, 3, 1), (vec![1, 3, 4], 2));
+    let weeks: Vec<_> = (2..9).map(|day| started(1950, 0, day)).collect();
+    assert_eq!(
+        weeks.iter().filter(|day| **day == (vec![1, 2], 0)).count(),
+        1
+    );
+    assert_eq!(weeks.iter().filter(|day| **day == (vec![1], 0)).count(), 6);
+
+    crate::command_post::bind(leak(crate::command_post::Services {
+        command: client_command,
+        network: network_command,
+        ..tt::COMMAND_POST
+    }));
+    assert_eq!(started(1950, 0, 1), (Vec::new(), 0));
+}
+
 /// The restart loads a game or scenario again, makes the map of a heightmap anew and otherwise a
 /// new one, with a new seed; by the year from the set one on, and never where it is 0.
 #[test]
@@ -405,11 +481,18 @@ fn a_used_name_gets_a_number_that_fits() {
 #[test]
 #[expect(unsafe_code, reason = "borrows the test's leaked table")]
 fn the_clients_of_a_company_become_spectators() {
-    server(&[0, 1]);
+    let companies = server(&[0, 1]);
+    // `SetLocalCompany` walks the vehicles.
+    let (groups, _) = tt::groups_over_one_vehicle(crate::sprites::PAL_NONE);
+    crate::test_kit::set_company_identity(leak(crate::company_identity::Services {
+        groups,
+        ..*companies.identity(&tt::COMPANY_IDENTITY)
+    }));
     let first = client(1, b"first", COMPANY(1));
     let other = client(2, b"other", COMPANY(0));
     let second = client(3, b"second", COMPANY(1));
-    crate::company_func::set_current_company(COMPANY(0));
+    crate::company_func::set_current_company(COMPANY(1));
+    LOCAL_COMPANY.set(1);
     take();
     // SAFETY: Leaked by `company`.
     crate::network_client::network_clients_to_spectators(unsafe { &*company() }, COMPANY(1));
@@ -429,7 +512,14 @@ fn the_clients_of_a_company_become_spectators() {
             CompanyID::COMPANY_SPECTATOR
         ]
     );
-    assert_eq!(crate::company_func::current_company(), COMPANY(0));
+    assert_eq!(crate::company_func::current_company(), COMPANY(1));
+    assert_eq!(LOCAL_COMPANY.get(), CompanyID::COMPANY_SPECTATOR.base());
+
+    // Another company's clients leave the local company as it is.
+    LOCAL_COMPANY.set(1);
+    // SAFETY: Leaked by `company`.
+    crate::network_client::network_clients_to_spectators(unsafe { &*company() }, COMPANY(0));
+    assert_eq!(LOCAL_COMPANY.get(), 1);
 }
 
 /// An unknown destination type is a broadcast. A team destination is the low byte of the number

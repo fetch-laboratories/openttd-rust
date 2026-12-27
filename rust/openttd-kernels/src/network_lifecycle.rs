@@ -476,6 +476,11 @@ fn trimmed_or(setting: &std::cell::Cell<NativeVec<u8>>, fallback: &[u8]) -> bool
 /// function returns false.
 pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
     crate::network_client::str_trim_in_place(server_name);
+    network_check_server_name(server_name)
+}
+
+/// `NetworkValidateServerName` after its trim, which the C++ face does in its own string.
+fn network_check_server_name(server_name: &[u8]) -> bool {
     if !server_name.is_empty() {
         return true;
     }
@@ -501,23 +506,15 @@ pub(crate) fn network_update_server_game_type() {
     }
 }
 
-/// `NetworkValidateServerName` for C++: the trimmed name is appended to `trimmed`.
+/// `NetworkValidateServerName` for C++, of a name that its face has trimmed.
 ///
 /// # Safety
-/// `server_name` is readable for the call, and `trimmed` a live `std::string` that nothing else
-/// uses for it.
+/// `server_name` is readable for the call.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_validate_server_name(
-    server_name: ByteSpan,
-    trimmed: *mut c_void,
-) -> u8 {
+pub unsafe extern "C" fn openttd_rust_network_validate_server_name(server_name: ByteSpan) -> u8 {
     // SAFETY: The caller's contract.
-    let mut name = unsafe { server_name.bytes() }.to_vec();
-    let valid = network_validate_server_name(&mut name);
-    // SAFETY: As above.
-    unsafe { append(trimmed, &name) };
-    u8::from(valid)
+    u8::from(network_check_server_name(unsafe { server_name.bytes() }))
 }
 
 /// `NetworkUpdateServerGameType` for C++.

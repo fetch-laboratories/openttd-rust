@@ -23,6 +23,7 @@
 #include "../gfx_type.h"
 #include "../openttd.h"
 #include "../company_type.h"
+#include "../string_func.h"
 #include "../string_type.h"
 #include "../rust/network_base_ffi.h"
 #include "../rust/network_game_ffi.h"
@@ -47,13 +48,11 @@ void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_
 inline uint8_t NetworkSpectatorCount() { return openttd_rust_network_spectator_count(); }
 inline bool NetworkIsValidClientName(std::string_view client_name) { return openttd_rust_network_is_valid_client_name(RustByteSpan(client_name)) != 0; }
 inline bool NetworkValidateOurClientName() { return openttd_rust_network_validate_our_client_name() != 0; }
-/** Trims the server name in place, also when it refuses it. */
+/** Trims the server name in place, also when it refuses it; Rust checks what is left. */
 inline bool NetworkValidateServerName(std::string &server_name)
 {
-	std::string trimmed;
-	const bool valid = openttd_rust_network_validate_server_name(RustByteSpan(server_name), &trimmed) != 0;
-	server_name = std::move(trimmed);
-	return valid;
+	StrTrimInPlace(server_name);
+	return openttd_rust_network_validate_server_name(RustByteSpan(server_name)) != 0;
 }
 inline void NetworkUpdateServerGameType() { openttd_rust_network_update_server_game_type(); }
 inline bool NetworkCompanyHasClients(CompanyID company) { return openttd_rust_network_company_has_clients(company.base()) != 0; }
@@ -63,7 +62,7 @@ std::string_view ParseFullConnectionString(std::string_view connection_string, u
 using NetworkCompanyStatsArray = TypedIndexContainer<std::array<NetworkCompanyStats, MAX_COMPANIES>, CompanyID>;
 inline NetworkCompanyStatsArray NetworkGetCompanyStats()
 {
-	NetworkCompanyStatsArray stats;
+	NetworkCompanyStatsArray stats{};
 	openttd_rust_network_company_stats(stats.data());
 	return stats;
 }
@@ -95,7 +94,7 @@ uint NetworkServerKickOrBanIP(std::string_view ip, bool ban, std::string_view re
 
 void NetworkInitChatMessage();
 void NetworkReInitChatBoxSize();
-void CDECL NetworkAddChatMessage(TextColour colour, uint duration, const std::string &message);
+void CDECL NetworkAddChatMessage(TextColour colour, uint duration, std::string_view message);
 void NetworkUndrawChatMessage();
 
 

@@ -17,7 +17,7 @@ use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_sen
 use crate::network_game_info;
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_server::{
-    company_or_spectators, invalidate_client_list, name_of, network_make_client_name_unique,
+    company_or_spectators, invalidate_client_list, network_make_client_name_unique,
     network_update_client_info, show_name_change,
 };
 use crate::network_socket as socket;
@@ -50,7 +50,7 @@ use crate::table::strings::{
 use crate::tcp_game::PacketGameType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
-use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view};
+use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
 use std::ffi::c_void;
 crate::abi::service_table! {
     fn abi_service_table;
@@ -868,19 +868,21 @@ pub(crate) fn receive_server_error_quit(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        network_text_message(
-            NetworkAction::NETWORK_ACTION_LEAVE,
-            CC_DEFAULT,
-            false,
-            name_of(ci),
-            b"",
-            StringParameterData::Integer(u64::from(
-                get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
-                    packet::recv_uint8(p)
-                }))
-                .base(),
-            )),
-        );
+        ci.with_name(|name| {
+            network_text_message(
+                NetworkAction::NETWORK_ACTION_LEAVE,
+                CC_DEFAULT,
+                false,
+                name,
+                b"",
+                StringParameterData::Integer(u64::from(
+                    get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
+                        packet::recv_uint8(p)
+                    }))
+                    .base(),
+                )),
+            );
+        });
         ci.delete();
     }
 
@@ -908,14 +910,16 @@ pub(crate) fn receive_server_quit(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        network_text_message(
-            NetworkAction::NETWORK_ACTION_LEAVE,
-            CC_DEFAULT,
-            false,
-            name_of(ci),
-            b"",
-            StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
-        );
+        ci.with_name(|name| {
+            network_text_message(
+                NetworkAction::NETWORK_ACTION_LEAVE,
+                CC_DEFAULT,
+                false,
+                name,
+                b"",
+                StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
+            );
+        });
         ci.delete();
     } else {
         debug!(
@@ -951,14 +955,16 @@ pub(crate) fn receive_server_join(
     );
 
     if let Some(ci) = ClientInfoRef::get_by_client_id(client_id) {
-        network_text_message(
-            NetworkAction::NETWORK_ACTION_JOIN,
-            CC_DEFAULT,
-            false,
-            name_of(ci),
-            b"",
-            StringParameterData::Empty,
-        );
+        ci.with_name(|name| {
+            network_text_message(
+                NetworkAction::NETWORK_ACTION_JOIN,
+                CC_DEFAULT,
+                false,
+                name,
+                b"",
+                StringParameterData::Empty,
+            );
+        });
     }
 
     invalidate_client_list();
@@ -1112,29 +1118,25 @@ pub(crate) unsafe fn receive_server_chat(
     };
 
     /* Did we initiate the action locally? */
-    let company_name;
     let (name, ci) = if self_send {
         match action {
             /* For speaking to client we need the client-name */
             NetworkAction::NETWORK_ACTION_CHAT_CLIENT => (
-                name_of(ci_to),
+                ci_to.with_name(<[u8]>::to_vec),
                 ClientInfoRef::get_by_client_id(own_client_id()),
             ),
 
             /* For speaking to company, we need the company-name */
-            NetworkAction::NETWORK_ACTION_CHAT_COMPANY => {
-                company_name = company_or_spectators(f, ci_to.client_playas());
-                (
-                    company_name.as_slice(),
-                    ClientInfoRef::get_by_client_id(own_client_id()),
-                )
-            }
+            NetworkAction::NETWORK_ACTION_CHAT_COMPANY => (
+                company_or_spectators(f, ci_to.client_playas()),
+                ClientInfoRef::get_by_client_id(own_client_id()),
+            ),
 
             _ => return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
         }
     } else {
         /* Display message from somebody else */
-        (name_of(ci_to), Some(ci_to))
+        (ci_to.with_name(<[u8]>::to_vec), Some(ci_to))
     };
 
     if let Some(ci) = ci {
@@ -1142,7 +1144,7 @@ pub(crate) unsafe fn receive_server_chat(
             action,
             (f.command.company.draw_string_company_colour)(ci.client_playas()),
             self_send,
-            name,
+            &name,
             &msg,
             StringParameterData::Integer(data),
         );
@@ -1334,14 +1336,16 @@ pub(crate) fn network_clients_to_spectators(s: &crate::company::Services, cid: C
         if ci.client_playas() != cid {
             continue;
         }
-        network_text_message(
-            NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR,
-            CC_DEFAULT,
-            false,
-            name_of(ci),
-            b"",
-            StringParameterData::Empty,
-        );
+        ci.with_name(|name| {
+            network_text_message(
+                NetworkAction::NETWORK_ACTION_COMPANY_SPECTATOR,
+                CC_DEFAULT,
+                false,
+                name,
+                b"",
+                StringParameterData::Empty,
+            );
+        });
         ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
     }
 
@@ -1376,10 +1380,9 @@ pub(crate) fn network_validate_client_name(client_name: &mut Vec<u8>) -> bool {
 
 /// `StrTrimInPlace`.
 pub(crate) fn str_trim_in_place(str: &mut Vec<u8>) {
-    let trimmed = trim_view(str, WHITESPACE_NO_NEWLINE);
-    if trimmed.len() != str.len() {
-        *str = trimmed.to_vec();
-    }
+    let kept = trim_view_offsets(str, WHITESPACE_NO_NEWLINE);
+    str.truncate(kept.offset + kept.length);
+    str.drain(..kept.offset);
 }
 
 /// `ShowErrorMessage(GetEncodedString(message), {}, WL_ERROR)`.

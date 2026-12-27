@@ -916,3 +916,33 @@ pub(crate) fn game_loop_received(
 pub(crate) fn send(s: &Services, frame: *mut Frame, work: Actions) -> Result<(), ()> {
     socket::send_all(s, frame, work)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timer_game_common::{set_economy_date, set_economy_date_fract};
+
+    /// `NetworkSyncLog` writes one line at the start of each day, also where a pause stops the
+    /// clock there, and none during the day.
+    #[test]
+    fn a_day_is_logged_once() {
+        crate::debug::tests::take();
+        let logged = |date, fract| {
+            set_economy_date(EconomyDate::from_base(date));
+            set_economy_date_fract(fract);
+            network_sync_log();
+            crate::debug::tests::take()
+                .into_iter()
+                .map(|(_, _, line)| String::from_utf8(line).unwrap())
+                .collect::<Vec<_>>()
+        };
+        let line = |date: &str| {
+            let (first, second) = (random_state(0), random_state(1));
+            vec![format!("sync: {date}; 00; {first:08x}; {second:08x}")]
+        };
+        assert_eq!(logged(0x000a_bcde, 0), line("000abcde"));
+        assert_eq!(logged(0x000a_bcde, 0), [""; 0]);
+        assert_eq!(logged(0x000a_bcdf, 1), [""; 0]);
+        assert_eq!(logged(0x000a_bcdf, 0), line("000abcdf"));
+    }
+}

@@ -33,7 +33,7 @@
     "reason": "Two statics that C++ reads by their names (_network_own_client_id, _network_server_name), the pool of client infos with its lookup and deletion, and the faces of ported functions for callers that are still C++: the windows (chat, moves, the names' checks, the company limit, whether a company can be joined, the preference of the chat box), the console commands (chat, RCON, the clients, the status, moves, names), the admin protocol (chat, external chat, the statistics of companies) and the start of the network (the timers). The PR removes 45 callback slots and adds four.",
     "existing_alternatives": "C++ bodies kept beside the Rust ones, or callback tables, which would run the other way.",
     "retirement_condition": "Each when its C++ caller moves to Rust.",
-    "retiring_owner": "#730 PR 4 (the pool's binding, the deletion by the sockets' destructors, the timers); #730 PR 5 (the console commands); #1199 (the admin protocol); #1519, #1509 and #1515 (the windows)"
+    "retiring_owner": "#730 PR 4 (the pool's binding, the deletion by the sockets' destructors, the timers); #730 PR 5 (the console commands); #1199 (the admin protocol); #1519, #1509 and #1515 (the windows); #1578 (the lookup and the pool view, which the script API's client and client list still read)"
   },
   {
     "kind": "growth",
