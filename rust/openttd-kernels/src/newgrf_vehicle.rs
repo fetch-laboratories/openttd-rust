@@ -2921,10 +2921,6 @@ impl Services {
 pub(crate) struct LateTable(*mut Services);
 
 #[cfg(any(test, feature = "test-kit"))]
-#[expect(
-    unsafe_code,
-    reason = "a leaked table that is written before it is read"
-)]
 impl LateTable {
     /// A table that no one may read before [`LateTable::fill`].
     pub(crate) fn new() -> Self {
@@ -2935,6 +2931,7 @@ impl LateTable {
         self.0
     }
     /// Store the test table over those of the engines, whose engines have no sprite groups.
+    #[expect(unsafe_code, reason = "the first write of the leaked table")]
     pub(crate) fn fill_over(self, capabilities: &'static crate::engine_capabilities::Services) {
         extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
             Box::leak(Box::new(crate::newgrf_spritegroup::Services::TEST_TABLE))
@@ -2943,7 +2940,8 @@ impl LateTable {
             sprite_groups,
             ..crate::test_tables::SHARED
         }));
-        // SAFETY: As for `fill`.
+        // SAFETY: The leaked allocation of `new`, which nothing has a reference to yet; `self`
+        // goes with the one write, and the tables that hold its address are read afterwards.
         unsafe {
             self.0.write(Services {
                 capabilities,
@@ -2954,8 +2952,9 @@ impl LateTable {
     }
     /// Store the table.
     #[cfg(test)]
+    #[expect(unsafe_code, reason = "the first write of the leaked table")]
     pub(crate) fn fill(self, table: Services) {
-        // SAFETY: The leaked allocation of `new`, which nothing has a reference to yet.
+        // SAFETY: As for `fill_over`.
         unsafe { self.0.write(table) };
     }
 }

@@ -180,6 +180,20 @@ impl CargoLabel {
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
 }
 
+/// `CargoArray::GetSum<uint>()`: the sum of all amounts.
+#[must_use]
+pub fn get_sum_u32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> u32 {
+    amounts
+        .iter()
+        .fold(0, |sum, amount| sum.wrapping_add(*amount))
+}
+
+/// `CargoArray::GetCount`: get the amount of cargos that have an amount.
+#[must_use]
+pub fn get_count(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> usize {
+    amounts.iter().filter(|amount| **amount != 0).count()
+}
+
 /// `CargoArray::GetSum<OverflowSafeInt32>()`: the saturating sum of all amounts.
 ///
 /// `std::reduce` over random access iterators (libstdc++'s `<numeric>`) adds each four elements

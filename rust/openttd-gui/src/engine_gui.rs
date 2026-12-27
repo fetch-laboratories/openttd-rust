@@ -9,25 +9,26 @@
 //! and the text that describes an engine there and in the news. What the core needs of the file is
 //! in its own `engine_gui.rs`.
 
-use openttd_kernels::cargo_type::{CargoLabel, CargoType};
+use openttd_kernels::cargo_type::{CargoLabel, CargoType, get_sum_u32};
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
     AccelerationModel, CmdWantEnginePreview, CommandCallback, EngineID, EngineImageType,
-    EngineNameContext, EnginePicture, EngineRef, NWidContainerFlag, NWidContainerFlags,
-    NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, TextStyle, VehicleAccelerationModel,
-    VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
-    WindowRef, allocate_window_desc_front, draw_string, draw_string_multi_line,
-    draw_vehicle_engine, engine_capabilities, get_aircraft_type_text,
-    get_capacity_of_articulated_parts, get_cargo_type_by_label, get_cost,
-    get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
-    get_display_weight, get_engine_category_name, get_engine_palette, get_engine_sprite_size,
-    get_height, get_list_separator, get_power, get_rail_type_info, get_range, get_running_cost,
-    get_string, get_string_height, local_company, new_window, pack_engine_name_d_param,
-    pack_velocity, settings_game, shift_pressed, using_wallclock_units, widget_dimensions,
+    EngineNameContext, EnginePicture, EngineRef, GUIEngineListItem, NWidContainerFlag,
+    NWidContainerFlags, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc, TextStyle,
+    VehicleAccelerationModel, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
+    WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, allocate_window_desc_front, append_list_separator,
+    append_string_in_place, draw_string, draw_string_multi_line, draw_vehicle_engine,
+    engine_capabilities, get_aircraft_type_text, get_capacity_of_articulated_parts,
+    get_cargo_type_by_label, get_cost, get_display_default_capacity, get_display_max_speed,
+    get_display_max_tractive_effort, get_display_weight, get_engine_category_name,
+    get_engine_palette, get_engine_sprite_size, get_height, get_power, get_rail_type_info,
+    get_range, get_running_cost, get_string, get_string_height, local_company, new_window,
+    pack_engine_name_d_param, pack_velocity, settings_game, shift_pressed, std_sort,
+    using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::rail_type::RailTypes;
-use openttd_kernels::services_assert::{not_reached, shared};
+use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::{self, Integer, String};
 use openttd_kernels::table::strings::{
@@ -47,7 +48,6 @@ use openttd_kernels::widgets::{WID_EP_NO, WID_EP_QUESTION, WID_EP_YES};
 use openttd_kernels::zoom_func::scale_sprite_trad;
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::ptr::NonNull;
 
 /// `WidgetDimensions::unscaled.vsep_wide` and `hsep_wide`, as `SetPIP` takes them.
 #[expect(
@@ -232,10 +232,47 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
     );
 }
 
+/// `EngList_SortTypeFunction`: determines the order of two engines. The last argument is
+/// `_engine_sort_direction`: `false` = descending, `true` = ascending.
+///
+/// For descending order: returns true if a < b. Vice versa for ascending order.
+pub(crate) type EngListSortTypeFunction = fn(GUIEngineListItem, GUIEngineListItem, bool) -> bool;
+
+/// `EngList_Sort`: sort all items using quick sort and given 'compare' function
+pub(crate) fn eng_list_sort(
+    el: &mut [GUIEngineListItem],
+    compare: EngListSortTypeFunction,
+    direction: bool,
+) {
+    if el.len() < 2 {
+        return;
+    }
+    std_sort(el, |a, b| compare(*a, *b, direction));
+}
+
+/// `EngList_SortPartial`: sort selected range of items (on indices @
+/// <begin, `begin+num_items-1`>)
+pub(crate) fn eng_list_sort_partial(
+    el: &mut [GUIEngineListItem],
+    compare: EngListSortTypeFunction,
+    direction: bool,
+    begin: usize,
+    num_items: usize,
+) {
+    if num_items < 2 {
+        return;
+    }
+    native_assert!(begin < el.len());
+    native_assert!(begin + num_items <= el.len());
+    std_sort(&mut el[begin..begin + num_items], |a, b| {
+        compare(*a, *b, direction)
+    });
+}
+
 /// `GetTotalCapacityOfArticulatedParts`: get the capacity of an engine with articulated parts.
 pub(crate) fn get_total_capacity_of_articulated_parts(engine: EngineID) -> u32 {
     let cap = get_capacity_of_articulated_parts(engine_capabilities(), engine);
-    cap.iter().fold(0, |sum, amount| sum.wrapping_add(*amount))
+    get_sum_u32(&cap)
 }
 
 /// An amount of money as a parameter of a string.
@@ -255,14 +292,13 @@ pub(crate) fn velocity(speed: u32, e: EngineRef) -> StringParameterData<'static>
 
 /// The names of the rail types in a set, in their sorted order.
 pub(crate) fn rail_type_names(railtypes: RailTypes) -> Vec<u8> {
-    let list_separator = get_list_separator();
     let mut names = Vec::new();
 
     for rt in iterate_sorted_railtypes().filter(|rt| railtypes.test(*rt)) {
         if !names.is_empty() {
-            names.extend_from_slice(&list_separator);
+            append_list_separator(&mut names);
         }
-        names.extend_from_slice(&get_string(get_rail_type_info(rt).name(), []));
+        append_string_in_place(&mut names, get_rail_type_info(rt).name());
     }
     names
 }
@@ -364,7 +400,7 @@ fn get_aircraft_engine_info_string(e: EngineRef) -> Vec<Vec<u8>> {
 
     let cargo = number(e.get_default_cargo_type().base().into());
     let mut mail_capacity = 0_u16;
-    let capacity = get_display_default_capacity(s, e, Some(NonNull::from(&mut mail_capacity)));
+    let capacity = get_display_default_capacity(s, e, Some(&mut mail_capacity));
     lines.push(if mail_capacity > 0 {
         let mail = get_cargo_type_by_label(CargoLabel::CT_MAIL);
         get_string(

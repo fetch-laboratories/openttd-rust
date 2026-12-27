@@ -7,6 +7,7 @@
 
 //! The base GUI for all vehicles (`vehicle_gui.cpp`). The rest of it is still C++ (#1511).
 
+use openttd_core::bitmath_func::has_at_most_one_bit;
 use openttd_kernels::gui_api::{
     EngineID, Rect, TextStyle, cargo_mask, draw_string_multi_line, engine_capabilities, get_string,
     get_union_of_articulated_refit_masks,
@@ -26,7 +27,7 @@ pub(crate) fn show_refit_options_list(left: i32, right: i32, y: i32, engine: Eng
     let lmask = cargo_mask().base();
 
     // Draw nothing if the engine is not refittable
-    if cmask.count_ones() <= 1 {
+    if has_at_most_one_bit(cmask) {
         return y;
     }
 

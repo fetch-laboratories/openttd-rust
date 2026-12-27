@@ -433,9 +433,9 @@ fn multiplier(cargo: CargoType) -> u16 {
 pub fn get_display_default_capacity(
     s: &Services,
     e: EngineRef,
-    mail_capacity: Option<NonNull<u16>>,
+    mail_capacity: Option<&mut u16>,
 ) -> u32 {
-    determine_capacity(s, e, None, mail_capacity)
+    determine_capacity(s, e, None, mail_capacity.map(NonNull::from))
 }
 
 /// `Engine::GetRunningCost`: return how much the running costs of this engine are. The

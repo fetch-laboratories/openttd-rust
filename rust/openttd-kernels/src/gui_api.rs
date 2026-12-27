@@ -37,7 +37,7 @@ pub use crate::engine_type::{
 };
 pub use crate::fleet::get_group_num_engines;
 pub use crate::fontcache::get_height;
-pub use crate::game_state::GameState;
+pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
 pub use crate::gfx_func::screen::{ctrl_pressed, gui_zoom, shift_pressed};
@@ -69,7 +69,7 @@ pub use crate::sprites::{
 pub use crate::std_sort::sort as std_sort;
 pub use crate::string_func::str_natural_compare;
 pub use crate::stringfilter_type::StringFilter;
-pub use crate::strings::{get_list_separator, get_param_max_value};
+pub use crate::strings::{append_list_separator, append_string_in_place, get_param_max_value};
 pub use crate::strings_func::{get_string, pack_velocity};
 pub use crate::tilehighlight_type::HighLightStyle;
 pub use crate::timer_game_calendar::{convert_date_to_ymd, date_to_year};

@@ -29,7 +29,7 @@ uint32_t OPENTTD_RUST_CALL openttd_rust_get_engine_category_name(uint16_t engine
 void openttd_rust_get_engine_info_string(uint16_t engine, OpenTTDRustStringSink sink, void *target);
 uint32_t OPENTTD_RUST_CALL openttd_rust_get_engine_list_height(uint8_t type);
 uint8_t openttd_rust_get_newgrf_additional_text(uint16_t engine, OpenTTDRustStringSink sink, void *target);
-size_t OPENTTD_RUST_CALL openttd_rust_gui_engine_list_add_children(GUIEngineListItem *dst, const GUIEngineListItem *src, size_t count);
+size_t OPENTTD_RUST_CALL openttd_rust_gui_engine_list_add_children(GUIEngineListItem *dst, size_t capacity, const GUIEngineListItem *src, size_t count);
 void OPENTTD_RUST_CALL openttd_rust_sort_train_engines_then_wagons(GUIEngineListItem *items, size_t count);
 }
 

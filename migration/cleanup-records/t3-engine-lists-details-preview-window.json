@@ -97,7 +97,7 @@
   "operation": "build_vehicle_gui::engine_power_vs_running_cost_sorter",
   "source_contract": "`EnginePowerVsRunningCostSorter` compares the quotients with `==`, also with 0.",
   "existing_alternatives": "A tolerance or `total_cmp` would order some engines differently.",
-  "reason": "Equal quotients fall back to the engine number; only exact equality gives the original order.",
+  "reason": "Two engines whose quotients are both 0 are sorted by running cost with the two swapped, other equal ones by their number; only exact equality gives the original order.",
   "retiring_owner": "#1505 (the stocktake of the window crate)",
   "retirement_condition": "With the function, or when the order is defined without floating point."
  }

@@ -17,11 +17,15 @@
 //! during the call alone, and no window changes its list while it sorts or draws it.
 
 use crate::engine_gui::{
+    EngListSortTypeFunction, eng_list_sort, eng_list_sort_partial,
     get_total_capacity_of_articulated_parts, is_maglev, money, number, rail_type_names, velocity,
 };
 use crate::vehicle_gui::show_refit_options_list;
+use openttd_core::bitmath_func::{has_bit, sb_u16, set_bit};
 use openttd_core::strings_type::TextDirection;
-use openttd_kernels::cargo_type::{CargoArray, CargoLabel, CargoType, is_valid_cargo_type};
+use openttd_kernels::cargo_type::{
+    CargoArray, CargoLabel, CargoType, get_count, is_valid_cargo_type,
+};
 use openttd_kernels::cargotype::cargo_spec_get;
 use openttd_kernels::economy_type::Price;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
@@ -36,15 +40,15 @@ use openttd_kernels::gui_api::{
     convert_date_to_ymd, date_to_year, draw_badge_column, draw_badge_name_list,
     draw_sprite_ignore_padding, draw_string, draw_string_multi_line, draw_vehicle_engine,
     engine_capabilities, engine_has_replacement_for_company, error_unknown_callback_result,
-    get_aircraft_type_text, get_capacity_of_articulated_parts, get_cargo_type_by_label,
-    get_colour_gradient, get_cost, get_display_default_capacity, get_display_max_speed,
-    get_display_max_tractive_effort, get_display_weight, get_engine_palette, get_grf_config_name,
-    get_grf_string_with_text_stack, get_grfid, get_group_num_engines, get_height,
-    get_life_length_in_days, get_power, get_range, get_running_cost, get_scaled_sprite_size,
-    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback,
-    get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
+    ffi_slice, ffi_slice_mut, get_aircraft_type_text, get_capacity_of_articulated_parts,
+    get_cargo_type_by_label, get_colour_gradient, get_cost, get_display_default_capacity,
+    get_display_max_speed, get_display_max_tractive_effort, get_display_weight, get_engine_palette,
+    get_grf_config_name, get_grf_string_with_text_stack, get_grfid, get_group_num_engines,
+    get_height, get_life_length_in_days, get_power, get_range, get_running_cost,
+    get_scaled_sprite_size, get_sprite_size, get_string, get_string_bounding_box,
+    get_vehicle_callback, get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
     is_articulated_vehicle_refittable, iterate_sorted_cargo_specs, local_company,
-    pack_engine_name_d_param, settings_client, settings_game, show_drop_down_menu, std_sort,
+    pack_engine_name_d_param, settings_client, settings_game, show_drop_down_menu,
     str_natural_compare, to_percent16, using_wallclock_units, vehicle_resolver, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
@@ -71,7 +75,6 @@ use openttd_kernels::table::strings::{
     STR_SORT_BY_RELIABILITY, STR_SORT_BY_RUNNING_COST, STR_SORT_BY_TRACTIVE_EFFORT,
 };
 use openttd_kernels::zoom_func::scale_sprite_trad;
-use std::ptr::NonNull;
 
 /// `GetEngineListHeight`: get the height of a single 'entry' in the engine lists, for the vehicle
 /// type to get the height of.
@@ -94,12 +97,6 @@ static ENGINE_SORT_LAST_ORDER: GameState<[bool; 4]> = GameState::new([false; 4])
 #[unsafe(export_name = "_engine_sort_show_hidden_engines")]
 #[expect(unsafe_code, reason = "a static the C++ windows use by its symbol")]
 static ENGINE_SORT_SHOW_HIDDEN_ENGINES: GameState<[bool; 4]> = GameState::new([false; 4]);
-
-/// `EngList_SortTypeFunction`: determines the order of two engines. The last argument is
-/// `_engine_sort_direction`: `false` = descending, `true` = ascending.
-///
-/// For descending order: returns true if a < b. Vice versa for ascending order.
-type EngListSortTypeFunction = fn(GUIEngineListItem, GUIEngineListItem, bool) -> bool;
 
 /// Whether the first engine comes first, by how much its value is greater than the other's.
 const fn in_order(r: i32, direction: bool) -> bool {
@@ -364,8 +361,7 @@ fn ship_engine_capacity_sorter(
 /// `Engine::GetDisplayDefaultCapacity(&mail_capacity)`: the capacity, and that for mail.
 fn capacity_and_mail(e: EngineRef) -> (u32, u16) {
     let mut mail = 0_u16;
-    let place = NonNull::from(&mut mail);
-    let capacity = get_display_default_capacity(engine_capabilities(), e, Some(place));
+    let capacity = get_display_default_capacity(engine_capabilities(), e, Some(&mut mail));
     (capacity, mail)
 }
 
@@ -513,33 +509,6 @@ static ENGINE_SORT_LISTING: [&[StringID]; 4] = [
 /// The place of a vehicle type in the tables above.
 fn place(r#type: VehicleType) -> usize {
     usize::from(r#type.to_underlying())
-}
-
-/// `EngList_Sort`: sort all items using quick sort and given 'compare' function
-fn eng_list_sort(el: &mut [GUIEngineListItem], compare: EngListSortTypeFunction, direction: bool) {
-    if el.len() < 2 {
-        return;
-    }
-    std_sort(el, |a, b| compare(*a, *b, direction));
-}
-
-/// `EngList_SortPartial`: sort selected range of items (on indices @
-/// <begin, `begin+num_items-1`>)
-fn eng_list_sort_partial(
-    el: &mut [GUIEngineListItem],
-    compare: EngListSortTypeFunction,
-    direction: bool,
-    begin: usize,
-    num_items: usize,
-) {
-    if num_items < 2 {
-        return;
-    }
-    native_assert!(begin < el.len());
-    native_assert!(begin + num_items <= el.len());
-    std_sort(&mut el[begin..begin + num_items], |a, b| {
-        compare(*a, *b, direction)
-    });
 }
 
 /// `GetCargoWeight`.
@@ -936,7 +905,7 @@ fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
             this.mail_capacity = 0;
         }
     }
-    if this.all_capacities.iter().all(|amount| *amount == 0) {
+    if get_count(&this.all_capacities) == 0 {
         this.cargo = CargoType::INVALID_CARGO;
     }
 }
@@ -1113,7 +1082,8 @@ fn draw_engine_badge_column(
 }
 
 /// `static const std::array<int8_t, VehicleType::VEH_COMPANY_END> sprite_y_offsets`.
-const SPRITE_Y_OFFSETS: [i8; 4] = [0, 0, -1, -1];
+const SPRITE_Y_OFFSETS: [i8; VehicleType::VEH_COMPANY_END.to_underlying() as usize] =
+    [0, 0, -1, -1];
 
 /// `DrawEngineList`: engine drawing loop
 fn draw_engine_list(list: &EngineList<'_>) {
@@ -1186,17 +1156,12 @@ fn draw_tree_lines(layout: &EngineListLayout, item: GUIEngineListItem, ir: Rect,
     } else {
         dim.hsep_indent
     };
-    let has_bit = |lvl: u8| {
-        1_u16
-            .checked_shl(lvl.into())
-            .is_some_and(|bit| item.level_mask & bit != 0)
-    };
     let line = |x, y, x2, y2| gfx_draw_line(x, y, x2, y2, linecolour, line_width, 0);
 
     // Draw tree continuation lines.
     let mut tx = if rtl { ir.right } else { ir.left }.wrapping_add(offset);
     for lvl in 1..=item.indent {
-        if has_bit(lvl) {
+        if has_bit(item.level_mask, lvl) {
             line(tx, ir.top, tx, ir.bottom);
         }
         if lvl < item.indent {
@@ -1205,7 +1170,7 @@ fn draw_tree_lines(layout: &EngineListLayout, item: GUIEngineListItem, ir: Rect,
     }
     // Draw our node in the tree.
     let ycentre = centre_bounds(textr.top, textr.bottom, line_width);
-    if !has_bit(item.indent) {
+    if !has_bit(item.level_mask, item.indent) {
         line(tx, ir.top, tx, ycentre);
     }
     let end = tx.wrapping_add(offset) - if rtl { -1 } else { 1 };
@@ -1402,15 +1367,15 @@ fn display_vehicle_sort_drop_down(
     if vehicle_type == VehicleType::VEH_ROAD
         && vehicle.roadveh_acceleration_model.get() == AccelerationModel::AM_ORIGINAL
     {
-        hidden_mask |= 1 << 3; // power
-        hidden_mask |= 1 << 4; // tractive effort
-        hidden_mask |= 1 << 8; // power by running costs
+        set_bit(&mut hidden_mask, 3); // power
+        set_bit(&mut hidden_mask, 4); // tractive effort
+        set_bit(&mut hidden_mask, 8); // power by running costs
     }
     // Disable sorting by tractive effort when the original acceleration model for trains is being used.
     if vehicle_type == VehicleType::VEH_TRAIN
         && vehicle.train_acceleration_model.get() == AccelerationModel::AM_ORIGINAL
     {
-        hidden_mask |= 1 << 4; // tractive effort
+        set_bit(&mut hidden_mask, 4); // tractive effort
     }
     let strings = ENGINE_SORT_LISTING[place(vehicle_type)];
     show_drop_down_menu(w, strings, selected, button, 0, hidden_mask, 0);
@@ -1425,9 +1390,11 @@ struct EngineTree<'a> {
 }
 
 impl EngineTree<'_> {
-    /// `dst.emplace_back(...)`.
+    /// `dst.emplace_back(...)`. An item for which there is no room only counts.
     fn push(&mut self, item: GUIEngineListItem) {
-        self.dst[self.len] = item;
+        if let Some(place) = self.dst.get_mut(self.len) {
+            *place = item;
+        }
         self.len += 1;
     }
 
@@ -1471,37 +1438,26 @@ impl EngineTree<'_> {
 /// `GUIEngineListAddChildren`: add children to GUI engine list to build a hierarchical tree of the
 /// source list `src` in `dst`. Returns how many items it has.
 ///
-/// `dst` has room for two items for each engine of `src`: an engine is there once, and gets a line
-/// below its parent and at most another one below itself.
+/// If `dst` has no room for all of them, its contents are of no use, and the caller comes again
+/// with more.
 fn gui_engine_list_add_children(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
     let mut tree = EngineTree { dst, len: 0 };
     tree.add_children(src, EngineID::Invalid, 0);
     let len = tree.len;
+
+    if len > dst.len() {
+        return len;
+    }
 
     // Hierarchy is complete, traverse in reverse to find where indentation levels continue.
     let mut level_mask = 0_u16;
     for index in (1..len).rev() {
         let indent = dst[index].indent;
         let continues = indent <= dst[index - 1].indent;
-        // `SB(level_mask, indent, 1, continues)`, whose shift is that of an `int`.
-        let bit = level_bit(indent);
-        level_mask = if continues {
-            level_mask | bit
-        } else {
-            level_mask & !bit
-        };
+        sb_u16(&mut level_mask, indent, 1, continues.into());
         dst[index - 1].level_mask = level_mask;
     }
     len
-}
-
-/// The bit of an indentation level in a mask of 16 of them.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "`SB` stores its result in the uint16_t mask"
-)]
-const fn level_bit(indent: u8) -> u16 {
-    1_u32.wrapping_shl(indent as u32) as u16
 }
 
 /// `GetEngineListHeight`.
@@ -1516,23 +1472,10 @@ fn sort_function(r#type: VehicleType, criterion: u8) -> EngListSortTypeFunction 
     ENGINE_SORT_FUNCTIONS[place(r#type)][usize::from(criterion)]
 }
 
-/// The items of a C++ list.
-///
-/// # Safety
-/// `items` are `count` items that nothing else uses during `'a`, or `count` is 0.
-#[expect(unsafe_code, reason = "a borrow of the caller's list")]
-unsafe fn items_of<'a>(items: *mut GUIEngineListItem, count: usize) -> &'a mut [GUIEngineListItem] {
-    if count == 0 {
-        return &mut [];
-    }
-    // SAFETY: The caller's contract.
-    unsafe { std::slice::from_raw_parts_mut(items, count) }
-}
-
 /// `EngList_SortPartial`, by a criterion of a vehicle type; `EngList_Sort` with the whole list.
 ///
 /// # Safety
-/// `items` are the `count` items of a list.
+/// `items` are the `count` items of a list that nothing else reads or writes during the call.
 #[expect(unsafe_code, reason = "a C ABI export that sorts the caller's list")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_eng_list_sort(
@@ -1544,8 +1487,8 @@ pub unsafe extern "C" fn openttd_rust_eng_list_sort(
     begin: usize,
     num_items: usize,
 ) {
-    // SAFETY: This function's contract, and the module's.
-    let el = unsafe { items_of(items, count) };
+    // SAFETY: This function's contract.
+    let el = unsafe { ffi_slice_mut(items, count) };
     let compare = sort_function(r#type, criterion);
     eng_list_sort_partial(el, compare, direction, begin, num_items);
 }
@@ -1554,7 +1497,7 @@ pub unsafe extern "C" fn openttd_rust_eng_list_sort(
 /// that it does what the original's only caller does.
 ///
 /// # Safety
-/// `items` are the `count` items of a list.
+/// `items` are the `count` items of a list that nothing else reads or writes during the call.
 #[expect(unsafe_code, reason = "a C ABI export that sorts the caller's list")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_sort_train_engines_then_wagons(
@@ -1564,8 +1507,8 @@ pub unsafe extern "C" fn openttd_rust_sort_train_engines_then_wagons(
     // invalidate cached values for name sorter - engine names could change
     invalidate_name_cache();
 
-    // SAFETY: This function's contract, and the module's.
-    let el = unsafe { items_of(items, count) };
+    // SAFETY: This function's contract.
+    let el = unsafe { ffi_slice_mut(items, count) };
     eng_list_sort(el, train_engines_then_wagons_sorter, false);
 }
 
@@ -1592,16 +1535,18 @@ pub extern "C" fn openttd_rust_display_vehicle_sort_drop_down(
 /// `GUIEngineListAddChildren`.
 ///
 /// # Safety
-/// `src` are the `count` items of a list, and `dst` is another one with twice as many.
+/// `src` are the `count` items of a list that nothing writes during the call. `dst` are the
+/// `capacity` items of another list, which nothing else reads or writes during it.
 #[expect(unsafe_code, reason = "a C ABI export over the caller's lists")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_gui_engine_list_add_children(
     dst: *mut GUIEngineListItem,
-    src: *mut GUIEngineListItem,
+    capacity: usize,
+    src: *const GUIEngineListItem,
     count: usize,
 ) -> usize {
-    // SAFETY: This function's contract, and the module's.
-    let (dst, src) = unsafe { (items_of(dst, 2 * count), items_of(src, count)) };
+    // SAFETY: This function's contract.
+    let (dst, src) = unsafe { (ffi_slice_mut(dst, capacity), ffi_slice(src, count)) };
     gui_engine_list_add_children(dst, src)
 }
 
@@ -1616,7 +1561,7 @@ pub unsafe extern "C" fn openttd_rust_draw_engine_list(list: &NativeEngineList) 
     // SAFETY: This function's contract, and the module's.
     let (eng_list, badge_column_widths) = unsafe {
         (
-            items_of(list.eng_list.cast_mut(), list.eng_count),
+            ffi_slice(list.eng_list, list.eng_count),
             list.badge_column_widths(),
         )
     };
@@ -1670,47 +1615,4 @@ pub extern "C" fn openttd_rust_get_newgrf_additional_text(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::engine_power_vs_running_cost_sorter;
-    use openttd_kernels::gui_api::{
-        EngineDisplayFlags, EngineID, GUIEngineListItem, Train, install_trains,
-    };
-
-    /// `EnginePowerVsRunningCostSorter` where a running cost or a quotient is 0, which no list of
-    /// the scenarios tells apart. An engine that costs nothing to run comes first in ascending
-    /// order, though it is said to have the higher value.
-    #[test]
-    fn engines_without_running_cost_or_power_have_an_order_of_their_own() {
-        let train = |power, running_cost| Train {
-            power,
-            running_cost,
-        };
-        install_trains(&[
-            train(100, 0),
-            train(100, 10),
-            train(100, 0),
-            train(50, 0),
-            train(0, 40),
-            train(0, 90),
-        ]);
-        let item = |id| {
-            let id = EngineID::from_base(id);
-            GUIEngineListItem::new(id, EngineID::Invalid, EngineDisplayFlags::EMPTY, 0)
-        };
-        // Two engines, and whether the first comes before the second and the second before the
-        // first, with `_engine_sort_direction` false. With true it is the other way round.
-        for (a, b, before, after) in [
-            (0, 1, true, false), // One without running cost.
-            (0, 2, true, false), // Both, with equal power: by number.
-            (0, 3, false, true), // Both, with different power.
-            (4, 5, false, true), // Wagons without power: by running cost, the other way round.
-        ] {
-            let sorter = engine_power_vs_running_cost_sorter;
-            let (a, b) = (item(a), item(b));
-            let ascending = [sorter(a, b, false), sorter(b, a, false)];
-            assert_eq!(ascending, [before, after], "{a:?}, {b:?}");
-            let descending = [sorter(a, b, true), sorter(b, a, true)];
-            assert_eq!(descending, [after, before], "{a:?}, {b:?}, reversed");
-        }
-    }
-}
+mod tests;

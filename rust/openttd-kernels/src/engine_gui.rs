@@ -11,6 +11,7 @@
 //! of engines that both languages use. They find their tables themselves, for the windows.
 //! `engine_gui.rs` and `build_vehicle_gui.rs` of `openttd-gui` have the rest.
 
+use crate::base_bitset_type::get_nth_set_bit;
 use crate::cargo_type::{CargoArray, CargoType};
 use crate::engine_type::{EngineDisplayFlags, EngineID};
 use crate::geometry_type::Rect;
@@ -19,6 +20,7 @@ use crate::group_type::GroupID;
 use crate::math::clamp;
 use crate::newgrf_vehicle::vehicle_resolver;
 use crate::rail::get_rail_type_info;
+use crate::rail_type::RailType;
 use crate::road::get_road_type_info;
 use crate::services::ffi_slice;
 use crate::services_assert::{native_assert, not_reached};
@@ -168,9 +170,9 @@ pub fn get_engine_category_name(engine: EngineID) -> StringID {
         VehicleType::VEH_TRAIN => {
             let railtypes = e.rail_veh_info().railtypes();
             native_assert!(railtypes.any());
-            // `GetNthSetBit(0)`: the first by number.
-            let first = railtypes.iter().next();
-            get_rail_type_info(first.expect("an engine of a train has a rail type")).new_loco()
+            let first = get_nth_set_bit(railtypes.base(), 0);
+            let first = first.expect("an engine of a train has a rail type");
+            get_rail_type_info(RailType::from_underlying(first)).new_loco()
         }
         _ => not_reached(),
     }

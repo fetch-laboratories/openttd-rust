@@ -114,13 +114,16 @@ inline void DrawEngineList(VehicleType type, const Rect &r, const GUIEngineList 
 
 /**
  * Add children to GUI engine list to build a hierarchical tree.
- * @param dst Destination list, which is empty. An engine of the source list has at most two lines in it.
+ * @param dst Destination list, which is empty. It grows only if its storage has no room for the tree.
  * @param src Source list.
  */
 inline void GUIEngineListAddChildren(GUIEngineList &dst, const GUIEngineList &src)
 {
-	dst.resize(2 * src.size());
-	dst.resize(openttd_rust_gui_engine_list_add_children(dst.data(), src.data(), src.size()));
+	dst.resize(dst.capacity());
+	const size_t length = openttd_rust_gui_engine_list_add_children(dst.data(), dst.size(), src.data(), src.size());
+	const bool fits = length <= dst.size();
+	dst.resize(length);
+	if (!fits) openttd_rust_gui_engine_list_add_children(dst.data(), length, src.data(), src.size());
 }
 
 #endif /* ENGINE_GUI_H */
