@@ -32,6 +32,7 @@ pub(crate) mod settings;
 pub(crate) mod string_colours;
 pub mod strings;
 pub(crate) mod town_land;
+pub(crate) mod track_land;
 pub(crate) mod train_sprites;
 pub(crate) mod tree_land;
 pub(crate) mod unicode;

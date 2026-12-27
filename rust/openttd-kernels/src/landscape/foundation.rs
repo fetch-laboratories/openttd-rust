@@ -29,6 +29,7 @@ use crate::sprites::{
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::viewport::sprites::{add_sortable_sprite_to_draw, offset_ground_sprite};
+use crate::viewport::store_cur_ti;
 
 /// `TILE_HEIGHT`, as the `int` of the heights.
 const HEIGHT: i32 = TILE_HEIGHT.cast_signed();
@@ -232,17 +233,25 @@ fn draw_halftile_foundation(halftile_base: SpriteID, corner: Corner, z: i8, ti: 
     offset_ground_sprite(-((y_bb - x_bb) * 2), -(y_bb + x_bb));
 }
 
-/// `DrawFoundation`: draw foundation `f` at tile `ti`. Updates `ti`.
+/// `DrawFoundation`: draw foundation `f` at tile `ti`, the caller's copy of `_cur_ti`. Updates
+/// both.
 ///
-/// The ground sprites that follow a clipped foundation take their place from `_cur_ti`, so a
-/// tile procedure that passes a copy of it stores the changed copy there.
-#[inline(never)] // Callgrind names it.
-fn draw_foundation(world: &World<'_>, ti: &mut TileInfo, f: Foundation) {
-    const LOWER: i8 = -TILE_HEIGHT_EXTENT.cast_signed();
-
+/// The ground sprites that follow a clipped foundation take their place from `_cur_ti`, and so
+/// does the selection.
+pub(crate) fn draw_foundation(world: &World<'_>, ti: &mut TileInfo, f: Foundation) {
     if !is_foundation(f) {
         return;
     }
+
+    draw_foundation_at(world, ti, f);
+    store_cur_ti(*ti);
+}
+
+/// The body of `DrawFoundation` for a foundation that is not `FOUNDATION_NONE`. Updates `ti`
+/// alone.
+#[inline(never)] // Callgrind names it.
+fn draw_foundation_at(world: &World<'_>, ti: &mut TileInfo, f: Foundation) {
+    const LOWER: i8 = -TILE_HEIGHT_EXTENT.cast_signed();
 
     // Two part foundations must be drawn separately
     native_assert!(f != Foundation::FOUNDATION_STEEP_BOTH);
@@ -347,7 +356,7 @@ pub unsafe extern "C" fn openttd_rust_draw_foundation(ti: *mut TileInfo, f: Foun
     }
     // SAFETY: This function's contract.
     let mut tile = unsafe { ti.read() };
-    draw_foundation(&World::new(shared()), &mut tile, f);
+    draw_foundation_at(&World::new(shared()), &mut tile, f);
     write_field!(ti, z, tile.z);
     write_field!(ti, tileh, tile.tileh);
 }

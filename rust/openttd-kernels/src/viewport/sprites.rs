@@ -604,6 +604,15 @@ impl ViewportDrawer {
         }
     }
 
+    /// The images of the tile sprites and those of the parent sprites, as they were added.
+    #[cfg(test)]
+    pub(super) fn images(&self) -> (Vec<SpriteID>, Vec<SpriteID>) {
+        (
+            self.tile_sprites.iter().map(|ts| ts.image).collect(),
+            self.parent_sprites.iter().map(|ps| ps.image).collect(),
+        )
+    }
+
     /// The boxes of the parent sprites, as sorted.
     pub(super) fn sorted_boxes(&self) -> impl Iterator<Item = &SortedBox> {
         self.parent_sprites_to_sort

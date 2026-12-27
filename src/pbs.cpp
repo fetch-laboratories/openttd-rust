@@ -8,8 +8,6 @@
 /** @file pbs.cpp PBS support routines */
 
 #include "stdafx.h"
-#include "pbs.h"
-
 #include "rust/pbs_ffi.h"
 #include "rust/services_rail.h"
 
@@ -28,4 +26,3 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 	};
 	return s;
 }
-TrackBits GetReservedTrackbits(TileIndex t) { return static_cast<TrackBits>(openttd_rust_pbs_reserved(&GetPbsServices(), t.base())); }

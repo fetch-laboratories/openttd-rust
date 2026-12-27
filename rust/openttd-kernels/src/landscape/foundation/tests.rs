@@ -20,11 +20,11 @@ fn level(ti: *mut TileInfo) {
     unsafe { openttd_rust_draw_foundation(ti, Foundation::FOUNDATION_LEVELED) };
 }
 
-/// `DrawFoundation` changes the tile it is given. That is `_cur_ti` while a tile is drawn, from
+/// `DrawFoundation` changes the tile C++ gives it. That is `_cur_ti` while a tile is drawn, from
 /// which the ground sprites on a clipped foundation take their place, and any other tile leaves
-/// `_cur_ti` alone.
+/// `_cur_ti` alone. A tile procedure in Rust has a copy, and the foundation changes both.
 #[test]
-fn a_clipped_foundation_changes_only_the_tile_it_is_given() {
+fn a_clipped_foundation_changes_the_tile_that_is_drawn() {
     let map = TestMap::new(6, 6).with_movement();
     crate::services_assert::bind_test_services(map.shared(), true);
     // The leveled foundation for a raised west corner without walls to the north, of no size.
@@ -49,6 +49,12 @@ fn a_clipped_foundation_changes_only_the_tile_it_is_given() {
     let mut own = sloped(40);
     level(&raw mut own);
     assert_eq!((own, current_tile()), (leveled(48), leveled(24)));
+
+    let mut copy = sloped(64);
+    place_current_tile(copy);
+    begin_empty_view();
+    map.with_world(|w| draw_foundation(w, &mut copy, Foundation::FOUNDATION_LEVELED));
+    assert_eq!((copy, current_tile()), (leveled(72), leveled(72)));
 }
 
 /// Each edge has the heights of its two corners, the one that is nearer to the viewer first. An

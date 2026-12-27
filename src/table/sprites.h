@@ -373,18 +373,10 @@ static const SpriteID SPR_STATUE_COMPANY          = 2632;
 static const SpriteID SPR_BOUGHT_LAND             = 4790;
 
 /* sprites for rail and rail stations*/
-static const SpriteID SPR_ORIGINAL_SIGNALS_BASE   = 1275;
-
 static const SpriteID SPR_RAIL_TRACK_Y            = 1011;
 static const SpriteID SPR_RAIL_TRACK_X            = 1012;
 static const SpriteID SPR_RAIL_TRACK_Y_SNOW       = 1037;
 static const SpriteID SPR_RAIL_TRACK_X_SNOW       = 1038;
-static const SpriteID SPR_RAIL_DEPOT_SE_1         = 1063;
-static const SpriteID SPR_RAIL_DEPOT_SE_2         = 1064;
-static const SpriteID SPR_RAIL_DEPOT_SW_1         = 1065;
-static const SpriteID SPR_RAIL_DEPOT_SW_2         = 1066;
-static const SpriteID SPR_RAIL_DEPOT_NE           = 1067;
-static const SpriteID SPR_RAIL_DEPOT_NW           = 1068;
 static const SpriteID SPR_RAIL_PLATFORM_Y_FRONT         = 1069;
 static const SpriteID SPR_RAIL_PLATFORM_X_REAR          = 1070;
 static const SpriteID SPR_RAIL_PLATFORM_Y_REAR          = 1071;
@@ -415,17 +407,6 @@ static const SpriteID SPR_WAYPOINT_X_1            = SPR_OPENTTD_BASE + 78;
 static const SpriteID SPR_WAYPOINT_X_2            = SPR_OPENTTD_BASE + 79;
 static const SpriteID SPR_WAYPOINT_Y_1            = SPR_OPENTTD_BASE + 80;
 static const SpriteID SPR_WAYPOINT_Y_2            = SPR_OPENTTD_BASE + 81;
-/* see _track_sloped_sprites in rail_cmd.cpp for slope offsets */
-
-/* Track fences */
-static const SpriteID SPR_TRACK_FENCE_FLAT_X    = 1301;
-static const SpriteID SPR_TRACK_FENCE_FLAT_Y    = 1302;
-static const SpriteID SPR_TRACK_FENCE_FLAT_VERT = 1303;
-static const SpriteID SPR_TRACK_FENCE_FLAT_HORZ = 1304;
-static const SpriteID SPR_TRACK_FENCE_SLOPE_SW  = 1305;
-static const SpriteID SPR_TRACK_FENCE_SLOPE_SE  = 1306;
-static const SpriteID SPR_TRACK_FENCE_SLOPE_NE  = 1307;
-static const SpriteID SPR_TRACK_FENCE_SLOPE_NW  = 1308;
 
 /* Base sprites for elrail.
  * Offsets via an enum are used so a complete list of absolute
