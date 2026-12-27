@@ -8,7 +8,9 @@
 #include "console_func.h"
 #include "core/random_func.hpp"
 #include "core/string_consumer.hpp"
+#include "network/network.h"
 #include "network/network_client.h"
+#include "network/network_func.h"
 #include "network/network_server.h"
 #include "road_cmd.h"
 #include "settings_type.h"
@@ -19,6 +21,7 @@
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
+#include "table/strings.h"
 #include "resolver-order.hpp"
 #include <atomic>
 #include <fstream>
