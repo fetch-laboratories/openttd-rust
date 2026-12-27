@@ -268,9 +268,6 @@ pub(crate) fn show_info(str: &[u8]) {
 /// `GetClipboardContents`: the text on the clipboard, if it has any.
 #[expect(unsafe_code, reason = "reads the clipboard's memory while it is open")]
 fn get_clipboard_contents() -> Option<Vec<u8>> {
-    unsafe extern "C" {
-        fn wcslen(text: *const u16) -> usize;
-    }
     // SAFETY: The text ends in a NUL, and stays while the clipboard is open and the memory locked.
     let result = unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT.into()) == 0 {
@@ -283,7 +280,7 @@ fn get_clipboard_contents() -> Option<Vec<u8>> {
         // While another program holds the clipboard open there is no text. The runtime reads the
         // null then, and the game crashes there as the original does.
         let text = GlobalLock(cbuf).cast::<u16>();
-        let result = from_wide(std::slice::from_raw_parts(text, wcslen(text)));
+        let result = from_wide(std::slice::from_raw_parts(text, libc::wcslen(text)));
         GlobalUnlock(cbuf);
         CloseClipboard();
         result
