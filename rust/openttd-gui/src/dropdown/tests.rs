@@ -22,6 +22,8 @@ fn log(event: String) {
     LOG.lock().unwrap().push(event);
 }
 
+const NOTHING: [&str; 0] = [];
+
 fn take_log() -> Vec<String> {
     std::mem::take(&mut LOG.lock().unwrap())
 }
@@ -160,14 +162,14 @@ fn replace(parent: WindowRef, results: &[i32]) {
 fn the_items_of_a_list_end_once_with_their_owner() {
     let parent = open_parent();
     show(parent, &[1, 2]);
-    assert!(take_log().is_empty());
+    assert_eq!(take_log(), NOTHING);
 
     replace(parent, &[3, 4, 5]);
     assert_eq!(take_log(), ["delete 1", "delete 2"]);
 
     let list = parent.find_child_window(WindowClass::WC_DROPDOWN_MENU);
     list.expect("the list is open").close(0);
-    assert!(take_log().is_empty());
+    assert_eq!(take_log(), NOTHING);
     // The closed list takes no other items.
     replace(parent, &[6]);
     assert_eq!(take_log(), ["delete 6"]);
@@ -175,7 +177,7 @@ fn the_items_of_a_list_end_once_with_their_owner() {
     delete_closed_windows();
     assert_eq!(take_log(), ["delete 3", "delete 4", "delete 5"]);
     delete_closed_windows();
-    assert!(take_log().is_empty());
+    assert_eq!(take_log(), NOTHING);
 }
 
 /// What a click on the list of 1 and 2 draws and selects, by where the mouse is.

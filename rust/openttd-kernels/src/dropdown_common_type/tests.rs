@@ -330,7 +330,8 @@ fn equal_texts_have_the_order_of_std_sort() {
 }
 
 /// The left, top, right and bottom pixel of each colour on the screen, by its palette index.
-type Drawn = BTreeMap<u8, (i32, i32, i32, i32)>;
+type Drawn = BTreeMap<u8, Area>;
+type Area = (i32, i32, i32, i32);
 
 /// Draw an item on an empty screen.
 fn drawn(item: &dyn DropDownListItem, sel: bool) -> Drawn {
@@ -366,7 +367,7 @@ const WHITE: u8 = 15;
 
 /// Check what an item draws, by its palette index. Selected, it draws the same in the same places,
 /// but its text is white.
-fn assert_drawn(name: &str, item: &dyn DropDownListItem, expected: &[(u8, (i32, i32, i32, i32))]) {
+fn assert_drawn(name: &str, item: &dyn DropDownListItem, expected: &[(u8, Area)]) {
     let plain = expected.iter().copied().collect();
     assert_eq!(drawn(item, false), plain, "{name}");
     let white = |index| if index == BLACK { WHITE } else { index };
