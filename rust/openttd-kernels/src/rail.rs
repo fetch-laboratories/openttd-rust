@@ -359,6 +359,12 @@ impl RailTypeInfoRef {
         unsafe { *self.0 = rti };
     }
 
+    /// `RailTypeInfo::strings.name`: name of this rail type.
+    pub(crate) fn name(self) -> StringID {
+        // SAFETY: A field-sized load of the place in the live element.
+        unsafe { self.strings_name().read() }
+    }
+
     /// `&RailTypeInfo::strings.name`: name of this rail type.
     pub(crate) fn strings_name(self) -> *mut StringID {
         // SAFETY: The module contract: a place in a live element.

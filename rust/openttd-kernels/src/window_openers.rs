@@ -12,12 +12,16 @@
 //! window state lasts over one. The Rust function of each entry stands in the module of its
 //! original header, or here if that has none yet.
 
+use crate::company_type::CompanyID;
 use crate::game_state::ServiceSlot;
+use crate::industry_type::IndustryID;
 use crate::services::ByteSpan;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
+use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
+use crate::vehicle_type::VehicleType;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 
@@ -59,8 +63,14 @@ crate::abi::service_table! {
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
         pub network_reinit_chat_box_size: extern "C" fn(),
+        /// `ShowCompany(company)`.
+        pub show_company: extern "C" fn(CompanyID),
+        /// `ShowDepotWindow(tile, type)`.
+        pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowFirstError()`.
         pub show_first_error: extern "C" fn(),
+        /// `ShowIndustryViewWindow(industry)`.
+        pub show_industry_view_window: extern "C" fn(IndustryID),
         /// `ShowStationViewWindow(station)`.
         pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowTownViewWindow(town)`.
@@ -124,4 +134,20 @@ pub(crate) fn show_town_view_window(town: TownID) {
 /// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
 pub(crate) fn show_waypoint_window(wp: StationID) {
     (openers().show_waypoint_window)(wp);
+}
+
+/// `ShowDepotWindow` (`depot_func.h`): opens the window of a depot or a hangar. It goes with #1511.
+pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
+    (openers().show_depot_window)(tile, r#type);
+}
+
+/// `ShowIndustryViewWindow` (`industry.h`): opens the window of an industry. It goes with #1514.
+pub(crate) fn show_industry_view_window(industry: IndustryID) {
+    (openers().show_industry_view_window)(industry);
+}
+
+/// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with
+/// #1515.
+pub(crate) fn show_company(company: CompanyID) {
+    (openers().show_company)(company);
 }

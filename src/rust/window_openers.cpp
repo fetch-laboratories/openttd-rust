@@ -1,10 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
+#include "../company_gui.h"
 #include "../console_func.h"
 #include "../console_gui.h"
 #include "../depot_func.h"
 #include "../error.h"
+#include "../industry_type.h"
 #include "../network/network_func.h"
 #include "../news_func.h"
 #include "../script/script_gui.h"
@@ -24,6 +26,8 @@
 #include "session_ffi.h"
 #include "window_openers_table.h"
 #include "../safeguards.h"
+
+void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 
 /* The resets of windows by a new game, which have no header. */
 void InitializeAirportGui();
@@ -54,7 +58,10 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
+	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
+	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_first_error = []() noexcept { ShowFirstError(); },
+	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
 	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_vehicle_view_window = [](OpenTTDVehicle *v) noexcept { ShowVehicleViewWindow(Vehicle::FromRecord(v)); },

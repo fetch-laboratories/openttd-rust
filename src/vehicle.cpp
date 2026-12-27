@@ -169,35 +169,6 @@ void VehicleSpriteSeq::Draw(int x, int y, PaletteID default_pal, bool force_pal)
 	}
 }
 
-/**
- * Displays a "NewGrf Bug" error message for a engine, and pauses the game if not networking.
- * @param engine The engine that caused the problem
- * @param part1  Part 1 of the error message, taking the grfname as parameter 1
- * @param part2  Part 2 of the error message, taking the engine as parameter 2
- * @param bug_type Flag to check and set in grfconfig
- * @param critical Shall the "OpenTTD might crash"-message be shown when the player tries to unpause?
- */
-void ShowNewGrfVehicleError(EngineID engine, StringID part1, StringID part2, GRFBug bug_type, bool critical)
-{
-	const Engine *e = Engine::Get(engine);
-	GRFConfig *grfconfig = GetGRFConfig(e->GetGRFID());
-
-	/* Missing GRF. Nothing useful can be done in this situation. */
-	if (grfconfig == nullptr) return;
-
-	if (!grfconfig->grf_bugs.Test(bug_type)) {
-		grfconfig->grf_bugs.Set(bug_type);
-		ShowErrorMessage(GetEncodedString(part1, GetName(*grfconfig)),
-			GetEncodedString(part2, std::monostate{}, engine), WL_CRITICAL);
-		if (!_networking) Command<CMD_PAUSE>::Do(DoCommandFlag::Execute, critical ? PauseMode::Error : PauseMode::Normal, true);
-	}
-
-	/* debug output */
-	Debug(grf, 0, "{}", StrMakeValid(GetString(part1, GetName(*grfconfig))));
-
-	Debug(grf, 0, "{}", StrMakeValid(GetString(part2, std::monostate{}, engine)));
-}
-
 /** Bind at record-owner initialization, before subsequent base/member construction. */
 BaseVehicle::BaseVehicle(VehicleType type, Vehicle *shell, VehicleID index)
 	: record(openttd_rust_vehicle_record_new(nullptr, type)),
@@ -767,7 +738,7 @@ PaletteID GetVehiclePalette(const Vehicle *v)
  */
 void Vehicle::DeleteUnreachedImplicitOrders()
 {
-	openttd_rust_delete_implicit(this->record, &GetRustOrdersLeaves());
+	openttd_rust_delete_implicit(this->record);
 }
 
 /**

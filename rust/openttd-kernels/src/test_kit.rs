@@ -61,10 +61,8 @@ pub(crate) struct RecordedCost {
     pub(crate) extra_error: StringID,
     /// Optional numeric parameter attached by `error_param`.
     pub(crate) error_param: Option<u64>,
-    /// Optional owner attached by `error_owner` or `encode_owned_by`.
+    /// Optional owner attached by `error_owner`.
     pub(crate) error_owner: Option<Owner>,
-    /// Optional tile attached by `encode_owned_by`.
-    pub(crate) error_tile: Option<TileIndex>,
     /// Whether `set_encoded_message` was called (with its byte count).
     pub(crate) encoded_message_len: Option<usize>,
 }
@@ -79,7 +77,6 @@ impl Default for RecordedCost {
             extra_error: StringID::INVALID_STRING_ID,
             error_param: None,
             error_owner: None,
-            error_tile: None,
             encoded_message_len: None,
         }
     }
@@ -246,13 +243,6 @@ extern "C" fn fake_error_owner(ptr: *mut CommandCost, owner: Owner) {
     with_slot_mut(ptr, |s| s.error_owner = Some(owner));
 }
 
-extern "C" fn fake_encode_owned_by(ptr: *mut CommandCost, owner: Owner, tile: TileIndex) {
-    with_slot_mut(ptr, |s| {
-        s.error_owner = Some(owner);
-        s.error_tile = Some(tile);
-    });
-}
-
 extern "C" fn fake_make_error(ptr: *mut CommandCost, msg: u32) {
     let message = StringID::from_base(msg);
     assert_ne!(
@@ -333,7 +323,6 @@ pub(crate) const FAKE_COMMAND_COSTS: CommandCostServices = CommandCostServices {
     amount: fake_amount,
     construct: fake_construct,
     destroy: fake_destroy,
-    encode_owned_by: fake_encode_owned_by,
     error: fake_error,
     error_extra: fake_error_extra,
     error_message: fake_error_message,
@@ -395,7 +384,6 @@ mod tests {
     use crate::economy_type::ExpensesType;
     use crate::services::ByteSpan;
     use crate::strings_type::StringID;
-    use crate::tile_type::TileIndex;
     use std::cell::Cell;
 
     #[test]
@@ -447,16 +435,10 @@ mod tests {
         // Parameter, owner, encoded message, move, construct/destroy, and zero callbacks.
         (FAKE_COMMAND_COSTS.error_param)(b.as_ptr(), 44, 999);
         (FAKE_COMMAND_COSTS.error_owner)(b.as_ptr(), Owner::from_base(3));
-        (FAKE_COMMAND_COSTS.encode_owned_by)(
-            b.as_ptr(),
-            Owner::from_base(4),
-            TileIndex::from_base(9),
-        );
         (FAKE_COMMAND_COSTS.set_encoded_message)(b.as_ptr(), ByteSpan::of(b"msg"));
         a.cost().take(b.cost());
         assert_eq!(a.state().error_param, Some(999));
-        assert_eq!(a.state().error_owner, Some(Owner::from_base(4)));
-        assert_eq!(a.state().error_tile, Some(TileIndex::from_base(9)));
+        assert_eq!(a.state().error_owner, Some(Owner::from_base(3)));
         assert_eq!(a.state().encoded_message_len, Some(3));
         assert_eq!(
             (FAKE_COMMAND_COSTS.expense)(a.as_ptr()),
@@ -513,7 +495,7 @@ mod tests {
         assert!(unset_dst.state().succeeded());
 
         // Adding a failing annotated cost adds money and transfers only failed, error, and moved
-        // encoded_message_len — leaving expense, extra_error, error_owner, and error_tile in place.
+        // encoded_message_len — leaving expense, extra_error and error_owner in place.
         let dst = FakeCost::new();
         dst.cost()
             .expense_money(ExpensesType::EXPENSES_CONSTRUCTION, 150);
@@ -524,11 +506,7 @@ mod tests {
             StringID::INVALID_STRING_ID.base(),
             StringID::from_base(55).base(),
         );
-        (FAKE_COMMAND_COSTS.encode_owned_by)(
-            cmd_err.as_ptr(),
-            Owner::from_base(2),
-            TileIndex::from_base(7),
-        );
+        (FAKE_COMMAND_COSTS.error_owner)(cmd_err.as_ptr(), Owner::from_base(2));
         (FAKE_COMMAND_COSTS.set_encoded_message)(cmd_err.as_ptr(), ByteSpan::of(b"owned"));
         cmd_err.cost().add_cost(25);
 
@@ -541,7 +519,6 @@ mod tests {
         assert_eq!(after_first.error, StringID::INVALID_STRING_ID);
         assert_eq!(after_first.extra_error, StringID::INVALID_STRING_ID);
         assert_eq!(after_first.error_owner, None);
-        assert_eq!(after_first.error_tile, None);
         assert_eq!(after_first.encoded_message_len, Some(5));
         assert_eq!(cmd_err.state().encoded_message_len, None);
         assert_eq!(cmd_err.state().extra_error, StringID::from_base(55));

@@ -752,23 +752,6 @@ pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_tile(
         .get_hangar_tile(hangar_num, unsafe { &*spec })
         .base()
 }
-/// `st->airport.GetHangarNum(tile)`, for C++'s hangar window.
-///
-/// # Safety
-/// As [`openttd_rust_station_airport_get_spec`].
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol and borrows the airport's spec"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_airport_get_hangar_num(
-    st: *const BaseStation,
-    tile: u32,
-) -> u32 {
-    let (airport, spec) = AirportHangars::of_station(st, crate::newgrf_airport::runtime());
-    // SAFETY: As `openttd_rust_station_airport_get_hangar_tile`.
-    airport.get_hangar_num(TileIndex::from_base(tile), unsafe { &*spec })
-}
 /// `st->airport.GetNumHangars()`, for the kept `vehicle-record-fixture.hpp` (#634).
 ///
 /// # Safety

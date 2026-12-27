@@ -599,8 +599,6 @@ crate::abi::service_table! {
         pub base: &'static VehicleServices = &crate::test_tables::VEHICLE,
         /// `delete list`, given the list's shell.
         pub delete_list: unsafe extern "C" fn(list: *mut NativeOrderList),
-        /// `InvalidateVehicleOrder(v, data)`.
-        pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut VehicleRecord, data: i32),
         /// `&_orderlist_pool.descriptor`: the order list pool's descriptor, Rust's own record.
         pub pool: *const *const PoolDescriptor,
         /// The vehicle scheduler's table: the controllers' tables and the vehicle pool.
@@ -2303,7 +2301,7 @@ fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>) {
 /// `Vehicle::IncrementImplicitOrderIndex`: increments `cur_implicit_order_index`, keeps care
 /// of the wrap-around and invalidates the GUI. `cur_real_order_index` is incremented as well,
 /// if needed. Note: `current_order` is not invalidated.
-pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
+pub(crate) fn increment_implicit_order_index(v: VehicleRef) {
     let c = consist(v);
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v);
@@ -2334,7 +2332,7 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
         }
     }
 
-    invalidate_vehicle_order(v, 0, s);
+    invalidate_vehicle_order(v, 0);
 }
 
 /// `Vehicle::IncrementRealOrderIndex`: advanced `cur_real_order_index` to the next real order,
@@ -2342,15 +2340,15 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
 /// incremented as well, if it was equal to `cur_real_order_index`, i.e.
 /// `cur_real_order_index` is skipped but not any implicit orders. Note: `current_order` is not
 /// invalidated.
-pub(crate) fn increment_real_order_index(v: VehicleRef, s: &Leaves) {
+pub(crate) fn increment_real_order_index(v: VehicleRef) {
     let c = consist(v);
     if c.cur_implicit_order_index() == c.cur_real_order_index() {
         /* Increment both real and implicit order */
-        increment_implicit_order_index(v, s);
+        increment_implicit_order_index(v);
     } else {
         /* Increment real order only */
         skip_to_next_real_order_index(v, order_list(v));
-        invalidate_vehicle_order(v, 0, s);
+        invalidate_vehicle_order(v, 0);
     }
 }
 
@@ -2389,12 +2387,20 @@ fn update_real_order_index_in(v: VehicleRef, list: Option<OrderListRef>) {
     }
 }
 
-/// `InvalidateVehicleOrder(v, data)`: updates the widgets of a vehicle which contains the
-/// order-data.
-#[expect(unsafe_code, reason = "calls the native window invalidation hook")]
-fn invalidate_vehicle_order(v: VehicleRef, data: i32, s: &Leaves) {
-    // SAFETY: The live vehicle record; the C++ body reads only its index.
-    unsafe { (s.invalidate_vehicle_order)(v.0.as_ptr(), data) };
+/// `InvalidateVehicleOrder`: updates the widgets of a vehicle which contains the order-data.
+fn invalidate_vehicle_order(v: VehicleRef, data: i32) {
+    let index = WindowNumber::from(v.index());
+    set_window_dirty(WindowClass::WC_VEHICLE_VIEW, index);
+
+    if data != 0 {
+        // Calls `SetDirty()` too
+        invalidate_window_data(WindowClass::WC_VEHICLE_ORDERS, index, data, false);
+        invalidate_window_data(WindowClass::WC_VEHICLE_TIMETABLE, index, data, false);
+        return;
+    }
+
+    set_window_dirty(WindowClass::WC_VEHICLE_ORDERS, index);
+    set_window_dirty(WindowClass::WC_VEHICLE_TIMETABLE, index);
 }
 
 /// `Vehicle::HasDepotOrder`: checks if a vehicle has a depot in its order list. True iff at
@@ -2629,7 +2635,7 @@ pub(crate) fn add_to_shared(v: VehicleRef, shared_chain: VehicleRef, s: &Leaves)
     clippy::cast_possible_wrap,
     reason = "the original's conversion to `int`"
 )]
-pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
+pub(crate) fn remove_from_shared(v: VehicleRef) {
     let orders = vehicle_orders(v);
     // `this->orders` is resolved once: removing the vehicle keeps the list, whose first
     // shared vehicle each `FirstShared()` below rereads.
@@ -2676,7 +2682,6 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         invalidate_vehicle_order(
             first(),
             VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-            s,
         );
     } else if were_first {
         /* If we were the first one, update to the new first one.
@@ -2696,7 +2701,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
 
 /// `Vehicle::DeleteUnreachedImplicitOrders`: delete all implicit orders which were not
 /// reached.
-pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
+pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef) {
     let c = consist(v);
     if is_ground_vehicle(v) {
         let mut gv_flags = v.get_ground_vehicle_flags();
@@ -2711,7 +2716,7 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
             );
             v.set_ground_vehicle_flags(gv_flags);
             c.set_cur_implicit_order_index(c.cur_real_order_index());
-            invalidate_vehicle_order(v, 0, s);
+            invalidate_vehicle_order(v, 0);
             return;
         }
     }
@@ -2727,7 +2732,7 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
         }
 
         if order(cur).is_type(OrderType::OT_IMPLICIT) {
-            delete_order(v, c.cur_implicit_order_index(), s);
+            delete_order(v, c.cur_implicit_order_index());
             /* DeleteOrder does various magic with order_indices, so resync 'order' with 'cur_implicit_order_index' */
         } else {
             let list = deref_list(list, v);
@@ -2758,7 +2763,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
     if v.current_order().is_type(OrderType::OT_GOTO_STATION)
         && v.current_order().get_destination().to_station_id() == v.last_station_visited()
     {
-        delete_unreached_implicit_orders(v, s);
+        delete_unreached_implicit_orders(v);
 
         /* Now both order indices point to the destination station, and we can start loading */
         current_order(v).make_loading(true);
@@ -2853,7 +2858,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                         c.set_cur_implicit_order_index(VehicleOrderID::from_base(
                             target_index as u8,
                         ));
-                        invalidate_vehicle_order(v, 0, s);
+                        invalidate_vehicle_order(v, 0);
                     } else {
                         /* Delete all implicit orders up to the station we just reached */
                         let list = deref_list(list, v);
@@ -2864,7 +2869,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                             || order.get_destination().to_station_id() != v.last_station_visited()
                         {
                             if order.is_type(OrderType::OT_IMPLICIT) {
-                                delete_order(v, c.cur_implicit_order_index(), s);
+                                delete_order(v, c.cur_implicit_order_index());
                             } else {
                                 /* Skip non-implicit orders, e.g. service-orders */
                                 c.set_cur_implicit_order_index(VehicleOrderID::from_base(
@@ -3104,7 +3109,6 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
             shared,
             i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base())
                 | (i32::from(sel_ord.base()) << 8),
-            s,
         );
         u = next_shared(shared);
     }
@@ -3144,7 +3148,6 @@ fn declone_order(dst: VehicleRef, flags: DoCommandFlags, s: &Leaves) {
         invalidate_vehicle_order(
             dst,
             VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
-            s,
         );
         invalidate_window_classes_data(get_window_class_for_vehicle_type(dst.r#type()), 0, false);
     }
@@ -3171,7 +3174,7 @@ fn cancel_loading_due_to_deleted_order(v: VehicleRef) {
     clippy::cast_sign_loss,
     reason = "the original's conversions"
 )]
-pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
+pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID) {
     // `v->orders`, which every shared vehicle holds; deleting an order keeps the list.
     let list = list_of(v);
     list.delete_order_at(sel_ord);
@@ -3233,7 +3236,6 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
             shared,
             i32::from(sel_ord.base())
                 | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8),
-            s,
         );
         u = next_shared(shared);
     }
@@ -3277,7 +3279,7 @@ pub(crate) fn delete_vehicle_orders(
     let list = order_list(v);
     if list.is_some_and(OrderListRef::is_shared) {
         /* Remove ourself from the shared order list. */
-        remove_from_shared(v, s);
+        remove_from_shared(v);
         set_order_list(v, None);
     } else if let Some(list) = list {
         /* Remove the orders */
@@ -3511,7 +3513,7 @@ pub(crate) fn remove_order_from_all_vehicles(
                  * dummy orders. They should just vanish. Also check the actual order
                  * type as ot is currently OT_GOTO_STATION. */
                 if order.view().is_type(OrderType::OT_IMPLICIT) {
-                    delete_order(v, id, s);
+                    delete_order(v, id);
                     next_id = id;
                     continue;
                 }
@@ -3536,13 +3538,11 @@ pub(crate) fn remove_order_from_all_vehicles(
                         shared,
                         i32::from(id.base())
                             | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8),
-                        s,
                     );
                     invalidate_vehicle_order(
                         shared,
                         (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8)
                             | i32::from(id.base()),
-                        s,
                     );
                     w = next_shared(shared);
                 }
@@ -3689,7 +3689,7 @@ pub(crate) fn update_order_dest(
             {
                 native_assert!(!pbs_look_ahead);
                 update_vehicle_timetable(v, true);
-                increment_real_order_index(v, s);
+                increment_real_order_index(v);
             } else if v
                 .current_order()
                 .get_depot_action_type()
@@ -3742,7 +3742,7 @@ pub(crate) fn update_order_dest(
                     }
 
                     update_vehicle_timetable(v, true);
-                    increment_real_order_index(v, s);
+                    increment_real_order_index(v);
                 }
             } else {
                 if v.r#type() == VehicleType::VEH_AIRCRAFT {
@@ -3783,7 +3783,7 @@ pub(crate) fn update_order_dest(
             let next_order = process_conditional_order(order, v, s);
             if next_order == VehicleOrderID::INVALID_VEH_ORDER_ID {
                 update_vehicle_timetable(v, true);
-                increment_real_order_index(v, s);
+                increment_real_order_index(v);
             } else {
                 let con = consist(v);
                 /* Jump to next_order. cur_implicit_order_index becomes exactly that order,
@@ -3917,14 +3917,14 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
                     == map.get_station_index(v.tile())
         }
     {
-        delete_unreached_implicit_orders(v, s);
+        delete_unreached_implicit_orders(v);
         /* We set the last visited station here because we do not want
          * the train to stop at this 'via' station if the next order
          * is a no-non-stop order; in that case not setting the last
          * visited station will cause the vehicle to still stop. */
         v.set_last_station_visited(v.current_order().get_destination().to_station_id());
         update_vehicle_timetable(v, true);
-        increment_implicit_order_index(v, s);
+        increment_implicit_order_index(v);
     }
 
     /* Get the current order */
@@ -3984,7 +3984,6 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     invalidate_vehicle_order(
         v,
         VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-        s,
     );
     match v.r#type() {
         VehicleType::VEH_ROAD | VehicleType::VEH_TRAIN => {}
@@ -4491,7 +4490,7 @@ pub(crate) fn cmd_delete_order(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        delete_order(v, sel_ord, s);
+        delete_order(v, sel_ord);
     }
 }
 
@@ -4550,7 +4549,6 @@ pub(crate) fn cmd_skip_to_order(
         invalidate_vehicle_order(
             v,
             VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-            s,
         );
 
         /* We have an aircraft/ship, they have a mini-schedule, so update them all */
@@ -4673,7 +4671,6 @@ pub(crate) fn cmd_move_order(
             invalidate_vehicle_order(
                 shared,
                 i32::from(moving_order.base()) | (i32::from(target_order.base()) << 8),
-                s,
             );
             u = next_shared(shared);
         }
@@ -5160,7 +5157,6 @@ pub(crate) fn cmd_modify_order(
             invalidate_vehicle_order(
                 shared,
                 VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-                s,
             );
             u = next_shared(shared);
         }
@@ -5303,12 +5299,10 @@ pub(crate) fn cmd_clone_order(
                 invalidate_vehicle_order(
                     dst,
                     VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
-                    s,
                 );
                 invalidate_vehicle_order(
                     src,
                     VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-                    s,
                 );
 
                 invalidate_window_classes_data(
@@ -5409,7 +5403,6 @@ pub(crate) fn cmd_clone_order(
                 invalidate_vehicle_order(
                     dst,
                     VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
-                    s,
                 );
 
                 invalidate_window_classes_data(
@@ -5512,7 +5505,6 @@ pub(crate) fn cmd_order_refit(
             invalidate_vehicle_order(
                 shared,
                 VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
-                s,
             );
 
             /* If the vehicle already got the current depot set as current order, then update current order as well */
@@ -6942,8 +6934,8 @@ pub extern "C" fn openttd_rust_list_complete(list: *mut OrderList) -> u8 {
 /// `Vehicle::DeleteUnreachedImplicitOrders`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef, s: &'static Leaves) {
-    delete_unreached_implicit_orders(v, s);
+pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef) {
+    delete_unreached_implicit_orders(v);
 }
 /// `Vehicle::LeaveUnbunchingDepot`, for the orders console's direct call of the Rust body.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

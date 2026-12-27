@@ -30,6 +30,7 @@ use crate::math::clamp;
 use crate::services_assert::{native_assert, not_reached, shared};
 use crate::sprites::{ANIMCURSOR_FLAG, PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::table::animcursors::ANIMCURSORS;
+use crate::tile_cmd::click_tile;
 use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TILE_UNIT_MASK, TileIndex};
 use crate::tilehighlight_type::{
     HighLightStyle as Style, ViewportDragDropSelectionProcess, ViewportPlaceMethod as Method,
@@ -364,7 +365,7 @@ pub(crate) fn tile_virt_xy(pt: Point) -> TileIndex {
 /// `CheckClickOnLandscape`.
 fn check_click_on_landscape(vp: ViewportRef, x: i32, y: i32) -> bool {
     match translate_xy_to_tile_coord(vp, x, y) {
-        Some(pt) => (services().click_tile)(tile_virt_xy(pt).base()) != 0,
+        Some(pt) => click_tile(tile_virt_xy(pt)),
         None => true,
     }
 }

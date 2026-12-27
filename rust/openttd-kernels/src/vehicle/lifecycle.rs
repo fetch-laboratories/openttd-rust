@@ -387,7 +387,7 @@ pub(crate) fn send_to_depot(
                 .get_depot_order_type()
                 .test(OrderDepotTypeFlag::PartOfOrders)
             {
-                crate::orders::increment_real_order_index(v, vs.orders());
+                crate::orders::increment_real_order_index(v);
             }
 
             if crate::vehicle_base::is_ground_vehicle(v.r#type()) {

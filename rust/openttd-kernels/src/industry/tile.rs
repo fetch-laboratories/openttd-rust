@@ -5,7 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Industry tile construction, builtin animation and tile-loop control. Map writes and
+//! Industry tile construction, builtin animation, tile-loop control, cargo, description and click.
+//! Map writes and
 //! resolver callbacks can reenter.
 // Retain the original tick masks for source comparison.
 #![allow(clippy::verbose_bit_mask)]
@@ -34,6 +35,7 @@ use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryTileCallbackMask, IndustryTileCallbackMasks};
 use crate::openttd::GameMode;
 use crate::random_func;
+use crate::raw_field::read_field;
 use crate::settings_type::settings_client;
 use crate::slope_func::{get_slope_max_z, is_steep_slope};
 use crate::slope_type::Slope;
@@ -41,9 +43,12 @@ use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
 use crate::table::industry_land::INDUSTRY_ANIM_OFFS_TOFFEE;
+use crate::table::strings::STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+use crate::tile_cmd::TileDesc;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_tick::tick_counter;
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::window_openers::show_industry_view_window;
 
 #[repr(C)]
 pub struct TileAcceptance {
@@ -608,24 +613,6 @@ pub(crate) unsafe fn tile_loop(
     }
 }
 
-/// # Safety
-/// Live industry tile, 64 native `CargoArray` entries and a live `CargoTypes` mask.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_tile_acceptance(
-    tile: u32,
-    acceptance: *mut u32,
-    always_accepted: *mut u64,
-    services: *const TileServices,
-) {
-    unsafe {
-        add_accepted_cargo_industry(
-            TileIndex::from_base(tile),
-            &mut *acceptance.cast::<CargoArray>(),
-            &mut *always_accepted.cast::<CargoTypes>(),
-            &*services,
-        );
-    }
-}
 /// `AddAcceptedCargo_Industry`.
 ///
 /// # Safety
@@ -933,4 +920,31 @@ pub(crate) unsafe fn terraform_tile_industry(
         }
     }
     crate::landscape_cmd::clear_command(unsafe { &*p.command_checks }, out.cast(), tile, flags);
+}
+
+/// `GetTileDesc_Industry`.
+#[expect(
+    unsafe_code,
+    reason = "field-sized loads of the live industry and its spec"
+)]
+pub(crate) fn get_tile_desc_industry(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
+    let i = super::get_by_tile(&world.types, tile);
+    let is = get_industry_spec(read_field!(i, r#type));
+
+    td.owner[0] = read_field!(i, owner);
+    td.str = StringID::from_base(read_field!(is, name));
+    if !world.is_industry_completed(tile) {
+        td.dparam = td.str.base().into();
+        td.str = STR_LAI_TOWN_INDUSTRY_DESCRIPTION_UNDER_CONSTRUCTION;
+    }
+
+    if !read_field!(is, grf_prop.props.grffile).is_null() {
+        td.set_grf(read_field!(is, grf_prop.props.grfid));
+    }
+}
+
+/// `ClickTile_Industry`.
+pub(crate) fn click_tile_industry(world: &World<'_>, tile: TileIndex) -> bool {
+    show_industry_view_window(world.get_industry_index(tile));
+    true
 }

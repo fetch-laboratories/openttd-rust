@@ -175,40 +175,9 @@ static void DrawTile_Object(TileInfo *ti)
 
 
 
-static void AddAcceptedCargo_Object(TileIndex tile, CargoArray &acceptance, CargoTypes &always_accepted)
-{
-	openttd_rust_object_accepted_cargo(&GetRustObjectServices(), tile.base(), acceptance.data(), &always_accepted);
-}
-
-static void AddProducedCargo_Object(TileIndex tile, CargoArray &produced)
-{
-	openttd_rust_object_produced_cargo(&GetRustObjectServices(), tile.base(), produced.data());
-}
-
-static void GetTileDesc_Object(TileIndex tile, TileDesc &td)
-{
-	const ObjectSpec *spec = GetObjectSpecByTile(tile);
-	td.str = spec->name;
-	td.owner[0] = GetTileOwner(tile);
-	td.build_date = GetObjectByTile(tile)->build_date;
-
-	if (spec->grf_prop.HasGrfFile()) {
-		td.grf = GetName(*GetGRFConfig(spec->grf_prop.grfid));
-	}
-}
-
 [[maybe_unused]] static void TileLoop_Object(uint32_t tile_index) noexcept
 {
 	openttd_rust_object_tile_loop(&GetRustObjectServices(), tile_index);
-}
-
-
-static bool ClickTile_Object(TileIndex tile)
-{
-	if (!IsObjectType(tile, OBJECT_HQ)) return false;
-
-	ShowCompany(GetTileOwner(tile));
-	return true;
 }
 
 
@@ -238,13 +207,7 @@ static bool ClickTile_Object(TileIndex tile)
 	return out;
 }
 
-extern const TileTypeProcs _tile_type_object_procs = {
-	DrawTile_Object,             // draw_tile_proc
-	AddAcceptedCargo_Object,     // add_accepted_cargo_proc
-	GetTileDesc_Object,          // get_tile_desc_proc
-	ClickTile_Object,            // click_tile_proc
-	AddProducedCargo_Object,     // add_produced_cargo_proc
-};
+extern const TileTypeProcs _tile_type_object_procs = { DrawTile_Object };
 
 const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {

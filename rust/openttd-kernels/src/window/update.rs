@@ -13,6 +13,7 @@
 use super::input::{decrease_window_counters, handle_autoscroll, handle_key_scrolling};
 use super::list::windows_from_back;
 use super::process_scheduled_events;
+use crate::company_func::refresh_company_windows;
 use crate::console::services as console;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
@@ -44,7 +45,9 @@ static LAST_TIME: GameState<Option<Instant>> = GameState::new(None);
 
 /// The timers of the window system. The original's set sorts timers of one period by address:
 /// those of its own static timers rise in this order.
-pub(crate) static CORE_TIMERS: [CoreTimer; 4] = [
+pub(crate) static CORE_TIMERS: [CoreTimer; 5] = [
+    // `invalidate_company_windows_interval`, the only one with its period.
+    CoreTimer::new(1, |_| refresh_company_windows()),
     // `move_all_text_effects_interval`: slowly move text effects upwards.
     CoreTimer::new(30, move_all_text_effects),
     // `white_border_interval`: blink all windows marked with a white border.

@@ -551,7 +551,7 @@ impl WidgetRecord {
 /// Owning widgets.
 impl WidgetRef {
     /// A new widget, which the caller owns.
-    fn make(record: WidgetRecord) -> Self {
+    pub(crate) fn make(record: WidgetRecord) -> Self {
         Self::from_ptr(Box::into_raw(Box::new(record))).expect("a box is not null")
     }
 

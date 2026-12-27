@@ -25,7 +25,10 @@ use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 use crate::company_base::CompanyPoolSource;
-use crate::company_func::{current_company, set_current_company};
+use crate::company_func::{
+    current_company, get_draw_string_company_colour, invalidate_company_windows,
+    set_current_company,
+};
 use crate::company_manager_face::{
     parse_company_manager_face_code, randomise_company_manager_face,
 };
@@ -227,8 +230,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The finance services the money paths of other owners share.
     "OpenTTDCompanyFinanceServices" ["company_finance"] => pub struct FinanceServices {
-        /// `InvalidateCompanyWindows(Company::Get(id))`, which reads only the company's index.
-        pub invalidate_company_windows: extern "C" fn(u8),
         /// `_networking`.
         pub networking: extern "C" fn() -> bool,
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
@@ -247,8 +248,6 @@ crate::abi::service_table! {
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `delete c`.
         pub delete_company: extern "C" fn(*mut OpenTTDCompany),
-        /// `GetDrawStringCompanyColour(company)`.
-        pub draw_string_company_colour: extern "C" fn(CompanyID) -> crate::gfx_type::TextColour,
         /// The engine table, resolved at the call.
         pub engines: extern "C" fn() -> *const crate::engine::Services,
         /// The finance table.
@@ -889,7 +888,6 @@ const RUNNING_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_RUN.to_underlyin
     reason = "field-sized access to live native records, under the module contract"
 )]
 pub(crate) unsafe fn subtract_money_from_any_company(
-    f: &FinanceServices,
     c: *mut Finances,
     company: CompanyID,
     cost: i64,
@@ -922,7 +920,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
         );
     }
 
-    (f.invalidate_company_windows)(company.base());
+    invalidate_company_windows(company);
 }
 
 /// `SubtractMoneyFromCompany`: subtract money from the `_current_company`, if the company is
@@ -939,7 +937,7 @@ pub(crate) fn subtract_money_from_company(
     let company = current_company();
     if let Some(c) = CompanyRef::get_if_valid(f, company) {
         // SAFETY: The pool returned the live record of `company`.
-        unsafe { subtract_money_from_any_company(f, c.finances(), company, cost, expenses_type) };
+        unsafe { subtract_money_from_any_company(c.finances(), company, cost, expenses_type) };
     }
 }
 
@@ -959,13 +957,7 @@ pub(crate) fn subtract_money_from_company_cost(f: &FinanceServices, cost: Cost<'
         }
         // SAFETY: The pool returned the live record of `company`.
         unsafe {
-            subtract_money_from_any_company(
-                f,
-                c.finances(),
-                company,
-                money,
-                (cost.1.expense)(cost.0),
-            );
+            subtract_money_from_any_company(c.finances(), company, money, (cost.1.expense)(cost.0));
         }
     }
 }
@@ -1059,7 +1051,7 @@ pub(crate) fn subtract_money_from_company_fract(
     }
     if cost != 0 {
         // SAFETY: `Company::Get` returned the live record of `company`.
-        unsafe { subtract_money_from_any_company(f, c, company, cost, expenses_type) };
+        unsafe { subtract_money_from_any_company(c, company, cost, expenses_type) };
     }
 }
 
@@ -1120,6 +1112,16 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
     });
 }
 
+/// `GetEncodedStringWithArgs(STR_ERROR_OWNED_BY, GetParamsForOwnedBy(owner, tile))`.
+pub(crate) fn owned_by_message(
+    shared: &crate::services::Services,
+    owner: Owner,
+    tile: TileIndex,
+) -> crate::strings_type::EncodedString {
+    let params = crate::company_func::get_params_for_owned_by(shared, owner, tile);
+    crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &params)
+}
+
 /// `CheckOwnership`: check whether the current owner owns something. If that isn't the case
 /// an appropriate error will be given. `tile` is optional, to get the right town; if `tile`
 /// is 0 then the owner can't be `OWNER_TOWN`. A succeeded command iff it's owned by the
@@ -1135,7 +1137,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
 
     out.error(STR_ERROR_OWNED_BY);
     if is_local_company(s.shared) {
-        (out.1.encode_owned_by)(out.0, owner, tile);
+        out.set_encoded_message(&owned_by_message(s.shared, owner, tile));
         if owner != Owner::OWNER_TOWN {
             (out.1.error_owner)(out.0, owner);
         }
@@ -2116,7 +2118,7 @@ pub(crate) fn cmd_give_money(
 
             crate::network_internal::network_text_message(
                 NetworkAction::NETWORK_ACTION_GIVE_MONEY,
-                (s.draw_string_company_colour)(current),
+                get_draw_string_company_colour(s.shared, current),
                 false,
                 &from_company_name,
                 &dest_company_name,
@@ -3759,7 +3761,7 @@ pub(crate) fn cmd_increase_loan(
             current_loan,
             read_field!(c, current_loan).saturating_add(loan)
         );
-        (s.finance.invalidate_company_windows)(current.base());
+        invalidate_company_windows(current);
     }
 
     (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), 0);
@@ -3830,7 +3832,7 @@ pub(crate) fn cmd_decrease_loan(
             current_loan,
             read_field!(c, current_loan).saturating_sub(loan)
         );
-        (s.finance.invalidate_company_windows)(current.base());
+        invalidate_company_windows(current);
     }
     out.zero();
 }
@@ -3891,7 +3893,7 @@ pub(crate) fn cmd_set_company_max_loan(
         }
 
         write_field!(c, max_loan, amount);
-        (s.finance.invalidate_company_windows)(company.base());
+        invalidate_company_windows(company);
     }
     out.zero();
 }

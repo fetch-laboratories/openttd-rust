@@ -871,14 +871,14 @@ mod bodies {
         use std::cell::RefCell;
 
         /// One cost operation on the command's result, in call order.
-        #[derive(Clone, Copy, Debug, PartialEq)]
+        #[derive(Clone, Debug, PartialEq)]
         enum Cost {
             /// `CommandCost(msg)`, or `CMD_ERROR` with `INVALID_STRING_ID`.
             Error(StringID),
             /// A successful zero cost.
             Zero,
-            /// `CheckOwnership`'s owner and tile parameters for its error message.
-            OwnedBy(Owner, TileIndex),
+            /// `CheckOwnership`'s error message.
+            Encoded(Vec<u8>),
             /// `CheckOwnership`'s error owner.
             ErrorOwner(Owner),
         }
@@ -904,12 +904,11 @@ mod bodies {
         extern "C" fn success(_: *const crate::services::CommandCost) -> bool {
             !FAILED.get()
         }
-        extern "C" fn encode_owned_by(
+        extern "C" fn set_encoded_message(
             _: *mut crate::services::CommandCost,
-            owner: Owner,
-            tile: TileIndex,
+            message: crate::services::ByteSpan,
         ) {
-            cost(Cost::OwnedBy(owner, tile));
+            cost(Cost::Encoded(crate::news_func::testing::bytes(message)));
         }
         extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
             cost(Cost::ErrorOwner(owner));
@@ -931,6 +930,7 @@ mod bodies {
                     owner,
                     subtype,
                     &Services {
+                        company_identity: crate::test_kit::no_companies,
                         local_company,
                         ..SHARED
                     },
@@ -964,9 +964,9 @@ mod bodies {
                     (*consist).round_trip_time = 3;
                 }
                 let costs = Box::leak(Box::new(crate::services::CommandCostServices {
-                    encode_owned_by,
                     error,
                     error_owner,
+                    set_encoded_message,
                     success,
                     zero,
                     ..crate::test_tables::COMMAND_COSTS
@@ -1117,9 +1117,16 @@ mod bodies {
             // The original's string ID, pinned: the ownership check passes the named constant.
             assert_eq!(STR_ERROR_OWNED_BY, StringID::from_base(0xF61));
             let other = CompanyID::from_base(LOCAL.base() + 1);
+            // `other` is no company of the pool.
+            use crate::strings_type::StringParameterData::{Empty, Integer};
+            let someone = [
+                Integer(crate::table::strings::STR_COMPANY_SOMEONE.base().into()),
+                Empty,
+            ];
+            let someone = crate::strings_func::get_encoded_string(STR_ERROR_OWNED_BY, &someone);
             let owned_by = [
                 Cost::Error(STR_ERROR_OWNED_BY),
-                Cost::OwnedBy(other, TileIndex::from_base(0)),
+                Cost::Encoded(someone.as_bytes().to_vec()),
                 Cost::ErrorOwner(other),
             ];
             let c = Command::new(other, front_engine());

@@ -250,6 +250,12 @@ impl RoadTypeInfoRef {
         unsafe { *self.0 = rti };
     }
 
+    /// `RoadTypeInfo::strings.name`: name of this rail type.
+    pub(crate) fn name(self) -> StringID {
+        // SAFETY: A field-sized load of the place in the live element.
+        unsafe { self.strings_name().read() }
+    }
+
     /// `&RoadTypeInfo::strings.name`: name of this rail type.
     pub(crate) fn strings_name(self) -> *mut StringID {
         // SAFETY: The contract of `RoadTypeInfoRef`: a place in a live element.
@@ -3579,11 +3585,7 @@ pub(crate) fn find_closest_depot(v: VehicleRef, leaves: &Leaves) -> ClosestDepot
     entry!(leaves).find_closest_depot(Part::of(v))
 }
 /// `RoadVehicle::GetOrderStationLocation`.
-pub(crate) fn get_order_station_location(
-    v: VehicleRef,
-    station: StationID,
-    vs: &VehicleServices,
-) -> TileIndex {
+pub(crate) fn get_order_station_location(v: VehicleRef, station: StationID) -> TileIndex {
     if station == v.last_station_visited() {
         v.set_last_station_visited(StationID::Invalid);
     }
@@ -3592,7 +3594,7 @@ pub(crate) fn get_order_station_location(
     let st = Station::get(runtime.shared(), station);
     if !crate::vehicle_func::can_vehicle_use_station(v, st, runtime) {
         /* There is no stop left at the station, so don't even TRY to go there */
-        crate::orders::increment_real_order_index(v, vs.orders());
+        crate::orders::increment_real_order_index(v);
         return TileIndex::from_base(0);
     }
 

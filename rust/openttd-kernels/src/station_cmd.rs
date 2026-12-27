@@ -15,7 +15,8 @@
 //! `CmdRemoveFromRailWaypoint`, `CmdRemoveFromRailStation`), docking-tile updates
 //! (`update_station_docking_tiles`, `remove_docking_tile`, `check_possible_docking`, `check_for_docking_tile`),
 //! and tile callbacks (`clear_tile_station`, `terraform_tile_station`,
-//! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy.
+//! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy, and
+//! `describe` the description and the click of a station tile.
 //!
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, `Links`, lifecycle, rail-association, and
@@ -128,6 +129,7 @@ use crate::window_func::{
 };
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
+pub(crate) mod describe;
 pub(crate) mod waypoint;
 use crate::bridge_type::BridgeableTileInfo;
 use crate::map_func::Map;
@@ -3667,8 +3669,7 @@ impl Ctx<'_> {
                     if v.current_order().get_type() == OrderType::OT_GOTO_STATION
                         && v.dest_tile() == tile
                     {
-                        let destination =
-                            crate::road::get_order_station_location(v, station_id, self.vehicle());
+                        let destination = crate::road::get_order_station_location(v, station_id);
                         crate::road::set_road_dest_tile(v, destination);
                     }
                 },
@@ -5100,7 +5101,7 @@ impl Ctx<'_> {
                 let ship = crate::ship_control::Ship::of(s);
                 crate::ship_control::set_dest_tile(
                     ship,
-                    crate::ship_control::get_order_station_location(self.vehicle(), ship, index),
+                    crate::ship_control::get_order_station_location(ship, index),
                 );
             }
         }

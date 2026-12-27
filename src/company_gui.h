@@ -15,7 +15,9 @@
 #include "gfx_type.h"
 #include "rust/window_func_ffi.h"
 
-TextColour GetDrawStringCompanyColour(CompanyID company);
+extern "C" TextColour OPENTTD_RUST_CALL openttd_rust_get_draw_string_company_colour(uint8_t company);
+/** The face of `company_func.rs`, for the network code. */
+inline TextColour GetDrawStringCompanyColour(CompanyID company) { return openttd_rust_get_draw_string_company_colour(company.base()); }
 void DrawCompanyIcon(CompanyID c, int x, int y);
 
 void ShowCompanyLiveryWindow(CompanyID company, GroupID group);
@@ -23,7 +25,6 @@ void ShowCompanyStations(CompanyID company);
 void ShowCompanyFinances(CompanyID company);
 void ShowCompany(CompanyID company);
 
-void InvalidateCompanyWindows(CompanyID cid);
 inline void CloseCompanyWindows(CompanyID company) { openttd_rust_close_company_windows(company.base()); }
 void DirtyCompanyInfrastructureWindows(CompanyID company);
 

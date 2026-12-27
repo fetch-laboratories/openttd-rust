@@ -22,13 +22,14 @@ use crate::game_state::GameState;
 use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::industrytype::NativeVec;
 use crate::landscape::apply_foundation_to_slope;
-use crate::raw_field::{record_accessors, write_field};
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services_assert::native_assert;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
 use crate::table::bridge_land::ORIG_BRIDGE;
 use crate::timer_game_calendar::CalendarYear;
+use crate::transport_type::TransportType;
 
 /// Maximal number of available bridge specs.
 pub(crate) const MAX_BRIDGES: u32 = 13;
@@ -189,6 +190,11 @@ impl BridgeSpecRef {
     pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
         // SAFETY: As for `material`.
         unsafe { &raw mut (*self.0).transport_name[index] }
+    }
+
+    /// `BridgeSpec::transport_name[tt]`, for road or rail.
+    pub(crate) fn description(self, tt: TransportType) -> StringID {
+        read_field!(self.0, transport_name[usize::from(tt.to_underlying())])
     }
 
     /// Store `BridgeSpec::pillar_flags[piece][axis]`: bridge pillar flags.

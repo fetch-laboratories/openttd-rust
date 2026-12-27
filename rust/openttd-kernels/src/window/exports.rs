@@ -30,7 +30,7 @@ use crate::gfx_type::TextColour;
 use crate::window_func::{
     close_company_windows, close_window_by_class, close_window_by_id, find_window_by_class,
     find_window_by_id, get_main_window, hide_vital_windows, invalidate_window_classes_data,
-    invalidate_window_data, set_window_classes_dirty, set_window_dirty, set_window_widget_dirty,
+    invalidate_window_data, set_window_classes_dirty, set_window_dirty,
 };
 use crate::window_gui::{NativeWindow, WindowRecord, WindowRef};
 use crate::window_type::{EventState, WidgetID, WindowClass, WindowNumber};
@@ -152,17 +152,6 @@ pub extern "C" fn openttd_rust_set_window_classes_dirty(cls: WindowClass) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_window_dirty(cls: WindowClass, number: i32) {
     set_window_dirty(cls, WindowNumber::from_base(number));
-}
-
-/// `SetWindowWidgetDirty`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_window_widget_dirty(
-    cls: WindowClass,
-    number: i32,
-    widget_index: WidgetID,
-) {
-    set_window_widget_dirty(cls, WindowNumber::from_base(number), widget_index);
 }
 
 /// `Window::CloseChildWindowById`.

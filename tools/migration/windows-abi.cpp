@@ -40,7 +40,7 @@
 #include "rust/cargo_payment_ffi.h"
 #include "rust/cargo_payment_table.h"
 #include "rust/cargo_storage_ffi.h"
-#include "rust/command_cost_ffi.h"
+#include "rust/command_cost_table.h"
 #include "rust/command_services_ffi.h"
 #include "rust/consumer_ffi.h"
 #include "rust/encoded_ffi.h"
@@ -162,7 +162,7 @@ static void Calls()
 	{
 		/* A string above 16 bits, as a NewGRF supplies, reaches the cost's error callback whole. */
 		OpenTTDCommandCostServices costs{};
-		costs.error = [](OpenTTDCommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
+		costs.error = [](CommandCost *cost, uint32_t error) noexcept { *reinterpret_cast<uint32_t *>(cost) = error; };
 		uint32_t error = 0;
 		openttd_test_command_cost_error(&costs, reinterpret_cast<OpenTTDCommandCost *>(&error), 0x87654321);
 		CHECK(error == 0x87654321);

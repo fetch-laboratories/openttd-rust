@@ -118,7 +118,6 @@ constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.newgrf = []() noexcept { return &GetRustVehicleResolverServices(); },
 	.orders = VehicleOrders,
 	.remove_from_viewport_hash = RustVehicleRemoveFromViewportHash,
-	.show_newgrf_vehicle_error = [](uint16_t engine, uint32_t part1, uint32_t part2, uint8_t bug, bool critical) noexcept { RustVehicleShowNewGRFError(EngineID(engine), StringID(part1), StringID(part2), static_cast<GRFBug>(bug), critical); },
 	.stop_global_follow = [](OpenTTDVehicle *v) noexcept { StopGlobalFollowVehicle(VehicleOf(v)); },
 	.update_delta = RustVehicleUpdateDelta<OpenTTDVehicle *>,
 	.visits = RustVehicleVisits,

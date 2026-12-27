@@ -85,7 +85,6 @@ typedef struct OpenTTDIndustryTileAcceptance {
 	bool accepts_all, accepts_callback, amount_callback;
 } OpenTTDIndustryTileAcceptance;
 typedef struct OpenTTDIndustryTileServices OpenTTDIndustryTileServices;
-void openttd_rust_industry_tile_acceptance(uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted, const OpenTTDIndustryTileServices *);
 /** Industry-owned scratch value, matching the actual shared cleared-object entry. */
 typedef struct OpenTTDIndustryConflictKinds { uint8_t kinds[3]; } OpenTTDIndustryConflictKinds;
 #ifdef __cplusplus

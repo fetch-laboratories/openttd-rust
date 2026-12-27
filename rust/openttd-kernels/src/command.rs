@@ -1348,7 +1348,6 @@ mod money_tests {
     extern "C" fn local_company() -> u8 {
         1
     }
-    extern "C" fn invalidate(_: u8) {}
 
     use crate::test_kit::leak;
     /// Commands whose finance and infinite-money entries are never read.
@@ -1456,7 +1455,6 @@ mod money_tests {
         let companies = crate::test_kit::TestCompanies::new().leak();
         let company = companies.add(CompanyID::from_base(0), |c| c.finances.money = 20);
         finance.pool = companies.slot();
-        finance.invalidate_company_windows = invalidate;
         command.finance = leak(finance);
         OWNER.set(company.finances());
         set_current_company(CompanyID::from_base(0));
