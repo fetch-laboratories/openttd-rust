@@ -30,16 +30,6 @@ inline Point GetTileBelowCursor()
 	return pt;
 }
 
-/**
- * Mark all viewports that display an area as dirty (in need of repaint).
- * @param left   Left   edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param top    Top    edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param right  Right  edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @param bottom Bottom edge of area to repaint. (viewport coordinates, that is wrt. #ZoomLevel::Min)
- * @return true if at least one viewport has a dirty block
- * @ingroup dirty
- */
-inline bool MarkAllViewportsDirty(int left, int top, int right, int bottom) { return openttd_rust_mark_all_viewports_dirty(left, top, right, bottom) != 0; }
 
 bool DoZoomInOutWindow(ZoomStateChange how, Window *w);
 void FixTitleGameZoom(int zoom_adjust = 0);

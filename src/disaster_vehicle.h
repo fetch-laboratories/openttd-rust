@@ -22,9 +22,6 @@ struct DisasterVehicle final : public SpecializedVehicle<DisasterVehicle, VEH_DI
 protected:
 	/** We want to 'destruct' the right class. */
 	~DisasterVehicle() override = default;
-public:
-
-	void UpdateDeltaXY() override;
 };
 
 #endif /* DISASTER_VEHICLE_H */

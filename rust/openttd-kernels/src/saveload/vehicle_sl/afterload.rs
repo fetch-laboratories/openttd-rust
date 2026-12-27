@@ -667,7 +667,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
             }
 
             VehicleType::VEH_SHIP => {
-                let tables = ship_control::Tables::new(scheduler.ship(), shared);
+                let tables = ship_control::Tables::new(scheduler.vehicle(), shared);
                 ship_control::update_cache(&tables, Ship::of(v));
             }
 
@@ -734,7 +734,7 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
                 .use_id(v.unitnumber());
         }
 
-        (vs.update_delta)(v);
+        crate::vehicle_base::update_delta_xy(vs, v);
         if v.r#type() != VehicleType::VEH_EFFECT {
             crate::vehicle::occupancy::update_position(v, w.dimensions);
         }
@@ -742,7 +742,11 @@ pub(crate) fn after_load_vehicles_phase2(vs: &VehicleServices, part_of_load: boo
             left: crate::vehicle_base::INVALID_COORD,
             ..v.coord()
         });
-        (vs.load_viewport)(v);
+        v.set_old_coord(crate::geometry_type::Rect {
+            left: crate::vehicle_base::INVALID_COORD,
+            ..v.old_coord()
+        });
+        crate::vehicle::viewport::update_place_on_viewport(v, false);
     }
     Ok(())
 }

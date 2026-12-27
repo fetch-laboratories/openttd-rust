@@ -96,7 +96,7 @@ pub(crate) fn take_pause_mode() -> PauseModes {
 #[test]
 fn the_error_shows_once_and_logs_each_time() {
     const GRFID: u32 = 0x4142_4344;
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         RESOLVER.get().expect("the test's table")
     }
     crate::services_assert::isolate_test!(isolate_test_record);
@@ -119,7 +119,7 @@ fn the_error_shows_once_and_logs_each_time() {
         crate::newgrf_vehicle::TEST_TABLE.with_capabilities(capabilities),
     )));
     let vs = VehicleServices {
-        newgrf,
+        newgrf: newgrf(),
         ..crate::test_tables::VEHICLE
     };
     let show = |engine, bug, critical| {

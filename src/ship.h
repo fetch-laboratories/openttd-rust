@@ -13,7 +13,7 @@
 #include "vehicle_base.h"
 #include "water_map.h"
 
-void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
+inline void GetShipSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
 
 #include "rust/ship_control_ffi.h"
 /**
@@ -50,7 +50,6 @@ protected:
 	~Ship() override = default;
 public:
 
-	void UpdateDeltaXY() override;
 	bool IsPrimaryVehicle() const override { return true; }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
 	bool IsInDepot() const override { return this->GetState() == TRACK_BIT_DEPOT; }

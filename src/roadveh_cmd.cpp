@@ -30,7 +30,6 @@
 #include "company_base.h"
 #include "core/backup_type.hpp"
 #include "newgrf.h"
-#include "zoom_func.h"
 #include "roadveh_cmd.h"
 #include "road_cmd.h"
 #include "newgrf_roadstop.h"
@@ -57,133 +56,11 @@ bool RoadVehicle::IsBus() const
 }
 
 /**
- * Get the width of a road vehicle image in the GUI.
- * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
- * @return Width in pixels
- */
-int RoadVehicle::GetDisplayImageWidth(Point *offset) const
-{
-	int reference_width = ROADVEHINFO_DEFAULT_VEHICLE_WIDTH;
-
-	if (offset != nullptr) {
-		offset->x = ScaleSpriteTrad(reference_width) / 2;
-		offset->y = 0;
-	}
-	return ScaleSpriteTrad(this->Record().ground->cache.cached_veh_length * reference_width / VEHICLE_LENGTH);
-}
-
-static void GetRoadVehIcon(EngineID engine, EngineImageType image_type, VehicleSpriteSeq *result)
-{
-	openttd_rust_road_veh_icon(&GetRustVehicleResolverServices(), engine.base(), image_type, result);
-}
-
-/**
- * Draw a road vehicle engine.
- * @param left Left edge to draw within.
- * @param right Right edge to draw within.
- * @param preferred_x Preferred position of the engine.
- * @param y Vertical position of the engine.
- * @param engine Engine to draw
- * @param pal Palette to use.
- */
-void DrawRoadVehEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type)
-{
-	VehicleSpriteSeq seq;
-	GetRoadVehIcon(engine, image_type, &seq);
-
-	Rect rect;
-	seq.GetBounds(&rect);
-	preferred_x = Clamp(preferred_x,
-			left - UnScaleGUI(rect.left),
-			right - UnScaleGUI(rect.right));
-
-	seq.Draw(preferred_x, y, pal, pal == PALETTE_CRASH);
-}
-
-/**
- * Get the size of the sprite of a road vehicle sprite heading west (used for lists).
- * @param engine The engine to get the sprite from.
- * @param[out] width The width of the sprite.
- * @param[out] height The height of the sprite.
- * @param[out] xoffs Number of pixels to shift the sprite to the right.
- * @param[out] yoffs Number of pixels to shift the sprite downwards.
- * @param image_type Context the sprite is used in.
- */
-void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type)
-{
-	VehicleSpriteSeq seq;
-	GetRoadVehIcon(engine, image_type, &seq);
-
-	Rect rect;
-	seq.GetBounds(&rect);
-
-	width  = UnScaleGUI(rect.Width());
-	height = UnScaleGUI(rect.Height());
-	xoffs  = UnScaleGUI(rect.left);
-	yoffs  = UnScaleGUI(rect.top);
-}
-
-/**
  * Get length of a road vehicle.
  * @param v Road vehicle to query length.
  * @return Length of the given road vehicle.
  */
 
-
-
-void RoadVehicle::UpdateDeltaXY()
-{
-	/* Set common defaults. */
-	this->bounds = {{-1, -1, 0}, {3, 3, 6}, {}};
-
-	if (!IsDiagonalDirection(this->GetDirection())) {
-		static const Point _sign_table[] = {
-			/* x, y */
-			{-1, -1}, // DIR_N
-			{-1,  1}, // DIR_E
-			{ 1,  1}, // DIR_S
-			{ 1, -1}, // DIR_W
-		};
-
-		int half_shorten = (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length) / 2;
-
-		/* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
-		this->bounds.offset.x -= half_shorten * _sign_table[DirToDiagDir(this->GetDirection())].x;
-		this->bounds.offset.y -= half_shorten * _sign_table[DirToDiagDir(this->GetDirection())].y;
-	} else {
-		/* Unlike trains, road vehicles do not have their offsets moved to the centre. */
-		switch (this->GetDirection()) {
-				/* Shorten southern corner of the bounding box according the vehicle length. */
-			case DIR_NE:
-				this->bounds.origin.x = -3;
-				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
-				this->bounds.offset.x = 1;
-				break;
-
-			case DIR_NW:
-				this->bounds.origin.y = -3;
-				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
-				this->bounds.offset.y = 1;
-				break;
-
-				/* Move northern corner of the bounding box down according to vehicle length. */
-			case DIR_SW:
-				this->bounds.origin.x = -3 + (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
-				this->bounds.extent.x = this->Record().ground->cache.cached_veh_length;
-				this->bounds.offset.x = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
-				break;
-
-			case DIR_SE:
-				this->bounds.origin.y = -3 + (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
-				this->bounds.extent.y = this->Record().ground->cache.cached_veh_length;
-				this->bounds.offset.y = 1 - (VEHICLE_LENGTH - this->Record().ground->cache.cached_veh_length);
-				break;
-
-			default:
-				NOT_REACHED();
-		}
-	}
-}
 
 
 /**

@@ -19,13 +19,16 @@
 use crate::bitmath_func::{clr_bit8, clr_bit16, has_bit, set_bit8, set_bit16};
 use crate::cargotype::cargo_spec_get;
 use crate::direction_func::{diag_dir_to_axis, dir_to_diag_dir};
+use crate::direction_type::Direction;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::engine_type::{EngineID, VehicleAccelerationModel};
+use crate::geometry_type::Point;
 use crate::map_func::World;
 use crate::newgrf_properties::PropertyID;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
+use crate::sprite::SpriteBounds;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
 use crate::track_func::track_status_to_track_bits;
 use crate::track_type::{TrackBits, Trackdir};
@@ -272,14 +275,19 @@ impl Owner {
     }
 }
 
-/// Immutable process-wide typed services for records still stored in C++.
-#[repr(C)]
-pub struct Services {
-    pub vehicle: &'static VehicleServices,
-    pub road: &'static crate::road::Leaves,
-    pub assertions: bool,
-    pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub viewport: extern "C" fn(VehicleRef, bool, bool),
+crate::abi::service_table! {
+    fn abi_service_table;
+    /// The tables of a train or road vehicle, immutable for the process.
+    "OpenTTDGroundPhysicsServices" ["ground_vehicle"] => pub struct Services {
+        /// Whether the native build asserts.
+        pub assertions: bool = false,
+        /// The engine table.
+        pub(crate) capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
+        /// The road vehicle controller's table.
+        pub road: &'static crate::road::Leaves = &crate::test_tables::ROAD_LEAVES,
+        /// The base vehicle table.
+        pub vehicle: &'static VehicleServices = &crate::test_tables::VEHICLE,
+    }
 }
 impl Services {
     fn shared(&self) -> &'static crate::services::Services {
@@ -1214,8 +1222,45 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             Self::update_z_position(s, movement, v, o);
         }
 
-        (s.viewport)(v, true, update_delta);
+        crate::vehicle::viewport::update_viewport(s.vehicle, v, true, update_delta);
         old_z
+    }
+}
+
+/// Move the bounding box of a train or road vehicle that faces a straight direction to the centre of
+/// the vehicle, as both `UpdateDeltaXY` do.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's compound assignments of an int to the int8_t members of a SpriteBounds"
+)]
+pub(crate) fn move_to_centre(bounds: &mut SpriteBounds, dir: Direction, half_shorten: i32) {
+    static SIGN_TABLE: [Point; 4] = [
+        Point { x: -1, y: -1 }, // DIR_N
+        Point { x: -1, y: 1 },  // DIR_E
+        Point { x: 1, y: 1 },   // DIR_S
+        Point { x: 1, y: -1 },  // DIR_W
+    ];
+
+    let sign = SIGN_TABLE[usize::from(dir_to_diag_dir(dir).to_underlying())];
+    let moved = |offset: i8, sign: i32| {
+        i32::from(offset).wrapping_sub(half_shorten.wrapping_mul(sign)) as i8
+    };
+    bounds.offset.x = moved(bounds.offset.x, sign.x);
+    bounds.offset.y = moved(bounds.offset.y, sign.y);
+}
+
+/// `Train::GetDisplayImageWidth` or `RoadVehicle::GetDisplayImageWidth`, for the C++ windows; a
+/// null `offset` is not needed.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_ground_display_image_width(
+    v: VehicleRef,
+    offset: Option<&mut Point>,
+) -> i32 {
+    if v.r#type() == VehicleType::VEH_TRAIN {
+        crate::train::get_display_image_width(v, offset)
+    } else {
+        crate::road::get_display_image_width(v, offset)
     }
 }
 
@@ -1413,19 +1458,13 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
     Train::get_acceleration_type(s, &World::new(s.shared()), v).to_underlying()
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDGroundPhysicsServices" ["probe"] => crate::ground_vehicle::Services { vehicle, road, assertions, capabilities, viewport, };
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
-
     /// Ground services whose native assertion records failures, over `shared`.
     fn services(shared: Box<crate::services::Services>, assertions: bool) -> &'static Services {
+        crate::vehicle::viewport::testing::bind_dedicated();
         let shared: &'static mut crate::services::Services = Box::leak(shared);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
@@ -1438,7 +1477,6 @@ mod tests {
         Box::leak(Box::new(Services {
             assertions,
             capabilities,
-            viewport,
             ..crate::test_tables::GROUND_VEHICLE
         }))
     }

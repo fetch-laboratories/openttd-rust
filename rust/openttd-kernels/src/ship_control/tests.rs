@@ -8,8 +8,15 @@
 //! Unit tests of the ship bodies against expectations read from `ship_cmd.cpp`.
 
 use super::*;
+use crate::vehicle::viewport::testing::{Entry, bind_dedicated, observe_updates};
 use crate::vehicle_base::VehicleRecord;
 use std::cell::Cell;
+
+/// `UpdateViewport(true, true)`.
+const FORCED: Entry = Entry::UpdateViewport {
+    force_update: true,
+    update_delta: true,
+};
 
 /// `(type, m1, m4, m5)` of each tile of an 8 by 1 map: canal water, an aqueduct head, a
 /// rail bridge head, a half-tile water rail tile, a barren rail tile, the south part of a
@@ -176,12 +183,9 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
         static SHIP: Cell<Option<Ship>> = const { Cell::new(None) };
     }
-    extern "C" fn update_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+    fn see(entry: Entry, v: VehicleRef) {
         let ship = SHIP.get().unwrap();
-        assert!(
-            v == ship.v && force_update && update_delta,
-            "one forced update"
-        );
+        assert!(v == ship.v && entry == FORCED, "one forced update");
         // The test's live owner; field-sized reads below via `read_field!`.
         let state = ship.s.as_ptr();
         assert!(
@@ -202,10 +206,8 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     }
     install_map();
     let s = shared();
-    let leaves = Leaves {
-        update_viewport,
-        ..crate::test_tables::SHIP_LEAVES
-    };
+    bind_dedicated();
+    observe_updates(see);
     let v = ship(TileIndex::from_base(6));
     SHIP.set(Some(v));
     v.v.set_direction(Direction::DIR_NE);
@@ -215,7 +217,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     v.set_state(TrackBits::TRACK_BIT_X);
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
 
-    let t = Tables::new(&leaves, &s);
+    let t = Tables::new(&crate::test_tables::VEHICLE, &s);
     reverse_ship_into_trackdir(&t, v, Trackdir::TRACKDIR_LOWER_E);
     assert_eq!(VIEWPORTS.get(), 1, "one viewport call");
     assert_eq!(
@@ -264,10 +266,9 @@ fn tick_times_the_controller() {
         i64::from(SHIP.get().unwrap().tick_counter())
     }
     let s = shared();
-    let leaves = crate::test_tables::SHIP_LEAVES;
     let v = ship(TileIndex::from_base(0));
     v.v.set_vehstatus(VehStates::from_element(VehState::Stopped));
-    let t = Tables::new(&leaves, &s);
+    let t = Tables::new(&crate::test_tables::VEHICLE, &s);
     SHIP.set(Some(v.v));
     let samples = sampling(tick_counter, || assert!(tick(&t, v)));
     assert_eq!(
@@ -297,9 +298,9 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     thread_local! {
         static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
     }
-    extern "C" fn update_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
+    fn see(entry: Entry, v: VehicleRef) {
         let ship = Ship::of(v);
-        assert!(force_update && update_delta);
+        assert_eq!(entry, FORCED);
         assert_eq!((v.direction(), v.cur_speed()), (Direction::DIR_SW, 0));
         assert!(ship.path_empty());
         let state = ship.s.as_ptr();
@@ -319,17 +320,15 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
     }
     install_map();
     let s = shared();
-    let leaves = Leaves {
-        update_viewport,
-        ..crate::test_tables::SHIP_LEAVES
-    };
+    bind_dedicated();
+    observe_updates(see);
     let v = ship(TileIndex::from_base(6));
     v.v.set_direction(Direction::DIR_NE);
     v.v.set_cur_speed(33);
     v.v.set_x_pos(32_768);
     v.v.set_y_pos(-32_769);
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
-    reverse_ship(&Tables::new(&leaves, &s), v);
+    reverse_ship(&Tables::new(&crate::test_tables::VEHICLE, &s), v);
     assert_eq!(VIEWPORTS.get(), 1);
     assert_eq!(crate::services_assert::failure_count(), 0);
     free(v);
@@ -341,7 +340,6 @@ fn reverse_ship_turns_about_and_remembers_its_narrowed_position() {
 fn a_broken_down_ship_keeps_its_path() {
     install_map();
     let s = shared();
-    let leaves = crate::test_tables::SHIP_LEAVES;
     let v = ship(TileIndex::from_base(0));
     v.v.set_tick_counter(u8::MAX);
     v.v.set_running_ticks(u8::MAX);
@@ -349,7 +347,7 @@ fn a_broken_down_ship_keeps_its_path() {
     v.v.set_breakdown_ctr(1);
     v.v.set_breakdown_delay(5);
     v.with_path(|path| path.0.push(Trackdir::TRACKDIR_X_NE));
-    assert!(tick(&Tables::new(&leaves, &s), v));
+    assert!(tick(&Tables::new(&crate::test_tables::VEHICLE, &s), v));
     assert_eq!(
         (
             v.v.tick_counter(),
@@ -475,10 +473,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
         })),
         ..*shared
     }));
-    let leaves = Leaves {
-        update_viewport: crate::test_tables::noop3,
-        vehicle: vehicles,
-    };
+    bind_dedicated();
     let depots = crate::depot_base::fixture::TestDepots::new();
     depots.add_at(0x1234, |depot| depot.xy = SEA_TILE + 4);
     let v = ship(SEA_TILE);
@@ -500,7 +495,7 @@ fn a_new_order_to_a_tile_behind_the_ship_reverses_it() {
     crate::window_func::testing::take();
     SHIP.set(v.v.0.as_ptr());
     crate::window_func::testing::observe(Some(on_window));
-    assert!(tick(&Tables::new(&leaves, shared), v));
+    assert!(tick(&Tables::new(vehicles, shared), v));
     crate::window_func::testing::observe(None);
     assert_eq!((v.v.dest_tile(), INVALIDATED.get()), (SEA_TILE + 4, 1));
     assert_eq!((v.v.direction(), v.v.cur_speed()), (Direction::DIR_SW, 0));
@@ -517,8 +512,7 @@ fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
     crate::services_assert::isolate_test!(isolate_test_record);
     let tile = SEA_TILE;
     let map = sea();
-    let leaves = crate::test_tables::SHIP_LEAVES;
-    let t = Tables::new(&leaves, map.shared());
+    let t = Tables::new(&crate::test_tables::VEHICLE, map.shared());
     let v = ship(tile);
     v.v.set_owner(crate::company_type::CompanyID::from_base(3));
     let depots = crate::depot_base::fixture::TestDepots::new();

@@ -881,8 +881,14 @@ mod tests {
     }
 
     /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
-    extern "C" fn viewport(_: VehicleRef, force_update: bool, update_delta: bool) {
-        assert!(force_update && !update_delta);
+    fn see_update(entry: crate::vehicle::viewport::testing::Entry, _: VehicleRef) {
+        let mark_dirty = crate::vehicle::viewport::testing::Entry::UpdateViewport {
+            force_update: true,
+            update_delta: false,
+        };
+        if entry != mark_dirty {
+            return;
+        }
         if REENTER.get() {
             DIRTIED.set(true);
         }
@@ -906,18 +912,22 @@ mod tests {
         assert_eq!(native().breakdowns_since_last_service, 255);
         assert!(!DIRTIED.get(), "the sound precedes MarkDirty");
     }
-    extern "C" fn newgrf() -> *const newgrf_vehicle::Services {
+    /// The resolver's table, which its own vehicle table names.
+    fn newgrf() -> *const newgrf_vehicle::Services {
         thread_local! {
-            static TABLE: &'static newgrf_vehicle::Services = {
-                let mut t = newgrf_vehicle::TEST_TABLE
-                    .with_shared(shared())
-                    .with_sprite_groups(resolver_common);
-                t.vehicle = resolver_vehicles();
-                t.capabilities = capabilities();
-                Box::leak(Box::new(t))
-            };
+            static TABLE: Cell<*const newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };
         }
-        TABLE.with(|t| ptr::from_ref(*t))
+        if TABLE.get().is_null() {
+            let late = newgrf_vehicle::LateTable::new();
+            TABLE.set(late.address());
+            let mut t = newgrf_vehicle::TEST_TABLE
+                .with_shared(shared())
+                .with_sprite_groups(resolver_common);
+            t.vehicle = resolver_vehicles();
+            t.capabilities = capabilities();
+            late.fill(t);
+        }
+        TABLE.get()
     }
 
     use crate::test_kit::leak;
@@ -929,7 +939,10 @@ mod tests {
     }
     /// The vehicle table the property callback resolves through.
     fn resolver_vehicles() -> &'static crate::vehicle::VehicleServices {
-        leak(crate::vehicle::VehicleServices { newgrf, ..VEHICLE })
+        leak(crate::vehicle::VehicleServices {
+            newgrf: newgrf(),
+            ..VEHICLE
+        })
     }
     fn shared() -> &'static services::Services {
         thread_local! {
@@ -947,7 +960,7 @@ mod tests {
         crate::vehicle::VehicleServices {
             engine_pool: ENGINES.with_borrow(crate::test_kit::TestEngines::slot),
             maintenance: leak(maintenance()),
-            newgrf,
+            newgrf: newgrf(),
             orders: tables::orders,
             ..VEHICLE
         }
@@ -1155,13 +1168,14 @@ mod tests {
                             ..SHARED
                         }),
                         vehicle: base,
-                        viewport: crate::test_tables::noop1,
                         ..crate::test_tables::AIRCRAFT_LEAVES
                     }),
-                    train: tables::train_leaves(viewport),
+                    train: tables::train_leaves(),
                     ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
                 },
             );
+            crate::vehicle::viewport::testing::observe_updates(see_update);
+            crate::vehicle::viewport::testing::place(VehicleRef::of(record));
             Self {
                 record,
                 engine,

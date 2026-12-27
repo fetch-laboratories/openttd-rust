@@ -52,7 +52,6 @@ crate::abi::service_table! {
         pub common: &'static CommonServices = &crate::test_tables::VEHICLE_COMMON,
         pub road: &'static crate::road::Leaves = &crate::test_tables::ROAD_LEAVES,
         pub road_ground: &'static crate::vehicle::GroundServices = &crate::test_tables::ROAD_GROUND,
-        pub ship: &'static crate::ship_control::Leaves = &crate::test_tables::SHIP_LEAVES,
         pub train: &'static crate::train::Leaves = &crate::test_tables::TRAIN_LEAVES,
     }
 }
@@ -582,7 +581,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
             VehicleType::VEH_SHIP => {
                 crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
                 crate::ship_control::update_cache(
-                    &crate::ship_control::Tables::new(s.ship, b.shared),
+                    &crate::ship_control::Tables::new(s.common.vehicles, b.shared),
                     crate::ship_control::Ship::from_vehicle(record),
                 );
             }

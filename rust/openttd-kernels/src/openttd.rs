@@ -103,8 +103,6 @@ crate::abi::service_table! {
     "OpenTTDStartupServices" ["startup"] => pub struct StartupServices {
         /// `PoolBase::Clean(pt)`, over the pools whose shells are C++.
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
-        /// `_vehicle_viewport_hash.fill(nullptr)`, the viewport part of `ResetVehicleHash`.
-        pub(crate) reset_vehicle_viewport_hash: extern "C" fn(),
     }
 }
 static STARTUP_SERVICES: ServiceSlot<StartupServices> = ServiceSlot::null();

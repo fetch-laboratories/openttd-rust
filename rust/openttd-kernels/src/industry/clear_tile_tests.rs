@@ -42,7 +42,7 @@ thread_local! {
     static STATIONS: &'static crate::station_cmd::CommandServicesTable =
         leak(crate::station_cmd::CommandServicesTable {
             vehicle: leak(crate::vehicle::VehicleServices {
-                newgrf: vehicle_resolver,
+                newgrf: vehicle_resolver(),
                 ..crate::test_tables::VEHICLE
             }),
             ..crate::test_tables::STATION_COMMANDS
@@ -88,7 +88,7 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
     CATCHMENT.with(|t| ptr::from_ref(*t))
 }
-extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
+fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     &crate::newgrf_vehicle::TEST_TABLE
 }
 extern "C" fn expense(_: *mut crate::services::CommandCost, _: u8, _: i64) {}

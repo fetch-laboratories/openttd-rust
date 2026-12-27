@@ -18,7 +18,9 @@ pub(crate) mod error_tests;
 pub(crate) mod lifecycle;
 pub(crate) mod maintenance;
 pub(crate) mod occupancy;
+pub(crate) mod palette;
 pub(crate) mod scheduler;
+pub(crate) mod viewport;
 pub(crate) mod visits;
 
 use crate::command::{PostedCommand, command_do_discard};
@@ -79,8 +81,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// Base `Vehicle` operations and writes shared by every vehicle type.
     "OpenTTDVehicleServices" ["vehicle_services"] => pub struct VehicleServices {
-        /// `Vehicle::UpdateViewport(true)`.
-        pub base_viewport: extern "C" fn(VehicleRef),
         /// `DeleteDepotHighlightOfVehicle(v)` (`depot_gui.cpp`).
         pub delete_depot_highlight: extern "C" fn(VehicleRef),
         /// `DeleteGroupHighlightOfVehicle(v)` (`group_gui.cpp`).
@@ -90,24 +90,16 @@ crate::abi::service_table! {
         pub destroy: extern "C" fn(VehicleRef),
         /// `&_engine_pool.descriptor`: the engine pool's descriptor, Rust's own record.
         pub engine_pool: *const *const crate::pool::PoolDescriptor,
-        /// `AfterLoadVehiclesPhase2`'s last statements: `v->sprite_cache.old_coord.left` becomes
-        /// `INVALID_COORD`, then `v->UpdateViewport(false)`.
-        pub load_viewport: extern "C" fn(VehicleRef),
         pub maintenance: *const maintenance::Services,
-        /// `Vehicle::MarkAllViewportsDirty()`, whose result the callers discard.
-        pub mark_all_viewports_dirty: extern "C" fn(VehicleRef),
         /// `new Train()` and so on for the type's class, or `new Vehicle()` for `VEH_INVALID`.
         pub new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
-        /// Immutable process-wide vehicle resolver services.
-        pub newgrf: extern "C" fn() -> *const crate::newgrf_vehicle::Services,
+        /// Immutable process-wide vehicle resolver services. An update of a vehicle on the
+        /// viewports loads the address, so that it calls no service.
+        pub newgrf: *const crate::newgrf_vehicle::Services,
         /// The same canonical orders table used by visits/refit.
         pub orders: extern "C" fn() -> *const crate::orders::Leaves,
-        /// `~Vehicle`'s `UpdateVehicleViewportHash(v, INVALID_COORD, 0, old_left, old_top)`.
-        pub remove_from_viewport_hash: extern "C" fn(VehicleRef),
         /// `StopGlobalFollowVehicle(v)` (`vehicle_gui.cpp`).
         pub stop_global_follow: extern "C" fn(VehicleRef),
-        /// Virtual `UpdateDeltaXY()`.
-        pub update_delta: extern "C" fn(VehicleRef),
         /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
         pub visits: extern "C" fn() -> *const visits::Services,
     }
@@ -121,8 +113,10 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 
 impl VehicleServices {
     /// The immutable process-wide vehicle resolver services.
+    #[expect(unsafe_code, reason = "a reference to the process-wide table")]
     pub(crate) fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
-        table(self.newgrf)
+        // SAFETY: The field addresses a table that lives for the process.
+        unsafe { &*self.newgrf }
     }
     /// The immutable process-wide station and depot visit table.
     pub(crate) fn visits(&self) -> &'static visits::Services {
@@ -139,14 +133,6 @@ impl VehicleServices {
     /// `VehicleEnterDepot(v)`.
     pub(crate) fn enter_depot(&self, v: VehicleRef) {
         visits::enter_depot(v, self.visits());
-    }
-    /// `v->UpdatePositionAndViewport()`: update the position of the vehicle, and update the
-    /// viewport. `map` gives the entry's map, which only the position update reads.
-    pub(crate) fn update_position_and_viewport(&self, v: VehicleRef, map: impl FnOnce() -> Map) {
-        if v.r#type() != VehicleType::VEH_EFFECT {
-            occupancy::update_position(v, map());
-        }
-        (self.base_viewport)(v);
     }
     /// `v->HandleLoading(mode)`: handle the loading of the vehicle; when not it skips
     /// through dummy orders and does nothing in all other cases. `mode` is whether this is

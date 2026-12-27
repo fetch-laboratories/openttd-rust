@@ -66,7 +66,7 @@ extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultVa
 extern "C" fn groups() -> *const crate::newgrf_spritegroup::Services {
     leak(crate::newgrf_spritegroup::native_table(answer))
 }
-extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+fn newgrf() -> *const crate::newgrf_vehicle::Services {
     NEWGRF.get()
 }
 extern "C" fn build_table() -> &'static build::Services {
@@ -103,7 +103,7 @@ fn context(version: u8) -> Ctx {
     ));
     let vehicles = leak(crate::vehicle::VehicleServices {
         engine_pool: pool,
-        newgrf,
+        newgrf: newgrf(),
         ..crate::test_tables::VEHICLE
     });
     let common = leak(CommonServices {

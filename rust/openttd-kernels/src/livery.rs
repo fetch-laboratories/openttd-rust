@@ -126,6 +126,14 @@ pub struct Livery {
     pub colour2: Colours,
 }
 
+crate::raw_field::record_accessors! {
+    livery: Livery => livery;
+    /// `Livery::colour1`: first colour, for all vehicles.
+    get colour1: Colours;
+    /// `Livery::colour2`: second colour, for vehicles with 2CC support.
+    get colour2: Colours;
+}
+
 impl Default for Livery {
     /// The header's member initialisers: no flags and `COLOUR_BEGIN` for both colours.
     fn default() -> Self {

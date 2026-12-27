@@ -335,8 +335,6 @@ fn a_road_waypoint_takes_the_ground_of_its_climate_and_town() {
 extern "C" fn delete_graph(graph: *mut crate::linkgraph::live::LinkGraph) {
     assert!(DELETED.replace(graph).is_null(), "one graph is deleted");
 }
-extern "C" fn no_viewport(_: VehicleRef, _: bool, _: bool) {}
-
 /// `Station::~Station` of a station with a loading vehicle, links and cargo: the vehicle leaves its
 /// loading order and forgets the station. A link graph loses the station's node, and one with no
 /// other node is unscheduled and deleted. The other station loses its flows from and through the
@@ -381,7 +379,7 @@ fn a_destroyed_station_leaves_no_vehicle_link_or_cargo_behind() {
     v.set_engine_type(tables::PLAIN_ENGINE);
     let vehicles = tables::vehicles(&tables::Parts {
         scheduler: crate::vehicle::scheduler::SchedulerServices {
-            train: tables::train_leaves(no_viewport),
+            train: tables::train_leaves(),
             ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
         },
         ..tables::Parts::new(shared, |_, _| {})

@@ -19,6 +19,11 @@ pub(crate) const TILE_PIXELS: i32 = 32;
 /// "bridge buildings" on the bridge floor.) Held as `TILE_PIXELS`.
 pub(crate) const MAX_BUILDING_PIXELS: i32 = 200;
 
+/// `MAX_VEHICLE_PIXEL_X`: maximum width of a vehicle in pixels in `ZOOM_BASE`.
+pub(crate) const MAX_VEHICLE_PIXEL_X: i32 = 192;
+/// `MAX_VEHICLE_PIXEL_Y`: maximum height of a vehicle in pixels in `ZOOM_BASE`.
+pub(crate) const MAX_VEHICLE_PIXEL_Y: i32 = 96;
+
 /// `MAX_TILE_HEIGHT`.
 pub const MAX_TILE_HEIGHT: u32 = 255;
 

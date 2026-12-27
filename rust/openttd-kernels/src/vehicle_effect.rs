@@ -647,7 +647,7 @@ mod tests {
     extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
         Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)))
     }
-    extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
+    fn newgrf() -> *const crate::newgrf_vehicle::Services {
         let capabilities: &'static _ = Box::leak(Box::new(
             (crate::engine_capabilities::TEST_TABLE).with_pool(crate::test_kit::TestEngines::one(
                 crate::engine_type::EngineID::from_base(7),
@@ -676,7 +676,7 @@ mod tests {
         crate::newgrf_vehicle::give_test_group(ship);
         ENGINE.set(ship);
         let vs = VehicleServices {
-            newgrf,
+            newgrf: newgrf(),
             ..crate::test_tables::VEHICLE
         };
         let v = record(VehicleType::VEH_SHIP, 0, 0);
