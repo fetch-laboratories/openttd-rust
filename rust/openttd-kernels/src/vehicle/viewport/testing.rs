@@ -82,6 +82,13 @@ pub(crate) fn blank_sprite(sprite: SpriteID, size: (u16, u16), offset: (i16, i16
     set_sprite(sprite, SpriteType::Normal, 1, header.as_flattened());
 }
 
+/// Whether no vehicle is in the hash.
+pub(crate) fn is_hash_empty() -> bool {
+    (0_u32..)
+        .take(super::TOTAL_HASH_SIZE)
+        .all(|hash| super::hash_head(hash).is_none())
+}
+
 /// Give a vehicle that was never updated a place, for a viewport to hear its sounds. The
 /// constructor leaves it nowhere.
 pub(crate) fn place(v: VehicleRef) {
