@@ -60,6 +60,7 @@ mod post_tick {
                 (*part).tick_counter = 1;
             }
             VehicleRef::of(part).set_subtype(FRONT);
+            crate::vehicle::viewport::testing::place(VehicleRef::of(part));
             Self { part, front }
         }
         #[expect(
@@ -268,6 +269,7 @@ mod pool {
     use crate::pool::{NativeOps, PoolConfig, PoolCore};
     use crate::test_tables::{FLEET_GROUPS, FLEET_TRANSACTIONS, VEHICLE};
     use crate::vehicle::lifecycle::tests::tables;
+    use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
@@ -522,6 +524,7 @@ mod pool {
         reason = "invokes the pool destroy callback on a live shell"
     )]
     fn delete_vehicle(index: usize) {
+        crate::vehicle::viewport::remove_from_viewport_hash(VehicleRef::of(record(index)));
         // SAFETY: A live shell of this pool.
         unsafe { destroy(null_mut(), slot(index).shell) };
     }
@@ -557,7 +560,10 @@ mod pool {
     }
     /// `BreakdownSmokeTick`'s viewport update, which runs before the effect's expiry: the
     /// test's script for the visit, then its script for the update.
-    extern "C" fn viewport(vehicle: VehicleRef) {
+    fn see_update(entry: Entry, vehicle: VehicleRef) {
+        if entry != (Entry::UpdatePlace { dirty: true }) {
+            return;
+        }
         VISIT.get()(vehicle);
         VIEWPORT.get()(vehicle);
     }
@@ -589,11 +595,8 @@ mod pool {
     /// `VEHICLE` with the resolver table the tick entry resolves before its loop and the
     /// services `BreakdownSmokeTick` calls.
     const VEHICLES: VehicleServices = VehicleServices {
-        base_viewport: viewport,
         destroy: destroy_effect,
-        mark_all_viewports_dirty: crate::test_tables::noop1,
         newgrf: resolver,
-        remove_from_viewport_hash: crate::test_tables::noop1,
         ..VEHICLE
     };
     #[expect(
@@ -696,6 +699,8 @@ mod pool {
         reason = "calls the unsafe ticks entry with synchronous test tables"
     )]
     fn run_ticks_with(vehicle: &VehicleServices, road: *const road::Leaves) {
+        bind_with_screen();
+        observe_updates(see_update);
         let mut shared = crate::services::fixture();
         shared.station_pool = STATION_POOL.get();
         let station = crate::station_service::World {
@@ -1124,8 +1129,14 @@ mod pool {
         }
     }
     /// `RoadVehicle::MarkDirty`'s `UpdateViewport(true, false)`.
-    extern "C" fn dirty_viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
-        assert!(force_update && !update_delta);
+    fn see_dirty(entry: Entry, v: VehicleRef) {
+        let mark_dirty = Entry::UpdateViewport {
+            force_update: true,
+            update_delta: false,
+        };
+        if entry != mark_dirty {
+            return;
+        }
         // The randomisation's store precedes the marking; take it, so the next result starts
         // from none.
         let part = VehicleRef::of(record(0));
@@ -1175,6 +1186,7 @@ mod pool {
     fn day_scheduler(vehicle: VehicleServices) -> SchedulerServices {
         let shared = day_shared();
         let vehicle: &'static VehicleServices = Box::leak(Box::new(vehicle));
+        observe_updates(see_dirty);
         SchedulerServices {
             aircraft: Box::leak(Box::new(aircraft::Leaves {
                 shared,
@@ -1191,13 +1203,9 @@ mod pool {
                 ..crate::test_tables::ROAD_LEAVES
             })),
             shared,
-            ship: Box::leak(Box::new(ship_control::Leaves {
-                vehicle,
-                ..crate::test_tables::SHIP_LEAVES
-            })),
             train: Box::leak(Box::new(train::Leaves {
                 vehicle,
-                ..*tables::train_leaves(dirty_viewport)
+                ..*tables::train_leaves()
             })),
             vehicle,
         }

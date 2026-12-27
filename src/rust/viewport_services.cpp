@@ -43,11 +43,6 @@ static void RebuildViewportOverlay(Window *w)
 }
 
 static const OpenTTDViewportServices _rust_viewport_services{
-	.add_vehicles = [](DrawPixelInfo *dpi) noexcept { ViewportAddVehicles(dpi); },
-	.check_click_on_vehicle = [](const ViewportRecord *vp, int32_t x, int32_t y) noexcept -> OpenTTDVehicle * {
-		Vehicle *v = CheckClickOnVehicle(static_cast<const Viewport &>(*vp), x, y);
-		return v == nullptr ? nullptr : &v->Record();
-	},
 	.click_tile = [](uint32_t tile) noexcept -> uint8_t { return ClickTile(TileIndex{tile}); },
 	.draw_bridge_middle = [](const TileInfo *ti, uint8_t blocked_pillars) noexcept { DrawBridgeMiddle(ti, BridgePillarFlags{blocked_pillars}); },
 	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {

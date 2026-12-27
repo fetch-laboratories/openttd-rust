@@ -100,7 +100,6 @@ use crate::tile_type::{
 };
 use crate::tree_cmd::draw_tile_trees;
 use crate::vehicle_base;
-use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::{Viewport, ViewportRef};
 use crate::void_cmd::draw_tile_void;
@@ -117,10 +116,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `ViewportAddVehicles(dpi)`.
-        pub add_vehicles: extern "C" fn(*mut DrawPixelInfo),
-        /// `CheckClickOnVehicle(vp, x, y)`: the closest vehicle on a clicked place, or null.
-        pub check_click_on_vehicle: extern "C" fn(*const Viewport, i32, i32) -> *mut VehicleRecord,
         /// `ClickTile(tile)`: the `click_tile_proc` of the tile's type.
         pub click_tile: extern "C" fn(u32) -> u8,
         /// `DrawBridgeMiddle(ti, blocked_pillars)`, of a tile below a bridge.
@@ -216,7 +211,7 @@ fn with_drawer<R>(access: impl FnOnce(&mut ViewportDrawer) -> R) -> R {
 
 /// `_draw_bounding_boxes`.
 #[expect(unsafe_code, reason = "a load of the module's static")]
-fn draw_bounding_boxes() -> bool {
+pub(crate) fn draw_bounding_boxes() -> bool {
     // SAFETY: The module's contract; one load.
     unsafe { DRAW_BOUNDING_BOXES.get().read() }
 }
@@ -640,10 +635,9 @@ pub(crate) fn viewport_do_draw(viewport: *const Viewport, part: Rect, of_window:
 
     let shared = crate::services_assert::shared();
     viewport_add_landscape(&World::new(shared), area);
-    (services().add_vehicles)(vd_dpi);
-
     // SAFETY: The module's contract; one copy.
     let dpi = unsafe { vd_dpi.read() };
+    crate::vehicle::viewport::viewport_add_vehicles(&dpi);
     signs::viewport_add_kdtree_signs(shared, &dpi);
     crate::texteff::draw_text_effects(&dpi);
 

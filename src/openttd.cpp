@@ -851,7 +851,6 @@ void GameLoop()
 
 static const OpenTTDStartupServices _rust_startup_services{
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
-	.reset_vehicle_viewport_hash = []() noexcept { ResetVehicleViewportHash(); },
 };
 [[maybe_unused]] static const bool _rust_startup_bound = (openttd_rust_startup_bind(&_rust_startup_services), true);
 #include "abi-visit-OpenTTDStartupServices.hpp"

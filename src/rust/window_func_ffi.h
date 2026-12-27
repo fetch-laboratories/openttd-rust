@@ -22,6 +22,7 @@ Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass c
 uint8_t OPENTTD_RUST_CALL openttd_rust_can_continue_realtime_tick();
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
+void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
 void OPENTTD_RUST_CALL openttd_rust_close_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_class(WindowClass cls, int32_t data);
 void OPENTTD_RUST_CALL openttd_rust_close_window_by_id(WindowClass cls, int32_t number, bool force, int32_t data);

@@ -2448,24 +2448,6 @@ pub unsafe extern "C" fn openttd_rust_custom_rotor_sprite(
     unsafe { seq.store(result) };
 }
 
-/// `GetCustomRotorIcon`, for the C++ windows.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_rotor_icon(
-    s: &Services,
-    engine: EngineID,
-    image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
-    let mut seq = VehicleSpriteSeq::EMPTY;
-    get_custom_rotor_icon(s, engine, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
-}
-
 /// `GetVehicleCallback`: evaluate a newgrf callback for vehicles. `callback` is the callback
 /// to evaluate, `param1` and `param2` its first and second parameters, `engine` the engine
 /// type of the vehicle to evaluate the callback for, `v` the vehicle to evaluate the callback

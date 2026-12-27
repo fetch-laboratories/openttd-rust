@@ -33,6 +33,7 @@ use crate::services::Services;
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_vehicle_fx;
 use crate::sound_type::{SoundFx, SoundID};
+use crate::sprite::SpriteBounds;
 use crate::sprites::{
     SPR_BREAKDOWN_SMOKE_0, SPR_BREAKDOWN_SMOKE_3, SPR_BUBBLE_0, SPR_BUBBLE_GENERATE_0,
     SPR_BUBBLE_GENERATE_3, SPR_BULLDOZER_NE, SPR_CHIMNEY_SMOKE_0, SPR_CHIMNEY_SMOKE_7,
@@ -41,6 +42,7 @@ use crate::sprites::{
     SPR_SMOKE_0, SPR_SMOKE_4, SPR_STEAM_SMOKE_0, SPR_STEAM_SMOKE_4,
 };
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
+use crate::transparency::TransparencyOption;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_type::VehicleType;
 
@@ -110,6 +112,11 @@ impl EffectVehicle {
             record: v,
             owner: StateRef(v.effect()),
         }
+    }
+    /// `EffectVehicle::GetTransparencyOption`: determines the transparency option affecting the
+    /// effect. Returns the transparency option, or `TO_INVALID` if none.
+    pub(crate) fn get_transparency_option(self) -> TransparencyOption {
+        EFFECT_PROCS[usize::from(self.record.subtype())].transparency
     }
     /// `animation_state`.
     fn animation_state(self) -> u16 {
@@ -740,14 +747,14 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     true
 }
 
-/// `EffectProcs`: the init and tick procedures of one effect vehicle type. The original's
-/// third member, the transparency option, is drawing and stays in
-/// `EffectVehicle::GetTransparencyOption` (`src/effectvehicle.cpp`).
+/// `EffectProcs`: the procedures and the transparency option of one effect vehicle type.
 struct EffectProcs {
     /// Function to initialise an effect vehicle after construction.
     init_proc: fn(EffectVehicle, &Tables),
     /// Functions for controlling effect vehicles at each tick.
     tick_proc: fn(EffectVehicle, &Tables) -> bool,
+    /// Transparency option affecting the effect.
+    transparency: TransparencyOption,
 }
 
 /// Per-`EffectVehicleType` handling.
@@ -755,27 +762,66 @@ static EFFECT_PROCS: [EffectProcs; EffectVehicleType::EV_END.to_underlying() as 
     const fn p(
         init_proc: fn(EffectVehicle, &Tables),
         tick_proc: fn(EffectVehicle, &Tables) -> bool,
+        transparency: TransparencyOption,
     ) -> EffectProcs {
         EffectProcs {
             init_proc,
             tick_proc,
+            transparency,
         }
     }
     [
-        p(chimney_smoke_init, chimney_smoke_tick), // EV_CHIMNEY_SMOKE
-        p(steam_smoke_init, steam_smoke_tick),     // EV_STEAM_SMOKE
-        p(diesel_smoke_init, diesel_smoke_tick),   // EV_DIESEL_SMOKE
-        p(electric_spark_init, electric_spark_tick), // EV_ELECTRIC_SPARK
-        p(smoke_init, smoke_tick),                 // EV_CRASH_SMOKE
-        p(explosion_large_init, explosion_large_tick), // EV_EXPLOSION_LARGE
-        p(breakdown_smoke_init, breakdown_smoke_tick), // EV_BREAKDOWN_SMOKE
-        p(explosion_small_init, explosion_small_tick), // EV_EXPLOSION_SMALL
-        p(bulldozer_init, bulldozer_tick),         // EV_BULLDOZER
-        p(bubble_init, bubble_tick),               // EV_BUBBLE
-        p(smoke_init, smoke_tick),                 // EV_BREAKDOWN_SMOKE_AIRCRAFT
-        p(smoke_init, smoke_tick),                 // EV_COPPER_MINE_SMOKE
+        p(
+            chimney_smoke_init,
+            chimney_smoke_tick,
+            TransparencyOption::TO_INDUSTRIES,
+        ), // EV_CHIMNEY_SMOKE
+        p(
+            steam_smoke_init,
+            steam_smoke_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_STEAM_SMOKE
+        p(
+            diesel_smoke_init,
+            diesel_smoke_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_DIESEL_SMOKE
+        p(
+            electric_spark_init,
+            electric_spark_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_ELECTRIC_SPARK
+        p(smoke_init, smoke_tick, TransparencyOption::TO_INVALID), // EV_CRASH_SMOKE
+        p(
+            explosion_large_init,
+            explosion_large_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_EXPLOSION_LARGE
+        p(
+            breakdown_smoke_init,
+            breakdown_smoke_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_BREAKDOWN_SMOKE
+        p(
+            explosion_small_init,
+            explosion_small_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_EXPLOSION_SMALL
+        p(
+            bulldozer_init,
+            bulldozer_tick,
+            TransparencyOption::TO_INVALID,
+        ), // EV_BULLDOZER
+        p(bubble_init, bubble_tick, TransparencyOption::TO_INDUSTRIES), // EV_BUBBLE
+        p(smoke_init, smoke_tick, TransparencyOption::TO_INVALID), // EV_BREAKDOWN_SMOKE_AIRCRAFT
+        p(smoke_init, smoke_tick, TransparencyOption::TO_INDUSTRIES), // EV_COPPER_MINE_SMOKE
     ]
 };
+
+/// `EffectVehicle::UpdateDeltaXY`.
+pub(crate) fn update_delta_xy(v: VehicleRef) {
+    v.set_bounds(SpriteBounds::new([0, 0, 0], [1, 1, 1]));
+}
 
 /// The tables creation and an effect's procedures call. `src/vehicle.cpp` binds the process-wide table.
 #[repr(C)]
@@ -825,7 +871,7 @@ pub(crate) fn create_effect_vehicle(
     v.record.set_y_pos(y);
     v.record.set_z_pos(z);
     v.record.set_tile(TileIndex::from_base(0));
-    (tables.vehicles.update_delta)(v.record);
+    crate::vehicle_base::update_delta_xy(tables.vehicles, v.record);
     v.record
         .set_vehstatus(crate::vehicle_base::VehStates::from_element(
             crate::vehicle_base::VehState::Unclickable,
@@ -937,6 +983,7 @@ mod tests {
     use crate::map_func::fixture::TestMap;
     use crate::random_func::testing::GAME;
     use crate::sound::testing::{heard, id, listen};
+    use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
     use crate::vehicle_base::VehicleRecord;
     use std::cell::RefCell;
 
@@ -958,10 +1005,11 @@ mod tests {
     fn mark_dirty(tile: TileIndex) {
         observe(|o| o.dirty.push(tile.base()));
     }
-    extern "C" fn viewport(_: VehicleRef) {
-        observe(|o| o.viewports += 1);
+    fn see_update(entry: Entry, _: VehicleRef) {
+        if entry == (Entry::UpdatePlace { dirty: true }) {
+            observe(|o| o.viewports += 1);
+        }
     }
-    extern "C" fn update_delta(_: VehicleRef) {}
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
         &crate::newgrf_vehicle::TEST_TABLE
     }
@@ -988,6 +1036,8 @@ mod tests {
         let mut shared = crate::services::fixture();
         shared.map = crate::map_func::fixture::statics();
         crate::viewport::testing::observe_marks(mark_dirty);
+        bind_with_screen();
+        observe_updates(see_update);
         // `GetSlopePixelZ` reaches the map through the movement table's shared one.
         shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: Box::leak(Box::new(shared)),
@@ -995,9 +1045,7 @@ mod tests {
         }));
         Tables {
             vehicles: Box::leak(Box::new(VehicleServices {
-                base_viewport: viewport,
                 newgrf: resolver,
-                update_delta,
                 ..crate::test_tables::VEHICLE
             })),
             shared: Box::leak(Box::new(shared)),
@@ -1025,6 +1073,7 @@ mod tests {
         v.record.set_subtype(r#type.to_underlying());
         v.set_sprite_seq(sprite);
         v.record.set_progress(progress);
+        crate::vehicle::viewport::testing::place(v.record);
         observe(|o| *o = Observed::default());
         v
     }

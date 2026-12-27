@@ -11,6 +11,7 @@
 #define ENGINE_GUI_H
 
 #include "engine_type.h"
+#include "rust/newgrf_vehicle_ffi.h"
 #include "group_type.h"
 #include "newgrf_badge_gui.h"
 #include "sortlist_type.h"
@@ -37,11 +38,16 @@ void EngList_SortPartial(GUIEngineList &el, EngList_SortTypeFunction compare, si
 StringID GetEngineCategoryName(EngineID engine);
 std::string GetEngineInfoString(EngineID engine);
 
-void DrawVehicleEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type);
-void DrawTrainEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type);
-void DrawRoadVehEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type);
-void DrawShipEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type);
-void DrawAircraftEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type);
+/**
+ * Draw an engine.
+ * @param left   Minimum horizontal position to use for drawing the engine
+ * @param right  Maximum horizontal position to use for drawing the engine
+ * @param preferred_x Horizontal position to use for drawing the engine.
+ * @param y      Vertical position to use for drawing the engine.
+ * @param engine Engine to draw.
+ * @param pal    Palette to use for drawing.
+ */
+inline void DrawVehicleEngine(int left, int right, int preferred_x, int y, EngineID engine, PaletteID pal, EngineImageType image_type) { openttd_rust_draw_vehicle_engine(left, right, preferred_x, y, engine.base(), pal, image_type); }
 
 extern bool _engine_sort_direction;
 extern uint8_t _engine_sort_last_criteria[];

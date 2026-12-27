@@ -58,7 +58,7 @@ enum RoadVehicleStates : uint8_t {
 	RVSB_ROAD_STOP_TRACKDIR_MASK = 0x09,                      ///< Only bits 0 and 3 are used to encode the trackdir for road stops
 };
 
-void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
+inline void GetRoadVehSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
 
 /**
  * Buses, trucks and trams belong to this class.
@@ -104,10 +104,14 @@ public:
 
 	friend struct GroundVehicle<RoadVehicle, VEH_ROAD>; // GroundVehicle needs to use the acceleration functions defined at RoadVehicle.
 
-	void UpdateDeltaXY() override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed / 2; }
-	int GetDisplayImageWidth(Point *offset = nullptr) const;
+	/**
+	 * Get the width of a road vehicle image in the GUI.
+	 * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
+	 * @return Width in pixels
+	 */
+	int GetDisplayImageWidth(Point *offset = nullptr) const { return openttd_rust_ground_display_image_width(this->record, offset); }
 	bool IsInDepot() const override { return this->GetState() == RVSB_IN_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
 

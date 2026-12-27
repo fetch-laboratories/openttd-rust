@@ -54,7 +54,7 @@ static constexpr ConsistChangeFlags CCF_TRACK{}; ///< Valid changes while vehicl
 
 uint8_t FreightWagonMult(CargoType cargo);
 
-void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type);
+inline void GetTrainSpriteSize(EngineID engine, uint &width, uint &height, int &xoffs, int &yoffs, EngineImageType image_type) { openttd_rust_get_engine_sprite_size(engine.base(), &width, &height, &xoffs, &yoffs, image_type); }
 
 /**
  * 'Train' is either a loco or a wagon.
@@ -100,11 +100,15 @@ public:
 
 	friend struct GroundVehicle<Train, VEH_TRAIN>; // GroundVehicle needs to use the acceleration functions defined at Train.
 
-	void UpdateDeltaXY() override;
 	bool IsPrimaryVehicle() const override { return this->IsFrontEngine(); }
 	int GetDisplayMaxSpeed() const override { return this->Record().cached_max_speed; }
-	int GetCursorImageOffset() const;
-	int GetDisplayImageWidth(Point *offset = nullptr) const;
+	int GetCursorImageOffset() const { return openttd_rust_train_cursor_image_offset(this->record); }
+	/**
+	 * Get the width of a train vehicle image in the GUI.
+	 * @param offset Additional offset for positioning the sprite; set to nullptr if not needed
+	 * @return Width in pixels
+	 */
+	int GetDisplayImageWidth(Point *offset = nullptr) const { return openttd_rust_ground_display_image_width(this->record, offset); }
 	bool IsInDepot() const override { return this->GetTrack() == TRACK_BIT_DEPOT; }
 	Trackdir GetVehicleTrackdir() const override;
 

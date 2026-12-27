@@ -78,7 +78,7 @@ pub(crate) fn delete_vehicle(v: VehicleRef, vs: &VehicleServices) {
     /* sometimes, eg. for disaster vehicles, when company bankrupts, when removing crashed/flooded vehicles,
      * it may happen that vehicle chain is deleted when visible */
     if !v.vehstatus().test(VehState::Hidden) {
-        (vs.mark_all_viewports_dirty)(v);
+        super::viewport::mark_vehicle_dirty(v);
     }
 
     let next = v.next();
@@ -90,7 +90,7 @@ pub(crate) fn delete_vehicle(v: VehicleRef, vs: &VehicleServices) {
     }
 
     super::occupancy::update_vehicle_tile_hash(v, std::ptr::null_mut());
-    (vs.remove_from_viewport_hash)(v);
+    super::viewport::remove_from_viewport_hash(v);
     if v.r#type() != VehicleType::VEH_EFFECT {
         delete_vehicle_news(v.index(), AdviceType::Invalid);
         delete_newgrf_inspect_window(get_grf_spec_feature(v.r#type()), v.index().base());
@@ -247,7 +247,7 @@ pub(crate) fn crash(this: VehicleRef, vs: &VehicleServices) -> u32 {
             pass = pass.wrapping_add(unsafe { (*v.cargo()).total_count() });
         }
         v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
-        (vs.mark_all_viewports_dirty)(v);
+        super::viewport::mark_vehicle_dirty(v);
         part = v.next();
     }
 

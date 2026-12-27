@@ -895,7 +895,7 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
             while let Some(part) = u {
                 part.set_colourmap(PAL_NONE);
                 crate::newgrf_vehicle::invalidate_newgrf_cache(part);
-                (w.vehicles.base_viewport)(part);
+                crate::vehicle::viewport::update_place_on_viewport(part, true);
                 u = part.next();
             }
         }
@@ -1365,7 +1365,7 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
         part.set_group_id(new_g);
         part.set_colourmap(PAL_NONE);
         crate::newgrf_vehicle::invalidate_newgrf_cache(part);
-        (w.vehicles.base_viewport)(part);
+        crate::vehicle::viewport::update_place_on_viewport(part, true);
         u = part.next();
     }
 

@@ -1549,3 +1549,53 @@ mod lengths {
         assert_eq!(FAILED.load(Ordering::Relaxed), 0);
     }
 }
+
+/// `Train::GetCursorImageOffset` (`train_cmd.cpp`) of a flipped wagon of 5 eighths: -3 * 29 / 8 rounds
+/// towards zero. A whole one, and one that is not flipped, have no offset.
+#[test]
+fn the_cursor_of_a_short_flipped_wagon_is_moved_by_a_quotient_rounded_towards_zero() {
+    use super::{Handle, VehicleRailFlag, get_cursor_image_offset};
+    use crate::test_kit::{TestEngines, leak};
+    use crate::vehicle::{VehicleRef, VehicleServices};
+    use crate::vehicle_type::VehicleType;
+    #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
+    thread_local! {
+        static VEHICLES: std::cell::Cell<*const VehicleServices> =
+            const { std::cell::Cell::new(std::ptr::null()) };
+    }
+    extern "C" fn vehicles() -> *const VehicleServices {
+        VEHICLES.get()
+    }
+    let engine = crate::engine_type::EngineID::from_base(0);
+    let mut lifecycle = Box::new(crate::engine::Lifecycle::default());
+    lifecycle.r#type = VehicleType::VEH_TRAIN;
+    lifecycle.vehicle_info_type = VehicleType::VEH_TRAIN;
+    lifecycle.vehicle_info = crate::engine::records::VehicleInfo {
+        rail: crate::engine::records::RailVehicleInfo::default(),
+    };
+    VEHICLES.set(leak(VehicleServices {
+        engine_pool: TestEngines::one(engine, Box::into_raw(lifecycle)),
+        ..crate::test_tables::VEHICLE
+    }));
+    let shared = leak(crate::services::Services {
+        vehicles,
+        ..crate::test_tables::SHARED
+    });
+    crate::services_assert::bind_test_services(shared, true);
+    let v = VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
+        std::ptr::null_mut(),
+        VehicleType::VEH_TRAIN,
+    ));
+    v.set_engine_type(engine);
+    let scaled = crate::zoom_func::scale_sprite_trad(-10);
+    assert_ne!(scaled, crate::zoom_func::scale_sprite_trad(-11));
+    let train = Handle::from_vehicle(v);
+    for (flipped, length, offset) in [(true, 5, scaled), (true, 8, 0), (false, 5, 0)] {
+        v.gcache().set_cached_veh_length(length);
+        let flags = train.flags();
+        if flags.test(VehicleRailFlag::Flipped) != flipped {
+            train.set_flags(flags.flip(VehicleRailFlag::Flipped));
+        }
+        assert_eq!(get_cursor_image_offset(v), offset, "{flipped} {length}");
+    }
+}

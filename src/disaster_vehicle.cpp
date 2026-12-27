@@ -54,8 +54,3 @@
 #include "safeguards.h"
 
 #include "rust/disaster_adapter.hpp"
-
-void DisasterVehicle::UpdateDeltaXY()
-{
-	this->bounds = {{-1, -1, 0}, {2, 2, 5}, {}};
-}

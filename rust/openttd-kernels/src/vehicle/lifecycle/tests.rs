@@ -15,6 +15,7 @@ use std::cell::{Cell, RefCell};
 pub(crate) mod tables {
     use super::*;
     use crate::settings_type::settings_game;
+    use crate::vehicle::viewport::testing::{Entry, observe_updates};
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -39,10 +40,16 @@ pub(crate) mod tables {
         delete_depot_highlight,
         delete_group_highlight,
         destroy,
-        mark_all_viewports_dirty,
-        remove_from_viewport_hash,
         stop_global_follow
     );
+    /// The two updates of a deletion, by the names of the native calls beside them.
+    fn see_update(entry: Entry, v: VehicleRef) {
+        match entry {
+            Entry::MarkDirty => SLOT.get()("mark_all_viewports_dirty", v),
+            Entry::RemoveFromViewportHash => SLOT.get()("remove_from_viewport_hash", v),
+            _ => {}
+        }
+    }
     extern "C" fn invalidate_autoreplace_window(_: u16, _: u16) {}
 
     /// What a test's tables build on.
@@ -74,6 +81,7 @@ pub(crate) mod tables {
     /// other are leaked, as the process-lifetime ones are.
     pub(crate) fn vehicles(parts: &Parts) -> &'static VehicleServices {
         SLOT.set(parts.slot);
+        observe_updates(see_update);
         VISITS.set(leak(visits::Services {
             loading: leak(crate::station_service::Loading {
                 cargo: leak(crate::cargo_storage::Services {
@@ -98,9 +106,7 @@ pub(crate) mod tables {
                     ..tt::FLEET_TRANSACTIONS
                 }),
             }),
-            mark_all_viewports_dirty,
             orders,
-            remove_from_viewport_hash,
             stop_global_follow,
             visits,
             ..parts.base
@@ -140,11 +146,10 @@ pub(crate) mod tables {
     /// The engine of [`train_leaves`]: a road engine without a `NewGRF`.
     pub(crate) const PLAIN_ENGINE: crate::engine_type::EngineID =
         crate::engine_type::EngineID::from_base(0);
-    /// A train table whose ground vehicle table marks the vehicles of [`on_plain_road`] dirty,
-    /// calling `viewport` for each part.
-    pub(crate) fn train_leaves(
-        viewport: extern "C" fn(VehicleRef, bool, bool),
-    ) -> &'static crate::train::Leaves {
+    /// A train table whose ground vehicle table marks the vehicles of [`on_plain_road`] dirty, on a
+    /// dedicated server.
+    pub(crate) fn train_leaves() -> &'static crate::train::Leaves {
+        crate::vehicle::viewport::testing::bind_dedicated();
         settings_game().vehicle.roadveh_slope_steepness.set(0);
         let shared: &'static Shared = leak(Shared {
             map: crate::map_func::fixture::statics(),
@@ -174,7 +179,6 @@ pub(crate) mod tables {
                     newgrf: plain_newgrf,
                     ..tt::VEHICLE
                 }),
-                viewport,
                 ..tt::GROUND_VEHICLE
             }),
             ..tt::TRAIN_LEAVES

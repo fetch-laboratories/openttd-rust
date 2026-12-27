@@ -613,17 +613,27 @@ fn a_disaster_flies_at_an_aeroplane_s_level_with_its_own_flags() {
 fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     use crate::gfx_type::PalSpriteID;
     use crate::vehicle::VehicleRef;
-    /// `Vehicle::UpdateViewport` stores the image of the new direction, which the shadow copies.
+    use crate::vehicle::viewport::testing::{Entry, bind_dedicated, observe_updates};
+    /// `Vehicle::UpdateViewport` stores the image of the new direction, which the shadow copies. On a
+    /// dedicated server it leaves this one, which has two sprites.
     #[expect(unsafe_code, reason = "stores to the test's live aircraft")]
-    extern "C" fn viewport(v: Vehicle) {
-        moved("aircraft", 0, (1, 0, 1));
-        // SAFETY: The test's live record.
-        let sprites = unsafe { &mut (*v.base().0.as_ptr()).sprite_seq };
-        sprites.count = 2;
-        sprites.seq[0].sprite = 1001;
-        sprites.seq[1].sprite = 1002;
-    }
-    extern "C" fn base_viewport(v: VehicleRef) {
+    fn see(entry: Entry, v: VehicleRef) {
+        let forced = Entry::UpdateViewport {
+            force_update: true,
+            update_delta: false,
+        };
+        if entry == forced {
+            moved("aircraft", 0, (1, 0, 1));
+            // SAFETY: The test's live record.
+            let sprites = unsafe { &mut (*v.0.as_ptr()).sprite_seq };
+            sprites.count = 2;
+            sprites.seq[0].sprite = 1001;
+            sprites.seq[1].sprite = 1002;
+            return;
+        }
+        if entry != (Entry::UpdatePlace { dirty: true }) {
+            return;
+        }
         if PARTS.with_borrow(|(parts, _)| parts[1] == v) {
             // SAFETY: The test's live shadow.
             let sprites = unsafe { (*v.0.as_ptr()).sprite_seq };
@@ -658,11 +668,11 @@ fn set_aircraft_position_moves_the_aircraft_then_the_shadow_then_the_rotor() {
     let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
     leaves.shared = shared_over(&map);
     leaves.vehicle = crate::test_kit::leak(crate::vehicle::VehicleServices {
-        base_viewport,
         newgrf: resolvers,
         ..crate::test_tables::VEHICLE
     });
-    leaves.viewport = viewport;
+    bind_dedicated();
+    observe_updates(see);
     let v = aircraft_of_parts(3);
     v.base()
         .set_subtype(super::AircraftSubType::AIR_HELICOPTER.to_underlying());
@@ -752,18 +762,12 @@ mod range {
     }
 
     /// [`fly_tables`] over `shared`, with the calls a move makes.
-    #[expect(unsafe_code, reason = "copies the leaked vehicle table")]
+    #[expect(unsafe_code, reason = "names the leaked vehicle table")]
     pub(super) fn leaves(shared: &'static Services) -> Leaves {
-        let mut leaves = fly_tables(shared);
-        leaves.viewport = crate::test_tables::noop1;
+        let leaves = fly_tables(shared);
+        crate::vehicle::viewport::testing::bind_dedicated();
         // SAFETY: `fly_tables` leaks the vehicle table it names.
-        let vehicles = crate::test_kit::leak(unsafe {
-            crate::vehicle::VehicleServices {
-                base_viewport: crate::test_tables::noop1,
-                ..*leaves.vehicle
-            }
-        });
-        leaves.vehicle = vehicles;
+        let vehicles = unsafe { &*leaves.vehicle };
         tables::bind_scheduler(
             vehicles,
             crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,

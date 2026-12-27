@@ -17,6 +17,10 @@
     clippy::cast_sign_loss,
     clippy::too_many_lines
 )]
+use crate::newgrf_engine::TRAININFO_DEFAULT_VEHICLE_WIDTH;
+use crate::sprite::SpriteBounds;
+use crate::vehicle::viewport::{update_place_on_viewport, update_viewport};
+
 use crate::base_station_base::{self, BaseStation, Station};
 use crate::bridge::get_bridge_spec;
 use crate::command::PostedCommand;
@@ -24,15 +28,17 @@ use crate::command_type::DoCommandFlags;
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{
     axis_to_diag_dir, change_dir, diag_dir_to_axis, diag_dir_to_dir, dir_difference,
-    dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
+    dir_to_diag_dir, is_diagonal_direction, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
 use crate::endian_buffer::command_args;
+use crate::engine_gui::{EnginePicture, EngineSpriteSize};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineMiscFlag, VisualEffect};
 use crate::error::WarningLevel;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
+use crate::geometry_type::Point;
 use crate::gfx_type::SpriteID;
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
 use crate::map_func::{Map, World};
@@ -90,6 +96,7 @@ use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleT
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::zoom_func::{scale_sprite_trad, un_scale_gui};
 use std::mem::MaybeUninit;
 
 /// `VehicleRailFlag`: rail vehicle flags, as bit positions of `VehicleRailFlags`.
@@ -588,7 +595,7 @@ impl<'a> Game<'a> {
     }
     /// `v->UpdateViewport(force_update, update_delta)` of a train.
     fn viewport(&self, v: Handle, force_update: bool, update_delta: bool) {
-        (self.leaves.physics.viewport)(v.vehicle(), force_update, update_delta);
+        update_viewport(self.vs, v.vehicle(), force_update, update_delta);
     }
     /// `v->UpdateInclination(new_tile, update_delta)`.
     fn update_inclination(&self, v: Handle, new_tile: bool, update_delta: bool) -> i32 {
@@ -3117,13 +3124,13 @@ impl Game<'_> {
                         v.vehicle().set_y_pos(gp.y);
                         self.update_position(v);
                         if !v.vehicle().vehstatus().test(VehState::Hidden) {
-                            (self.vs.base_viewport)(v.vehicle());
+                            update_place_on_viewport(v.vehicle(), true);
                         }
                         break 'part;
                     }
 
                     /* update image of train, as well as delta XY */
-                    (self.vs.update_delta)(v.vehicle());
+                    update_delta_xy(self.vs, v.vehicle());
 
                     v.vehicle().set_x_pos(gp.x);
                     v.vehicle().set_y_pos(gp.y);
@@ -4375,24 +4382,206 @@ fn get_rail_icon(
     result.set(get_default_train_sprite(spritenum, Direction::DIR_W));
 }
 
-/// `GetRailIcon`, for the C++ purchase lists.
-///
-/// # Safety
-/// `result` is writable, and may be uninitialised.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_icon(
+/// `DrawTrainEngine`: draw a train engine, or the two heads of one.
+pub(crate) fn draw_train_engine(s: &crate::newgrf_vehicle::Services, picture: &EnginePicture) {
+    let (engine, image_type) = (picture.engine, picture.image_type);
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD {
+        let mut yf = picture.y;
+        let mut yr = picture.y;
+
+        let mut seqf = VehicleSpriteSeq::EMPTY;
+        let mut seqr = VehicleSpriteSeq::EMPTY;
+        get_rail_icon(s, engine, false, &mut yf, image_type, &mut seqf);
+        get_rail_icon(s, engine, true, &mut yr, image_type, &mut seqr);
+
+        let rectf = seqf.get_bounds();
+        let rectr = seqr.get_bounds();
+
+        let preferred_x = crate::math::clamp(
+            picture.preferred_x,
+            picture
+                .left
+                .wrapping_sub(un_scale_gui(rectf.left))
+                .wrapping_add(scale_sprite_trad(14)),
+            picture
+                .right
+                .wrapping_sub(un_scale_gui(rectr.right))
+                .wrapping_sub(scale_sprite_trad(15)),
+        );
+
+        picture.draw(&seqf, preferred_x.wrapping_sub(scale_sprite_trad(14)), yf);
+        picture.draw(&seqr, preferred_x.wrapping_add(scale_sprite_trad(15)), yr);
+    } else {
+        let mut y = picture.y;
+        let mut seq = VehicleSpriteSeq::EMPTY;
+        get_rail_icon(s, engine, false, &mut y, image_type, &mut seq);
+
+        picture.draw_within(&seq, y);
+    }
+}
+
+/// `GetTrainSpriteSize`: get the size of the sprite of a train sprite heading west, or both heads
+/// (used for lists).
+pub(crate) fn get_train_sprite_size(
     s: &crate::newgrf_vehicle::Services,
     engine: EngineID,
-    rear_head: bool,
-    y: &mut i32,
     image_type: EngineImageType,
-    result: *mut VehicleSpriteSeq,
-) {
+) -> EngineSpriteSize {
+    let mut y = 0;
+
     let mut seq = VehicleSpriteSeq::EMPTY;
-    get_rail_icon(s, engine, rear_head, y, image_type, &mut seq);
-    // SAFETY: The caller's contract.
-    unsafe { seq.store(result) };
+    get_rail_icon(s, engine, false, &mut y, image_type, &mut seq);
+
+    let mut size = EngineSpriteSize::of(seq.get_bounds());
+
+    let e = crate::engine_capabilities::get(s.capabilities, engine);
+    if e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD {
+        get_rail_icon(s, engine, true, &mut y, image_type, &mut seq);
+        let rect = seq.get_bounds();
+
+        /* Calculate values relative to an imaginary center between the two sprites. */
+        let vehicle_width = scale_sprite_trad(TRAININFO_DEFAULT_VEHICLE_WIDTH as i32);
+        size.width = vehicle_width
+            .wrapping_add(un_scale_gui(rect.right))
+            .wrapping_sub(size.xoffs) as u32;
+        size.height = size.height.max(un_scale_gui(rect.height()) as u32);
+        size.xoffs = size.xoffs.wrapping_sub(vehicle_width / 2);
+        size.yoffs = size.yoffs.min(un_scale_gui(rect.top));
+    }
+    size
+}
+
+/// The width of a full vehicle in the images of the train's engine, and the pitch of its custom
+/// sprites, in pixels at the traditional interface size.
+fn reference_width_and_pitch(v: VehicleRef) -> (i32, i32) {
+    let shared = crate::services_assert::shared();
+    let e = v.get_engine(shared.vehicles());
+    if let Some(grf) = e.get_grf(shared)
+        && is_custom_vehicle_sprite_num(e.rail_veh_info().image_index())
+    {
+        return (
+            grf.traininfo_vehicle_width() as i32,
+            grf.traininfo_vehicle_pitch(),
+        );
+    }
+    (TRAININFO_DEFAULT_VEHICLE_WIDTH as i32, 0)
+}
+
+/// Whether the train is flipped, and its engine is NOT flagged with custom flip handling.
+fn is_flipped(vs: &VehicleServices, v: VehicleRef) -> bool {
+    Handle::from_vehicle(v)
+        .flags()
+        .test(VehicleRailFlag::Flipped)
+        && !v
+            .get_engine(vs)
+            .info()
+            .misc_flags()
+            .test(EngineMiscFlag::RailFlips)
+}
+
+/// `Train::GetCursorImageOffset`.
+pub(crate) fn get_cursor_image_offset(v: VehicleRef) -> i32 {
+    let length = i32::from(v.cached_veh_length());
+    if length != 8 && is_flipped(crate::services_assert::shared().vehicles(), v) {
+        let (reference_width, _) = reference_width_and_pitch(v);
+
+        return scale_sprite_trad(
+            (length - VEHICLE_LENGTH as i32).wrapping_mul(reference_width) / VEHICLE_LENGTH as i32,
+        );
+    }
+    0
+}
+
+/// `Train::GetDisplayImageWidth`: get the width of a train vehicle image in the GUI, in pixels, and
+/// store an additional offset for positioning the sprite, if it is needed.
+pub(crate) fn get_display_image_width(v: VehicleRef, offset: Option<&mut Point>) -> i32 {
+    let (reference_width, vehicle_pitch) = reference_width_and_pitch(v);
+    let length = i32::from(v.cached_veh_length());
+
+    if let Some(offset) = offset {
+        offset.x = if is_flipped(crate::services_assert::shared().vehicles(), v) {
+            scale_sprite_trad(
+                (length - VEHICLE_LENGTH as i32 / 2).wrapping_mul(reference_width)
+                    / VEHICLE_LENGTH as i32,
+            )
+        } else {
+            scale_sprite_trad(reference_width) / 2
+        };
+        offset.y = scale_sprite_trad(vehicle_pitch);
+    }
+    scale_sprite_trad((length.wrapping_mul(reference_width) as u32 / VEHICLE_LENGTH) as i32)
+}
+
+/// `Train::GetCursorImageOffset`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_train_cursor_image_offset(v: VehicleRef) -> i32 {
+    get_cursor_image_offset(v)
+}
+
+/// `Train::UpdateDeltaXY`.
+pub(crate) fn update_delta_xy(vs: &VehicleServices, v: VehicleRef) {
+    /* Set common defaults. */
+    let mut bounds = SpriteBounds::new([-1, -1, 0], [3, 3, 6]);
+    let length = v.cached_veh_length();
+
+    /* Set if flipped and engine is NOT flagged with custom flip handling. */
+    let flipped = is_flipped(vs, v);
+    /* If flipped and vehicle length is odd, we need to adjust the bounding box offset slightly. */
+    let flip_offs = i32::from(flipped && length & 1 != 0);
+
+    let mut dir = v.direction();
+    if flipped {
+        dir = reverse_dir(dir);
+    }
+
+    if is_diagonal_direction(dir) {
+        // The original computes in `int` and `uint`, and the stores keep only eight bits.
+        let half = i32::from(length) / 2;
+        let half_up = i32::from(length).wrapping_add(1) / 2;
+        let behind = 1_u32.wrapping_sub(VEHICLE_LENGTH.wrapping_sub(length.into())) as i8;
+        match dir {
+            /* Shorten southern corner of the bounding box according the vehicle length
+             * and center the bounding box on the vehicle. */
+            Direction::DIR_NE => {
+                bounds.origin.x = (flip_offs - half_up) as i8;
+                bounds.extent.x = length;
+                bounds.offset.x = 1;
+            }
+
+            Direction::DIR_NW => {
+                bounds.origin.y = (flip_offs - half_up) as i8;
+                bounds.extent.y = length;
+                bounds.offset.y = 1;
+            }
+
+            /* Move northern corner of the bounding box down according to vehicle length
+             * and center the bounding box on the vehicle. */
+            Direction::DIR_SW => {
+                bounds.origin.x = (-half - flip_offs) as i8;
+                bounds.extent.x = length;
+                bounds.offset.x = behind;
+            }
+
+            Direction::DIR_SE => {
+                bounds.origin.y = (-half - flip_offs) as i8;
+                bounds.extent.y = length;
+                bounds.offset.y = behind;
+            }
+
+            _ => crate::services_assert::not_reached(),
+        }
+    } else {
+        let half_shorten = VEHICLE_LENGTH
+            .wrapping_sub(length.into())
+            .wrapping_add(flipped.into())
+            / 2;
+
+        /* For all straight directions, move the bound box to the centre of the vehicle, but keep the size. */
+        crate::ground_vehicle::move_to_centre(&mut bounds, dir, half_shorten as i32);
+    }
+    v.set_bounds(bounds);
 }
 
 /// `Train::GetRunningCost` of the live train `v`.

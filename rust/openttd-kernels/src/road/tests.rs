@@ -76,6 +76,7 @@ mod controller {
     use crate::script_event::ScriptEventType;
     use crate::test_tables::{GROUND_VEHICLE, ROAD_LEAVES, SHARED, VEHICLE};
     use crate::vehicle::lifecycle::tests::tables;
+    use crate::vehicle::viewport::testing::{Entry, observe_updates};
     use std::cell::Cell;
 
     thread_local! {
@@ -577,7 +578,10 @@ mod controller {
         unsafe_code,
         reason = "reads the live payment and the bay's road stop owner"
     )]
-    extern "C" fn mark_dirty(v: VehicleRef, _: bool, _: bool) {
+    fn mark_dirty(entry: Entry, v: VehicleRef) {
+        if !matches!(entry, Entry::UpdateViewport { .. }) {
+            return;
+        }
         let payment = v.cargo_payment();
         if payment.is_null() || LOADING_STATUS.get().is_some() {
             return;
@@ -728,10 +732,11 @@ mod controller {
         tables::bind_scheduler(
             vehicles,
             crate::vehicle::scheduler::SchedulerServices {
-                train: tables::train_leaves(mark_dirty),
+                train: tables::train_leaves(),
                 ..crate::vehicle::scheduler::SchedulerServices::TEST_TABLE
             },
         );
+        observe_updates(mark_dirty);
         VehicleRef::of(f.record).set_engine_type(tables::PLAIN_ENGINE);
         let v = VehicleRef::of(f.record);
         v.set_vehicle_flag(crate::base_consist::VehicleFlag::LoadingFinished, true);
@@ -896,7 +901,6 @@ mod controller {
     )]
     fn a_bay_s_stopping_frame_without_a_station_order_starts_no_loading() {
         crate::services_assert::isolate_test!(isolate_test_record);
-        extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
         let _types = DefaultRoadTypes::new();
         bay_map();
         let bay_station = BayStation::new();
@@ -918,20 +922,16 @@ mod controller {
                 f.part().v.engine_type(),
                 VehicleType::VEH_ROAD,
             ),
-            ground: Box::leak(Box::new(GroundServices {
-                physics: Box::leak(Box::new(crate::ground_vehicle::Services {
-                    viewport,
-                    ..GROUND_VEHICLE
-                })),
-            })),
             ..*f.leaves
         }));
         enter_bay(&mut f);
         crate::sound::testing::listen(None);
         take();
         crate::window_func::testing::take();
+        crate::vehicle::viewport::testing::bind_dedicated();
 
         let part = f.part();
+        crate::vehicle::viewport::testing::place(part.v);
         let moved = f.game().individual_road_vehicle_controller(part, None);
         assert_eq!(crate::services_assert::failure_count(), 0);
 

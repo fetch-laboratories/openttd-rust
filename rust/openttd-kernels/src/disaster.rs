@@ -404,6 +404,11 @@ static _disaster_images: [&[SpriteID; 8]; 15] = [
     &_disaster_images_5, // small and big submarine sprites
 ];
 
+/// `DisasterVehicle::UpdateDeltaXY`.
+pub(crate) fn update_delta_xy(v: VehicleRef) {
+    v.set_bounds(crate::sprite::SpriteBounds::new([-1, -1, 0], [2, 2, 5]));
+}
+
 /// `DisasterVehicle::UpdateImage`.
 fn update_image(v: DisasterVehicle) {
     let mut img = v.image_override();
@@ -469,7 +474,7 @@ fn disaster_vehicle_new(
     v.set_direction(direction);
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
     v.set_subtype(subtype.to_underlying());
-    (t.vehicles.update_delta)(v);
+    crate::vehicle_base::update_delta_xy(t.vehicles, v);
     v.set_owner(Owner::OWNER_NONE);
     this.set_image_override(0);
     this.set_state(0);

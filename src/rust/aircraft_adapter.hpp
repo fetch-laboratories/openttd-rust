@@ -19,15 +19,9 @@ static_assert(to_underlying(AirportBlock::Nothing) == 30 && to_underlying(Airpor
 /* Resolve each live shell/private owner once. Disaster helpers retain null State.
  * The record contains opaque pointers only; Rust never views C++ object layout. */
 
-static void OPENTTD_RUST_CALL Aircraft_viewport(OpenTTDAircraftVehicle vehicle) noexcept
-{
-	Aircraft *v = Aircraft::From(VehicleOf(vehicle.handle)); RustVehicleUpdateViewport(v, true, false);
-}
-
 static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.mass = &GetVehicleMassServices(),
 	.shared = &GetRustSharedServices(),
 	.vehicle = &GetRustVehicleServices(),
-	.viewport = Aircraft_viewport,
 };
 const OpenTTDAircraftLeaves &GetRustAircraftLeaves() noexcept { return _aircraft_leaves; }

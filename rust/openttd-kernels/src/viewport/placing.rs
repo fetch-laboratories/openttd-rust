@@ -35,7 +35,7 @@ use crate::tile_type::{TILE_HEIGHT, TILE_PIXELS, TILE_SIZE, TILE_UNIT_MASK, Tile
 use crate::tilehighlight_type::{
     HighLightStyle as Style, ViewportDragDropSelectionProcess, ViewportPlaceMethod as Method,
 };
-use crate::vehicle::VehicleRef;
+use crate::vehicle::viewport::check_click_on_vehicle;
 use crate::vehicle_func::is_company_buildable_vehicle_type;
 use crate::vehicle_gui::{show_vehicle_view_window, start_stop_vehicle, vehicle_clicked};
 use crate::viewport_type::ViewportRef;
@@ -45,7 +45,6 @@ use crate::window_gui::{
 };
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
-use std::ptr::NonNull;
 
 /// `TILE_UNIT_MASK`, as the `int` the coordinates are.
 const UNIT_MASK: i32 = TILE_UNIT_MASK.cast_signed();
@@ -373,7 +372,7 @@ fn check_click_on_landscape(vp: ViewportRef, x: i32, y: i32) -> bool {
 /// `HandleViewportClicked`: handle a click at a place on the screen that is in the viewport.
 /// Returns whether something was clicked, so that the view does not scroll.
 pub(crate) fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
-    let v = NonNull::new((services().check_click_on_vehicle)(vp.as_ptr(), x, y)).map(VehicleRef);
+    let v = check_click_on_vehicle(&vp.get(), x, y);
 
     if THD.place_mode().any(Style::HT_VEHICLE)
         && let Some(v) = v

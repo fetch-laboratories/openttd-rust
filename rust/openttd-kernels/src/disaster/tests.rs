@@ -16,6 +16,7 @@ use crate::services::{CommandCost, Services as Shared};
 use crate::settings_type::settings_game;
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle::VehicleRef;
+use crate::vehicle::viewport::testing::{Entry, bind_with_screen, observe_updates};
 use crate::vehicle_type::VehicleType;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -567,7 +568,10 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     thread_local! {
         static SPRITES: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     }
-    extern "C" fn base_viewport(v: VehicleRef) {
+    fn see(entry: Entry, v: VehicleRef) {
+        if entry != (Entry::UpdatePlace { dirty: true }) {
+            return;
+        }
         assert!(!v.hash_tile_current().is_null());
         SPRITES.with_borrow_mut(|sprites| sprites.push(v.first_sprite()));
     }
@@ -576,12 +580,11 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     shared.map = fixture::statics();
     let services = leak(Services {
         shared: leak(shared),
-        vehicles: leak(crate::vehicle::VehicleServices {
-            base_viewport,
-            ..*vehicles()
-        }),
+        vehicles: vehicles(),
         ..crate::test_tables::DISASTER
     });
+    bind_with_screen();
+    observe_updates(see);
     // SAFETY: The rotor's tick reaches only the shared and vehicle tables.
     let t = unsafe { Tables::new(services) };
     let v = disaster_vehicle();

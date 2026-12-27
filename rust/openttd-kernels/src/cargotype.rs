@@ -8,9 +8,13 @@
 //! `classes` while its job runs, as the original's does. [`CargoSpecRef`] therefore reaches each
 //! member by one field-sized raw load or store, and no reference to a spec or a list is live
 //! across a call that can reach either.
-use crate::cargo_registry::iterate_sorted_cargo_specs;
+use crate::cargo_registry::{get_custom_cargo_sprite, iterate_sorted_cargo_specs};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType};
 use crate::game_state::GameState;
+use crate::geometry_func::maxdim;
+use crate::geometry_type::Dimension;
+use crate::gfx_func::screen::gui_zoom;
+use crate::gfx_func::sprites::get_sprite_size;
 use crate::gfx_type::SpriteID;
 use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
@@ -19,6 +23,7 @@ use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_game;
+use crate::sprites::SPR_CARGO_GOODS;
 use crate::strings_func::get_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::{Integer, String};
@@ -458,6 +463,57 @@ impl CargoSpecRef {
     pub(crate) fn set_current_payment(self, current_payment: i64) {
         write_field!(self.0, current_payment, current_payment);
     }
+}
+
+impl CargoSpecRef {
+    /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to resolve
+    /// an action123 chain).
+    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
+    fn sprite(self) -> SpriteID {
+        read_field!(self.0, sprite)
+    }
+
+    /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.
+    pub(crate) fn get_cargo_icon(self) -> SpriteID {
+        let mut sprite = self.sprite();
+        if sprite == 0xFFFF {
+            /* A value of 0xFFFF indicates we should draw a custom icon */
+            sprite = get_custom_cargo_sprite(self);
+        }
+
+        if sprite == 0 {
+            sprite = SPR_CARGO_GOODS;
+        }
+
+        sprite
+    }
+}
+
+/// `GetLargestCargoIconSize`: get dimensions of largest cargo icon.
+pub(crate) fn get_largest_cargo_icon_size() -> Dimension {
+    let mut size = Dimension {
+        width: 0,
+        height: 0,
+    };
+    for cs in iterate_sorted_cargo_specs() {
+        let (icon, _) = get_sprite_size(cs.get_cargo_icon(), gui_zoom());
+        size = maxdim(size, icon);
+    }
+    size
+}
+
+/// `CargoSpec::GetCargoIcon`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_cargo_icon(cs: *const CargoSpec) -> SpriteID {
+    CargoSpecRef::of(cs).get_cargo_icon()
+}
+
+/// `GetLargestCargoIconSize`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_largest_cargo_icon_size(size: &mut Dimension) {
+    *size = get_largest_cargo_icon_size();
 }
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?

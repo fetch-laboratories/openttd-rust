@@ -13,23 +13,20 @@
 #include "engine_services.h"
 #include "services_rail.h"
 #include "road_ffi.h"
-#include "ground_vehicle_ffi.h"
+#include "ground_vehicle_table.h"
 #include "../safeguards.h"
-
-static void GroundViewport(OpenTTDVehicle *shell, bool force, bool delta) noexcept { Vehicle *v = VehicleOf(shell); if (v->GetType() == VEH_TRAIN) RustVehicleUpdateViewport(Train::From(v), force, delta); else RustVehicleUpdateViewport(RoadVehicle::From(v), force, delta); }
 
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept
 {
 	static const OpenTTDGroundPhysicsServices services{
-		.vehicle = &GetRustVehicleServices(),
-		.road = &GetRustRoadLeaves(),
 #if !defined(NDEBUG) || defined(WITH_ASSERT)
 		.assertions = true,
 #else
 		.assertions = false,
 #endif
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.viewport = GroundViewport,
+		.road = &GetRustRoadLeaves(),
+		.vehicle = &GetRustVehicleServices(),
 	};
 	return services;
 }

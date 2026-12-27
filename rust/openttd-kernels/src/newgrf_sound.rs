@@ -494,6 +494,7 @@ mod tests {
             VehicleType::VEH_TRAIN,
         ));
         v.set_engine_type(ENGINE);
+        crate::vehicle::viewport::testing::place(v);
         let engine: EngineRef = v.get_engine(vs);
         let play = |force| (play_vehicle_sound(vs, v, EVENT, force), heard());
         let sound = |ids: &[u16]| ids.to_vec();

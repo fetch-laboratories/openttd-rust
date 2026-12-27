@@ -38,6 +38,7 @@ use crate::track_type::TrackBits;
 use crate::type_registry::railtypes;
 use crate::vehicle::occupancy::fixture::free_vehicle;
 use crate::vehicle::occupancy::update_vehicle_tile_hash;
+use crate::vehicle::viewport::testing::{Entry, bind_dedicated, observe_updates};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::AccelerationModel;
@@ -170,8 +171,12 @@ fn set_kind(tile: TileIndex, kind: u8) {
     });
 }
 
-extern "C" fn viewport(v: VehicleRef, force_update: bool, update_delta: bool) {
-    assert!(force_update && update_delta, "UpdateViewport(true, true)");
+fn see_update(entry: Entry, v: VehicleRef) {
+    let forced = Entry::UpdateViewport {
+        force_update: true,
+        update_delta: true,
+    };
+    assert_eq!(entry, forced, "UpdateViewport(true, true)");
     let i = index(v.0.as_ptr());
     let (entered, next) = with(|w| {
         let entered = observe_entry(w, i);
@@ -269,12 +274,9 @@ impl Fixture {
             MAP_LOG_X,
         );
         let vehicle = Box::into_raw(Box::new(VEHICLE));
-        let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
-            viewport,
-            ..crate::test_tables::GROUND_VEHICLE
-        }));
+        bind_dedicated();
+        observe_updates(see_update);
         let leaves = Box::into_raw(Box::new(Leaves {
-            physics,
             vehicle,
             ..TRAIN_LEAVES
         }));

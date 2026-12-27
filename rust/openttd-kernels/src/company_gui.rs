@@ -24,3 +24,10 @@ pub(crate) fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
         gui_zoom(),
     );
 }
+
+/// `DrawCompanyIcon`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_draw_company_icon(c: u8, x: i32, y: i32) {
+    draw_company_icon(CompanyID::from_base(c), x, y);
+}

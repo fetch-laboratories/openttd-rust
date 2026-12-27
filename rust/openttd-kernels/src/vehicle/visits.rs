@@ -1148,10 +1148,10 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         VehicleType::VEH_SHIP => {
             set_window_classes_dirty(WindowClass::WC_SHIPS_LIST);
             // `Ship::From(v)`, whose owner the record's `ship` link names.
-            let (ship, leaves) = (Ship::from_vehicle(v), s.refit.ship);
+            let (ship, vs) = (Ship::from_vehicle(v), s.refit.common.vehicles);
             ship.set_state(TrackBits::TRACK_BIT_DEPOT);
-            update_cache(&Tables::new(leaves, s.shared), ship);
-            (leaves.update_viewport)(v, true, true);
+            update_cache(&Tables::new(vs, s.shared), ship);
+            crate::vehicle::viewport::update_viewport(vs, v, true, true);
             set_window_dirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber::from(v.tile()));
         }
         VehicleType::VEH_AIRCRAFT => {
