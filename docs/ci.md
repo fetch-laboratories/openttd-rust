@@ -34,7 +34,7 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 
 Commands: `python3 tools/ci.py --help`. Exit 2 from a wait means still running.
 
-A requested run takes its workflows from `rust-migration` and everything else, `.github/actions/` included, from GitHub's test merge, which GitHub keeps while the base moves. `request` refuses a merge whose base has other composite actions than `rust-migration` (#1569).
+A requested run takes its workflows from `rust-migration` and everything else, `.github/actions/` included, from GitHub's test merge, which GitHub keeps while the base moves. `request` (but for `rust`, which pays for nothing) refuses a merge whose base has other composite actions than `rust-migration` (#1569).
 
 `ci.py` tries a read 3x (8x in a command that waits) on HTTP 502/503/504, a transient 401 or a dropped connection; writes never auto-retry. Routine PRs do not request `--profile full` (use `Full` only for workflow bootstrap or diagnosing a failed Full); if a `full` request exists and fails, it blocks `enqueue`.
 

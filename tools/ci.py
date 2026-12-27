@@ -1026,7 +1026,9 @@ def request(args: argparse.Namespace) -> Path | None:
     if found is None:
         return None
     pull, head = found
-    if not args.bootstrap:
+    # A bootstrap run takes its workflows from the test merge too, and `rust` runs
+    # Quick alone, on free runners.
+    if not args.bootstrap and args.profile != "rust":
         refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"

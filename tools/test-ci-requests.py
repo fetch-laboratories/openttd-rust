@@ -652,11 +652,16 @@ class RequestPathTests(unittest.TestCase):
         self.stale_merge.side_effect = ValueError("stale")
         with self.assertRaisesRegex(ValueError, "stale"):
             self.request(PULL)
-        self.assertNotIn("Requested", self.output)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(list(ci.REQUESTS.glob("*")), [])
         self.assertEqual(self.stale_merge.call_args.args, ("example/fork", 170, MERGE))
-        # A bootstrap run takes its workflows from the test merge too.
-        with patch.object(ci, "label_request"):
+        # A bootstrap run takes its workflows from the test merge too, and `rust`
+        # runs on free runners alone.
+        with patch.object(ci, "label_request") as label:
             self.request(PULL, PULL, profile="full", bootstrap=True)
+        label.assert_called_once()
+        _, calls, _, _ = self.request(PULL, profile="rust")
+        self.assertIn("profile=rust", calls[0])
 
     def test_pending_then_mergeable_dispatches_the_pinned_head(self) -> None:
         path, calls, output, sleeps = self.request(self.PENDING, self.PENDING, PULL)
