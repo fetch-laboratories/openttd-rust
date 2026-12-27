@@ -197,6 +197,8 @@ class Case:
     without: tuple[str, ...] = ()
     # How the game ends.
     ends: Ending = to_its_end
+    # Whether the game that forked and its server print on `stderr` at the same time.
+    prints_together: bool = False
 
 
 def runs(name: str, *options: str, prints: tuple[str, ...] = ()) -> Case:
@@ -290,6 +292,7 @@ CASES = (
         save=False,
         writes=False,
         ends=in_background,
+        prints_together=True,
     ),
     Case("terminated-server", SERVE, writes=False, ends=terminated),
     Case(
@@ -411,8 +414,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
         return [neutral(line) for line in text.splitlines() if RACED not in line]
 
     errors = lines(output(tree, "stderr"))
-    if case.ends is in_background:
-        # The game that forked and its server print at the same time.
+    if case.prints_together:
         errors.sort()
     written = (run / CONFIG_FILE).read_bytes()
     return Observation(

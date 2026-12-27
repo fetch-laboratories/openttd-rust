@@ -193,8 +193,6 @@ fn error_title(saving: bool) -> Vec<u8> {
         &[],
     )
 }
-extern "C" fn nothing() {}
-extern "C" fn nothing_bool(_: bool) {}
 extern "C" fn not_dedicated() -> bool {
     false
 }
@@ -358,4 +356,47 @@ fn a_dedicated_server_exits_when_its_first_load_fails() {
     };
     assert_eq!(session.safe_load(input, GameMode::GM_NORMAL), Ok(false));
     assert!(crate::openttd::exit_game());
+}
+
+/// A request of a scan is refused while another waits or runs, whichever kind each is. The scan
+/// takes its callback once, and the next request is taken again.
+#[test]
+fn a_scan_request_waits_for_the_one_before_it() {
+    use super::{Frame, ScanCallback, ScanRequest, Session, request_newgrf_scan};
+    use crate::openttd::set_exit_game;
+    use std::ptr::NonNull;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SCANNED: AtomicU32 = AtomicU32::new(0);
+    extern "C" fn scanned(_: *mut Frame, callback: *mut ScanCallback) -> bool {
+        assert_eq!(callback, NonNull::dangling().as_ptr());
+        assert!(!request_newgrf_scan(None), "the scan still runs");
+        SCANNED.fetch_add(1, Ordering::Relaxed);
+        // The loop then goes no further than the scan.
+        set_exit_game(true);
+        true
+    }
+    crate::services_assert::isolate_test!(isolate_test_record);
+    crate::gfxinit::testing::install_default();
+    let services = Services {
+        newgrfs_scanned: scanned,
+        ..crate::test_tables::SESSION
+    };
+    let session = Session::new(&services, std::ptr::null_mut());
+    super::set_game_mode(crate::openttd::GameMode::GM_MENU);
+
+    for count in 1..=2 {
+        set_exit_game(false);
+        assert!(request_newgrf_scan(Some(ScanRequest::Native(
+            NonNull::dangling()
+        ))));
+        assert!(!request_newgrf_scan(Some(ScanRequest::Start(
+            Box::default()
+        ))));
+        assert!(!request_newgrf_scan(None));
+        assert_eq!(session.game_loop(), Ok(()));
+        assert_eq!(SCANNED.load(Ordering::Relaxed), count);
+    }
+    assert!(request_newgrf_scan(Some(
+        ScanRequest::Start(Box::default())
+    )));
 }

@@ -113,3 +113,22 @@ pub(crate) fn abort() -> ! {
     // SAFETY: It has no precondition, and the handler of its signal does not return here.
     unsafe { runtime::abort() }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{fatal_error, user_error};
+
+    /// An error in the constructor of a C++ static comes before the table is bound.
+    #[test]
+    fn a_fatal_error_without_the_table_aborts_with_its_text() {
+        crate::services_assert::isolate_test!(isolate_test_aborts, "Error: too early\n");
+        fatal_error("too early");
+    }
+
+    /// As above, of the user's making.
+    #[test]
+    fn a_user_error_without_the_table_ends_with_its_text() {
+        crate::services_assert::isolate_test!(isolate_test_ends, 1, "Error: no file\n");
+        user_error(b"no file");
+    }
+}

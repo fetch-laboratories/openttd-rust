@@ -948,7 +948,7 @@ pub(crate) fn set_do_autosave(autosave: bool) {
 
 /// `_do_autosave`.
 #[expect(unsafe_code, reason = "a load of the serialized global")]
-fn do_autosave() -> bool {
+pub(crate) fn do_autosave() -> bool {
     // SAFETY: The module's contract.
     unsafe { *DO_AUTOSAVE.get() }
 }
@@ -1086,6 +1086,18 @@ pub(crate) fn generate_default_save_name() -> Vec<u8> {
 pub extern "C" fn openttd_rust_generate_default_save_name(sink: Sink, target: *mut c_void) {
     let name = generate_default_save_name();
     sink(target, name.as_ptr(), name.len());
+}
+
+/// What the tests of the callers set.
+#[cfg(test)]
+pub(crate) mod testing {
+    /// Have a save run, for which [`super::save_game`] does nothing in an autosave, and shows an
+    /// error in any other.
+    #[expect(unsafe_code, reason = "a store of the serialized global")]
+    pub(crate) fn start_save() {
+        // SAFETY: The module's contract.
+        unsafe { *super::SAVE_IN_PROGRESS.get() = true };
+    }
 }
 
 #[cfg(test)]

@@ -84,3 +84,76 @@ pub(crate) fn change_autosave_frequency(reset: bool) {
 extern "C" fn openttd_rust_change_autosave_frequency(reset: bool) {
     change_autosave_frequency(reset);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{change_autosave_frequency, register};
+    use crate::fileio_func::fixture::TestSearchPaths;
+    use crate::openttd::{PauseMode, PauseModes};
+    use crate::saveload::control::do_autosave;
+    use crate::session::{pause_mode, set_pause_mode};
+    use crate::settings_type::settings_client;
+    use crate::test_kit::TestDir;
+    use crate::timer_game_realtime::elapsed;
+    use crate::window_func::testing::{Effect, observe};
+    use std::cell::RefCell;
+
+    thread_local! {
+        /// `_do_autosave` at each time that something was set dirty.
+        static STATES: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// No scenario runs for the minute that the shortest interval takes. The timer is off until the
+    /// settings give it an interval. It then runs in a pause that a command interrupted, which it
+    /// ends, and shows on the status bar for as long as it saves.
+    #[test]
+    fn the_autosave_ends_the_pause_of_a_command_and_shows_that_it_saves() {
+        crate::services_assert::isolate_test!(isolate_test_record);
+        let dir = TestDir::new();
+        let _paths = TestSearchPaths::new(&[&dir]);
+        crate::saveload::control::testing::start_save();
+        crate::debug::set_debug_string(b"sl=2", |_| unreachable!("a level"));
+        crate::debug::tests::take();
+        crate::window_func::testing::bind();
+        observe(Some(|effect| {
+            if matches!(effect, Effect::SetWindowDirty(..)) {
+                STATES.with_borrow_mut(|states| states.push(do_autosave()));
+            }
+        }));
+        let mut paused = PauseModes::from_element(PauseMode::Normal);
+        paused.set(PauseMode::CommandDuringPause);
+        set_pause_mode(paused);
+
+        register();
+        assert!(elapsed(600_000, std::ptr::null_mut()));
+        assert_eq!(STATES.take(), [], "no interval yet");
+
+        settings_client().gui.autosave_interval.set(1);
+        change_autosave_frequency(true);
+        assert!(elapsed(59_999, std::ptr::null_mut()));
+        assert_eq!(STATES.take(), [], "less than a minute");
+        assert!(elapsed(1, std::ptr::null_mut()));
+        assert_eq!(STATES.take(), [true, false]);
+        assert_eq!(pause_mode(), PauseModes::from_element(PauseMode::Normal));
+
+        // The pause that is left stops the timer.
+        assert!(elapsed(60_000, std::ptr::null_mut()));
+        assert_eq!(STATES.take(), []);
+
+        // The next save has the next number.
+        set_pause_mode(PauseModes::default());
+        assert!(elapsed(60_000, std::ptr::null_mut()));
+        assert_eq!(STATES.take(), [true, false]);
+        let names: Vec<_> = crate::debug::tests::take()
+            .into_iter()
+            .map(|(_, _, line)| String::from_utf8(line).unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Autosaving to 'autosave0.sav'",
+                "Autosaving to 'autosave1.sav'"
+            ]
+        );
+    }
+}

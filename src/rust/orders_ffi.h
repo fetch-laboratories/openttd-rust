@@ -68,7 +68,7 @@ uint8_t openttd_rust_process_orders(OpenTTDVehicle *, const OpenTTDOrdersLeaves 
 uint16_t openttd_rust_service_interval_clamped(int32_t, bool);
 void openttd_rust_remove_destination(uint8_t, uint16_t, uint8_t, const OpenTTDOrdersLeaves *);
 struct RustPoolCore *openttd_rust_order_backup_pool();
-void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
+void openttd_rust_backup_create(OpenTTDVehicle *, uint32_t);
 void openttd_rust_backup_restore(OpenTTDVehicle *, uint32_t, const OpenTTDOrdersLeaves *);
 void openttd_rust_backup_clear_user(uint32_t, uint32_t);
 void openttd_rust_backup_reset(uint32_t);
