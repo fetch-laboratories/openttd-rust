@@ -22,6 +22,7 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 - Cadence (`gh workflow run ci-build.yml --ref rust-migration`) also runs `tools/simulate.py platform` (Windows x64 Release vs Linux).
 - `native` runs Windows x64 on GitHub's free `windows-2022` and saves its compiler cache to GitHub's cache, where `ci-cache.yml` keeps the newest; Full and the cadence run it on `CI_WINDOWS_HEAVY` (#1573).
 - Windows x64 builds the generators alone and tests CMake's refusals only when the merge changes the build rules, and on every cadence run (`Decide whether the build rules changed`, #1452). It checks the game's own link and console output every time.
+- Linux GCC Dedicated also runs the Rust tests that only the `curl` feature builds, the one feature that gates tests no other Linux job runs (#1576).
 - No 32-bit Windows; `Rust tests (32-bit)` runs `i686-unknown-linux-gnu` only; macOS is deferred ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
 - Keep warm-cache Full within ~15 min (parallelize, don't serialize).
 - Drafts skip Quick until ready/requested. Quick-checker, debt, `clippy.toml`, and [docs-only](workflow.md#change-types) PRs run Quick alone in Full. `Full validation` publishes only when every selected job succeeds.
@@ -34,12 +35,15 @@ Flags: `python3 tools/ci.py <cmd> --help`. Profile rules: [checks](workflow.md#c
 
 Commands: `python3 tools/ci.py --help`. Exit 2 from a wait means still running.
 
+A requested run takes its workflows from `rust-migration` and everything else, `.github/actions/` included, from GitHub's test merge, which GitHub keeps while the base moves. `request` (but for `rust`, which pays for nothing) refuses a merge whose base has other composite actions than `rust-migration`, or that lacks a Cargo feature its workflows name (#1568).
+
 `ci.py` tries a read 3x (8x in a command that waits) on HTTP 502/503/504, a transient 401 or a dropped connection; writes never auto-retry. Routine PRs do not request `--profile full` (use `Full` only for workflow bootstrap or diagnosing a failed Full); if a `full` request exists and fails, it blocks `enqueue`.
 
 ## Merge queue
 
 `rust-migration merge queue`: `MERGE`, 90-min timeout, max 5 entries, `ALLGREEN`. Required checks: `Quick validation`, `Full validation`.
 
+- No setting batches the builds: GitHub starts a `merge_group` run for every queued PR. The merge limits (`min_entries_to_merge` and its wait) only group merges whose builds have passed, and `HEADGREEN` only lets a PR whose own group failed merge with a later one that passed ([GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue#managing-a-merge-queue), #1586). To pay for one Full, combine the branches ([batch PR](root-workflow.md#integration)).
 - PR heads get placeholder `Full validation` (`Full runs in the merge queue`) unless touching `.github/workflows/` (stays pending for bootstrap Full; [CI admin](root-workflow.md#ci-administration)).
 - `ci-invalidate.yml` runs on `workflow_run` or dispatch (`pull_request_target` blocked on public repos, #1117). Manual dispatch: `gh workflow run ci-invalidate.yml --ref rust-migration -f pr=N`.
 

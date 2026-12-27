@@ -2680,6 +2680,36 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("a second whole-PR behaviour review", err)
 
+    def test_a_sessions_model_and_effort_replace_the_rows(self) -> None:
+        gemini = ("--model", "gemini-4-neon", "--effort", "xhigh")
+        cases = (
+            (gemini, "antigravity", "gemini-4-neon", {"thought_level": "xhigh"}),
+            (gemini[2:], "claudeAgent", "claude-reviewer", {"effort": "xhigh"}),
+        )
+        for options, provider, model, chosen in cases:
+            with self.subTest(options), tempfile.TemporaryDirectory() as directory:
+                ledger = Path(directory)
+                code, out, err = self.run_reviewer(
+                    [], "behaviour", *options, ledger=ledger
+                )
+                self.assertEqual(code, 0, err)
+                call = json.loads(out)
+                self.assertEqual(
+                    call["target"],
+                    {
+                        "providerInstanceId": provider,
+                        "model": model,
+                        "options": chosen,
+                    },
+                )
+                self.assertIn(f"on {model} at xhigh effort", call["task"])
+                # A printed start is kept as it was.
+                code, _, err = self.run_reviewer(
+                    [], "behaviour", "--again", *options, ledger=ledger
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("--release the start", err)
+
     def test_a_re_check_names_every_first_stage_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             agents = ["review-170-behaviour", "review-170-porting"]

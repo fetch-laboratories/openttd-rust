@@ -68,6 +68,10 @@ class RequestTests(unittest.TestCase):
         first = patch.object(ci, "require_first_native")
         first.start()
         self.addCleanup(first.stop)
+        # So has the test merge's base.
+        merge = patch.object(ci, "refuse_stale_merge")
+        self.stale_merge = merge.start()
+        self.addCleanup(merge.stop)
 
     def test_request_and_ready_need_a_stamp_before_any_change(self) -> None:
         self.stamp.side_effect = ValueError("no preflight stamp")
@@ -530,6 +534,10 @@ class RequestPathTests(unittest.TestCase):
         first = patch.object(ci, "require_first_native")
         first.start()
         self.addCleanup(first.stop)
+        # So has the test merge's base.
+        merge = patch.object(ci, "refuse_stale_merge")
+        self.stale_merge = merge.start()
+        self.addCleanup(merge.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
@@ -615,6 +623,22 @@ class RequestPathTests(unittest.TestCase):
                     self.assertIn(
                         "created=2026-11-11T23:00:00Z", unquote(call.args[-1])
                     )
+
+    def test_a_test_merge_older_than_the_bases_actions_starts_nothing(self) -> None:
+        """#1569's `native` ran an old composite action under new workflows."""
+        self.stale_merge.side_effect = ValueError("stale")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.request(PULL)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(list(ci.REQUESTS.glob("*")), [])
+        self.assertEqual(self.stale_merge.call_args.args, ("example/fork", 170, MERGE))
+        # A bootstrap run takes its workflows from the test merge too, and `rust`
+        # runs on free runners alone.
+        with patch.object(ci, "label_request") as label:
+            self.request(PULL, PULL, profile="full", bootstrap=True)
+        label.assert_called_once()
+        _, calls, _, _ = self.request(PULL, profile="rust")
+        self.assertIn("profile=rust", calls[0])
 
     def test_pending_then_mergeable_dispatches_the_pinned_head(self) -> None:
         path, calls, output, sleeps = self.request(self.PENDING, self.PENDING, PULL)
@@ -2139,7 +2163,8 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             return ""
 
         self.refusal = ""
-        self.within(world, request)
+        with patch.object(ci, "refuse_stale_merge"):
+            self.within(world, request)
         return records, self.calls, "".join(logged)
 
     def test_request_refuses_before_any_record_or_dispatch(self) -> None:

@@ -212,6 +212,8 @@ def evaluate(
     return node(
         f"const cancelled = () => {json.dumps(cancelled)}, always = () => true;\n"
         "const format = (text, ...args) => text.replace(/\\{(\\d+)\\}/g, (_, i) => String(args[i]));\n"
+        # GitHub ignores case when it looks for one string in another.
+        "const contains = (text, part) => (text ?? '').toLowerCase().includes(part.toLowerCase());\n"
         f"const success = () => {json.dumps(succeeded)}, failure = () => {json.dumps(failed)};\n"
         + declarations
         + f"console.log(JSON.stringify({expression}));"
@@ -678,6 +680,7 @@ def runs(
             "cache-only": cache_only,
             "rust": True,
             "compiler": "gcc",
+            "extra-cmake-parameters": "-DOPTION_DEDICATED=ON",
             "semantic-subset": False,
         },
         github={"event_name": "push", "ref": "refs/heads/rust-migration"},
