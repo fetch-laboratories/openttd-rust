@@ -2,7 +2,7 @@
 
 A lookup's answer reaches no save, so the frames show it. The first-party file `lookups()`
 binds sprite groups to the original's own rail and road types, canal features and engines, and
-defines a station and an airport. Nearly every group ends in `hashed`, which takes each
+defines a station, an airport and an icon of a cargo. Nearly every group ends in `hashed`, which takes each
 variable that its lookup can ask for into one number and picks a sprite set by it. Each set is
 of blocks with a colour and a size of their own, so that a wrong variable, random bit, group or
 register shows as wrong pixels.
@@ -46,7 +46,7 @@ FILENAME = "newgrf-lookups.grf"
 
 # GrfSpecFeature.
 TRAINS, ROADVEHICLES, SHIPS, AIRCRAFT, STATIONS, CANALS = range(6)
-GLOBAL, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 13, 16, 18, 19
+GLOBAL, CARGOES, AIRPORTS, RAILTYPES, ROADTYPES, TRAMTYPES = 8, 11, 13, 16, 18, 19
 
 # Variables of `hashed`: number, shift and mask.
 CALLBACK_PARAMETER_1 = (0x10, 0, 0xFFFFFFFF)
@@ -417,6 +417,7 @@ def texts(first: int, *values: bytes) -> bytes:
     return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
 
 
+COAL, MAIL = 1, 2  # Cargoes of the temperate climate.
 # CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
 ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
 
@@ -490,6 +491,15 @@ def station_layouts() -> bytes:
     return layouts
 
 
+def cargo_icons(file: File) -> None:
+    """Coal has an icon of the file, larger than any other, and mail asks for one that no group
+    gives, so that it gets the icon of goods."""
+    for cargo in (COAL, MAIL):
+        file.add(change(CARGOES, cargo, 1, [(0x0E, word(0xFFFF))]))
+    file.add(bytes((1, CARGOES, 1, 1)), Real(0x2F, 24, 13))
+    file.add(result(CARGOES, 0, 0), sprite_binding(CARGOES, [COAL], [], 0))
+
+
 def lookups() -> bytes:
     """The file of the first two scenarios."""
     file = File([info(GRFID)])
@@ -498,6 +508,7 @@ def lookups() -> bytes:
     vehicles(file)
     airport(file)
     station(file)
+    cargo_icons(file)
     return grf(file.actions, 2)
 
 
