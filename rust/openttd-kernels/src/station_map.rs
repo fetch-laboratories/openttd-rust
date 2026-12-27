@@ -12,10 +12,12 @@ use crate::company_type::Owner;
 use crate::direction_func::diag_dir_to_axis;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::newgrf_airport::AirportSpec;
 use crate::rail_type::RailType;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services;
 use crate::services_assert::{native_assert, native_check};
+use crate::station_base::AirportHangars;
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
@@ -201,23 +203,35 @@ pub(crate) fn is_hangar(tile: TileIndex, s: &crate::newgrf_airport::Services) ->
 }
 /// [`is_hangar`] over an entry's `World`: the assertion and `IsAirport` read the tile in
 /// place, in the original's order.
-#[expect(unsafe_code, reason = "reads the airport's spec in place")]
 #[inline]
 pub(crate) fn is_hangar_in(
     world: &crate::map_func::World<'_>,
     tile: TileIndex,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
+    hangar_airport(world, tile, || {
+        AirportHangars::of_station(Station::get_by_tile(world, tile), s)
+    })
+    .is_some()
+}
+/// The body of [`is_hangar_in`] over the airport of the tile's station, which `airport` gives with
+/// its spec, and which it returns if the tile is a hangar.
+#[expect(unsafe_code, reason = "reads the airport's spec in place")]
+#[inline]
+pub(crate) fn hangar_airport(
+    world: &crate::map_func::World<'_>,
+    tile: TileIndex,
+    airport: impl FnOnce() -> (AirportHangars, *const AirportSpec),
+) -> Option<(AirportHangars, *const AirportSpec)> {
     native_assert!(world.assertions() => world.kind(tile) == TileType::MP_STATION);
     // If the tile isn't an airport there's no chance it's a hangar.
     if !world.is_airport(tile) {
-        return false;
+        return None;
     }
-    let st = Station::get_by_tile(world, tile);
-    let (airport, spec) = crate::station_base::AirportHangars::of_station(st, s);
+    let (airport, spec) = airport();
     // SAFETY: A slot of the static array or the dummy constant, which no call below changes.
-    let r#as = unsafe { &*spec };
-    airport.has_hangar_at(tile, r#as)
+    let is_hangar = airport.has_hangar_at(tile, unsafe { &*spec });
+    is_hangar.then_some((airport, spec))
 }
 /// Original `IsHangarTile`: is tile `t` a hangar tile? Includes its
 /// non-station early return.

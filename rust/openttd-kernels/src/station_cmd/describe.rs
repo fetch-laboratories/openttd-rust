@@ -20,7 +20,7 @@ use crate::raw_field::read_field;
 use crate::road_cmd::{describe_road_owners, describe_road_types};
 use crate::services_assert::not_reached;
 use crate::station_base::AirportHangars;
-use crate::station_map::is_any_road_stop;
+use crate::station_map::{hangar_airport, is_any_road_stop};
 use crate::station_type::{StationFacility, StationType};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -93,7 +93,7 @@ fn fill_tile_desc_airport(tile: TileIndex, r#as: *const AirportSpec, td: &mut Ti
 /// `GetTileDesc_Station`. The original looks the station up again in each part.
 #[expect(
     unsafe_code,
-    reason = "field-sized loads of the live industry and its spec, and the airport's spec in place"
+    reason = "field-sized loads of the live industry and its spec"
 )]
 pub(crate) fn get_tile_desc_station(world: &World<'_>, tile: TileIndex, td: &mut TileDesc) {
     let bst = BaseStation::get_by_tile(world, tile);
@@ -113,8 +113,7 @@ pub(crate) fn get_tile_desc_station(world: &World<'_>, tile: TileIndex, td: &mut
             let (airport, spec) = AirportHangars::of_station(bst, newgrf_airport::runtime());
             fill_tile_desc_airport(tile, spec, td);
 
-            // SAFETY: A slot of the static array or the dummy constant, which nothing writes.
-            if airport.has_hangar_at(tile, unsafe { &*spec }) {
+            if hangar_airport(world, tile, || (airport, spec)).is_some() {
                 STR_LAI_STATION_DESCRIPTION_AIRCRAFT_HANGAR
             } else {
                 STR_LAI_STATION_DESCRIPTION_AIRPORT
@@ -162,12 +161,10 @@ fn first_hangar_tile(
     tile: TileIndex,
     bst: *mut BaseStation,
 ) -> Option<TileIndex> {
-    if !world.is_airport(tile) {
-        return None;
-    }
-    let (airport, spec) = AirportHangars::of_station(bst, newgrf_airport::runtime());
+    let (airport, spec) = hangar_airport(world, tile, || {
+        AirportHangars::of_station(bst, newgrf_airport::runtime())
+    })?;
     // SAFETY: A slot of the static array or the dummy constant, which nothing writes.
     let spec = unsafe { &*spec };
-    let is_hangar = airport.has_hangar_at(tile, spec);
-    is_hangar.then(|| airport.get_hangar_tile(airport.get_hangar_num(tile, spec), spec))
+    Some(airport.get_hangar_tile(airport.get_hangar_num(tile, spec), spec))
 }
