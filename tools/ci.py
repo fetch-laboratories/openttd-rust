@@ -981,6 +981,32 @@ def requestable(repository: str, args: argparse.Namespace) -> tuple[dict, str] |
         raise
 
 
+def composite_actions(repository: str, revision: str) -> str | None:
+    """The tree of `.github/actions` at a commit or branch."""
+    listed = json.loads(
+        gh("api", f"repos/{repository}/contents/.github?ref={revision}")
+    )
+    return next((e["sha"] for e in listed if e["name"] == "actions"), None)
+
+
+def refuse_stale_merge(repository: str, pr: int, merge: str) -> None:
+    """A requested run takes its workflows from the protected branch and its
+    composite actions from GitHub's test merge, which GitHub keeps as the base
+    moves. Where the merge's base has other actions the run fails minutes into a
+    paid build (#1569's `native`, #1568)."""
+    parent = api(repository, f"commits/{merge}")["parents"][0]["sha"]
+    if composite_actions(repository, parent) == composite_actions(
+        repository, PROTECTED_REF
+    ):
+        return
+    raise ValueError(
+        f"GitHub's test merge of PR #{pr} is on {parent[:10]}, before a change to "
+        f".github/actions/ that {PROTECTED_REF}'s workflows rely on. Merge "
+        f"origin/{PROTECTED_REF} into its branch (docs/workflow.md, Integration, "
+        "step 1), push and request again"
+    )
+
+
 def request(args: argparse.Namespace) -> Path | None:
     repository = repository_of(args.repo)
     try:
@@ -1000,6 +1026,8 @@ def request(args: argparse.Namespace) -> Path | None:
     if found is None:
         return None
     pull, head = found
+    if not args.bootstrap:
+        refuse_stale_merge(repository, args.pr, pull["merge_commit_sha"])
     # The identifier ends with the head, so enqueue finds a head's requests (#922).
     request_id = f"{uuid.uuid4().hex}-{head}"
     record = {

@@ -68,6 +68,10 @@ class RequestTests(unittest.TestCase):
         first = patch.object(ci, "require_first_native")
         first.start()
         self.addCleanup(first.stop)
+        # So has the test merge's base.
+        merge = patch.object(ci, "refuse_stale_merge")
+        self.stale_merge = merge.start()
+        self.addCleanup(merge.stop)
 
     def test_request_and_ready_need_a_stamp_before_any_change(self) -> None:
         self.stamp.side_effect = ValueError("no preflight stamp")
@@ -517,6 +521,29 @@ class RequestTests(unittest.TestCase):
                     ci.verify_completion(record, run)
 
 
+class StaleMergeTests(unittest.TestCase):
+    def test_only_other_actions_at_the_merges_base_refuse(self) -> None:
+        trees = {PARENT: "old", "rust-migration": "new"}
+
+        def gh(*args: str) -> str:
+            path, revision = args[1].split("?ref=")
+            self.assertEqual(path, "repos/example/fork/contents/.github")
+            actions = {"name": "actions", "sha": trees[revision]}
+            return json.dumps([{"name": "workflows", "sha": revision}, actions])
+
+        commit = {"parents": [{"sha": PARENT}, {"sha": HEAD}]}
+        with (
+            patch.object(ci, "api", return_value=commit) as api,
+            patch.object(ci, "gh", side_effect=gh),
+        ):
+            with self.assertRaisesRegex(ValueError, f"is on {PARENT[:10]}, before"):
+                ci.refuse_stale_merge("example/fork", 170, MERGE)
+            api.assert_called_once_with("example/fork", f"commits/{MERGE}")
+            # A merge on an older base whose actions are the same runs as before.
+            trees[PARENT] = "new"
+            ci.refuse_stale_merge("example/fork", 170, MERGE)
+
+
 class RequestPathTests(unittest.TestCase):
     """request waits out pending mergeability; wait takes a PR number (P3)."""
 
@@ -530,6 +557,10 @@ class RequestPathTests(unittest.TestCase):
         first = patch.object(ci, "require_first_native")
         first.start()
         self.addCleanup(first.stop)
+        # So has the test merge's base.
+        merge = patch.object(ci, "refuse_stale_merge")
+        self.stale_merge = merge.start()
+        self.addCleanup(merge.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
@@ -615,6 +646,17 @@ class RequestPathTests(unittest.TestCase):
                     self.assertIn(
                         "created=2026-11-11T23:00:00Z", unquote(call.args[-1])
                     )
+
+    def test_a_test_merge_older_than_the_bases_actions_starts_nothing(self) -> None:
+        """#1569's `native` ran an old composite action under new workflows."""
+        self.stale_merge.side_effect = ValueError("stale")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            self.request(PULL)
+        self.assertNotIn("Requested", self.output)
+        self.assertEqual(self.stale_merge.call_args.args, ("example/fork", 170, MERGE))
+        # A bootstrap run takes its workflows from the test merge too.
+        with patch.object(ci, "label_request"):
+            self.request(PULL, PULL, profile="full", bootstrap=True)
 
     def test_pending_then_mergeable_dispatches_the_pinned_head(self) -> None:
         path, calls, output, sleeps = self.request(self.PENDING, self.PENDING, PULL)
@@ -2139,7 +2181,8 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             return ""
 
         self.refusal = ""
-        self.within(world, request)
+        with patch.object(ci, "refuse_stale_merge"):
+            self.within(world, request)
         return records, self.calls, "".join(logged)
 
     def test_request_refuses_before_any_record_or_dispatch(self) -> None:
