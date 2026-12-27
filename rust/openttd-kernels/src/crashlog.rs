@@ -77,8 +77,6 @@ crate::abi::service_table! {
         pub has_gui: extern "C" fn() -> u8,
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `CrashLog::AfterCrashLogCleanup`: stop the music, sound and video drivers.
-        pub stop_drivers: extern "C" fn(),
         /// `SurveyCompiler`.
         pub survey_compiler: extern "C" fn(*mut c_void),
         /// `SurveyConfiguration`.
@@ -609,7 +607,7 @@ fn send_survey() {
 /// `CrashLog::AfterCrashLogCleanup`: try to close the sound/video stuff so it doesn't keep
 /// lingering around incorrect video states or so, e.g. keeping dpmi disabled.
 fn after_crash_log_cleanup() {
-    (services().stop_drivers)();
+    crate::driver::shutdown_drivers();
 }
 
 /// `CrashLog::SetErrorMessage`: sets a message for the error message handler.

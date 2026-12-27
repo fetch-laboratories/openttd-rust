@@ -183,10 +183,6 @@ pub struct Services {
     pub road_gui: extern "C" fn(),
     /// Whether the build runs scripts: false under `DEBUG_DUMP_COMMANDS`.
     pub scripts_enabled: extern "C" fn() -> bool,
-    /// `SoundDriver::GetInstance()->MainLoop()`.
-    pub sound: extern "C" fn(),
-    /// `SoundDriver::GetInstance()->HasOutput()`.
-    pub sound_has_output: extern "C" fn() -> bool,
     /// `RustVehicleSchedulerTables()`: the tables of `RunVehicleCalendarDayProc`.
     pub vehicle_calendar_tables: extern "C" fn() -> crate::vehicle::scheduler::Tables,
 
@@ -619,15 +615,14 @@ impl<'a> Session<'a> {
     }
     /// The warning of `SM_MENU` where no sound set is configured and the one in use is a fallback
     /// that can be heard, which then becomes the configured one.
-    fn warn_about_fallback_sound_set(&self) {
-        let s = self.s;
+    fn warn_about_fallback_sound_set() {
         if !crate::base_media_sounds::ini_set_empty() {
             return;
         }
         let Some(used_set) = SoundsSet::media().used_base_set() else {
             return;
         };
-        if used_set.fallback && (s.sound_has_output)() {
+        if used_set.fallback && crate::sound_driver::instance().has_output() {
             show_error_message(
                 &get_encoded_string(STR_WARNING_FALLBACK_SOUNDSET, &[]),
                 &EncodedString::default(),
@@ -1258,7 +1253,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_MENU => {
                 // Switch to game intro menu
                 self.load_intro_game(true)?;
-                self.warn_about_fallback_sound_set();
+                Self::warn_about_fallback_sound_set();
                 if settings.network.participate_survey.get() == ParticipateSurvey::PS_ASK {
                     /* No matter how often you go back to the main menu, only ask the first time. */
                     // SAFETY: The module's contract; one load and one store.
@@ -1614,7 +1609,7 @@ impl<'a> Session<'a> {
             crate::palette::do_palette_animations();
         }
 
-        (s.sound)();
+        crate::sound_driver::instance().main_loop();
         (s.music)();
         crate::social_integration::run_callbacks();
     }
@@ -1708,8 +1703,6 @@ crate::abi::layouts! {
         reset_session_stats,
         road_gui,
         scripts_enabled,
-        sound,
-        sound_has_output,
         vehicle_calendar_tables,
 
         console_exception,

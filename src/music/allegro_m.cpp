@@ -24,7 +24,7 @@ static MIDI *_midi = nullptr;
  * There are multiple modules that might be using Allegro and
  * Allegro can only be initiated once.
  */
-extern int _allegro_instance_count;
+extern "C" int _allegro_instance_count; // Rust's static (allegro_s.rs).
 
 std::optional<std::string_view> MusicDriver_Allegro::Start(const StringList &)
 {

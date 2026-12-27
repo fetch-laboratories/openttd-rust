@@ -7,6 +7,8 @@ the screen and of a part of it. A window of its own notes what `DrawDirtyBlocks`
 more while it does, and a video driver of its own notes what the game shows. It runs with a
 paletted blitter, one of 32 bits, and one that keeps its own record of the animated colours.
 
+The end of the process destroys the driver, which prints that too (#1521).
+
 The command knows which steps must change pixels and which must not. It prints a `BLIND` line for
 a step that did otherwise, so that two games cannot agree because neither drew.
 """
@@ -67,7 +69,7 @@ SECTIONS = (
         "dpi",
         "scroll",
     ),
-    *("cursor", "dirty", "redraw", "scale", "speed", "complete"),
+    *("cursor", "dirty", "redraw", "scale", "speed", "complete", "destroyed"),
 )
 
 
