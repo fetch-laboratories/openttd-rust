@@ -97,7 +97,7 @@ fn text(value: i32) -> DropDownListStringItem {
     make_drop_down_list_string_item(b"aa".to_vec(), value, false, false)
 }
 
-/// The base of the ends: a base whose click result says where its rectangle begins.
+/// A base whose click result says where its rectangle begins.
 struct Probe(DropDownListItemRecord);
 impl DropDownListItem for Probe {
     fn record(&self) -> &DropDownListItemRecord {
@@ -126,145 +126,105 @@ fn toggle<B>(on: bool, base: B) -> DropDownToggle<B> {
     DropDownToggle::new(on, click, button, background, base)
 }
 
-/// The width and height of each component, whether it can be chosen, and what it leaves to its base
-/// from either side: `left * 1000 + right`.
-#[test]
-fn each_component_adds_its_size_and_leaves_the_rest_to_its_base() {
-    install();
+/// A component over [`PROBE`]: its name, the item, its width and height, whether it can be chosen, and
+/// what it leaves to its base from either side, as `left * 1000 + right`.
+type Case = (
+    &'static str,
+    Box<dyn DropDownListItem>,
+    (u32, u32, bool),
+    [i32; 2],
+);
+
+fn case(
+    name: &'static str,
+    size: (u32, u32, bool),
+    rest: [i32; 2],
+    item: impl DropDownListItem + 'static,
+) -> Case {
+    (name, Box::new(item), size, rest)
+}
+
+/// The components at the start of the row.
+fn at_the_start() -> Vec<Case> {
     let bounds = Dimension {
         width: 7,
         height: 14,
     };
-    let string = |str: &[u8]| str.to_vec();
-    let items: [(&str, Box<dyn DropDownListItem>, (u32, u32, bool), i32, i32); 15] = [
-        (
-            "divider",
-            Box::new(DropDownDivider::<_>::new(PROBE)),
-            (1000, 10, false),
-            2097,
-            2097,
-        ),
-        (
-            "string",
-            Box::new(DropDownString::<_>::new(string(b"aa"), PROBE)),
-            (1020, 10, true),
-            22_097,
-            2077,
-        ),
-        (
-            "small string at the end",
-            Box::new(DropDownString::<_, FS_SMALL, true>::new(
-                string(b"A"),
-                PROBE,
-            )),
-            (1006, 6, true),
-            2091,
-            8097,
-        ),
-        (
-            "icon",
-            Box::new(DropDownIcon::<_>::new(ICON, PAL_NONE, PROBE)),
-            (1005, 2, true),
-            7097,
-            2092,
-        ),
-        (
-            "icon at the end",
-            Box::new(DropDownIcon::<_, true>::new(ICON, PAL_NONE, PROBE)),
-            (1005, 2, true),
-            2092,
-            7097,
-        ),
-        (
-            "icon in bounds",
-            Box::new(DropDownIcon::<_>::with_bounds(
-                bounds, ICON, PAL_NONE, PROBE,
-            )),
-            (1009, 14, true),
-            11_097,
-            2088,
-        ),
-        (
-            "check",
-            Box::new(DropDownCheck::<_>::new(false, PROBE)),
-            (1013, 10, true),
-            15_097,
-            2084,
-        ),
-        (
-            "check at the end",
-            Box::new(DropDownCheck::<_, true>::new(true, PROBE)),
-            (1013, 10, true),
-            2084,
-            15_097,
-        ),
-        (
+    let string = DropDownString::<_>::new(b"aa".to_vec(), PROBE);
+    let icon = DropDownIcon::<_>::new(ICON, PAL_NONE, PROBE);
+    let in_bounds = DropDownIcon::<_>::with_bounds(bounds, ICON, PAL_NONE, PROBE);
+    let check = DropDownCheck::<_>::new(false, PROBE);
+    let indent = DropDownIndent::<_>::new(3, PROBE);
+    let spacer = DropDownSpacer::<_>::new(PROBE);
+    vec![
+        case("string", (1020, 10, true), [22_097, 2077], string),
+        case("icon", (1005, 2, true), [7097, 2092], icon),
+        case("in bounds", (1009, 14, true), [11_097, 2088], in_bounds),
+        case("check", (1013, 10, true), [15_097, 2084], check),
+        case(
             "toggle",
-            Box::new(toggle(true, PROBE)),
             (1026, 11, true),
-            28_097,
-            2071,
+            [28_097, 2071],
+            toggle(true, PROBE),
         ),
-        (
-            "indent",
-            Box::new(DropDownIndent::<_>::new(3, PROBE)),
-            (1030, 1, true),
-            32_097,
-            2067,
-        ),
-        (
-            "indent at the end",
-            Box::new(DropDownIndent::<_, true>::new(3, PROBE)),
-            (1030, 1, true),
-            2067,
-            32_097,
-        ),
-        (
-            "spacer",
-            Box::new(DropDownSpacer::<_>::new(PROBE)),
-            (1006, 1, true),
-            8097,
-            2091,
-        ),
-        (
-            "spacer at the end",
-            Box::new(DropDownSpacer::<_, true>::new(PROBE)),
-            (1006, 1, true),
-            2091,
-            8097,
-        ),
-        (
-            "unselectable",
-            Box::new(DropDownUnselectable::new(PROBE)),
-            (1000, 1, false),
-            2097,
-            2097,
-        ),
-        (
-            "item",
-            Box::new(DropDownListItemRecord::new(5, true, false)),
-            (0, 0, true),
-            -1,
-            -1,
-        ),
-    ];
+        case("indent", (1030, 1, true), [32_097, 2067], indent),
+        case("spacer", (1006, 1, true), [8097, 2091], spacer),
+    ]
+}
+
+/// The components at the end of the row, and those that take no place in it. The small font leaves a
+/// pixel behind a letter.
+fn at_the_end_or_without_a_place() -> Vec<Case> {
+    let string = DropDownString::<_, FS_SMALL, true>::new(b"A".to_vec(), PROBE);
+    let icon = DropDownIcon::<_, true>::new(ICON, PAL_NONE, PROBE);
+    let check = DropDownCheck::<_, true>::new(true, PROBE);
+    let indent = DropDownIndent::<_, true>::new(3, PROBE);
+    let spacer = DropDownSpacer::<_, true>::new(PROBE);
+    let divider = DropDownDivider::<_>::new(PROBE);
+    let unselectable = DropDownUnselectable::new(PROBE);
+    let item = DropDownListItemRecord::new(5, true, false);
+    vec![
+        case("small string", (1006, 6, true), [2091, 8097], string),
+        case("icon", (1005, 2, true), [2092, 7097], icon),
+        case("check", (1013, 10, true), [2084, 15_097], check),
+        case("indent", (1030, 1, true), [2067, 32_097], indent),
+        case("spacer", (1006, 1, true), [2091, 8097], spacer),
+        case("divider", (1000, 10, false), [2097; 2], divider),
+        case("unselectable", (1000, 1, false), [2097; 2], unselectable),
+        case("item", (0, 0, true), [-1; 2], item),
+    ]
+}
+
+/// The size of each component, and what it leaves to its base when it is clicked.
+#[test]
+fn each_component_adds_its_size_and_leaves_the_rest_to_its_base() {
+    install();
+    let mut cases = at_the_start();
+    cases.extend(at_the_end_or_without_a_place());
     // Outside of the toggle, which is 20 wide at the start and in rows 1 to 9.
     let middle = Point { x: 50, y: 5 };
-    for (name, item, (width, height, selectable), left_to_right, _) in &items {
-        assert_eq!((item.width(), item.height()), (*width, *height), "{name}");
-        assert_eq!(item.selectable(), *selectable, "{name}");
-        assert_eq!(item.on_click(CONTENT, middle), *left_to_right, "{name}");
+    for (name, item, size, rest) in &cases {
+        let found = (item.width(), item.height(), item.selectable());
+        assert_eq!(found, *size, "{name}");
+        assert_eq!(item.on_click(CONTENT, middle), rest[0], "{name}");
     }
+    set_right_to_left();
+    for (name, item, _, rest) in &cases {
+        assert_eq!(item.on_click(CONTENT, middle), rest[1], "{name}");
+    }
+}
+
+/// A click on the button of a toggle gives the toggle's click result, and one beside it that of the
+/// base.
+#[test]
+fn a_click_on_a_toggle_gives_its_click_result() {
+    install();
     let toggle = toggle(false, DropDownListItemRecord::new(5, false, false));
     let clicks =
         |points: [(i32, i32); 5]| points.map(|(x, y)| toggle.on_click(CONTENT, Point { x, y }));
     let points = [(2, 1), (21, 9), (22, 5), (5, 0), (5, 10)];
     assert_eq!(clicks(points), [7, 7, -1, -1, -1]);
-
     set_right_to_left();
-    for (name, item, _, _, right_to_left) in &items {
-        assert_eq!(item.on_click(CONTENT, middle), *right_to_left, "{name}");
-    }
     let points = [(78, 1), (97, 9), (77, 5), (90, 0), (90, 10)];
     assert_eq!(clicks(points), [7, 7, -1, -1, -1]);
 }
