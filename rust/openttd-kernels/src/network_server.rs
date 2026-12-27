@@ -618,8 +618,8 @@ pub struct PacketWriter {
     /// The room for the MAC in each packet. It cannot change later: the encryption starts before
     /// the client can ask for the map.
     mac: usize,
-    /// How many packets are queued: the length of `packets` at the last change, for the look
-    /// without the mutex.
+    /// How many packets are queued, for the look without the mutex: `packets.len()`, stored under
+    /// the mutex at every push and pop.
     queued: AtomicUsize,
     /// Mutex for making threaded saving safe.
     savegame: Mutex<Savegame>,
@@ -659,13 +659,11 @@ impl PacketWriter {
     }
 
     /// `Destroy`: begin the destruction of this packet writer. It can happen in two ways:
-    /// in the first case the client disconnected while saving the map. In this
-    /// case the saving has not finished and killed this `PacketWriter`. In that
-    /// case we simply set cs to nullptr, triggering the appending to fail due to
-    /// the connection problem and eventually triggering the destructor. In the
-    /// second case the destructor is already called, and it is waiting for our
-    /// signal which we will send. Only then the packets will be removed by the
-    /// destructor.
+    /// in the first case the client disconnected while saving the map. The save has not finished
+    /// then. We clear `open`, so the appending fails due to the connection problem, and the save
+    /// drops its reference. In the second case the save has finished and dropped its reference
+    /// before. In both the socket keeps its own until this has returned, so the last drop, and
+    /// with it the end of the packets, comes after the destruction has begun.
     fn destroy(&self) {
         let mut savegame = self.lock();
 
@@ -686,7 +684,7 @@ impl PacketWriter {
     /// last packet of the map has been sent.
     #[expect(unsafe_code, reason = "reads a packet's type behind its MAC")]
     fn transfer_to_network_queue(&self, f: &FrameServices, cs: *mut GameSocket) -> bool {
-        /* Unsafe check for the queue being empty or not. */
+        /* Check for the queue being empty or not, without the lock on our mutex. */
         if self.queued.load(Ordering::Relaxed) == 0 {
             return false;
         }
@@ -720,24 +718,31 @@ impl PacketWriter {
         }
     }
 
+    /// Change the queue under the mutex, and publish its new length at once.
+    fn queue(&self, savegame: &mut Savegame, change: impl FnOnce(&mut VecDeque<PacketState>)) {
+        change(&mut savegame.packets);
+        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+    }
+
     /// `Write`: write a given number of bytes into the packets.
-    fn write(&self, mut buf: &[u8]) -> Result<(), SaveLoadError> {
-        let mut guard = self.lock_open()?;
-        let savegame = &mut *guard;
+    fn write(&self, buf: &[u8]) -> Result<(), SaveLoadError> {
+        let mut savegame = self.lock_open()?;
 
         let data = || self.packet(PacketGameType::PACKET_SERVER_MAP_DATA, TCP_MTU);
         savegame.current.get_or_insert_with(data);
 
-        savegame.total_size = savegame.total_size.wrapping_add(buf.len());
-        while !buf.is_empty() {
+        let mut left = buf;
+        while !left.is_empty() {
             let current = savegame.current.get_or_insert_with(data);
-            buf = current.send_bytes(buf);
+            left = current.send_bytes(left);
 
             if !current.can_write(1) {
-                savegame.packets.extend(savegame.current.take());
+                let full = savegame.current.take();
+                self.queue(&mut savegame, |packets| packets.extend(full));
             }
         }
-        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+
+        savegame.total_size = savegame.total_size.wrapping_add(buf.len());
         Ok(())
     }
 
@@ -750,20 +755,17 @@ impl PacketWriter {
         let mut savegame = self.lock_open()?;
 
         /* Make sure the last packet is flushed. */
-        if let Some(current) = savegame.current.take() {
-            savegame.packets.push_back(current);
-        }
+        let last = savegame.current.take();
+        self.queue(&mut savegame, |packets| packets.extend(last));
 
         /* Add a packet stating that this is the end to the queue. */
-        savegame
-            .packets
-            .push_back(self.packet(PacketGameType::PACKET_SERVER_MAP_DONE, COMPAT_MTU));
+        let done = self.packet(PacketGameType::PACKET_SERVER_MAP_DONE, COMPAT_MTU);
+        self.queue(&mut savegame, |packets| packets.push_back(done));
 
         /* Fast-track the size to the client. */
         let mut p = self.packet(PacketGameType::PACKET_SERVER_MAP_SIZE, COMPAT_MTU);
         p.send_uint32(savegame.total_size as u32);
-        savegame.packets.push_front(p);
-        self.queued.store(savegame.packets.len(), Ordering::Relaxed);
+        self.queue(&mut savegame, |packets| packets.push_front(p));
         Ok(())
     }
 }
