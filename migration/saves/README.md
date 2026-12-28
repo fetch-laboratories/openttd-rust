@@ -131,7 +131,9 @@ the setup AI and require the idle dummy AI replacement. The JSON manifest
 records input/script hashes and generation settings; the linked README
 gives exact reproduction and comparison commands and coverage limits.
 Only optional input GLOG history is removed; every other chunk is unchanged.
-The original owner-built and road saves retain their original bytes.
+The original owner-built saves retain their original bytes; the five converted
+road, water and aircraft fixtures are stored as OTTX with their uncompressed
+OTTN payload bytes preserved and checked via `uncompressed_sha256`.
 
 ## Aircraft landing RNG witnesses (#156)
 

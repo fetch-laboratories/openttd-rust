@@ -300,8 +300,7 @@ def collect_evidence(destination: Path) -> None:
     for base in roots:
         for path in [base] if base.is_file() else base.rglob("*"):
             if not path.is_file() or any(
-                part in ("cargo", "CMakeFiles", "untracked", "_warmups")
-                for part in path.parts
+                part in ("cargo", "CMakeFiles", "untracked") for part in path.parts
             ):
                 continue
             # Upstream's old title games and scenarios, and every save loaded from
