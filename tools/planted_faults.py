@@ -538,6 +538,7 @@ def keep_originals(cache: Path, reference: Path) -> None:
 
     execute = game.execute_game
     cache.mkdir(parents=True, exist_ok=True)
+    games = str(cache.parents[1] / "games").encode()
 
     def kept(plan: "Plan") -> "Executed":
         if plan["build"] != reference or plan["native_threads"] or plan["isolate"]:
@@ -552,7 +553,11 @@ def keep_originals(cache: Path, reference: Path) -> None:
                 digest.update(path.read_bytes())
         for path in sorted(p for p in folder.rglob("*") if p.is_file()):
             digest.update(str(path.relative_to(folder)).encode())
-            digest.update(path.read_bytes().replace(here, b"@"))
+            data = path.read_bytes().replace(here, b"@")
+            if games in data:
+                # The game may write there, outside the folder that is kept.
+                return execute(plan)
+            digest.update(data)
         entry = cache / digest.hexdigest()
         if (entry / "run.json").is_file():
             record = json.loads((entry / "run.json").read_text())
