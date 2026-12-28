@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -748,9 +749,13 @@ def log_lines(run_dir: Path) -> list[str]:
     ]
 
 
+# The original visits the storages in the order of their addresses, which differs by run.
+DISCARDED = "warning: discarding persistent storage changes: "
+
+
 def trace_lines(run_dir: Path) -> list[str]:
-    """What the game wrote to its command log (`-d desync=1` or higher), without
-    timestamps and the run's folder: each command before it runs (`cmd: `), each one
+    """What the game wrote to its command log (`-d desync=1` or higher), without what
+    differs from run to run: each command before it runs (`cmd: `), each one
     refused (`cmdf: `), each load and save, and at `desync=2` or higher a `warning: ` for each
     cache that differs from its recomputation. Such warnings reach no other log, and
     the game repairs the cache, so the saves do not show it either."""
@@ -758,10 +763,29 @@ def trace_lines(run_dir: Path) -> list[str]:
     if not path.is_file():
         return []
     text = path.read_text(errors="surrogateescape").replace(str(run_dir), "<run>")
-    rows = [line.split("] ", 1)[-1] for line in text.splitlines()]
-    # Each game loads an input of its own.
+    rows: list[str] = []
+    for line in text.splitlines():
+        row = line.split("] ", 1)[-1]
+        if row.startswith("load: "):
+            # Each game may load an input of its own, named after it.
+            name = re.sub(r"\b(reference|candidate)\b", "<game>", Path(row).name)
+            row = f"load: {name.removeprefix('load: ')}"
+        rows.append(row)
     return [
-        f"load: {Path(row).name}" if row.startswith("load: ") else row for row in rows
+        row
+        for discarded, group in itertools.groupby(
+            rows, lambda row: row.startswith(DISCARDED)
+        )
+        for row in (sorted(group) if discarded else group)
+    ]
+
+
+def cache_warnings(trace: list[str]) -> list[str]:
+    """The caches a game found to differ from their recomputation."""
+    return [
+        row
+        for row in trace
+        if row.startswith("warning: ") and not row.startswith(DISCARDED)
     ]
 
 

@@ -355,6 +355,7 @@ class ThreadedTests(unittest.TestCase):
             run: threaded.Run = {
                 "dir": root,
                 "log": log,
+                "trace": [],
                 "exit": 0,
                 "seconds": 0,
                 "command": [],

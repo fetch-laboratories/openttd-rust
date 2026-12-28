@@ -17,7 +17,7 @@ from typing import cast
 
 from . import memcheck, sanitizers
 from .configuration import configuration
-from .game import Job, log_lines, prepare_scenario, run_game
+from .game import Job, cache_warnings, log_lines, prepare_scenario, run_game
 from .models import (
     CANDIDATE_BOTH,
     ROLES,
@@ -78,9 +78,9 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
         )
         if run["exit"] != 0:
             problems.append(f"{mode}: candidate exited with {run['exit']}")
-        elif warning := next((t for t in run["trace"] if t.startswith("warning: ")), None):
+        elif warnings := cache_warnings(run["trace"]):
             # The pair that then runs tells whether the original warns too.
-            problems.append(f"{mode}: candidate logged {warning!r}")
+            problems.append(f"{mode}: candidate logged {warnings[0]!r}")
         else:
             exit_path = (
                 run["snapshots"][-1]
