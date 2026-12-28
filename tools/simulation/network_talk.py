@@ -145,6 +145,8 @@ class Talk:
         self.act(issuer, f'say_client {first} "own"', said, (issuer, SERVER_CHAT, 1))
         self.act(server, 'say_company 1 "server"', *heard)
         self.act(issuer, 'say_company 1 "issuer"', said, *heard)
+        # Wait for SERVER_CHAT's NetworkTextMessage/IConsolePrint before local `join 255`.
+        self.wait_text(issuer, "[Team] Protocol574server #1:")
 
     def moves(self) -> None:
         """To the spectators by the server and back by request, with chat to a company that
