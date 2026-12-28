@@ -698,6 +698,7 @@ def read_game(run: Mapping[str, Any]) -> Run:
             **run,
             "snapshots": snapshots,
             "log": log,
+            "trace": trace_lines(run_dir),
             "stdout": (run_dir / "stdout.log").read_bytes(),
             "sanitizer": sanitizer,
         },
@@ -747,13 +748,26 @@ def log_lines(run_dir: Path) -> list[str]:
     ]
 
 
-def command_lines(run_dir: Path) -> list[str]:
-    """The commands a game with `desync` sent, as its log packs their arguments,
-    without timestamps. The log's other lines name files of the run."""
+def trace_lines(run_dir: Path) -> list[str]:
+    """What the game wrote to its command log (`-d desync=1` or higher), without
+    timestamps and the run's folder: each command before it runs (`cmd: `), each one
+    refused (`cmdf: `), each load and save, and at `desync=2` or higher a `warning: ` for each
+    cache that differs from its recomputation. Such warnings reach no other log, and
+    the game repairs the cache, so the saves do not show it either."""
     path = run_dir / "save/autosave/commands-out.log"
-    lines = path.read_text().splitlines() if path.is_file() else []
-    rows = [line.split("] ", 1)[-1] for line in lines]
-    return [row for row in rows if row.startswith(("cmd: ", "cmdf: "))]
+    if not path.is_file():
+        return []
+    text = path.read_text(errors="surrogateescape").replace(str(run_dir), "<run>")
+    rows = [line.split("] ", 1)[-1] for line in text.splitlines()]
+    # Each game loads an input of its own.
+    return [
+        f"load: {Path(row).name}" if row.startswith("load: ") else row for row in rows
+    ]
+
+
+def command_lines(run_dir: Path) -> list[str]:
+    """The commands of a game's command log, as it packs their arguments."""
+    return [row for row in trace_lines(run_dir) if row.startswith(("cmd: ", "cmdf: "))]
 
 
 def link_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> str:

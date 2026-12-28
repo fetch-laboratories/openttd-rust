@@ -293,6 +293,9 @@ def run_scenario(
                         scenario,
                         **scenario.get("role_inputs", {}).get(role, {}),
                         witnesses=scenario["witnesses"] and role == "candidate",
+                        ticks=scenario.get("checked_ticks", scenario["ticks"])
+                        if mode_desync
+                        else scenario["ticks"],
                     ),
                 ),
                 scenario.get("executables", binaries)[role],
@@ -328,13 +331,6 @@ def run_scenario(
                         scenario, run, mode, role, result
                     )
                 findings(result)[f"{mode}_{role}_seconds"] = run["seconds"]
-                # Cache-check mismatches are repaired before the next tick, so they
-                # never reach a save; any desync warning fails the scenario.
-                warning = next(
-                    (line for line in run["log"] if "[desync:" in line), None
-                )
-                if warning:
-                    result["problems"].append(f"{mode}: {role} logged {warning!r}")
             if (
                 not benchmark_repetitions
                 and not instructions
@@ -401,11 +397,13 @@ def run_scenario(
                     f"{mode}: runs ended at different moments: "
                     f"{moments[0]} vs {moments[1]}"
                 )
-            for label in ("log", "stdout"):
+            # The trace holds each command and each cache that failed its check, which
+            # the game repairs before a save could show it.
+            for label in ("trace", "log", "stdout"):
                 a, b = (
-                    runs[role]["log"]
-                    if label == "log"
-                    else runs[role]["stdout"].splitlines()
+                    runs[role]["stdout"].splitlines()
+                    if label == "stdout"
+                    else runs[role][label]
                     for role in ROLES
                 )
                 if a != b:

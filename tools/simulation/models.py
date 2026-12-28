@@ -30,6 +30,8 @@ class Scenario(TypedDict):
     map_log2: NotRequired[int]
     map_log2_y: NotRequired[int]
     land_generator: NotRequired[int]
+    # How far the `snapshots` mode goes, when that is less than `ticks`.
+    checked_ticks: NotRequired[int]
     settings: NotRequired[Mapping[str, Mapping[str, int | bool | str]]]
     console: NotRequired[list[str]]
     save: NotRequired[str]
@@ -76,6 +78,7 @@ class Run(Executed):
 
     snapshots: list[Path]
     log: list[str]
+    trace: list[str]
     stdout: bytes
     sanitizer: Any
 

@@ -78,6 +78,9 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
         )
         if run["exit"] != 0:
             problems.append(f"{mode}: candidate exited with {run['exit']}")
+        elif warning := next((t for t in run["trace"] if t.startswith("warning: ")), None):
+            # The pair that then runs tells whether the original warns too.
+            problems.append(f"{mode}: candidate logged {warning!r}")
         else:
             exit_path = (
                 run["snapshots"][-1]

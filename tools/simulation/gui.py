@@ -4103,7 +4103,7 @@ def compare_roles(
 
 
 def _reference_passes(scenario: Scenario, run: Run, mode: Mode) -> bool:
-    if run["exit"] != 0 or any("[desync:" in line for line in run["log"]):
+    if run["exit"] != 0:
         return False
     probe: Result = {
         "scenario": scenario["name"],
