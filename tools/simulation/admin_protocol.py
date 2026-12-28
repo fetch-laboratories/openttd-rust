@@ -162,9 +162,7 @@ class Admin:
             return self.recv_cipher.read(raw[16:], raw[:16])
         if raw[0] == ENABLE_ENCRYPTION and self.pending_keys is not None:
             if len(raw) != 25:
-                raise RuntimeError(
-                    f"{self.label}: enable-encryption size {len(raw)}"
-                )
+                raise RuntimeError(f"{self.label}: enable-encryption size {len(raw)}")
             c2s, s2c = self.pending_keys
             nonce = raw[1:]
             self.send_cipher = crypto_peer.Aead(c2s, nonce)
@@ -918,9 +916,7 @@ def company_events(run: Session, events: Admin, client: Peer) -> None:
     run.record("client-quit")
 
 
-def _auth_answer(
-    admin: Admin, request: bytes, secret: bytes, password: bytes
-) -> None:
+def _auth_answer(admin: Admin, request: bytes, secret: bytes, password: bytes) -> None:
     if len(request) != 2 + 32 + 24:
         raise RuntimeError(f"{admin.label}: auth request size {len(request)}")
     payload, keys = crypto_peer.auth_response(

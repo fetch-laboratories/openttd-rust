@@ -712,11 +712,13 @@ class ReportTests(unittest.TestCase):
             checked = replace(configuration.configuration(), memcheck=True)
             seen: list[list[str]] = []
 
-            def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+            def fake_run(
+                command: list[str], **_: object
+            ) -> subprocess.CompletedProcess[bytes]:
                 seen.append(command)
                 return subprocess.CompletedProcess(command, 0, b"", b"")
 
-            def fake_popen(command: list[str], **_: object) -> Any:
+            def fake_popen(command: list[str], **_: object) -> object:
                 seen.append(command)
                 return object()
 
@@ -727,7 +729,9 @@ class ReportTests(unittest.TestCase):
             ):
                 game.run_own_game(["game"], root / "own", cwd=root, env={}, timeout=10)
                 game.open_own_game(["game"], root / "open", {})
-                game.open_own_game(["valgrind", "--tool=memcheck", "game"], root / "pre", {})
+                game.open_own_game(
+                    ["valgrind", "--tool=memcheck", "game"], root / "pre", {}
+                )
             self.assertEqual(seen[0][0], "valgrind")
             self.assertEqual(seen[0][-1], "game")
             self.assertEqual(seen[1][0], "valgrind")
