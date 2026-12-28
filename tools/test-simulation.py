@@ -341,7 +341,7 @@ class SimulationDeterminismTests(unittest.TestCase):
             result = simulate.run_scenario(
                 cast(
                     simulate.Scenario,
-                    {"name": "strict", "short_checkpoint": True, "ticks": 1},
+                    {"name": "strict", "short_checkpoint": True, "ticks": 2},
                 ),
                 cast(dict[str, Path], {"reference": None, "candidate": None}),
                 cast(dict[str, Path], {"reference": None, "candidate": None}),
@@ -425,7 +425,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                 patch.object(scenario_runner, "compare_saves", return_value=[]),
             ):
                 nothing = cast(dict[str, Path], dict.fromkeys(simulate.ROLES))
-                scenario = {"name": "fails", "short_checkpoint": True, "ticks": 1}
+                scenario = {"name": "fails", "short_checkpoint": True, "ticks": 2}
                 result = simulate.run_scenario(
                     cast(simulate.Scenario, scenario),
                     nothing,
@@ -443,6 +443,49 @@ class SimulationDeterminismTests(unittest.TestCase):
                 result["notes"],
                 ["snapshots: candidate said why", "plain: candidate said why"],
             )
+
+    def test_scenario_modes_skips_redundant_and_prepare_only_runs(self) -> None:
+        cases: tuple[tuple[dict[str, Any], int, tuple[tuple[str, bool], ...]], ...] = (
+            ({"name": "prep", "ticks": 200, "prepare_only": True}, 0, ()),
+            (
+                {"name": "draw", "ticks": 1, "short_checkpoint": True, "draw": True},
+                0,
+                (("plain", False),),
+            ),
+            (
+                {"name": "gui", "ticks": 1, "short_checkpoint": True, "gui": "x"},
+                0,
+                (("snapshots", True),),
+            ),
+            (
+                {"name": "one", "ticks": 1, "short_checkpoint": True},
+                0,
+                (("snapshots", True),),
+            ),
+            (
+                {"name": "threaded", "ticks": 0, "snapshot_minimum": 1},
+                0,
+                (("snapshots", True), ("plain", False)),
+            ),
+            (
+                {"name": "multi", "ticks": 74, "short_checkpoint": True},
+                0,
+                (("snapshots", True), ("plain", False)),
+            ),
+            (
+                {"name": "bench", "ticks": 1, "short_checkpoint": True, "draw": True},
+                2,
+                (("plain", False), ("plain", False)),
+            ),
+        )
+        for scenario, reps, expected in cases:
+            with self.subTest(name=scenario["name"], reps=reps):
+                self.assertEqual(
+                    scenario_runner.scenario_modes(
+                        cast(simulate.Scenario, scenario), reps
+                    ),
+                    expected,
+                )
 
     def test_every_prepare_hook_takes_the_job(self) -> None:
         # `prepare_scenario` calls the hooks through a cast, so ty checks none.

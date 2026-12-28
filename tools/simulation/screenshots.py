@@ -123,6 +123,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             save=str(HUMAN_SAVE),
             ticks=1,
             short_checkpoint=True,
+            prepare_only=True,
         )
     ]
 

@@ -38,6 +38,8 @@ class Scenario(TypedDict):
     save_config: NotRequired[bool]
     short_checkpoint: NotRequired[bool]
     snapshot_minimum: NotRequired[int]
+    # Whether `prepare()` already ran and compared all observations for this scenario.
+    prepare_only: NotRequired[bool]
     # Whether the original ends without an exit save.
     saveless: NotRequired[bool]
     witnesses: NotRequired[bool]

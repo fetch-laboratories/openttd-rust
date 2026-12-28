@@ -23,18 +23,16 @@ from .models import (
     ROLES,
     ROOT,
     AloneRecord,
-    Mode,
     Result,
     Scenario,
     empty_stats,
 )
-from .scenario_runner import exit_save_problems
+from .scenario_runner import exit_save_problems, scenario_modes
 
 # The games of the candidate alone, beside the scenarios' own folders: a root for each
 # scenario, since some modules prepare in a folder that a run's scenarios share, and
 # a report there must reach every scenario that uses it.
 FOLDER = "candidate-alone"
-MODES: tuple[tuple[Mode, bool], ...] = (("snapshots", True), ("plain", False))
 
 
 def reports(folder: Path) -> sanitizers.Findings:
@@ -68,7 +66,7 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
         "witnesses": False,
     }
     problems = []
-    for mode, desync in MODES:
+    for mode, desync in scenario_modes(scenario):
         run = run_game(
             scenario,
             scenario.get("executables", job.binaries)["candidate"],

@@ -254,6 +254,7 @@ def scenarios(_soak: bool) -> list[Scenario]:
             "land_generator": 1,
             "ticks": 200,
             "short_checkpoint": True,
+            "prepare_only": True,
             "files": True,
         }
     ]

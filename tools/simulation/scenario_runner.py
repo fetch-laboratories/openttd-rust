@@ -61,6 +61,32 @@ def setting_problems(scenario: Scenario, runs: Mapping[Role, Run]) -> list[str]:
     return problems
 
 
+def scenario_modes(
+    scenario: Scenario, benchmark_repetitions: int = 0
+) -> tuple[tuple[Mode, bool], ...]:
+    """Which execution modes `scenario` needs.
+
+    Multi-tick scenarios run both `snapshots` (`desync=3`, verifying caches
+    every tick and writing periodic checkpoints) and `plain` (cached pathing
+    and uninstrumented speed). Prepare-only scenarios finish all comparisons in
+    `prepare()` and need no dummy game runs; paused `draw` scenarios run only
+    `plain` (preserving `plain_speed` for speed anchors); `gui` and 1-tick
+    `short_checkpoint` scenarios run only `snapshots` (keeping `CheckCaches`
+    and `commands-out.log` without repeating identical runs).
+    """
+    if benchmark_repetitions:
+        return (("plain", False),) * benchmark_repetitions
+    if scenario.get("prepare_only"):
+        return ()
+    if scenario.get("draw"):
+        return (("plain", False),)
+    if "gui" in scenario or (
+        scenario.get("ticks") == 1 and scenario.get("short_checkpoint")
+    ):
+        return (("snapshots", True),)
+    return (("snapshots", True), ("plain", False))
+
+
 def exit_save_problems(
     scenario: Scenario, mode: Mode, exits: list[Path | None]
 ) -> list[str]:
@@ -177,12 +203,8 @@ def run_scenario(
                 or env.get(CANDIDATE_BOTH) == "1"
             ),
         }
-        modes: tuple[tuple[Mode, bool], ...] = (
-            (("plain", False),) * benchmark_repetitions
-            if benchmark_repetitions
-            else (("snapshots", True), ("plain", False))
-        )
-        for mode, desync in modes:
+        modes = scenario_modes(scenario, benchmark_repetitions)
+        for index, (mode, desync) in enumerate(modes):
             runs = {
                 role: (game_runner or run_game)(
                     cast(
@@ -255,7 +277,7 @@ def run_scenario(
                     f"{mode}: snapshot dates differ: {first_difference(*periodic)}"
                 )
             common = sorted(set(periodic[0]) & set(periodic[1]))
-            if mode == "snapshots":
+            if mode == "snapshots" or (index == 0 and not benchmark_repetitions):
                 result["snapshots"] = len(common) + bool(same_end)
                 if len(common) < scenario.get(
                     "snapshot_minimum",

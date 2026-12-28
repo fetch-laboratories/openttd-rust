@@ -464,6 +464,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             save=str(BUNDLED),
             ticks=74 if soak else 1,
             short_checkpoint=True,
+            prepare_only=True,
         )
     ]
 
