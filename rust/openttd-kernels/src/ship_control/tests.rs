@@ -545,3 +545,83 @@ fn find_closest_depot_takes_only_a_ship_depot_of_the_owner() {
     }
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
+
+/// `ShipMoveUpDownOnLock` (`ship_cmd.cpp`): on the middle tile of a lock at center `(8, 8)`,
+/// it zeroes speed and changes `z_pos` by 1 only when `(tick_counter & 7) == 0`, stepping both
+/// down to `tile_z * TILE_HEIGHT` and up to `tile_max_z * TILE_HEIGHT`, then returning `false`.
+#[test]
+fn ship_move_up_down_on_lock_steps_height_every_eight_ticks() {
+    crate::services_assert::isolate_test!(isolate_test_record);
+    // An 8x8 map where tile (2, 2) has North=(2,2)=2, East=(2,3)=2, West=(3,2)=1, South=(3,3)=1
+    // so its slope is inclined along NE (`SLOPE_NE`), with `tile_z = 1` (8 px) and `tile_max_z = 2` (16 px).
+    let mut map = crate::map_func::fixture::TestMap::new(3, 3);
+    let tile = TileIndex::from_base(2 + 2 * 8);
+    map.set_height(TileIndex::from_base(2 + 2 * 8), 2);
+    map.set_height(TileIndex::from_base(2 + 3 * 8), 2);
+    map.set_height(TileIndex::from_base(3 + 2 * 8), 1);
+    map.set_height(TileIndex::from_base(3 + 3 * 8), 1);
+    map.set_tile_type(tile, TileType::MP_WATER);
+    map.set_m5(
+        tile,
+        (crate::water_map::WaterTileType::Lock.to_underlying() << 4)
+            | (crate::water_map::LockPart::Middle.to_underlying() << 2),
+    );
+    let t = Tables::new(&crate::test_tables::VEHICLE, map.shared());
+    bind_dedicated();
+    crate::window_func::testing::take();
+
+    #[cfg(test)]
+    thread_local! {
+        static VIEWPORTS: Cell<u32> = const { Cell::new(0) };
+    }
+    fn on_viewport(entry: Entry, _: VehicleRef) {
+        if entry == FORCED {
+            VIEWPORTS.set(VIEWPORTS.get() + 1);
+        }
+    }
+    observe_updates(on_viewport);
+
+    // Descending: facing SW (opposite inclined NE), from z = 16 down to z = 8.
+    let v = ship(tile);
+    v.v.set_coordinates(2 * 16 + 8, 2 * 16 + 8, 16);
+    v.v.set_direction(Direction::DIR_SW);
+    v.v.set_cur_speed(25);
+    let mut expected_z = 16;
+    for tick in 0_u8..=56 {
+        v.v.set_tick_counter(tick);
+        VIEWPORTS.set(0);
+        assert!(ship_move_up_down_on_lock(&t, v), "down tick {tick}");
+        assert_eq!(v.v.cur_speed(), 0);
+        if tick & 7 == 0 {
+            expected_z -= 1;
+            assert_eq!(VIEWPORTS.get(), 1, "down step tick {tick}");
+        } else {
+            assert_eq!(VIEWPORTS.get(), 0, "down idle tick {tick}");
+        }
+        assert_eq!(v.v.z_pos(), expected_z, "down tick {tick}");
+    }
+    assert_eq!(v.v.z_pos(), 8);
+    v.v.set_tick_counter(57);
+    assert!(!ship_move_up_down_on_lock(&t, v));
+
+    // Ascending: facing NE (same as inclined NE), from z = 8 up to z = 16.
+    v.v.set_direction(Direction::DIR_NE);
+    v.v.set_cur_speed(19);
+    for tick in 0_u8..=56 {
+        v.v.set_tick_counter(tick);
+        VIEWPORTS.set(0);
+        assert!(ship_move_up_down_on_lock(&t, v), "up tick {tick}");
+        assert_eq!(v.v.cur_speed(), 0);
+        if tick & 7 == 0 {
+            expected_z += 1;
+            assert_eq!(VIEWPORTS.get(), 1, "up step tick {tick}");
+        } else {
+            assert_eq!(VIEWPORTS.get(), 0, "up idle tick {tick}");
+        }
+        assert_eq!(v.v.z_pos(), expected_z, "up tick {tick}");
+    }
+    assert_eq!(v.v.z_pos(), 16);
+    v.v.set_tick_counter(57);
+    assert!(!ship_move_up_down_on_lock(&t, v));
+    assert_eq!(crate::services_assert::failure_count(), 0);
+}

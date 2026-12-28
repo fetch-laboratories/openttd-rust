@@ -42,6 +42,7 @@ from . import (
     newgrf_badges,
     newgrf_drawing,
     newgrf_pickers,
+    newgrf_trams,
     preload,
     savegame,
 )
@@ -371,6 +372,8 @@ class Script:
     newgrf_lookups: bool = False
     # Whether the save has that of `newgrf_badges.py`.
     newgrf_badges: bool = False
+    # Whether the save has that of `newgrf_trams.py`.
+    newgrf_trams: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -1019,6 +1022,102 @@ SCRIPTS = {
         # The console's first lines name the build.
         files={"scripts/autoexec.scr": "clear\n"},
     ),
+    # A tram type that is not the default, chosen in the menu: its toolbar opens, the menu shows it
+    # chosen, and the hotkey opens the same one again.
+    "gui-toolbar-trams": Script(
+        "32bpp-optimized",
+        (
+            menu("trams"),
+            click("trams menu: choose the second type", 500, 53),
+            key("close its toolbar", "delete"),
+            menu("trams"),
+            click("trams menu: it has the second type chosen", MENUS["trams"], 11),
+            key("open the toolbar of the second type by its key", "shift+u"),
+            key("close it", "delete"),
+            menu("trams"),
+            click("trams menu: choose the first type", 500, 33),
+            key("close the toolbar of the first type", "delete"),
+            key("open the toolbar of the first type by its key", "shift+u"),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_trams=True,
+        files={"hotkeys.cfg": "[maintoolbar]\nbuild_tram = SHIFT+U\n"},
+    ),
+    # The same in the scenario editor, whose hotkey opens the menu.
+    "gui-editor-trams": Script(
+        "32bpp-optimized",
+        (
+            click("editor toolbar: open the trams menu", 499, 11),
+            click("trams menu: choose the second type", 499, 53),
+            key("close its toolbar", "delete"),
+            # Below the mouse the menu would choose at once.
+            unseen(move("main view: take the mouse away", 300, 300)),
+            key("open the menu by its key: it has the second type chosen", "shift+u"),
+            click("trams menu: choose the first type", 499, 33),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_trams=True,
+        editor=True,
+        files={"hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"},
+    ),
+    # The toolbar in two rows of 15 buttons, twice as large, and every button of both.
+    "gui-toolbar-split": Script(
+        "32bpp-anim",
+        (
+            click("upper row: end the pause", 21, 22),
+            click("upper row: pause", 21, 22),
+            click("upper row: fast forward", 63, 22),
+            click("upper row: end the fast forward", 63, 22),
+            *scaled_entries(
+                2,
+                ("upper row, map: the map", 105, 28),
+                ("trains: the second company", 147, 40),
+                ("road vehicles: the second company", 189, 40),
+                ("ships: the second company", 231, 40),
+                ("aircraft: the second company", 274, 40),
+                ("railways: the toolbar", 317, 33),
+                ("roads: the toolbar", 360, 33),
+                ("waterways: the toolbar", 403, 28),
+                ("airports: the toolbar", 446, 33),
+                ("landscaping: the toolbar", 489, 33),
+            ),
+            click("upper row: zoom in", 532, 22),
+            click("upper row: zoom out", 575, 22),
+            click("upper row: change to the lower one", 618, 22),
+            click("lower row: end the pause", 21, 22),
+            click("lower row: pause", 21, 22),
+            *scaled_entries(
+                2,
+                ("settings: the transparency options", 63, 78),
+                ("lower row, map: the sign list", 105, 58),
+                ("save: abandon the game", 147, 48),
+                ("towns: the directory", 189, 28),
+                ("subsidies: the list", 231, 28),
+                ("stations: the second company", 274, 40),
+                ("finances: the second company", 317, 40),
+                ("companies: the second company", 360, 40),
+                ("graphs: the operating profit", 403, 28),
+                ("graphs: the income", 403, 38),
+                ("graphs: the cargo delivered", 403, 48),
+                ("graphs: the performance", 403, 58),
+                ("graphs: the company values", 403, 68),
+                ("graphs: the cargo payment rates", 403, 78),
+                ("graphs: the league table", 403, 88),
+                ("graphs: the performance rating", 403, 98),
+                ("graphs: the high scores", 403, 108),
+                ("industries: the chain", 446, 38),
+                ("sound: the music", 489, 28),
+                ("messages: the history", 532, 38),
+                ("help: the manual", 575, 38),
+            ),
+            click("lower row: change to the upper one", 618, 22),
+        ),
+        ("CmdPause",),
+        settings={"misc": {"gui_scale": 200}},
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+    ),
     # The scenario editor's toolbar: each button, menu entry and hotkey. The exit save has the
     # dates of the vehicles and link graphs, which a new starting year shifts.
     "gui-editor-toolbar": Script(
@@ -1168,6 +1267,82 @@ giant_screenshot = SHIFT+X
 """
         },
         screenshots=("screenshot.bmp", "screenshot#1.bmp"),
+    ),
+    # The editor's toolbar in two rows, twice as large.
+    "gui-editor-split": Script(
+        "32bpp-anim",
+        (
+            click("upper row: the starting year one back", 18, 22, 40),
+            click("upper row: the starting year one on", 228, 22, 40),
+            *scaled_entries(
+                2,
+                ("upper row, map: the town directory", 265, 58),
+                ("towns: found a town", 343, 28),
+                ("roads: the toolbar", 421, 33),
+                held=True,
+            ),
+            unseen(click("upper row: the trams, of which there are none", 460, 22)),
+            *(
+                step
+                for what, x in (
+                    ("the land generation", 304),
+                    ("the industries", 382),
+                    ("the waterways", 500),
+                    ("the trees", 540),
+                )
+                for step in (
+                    click(f"upper row: open {what}", x, 22),
+                    key(f"close {what}", "delete", 40),
+                )
+            ),
+            click("upper row: choose the sign", 580, 22, 40),
+            click("upper row: choose nothing", 580, 22, 40),
+            click("upper row: change to the lower one", 620, 22),
+            click("lower row: end the pause", 19, 22),
+            click("lower row: pause", 19, 22),
+            click("lower row: fast forward", 58, 22),
+            click("lower row: end the fast forward", 58, 22),
+            *scaled_entries(
+                2,
+                ("settings: the transparency options", 97, 68),
+                ("save: abandon the scenario", 136, 68),
+                ("lower row, map: the map", 421, 28),
+                ("sound: the music", 540, 28),
+                ("help: the manual", 580, 38),
+                held=True,
+            ),
+            click("lower row: the starting year one back", 174, 22, 40),
+            click("lower row: the starting year one on", 384, 22, 40),
+            click("lower row: type a starting year", 279, 22),
+            text("starting year: a digit more", "0"),
+            key("starting year: accept", "return"),
+            click("lower row: zoom in", 460, 22, 40),
+            click("lower row: zoom out", 500, 22, 40),
+            *released(
+                2,
+                ("settings", 97, "delete"),
+                ("save", 136, "shift+delete"),
+                ("lower row, map", 421, "delete"),
+                ("sound", 540, "delete"),
+                ("help", 580, "escape"),
+            ),
+            click("lower row: change to the upper one", 620, 22),
+            *released(
+                2,
+                ("upper row, map", 265, "delete"),
+                ("towns", 343, "delete"),
+                ("roads", 421, "delete"),
+            ),
+        ),
+        ("CmdPause",),
+        settings={
+            "misc": {"gui_scale": 200},
+            "gui": {"toolbar_dropdown_autoselect": "true"},
+        },
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        shows_folder=True,
+        editor=True,
     ),
     "gui-town-industry": Script(
         "8bpp-optimized",
@@ -3102,6 +3277,15 @@ industry_list = CTRL+SHIFT+J
         save=LATER_SAVE,
         files=CLEAR_CONSOLE,
     ),
+    # Without a graphics set the game asks whether to download one.
+    "gui-bootstrap": Script(
+        "32bpp-anim",
+        (unseen(click("the question: answer no", 395, 267)),),
+        loads=False,
+        closes=False,
+        saveless=True,
+        without=files.GRAPHICS_SETS,
+    ),
     # The graphs of companies, their key and the details of a performance, in a paused game.
     # Then a quarter ends, with the second company, and the details follow five days later.
     "gui-graphs": Script(
@@ -3254,6 +3438,44 @@ industry_list = CTRL+SHIFT+J
             ),
         ),
         files=CLEAR_CONSOLE,
+    ),
+    # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
+    # than a graph's list shows at its smallest size.
+    "gui-graphs-wallclock": Script(
+        "32bpp-optimized",
+        (
+            click("main toolbar: fast forward three minutes", 31, 11, 480),
+            click("main toolbar: pause", 10, 11),
+            shown_graph("copper ore mine", click("", 385, 240), (186, 159)),
+            click("mine: show periods of three minutes", 541, 236),
+            click("mine: show periods of twelve minutes", 541, 244),
+            key("close the mine with its graph", "delete"),
+            shown_graph("town", click("", 63, 189), (210, 209)),
+            key("close the town with its graph", "delete"),
+            tool("graphs menu: the cargo payment rates", "graphs", 78),
+            wheel("payment rates: scroll to the last cargo", 522, 140, -1),
+            wheel("payment rates: scroll back", 522, 140, 1),
+            click("payment rates: scroll by the arrow", 557, 180),
+            click("payment rates: scroll back by the other arrow", 557, 100),
+            drag("payment rates: scroll by the bar", (557, 140), (557, 170)),
+            click("payment rates: hide the last cargo", 522, 180),
+            move("payment rates: the one before blinks under the mouse", 522, 172, 60),
+            drag(
+                "payment rates: make them higher, for all cargoes",
+                (562, 220),
+                (562, 330),
+            ),
+            key("close the payment rates", "delete"),
+            tool("graphs menu: the performance", "graphs", 58),
+            click("performance: open the details", 461, 30),
+            move("details: how vehicles count, by the period", 177, 88, 30),
+            move("details: how the least profit counts", 177, 120, 30),
+        ),
+        settings={
+            "game_creation": {"landscape": "tropic"},
+            "economy": {"timekeeping_units": 1},
+        },
+        seed=1515,
     ),
     # The object picker, with the objects of the first-party file: each number of views, each text
     # of the callback, the three modes, favourites, badges and filters, and an object, an area and
@@ -3458,6 +3680,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = newgrf_drawing.lookup_save(save, save.parent)
     if script.newgrf_badges:
         save = newgrf_badges.badge_save(save, save.parent)
+    if script.newgrf_trams:
+        save = newgrf_trams.tram_save(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -3559,6 +3783,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_drawing.install_lookups(run_dir)
     if script.newgrf_badges:
         newgrf_badges.install_badges(run_dir)
+    if script.newgrf_trams:
+        newgrf_trams.install_trams(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
@@ -3568,7 +3794,12 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 def game_args(scenario: Scenario) -> list[str]:
     script = SCRIPTS[scenario["gui"]]
-    has_newgrf = script.newgrf_lookups or script.newgrf_badges or script.pickers
+    has_newgrf = (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.pickers
+        or script.newgrf_trams
+    )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
     editor = ["-e"] if script.editor else []
@@ -3958,7 +4189,12 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     name = scenario["gui"]
     check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
-    if script.newgrf_lookups or script.newgrf_badges or script.pickers:
+    if (
+        script.newgrf_lookups
+        or script.newgrf_badges
+        or script.pickers
+        or script.newgrf_trams
+    ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
         result["problems"] += [

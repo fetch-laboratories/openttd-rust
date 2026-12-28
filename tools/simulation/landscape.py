@@ -311,6 +311,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             }
 
         runs = job.capture_pair(control, executables, folder)
+        capture_spec: Scenario = {**scenario, "witnesses": job.counts_witnesses()}
         reload_inputs: dict[str, dict[str, Any]] = {}
         control_lines: dict[str, list[str]] = {}
         for role, run in runs.items():
@@ -325,7 +326,9 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
             ):
                 raise RuntimeError("landscape reload setup failed")
-            control_lines[role] = _check_landscape_control_lines(scenario, run, role)
+            control_lines[role] = _check_landscape_control_lines(
+                capture_spec, run, role
+            )
         if control_lines["reference"] != control_lines["candidate"]:
             raise RuntimeError("landscape control output differs")
         if core.compare_pair(saves):

@@ -85,7 +85,7 @@ aircraft-controller-orphan
 aircraft-controller-crash
 aircraft-controller-reload
 aircraft-controller-ownerless
-aircraft-controller-landing-equal
+aircraft-controller-landing-event
 disasters-init-small-sub
 disasters-init-coal
 disasters-zeppelin-large-19000

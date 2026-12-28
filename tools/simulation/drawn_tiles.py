@@ -1583,6 +1583,7 @@ SCENES: dict[str, Sight] = {
         newgrf=True,
         partial=True,
     ),
+    "draw-tiles-road-desert": Sight(ROAD_PARTS, ROAD_CLAIMS, desert=True),
 }
 
 

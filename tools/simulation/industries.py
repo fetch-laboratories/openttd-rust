@@ -135,6 +135,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         )
     for mode in (
         "fund",
+        "prospect",
         "prospect-unlucky",
         "prospect-exhausted",
         "clear",
@@ -148,7 +149,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "map_log2": 7,
                 "land_generator": 1,
                 "industry": mode,
-                "ticks": (12 if soak else 6) * SNAPSHOT_TICKS,
+                "ticks": (2 if mode == "prospect" and not soak else 12 if soak else 6)
+                * SNAPSHOT_TICKS,
                 "settings": {
                     "difficulty": {
                         "industry_density": 0 if mode in ("fund", "prospect") else 4,

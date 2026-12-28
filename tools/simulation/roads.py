@@ -74,6 +74,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             ("no-destination", "opus-55-167-002", 30, 1),
             ("yapf-penalties", "opus-55-167-002", 30, 1),
             ("blocking-failsafe", "opus-55-167-002", 100, 1),
+            ("overtake-start", "grok-159-001", 1, 1),
             ("overtake-timeout", "grok-159-001", 30, 1),
             ("flooding", "road-flooding", 300, 1),
             ("depot-service", "opus-55-167-002", 12, 1),
@@ -995,7 +996,11 @@ def prepare_commands(
     runs = job.capture_pair(
         prepared, prepared["executables"], job.out / scenario["name"]
     )
-    capture_spec: Scenario = {**prepared, "road_commands": "commands"}
+    capture_spec: Scenario = {
+        **prepared,
+        "road_commands": "commands",
+        "witnesses": job.counts_witnesses(),
+    }
     for role, run in runs.items():
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("road command reload capture failed")

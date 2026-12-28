@@ -5816,8 +5816,16 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 def prepared_console(self, *_args: object) -> dict[str, Path]:
                     return {"reference": save, "candidate": save}
 
+                def counts_witnesses(self) -> bool:
+                    return False
+
                 def capture_pair(
-                    self, _spec: object, _bins: object, folder: Path
+                    self,
+                    _spec: object,
+                    _bins: object,
+                    folder: Path,
+                    *_args: object,
+                    **_kwargs: object,
                 ) -> dict[str, dict[str, Any]]:
                     for role in ("reference", "candidate"):
                         target = folder / role / "landscape.sav"
@@ -5850,6 +5858,123 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                         cast(Any, FakeJob(out)),
                         cast(Any, {"findings": {}}),
                     )
+
+    def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
+        """Reload capture checks pass candidate witnesses and desync policy."""
+        from simulation import engines as engines_module
+        from simulation import roads as roads_module
+        from simulation import stations as stations_module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ref_bin = root / "ref-openttd"
+            cand_bin = root / "cand-openttd"
+            ref_bin.write_text("")
+            cand_bin.write_text("")
+            job = simulate.Job(
+                {"reference": ref_bin, "candidate": cand_bin},
+                {"reference": root, "candidate": root},
+                root / "out",
+                10,
+                {},
+            )
+            self.assertTrue(job.counts_witnesses())
+            self.assertFalse(
+                simulate.Job(
+                    {"reference": ref_bin, "candidate": cand_bin},
+                    {"reference": root, "candidate": root},
+                    root / "out",
+                    10,
+                    {},
+                    benchmark=True,
+                ).counts_witnesses()
+            )
+            seen: list[tuple[str, bool, bool]] = []
+
+            def fake_run(
+                scenario: dict[str, object],
+                executable: Path,
+                _build: Path,
+                run_dir: Path,
+                _timeout: int,
+                _env: dict[str, str],
+                desync: bool,
+            ) -> dict[str, object]:
+                role = "candidate" if executable == cand_bin else "reference"
+                seen.append((role, bool(scenario.get("witnesses")), desync))
+                run_dir.mkdir(parents=True, exist_ok=True)
+                return {
+                    "dir": run_dir,
+                    "exit": 0,
+                    "log": ["STCMD complete"],
+                    "snapshots": [run_dir / "exit.sav"],
+                }
+
+            with patch.object(game_module, "run_game", side_effect=fake_run):
+                runs = job.capture_pair(
+                    {"name": "probe"},
+                    {"reference": ref_bin, "candidate": cand_bin},
+                    root / "cap",
+                    desync=True,
+                )
+            self.assertEqual(
+                seen,
+                [("reference", False, True), ("candidate", True, True)],
+            )
+            # Missing candidate witness file must fail capture checks across modules.
+            cand_run = runs["candidate"]
+            with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                stations_module._check_station_capture(
+                    cast(
+                        Any,
+                        {
+                            "station_commands": "road-stops",
+                            "witnesses": job.counts_witnesses(),
+                        },
+                    ),
+                    cand_run,
+                    "candidate",
+                    cast(Any, {"findings": {}, "problems": []}),
+                )
+            with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                engines_module.check(
+                    cast(
+                        Any,
+                        {
+                            "engines": "commands",
+                            "witnesses": job.counts_witnesses(),
+                        },
+                    ),
+                    cast(
+                        Any,
+                        {
+                            **cand_run,
+                            "log": [
+                                "ENGINE company-bits true",
+                                "ENGINE clear-special true",
+                                "ENGINE hidden true",
+                                "ENGINE disabled true",
+                            ],
+                        },
+                    ),
+                    "snapshots",
+                    "candidate",
+                    cast(Any, {"findings": {}, "problems": []}),
+                )
+            with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                roads_module.check(
+                    cast(
+                        Any,
+                        {
+                            "road_commands": "commands",
+                            "witnesses": job.counts_witnesses(),
+                        },
+                    ),
+                    cast(Any, {**cand_run, "log": ["ROADCMD rng 0"]}),
+                    "snapshots",
+                    "candidate",
+                    cast(Any, {"findings": {}, "problems": []}),
+                )
 
 
 if __name__ == "__main__":

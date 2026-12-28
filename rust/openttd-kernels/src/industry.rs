@@ -3250,16 +3250,7 @@ mod production_policy_tests {
         panic!("unexpected native assertion at {f}:{line}: {e}");
     }
 
-    /// `ChangeIndustryProduction` respects `EconomyType::ET_FROZEN` (no draws, no change) and
-    /// `IndustryControlFlag` (`NoProductionIncrease`, `NoProductionDecrease`, `NoClosure`) in
-    /// smooth economy.
-    #[test]
-    #[expect(
-        unsafe_code,
-        reason = "edits the isolated child's spec table and runs change_industry_production"
-    )]
-    fn frozen_economy_and_control_flags_block_production_changes() {
-        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+    fn policy_test_services() -> (Services, crate::cargo_registry::TestCargoRegistry) {
         let shared = crate::test_kit::leak(crate::services::Services {
             station_catchment: catchment,
             ..crate::services::fixture()
@@ -3268,14 +3259,69 @@ mod production_policy_tests {
             shared,
             ..crate::test_tables::CATCHMENT
         }));
-        let services = services(shared);
-        let _registry = crate::cargo_registry::TestCargoRegistry::new().spec(
+        let registry = crate::cargo_registry::TestCargoRegistry::new().spec(
             0,
             crate::cargotype::CargoSpec {
                 label: crate::cargo_type::CargoLabel::from_base(u32::from_be_bytes(*b"COAL")),
                 ..crate::cargotype::CargoSpec::DEFAULT
             },
         );
+        // Register two industries of `CORPUS_TYPE` so the last-industry closure guard is false.
+        industry_registry_insert(CORPUS_TYPE, CORPUS_ID);
+        industry_registry_insert(CORPUS_TYPE, IndustryID::from_base(CORPUS_ID.base() + 1));
+        (services(shared), registry)
+    }
+
+    /// `ChangeIndustryProduction` in `EconomyType::ET_FROZEN` returns before reaching the
+    /// monthly abandoned-processing closure lottery, whereas `ET_SMOOTH` draws and closes it.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "edits the isolated child's spec table and runs change_industry_production"
+    )]
+    fn frozen_economy_blocks_monthly_abandoned_processing_closure() {
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        let (services, _registry) = policy_test_services();
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: Isolated child process's own spec table.
+        unsafe {
+            (*spec).life_type =
+                IndustryLifeTypes::from_element(IndustryLifeType::Processing).base();
+            (*spec).callback_mask = 0;
+            (*spec).behaviour = 0;
+        }
+        crate::timer_game_common::set_economy_year(
+            crate::timer_game_economy::EconomyYear::from_base(10),
+        );
+        let mut ind = record::fixture::industry(CORPUS_ID);
+        ind.r#type = CORPUS_TYPE;
+        ind.prod_level = PRODLEVEL_DEFAULT;
+        ind.last_prod_year = crate::timer_game_economy::EconomyYear::from_base(0);
+
+        settings_game().economy.r#type.set(EconomyType::ET_FROZEN);
+        GAME.set(0, 0);
+        change_industry_production(&raw mut ind, &services, true);
+        assert_eq!(GAME.taken(), 0);
+        assert_eq!(ind.prod_level, PRODLEVEL_DEFAULT);
+
+        // With the same state and draw in smooth economy, the abandoned processing industry closes.
+        settings_game().economy.r#type.set(EconomyType::ET_SMOOTH);
+        GAME.set(0, 0);
+        change_industry_production(&raw mut ind, &services, true);
+        assert_eq!(GAME.taken(), 1);
+        assert_eq!(ind.prod_level, PRODLEVEL_CLOSURE);
+    }
+
+    /// `NoProductionIncrease`, `NoProductionDecrease`, and `NoClosure` each independently block
+    /// their smooth-economy transition, and clearing each flag allows that exact transition.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "edits the isolated child's spec table and runs change_industry_production"
+    )]
+    fn control_flags_independently_block_increase_decrease_and_closure() {
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        let (services, _registry) = policy_test_services();
         let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
         // SAFETY: Isolated child process's own spec table.
         unsafe {
@@ -3284,49 +3330,62 @@ mod production_policy_tests {
             (*spec).callback_mask = 0;
             (*spec).behaviour = 0;
         }
-        let mut ind = record::fixture::industry(CORPUS_ID);
-        ind.r#type = CORPUS_TYPE;
-        ind.prod_level = PRODLEVEL_DEFAULT;
-        let mut slot = ProducedCargo::new(CargoType::from_base(0));
-        slot.rate = 20;
-        slot.history[usize::from(LAST_MONTH)].production = 100;
-        slot.history[usize::from(LAST_MONTH)].transported = 90;
-        ind.produced.push(slot);
-
-        // Frozen economy returns immediately with zero RNG draws.
-        settings_game().economy.r#type.set(EconomyType::ET_FROZEN);
-        GAME.set(0x0000_FFFF, 0);
-        change_industry_production(&raw mut ind, &services, false);
-        assert_eq!(GAME.taken(), 0);
-        assert_eq!(ind.produced[0].rate, 20);
-
-        // Smooth economy + control flags block increase, decrease, and closure.
         settings_game().economy.r#type.set(EconomyType::ET_SMOOTH);
-        ind.ctlflags =
-            IndustryControlFlags::from_element(IndustryControlFlag::NoProductionIncrease)
-                .with(IndustryControlFlags::from_element(
-                    IndustryControlFlag::NoProductionDecrease,
-                ))
-                .with(IndustryControlFlags::from_element(
-                    IndustryControlFlag::NoClosure,
-                ));
-        GAME.set(0x0000_FFFF, 0);
-        change_industry_production(&raw mut ind, &services, true);
-        assert_eq!(
-            (ind.produced[0].rate, ind.prod_level),
-            (20, PRODLEVEL_DEFAULT)
+
+        let make = |rate: u8, transported: u16, ctlflags: IndustryControlFlags| {
+            let mut ind = record::fixture::industry(CORPUS_ID);
+            ind.r#type = CORPUS_TYPE;
+            ind.prod_level = PRODLEVEL_DEFAULT;
+            ind.ctlflags = ctlflags;
+            let mut slot = ProducedCargo::new(CargoType::from_base(0));
+            slot.rate = rate;
+            slot.history[usize::from(LAST_MONTH)].production = 100;
+            slot.history[usize::from(LAST_MONTH)].transported = transported;
+            ind.produced.push(slot);
+            ind
+        };
+
+        // NoProductionIncrease alone blocks increase; clearing it allows increase on the same draw.
+        let mut blocked = make(
+            20,
+            90,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoProductionIncrease),
         );
-        ind.produced[0].history[usize::from(LAST_MONTH)].transported = 0;
         GAME.set(0x0000_FFFF, 0);
-        change_industry_production(&raw mut ind, &services, true);
-        assert_eq!(
-            (ind.produced[0].rate, ind.prod_level),
-            (20, PRODLEVEL_DEFAULT)
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.produced[0].rate, 20);
+        let mut allowed = make(20, 90, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert!(allowed.produced[0].rate > 20);
+
+        // NoProductionDecrease alone blocks decrease; clearing it allows decrease on the same draw.
+        let mut blocked = make(
+            20,
+            0,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoProductionDecrease),
         );
-        ind.produced[0].rate = 1;
         GAME.set(0x0000_FFFF, 0);
-        change_industry_production(&raw mut ind, &services, true);
-        assert_eq!(ind.prod_level, PRODLEVEL_DEFAULT);
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.produced[0].rate, 20);
+        let mut allowed = make(20, 0, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert!(allowed.produced[0].rate < 20);
+
+        // NoClosure alone blocks closure at rate 1; clearing it closes on the exact same draw.
+        let mut blocked = make(
+            1,
+            0,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoClosure),
+        );
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.prod_level, PRODLEVEL_DEFAULT);
+        let mut allowed = make(1, 0, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert_eq!(allowed.prod_level, PRODLEVEL_CLOSURE);
     }
 
     /// `lifecycle::industry_destruct` clears `PlantFields` farmland owned by the closing

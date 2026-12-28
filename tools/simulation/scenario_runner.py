@@ -264,7 +264,14 @@ def run_scenario(
 
     try:
         if not prepared:
-            job = Job(binaries, builds, out, timeout, env)
+            job = Job(
+                binaries,
+                builds,
+                out,
+                timeout,
+                env,
+                benchmark=bool(benchmark_repetitions),
+            )
             scenario = prepare_scenario(scenario, job, result)
         result["requested_ticks"] = scenario["ticks"]
         # Only a distinct candidate counts branches, or the candidate role of a

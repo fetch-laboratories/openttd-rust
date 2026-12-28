@@ -174,7 +174,11 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 
     runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
-    command_spec: Scenario = {**scenario, "engines": "commands"}
+    command_spec: Scenario = {
+        **scenario,
+        "engines": "commands",
+        "witnesses": job.counts_witnesses(),
+    }
     for role, run in runs.items():
         if (
             run["exit"]
@@ -554,7 +558,11 @@ def prepare_loading(
 
     runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
-    capture_spec: Scenario = {**scenario, "engines": command}
+    capture_spec: Scenario = {
+        **scenario,
+        "engines": command,
+        "witnesses": job.counts_witnesses(),
+    }
     for role, run in runs.items():
         if (
             run["exit"]

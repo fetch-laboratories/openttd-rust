@@ -128,7 +128,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             "vehicle_heads": (8, 14, 37, 2, 25, 42, 28, 30, 44, 48),
             "crossing_tiles": (4668, 4671),
             "barred_crossings": (),
-            "console": DISTRIBUTIONS["manual"],
+            "console": [
+                "setting vehicle.train_acceleration_model 1",
+                *DISTRIBUTIONS["manual"],
+            ],
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
             "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
         }
@@ -758,7 +761,7 @@ def check(
     if not scenario.get("rail_fixture"):
         return
     ground = ["rail_power", "rail_weight"]
-    if scenario["name"] == "rail-padhattan-ridge-1996-realistic":
+    if scenario["name"] == "play-padhattan-ridge-2000-manual":
         ground += ["speed", "accelerate", "brake", "depot"]
     if scenario.get("rail_control") == "collision":
         ground += ["crash"]

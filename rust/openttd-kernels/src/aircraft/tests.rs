@@ -905,3 +905,247 @@ fn event_handler_reports_a_destination_out_of_range_once() {
     assert_eq!(cases, 800);
     assert_eq!(take_checks(), []);
 }
+
+#[cfg(test)]
+thread_local! {
+    /// Recording effect-vehicle factory for aircraft crash and breakdown tests.
+    static CREATED_EFFECTS: std::cell::RefCell<Vec<crate::vehicle::VehicleRef>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+extern "C" fn record_effect_vehicle(
+    kind: crate::vehicle_type::VehicleType,
+) -> crate::vehicle::VehicleRef {
+    assert_eq!(kind, crate::vehicle_type::VehicleType::VEH_EFFECT);
+    let rec = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
+    let r = crate::vehicle::VehicleRef::of(rec);
+    CREATED_EFFECTS.with_borrow_mut(|v| v.push(r));
+    r
+}
+
+extern "C" fn empty_visits() -> *const crate::vehicle::visits::Services {
+    static VISITS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *VISITS.get_or_init(|| {
+        let loading = crate::test_kit::leak(crate::station_service::Loading {
+            cargo: crate::test_kit::leak(crate::cargo_storage::Services {
+                payment: &crate::test_tables::CARGO,
+                shared: &crate::test_tables::SHARED,
+            }),
+            vehicle: &crate::test_tables::VEHICLE,
+        });
+        std::ptr::from_ref(crate::test_kit::leak(crate::vehicle::visits::Services {
+            loading,
+            ..crate::test_tables::VISITS
+        })) as usize
+    }) as *const crate::vehicle::visits::Services
+}
+
+fn bind_effect_recorder(
+    map: &crate::map_func::fixture::TestMap,
+    subtype: u8,
+) -> (&'static Services, Leaves, *mut crate::engine::Lifecycle) {
+    let vehicles = crate::test_kit::leak(crate::test_kit::TestVehicles::new());
+    let mut shared = *shared_over(map);
+    shared.vehicle_pool = vehicles.slot();
+    let shared = crate::test_kit::leak(shared);
+    let mut engine = crate::engine::Lifecycle::default();
+    engine.r#type = crate::vehicle_type::VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info_type = crate::vehicle_type::VehicleType::VEH_AIRCRAFT;
+    engine.vehicle_info = crate::engine::records::VehicleInfo {
+        aircraft: crate::engine::records::AircraftVehicleInfo {
+            subtype,
+            ..Default::default()
+        },
+    };
+    let engine_ptr: *mut _ = Box::leak(Box::new(engine));
+    let pool =
+        crate::test_kit::TestEngines::one(crate::engine_type::EngineID::from_base(0), engine_ptr);
+    let veh = crate::test_kit::leak(crate::vehicle::VehicleServices {
+        engine_pool: pool,
+        new_vehicle: record_effect_vehicle,
+        orders: crate::vehicle::lifecycle::tests::tables::orders,
+        visits: empty_visits,
+        ..crate::test_tables::VEHICLE
+    });
+    let mut leaves = crate::test_tables::AIRCRAFT_LEAVES;
+    leaves.shared = shared;
+    leaves.vehicle = veh;
+    crate::effect::bind_for_test(shared, veh);
+    crate::vehicle::viewport::testing::bind_dedicated();
+    (shared, leaves, engine_ptr)
+}
+
+fn crash_test_station() -> crate::test_kit::TestStations {
+    let mut stations = crate::test_kit::TestStations::new();
+    stations.add(crate::station_type::StationID::from_base(0), |st| {
+        crate::base_station_base::set_owner(st, crate::company_type::CompanyID::from_base(0));
+        crate::base_station_base::set_facilities(
+            st,
+            crate::station_type::StationFacilities::from_element(
+                crate::station_type::StationFacility::Airport,
+            ),
+        );
+        super::Airport::set_area(
+            st,
+            crate::tilearea::TileArea::new(crate::tile_type::TileIndex::from_base(1), 4, 4),
+        );
+        super::Airport::set_type(st, 0);
+    });
+    stations
+}
+
+/// `MaybeCrashAirplane` (`aircraft_cmd.cpp`): zero draws when disabled on a normal strip,
+/// strict `gb(random(), 0, 22) > prob` survival at `prob + 1`, 22-bit masking with high bits set
+/// at `prob`, and the 3276 short-strip fast-jet threshold even when `plane_crashes == 0`.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "sets up isolated airport specs, engine subtype and station fixtures"
+)]
+fn maybe_crash_airplane_enforces_threshold_and_22_bit_mask() {
+    use crate::random_func::testing::GAME;
+    use crate::station_type::StationID;
+    use crate::vehicle_base::VehState;
+    static NORMAL_FTA: AirportFTAClass = machine(&[&[node(AirportMovementStates::TO_ALL)]]);
+    static SHORT_FTA: AirportFTAClass = AirportFTAClass {
+        flags: AirportFTAClassFlags::from_element(AirportFTAClassFlag::ShortStrip),
+        ..machine(&[&[node(AirportMovementStates::TO_ALL)]])
+    };
+    crate::services_assert::isolate_test!(isolate_test_record);
+    let _ai = crate::ai::tests::Fixture::new();
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let (base_shared, mut leaves, engine_ptr) = bind_effect_recorder(&map, 0);
+    let stations = crash_test_station();
+    let shared = crate::test_kit::leak(Services {
+        station_pool: stations.slot(),
+        local_company: range::local,
+        ..*base_shared
+    });
+    crate::newgrf_airport::exchange(crate::test_kit::leak(
+        crate::newgrf_airport::Services::with_shared(shared),
+    ));
+    leaves.shared = shared;
+    // SAFETY: Isolated child process's airport spec table and leaked tables.
+    unsafe {
+        let spec = crate::newgrf_airport::AirportSpec::get_without_override(0);
+        (*spec).fsm = Some(&NORMAL_FTA);
+        (*spec).enabled = true;
+        (*spec).grf_prop.override_id =
+            u16::from(crate::airport::AirportTypes::AT_INVALID.to_underlying());
+    }
+    // SAFETY: The leaked tables outlive the test.
+    let w = unsafe { World::<false>::new(&raw const leaves) };
+    let check = |crashes_setting: u8, draw: u32, expected_draws: u32, crashed: bool| {
+        crate::settings_type::settings_game()
+            .vehicle
+            .plane_crashes
+            .set(crashes_setting);
+        let v = aircraft_of_parts(2);
+        v.set_targetairport(StationID::from_base(0));
+        v.base()
+            .set_owner(crate::company_type::CompanyID::from_base(0));
+        CREATED_EFFECTS.take();
+        crate::news_func::testing::take();
+        GAME.set(draw, 0);
+        w.maybe_crash_airplane(v);
+        assert_eq!(GAME.taken(), expected_draws);
+        assert_eq!(v.base().vehstatus().test(VehState::Crashed), crashed);
+        assert_eq!(CREATED_EFFECTS.take().len(), usize::from(crashed));
+    };
+
+    // plane_crashes == 0 on a normal strip draws nothing; plane_crashes == 1 => prob = 21.
+    check(0, 0, 0, false);
+    check(1, 22, 1, false);
+    check(1, 0xFFC0_0015, 2, true); // low 22 bits == 21 <= 21; Crash draws once more.
+
+    // ShortStrip + AIR_FAST uses prob = 3276 even when plane_crashes == 0.
+    // SAFETY: Isolated child's airport spec and leaked engine record.
+    unsafe {
+        (*crate::newgrf_airport::AirportSpec::get_without_override(0)).fsm = Some(&SHORT_FTA);
+        (*engine_ptr).vehicle_info.aircraft.subtype =
+            super::AircraftSubTypeBits::AIR_FAST.to_underlying();
+    }
+    check(0, 3277, 1, false);
+    check(0, 0xFFC0_0CCC, 2, true); // low 22 bits == 0xCCC == 3276.
+    assert_eq!(take_checks(), []);
+}
+
+/// `HandleAircraftSmoke` and `UpdateAircraftSpeed` (`aircraft_cmd.cpp`): smoke spawns only when
+/// `!mode && (tick_counter & 0x0F) == 0`, landed speed `< 10` clears `AircraftBroken` and
+/// `breakdown_ctr` (while speed `10` keeps smoking), and airborne broken speed decelerates
+/// gradually rather than clamping straight to `SPEED_LIMIT_BROKEN`.
+#[test]
+fn handle_aircraft_smoke_and_breakdown_deceleration_match_original() {
+    use crate::vehicle_base::{VehState, VehStates};
+    crate::services_assert::isolate_test!(isolate_test_record);
+    let map = crate::map_func::fixture::TestMap::new(6, 6);
+    let _ = bind_effect_recorder(&map, 0);
+    crate::window_func::testing::take();
+    let v = aircraft_of_parts(2);
+    let b = v.base();
+    b.set_direction(Direction::DIR_N);
+    b.set_vehstatus(VehStates::from_element(VehState::AircraftBroken));
+    b.set_breakdown_ctr(77);
+    b.set_cur_speed(319);
+
+    // Non-multiple-of-16 tick and non-first call (`mode = true`) emit no smoke.
+    b.set_tick_counter(15);
+    CREATED_EFFECTS.take();
+    World::<false>::handle_aircraft_smoke(v, false);
+    assert_eq!(CREATED_EFFECTS.take().len(), 0);
+
+    b.set_tick_counter(16);
+    World::<false>::handle_aircraft_smoke(v, true);
+    assert_eq!(CREATED_EFFECTS.take().len(), 0);
+
+    // First call on tick % 16 == 0 emits smoke at airborne speed and at landed speed 10.
+    World::<false>::handle_aircraft_smoke(v, false);
+    assert_eq!(CREATED_EFFECTS.take().len(), 1);
+
+    b.set_cur_speed(10);
+    World::<false>::handle_aircraft_smoke(v, false);
+    assert_eq!(CREATED_EFFECTS.take().len(), 1);
+    assert!(b.vehstatus().test(VehState::AircraftBroken));
+    assert_eq!(b.breakdown_ctr(), 77);
+
+    // Speed 9 (< 10) clears AircraftBroken and breakdown_ctr without emitting smoke.
+    b.set_cur_speed(9);
+    World::<false>::handle_aircraft_smoke(v, false);
+    assert_eq!(CREATED_EFFECTS.take().len(), 0);
+    assert!(!b.vehstatus().test(VehState::AircraftBroken));
+    assert_eq!(b.breakdown_ctr(), 0);
+
+    // Broken aircraft above SPEED_LIMIT_BROKEN (320) decelerates gradually (`cur - max(1, cur^2/16384 / plane_speed)`).
+    b.set_vehstatus(VehStates::from_element(VehState::AircraftBroken));
+    b.set_cached_max_speed(800);
+    b.set_acceleration(20);
+    b.set_subspeed(0);
+    b.set_progress(0);
+    crate::settings_type::settings_game()
+        .vehicle
+        .plane_speed
+        .set(1);
+    b.set_cur_speed(400);
+    let _ = World::<false>::update_aircraft_speed(v, 800, true);
+    assert_eq!(b.cur_speed(), 391);
+
+    crate::settings_type::settings_game()
+        .vehicle
+        .plane_speed
+        .set(4);
+    b.set_cur_speed(400);
+    b.set_subspeed(0);
+    let _ = World::<false>::update_aircraft_speed(v, 800, true);
+    assert_eq!(b.cur_speed(), 398);
+
+    // Below the broken speed cap, acceleration caps at SPEED_LIMIT_BROKEN (320).
+    crate::settings_type::settings_game()
+        .vehicle
+        .plane_speed
+        .set(1);
+    b.set_cur_speed(319);
+    b.set_subspeed(0);
+    let _ = World::<false>::update_aircraft_speed(v, 800, true);
+    assert_eq!(b.cur_speed(), super::SPEED_LIMIT_BROKEN);
+    assert_eq!(take_checks(), []);
+}

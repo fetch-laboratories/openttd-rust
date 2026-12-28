@@ -106,14 +106,14 @@ def scenarios(soak: bool) -> list[Scenario]:
             "name": f"aircraft-controller-landing-{kind}",
             "kind": "save",
             "aircraft_control": f"landing-{kind}",
-            "ticks": 1,
+            "ticks": 16 if kind == "event" else 1,
             "short_checkpoint": True,
             "console": [
                 f"setting vehicle.plane_crashes {0 if kind == 'disabled' else 1}",
                 "unpause",
             ],
         }
-        for kind in ("equal", "disabled")
+        for kind in ("event", "disabled")
     ]
     cases.append(
         {
