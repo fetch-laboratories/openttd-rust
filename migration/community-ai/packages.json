@@ -1,174 +1,425 @@
 [
   {
-    "name": "SimpleAI",
-    "version": "14",
-    "publisher": "http://www.tt-forums.net/viewtopic.php?f=65&t=44809",
+    "name": "AAAHogEx",
+    "version": "115",
     "kind": "ai",
-    "uid": "534d504c",
-    "md5": "b3137bbd0c73641cf510ead06e36dab6",
-    "sha256": "dba08d42e0c712584509634b99b8ce4970e02336cfe02aa1133ea9e6cf89754a",
-    "dependencies": [
-      "5046524c-Pathfinder.Rail-1.tar.gz",
-      "5046524f-Pathfinder.Road-4.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai/534d504c/versions/20190120T143508Z.yaml",
-    "license": "GPL-2.0-only"
+    "uid": "484f4745",
+    "md5": "db5fd180cdf633c1a3310c4a367052e9",
+    "sha256": "a67f6722b73d9b3179277e45d091747d94148fd8676d13d6bac98c9124c57e0e",
+    "license": "GPL v3",
+    "file": "484f4745-AAAHogEx-115.tar.gz"
   },
   {
-    "name": "AdmiralAI",
-    "version": "25",
-    "publisher": "http://www.tt-forums.net/viewtopic.php?f=65&t=38057",
+    "name": "ChooChoo",
+    "version": "434",
     "kind": "ai",
-    "uid": "41444d4c",
-    "md5": "4ccd92fb8f8f01045145be99a28e14a6",
-    "sha256": "d976e6e440dc832c88a31c446411bc1786e75623e8edcb7b42ce2c9d814c016c",
-    "dependencies": [
-      "51554648-Queue.FibonacciHeap-2.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai/41444d4c/versions/20100812T231406Z.yaml",
-    "license": "GPL-2.0-or-later"
+    "uid": "43484f4f",
+    "md5": "66b9e134a218134892a2137de2211103",
+    "sha256": "1c992513f91ca3597728bcbdef4a28b6302dd18fa3faccaed90ec4ac9c95ca81",
+    "license": "CC-BY-SA v3.0",
+    "file": "43484f4f-ChooChoo-434.tar.gz"
   },
   {
-    "name": "trAIns",
-    "version": "2.1",
-    "publisher": "http://www.luisrios.eti.br/public/en_us/research/trains/",
+    "name": "CluelessPlus",
+    "version": "41",
     "kind": "ai",
-    "uid": "54524149",
-    "md5": "c4c069dc797674e545411b59867ad0c2",
-    "sha256": "8f8553e61e6115bcbff9e2ed2f635eee128c79911afa5ca2e19cb877ad9d7110",
-    "dependencies": [],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai/54524149/versions/20140803T230851Z.yaml",
-    "license": "GPL-2.0-or-later"
+    "uid": "434c5550",
+    "md5": "d96ef23b99cdb570d8b3083333e157d4",
+    "sha256": "655c5e4a138e1668aa3e2e64044bacfd820006b010e2ca9bfea638b752184675",
+    "license": "GPL v2",
+    "file": "434c5550-CluelessPlus-41.tar.gz"
+  },
+  {
+    "name": "HeliFerry",
+    "version": "5",
+    "kind": "ai",
+    "uid": "48454645",
+    "md5": "b00499bd7930b6a8109a7f94f55a4ecc",
+    "sha256": "f0801dc98cbc3a1086a3e73041a64bd0ed4b0e685424fdcb98477bc4c369191b",
+    "license": "GPL v2",
+    "file": "48454645-HeliFerry-5.tar.gz"
+  },
+  {
+    "name": "KrakenAI2",
+    "version": "3",
+    "kind": "ai",
+    "uid": "4b524132",
+    "md5": "03e2ea88c265e02b3fa3832ef457f4f9",
+    "sha256": "17fdd4c751dc4028086b591d1e03125d6184aa1e0c057ca16ad0c14c83a90cad",
+    "license": "GPL v3",
+    "file": "4b524132-KrakenAI2-3.tar.gz"
+  },
+  {
+    "name": "LuDiAI AfterFix",
+    "version": "v27",
+    "kind": "ai",
+    "uid": "4c444146",
+    "md5": "db665650ff49d5d5523dd09f1c46b5ba",
+    "sha256": "8307b1dc9313b2efcf74235db2df370bd1c9a1f89de65bf69dccd432598a27bb",
+    "license": "GPL v2",
+    "file": "4c444146-LuDiAI_AfterFix-v27.tar.gz"
+  },
+  {
+    "name": "NoNoCAB",
+    "version": "9",
+    "kind": "ai",
+    "uid": "4e4f4e4f",
+    "md5": "319453a408d28090bf60f338f3c2ebf0",
+    "sha256": "3d23bb7133771deee5443305b4cb1720dea553d9f923e9807f1dece98b298aba",
+    "license": "GPL v2",
+    "file": "4e4f4e4f-NoNoCAB-9.tar.gz"
+  },
+  {
+    "name": "OpexAI",
+    "version": "1.0.2",
+    "kind": "ai",
+    "uid": "4f504558",
+    "md5": "4e68fa41ab443b251f47ef2556b2c552",
+    "sha256": "f5d1f8f861631cc3b8a8cedd61700d7ea4a324b1ad0fc77f03473b39cbb6a46e",
+    "license": "GPL v3",
+    "file": "4f504558-OpexAI-1.0.2.tar.gz"
+  },
+  {
+    "name": "RailwAI",
+    "version": "30",
+    "kind": "ai",
+    "uid": "52776169",
+    "md5": "8f6a346ff87bd90b64ae2f7d1dc36506",
+    "sha256": "711e54fafb8dd5b7770bd77c83a71511fa82abc48f9427cae55b24ea6bb4c284",
+    "license": "GPL v3",
+    "file": "52776169-RailwAI-30.tar.gz"
   },
   {
     "name": "ShipAI",
     "version": "11",
-    "publisher": "https://www.tt-forums.net/viewtopic.php?f=65&t=75531",
     "kind": "ai",
     "uid": "53484950",
     "md5": "9a15ec3277536016a7fcc08cfd0a21ae",
     "sha256": "db8c17a6fafe8bf4536936b699763afb1dd9c9a64d73e81603d73b81101a3407",
-    "dependencies": [],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai/53484950/versions/20261025T175108Z.yaml",
-    "license": "GPL-2.0-only"
+    "license": "GPL v2",
+    "file": "53484950-ShipAI-11.tar.gz"
   },
   {
-    "name": "Pathfinder.Rail",
-    "version": "1",
-    "publisher": "",
-    "kind": "ai-library",
-    "uid": "5046524c",
-    "md5": "e6b1d198257d580e65a97ca584adb2b5",
-    "sha256": "aee7bac9259851b11e391de517542b5eb0a3a4a3dae7a0c9b055f5f66a6d5434",
-    "dependencies": [
-      "4752412a-Graph.AyStar-4.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/5046524c/versions/20090117T163549Z.yaml",
-    "license": "GPL-2.0-only"
+    "name": "SqualoAI",
+    "version": "15",
+    "kind": "ai",
+    "uid": "53514c4f",
+    "md5": "bf6669a5c48937af5c2fa8770d558081",
+    "sha256": "c9551e2206a62c7553f9b2dedd468bf36352e2b8c92b2827cf315804c907b7fb",
+    "license": "GPL v2",
+    "file": "53514c4f-SqualoAI-15.tar.gz"
   },
   {
-    "name": "Pathfinder.Road",
-    "version": "4",
-    "publisher": "http://dev.openttdcoop.org/projects/lib-pathfinderroad",
-    "kind": "ai-library",
-    "uid": "5046524f",
-    "md5": "999de61cd3a10680b4ff91547299dc53",
-    "sha256": "a26081bcbec2846a3e1bdb617cda0f957541e352337e8905a3340ce82683a3a9",
-    "dependencies": [
-      "4752412a-Graph.AyStar-6.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/5046524f/versions/20120819T204911Z.yaml",
-    "license": "GPL-2.0-only"
+    "name": "WormAI",
+    "version": "11",
+    "kind": "ai",
+    "uid": "574f524d",
+    "md5": "15d349ed88b1ba8cf9809a48b2da9215",
+    "sha256": "67b0664dfa8f5051a18a017c15ba2a9dfc0faa4dc65a6f3cc9657792618e47b7",
+    "license": "GPL v2",
+    "file": "574f524d-WormAI-11.tar.gz"
   },
   {
-    "name": "Queue.FibonacciHeap",
+    "name": "AILibCommon",
     "version": "2",
-    "publisher": "http://dev.openttdcoop.org/projects/lib-fibonacciheap",
     "kind": "ai-library",
-    "uid": "51554648",
-    "md5": "1cfcb44b5b2ea788f95842716bc53c9d",
-    "sha256": "19849ccef9cbc8dd63558b1d58224ee9f860d4d355379c7f6f758703504a917f",
-    "dependencies": [],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/51554648/versions/20090615T114617Z.yaml",
-    "license": "GPL-2.0-only"
+    "uid": "434c4346",
+    "md5": "e59a176aa067c3e34e1d8554562968c2",
+    "sha256": "b1c2414b39abb55b9ce48c041d5a901696727b593304ca84d4a6778f75087fb3",
+    "license": "GPL v2",
+    "file": "434c4346-AILibCommon-2.tar.gz"
+  },
+  {
+    "name": "AILibList",
+    "version": "3",
+    "kind": "ai-library",
+    "uid": "434c414c",
+    "md5": "1a004fe2a0208de37bafe5bbb848d0b7",
+    "sha256": "8bf5e368dd283b9ed5b45a9154ed0bd969763568e1f1d889ae266914040efcd3",
+    "license": "GPL v2",
+    "file": "434c414c-AILibList-3.tar.gz"
   },
   {
     "name": "Graph.AyStar",
     "version": "4",
-    "publisher": "",
     "kind": "ai-library",
     "uid": "4752412a",
     "md5": "4afad59243616532a64e8da4565a7aa7",
     "sha256": "e84be4afae4953b48318b31137208fff4a9948afbb5efb32ca5e8ab2df0eadc7",
-    "dependencies": [
-      "51554248-Queue.BinaryHeap-1.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/4752412a/versions/20090117T163452Z.yaml",
-    "license": "GPL-2.0-only"
+    "license": "GPL v2",
+    "file": "4752412a-Graph.AyStar-4.tar.gz"
   },
   {
     "name": "Graph.AyStar",
     "version": "6",
-    "publisher": "",
     "kind": "ai-library",
     "uid": "4752412a",
     "md5": "f385497c3c922bfd9f61e1bc33b3a4dc",
     "sha256": "0482bc32839e28210a6a371097b826cd59923b9db246922de9096051b07d4efd",
-    "dependencies": [
-      "51554248-Queue.BinaryHeap-1.tar.gz"
-    ],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/4752412a/versions/20090605T220117Z.yaml",
-    "license": "GPL-2.0-only"
+    "license": "GPL v2",
+    "file": "4752412a-Graph.AyStar-6.tar.gz"
+  },
+  {
+    "name": "Pathfinder.Rail",
+    "version": "1",
+    "kind": "ai-library",
+    "uid": "5046524c",
+    "md5": "e6b1d198257d580e65a97ca584adb2b5",
+    "sha256": "aee7bac9259851b11e391de517542b5eb0a3a4a3dae7a0c9b055f5f66a6d5434",
+    "license": "GPL v2",
+    "file": "5046524c-Pathfinder.Rail-1.tar.gz"
+  },
+  {
+    "name": "Pathfinder.Road",
+    "version": "3",
+    "kind": "ai-library",
+    "uid": "5046524f",
+    "md5": "3a165326fe1bd0f32ba18a3b3df41de9",
+    "sha256": "6d8b60e65bdb519114d6ad1bb5cea1fe1766b9c2159f86f6d41e7dc903cb45a8",
+    "license": "GPL v2",
+    "file": "5046524f-Pathfinder.Road-3.tar.gz"
+  },
+  {
+    "name": "Pathfinder.Road",
+    "version": "4",
+    "kind": "ai-library",
+    "uid": "5046524f",
+    "md5": "999de61cd3a10680b4ff91547299dc53",
+    "sha256": "a26081bcbec2846a3e1bdb617cda0f957541e352337e8905a3340ce82683a3a9",
+    "license": "GPL v2",
+    "file": "5046524f-Pathfinder.Road-4.tar.gz"
   },
   {
     "name": "Queue.BinaryHeap",
     "version": "1",
-    "publisher": "",
     "kind": "ai-library",
     "uid": "51554248",
     "md5": "8ce55e1397e9c51f8032c3a8a29e9cf5",
     "sha256": "474461d9cea10b41f9e62945d2482b266dfa91ea70b5f41d8654e513e7331e3d",
-    "dependencies": [],
-    "metadata": "https://github.com/OpenTTD/BaNaNaS/blob/75a904f4fe1e7bc8cde4c272462fcbaae181e836/ai-library/51554248/versions/20090117T163656Z.yaml",
-    "license": "GPL-2.0-only"
+    "license": "GPL v2",
+    "file": "51554248-Queue.BinaryHeap-1.tar.gz"
   },
   {
-    "name": "OpenGFX+ Trains",
-    "version": "0.3.0",
-    "publisher": "http://dev.openttdcoop.org/projects/ogfx-trains",
-    "kind": "newgrf",
-    "uid": "4f472b31",
-    "md5": "4e0b2d42462f295f36afba90d239a323",
-    "sha256": "9398b07f34bdfc8ab5cd3570c22de4a4da000a97b5f51b91450778df78dfdd36",
-    "dependencies": [],
-    "metadata": "BaNaNaS CLIENT_INFO_EXTID, content ID 2335545",
-    "license": "GPL-2.0-or-later",
-    "archive_filename": "4f472b31-OpenGFX_Trains-0.3.0.tar.gz"
+    "name": "Queue.FibonacciHeap",
+    "version": "3",
+    "kind": "ai-library",
+    "uid": "51554648",
+    "md5": "b234d8bd69d74bb86b6ec7fcef9c8d60",
+    "sha256": "247d64d13a0112066a753237192eeb518e0c5d57c89a4a932daad2342e2b4904",
+    "license": "GPL v2",
+    "file": "51554648-Queue.FibonacciHeap-3.tar.gz"
   },
   {
-    "name": "OpenGFX+ Road Vehicles",
-    "version": "0.4.1",
-    "publisher": "http://dev.openttdcoop.org/projects/ogfx-rv",
+    "name": "SCPClient_NoCarGoal",
+    "version": "1",
+    "kind": "ai-library",
+    "uid": "7363704e",
+    "md5": "07ecd3d8bbd9bf151b542e8a599ea237",
+    "sha256": "d7a041d7b91bd9ce82ca766164400326d3f3e890c2bd0686256f86267f268bc8",
+    "license": "GPL v2",
+    "file": "7363704e-SCPClient_NoCarGoal-1.tar.gz"
+  },
+  {
+    "name": "Script Communication for AI",
+    "version": "45",
+    "kind": "ai-library",
+    "uid": "5343504c",
+    "md5": "e19402780d2a9368ead1776415d0878a",
+    "sha256": "0b78dd7d823d1221ccdb0b744ff89d2091a3660a82f3cbfa893c1355f2cedb32",
+    "license": "GPL v2",
+    "file": "5343504c-Script_Communication_for_AI-45.tar.gz"
+  },
+  {
+    "name": "SuperLib",
+    "version": "40",
+    "kind": "ai-library",
+    "uid": "5350524c",
+    "md5": "dcdcf35cf6b922c7ca455b572ba6d6d5",
+    "sha256": "64a55e28d4a3df55a4a8c170b61483edc04e49e201aac874c93edce7ce39e6ad",
+    "license": "GPL v2",
+    "file": "5350524c-SuperLib-40.tar.gz"
+  },
+  {
+    "name": "SuperLib",
+    "version": "41",
+    "kind": "ai-library",
+    "uid": "5350524c",
+    "md5": "a5313d7998158f3e2298588b542c190f",
+    "sha256": "dcdcae3d440f59f930a388ae25f840e20a31d3460cb623c2cad7872c4487b4fa",
+    "license": "GPL v2",
+    "file": "5350524c-SuperLib-41.tar.gz"
+  },
+  {
+    "name": "City Controller",
+    "version": "16",
+    "kind": "game-script",
+    "uid": "43544354",
+    "md5": "30ad05c07308aae2223a90feb3c7ff98",
+    "sha256": "ae7961e00c4b9d991eff2d429efe4ce98319159ef6a56b5604d722f273904006",
+    "license": "GPL v2",
+    "file": "43544354-City_Controller-16.tar.gz"
+  },
+  {
+    "name": "Production Booster",
+    "version": "10",
+    "kind": "game-script",
+    "uid": "50524442",
+    "md5": "5cb506c0f9ebb2c248aabe8fdab4f671",
+    "sha256": "673a6b130f696fb429203b1fea4eeda49c6e37ae6426d28df25b8c5a77f7efdd",
+    "license": "GPL v2",
+    "file": "50524442-Production_Booster-10.tar.gz"
+  },
+  {
+    "name": "Villages Is Villages",
+    "version": "30",
+    "kind": "game-script",
+    "uid": "56497356",
+    "md5": "af9fc2f73cc31108a7209049f10909d9",
+    "sha256": "fcbec91fd8ee37f943d4197be9f2c2252c6b606a6aa013ac8f5c82eb944f9222",
+    "license": "GPL v2",
+    "file": "56497356-Villages_Is_Villages-30.tar.gz"
+  },
+  {
+    "name": "CHIPS Station Set 2",
+    "version": "2.0.0",
     "kind": "newgrf",
-    "uid": "4f472b32",
-    "md5": "b46f2d7781158dd122f2e4b2afc9f38f",
-    "sha256": "90b1b62eaf79d5db3862ed63723937e3b3994730a5c6c2a08aa8c36da2a029ea",
-    "dependencies": [],
-    "metadata": "BaNaNaS CLIENT_INFO_EXTID, content ID 9434057",
-    "license": "GPL-2.0-or-later",
-    "archive_filename": "4f472b32-OpenGFX_Road_Vehicles-0.4.1.tar.gz"
+    "uid": "43485054",
+    "md5": "f09180381b487c911d5eaf5dff4fddf2",
+    "sha256": "e8fdef89b574333863239a57d5384ab65cffe9edbd89d8b9bd8f42d5e50fd89f",
+    "license": "GPL v2",
+    "file": "43485054-CHIPS_Station_Set_2-2.0.0.tar.gz",
+    "grf": "CHIPS_Station_Set_2-2.0.0/chips.grf"
+  },
+  {
+    "name": "FIRS Industries 5",
+    "version": "5.2.0",
+    "kind": "newgrf",
+    "uid": "f1250009",
+    "md5": "6bb8b38e04ece5224bbceca86a4b5e9c",
+    "sha256": "7688edf7b57f383df5346aec4e67389659f27f9d34ac3aa2ff696bd534025479",
+    "license": "GPL v2",
+    "file": "f1250009-FIRS_Industries_5-5.2.0.tar.gz",
+    "grf": "FIRS_Industries_5-5.2.0/firs.grf"
+  },
+  {
+    "name": "Improved Generic Tram Set",
+    "version": "1.0.0",
+    "kind": "newgrf",
+    "uid": "474c0001",
+    "md5": "1b9e61db26609df68cf2cb2b94c7f17f",
+    "sha256": "4c26f0608b8aff2c886d123dd3e70296f796b2c5e0e8395f9cc7a33e971a4e27",
+    "license": "GPL v3",
+    "file": "474c0001-Improved_Generic_Tram_Set-1.0.0.tar.gz",
+    "grf": "Improved_Generic_Tram_Set-1.0.0/ImprovedGenericTramSet.grf"
+  },
+  {
+    "name": "Iron Horse 4 (Trains)",
+    "version": "4.37.0",
+    "kind": "newgrf",
+    "uid": "43411223",
+    "md5": "9f0facbd75f6f71d0962de7a3c18b62b",
+    "sha256": "87503f01c231a7f0e6c33722c37e2666b85b7854e759204b9990cdcce4ab5914",
+    "license": "GPL v2",
+    "file": "43411223-Iron_Horse_4_Trains-4.37.0.tar.gz",
+    "grf": "Iron_Horse_4_Trains-4.37.0/iron-horse.grf"
+  },
+  {
+    "name": "OpenGFX+ Airports",
+    "version": "0.5.0",
+    "kind": "newgrf",
+    "uid": "43415000",
+    "md5": "fbae0c1acfda5ae8b95b4da230a395fe",
+    "sha256": "9d3e80aa3ff4429f916b7998838c723bc28d912aaa7dfec54d15009a7cbf5c4c",
+    "license": "GPL v2",
+    "file": "43415000-OpenGFX_Airports-0.5.0.tar.gz",
+    "grf": "OpenGFX_Airports-0.5.0/ogfx-airports.grf"
   },
   {
     "name": "OpenGFX+ Industries",
     "version": "0.3.5",
-    "publisher": "http://dev.openttdcoop.org/ogfx-industries",
     "kind": "newgrf",
     "uid": "4f472b33",
     "md5": "437e4f6bda52eb5ca9615196291514ca",
     "sha256": "f5ae6397847dc8836c0548d84db76d2ff3825741bc0ee04986f2acd2fe550f9c",
-    "dependencies": [],
-    "metadata": "BaNaNaS CLIENT_INFO_EXTID, content ID 13243413; advertised version $VERSION; packaged readme version 0.3.5",
     "license": "GPL-2.0-or-later",
-    "archive_filename": "4f472b33-OpenGFX_Industries-VERSION.tar.gz"
+    "file": "4f472b33-OpenGFX_Industries-VERSION.tar.gz",
+    "grf": "OpenGFX_Industries-VERSION/ogfx-industries.grf"
+  },
+  {
+    "name": "OpenGFX+ Landscape",
+    "version": "1.1.2",
+    "kind": "newgrf",
+    "uid": "4f472b34",
+    "md5": "136d889fdaeaa3491f8320248a04425c",
+    "sha256": "c59b99c6a7425f7c139256f85426c1f67307dfe08e0e7c1f8104848d27ae4599",
+    "license": "GPL v2",
+    "file": "4f472b34-OpenGFX_Landscape-1.1.2.tar.gz",
+    "grf": "OpenGFX_Landscape-1.1.2/ogfx-landscape.grf"
+  },
+  {
+    "name": "OpenGFX+ Road Vehicles",
+    "version": "0.4.1",
+    "kind": "newgrf",
+    "uid": "4f472b32",
+    "md5": "b46f2d7781158dd122f2e4b2afc9f38f",
+    "sha256": "90b1b62eaf79d5db3862ed63723937e3b3994730a5c6c2a08aa8c36da2a029ea",
+    "license": "GPL-2.0-or-later",
+    "file": "4f472b32-OpenGFX_Road_Vehicles-0.4.1.tar.gz",
+    "grf": "OpenGFX_Road_Vehicles-0.4.1/ogfx-rv.grf"
+  },
+  {
+    "name": "OpenGFX+ Trains",
+    "version": "0.3.0",
+    "kind": "newgrf",
+    "uid": "4f472b31",
+    "md5": "4e0b2d42462f295f36afba90d239a323",
+    "sha256": "9398b07f34bdfc8ab5cd3570c22de4a4da000a97b5f51b91450778df78dfdd36",
+    "license": "GPL-2.0-or-later",
+    "file": "4f472b31-OpenGFX_Trains-0.3.0.tar.gz",
+    "grf": "OpenGFX_Trains-0.3.0/ogfx-trains.grf"
+  },
+  {
+    "name": "Road Hog (Buses, Trucks, Trams)",
+    "version": "1.4.1",
+    "kind": "newgrf",
+    "uid": "9787eafe",
+    "md5": "04acd20a006e345283d6464678affa8b",
+    "sha256": "7df6bed572277bf3249fc092443db54d812373578fb0b5f5006c16defe12e2e0",
+    "license": "GPL v2",
+    "file": "9787eafe-Road_Hog_Buses_Trucks_Trams-1.4.1.tar.gz",
+    "grf": "Road_Hog-1.4.1/road-hog.grf"
+  },
+  {
+    "name": "Total Town Replacement Set",
+    "version": "3.14",
+    "kind": "newgrf",
+    "uid": "56430001",
+    "md5": "2ad089ee6b73f25d79f286ad43765914",
+    "sha256": "deebf45dc9555bbcf2845a10e8e786718e4ebff50bf54994ca04d9adaf060add",
+    "license": "CC-BY v3.0",
+    "file": "56430001-Total_Town_Replacement_Set-3.14.tar.gz",
+    "grf": "Total_Town_Replacement_Set-3.14/ttrs3w.grf"
+  },
+  {
+    "name": "Unsinkable Sam (Ships)",
+    "version": "preview-28",
+    "kind": "newgrf",
+    "uid": "55535333",
+    "md5": "570b5b4d8fda7dc95ad7f0217f752664",
+    "sha256": "a836ade2e08326c881331555576ae3e84a036067448f0665c4dfc20a8c6a194f",
+    "license": "GPL v2",
+    "file": "55535333-Unsinkable_Sam_Ships-preview_28.tar.gz",
+    "grf": "Unsinkable_Sam_Ships-preview_28/unsinkable-sam.grf"
+  },
+  {
+    "name": "av8 Aviators Aircraft Set",
+    "version": "2.21",
+    "kind": "newgrf",
+    "uid": "44440a01",
+    "md5": "fceec76cf44ec23e7fe9c88048cf11cc",
+    "sha256": "2f1912501e1595113d4ebde53dcb768e3ea806c1988fd083101d95c426e72556",
+    "license": "Custom",
+    "file": "44440a01-av8_Aviators_Aircraft_Set-2.21.tar.gz",
+    "grf": "av8_Aviators_Aircraft_Set-2.21/pb_av8w.grf"
   }
 ]

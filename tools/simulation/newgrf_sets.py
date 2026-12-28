@@ -6,7 +6,6 @@ scenario AI builds a train and buses from them. `newgrf-profile` runs the same s
 console's NewGRF profiler, then lists their types and reloads them (#1399)."""
 
 import csv
-import gzip
 import re
 import shutil
 from pathlib import Path
@@ -29,6 +28,7 @@ GRFS = {
     "4f472b32-OpenGFX_Road_Vehicles-0.4.1.tar/OpenGFX_Road_Vehicles-0.4.1/ogfx-rv.grf": "0 9 9 1 1 1",
     "4f472b33-OpenGFX_Industries-VERSION.tar/OpenGFX_Industries-VERSION/ogfx-industries.grf": "16 0 0 0 0 0 0 0 0 0",
 }
+SETS = ("OpenGFX+ Trains", "OpenGFX+ Road Vehicles", "OpenGFX+ Industries")
 # Candidate counters that must be nonzero; the reference has no witnesses.
 REQUIRED = {
     "common_action2": ("binary", "error", "linear", "reseed", "storage"),
@@ -158,33 +158,10 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if not uses_ai(scenario):
         return
     shutil.copytree(scenario["scenario_ai"], run_dir / "ai/newgrf-sets")
-    install_sets(run_dir)
+    community_ai.install(SETS, run_dir)
     if scenario.get("newgrf_profile"):
         for name, text in PROFILE_SCRIPTS.items():
             (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
-
-
-# Where both builds look for the personal files of a run, whose HOME is its folder.
-PERSONAL_FOLDERS = (
-    ".openttd",
-    ".openttd-rust",
-    "xdg-data/openttd",
-    "xdg-data/openttd-rust",
-)
-
-
-def install_sets(run_dir: Path) -> None:
-    """Place the pinned set archives in both builds' personal NewGRF folders."""
-    paths = community_ai.fetch()
-    # OpenTTD scans complete content archives, retaining their packaged notices.
-    for personal in PERSONAL_FOLDERS:
-        target = run_dir / personal / "newgrf"
-        target.mkdir(parents=True, exist_ok=True)
-        for package in community_ai.packages():
-            if package.kind == "newgrf":
-                (target / package.filename.removesuffix(".gz")).write_bytes(
-                    gzip.decompress(paths[package.filename].read_bytes())
-                )
 
 
 def game_args(scenario: Scenario) -> list[str]:

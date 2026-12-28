@@ -17,8 +17,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         cargo_storage,
         clocks,
         commands,
-        community_ai,
-        community_newgrf,
         companies,
         console,
         console_commands,
@@ -74,9 +72,11 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         trees,
         vehicles,
         widget_layout,
+        worlds,
     )
 
     return (
+        worlds,
         generated,
         landscape,
         objects,
@@ -94,8 +94,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         ini_files,
         strings,
         sound,
-        community_ai,
-        community_newgrf,
         towns,
         trees,
         effects,

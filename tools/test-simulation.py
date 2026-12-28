@@ -15,7 +15,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import tarfile
 import tempfile
 import threading
 import time
@@ -37,15 +36,14 @@ from simulation import (
 )
 from simulation import (
     community_ai,
-    community_newgrf,
     configuration,
     console_settings,
     downloads,
     engines,
     gui,
+    ledger,
     memcheck,
     newgrf_loading,
-    newgrf_sets,
     platform_subset,
     reference_counts,
     reference_stops,
@@ -54,6 +52,7 @@ from simulation import (
     sanitizers,
     savegame,
     scenario_runner,
+    worlds,
 )
 from simulation import core as simulate
 from simulation import (
@@ -321,6 +320,9 @@ class SimulationDeterminismTests(unittest.TestCase):
                 )
                 + [folder / "save/autosave/exit.sav"],
                 "log": ["same", "extra"] if folder.name == "candidate" else ["same"],
+                "trace": ["cmd: 1"]
+                + ["warning: town cache mismatch: town 1"]
+                * (folder.name == "candidate"),
                 "stdout": b"",
             }
 
@@ -356,8 +358,45 @@ class SimulationDeterminismTests(unittest.TestCase):
         self.assertEqual(len(result["problems"]), 4)
         self.assertEqual(
             [d["snapshot"] for d in result["differences"]],
-            ["snapshots/log", "plain/log"],
+            ["snapshots/trace", "snapshots/log", "plain/trace", "plain/log"],
         )
+
+    def test_the_command_log_is_read_whole_but_for_what_differs_by_run(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            self.assertEqual(game_module.trace_lines(run), [])
+            log = run / "save/autosave/commands-out.log"
+            log.parent.mkdir(parents=True)
+            log.write_text(
+                f"[2026-12-28 08:00:00] load: {run}/input/engines-candidate.sav\n"
+                "[2026-12-28 08:00:01] cmd: 1; 2; 0; 3; 4; AB (CmdBuildRoad)\n"
+                "[2026-12-28 08:00:01] cmdf: 1; 2; 0; 3; 4; AB (CmdBuildRoad)\n"
+                f"[2026-12-28 08:00:02] save: 1; 2; {run}/save/a.sav\n"
+                "[2026-12-28 08:00:02] warning: town cache mismatch: town 1\n"
+                f"[2026-12-28 08:00:02] {game_module.DISCARDED}Feature 22\n"
+                f"[2026-12-28 08:00:02] {game_module.DISCARDED}Feature 13\n"
+            )
+            command = "1; 2; 0; 3; 4; AB (CmdBuildRoad)"
+            self.assertEqual(
+                game_module.trace_lines(run),
+                [
+                    "load: engines-<game>.sav",
+                    f"cmd: {command}",
+                    f"cmdf: {command}",
+                    "save: 1; 2; <run>/save/a.sav",
+                    "warning: town cache mismatch: town 1",
+                    f"{game_module.DISCARDED}Feature 13",
+                    f"{game_module.DISCARDED}Feature 22",
+                ],
+            )
+            self.assertEqual(
+                game_module.cache_warnings(game_module.trace_lines(run)),
+                ["warning: town cache mismatch: town 1"],
+            )
+            self.assertEqual(
+                game_module.command_lines(run),
+                [f"cmd: {command}", f"cmdf: {command}"],
+            )
 
     def test_a_failed_game_is_reported_by_its_exit_and_its_checks_are_skipped(
         self,
@@ -408,6 +447,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                         folder / name for name in (saves if failed else ["exit.sav"])
                     ],
                     "log": [],
+                    "trace": [],
                     "stdout": b"",
                 }
 
@@ -528,6 +568,20 @@ class SimulationDeterminismTests(unittest.TestCase):
         else:
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), ["(0, 0)", "denied"])
+
+    @unittest.skipIf(os.geteuid() == 0, "the launcher refuses to run as root")
+    def test_a_game_that_logs_without_end_dies(self) -> None:
+        from simulation import game_launcher
+
+        launcher = str(simulate.ROOT / "tools/simulation/game_launcher.py")
+        limit = game_launcher.LARGEST_FILE
+        for size, code in ((limit, 0), (limit + 1, -signal.SIGXFSZ)):
+            # A hole takes no disk space.
+            dd = f"dd if=/dev/zero bs=1 count=1 seek={size - 1} conv=notrunc"
+            with self.subTest(size=size), tempfile.TemporaryFile() as log:
+                command = [sys.executable, launcher, *dd.split()]
+                result = subprocess.run(command, stdout=log, stderr=subprocess.PIPE)
+                self.assertEqual(result.returncode, code, result.stderr)
 
 
 class SimulationRuntimeTests(unittest.TestCase):
@@ -1814,6 +1868,7 @@ class SimulationSpeedTests(unittest.TestCase):
                     "command": [role],
                     "snapshots": [out / role / "exit.sav"],
                     "log": [role] if failure.get("log") else [],
+                    "trace": [],
                     "stdout": b"",
                 }
                 for role, seconds in (("reference", 1.0), ("candidate", 2.0))
@@ -2639,6 +2694,7 @@ class SpeedPassTests(unittest.TestCase):
                 seconds=2 if run["role"] == "candidate" else 1,
                 snapshots=[run["dir"] / "save/autosave/exit.sav"],
                 log=["SAME"],
+                trace=[],
                 stdout=b"",
                 command=[],
             )
@@ -3250,6 +3306,7 @@ class PassCountTests(unittest.TestCase):
             **executed,
             snapshots=[executed["dir"] / "exit.sav"],
             log=[],
+            trace=[],
             stdout=b"",
             sanitizer=None,
         )
@@ -3644,6 +3701,7 @@ class GuiTests(unittest.TestCase):
             built["seconds"] = 0.25
             built["snapshots"] = [folder / "exit.sav"] if code == 0 else []
             built["stdout"] = spec.get("stdout", "")
+            built["trace"] = game_module.trace_lines(built["dir"])
             if "log" in spec:
                 built["log"] = spec["log"]
             if code != 0:
@@ -4165,135 +4223,70 @@ class PlatformSubsetTests(unittest.TestCase):
                 platform_subset.load_bundle(root)
 
 
-class CommunityInputTests(unittest.TestCase):
-    def test_reload_requires_the_generation_package_manifest(self) -> None:
-        scenario = community_ai.scenarios(False)[-1]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            job = simulate.Job({}, {}, root, 1, {})
-            manifest = root / "packages.json"
-            original = json.loads((community_ai.INPUTS / manifest.name).read_text())
-            for change in ("none", "newgrf", "ai"):
-                rows = json.loads(json.dumps(original))
-                row = next(
-                    r
-                    for r in rows
-                    if r["kind"] == ("ai" if change == "ai" else "newgrf")
-                )
-                if change != "none":
-                    row["sha256"] = "0" * 64
-                manifest.write_text(json.dumps(rows))
-                with (
-                    self.subTest(change=change),
-                    patch.object(community_ai, "INPUTS", root),
-                ):
-                    if change == "ai":
-                        with self.assertRaisesRegex(RuntimeError, "packages differ"):
-                            community_ai.prepare(scenario, job, {})
-                    else:
-                        community_ai.prepare(scenario, job, {})
+def community_package(archive: bytes, name: str = "fixture") -> community_ai.Package:
+    return community_ai.Package(
+        name=name,
+        version="1",
+        kind="newgrf",
+        uid="12345678",
+        md5="1" * 32,
+        sha256=hashlib.sha256(archive).hexdigest(),
+        license="test",
+        file=f"12345678-{name}-1.tar.gz",
+    )
 
+
+class CommunityInputTests(unittest.TestCase):
     def test_download_and_cached_archive_hashes_are_required(self) -> None:
-        payload = b"pinned package bytes"
-        package = community_ai.Package(
-            name="Test+ Content",
-            version="0.3.5",
-            kind="newgrf",
-            uid="12345678",
-            md5="1" * 32,
-            sha256=hashlib.sha256(payload).hexdigest(),
-            license="GPL-2.0-or-later",
-            metadata="test",
-            publisher="test",
-            dependencies=[],
-            archive_filename="12345678-Test_Content-VERSION.tar.gz",
-        )
+        payload = gzip.compress(b"pinned package bytes")
+        package = community_package(payload)
         self.assertEqual(
             package.url,
-            "https://bananas-cdn.openttd.org/newgrf/12345678/"
-            "11111111111111111111111111111111/12345678-Test_Content-VERSION.tar.gz",
+            f"https://bananas-cdn.openttd.org/newgrf/12345678/{'1' * 32}/{package.file}",
         )
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            cache = root / ".local/community-ai" / package.filename
-            for invalid in (True, False):
-
-                def download(_url: str, path: Path, invalid: bool = invalid) -> None:
-                    path.write_bytes(b"corrupt" if invalid else payload)
-
+            cache = Path(directory) / "community"
+            archive = cache / "newgrf" / package.file
+            with patch.object(community_ai, "CACHE", cache):
                 with (
-                    self.subTest(invalid=invalid),
-                    patch.object(simulate, "ROOT", root),
-                    patch.object(community_ai, "packages", return_value=[package]),
-                    patch.object(downloads, "download", side_effect=download) as curl,
+                    patch.object(
+                        downloads, "download", lambda _, path: path.write_bytes(b"bad")
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "download hash mismatch"),
                 ):
-                    if invalid:
-                        with self.assertRaisesRegex(
-                            RuntimeError, "download hash mismatch"
-                        ):
-                            community_ai.fetch()
-                        self.assertFalse(cache.exists())
-                    else:
-                        self.assertEqual(
-                            community_ai.fetch(), {package.filename: cache}
-                        )
-                        self.assertEqual(cache.read_bytes(), payload)
-                        community_ai.fetch()
-                        self.assertEqual(curl.call_count, 1)
-                        cache.write_bytes(b"corrupt")
-                        with self.assertRaisesRegex(
-                            RuntimeError, "cached input hash mismatch"
-                        ):
-                            community_ai.fetch()
+                    community_ai.fetch([package])
+                self.assertFalse(archive.exists())
+                with patch.object(
+                    downloads,
+                    "download",
+                    side_effect=lambda _, path: path.write_bytes(payload),
+                ) as curl:
+                    for _ in range(2):
+                        (tar,) = community_ai.fetch([package]).values()
+                    self.assertEqual(tar.read_bytes(), b"pinned package bytes")
+                    self.assertEqual(curl.call_count, 1)
+                    archive.write_bytes(b"corrupt")
+                    with self.assertRaisesRegex(
+                        RuntimeError, "cached input hash mismatch"
+                    ):
+                        community_ai.fetch([package])
 
-    def test_newgrf_archives_preserve_notices_without_evidence_content(self) -> None:
+    def test_installed_archives_stay_out_of_the_evidence(self) -> None:
         import ci_native
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            scripts = root / "scripts"
-            scripts.mkdir()
-            archive = root / "fixture.tar.gz"
-            with tarfile.open(archive, "w:gz") as tar:
-                for name in ("fixture.grf", "readme.txt", "license.txt"):
-                    data = b"third-party input"
-                    member = tarfile.TarInfo("package/" + name)
-                    member.size = len(data)
-                    tar.addfile(member, io.BytesIO(data))
-            package = community_ai.Package(
-                name="fixture",
-                version="1",
-                kind="newgrf",
-                uid="12345678",
-                md5="1" * 32,
-                sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
-                license="test",
-                metadata="test",
-                publisher="test",
-                dependencies=[],
-            )
-            run = root / ".local/simulation/run/newgrf-sets/plain/reference"
+            tar = root / "fixture.tar"
+            tar.write_bytes(b"third-party input")
+            package = community_package(b"")
+            run = root / ".local/simulation/run/world/plain/reference"
             run.mkdir(parents=True)
             with (
-                patch.object(
-                    community_ai, "fetch", return_value={package.filename: archive}
-                ),
-                patch.object(community_ai, "packages", return_value=[package]),
+                patch.object(community_ai, "fetch", return_value={package: tar}),
+                patch.object(community_ai, "packages", return_value=(package,)),
             ):
-                newgrf_sets.install(
-                    cast(
-                        newgrf_sets.Scenario,
-                        dict(newgrf_sets.scenarios(False)[0], scenario_ai=str(scripts)),
-                    ),
-                    run,
-                )
-                community_ai.install({"community_ai": "temperate"}, run)
-            installed = list(run.rglob("*.tar"))
-            self.assertEqual(len(installed), 4)
-            for path in installed:
-                self.assertEqual(
-                    path.read_bytes(), gzip.decompress(archive.read_bytes())
-                )
+                community_ai.install([package.name], run)
+            self.assertEqual(len(list(run.rglob("*.tar"))), 4)
             (run / "stderr.log").write_text("scenario failed")
             (run / "exit.sav").write_bytes(b"save metadata")
             (run / "step-3.png").write_bytes(b"both games' screens")
@@ -4305,130 +4298,40 @@ class CommunityInputTests(unittest.TestCase):
                 ["exit.sav", "stderr.log", "step-3.png"],
             )
 
-    def test_running_ai_identity_is_distinct_from_slot_configuration(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            source, _ = simulate.normalize(community_ai.FIXTURE, Path(directory))
-            chunks = simulate.read_save(source)
-        chunk = chunks["AIPL"]
-        elements = dict(chunk["elements"])
-        body = elements[0]
-        reader = simulate.Reader(body)
-        simulate.read_object(
-            reader, cast(list[simulate.Field], chunk["header"]), "", {}
-        )
-        start = reader.pos
-        reader.take(reader.gamma())
-        for replaced in (False, True):
-            # The configured SimpleAI prefix stays intact after native fallback.
-            elements[0] = (
-                body[:start] + b"\x07%_dummy" + body[reader.pos :] if replaced else body
-            )
-            chunks["AIPL"] = cast(
-                simulate.Chunk, dict(chunk, elements=list(elements.items()))
-            )
-            run = cast(Any, community_ai.Run)(
-                dir=Path("unused"), exit=0, snapshots=[source], log=[]
-            )
-            with (
-                self.subTest(replaced=replaced),
-                patch.object(simulate, "read_save", return_value=chunks),
-                patch.object(savegame, "read_save", return_value=chunks),
-            ):
-                if replaced:
-                    with self.assertRaisesRegex(RuntimeError, "AI 0 was replaced"):
-                        community_ai.activity(run)
-                else:
-                    community_ai.activity(run)
 
+class LedgerTests(unittest.TestCase):
+    """The owner's save of 2000 holds income, deliveries, moving vehicles and a won
+    subsidy; the one of 2006 continues the same game."""
 
-class CommunityNewGRFSaveTests(unittest.TestCase):
-    def test_reload_requires_the_complete_package_manifest(self) -> None:
-        scenario = community_newgrf.scenarios(False)[0]
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            job = simulate.Job({}, {}, root, 1, {})
-            manifest = root / "packages.json"
-            original = json.loads((community_ai.INPUTS / manifest.name).read_text())
-            for change in ("none", "newgrf", "ai"):
-                rows = json.loads(json.dumps(original))
-                if change != "none":
-                    next(r for r in rows if r["kind"] == change)["sha256"] = "0" * 64
-                manifest.write_text(json.dumps(rows, indent=2) + "\n")
-                with (
-                    self.subTest(change=change),
-                    patch.object(community_ai, "INPUTS", root),
-                ):
-                    if change == "none":
-                        community_newgrf.prepare(
-                            scenario,
-                            job,
-                            cast(community_newgrf.Result, {}),
-                        )
-                    else:
-                        with self.assertRaisesRegex(RuntimeError, "packages differ"):
-                            community_newgrf.prepare(
-                                scenario,
-                                job,
-                                cast(community_newgrf.Result, {}),
-                            )
+    SAVES = tuple(
+        simulate.ROOT / f"migration/saves/padhattan-ridge-{year}.sav"
+        for year in (2000, 2006)
+    )
 
-    def test_fixture_records_its_saved_newgrf_identities(self) -> None:
-        provenance = json.loads(
-            community_newgrf.FIXTURE.with_suffix(".json").read_text()
-        )
-        with tempfile.TemporaryDirectory() as directory:
-            source, _ = simulate.normalize(community_newgrf.FIXTURE, Path(directory))
-            saved = community_newgrf.saved_newgrfs(source)
-        self.assertEqual(
-            saved, [community_newgrf.NewGRF(**row) for row in provenance["newgrfs"]]
-        )
-        self.assertEqual(
-            sorted(grf.filename for grf in saved), sorted(newgrf_sets.GRFS)
-        )
+    def test_what_the_input_already_holds_is_no_event(self) -> None:
+        self.assertEqual(ledger.ledger([self.SAVES[0]] * 3, [], []), {})
 
-    def test_install_places_both_ais_and_sets(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            archive = root / "fixture.tar.gz"
-            archive.write_bytes(gzip.compress(b"package"))
-            packages = [
-                community_ai.Package(
-                    name=kind,
-                    version="1",
-                    kind=kind,
-                    uid="12345678",
-                    md5="1" * 32,
-                    sha256="0" * 64,
-                    license="test",
-                    metadata="test",
-                    publisher="test",
-                    dependencies=[],
-                )
-                for kind in ("ai", "ai-library", "newgrf")
-            ]
-            run = root / "run"
-            with (
-                patch.object(
-                    community_ai,
-                    "fetch",
-                    return_value={p.filename: archive for p in packages},
-                ),
-                patch.object(community_ai, "packages", return_value=packages),
-            ):
-                community_newgrf.install(community_newgrf.scenarios(False)[0], run)
-            installed = sorted(
-                str(p.relative_to(run).parent) for p in run.rglob("*.tar")
-            )
-        self.assertEqual(
-            installed,
+    def test_what_happens_between_two_saves_is_counted(self) -> None:
+        happened = ledger.ledger(
+            self.SAVES,
             [
-                ".openttd-rust/newgrf",
-                ".openttd/newgrf",
-                "ai",
-                "ai/library",
-                "xdg-data/openttd-rust/newgrf",
-                "xdg-data/openttd/newgrf",
+                "cmd: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
+                "cmdf: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
             ],
+            ["dbg: [script:2] [0] [P] WORLD road ok", "[P] WORLD rail failed: no site"],
+        )
+        self.assertEqual(happened["command/2/BuildVehicle"], 1)
+        self.assertEqual(happened["work/road"], 1)
+        self.assertNotIn("work/rail", happened)
+        for event in ("moved/0/ship", "moved/helicopter", "called/roadveh"):
+            self.assertGreater(happened[event], 0, event)
+        self.assertGreater(happened["days"], 5 * 365)
+
+    def test_a_broken_promise_is_named(self) -> None:
+        promises = {"moved/*/train": 3, "subsidy_won": 1}
+        happened = {"moved/0/train": 1, "moved/1/train": 2, "moved/1/ship": 9}
+        self.assertEqual(
+            worlds.broken(promises, happened), ["promised 1 subsidy_won, had 0"]
         )
 
 
@@ -4937,6 +4840,7 @@ class ConsoleSettingTests(unittest.TestCase):
             **executed,
             snapshots=[*periodic, folder / "exit.sav"],
             log=[],
+            trace=[],
             stdout=b"",
             sanitizer=None,
         )
@@ -5371,11 +5275,11 @@ class ReferenceStopTests(unittest.TestCase):
 
     def read(self, executed: simulate.Executed) -> simulate.Run:
         folder = executed["dir"]
-        desync = self.second_fault == "desync" and "reference-stops" in folder.parts
         return simulate.Run(
             **executed,
             snapshots=[folder / "exit.sav"],
-            log=["[desync: cache]"] if desync else [],
+            log=[],
+            trace=[],
             stdout=b"",
             sanitizer=None,
         )
@@ -5476,7 +5380,6 @@ class ReferenceStopTests(unittest.TestCase):
                 "sanitizer report input/reference/capture/sanitizer",
             ),
             ("exit", "snapshots: candidate exited with 1"),
-            ("desync", "logged '[desync: cache]'"),
             ("counter", "candidate wrote no branch-witnesses.json"),
         ):
             with self.subTest(fault=fault):

@@ -487,7 +487,9 @@ def construction(source: Path) -> str:
     buses = [
         (number, row[prefix + "tile"])
         for number, row in core.rows(chunks, "VEHS").items()
-        if row["type"] == 1 and row[prefix + "owner"] == 0 and row[prefix + "subtype"] & 1
+        if row["type"] == 1
+        and row[prefix + "owner"] == 0
+        and row[prefix + "subtype"] & 1
     ]
     types, heights = (cast(bytes, chunks[cid]["raw"]) for cid in ("MAPT", "MAPH"))
     side = int(len(types) ** 0.5)

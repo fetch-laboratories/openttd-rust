@@ -1,0 +1,422 @@
+/* OpenTTD-Rust migration evidence, licensed under GPLv2.
+ *
+ * Builds one of everything the climate offers, on land of its own, and keeps using it: a
+ * line for each rail type, a road and a tram route across them, an airport of each type.
+ * Then it goes on as a player does: orders, groups, replacements, town favours, conversions.
+ *
+ * Each piece is a `Work`: it reports `WORLD <name> ok` or why it failed, and a failure
+ * stops nothing else. The world's promises name the works that must succeed. */
+class WorldTycoon extends AIController {
+	static YARD = 29;  ///< Tiles of a rail line, both stations included.
+	static ROW = 4;    ///< Rows of a rail line: the depot, track a, the bends' own row and track b.
+
+	origin = null;     ///< North corner of the levelled site.
+	rows = 0;          ///< Rail lines on the site.
+	crossed = 0;       ///< How many lines, from the first, let a road cross.
+	towns = [];      ///< The towns founded at the west and the east end.
+	trains = [];
+	road = [];       ///< Vehicles of the road and tram routes.
+	planes = [];
+	airports = [];
+	passengers = -1;
+	mail = -1;
+
+	function Work(name, body) {
+		try {
+			body(); // Not `body.call(this)`: a script cannot wait for a command inside a native call.
+			print("WORLD " + name + " ok");
+			return true;
+		} catch (error) {
+			print("WORLD " + name + " failed: " + error + " (" + AIError.GetLastErrorString() + ")");
+			return false;
+		}
+	}
+
+	function Must(what, ok) {
+		if (!ok) throw what;
+		return ok;
+	}
+
+	/* The first row of a line. The street ends before the lines that it may not cross. */
+	function Top(line) { return line * this.ROW + (line >= this.crossed ? 2 : 0); }
+
+	function At(x, y) { return this.origin + AIMap.GetTileIndex(x, y); }
+
+	/** The best buildable engine: the one with the highest value, the lowest ID first. */
+	function Best(type, usable, value) {
+		local best = -1, high = -1;
+		foreach (engine, unused in AIEngineList(type)) {
+			if (!AIEngine.IsBuildable(engine) || !usable(engine)) continue;
+			local worth = value(engine);
+			if (worth > high || (worth == high && engine < best)) { best = engine; high = worth; }
+		}
+		return best;
+	}
+
+	function Start() {
+		this.passengers = this.TownCargo(AICargo.TE_PASSENGERS);
+		this.mail = this.TownCargo(AICargo.TE_MAIL);
+		this.Work("company", this.Company);
+		/* The director of the world gives each company money in its first month. */
+		for (local day = 0; day < 62 && AICompany.GetBankBalance(AICompany.COMPANY_SELF) < 100000000; day++) this.Sleep(74);
+		if (!this.Work("site", this.Site)) return;
+		/* Tracks before the towns, whose streets would take their land, and before the
+		 * roads; trains last, which would be in the way of the roads. */
+		local types = [];
+		local closed = [];
+		foreach (type, unused in AIRailTypeList()) (this.Crossable(type) ? types : closed).append(type);
+		this.crossed = min(types.len(), this.rows);
+		types.extend(closed);
+		types = types.slice(0, this.rows);
+		foreach (line, type in types) this.Work("rail-" + AIRail.GetName(type), function() : (line, type) { this.Rail(line, type); });
+		this.Work("road", function() { this.Road(false); });
+		this.Work("tram", function() { this.Road(true); });
+		this.Work("towns", this.FoundTowns);
+		foreach (line, type in types) this.Work("trains-" + AIRail.GetName(type), function() : (line, type) { this.Trains(line, type); });
+		this.Work("articulated", this.Articulated);
+		foreach (type in [AIAirport.AT_SMALL, AIAirport.AT_LARGE, AIAirport.AT_HELIPORT, AIAirport.AT_METROPOLITAN,
+				AIAirport.AT_INTERNATIONAL, AIAirport.AT_COMMUTER, AIAirport.AT_HELIDEPOT, AIAirport.AT_INTERCON, AIAirport.AT_HELISTATION]) {
+			if (AIAirport.IsAirportInformationAvailable(type)) this.Work("airport-" + type, function() : (type) { this.Airport(type); });
+		}
+		this.Work("plane", function() { this.Plane(AIAirport.PT_BIG_PLANE); });
+		this.Work("small-plane", function() { this.Plane(AIAirport.PT_SMALL_PLANE); });
+		this.Work("helicopter", function() { this.Plane(AIAirport.PT_HELICOPTER); });
+		this.Work("groups", this.Groups);
+		this.Work("town-favours", this.Favours);
+		print("WORLD built ok");
+		for (local turn = 0; true; turn++) {
+			this.Sleep(74 * 10);
+			while (AIEventController.IsEventWaiting()) {
+				print("WORLD event-" + AIEventController.GetNextEvent().GetEventType() + " ok");
+			}
+			this.Turn(turn);
+		}
+	}
+
+	function TownCargo(effect) {
+		foreach (cargo, unused in AICargoList()) if (AICargo.GetTownEffect(cargo) == effect) return cargo;
+		/* A climate may give no cargo that effect; what every town house makes still travels. */
+		return AICargoList().Begin();
+	}
+
+	function Company() {
+		AIController.SetCommandDelay(1);
+		this.Must("loan", AICompany.SetLoanAmount(AICompany.GetMaxLoanAmount()));
+		this.Must("name", AICompany.SetName("One of Everything"));
+		this.Must("president", AICompany.SetPresidentName("A. Tester"));
+		this.Must("colour", AICompany.SetPrimaryLiveryColour(AICompany.LS_DEFAULT, AICompany.COLOUR_PINK));
+		this.Must("renewal", AICompany.SetAutoRenewStatus(true) && AICompany.SetAutoRenewMonths(-6) && AICompany.SetAutoRenewMoney(100000));
+	}
+
+	/* A flat rectangle, levelled to the height of its corner, with room for the towns. */
+	function Site() {
+		this.rows = min(AIRailTypeList().Count(), 5);
+		if (!this.FindSite(true) && !this.FindSite(false)) throw "no site";
+	}
+
+	function FindSite(towns) {
+		local width = this.YARD + 4, height = this.rows * this.ROW + 8;
+		for (local y = 24; y + height + 24 < AIMap.GetMapSizeY(); y += 4) {
+			for (local x = 24; x + width + 24 < AIMap.GetMapSizeX(); x += 4) {
+				local tile = AIMap.GetTileIndex(x, y);
+				if (AITile.GetMinHeight(tile) < 1 || AITile.GetMaxHeight(tile) > 6) continue;
+				if (!AITile.IsBuildableRectangle(tile, width, height)) continue;
+				this.origin = tile + AIMap.GetTileIndex(1, 2);
+				if (towns && !this.CouldFoundTowns()) continue;
+				if (this.Level(tile, width, height)) return true;
+			}
+		}
+		return false;
+	}
+
+	function CouldFoundTowns() {
+		local test = AITestMode();
+		return this.FoundTown(-6) && this.FoundTown(this.YARD + 6);
+	}
+
+	/* Whether the rectangle is flat and free of trees afterwards. */
+	function Level(tile, width, height) {
+		AITile.LevelTiles(tile, tile + AIMap.GetTileIndex(width, height));
+		for (local y = 0; y < height; y++) for (local x = 0; x < width; x++) {
+			local at = tile + AIMap.GetTileIndex(x, y);
+			if (AITile.GetSlope(at) != AITile.SLOPE_FLAT || AITile.GetMinHeight(at) != AITile.GetMinHeight(tile)) return false;
+			if (AITile.HasTreeOnTile(at)) AITile.DemolishTile(at);
+		}
+		return true;
+	}
+
+	/* A town beyond each end of the lines, so that their stations have passengers. */
+	function FoundTowns() {
+		foreach (x in [-6, this.YARD + 6]) {
+			this.Must("town at " + x, this.FoundTown(x));
+			this.towns.append(AITile.GetClosestTown(this.At(x, this.rows * this.ROW / 2)));
+		}
+	}
+
+	function FoundTown(x) {
+		for (local shift = 0; shift < 12; shift++) {
+			local tile = this.At(x, this.rows * this.ROW / 2 + (shift % 2 == 0 ? shift / 2 : -shift / 2));
+			if (AITown.FoundTown(tile, AITown.TOWN_SIZE_MEDIUM, true, AITown.ROAD_LAYOUT_3x3, "")) return true;
+		}
+		return false;
+	}
+
+	/* Whether a road may cross this rail type; a metro or a fast line may forbid it. */
+	function Crossable(type) {
+		local tile = this.At(3, 1), y = AIMap.GetTileIndex(0, 1);
+		AIRail.SetCurrentRailType(type);
+		AIRoad.SetCurrentRoadType(AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin());
+		if (!AIRail.BuildRailTrack(tile, AIRail.RAILTRACK_NE_SW)) return false;
+		local crosses = this.CouldBuildRoad(tile - y, tile + y);
+		AITile.DemolishTile(tile);
+		return crosses;
+	}
+
+	/* The test mode ends with the function: a block would keep it on the stack. */
+	function CouldBuildRoad(from, to) {
+		local test = AITestMode();
+		return AIRoad.BuildRoad(from, to);
+	}
+
+	/* A one-way circuit: east on track a, back west on track b, through a station at each
+	 * end. With path signals that only open one way, trains can queue but never face each
+	 * other. The road routes cross both tracks. */
+	function Rail(line, type) {
+		AIRail.SetCurrentRailType(type);
+		local top = this.Top(line), a = top + 1, b = top + 3, last = this.YARD - 1;
+		local X = AIRail.RAILTRACK_NE_SW, new = AIStation.STATION_NEW;
+		this.Must("station a", AIRail.BuildRailStation(this.At(1, a), X, 3, 5, new));
+		this.Must("station b", AIRail.BuildRailStation(this.At(last - 5, a), X, 3, 5, new));
+		this.Must("track a", AIRail.BuildRail(this.At(5, a), this.At(6, a), this.At(last - 5, a)));
+		this.Must("track b", AIRail.BuildRail(this.At(5, b), this.At(6, b), this.At(15, b)));
+		local bridges = AIBridgeList_Length(3);
+		this.Must("bridge", AIBridge.BuildBridge(AIVehicle.VT_RAIL, bridges.Begin(), this.At(15, b), this.At(17, b)));
+		this.Must("track after the bridge", AIRail.BuildRail(this.At(17, b), this.At(18, b), this.At(last - 5, b)));
+		/* A tile between the bends: a turn of 90 degrees is not allowed. */
+		foreach (x in [0, last]) this.Must("turn", AIRail.BuildRailTrack(this.At(x, a + 1), AIRail.RAILTRACK_NW_SE));
+		this.Must("east turn", AIRail.BuildRailTrack(this.At(last, a), AIRail.RAILTRACK_NE_SE) && AIRail.BuildRailTrack(this.At(last, b), AIRail.RAILTRACK_NW_NE));
+		this.Must("west turn", AIRail.BuildRailTrack(this.At(0, b), AIRail.RAILTRACK_NW_SW) && AIRail.BuildRailTrack(this.At(0, a), AIRail.RAILTRACK_SW_SE));
+		/* The second tile is where a train stands that sees the signal. */
+		foreach (x in [6, 11, 20]) {
+			this.Must("signal a", AIRail.BuildSignal(this.At(x, a), this.At(x - 1, a), AIRail.SIGNALTYPE_PBS_ONEWAY));
+			this.Must("signal b", AIRail.BuildSignal(this.At(x + 1, b), this.At(x + 2, b), AIRail.SIGNALTYPE_PBS_ONEWAY));
+		}
+		this.Must("depot", AIRail.BuildRailDepot(this.At(8, top), this.At(8, a)));
+		this.Must("depot track", AIRail.BuildRailTrack(this.At(8, a), AIRail.RAILTRACK_NW_NE) && AIRail.BuildRailTrack(this.At(8, a), AIRail.RAILTRACK_NW_SW));
+		this.Must("waypoint", AIRail.BuildRailWaypoint(this.At(16, a)));
+	}
+
+	/* Three trains that share their orders. */
+	function Trains(line, type) {
+		local top = this.Top(line);
+		AIRail.SetCurrentRailType(type);
+		local cargo = this.passengers;
+		local engine = this.Best(AIVehicle.VT_RAIL,
+				function(e) : (type, cargo) { return !AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, type) && AIEngine.HasPowerOnRail(e, type) && AIEngine.CanPullCargo(e, cargo); },
+				function(e) { return AIEngine.GetPower(e); });
+		local wagon = this.Best(AIVehicle.VT_RAIL,
+				function(e) : (type, cargo) { return AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, type) && AIEngine.CanRefitCargo(e, cargo); },
+				function(e) { return AIEngine.GetCapacity(e); });
+		this.Must("engine", engine != -1);
+		local first = -1;
+		for (local count = 0; count < 3; count++) {
+			local train = AIVehicle.BuildVehicle(this.At(8, top), engine);
+			this.Must("train", AIVehicle.IsValidVehicle(train));
+			for (local cars = 0; wagon != -1 && cars < 4; cars++) {
+				local car = AIVehicle.BuildVehicleWithRefit(this.At(8, top), wagon, cars == 3 && AIEngine.CanRefitCargo(wagon, this.mail) ? this.mail : cargo);
+				/* A wagon joins the last free chain by itself; put it behind this train. */
+				if (AIVehicle.IsValidVehicle(car) && AIVehicle.GetLength(train) <= 64) AIVehicle.MoveWagon(car, 0, train, 0);
+			}
+			if (first == -1) {
+				this.TrainOrders(train, line);
+				first = train;
+			} else {
+				this.Must("shared orders", AIOrder.ShareOrders(train, first));
+			}
+			this.Must("first order", AIOrder.SkipToOrder(train, 1));
+			this.Must("start", AIVehicle.StartStopVehicle(train));
+			this.trains.append(train);
+			this.Sleep(200);
+		}
+	}
+
+	function TrainOrders(train, line) {
+		local top = this.Top(line), a = top + 1;
+		local west = this.At(1, a), east = this.At(this.YARD - 2, a);
+		this.Must("order a", AIOrder.AppendOrder(train, west, line == 0 ? AIOrder.OF_FULL_LOAD_ANY : AIOrder.OF_NONE));
+		this.Must("order waypoint", AIOrder.AppendOrder(train, this.At(16, a), AIOrder.OF_NONE));
+		this.Must("order b", AIOrder.AppendOrder(train, east, AIOrder.OF_NONE));
+		this.Must("order depot", AIOrder.AppendOrder(train, this.At(8, top), AIOrder.OF_SERVICE_IF_NEEDED));
+		/* Skip the way back while the train is less than half full. */
+		this.Must("order jump", AIOrder.AppendConditionalOrder(train, 0));
+		this.Must("condition", AIOrder.SetOrderCondition(train, 4, AIOrder.OC_LOAD_PERCENTAGE)
+				&& AIOrder.SetOrderCompareFunction(train, 4, AIOrder.CF_LESS_THAN) && AIOrder.SetOrderCompareValue(train, 4, 50));
+		this.Must("stop", AIOrder.SetStopLocation(train, 0, AIOrder.STOPLOCATION_NEAR));
+		/* Only wagons that a NewGRF marks for it refit at a station. */
+		if (line == 1) AIOrder.SetOrderRefit(train, 2, this.mail);
+	}
+
+	/* One street through every line, with a stop and a depot at each end. */
+	function Road(tram) {
+		local kind = -1;
+		foreach (type, unused in AIRoadTypeList(tram ? AIRoad.ROADTRAMTYPES_TRAM : AIRoad.ROADTRAMTYPES_ROAD)) {
+			if (AIRoad.IsRoadTypeAvailable(type)) { kind = type; break; }
+		}
+		this.Must("road type", kind != -1);
+		AIRoad.SetCurrentRoadType(kind);
+		local x = tram ? 13 : 14, bottom = this.crossed * this.ROW + 1;
+		this.Must("street", AIRoad.BuildRoadFull(this.At(x, -1), this.At(x, bottom)));
+		this.Must("stop a", AIRoad.BuildDriveThroughRoadStation(this.At(x, 0), this.At(x, -1), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+		this.Must("stop b", AIRoad.BuildDriveThroughRoadStation(this.At(x, bottom - 1), this.At(x, bottom), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+		local side = tram ? -1 : 1;
+		local depot = this.At(x + side, bottom);
+		this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(x, bottom)) && AIRoad.BuildRoad(depot, this.At(x, bottom)));
+		local cargo = this.passengers;
+		local engine = this.Best(AIVehicle.VT_ROAD,
+				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo) && !AIEngine.IsArticulated(e); }, function(e) { return AIEngine.GetMaxSpeed(e); });
+		if (engine == -1) engine = this.Best(AIVehicle.VT_ROAD,
+				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo); }, function(e) { return AIEngine.GetMaxSpeed(e); });
+		this.Must("engine", engine != -1);
+		this.Drive(depot, engine, x, 4);
+	}
+
+	function Drive(depot, engine, x, count) {
+		local bottom = this.crossed * this.ROW + 1;
+		for (local i = 0; i < count; i++) {
+			local bus = AIVehicle.BuildVehicleWithRefit(depot, engine, this.passengers);
+			this.Must("vehicle", AIVehicle.IsValidVehicle(bus));
+			this.Must("orders", AIOrder.AppendOrder(bus, this.At(x, 0), AIOrder.OF_NONE)
+					&& AIOrder.AppendOrder(bus, this.At(x, bottom - 1), i % 2 == 0 ? AIOrder.OF_NONE : AIOrder.OF_TRANSFER | AIOrder.OF_NO_LOAD));
+			this.Must("start", AIVehicle.StartStopVehicle(bus));
+			this.road.append(bus);
+			this.Sleep(60);
+		}
+	}
+
+	function Articulated() {
+		foreach (tram in [false, true]) {
+			local x = tram ? 13 : 14, depot = this.At(x + (tram ? -1 : 1), this.crossed * this.ROW + 1), cargo = this.passengers;
+			if (!AIRoad.IsRoadDepotTile(depot)) continue;
+			local engine = this.Best(AIVehicle.VT_ROAD, function(e) : (depot, cargo) {
+				local test = AITestMode();
+				return AIEngine.IsArticulated(e) && AIEngine.CanRefitCargo(e, cargo) && AIVehicle.BuildVehicle(depot, e) != AIVehicle.VEHICLE_INVALID;
+			}, function(e) { return AIEngine.GetCapacity(e); });
+			if (engine == -1) continue;
+			this.Drive(depot, engine, x, 2);
+			return;
+		}
+		throw "no articulated vehicle";
+	}
+
+	function Airport(type) {
+		local width = AIAirport.GetAirportWidth(type), height = AIAirport.GetAirportHeight(type), step = AIMap.GetMapSizeX() / 16;
+		for (local y = 8; y + height + 8 < AIMap.GetMapSizeY(); y += step) for (local x = 8; x + width + 8 < AIMap.GetMapSizeX(); x += step) {
+			local tile = AIMap.GetTileIndex(x, y);
+			if (AIMap.DistanceManhattan(tile, this.origin) < 48 || !AITile.IsBuildableRectangle(tile, width, height)) continue;
+			local far = true;
+			foreach (other in this.airports) far = far && AIMap.DistanceManhattan(tile, other) > 40;
+			if (!far || AITile.GetMinHeight(tile) < 1 || !this.Level(tile, width, height)) continue;
+			if (AIAirport.BuildAirport(tile, type, AIStation.STATION_NEW)) {
+				this.airports.append(tile);
+				return;
+			}
+		}
+		throw "no place";
+	}
+
+	/* A tour of every airport, whatever the size: a jet on a short runway may crash. */
+	function Plane(kind) {
+		local hangar = -1, cargo = this.passengers;
+		foreach (tile in this.airports) {
+			local type = AIAirport.GetAirportType(tile);
+			if (type != AIAirport.AT_HELIPORT && type != AIAirport.AT_HELISTATION && type != AIAirport.AT_HELIDEPOT) { hangar = AIAirport.GetHangarOfAirport(tile); break; }
+		}
+		this.Must("hangar", AIMap.IsValidTile(hangar));
+		local engine = this.Best(AIVehicle.VT_AIR, function(e) : (cargo, kind) { return AIEngine.GetPlaneType(e) == kind && AIEngine.CanRefitCargo(e, cargo); }, function(e) { return AIEngine.GetMaxSpeed(e); });
+		this.Must("engine", engine != -1);
+		for (local i = 0; i < 2; i++) {
+			local plane = AIVehicle.BuildVehicle(hangar, engine);
+			this.Must("aircraft", AIVehicle.IsValidVehicle(plane));
+			foreach (tile in this.airports) {
+				local type = AIAirport.GetAirportType(tile);
+				local pads = type == AIAirport.AT_HELIPORT || type == AIAirport.AT_HELISTATION || type == AIAirport.AT_HELIDEPOT;
+				if (!pads || kind == AIAirport.PT_HELICOPTER) AIOrder.AppendOrder(plane, tile, AIOrder.OF_NONE);
+			}
+			this.Must("destinations", AIOrder.GetOrderCount(plane) >= 2);
+			if (i == 1) AIOrder.SkipToOrder(plane, 1);
+			this.Must("start", AIVehicle.StartStopVehicle(plane));
+			this.planes.append(plane);
+		}
+	}
+
+	function Groups() {
+		local all = AIGroup.CreateGroup(AIVehicle.VT_RAIL, AIGroup.GROUP_INVALID), sub = AIGroup.CreateGroup(AIVehicle.VT_RAIL, all);
+		this.Must("groups", AIGroup.IsValidGroup(all) && AIGroup.IsValidGroup(sub));
+		this.Must("name", AIGroup.SetName(all, "Everything on rails"));
+		foreach (i, train in this.trains) this.Must("member", AIGroup.MoveVehicle(i % 2 == 0 ? all : sub, train));
+		this.Must("wagon removal", AIGroup.EnableWagonRemoval(true));
+		this.Must("colour", AIGroup.SetPrimaryColour(sub, AICompany.COLOUR_CREAM));
+	}
+
+	/* Everything a town council can be asked for, the bribe last: it can ruin the rating. */
+	function Favours() {
+		local town = AITownList().Begin();
+		if (this.towns.len() > 0) town = this.towns[0];
+		foreach (action in [AITown.TOWN_ACTION_ADVERTISE_SMALL, AITown.TOWN_ACTION_ADVERTISE_MEDIUM, AITown.TOWN_ACTION_ADVERTISE_LARGE,
+				AITown.TOWN_ACTION_ROAD_REBUILD, AITown.TOWN_ACTION_BUILD_STATUE, AITown.TOWN_ACTION_FUND_BUILDINGS,
+				AITown.TOWN_ACTION_BUY_RIGHTS, AITown.TOWN_ACTION_BRIBE]) {
+			this.Work("town-action-" + action, function() : (town, action) {
+				this.Must("available", AITown.IsActionAvailable(town, action));
+				this.Must("done", AITown.PerformTownAction(town, action));
+			});
+		}
+	}
+
+	/* One change every ten days, over and over. */
+	function Turn(turn) {
+		local train = this.trains.len() > 0 ? this.trains[turn % this.trains.len()] : -1;
+		local bus = this.road.len() > 0 ? this.road[turn % this.road.len()] : -1;
+		local works = [
+			["reverse", function() : (train) { this.Must("reverse", AIVehicle.ReverseVehicle(train)); }],
+			["unshare", function() : (train) { this.Must("unshare", AIOrder.UnshareOrders(train)); }],
+			["depot", function() : (bus) { this.Must("depot", AIVehicle.SendVehicleToDepot(bus)); }],
+			["close-airport", function() { this.Must("close", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
+			["reopen-airport", function() { this.Must("open", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
+			["restart", function() { foreach (v in this.road) if (AIVehicle.IsStoppedInDepot(v)) this.Must("restart", AIVehicle.StartStopVehicle(v)); }],
+			["replace", this.Replace],
+			["convert", this.Convert],
+			["trees", function() { this.Must("trees", AITile.PlantTreeRectangle(this.At(-8, -10), 6, 6)); }],
+			["advertise", function() { this.Must("advertise", AITown.PerformTownAction(this.towns[0], AITown.TOWN_ACTION_ADVERTISE_LARGE)); }],
+			["repay", function() { this.Must("repay", AICompany.SetLoanAmount(AICompany.GetLoanAmount() - AICompany.GetLoanInterval())); }],
+			["sign", function() : (turn) { this.Must("sign", AISign.IsValidSign(AISign.BuildSign(this.At(0, -2), "Turn " + turn))); }],
+		];
+		local work = works[turn % works.len()];
+		this.Work(work[0], work[1]);
+	}
+
+	/* Replace the engines of the first line's trains by the runner-up. */
+	function Replace() {
+		local old = AIVehicle.GetEngineType(this.trains[0]), type = AIEngine.GetRailType(old), cargo = this.passengers;
+		local other = this.Best(AIVehicle.VT_RAIL,
+				function(e) : (type, cargo, old) { return e != old && !AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, type) && AIEngine.HasPowerOnRail(e, type) && AIEngine.CanPullCargo(e, cargo); },
+				function(e) { return AIEngine.GetPower(e); });
+		this.Must("other engine", other != -1);
+		this.Must("replacement", AIGroup.SetAutoReplace(AIGroup.GROUP_ALL, old, other));
+	}
+
+	/* Rebuild a line, trains and all, in another type its trains can use. */
+	function Convert() {
+		for (local line = 0; line < this.rows; line++) {
+			local top = this.Top(line), from = AIRail.GetRailType(this.At(10, top + 1));
+			foreach (to, unused in AIRailTypeList()) {
+				if (to == from || !AIRail.TrainHasPowerOnRail(from, to)) continue;
+				this.Must("convert", AIRail.ConvertRailType(this.At(0, top), this.At(this.YARD - 1, top + 3), to));
+				return;
+			}
+		}
+		throw "no compatible type";
+	}
+
+	function Save() { return {}; }
+	function Load(version, data) {}
+}

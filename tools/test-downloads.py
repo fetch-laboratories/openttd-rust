@@ -2,6 +2,7 @@
 """Retry a pinned input's download after a transient error, and only then (#1445)."""
 
 import contextlib
+import gzip
 import hashlib
 import http.server
 import socket
@@ -14,9 +15,8 @@ from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
 from simulation import community_ai, downloads
-from simulation import core as simulate
 
-PAYLOAD = b"pinned input"
+PAYLOAD = gzip.compress(b"pinned input", mtime=0)
 DIGEST = hashlib.sha256(PAYLOAD).hexdigest()
 CUT = -1  # A 200 whose connection closes before the promised body.
 STALL = -2  # No answer until the client gives up.
@@ -155,21 +155,19 @@ class DownloadTests(unittest.TestCase):
             md5="1" * 32,
             sha256=DIGEST,
             license="test",
-            metadata="test",
-            publisher="test",
-            dependencies=[],
+            file="12345678-Test-1.tar.gz",
         )
         with (
             serve(503, 200) as server,
-            patch.object(simulate, "ROOT", self.root),
+            patch.object(community_ai, "CACHE", self.root / "community"),
             patch.object(community_ai, "packages", return_value=[package]),
             patch.object(
                 community_ai.Package, "url", new_callable=PropertyMock
             ) as package_url,
         ):
             package_url.return_value = server.url
-            fetched = community_ai.fetch()[package.filename]
-            self.assertEqual(fetched.read_bytes(), PAYLOAD)
+            (fetched,) = community_ai.fetch().values()
+            self.assertEqual(fetched.read_bytes(), gzip.decompress(PAYLOAD))
             self.assertEqual(server.asked, 2)
 
 

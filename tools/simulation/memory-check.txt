@@ -27,8 +27,8 @@ gamelog-table
 ini-round-trip
 strings-languages
 sound-playback
-community-ai-temperate
-community-newgrf-large-reload
+world-everything
+world-modern-grown
 town-growth-0-temperate-roads-reload
 town-founding-no-cities
 town-founding-4
@@ -160,7 +160,7 @@ draw-32bpp-sse2-anim
 draw-32bpp-sse4-anim
 draw-32bpp-ssse3
 draw-newgrf-lookups
-draw-community-newgrf-arctic
+draw-world-modern
 gui-toolbar
 gui-town-industry
 gui-rail-station
