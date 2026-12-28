@@ -416,7 +416,8 @@ RACED = "Network revision name: "
 
 def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     binary = job.binaries[role]
-    game = files.personal_name(run, binary, job.timeout, job.env)
+    typed_role = cast(core.Role, role)
+    game = files.personal_name(run, binary, job.timeout, job.env, role=typed_role)
     lay_out(case, run, job.builds[role], binary, game)
     folders = {"HOME": "home", "XDG_DATA_HOME": "data", "XDG_CONFIG_HOME": "config"}
     env = job.env | {name: str(run / folder) for name, folder in folders.items()}
@@ -424,7 +425,9 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     command = [str(run / "bin/openttd"), *case.options]
     output(tree, "stdout").parent.mkdir()
     if case.ends is in_background:
-        command = core.memcheck_command(command, output(tree, "stdout").parent)
+        command = core.memcheck_command(
+            command, output(tree, "stdout").parent, child_reports=True
+        )
         exits = str(output(tree, "exits"))
         command = [sys.executable, "-c", ADOPTER, exits, *command]
     with (
@@ -436,7 +439,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
             env,
             stdout.fileno(),
             run / "work",
-            role=cast(core.Role, role),
+            role=typed_role,
             stdin=subprocess.DEVNULL,
             stderr=stderr.fileno(),
         ) as process,

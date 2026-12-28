@@ -61,11 +61,13 @@ def coverage_environment(env: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def memcheck_command(command: list[str], folder: Path) -> list[str]:
+def memcheck_command(
+    command: list[str], folder: Path, *, child_reports: bool = False
+) -> list[str]:
     """Wrap `command` with Valgrind under `--memcheck`, unless already wrapped."""
     if not configuration().memcheck or "valgrind" in command:
         return command
-    return [*memcheck.command(folder), *command]
+    return [*memcheck.command(folder, child_reports=child_reports), *command]
 
 
 def _inferred_role(command: Iterable[str]) -> Literal["reference", "candidate"] | None:

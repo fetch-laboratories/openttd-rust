@@ -79,8 +79,8 @@ def scenario_modes(
     and uninstrumented speed). Prepare-only scenarios finish all comparisons in
     `prepare()` and need no dummy game runs; paused `draw` scenarios run only
     `plain` (preserving `plain_speed` for speed anchors); `gui` and 1-tick
-    `short_checkpoint` scenarios run only `snapshots` (keeping `CheckCaches`
-    and `commands-out.log` without repeating identical runs).
+    scenarios run only `snapshots` (keeping `CheckCaches` and
+    `commands-out.log` without repeating identical runs).
     """
     if benchmark_repetitions:
         return (("plain", False),) * benchmark_repetitions

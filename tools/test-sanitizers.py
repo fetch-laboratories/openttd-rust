@@ -734,7 +734,7 @@ class ReportTests(unittest.TestCase):
                 game.open_own_game(
                     ["valgrind", "--tool=memcheck", "game"], root / "pre", {}
                 )
-                inner = game.memcheck_command(["game"], root / "bg")
+                inner = game.memcheck_command(["game"], root / "bg", child_reports=True)
                 adopter = [sys.executable, "-c", startup.ADOPTER, "exits", *inner]
                 game.open_own_game(adopter, root / "bg", {})
             self.assertEqual(seen[0][0], "valgrind")
@@ -742,22 +742,36 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(seen[1][0], "valgrind")
             self.assertEqual(seen[1][-1], "game")
             self.assertEqual(seen[2], ["valgrind", "--tool=memcheck", "game"])
-            # Background subreaper wraps the game itself, never the Python adopter.
+            # Background subreaper wraps the game itself with child reporting enabled.
             self.assertEqual(seen[3][0], sys.executable)
             self.assertEqual(seen[3][4], "valgrind")
+            self.assertIn("--child-silent-after-fork=no", seen[3])
             self.assertEqual(seen[3][-1], "game")
 
             if memcheck.installed() and shutil.which("g++"):
                 target = root / "child-bin"
-                (root / "child.cpp").write_text("int main() { return 0; }\n")
+                (root / "child.cpp").write_text(
+                    "#include <cstdlib>\n"
+                    "#include <unistd.h>\n"
+                    "int main() {\n"
+                    "  if (fork() == 0) {\n"
+                    "    volatile int *p = static_cast<int *>(std::malloc(sizeof(int)));\n"
+                    "    std::free(const_cast<int *>(p));\n"
+                    "    return *p ? 1 : 0;\n"
+                    "  }\n"
+                    "  return 0;\n"
+                    "}\n"
+                )
                 subprocess.run(
-                    ["g++", "-O0", str(root / "child.cpp"), "-o", str(target)],
+                    ["g++", "-O0", "-g", str(root / "child.cpp"), "-o", str(target)],
                     check=True,
                 )
                 run_dir = root / "adopter-run"
                 run_dir.mkdir()
                 with patch.object(configuration, "_current", checked):
-                    wrapped = game.memcheck_command([str(target)], run_dir)
+                    wrapped = game.memcheck_command(
+                        [str(target)], run_dir, child_reports=True
+                    )
                     proc = game.open_own_game(
                         [
                             sys.executable,
@@ -773,18 +787,35 @@ class ReportTests(unittest.TestCase):
                     proc.communicate(timeout=60)
                 self.assertEqual(proc.returncode, 0)
                 xmls = sorted((run_dir / memcheck.REPORTS).glob("report.*.xml"))
-                self.assertEqual(len(xmls), 1)
-                exe = Path(
-                    memcheck.field(memcheck.field(xmls[0].read_text(), "argv"), "exe")
-                ).name
-                self.assertEqual(exe, target.name)
+                self.assertEqual(len(xmls), 2)
+                for xml in xmls:
+                    exe = Path(
+                        memcheck.field(memcheck.field(xml.read_text(), "argv"), "exe")
+                    ).name
+                    self.assertEqual(exe, target.name)
+                found = [key for key, _ in memcheck.reports(run_dir)]
+                self.assertTrue(
+                    any("InvalidRead" in key for key in found),
+                    found,
+                )
 
     def test_paired_sanitized_run_collects_roleless_prepare_reports(self) -> None:
-        from simulation import scenario_runner
+        from simulation import files, scenario_runner
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             ref_build, cand_build = root / "ref-build", root / "cand-build"
+            ref_build.mkdir()
+            cand_build.mkdir()
+            # A tiny probe executable printing OpenTTD's search path plus a UBSan line.
+            probe = cand_build / "openttd-rust"
+            probe.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "sys.stderr.write('/home/.openttd/ added as search path\\n')\n"
+                f"sys.stderr.write({OVERFLOW!r})\n"
+            )
+            probe.chmod(0o755)
             sanitized = replace(
                 configuration.configuration(),
                 sanitize=True,
@@ -796,17 +827,12 @@ class ReportTests(unittest.TestCase):
             def prepare(
                 scenario: core.Scenario, job: core.Job, _result: core.Result
             ) -> core.Scenario:
-                again = job.out / scenario["name"] / "input/no-seed/again-game"
-                again.mkdir(parents=True)
-                with patch.object(configuration, "_current", sanitized):
-                    proc = game.open_own_game(
-                        [sys.executable, "-c", "pass"],
-                        again,
-                        {},
-                        role="candidate",
-                    )
-                    proc.communicate(timeout=30)
-                (again / "stderr.log").write_text(OVERFLOW)
+                again = job.out / scenario["name"] / "input/no-seed/again"
+                # Exercise files.personal_name -> files.start -> run_own_game in a roleless dir.
+                self.assertEqual(
+                    files.personal_name(again, probe, 30, {}, role="candidate"),
+                    "openttd",
+                )
                 ref_dir = job.out / scenario["name"] / "input/no-seed/replay-game"
                 ref_dir.mkdir(parents=True)
                 (ref_dir / game.SANITIZER_ROLE).write_text("reference")
