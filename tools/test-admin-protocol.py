@@ -249,6 +249,50 @@ class Masks(unittest.TestCase):
         packet = bytes([admin.AUTH_REQUEST, 2]) + bytes(56)
         self.assertEqual(admin.masked(packet), "8002<key and nonce: 56 bytes>")
 
+    def test_enable_encryption_masks_its_nonce(self) -> None:
+        packet = bytes([admin.ENABLE_ENCRYPTION]) + bytes(24)
+        self.assertEqual(admin.masked(packet), "81<nonce: 24 bytes>")
+
+
+class Crypto(unittest.TestCase):
+    def test_authorized_keypair_and_incremental_aead_round_trip(self) -> None:
+        from simulation import crypto_peer
+
+        self.assertEqual(
+            crypto_peer.public_key(admin.AUTHORIZED_SECRET).hex().upper(),
+            admin.AUTHORIZED_KEY,
+        )
+        server_secret = bytes(range(33, 65))
+        server_public = crypto_peer.public_key(server_secret)
+        exchange_nonce = bytes(range(24))
+        payload, (c2s, s2c) = crypto_peer.auth_response(
+            admin.AUTHORIZED_SECRET, server_public, exchange_nonce, b"secret"
+        )
+        self.assertEqual(len(payload), 56)
+        # Server derives identical keys and verifies the 8-byte encrypted exchange message.
+        shared = crypto_peer.x25519(server_secret, payload[:32])
+        import hashlib
+
+        server_keys = hashlib.blake2b(
+            shared + server_public + payload[:32] + b"secret", digest_size=64
+        ).digest()
+        self.assertEqual((server_keys[:32], server_keys[32:]), (c2s, s2c))
+        opened = crypto_peer.Aead(server_keys[:32], exchange_nonce).read(
+            payload[48:], payload[32:48], payload[:32]
+        )
+        self.assertEqual(opened, b"admin574")
+
+        # Incremental stream rotates key after each packet and leaves state intact on bad MAC.
+        stream_nonce = bytes(range(100, 124))
+        tx = crypto_peer.Aead(c2s, stream_nonce)
+        rx = crypto_peer.Aead(c2s, stream_nonce)
+        ct1, tag1 = tx.write(b"first packet")
+        ct2, tag2 = tx.write(b"second packet")
+        with self.assertRaises(ValueError):
+            rx.read(ct1, bytes(b ^ 1 for b in tag1))
+        self.assertEqual(rx.read(ct1, tag1), b"first packet")
+        self.assertEqual(rx.read(ct2, tag2), b"second packet")
+
     def test_command_log_masks_its_frame(self) -> None:
         packet = bytes([admin.CMD_LOGGING]) + bytes(5) + struct.pack("<I", 1234)
         self.assertEqual(admin.masked(packet), "7f0000000000<frame>")

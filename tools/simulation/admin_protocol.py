@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer, network_protocol, newgrf_loading
+from . import core, crypto_peer, multiplayer, network_protocol, newgrf_loading
 from .network_protocol import Peer, StepExpired, clean_up
 
 NAME = "admin-protocol"
@@ -47,8 +47,10 @@ GRFS = {
     )
 }
 GAME = core.ROOT / "tools/simulation/admin-protocol-game"
-# A public key the server accepts as authorized; no peer holds its secret.
-AUTHORIZED_KEY = "AB" * 32
+# A real X25519 keypair authorized on the server, plus an unregistered client keypair.
+AUTHORIZED_SECRET = bytes.fromhex(multiplayer.AUTH_SECRET)
+AUTHORIZED_KEY = multiplayer.AUTH_PUBLIC
+UNREGISTERED_SECRET = bytes(range(1, 33))
 RCON_KEY = "CD" * 32
 MAX_ADMINS = 16
 MONTH_SCRIPT = "client_month.scr"
@@ -67,7 +69,9 @@ DATE, CLIENT_JOIN, CLIENT_INFO, CLIENT_UPDATE, CLIENT_QUIT = range(107, 112)
 CLIENT_ERROR, COMPANY_NEW, COMPANY_INFO, COMPANY_UPDATE = range(112, 116)
 COMPANY_REMOVE, COMPANY_ECONOMY, COMPANY_STATS, SERVER_CHAT = range(116, 120)
 SERVER_RCON, CONSOLE, CMD_NAMES, _, SERVER_GAMESCRIPT, RCON_END = range(120, 126)
-PONG, CMD_LOGGING, AUTH_REQUEST = range(126, 129)
+PONG, CMD_LOGGING, AUTH_REQUEST, ENABLE_ENCRYPTION = range(126, 130)
+# NetworkAuthenticationMethod (network/network_crypto.h).
+AUTH_PAKE, AUTH_AUTHORIZED_KEY = 1, 2
 # AdminUpdateType and AdminUpdateFrequency's bits.
 U_DATE, U_CLIENT, U_COMPANY, U_ECONOMY, U_STATS, U_CHAT, U_CONSOLE = range(7)
 U_NAMES, U_LOGGING, U_SCRIPT, U_END = range(7, 11)
@@ -140,8 +144,15 @@ class Admin:
     retired: bool = False
     taken: int = 0
     buffer: bytes = b""
+    send_cipher: crypto_peer.Aead | None = None
+    recv_cipher: crypto_peer.Aead | None = None
+    pending_keys: tuple[bytes, bytes] | None = None
 
     def send(self, kind: int, payload: bytes = b"") -> None:
+        if self.send_cipher is not None:
+            ciphertext, mac = self.send_cipher.write(u8(kind) + payload)
+            self.sock.sendall(u16(len(ciphertext) + 18) + mac + ciphertext)
+            return
         self.sock.sendall(u16(len(payload) + 3) + u8(kind) + payload)
 
     def pump(self, deadline: float) -> None:
@@ -170,8 +181,25 @@ class Admin:
                 raise RuntimeError(f"{self.label}: frame size {size}")
             if len(self.buffer) < size:
                 break
-            self.packets.append(self.buffer[2:size])
+            raw = self.buffer[2:size]
             self.buffer = self.buffer[size:]
+            if self.recv_cipher is not None:
+                if len(raw) < 17:
+                    raise RuntimeError(f"{self.label}: encrypted frame size {size}")
+                packet = self.recv_cipher.read(raw[16:], raw[:16])
+            else:
+                packet = raw
+                if packet[0] == ENABLE_ENCRYPTION and self.pending_keys is not None:
+                    if len(packet) != 25:
+                        raise RuntimeError(
+                            f"{self.label}: enable-encryption size {len(packet)}"
+                        )
+                    c2s, s2c = self.pending_keys
+                    nonce = packet[1:]
+                    self.send_cipher = crypto_peer.Aead(c2s, nonce)
+                    self.recv_cipher = crypto_peer.Aead(s2c, nonce)
+                    self.pending_keys = None
+            self.packets.append(packet)
 
     def until(
         self, done: Callable[[], bool], what: str, limit: int = STEP_LIMIT
@@ -216,6 +244,8 @@ def masked(packet: bytes) -> str | None:
         return f"{packet[:1].hex()}{text(name.decode()).hex()}<revision>{packet[offset:].hex()}"
     if kind == AUTH_REQUEST:
         return f"{packet[:2].hex()}<key and nonce: {len(packet) - 2} bytes>"
+    if kind == ENABLE_ENCRYPTION:
+        return f"{packet[:1].hex()}<nonce: {len(packet) - 1} bytes>"
     if kind == CMD_LOGGING:
         return f"{packet[:-4].hex()}<frame>"
     if kind == CONSOLE and strings(packet, 1, 1)[0][0] != b"console":
@@ -887,9 +917,49 @@ def company_events(run: Session, events: Admin, client: Peer) -> None:
     run.record("client-quit")
 
 
+def _auth_answer(
+    admin: Admin, request: bytes, secret: bytes, password: bytes
+) -> None:
+    if len(request) != 2 + 32 + 24:
+        raise RuntimeError(f"{admin.label}: auth request size {len(request)}")
+    payload, keys = crypto_peer.auth_response(
+        secret, request[2:34], request[34:58], password
+    )
+    admin.pending_keys = keys
+    admin.send(AUTH_RESPONSE, payload)
+
+
+def _secure_session(
+    run: Session,
+    name: str,
+    mask: int,
+    attempts: tuple[tuple[int, bytes, bytes], ...],
+    ping_token: int,
+) -> None:
+    """Complete a real X25519 secure login, verify encrypted traffic, and quit."""
+    admin = run.connect(name)
+    admin.send(JOIN_SECURE, text(name, VERSION) + u16(mask))
+    for index, (expected_method, secret, password) in enumerate(attempts, 1):
+        admin.expect(AUTH_REQUEST, index)
+        requests = [p for p in admin.packets[admin.taken :] if p[0] == AUTH_REQUEST]
+        request = requests[index - 1]
+        if request[1] != expected_method:
+            raise RuntimeError(
+                f"{name}: expected auth method {expected_method}, got {request[1]}"
+            )
+        _auth_answer(admin, request, secret, password)
+    admin.expect(ENABLE_ENCRYPTION)
+    admin.expect(PROTOCOL)
+    admin.expect(WELCOME)
+    admin.ping(ping_token)
+    run.quit(admin)
+    run.record(name)
+
+
 def secure(run: Session) -> None:
-    """The secure login as far as a peer without the cipher reaches. The
-    method mask's bits: 1 key exchange only, 2 password, 4 authorized key."""
+    """Secure login refusals, real X25519 PAKE and AuthorizedKey logins, method
+    fallback, and encrypted post-auth traffic. Method mask bits: 1 key exchange
+    only, 2 password (PAKE), 4 authorized key."""
     run.refusal("secure-empty-name", (JOIN_SECURE, text("", VERSION) + u16(6)))
     run.refusal(
         "secure-key-exchange-only", (JOIN_SECURE, text("secure", VERSION) + u16(1))
@@ -904,6 +974,30 @@ def secure(run: Session) -> None:
         admin.wait_closed()
         run.record(name)
     run.refusal("secure-response-first", (AUTH_RESPONSE, failed))
+    _secure_session(
+        run,
+        "secure-password-ok",
+        2,
+        ((AUTH_PAKE, UNREGISTERED_SECRET, PASSWORD.encode()),),
+        0xCAFE0001,
+    )
+    _secure_session(
+        run,
+        "secure-key-ok",
+        4,
+        ((AUTH_AUTHORIZED_KEY, AUTHORIZED_SECRET, b""),),
+        0xCAFE0002,
+    )
+    _secure_session(
+        run,
+        "secure-fallback-ok",
+        6,
+        (
+            (AUTH_AUTHORIZED_KEY, UNREGISTERED_SECRET, b""),
+            (AUTH_PAKE, UNREGISTERED_SECRET, PASSWORD.encode()),
+        ),
+        0xCAFE0003,
+    )
 
 
 def newgame_and_exit(run: Session) -> None:
@@ -1071,6 +1165,34 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "secure-password": ("secure-password:128", "secure-password:closed"),
     "secure-both": ("secure-both:128*2", "secure-both:closed", "line:trying next"),
     "secure-response-first": ("secure-response-first:closed", "line:made an error"),
+    "secure-password-ok": (
+        "secure-password-ok:128",
+        "secure-password-ok:129",
+        "secure-password-ok:103",
+        "secure-password-ok:104",
+        "secure-password-ok:126",
+        "secure-password-ok:closed",
+        "line:authenticated",
+    ),
+    "secure-key-ok": (
+        "secure-key-ok:128",
+        "secure-key-ok:129",
+        "secure-key-ok:103",
+        "secure-key-ok:104",
+        "secure-key-ok:126",
+        "secure-key-ok:closed",
+        "line:authenticated",
+    ),
+    "secure-fallback-ok": (
+        "secure-fallback-ok:128*2",
+        "secure-fallback-ok:129",
+        "secure-fallback-ok:103",
+        "secure-fallback-ok:104",
+        "secure-fallback-ok:126",
+        "secure-fallback-ok:closed",
+        "line:trying next",
+        "line:authenticated",
+    ),
     "newgame": ("monitor:105", "monitor:104", "events:105", "events:104"),
     "shutdown": ("monitor:106", "monitor:closed", "line:has disconnected"),
 }
@@ -1274,7 +1396,4 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     core.findings(result)["admin_protocol_sha256"] = hashlib.sha256(
         json.dumps(steps).encode()
     ).hexdigest()
-    # The scenario's own game is content-protocol's: one tick of the save,
-    # normalized so that neither build's revision enters its game log.
-    source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-    return {**scenario, "save": str(source)}
+    return scenario
