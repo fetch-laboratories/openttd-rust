@@ -96,8 +96,15 @@ def prepare_town_names(
     scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
     """Patch only CITY name type/parts in a reference-produced input fixture."""
-    setup = {k: v for k, v in scenario.items() if k not in ("town_style", "console")}
-    run = job.reference(cast(Scenario, setup), job.out / scenario["name"] / "prepare")
+    setup = {
+        k: v
+        for k, v in scenario.items()
+        if k not in ("town_style", "console", "town_seeds")
+    }
+    setup["ticks"] = 1
+    setup["short_checkpoint"] = True
+    key = f"town-names-{scenario['seed']}-{scenario['map_log2']}"
+    run = job.cached_reference(key, cast(Scenario, setup), desync=False)
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("town-name preparation failed")
     fixture = run["snapshots"][-1]
@@ -107,7 +114,9 @@ def prepare_town_names(
     }
     if set(seeds.values()) != set(TOWN_SEEDS):
         raise RuntimeError("too few towns for the explicit seed corpus")
-    normalized = fixture.parent / "town-name-input.sav"
+    out_dir = job.out / scenario["name"] / "prepare"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    normalized = out_dir / "town-name-input.sav"
     style = 0x20C0 + scenario["town_style"]
     # check_town_observer requires each town's built-in, unnamed style and seed.
     record = core.patch(
@@ -1049,7 +1058,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "land_generator": 1,
                     "town_style": style,
                     "town_seeds": prepared,
-                    "ticks": 2 * SNAPSHOT_TICKS + TICKS_PER_DAY,
+                    "short_checkpoint": True,
+                    "ticks": 64,
                     "console": ["start_ai MigrationTownNames", "unpause"],
                     "settings": {
                         "difficulty": {"number_towns": 4},

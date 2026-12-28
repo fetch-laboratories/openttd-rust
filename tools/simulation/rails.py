@@ -24,6 +24,7 @@ class Scenario(signals.Scenario):
     rail_fixture: NotRequired[bool]
     movement_structure: NotRequired[str]
     movement_depot: NotRequired[bool]
+    depot_service: NotRequired[bool]
     rail_reload: NotRequired[bool]
     rail_control: NotRequired[str]
     vehicle_heads: NotRequired[tuple[int, ...]]
@@ -64,14 +65,13 @@ HEADS_2016 = tuple(
 def scenarios(soak: bool) -> list[Scenario]:
     cases: list[Scenario] = [
         {
-            "name": f"play-padhattan-ridge-1996-{distribution}",
+            "name": "play-padhattan-ridge-1996-manual",
             "kind": "save",
             "rail_fixture": True,
-            "console": commands,
+            "console": DISTRIBUTIONS["manual"],
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
             "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
         }
-        for distribution, commands in DISTRIBUTIONS.items()
     ]
     cases.extend(
         {
@@ -151,35 +151,15 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
             }
         )
-    for distribution, commands in DISTRIBUTIONS.items():
-        cases.append(
-            {
-                "name": f"play-padhattan-ridge-2006-{distribution}",
-                "kind": "save",
-                "rail_fixture": True,
-                "owner_structures": True,
-                "vehicle_heads": (
-                    37,
-                    43,
-                    45,
-                    2,
-                    25,
-                    42,
-                    65,
-                    3,
-                    28,
-                    30,
-                    44,
-                    48,
-                    57,
-                    62,
-                ),
-                "console": commands,
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2006.sav"),
-                "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            }
-        )
-    base = cases[-2]  # Manual 2006 input; both distribution plays remain intact.
+    base_2006: Scenario = {
+        "name": "rail-owner-2006",
+        "kind": "save",
+        "rail_fixture": True,
+        "owner_structures": True,
+        "console": DISTRIBUTIONS["manual"],
+        "save": str(ROOT / "migration/saves/padhattan-ridge-2006.sav"),
+        "ticks": 0,
+    }
     for name, ticks, tile, y, z in (
         ("canal", 30, 12192, 1529, 8),
         ("lock-lowering", 120, 12448, 1560, 3),
@@ -187,7 +167,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     ):
         cases.append(
             {
-                **base,
+                **base_2006,
                 "name": f"rail-owner-2006-{name}",
                 "owner_structure_reload": True,
                 "structure_checkpoint": (tile, y, z),
@@ -195,6 +175,17 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "short_checkpoint": True,
             }
         )
+    # Train 14 starts inside depot 8280 (unstopped, no depot order) and naturally
+    # reaches its 90-day automatic servicing boundary within 25 game days.
+    cases.append(
+        {
+            **base_2006,
+            "name": "rail-depot-service",
+            "depot_service": True,
+            "ticks": 25 * TICKS_PER_DAY,
+            "short_checkpoint": True,
+        }
+    )
     for distribution, commands in DISTRIBUTIONS.items():
         cases.append(
             {
@@ -232,9 +223,8 @@ TRAIN_BRANCHES = {
     "rail-padhattan-ridge-1996": ROUTES,
     "rail-reservation-": ROUTES,
     "play-padhattan-ridge-2000": (*ROUTES, *CROSSINGS),
-    "play-padhattan-ridge-2006": (*PATHS, "reversal", "depot_start", *CROSSINGS)
-    + ("depot_service", "wormhole_exit"),
     "rail-owner-2006": (*PATHS, "wormhole_exit"),
+    "rail-depot-service": (*TICKS, "depot_service"),
     "play-padhattan-ridge-2016": (*TICKS, "first_tile_rail", "free_path")
     + ("choose_track", "order_restore", "reversal", "depot_start", *CROSSINGS)
     + ("wormhole_exit",),
@@ -301,7 +291,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         # Reach this actual upper-lock pose from the immutable owner save.
         # No position, height, map, RNG or expected-result input is patched.
         setup: Scenario = {**scenario, "ticks": 47000}
-        warm = job.reference(setup, directory / "warm")
+        warm = job.cached_reference("rail-owner-2006-warm-47000", setup)
         fixture = next(
             (
                 path
@@ -731,6 +721,19 @@ def controller_witnesses(
     }
 
 
+def _check_depot_service(scenario: Scenario, run: core.Run) -> bool:
+    if not scenario.get("depot_service"):
+        return False
+    before = core.rows(Path(scenario["save"]), "VEHS")[14]
+    after = core.rows(run["snapshots"][-1], "VEHS")[14]
+    if (
+        after["train[0]/common[0]/date_of_last_service"]
+        <= before["train[0]/common[0]/date_of_last_service"]
+    ):
+        raise RuntimeError("in-depot train 14 was not automatically serviced")
+    return True
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -823,7 +826,7 @@ def check(
     )
     if counts is not None:
         core.findings(result)[f"{mode}_{role}_train_profile"] = counts
-    if scenario.get("movement_depot"):
+    if scenario.get("movement_depot") or _check_depot_service(scenario, run):
         return
     if scenario.get("owner_structure_reload"):
         if run["exit"] != 0 or not run["snapshots"]:

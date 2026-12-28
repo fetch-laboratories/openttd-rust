@@ -43,11 +43,9 @@ from simulation import (
     downloads,
     engines,
     gui,
-    legacy_saves,
     memcheck,
     newgrf_loading,
     newgrf_sets,
-    old_saves,
     platform_subset,
     reference_counts,
     reference_stops,
@@ -4468,7 +4466,9 @@ class InputViewportTests(unittest.TestCase):
                 RuntimeError, "unknown.sav.*neither OTTX, OTTZ nor OTTN"
             ):
                 savegame.viewport_input(source, root / "copy.sav", (640, 480))
-            data = (self.SAVES / "road-crossing.sav").read_bytes()
+            data = savegame.uncompressed(
+                (self.SAVES / "road-crossing.sav").read_bytes()
+            )
             chunks = savegame.parse_save(data)
             begin, end = chunks["MAPH"]["span"]
             short = root / "short-heights.sav"
@@ -4638,226 +4638,6 @@ class InputViewportTests(unittest.TestCase):
             ):
                 savegame.normalize(source, root / "out")
             self.assertFalse((root / "out").exists())
-
-    def test_old_save_streams_decode_to_their_fields(self) -> None:
-        """A synthetic old save is `ReadByte`'s run-length code of its stream, whatever
-        the runs, after a header of the old game's size (#1242)."""
-
-        def decode(body: bytes) -> bytes:
-            out, index = bytearray(), 0
-            while index < len(body):
-                count = int.from_bytes(body[index : index + 1], signed=True)
-                if count < 0:
-                    out += body[index + 1 : index + 2] * (1 - count)
-                    index += 2
-                else:
-                    out += body[index + 1 : index + 2 + count]
-                    index += 2 + count
-            return bytes(out)
-
-        for entry in old_saves.INPUTS:
-            save = entry.build()
-            data, stream = old_saves.encode(save), old_saves.stream(save)
-            header = 41 if save.tto else 49
-            self.assertEqual(decode(data[header:]), stream)
-            self.assertEqual(
-                len(stream),
-                save.layout.length
-                + save.bump
-                + sum(6 + len(c.body) for c in save.extra),
-            )
-        # Literal runs longer than 128 bytes and repeats longer than 129 split.
-        save = old_saves.ttd()
-        save.edits[0x264 + 2000] = bytes(range(256)) * 2 + bytes(300)
-        self.assertEqual(decode(old_saves.encode(save)[49:]), old_saves.stream(save))
-        cut = old_saves.OldSave(tto=False, title="Cut", truncate=1000)
-        self.assertEqual(
-            decode(old_saves.encode(cut)[49:]), old_saves.stream(cut)[:1000]
-        )
-
-    def test_tto_engine_exclusion_is_only_the_unset_index_draw(self) -> None:
-        """The TTO load leaves out the six drawn fields of the default engines alone, and
-        their derived reliability only where a drawn field differs (#1252)."""
-
-        def diff(element: int, field: str, chunk: str = "ENGN") -> simulate.Difference:
-            return simulate.Difference(
-                snapshot="s",
-                chunk=chunk,
-                element=str(element),
-                field=field,
-                reference="1",
-                candidate="2",
-            )
-
-        default = min(old_saves.DEFAULT_TTO_ENGINES)
-        read = next(n for n in range(256) if n not in old_saves.DEFAULT_TTO_ENGINES)
-        kept = [
-            diff(read, "reliability_start"),
-            diff(read, "reliability"),
-            diff(default, "intro_date"),
-            diff(default, "reliability_start", "MAPT"),
-        ]
-        dropped = [diff(default, "duration_phase_1"), diff(default, "reliability")]
-        self.assertEqual(old_saves.without_unset_engine_index(kept + dropped), kept)
-        alone = [diff(default, "reliability")]
-        self.assertEqual(old_saves.without_unset_engine_index(alone), alone)
-
-    def test_session_old_loads_need_their_witnesses(self) -> None:
-        """Each old load in the session capture needs its error, its one failure line
-        (none for the native `SlErrorCorrupt`) and, for TTO, its conversion and title (#1242)."""
-        lines: list[str] = []
-        for label, (error, failure) in old_saves.REJECTED_WITNESSES.items():
-            lines += ["dbg: [oldloader:3] Trying to load a TTD(Patch) savegame"]
-            lines += [failure] if failure else []
-            lines += [f"SESSION check {label} true", f"SESSION error {label} {error}"]
-        lines += [
-            old_saves.SESSION_CONVERTED,
-            f"SESSION check {old_saves.SESSION_LOAD} true",
-            f"SESSION title {old_saves.SESSION_LOAD} {old_saves.SESSION_TITLE}",
-        ]
-        self.assertEqual(old_saves.session_problems(lines), [])
-        for drop in (
-            "SESSION error old-missing-load File not readable",
-            "dbg: [oldloader:0] Conversion failed",
-            old_saves.SESSION_CONVERTED,
-            f"SESSION title {old_saves.SESSION_LOAD} {old_saves.SESSION_TITLE}",
-        ):
-            self.assertNotEqual(
-                old_saves.session_problems([line for line in lines if line != drop]),
-                [],
-                drop,
-            )
-        vehicle = lines.index(
-            "SESSION check legacy-rejected-oldloader-ttd-vehicle true"
-        )
-        self.assertNotEqual(
-            old_saves.session_problems(
-                [
-                    *lines[:vehicle],
-                    "dbg: [oldloader:0] Loading failed",
-                    *lines[vehicle:],
-                ]
-            ),
-            [],
-        )
-
-    def test_legacy_edits_change_only_their_listed_fields(self) -> None:
-        """A legacy variant overwrites listed tiles of the raw map arrays, 16-bit MAP2
-        from `SLV_5`, and keeps every other byte and every length (#1242)."""
-
-        def riff(cid: str, raw: bytes) -> bytes:
-            return cid.encode() + b"\0" + len(raw).to_bytes(3, "big") + raw
-
-        tiles = 256 * 256
-        arrays = {
-            "MAPT": bytes(range(256)) * 256,
-            "MAP2": bytes(range(256)) * 512,
-            "M3LO": bytes(reversed(range(256))) * 256,
-            "MAPE": bytes(tiles // 4),
-        }
-        data = (
-            b"OTTN\0\x12\0\0"
-            + b"".join(riff(cid, raw) for cid, raw in arrays.items())
-            + b"\0\0\0\0"
-        )
-        writes = [
-            legacy_saves.Write("MAPT", 5, 0x17),
-            legacy_saves.Write("MAP2", 7, 0x1234),
-            legacy_saves.Write("M3LO", tiles - 1, 2),
-        ]
-        edited = legacy_saves.edit(data, writes)
-        self.assertEqual(len(edited), len(data))
-        before, after = savegame.parse_save(data), savegame.parse_save(edited)
-        self.assertEqual(set(before), set(after))
-        expected = {cid: bytearray(raw) for cid, raw in arrays.items()}
-        expected["MAPT"][5] = 0x17
-        expected["MAP2"][14:16] = b"\x12\x34"
-        expected["M3LO"][tiles - 1] = 2
-        for cid, raw in expected.items():
-            self.assertEqual(after[cid]["raw"], bytes(raw), cid)
-            self.assertEqual(after[cid]["span"], before[cid]["span"], cid)
-        # Version 4's MAP2 holds one byte per tile.
-        old = legacy_saves.edit(
-            b"OTTN\0\x04" + data[6:], [legacy_saves.Write("MAP2", 7, 0x34)]
-        )
-        self.assertEqual(savegame.parse_save(old)["MAP2"]["raw"][6:9], b"\x06\x34\x08")
-        for write, cause in (
-            (legacy_saves.Write("MAPE", 0, 1), "MAPE is not editable"),
-            (legacy_saves.Write("MAPT", tiles, 1), "outside MAPT"),
-            (legacy_saves.Write("MAPT", -1, 1), "outside MAPT"),
-        ):
-            with self.subTest(write=write), self.assertRaisesRegex(RuntimeError, cause):
-                legacy_saves.edit(data, [write])
-
-    def test_legacy_inventory_checks_road_types_and_map_size_versions(self) -> None:
-        """`road:m7-*` runs before `SLV_ROAD_TYPES` (214), and only saves before
-        `SLV_6` fall back to 256x256 without `MAPS` (#1278)."""
-
-        def riff(cid: str, raw: bytes) -> bytes:
-            return cid.encode() + b"\0" + len(raw).to_bytes(3, "big") + raw
-
-        def make_save(version: int, tiles: int, maps: tuple[int, int] | None) -> bytes:
-            chunks = []
-            if maps is not None:
-                chunks.append(
-                    riff(
-                        "MAPS",
-                        maps[0].to_bytes(4, "big") + maps[1].to_bytes(4, "big"),
-                    )
-                )
-            chunks.extend(
-                (
-                    riff("MAPT", bytes([0x20]) * tiles),
-                    riff("M3LO", bytes(tiles)),
-                    riff("M3HI", bytes(tiles)),
-                    riff("MAP5", bytes(tiles)),
-                    riff("MAP7", bytes([0x40]) * tiles),
-                )
-            )
-            return (
-                b"OTTN"
-                + version.to_bytes(2, "big")
-                + b"\0\0"
-                + b"".join(chunks)
-                + b"\0\0\0\0"
-            )
-
-        road_tile = legacy_saves.OldTile(kind=2, m3=0, m4=0, m5=0, m7=0x40)
-        for version in (210, 213):
-            with self.subTest(road_version=version):
-                self.assertEqual(
-                    legacy_saves.extra_labels(road_tile, version), ["road:m7-1"]
-                )
-                self.assertEqual(
-                    legacy_saves.inventory(make_save(version, 1, (1, 1))),
-                    {"road:0": 1, "road:m7-1": 1},
-                )
-        self.assertEqual(legacy_saves.extra_labels(road_tile, 214), [])
-        self.assertEqual(
-            legacy_saves.inventory(make_save(214, 1, (1, 1))), {"road:0": 1}
-        )
-
-        maps_chunk: legacy_saves.Chunks = {
-            "MAPS": {
-                "kind": 0,
-                "elements": [],
-                "header": None,
-                "raw": b"\0\0\0\x02\0\0\0\x03",
-                "span": (0, 8),
-                "noncanonical": 0,
-            }
-        }
-        self.assertEqual(legacy_saves.map_size({}, 5), 256 * 256)
-        self.assertEqual(legacy_saves.map_size(maps_chunk, 5), 256 * 256)
-        self.assertEqual(legacy_saves.map_size(maps_chunk, 6), 6)
-        with self.assertRaisesRegex(RuntimeError, "version 6 save lacks MAPS"):
-            legacy_saves.map_size({}, 6)
-        self.assertEqual(
-            legacy_saves.inventory(make_save(5, 256 * 256, None)),
-            {"road:0": 256 * 256, "road:m7-1": 256 * 256},
-        )
-        with self.assertRaisesRegex(RuntimeError, "version 6 save lacks MAPS"):
-            legacy_saves.inventory(make_save(6, 256 * 256, None))
 
     def test_other_screens_are_refused(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

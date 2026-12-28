@@ -8,7 +8,7 @@
   "ship": 22,
   "source_sha256": "5ff150b083d8ba78cb007776edc06a3c6eb0dd32a74d307117fcf63a9bd2139f",
   "raw_sha256": "c2d288379883c519a909caa88ce7c999c23e2af9b5a49346213ba6323acf5a30",
-  "normalized_sha256": "65cc95235241e4cd317695e3ab0924e2ed86ce059b6475cacdb79ab4a280e27b",
+  "normalized_sha256": "6018b123b79568b303b9abece35e24d444559e2ee2e0881236b37413b2b7d06f",
   "setup_sha256": "7a01138a748e6d035fad3203f9feed97b5cd2e02d37b5830ef11961729b8fafd",
   "funding": {
     "company": 1,
@@ -32,5 +32,6 @@
   "setup_markers": [
     "structures 22"
   ],
-  "elapsed_ticks": 6000
+  "elapsed_ticks": 6000,
+  "uncompressed_sha256": "65cc95235241e4cd317695e3ab0924e2ed86ce059b6475cacdb79ab4a280e27b"
 }

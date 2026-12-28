@@ -200,8 +200,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         }
     elif operation in ("level-crossing", "flooding"):
         frozen = json.loads(source.with_suffix(".json").read_text())
-        if hashlib.sha256(packed).hexdigest() != frozen["sha256"]:
-            raise RuntimeError("road crash fixture differs from preparation record")
+        core.verify_fixture_hash(source, frozen, "sha256", "road crash fixture")
         # Position existing vehicles on the command-built crossing. The stopped
         # visible train remains fixed; normal road control detects the collision.
         changes = {
@@ -834,10 +833,12 @@ def prepare_crossing(
     if operation == "flooding":
         # Keep the existing 18 passengers aboard during construction. Postpone
         # loaded link jobs exactly as the short road-controller scenarios do.
-        chunks = read_save(source)
+        unpacked_source = out / "water-ferry-unpacked.sav"
+        unpacked_source.write_bytes(core.uncompressed(source.read_bytes()))
+        chunks = read_save(unpacked_source)
         fixture_source = out / "setup-input.sav"
         preparation = patch(
-            source,
+            unpacked_source,
             fixture_source,
             {
                 "VEHS": {21: {COMMON + "vehstatus": 10}},
@@ -879,7 +880,11 @@ def prepare_crossing(
     if run["exit"] != 0 or markers != expected or not run["snapshots"]:
         raise RuntimeError("reference road crash construction failed")
     destination = ROOT / "migration/saves" / f"road-{operation}.sav"
-    record = patch(run["snapshots"][-1], destination, {})
+    unpacked_dest = out / f"road-{operation}-unpacked.sav"
+    record = patch(run["snapshots"][-1], unpacked_dest, {})
+    record["uncompressed_sha256"], record["sha256"] = core.compress_ottx(
+        unpacked_dest.read_bytes(), destination
+    )
     if destination.stat().st_size >= 1_000_000:
         raise RuntimeError("road crossing exceeds committed-save budget")
     record["raw_sha256"] = record["source_sha256"]

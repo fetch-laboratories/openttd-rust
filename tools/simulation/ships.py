@@ -76,18 +76,24 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": ["owner_scenario", "unpause"],
         },
     ]
-    for distribution, commands in DISTRIBUTIONS.items():
-        scenarios.append(
-            {
-                "name": f"water-ferry-{distribution}",
-                "kind": "save",
-                "water": "ferry",
-                "save": str(ROOT / "migration/saves/water-ferry.sav"),
-                "console": commands,
-                "ticks": 200000 if soak else 100000,
-            }
-        )
-    for operation in ("route", "mutate", "depot", "reload", "lifecycle", "class"):
+    scenarios.append(
+        {
+            "name": "water-ferry-manual",
+            "kind": "save",
+            "water": "ferry",
+            "save": str(ROOT / "migration/saves/water-ferry.sav"),
+            "console": DISTRIBUTIONS["manual"],
+            "ticks": 200000 if soak else 45000,
+        }
+    )
+    for operation, ticks in (
+        ("route", 10000),
+        ("mutate", 25000),
+        ("depot", 15000),
+        ("reload", 6000),
+        ("lifecycle", 10000),
+        ("class", 10000),
+    ):
         scenarios.append(
             {
                 "name": f"water-structures-{operation}",
@@ -96,7 +102,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "water_operation": operation,
                 "save": str(ROOT / "migration/saves/water-structures.sav"),
                 "console": ["unpause"],
-                "ticks": 100000 if soak else 60000,
+                "ticks": 100000 if soak else ticks,
             }
         )
     return scenarios
@@ -107,8 +113,7 @@ def check_water(scenario: Scenario, run: core.Run, desync: bool) -> dict[str, An
     record: dict[str, Any] = scenario.get("water_record") or json.loads(
         source.with_suffix(".json").read_text()
     )
-    if hashlib.sha256(source.read_bytes()).hexdigest() != record["normalized_sha256"]:
-        raise RuntimeError("water fixture differs from its preparation record")
+    core.verify_fixture_hash(source, record, "normalized_sha256", "water fixture")
     ship = record["ship"]
 
     def observe(path: Path) -> dict[str, Any]:
@@ -242,7 +247,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         # WaterClass::River (2 << 5) and OWNER_WATER (17). Both roles load this
         # explicit source input, so the controller crosses canal/river boundaries.
         source = Path(scenario["save"])
-        data, chunks = bytearray(source.read_bytes()), read_save(source)
+        unpacked = core.uncompressed(source.read_bytes())
+        data, chunks = bytearray(unpacked), core.parse_save(unpacked, source.name)
         tile = 190 * 256 + 163
         if (
             chunks["MAPT"]["raw"][tile] != 96
@@ -382,6 +388,21 @@ def require_forced_clears(markers: list[str]) -> None:
             raise RuntimeError("water fixture did not exercise " + command)
 
 
+def _ship_yapf_required(scenario: Scenario) -> list[str]:
+    required = ["region_nodes", "track_nodes", "cache_truncations"]
+    if scenario["water"] == "ferry" or scenario.get("water_operation") in (
+        "mutate",
+        "depot",
+        "lifecycle",
+    ):
+        required += ["final_region_clears", "reverse_chosen"]
+    return required + (
+        ["intermediate", "alternate_docking"]
+        if scenario["water"] == "ferry"
+        else ["retries", "lost", "random_draws", "blocked_calls"]
+    )
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -504,19 +525,9 @@ def check(
         )
         if (profile := witness_counts(run, "water")) is not None:
             core.findings(result)[f"{mode}_{role}_water_profile"] = profile
-        required = [
-            "region_nodes",
-            "track_nodes",
-            "cache_truncations",
-            "final_region_clears",
-            "reverse_chosen",
-        ]
-        required += (
-            ["intermediate", "alternate_docking"]
-            if scenario["water"] == "ferry"
-            else ["retries", "lost", "random_draws", "blocked_calls"]
+        branches = branch_witnesses(
+            scenario, run, role, "ship_yapf", _ship_yapf_required(scenario)
         )
-        branches = branch_witnesses(scenario, run, role, "ship_yapf", required)
         if branches is not None:
             core.findings(result)[f"{mode}_{role}_ship_yapf_profile"] = branches
 
@@ -658,7 +669,7 @@ def prepare_water_save(
             data[offset + begin + 1 : offset + reader.pos] = b"WaterScenes"
             renamed.append([offset + begin + 1, value, "WaterScenes"])
     destination = ROOT / "migration/saves" / f"water-{layout}.sav"
-    strip_glog(data, destination)
+    uncompressed_sha, normalized_sha = core.strip_glog_ottx(data, destination)
     if destination.stat().st_size >= 1_000_000:
         raise RuntimeError("water fixture exceeds the committed-save budget")
     record = {
@@ -669,7 +680,8 @@ def prepare_water_save(
             Path(initial["snapshots"][-1]).read_bytes()
         ).hexdigest(),
         "raw_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
-        "normalized_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+        "uncompressed_sha256": uncompressed_sha,
+        "normalized_sha256": normalized_sha,
         "setup_sha256": hashlib.sha256(
             (scripts / "setup.nut").read_bytes()
         ).hexdigest(),

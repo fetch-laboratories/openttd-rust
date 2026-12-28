@@ -13,7 +13,7 @@ from collections.abc import Generator
 from pathlib import Path
 from unittest.mock import PropertyMock, patch
 
-from simulation import community_ai, downloads, legacy_saves
+from simulation import community_ai, downloads
 from simulation import core as simulate
 
 PAYLOAD = b"pinned input"
@@ -146,8 +146,7 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(self.pauses(), [])
         self.assertFalse(self.path.exists())
 
-    def test_both_downloaders_retry(self) -> None:
-        save = legacy_saves.Input("title", "test", sha256=DIGEST)
+    def test_community_downloader_retries(self) -> None:
         package = community_ai.Package(
             name="Test",
             version="1",
@@ -161,23 +160,17 @@ class DownloadTests(unittest.TestCase):
             dependencies=[],
         )
         with (
-            serve(503, 200, 503, 200) as server,
-            patch.object(legacy_saves, "CACHE", self.root / "legacy"),
-            patch.object(legacy_saves, "inputs", return_value=[save]),
-            patch.object(
-                legacy_saves.Input, "url", new_callable=PropertyMock
-            ) as save_url,
+            serve(503, 200) as server,
             patch.object(simulate, "ROOT", self.root),
             patch.object(community_ai, "packages", return_value=[package]),
             patch.object(
                 community_ai.Package, "url", new_callable=PropertyMock
             ) as package_url,
         ):
-            save_url.return_value = package_url.return_value = server.url
-            self.assertEqual(legacy_saves.fetch()["title"].read_bytes(), PAYLOAD)
+            package_url.return_value = server.url
             fetched = community_ai.fetch()[package.filename]
             self.assertEqual(fetched.read_bytes(), PAYLOAD)
-            self.assertEqual(server.asked, 4)
+            self.assertEqual(server.asked, 2)
 
 
 if __name__ == "__main__":

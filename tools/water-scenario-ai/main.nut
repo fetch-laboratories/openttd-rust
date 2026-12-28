@@ -17,6 +17,7 @@ class WaterScenes extends AIController {
 				local e = AIEventController.GetNextEvent();
 				if (e.GetEventType() == AIEvent.ET_VEHICLE_LOST && AIEventVehicleLost.Convert(e).GetVehicleID() == WATER_SHIP) lost = true;
 			}
+			if (lost) break;
 		}
 		this.Check(label + "-lost", lost);
 	}

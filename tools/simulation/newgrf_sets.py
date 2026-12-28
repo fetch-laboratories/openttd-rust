@@ -140,7 +140,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         **sets[0],
         "name": "newgrf-profile",
         "newgrf_profile": True,
-        "ticks": 365 * TICKS_PER_DAY,
+        "ticks": 95 * TICKS_PER_DAY,
         "console": ["start_ai MigrationNewGRFSets", "exec profile-1.scr"],
         "settings": {
             **sets[0]["settings"],

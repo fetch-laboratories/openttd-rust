@@ -5,7 +5,7 @@
     "commit": "14ec60f248547d4d062a1160f0fc26d742319888"
   },
   "raw_sha256": "36c40fffd291976a2543af336f3bcfe8319d27e88943bb38c16e667a68d42e7f",
-  "normalized_sha256": "c6716bf1cc5a1f78bef148014b14ec3614f18a6ff3714a3926b2cf17355584ab",
+  "normalized_sha256": "13b8a720fde374828ea5ff860a02d98238e085f387d13f4a699d4e65eeecbba4",
   "setup_files": {
     "info.nut": "c428cac3ecaa1c78444f45c912089777d003e467d35a226e757d59f95eab6bc4",
     "main.nut": "5598cc2a77148b61cfe0d4f7a811097fb8279a745ea563a644a3d67fb40aee67"
@@ -54,5 +54,6 @@
     723261,
     6,
     7280
-  ]
+  ],
+  "uncompressed_sha256": "c6716bf1cc5a1f78bef148014b14ec3614f18a6ff3714a3926b2cf17355584ab"
 }

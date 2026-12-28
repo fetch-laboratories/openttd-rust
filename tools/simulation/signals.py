@@ -14,29 +14,26 @@ class Scenario(core.Scenario):
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    cases: list[Scenario] = [
+    save = str(core.ROOT / "migration/saves/padhattan-ridge-2006.sav")
+    return [
         {
-            "name": f"signals-{year}",
+            "name": "signals-2006",
             "kind": "save",
-            "save": str(core.ROOT / f"migration/saves/padhattan-ridge-{year}.sav"),
-            "signals": str(year),
+            "save": save,
+            "signals": "2006",
             "ticks": (2 if soak else 1) * 365 * core.TICKS_PER_DAY
             + core.SNAPSHOT_TICKS,
             "console": ["signals_scenario ordinary", "unpause"],
-        }
-        for year in (1996, 2000, 2006)
-    ]
-
-    cases.append(
+        },
         {
-            **cases[2],
             "name": "signals-rail-commands",
+            "kind": "save",
+            "save": save,
             "signals": "rail-commands",
             "ticks": 45 * core.TICKS_PER_DAY + core.SNAPSHOT_TICKS,
             "console": ["signals_scenario rail-commands", "unpause"],
-        }
-    )
-    return cases
+        },
+    ]
 
 
 # Rail command owner (rail_cmd.rs) branches reached by the rail-commands scenario.

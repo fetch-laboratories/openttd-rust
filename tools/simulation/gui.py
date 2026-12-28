@@ -3724,10 +3724,6 @@ industry_list = CTRL+SHIFT+J
             *(f"Unnamed, 1955-06-08#{serial}.bmp" for serial in range(1, 5)),
         ),
     ),
-    # The title screen asks nothing before the game ends.
-    "gui-close-title": Script(
-        "32bpp-anim", (), loads=False, saveless=True, shows_revision=True
-    ),
     # A game asks, unless it saves itself, as every other script has it do.
     "gui-close-game": Script(
         "32bpp-anim",

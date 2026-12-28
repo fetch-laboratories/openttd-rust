@@ -293,6 +293,7 @@ def one_run(
     out = simulation / f"{stamp}-{os.getpid()}"  # concurrent runs never share
     out.mkdir()
     migration.COMMON_LOCAL.mkdir(parents=True, exist_ok=True)
+    report: dict[str, Any] | None = None
     try:
         if args.prepare_water_save:
             from .ships import prepare_water_save
@@ -312,6 +313,8 @@ def one_run(
     finally:
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
+        if report is not None and report["passed"]:
+            shutil.rmtree(out / "_warmups", ignore_errors=True)
     return publish(report, out)
 
 
@@ -362,12 +365,15 @@ def continued_run(
             if (published := run.published()) is not None:
                 return summary(published, out)
             run.watch(args.deadline)
+            report: dict[str, Any] | None = None
             try:
                 report = run_simulation(args, scenarios, migration, out, parser, stamp)
             finally:
                 # A refused call leaves the run's files as it found them.
                 for role in ("reference", "candidate") if run.begun else ():
                     shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
+                if run.begun and report is not None and report["passed"]:
+                    shutil.rmtree(out / "_warmups", ignore_errors=True)
             code = publish(report, out)
             run.remove_results()
             return code

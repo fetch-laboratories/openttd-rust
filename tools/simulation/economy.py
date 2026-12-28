@@ -87,68 +87,79 @@ def active_monitors(
         path.write_bytes(data)
 
 
-def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if "economy" not in scenario:
-        return scenario
-    setup: Scenario = {**scenario, "ticks": 8 * SNAPSHOT_TICKS}
-    if scenario["economy"] == "stockpile":
-        setup["console"] = DISTRIBUTIONS["manual"]
-    run = job.reference(setup, job.out / scenario["name"] / "prepare")
+def _prepare_fixture(scenario: Scenario, job: core.Job) -> tuple[Path, Scenario]:
+    mode = scenario["economy"]
+    base_console = (
+        DISTRIBUTIONS["manual"] if mode == "stockpile" else scenario["console"]
+    )
+    key_material = f"{Path(scenario['save']).name}|{base_console}"
+    key = "economy-" + hashlib.sha256(key_material.encode()).hexdigest()[:12]
+    setup: Scenario = {
+        "name": scenario["name"],
+        "kind": "save",
+        "save": scenario["save"],
+        "console": base_console,
+        "ticks": 8 * SNAPSHOT_TICKS,
+    }
+    run = job.cached_reference(key, setup)
     candidates = [p for p in run["snapshots"] if read_save(p)["CAPY"]["elements"]]
 
     def witness(path: Path) -> bool:
         chunks = read_save(path)
-        if scenario["economy"] == "stockpile":
+        if mode == "stockpile":
             return pending(chunks) is not None
-        field = (
-            "visual_transfer" if scenario["economy"] == "cargodist" else "route_profit"
-        )
+        field = "visual_transfer" if mode == "cargodist" else "route_profit"
         return any(payment[field] != 0 for payment in rows(chunks, "CAPY").values())
 
     fixture = next((p for p in candidates if witness(p)), None)
     if run["exit"] or fixture is None:
         raise RuntimeError("reference preparation lacks active CAPY/unloading witness")
-    if scenario["economy"] == "cargodist":
-        # Mature flows above came from frequent recalculation. Drain overdue
-        # reference jobs before the payment test, whose cadence is deliberately
-        # long; null-video loops count async reload pauses as iterations.
-        drain: Scenario = {
-            **scenario,
-            "save": str(fixture),
-            "ticks": 4 * SNAPSHOT_TICKS,
-        }
-        drain["console"] = [
-            c for c in scenario["console"] if "linkgraph.recalc_time " not in c
-        ]
-        drain["console"] = ["setting linkgraph.recalc_time 9000", *drain["console"]]
-        drained = job.reference(drain, job.out / scenario["name"] / "drain")
+    if mode != "cargodist":
+        return fixture, scenario
+    drain_console = [
+        "setting linkgraph.recalc_time 9000",
+        *(c for c in scenario["console"] if "linkgraph.recalc_time " not in c),
+    ]
+    drain: Scenario = {
+        "name": scenario["name"],
+        "kind": "save",
+        "save": str(fixture),
+        "console": drain_console,
+        "ticks": 4 * SNAPSHOT_TICKS,
+    }
+    drained = job.cached_reference(key + "-drain", drain)
 
-        def future_jobs(path: Path) -> list[tuple[int, core.Buffer]] | bool:
-            chunks = read_save(path)
-            date = core.save_moment(path)[0]
-            return chunks["CAPY"]["elements"] and all(
-                link["join_date"] > date for link in rows(chunks, "LGRJ").values()
-            )
+    def future_jobs(path: Path) -> list[tuple[int, core.Buffer]] | bool:
+        chunks = read_save(path)
+        date = core.save_moment(path)[0]
+        return chunks["CAPY"]["elements"] and all(
+            link["join_date"] > date for link in rows(chunks, "LGRJ").values()
+        )
 
-        fixture = next((p for p in drained["snapshots"] if future_jobs(p)), None)
-        if drained["exit"] or fixture is None:
-            raise RuntimeError("reference preparation did not drain overdue link jobs")
-        scenario = {
-            **scenario,
-            "console": [
-                c
-                for c in scenario["console"]
-                if not any(
-                    key in c
-                    for key in ("linkgraph.recalc_time ", "linkgraph.recalc_interval ")
-                )
-            ],
-        }
-        scenario["console"] = [
+    fixture = next((p for p in drained["snapshots"] if future_jobs(p)), None)
+    if drained["exit"] or fixture is None:
+        raise RuntimeError("reference preparation did not drain overdue link jobs")
+    rest = [
+        c
+        for c in scenario["console"]
+        if not any(
+            k in c for k in ("linkgraph.recalc_time ", "linkgraph.recalc_interval ")
+        )
+    ]
+    return fixture, {
+        **scenario,
+        "console": [
             "setting linkgraph.recalc_time 9000",
             "setting linkgraph.recalc_interval 90",
-            *scenario["console"],
-        ]
+            *rest,
+        ],
+    }
+
+
+def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
+    if "economy" not in scenario:
+        return scenario
+    fixture, scenario = _prepare_fixture(scenario, job)
     original = read_save(fixture)
     source = fixture.read_bytes()
     data = bytearray(source)
@@ -195,7 +206,9 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 ):
                     patch("INDY", i, field, 65530)
         core.findings(result)["stockpile_front"] = front
-    normalized = fixture.parent / "economy-input.sav"
+    out_dir = job.out / scenario["name"] / "prepare"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    normalized = out_dir / "economy-input.sav"
     core.strip_glog(data, normalized)
     active_monitors(normalized)
     core.findings(result)["economy_input"] = {
@@ -214,6 +227,34 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             ),
         }
     return {**scenario, "save": str(normalized)}
+
+
+def check_industry_history(
+    saved: list[Chunks], mode: core.Mode, role: core.Role, result: core.Result
+) -> None:
+    industry_rows = [rows(chunks, "INDY") for chunks in saved]
+    transported = max(
+        (
+            value
+            for sample in industry_rows
+            for row in sample.values()
+            for key, value in row.items()
+            if key.endswith("/transported")
+        ),
+        default=0,
+    )
+    accepted = max(
+        (
+            value
+            for sample in industry_rows
+            for row in sample.values()
+            for key, value in row.items()
+            if key.startswith("accepted[") and key.endswith("/accepted")
+        ),
+        default=0,
+    )
+    if transported == 0 or accepted == 0:
+        result["problems"].append(f"{mode}/{role}: no transported/accepted history")
 
 
 def check(
@@ -332,5 +373,10 @@ def check(
             result["problems"].append(
                 f"{mode}/{role}: no new transfer credit ({before} -> {after})"
             )
-    core.findings(result)[f"{mode}_{role}_payment_samples"] = len(payments)
-    core.findings(result)[f"{mode}_{role}_delivered_delta"] = delivered_delta
+    core.findings(result).update(
+        {
+            f"{mode}_{role}_payment_samples": len(payments),
+            f"{mode}_{role}_delivered_delta": delivered_delta,
+        }
+    )
+    check_industry_history(saved, mode, role, result)

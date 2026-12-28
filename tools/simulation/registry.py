@@ -44,7 +44,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         industries,
         ini_files,
         landscape,
-        legacy_saves,
         load_errors,
         network_protocol,
         newgrf_drawing,
@@ -52,7 +51,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         newgrf_sets,
         objectives,
         objects,
-        old_saves,
         orders,
         play_saves,
         rails,
@@ -85,8 +83,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         objectives,
         signs,
         play_saves,
-        legacy_saves,
-        old_saves,
         load_errors,
         save_formats,
         files,
@@ -165,8 +161,6 @@ Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "
 # scenario and gates on the scenario's own keys; every other hook runs only for
 # the scenarios its module defines.
 SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
-    # objects-generation-* owners
-    "generated": ("prepare", "check"),
     # roads-flooding witnesses
     "landscape": ("check",),
     # play-padhattan-ridge-2000-* road witnesses from rails

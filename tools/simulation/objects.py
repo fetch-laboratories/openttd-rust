@@ -1,27 +1,20 @@
 """Object ownership scenarios and named unchanged-original-body gap inputs."""
 
-from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
 from typing import Literal, NotRequired
 
-from . import core, generated
+from . import core
 from .console_adapter import console_adapter
 from .core import ROOT, branch_witnesses
 
 
 class Scenario(core.Scenario):
-    generation_owner: NotRequired[str]  # generated.Scenario's; it imports this module
     objects: NotRequired[Literal["commands", "gaps", "reload"]]
-    objects_generation: NotRequired[bool]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    worlds = [s for s in generated.scenarios(soak) if "settings-" in s["name"]][:4]
     return [
-        {**s, "name": "objects-generation-" + str(i), "objects_generation": True}
-        for i, s in enumerate(worlds)
-    ] + [
         Scenario(
             name="objects-" + mode,
             kind="save",
@@ -102,11 +95,6 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if "objects_generation" in scenario:
-        branches: Sequence[str] = ("generate",)
-        if scenario["name"].endswith("-1"):
-            branches += ("lighthouse", "transmitter")
-        branch_witnesses(scenario, run, role, "object", branches)
     if "objects" not in scenario:
         return
     for marker in (

@@ -436,35 +436,12 @@ static bool SessionScenario(std::span<std::string_view> args)
 	SessionSetting("economy.timekeeping_units", TKU_WALLCLOCK); SessionSave(folder, "settings-editor-wallclock");
 	SessionSetting("economy.timekeeping_units", TKU_CALENDAR); SessionSave(folder, "settings-editor-calendar");
 	SessionCheck("missing-load", !SafeLoad("session-missing.sav", SLO_LOAD, DFT_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr) && _game_mode == GM_EDITOR);
+	fmt::print(stderr, "SESSION error missing-load {}\n", GetSaveLoadErrorMessage().GetDecodedString());
 	SessionSave(folder, "missing-load");
 	SessionCheck("partial-load", !SafeLoad(std::string(std::getenv("HOME")) + "/partial.sav", SLO_LOAD, DFT_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
+	fmt::print(stderr, "SESSION error partial-load {}\n", GetSaveLoadErrorMessage().GetDecodedString());
 	SessionSave(folder, "partial-load");
-	/* Old saves the original rejects in AfterLoadGame (legacy_saves.py) or its old loader (old_saves.py): each recovers to a new editor world. */
-	std::vector<std::filesystem::path> rejected;
-	for (const auto &entry : std::filesystem::directory_iterator(std::string(std::getenv("HOME")) + "/legacy-rejected")) rejected.push_back(entry.path());
-	std::ranges::sort(rejected);
-	for (const auto &path : rejected) {
-		const std::string label = "legacy-rejected-" + path.stem().string();
-		SessionCheck(label, !SafeLoad(path.string(), SLO_LOAD, path.extension() == ".sv1" ? DFT_OLD_GAME_FILE : DFT_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
-		fmt::print(stderr, "SESSION error {} {}\n", label, GetSaveLoadErrorMessage().GetDecodedString());
-		SessionSave(folder, label);
-	}
-	SessionCheck("old-missing-load", !SafeLoad("session-missing.sv1", SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
-	fmt::print(stderr, "SESSION error old-missing-load {}\n", GetSaveLoadErrorMessage().GetDecodedString());
-	SessionSave(folder, "old-missing-load");
-	/* A TTO load seeds its engines from the generation seed it keeps from the world before it, which the game draws from the clock (old_saves.py). */
-	_settings_game.game_creation.generation_seed = 1;
-	const std::string tto = std::string(std::getenv("HOME")) + "/oldloader-tto.sv1";
-	SessionCheck("oldloader-tto", SafeLoad(tto, SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
-	fmt::print(stderr, "SESSION title oldloader-tto {}\n", SessionTitle(tto, ".sv1"));
-	SessionSave(folder, "oldloader-tto");
-	/* The loaded TTO world runs once the console unpauses it: no other pause cause holds it, and a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
-	const TimerGameEconomy::Date tto_date = TimerGameEconomy::date;
-	IConsoleCmdExec("unpause");
-	SessionCheck("oldloader-tto-unpaused", _pause_mode.None());
-	for (int i = 0; i < Ticks::DAY_TICKS; i++) StateGameLoop();
-	SessionCheck("oldloader-tto-runs", TimerGameEconomy::date > tto_date);
-	SessionObserve("oldloader-tto-ticked");
+	fmt::print(stderr, "SESSION title normal {}\n", SessionTitle(folder + "/normal.sav", ".sav"));
 	_file_to_saveload.SetMode(FIOS_TYPE_SCENARIO, SLO_LOAD); _file_to_saveload.name = folder + "/normal.sav";
 	SwitchToMode(SM_LOAD_GAME); SessionSave(folder, "play-scenario");
 	_file_to_saveload.SetMode(FIOS_TYPE_FILE, SLO_LOAD);

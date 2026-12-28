@@ -116,6 +116,7 @@ def scenarios(output: Path) -> list[Scenario]:
             record["normalized_sha256"] = hashlib.sha256(
                 prepared.read_bytes()
             ).hexdigest()
+            record.pop("uncompressed_sha256", None)
             prepared.with_suffix(".json").write_text(json.dumps(record))
     return cases
 

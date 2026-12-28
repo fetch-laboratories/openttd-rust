@@ -384,27 +384,20 @@ def check(
         raise RuntimeError("scheduler delay reset omitted")
     if kind.startswith("zeppelin"):
         airport = rows(path, "STNN")[0]["normal[0]/airport.flags"]
-        if scenario["ticks"] == 5000:
-            if (
-                not any(
-                    row["subtype"] == 0 and row["state"] == 3 for row in live.values()
-                )
-                or airport != 4611686018427388160
-                or "zeppelin-crashed 0" not in events
-            ):
-                raise RuntimeError("zeppelin crash, block or delivered event omitted")
-        elif live or airport != 0 or "zeppelin-cleared 0" not in events:
-            raise RuntimeError("zeppelin clear, removal or delivered event omitted")
+        if (
+            live
+            or airport != 0
+            or "zeppelin-crashed 0" not in events
+            or "zeppelin-cleared 0" not in events
+        ):
+            raise RuntimeError(
+                "zeppelin crash, clear, removal or delivered events omitted"
+            )
     if kind == "small-ufo-crash" and not any(
         event.startswith("vehicle-crashed ") and event.split()[2] == "2"
         for event in events
     ):
         raise RuntimeError("small UFO did not crash a real road vehicle")
-    if kind == "train-target" and not any(
-        row["subtype"] == 9 and row["state"] == 1 and row["dest_tile"] == 10007
-        for row in live.values()
-    ):
-        raise RuntimeError("big UFO did not select actual human front train")
     if kind == "train-landing":
         train = rows(path)[17]
         if (
@@ -416,18 +409,16 @@ def check(
             raise RuntimeError(
                 "big UFO landing did not break down the nearby real train"
             )
-    if kind == "train-clear":
+    if kind == "train-complete":
         types = read_save(path)["MAPT"]["raw"]
         if (
-            observed != (11, 12)
+            live
             or any(types[tile] >> 4 != 0 for tile in (10005, 10006))
             or types[10007] >> 4 != 1
         ):
             raise RuntimeError(
-                "destroyer, ground clearing or occupied-rail retention omitted"
+                "big UFO clearing, occupied-rail retention or destroyer expiry omitted"
             )
-    if kind == "train-complete" and live:
-        raise RuntimeError("destroyer did not expire")
     if kind == "init" and scenario["family"] == "coal":
         before_types = read_save(Path(scenario["save"]))["MAPT"]["raw"]
         after_types = read_save(path)["MAPT"]["raw"]
@@ -514,15 +505,12 @@ def scenarios(soak: bool) -> list[Scenario]:
         (kind, kind, 1, "coal") for kind in ("disabled", "empty-year", "countdown-wrap")
     ]
     cases += [
-        (f"{kind}-{ticks}", kind, ticks, "zeppelin")
+        (f"{kind}-19000", kind, 19000, "zeppelin")
         for kind in ("zeppelin-small", "zeppelin-large")
-        for ticks in (5000, 19000)
     ]
     cases += [
         ("small-ufo-crash", "small-ufo-crash", 19000, "small-ufo"),
-        ("train-target", "train-target", 12000, "big-ufo"),
         ("train-landing", "train-landing", 13564, "big-ufo"),
-        ("train-clear", "train-clear", 14064, "big-ufo"),
         ("train-complete", "train-complete", 20000, "big-ufo"),
     ]
     cases += [

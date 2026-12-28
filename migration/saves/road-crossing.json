@@ -1,6 +1,6 @@
 {
   "source_sha256": "7987bd79dc51e7a9a37947f756d371c1bff9040a9b39c00c5774fd0a57e5625f",
-  "sha256": "8c2cd0c993332b8d668cf90711d87442b624d587437d5b53d509bfd6c10dd9a7",
+  "sha256": "fbaf9b3916976d4da835d7e0cc0fdeec56b4c89d18891cc6e88d7d915b56af8c",
   "assignments": [],
   "removed_chunk": "GLOG",
   "raw_sha256": "7fc649e03f7fc8debc775129b4c39ad56c125cd0f8d9c4315cb9dbdf83970531",
@@ -25,5 +25,6 @@
   },
   "setup_markers": [
     "10005 1"
-  ]
+  ],
+  "uncompressed_sha256": "8c2cd0c993332b8d668cf90711d87442b624d587437d5b53d509bfd6c10dd9a7"
 }

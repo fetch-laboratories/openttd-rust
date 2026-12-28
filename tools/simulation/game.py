@@ -1,5 +1,6 @@
 """Game preparation, execution, decoding and frozen runtimes."""
 
+import base64
 import contextlib
 import json
 import os
@@ -249,6 +250,18 @@ def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
         )
 
 
+_WARMUP_GUARD = threading.Lock()
+_WARMUP_LOCKS: dict[Path, threading.Lock] = {}
+
+
+def _warmup_lock(folder: Path) -> threading.Lock:
+    with _WARMUP_GUARD:
+        lock = _WARMUP_LOCKS.get(folder)
+        if lock is None:
+            lock = _WARMUP_LOCKS[folder] = threading.Lock()
+        return lock
+
+
 @dataclass(frozen=True)
 class Job:
     """What every preparation game and adapter of one scenario's run shares."""
@@ -277,6 +290,41 @@ class Job:
             self.env,
             desync,
         )
+
+    def cached_reference(
+        self,
+        key: str,
+        scenario: Mapping[str, Any],
+        *,
+        desync: bool = True,
+        executable: Path | None = None,
+    ) -> Run:
+        """One reference run per (job.out, key), shared safely across workers."""
+        folder = self.out / "_warmups" / key
+        sentinel = folder / ".cached-run.json"
+        with _warmup_lock(folder):
+            if sentinel.is_file():
+                cached = json.loads(sentinel.read_text())
+                return {
+                    **cached,
+                    "dir": Path(cached["dir"]),
+                    "snapshots": [Path(p) for p in cached["snapshots"]],
+                    "stdout": base64.b64decode(cached["stdout"]),
+                }
+            run = self.reference(scenario, folder, desync=desync, executable=executable)
+            if run["exit"] == 0 and run["snapshots"]:
+                serial = {
+                    **run,
+                    "dir": str(run["dir"]),
+                    "snapshots": [str(p) for p in run["snapshots"]],
+                    "stdout": base64.b64encode(run["stdout"]).decode("ascii"),
+                    "instructions": None,
+                    "sanitizer": None,
+                }
+                tmp = sentinel.with_suffix(".tmp")
+                tmp.write_text(json.dumps(serial))
+                tmp.replace(sentinel)
+            return run
 
     def capture_pair(
         self,
