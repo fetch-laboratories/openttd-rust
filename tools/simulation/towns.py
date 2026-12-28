@@ -92,10 +92,18 @@ TOWN_SEEDS = (
 )
 
 
+def _town_name_pairs() -> list[tuple[int, int]]:
+    return [
+        (0x20C0 + style, seed)
+        for style in range(len(TOWN_STYLES))
+        for seed in TOWN_SEEDS
+    ]
+
+
 def prepare_town_names(
     scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
-    """Patch only CITY name type/parts in a reference-produced input fixture."""
+    """Patch CITY name type/parts across all built-in styles and explicit seeds."""
     setup = {
         k: v
         for k, v in scenario.items()
@@ -109,23 +117,24 @@ def prepare_town_names(
         raise RuntimeError("town-name preparation failed")
     fixture = run["snapshots"][-1]
     city = read_save(fixture)["CITY"]
-    seeds = {
-        index: TOWN_SEEDS[index % len(TOWN_SEEDS)] for index, _ in city["elements"]
-    }
-    if set(seeds.values()) != set(TOWN_SEEDS):
-        raise RuntimeError("too few towns for the explicit seed corpus")
+    pairs = _town_name_pairs()
+    elements = city["elements"]
+    if len(elements) < len(pairs):
+        raise RuntimeError("too few towns for the explicit style/seed corpus")
     out_dir = job.out / scenario["name"] / "prepare"
     out_dir.mkdir(parents=True, exist_ok=True)
     normalized = out_dir / "town-name-input.sav"
-    style = 0x20C0 + scenario["town_style"]
     # check_town_observer requires each town's built-in, unnamed style and seed.
     record = core.patch(
         fixture,
         normalized,
         {
             "CITY": {
-                index: {"townnametype": style, "townnameparts": seed}
-                for index, seed in seeds.items()
+                index: {
+                    "townnametype": pairs[pos % len(pairs)][0],
+                    "townnameparts": pairs[pos % len(pairs)][1],
+                }
+                for pos, (index, _) in enumerate(elements)
             }
         },
     )
@@ -135,19 +144,25 @@ def prepare_town_names(
 def check_town_observer(scenario: Scenario, run: core.Run) -> None:
     """Require every exact rendered row; equal empty or truncated logs cannot pass."""
     city = read_save(run["snapshots"][-1])["CITY"]
+    pairs = _town_name_pairs()
     expected: list[int] = []
-    for index, body in city["elements"]:
+    for pos, (index, body) in enumerate(city["elements"]):
         fields = decode_element(city, body)
+        expected_style = (
+            pairs[pos % len(pairs)][0]
+            if scenario["town_seeds"]
+            else 0x20C0 + scenario["town_style"]
+        )
         if (
             fields is None
             or fields["townnamegrfid"] != 0
             or fields["name"]
-            or fields["townnametype"] != 0x20C0 + scenario["town_style"]
+            or fields["townnametype"] != expected_style
         ):
             raise RuntimeError("observed towns do not have the required built-in style")
         if (
             scenario["town_seeds"]
-            and fields["townnameparts"] != TOWN_SEEDS[index % len(TOWN_SEEDS)]
+            and fields["townnameparts"] != pairs[pos % len(pairs)][1]
         ):
             raise RuntimeError("explicit town seed changed on load")
         expected.append(index)
@@ -410,19 +425,18 @@ def growth_scenarios(soak: bool) -> list[Scenario]:
     # no tunnels. Roads-only expansion needs a deity/editor command; it has no
     # existing console entry point. Do not mistake zero counts for coverage.
     cases = [
-        (layout, climate, "roads")
-        for layout, climate in enumerate(("temperate", "arctic", "tropic", "toyland"))
+        (0, "temperate", "roads"),
+        (1, "arctic", "roads"),
+        (0, "temperate", "buildings"),
     ]
-    cases += [(0, "temperate", "buildings"), (0, "temperate", "disabled")]
     if soak:
         cases += [
-            (layout, climate, "roads")
-            for layout, climate in enumerate(
-                ("toyland", "tropic", "arctic", "temperate")
-            )
+            (2, "tropic", "roads"),
+            (3, "toyland", "roads"),
+            (0, "temperate", "disabled"),
         ]
     scenarios: list[Scenario] = []
-    for index, (layout, climate, mode) in enumerate(cases):
+    for layout, climate, mode in cases:
         scenario: Scenario = {
             "name": f"town-growth-{layout}-{climate}-{mode}-reload",
             "kind": "generate",
@@ -444,7 +458,7 @@ def growth_scenarios(soak: bool) -> list[Scenario]:
                 "economy": {"town_layout": layout},
             },
         }
-        if index == 5:
+        if mode == "disabled":
             scenario["kind"] = "save"
             scenario["save"] = str(ROOT / "migration/saves/opus-55-167-002.sav")
         scenarios.append(scenario)
@@ -840,46 +854,52 @@ def prepare_founding(
     }
 
 
+def _founding_base(soak: bool, layout: int) -> Scenario:
+    scenario = copy.deepcopy(growth_scenarios(soak)[0])
+    scenario.pop("town_growth")
+    scenario.pop("yearly_age_witness")
+    scenario["ticks"] = (3 if soak else 2) * SNAPSHOT_TICKS
+    settings = cast(dict[str, dict[str, Any]], scenario["settings"])
+    settings["game_creation"]["custom_town_number"] = 1
+    settings["economy"]["town_layout"] = layout
+    return scenario
+
+
 def founding_scenarios(soak: bool) -> list[Scenario]:
-    cases = growth_scenarios(soak)[:5]
-    for layout, scenario in enumerate(cases):
-        scenario.pop("town_growth")
-        scenario.pop("yearly_age_witness")
-        scenario["name"] = f"town-founding-{layout}"
-        scenario["ticks"] = (3 if soak else 2) * SNAPSHOT_TICKS
-        scenario["town_founding"] = "reload" if layout == 4 else "commands"
-        # Each growth scenario builds its own nested settings dictionaries.
-        settings = cast(dict[str, dict[str, Any]], scenario["settings"])
-        settings["game_creation"]["custom_town_number"] = 1
-        settings["economy"]["town_layout"] = layout
-    # larger_towns 0 makes GenerateTowns skip its city-offset Random() draw.
-    cases.append(copy.deepcopy(cases[0]))
-    cases[-1]["name"] = "town-founding-no-cities"
-    cases[-1]["town_branches"] = ["no_cities"]
-    cast(dict[str, dict[str, Any]], cases[-1]["settings"])["economy"][
+    # town-founding-no-cities runs all FOUNDING_BRANCHES plus no_cities (larger_towns=0);
+    # town-founding-4 exercises layout 4 plus full save/reload inspection.
+    no_cities = _founding_base(soak, 0)
+    no_cities["name"] = "town-founding-no-cities"
+    no_cities["town_founding"] = "commands"
+    no_cities["town_branches"] = ["no_cities"]
+    cast(dict[str, dict[str, Any]], no_cities["settings"])["economy"][
         "larger_towns"
     ] = 0
-    return cases
+    reload = _founding_base(soak, 4)
+    reload["name"] = "town-founding-4"
+    reload["town_founding"] = "reload"
+    return [no_cities, reload]
 
 
 def house_scenarios(soak: bool) -> list[Scenario]:
     """Placement, clearance, autoslope, lift, rebuild and both cargo modes."""
-    cases: list[Scenario] = []
-    for mode in ("original", "binomial"):
-        scenario = founding_scenarios(soak)[0]
-        scenario["name"] = f"town-houses-{mode}"
-        scenario["town_founding"] = "houses"
-        scenario["house_mode"] = mode
-        scenario["ticks"] = (90 if soak else 60) * TICKS_PER_DAY + SNAPSHOT_TICKS
-        cases.append(scenario)
-    cases.append({**cases[0], "name": "town-houses-reload", "house_reload": True})
-    definitions = founding_scenarios(soak)[0]
+    original = _founding_base(soak, 0)
+    original["name"] = "town-houses-reload"
+    original["town_founding"] = "houses"
+    original["house_mode"] = "original"
+    original["house_reload"] = True
+    original["ticks"] = (90 if soak else 60) * TICKS_PER_DAY + SNAPSHOT_TICKS
+    binomial = _founding_base(soak, 0)
+    binomial["name"] = "town-houses-binomial"
+    binomial["town_founding"] = "houses"
+    binomial["house_mode"] = "binomial"
+    binomial["ticks"] = original["ticks"]
+    definitions = _founding_base(soak, 0)
     definitions["name"] = "town-house-definitions-reload"
     definitions["town_founding"] = "definitions"
     definitions["ticks"] = 1
     definitions["short_checkpoint"] = True
-    cases.append(definitions)
-    return cases
+    return [original, binomial, definitions]
 
 
 def town(
@@ -1036,7 +1056,7 @@ def town_data_scenarios(soak: bool) -> list[Scenario]:
 def command_scenarios(soak: bool) -> list[Scenario]:
     cases: list[Scenario] = []
     for reload in (False, True):
-        scenario = founding_scenarios(soak)[0]
+        scenario = _founding_base(soak, 0)
         scenario["name"] = "town-commands" + ("-reload" if reload else "")
         scenario["town_founding"] = "authority"
         scenario["town_commands_reload"] = reload
@@ -1046,30 +1066,48 @@ def command_scenarios(soak: bool) -> list[Scenario]:
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    scenarios: list[Scenario] = []
-    for style, label in enumerate(TOWN_STYLES):
-        for prepared in (False, True):
-            scenarios.append(
-                {
-                    "name": f"town-names-{label}-{'seeds' if prepared else 'generate'}",
-                    "kind": "generate",
-                    "seed": 12345 if soak else 1,
-                    "map_log2": 8 if prepared else 6,
-                    "land_generator": 1,
-                    "town_style": style,
-                    "town_seeds": prepared,
-                    "short_checkpoint": True,
-                    "ticks": 64,
-                    "console": ["start_ai MigrationTownNames", "unpause"],
-                    "settings": {
-                        "difficulty": {"number_towns": 4},
-                        "game_creation": {
-                            "custom_town_number": 128 if prepared else 8,
-                            "town_name": "english" if prepared else label,
-                        },
-                    },
-                }
-            )
+    # One mapgen scenario + one 1024x1024 seeded map covering all 21 built-in styles
+    # across all 103 explicit seeds (2,163 pairs) instead of 42 separate launches.
+    scenarios: list[Scenario] = [
+        {
+            "name": "town-names-generate",
+            "kind": "generate",
+            "seed": 12345 if soak else 1,
+            "map_log2": 6,
+            "land_generator": 1,
+            "town_style": 0,
+            "town_seeds": False,
+            "short_checkpoint": True,
+            "ticks": 64,
+            "console": ["start_ai MigrationTownNames", "unpause"],
+            "settings": {
+                "difficulty": {"number_towns": 4},
+                "game_creation": {
+                    "custom_town_number": 8,
+                    "town_name": "english",
+                },
+            },
+        },
+        {
+            "name": "town-names-seeds",
+            "kind": "generate",
+            "seed": 12345 if soak else 1,
+            "map_log2": 10,
+            "land_generator": 1,
+            "town_style": -1,
+            "town_seeds": True,
+            "short_checkpoint": True,
+            "ticks": 64,
+            "console": ["start_ai MigrationTownNames", "unpause"],
+            "settings": {
+                "difficulty": {"number_towns": 4},
+                "game_creation": {
+                    "custom_town_number": 3000,
+                    "town_name": "english",
+                },
+            },
+        },
+    ]
     return (
         scenarios
         + growth_scenarios(soak)

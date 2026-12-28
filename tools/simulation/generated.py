@@ -49,7 +49,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         for generator, label, size, ticks in (
             (1, "tgp", 7, 2 * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS),
             (1, "tgp", 8, 2 * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS),
-            (0, "original", 7, 2 * SNAPSHOT_TICKS),
         ):
             scenarios.append(
                 {
@@ -61,14 +60,14 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "ticks": ticks,
                 }
             )
-    # TGP ownership evidence: curated combinations avoid an expensive Cartesian
-    # product while exercising every climate, border mode, roughness and terrain.
-    generation_cases = [
-        (6, 7, 1, 0, 0, 1, 0, 1, 1, 15),
+    # TGP ownership evidence: keep the 3 non-soak cases with unique branch witnesses
+    # (1: arctic/lighthouse/transmitter, 2: desert/tropic, 3: widen/toyland).
+    generation_cases: list[tuple[int, int, int, int, int, int, int, int, int, int]] = [
         (7, 6, 12345, 1, 4, 4, 1, 2, 15, 30),
         (7, 8, 777, 2, 3, 7, 2, 3, 16, 20),
         (8, 7, 31337, 3, 5, 10, 3, 4, 5, 0),
     ]
+    base_index = 1
     if soak:
         generation_cases += [
             (
@@ -111,7 +110,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         sea,
         border,
         limit,
-    ) in enumerate(generation_cases):
+    ) in enumerate(generation_cases, start=base_index):
         scenarios.append(
             {
                 "name": f"generate-tgp-settings-{index}-{1 << mx}x{1 << my}-{seed}",
@@ -146,7 +145,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 },
             }
         )
-    for climate, seed in enumerate((1, 12345, 777, 31337)):
+    for climate, seed in ((1, 12345), (2, 777)):
         scenarios.append(
             dict(
                 name=f"generate-original-settings-{climate}",

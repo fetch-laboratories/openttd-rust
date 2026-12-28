@@ -56,9 +56,7 @@ def fixture_family(scenario: core.Scenario) -> str:
     ):
         if key in scenario:
             return label
-    if "town_names" in scenario:
-        family = f"town-names-{scenario['seed']}-{scenario['map_log2']}"
-    elif scenario["name"].startswith("rail-owner-2006-"):
+    if scenario["name"].startswith("rail-owner-2006-"):
         family = "rail-owner-2006"
     elif "economy" in scenario and "save" in scenario:
         family = f"economy-{scenario['economy']}-{Path(scenario['save']).stem}"

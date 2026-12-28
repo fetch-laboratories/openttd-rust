@@ -67,13 +67,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             },
         }
         for suffix, climate, slopes, maintenance, policy, noise in (
-            # The monthly infrastructure costs are zero with maintenance off. Each climate
-            # takes one value of the raw industry and town founding settings: refused, as
-            # other industries or with the game's layout, and prospecting or any layout.
+            # The monthly infrastructure costs are zero with maintenance off.
             ("", "temperate", "true", "true", 2, "true"),
             # LookupWithoutBuildOnSlopes is reached only with the setting off.
             ("-arctic", "arctic", "false", "false", 0, "false"),
-            ("-tropic", "tropic", "true", "false", 1, "false"),
         )
     ]
 

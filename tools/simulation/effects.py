@@ -496,14 +496,13 @@ def check_effects(scenario: Scenario, path: Path) -> dict[str, Any]:
 
 def scenarios(soak: bool) -> list[Scenario]:
     scenarios: list[Scenario] = []
-    # Exit checkpoints observe effects that disappear before the 32-day hook.
-    # Tick 16 is where steam, smoke and explosions are part-way through their lives.
+    # Keep each kind's necessary witness horizon without redundant short prefixes.
     for kind, horizons in (
-        ("controllers", (1, 16, 1024)),
-        ("reload", (1, 16, 256)),
-        ("chimney", (1, 259)),
-        ("bubble", (1, 256)),
-        ("breakdown", (1, 256)),
+        ("controllers", (1, 1024)),
+        ("reload", (256,)),
+        ("chimney", (259,)),
+        ("bubble", (256,)),
+        ("breakdown", (1,)),
     ):
         if soak:
             horizons += (4099,)

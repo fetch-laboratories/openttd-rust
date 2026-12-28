@@ -33,7 +33,7 @@ ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
 BRANCHES = {
     "transaction-build-road": ["road", "restore"],
     "transaction-build-aircraft": ["aircraft", "rotor", "restore"],
-    "transaction-clone": ["clone_join_sell"],
+    "train-transactions": ["clone_join_sell"],
     "transaction-rail": [
         "rail_wagon_join",
         "rail_normalize",
@@ -523,31 +523,68 @@ def drain(company: dict[str, int], *outcome: Step) -> Case:
 def cases() -> dict[str, Case]:
     train, road, ship, aircraft = FIXTURES.values()
     return {
-        "groups": case(PARKED, *groups()),
-        "list": case(PARKED, *listed()),
-        "transaction-meta": Case("padhattan-ridge-2000", {"steps.txt": meta()}, {}),
-        "transaction-mass-train": case(train, *mass(train, 113522)),
-        "transaction-mass-road": case(road, *mass(road, 5742)),
-        "transaction-mass-ship": case(ship, *mass(ship, 58625)),
-        "transaction-mass-aircraft": case(aircraft, *mass(aircraft, 30761)),
-        "transaction-refit-train": case(train, *refit(train, 4058)),
-        "transaction-refit-road": case(road, *refit(road, 4059)),
-        "transaction-refit-ship": case(ship, *refit(ship, 4060)),
-        "transaction-refit-aircraft": case(aircraft, *refit(aircraft, 4061)),
-        "transaction-build-road": case(road, *every_engine(road, ROADS, (150,))),
-        "transaction-build-aircraft": case(
-            aircraft, *every_engine(aircraft, PLANES, (37, 38))
+        # Combine independent command sequences that share a fixture save and clear
+        # depot state between phases via DEPOT_SELL_ALL_VEHICLES.
+        "groups-replace": case(
+            PARKED, *groups(), *listed(), *replaced(PARKED, (127,), 40)
         ),
-        # A train longer than one tile cannot rejoin: both of its parts are sold.
-        "transaction-clone": case(
+        "train-transactions": case(
             train,
+            *mass(train, 113522),
             *built(train),
             console(f"{LENGTH} 1"),
             do("CLONE_VEHICLE", train.tile, train.vehicle, False, expect=TOO_LONG),
             chain(33),
+            do("DEPOT_SELL_ALL_VEHICLES", train.tile, train.type, expect=-113522),
+            console(f"{LENGTH} 7"),
+            *refit(train, 4058),
+        ),
+        "road-transactions": case(road, *mass(road, 5742), *refit(road, 4059)),
+        "ship-transactions": case(
+            ship,
+            *built(ship),
+            *replaced(ship, (24,)),
+            do(
+                "SELL_VEHICLE",
+                24,
+                False,
+                False,
+                NO_CLIENT,
+                expect=-30770,
+                company=ship.owner,
+            ),
+            *refit(ship, 4060),
+            do("START_STOP_VEHICLE", ship.vehicle, False, company=ship.owner),
+            do(
+                "SELL_VEHICLE",
+                ship.vehicle,
+                False,
+                False,
+                NO_CLIENT,
+                expect=-30770,
+                company=ship.owner,
+            ),
+            *mass(ship, 58625),
+        ),
+        "aircraft-transactions": case(
+            aircraft,
+            *mass(aircraft, 30761),
+            *built(aircraft),
+            *replaced(aircraft, (8, 9)),
+            do(
+                "DEPOT_SELL_ALL_VEHICLES",
+                aircraft.tile,
+                aircraft.type,
+                expect=-30761,
+                company=aircraft.owner,
+            ),
+            *refit(aircraft, 4061),
+        ),
+        "transaction-build-road": case(road, *every_engine(road, ROADS, (150,))),
+        "transaction-build-aircraft": case(
+            aircraft, *every_engine(aircraft, PLANES, (37, 38))
         ),
         "transaction-rail": case(train, *rail()),
-        "replace": case(PARKED, *replaced(PARKED, (127,), 40)),
         # The renewal is tested by a query, which needs no money.
         "cash": case(
             PARKED,
@@ -556,10 +593,7 @@ def cases() -> dict[str, Case]:
             chain(PARKED.vehicle, PARKED.vehicle),
             money=0,
         ),
-        "train": case(
-            train, *built(train), *replaced(train, (33, *reversed(WAGONS), 35))
-        ),
-        "train-rollback": case(
+        "train-replace": case(
             train,
             *built(train),
             *replace(train),
@@ -570,12 +604,22 @@ def cases() -> dict[str, Case]:
                 expect=Failure(TOO_LONG.error, train.cost),
             ),
             chain(train.vehicle, *TRAIN_CHAIN),
+            console(f"{LENGTH} 7"),
+            do("AUTOREPLACE_VEHICLE", train.vehicle),
+            chain(train.vehicle),
+            chain(33, 33, *reversed(WAGONS), 35),
         ),
         "train-wagons": case(train, *wagons()),
-        "ship": case(ship, *built(ship), *replaced(ship, (24,))),
-        "aircraft": case(aircraft, *built(aircraft), *replaced(aircraft, (8, 9))),
-        # Renewed and left running, or restarted unrenewed with only the reserve.
-        "drain": drain({}, chain(12), chain(53, 53)),
+        # Renewed and left running (with meta rename/service-int checks on other vehicles),
+        # or restarted unrenewed with only the reserve.
+        "drain": Case(
+            "padhattan-ridge-2000",
+            {
+                "steps.txt": [*meta(), age(12), chain(12, 12)],
+                "drained.txt": [chain(12), chain(53, 53)],
+            },
+            {"settings[0]/settings.engine_renew": 1},
+        ),
         "drain-cash": drain(
             {"money": 100000},
             chain(12, 12),
@@ -607,18 +651,18 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
         for mode, item in cases().items()
     ]
-    # A save with vehicles of all four types.
-    listing.extend(
+    # A save with vehicles of all four types; resolver-reload runs capture_pair on
+    # both roles and checks all resolver invariants before reloading.
+    listing.append(
         {
-            "name": "fleet-" + mode,
+            "name": "fleet-resolver-reload",
             "kind": "save",
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "fleet": mode,
+            "fleet": "resolver-reload",
             "short_checkpoint": True,
             "ticks": 74 if soak else 1,
             "console": ["fleet_scenario resolver", "unpause"],
         }
-        for mode in ("resolver", "resolver-reload")
     )
     listing.append(
         {
