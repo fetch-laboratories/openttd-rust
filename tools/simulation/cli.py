@@ -312,6 +312,7 @@ def one_run(
     finally:
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
+        shutil.rmtree(out / "_warmups", ignore_errors=True)
     return publish(report, out)
 
 
@@ -368,6 +369,8 @@ def continued_run(
                 # A refused call leaves the run's files as it found them.
                 for role in ("reference", "candidate") if run.begun else ():
                     shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
+                if run.begun:
+                    shutil.rmtree(out / "_warmups", ignore_errors=True)
             code = publish(report, out)
             run.remove_results()
             return code

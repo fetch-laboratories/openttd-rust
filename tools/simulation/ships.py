@@ -113,8 +113,7 @@ def check_water(scenario: Scenario, run: core.Run, desync: bool) -> dict[str, An
     record: dict[str, Any] = scenario.get("water_record") or json.loads(
         source.with_suffix(".json").read_text()
     )
-    if hashlib.sha256(source.read_bytes()).hexdigest() != record["normalized_sha256"]:
-        raise RuntimeError("water fixture differs from its preparation record")
+    core.verify_fixture_hash(source, record, "normalized_sha256", "water fixture")
     ship = record["ship"]
 
     def observe(path: Path) -> dict[str, Any]:
@@ -248,7 +247,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         # WaterClass::River (2 << 5) and OWNER_WATER (17). Both roles load this
         # explicit source input, so the controller crosses canal/river boundaries.
         source = Path(scenario["save"])
-        data, chunks = bytearray(source.read_bytes()), read_save(source)
+        unpacked = core.uncompressed(source.read_bytes())
+        data, chunks = bytearray(unpacked), core.parse_save(unpacked, source.name)
         tile = 190 * 256 + 163
         if (
             chunks["MAPT"]["raw"][tile] != 96
@@ -669,7 +669,7 @@ def prepare_water_save(
             data[offset + begin + 1 : offset + reader.pos] = b"WaterScenes"
             renamed.append([offset + begin + 1, value, "WaterScenes"])
     destination = ROOT / "migration/saves" / f"water-{layout}.sav"
-    strip_glog(data, destination)
+    uncompressed_sha, normalized_sha = core.strip_glog_ottx(data, destination)
     if destination.stat().st_size >= 1_000_000:
         raise RuntimeError("water fixture exceeds the committed-save budget")
     record = {
@@ -680,7 +680,8 @@ def prepare_water_save(
             Path(initial["snapshots"][-1]).read_bytes()
         ).hexdigest(),
         "raw_sha256": hashlib.sha256(raw.read_bytes()).hexdigest(),
-        "normalized_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+        "uncompressed_sha256": uncompressed_sha,
+        "normalized_sha256": normalized_sha,
         "setup_sha256": hashlib.sha256(
             (scripts / "setup.nut").read_bytes()
         ).hexdigest(),

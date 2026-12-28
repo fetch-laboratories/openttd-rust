@@ -153,9 +153,43 @@ def read_object(reader: Reader, fields: list[Field], prefix: str, out: Row) -> N
             out[path] = tuple(read_value(reader, kind) for _ in range(reader.gamma()))
 
 
+def compress_ottx(raw: bytes, destination: Path) -> tuple[str, str]:
+    """Write uncompressed OTTN `raw` as OTTX and return (uncompressed, compressed) sha256."""
+    if raw[:4] != b"OTTN":
+        raise Corrupt("cannot compress non-OTTN save")
+    packed = b"OTTX" + raw[4:8] + lzma.compress(raw[8:])
+    destination.write_bytes(packed)
+    return hashlib.sha256(raw).hexdigest(), hashlib.sha256(packed).hexdigest()
+
+
+def strip_glog_ottx(data: bytes | bytearray, destination: Path) -> tuple[str, str]:
+    """Strip GLOG, write as OTTX, and return (uncompressed, compressed) sha256."""
+    unpacked = destination.with_suffix(".ottn.tmp")
+    try:
+        strip_glog(data, unpacked)
+        return compress_ottx(unpacked.read_bytes(), destination)
+    finally:
+        unpacked.unlink(missing_ok=True)
+
+
+def verify_fixture_hash(
+    source: Path, record: Mapping[str, Any], key: str, label: str
+) -> None:
+    """Verify both the fixture file digest and its uncompressed OTTN payload digest."""
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != record[key]:
+        raise RuntimeError(f"{label} differs from its preparation record")
+    if (
+        "uncompressed_sha256" in record
+        and hashlib.sha256(uncompressed(raw)).hexdigest()
+        != record["uncompressed_sha256"]
+    ):
+        raise RuntimeError(f"{label} payload differs from its preparation record")
+
+
 def read_save(path: Path) -> Chunks:
-    """Return {chunk id: chunk} for an uncompressed OTTN save."""
-    return parse_save(path.read_bytes(), path.name)
+    """Return {chunk id: chunk} for an OTTN, OTTX or OTTZ save."""
+    return parse_save(uncompressed(path.read_bytes()), path.name)
 
 
 def parse_save(data: Buffer, name: str = "save") -> Chunks:

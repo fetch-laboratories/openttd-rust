@@ -4466,7 +4466,9 @@ class InputViewportTests(unittest.TestCase):
                 RuntimeError, "unknown.sav.*neither OTTX, OTTZ nor OTTN"
             ):
                 savegame.viewport_input(source, root / "copy.sav", (640, 480))
-            data = (self.SAVES / "road-crossing.sav").read_bytes()
+            data = savegame.uncompressed(
+                (self.SAVES / "road-crossing.sav").read_bytes()
+            )
             chunks = savegame.parse_save(data)
             begin, end = chunks["MAPH"]["span"]
             short = root / "short-heights.sav"

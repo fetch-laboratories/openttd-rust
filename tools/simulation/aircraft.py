@@ -211,7 +211,7 @@ def prepare_aircraft_save(migration: ModuleType, out: Path, timeout: int) -> Non
     raw = run["snapshots"][-1]
     data, chunks = raw.read_bytes(), read_save(raw)
     destination = ROOT / "migration/saves/aircraft-route.sav"
-    core.strip_glog(data, destination)
+    uncompressed_sha, normalized_sha = core.strip_glog_ottx(data, destination)
     if destination.stat().st_size >= 1_000_000:
         raise RuntimeError("aircraft fixture exceeds committed-save budget")
     if core.read_value(core.Reader(chunks["GSDT"]["elements"][0][1]), 10):
@@ -220,7 +220,8 @@ def prepare_aircraft_save(migration: ModuleType, out: Path, timeout: int) -> Non
     record = {
         "baseline": migration.BASELINE,
         "raw_sha256": hashlib.sha256(data).hexdigest(),
-        "normalized_sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+        "uncompressed_sha256": uncompressed_sha,
+        "normalized_sha256": normalized_sha,
         "setup_files": {
             path.name: hashlib.sha256(path.read_bytes()).hexdigest()
             for path in sorted(frozen.glob("*.nut"))
@@ -317,8 +318,7 @@ def check(
         return
     source = Path(scenario["save"])
     record = json.loads(source.with_suffix(".json").read_text())
-    if hashlib.sha256(source.read_bytes()).hexdigest() != record["normalized_sha256"]:
-        raise RuntimeError("aircraft fixture differs from its preparation record")
+    core.verify_fixture_hash(source, record, "normalized_sha256", "aircraft fixture")
     if not any("loading 'dummy' AI" in line for line in run["log"]) or any(
         "AIRCRAFT-BUILD" in line or "AIRCRAFT-SETUP-END" in line for line in run["log"]
     ):

@@ -73,6 +73,7 @@ from .savegame import ai_config as ai_config
 from .savegame import compare_chunk as compare_chunk
 from .savegame import compare_pair as compare_pair
 from .savegame import compare_saves as compare_saves
+from .savegame import compress_ottx as compress_ottx
 from .savegame import decode_element as decode_element
 from .savegame import field_spans as field_spans
 from .savegame import first_difference as first_difference
@@ -89,5 +90,8 @@ from .savegame import rows as rows
 from .savegame import save_moment as save_moment
 from .savegame import set_ai_slots as set_ai_slots
 from .savegame import strip_glog as strip_glog
+from .savegame import strip_glog_ottx as strip_glog_ottx
+from .savegame import uncompressed as uncompressed
+from .savegame import verify_fixture_hash as verify_fixture_hash
 from .scenario_runner import GameRunner as GameRunner
 from .scenario_runner import run_scenario as run_scenario
