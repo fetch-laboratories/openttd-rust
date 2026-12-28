@@ -476,7 +476,7 @@ def strip_glog(data: Buffer, target: Path) -> Chunks:
 
 def uncompressed(packed: Buffer) -> bytes:
     """An OTTX (LZMA) or OTTZ (zlib) save as uncompressed OTTN bytes; other saves as they
-    are. The original writes OTTZ by default before 1.1."""
+    are."""
     if packed[:4] == b"OTTX":
         return b"OTTN" + bytes(packed[4:8]) + lzma.decompress(packed[8:])
     if packed[:4] == b"OTTZ":
@@ -692,28 +692,23 @@ TILE_SIZE, TILE_HEIGHT = 16, 8
 ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom in it.
 
 
-def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
-    """VIEW and MAPS rows of a save from before table chunks (295), whose VIEW
-    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). Before
-    `SLV_6` VIEW's x and y are 16-bit, and the map has the old fixed 256 by 256 size
-    with no MAPS chunk. PATS there is
-    positional, so `freeform_edges` is taken as on: its box is the smaller one,
-    inside the other, and the viewport is copied only from a table save."""
+def untabled_viewport(chunks: Chunks) -> list[Row | None]:
+    """VIEW and MAPS rows of an untabled save (such as `regression/stationlist/test.sav`,
+    version 211), whose VIEW and MAPS are raw `CH_RIFF` or single-element `CH_ARRAY`.
+    PATS there is positional, so `freeform_edges` is taken as on: its box is the smaller
+    one, inside the other, and the viewport is copied only from a table save."""
 
     def body(cid: str) -> Buffer:
         # CH_RIFF until SLV_RIFF_TO_ARRAY (294), then one CH_ARRAY element.
         chunk = chunks[cid]
         return chunk["raw"] if chunk["kind"] == 0 else chunk["elements"][0][1]
 
-    # SLV_6 widened VIEW's x and y from 16 to 32 bits.
-    x, y, zoom = struct.unpack(">hhB" if version < 6 else ">iiB", body("VIEW"))
-    # Before SLV_6 every map is 256 by 256 and no save holds MAPS; a later save without
-    # it is refused.
-    dim_x, dim_y = (256, 256) if version < 6 else struct.unpack(">II", body("MAPS"))
+    x, y, zoom = struct.unpack(">iiB", body("VIEW"))
+    dim_x, dim_y = struct.unpack(">II", body("MAPS"))
     return [
         {"x": x, "y": y, "zoom": zoom},
         {"dim_x": dim_x, "dim_y": dim_y},
-        {"construction.freeform_edges": 1, "legacy": True},
+        {"construction.freeform_edges": 1, "untabled": True},
     ]
 
 
@@ -729,22 +724,16 @@ def read_viewport(
                 f"container {bytes(packed[:4])!r} is neither OTTX, OTTZ nor OTTN"
             )
         data = unpacked
-        version = int.from_bytes(data[4:6], "big")
         chunks = parse_save(data, source.name)
         fields = (
-            legacy_viewport(chunks, version)
+            untabled_viewport(chunks)
             if chunks["VIEW"]["header"] is None
             else [
                 decode_element(chunks[cid], chunks[cid]["elements"][0][1])
                 for cid in ("VIEW", "MAPS", "PATS")
             ]
         )
-        # Before SLV_194 each tile's height is the low four bits of its MAPT byte.
-        heights = (
-            bytes(kind & 0x0F for kind in chunks["MAPT"]["raw"])
-            if version < 194
-            else chunks["MAPH"]["raw"]
-        )
+        heights = chunks["MAPH"]["raw"]
     except (
         Corrupt,
         lzma.LZMAError,
@@ -806,7 +795,7 @@ def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
     x, y = (min(max(value, low), top) for value, top in zip(flat, high, strict=True))
     if (x, y) == flat:
         return source
-    if settings.get("legacy"):
+    if settings.get("untabled"):
         raise refuse("a save from before table chunks has its viewport off the map")
     work = bytearray(data)
     begin = chunks["VIEW"]["span"][0]

@@ -4111,19 +4111,12 @@ class CommunityInputTests(unittest.TestCase):
             (run / "stderr.log").write_text("scenario failed")
             (run / "exit.sav").write_bytes(b"save metadata")
             (run / "step-3.png").write_bytes(b"both games' screens")
-            # A save under any `legacy-` folder holds an upstream map (#1242); its log
-            # is kept.
-            legacy = root / ".local/simulation/run/legacy-title-4/plain/reference"
-            (legacy / "save").mkdir(parents=True)
-            (legacy / "save/legacy-upgraded.sav").write_bytes(b"upstream map")
-            (legacy / "save/exit.sav").write_bytes(b"upstream map")
-            (legacy / "stderr.log").write_text("legacy log")
             evidence = root / "evidence"
             with patch.object(ci_native, "ROOT", root):
                 ci_native.collect_evidence(evidence)
             self.assertEqual(
                 sorted(p.name for p in evidence.rglob("*") if p.is_file()),
-                ["exit.sav", "stderr.log", "stderr.log", "step-3.png"],
+                ["exit.sav", "stderr.log", "step-3.png"],
             )
 
     def test_running_ai_identity_is_distinct_from_slot_configuration(self) -> None:
@@ -4593,85 +4586,6 @@ class InputViewportTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(
                 RuntimeError, "legacy-off-map.sav: a save from before table chunks"
-            ):
-                savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
-            self.assertFalse((root / "copy.sav").exists())
-
-    @staticmethod
-    def old_save(version: int, view: bytes, maps: bool, kinds: bytes) -> bytes:
-        """An uncompressed save of raw (`CH_RIFF`) VIEW, MAPS and MAPT chunks."""
-
-        def riff(cid: str, raw: bytes) -> bytes:
-            return cid.encode() + b"\0" + len(raw).to_bytes(3, "big") + raw
-
-        size = savegame.struct.pack(">II", 256, 256) if maps else b""
-        return (
-            b"OTTN"
-            + version.to_bytes(2, "big")
-            + b"\0\0"
-            + riff("VIEW", view)
-            + (riff("MAPS", size) if maps else b"")
-            + riff("MAPT", kinds)
-            + b"\0\0\0\0"
-        )
-
-    def test_old_saves_are_read_in_each_old_form(self) -> None:
-        """Upstream's old title games (#1242): an OTTZ (zlib) container, version 4's
-        16-bit VIEW, a save without MAPS (256 by 256 tiles) and, before `SLV_194`,
-        heights from the low four bits of MAPT."""
-        # Tile types in the high nibble, heights 0 to 15 in the low one.
-        kinds = bytes(((tile % 7) << 4) | (tile % 16) for tile in range(256 * 256))
-        heights = bytes(kind & 0x0F for kind in kinds)
-        view16 = savegame.struct.pack(">hhB", -1534, 2956, 0)
-        view32 = savegame.struct.pack(">iiB", -1534, 2956, 0)
-        cases = {
-            "version-4": (self.old_save(4, view16, False, kinds), False),
-            "version-6": (self.old_save(6, view32, True, kinds), False),
-            "ottz": (self.old_save(4, view16, False, kinds), True),
-        }
-        refuse = RuntimeError
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name, (data, ottz) in cases.items():
-                with self.subTest(form=name):
-                    source = root / f"{name}.sav"
-                    source.write_bytes(
-                        b"OTTZ" + data[4:8] + savegame.zlib.compress(data[8:])
-                        if ottz
-                        else data
-                    )
-                    unpacked, _, (view, size, _), read = savegame.read_viewport(
-                        source, refuse
-                    )
-                    self.assertEqual(unpacked, data)
-                    self.assertEqual(
-                        (view["x"], view["y"], view["zoom"]), (-1534, 2956, 0)
-                    )
-                    self.assertEqual((size["dim_x"], size["dim_y"]), (256, 256))
-                    self.assertEqual(read, heights)
-                    self.assertEqual(
-                        savegame.viewport_input(source, root / "copy.sav", (640, 480)),
-                        source,
-                    )
-            # The same 16-bit bytes read as a version 6 VIEW are too short.
-            short = root / "short-view.sav"
-            short.write_bytes(self.old_save(6, view16, True, kinds))
-            with self.assertRaisesRegex(RuntimeError, "short-view.sav: error"):
-                savegame.viewport_input(short, root / "copy.sav", (640, 480))
-            # From SLV_6 a save holds MAPS; one without it is refused.
-            no_maps = root / "no-maps.sav"
-            no_maps.write_bytes(self.old_save(18, view32, False, kinds))
-            with self.assertRaisesRegex(RuntimeError, "no-maps.sav: KeyError"):
-                savegame.viewport_input(no_maps, root / "copy.sav", (640, 480))
-            # A viewport off an old map is refused rather than copied.
-            off_map = root / "off-map.sav"
-            off_map.write_bytes(
-                self.old_save(
-                    4, savegame.struct.pack(">hhB", -30000, 0, 0), False, kinds
-                )
-            )
-            with self.assertRaisesRegex(
-                RuntimeError, "a save from before table chunks"
             ):
                 savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
             self.assertFalse((root / "copy.sav").exists())
