@@ -77,7 +77,7 @@ def played(scenario: Scenario, desync: bool) -> Scenario:
     return {**scenario, "ticks": scenario["checked_ticks"]}
 
 
-def failures(mode: Mode, desync: bool, runs: Mapping[Role, Run]) -> list[str]:
+def failures(mode: Mode, logged: bool, runs: Mapping[Role, Run]) -> list[str]:
     """A game that failed, or whose command log the harness does not find: two missing
     logs would compare equal."""
     return [
@@ -85,7 +85,7 @@ def failures(mode: Mode, desync: bool, runs: Mapping[Role, Run]) -> list[str]:
         if run["exit"] != 0
         else f"{mode}: {role} has no command log"
         for role, run in runs.items()
-        if run["exit"] != 0 or (desync and not run["trace"])
+        if run["exit"] != 0 or (logged and not run["trace"])
     ]
 
 
@@ -332,7 +332,8 @@ def run_scenario(
             runs = {
                 role: run_role(role, out / name / mode / role, desync) for role in ROLES
             }
-            result["problems"] += failures(mode, desync, runs)
+            logged = desync and not scenario.get("gameless", False)
+            result["problems"] += failures(mode, logged, runs)
             for role, run in runs.items():
                 _record_sanitizer(sanitizer_reports, role, run)
                 # A failed game lacks what its checks read; its exit is recorded, and

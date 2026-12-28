@@ -44,6 +44,8 @@ class Scenario(TypedDict):
     prepare_only: NotRequired[bool]
     # Whether the original ends without an exit save.
     saveless: NotRequired[bool]
+    # Whether it ends before there is a game, which then logs no command.
+    gameless: NotRequired[bool]
     witnesses: NotRequired[bool]
     executables: NotRequired[dict[str, Path]]
     role_inputs: NotRequired[dict[str, dict[str, Any]]]
