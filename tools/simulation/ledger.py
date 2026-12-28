@@ -7,7 +7,7 @@ between the first and the last state, so nothing that an input save already hold
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -140,62 +140,86 @@ def step(
     events: Counter[str], seen: dict[str, set[Any]], old: State, new: State
 ) -> None:
     """Add what changed from one save to the next."""
-    before, after = heads(old), heads(new)
-    for number, (kind, row, prefix) in after.items():
-        owner = row[prefix + "owner"]
-        at = (row[prefix + "x_pos"], row[prefix + "y_pos"])
-        known = number in before and before[number][0] == kind
-        was = before[number][1] if known else {}
-        if (
-            row[prefix + "vehstatus"] & CRASHED
-            and not was.get(prefix + "vehstatus", 0) & CRASHED
-        ):
-            seen["crashed/" + kind].add(number)
-        if not known:
-            continue
-        if at == (was[prefix + "x_pos"], was[prefix + "y_pos"]):
-            continue
-        seen[f"moved/{owner}/{kind}"].add(number)
-        if kind == "train":
-            seen["moved/rail/" + new.railtype(row[prefix + "tile"])].add(number)
-        if kind == "aircraft" and row[prefix + "subtype"] == 0:
-            seen["moved/helicopter"].add(number)
-        if row[prefix + "breakdowns_since_last_service"]:
-            seen["broken_down/" + kind].add(number)
-        if row[prefix + "last_station_visited"] != was[prefix + "last_station_visited"]:
-            seen["called/" + kind].add(number)
-            station = new.stations.get(row[prefix + "last_station_visited"], {})
-            if kind == "aircraft" and "normal[0]/airport.type" in station:
-                seen[f"called/airport_{station['normal[0]/airport.type']}"].add(number)
-    places = {number: place(row) for number, row in old.vehicles}
-    for number, row in new.vehicles:
-        kind, prefix = vehicle(row)
-        if kind in ("train", "roadveh") and row[prefix + "subtype"] & ARTICULATED:
-            if places.get(number, place(row)) != place(row):
-                seen["moved/articulated_" + kind].add(number)
-    for number, company in new.companies.items():
-        if number in old.companies:
-            cargo, income = delivered(old.companies[number], company)
-            for kind, amount in cargo.items():
-                events[f"delivered/{number}/{kind}"] += amount
-            events[f"income/{number}"] += income
-        else:
-            events["company_founded"] += 1
-    events["company_closed"] += len(old.companies.keys() - new.companies.keys())
-    events["industry_opened"] += len(new.industries.keys() - old.industries.keys())
-    events["industry_closed"] += len(old.industries.keys() - new.industries.keys())
-    events["town_founded"] += len(new.towns.keys() - old.towns.keys())
+    travel(seen, old, new)
+    trade(events, old, new)
+    for name, now, then in (
+        ("company_closed", old.companies, new.companies),
+        ("industry_opened", new.industries, old.industries),
+        ("industry_closed", old.industries, new.industries),
+        ("town_founded", new.towns, old.towns),
+    ):
+        events[name] += len(now.keys() - then.keys())
     offers, wins = subsidies(new)
     old_offers, old_wins = subsidies(old)
     seen["subsidy_offered"] |= offers - old_offers
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
     for name, body in new.scripts.items():
-        if old.scripts.get(name) != body:
-            events["script_state/" + name] += 1
-    for number, station in new.stations.items():
-        if number not in old.stations and station["facilities"] < 64:
-            events["station_built"] += 1
+        events["script_state/" + name] += old.scripts.get(name) != body
+    events["station_built"] += sum(
+        station["facilities"] < 64
+        for number, station in new.stations.items()
+        if number not in old.stations
+    )
+
+
+def travel(seen: dict[str, set[Any]], old: State, new: State) -> None:
+    """What the vehicles of both saves did in between."""
+    before = heads(old)
+    for number, (kind, row, prefix) in heads(new).items():
+        known = number in before and before[number][0] == kind
+        was = before[number][1] if known else {}
+        if row[prefix + "vehstatus"] & ~was.get(prefix + "vehstatus", 0) & CRASHED:
+            seen["crashed/" + kind].add(number)
+        if known and any(
+            row[prefix + axis] != was[prefix + axis] for axis in ("x_pos", "y_pos")
+        ):
+            for name in moves(kind, row, was, prefix, new):
+                seen[name].add(number)
+    places = {number: place(row) for number, row in old.vehicles}
+    for number, row in new.vehicles:
+        kind, prefix = vehicle(row)
+        if (
+            kind in ("train", "roadveh")
+            and row[prefix + "subtype"] & ARTICULATED
+            and places.get(number, place(row)) != place(row)
+        ):
+            seen["moved/articulated_" + kind].add(number)
+
+
+def moves(
+    kind: str,
+    row: Mapping[str, Any],
+    was: Mapping[str, Any],
+    prefix: str,
+    new: State,
+) -> Iterator[str]:
+    """The events of a vehicle that is elsewhere than in the save before."""
+    yield f"moved/{row[prefix + 'owner']}/{kind}"
+    if kind == "train":
+        yield "moved/rail/" + new.railtype(row[prefix + "tile"])
+    if kind == "aircraft" and row[prefix + "subtype"] == 0:
+        yield "moved/helicopter"
+    if row[prefix + "breakdowns_since_last_service"]:
+        yield "broken_down/" + kind
+    last = row[prefix + "last_station_visited"]
+    if last != was[prefix + "last_station_visited"]:
+        yield "called/" + kind
+        airport = new.stations.get(last, {}).get("normal[0]/airport.type")
+        if kind == "aircraft" and airport is not None:
+            yield f"called/airport_{airport}"
+
+
+def trade(events: Counter[str], old: State, new: State) -> None:
+    """What the companies of both saves delivered and earned in between."""
+    for number, company in new.companies.items():
+        if number not in old.companies:
+            events["company_founded"] += 1
+            continue
+        cargo, income = delivered(old.companies[number], company)
+        for kind, amount in cargo.items():
+            events[f"delivered/{number}/{kind}"] += amount
+        events[f"income/{number}"] += income
 
 
 def ledger(

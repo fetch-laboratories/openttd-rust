@@ -14,6 +14,7 @@ not noticed is a gap in what it compares, or changes nothing (docs/rust-migratio
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import random
@@ -24,7 +25,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
@@ -75,6 +76,9 @@ CLOSED = {
 }  # fmt: skip
 BOUNDS = {b"<": "<=", b"<=": "<", b">": ">=", b">=": ">"}
 LITERAL = re.compile(r"(\d[\d_]*|0x[0-9a-fA-F_]+)([iu](?:8|16|32|64|size))?$")
+
+# The statements that a fault leaves out.
+LEFT_OUT = ("call_expression", "assignment_expression", "compound_assignment_expr")
 
 RUNTIME = '''//! Written by `tools/planted_faults.py`: which planted fault is on, and which sites ran.
 #![allow(unsafe_code, missing_docs, clippy::all, clippy::pedantic)]
@@ -147,55 +151,59 @@ def raised(literal: str) -> str | None:
     return f"{value + 1}{match[2] or ''}"
 
 
-def expression_sites(node: "Node", source: bytes) -> Iterator[tuple[str, "Node", str]]:
-    """(kind, node, replacement) for each way this one node can go wrong."""
+def operator_site(a: str, operator: bytes, b: str) -> tuple[str, str] | None:
+    """(kind, replacement) for `a operator b`."""
+    if operator in BOUNDS:
+        return "bound", (
+            f"(if @ON@ {{ ({a}) {BOUNDS[operator]} ({b}) }}"
+            f" else {{ ({a}) {operator.decode()} ({b}) }})"
+        )
+    if operator == b"&&":
+        return "operand", f"(({a}) && (@ON@ || ({b})))"
+    if operator == b"||":
+        return "operand", f"(({a}) || (!@ON@ && ({b})))"
+    return None
+
+
+def constant_site(node: "Node", literal: str) -> tuple[str, str] | None:
+    """A constant behind a reference lives as long as the program; a chosen one does not."""
+    if not node.parent or node.parent.type not in ("binary_expression", "arguments"):
+        return None
+    if (wrong := raised(literal)) is None:
+        return None
+    return "constant", f"(if @ON@ {{ {wrong} }} else {{ {literal} }})"
+
+
+def statement_site(node: "Node", statement: str) -> tuple[str, str] | None:
+    if (
+        node.named_children
+        and statement.endswith(";")
+        and node.named_children[0].type in LEFT_OUT
+    ):
+        return "statement", f"if !@ON@ {{ {statement} }}"
+    return None
+
+
+def expression_site(node: "Node", source: bytes) -> tuple[str, "Node", str] | None:
+    """(kind, node, replacement) for the way this one node can go wrong."""
 
     def text(part: "Node") -> str:
         return source[part.start_byte : part.end_byte].decode()
 
+    found = None
     if node.type == "if_expression":
-        condition = node.child_by_field_name("condition")
-        if condition.type not in ("let_condition", "let_chain"):
-            yield "condition", condition, f"(({text(condition)}) != @ON@)"
+        node = node.child_by_field_name("condition")
+        if node.type not in ("let_condition", "let_chain"):
+            found = "condition", f"(({text(node)}) != @ON@)"
     elif node.type == "binary_expression":
-        left = node.child_by_field_name("left")
-        right = node.child_by_field_name("right")
+        left, right = (node.child_by_field_name(side) for side in ("left", "right"))
         operator = node.child_by_field_name("operator").text
-        a, b = text(left), text(right)
-        if operator in BOUNDS:
-            yield (
-                "bound",
-                node,
-                f"(if @ON@ {{ ({a}) {BOUNDS[operator]} ({b}) }}"
-                f" else {{ ({a}) {operator.decode()} ({b}) }})",
-            )
-        elif operator == b"&&":
-            yield "operand", node, f"(({a}) && (@ON@ || ({b})))"
-        elif operator == b"||":
-            yield "operand", node, f"(({a}) || (!@ON@ && ({b})))"
+        found = operator_site(text(left), operator, text(right))
     elif node.type == "integer_literal":
-        # A constant behind a reference lives as long as the program; a chosen one does not.
-        if node.parent and node.parent.type in ("binary_expression", "arguments"):
-            literal = text(node)
-            if (wrong := raised(literal)) is not None:
-                yield (
-                    "constant",
-                    node,
-                    f"(if @ON@ {{ {wrong} }} else {{ {literal} }})",
-                )
+        found = constant_site(node, text(node))
     elif node.type == "expression_statement":
-        inner = node.named_children[0] if node.named_children else None
-        if (
-            inner is not None
-            and text(node).endswith(";")
-            and inner.type
-            in (
-                "call_expression",
-                "assignment_expression",
-                "compound_assignment_expr",
-            )
-        ):
-            yield "statement", node, f"if !@ON@ {{ {text(node)} }}"
+        found = statement_site(node, text(node))
+    return found and (found[0], node, found[1])
 
 
 def referenced(node: "Node") -> bool:
@@ -231,6 +239,20 @@ def closed(node: "Node") -> bool:
     return node.type in ("mod_item", "impl_item") and "#[cfg(" in attributes(node)
 
 
+def replaceable(kind: str, target: "Node", source: bytes) -> bool:
+    """Whether the program still compiles with that node replaced."""
+    if kind == "constant":
+        return not referenced(target)
+    if kind == "statement":
+        # A variable declared without a value needs each of its assignments.
+        statement = source[target.start_byte : target.end_byte]
+        first = re.match(rb"(\w+) = ", statement)
+        return not first or not re.search(
+            rb"\blet " + first[1] + rb"(: [^=;]+)?;", source
+        )
+    return True
+
+
 def file_sites(path: str, source: bytes, root: "Node") -> Iterator[Site]:
     stack = [(root, "")]
     while stack:
@@ -239,28 +261,19 @@ def file_sites(path: str, source: bytes, root: "Node") -> Iterator[Site]:
             continue
         if node.type == "function_item":
             function = node.child_by_field_name("name").text.decode()
-        if function:
-            for kind, target, text in expression_sites(node, source):
-                if kind == "constant" and referenced(target):
-                    continue
-                # A variable declared without a value needs each of its assignments.
-                if kind == "statement" and (
-                    first := re.match(
-                        rb"(\w+) = ", source[target.start_byte : target.end_byte]
-                    )
-                ):
-                    if re.search(rb"\blet " + first[1] + rb"(: [^=;]+)?;", source):
-                        continue
-                yield Site(
-                    path,
-                    target.start_point[0] + 1,
-                    function,
-                    kind,
-                    target.start_byte,
-                    target.end_byte,
-                    source[target.start_byte : target.end_byte].decode(),
-                    text,
-                )
+        found = expression_site(node, source) if function else None
+        if found and replaceable(found[0], found[1], source):
+            kind, target, text = found
+            yield Site(
+                path,
+                target.start_point[0] + 1,
+                function,
+                kind,
+                target.start_byte,
+                target.end_byte,
+                source[target.start_byte : target.end_byte].decode(),
+                text,
+            )
         # An array's length is a constant; its elements are not reached by calls.
         children = node.named_children
         if node.type == "array_expression" and node.child_by_field_name("length"):
@@ -530,10 +543,56 @@ def share_warmups(shared: Path) -> None:
     mock.patch.object(game.Job, "cached_reference", once).start()
 
 
+def original_key(plan: "Plan", games: bytes) -> str | None:
+    """A digest of all that a game reads, or None where it may write outside its folder,
+    into another of the folder `games`."""
+    folder: Path = plan["dir"]
+    here = str(folder).encode()
+    digest = hashlib.sha256()
+    for word in plan["command"]:
+        digest.update(word.encode().replace(here, b"@") + b"\0")
+        path = Path(word)
+        if path.is_file() and folder not in path.parents:
+            digest.update(path.read_bytes())
+    for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+        digest.update(str(path.relative_to(folder)).encode())
+        data = path.read_bytes().replace(here, b"@")
+        if games in data:
+            return None
+        digest.update(data)
+    return digest.hexdigest()
+
+
+def recall(entry: Path, plan: "Plan") -> "Executed":
+    """Put a kept game in the folder of `plan`, as if it had run there."""
+    folder = plan["dir"]
+    record = json.loads((entry / "run.json").read_text())
+    then, now = record["dir"].encode(), str(folder).encode()
+    shutil.rmtree(folder)
+    shutil.copytree(entry / "files", folder, copy_function=os.link, symlinks=True)
+    for path in folder.rglob("*"):
+        if path.is_file() and path.suffix not in (".sav", ".tar", ".png", ".bmp"):
+            data = path.read_bytes()
+            if then in data:
+                path.unlink()
+                path.write_bytes(data.replace(then, now))
+    return {**record, "dir": folder, "command": plan["command"], "instructions": None}
+
+
+def keep(entry: Path, done: "Executed") -> None:
+    staged = entry.with_name(f"{entry.name}.{os.getpid()}")
+    shutil.rmtree(staged, ignore_errors=True)
+    shutil.copytree(done["dir"], staged / "files", symlinks=True)
+    record = {"exit": 0, "seconds": done["seconds"], "dir": str(done["dir"])}
+    (staged / "run.json").write_text(json.dumps(record))
+    try:
+        staged.rename(entry)
+    except OSError:  # Another process kept the same game first.
+        shutil.rmtree(staged)
+
+
 def keep_originals(cache: Path, reference: Path) -> None:
     """Play each distinct game of the original once: no fault changes it."""
-    import hashlib
-
     from simulation import game
 
     execute = game.execute_game
@@ -543,56 +602,14 @@ def keep_originals(cache: Path, reference: Path) -> None:
     def kept(plan: "Plan") -> "Executed":
         if plan["build"] != reference or plan["native_threads"] or plan["isolate"]:
             return execute(plan)
-        folder: Path = plan["dir"]
-        here = str(folder).encode()
-        digest = hashlib.sha256()
-        for word in plan["command"]:
-            digest.update(word.encode().replace(here, b"@") + b"\0")
-            path = Path(word)
-            if path.is_file() and folder not in path.parents:
-                digest.update(path.read_bytes())
-        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
-            digest.update(str(path.relative_to(folder)).encode())
-            data = path.read_bytes().replace(here, b"@")
-            if games in data:
-                # The game may write there, outside the folder that is kept.
-                return execute(plan)
-            digest.update(data)
-        entry = cache / digest.hexdigest()
+        if (key := original_key(plan, games)) is None:
+            return execute(plan)
+        entry = cache / key
         if (entry / "run.json").is_file():
-            record = json.loads((entry / "run.json").read_text())
-            shutil.rmtree(folder)
-            shutil.copytree(
-                entry / "files", folder, copy_function=os.link, symlinks=True
-            )
-            for path in folder.rglob("*"):
-                if path.is_file() and path.suffix not in (
-                    ".sav",
-                    ".tar",
-                    ".png",
-                    ".bmp",
-                ):
-                    data = path.read_bytes()
-                    if record["dir"].encode() in data:
-                        path.unlink()
-                        path.write_bytes(data.replace(record["dir"].encode(), here))
-            return {
-                **record,
-                "dir": folder,
-                "command": plan["command"],
-                "instructions": None,
-            }
+            return recall(entry, plan)
         done = execute(plan)
         if done["exit"] == 0:
-            staged = cache / f"{digest.hexdigest()}.{os.getpid()}"
-            shutil.rmtree(staged, ignore_errors=True)
-            shutil.copytree(folder, staged / "files", symlinks=True)
-            record = {"exit": 0, "seconds": done["seconds"], "dir": str(folder)}
-            (staged / "run.json").write_text(json.dumps(record))
-            try:
-                staged.rename(entry)
-            except OSError:
-                shutil.rmtree(staged)
+            keep(entry, done)
         return done
 
     mock.patch.object(game, "execute_game", kept).start()
@@ -668,55 +685,72 @@ def reach(args: argparse.Namespace) -> None:
     (out / "reach.json").write_text(json.dumps(known) + "\n")
 
 
-def switch(args: argparse.Namespace) -> None:
-    """Switch faults on one at a time and record what each scenario that runs one says."""
-    out = args.out.resolve()
-    reached = json.loads((out / "reach.json").read_text())
-    chosen = set(names(args.scenarios))
-    runners: dict[int, list[str]] = defaultdict(list)
-    for name, row in sorted(reached.items(), key=lambda item: item[1]["seconds"]):
-        if row["passed"] and name in chosen:
-            for site in row["sites"]:
-                runners[site].append(name)
-    log = out / "verdicts.jsonl"
+def verdicts_in(log: Path) -> dict[int, dict[str, bool]]:
+    """Fault -> scenario -> whether it passed all the same."""
     done: dict[int, dict[str, bool]] = defaultdict(dict)
     if log.is_file():
         for line in log.read_text().splitlines():
             row = json.loads(line)
             done[row["fault"]][row["scenario"]] = row["passed"]
+    return done
+
+
+class Hunt:
+    """Which scenario to play next for each fault."""
+
+    def __init__(self, out: Path, scenarios: list[str], every: bool) -> None:
+        self.reached = json.loads((out / "reach.json").read_text())
+        self.every = every
+        self.done = verdicts_in(out / "verdicts.jsonl")
+        self.noticing = Counter(
+            n for rows in self.done.values() for n, ok in rows.items() if not ok
+        )
+        self.runners: dict[int, list[str]] = defaultdict(list)
+        for name in scenarios:
+            if name in self.reached and self.reached[name]["passed"]:
+                for site in self.reached[name]["sites"]:
+                    self.runners[site].append(name)
+
+    def worth(self, name: str) -> float:
+        """How often a scenario noticed a fault, per second."""
+        return (self.noticing[name] + 0.2) / (self.reached[name]["seconds"] + 1)
+
+    def claim(self, fault: int) -> str | None:
+        """The cheapest likely notice, unless the fault is noticed or none is left."""
+        rows = self.done[fault]
+        left = [n for n in self.runners[fault] if n not in rows]
+        if not left or (not self.every and not all(rows.values())):
+            return None
+        name = max(left, key=self.worth)
+        rows[name] = True  # Until its verdict comes.
+        return name
+
+    def limit(self, name: str) -> int:
+        return max(60, int(6 * self.reached[name]["seconds"]))
+
+    def add(self, row: Judged) -> None:
+        self.done[row["fault"]][row["scenario"]] = row["passed"]
+        self.noticing[row["scenario"]] += not row["passed"]
+
+
+def switch(args: argparse.Namespace) -> None:
+    """Switch faults on one at a time and record what each scenario that runs one says."""
+    out = args.out.resolve()
+    hunt = Hunt(out, names(args.scenarios), args.all)
     faults = args.faults or random.Random(args.seed).sample(
-        sorted(runners), min(args.count, len(runners))
-    )
-    noticing: Counter[str] = Counter(
-        n for rows in done.values() for n, ok in rows.items() if not ok
+        sorted(hunt.runners), min(args.count, len(hunt.runners))
     )
     started = time.monotonic()
-
-    def following(fault: int) -> str | None:
-        rows = done[fault]
-        if not args.all and not all(rows.values()):
-            return None
-        left: list[str] = [n for n in runners[fault] if n not in rows]
-        # The cheapest likely notice first: how often a scenario noticed, per second.
-        if not left:
-            return None
-        return min(
-            left, key=lambda n: (reached[n]["seconds"] + 1) / (noticing[n] + 0.2)
-        )
-
-    with workers(args) as pool, log.open("a") as stream:
+    with workers(args) as pool, (out / "verdicts.jsonl").open("a") as stream:
         running: dict[concurrent.futures.Future[Verdict], int] = {}
         queue = list(faults)[::-1]
         while queue or running:
             while queue and len(running) < args.jobs + 2:
                 fault = queue.pop()
-                if (name := following(fault)) is None:
+                if (name := hunt.claim(fault)) is None:
                     continue
-                done[fault][name] = True  # Claimed; replaced by its verdict.
-                limit = max(60, int(6 * reached[name]["seconds"]))
-                future = pool.submit(
-                    play, name, str(fault), {"OPENTTD_FAULT": str(fault)}, limit
-                )
+                switched = {"OPENTTD_FAULT": str(fault)}
+                future = pool.submit(play, name, str(fault), switched, hunt.limit(name))
                 running[future] = fault
                 if args.all:
                     queue.append(fault)
@@ -724,15 +758,13 @@ def switch(args: argparse.Namespace) -> None:
                 running, return_when=concurrent.futures.FIRST_COMPLETED
             )
             for future in finished:
-                fault = running.pop(future)
-                row: Judged = {"fault": fault, **future.result()}
+                row: Judged = {"fault": running.pop(future), **future.result()}
                 stream.write(json.dumps(row) + "\n")
                 stream.flush()
-                done[fault][row["scenario"]] = row["passed"]
-                noticing[row["scenario"]] += not row["passed"]
+                hunt.add(row)
                 if not args.all:
-                    queue.append(fault)
-    seen = sum(not all(done[f].values()) for f in faults)
+                    queue.append(row["fault"])
+    seen = sum(not all(hunt.done[f].values()) for f in faults)
     print(
         f"{seen} of {len(faults)} faults noticed in {time.monotonic() - started:.0f} s"
     )
@@ -767,16 +799,12 @@ def report(args: argparse.Namespace) -> None:
         int(n): Site(**row)
         for n, row in json.loads(args.sites.read_text())["sites"].items()
     }
-    reached: dict[int, set[str]] = defaultdict(set)
     plays = json.loads((out / "reach.json").read_text())
+    reached: dict[int, set[str]] = defaultdict(set)
     for name, row in plays.items():
         for site in row["sites"]:
             reached[site].add(name)
-    verdicts: dict[int, dict[str, bool]] = defaultdict(dict)
-    if (out / "verdicts.jsonl").is_file():
-        for line in (out / "verdicts.jsonl").read_text().splitlines():
-            row = json.loads(line)
-            verdicts[row["fault"]][row["scenario"]] = row["passed"]
+    verdicts = verdicts_in(out / "verdicts.jsonl")
     noticed = {f for f, rows in verdicts.items() if not all(rows.values())}
     # A fault is judged once noticed, or once every scenario that runs it has passed.
     healthy = {n for n, row in plays.items() if row["passed"]}
@@ -785,6 +813,22 @@ def report(args: argparse.Namespace) -> None:
         for f in verdicts
         if f in noticed or reached[f] & healthy <= verdicts[f].keys()
     }
+    print_areas(sites, reached.keys(), judged, noticed)
+    print_scenarios(plays, reached, args.top)
+    if args.missed:
+        for number in sorted(judged - noticed):
+            site = sites[number]
+            print(
+                f"{number} {site.file}:{site.line} {site.function} {site.kind}: {' '.join(site.original.split())[:110]}"
+            )
+
+
+def print_areas(
+    sites: dict[int, Site],
+    reached: Collection[int],
+    judged: set[int],
+    noticed: set[int],
+) -> None:
     table = defaultdict(Counter)
     for number, site in sites.items():
         for title in (area(site.file), "all"):
@@ -799,22 +843,21 @@ def report(args: argparse.Namespace) -> None:
         print(
             f"{title:<20}{row['sites']:>7}{100 * row['reached'] / row['sites']:>8.0f}%{row['judged']:>8}{share:>9}"
         )
+
+
+def print_scenarios(
+    plays: dict[str, Verdict], reached: dict[int, set[str]], top: int
+) -> None:
     only = Counter(next(iter(names)) for names in reached.values() if len(names) == 1)
     print(
         f"\n{sum(p['seconds'] for p in plays.values()):.0f} s in {len(plays)} scenarios; sites that one alone reaches:"
     )
-    for name, count in only.most_common(args.top):
+    for name, count in only.most_common(top):
         print(f"{count:>5}  {plays[name]['seconds']:>6.1f} s  {name}")
     idle = [n for n in plays if n not in only]
     print(
         f"{len(idle)} scenarios reach no site alone ({sum(plays[n]['seconds'] for n in idle):.0f} s)"
     )
-    if args.missed:
-        for number in sorted(judged - noticed):
-            site = sites[number]
-            print(
-                f"{number} {site.file}:{site.line} {site.function} {site.kind}: {' '.join(site.original.split())[:110]}"
-            )
 
 
 def main() -> None:

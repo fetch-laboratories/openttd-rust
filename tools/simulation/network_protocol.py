@@ -510,6 +510,13 @@ def construction(source: Path) -> str:
     return f"build {buses[0][0]} {depot} {clear}"
 
 
+def build(issuer: Peer, joiner: Peer, source: Path) -> None:
+    """With the joiner in the game, the client builds and gets its last command's result."""
+    joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
+    issuer.trigger(construction(source))
+    issuer.wait("NET574 callback ", 25)
+
+
 def check_construction(source: Path, save: Path) -> None:
     """The client's vehicle, sign and depot are in the world that every peer saved."""
     before, after = core.read_save(source), core.read_save(save)
@@ -557,11 +564,12 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     ):
         raise RuntimeError("callback/my-command recipient differs")
     callbacks = [line for line in issuer.lines if line.startswith("NET574 callback ")]
-    renames, built = callbacks[:24], callbacks[24:]
-    if len(renames) != 24 or any(" 63 true 0" not in line for line in renames):
+    if (
+        len(callbacks) != 25
+        or any(" 63 true 0" not in line for line in callbacks[:24])
+        or " true " not in callbacks[24]
+    ):
         raise RuntimeError("missing/failed issuer callback results")
-    if len(built) != 1 or " true " not in built[0]:
-        raise RuntimeError(f"the client's construction did not succeed: {built}")
     if any(
         "NET574 callback " in line for peer in (server, joiner) for line in peer.lines
     ):
@@ -809,9 +817,7 @@ def session(
             issuer.wait("NET574 callback ", 8)
             joiner.release()
             issuer.wait("NET574 callback ", 24)
-            joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
-            issuer.trigger(construction(source))
-            issuer.wait("NET574 callback ", 25)
+            build(issuer, joiner, source)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
