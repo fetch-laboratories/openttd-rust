@@ -398,6 +398,17 @@ def check(
         for event in events
     ):
         raise RuntimeError("small UFO did not crash a real road vehicle")
+    if kind == "train-landing":
+        train = rows(path)[17]
+        if (
+            not any(row["subtype"] == 9 and row["state"] == 2 for row in live.values())
+            or not any(row["subtype"] == 11 for row in live.values())
+            or train["train[0]/common[0]/breakdown_ctr"] == 0
+            or not 230 <= train["train[0]/common[0]/breakdown_delay"] <= 240
+        ):
+            raise RuntimeError(
+                "big UFO landing did not break down the nearby real train"
+            )
     if kind == "train-complete":
         types = read_save(path)["MAPT"]["raw"]
         if (
@@ -499,6 +510,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
     cases += [
         ("small-ufo-crash", "small-ufo-crash", 19000, "small-ufo"),
+        ("train-landing", "train-landing", 13564, "big-ufo"),
         ("train-complete", "train-complete", 20000, "big-ufo"),
     ]
     cases += [
