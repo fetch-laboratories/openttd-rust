@@ -51,7 +51,7 @@ from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
-from .models import Mode, Result, Role, Run
+from .models import Mode, Result, Role, Run, empty_stats, findings
 from .registry import sanitized
 
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
@@ -4885,19 +4885,121 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
     return problems
 
 
-def original_differs(snapshots: Path, plain: Path) -> list[str]:
-    """What differs between the original's own two games. They take the same input, so
-    that is the original's doing and says nothing of the port (#1440)."""
-    for folder in (snapshots, plain):
+def original_differs(first: Path, second: Path) -> list[str]:
+    """What differs between two runs of the pinned original on identical input (#1440)."""
+    for folder in (first, second):
         status = folder / EXIT_STATUS
         if not status.is_file() or json.loads(status.read_text())["exit"] != 0:
             return []
     parts = {
-        "frames": filecmp.cmp(snapshots / RECORD, plain / RECORD, shallow=False),
-        "configuration": configuration_lines(snapshots) == configuration_lines(plain),
-        "screenshots": screenshot_problem(snapshots, plain) is None,
+        "frames": filecmp.cmp(first / RECORD, second / RECORD, shallow=False),
+        "configuration": configuration_lines(first) == configuration_lines(second),
+        "screenshots": screenshot_problem(first, second) is None,
     }
     return [part for part, equal in parts.items() if not equal]
+
+
+def compare_roles(
+    name: str, reference: Path, candidate: Path, mode: Mode
+) -> dict[str, str | None]:
+    """Compare one mode's GUI outputs between `reference` and `candidate`."""
+    parts: dict[str, str | None] = {}
+    if not SCRIPTS[name].shows_revision:
+        parts["frames"] = frame_problem(name, reference, candidate)
+    if mode == "snapshots":  # The other mode writes no command log.
+        parts["commands"] = first_change(
+            command_lines(reference), command_lines(candidate)
+        )
+    parts["configuration"] = first_change(
+        configuration_lines(reference), configuration_lines(candidate)
+    )
+    parts["complaints"] = first_change(complaints(reference), complaints(candidate))
+    if SCRIPTS[name].screenshots:
+        parts["screenshots"] = screenshot_problem(reference, candidate)
+    return parts
+
+
+def _reference_passes(scenario: Scenario, run: Run, mode: Mode) -> bool:
+    if run["exit"] != 0 or any("[desync:" in line for line in run["log"]):
+        return False
+    probe: Result = {
+        "scenario": scenario["name"],
+        "plain_speed": {"samples": [], "median_candidate_reference_ratio": None},
+        "differences": [],
+        "problems": [],
+        "notes": [],
+        "snapshots": 0,
+        "stats": empty_stats(),
+    }
+    check(scenario, run, mode, "reference", probe)
+    return not probe["problems"]
+
+
+def recheck_reference(
+    scenario: Scenario,
+    runs: dict[Role, Run],
+    mode: Mode,
+    result: Result,
+    rerun: Callable[[], Run],
+) -> Run | None:
+    """Re-run the original once when a GUI comparison disagrees with it.
+
+    OpenTTD 15.3 has a heap UAF in `src/gfx_layout_icu.cpp:438,463` when wrapping
+    long strings (#1440), which can cause the pinned original to lay out a frame
+    differently across runs of identical input. Only if the original disagrees
+    with itself in `frames` alone and the candidate matches the second original
+    run byte-for-byte do we adopt the second run and record an explicit note.
+    Otherwise the scenario still fails, naming any self-disagreement of the
+    original (#1568).
+    """
+    prefix = f"{mode}/"
+    mode_diffs = [p for p in result["problems"] if p.startswith(prefix)]
+    if not mode_diffs:
+        return None
+    equal_prefix = f"{mode}: equal in both games:"
+    if any(
+        p.startswith(f"{mode}: ") and not p.startswith(equal_prefix)
+        for p in result["problems"]
+    ):
+        return None
+    recheck = rerun()
+    if not _reference_passes(scenario, recheck, mode):
+        return recheck
+    parts_differing = original_differs(runs["reference"]["dir"], recheck["dir"])
+    if not parts_differing:
+        return recheck
+    name = scenario["gui"]
+    candidate_dir = runs["candidate"]["dir"]
+    frames_only = (
+        parts_differing == ["frames"]
+        and len(mode_diffs) == 1
+        and mode_diffs[0].startswith(f"{mode}/frames: ")
+    )
+    if (
+        frames_only
+        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
+        and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
+    ):
+        result["problems"] = [
+            p
+            for p in result["problems"]
+            if not p.startswith(f"{mode}/frames: ") and not p.startswith(equal_prefix)
+        ]
+        runs["reference"] = recheck
+        info = findings(result)
+        info["gui_reference_retries"] = info.get("gui_reference_retries", 0) + 1
+        info[f"{mode}_reference_seconds"] = recheck["seconds"]
+        result["notes"].append(
+            f"{mode}: original's own two runs differed in frames "
+            "(OpenTTD 15.3 src/gfx_layout_icu.cpp:438 UAF, #1440); "
+            "candidate matched the second original run"
+        )
+        return recheck
+    result["problems"].append(
+        f"the original's own two games differ in {', '.join(parts_differing)}: "
+        "run this scenario again before reading a fault of the port into it"
+    )
+    return recheck
 
 
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
@@ -4922,35 +5024,13 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     reference, candidate = run["dir"].parent / "reference", run["dir"]
     if json.loads((reference / EXIT_STATUS).read_text())["exit"] != 0:
         return  # There is nothing complete to compare with.
-    parts: dict[str, str | None] = {}
-    if not SCRIPTS[name].shows_revision:
-        parts["frames"] = frame_problem(name, reference, candidate)
-    if mode == "snapshots":  # The other mode writes no command log.
-        parts["commands"] = first_change(
-            command_lines(reference), command_lines(candidate)
-        )
-    parts["configuration"] = first_change(
-        configuration_lines(reference), configuration_lines(candidate)
-    )
-    parts["complaints"] = first_change(complaints(reference), complaints(candidate))
-    if SCRIPTS[name].screenshots:
-        parts["screenshots"] = screenshot_problem(reference, candidate)
+    parts = compare_roles(name, reference, candidate, mode)
     if differing := {part: found for part, found in parts.items() if found}:
         equal = [part for part in parts if part not in differing]
         result["problems"] += [
             *(f"{mode}/{part}: {found}" for part, found in differing.items()),
             f"{mode}: equal in both games: {', '.join(equal) or 'none of these'}",
         ]
-    # The plain games run last, so both of the original's are there to compare. The
-    # scenario still fails: only its reader learns where to look first.
-    compared = ("snapshots/", "plain/")
-    if mode == "plain" and any(p.startswith(compared) for p in result["problems"]):
-        first = run["dir"].parents[1] / "snapshots/reference"
-        if parts_differing := original_differs(first, reference):
-            result["problems"].append(
-                f"the original's own two games differ in {', '.join(parts_differing)}: "
-                "run this scenario again before reading a fault of the port into it"
-            )
 
 
 def failed(

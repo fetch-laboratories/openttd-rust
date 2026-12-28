@@ -3603,35 +3603,171 @@ class GuiTests(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
-    def test_an_original_that_differs_from_itself_is_named(self) -> None:
-        Frames = Sequence[tuple[int, int, dict[int, list[int]]]]
+    def run_recheck_case(
+        self,
+        roles: dict[str, dict[str, Any]],
+    ) -> tuple[dict[str, Any], list[str]]:
+        scenario = cast(
+            simulate.Scenario,
+            {
+                "name": "gui-test",
+                "gui": "gui-test",
+                "ticks": 0,
+                "short_checkpoint": True,
+            },
+        )
+        binaries = {"reference": Path("/ref"), "candidate": Path("/cand")}
+        builds = {"reference": Path("/ref-build"), "candidate": Path("/cand-build")}
+        calls: list[str] = []
+        case_dir = self.root / f"case-{len(list(self.root.iterdir()))}"
+
+        def fake_run(
+            _scenario: object,
+            _binary: object,
+            _build: object,
+            folder: Path,
+            *_args: object,
+            **_kwargs: object,
+        ) -> dict[str, Any]:
+            calls.append(folder.name)
+            spec = roles[folder.name]
+            code = spec.get("exit", 0)
+            built = self.game(
+                str(folder.relative_to(self.root)),
+                spec["frames"],
+                settings=spec.get("settings", "zoom = 1"),
+            )
+            built["exit"] = code
+            built["seconds"] = 0.25
+            built["snapshots"] = [folder / "exit.sav"] if code == 0 else []
+            built["stdout"] = ""
+            if code != 0:
+                (folder / gui.EXIT_STATUS).write_text(json.dumps({"exit": code}))
+            if "sanitizer" in spec:
+                built["sanitizer"] = spec["sanitizer"]
+            return built
+
+        with (
+            patch.object(scenario_runner, "hook_modules", lambda _, h: [gui]),
+            patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
+            patch.object(scenario_runner, "compare_saves", return_value=[]),
+        ):
+            result = scenario_runner.run_scenario(
+                scenario,
+                binaries,
+                builds,
+                case_dir,
+                20,
+                10,
+                {},
+                game_runner=cast(Any, fake_run),
+                prepared=True,
+            )
+        return cast(dict[str, Any], result), calls
+
+    def test_gui_reference_recheck_recovers_original_frame_flake(self) -> None:
         other = (self.FRAMES[0], (33, 3, {2: [6]}))
 
-        def found(snapshots: Frames, plain: Frames, candidate: Frames) -> list[str]:
-            """What both modes report of an original with these frames in each."""
-            result: dict[str, Any] = {"problems": []}
-            for mode, frames in (("snapshots", snapshots), ("plain", plain)):
-                self.game(f"{mode}/reference", frames)
-                run = self.game(f"{mode}/candidate", candidate)
-                gui.check(
-                    cast(Any, {"gui": "gui-test"}),
-                    cast(Any, run),
-                    cast(Any, mode),
-                    "candidate",
-                    cast(Any, result),
-                )
-            return result["problems"]
+        # Passing run: no extra original run is started.
+        ok, calls = self.run_recheck_case(
+            {"reference": {"frames": self.FRAMES}, "candidate": {"frames": self.FRAMES}}
+        )
+        self.assertTrue(ok["passed"])
+        self.assertEqual(calls, ["reference", "candidate"])
+        self.assertEqual(ok["notes"], [])
 
-        said = "the original's own two games differ in frames: run this scenario again"
-        for flaky in ((other, self.FRAMES), (self.FRAMES, other)):
-            problems = found(*flaky, self.FRAMES)
-            self.assertEqual(len(problems), 3)
-            self.assertIn(said, problems[-1])
-        # A port that differs from an original that agrees with itself.
-        problems = found(self.FRAMES, self.FRAMES, other)
-        self.assertEqual(len(problems), 4)
-        self.assertNotIn("own two games", " ".join(problems))
-        self.assertEqual(found(self.FRAMES, self.FRAMES, self.FRAMES), [])
+        # Original flakes in frames alone and candidate matches the second original run.
+        recovered, calls = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertTrue(recovered["passed"])
+        self.assertEqual(calls, ["reference", "candidate", "reference-recheck"])
+        self.assertEqual(recovered["gui_reference_retries"], 1)
+        self.assertIn("src/gfx_layout_icu.cpp:438", recovered["notes"][0])
+        from simulation import cli as sim_cli
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sim_cli.print_result(
+                recovered, cast(Any, SimpleNamespace(pass_count=0, limit=20))
+            )
+        self.assertIn(
+            "note: snapshots: original's own two runs differed", buf.getvalue()
+        )
+
+        # Sanitizer findings from the second original run are still preserved.
+        from simulation.sanitizers import Findings
+
+        ref_uaf = Findings({"uaf": "AddressSanitizer: heap-use-after-free"})
+        with_san, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES, "sanitizer": Findings()},
+                "reference-recheck": {"frames": self.FRAMES, "sanitizer": ref_uaf},
+            }
+        )
+        self.assertTrue(with_san["passed"])
+        self.assertEqual(with_san["gui_reference_retries"], 1)
+        self.assertEqual(with_san["sanitizer"]["reference_only"], ["uaf"])
+
+    def test_gui_reference_recheck_fails_on_real_or_non_frame_diffs(self) -> None:
+        other = (self.FRAMES[0], (33, 3, {2: [6]}))
+        third = (self.FRAMES[0], (33, 3, {2: [7]}))
+
+        # Consistent original + differing candidate: fails with no own-two-games note.
+        port_bug, calls = self.run_recheck_case(
+            {
+                "reference": {"frames": self.FRAMES},
+                "candidate": {"frames": other},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertFalse(port_bug["passed"])
+        self.assertEqual(calls, ["reference", "candidate", "reference-recheck"])
+        self.assertNotIn("own two games", " ".join(port_bug["problems"]))
+
+        # Original flakes in frames, but candidate still disagrees with the second run.
+        both_differ, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": third},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertFalse(both_differ["passed"])
+        self.assertIn(
+            "the original's own two games differ in frames",
+            both_differ["problems"][-1],
+        )
+
+        # Original flakes in configuration: never auto-recovered even if second matches.
+        config_flake, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": self.FRAMES, "settings": "zoom = 2"},
+                "candidate": {"frames": self.FRAMES, "settings": "zoom = 1"},
+                "reference-recheck": {"frames": self.FRAMES, "settings": "zoom = 1"},
+            }
+        )
+        self.assertFalse(config_flake["passed"])
+        self.assertIn(
+            "the original's own two games differ in configuration",
+            config_flake["problems"][-1],
+        )
+
+        # Second original run crashes: fails and never recovers.
+        crashed, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES, "exit": 139},
+            }
+        )
+        self.assertFalse(crashed["passed"])
+        self.assertEqual(crashed["notes"], [])
 
     def game(
         self,
