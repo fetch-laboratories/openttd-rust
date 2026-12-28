@@ -255,43 +255,89 @@ class Masks(unittest.TestCase):
 
 
 class Crypto(unittest.TestCase):
-    def test_authorized_keypair_and_incremental_aead_round_trip(self) -> None:
+    VECTORS = (
+        Path(__file__).resolve().parents[1]
+        / "rust/openttd-kernels/src/crypto/vectors.txt"
+    )
+
+    @classmethod
+    def vector_rows(cls) -> list[list[str]]:
+        return [
+            line.split()
+            for line in cls.VECTORS.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+
+    @staticmethod
+    def raw(field: str) -> bytes:
+        return b"" if field == "-" else bytes.fromhex(field)
+
+    def test_authorized_keypair_and_x25519_kdf_vectors(self) -> None:
         from simulation import crypto_peer
 
         self.assertEqual(
             crypto_peer.public_key(admin.AUTHORIZED_SECRET).hex().upper(),
             admin.AUTHORIZED_KEY,
         )
-        server_secret = bytes(range(33, 65))
-        server_public = crypto_peer.public_key(server_secret)
-        exchange_nonce = bytes(range(24))
-        payload, (c2s, s2c) = crypto_peer.auth_response(
-            admin.AUTHORIZED_SECRET, server_public, exchange_nonce, b"secret"
-        )
-        self.assertEqual(len(payload), 56)
-        # Server derives identical keys and verifies the 8-byte encrypted exchange message.
-        shared = crypto_peer.x25519(server_secret, payload[:32])
-        import hashlib
+        # Independent known-answer vectors captured from pinned 3rdparty/monocypher.
+        checked = {"x": 0, "public": 0, "kdf": 0}
+        for parts in self.vector_rows():
+            kind = parts[0]
+            if kind == "x":
+                self.assertEqual(
+                    crypto_peer.x25519(self.raw(parts[1]), self.raw(parts[2])),
+                    self.raw(parts[3]),
+                )
+                checked["x"] += 1
+            elif kind == "public":
+                self.assertEqual(
+                    crypto_peer.public_key(self.raw(parts[1])), self.raw(parts[2])
+                )
+                checked["public"] += 1
+            elif kind == "kdf":
+                server_secret, client_secret = self.raw(parts[1]), self.raw(parts[2])
+                server_pub = crypto_peer.public_key(server_secret)
+                client_pub = crypto_peer.public_key(client_secret)
+                c2s, s2c = crypto_peer.derive_keys(
+                    client_secret, client_pub, server_pub, self.raw(parts[3])
+                )
+                self.assertEqual(c2s + s2c, self.raw(parts[4]))
+                checked["kdf"] += 1
+        for kind, count in checked.items():
+            self.assertGreater(count, 0, kind)
 
-        server_keys = hashlib.blake2b(
-            shared + server_public + payload[:32] + b"secret", digest_size=64
-        ).digest()
-        self.assertEqual((server_keys[:32], server_keys[32:]), (c2s, s2c))
-        opened = crypto_peer.Aead(server_keys[:32], exchange_nonce).read(
-            payload[48:], payload[32:48], payload[:32]
-        )
-        self.assertEqual(opened, b"admin574")
+    def test_monocypher_aead_and_rekey_vectors(self) -> None:
+        from simulation import crypto_peer
 
-        # Incremental stream rotates key after each packet and leaves state intact on bad MAC.
-        stream_nonce = bytes(range(100, 124))
-        tx = crypto_peer.Aead(c2s, stream_nonce)
-        rx = crypto_peer.Aead(c2s, stream_nonce)
-        ct1, tag1 = tx.write(b"first packet")
-        ct2, tag2 = tx.write(b"second packet")
-        with self.assertRaises(ValueError):
-            rx.read(ct1, bytes(b ^ 1 for b in tag1))
-        self.assertEqual(rx.read(ct1, tag1), b"first packet")
-        self.assertEqual(rx.read(ct2, tag2), b"second packet")
+        writer = crypto_peer.Aead(bytes(32), bytes(24))
+        reader = crypto_peer.Aead(bytes(32), bytes(24))
+        checked = {"message": 0, "lock": 0}
+        for parts in self.vector_rows():
+            kind = parts[0]
+            if kind == "stream":
+                writer = crypto_peer.Aead(self.raw(parts[1]), self.raw(parts[2]))
+                reader = crypto_peer.Aead(self.raw(parts[1]), self.raw(parts[2]))
+            elif kind == "message":
+                plain, ad, expected, mac = (self.raw(parts[i]) for i in range(1, 5))
+                ciphertext, tag = writer.write(plain, ad)
+                self.assertEqual((ciphertext, tag), (expected, mac))
+                bad_mac = bytes([mac[0] ^ 1, *mac[1:]])
+                with self.assertRaises(ValueError):
+                    reader.read(ciphertext, bad_mac, ad)
+                self.assertEqual(reader.read(ciphertext, mac, ad), plain)
+                checked["message"] += 1
+            elif kind == "lock":
+                key, nonce, plain, ad, expected, mac = (
+                    self.raw(parts[i]) for i in range(1, 7)
+                )
+                ciphertext, tag = crypto_peer.Aead(key, nonce).write(plain, ad)
+                self.assertEqual((ciphertext, tag), (expected, mac))
+                self.assertEqual(
+                    crypto_peer.Aead(key, nonce).read(ciphertext, mac, ad), plain
+                )
+                checked["lock"] += 1
+        self.assertGreater(checked["lock"], 0)
+        self.assertGreaterEqual(checked["message"], 2)
 
     def test_command_log_masks_its_frame(self) -> None:
         packet = bytes([admin.CMD_LOGGING]) + bytes(5) + struct.pack("<I", 1234)

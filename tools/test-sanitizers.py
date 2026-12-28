@@ -707,6 +707,8 @@ class ReportTests(unittest.TestCase):
         )
 
     def test_own_games_wrap_with_memcheck_once(self) -> None:
+        from simulation import startup
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             checked = replace(configuration.configuration(), memcheck=True)
@@ -732,43 +734,111 @@ class ReportTests(unittest.TestCase):
                 game.open_own_game(
                     ["valgrind", "--tool=memcheck", "game"], root / "pre", {}
                 )
+                inner = game.memcheck_command(["game"], root / "bg")
+                adopter = [sys.executable, "-c", startup.ADOPTER, "exits", *inner]
+                game.open_own_game(adopter, root / "bg", {})
             self.assertEqual(seen[0][0], "valgrind")
             self.assertEqual(seen[0][-1], "game")
             self.assertEqual(seen[1][0], "valgrind")
             self.assertEqual(seen[1][-1], "game")
             self.assertEqual(seen[2], ["valgrind", "--tool=memcheck", "game"])
+            # Background subreaper wraps the game itself, never the Python adopter.
+            self.assertEqual(seen[3][0], sys.executable)
+            self.assertEqual(seen[3][4], "valgrind")
+            self.assertEqual(seen[3][-1], "game")
 
-    def test_paired_sanitized_run_collects_prepare_reports(self) -> None:
+            if memcheck.installed() and shutil.which("g++"):
+                target = root / "child-bin"
+                (root / "child.cpp").write_text("int main() { return 0; }\n")
+                subprocess.run(
+                    ["g++", "-O0", str(root / "child.cpp"), "-o", str(target)],
+                    check=True,
+                )
+                run_dir = root / "adopter-run"
+                run_dir.mkdir()
+                with patch.object(configuration, "_current", checked):
+                    wrapped = game.memcheck_command([str(target)], run_dir)
+                    proc = game.open_own_game(
+                        [
+                            sys.executable,
+                            "-c",
+                            startup.ADOPTER,
+                            str(run_dir / "exits"),
+                            *wrapped,
+                        ],
+                        run_dir,
+                        {},
+                        stdin=subprocess.DEVNULL,
+                    )
+                    proc.communicate(timeout=60)
+                self.assertEqual(proc.returncode, 0)
+                xmls = sorted((run_dir / memcheck.REPORTS).glob("report.*.xml"))
+                self.assertEqual(len(xmls), 1)
+                exe = Path(
+                    memcheck.field(memcheck.field(xmls[0].read_text(), "argv"), "exe")
+                ).name
+                self.assertEqual(exe, target.name)
+
+    def test_paired_sanitized_run_collects_roleless_prepare_reports(self) -> None:
         from simulation import scenario_runner
 
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            ref_build, cand_build = root / "ref-build", root / "cand-build"
             sanitized = replace(
                 configuration.configuration(),
                 sanitize=True,
-                reference=root / "ref-src",
-                reference_build=root / "ref-build",
-                candidate_build=root / "cand-build",
+                reference=root,
+                reference_build=ref_build,
+                candidate_build=cand_build,
             )
-            scenario_dir = root / "out/prep-case"
-            cand_dir = scenario_dir / "input/candidate/capture/sanitizer"
-            cand_dir.mkdir(parents=True)
-            (cand_dir / "report.7").write_text(
-                "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
-                "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
-            )
-            ref_dir = scenario_dir / "input/reference/capture"
-            ref_dir.mkdir(parents=True)
-            (ref_dir / "stderr.log").write_text("")
-            reports: dict[str, Any] = {}
-            with patch.object(configuration, "_current", sanitized):
-                scenario_runner._collect_prepare_sanitizer_reports(
-                    scenario_dir, reports
+
+            def prepare(
+                scenario: core.Scenario, job: core.Job, _result: core.Result
+            ) -> core.Scenario:
+                again = job.out / scenario["name"] / "input/no-seed/again-game"
+                again.mkdir(parents=True)
+                with patch.object(configuration, "_current", sanitized):
+                    proc = game.open_own_game(
+                        [sys.executable, "-c", "pass"],
+                        again,
+                        {},
+                        role="candidate",
+                    )
+                    proc.communicate(timeout=30)
+                (again / "stderr.log").write_text(OVERFLOW)
+                ref_dir = job.out / scenario["name"] / "input/no-seed/replay-game"
+                ref_dir.mkdir(parents=True)
+                (ref_dir / game.SANITIZER_ROLE).write_text("reference")
+                (ref_dir / "stderr.log").write_text("")
+                return scenario
+
+            with (
+                patch.object(configuration, "_current", sanitized),
+                patch.object(scenario_runner, "prepare_scenario", prepare),
+            ):
+                result = scenario_runner.run_scenario(
+                    {
+                        "name": "startup-like",
+                        "kind": "generate",
+                        "ticks": 1,
+                        "prepare_only": True,
+                    },
+                    {
+                        "reference": ref_build / "openttd",
+                        "candidate": cand_build / "openttd-rust",
+                    },
+                    {"reference": ref_build, "candidate": cand_build},
+                    root / "out",
+                    20,
+                    30,
+                    {},
                 )
-            comparison = sanitizers.compare(reports)
-            self.assertEqual(comparison.original, [])
-            self.assertEqual(len(comparison.candidate_only), 1)
-            self.assertIn("heap-use-after-free", comparison.candidate_only[0])
+            self.assertFalse(result["passed"])
+            self.assertEqual(
+                result["problems"],
+                [f"candidate-only sanitizer report: {OVERFLOW_KEY}"],
+            )
 
 
 if __name__ == "__main__":

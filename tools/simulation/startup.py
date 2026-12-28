@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import cast
 
 from . import console_commands, core, files, ini_files
 from .newgrf_loading import grf, info
@@ -423,6 +424,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
     command = [str(run / "bin/openttd"), *case.options]
     output(tree, "stdout").parent.mkdir()
     if case.ends is in_background:
+        command = core.memcheck_command(command, output(tree, "stdout").parent)
         exits = str(output(tree, "exits"))
         command = [sys.executable, "-c", ADOPTER, exits, *command]
     with (
@@ -434,6 +436,7 @@ def start(case: Case, role: str, run: Path, job: core.Job) -> Observation:
             env,
             stdout.fileno(),
             run / "work",
+            role=cast(core.Role, role),
             stdin=subprocess.DEVNULL,
             stderr=stderr.fileno(),
         ) as process,

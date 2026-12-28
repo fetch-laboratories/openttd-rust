@@ -463,6 +463,11 @@ class SimulationDeterminismTests(unittest.TestCase):
                 (("snapshots", True),),
             ),
             (
+                {"name": "one-effect", "ticks": 1, "effects": "controllers"},
+                0,
+                (("snapshots", True),),
+            ),
+            (
                 {"name": "threaded", "ticks": 0, "snapshot_minimum": 1},
                 0,
                 (("snapshots", True), ("plain", False)),

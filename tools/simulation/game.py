@@ -43,6 +43,8 @@ from .savegame import viewport_input
 
 # Each executed game's folder records its exit status and build here.
 EXIT_STATUS = "exit-status.json"
+# Role marker for sanitized `run_own_game`/`open_own_game` folders whose path names no role.
+SANITIZER_ROLE = ".sanitizer-role"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
 
@@ -59,10 +61,40 @@ def coverage_environment(env: Mapping[str, str]) -> dict[str, str]:
     }
 
 
-def _memcheck_command(command: list[str], folder: Path) -> list[str]:
-    if not configuration().memcheck or (command and command[0] == "valgrind"):
+def memcheck_command(command: list[str], folder: Path) -> list[str]:
+    """Wrap `command` with Valgrind under `--memcheck`, unless already wrapped."""
+    if not configuration().memcheck or "valgrind" in command:
         return command
     return [*memcheck.command(folder), *command]
+
+
+def _inferred_role(command: Iterable[str]) -> Literal["reference", "candidate"] | None:
+    found = {
+        role
+        for arg in command
+        for role in ROLES
+        if f"{role}-runtime" in arg or f"/{role}/" in arg
+    }
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def _record_sanitizer_role(
+    folder: Path,
+    command: Iterable[str],
+    role: Literal["reference", "candidate"] | None,
+) -> None:
+    if not sanitized():
+        return
+    resolved = role or _inferred_role(command)
+    if resolved is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / SANITIZER_ROLE).write_text(resolved)
+
+
+def _same_executable(first: Path, second: Path) -> bool:
+    return first == second or (
+        first.exists() and second.exists() and first.samefile(second)
+    )
 
 
 def sanitizer_environment(folder: Path) -> dict[str, str]:
@@ -87,6 +119,7 @@ def run_own_game(
     run: Path,
     *,
     env: Mapping[str, str],
+    role: Literal["reference", "candidate"] | None = None,
     **options: Unpack[OwnGameOptions],
 ) -> subprocess.CompletedProcess[bytes]:
     """Run a game that a module starts itself in its tree `run`, and capture its output.
@@ -97,8 +130,9 @@ def run_own_game(
     if sanitized() or configuration().memcheck:
         run.parent.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
+    _record_sanitizer_role(folder, command, role)
     completed = subprocess.run(
-        _memcheck_command(command, folder),
+        memcheck_command(command, folder),
         env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
         capture_output=True,
         check=False,
@@ -122,10 +156,11 @@ def without_reports(stderr: bytes) -> bytes:
 
 
 class Streams(TypedDict, total=False):
-    """The streams of `open_own_game`'s game that are not its caller's."""
+    """The streams and sanitizer role of `open_own_game`'s game."""
 
     stdin: int
     stderr: int
+    role: Literal["reference", "candidate"] | None
 
 
 def open_own_game(
@@ -137,8 +172,9 @@ def open_own_game(
     **streams: Unpack[Streams],
 ) -> subprocess.Popen[str]:
     """Start a game that a module talks to or ends, in its own `folder` or in `cwd`."""
+    _record_sanitizer_role(folder, command, streams.get("role"))
     return subprocess.Popen(
-        _memcheck_command(command, folder),
+        memcheck_command(command, folder),
         cwd=cwd or folder,
         env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
         stdin=streams.get("stdin", subprocess.PIPE),
@@ -358,7 +394,7 @@ class Job:
         if (
             configuration().memcheck
             and not callable(scenario)
-            and executables["reference"] == executables["candidate"]
+            and _same_executable(executables["reference"], executables["candidate"])
             and self.builds["reference"] == self.builds["candidate"]
         ):
             run = run_game(

@@ -1,5 +1,6 @@
 """Run scenario pairs and collect their semantic observations."""
 
+import json
 import shutil
 import statistics
 import time
@@ -10,7 +11,14 @@ from typing import Any, cast
 
 from .configuration import configuration
 from .console_settings import setting_line
-from .game import Job, log_lines, prepare_scenario, run_game
+from .game import (
+    EXIT_STATUS,
+    SANITIZER_ROLE,
+    Job,
+    log_lines,
+    prepare_scenario,
+    run_game,
+)
 from .instructions import Profiling
 from .models import (
     CANDIDATE_BOTH,
@@ -80,9 +88,7 @@ def scenario_modes(
         return ()
     if scenario.get("draw"):
         return (("plain", False),)
-    if "gui" in scenario or (
-        scenario.get("ticks") == 1 and scenario.get("short_checkpoint")
-    ):
+    if "gui" in scenario or scenario.get("ticks") == 1:
         return (("snapshots", True),)
     return (("snapshots", True), ("plain", False))
 
@@ -95,11 +101,30 @@ def exit_save_problems(
     return [] if all(exits) else [f"{mode}: an exit save is missing"]
 
 
-def _prepare_role(path: Path, scenario_dir: Path) -> Role | None:
+def _recorded_role(folder: Path, builds: Mapping[str, Path]) -> Role | None:
+    marker = folder / SANITIZER_ROLE
+    if marker.is_file():
+        value = marker.read_text().strip()
+        if value in ROLES:
+            return value
+    status = folder / EXIT_STATUS
+    if status.is_file() and builds["reference"] != builds["candidate"]:
+        build = json.loads(status.read_text()).get("build")
+        for role in ROLES:
+            if build == str(builds[role]):
+                return role
+    return None
+
+
+def _prepare_role(
+    path: Path, scenario_dir: Path, builds: Mapping[str, Path]
+) -> Role | None:
     """Role that produced a preparation artifact under `scenario_dir`, or None."""
     parts = path.relative_to(scenario_dir).parts
     if not parts or parts[0] in ("snapshots", "plain"):
         return None
+    if (recorded := _recorded_role(path, builds)) is not None:
+        return recorded
     for part in reversed(parts):
         for role in ROLES:
             if part == role or part.startswith(f"{role}-"):
@@ -134,7 +159,9 @@ def _collect_prepare_log(
 
 
 def _collect_prepare_sanitizer_reports(
-    scenario_dir: Path, sanitizer_reports: dict[str, Any]
+    scenario_dir: Path,
+    sanitizer_reports: dict[str, Any],
+    builds: Mapping[str, Path],
 ) -> None:
     """Harvest sanitizer reports left by `prepare()` games under `scenario_dir`."""
     if not sanitized() or not scenario_dir.is_dir():
@@ -143,18 +170,19 @@ def _collect_prepare_sanitizer_reports(
 
     config = configuration()
     roots = (config.reference.resolve(), ROOT)
-    builds = (config.reference_build, config.candidate_build)
+    build_roots = (config.reference_build, config.candidate_build)
     for log in sorted(scenario_dir.rglob("stderr.log")):
-        if (role := _prepare_role(log.parent, scenario_dir)) is not None:
-            _collect_prepare_log(log, role, roots, builds, sanitizer_reports)
+        if (role := _prepare_role(log.parent, scenario_dir, builds)) is not None:
+            _collect_prepare_log(log, role, roots, build_roots, sanitizer_reports)
     for reported in sorted(scenario_dir.rglob(sanitizers.REPORTS)):
         if (
             reported.is_dir()
-            and (role := _prepare_role(reported.parent, scenario_dir)) is not None
+            and (role := _prepare_role(reported.parent, scenario_dir, builds))
+            is not None
         ):
             _ensure_sanitizer_roles(sanitizer_reports)
             sanitizers.file_findings(
-                reported.parent, roots, sanitizer_reports[role], builds
+                reported.parent, roots, sanitizer_reports[role], build_roots
             )
 
 
@@ -371,7 +399,7 @@ def run_scenario(
         Exception
     ) as error:  # Record and continue, so the report covers every scenario.
         result["problems"].append(f"harness error: {type(error).__name__}: {error}")
-    _collect_prepare_sanitizer_reports(out / name, sanitizer_reports)
+    _collect_prepare_sanitizer_reports(out / name, sanitizer_reports, builds)
     # A game ASan stopped can end the scenario early; its reports still count.
     if len(sanitizer_reports) == 2:
         from .sanitizers import compare as compare_reports

@@ -17,6 +17,7 @@ from .game import execute_game as execute_game
 from .game import game_slot as game_slot
 from .game import install_ai as install_ai
 from .game import log_lines as log_lines
+from .game import memcheck_command as memcheck_command
 from .game import open_own_game as open_own_game
 from .game import prepare_game as prepare_game
 from .game import prepare_run_dir as prepare_run_dir
