@@ -107,7 +107,7 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement), #1624 (test suite reset; PRs 1–3 cleanup/harness/docs, PR 4 real-gameplay AI/GameScript/NewGRF corpus rebuild paused for user check-in).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement), #1631 (retire the witness counters that no scenario reads; startable). The test suite reset (#1624) is done: PR 4 (#1630) put whole games first ([worlds](rust-migration.md#worlds)) and holds the suite to a time budget. **Porting may resume.** Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates).
