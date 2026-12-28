@@ -87,9 +87,8 @@ movement, road tunnels, rail bridges, tunnel reversal, arbitrary structures,
 stationary passenger routes and random/crash branches remain in [#156](https://github.com/fetch-laboratories/openttd-rust/issues/156).
 
 ```sh
-python3 tools/migration.py simulate play-padhattan-ridge-2006 rail-owner-2006 --self --jobs 2
-python3 tools/migration.py simulate play-padhattan-ridge-2006 rail-owner-2006 --jobs 2
-python3 tools/migration.py simulate play-padhattan-ridge-2006 --soak --jobs 2
+python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --self --jobs 2
+python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --jobs 2
 ```
 
 ## Later owner-built electrified save (#221)

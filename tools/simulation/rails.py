@@ -24,6 +24,7 @@ class Scenario(signals.Scenario):
     rail_fixture: NotRequired[bool]
     movement_structure: NotRequired[str]
     movement_depot: NotRequired[bool]
+    depot_service: NotRequired[bool]
     rail_reload: NotRequired[bool]
     rail_control: NotRequired[str]
     vehicle_heads: NotRequired[tuple[int, ...]]
@@ -174,6 +175,17 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "short_checkpoint": True,
             }
         )
+    # Train 14 starts inside depot 8280 (unstopped, no depot order) and naturally
+    # reaches its 90-day automatic servicing boundary within 25 game days.
+    cases.append(
+        {
+            **base_2006,
+            "name": "rail-depot-service",
+            "depot_service": True,
+            "ticks": 25 * TICKS_PER_DAY,
+            "short_checkpoint": True,
+        }
+    )
     for distribution, commands in DISTRIBUTIONS.items():
         cases.append(
             {
@@ -212,6 +224,7 @@ TRAIN_BRANCHES = {
     "rail-reservation-": ROUTES,
     "play-padhattan-ridge-2000": (*ROUTES, *CROSSINGS),
     "rail-owner-2006": (*PATHS, "wormhole_exit"),
+    "rail-depot-service": (*TICKS, "depot_service"),
     "play-padhattan-ridge-2016": (*TICKS, "first_tile_rail", "free_path")
     + ("choose_track", "order_restore", "reversal", "depot_start", *CROSSINGS)
     + ("wormhole_exit",),
@@ -708,6 +721,19 @@ def controller_witnesses(
     }
 
 
+def _check_depot_service(scenario: Scenario, run: core.Run) -> bool:
+    if not scenario.get("depot_service"):
+        return False
+    before = core.rows(Path(scenario["save"]), "VEHS")[14]
+    after = core.rows(run["snapshots"][-1], "VEHS")[14]
+    if (
+        after["train[0]/common[0]/date_of_last_service"]
+        <= before["train[0]/common[0]/date_of_last_service"]
+    ):
+        raise RuntimeError("in-depot train 14 was not automatically serviced")
+    return True
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -800,7 +826,7 @@ def check(
     )
     if counts is not None:
         core.findings(result)[f"{mode}_{role}_train_profile"] = counts
-    if scenario.get("movement_depot"):
+    if scenario.get("movement_depot") or _check_depot_service(scenario, run):
         return
     if scenario.get("owner_structure_reload"):
         if run["exit"] != 0 or not run["snapshots"]:
