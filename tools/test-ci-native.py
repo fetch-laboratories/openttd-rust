@@ -126,10 +126,18 @@ class ShardTests(unittest.TestCase):
             sorted(n for s in shards for n in s["names"]),
             sorted(s["name"] for s in scenarios),
         )
-        for family in ("effects", "disasters", "aircraft-control"):
+        for family in (
+            "effects",
+            "disasters",
+            "aircraft-control",
+            "companies",
+            "rail-owner-2006",
+            "trees",
+        ):
             names = {
                 s["name"] for s in scenarios if ci_native.fixture_family(s) == family
             }
+            self.assertTrue(names, family)
             self.assertEqual(
                 sum(bool(names.intersection(s["names"])) for s in shards), 1
             )
@@ -158,6 +166,8 @@ class FrozenRuntimeTests(unittest.TestCase):
                         (build / module.__name__.rsplit(".", 1)[1]).mkdir()
                 (build / "industries/openttd-industries").write_bytes(role.encode())
                 builds[role] = output / build.name
+            (bundle / "gui-input").mkdir()
+            (bundle / "gui-input/libopenttd_gui_input.so").write_bytes(b"prebuilt-gui")
             # `self` is an attribute run_simulation reads; it cannot be a keyword.
             values = {
                 "frozen_runtimes": bundle,
@@ -183,6 +193,10 @@ class FrozenRuntimeTests(unittest.TestCase):
                 parser = cast(argparse.ArgumentParser, None)
                 core.run_simulation(
                     args, [], ci_native.migration, output, parser, "test"
+                )
+                self.assertEqual(
+                    (output / "gui-input/libopenttd_gui_input.so").read_bytes(),
+                    b"prebuilt-gui",
                 )
                 binaries = {
                     role: build / ("openttd" if role == "reference" else "openttd-rust")

@@ -155,6 +155,23 @@ class Admin:
             return
         self.sock.sendall(u16(len(payload) + 3) + u8(kind) + payload)
 
+    def _decode_frame(self, raw: bytes, size: int) -> bytes:
+        if self.recv_cipher is not None:
+            if len(raw) < 17:
+                raise RuntimeError(f"{self.label}: encrypted frame size {size}")
+            return self.recv_cipher.read(raw[16:], raw[:16])
+        if raw[0] == ENABLE_ENCRYPTION and self.pending_keys is not None:
+            if len(raw) != 25:
+                raise RuntimeError(
+                    f"{self.label}: enable-encryption size {len(raw)}"
+                )
+            c2s, s2c = self.pending_keys
+            nonce = raw[1:]
+            self.send_cipher = crypto_peer.Aead(c2s, nonce)
+            self.recv_cipher = crypto_peer.Aead(s2c, nonce)
+            self.pending_keys = None
+        return raw
+
     def pump(self, deadline: float) -> None:
         """Read what arrives before `deadline`; EOF or a reset marks it closed."""
         self.sock.settimeout(max(0.01, deadline - time.monotonic()))
@@ -183,23 +200,7 @@ class Admin:
                 break
             raw = self.buffer[2:size]
             self.buffer = self.buffer[size:]
-            if self.recv_cipher is not None:
-                if len(raw) < 17:
-                    raise RuntimeError(f"{self.label}: encrypted frame size {size}")
-                packet = self.recv_cipher.read(raw[16:], raw[:16])
-            else:
-                packet = raw
-                if packet[0] == ENABLE_ENCRYPTION and self.pending_keys is not None:
-                    if len(packet) != 25:
-                        raise RuntimeError(
-                            f"{self.label}: enable-encryption size {len(packet)}"
-                        )
-                    c2s, s2c = self.pending_keys
-                    nonce = packet[1:]
-                    self.send_cipher = crypto_peer.Aead(c2s, nonce)
-                    self.recv_cipher = crypto_peer.Aead(s2c, nonce)
-                    self.pending_keys = None
-            self.packets.append(packet)
+            self.packets.append(self._decode_frame(raw, size))
 
     def until(
         self, done: Callable[[], bool], what: str, limit: int = STEP_LIMIT

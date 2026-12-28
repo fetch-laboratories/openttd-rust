@@ -107,6 +107,32 @@ def _prepare_role(path: Path, scenario_dir: Path) -> Role | None:
     return None
 
 
+def _ensure_sanitizer_roles(sanitizer_reports: dict[str, Any]) -> None:
+    from . import sanitizers
+
+    for role in ROLES:
+        sanitizer_reports.setdefault(role, sanitizers.Findings())
+
+
+def _collect_prepare_log(
+    log: Path,
+    role: Role,
+    roots: tuple[Path, Path],
+    builds: tuple[Path, Path],
+    sanitizer_reports: dict[str, Any],
+) -> None:
+    from . import sanitizers
+
+    _ensure_sanitizer_roles(sanitizer_reports)
+    found = sanitizer_reports[role]
+    lines = log_lines(log.parent)
+    for key, text in sanitizers.split_log(lines, roots, builds)[1].reports.items():
+        found.add(key, text)
+    for line in log.read_text(errors="replace").splitlines():
+        if sanitizers.RUST_CHECK in line:
+            found.add(f"Rust {line.strip()}", line)
+
+
 def _collect_prepare_sanitizer_reports(
     scenario_dir: Path, sanitizer_reports: dict[str, Any]
 ) -> None:
@@ -119,27 +145,17 @@ def _collect_prepare_sanitizer_reports(
     roots = (config.reference.resolve(), ROOT)
     builds = (config.reference_build, config.candidate_build)
     for log in sorted(scenario_dir.rglob("stderr.log")):
-        role = _prepare_role(log.parent, scenario_dir)
-        if role is None:
-            continue
-        for r in ROLES:
-            sanitizer_reports.setdefault(r, sanitizers.Findings())
-        found = sanitizer_reports[role]
-        lines = log_lines(log.parent)
-        for key, text in sanitizers.split_log(lines, roots, builds)[1].reports.items():
-            found.add(key, text)
-        for line in log.read_text(errors="replace").splitlines():
-            if sanitizers.RUST_CHECK in line:
-                found.add(f"Rust {line.strip()}", line)
+        if (role := _prepare_role(log.parent, scenario_dir)) is not None:
+            _collect_prepare_log(log, role, roots, builds, sanitizer_reports)
     for reported in sorted(scenario_dir.rglob(sanitizers.REPORTS)):
-        if not reported.is_dir():
-            continue
-        role = _prepare_role(reported.parent, scenario_dir)
-        if role is None:
-            continue
-        for r in ROLES:
-            sanitizer_reports.setdefault(r, sanitizers.Findings())
-        sanitizers.file_findings(reported.parent, roots, sanitizer_reports[role], builds)
+        if (
+            reported.is_dir()
+            and (role := _prepare_role(reported.parent, scenario_dir)) is not None
+        ):
+            _ensure_sanitizer_roles(sanitizer_reports)
+            sanitizers.file_findings(
+                reported.parent, roots, sanitizer_reports[role], builds
+            )
 
 
 def run_scenario(
