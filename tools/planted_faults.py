@@ -61,14 +61,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATES = {"openttd-kernels": "crate", "openttd-gui": "openttd_kernels"}
 MODULE = "rust/openttd-kernels/src/planted.rs"
 MANIFEST = "planted.json"
-# The harness, the scripts and the saves that its scenarios play.
-COMPARISON = (
-    "tools/simulation/**/*",
-    "tools/*-ai/**/*",
-    "tools/*-game/**/*",
-    "migration/saves/*",
-    "migration/community-ai/*",
-)
 # Code that no Linux game runs, that only tests run, or whose only effect is a check.
 SKIPPED_FILES = re.compile(
     r"(^|/)(tests?|test_\w+|\w+_tests?|oracle|witness|services_assert|planted|"
@@ -660,13 +652,28 @@ def names(selectors: list[str]) -> list[str]:
 
 
 def comparison() -> str:
-    """A digest of all that decides what a scenario plays and compares."""
+    """A digest of the checkout whose scenarios play, but for its prose. A scenario may read
+    any file of it, such as a port's own table of test cases."""
+    listed = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-coz",
+            "--exclude-standard",
+            "--",
+            ".",
+            ":!docs",
+            ":!*.md",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout
     digest = hashlib.sha256()
-    for pattern in COMPARISON:
-        for path in sorted(ROOT.glob(pattern)):
-            if path.is_file() and "__pycache__" not in path.parts:
-                digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
-                digest.update(hashlib.sha256(path.read_bytes()).digest())
+    for name in sorted(set(listed.split(b"\0")) - {b""}):
+        path = ROOT / os.fsdecode(name)
+        if path.is_file():
+            digest.update(name + b"\0" + hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
 

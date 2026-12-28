@@ -2,6 +2,7 @@
 """Check where the fault planter puts its faults, and what it leaves alone."""
 
 import argparse
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -105,17 +106,26 @@ class SiteTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "another planting"):
                 pf.results(args)
 
-    def test_a_changed_scenario_is_another_suite(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "tools/simulation").mkdir(parents=True)
-            scenario = root / "tools/simulation/worlds.py"
-            scenario.write_text("months = 12")
-            with mock.patch.object(pf, "ROOT", root):
-                before = pf.comparison()
-                self.assertEqual(pf.comparison(), before)
-                scenario.write_text("months = 24")
-                self.assertNotEqual(pf.comparison(), before)
+    def test_a_changed_input_of_a_scenario_is_another_suite(self) -> None:
+        cases = (
+            "rust/openttd-kernels/src/address/cases.txt"  # Read by `content-protocol`.
+        )
+        self.assertTrue((pf.ROOT / cases).is_file())
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            mock.patch.object(pf, "ROOT", Path(directory)),
+        ):
+            subprocess.run(["git", "init", "-q"], cwd=pf.ROOT, check=True)
+            suites = [pf.comparison()]
+            for name in ("tools/simulation/worlds.py", cases, "migration/saves/a.sav"):
+                for text in ("one", "another"):
+                    (pf.ROOT / name).parent.mkdir(parents=True, exist_ok=True)
+                    (pf.ROOT / name).write_text(text)
+                    suites.append(pf.comparison())
+            self.assertEqual(len(set(suites)), len(suites))
+            (pf.ROOT / "docs").mkdir()
+            (pf.ROOT / "docs/porting.md").write_text("prose")
+            self.assertEqual(pf.comparison(), suites[-1])
 
 
 if __name__ == "__main__":
