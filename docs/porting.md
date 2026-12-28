@@ -88,7 +88,7 @@ Changed bodies call each callee through its single shared binding, even while a 
 - Repair a fixture's input, not its expected result; explain any fixture/expectation change in the PR.
 - Every new scenario, fixture, test or checker must name a behavior existing checks cannot distinguish (delete ones that name none or self-compare). Do not trace pure helpers solely to match source call order.
 - AI, GameScript, and NewGRF scenarios must assert meaningful gameplay activity (such as vehicles built, routes served, or cargo moved); never accept a silent pass where the script did nothing. Do not add duplicate mode variants or idle sleeping tick loops; share cached warmups (`Job.cached_reference`) and fixtures.
-- Only modern OpenTTD 15.x saves are supported and tested ([ADR 0002](adr/0002-original-game-is-the-specification.md)); pre-15.x legacy saves are out of scope.
+- OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); pre-15.x legacy save compatibility is out of scope (only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour).
 - Cited checks/witnesses/probes must run in default CI and fail when missing (no opt-in or `__main__`-only evidence).
 - Compare semantic state, not screenshots or compressed-save byte equality (screenshots/recordings may evidence graphical work).
 - Record newly uncovered unreachable branches on the sub-issue of #156 that fits.

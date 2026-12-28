@@ -3606,6 +3606,9 @@ class GuiTests(unittest.TestCase):
     def run_recheck_case(
         self,
         roles: dict[str, dict[str, Any]],
+        *,
+        save_diffs: Callable[[Path, Path, int, object], list[dict[str, Any]]]
+        | None = None,
     ) -> tuple[dict[str, Any], list[str]]:
         scenario = cast(
             simulate.Scenario,
@@ -3640,17 +3643,20 @@ class GuiTests(unittest.TestCase):
             built["exit"] = code
             built["seconds"] = 0.25
             built["snapshots"] = [folder / "exit.sav"] if code == 0 else []
-            built["stdout"] = ""
+            built["stdout"] = spec.get("stdout", "")
+            if "log" in spec:
+                built["log"] = spec["log"]
             if code != 0:
                 (folder / gui.EXIT_STATUS).write_text(json.dumps({"exit": code}))
             if "sanitizer" in spec:
                 built["sanitizer"] = spec["sanitizer"]
             return built
 
+        compare_fn = save_diffs or (lambda *_args: [])
         with (
             patch.object(scenario_runner, "hook_modules", lambda _, h: [gui]),
             patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
-            patch.object(scenario_runner, "compare_saves", return_value=[]),
+            patch.object(scenario_runner, "compare_saves", side_effect=compare_fn),
         ):
             result = scenario_runner.run_scenario(
                 scenario,
@@ -3768,6 +3774,50 @@ class GuiTests(unittest.TestCase):
         )
         self.assertFalse(crashed["passed"])
         self.assertEqual(crashed["notes"], [])
+
+    def test_gui_reference_recheck_keeps_initial_save_and_log_diffs(self) -> None:
+        other = (self.FRAMES[0], (33, 3, {2: [6]}))
+
+        # Initial reference has a save-state diff even though the rerun matches frames.
+        def first_ref_save_diff(
+            ref_save: Path, _cand_save: Path, _limit: int, _stats: object
+        ) -> list[dict[str, Any]]:
+            if ref_save.parent.name == "reference":
+                return [
+                    {
+                        "chunk": "PATS",
+                        "element": "0",
+                        "field": "economy.found_town",
+                        "reference": 0,
+                        "candidate": 1,
+                    }
+                ]
+            return []
+
+        save_diverged, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES},
+            },
+            save_diffs=first_ref_save_diff,
+        )
+        self.assertFalse(save_diverged["passed"])
+        self.assertEqual(save_diverged["differences"][0]["field"], "economy.found_town")
+
+        # Initial reference has a log diff even though the rerun matches frames and log.
+        log_diverged, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other, "log": ["first ref log"]},
+                "candidate": {"frames": self.FRAMES, "log": ["candidate log"]},
+                "reference-recheck": {
+                    "frames": self.FRAMES,
+                    "log": ["candidate log"],
+                },
+            }
+        )
+        self.assertFalse(log_diverged["passed"])
+        self.assertEqual(log_diverged["differences"][0]["snapshot"], "snapshots/log")
 
     def game(
         self,

@@ -198,7 +198,7 @@ def _record_sanitizer(sanitizer_reports: dict[str, Any], role: Role, run: Run) -
 
 def _maybe_recheck_gui_reference(
     scenario: Scenario,
-    runs: dict[Role, Run],
+    runs: Mapping[Role, Run],
     mode: Mode,
     result: Result,
     rerun: Callable[[], Run],
