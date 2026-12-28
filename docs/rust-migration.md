@@ -114,7 +114,7 @@ python3 tools/planted_faults.py run --bundle $BUNDLE --out $OUT --count 300  # w
 python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
 ```
 
-- Hours of a free host; `run` continues where it stopped. `--out` belongs to one planting: another gives its numbers to other faults, and is refused there. `reach` alone shows which scenarios run nothing that another does not.
+- Hours of a free host; `run` continues where it stopped. `--out` belongs to one planting and one state of the scenarios; any other is refused there. `reach` alone shows which scenarios run nothing that another does not.
 - A missed fault is a gap, or changes nothing that a game can show: read each one. Memory faults and other platforms are not measured.
 - It sees Rust alone: a scenario whose code is still C++ runs no fault, and is needed when that code is ported. Never delete a `gui-*` scenario by this measure while a window that it opens is C++.
 - Running a place is not checking it: a game without a screen runs window code, and compares none of it.

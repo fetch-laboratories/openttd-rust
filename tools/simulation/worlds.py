@@ -234,7 +234,10 @@ WORLDS: dict[str, World] = {
             "difficulty": {"quantity_sea_lakes": 0, "vehicle_breakdowns": 1},
             "linkgraph": CARGODIST,
         },
-        promises=STEERED | {"moved/*/train": 20, "moved/*/roadveh": 100} | AWAKE,
+        promises=STEERED
+        | {"moved/*/train": 20, "moved/*/roadveh": 100}
+        | TRANSFERS
+        | AWAKE,
     ),
     # What no competitor does, done on purpose: `WorldTycoon` and `WorldDirector`.
     "everything": World(
@@ -428,6 +431,9 @@ def check(
     if "world" not in scenario or role != "reference":
         return
     result["problems"] += deaths(run)
+    if not run["trace"]:
+        # Two missing logs would compare equal.
+        result["problems"].append(f"{mode}: no command log")
     # What a grown save already holds is no event of this run.
     source = [Path(scenario["save"])] if "save" in scenario else []
     start = (

@@ -5,6 +5,7 @@ import argparse
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
@@ -82,7 +83,7 @@ class SiteTests(unittest.TestCase):
             for first, second in zip(chosen, chosen[1:], strict=False):
                 self.assertLessEqual(first.end, second.start)
 
-    def test_results_belong_to_one_planting(self) -> None:
+    def test_results_belong_to_one_planting_and_suite(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             args = argparse.Namespace(bundle=root / "bundle", out=root / "out")
@@ -91,13 +92,30 @@ class SiteTests(unittest.TestCase):
             manifest.write_text('{"seed": 1}')
             (pf.results(args) / "verdicts.jsonl").write_text("")
             self.assertEqual(pf.results(args), args.out.resolve())
+            with (
+                mock.patch.object(pf, "comparison", return_value="a changed scenario"),
+                self.assertRaisesRegex(SystemExit, "another planting or suite"),
+            ):
+                pf.results(args)
             manifest.write_text('{"seed": 2}')
             with self.assertRaisesRegex(SystemExit, "another planting"):
                 pf.results(args)
             # Results from before they were stamped could be of any planting.
-            (args.out / "planting").unlink()
+            (args.out / "inputs").unlink()
             with self.assertRaisesRegex(SystemExit, "another planting"):
                 pf.results(args)
+
+    def test_a_changed_scenario_is_another_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tools/simulation").mkdir(parents=True)
+            scenario = root / "tools/simulation/worlds.py"
+            scenario.write_text("months = 12")
+            with mock.patch.object(pf, "ROOT", root):
+                before = pf.comparison()
+                self.assertEqual(pf.comparison(), before)
+                scenario.write_text("months = 24")
+                self.assertNotEqual(pf.comparison(), before)
 
 
 if __name__ == "__main__":

@@ -4382,6 +4382,17 @@ class WorldTests(unittest.TestCase):
             )
             self.assertTrue(worlds.unsaved(start, [exit_save]))
 
+    def test_a_world_without_its_command_log_fails_in_both_modes(self) -> None:
+        scenario = {"world": "busy-grown", "save": str(self.SAVE)}
+        with tempfile.TemporaryDirectory() as directory:
+            exit_save = Path(directory) / "exit.sav"
+            shutil.copy(self.SAVE, exit_save)
+            for mode in ("snapshots", "plain"):
+                run = cast(Any, {"snapshots": [exit_save], "trace": [], "log": []})
+                result = cast(Any, {"problems": [], "findings": {}})
+                worlds.check(scenario, run, mode, "reference", result)
+                self.assertIn(f"{mode}: no command log", result["problems"])
+
     def test_a_replaced_script_is_a_dead_one(self) -> None:
         # The original's words for `world-busy-grown` without its scripts.
         lost = "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available."

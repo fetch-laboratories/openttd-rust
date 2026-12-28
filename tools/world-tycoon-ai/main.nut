@@ -396,13 +396,16 @@ class WorldTycoon extends AIController {
 		this.Work(work[0], work[1]);
 	}
 
-	/* Build each object that fits beside the lines, and take it away again. */
+	/* Build objects of the object set beside the lines, and take each away again. Other add-ons
+	 * bring objects too, so the set is asked for by its ID ("JPPO"). */
 	function Object() {
 		local tile = this.At(27, -2), built = 0;
-		foreach (type, unused in AIObjectTypeList()) {
+		for (local id = 0; id < 256 && built < 5; id++) {
+			local type = AIObjectType.ResolveNewGRFID(0x4A50504F, id);
+			if (!AIObjectType.IsValidObjectType(type)) continue;
 			if (!AIObjectType.BuildObject(type, AIObjectType.GetViews(type) - 1, tile)) continue;
 			this.Must("object away", AITile.DemolishTile(tile));
-			if (++built == 5) break;
+			built++;
 		}
 		this.Must("object", built > 0);
 	}

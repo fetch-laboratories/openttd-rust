@@ -61,6 +61,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CRATES = {"openttd-kernels": "crate", "openttd-gui": "openttd_kernels"}
 MODULE = "rust/openttd-kernels/src/planted.rs"
 MANIFEST = "planted.json"
+# The harness, the scripts and the saves that its scenarios play.
+COMPARISON = (
+    "tools/simulation/**/*",
+    "tools/*-ai/**/*",
+    "tools/*-game/**/*",
+    "migration/saves/*",
+    "migration/community-ai/*",
+)
 # Code that no Linux game runs, that only tests run, or whose only effect is a check.
 SKIPPED_FILES = re.compile(
     r"(^|/)(tests?|test_\w+|\w+_tests?|oracle|witness|services_assert|planted|"
@@ -651,20 +659,32 @@ def names(selectors: list[str]) -> list[str]:
     ]
 
 
+def comparison() -> str:
+    """A digest of all that decides what a scenario plays and compares."""
+    digest = hashlib.sha256()
+    for pattern in COMPARISON:
+        for path in sorted(ROOT.glob(pattern)):
+            if path.is_file() and "__pycache__" not in path.parts:
+                digest.update(str(path.relative_to(ROOT)).encode() + b"\0")
+                digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def results(args: argparse.Namespace) -> Path:
-    """The folder of results, which belongs to one planting: another gives the same
-    numbers to other faults."""
+    """The folder of results, which belongs to one planting and one state of the suite.
+    Another planting gives the same numbers to other faults, and a changed scenario may
+    notice what it passed before."""
     out = args.out.resolve()
     planting = hashlib.sha256((args.bundle / MANIFEST).read_bytes()).hexdigest()
-    stamp = out / "planting"
-    if stamp.is_file():
-        known = stamp.read_text().strip()
-    else:
-        known = "unknown" if any(out.glob("*.json*")) else planting
-    if known != planting:
-        sys.exit(f"{out} holds the results of another planting; choose another folder")
-    out.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(planting + "\n")
+    inputs = f"planting {planting}\nsuite {comparison()}\n"
+    stamp = out / "inputs"
+    if not stamp.is_file() and not any(out.glob("*.json*")):
+        out.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(inputs)
+    if not stamp.is_file() or stamp.read_text() != inputs:
+        sys.exit(
+            f"{out} holds the results of another planting or suite; choose another folder"
+        )
     return out
 
 
