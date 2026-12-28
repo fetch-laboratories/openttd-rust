@@ -14,10 +14,13 @@
 #include "network/network_server.h"
 #include "road_cmd.h"
 #include "settings_type.h"
+#include "signs_cmd.h"
+#include "terraform_cmd.h"
 #include "timer/timer.h"
 #include "timer/timer_game_realtime.h"
 #include "timer/timer_game_tick.h"
 #include "timer/timer_window.h"
+#include "vehicle_cmd.h"
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
@@ -25,6 +28,7 @@
 #include "resolver-order.hpp"
 #include <atomic>
 #include <fstream>
+#include <sstream>
 #include <thread>
 
 static bool armed, held_map, saved, awaiting_key;
@@ -133,6 +137,18 @@ static bool CompanyAllows(const Company *c, std::string_view key)
 #endif
 }
 
+/** A client builds with "build VEHICLE DEPOT CLEAR": the last command alone reports back, once the server has run them all. */
+static void PostConstruction(std::istringstream args)
+{
+	uint32_t bus, depot, clear;
+	args >> bus >> depot >> clear;
+	const TileIndex tile{clear};
+	Command<CMD_CLONE_VEHICLE>::Post(STR_NULL, TileIndex{depot}, VehicleID(bus), true);
+	Command<CMD_PLACE_SIGN>::Post(STR_NULL, tile, "Protocol574");
+	Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, tile + TileDiffXY(3, 3), SLOPE_N, true);
+	Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROADTYPE_ROAD, DIAGDIR_NE);
+}
+
 static void RunControl()
 {
 	if (!armed) return;
@@ -147,6 +163,8 @@ static void RunControl()
 	std::remove("trigger.txt");
 	if (action == "issue") {
 		for (uint i = 0; i < 24; i++) Command<CMD_RENAME_PRESIDENT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, fmt::format("Protocol574_{}", i));
+	} else if (action.starts_with("build ")) {
+		PostConstruction(std::istringstream(action.substr(6)));
 	} else {
 		IConsoleCmdExec(action);
 	}

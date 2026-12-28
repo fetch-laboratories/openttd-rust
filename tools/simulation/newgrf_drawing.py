@@ -9,7 +9,7 @@ register shows as wrong pixels.
 
 `draw-newgrf-lookups` draws a whole map with that file. `gui-newgrf-lookups` (`gui.py`) opens
 the windows that ask for a sprite without a tile or a vehicle, and builds the station.
-`draw-community-newgrf-arctic` draws a map played with the pinned community sets, which stay
+`draw-world-modern` draws the grown world of nine community NewGRFs (`worlds.py`), which stay
 out of Git and are fetched where it runs (ADR 0015).
 """
 
@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import community_ai, community_newgrf, core, drawing, newgrf_sets, savegame
+from . import community_ai, core, drawing, savegame, worlds
 from .core import ROOT
 from .newgrf_loading import (
     Real,
@@ -38,9 +38,9 @@ from .newgrf_loading import (
 Scenario = dict[str, Any]
 
 NAME = "draw-newgrf-lookups"
-COMMUNITY = "draw-community-newgrf-arctic"
+WORLD, GROWN = "draw-world-modern", "modern-grown"
 SAVE = ROOT / "migration/saves/padhattan-ridge-2016.sav"
-BLITTERS = {NAME: "32bpp-optimized", COMMUNITY: "8bpp-optimized"}
+BLITTERS = {NAME: "32bpp-optimized", WORLD: "8bpp-optimized"}
 GRFID = b"NL47"
 FILENAME = "newgrf-lookups.grf"
 
@@ -831,7 +831,7 @@ def install_lookups(run_dir: Path) -> None:
 
 
 def install_file(run_dir: Path, filename: str, contents: bytes) -> None:
-    for personal in newgrf_sets.PERSONAL_FOLDERS:
+    for personal in community_ai.PERSONAL_FOLDERS:
         target = run_dir / personal / "newgrf"
         target.mkdir(parents=True, exist_ok=True)
         (target / filename).write_bytes(contents)
@@ -841,17 +841,16 @@ def scenarios(soak: bool) -> list[Scenario]:
     drawn = drawing.scenarios(soak)[0]
     return [
         {**drawn, "name": NAME, "save": str(SAVE)},
-        {**drawn, "name": COMMUNITY, "save": str(community_newgrf.FIXTURE)},
+        {**drawn, "name": WORLD, "save": str(worlds.grown_save(GROWN))},
     ]
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
     if scenario["name"] == NAME:
         install_lookups(run_dir)
-        return
-    # The save's AIs too, whose absence would replace them. Both games are paused.
-    community_ai.install({**scenario, "community_ai": "reload"}, run_dir)
-    newgrf_sets.install_sets(run_dir)
+    else:
+        # The save's scripts too, whose absence would replace them. Both games are paused.
+        worlds.install_content(worlds.WORLDS[GROWN].content, run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:

@@ -1,6 +1,5 @@
 """Vehicle, group and replacement commands on the vehicles of fixed saves, and the C++ resolver."""
 
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NamedTuple, NotRequired
 
@@ -31,8 +30,6 @@ from .core import ROOT, branch_witnesses
 ADAPTER = ROOT / "tools/simulation/fleet-console.cpp"
 # Rust construction and clone branches each transaction scenario must reach.
 BRANCHES = {
-    "transaction-build-road": ["road", "restore"],
-    "transaction-build-aircraft": ["aircraft", "rotor", "restore"],
     "train-transactions": ["clone_join_sell"],
     "transaction-rail": [
         "rail_wagon_join",
@@ -51,7 +48,6 @@ BRANCHES = {
 
 class Scenario(commands.Scenario):
     fleet: NotRequired[str]
-    engines: NotRequired[str]  # engines.Scenario's key on fleet-engine-loading
 
 
 class Fixture(NamedTuple):
@@ -88,14 +84,8 @@ FIXTURES = {
         7,
         0,
     ),
-    "road": Fixture(
-        "opus-55-167-002", ROAD, 0, 8672, 117, 5742, 3, 127, ((127, 35),), 13, 0
-    ),
     "ship": Fixture(
         "water-ferry", SHIP, 1, 28479, 204, 30770, 22, 23, ((23, 220),), 8, 3
-    ),
-    "aircraft": Fixture(
-        "aircraft-route", AIRCRAFT, 0, 9561, 216, 30761, 1, 6, ((6, 65), (7, 8)), 0, 0
     ),
 }
 
@@ -130,7 +120,7 @@ def built(f: Fixture) -> list[Step]:
 
 
 def chain_of(f: Fixture) -> tuple[int, ...]:
-    return (6, 7) if f.type == AIRCRAFT else tuple(part for part, _ in f.parts)
+    return tuple(part for part, _ in f.parts)
 
 
 def mass(f: Fixture, sold: int) -> list[Step]:
@@ -202,58 +192,17 @@ def refit(f: Fixture, running: int) -> list[Step]:
     ]
 
 
-def replace(f: Fixture, cost: int = 0) -> list[Step]:
-    """An old vehicle with cargo, and what a test of its renewal says."""
+def replaced(f: Fixture, new: int, cost: int = 0) -> list[Step]:
+    """An old vehicle with cargo, what a test of its renewal says, and the renewal."""
     return [
         age(f.vehicle),
         *(cargo(part, min(capacity, 7), f.station) for part, capacity in f.parts),
         do("SET_AUTOREPLACE", ALL_GROUP, f.engine, f.engine, True, company=f.owner),
         do("AUTOREPLACE_VEHICLE", f.vehicle, flags=QUERY, expect=cost, company=f.owner),
         chain(f.vehicle, *chain_of(f)),
-    ]
-
-
-def replaced(f: Fixture, new: tuple[int, ...], cost: int = 0) -> list[Step]:
-    return [
-        *replace(f, cost),
         do("AUTOREPLACE_VEHICLE", f.vehicle, expect=cost, company=f.owner),
         chain(f.vehicle),
-        chain(new[0], *new),
-    ]
-
-
-def every_engine(
-    f: Fixture, engines: Mapping[int, int], clone: tuple[int, ...]
-) -> list[Step]:
-    """Each buildable engine by query, test and execution, then for two cargoes."""
-
-    def of(engine: int, cargo: int, flags: int, cost: int) -> Step:
-        return do(
-            "BUILD_VEHICLE",
-            f.tile,
-            engine,
-            False,
-            cargo,
-            NO_CLIENT,
-            flags=flags,
-            expect=cost,
-        )
-
-    return [
-        *built(f),
-        *(
-            of(engine, cargo, flags, cost)
-            for engine, cost in engines.items()
-            for cargo, flags in (
-                (NO_CARGO, QUERY),
-                (NO_CARGO, 0),
-                (NO_CARGO, EXECUTE),
-                (0, 0),
-                (1, 0),
-            )
-        ),
-        do("CLONE_VEHICLE", f.tile, f.vehicle, True, expect=f.cost),
-        chain(clone[0], *clone),
+        chain(new, new),
     ]
 
 
@@ -484,19 +433,10 @@ def meta() -> list[Step]:
     return steps
 
 
-ROADS = {117: 5742, 118: 6152, 123: 4429, 124: 5250, 126: 4716, 127: 5537}
-ROADS |= {132: 4511, 133: 5742, 135: 4306, 136: 5332, 138: 4388, 139: 5332}
-ROADS |= {141: 4675, 142: 5455, 144: 4839, 145: 5619, 147: 4962, 148: 5742}
-ROADS |= {150: 4593, 151: 5537, 153: 5947, 154: 6972}
-PLANES = {216: 30761, 217: 32812, 218: 153808, 220: 36914, 221: 34863, 222: 36914}
-PLANES |= {223: 38964, 225: 32812, 226: 36914, 227: 34863, 228: 61523}
-PLANES |= {232: 51269, 233: 41015, 253: 30761}
-
-# The road vehicle of `replace`, `cash`, `groups` and `list`, which its save holds.
+# The road vehicle of `groups`, `listed` and `replaced`, which its save holds.
 PARKED = Fixture(
     "opus-55-167-002", ROAD, 0, 3125, 139, 5332, 0, 126, ((126, 16),), 28, 5
 )
-NO_MONEY = Failure(3928, 40)
 
 
 class Case(NamedTuple):
@@ -506,8 +446,8 @@ class Case(NamedTuple):
     owner: int = 0
 
 
-def case(f: Fixture, *steps: Step, money: int = 1_000_000_000) -> Case:
-    return Case(f.save, {"steps.txt": list(steps)}, {"money": money}, f.owner)
+def case(f: Fixture, *steps: Step) -> Case:
+    return Case(f.save, {"steps.txt": list(steps)}, {"money": 1_000_000_000}, f.owner)
 
 
 def drain(company: dict[str, int], *outcome: Step) -> Case:
@@ -521,12 +461,12 @@ def drain(company: dict[str, int], *outcome: Step) -> Case:
 
 
 def cases() -> dict[str, Case]:
-    train, road, ship, aircraft = FIXTURES.values()
+    train, ship = FIXTURES.values()
     return {
         # Combine independent command sequences that share a fixture save and clear
         # depot state between phases via DEPOT_SELL_ALL_VEHICLES.
         "groups-replace": case(
-            PARKED, *groups(), *listed(), *replaced(PARKED, (127,), 40)
+            PARKED, *groups(), *listed(), *replaced(PARKED, 127, 40)
         ),
         "train-transactions": case(
             train,
@@ -539,11 +479,10 @@ def cases() -> dict[str, Case]:
             console(f"{LENGTH} 7"),
             *refit(train, 4058),
         ),
-        "road-transactions": case(road, *mass(road, 5742), *refit(road, 4059)),
         "ship-transactions": case(
             ship,
             *built(ship),
-            *replaced(ship, (24,)),
+            *replaced(ship, 24),
             do(
                 "SELL_VEHICLE",
                 24,
@@ -566,49 +505,7 @@ def cases() -> dict[str, Case]:
             ),
             *mass(ship, 58625),
         ),
-        "aircraft-transactions": case(
-            aircraft,
-            *mass(aircraft, 30761),
-            *built(aircraft),
-            *replaced(aircraft, (8, 9)),
-            do(
-                "DEPOT_SELL_ALL_VEHICLES",
-                aircraft.tile,
-                aircraft.type,
-                expect=-30761,
-                company=aircraft.owner,
-            ),
-            *refit(aircraft, 4061),
-        ),
-        "transaction-build-road": case(road, *every_engine(road, ROADS, (150,))),
-        "transaction-build-aircraft": case(
-            aircraft, *every_engine(aircraft, PLANES, (37, 38))
-        ),
         "transaction-rail": case(train, *rail()),
-        # The renewal is tested by a query, which needs no money.
-        "cash": case(
-            PARKED,
-            *replace(PARKED, 40),
-            do("AUTOREPLACE_VEHICLE", PARKED.vehicle, expect=NO_MONEY),
-            chain(PARKED.vehicle, PARKED.vehicle),
-            money=0,
-        ),
-        "train-replace": case(
-            train,
-            *built(train),
-            *replace(train),
-            console(f"{LENGTH} 1"),
-            do(
-                "AUTOREPLACE_VEHICLE",
-                train.vehicle,
-                expect=Failure(TOO_LONG.error, train.cost),
-            ),
-            chain(train.vehicle, *TRAIN_CHAIN),
-            console(f"{LENGTH} 7"),
-            do("AUTOREPLACE_VEHICLE", train.vehicle),
-            chain(train.vehicle),
-            chain(33, 33, *reversed(WAGONS), 35),
-        ),
         "train-wagons": case(train, *wagons()),
         # Renewed and left running (with meta rename/service-int checks on other vehicles),
         # or restarted unrenewed with only the reserve.
@@ -664,16 +561,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": ["fleet_scenario resolver", "unpause"],
         }
     )
-    listing.append(
-        {
-            "name": "fleet-engine-loading",
-            "kind": "save",
-            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "engines": "loading",
-            "short_checkpoint": True,
-            "ticks": 1,
-        }
-    )
     return listing
 
 
@@ -727,8 +614,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     core.findings(result)["fleet_input"] = record
     executables = job.prepared_console("fleet", adapter, folder)
     scenario = {**scenario, "save": str(source), "executables": executables}
-    if scenario["fleet"] != "resolver-reload":
-        return scenario
     capture: Scenario = {**scenario, "ticks": 1}
     runs = job.capture_pair(capture, executables, folder)
     saves: dict[str, Path] = {}
@@ -807,8 +692,6 @@ def check(
         return
     if "command_steps" in scenario:
         commands.check_steps(scenario, run, mode, role, result)
-    elif scenario["fleet"] == "resolver":
-        check_resolver(run, mode, role, result)
     else:
         saved = map(str, core.findings(result)["resolver_saved"][role])
         if f"FLEET resolver-saved {' '.join(saved)}" not in run["log"]:

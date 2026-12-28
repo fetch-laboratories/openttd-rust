@@ -17,8 +17,6 @@ FAMILIES = ("rail", "road", "station", "order", "vehicle", "terraform")
 class Scenario(core.Scenario):
     command_seed: NotRequired[int]
     command_count: NotRequired[int]
-    command_money: NotRequired[bool]
-    command_lifecycle: NotRequired[str]
     command_setup: NotRequired[bool]
     # Files of steps for the console's `command_steps FILE`.
     command_steps: NotRequired[dict[str, list["Step"]]]
@@ -175,29 +173,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             else:
                 case.update(seed=seed, map_log2=7, land_generator=1)
             cases.append(case)
-    cases.append(
-        {
-            "name": "commands-money",
-            "short_checkpoint": True,
-            "kind": "save",
-            "command_seed": 1,
-            "command_money": True,
-            "ticks": 100,
-            "console": ["unpause"],
-            "save": str(core.ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-        }
-    )
-    cases.extend(
-        {
-            "name": f"commands-lifecycle-{mode}",
-            "kind": "save",
-            "command_lifecycle": mode,
-            "save": str(core.ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-            "ticks": 1,
-            "short_checkpoint": True,
-        }
-        for mode in ("control", "reload")
-    )
     return cases
 
 
@@ -208,11 +183,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/commands-console.cpp",
         "commands",
-        wraps=(
-            "_ZN10AIInstanceC1Ev",
-            "_Z10DebugPrintSt17basic_string_viewIcSt11char_traitsIcEEiONSt7__cxx1112basic_stringIcS1_SaIcEEE",
-        ),
-        replace_objects=("/src/network/network_command.cpp.o",),
         native_test_support=True,
     )
 
@@ -232,46 +202,11 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         "commands",
         f"COMMAND_SEED <- {scenario['command_seed']};\n"
         f"COMMAND_COUNT <- {scenario.get('command_count', 0)};\n"
-        f"COMMAND_MONEY <- {str(scenario.get('command_money', False)).lower()};\n"
         f"COMMAND_SETUP <- {str(scenario.get('command_setup', False)).lower()};\n",
     )
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if "command_lifecycle" in scenario:
-        folder = job.out / scenario["name"] / "input"
-        source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-        scenario = {**scenario, "save": str(source)}
-        executables = job.prepared_console("commands", adapter, folder)
-        if scenario["command_lifecycle"] == "control":
-            return {
-                **scenario,
-                "executables": executables,
-                "console": ["command_scenario probe", "unpause"],
-            }
-        saves = {role: folder / role / "commands.sav" for role in executables}
-
-        def probe(role: str) -> Scenario:
-            console = [f'command_scenario probe "{saves[role]}"', "unpause"]
-            return {**scenario, "console": console}
-
-        runs = job.capture_pair(probe, executables, folder)
-        observations = {}
-        for role, run in runs.items():
-            observations[role] = lifecycle_observations(run["log"])
-            if run["exit"] or not saves[role].is_file():
-                raise RuntimeError(f"{role}: command lifecycle checkpoint missing")
-        if observations["reference"] != observations["candidate"]:
-            raise RuntimeError("command lifecycle observations differ before reload")
-        differences = core.compare_pair(saves)
-        if differences:
-            raise RuntimeError(f"command lifecycle checkpoint differs: {differences}")
-        return {
-            **scenario,
-            "executables": executables,
-            "role_inputs": {r: {"save": str(p)} for r, p in saves.items()},
-            "console": ["unpause"],
-        }
     if not uses_ai(scenario):
         return scenario
     folder = job.out / scenario["name"] / "input"
@@ -302,10 +237,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         prepared,
         {
             "PLYR": {
-                0: {
-                    "is_ai": True,
-                    "money": 1 if scenario.get("command_money") else 1000000000,
-                }
+                0: {"is_ai": True, "money": 1000000000},
             }
         },
     )
@@ -388,37 +320,7 @@ def check(
     role: str,
     result: dict[str, Any],
 ) -> None:
-    if "command_lifecycle" in scenario:
-        if scenario["command_lifecycle"] == "control":
-            observations = lifecycle_observations(run["log"])
-            result[f"{mode}_{role}_lifecycle"] = observations
-            if (
-                role == "candidate"
-                and observations != result[f"{mode}_reference_lifecycle"]
-            ):
-                result["problems"].append(
-                    f"{mode}: command lifecycle observations differ"
-                )
-        return
     if not uses_ai(scenario):
-        return
-    if scenario.get("command_money"):
-        observations = [
-            line.split("COMMAND-MONEY ", 1)[1]
-            for line in run["log"]
-            if "COMMAND-MONEY " in line
-        ]
-        if len(observations) != 1 or observations[0].split()[:3] != [
-            "true",
-            "false",
-            "true",
-        ]:
-            raise ValueError(
-                f"missing script estimate/money rejection evidence: {observations}"
-            )
-        result[f"{mode}_{role}_money"] = observations
-        if role == "candidate" and observations != result[f"{mode}_reference_money"]:
-            result["problems"].append(f"{mode}: script money outcomes differ")
         return
     records = outcomes(run["log"], scenario["command_count"], scenario["command_seed"])
     histogram: dict[str, dict[str, int]] = {}
@@ -438,21 +340,3 @@ def check(
         reference = result[f"{mode}_reference_commands"]["outcomes"]
         if reference != [asdict(row) for row in records]:
             result["problems"].append(f"{mode}: full command outcomes differ")
-
-
-def lifecycle_observations(lines: list[str]) -> list[str]:
-    records = [line for line in lines if line.startswith("INVOCATION ")]
-    names = [line.split()[1] for line in records]
-    if names != [
-        "paused-rejected",
-        "shift-estimate",
-        "callback",
-        "pause-marked",
-        "extra-cash",
-        "network-send",
-        "callback",
-        "unwind",
-        "rng",
-    ]:
-        raise ValueError(f"incomplete command lifecycle evidence: {names}")
-    return records

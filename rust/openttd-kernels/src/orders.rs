@@ -6965,12 +6965,6 @@ pub extern "C" fn openttd_rust_insert_order(
         s,
     );
 }
-/// `ProcessOrders`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_process_orders(v: VehicleRef, s: &'static Leaves) -> u8 {
-    u8::from(process_orders(v, s))
-}
 /// `RemoveOrderFromAllVehicles`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

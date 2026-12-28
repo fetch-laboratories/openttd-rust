@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Guard comparison case counts, savegame MASKS and unread scenario keys.
+"""Guard comparison case counts, savegame MASKS, unread scenario keys and CI's time.
 
 migration/harness-inventory.json records active comparison drivers' case lines
 and savegame MASKS. Against --base-ref, MASKS gains no entry (shrinking is
 allowed). Deleting or refactoring scenarios and tests needs no replacement
-contract. A scenario key that no tool reads fails.
+contract. A scenario key that no tool reads fails. So does a default scenario
+without a time in migration/ci-scenario-seconds.json, and an inventory whose times
+add up to more than the budget there: a new scenario replaces something
+(docs/porting.md#evidence).
 """
 
 import argparse
@@ -21,6 +24,7 @@ import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = "migration/harness-inventory.json"
+TIMINGS = "migration/ci-scenario-seconds.json"
 COUNT = re.compile(r"\b\d+\b")
 
 
@@ -120,6 +124,24 @@ def errors(tree: Inventory, recorded: Inventory, base: Inventory) -> list[str]:
     return found
 
 
+def budget_errors(
+    names: Iterable[str], seconds: Mapping[str, float], budget: float
+) -> list[str]:
+    """Every default scenario has a measured time, none is left over, and all fit."""
+    expected = set(names)
+    found = [f"no time for scenario {n} in {TIMINGS}" for n in expected - set(seconds)]
+    found += [
+        f"time for no scenario: {n} in {TIMINGS}" for n in set(seconds) - expected
+    ]
+    total = sum(seconds.values())
+    if total > budget:
+        found.append(
+            f"scenarios take {total:.0f} s of a budget of {budget:.0f} s; take out what "
+            "the new ones replace"
+        )
+    return sorted(found)
+
+
 def load(text: str) -> Inventory:
     raw = json.loads(text)
     return Inventory(
@@ -159,6 +181,14 @@ def main() -> int:
     base = load(git("show", f"{args.base_ref}:{INVENTORY}")) if tracked else recorded
     found = errors(tree, recorded, base)
     found += [f"scenario key read by no tool: {key}" for key in unread]
+    from simulation import core
+
+    timings = json.loads((ROOT / TIMINGS).read_text())
+    found += budget_errors(
+        [scenario["name"] for scenario in core.scenario_list(False)],
+        timings["seconds"],
+        timings["budget"],
+    )
     for line in found:
         print(f"error: {line}")
     print(

@@ -402,6 +402,8 @@ class Script:
     closes: bool = True
     # Whether the original ends without an exit save.
     saveless: bool = False
+    # It ends before there is a game, so there is no command log either.
+    gameless: bool = False
     # Whether the title screen shows the revision of the build, which no two share.
     shows_revision: bool = False
     # The files beside the game's binary that it has to do without.
@@ -3284,6 +3286,7 @@ industry_list = CTRL+SHIFT+J
         loads=False,
         closes=False,
         saveless=True,
+        gameless=True,
         without=files.GRAPHICS_SETS,
     ),
     # The graphs of companies, their key and the details of a performance, in a paused game.
@@ -3663,6 +3666,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "gui": name,
             **start(script),
             **({"saveless": True} if script.saveless else {}),
+            **({"gameless": True} if script.gameless else {}),
             "save_config": True,
             "video": "-vsdl:no_threads",
             "ticks": 1,
@@ -4103,7 +4107,7 @@ def compare_roles(
 
 
 def _reference_passes(scenario: Scenario, run: Run, mode: Mode) -> bool:
-    if run["exit"] != 0 or any("[desync:" in line for line in run["log"]):
+    if run["exit"] != 0:
         return False
     probe: Result = {
         "scenario": scenario["name"],

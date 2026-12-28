@@ -20,7 +20,7 @@ Verify each changed body does what the original does.
 
 - **Same operations, same order.** Read every changed body beside its original callee by callee (not only against earlier Rust): guards, fatal paths, assertions, widths, return values, service/command calls, random draws, partial effects on early return and lifetimes. Manually compare every error string and parameter for commands, loads and scripts.
 - **Alone.** Where the PR gets no porting review (`ci.py reviewer <PR> --check` names its first stage), judge its new and changed `unsafe_code` items too, as [a records review](#a-records-review) does.
-- **Evidence.** A changed path newly left unreached or unobserved by cited scenarios and tests is a finding.
+- **Evidence.** For each changed body, think of the most likely wrong port of it: a dropped call, a wrong boundary, a swapped argument, a draw too many. If the cited checks would let one pass that a player could meet, that is a finding; the remedy is the first that fits in [porting's order](porting.md#evidence), not a new scenario by default. That a path is reached proves nothing.
 - **Non-game-code PRs.** Review alone. The plan and the tool's prior behaviour stand for the original: check each planned case, failure, signal and race, and verify tests break if behaviour drops (Ruff checks Python style). Also rule on recorded exceptions and cleanup records as a porting reviewer would.
 
 ## A porting review

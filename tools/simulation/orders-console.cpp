@@ -191,16 +191,9 @@ static bool OrdersScenario(std::span<std::string_view> args)
 	if (args[1] == "restore") {
 		fmt::print(stderr, "ORDERS backups before {}\n", BackupCount());
 		CheckCommand("clear-for-restore", Command<CMD_DELETE_ORDER>::Do(DoCommandFlag::Execute, v->index, VehicleOrderID(255)));
-		bool shared = args.size() == 3 && args[2] == "shared";
-		OrderBackup::Restore(v, shared ? 102 : 101);
-		State(shared ? "shared-restored" : "unique-restored", v);
+		OrderBackup::Restore(v, 101);
+		State("unique-restored", v);
 		fmt::print(stderr, "ORDERS backups after {}\n", BackupCount());
-		company.Restore();
-		return true;
-	}
-	if (args[1] == "inspect") {
-		fmt::print(stderr, "ORDERS backups offline {}\n", BackupCount());
-		State("reload", v);
 		company.Restore();
 		return true;
 	}
@@ -242,7 +235,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		company.Restore();
 		return true;
 	}
-	if (args[1] == "setup") {
+	if (args[1] == "setup" && args.size() == 3) {
 		if (!v->IsInDepot()) std::abort();
 		/* Retain the player's legal station destinations before detaching the list. */
 		std::vector<Order> stations;
@@ -308,41 +301,15 @@ static bool OrdersScenario(std::span<std::string_view> args)
 			OrderBackup::Reset(FIXTURE_GET(v, Tile, tile));
 			fmt::print(stderr, "ORDERS backups gui {} {}\n", before, BackupCount());
 		}
-		if (args.size() >= 3) {
-			bool shared = args.size() == 4 && args[3] == "shared";
-			bool multi = args.size() == 4 && args[3] == "multi";
-			/* Exercise each serialized form at index zero: the pinned original's
-			 * value-initialized load constructor loses nonzero pool indices. */
-			if (shared) {
-				OrderBackup::ResetOfUser(INVALID_TILE, 101);
-				OrderBackup::ResetOfUser(INVALID_TILE, 102);
-				OrderBackup::Backup(v, 102);
-			} else if (!multi) {
-				OrderBackup::ResetOfUser(INVALID_TILE, 102);
-			}
-			fmt::print(stderr, "ORDERS backups serialized {} {}\n", multi ? "multi" : shared ? "shared" : "unique", BackupCount());
-			Backup<bool> networking(_networking, true);
-			Backup<bool> server(_network_server, true);
-			if (SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
-			server.Restore();
-			networking.Restore();
-		}
-	} else if (args[1] == "active") {
-		CheckCommand("remove-unbunch", Command<CMD_DELETE_ORDER>::Do(DoCommandFlag::Execute, v->index, 2));
-		Order conditional;
-		conditional.MakeConditional(1);
-		conditional.SetConditionVariable(OrderConditionVariable::Unconditionally);
-		CheckCommand("conditional", Command<CMD_INSERT_ORDER>::Do(DoCommandFlag::Execute, v->index, 0, conditional));
-		Order implicit;
-		implicit.MakeImplicit(v->GetOrder(1)->GetDestination().ToStationID());
-		InsertOrder(v, std::move(implicit), 1);
-		FIXTURE_CONSIST(v, cur_real_order_index) = FIXTURE_CONSIST(v, cur_implicit_order_index) = 0;
-		FIXTURE_GET(v, CurrentOrder, current_order).Free();
-		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Reset(VehState::Stopped));
-		ProcessOrders(v);
-		FIXTURE_SET(v, VehStatus, vehstatus, FIXTURE_GET(v, VehStatus, vehstatus).Set(VehState::Stopped));
-		State("conditional-active", v);
-		fmt::print(stderr, "ORDERS active {} {} {}\n", v->GetOrder(0)->GetType(), v->GetOrder(1)->GetType(), FIXTURE_GET(v, CurrentOrder, current_order).GetType());
+		/* Serialize the unique backup at index zero: the pinned original's
+		 * value-initialized load constructor loses nonzero pool indices. */
+		OrderBackup::ResetOfUser(INVALID_TILE, 102);
+		fmt::print(stderr, "ORDERS backups serialized unique {}\n", BackupCount());
+		Backup<bool> networking(_networking, true);
+		Backup<bool> server(_network_server, true);
+		if (SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
+		server.Restore();
+		networking.Restore();
 	}
 	company.Restore();
 	return true;

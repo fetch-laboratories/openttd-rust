@@ -17,7 +17,7 @@ from typing import cast
 
 from . import memcheck, sanitizers
 from .configuration import configuration
-from .game import Job, log_lines, prepare_scenario, run_game
+from .game import Job, cache_warnings, log_lines, prepare_scenario, run_game
 from .models import (
     CANDIDATE_BOTH,
     ROLES,
@@ -27,7 +27,7 @@ from .models import (
     Scenario,
     empty_stats,
 )
-from .scenario_runner import exit_save_problems, scenario_modes
+from .scenario_runner import exit_save_problems, played, scenario_modes
 
 # The games of the candidate alone, beside the scenarios' own folders: a root for each
 # scenario, since some modules prepare in a folder that a run's scenarios share, and
@@ -68,7 +68,7 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
     problems = []
     for mode, desync in scenario_modes(scenario):
         run = run_game(
-            scenario,
+            played(scenario, desync),
             scenario.get("executables", job.binaries)["candidate"],
             job.builds["candidate"],
             job.out / scenario["name"] / mode / "candidate",
@@ -78,6 +78,9 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
         )
         if run["exit"] != 0:
             problems.append(f"{mode}: candidate exited with {run['exit']}")
+        elif warnings := cache_warnings(run["trace"]):
+            # The pair that then runs tells whether the original warns too.
+            problems.append(f"{mode}: candidate logged {warnings[0]!r}")
         else:
             exit_path = (
                 run["snapshots"][-1]

@@ -479,6 +479,64 @@ def unpack(save: Path) -> None:
     save.write_bytes(b"OTTN" + packed[4:8] + zlib.decompress(packed[8:]))
 
 
+def construction(source: Path) -> str:
+    """The client's `build` line: a bus of its company 0, a depot of its road type and a
+    clear flat place, all from the save that both games load."""
+    chunks = core.read_save(source)
+    prefix = "roadveh[0]/common[0]/"
+    buses = [
+        (number, row[prefix + "tile"])
+        for number, row in core.rows(chunks, "VEHS").items()
+        if row["type"] == 1
+        and row[prefix + "owner"] == 0
+        and row[prefix + "subtype"] & 1
+    ]
+    types, heights = (cast(bytes, chunks[cid]["raw"]) for cid in ("MAPT", "MAPH"))
+    side = int(len(types) ** 0.5)
+    depots = [row["xy"] for row in core.rows(chunks, "DEPT").values()]
+    # Tile type 0 is clear land, and MP_ROAD is 2.
+    clear = next(
+        tile
+        for tile in range(8 * side + 8, len(types) - 8 * side)
+        if 8 <= tile % side < side - 8
+        and all(
+            types[tile + dx + dy * side] >> 4 == 0
+            and heights[tile + dx + dy * side] == heights[tile]
+            for dx in range(-1, 6)
+            for dy in range(-1, 6)
+        )
+    )
+    depot = next(tile for tile in depots if types[tile] >> 4 == 2)
+    return f"build {buses[0][0]} {depot} {clear}"
+
+
+def build(issuer: Peer, joiner: Peer, source: Path) -> None:
+    """With the joiner in the game, the client builds and gets its last command's result."""
+    joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
+    issuer.trigger(construction(source))
+    issuer.wait("NET574 callback ", 25)
+
+
+def check_construction(source: Path, save: Path) -> None:
+    """The client's vehicle, sign and depot are in the world that every peer saved."""
+    before, after = core.read_save(source), core.read_save(save)
+    for cid in ("SIGN", "DEPT"):
+        new = len(core.rows(after, cid)) - len(core.rows(before, cid))
+        if new != 1:
+            raise RuntimeError(f"the client built {new} records of {cid}")
+    heads = [
+        sum(row["type"] == 1 for row in core.rows(chunks, "VEHS").values())
+        for chunks in (before, after)
+    ]
+    if heads[1] <= heads[0]:
+        raise RuntimeError("the client's vehicle is not in the world")
+    old, new = (cast(bytes, chunks["MAPH"]["raw"]) for chunks in (before, after))
+    clear = int(construction(source).rsplit(" ", 1)[1])
+    raised = clear + 3 + 3 * int(len(old) ** 0.5)
+    if new[raised] != old[raised] + 1:
+        raise RuntimeError("the client's raised land is not in the world")
+
+
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     server, issuer, joiner = peers
     sent = [
@@ -511,7 +569,11 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     ):
         raise RuntimeError("callback/my-command recipient differs")
     callbacks = [line for line in issuer.lines if line.startswith("NET574 callback ")]
-    if len(callbacks) != 24 or any(" 63 true 0" not in line for line in callbacks):
+    if (
+        len(callbacks) != 25
+        or any(" 63 true 0" not in line for line in callbacks[:24])
+        or " true " not in callbacks[24]
+    ):
         raise RuntimeError("missing/failed issuer callback results")
     if any(
         "NET574 callback " in line for peer in (server, joiner) for line in peer.lines
@@ -534,6 +596,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     for save in saves[1:]:
         if core.compare_saves(saves[0], save, stats=stats):
             raise RuntimeError("controlled-tick client/server semantic worlds differ")
+    check_construction(source, saves[0])
     initial, final = core.rows(source, "DATE")[0], core.rows(saves[0], "DATE")[0]
     if final["tick_counter"] != initial["tick_counter"] + 20 or any(
         final[f"random_state[{i}]"] == initial[f"random_state[{i}]"] for i in (0, 1)
@@ -759,7 +822,7 @@ def session(
             issuer.wait("NET574 callback ", 8)
             joiner.release()
             issuer.wait("NET574 callback ", 24)
-            joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
+            build(issuer, joiner, source)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
@@ -832,7 +895,12 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("network_protocol"):
         return scenario
     folder = job.out / NAME / "input"
-    source, _ = core.normalize(Path(scenario["save"]), folder / "source")
+    normalized, _ = core.normalize(Path(scenario["save"]), folder / "source")
+    # The server stays paused until the end, and a client builds before that.
+    source = folder / "source/paused-building.sav"
+    core.patch(
+        normalized, source, {"PATS": {0: {"construction.command_pause_level": 3}}}
+    )
     executables = job.prepared_console("network_protocol", adapter, folder)
     saves: dict[str, Path] = {}
     summaries: dict[str, Summary] = {}

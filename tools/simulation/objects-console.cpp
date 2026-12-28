@@ -169,8 +169,8 @@ static void ObjectNeed(bool value, int line)
 {
 	if (!value) { fmt::print(stderr, "OBJECT invocation-failed {}\n", line); std::abort(); }
 }
-/** Actual deterministic/procedure/randomized Action2, reconstructed after load. */
-static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
+/** Actual deterministic/procedure/randomized Action2. */
+static void ObjectInvocationProbe(TileIndex tile)
 {
 	Backup<Randomizer> interactive(_interactive_random); _interactive_random.SetSeed(0x430);
 	const Randomizer interactive_before = _interactive_random;
@@ -221,7 +221,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	ObjectResolverObject missing(spec, object, tile), missing_purchase(spec, nullptr, INVALID_TILE);
 	regs.fill(0x1234); ObjectNeed(missing.ResolveCallback(regs) == CALLBACK_FAILED && missing_purchase.ResolveCallback(regs) == CALLBACK_FAILED && regs[0] == 0x1234, __LINE__);
 	spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, FixtureBase(live_root)); spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Purchase, FixtureBase(purchase_root));
-	fmt::print(stderr, "OBJECT invocation-roots {} {} {}\n", reloaded, callback, object->colour);
+	fmt::print(stderr, "OBJECT invocation-roots {} {}\n", callback, object->colour);
 	/* The procedure reenters self queries; the parent program enters the Rust
 	 * town persistent storage and preserves readonly construction semantics. */
 	auto *parent = program(VSG_SCOPE_PARENT, slope);
@@ -283,8 +283,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 		if (execute.Succeeded()) ObjectNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile).Succeeded(), __LINE__);
 		company.Restore(); world.Restore(); game_mode.Restore();
 	}
-	/* Leave a real object in the save with transient groups/specs detached. The
-	 * inspect path repeats this installation after native load, never serializes it. */
+	/* Leave a real object in the save with transient groups/specs detached. */
 	*spec = saved_spec;
 	ObjectNeed(FixtureCanAllocateObject(), __LINE__); BuildObject(OBJECT_TRANSMITTER, tile, _current_company);
 	corner = 0; for (TileIndex t : TileArea(tile, 2, 2)) SetTileHeight(t, heights[corner++]);
@@ -292,7 +291,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	ObjectNeed(std::ranges::equal(_interactive_random.state, interactive_before.state), __LINE__);
 	fmt::print(stderr, "OBJECT invocation-rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	interactive.Restore(); bulldozer.Restore(); ticks.Restore(); autosloping.Restore();
-	fmt::print(stderr, "OBJECT invocation-complete {}\n", reloaded);
+	fmt::print(stderr, "OBJECT invocation-complete true\n");
 }
 
 #include "animation-console.hpp"
@@ -301,21 +300,6 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 	if (args.size() < 2) return false;
 	Company *c = *Company::Iterate().begin();
 	Backup<CompanyID> company(_current_company, c->index);
-	if (args[1] == "inspect") {
-		AnimationReloadObservation();
-		TileIndex invocation_tile = INVALID_TILE;
-		for (const Object *o : FixtureObjects()) if (o->type == OBJECT_TRANSMITTER) { invocation_tile = o->location.tile; break; }
-		ObjectNeed(invocation_tile != INVALID_TILE, __LINE__);
-		Backup<bool> bulldozer(_cheats.magic_bulldozer.value, true);
-		ObjectNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, invocation_tile).Succeeded(), __LINE__);
-		bulldozer.Restore(); ObjectInvocationProbe(invocation_tile, true);
-		std::array<uint16_t, NUM_OBJECTS> counts{};
-		for (const Object *o : FixtureObjects()) counts[o->type]++;
-		bool equal = true;
-		for (ObjectType type = 0; type < NUM_OBJECTS; type++) equal &= counts[type] == FixtureObjectTypeCount(type);
-		fmt::print(stderr, "OBJECT afterload-counts {}\n", equal);
-		return true;
-	}
 #ifdef WITH_RUST
 	auto &finances = c->Finances();
 #else
@@ -405,15 +389,8 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		for (TileIndex t : {tile + 7, tile + 8, sea}) { FixtureCanAllocateObject(); BuildObject(OBJECT_OWNED_LAND, t, c->index); ChangeTileOwner(t, c->index, INVALID_OWNER); fmt::print(stderr, " {} {}", to_underlying(GetWaterClass(t)), GetTileOwner(t).base()); }
 		fmt::print(stderr, "\n");
 	}
-	ObjectInvocationProbe(tile + TileDiffXY(8, 8), false);
+	ObjectInvocationProbe(tile + TileDiffXY(8, 8));
 	uint index = 0; for (TileIndex t : TileArea(tile - TileDiffXY(3, 3), 14, 14)) SetTileHeight(t, heights[index++]);
-	if (args.size() == 3) {
-		for (auto t : AnimationQueue()) SetAnimatedTileState(t, AnimatedTileState::None);
-		InitializeAnimatedTiles();
-		for (auto t : AnimationFixtureTiles()) AddAnimatedTile(t, false);
-		AnimationReloadObservation();
-		SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
-	}
 	std::fflush(stderr); return true;
 }
 #include "landscape-console.hpp"

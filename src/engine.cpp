@@ -182,15 +182,6 @@ void StartupEngines()
 }
 
 
-/**
- * Clear the 'hidden' flag for all engines of a new company.
- * @param cid Company being created.
- */
-void ClearEnginesHiddenFlagOfCompany(CompanyID cid)
-{
-	openttd_rust_engine_clear_hidden(&EngineServices(), cid.base());
-}
-
 /** Monthly update of the availability, reliability, and preview offers of the engines. */
 void CalendarEnginesMonthlyLoop()
 {

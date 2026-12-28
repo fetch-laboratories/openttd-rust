@@ -77,19 +77,6 @@ two monorail tunnels, five road bridges, one clear canal tile and two locks (six
 rail bridge or aqueduct. The two older passenger trains remain stationary in the
 reference run; the default movement/cargo/delivery checks select active trains
 37/43, road vehicle 45, all four ships and all seven aircraft instead.
-`rail-owner-2006-canal`, `-lock-lowering` and `-lock-exit` reload the reference's
-naturally reached ship-65 upper-lock pose at tile12064 / y1515 / z8 after a
-47,000-tick warmup. Only GLOG is removed from that save. At 30/120/240 ticks,
-both plain/desync modes require respectively tile12192/y1529/z8,
-tile12448/y1560/z3 and tile12576/y1579/z0, comparing every semantic chunk.
-This witnesses canal movement, lowering and lower-part exit. Upward lock
-movement, road tunnels, rail bridges, tunnel reversal, arbitrary structures,
-stationary passenger routes and random/crash branches remain in [#156](https://github.com/fetch-laboratories/openttd-rust/issues/156).
-
-```sh
-python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --self --jobs 2
-python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --jobs 2
-```
 
 ## Later owner-built electrified save (#221)
 
@@ -135,76 +122,6 @@ The original owner-built saves retain their original bytes; the five converted
 road, water and aircraft fixtures are stored as OTTX with their uncompressed
 OTTN payload bytes preserved and checked via `uncompressed_sha256`.
 
-## Aircraft landing RNG witnesses (#156)
-
-Agent: /root/aircraft_landing_rng_156 | Model: gpt-6.1-sol | Reasoning effort: high
-
-`aircraft-controller-landing-*` reuses the existing eight-plane controller setup
-and 411-tick reference reload. Plane 2 naturally reaches state16/position34,
-speed293/target0 with passenger and mail cargo; the target station also has both.
-Typed DATE seeds are the only field edits; optional GLOG is removed. The event
-case additionally restores the setup's exact AIPL configuration for a passive
-observer. Preparation records record input hashes/assignments; the harness
-freezes the unchanged-reference runtime and scenario AI files.
-
-With crashes enabled (setting1), seeds `(2443390976,1012692424)` produce the
-third shared draw21 and crash at threshold equality; `(2443382784,1011643848)`
-produce22 and survive; `(2443390968,1012691400)` produce`0x400015` and crash,
-requiring the low22-bit mask. Setting0 survives after three shared draws,
-versus five for the enabled draw22 survivor (the equality crash uses six).
-One-tick witnesses require original DATE RNG, status8->138/counter0->3 on crash,
-empty plane/mail and station cargo, block mask3328, rating0 for goods0/2/5
-(nonzero status) and rating1 otherwise. Survivors retain cargo and ratings.
-The 16-tick passive observer requires exactly `LANDING-EVENT 2 10064 3 10`
-and counter93 in both plain/desync modes; every semantic chunk/log is compared.
-
-```sh
-python3 tools/migration.py simulate aircraft-controller-landing --self --jobs 2
-python3 tools/migration.py simulate aircraft aircraft-controller --jobs 2
-python3 tools/migration.py verify --jobs 2
-```
-
-Sensitivity: in the candidate only, change `maybe_crash`'s `> prob` to `>= prob`,
-then separately replace only its `self.random()` with `0`. Rebuild and run the
-landing selection above; each must fail. Restore exact Rust source and rerun
-the suite. Never alter reference bodies or expectations to fit a mutation.
-Short-strip fast jets, cheat/setting2 probability, flood crashes, finite-range
-NewGRF sequences, historical saves and arbitrary airport layouts remain limits.
-
-## Road service-routing RNG witness (#156)
-
-`roads-service-retain` and `roads-service-refresh` reuse `opus-55-167-002.sav`.
-The existing blocked vehicle 37 keeps its pose, speed and empty path cache.
-Declared typed edits set its current order to automatic non-stop service
-(type 66, flags 1), depot 5 / tile 3091, and last service date 727700.
-The refresh case sets both DATE RNG words to 8; retain keeps the original RNG.
-As in the other short road windows, link-job join dates move forward 32 days;
-only optional input GLOG history is removed. The record lists every assignment.
-
-At 37 ticks the unchanged original's `CheckIfRoadVehNeedsService` has run once:
-day counter 31 becomes 32 and blocked counter 185 becomes 222. The order stays
-at depot 5 with ground flags 0 on retention, or changes to closest depot 2 /
-tile 6206 with implicit-order suppression flag 4 on refresh. DATE RNG words are
-respectively `(2876180153, 3044549951)` and `(2072642750, 3270530758)`.
-Both plain/desync modes require these states and compare all semantic chunks.
-
-```sh
-python3 tools/migration.py simulate roads-service --jobs 2
-python3 tools/migration.py simulate roads-service --self --jobs 2
-python3 tools/migration.py verify --jobs 2
-uvx --from ruff==0.16.8 ruff check tools/
-uvx --from ruff==0.16.8 ruff format --check tools/
-```
-
-Negative probe: replace only `self.random()` in `service()`'s
-`chance16_i(1, 20, self.random())` with `0`, then run the focused pair above.
-The probe changes retain to depot 2 / tile 6206 / ground flags 4; refresh RNG
-becomes `(3680812379, 2696267631)`. Both fail their witnesses. Restore that
-scratch change and rerun the pair.
-This covers one stock blocked vehicle, two RNG outcomes and ordinary daily
-service dispatch; unblocked traffic, articulation/trams and the other #156
-coverage domains remain open. It changes no production behavior or reference source.
-
 ## Reference-built road crossing (#156)
 
 `road-crossing.sav` adds one level crossing to the existing water-ferry fixture
@@ -220,58 +137,25 @@ canal removal lets ordinary sea flooding crash the bus; position edits preserve
 its existing 18 passengers. The road scenario README records the fixed event,
 counter/RNG checkpoint and negative probe. No map bytes are patched.
 
-## Community-built arctic save (#507)
+## Backdrop of the land information windows (#507)
 
-`community-arctic-1970.sav` is a 256x256 arctic game generated by the unchanged
-pinned original after twenty years of community AI play, starting in 1950 with
-seed 507. SimpleAI 14, AdmiralAI 25, trAIns 2.1 and ShipAI 11 remain configured
-in AI company slots 0 through 3. AdmiralAI uses its supported `use_trains=0`
-setting; the other scripts retain their normal transport choices. There are no
-NewGRFs or GameScript. The fixture is distributed under GPLv2-compatible terms;
-complete third-party source packages remain pinned downloads, uncommitted.
-SHA-256: `b3714b1ce9a7a78f5c87a734bf41e9ddd71448efbbceddcf965ca55349ccb9be`.
+`community-arctic-1970.sav` is a 256x256 arctic map after twenty years of play by four AIs
+of 2008 to 2014, in the unchanged original (SHA-256
+`b3714b1ce9a7a78f5c87a734bf41e9ddd71448efbbceddcf965ca55349ccb9be`). `gui-land-info` and
+`gui-errors` click on its rivers, tunnels, lighthouse and stations while it is paused; its
+AIs are not installed, and no scenario plays it on.
 
-The sibling JSON records the original revision, generation configuration,
-command, source-package manifest hash and end moment. The
-[community input README](../community-ai/README.md) records exact source,
-version, license and archive hashes, dependencies and reproduction commands.
-`community-ai-large-reload` installs these exact packages and compares full
-semantic snapshots and ordinary end states, retaining opaque saved AI data.
-Only optional GLOG history is normalized; no simulation field is patched.
-Its same-NewGRF counterpart follows.
+## Grown worlds (#1624)
 
-## Community-built arctic save with NewGRF sets (#507)
-
-`community-newgrf-arctic-2000.sav` repeats that game, with the same seed,
-settings and four AIs, for fifty years instead of twenty, ending in 2000, and
-with OpenGFX+ Trains 0.3.0, Road Vehicles 0.4.1 and Industries 0.3.5 in the
-new-game configuration. The parameters are the ones `newgrf-sets-arctic` uses.
-The unchanged pinned original took 1,833 seconds of wall time to play it. The
-final state holds 1,294 vehicle parts of all four transport types and 60
-industries. Its NGRF chunk records each set's filename, GRF ID
-and MD5. The sibling JSON repeats those identities, with the original revision,
-configuration, command, wall time, end moment and save hash. It also records
-the hash of the complete package manifest, AI and NewGRF rows alike. The fixture
-is distributed under GPLv2-compatible terms. It holds saved AI data and NewGRF
-identities, but no script source or GRF data; the sets remain pinned downloads
-([community inputs](../community-ai/README.md)).
-SHA-256: `658e1406d31a2b6315eeb14da175b50abd1eb8b258d0e65bf99524cb87808d3d`.
+`world-modern-grown.sav` and `world-busy-grown.sav` are games that the unchanged original
+played for years with the scripts, add-ons and settings of their entry in
+[`worlds.py`](../../tools/simulation/worlds.py), which goes on from them. The JSON beside
+each records the command, the digest of everything the growing depended on, the save's
+SHA-256 and what happened in those years. A changed entry or package fails the scenario
+until the save is grown again:
 
 ```sh
-python3 -m tools.simulation.community_ai fetch
-python3 tools/migration.py build --jobs 3
-python3 -m tools.simulation.community_newgrf generate
+python3 -m tools.simulation.worlds grow modern-grown busy-grown
 ```
 
-`community-newgrf-large-reload` runs by default for two snapshot periods;
-`community-newgrf-large-reload-long` runs two years in soak. Both install the
-same AI and NewGRF packages, remove only optional GLOG, and compare every
-semantic checkpoint, the end states and the complete command and debug logs. The
-checks require the four named AIs to keep their slots, positive recorded revenue
-and deliveries for each AI, vehicle movement across the fleet, and every snapshot
-to keep the saved GRF identities. Income and delivery history includes the input
-save; these checks do not require new revenue or movement from every AI during
-the reload. Candidate Action2 and industry resolver witnesses must be reached,
-including the accepted-cargo
-refusal check on AI deliveries to the sets' industries. Regeneration need not
-reproduce the bytes; the canonical comparison masks the random save ID and GLOG.
+They hold script state and add-on identities, no script source or add-on data.

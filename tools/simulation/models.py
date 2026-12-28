@@ -30,6 +30,8 @@ class Scenario(TypedDict):
     map_log2: NotRequired[int]
     map_log2_y: NotRequired[int]
     land_generator: NotRequired[int]
+    # How far the `snapshots` mode goes, when that is less than `ticks`.
+    checked_ticks: NotRequired[int]
     settings: NotRequired[Mapping[str, Mapping[str, int | bool | str]]]
     console: NotRequired[list[str]]
     save: NotRequired[str]
@@ -42,6 +44,8 @@ class Scenario(TypedDict):
     prepare_only: NotRequired[bool]
     # Whether the original ends without an exit save.
     saveless: NotRequired[bool]
+    # Whether it ends before there is a game, which then logs no command.
+    gameless: NotRequired[bool]
     witnesses: NotRequired[bool]
     executables: NotRequired[dict[str, Path]]
     role_inputs: NotRequired[dict[str, dict[str, Any]]]
@@ -76,6 +80,7 @@ class Run(Executed):
 
     snapshots: list[Path]
     log: list[str]
+    trace: list[str]
     stdout: bytes
     sanitizer: Any
 

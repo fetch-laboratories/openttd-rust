@@ -35,7 +35,6 @@ void openttd_rust_engine_aging_stops(const OpenTTDEngineServices *);
 void openttd_rust_engine_start_one(const OpenTTDEngineServices *, const OpenTTDEngine *, OpenTTDCalendarYMD, uint32_t);
 void openttd_rust_engine_start_all(const OpenTTDEngineServices *);
 void openttd_rust_engine_monthly(const OpenTTDEngineServices *);
-void openttd_rust_engine_clear_hidden(const OpenTTDEngineServices *, uint8_t);
 uint8_t openttd_rust_engine_buildable_abi(const OpenTTDEngineServices *, uint16_t, VehicleType, uint8_t);
 extern "C++" inline bool openttd_rust_engine_buildable(const OpenTTDEngineServices *a0, uint16_t a1, VehicleType a2, uint8_t a3) { return openttd_rust_engine_buildable_abi(a0, a1, a2, a3) != 0; }
 }

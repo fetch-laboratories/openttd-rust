@@ -419,22 +419,6 @@ pub unsafe extern "C" fn openttd_test_trees_generate(
     u8::from(unsafe { crate::trees::generate(services, shared) })
 }
 
-/// `_local_wait_queue` for the commands console, which inspects it in place.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_network_wait_queue() -> *const crate::network_command::CommandQueue {
-    crate::network_command::wait_queue()
-}
-
-/// `NetworkDistributeCommands()`, then `NetworkExecuteLocalCommandQueue()`, for the commands
-/// console, which runs the command it queued.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_network_run_queued_commands() {
-    let tables = crate::command_post::services();
-    let network = (tables.network)();
-    crate::network_command::distribute_commands(network);
-    crate::network_command::execute_local_command_queue((tables.session)(), network);
-}
-
 /// `RecursiveCommandCounter` construction for the console fixtures, which hold the counter
 /// until `openttd_test_command_leave`; returns `IsTopLevel()`.
 #[unsafe(no_mangle)]

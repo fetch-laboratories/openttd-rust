@@ -183,10 +183,7 @@ TOWN_DATA = ReferenceStop(
     exit=2,
 )
 # The original's own stops, by scenario; each sanitized run proves them again.
-REFERENCE_STOPS = {
-    "town-data-import": TOWN_DATA,
-    "town-data-import-reload": TOWN_DATA,
-}
+REFERENCE_STOPS = {"town-data-import": TOWN_DATA}
 
 
 def report_files(folder: Path) -> list[Path]:

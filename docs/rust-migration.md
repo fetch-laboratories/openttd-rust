@@ -86,8 +86,39 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 - Put scenarios/hooks in `tools/simulation/` (`registry.py`). Mark scenarios whose `prepare()` completes all comparisons with `prepare_only: True`; paused `draw` scenarios run `plain` only, `gui` and 1-tick scenarios run `snapshots` only, and multi-tick scenarios run both modes (`scenario_runner.scenario_modes`). Share identical setup warmups via `Job.cached_reference`, and let CI reuse the prebuilt `gui-input/libopenttd_gui_input.so` from `runtime.export()`.
 - A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
-- Run `python3 tools/harness_inventory.py --write` after changing comparisons or `MASKS` (it guards `MASKS`, comparisons, and unread scenario keys, and does not block deleting redundant scenarios); also `python3 tools/run-comparisons.py --record` for comparison cases.
-- Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
+- `python3 tools/harness_inventory.py` guards `MASKS`, comparisons, unread scenario keys and the [scenario budget](porting.md#evidence); run it with `--write` after changing comparisons or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
+- A game that logs its commands (`-d desync=1` or higher: every `snapshots` run and each world) has its `commands-out.log` compared whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
+- Inputs/saves: [community content](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
+
+### Worlds
+
+`world-*` scenarios are whole games ([`worlds.py`](../tools/simulation/worlds.py)): current AIs that compete, game scripts, sets of add-ons, every climate, and settings that differ on purpose. They run their full length as ordinary games, with every command, script log line and monthly save compared, and their first months in the slow mode that checks each cache every tick.
+
+- **Promises.** A world names what must happen while it runs, such as `"moved/rail/MGLV": 1` or `"subsidy_won": 1`. [`ledger.py`](../tools/simulation/ledger.py) counts it in the original from saves and commands. A script that dies, or never starts, breaks a promise; the comparison alone would call two idle games equal.
+- **`everything` and `everything-modern`** play what no competitor does. [`WorldTycoon`](../tools/world-tycoon-ai/main.nut) builds a line for each rail type, a street with buses, trams and articulated vehicles, an airport of each kind, and then changes something every ten days; [`WorldDirector`](../tools/world-director-game/main.nut) does what only a game script may. **Add a behaviour** as a work of one of them and promise `work/<name>`.
+- **Grown worlds** go on from a save that the original alone played for years ([saves](../migration/saves/README.md#grown-worlds-1624)).
+- `python3 -m tools.simulation.worlds audition NAME [--months N]` plays the original alone, twice at once, and prints the ledger; it refuses a world that the original does not repeat. Do that first: it takes about a minute.
+- A script waits for its commands, so nothing in it may run inside a native call: call `body()`, never `body.call(this)`. A test mode lasts until its function returns, not its block.
+
+### Planted faults
+
+[`tools/planted_faults.py`](../tools/planted_faults.py) measures what the suite notices. In a scratch checkout it makes thousands of expressions of the Rust game able to go wrong in one way each (a negated condition, a boundary, a constant, a dropped operand or statement), all in one build, and switches one on per game.
+
+```sh
+git worktree add --detach .local/worktrees/planted
+python3 tools/planted_faults.py plant .local/worktrees/planted --count 4000 --seed 7
+python3 tools/planted_faults.py build .local/worktrees/planted
+BUNDLE=.local/worktrees/planted/.local/bundle OUT=.local/faults
+python3 tools/planted_faults.py reach --bundle $BUNDLE --out $OUT            # which scenario runs what
+python3 tools/planted_faults.py run --bundle $BUNDLE --out $OUT --count 300  # which one notices
+python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
+```
+
+- Hours of a free host; `run` continues where it stopped. `--out` belongs to one planting and one state of the scenarios; any other is refused there. `reach` alone shows which scenarios run nothing that another does not.
+- A missed fault is a gap, or changes nothing that a game can show: read each one. Memory faults and other platforms are not measured.
+- It sees Rust alone: a scenario whose code is still C++ runs no fault, and is needed when that code is ported. Never delete a `gui-*` scenario by this measure while a window that it opens is C++.
+- Running a place is not checking it: a game without a screen runs window code, and compares none of it.
+- It informs [steering](skills/steer/SKILL.md) and deletions. It is no gate, and an implementer does not run it on its own port.
 
 ### Windows (`gui-*`)
 

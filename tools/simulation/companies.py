@@ -1,4 +1,4 @@
-"""Company lifecycle witnesses using real reference-built AI companies."""
+"""Company takeover, competitor and identity witnesses using real reference-built AI companies."""
 
 import datetime
 import hashlib
@@ -11,7 +11,6 @@ from . import core
 from .core import (
     EMPTY_AI,
     ROOT,
-    SNAPSHOT_TICKS,
     Reader,
     ai_config,
     compare_pair,
@@ -41,15 +40,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": ticks,
         }
         for operation, ticks in (
-            ("warning", 120),
-            ("sale", 120),
-            ("timeout", 60),
-            ("limit", 60),
             ("acquire", 180),
-            ("recover", 120),
-            ("delete", 120),
-            ("reuse", 120),
-            ("finance", (24 if soak else 12) * SNAPSHOT_TICKS),
             ("competitor-reload", 120),
             ("identity-reload", 120),
         )
@@ -183,46 +174,39 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             "company preparation lacks three companies and quarterly histories"
         )
     operation = scenario["companies"]
-    # Pinned-reference source CompanyCheckBankrupt uses money-loan < -maxloan;
-    # months 4 warns, 7 opens sale and 10 deletes. Rank reads old_economy[1].
     finances: dict[int, dict[str, Any]] = {
-        1: {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000},
+        1: {
+            "money": 500_000,
+            "current_loan": 300_000,
+            "max_loan": 300_000,
+            "months_of_bankruptcy": 0,
+            "bankrupt_asked": 0,
+            "bankrupt_value": 10_000,
+            "bankrupt_timeout": 0,
+        },
         2: {"money": 2_000_000},
     }
+    # Rank reads old_economy[1].
     for i, score in ((0, 100), (2, 900)):
         finances.setdefault(i, {}).update(
             {f"old_economy[{q}]/performance_history": score for q in (0, 1)}
         )
-    month = {"warning": 3, "sale": 6, "recover": 6, "delete": 9}.get(operation, 7)
-    finances[1].update(
-        months_of_bankruptcy=month,
-        bankrupt_asked=2,
-        bankrupt_value=10_000,
-        bankrupt_timeout=0,
-    )
-    if operation in ("warning", "sale"):
-        finances[1].update(bankrupt_asked=0, bankrupt_value=0)
-    if operation == "recover":
-        finances[1]["money"] = 500_000
-    if operation in ("finance", "reuse", "reload") or operation.startswith(
-        ("competitor", "identity")
-    ):
-        finances[1].update(money=500_000, months_of_bankruptcy=0, bankrupt_asked=0)
-    if operation == "tie":
-        finances[0]["old_economy[1]/performance_history"] = 900
-    if operation == "timeout":
-        finances[1].update(bankrupt_asked=6, bankrupt_timeout=15)
+    if operation == "acquire":
+        # Pinned-reference source CompanyCheckBankrupt uses money-loan < -maxloan;
+        # month 7 opens the sale.
+        finances[1].update(money=-1_000_000, months_of_bankruptcy=7, bankrupt_asked=2)
+        # Give the buyers a road vehicle default the acquired company's vehicles lack.
+        # The takeover's nested CMD_CHANGE_SERVICE_INT then changes each non-custom
+        # interval, and a skipped or failed one shows in the compared vehicles (#1048).
+        for buyer in (0, 2):
+            finances[buyer]["settings[0]/settings.vehicle.servint_roadveh"] = 170
     date = rows(fixture, "DATE")[0]
     calendar = datetime.date.fromordinal(date["date"] - 365)
-    day = (
-        datetime.date(calendar.year, 12, 31)
-        if operation == "finance"
-        else datetime.date(calendar.year, 2, 28)
-    )
+    day = datetime.date(calendar.year, 2, 28)
     # Start immediately before the monthly boundary; same calendar/economy input
     # and RNG go to both roles. Pending joins stay beyond the short windows.
     changes: dict[str, dict[int, dict[str, Any]]] = {
-        "PLYR": acquire_defaults(operation, finances),
+        "PLYR": finances,
         "DATE": {
             0: {
                 "date": day.toordinal() + 365,
@@ -237,60 +221,28 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             for i, v in rows(fixture, "LGRJ").items()
         },
     }
-    if operation == "finance":
-        changes["PLYR"][1].update(
-            money_fraction=255,
-            terraform_limit=0,
-            clear_limit=0,
-            tree_limit=0,
-            block_preview=2,
-        )
-        changes["ECMY"] = {0: {"fluct": 1}}
-        scenario = {
-            **scenario,
-            "console": [
-                "setting economy.infrastructure_maintenance 1",
-                "setting economy.inflation 1",
-                "setting difficulty.economy 1",
-                "unpause",
-            ],
-        }
-    if operation == "limit":
-        scenario = {**scenario, "console": ["setting vehicle.max_roadveh 0", "unpause"]}
-    if operation == "reuse":
-        scenario = {
-            **scenario,
-            "console": [
-                "stop_ai 2",
-                "start_ai MigrationCompanies",
-                "reload_ai 2",
-                "unpause",
-            ],
-        }
-    if operation.startswith("competitor"):
+    if operation == "competitor-reload":
         # There are already two actor AIs. Cap four requires two successive
-        # OnTick Posts; interval one instead exercises the timer's single Post.
-        timer = operation == "competitor-timer"
-        # Keep the fixture's dates: startup needs no monthly boundary, and moving
-        # time backwards makes existing link-graph edge dates invalid in a soak.
+        # OnTick Posts. Keep the fixture's dates: startup needs no monthly boundary,
+        # and moving time backwards makes existing link-graph edge dates invalid.
         changes["DATE"] = {
             0: {
-                "competitors_interval": 1 if timer else 0,
+                "competitors_interval": 0,
                 "competitors_interval_elapsed": 0,
-                "competitors_interval_fired": not timer,
+                "competitors_interval_fired": True,
             }
         }
         scenario = {
             **scenario,
             "console": [
                 "setting difficulty.max_no_competitors 4",
-                f"setting difficulty.competitors_interval {int(timer)}",
+                "setting difficulty.competitors_interval 0",
                 "unpause",
             ],
         }
     prepared = folder / "company-input.sav"
     record = patch(fixture, prepared, changes)
-    if operation.startswith("competitor"):
+    if operation == "competitor-reload":
         configure_competitors(prepared, record)
     record.update(
         committed_source=str(source),
@@ -302,92 +254,54 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     )
     if operation == "competitor-reload":
         return _prepare_competitor_reload(scenario, job, prepared, record, result)
-    if operation == "reload":
-        reload: Scenario = {**scenario, "save": str(prepared), "ticks": 120}
-        live = job.reference(reload, folder / "reload", desync=False)
-        if live["exit"] or not live["snapshots"]:
-            raise RuntimeError("company reference reload failed")
-        prepared = folder / "reload-input.sav"
-        record["reload"] = patch(live["snapshots"][-1], prepared, {})
-    if operation in ("delete", "acquire"):
-        from .economy import active_monitors
+    core.findings(result)["company_input"] = record
+    from . import fleet
+
+    executables = job.prepared_console("fleet", fleet.adapter, folder)
+    scenario = {**scenario, "save": str(prepared), "executables": executables}
+    if operation == "acquire":
+        from .stations import active_monitors
 
         active_monitors(prepared, cargoes=(63,), amount=17)
-    core.findings(result)["company_input"] = record
-    if operation.startswith("identity"):
-        from . import fleet
-
-        executables = job.prepared_console("fleet", fleet.adapter, folder)
-        scenario = {
+        return {
             **scenario,
-            "save": str(prepared),
-            "console": ["start_ai MigrationCompanies"] * 12
-            + ["fleet_scenario company-identity", "unpause"],
-            "executables": executables,
+            "console": ["fleet_scenario company-control-observe", *scenario["console"]],
         }
-        if operation == "identity-reload":
-            runs = job.capture_pair(scenario, executables, folder)
-            saves: dict[str, Path] = {}
-            for role, run in runs.items():
-                check(scenario, run, "capture", role, result)
-                if run["exit"] or not run["snapshots"]:
-                    raise RuntimeError("company identity capture failed")
-                saves[role] = run["snapshots"][-1]
-            differences = compare_pair(saves, limit=20, stats=result["stats"])
-            traces = [
-                [
-                    line
-                    for line in runs[role]["log"]
-                    if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
-                ]
-                for role in ("reference", "candidate")
-            ]
-            if differences or traces[0] != traces[1]:
-                result["differences"].extend(differences)
-                raise RuntimeError("company identity capture differs")
-            rng = [
-                line.split()
-                for line in traces[0]
-                if line.startswith("COMPANY-IDENTITY rng ")
-            ]
-            if len(rng) != 1 or len(rng[0]) != 6:
-                raise RuntimeError("company capture lacks an unambiguous RNG record")
-            first, second = (int(value) for value in rng[0][-2:])
-            record["interactive_reload"] = [first, second]
-            scenario = {
-                **scenario,
-                "role_inputs": {
-                    role: {"save": str(save)} for role, save in saves.items()
-                },
-                "console": [
-                    f"fleet_scenario company-resume {first} {second}",
-                    "unpause",
-                ],
-            }
-        return scenario
-    if operation == "acquire":
-        from . import fleet
-
-        scenario = {
-            **scenario,
-            "executables": job.prepared_console("fleet", fleet.adapter, folder),
-            "console": ["fleet_scenario company-control-observe"] + scenario["console"],
-        }
-    return {**scenario, "save": str(prepared)}
-
-
-def acquire_defaults(
-    operation: str, finances: dict[int, dict[str, Any]]
-) -> dict[int, dict[str, Any]]:
-    """Give the buyers a road vehicle default the acquired company's vehicles lack.
-
-    The takeover's nested CMD_CHANGE_SERVICE_INT then changes each non-custom interval,
-    and a skipped or failed one shows in the compared vehicles (#1048).
-    """
-    if operation == "acquire":
-        for buyer in (0, 2):
-            finances[buyer]["settings[0]/settings.vehicle.servint_roadveh"] = 170
-    return finances
+    scenario["console"] = ["start_ai MigrationCompanies"] * 12 + [
+        "fleet_scenario company-identity",
+        "unpause",
+    ]
+    runs = job.capture_pair(scenario, executables, folder)
+    saves: dict[str, Path] = {}
+    for role, run in runs.items():
+        check(scenario, run, "capture", role, result)
+        if run["exit"] or not run["snapshots"]:
+            raise RuntimeError("company identity capture failed")
+        saves[role] = run["snapshots"][-1]
+    differences = compare_pair(saves, limit=20, stats=result["stats"])
+    traces = [
+        [
+            line
+            for line in runs[role]["log"]
+            if line.startswith(("COMPANY-IDENTITY ", "COMPANY-CONTROL "))
+        ]
+        for role in ("reference", "candidate")
+    ]
+    if differences or traces[0] != traces[1]:
+        result["differences"].extend(differences)
+        raise RuntimeError("company identity capture differs")
+    rng = [
+        line.split() for line in traces[0] if line.startswith("COMPANY-IDENTITY rng ")
+    ]
+    if len(rng) != 1 or len(rng[0]) != 6:
+        raise RuntimeError("company capture lacks an unambiguous RNG record")
+    first, second = (int(value) for value in rng[0][-2:])
+    record["interactive_reload"] = [first, second]
+    return {
+        **scenario,
+        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
+        "console": [f"fleet_scenario company-resume {first} {second}", "unpause"],
+    }
 
 
 def service_commands(
@@ -418,15 +332,12 @@ def check_competitors(
     scenario: Scenario, run: core.Run, source: Path, final: Path
 ) -> dict[str, Any]:
     """Require runtime creation/events, fixed configurations and saved timer state."""
-    operation = scenario["companies"]
     before, after = rows(source, "PLYR"), rows(final, "PLYR")
-    created = (
-        {3} if operation == "competitor-timer" and scenario["ticks"] == 120 else {3, 4}
-    )
-    reload = operation == "competitor-reload" and set(before) == {0, 1, 2, 3, 4}
+    created = {3, 4}
+    reload = scenario["companies"] == "competitor-reload"
     if set(before) != ({0, 1, 2, 3, 4} if reload else {0, 1, 2}):
         raise RuntimeError("competitor input has unexpected company IDs")
-    if set(after) != {0, 1, 2} | created:
+    if set(after) != {0, 1, 2, 3, 4}:
         raise RuntimeError("competitor Posts did not create the expected companies")
     log = "\n".join(run["log"])
     for index in created:
@@ -457,9 +368,10 @@ def check_competitors(
     if date["competitors_interval_fired"] or not date["competitors_interval"]:
         raise RuntimeError("competitor timer did not reset after startup")
     settings = rows(final, "PATS")[0]
-    if settings["difficulty.max_no_competitors"] != 4 or settings[
-        "difficulty.competitors_interval"
-    ] != (operation == "competitor-timer"):
+    if (
+        settings["difficulty.max_no_competitors"] != 4
+        or settings["difficulty.competitors_interval"] != 0
+    ):
         raise RuntimeError("competitor settings did not take effect")
     return {
         "created": [] if reload else sorted(created),
@@ -509,6 +421,52 @@ def check_control(
     return trace
 
 
+def check_acquisition(
+    run: core.Run, source: Path, final: Path, result: core.Result
+) -> None:
+    """Require the merger, and that the buyer has what the company owned."""
+
+    def require(condition: object, message: str) -> None:
+        if not condition:
+            raise RuntimeError(f"company acquire: {message}")
+
+    depot, station, vehicle, group = core.findings(result)["company_input"]["assets"]
+    for cid in ("CMDL", "CMPU"):
+        old = {v["number"]: v["amount"] for v in rows(source, cid).values()}
+        new = {v["number"]: v["amount"] for v in rows(final, cid).values()}
+        require(
+            old and new == {k: v for k, v in old.items() if (k >> 25) & 15 != 1},
+            "selective monitor cleanup " + cid,
+        )
+    log = "\n".join(run["log"])
+    require(
+        1 not in rows(final, "PLYR")
+        and "COMPANY-MERGER-END" in log
+        and "COMPANY-CHECK merger-test-unchanged true" in log,
+        "native test/execute merger absent",
+    )
+    require(
+        rows(final, "VEHS")[vehicle]["roadveh[0]/common[0]/owner"] == 2
+        and rows(final, "GRPS")[group]["owner"] == 2,
+        "vehicle/group ownership not transferred",
+    )
+    require(
+        rows(final, "STNN")[station]["normal[0]/base[0]/owner"] == 2
+        and read_save(final)["MAPO"]["raw"][depot] == 2,
+        "station/map ownership not transferred",
+    )
+    old_towns, new_towns = rows(source, "CITY"), rows(final, "CITY")
+    rated = [i for i, town in old_towns.items() if town["have_ratings"] & 2]
+    require(
+        rated
+        and all(
+            new_towns[i]["have_ratings"] & 4 and not new_towns[i]["have_ratings"] & 2
+            for i in rated
+        ),
+        "native station construction town rating not transferred",
+    )
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -528,8 +486,8 @@ def check(
         ),
         run["snapshots"][-1],
     )
-    before, after = rows(source, "PLYR"), rows(final, "PLYR")
-    if operation.startswith("identity"):
+    after = rows(final, "PLYR")
+    if operation == "identity-reload":
         # Every companies scenario carries a console; prepare only replaces it.
         control_trace = check_control(cast(ControlInput, scenario), run, final)
         log = run["log"]
@@ -568,160 +526,13 @@ def check(
             ],
         }
         return
-    if operation.startswith("competitor"):
+    if operation == "competitor-reload":
         core.findings(result)[f"{mode}_{role}_competitors"] = check_competitors(
             scenario, run, source, final
         )
-    log = "\n".join(run["log"])
-
-    def require(condition: object, message: str) -> None:
-        if not condition:
-            raise RuntimeError(f"company {operation}: {message}")
-
-    if operation == "warning":
-        require(
-            after[1]["months_of_bankruptcy"] == 4 and "COMPANY-TROUBLE 2 1" in log,
-            "bankruptcy warning/event absent",
-        )
-        require("COMPANY-OFFER" not in log, "warning incorrectly opened takeover")
-    if operation in ("sale", "rank"):
-        require(
-            after[1]["bankrupt_asked"] == 6
-            and after[1]["bankrupt_timeout"] > 0
-            and "COMPANY-OFFER 2 1" in log,
-            "higher-performance offer absent",
-        )
-        if operation == "sale":
-            require(
-                after[1]["months_of_bankruptcy"] == 7
-                and after[1]["bankrupt_value"] > 0,
-                "sale transition absent",
-            )
-    if operation == "tie":
-        require(
-            after[1]["bankrupt_asked"] == 3 and after[1]["bankrupt_timeout"] > 0,
-            "equal-performance first-pool-ID tie absent",
-        )
-    if operation == "timeout":
-        require(
-            after[1]["bankrupt_asked"] == 7 and after[1]["bankrupt_timeout"] > 15,
-            "expired offer did not move to next candidate",
-        )
-    if operation == "limit":
-        require(
-            after[1]["bankrupt_asked"] == 65535
-            and after[1]["bankrupt_timeout"] == 0
-            and "COMPANY-OFFER" not in log,
-            "vehicle-limit exclusion absent",
-        )
-    if operation == "recover":
-        require(
-            after[1]["months_of_bankruptcy"] == 0 and after[1]["bankrupt_asked"] == 0,
-            "positive balance did not clear bankruptcy",
-        )
-    depot, station, vehicle, group = core.findings(result)["company_input"]["assets"]
-    if operation in ("acquire", "delete", "reuse"):
-        if operation != "reuse":
-            for cid in ("CMDL", "CMPU"):
-                old = {v["number"]: v["amount"] for v in rows(source, cid).values()}
-                new = {v["number"]: v["amount"] for v in rows(final, cid).values()}
-                require(
-                    old
-                    and new == {k: v for k, v in old.items() if (k >> 25) & 15 != 1},
-                    "selective monitor cleanup " + cid,
-                )
-        vehicles, groups, stations = (
-            rows(final, "VEHS"),
-            rows(final, "GRPS"),
-            rows(final, "STNN"),
-        )
-        if operation == "acquire":
-            require(
-                1 not in after
-                and "COMPANY-MERGER-END" in log
-                and "COMPANY-CHECK merger-test-unchanged true" in log,
-                "native test/execute merger absent",
-            )
-            require(
-                vehicles[vehicle]["roadveh[0]/common[0]/owner"] == 2
-                and groups[group]["owner"] == 2,
-                "vehicle/group ownership not transferred",
-            )
-            require(
-                stations[station]["normal[0]/base[0]/owner"] == 2
-                and read_save(final)["MAPO"]["raw"][depot] == 2,
-                "station/map ownership not transferred",
-            )
-            old_towns, new_towns = rows(source, "CITY"), rows(final, "CITY")
-            rated = [i for i, town in old_towns.items() if town["have_ratings"] & 2]
-            require(
-                rated
-                and all(
-                    new_towns[i]["have_ratings"] & 4
-                    and not new_towns[i]["have_ratings"] & 2
-                    for i in rated
-                ),
-                "native station construction town rating not transferred",
-            )
-        else:
-            require(
-                vehicle not in vehicles and group not in groups,
-                "deleted company assets survived",
-            )
-            if operation == "delete":
-                require(1 not in after, "bankrupt company survived")
-            else:
-                require(
-                    1 in after
-                    and after[1]["months_of_bankruptcy"] == 0
-                    and after[1]["money_fraction"] == 0,
-                    "reused company ID retained finances",
-                )
-                require(
-                    "COMPANY-START 1" in log,
-                    "AI VM startup/stop/restart absent",
-                )
-    if operation == "finance":
-        require("COMPANY-FINANCE-END" in log, "loan test/execute/repayment absent")
-        require(
-            after[1]["yearly_expenses"] != before[1]["yearly_expenses"]
-            and after[1]["cur_economy[0]/expenses"] < 0
-            and sum(after[1]["yearly_expenses"][6::13]) > 0
-            and sum(after[1]["yearly_expenses"][11::13]) > 0
-            and any(after[1]["yearly_expenses"][13:]),
-            "maintenance/interest/year rotation absent",
-        )
-        require(
-            after[1]["old_economy[0]/performance_history"] > 0
-            and after[1]["block_preview"] < 2,
-            "quarter scoring/preview rotation absent",
-        )
-        require(
-            all(
-                after[1][key] > 0
-                for key in ("terraform_limit", "clear_limit", "tree_limit")
-            ),
-            "construction limits not refilled",
-        )
-        economy = rows(final, "ECMY")[0]
-        require(
-            economy["inflation_prices"] > 65536
-            and economy["inflation_payment"] > 65536
-            and economy["fluct"] != 1,
-            "monthly inflation/recession absent",
-        )
-        require(
-            after[0]["money_fraction"] != before[0]["money_fraction"],
-            "fractional running costs absent",
-        )
-    if operation == "acquire":
+    else:
+        check_acquisition(run, source, final, result)
         service_commands(run, mode, role, result)
-    if operation == "reload":
-        require(
-            set(after) == {0, 1, 2}
-            and after[1]["money_fraction"] == before[1]["money_fraction"],
-            "live company reload absent",
-        )
     core.findings(result)[f"{mode}_{role}_companies"] = {
         i: {
             key: row[key]

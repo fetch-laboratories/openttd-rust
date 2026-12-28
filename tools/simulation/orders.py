@@ -43,20 +43,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             "save": str(ROOT / "migration/saves/opus-55-167-002.sav"),
             "orders": mode,
             "short_checkpoint": True,
-            "ticks": 74
-            if soak and mode not in ("client-restore", "client-shared-restore")
-            else 1,
+            "ticks": 74 if soak and mode != "client-restore" else 1,
             "console": ["unpause"],
         }
-        for mode in (
-            "commands",
-            "offline-reload",
-            "client-restore",
-            "client-shared-restore",
-            "active-reload",
-            "implicit-wrap",
-            "oversized",
-        )
+        for mode in ("client-restore", "implicit-wrap", "oversized")
     ] + [
         {
             "name": "orders-visits",
@@ -87,27 +77,18 @@ def game_environment(scenario: Scenario) -> Mapping[str, str]:
     return {"OPENTTD_ORDERS_CLIENT": "1"} if scenario.get("orders_client") else {}
 
 
-def adapter(
-    build: Path,
-    folder: Path,
-    env: dict[str, str],
-    *,
-    source: Path = ADAPTER,
-    name: str = "orders",
-    afterload: bool = True,
-) -> Path:
+def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     from .console_adapter import console_adapter, link_target
 
-    # The candidate's observer of `AfterLoadGame` is in the test archive.
-    wrapped = afterload and link_target(build) != "openttd-rust"
     return console_adapter(
         build,
         folder,
         env,
-        source,
-        name,
-        ("_Z13AfterLoadGamev",) if wrapped else (),
-        native_test_support=afterload,
+        ADAPTER,
+        "orders",
+        # The candidate's observer of `AfterLoadGame` is in the test archive.
+        () if link_target(build) == "openttd-rust" else ("_Z13AfterLoadGamev",),
+        native_test_support=True,
     )
 
 
@@ -125,28 +106,20 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             Path(scenario["save"]), folder
         )
         return {**scenario, "executables": executables, "save": str(save)}
-    if mode in ("commands", "implicit-wrap", "oversized"):
+    if mode != "client-restore":
         return {
             **scenario,
             "executables": executables,
-            "console": [
-                "orders_scenario " + ("setup" if mode == "commands" else mode),
-                "unpause",
-            ],
+            "console": ["orders_scenario " + mode, "unpause"],
         }
-    shared = mode == "client-shared-restore"
     saves: dict[str, Path] = {}
     captures: dict[str, dict[str, Any]] = {}
-    active_inputs: dict[str, dict[str, Any]] = {}
 
     def setup(role: str) -> Scenario:
         backup = folder / role / "backups.sav"
         return {
             **scenario,
-            "console": [
-                f'orders_scenario setup "{backup}" {"shared" if shared else "unique"}',
-                "unpause",
-            ],
+            "console": [f'orders_scenario setup "{backup}"', "unpause"],
             "ticks": 1,
         }
 
@@ -170,54 +143,14 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if records:
         result["differences"].extend(records)
         raise RuntimeError("serialized backup preparation states differ")
-    if mode == "active-reload":
-
-        def active(role: str) -> Scenario:
-            return {
-                **scenario,
-                "save": str(saves[role]),
-                "console": ["orders_scenario active", "unpause"],
-                "ticks": 1,
-            }
-
-        runs = job.capture_pair(active, executables, folder, "active")
-        for role, run in runs.items():
-            if (
-                run["exit"]
-                or "ORDERS active 7 8 1" not in run["log"]
-                or not any(
-                    line.startswith("ORDERS state conditional-active 126 4 2 3 3 ")
-                    for line in run["log"]
-                )
-            ):
-                raise RuntimeError(
-                    f"{role} has no resolved conditional/implicit active state"
-                )
-            saves[role] = run["snapshots"][-1]
-            active_inputs[role] = {
-                "input_sha256": hashlib.sha256(saves[role].read_bytes()).hexdigest(),
-                "witnesses": [
-                    line for line in run["log"] if line.startswith("ORDERS ")
-                ],
-            }
-        core.findings(result)["orders_active"] = active_inputs
-        records = compare_pair(saves, limit=20, stats=result["stats"])
-        if records:
-            result["differences"].extend(records)
-            raise RuntimeError("active preparation states differ")
     # Compare each preparation before loading its same-build save; crossing build
     # revisions would add a GLOG revision event unrelated to orders behavior.
     return {
         **scenario,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "executables": executables,
-        "orders_client": mode in ("client-restore", "client-shared-restore"),
-        "console": [
-            "orders_scenario restore " + ("shared" if shared else "unique")
-            if mode in ("client-restore", "client-shared-restore")
-            else "orders_scenario inspect",
-            "unpause",
-        ],
+        "orders_client": True,
+        "console": ["orders_scenario restore", "unpause"],
     }
 
 
@@ -256,23 +189,11 @@ def check(
             core.findings(result)[f"{mode}_{role}_visit_branches"] = counts
         return
     required = {
-        "commands": [
-            "ORDERS backups captured 2",
-            "ORDERS backups gui 3 2",
-            "ORDERS waiting true true",
-        ],
-        "offline-reload": ["ORDERS backups offline 0"],
         "client-restore": [
             "ORDERS client-fixups 1 1",
             "ORDERS backups before 1",
             "ORDERS backups after 0",
         ],
-        "client-shared-restore": [
-            "ORDERS client-fixups 1 1",
-            "ORDERS backups before 1",
-            "ORDERS backups after 0",
-        ],
-        "active-reload": ["ORDERS backups offline 0"],
         "implicit-wrap": ["ORDERS state implicit-wrap 126 1 1 0 0 0 0 0 0 0"],
         "oversized": ["ORDERS oversized 300 0"],
     }[operation]
@@ -293,13 +214,7 @@ def check(
         core.findings(result)[key] = trips
     elif core.findings(result)[key] != trips:
         result["problems"].append(f"{mode}: unmasked initialized-peer trip mismatch")
-    if operation in ("client-restore", "client-shared-restore") and trips[126] != 0:
+    if operation == "client-restore" and trips[126] != 0:
         result["problems"].append(
             f"{mode}/{role}: restoration did not reset unbunching"
         )
-    if operation in ("commands", "offline-reload") and trips[127] != 6000:
-        result["problems"].append(
-            f"{mode}/{role}: lost initialized 6000-tick peer sample"
-        )
-    if operation in ("commands", "offline-reload") and trips[126] != 3000:
-        result["problems"].append(f"{mode}/{role}: no 3000-tick depot trip measurement")

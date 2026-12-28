@@ -449,12 +449,6 @@ impl CommandCallback {
 static WAIT: GameState<CommandQueue> = GameState::new(CommandQueue::EMPTY);
 static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::EMPTY);
 
-/// `_local_wait_queue` for the commands console's native-test entry.
-#[cfg(feature = "native-test-support")]
-pub(crate) fn wait_queue() -> *const CommandQueue {
-    WAIT.get()
-}
-
 /// The packets of `_local_wait_queue`.
 #[cfg(test)]
 pub(crate) fn queued_for_test() -> Vec<CommandPacket> {

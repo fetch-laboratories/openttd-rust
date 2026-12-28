@@ -46,9 +46,7 @@ class Summary(TypedDict):
 def fixture_family(scenario: core.Scenario) -> str:
     # Preparation modules that share scratch fixtures or cached warmups within a run
     # stay on one shard so runners do not rebuild the same warmup independently.
-    family = scenario["name"]
     for key, label in (
-        ("effects", "effects"),
         ("disasters", "disasters"),
         ("aircraft_control", "aircraft-control"),
         ("companies", "companies"),
@@ -56,11 +54,7 @@ def fixture_family(scenario: core.Scenario) -> str:
     ):
         if key in scenario:
             return label
-    if scenario["name"].startswith("rail-owner-2006-"):
-        family = "rail-owner-2006"
-    elif "economy" in scenario and "save" in scenario:
-        family = f"economy-{scenario['economy']}-{Path(scenario['save']).stem}"
-    return family
+    return scenario["name"]
 
 
 def partition(

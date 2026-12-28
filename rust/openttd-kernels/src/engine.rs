@@ -1462,15 +1462,6 @@ pub extern "C" fn openttd_rust_engine_monthly(s: &Services) {
     calendar_engines_monthly_loop(s);
 }
 
-/// `ClearEnginesHiddenFlagOfCompany`, for the engines scenario console, which calls the
-/// original's function directly.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_clear_hidden(s: &Services, cid: u8) {
-    hit(ENGINE_ENTRIES);
-    clear_engines_hidden_flag_of_company(s, CompanyID::from_base(cid));
-}
-
 /// `IsEngineBuildable`.
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]

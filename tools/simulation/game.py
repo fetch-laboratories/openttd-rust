@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import itertools
 import json
 import os
 import re
@@ -698,6 +699,7 @@ def read_game(run: Mapping[str, Any]) -> Run:
             **run,
             "snapshots": snapshots,
             "log": log,
+            "trace": trace_lines(run_dir),
             "stdout": (run_dir / "stdout.log").read_bytes(),
             "sanitizer": sanitizer,
         },
@@ -747,13 +749,49 @@ def log_lines(run_dir: Path) -> list[str]:
     ]
 
 
-def command_lines(run_dir: Path) -> list[str]:
-    """The commands a game with `desync` sent, as its log packs their arguments,
-    without timestamps. The log's other lines name files of the run."""
+# The original visits the storages in the order of their addresses, which differs by run.
+DISCARDED = "warning: discarding persistent storage changes: "
+
+
+def trace_lines(run_dir: Path) -> list[str]:
+    """What the game wrote to its command log (`-d desync=1` or higher), without what
+    differs from run to run: each command before it runs (`cmd: `), each one
+    refused (`cmdf: `), each load and save, and at `desync=2` or higher a `warning: ` for each
+    cache that differs from its recomputation. Such warnings reach no other log, and
+    the game repairs the cache, so the saves do not show it either."""
     path = run_dir / "save/autosave/commands-out.log"
-    lines = path.read_text().splitlines() if path.is_file() else []
-    rows = [line.split("] ", 1)[-1] for line in lines]
-    return [row for row in rows if row.startswith(("cmd: ", "cmdf: "))]
+    if not path.is_file():
+        return []
+    text = path.read_text(errors="surrogateescape").replace(str(run_dir), "<run>")
+    rows: list[str] = []
+    for line in text.splitlines():
+        row = line.split("] ", 1)[-1]
+        if row.startswith("load: "):
+            # Each game may load an input of its own, named after it.
+            name = re.sub(r"\b(reference|candidate)\b", "<game>", Path(row).name)
+            row = f"load: {name.removeprefix('load: ')}"
+        rows.append(row)
+    return [
+        row
+        for discarded, group in itertools.groupby(
+            rows, lambda row: row.startswith(DISCARDED)
+        )
+        for row in (sorted(group) if discarded else group)
+    ]
+
+
+def cache_warnings(trace: list[str]) -> list[str]:
+    """The caches a game found to differ from their recomputation."""
+    return [
+        row
+        for row in trace
+        if row.startswith("warning: ") and not row.startswith(DISCARDED)
+    ]
+
+
+def command_lines(run_dir: Path) -> list[str]:
+    """The commands of a game's command log, as it packs their arguments."""
+    return [row for row in trace_lines(run_dir) if row.startswith(("cmd: ", "cmdf: "))]
 
 
 def link_or_copy(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> str:
