@@ -84,16 +84,24 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 ## Evidence
 
-- Game-logic ports require the semantic simulation harness and existing tests: CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. Integrate new ports only after scenarios exercise their component (fidelity fixes to existing ports do not wait).
-- Repair a fixture's input, not its expected result; explain any fixture/expectation change in the PR.
-- Every new scenario, fixture, test or checker must name a behavior existing checks cannot distinguish (delete ones that name none or self-compare). Do not trace pure helpers solely to match source call order.
-- AI, GameScript, and NewGRF scenarios must assert meaningful gameplay activity (such as vehicles built, routes served, or cargo moved); never accept a silent pass where the script did nothing. Do not add duplicate mode variants or idle sleeping tick loops; share cached warmups (`Job.cached_reference`) and fixtures.
-- OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); pre-15.x legacy save compatibility is out of scope (only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour).
-- Cited checks/witnesses/probes must run in default CI and fail when missing (no opt-in or `__main__`-only evidence).
-- Compare semantic state, not screenshots or compressed-save byte equality (screenshots/recordings may evidence graphical work).
-- Record newly uncovered unreachable branches on the sub-issue of #156 that fits.
-- Extend component scenario modules using `tools/probe.py`, `tools/simulation/core.py` and `runtime.py` instead of writing per-component comparison tools; keep tooling proportionate to retired C++.
-- Keep third-party test content (BaNaNaS AIs, NewGRFs) out of Git and CI artifacts ([ADR 0015](adr/0015-third-party-test-content.md)): pin by name/version/SHA-256 and fetch into `.local/` ([community AI](../migration/community-ai/README.md)).
+The original is the test: given the same input, both games must do the same. A check is worth the wrong port it would notice, not the lines it runs, and it costs CI time on every PR.
+
+- **Where a behaviour is observed.** Take the first that can reach and see it:
+  1. A [world](rust-migration.md#worlds) that plays it already.
+  2. A world that could: a work of `WorldTycoon` or `WorldDirector`, a setting, script or add-on, with a promise that says it happened. This is the place for anything that a player, a script or an add-on can do.
+  3. A Rust test: arithmetic, boundaries, codecs, error codes, a branch that needs a rare number.
+  4. A scenario of its own, only for what none of these can reach or see: windows, drawing, sound, devices, protocols, damaged input, start and exit, a rare accident. Extend the component's scenario before adding one.
+- **One in, one out.** `migration/ci-scenario-seconds.json` holds each default scenario's seconds, and `tools/harness_inventory.py` fails when they add up to more than its budget or one has none. To add a scenario, take out what it replaces; root alone raises the budget, naming what the time buys.
+- **Delete freely.** A scenario that notices nothing the others miss goes, with its fixtures, console adapter and witness counters, in any PR, without a record or a replacement.
+- **Nothing passes idle.** A world or script scenario names what must happen while it runs, counted by `ledger.py` on the original; what an input save already holds does not count. A script that starts, or a fixture that loads, is no evidence.
+- **A check of the harness** is tested against what the game really writes (a run, a real log, a committed save), never against an invented line: one such test hid that no cache warning was ever read (#1624).
+- **No new witness counter** (`witness.rs`). A counter says that a branch ran, not that a wrong one would be noticed. Those left go with their scenarios.
+- Game-logic ports require CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. A port whose behaviour nothing observes gets its evidence first (fidelity fixes to existing ports do not wait).
+- Repair a fixture's input, not its expected result; explain any fixture or expectation change in the PR.
+- Compare semantic state, not screenshots or compressed-save bytes, except where the pixels are the behaviour (`draw-*`, `gui-*`).
+- Record a branch that nothing can reach on the sub-issue of #156 that fits.
+- OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)).
+- Keep third-party test content out of Git and CI artifacts ([ADR 0015](adr/0015-third-party-test-content.md)); pin it in [community content](../migration/community-ai/README.md).
 
 ### Tests in Rust and C++
 

@@ -15,9 +15,9 @@ Write the plan into the issue's body under `## Implementation plan`, below root'
 - **Existing owners and siblings.** Repo search results across `rust/`, `src/`, `tools/` and tests naming which existing Rust owner, shared accessor, constant/wrapper or contract module to reuse or extract, and which sibling consumers, callers or fixtures (`tools/migration/windows-abi/`, comparison probes, kept `#736` fixtures) must stay in sync. Before you write that no Rust form of a callee exists, search `rust/` for it. Name the [shared primitives](porting.md#code-standards) the work uses.
 - **Files.** The file set, and where it overlaps the open PRs' actual edits, which `python3 tools/retrospective.py readiness <open PRs>` lists.
 - **Size.** Counts under [sizing](planning.md#sizing). If the work exceeds one PR, say where it splits and plan the first PR only.
-- **Evidence.** The fixtures and comparisons the implementer runs, and what each new test must show. Mark the scenarios to run locally, at most ten and named in full ([local simulations](workflow.md#checks)); CI's `native` run observes the others.
+- **Evidence.** For each behaviour the work moves, the most likely wrong port of it and the check that would notice, taken in the [order that porting gives](porting.md#evidence): a world, a work or setting added to one, a Rust test, and only then a scenario, with what it replaces. Mark the scenarios to run locally, at most ten and named in full ([local simulations](workflow.md#checks)); CI's `native` run observes the others.
   - Name no speed count, Callgrind run or build of the base: the stocktake counts speed ([speed](speed.md#policy)). On a hot path, decide what it must not allocate or call.
-  - Name a new test only for a body or decision the work moves into Rust that no scenario or kept test observes, and name the fixture that produces it: one that exists, or that fits in the files the work finishes. Where no such fixture exists, put the gap on the sub-issue of #156 that fits it in place of the test and say so. Count the tests in Size.
+  - Name a new test only where no kept check would notice that wrong port. Where nothing can observe it, put the gap on the sub-issue of #156 that fits and say so. Count the tests in Size, and name the checks that the work makes needless.
 - **Open questions.** What only root can settle, or `none`.
 
 ## Limits
