@@ -259,9 +259,9 @@ def scenarios(soak: bool) -> list[Scenario]:
     # (0, 1, 255), and both generate and reload without a 32-scenario Cartesian matrix.
     growth_cases = (
         ("temperate", 0, False, 0, 0),
-        ("arctic", 3, True, 2, 0),
+        ("arctic", 3, False, 1, 0),
         ("tropic", 1, True, 2, 1),
-        ("toyland", 2, False, 1, 255),
+        ("toyland", 2, True, 2, 255),
     )
     for label, extra, prepared, placer, counter in growth_cases:
         scenarios.append(

@@ -492,6 +492,12 @@ fn daily_timer_counts_down_then_starts_a_disaster_of_the_year() {
     assert_eq!(daily(services, 1), (1241, 1));
 
     on.set(true);
+    // Outside 1930..2100 no disaster is eligible: delay resets (1 draw) with no selection draw.
+    for year in [1929, 2100, 2130] {
+        set_year(year);
+        GAME.set(511, 511);
+        assert_eq!(daily(services, 1), (1241, 1), "empty year {year}");
+    }
     for (year, random, wanted) in [
         (1930, 0, 2),           // Zeppeliner.
         (1955, 0, 2),           // Small UFO.
@@ -597,5 +603,142 @@ fn helicopter_rotors_step_their_sprite_every_second_tick() {
     assert_eq!(v.v.tick_counter(), 5);
     assert_eq!(SPRITES.take(), [3904, 3902]);
     assert_eq!(GAME.taken(), 0);
+    assert_eq!(FAILED_ASSERTIONS.get(), 0);
+}
+
+/// Services with pool room and an allocating `new_vehicle` callback, for natural spawn tests.
+fn spawn_services(
+    vehicles: &crate::test_kit::TestVehicles,
+    stations: &crate::test_kit::TestStations,
+    new_vehicle: extern "C" fn(VehicleType) -> VehicleRef,
+) -> &'static Services {
+    let mut shared = crate::services::fixture();
+    shared.map = fixture::statics();
+    shared.vehicle_pool = vehicles.slot();
+    shared.station_pool = stations.slot();
+    let mut movement_world = crate::test_tables::SHARED;
+    movement_world.map = fixture::statics();
+    shared.movement = leak(crate::movement::MovementServices {
+        shared: leak(movement_world),
+        ..crate::test_tables::MOVEMENT
+    });
+    let shared: &'static Shared = leak(shared);
+    let vehicles_table: &'static crate::vehicle::VehicleServices =
+        leak(crate::vehicle::VehicleServices {
+            new_vehicle,
+            ..*self::vehicles()
+        });
+    let aircraft = leak(crate::aircraft::Leaves {
+        shared,
+        vehicle: vehicles_table,
+        ..crate::test_tables::AIRCRAFT_LEAVES
+    });
+    leak(Services {
+        aircraft,
+        identity: crate::test_kit::no_companies(),
+        shared,
+        vehicles: vehicles_table,
+        ..crate::test_tables::DISASTER
+    })
+}
+
+/// Natural scheduler spawns with pool capacity: year 2000 creates `ST_BIG_SUBMARINE` (subtype 14),
+/// and year 1930's `Disaster_Zeppeliner_Init` targets both small (`AT_SMALL`) and large
+/// (`AT_LARGE`) airports while skipping other airport types.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "allocates test disaster records and edits the test station's airport"
+)]
+fn daily_timer_spawns_big_submarine_and_targets_small_airport_for_zeppeliner() {
+    use crate::airport::AirportTypes;
+    use crate::disaster_vehicle::DisasterSubType;
+    use crate::station_type::StationID;
+    use crate::timer_game_calendar::CalendarYear;
+    crate::services_assert::isolate_test!(isolate_test_check, record_assertion);
+    #[cfg(test)]
+    thread_local! {
+        static SPAWNED: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
+    }
+    extern "C" fn alloc_disaster(kind: VehicleType) -> VehicleRef {
+        assert_eq!(kind, VehicleType::VEH_DISASTER);
+        let record =
+            crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_DISASTER);
+        let v = VehicleRef::of(record);
+        SPAWNED.with_borrow_mut(|list| list.push(v));
+        v
+    }
+    install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
+    bind_with_screen();
+    let vehicles = crate::test_kit::TestVehicles::new();
+    vehicles.leave_room(4);
+    let mut stations = crate::test_kit::TestStations::new();
+    let airport_tile = TileIndex::from_base(12 * 64 + 10); // (10, 12)
+    let station = stations.add(StationID::from_base(0), |st| {
+        // SAFETY: The test's own station record.
+        unsafe {
+            (*st).members.airport.tile = TileIndex::INVALID_TILE;
+        }
+    });
+    let services = spawn_services(&vehicles, &stations, alloc_disaster);
+    settings_game().difficulty.disasters.set(true);
+
+    // Year 2000: eligible list is [big-ufo, big-sub]; u32::MAX selects big-sub (index 1).
+    crate::timer_game_common::set_calendar_year(CalendarYear::from_base(2000));
+    SPAWNED.with_borrow_mut(Vec::clear);
+    GAME.set(u32::MAX, u32::MAX);
+    assert_eq!(daily(services, 1).1, 3);
+    let spawned = SPAWNED.with_borrow(Clone::clone);
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(
+        spawned[0].subtype(),
+        DisasterSubType::ST_BIG_SUBMARINE.to_underlying()
+    );
+    assert_eq!(spawned[0].subtype(), 14);
+    assert_eq!(spawned[0].z_pos(), 0);
+    assert_eq!(spawned[0].direction(), Direction::DIR_NW);
+
+    // Year 1930: only zeppeliner is eligible. AT_SMALL and AT_LARGE target (tile_x + 2) * 16;
+    // other airport types (AT_OILRIG) are ignored and match the no-airport random fallback.
+    crate::timer_game_common::set_calendar_year(CalendarYear::from_base(1930));
+    let expected_airport_x = (10 + 2) * 16;
+    SPAWNED.with_borrow_mut(Vec::clear);
+    GAME.set(0, 0);
+    assert_eq!(daily(services, 1).1, 3, "no airport");
+    let random_x = SPAWNED.with_borrow(|list| list[0].x_pos());
+    assert_ne!(random_x, expected_airport_x);
+    // SAFETY: The test's own station record; no borrow spans `daily`.
+    unsafe {
+        (*station).members.airport.tile = airport_tile;
+    }
+    for (kind, expected_x) in [
+        (AirportTypes::AT_SMALL, expected_airport_x),
+        (AirportTypes::AT_LARGE, expected_airport_x),
+        (AirportTypes::AT_OILRIG, random_x),
+    ] {
+        // SAFETY: The test's own station record; no borrow spans `daily`.
+        unsafe {
+            (*station).members.airport.r#type = kind.to_underlying();
+        }
+        SPAWNED.with_borrow_mut(Vec::clear);
+        GAME.set(0, 0);
+        assert_eq!(daily(services, 1).1, 3, "airport {kind:?}");
+        let spawned = SPAWNED.with_borrow(Clone::clone);
+        assert_eq!(spawned.len(), 2, "airport {kind:?}");
+        assert_eq!(
+            spawned[0].subtype(),
+            DisasterSubType::ST_ZEPPELINER.to_underlying()
+        );
+        assert_eq!(
+            spawned[1].subtype(),
+            DisasterSubType::ST_ZEPPELINER_SHADOW.to_underlying()
+        );
+        assert_eq!(spawned[0].x_pos(), expected_x, "airport {kind:?}");
+        assert_eq!(spawned[1].x_pos(), expected_x, "airport {kind:?}");
+        assert_eq!(
+            DisasterVehicle::of(spawned[0]).next().map(|u| u.v),
+            Some(spawned[1])
+        );
+    }
     assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }

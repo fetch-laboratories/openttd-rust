@@ -1446,4 +1446,42 @@ mod tests {
         }
         crate::animated_tile::exchange(previous);
     }
+
+    /// `SteamSmokeTick`: starting from `progress = 255`, `z_pos` rises on every 8th progress
+    /// value (`progress & 7 == 0`: ticks 1, 9, 17, ...) and the sprite advances on
+    /// `progress & 0xF == 4` (ticks 5, 21, 37, 53) until `SPR_STEAM_SMOKE_4` ends the puff at
+    /// tick 69 (`progress = 68`).
+    #[test]
+    fn steam_smoke_rises_every_eight_progress_values_until_deleted() {
+        let t = tables(None);
+        let v = effect(EffectVehicleType::EV_STEAM_SMOKE, SPR_STEAM_SMOKE_0, 255);
+        v.record.set_z_pos(10);
+        let mut expected_z = 10;
+        let mut expected_sprite = SPR_STEAM_SMOKE_0;
+        for step in 0_u8..69 {
+            observe(|o| o.viewports = 0);
+            let alive = v.tick(&t);
+            assert_eq!(v.record.progress(), step, "step {step}");
+            let mut moved = false;
+            if (step & 7) == 0 {
+                expected_z += 1;
+                moved = true;
+            }
+            if (step & 0xF) == 4 {
+                if expected_sprite == SPR_STEAM_SMOKE_4 {
+                    assert!(!alive, "steam puff should end at progress {step}");
+                    assert_eq!(v.record.z_pos(), expected_z);
+                    observe(|o| assert_eq!(o.viewports, 0));
+                    return;
+                }
+                expected_sprite += 1;
+                moved = true;
+            }
+            assert!(alive, "steam puff ended early at progress {step}");
+            assert_eq!(v.record.z_pos(), expected_z, "progress {step}");
+            assert_eq!(v.first_sprite(), expected_sprite, "progress {step}");
+            observe(|o| assert_eq!(o.viewports, u32::from(moved), "progress {step}"));
+        }
+        panic!("steam puff did not end after SPR_STEAM_SMOKE_4");
+    }
 }

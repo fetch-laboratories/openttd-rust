@@ -159,7 +159,7 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 def _check_landscape_control_lines(
     scenario: Scenario, run: core.Run, role: str
-) -> None:
+) -> list[str]:
     lines = [line for line in run["log"] if line.startswith("LANDSCAPE ")]
     if len(lines) < 35:
         raise RuntimeError("missing landscape command output")
@@ -179,6 +179,7 @@ def _check_landscape_control_lines(
         "landscape_cmd",
         ("recursive", "two_pass", "indirect", "partial"),
     )
+    return lines
 
 
 def _lfsr_clear_tiles(
@@ -311,6 +312,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 
         runs = job.capture_pair(control, executables, folder)
         reload_inputs: dict[str, dict[str, Any]] = {}
+        control_lines: dict[str, list[str]] = {}
         for role, run in runs.items():
             reload_inputs[role] = {
                 "save": str(saves[role]),
@@ -323,7 +325,9 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
             ):
                 raise RuntimeError("landscape reload setup failed")
-            _check_landscape_control_lines(scenario, run, role)
+            control_lines[role] = _check_landscape_control_lines(scenario, run, role)
+        if control_lines["reference"] != control_lines["candidate"]:
+            raise RuntimeError("landscape control output differs")
         if core.compare_pair(saves):
             raise RuntimeError("landscape reload setup differs")
         return {

@@ -39,10 +39,10 @@ town-commands
 town-commands-reload
 town-data-import-reload
 town-storage-reload
-trees-arctic-3-reload
+trees-arctic-3-generate
 trees-tropic-1-reload
 trees-tropic-commands-4096
-trees-toyland-2-generate
+trees-toyland-2-reload
 trees-temperate-commands-0
 effects-chimney-259
 effects-bubble-256

@@ -1066,8 +1066,10 @@ def command_scenarios(soak: bool) -> list[Scenario]:
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    # One mapgen scenario + one 1024x1024 seeded map covering all 21 built-in styles
-    # across all 103 explicit seeds (2,163 pairs) instead of 42 separate launches.
+    # One non-English mapgen scenario (live town_name setting -> GenerateTownName,
+    # while other generated scenarios cover English) + one 1024x1024 seeded map
+    # covering all 21 built-in styles across all 106 explicit seeds (2,226 pairs)
+    # instead of 42 separate launches.
     scenarios: list[Scenario] = [
         {
             "name": "town-names-generate",
@@ -1075,7 +1077,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "seed": 12345 if soak else 1,
             "map_log2": 6,
             "land_generator": 1,
-            "town_style": 0,
+            "town_style": TOWN_STYLES.index("czech"),
             "town_seeds": False,
             "short_checkpoint": True,
             "ticks": 64,
@@ -1084,7 +1086,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "difficulty": {"number_towns": 4},
                 "game_creation": {
                     "custom_town_number": 8,
-                    "town_name": "english",
+                    "town_name": "czech",
                 },
             },
         },
