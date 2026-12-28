@@ -56,47 +56,92 @@ REQUIRED = {
     "victims": "vehicle_crash crashed_skip",
     "half-rail": "half_rail_remove half_rail",
 }
+SINGLE_GROUND = ("bridge", "bridge-snow", "airport", "victims")
+GROUND_GROUPS: tuple[tuple[str, int], ...] = (
+    ("temperate", 0),
+    ("arctic", 1),
+    ("tropic", 2),
+)
+# Galois LFSR feedback terms matching tile_loop.rs::FEEDBACKS (12..24 bits).
+LFSR_FEEDBACKS = (
+    0xD8F,
+    0x1296,
+    0x2496,
+    0x4357,
+    0x8679,
+    0x1030E,
+    0x206CD,
+    0x403FE,
+    0x807B8,
+    0x0010_04B2,
+    0x0020_06A8,
+    0x0040_04B2,
+    0x0080_0B87,
+)
 
 
 class Scenario(core.Scenario):
     ground: NotRequired[Ground]
+    ground_group: NotRequired[tuple[Ground, ...]]
     ground_tile: NotRequired[int]
+    ground_tiles: NotRequired[dict[str, int]]
     landscape_commands: NotRequired[str]
     generation_probe: NotRequired[bool]
     roads: NotRequired[str]  # roads.Scenario's key, read by check.
 
 
 def scenarios(soak: bool) -> list[Scenario]:
+    del soak
     saves = {"airport": "aircraft-route", "victims": "road-crossing"}
-    return (
-        [
+    by_name = {case[0]: case for case in GROUND_CASES}
+    grouped: list[Scenario] = []
+    for label, climate in GROUND_GROUPS:
+        # Place road-start first so it consumes the patched RNG state before other tiles.
+        members = sorted(
+            (
+                case
+                for case in GROUND_CASES
+                if case[0] not in SINGLE_GROUND and case[1] == climate
+            ),
+            key=lambda c: 0 if c[0] == "road-start" else 1,
+        )
+        grouped.append(
             {
-                "name": "landscape-" + case[0],
+                "name": "landscape-" + label,
                 "kind": "save",
-                "ground": case,
-                "save": str(
-                    ROOT
-                    / "migration/saves"
-                    / (saves.get(case[0], "road-flooding") + ".sav")
-                ),
+                "ground_group": tuple(members),
+                "save": str(ROOT / "migration/saves/road-flooding.sav"),
                 "short_checkpoint": True,
                 "ticks": 1,
                 "console": ["unpause"],
             }
-            for case in GROUND_CASES
-        ]
+        )
+    singles: list[Scenario] = [
+        {
+            "name": "landscape-" + name,
+            "kind": "save",
+            "ground": by_name[name],
+            "save": str(
+                ROOT / "migration/saves" / (saves.get(name, "road-flooding") + ".sav")
+            ),
+            "short_checkpoint": True,
+            "ticks": 1,
+            "console": ["unpause"],
+        }
+        for name in SINGLE_GROUND
+    ]
+    return (
+        grouped
+        + singles
         + [
             {
-                "name": "landscape-commands-" + mode,
+                "name": "landscape-commands-reload",
                 "kind": "save",
-                "landscape_commands": mode,
+                "landscape_commands": "reload",
                 "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
                 "ticks": 1,
                 "short_checkpoint": True,
-            }
-            for mode in ("control", "reload")
-        ]
-        + [
+            },
             {
                 "name": "generate-heightmap-and-cancellation",
                 "kind": "generate",
@@ -107,9 +152,135 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "generation_probe": True,
                 "ticks": 1,
                 "short_checkpoint": True,
-            }
+            },
         ]
     )
+
+
+def _check_landscape_control_lines(
+    scenario: Scenario, run: core.Run, role: str
+) -> list[str]:
+    lines = [line for line in run["log"] if line.startswith("LANDSCAPE ")]
+    if len(lines) < 35:
+        raise RuntimeError("missing landscape command output")
+    costs = {parts[1]: parts for line in lines if len(parts := line.split()) == 7}
+    names = "raise lower recursive level-test level-exec terraform-limit level-limit clear-test clear-exec clear-limit clear-cash level-cash object-two-pass partial-clear object-remove editor edge void too-high bridge-build bridge-damage bridge-remove tunnel-build tunnel-damage tunnel-remove occupied-clear occupied-limit final".split()
+    if (
+        set(names) - {line.split()[1] for line in lines}
+        or "LANDSCAPE editor-restored true" not in lines
+    ):
+        raise RuntimeError("landscape command/restoration evidence missing")
+    if any(int(costs[name][5]) <= 0 for name in ("clear-cash", "level-cash")):
+        raise RuntimeError("landscape insufficient-cash branch missing")
+    branch_witnesses(
+        scenario,
+        run,
+        role,
+        "landscape_cmd",
+        ("recursive", "two_pass", "indirect", "partial"),
+    )
+    return lines
+
+
+def _lfsr_clear_tiles(
+    types: bytes | bytearray, width: int, height: int, needed: int
+) -> tuple[int, list[int]]:
+    bits = (width * height).bit_length() - 1
+    feedback = LFSR_FEEDBACKS[bits - 12]
+    batch = (width * height) >> 8
+    for start in range(1, 500):
+        tile = start
+        picked: list[tuple[int, int, int]] = []
+        for _ in range(batch):
+            x, y = tile % width, tile // width
+            if (
+                3 <= x < width - 4
+                and 4 <= y < height - 4
+                and all(
+                    types[tile + dy * width + dx] >> 4 == 0
+                    for dy in range(-3, 3)
+                    for dx in range(-2, 3)
+                )
+                and all(abs(x - px) >= 6 or abs(y - py) >= 6 for _, px, py in picked)
+            ):
+                picked.append((tile, x, y))
+                if len(picked) == needed:
+                    return start, [t for t, _, _ in picked]
+            tile = (tile >> 1) ^ (feedback if tile & 1 else 0)
+    raise RuntimeError(f"could not find {needed} separated LFSR clear tiles")
+
+
+def _put_tile(
+    data: bytearray, chunks: core.Chunks, cid: str, tile: int, value: int
+) -> None:
+    size = 2 if cid in ("MAP2", "MAP8") else 1
+    position = chunks[cid]["span"][0] + 8 + size * tile
+    data[position : position + size] = value.to_bytes(size, "big")
+
+
+def _patch_ground_surroundings(
+    data: bytearray, chunks: core.Chunks, case: Ground, tile: int, width: int
+) -> None:
+    if case[0] in REMOTE:
+        edge = 5 if case[0] == "airport" else 2
+        for y in range(-3, edge + 4):
+            for x in range(-3, edge + 4):
+                t = tile + y * width + x
+                distance = max(-x, x - edge, -y, y - edge, 0)
+                _put_tile(
+                    data, chunks, "MAPH", t, min(chunks["MAPH"]["raw"][t], distance)
+                )
+        return
+    if case[0] == "bridge-snow":
+        return
+    for y in range(-2, 3):
+        for x in range(-2, 3):
+            t = tile + y * width + x
+            for cid in ("MAP2", "M3LO", "M3HI", "MAPE", "MAP7", "MAP8"):
+                _put_tile(data, chunks, cid, t, 0)
+            _put_tile(data, chunks, "MAPT", t, case[2] & 3)
+            _put_tile(data, chunks, "MAPO", t, 0 if t == tile and case[2] == 16 else 16)
+            _put_tile(data, chunks, "MAP5", t, 3)
+            _put_tile(data, chunks, "MAPH", t, case[7])
+
+
+def _apply_ground_case(
+    data: bytearray,
+    chunks: core.Chunks,
+    case: Ground,
+    tile: int,
+    sea: int | None,
+) -> None:
+    width = struct.unpack(">II", chunks["MAPS"]["elements"][0][1])[0]
+    _patch_ground_surroundings(data, chunks, case, tile, width)
+    for cid, value in zip(
+        ("MAPT", "M3LO", "M3HI", "MAP5", "MAP2"), case[2:7], strict=True
+    ):
+        _put_tile(data, chunks, cid, tile, value)
+    if case[0] == "victims":
+        for cid, value in (
+            ("MAPT", 16),
+            ("MAPO", 1),
+            ("MAP2", 0),
+            ("M3LO", 0),
+            ("M3HI", 0),
+            ("MAP5", 1),
+            ("MAPE", 0),
+        ):
+            _put_tile(data, chunks, cid, tile + 1, value)
+    for offset, bit in zip((0, 1, width, width + 1), (8, 1, 4, 2), strict=True):
+        _put_tile(data, chunks, "MAPH", tile + offset, case[7] + bool(case[8] & bit))
+    if case[0].startswith("road-"):
+        start = case[0] in ("road-start", "road-side")
+        _put_tile(data, chunks, "MAP8", tile, 4032)
+        _put_tile(data, chunks, "MAPE", tile, 0 if start else 48)
+        _put_tile(data, chunks, "MAP7", tile, 0 if start else 14)
+    water = [sea] if sea is not None else []
+    if case[0] in ("road-partial", "road-remove"):
+        water += [tile - 1] if case[0] == "road-partial" else [tile - 1, tile + 1]
+    for t in water:
+        for cid, value in (("MAPT", 96), ("MAPO", 17), ("MAP5", 0), ("M3LO", 0)):
+            _put_tile(data, chunks, cid, t, value)
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -129,12 +300,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         core.findings(result)["landscape_input"] = record
         scenario = {**scenario, "save": str(source)}
         executables = job.prepared_console("objects", objects.adapter, folder)
-        if scenario["landscape_commands"] == "control":
-            return {
-                **scenario,
-                "executables": executables,
-                "console": ["landscape_scenario control", "unpause"],
-            }
         saves = {
             role: folder / role / "landscape.sav" for role in ("reference", "candidate")
         }
@@ -147,6 +312,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 
         runs = job.capture_pair(control, executables, folder)
         reload_inputs: dict[str, dict[str, Any]] = {}
+        control_lines: dict[str, list[str]] = {}
         for role, run in runs.items():
             reload_inputs[role] = {
                 "save": str(saves[role]),
@@ -159,6 +325,9 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 or not any(line.startswith("LANDSCAPE final ") for line in run["log"])
             ):
                 raise RuntimeError("landscape reload setup failed")
+            control_lines[role] = _check_landscape_control_lines(scenario, run, role)
+        if control_lines["reference"] != control_lines["candidate"]:
+            raise RuntimeError("landscape control output differs")
         if core.compare_pair(saves):
             raise RuntimeError("landscape reload setup differs")
         return {
@@ -166,6 +335,45 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             "executables": executables,
             "role_inputs": reload_inputs,
         }
+    if "ground_group" in scenario:
+        cases = scenario["ground_group"]
+        folder = job.out / scenario["name"] / "input"
+        folder.mkdir(parents=True, exist_ok=True)
+        source = Path(scenario["save"])
+        chunks = read_save(source)
+        width, height = struct.unpack(">II", chunks["MAPS"]["elements"][0][1])
+        start, slots = _lfsr_clear_tiles(
+            chunks["MAPT"]["raw"], width, height, len(cases)
+        )
+        fixture = folder / "ground.sav"
+        changes: dict[str, dict[int, dict[str, Any]]] = {
+            "DATE": {0: {"cur_tileloop_tile": start}},
+            "PATS": {
+                0: {
+                    "game_creation.landscape": cases[0][1],
+                    "game_creation.snow_line_height": 10,
+                    "economy.mod_road_rebuild": 1,
+                }
+            },
+        }
+        ground_tiles: dict[str, int] = {}
+        placements: list[tuple[Ground, int, int | None]] = []
+        for case, slot in zip(cases, slots, strict=True):
+            if case[0] == "half-rail":
+                tile, sea = slot - width, slot
+            else:
+                tile, sea = slot, None
+            ground_tiles[case[0]] = tile
+            placements.append((case, tile, sea))
+            if case[0] == "road-start":
+                changes["CITY"] = {0: {"xy": tile, "road_build_months": 1}}
+                changes["DATE"][0].update({"random_state[0]": 8, "random_state[1]": 0})
+        patch(source, fixture, changes)
+        data = bytearray(fixture.read_bytes())
+        for case, tile, sea in placements:
+            _apply_ground_case(data, chunks, case, tile, sea)
+        fixture.write_bytes(data)
+        return {**scenario, "save": str(fixture), "ground_tiles": ground_tiles}
     if "ground" not in scenario:
         return scenario
     case = scenario["ground"]
@@ -174,23 +382,10 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     source = Path(scenario["save"])
     chunks = read_save(source)
     width = struct.unpack(">II", chunks["MAPS"]["elements"][0][1])[0]
-    types = chunks["MAPT"]["raw"]
-    tile = next(
-        t
-        for t in range(2 * width + 2, len(types) - 3 * width)
-        if 2 <= t % width < width - 3
-        and all(
-            types[t + y * width + x] >> 4 == 0
-            for y in range(-2, 3)
-            for x in range(-2, 3)
-        )
-    )
-    tile, victims = REMOTE.get(
-        case[0], (4290 if case[0] == "bridge-snow" else tile, ())
-    )
-    sea = tile + width if case[0] == "half-rail" else tile - 1 if victims else None
+    tile, victims = REMOTE.get(case[0], (4290, ()))
+    sea = tile - 1 if victims else None
     fixture = folder / "ground.sav"
-    changes: dict[str, dict[int, dict[str, Any]]] = {
+    changes = {
         "DATE": {0: {"cur_tileloop_tile": sea if sea is not None else tile}},
         "PATS": {
             0: {
@@ -200,9 +395,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             }
         },
     }
-    if case[0] == "road-start":
-        changes["CITY"] = {0: {"xy": tile, "road_build_months": 1}}
-        changes["DATE"][0].update({"random_state[0]": 8, "random_state[1]": 0})
     for vehicle, target, z in victims:
         kind = "train" if vehicle == 17 else "aircraft" if vehicle == 1 else "roadveh"
         x = target % width * 16 + (0 if case[0] == "bridge" else 8)
@@ -225,51 +417,36 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             changes["VEHS"][v]["train[0]/common[0]/tile"] += v == 19
     patch(source, fixture, changes)
     data = bytearray(fixture.read_bytes())
-
-    def put(cid: str, t: int, value: int) -> None:
-        size = 2 if cid in ("MAP2", "MAP8") else 1
-        position = chunks[cid]["span"][0] + 8 + size * t
-        data[position : position + size] = value.to_bytes(size, "big")
-
-    if case[0] in REMOTE:
-        edge = 5 if case[0] == "airport" else 2
-        for y in range(-3, edge + 4):
-            for x in range(-3, edge + 4):
-                t = tile + y * width + x
-                distance = max(-x, x - edge, -y, y - edge, 0)
-                put("MAPH", t, min(chunks["MAPH"]["raw"][t], distance))
-    area = () if case[0] in REMOTE or case[0] == "bridge-snow" else range(-2, 3)
-    for y in area:
-        for x in range(-2, 3):
-            t = tile + y * width + x
-            for cid in ("MAP2", "M3LO", "M3HI", "MAPE", "MAP7", "MAP8"):
-                put(cid, t, 0)
-            put("MAPT", t, case[2] & 3)
-            put("MAPO", t, 0 if t == tile and case[2] == 16 else 16)
-            put("MAP5", t, 3)
-            put("MAPH", t, case[7])
-    for cid, value in zip(
-        ("MAPT", "M3LO", "M3HI", "MAP5", "MAP2"), case[2:7], strict=True
-    ):
-        put(cid, tile, value)
-    if case[0] == "victims":
-        for cid in ("MAPT", "MAPO", "MAP2", "M3LO", "M3HI", "MAP5", "MAPE"):
-            put(cid, tile + 1, {"MAPT": 16, "MAPO": 1, "MAP5": 1}.get(cid, 0))
-    for offset, bit in zip((0, 1, width, width + 1), (8, 1, 4, 2), strict=True):
-        put("MAPH", tile + offset, case[7] + bool(case[8] & bit))
-    if case[0].startswith("road-"):
-        start = case[0] in ("road-start", "road-side")
-        put("MAP8", tile, 4032)  # Road type 0, no tram; MAPE[3:6] is roadside.
-        put("MAPE", tile, 0 if start else 48)
-        put("MAP7", tile, 0 if start else 14)
-    water = [sea] if sea is not None else []
-    if case[0] in ("road-partial", "road-remove"):
-        water += [tile - 1] if case[0] == "road-partial" else [tile - 1, tile + 1]
-    for t in water:
-        for cid, value in (("MAPT", 96), ("MAPO", 17), ("MAP5", 0), ("M3LO", 0)):
-            put(cid, t, value)
+    _apply_ground_case(data, chunks, case, tile, sea)
     fixture.write_bytes(data)
     return {**scenario, "save": str(fixture), "ground_tile": tile}
+
+
+def _check_ground_group(
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    cases = scenario["ground_group"]
+    required_branches = sorted(
+        {b for case in cases for b in REQUIRED.get(case[0], case[11]).split() if b}
+    )
+    counts = branch_witnesses(scenario, run, role, "landscape", required_branches)
+    chunks = read_save(run["snapshots"][-1])
+    endpoints: dict[str, int] = {}
+    for case in cases:
+        size = 2 if case[9] == "MAP2" else 1
+        at = scenario["ground_tiles"][case[0]] * size
+        actual = int.from_bytes(chunks[case[9]]["raw"][at : at + size], "big")
+        if actual != case[10]:
+            raise RuntimeError(f"{case[0]} tile endpoint {actual} != {case[10]}")
+        endpoints[case[0]] = actual
+    core.findings(result)[f"{mode}_{role}_ground"] = {
+        "endpoints": endpoints,
+        "branches": counts,
+    }
 
 
 def check(
@@ -336,32 +513,18 @@ def check(
 
     if "landscape_commands" in scenario:
         lines = [line for line in run["log"] if line.startswith("LANDSCAPE ")]
-        if len(lines) < (35 if scenario["landscape_commands"] == "control" else 1):
+        if len(lines) < 1:
             raise RuntimeError("missing landscape command output")
-        if scenario["landscape_commands"] == "control":
-            costs = {
-                parts[1]: parts for line in lines if len(parts := line.split()) == 7
-            }
-            names = "raise lower recursive level-test level-exec terraform-limit level-limit clear-test clear-exec clear-limit clear-cash level-cash object-two-pass partial-clear object-remove editor edge void too-high bridge-build bridge-damage bridge-remove tunnel-build tunnel-damage tunnel-remove occupied-clear occupied-limit final".split()
-            if (
-                set(names) - {line.split()[1] for line in lines}
-                or "LANDSCAPE editor-restored true" not in lines
-            ):
-                raise RuntimeError("landscape command/restoration evidence missing")
-            if any(int(costs[name][5]) <= 0 for name in ("clear-cash", "level-cash")):
-                raise RuntimeError("landscape insufficient-cash branch missing")
-        required = (
-            ("recursive", "two_pass", "indirect", "partial")
-            if scenario["landscape_commands"] == "control"
-            else ()
-        )
-        branch_witnesses(scenario, run, role, "landscape_cmd", required)
+        branch_witnesses(scenario, run, role, "landscape_cmd", ())
         return
     if scenario.get("roads") == "flooding":
         required = "flood_success flood_fail vehicle_crash wakeup".split()
         core.findings(result)[f"{mode}_{role}_flood"] = branch_witnesses(
             scenario, run, role, "landscape", required
         )
+        return
+    if "ground_group" in scenario:
+        _check_ground_group(scenario, run, mode, role, result)
         return
     if "ground" not in scenario:
         return

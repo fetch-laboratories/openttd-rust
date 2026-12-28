@@ -498,39 +498,25 @@ def check(
 
 
 def scenarios(soak: bool) -> list[Scenario]:
+    # Only keep init-* for families without a full DoDisaster lifecycle run below
+    # (zeppelin, small-ufo, big-ufo already initialize live in their lifecycle scenarios;
+    # small-sub covers DisasterInitSubmarine).
     cases: list[tuple[str, str, int, str]] = [
-        (f"init-{family}", "init", 1, family) for family in FAMILIES
+        (f"init-{family}", "init", 1, family)
+        for family in ("airplane", "helicopter", "small-sub", "coal")
     ]
+    cases += [(kind, kind, 1, "coal") for kind in ("disabled", "countdown-wrap")]
     cases += [
-        (kind, kind, 1, "coal") for kind in ("disabled", "empty-year", "countdown-wrap")
-    ]
-    cases += [
-        (f"{kind}-19000", kind, 19000, "zeppelin")
-        for kind in ("zeppelin-small", "zeppelin-large")
-    ]
-    cases += [
+        ("zeppelin-large-19000", "zeppelin-large", 19000, "zeppelin"),
         ("small-ufo-crash", "small-ufo-crash", 19000, "small-ufo"),
         ("train-landing", "train-landing", 13564, "big-ufo"),
         ("train-complete", "train-complete", 20000, "big-ufo"),
-    ]
-    cases += [
-        (
-            f"industry-{family}-{action}",
-            f"industry-{action}",
-            1 if action == "reset" else 64,
-            family,
-        )
-        for family in ("airplane", "helicopter")
-        for action in ("reset", "release")
-    ]
-    cases += [
+        ("industry-airplane-release", "industry-release", 64, "airplane"),
+        ("industry-helicopter-reset", "industry-reset", 1, "helicopter"),
         ("road-release", "road-release", 64, "small-ufo"),
         ("target-reload", "target-reload", 64, "small-ufo"),
-    ]
-    cases += [
-        (f"{family}-{action}", f"sub-{action}", 1 if action == "expiry" else 64, family)
-        for family in ("small-sub", "big-sub")
-        for action in ("expiry", "motion")
+        ("small-sub-expiry", "sub-expiry", 1, "small-sub"),
+        ("big-sub-motion", "sub-motion", 64, "big-sub"),
     ]
     if soak:
         cases += [

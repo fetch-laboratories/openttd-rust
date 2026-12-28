@@ -35,6 +35,7 @@ DONE = tuple(f"{who} done" for who in WHO)
 class Scenario(core.Scenario):
     script_infrastructure: bool
     script_road_fatal: NotRequired[bool]
+    script_policy1: NotRequired[bool]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -67,13 +68,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             },
         }
         for suffix, climate, slopes, maintenance, policy, noise in (
-            # The monthly infrastructure costs are zero with maintenance off. Each climate
-            # takes one value of the raw industry and town founding settings: refused, as
-            # other industries or with the game's layout, and prospecting or any layout.
+            # The monthly infrastructure costs are zero with maintenance off.
             ("", "temperate", "true", "true", 2, "true"),
             # LookupWithoutBuildOnSlopes is reached only with the setting off.
             ("-arctic", "arctic", "false", "false", 0, "false"),
-            ("-tropic", "tropic", "true", "false", 1, "false"),
         )
     ]
 
@@ -86,16 +84,74 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
     if not uses_ai(scenario):
         return
     source = Path(scenario["scenario_ai"])
+    overrides = ("fatal.nut", "policy1_ai.nut", "policy1_gs.nut")
     for kind in ("ai",) if scenario.get("script_road_fatal") else ("ai", "game"):
         for folder in (source / kind).iterdir():
             target = run_dir / kind / folder.name
             shutil.copytree(folder, target)
             # The probe files both scripts get beside their own `main.nut`, which requires them.
             for probe in sorted(source.glob("*.nut")):
-                if probe.name != "fatal.nut":
+                if probe.name not in overrides:
                     shutil.copy(probe, target / probe.name)
             if scenario.get("script_road_fatal"):
                 shutil.copy(source / "fatal.nut", target / "main.nut")
+            elif scenario.get("script_policy1"):
+                name = "policy1_ai.nut" if kind == "ai" else "policy1_gs.nut"
+                shutil.copy(source / name, target / "main.nut")
+
+
+def _check_policy1_probe(
+    scenario: Scenario, job: core.Job, result: core.Result
+) -> None:
+    """Verify raw_industry_construction=1 (direct raw build) in company and deity modes."""
+    probe: Scenario = {
+        **scenario,
+        "script_policy1": True,
+        "ticks": 64,
+        "settings": {
+            **scenario["settings"],
+            "game_creation": {"landscape": "tropic"},
+            "construction": {
+                "build_on_slopes": "true",
+                "raw_industry_construction": 1,
+            },
+            "economy": {
+                "type": 0,
+                "infrastructure_maintenance": "false",
+                "found_town": 1,
+                "station_noise_level": "false",
+            },
+        },
+    }
+    runs = job.capture_pair(probe, job.binaries, job.out, name="raw-industry-policy-1")
+    observed: dict[str, list[str]] = {}
+    for role, run in runs.items():
+        if run["exit"]:
+            raise RuntimeError(
+                f"{role} raw-industry policy=1 probe exited {run['exit']}"
+            )
+        records = observations(run["log"])
+        if "ai policy1 done" not in records or "gs policy1 done" not in records:
+            raise RuntimeError(f"{role} raw-industry policy=1 probe incomplete")
+        for who in ("ai", "gs.company"):
+            # industrytype <id> <valid> <raw> <proc> <incr> <cost> <can_build> <can_prospect> ...
+            if not any(
+                len(parts := r.split()) >= 10
+                and parts[0] == who
+                and parts[1] == "industrytype"
+                and parts[3] == "1"
+                and parts[4] == "1"
+                and parts[8] == "1"
+                and parts[9] == "0"
+                for r in records
+            ):
+                raise RuntimeError(
+                    f"{role} {who} raw-industry policy=1 did not allow CanBuildIndustry"
+                )
+        observed[role] = records
+    if observed["candidate"] != observed["reference"]:
+        raise RuntimeError("raw-industry policy=1 observations differ")
+    core.findings(result)["script_raw_industry_policy_1"] = len(observed["candidate"])
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -135,6 +191,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     core.findings(result)["script_road_slope_fatal"] = {
         role: run["exit"] for role, run in runs.items()
     }
+    _check_policy1_probe(scenario, job, result)
     return scenario
 
 

@@ -742,3 +742,47 @@ fn the_nearest_town_is_strictly_within_the_threshold() {
     assert_eq!(nearest(at(60, 60), 1), Some(7));
     spatial::remove(shared, TownID::from_base(7));
 }
+
+/// With `economy.town_growth_rate == 0` (growth globally Off), a funded town grows while
+/// `fund_buildings_months > 0` and stops growing (`TownFlag::IsGrowing` cleared, without
+/// consuming the random-growth draw) on the monthly tick when `fund_buildings_months` reaches 0.
+#[test]
+#[expect(
+    unsafe_code,
+    reason = "invokes economy_towns_monthly over the fixture's live tables"
+)]
+fn disabled_town_growth_stops_growing_when_building_funding_expires() {
+    let stations = TestStations::new();
+    let fixture = Fixture::new(&stations);
+    let economy = &settings_game().economy;
+    let previous_rate = economy.town_growth_rate.get();
+    economy.town_growth_rate.set(0);
+    fixture.with_town(|t| {
+        t.fund_buildings_months = 2;
+        t.flags = TownFlags::EMPTY;
+        t.goal = [0; 6];
+    });
+    let state = |t: &mut Town| (t.fund_buildings_months, t.flags.test(TownFlag::IsGrowing));
+
+    // Month 1: funding decrements 2 -> 1; funded town still grows even with global growth Off.
+    GAME.set(0, 0);
+    // SAFETY: Live fixture tables and pool.
+    unsafe { economy_towns_monthly(fixture.founding.growth, fixture.shared, 1) };
+    assert_eq!(fixture.with_town(state), (1, true));
+
+    // Month 2: funding decrements 1 -> 0; global growth == 0 guard clears IsGrowing with no draw.
+    GAME.set(0, 0);
+    // SAFETY: Live fixture tables and pool.
+    unsafe { economy_towns_monthly(fixture.founding.growth, fixture.shared, 2) };
+    assert_eq!(fixture.with_town(state), (0, false));
+    assert_eq!(GAME.taken(), 0);
+
+    // Turning global growth back on lets the same town grow again (GAME draw 0 passes chance16).
+    economy.town_growth_rate.set(1);
+    GAME.set(0, 0);
+    // SAFETY: Live fixture tables and pool.
+    unsafe { economy_towns_monthly(fixture.founding.growth, fixture.shared, 3) };
+    assert_eq!(fixture.with_town(state), (0, true));
+
+    economy.town_growth_rate.set(previous_rate);
+}

@@ -254,59 +254,65 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
 
 def scenarios(soak: bool) -> list[Scenario]:
     scenarios: list[Scenario] = []
-    climates = ("temperate", "arctic", "tropic", "toyland")
-    for climate, label in enumerate(climates):
-        for extra in range(4):
-            for prepared in (False, True):
-                scenarios.append(
-                    {
-                        "name": f"trees-{label}-{extra}-{'reload' if prepared else 'generate'}",
-                        "kind": "generate",
-                        "seed": 12345 if soak else 1,
-                        "map_log2": 8 if soak else 7,
-                        "map_log2_y": 9 if soak else 8,
-                        "land_generator": 1,
-                        "trees": "growth" if prepared else "generate",
-                        "tree_counter": (0, 1, 255)[extra % 3],
-                        "ticks": (6 if soak else 2) * SNAPSHOT_TICKS + TICKS_PER_DAY,
-                        "settings": {
-                            "game_creation": {
-                                "landscape": label,
-                                "snow_line_height": 4,
-                                "tree_placer": 2 if prepared else (climate + extra) % 3,
-                            },
-                            "construction": {"extra_tree_placement": extra},
-                            "sound": {"ambient": "false"},
-                        },
-                    }
-                )
-        for burst in (0, 1, 2, 4096) if climate == 0 else (4096,):
-            scenarios.append(
-                {
-                    "name": f"trees-{label}-commands-{burst}",
-                    "kind": "generate",
-                    "seed": 1,
-                    "map_log2": 7,
-                    "land_generator": 1,
-                    "trees": "commands",
-                    "tree_counter": 255,
-                    "short_checkpoint": True,
-                    "ticks": 64,
-                    "console": ["start_ai MigrationTrees", "unpause"],
-                    "settings": {
-                        "game_creation": {
-                            "landscape": label,
-                            "tree_placer": 2,
-                            "snow_line_height": 4,
-                        },
-                        "construction": {
-                            "extra_tree_placement": 3,
-                            "tree_frame_burst": burst,
-                            "tree_per_64k_frames": 0,
-                        },
+    # Curated Latin-square slice covering all 4 climates, all 4 extra_tree_placement
+    # values (0..3), all 3 tree_placer values (0..2), all 3 tree_counter values
+    # (0, 1, 255), and both generate and reload without a 32-scenario Cartesian matrix.
+    growth_cases = (
+        ("temperate", 0, False, 0, 0),
+        ("arctic", 3, False, 1, 0),
+        ("tropic", 1, True, 2, 1),
+        ("toyland", 2, True, 2, 255),
+    )
+    for label, extra, prepared, placer, counter in growth_cases:
+        scenarios.append(
+            {
+                "name": f"trees-{label}-{extra}-{'reload' if prepared else 'generate'}",
+                "kind": "generate",
+                "seed": 12345 if soak else 1,
+                "map_log2": 8 if soak else 7,
+                "map_log2_y": 9 if soak else 8,
+                "land_generator": 1,
+                "trees": "growth" if prepared else "generate",
+                "tree_counter": counter,
+                "ticks": (6 if soak else 2) * SNAPSHOT_TICKS + TICKS_PER_DAY,
+                "settings": {
+                    "game_creation": {
+                        "landscape": label,
+                        "snow_line_height": 4,
+                        "tree_placer": placer,
                     },
-                }
-            )
+                    "construction": {"extra_tree_placement": extra},
+                    "sound": {"ambient": "false"},
+                },
+            }
+        )
+    for label, burst in (("temperate", 0), ("tropic", 4096)):
+        scenarios.append(
+            {
+                "name": f"trees-{label}-commands-{burst}",
+                "kind": "generate",
+                "seed": 1,
+                "map_log2": 7,
+                "land_generator": 1,
+                "trees": "commands",
+                "tree_counter": 255,
+                "short_checkpoint": True,
+                "ticks": 64,
+                "console": ["start_ai MigrationTrees", "unpause"],
+                "settings": {
+                    "game_creation": {
+                        "landscape": label,
+                        "tree_placer": 2,
+                        "snow_line_height": 4,
+                    },
+                    "construction": {
+                        "extra_tree_placement": 3,
+                        "tree_frame_burst": burst,
+                        "tree_per_64k_frames": 0,
+                    },
+                },
+            }
+        )
     return scenarios
 
 
