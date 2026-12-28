@@ -9,5 +9,5 @@ newgrf-loading-reload
 newgrf-profile
 orders-commands
 script-host-reload
-stations-commands-definitions
+stations-commands-definitions-reload
 text-layout

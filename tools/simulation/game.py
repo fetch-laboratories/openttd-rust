@@ -25,6 +25,7 @@ from .console_adapter import prepared_console
 from .console_settings import refuse_unsaved
 from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
+    CANDIDATE_BOTH,
     ROLES,
     ROOT,
     RUNTIME_DIRECTORIES,
@@ -328,6 +329,14 @@ class Job:
     out: Path
     timeout: int
     env: dict[str, str]
+    benchmark: bool = False
+
+    def counts_witnesses(self) -> bool:
+        """Whether this job records and requires candidate branch witnesses."""
+        return not self.benchmark and (
+            self.binaries.get("candidate") != self.binaries.get("reference")
+            or self.env.get(CANDIDATE_BOTH) == "1"
+        )
 
     def reference(
         self,
@@ -389,13 +398,18 @@ class Job:
         executables: Mapping[str, Path],
         folder: Path,
         name: str = "capture",
+        *,
+        desync: bool = False,
     ) -> dict[str, Run]:
-        """One plain preparation game per role in folder/role/name.
+        """One preparation game per role in folder/role/name.
 
-        `scenario` is a dictionary or a function of the role."""
+        `scenario` is a dictionary or a function of the role. Enables candidate
+        branch witnesses under the same policy as the main scenario runner."""
+        enable_witnesses = self.counts_witnesses()
         if (
             configuration().memcheck
             and not callable(scenario)
+            and not enable_witnesses
             and _same_executable(executables["reference"], executables["candidate"])
             and self.builds["reference"] == self.builds["candidate"]
         ):
@@ -406,18 +420,28 @@ class Job:
                 folder / "candidate" / name,
                 self.timeout,
                 self.env,
-                False,
+                desync,
             )
             return {"reference": run, "candidate": run}
+
+        def role_scenario(role: str) -> Scenario:
+            base = cast(
+                Mapping[str, Any], scenario(role) if callable(scenario) else scenario
+            )
+            return cast(
+                Scenario,
+                {**base, "witnesses": enable_witnesses and role == "candidate"},
+            )
+
         return {
             role: run_game(
-                cast(Scenario, scenario(role) if callable(scenario) else scenario),
+                role_scenario(role),
                 executables[role],
                 self.builds[role],
                 folder / role / name,
                 self.timeout,
                 self.env,
-                False,
+                desync,
             )
             for role in ROLES
         }

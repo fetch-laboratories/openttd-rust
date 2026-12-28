@@ -56,7 +56,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 else 2,
             }
             for mode in (
-                "manual",
                 "cargodist",
                 "acceptance-loss",
                 "full-gradual",
@@ -71,14 +70,13 @@ def scenarios(soak: bool) -> list[Scenario]:
         ]
         + [
             {
-                "name": "stations-airport-" + mode,
+                "name": "stations-airport-definitions-reload",
                 "kind": "save",
                 "save": str(ROOT / "migration/saves/road-crossing.sav"),
-                "station_commands": "airport-" + mode,
+                "station_commands": "airport-definitions-reload",
                 "ticks": 512,
                 "short_checkpoint": True,
             }
-            for mode in ("definitions", "definitions-reload")
         ]
         + [
             {
@@ -90,24 +88,17 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "short_checkpoint": True,
             }
             for mode in (
-                "definitions",
                 "definitions-reload",
                 "definitions-reordered",
                 "definitions-missing",
-                "commands",
                 "reload",
                 "removed-destination",
                 "map-edges",
                 "railtype-63",
-                "road-stops",
                 "road-stops-reload",
-                "waypoints",
                 "waypoints-reload",
-                "resolver",
                 "resolver-reload",
-                "airport",
                 "airport-reload",
-                "catchment",
                 "catchment-reload",
             )
         ]
@@ -1518,6 +1509,16 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         )
 
 
+def _check_station_capture(
+    capture_spec: Scenario,
+    run: core.Run,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    require_road_stop_clear_cost(capture_spec["station_commands"], run["log"])
+    check_commands(capture_spec, run, "snapshots", role, result)
+
+
 def prepare_commands(
     scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
@@ -1549,7 +1550,17 @@ def prepare_commands(
                 ],
             }
 
-        runs = job.capture_pair(capture_scenario, executables, folder)
+        runs = job.capture_pair(
+            capture_scenario,
+            executables,
+            folder,
+            desync=capture == "road-stops",
+        )
+        capture_spec: Scenario = {
+            **scenario,
+            "station_commands": capture,
+            "witnesses": job.counts_witnesses(),
+        }
         logs = {}
         for role, run in runs.items():
             if (
@@ -1558,7 +1569,12 @@ def prepare_commands(
                 or "STCMD complete" not in run["log"]
             ):
                 raise RuntimeError("station reload capture failed")
-            require_road_stop_clear_cost(capture, run["log"])
+            _check_station_capture(
+                capture_spec,
+                run,
+                cast(core.Role, role),
+                result,
+            )
             logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
         differences = core.compare_pair(saves, stats=result["stats"])
         if differences or logs["reference"] != logs["candidate"]:

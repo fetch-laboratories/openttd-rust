@@ -3232,4 +3232,222 @@ mod production_policy_tests {
         }
         swap_corpus_spec(saved);
     }
+
+    extern "C" fn unused_check(
+        expr: *const u8,
+        expr_len: usize,
+        file: *const u8,
+        file_len: usize,
+        line: u32,
+    ) {
+        // SAFETY: Valid UTF-8 slices passed by the assertion macro.
+        let (e, f) = unsafe {
+            (
+                std::str::from_utf8_unchecked(std::slice::from_raw_parts(expr, expr_len)),
+                std::str::from_utf8_unchecked(std::slice::from_raw_parts(file, file_len)),
+            )
+        };
+        panic!("unexpected native assertion at {f}:{line}: {e}");
+    }
+
+    fn policy_test_services() -> (Services, crate::cargo_registry::TestCargoRegistry) {
+        let shared = crate::test_kit::leak(crate::services::Services {
+            station_catchment: catchment,
+            ..crate::services::fixture()
+        });
+        CATCHMENT.set(crate::test_kit::leak(crate::station::CatchmentServices {
+            shared,
+            ..crate::test_tables::CATCHMENT
+        }));
+        let registry = crate::cargo_registry::TestCargoRegistry::new().spec(
+            0,
+            crate::cargotype::CargoSpec {
+                label: crate::cargo_type::CargoLabel::from_base(u32::from_be_bytes(*b"COAL")),
+                ..crate::cargotype::CargoSpec::DEFAULT
+            },
+        );
+        // Register two industries of `CORPUS_TYPE` so the last-industry closure guard is false.
+        industry_registry_insert(CORPUS_TYPE, CORPUS_ID);
+        industry_registry_insert(CORPUS_TYPE, IndustryID::from_base(CORPUS_ID.base() + 1));
+        (services(shared), registry)
+    }
+
+    /// `ChangeIndustryProduction` in `EconomyType::ET_FROZEN` returns before reaching the
+    /// monthly abandoned-processing closure lottery, whereas `ET_SMOOTH` draws and closes it.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "edits the isolated child's spec table and runs change_industry_production"
+    )]
+    fn frozen_economy_blocks_monthly_abandoned_processing_closure() {
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        let (services, _registry) = policy_test_services();
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: Isolated child process's own spec table.
+        unsafe {
+            (*spec).life_type =
+                IndustryLifeTypes::from_element(IndustryLifeType::Processing).base();
+            (*spec).callback_mask = 0;
+            (*spec).behaviour = 0;
+        }
+        crate::timer_game_common::set_economy_year(
+            crate::timer_game_economy::EconomyYear::from_base(10),
+        );
+        let mut ind = record::fixture::industry(CORPUS_ID);
+        ind.r#type = CORPUS_TYPE;
+        ind.prod_level = PRODLEVEL_DEFAULT;
+        ind.last_prod_year = crate::timer_game_economy::EconomyYear::from_base(0);
+
+        settings_game().economy.r#type.set(EconomyType::ET_FROZEN);
+        GAME.set(0, 0);
+        change_industry_production(&raw mut ind, &services, true);
+        assert_eq!(GAME.taken(), 0);
+        assert_eq!(ind.prod_level, PRODLEVEL_DEFAULT);
+
+        // With the same state and draw in smooth economy, the abandoned processing industry closes.
+        settings_game().economy.r#type.set(EconomyType::ET_SMOOTH);
+        GAME.set(0, 0);
+        change_industry_production(&raw mut ind, &services, true);
+        assert_eq!(GAME.taken(), 1);
+        assert_eq!(ind.prod_level, PRODLEVEL_CLOSURE);
+    }
+
+    /// `NoProductionIncrease`, `NoProductionDecrease`, and `NoClosure` each independently block
+    /// their smooth-economy transition, and clearing each flag allows that exact transition.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "edits the isolated child's spec table and runs change_industry_production"
+    )]
+    fn control_flags_independently_block_increase_decrease_and_closure() {
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        let (services, _registry) = policy_test_services();
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: Isolated child process's own spec table.
+        unsafe {
+            (*spec).life_type =
+                IndustryLifeTypes::from_element(IndustryLifeType::Extractive).base();
+            (*spec).callback_mask = 0;
+            (*spec).behaviour = 0;
+        }
+        settings_game().economy.r#type.set(EconomyType::ET_SMOOTH);
+
+        let make = |rate: u8, transported: u16, ctlflags: IndustryControlFlags| {
+            let mut ind = record::fixture::industry(CORPUS_ID);
+            ind.r#type = CORPUS_TYPE;
+            ind.prod_level = PRODLEVEL_DEFAULT;
+            ind.ctlflags = ctlflags;
+            let mut slot = ProducedCargo::new(CargoType::from_base(0));
+            slot.rate = rate;
+            slot.history[usize::from(LAST_MONTH)].production = 100;
+            slot.history[usize::from(LAST_MONTH)].transported = transported;
+            ind.produced.push(slot);
+            ind
+        };
+
+        // NoProductionIncrease alone blocks increase; clearing it allows increase on the same draw.
+        let mut blocked = make(
+            20,
+            90,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoProductionIncrease),
+        );
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.produced[0].rate, 20);
+        let mut allowed = make(20, 90, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert!(allowed.produced[0].rate > 20);
+
+        // NoProductionDecrease alone blocks decrease; clearing it allows decrease on the same draw.
+        let mut blocked = make(
+            20,
+            0,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoProductionDecrease),
+        );
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.produced[0].rate, 20);
+        let mut allowed = make(20, 0, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert!(allowed.produced[0].rate < 20);
+
+        // NoClosure alone blocks closure at rate 1; clearing it closes on the exact same draw.
+        let mut blocked = make(
+            1,
+            0,
+            IndustryControlFlags::from_element(IndustryControlFlag::NoClosure),
+        );
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut blocked, &services, true);
+        assert_eq!(blocked.prod_level, PRODLEVEL_DEFAULT);
+        let mut allowed = make(1, 0, IndustryControlFlags::EMPTY);
+        GAME.set(0x0000_FFFF, 0);
+        change_industry_production(&raw mut allowed, &services, true);
+        assert_eq!(allowed.prod_level, PRODLEVEL_CLOSURE);
+    }
+
+    /// `lifecycle::industry_destruct` clears `PlantFields` farmland owned by the closing
+    /// industry while leaving other industries' fields untouched.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "edits the isolated child's spec table and runs industry_destruct"
+    )]
+    fn farm_industry_destruct_clears_only_its_own_fields() {
+        extern "C" fn water_fixture() -> *const crate::water::WaterServices {
+            static WATER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+            *WATER.get_or_init(|| {
+                ptr::from_ref(crate::test_kit::leak(crate::water::fixture())) as usize
+            }) as *const crate::water::WaterServices
+        }
+        crate::services_assert::isolate_test!(isolate_test_check, unused_check);
+        crate::news_func::testing::take();
+        crate::window_func::testing::take();
+        let map = crate::map_func::fixture::TestMap::new(6, 6);
+        let vehicles = crate::test_kit::TestVehicles::new();
+        let mut shared = *map.shared();
+        shared.water_services = water_fixture;
+        shared.vehicle_pool = vehicles.slot();
+        let services = services(crate::test_kit::leak(shared));
+        let spec = crate::industrytype::get_industry_spec(CORPUS_TYPE);
+        // SAFETY: Isolated child process's own spec table.
+        unsafe {
+            (*spec).behaviour =
+                IndustryBehaviours::from_element(IndustryBehaviour::PlantFields).base();
+        }
+        let mut ind = record::fixture::industry(CORPUS_ID);
+        ind.r#type = CORPUS_TYPE;
+        ind.location = TileArea {
+            tile: TileIndex::from_base(20 * 64 + 20),
+            w: 1,
+            h: 1,
+        };
+        let own_field = TileIndex::from_base(22 * 64 + 22);
+        let other_field = TileIndex::from_base(22 * 64 + 24);
+        let other_id = IndustryID::from_base(99);
+        map.with_world(|w| {
+            for (tile, owner_id) in [(own_field, CORPUS_ID), (other_field, other_id)] {
+                w.make_clear(tile, crate::clear_map::ClearGround::CLEAR_FIELDS, 3);
+                w.set_industry_index_of_field(tile, owner_id);
+            }
+        });
+        // SAFETY: Live test industry and fixture tables in isolated child process.
+        unsafe { lifecycle::industry_destruct(&raw mut ind, &services) };
+        map.with_world(|w| {
+            assert_eq!(
+                crate::clear_map::ClearTile::new(w, own_field)
+                    .field()
+                    .get_industry_index_of_field(),
+                IndustryID::Invalid
+            );
+            assert_eq!(
+                crate::clear_map::ClearTile::new(w, other_field)
+                    .field()
+                    .get_industry_index_of_field(),
+                other_id
+            );
+        });
+    }
 }

@@ -213,7 +213,6 @@ def on_slopes(site: Site, rows: range) -> None:
 
 HOUSES = 7  # GrfSpecFeature.
 GRFID, FILENAME = b"DH47", "drawn-houses.grf"
-PICKER_FILENAME = "picked-houses.grf"
 SUBSTITUTE, WIDE_SUBSTITUTE = 6, 74
 FAILED = newgrf_drawing.FAILED
 IS_RESULT = 0x8000
@@ -698,78 +697,6 @@ KIND_OF[11] = "overridden"
 SLOPED = tuple(name for name, kind in KINDS.items() if kind.sloped)
 
 
-VIEW = (0x5F, 8, 3)  # The window passes the view as random bits.
-CHURCH = 3
-# HouseZones: the edge of a town in the temperate climate.
-AT_EDGE = 1 << 0 | 1 << 12
-
-
-def by_view() -> Kind:
-    """A house that is bought with other sprites than it has when built. The view chooses the
-    set and the colour, and a register adds it to the sprite. Variable 0x40 holds the last stage
-    at every view, and another value would give the sprites of a house that is built."""
-    views = range(4)
-    painted = Image(PAINTED, coloured=True, flags=SPRITE, registers=(FIRST,))
-    beside = Image(WALLS[6], at=(20, 3, CHILD), flags=SPRITE, registers=(FIRST,))
-    pictures = [
-        layout(
-            view,
-            painted_ground(flags=SPRITE, registers=(FIRST,)),
-            *(painted, beside)[: 1 + view % 2],
-        )
-        for view in views
-    ]
-    store = adjusts((ADD, *VIEW), (STORE, CONSTANT, 0, FIRST))
-    colours = {view: IS_RESULT | PALETTE_RECOLOUR_START + 4 * view for view in views}
-    stages = adjusts((ADD, STAGE, 0, 0xFF))
-    built = 9
-    groups = (
-        *pictures,
-        plain(3, built),
-        choice(HOUSES, 4, store, {view: view for view in views}, built),
-        choice(HOUSES, 5, adjusts((ADD, *VIEW)), colours, colours[0]),
-        choice(HOUSES, 6, stages, {COMPLETED: 4}, built),
-        by_callback(7, {COLOUR_CALLBACK: 5}, 6),
-    )
-    return Kind(groups, built, colour=True, purchase=7)
-
-
-def picker_newgrf() -> bytes:
-    """The houses for the window. The original's church is taken out, for the picker would open
-    on it: the original reads a text that is already freed when it breaks the church's line about
-    cargo, and now and then breaks it elsewhere. It did so for no house of more than one cargo."""
-    file = File([info(GRFID)])
-    file.add(grf_property(HOUSES, CHURCH, 0x08, b"\xff"))
-    sprite_sets(file)
-    houses = (
-        Kind(root=None),
-        by_view(),
-        # Its random colour is the first at every view.
-        Kind((layout(0, painted_ground(), painted_walls()),)),
-        # The window leaves its picture empty, for its own group for purchase gives no layout.
-        Kind((plain(), by_callback(1, {0: FAILED}, FAILED)), purchase=1),
-        Kind((plain(),), wide=True),
-    )
-    for local, kind in enumerate(houses):
-        define(file, local, kind)
-        file.add(grf_property(HOUSES, local, 0x13, word(AT_EDGE)))
-    return grf(file.actions, 2)
-
-
-def picker_save(save: Path, folder: Path) -> Path:
-    """The save as if it had been played with the window's file."""
-    row = savegame.NewGRFRow(
-        PICKER_FILENAME, GRFID, newgrf_drawing.md5sum(picker_newgrf())
-    )
-    target = folder / "picked-houses.sav"
-    target.write_bytes(savegame.set_newgrfs(save.read_bytes(), [row]))
-    return target
-
-
-def install_picker(run_dir: Path) -> None:
-    newgrf_drawing.install_file(run_dir, PICKER_FILENAME, picker_newgrf())
-
-
 def newgrf() -> bytes:
     """The houses of `KINDS`."""
     file = File([info(GRFID)])
@@ -887,12 +814,6 @@ SCENES = {
         ("house", "lift", "slope", "slope of a large house"),
     ),
     "draw-tiles-houses-newgrf": NEWGRF_SIGHT,
-    "draw-tiles-houses-transparent": NEWGRF_SIGHT._replace(
-        settings=drawn_tiles.debug_view(invisible=False)
-    ),
-    "draw-tiles-houses-invisible": NEWGRF_SIGHT._replace(
-        settings=drawn_tiles.debug_view(invisible=True)
-    ),
 }
 
 

@@ -87,12 +87,8 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
     )
     for operation, ticks in (
-        ("route", 10000),
         ("mutate", 25000),
-        ("depot", 15000),
-        ("reload", 6000),
-        ("lifecycle", 10000),
-        ("class", 10000),
+        ("lifecycle", 20000),
     ):
         scenarios.append(
             {
@@ -188,6 +184,10 @@ def check_water(scenario: Scenario, run: core.Run, desync: bool) -> dict[str, An
                     "reuse-order-b",
                     "reuse-start",
                     "reuse-moved",
+                    "send-depot",
+                    "depot-arrival",
+                    "restart",
+                    "depot-recovered",
                 ]
                 if operation == "lifecycle"
                 else []
@@ -242,7 +242,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         executables = job.prepared_console("ships", adapter, job.out / scenario["name"])
         return {**scenario, "executables": executables}
 
-    if scenario.get("water_operation") == "class":
+    if scenario.get("water_operation") == "lifecycle":
         # MakeRiver differs from the existing flat clear canal only in m1:
         # WaterClass::River (2 << 5) and OWNER_WATER (17). Both roles load this
         # explicit source input, so the controller crosses canal/river boundaries.
@@ -493,7 +493,7 @@ def check(
         return
 
     if "water" in scenario:
-        if scenario.get("water_operation") == "route":
+        if scenario.get("water_operation") == "mutate":
             core.findings(result)[f"{mode}_{role}_movement"] = branch_witnesses(
                 scenario,
                 run,
@@ -503,16 +503,25 @@ def check(
             )
         required = ["economy_day", "path_cache", "reverse", "rotate", "buoy"]
         required += (
-            ["loading", "auto_service", "rotation_reload"]
+            [
+                "loading",
+                "auto_service",
+                "rotation_reload",
+                "depot_search",
+                "depot_leave",
+                "depot_enter",
+            ]
             if scenario["water"] == "ferry"
             else ["lock_up", "lock_down", "aqueduct"]
         )
-        if scenario.get("water_operation") == "depot":
-            required += ["depot_search", "depot_leave", "depot_enter"]
-        if scenario.get("water_operation") == "class":
-            required += ["water_change"]
         if scenario.get("water_operation") == "lifecycle":
-            required += ["build", "depot_leave"]
+            required += [
+                "build",
+                "depot_search",
+                "depot_enter",
+                "depot_leave",
+                "water_change",
+            ]
         branches = branch_witnesses(scenario, run, role, "ship", required)
         if branches is not None:
             if scenario.get("water_operation") == "lifecycle" and branches["build"] < 2:

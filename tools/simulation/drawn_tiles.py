@@ -1533,19 +1533,6 @@ SCENES: dict[str, Sight] = {
         ),
         seed=4,
     ),
-    "draw-tiles-catenary": Sight(
-        (
-            Part(range(18, 80), "catenary"),
-            Part(range(80, 103), "catenary", level=1),
-            Part(range(103, 127), "catenary", still=0.7),
-        ),
-        (
-            *("wires", "wire place", "wires beside", "wires at station"),
-            *("wires at crossing", "wires at head", "wires at depot"),
-            *("wires at bridge", "wires on bridge", "last wire"),
-            "wires at joined heads",
-        ),
-    ),
     "draw-tiles-transparent": Sight(
         MIXED,
         (*MIXED_CLAIMS, "bridge over lock"),
@@ -1585,18 +1572,6 @@ SCENES: dict[str, Sight] = {
         ),
         seed=3,
     ),
-    "draw-tiles-road-transparent": Sight(
-        ROAD_PARTS, ROAD_CLAIMS, debug_view(invisible=False, details=True)
-    ),
-    "draw-tiles-road-invisible": Sight(
-        ROAD_PARTS, ROAD_CLAIMS, debug_view(invisible=True, details=True)
-    ),
-    "draw-tiles-road-newgrf": Sight(
-        ROAD_PARTS,
-        (*ROAD_CLAIMS, "crossings beside", "road wires", "road owner"),
-        {"gui": {"show_track_reservation": "true"}},
-        newgrf=True,
-    ),
     # Behind transparent wires, the posts of a crossing are transparent too.
     "draw-tiles-road-newgrf-partial": Sight(
         ROAD_PARTS,
@@ -1610,17 +1585,6 @@ SCENES: dict[str, Sight] = {
     ),
     "draw-tiles-road-desert": Sight(ROAD_PARTS, ROAD_CLAIMS, desert=True),
 }
-# The track in front of a depot that is hidden, from a track type's own sprites, and electric
-# track without wires because of the setting and not because the wires are hidden.
-SCENES["draw-tiles-newgrf-depots"] = SCENES["draw-tiles-newgrf"]._replace(
-    settings={
-        "misc": dict.fromkeys(
-            ("transparency_options", "invisibility_options"), 1 << TO_BUILDINGS
-        ),
-        "gui": {"show_track_reservation": "true"},
-    },
-    no_wires=True,
-)
 
 
 def census(

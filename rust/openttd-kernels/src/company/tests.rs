@@ -2367,6 +2367,38 @@ mod evidence_tests {
         }
     }
 
+    /// Equal quarterly performance breaks the tie in pool-ID order (`>` in `HandleBankruptcyTakeover`).
+    #[test]
+    fn bankruptcy_takeover_breaks_performance_tie_by_first_company_id() {
+        let world = World::new();
+        let s = services();
+        LOCAL.set(0);
+        write_field!(finances_of(0), old_economy[1].performance_history, 20);
+        write_field!(finances_of(2), old_economy[1].performance_history, 20);
+        let f = finances_of(1);
+        let mut asked = CompanyMask::default();
+        asked.set(CompanyID::from_base(1));
+        write_field!(f, bankrupt_asked, asked);
+        write_field!(f, bankrupt_value, 777);
+        handle_bankruptcy_takeover(&s, get(&s, 1));
+        let asked = read_field!(f, bankrupt_asked);
+        assert!(asked.test(CompanyID::from_base(0)));
+        assert!(!asked.test(CompanyID::from_base(2)));
+        assert_eq!(
+            traced(),
+            vec![
+                effect(&Effect::ScriptEventNew(super::company_event(
+                    crate::script_event::ScriptEventType::ET_COMPANY_ASK_MERGER,
+                    1,
+                    0,
+                    777,
+                ))),
+                "buy dialog 1 false".to_owned(),
+            ]
+        );
+        drop(world);
+    }
+
     /// Evidence 4: With no bit of `bankrupt_asked` set, `HandleBankruptcyTakeover` ends at the native
     /// assertion.
     #[test]

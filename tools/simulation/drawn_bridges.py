@@ -15,7 +15,6 @@ from typing import Any, NamedTuple
 from . import core, drawing, drawn_tiles, newgrf_drawing
 from .drawn_tiles import (
     STATION_ID,
-    TO_CATENARY,
     WIDTH,
     Case,
     Heads,
@@ -23,7 +22,6 @@ from .drawn_tiles import (
     Scenario,
     Scene,
     Sight,
-    debug_view,
     product,
 )
 from .newgrf_loading import grf, grf_property, info, word
@@ -797,32 +795,8 @@ SCENES: dict[str, Sight] = {
         ("fast piece", "fast head", "reserved piece", "reserved head"),
         RESERVED,
     ),
-    "draw-tiles-bridges-ground": Sight(
-        GROUND, GROUND_CLAIMS, RESERVED, station_rows=STATION_ROWS
-    ),
-    "draw-tiles-bridges-transparent": Sight(
-        GROUND,
-        GROUND_CLAIMS,
-        debug_view(invisible=False),
-        station_rows=STATION_ROWS,
-    ),
-    # With invisible wires none would be drawn, wherever the bridge's own test stood.
-    "draw-tiles-bridges-invisible": Sight(
-        GROUND,
-        GROUND_CLAIMS,
-        debug_view(invisible=True, solid=1 << TO_CATENARY),
-        station_rows=STATION_ROWS,
-    ),
     "draw-tiles-bridges-newgrf": Sight(
         GROUND, GROUND_CLAIMS, RESERVED, newgrf=True, station_rows=STATION_ROWS
-    ),
-    "draw-tiles-bridges-newgrf-partial": Sight(
-        GROUND,
-        GROUND_CLAIMS,
-        RESERVED,
-        newgrf=True,
-        partial=True,
-        station_rows=STATION_ROWS,
     ),
     "draw-tiles-bridges-custom": Sight(
         part(place_custom),

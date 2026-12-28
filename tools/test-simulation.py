@@ -5816,8 +5816,16 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 def prepared_console(self, *_args: object) -> dict[str, Path]:
                     return {"reference": save, "candidate": save}
 
+                def counts_witnesses(self) -> bool:
+                    return False
+
                 def capture_pair(
-                    self, _spec: object, _bins: object, folder: Path
+                    self,
+                    _spec: object,
+                    _bins: object,
+                    folder: Path,
+                    *_args: object,
+                    **_kwargs: object,
                 ) -> dict[str, dict[str, Any]]:
                     for role in ("reference", "candidate"):
                         target = folder / role / "landscape.sav"
@@ -5850,6 +5858,159 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                         cast(Any, FakeJob(out)),
                         cast(Any, {"findings": {}}),
                     )
+
+    def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
+        """Reload preparation wires candidate witnesses and desync through capture_pair."""
+        from simulation import engines as engines_module
+        from simulation import roads as roads_module
+        from simulation import stations as stations_module
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ref_bin = root / "ref-openttd"
+            cand_bin = root / "cand-openttd"
+            save = root / "input.sav"
+            ref_bin.write_text("")
+            cand_bin.write_text("")
+            save.write_bytes(b"OTTN")
+            job = simulate.Job(
+                {"reference": ref_bin, "candidate": cand_bin},
+                {"reference": root, "candidate": root},
+                root / "out",
+                10,
+                {},
+            )
+            self.assertTrue(job.counts_witnesses())
+            self.assertFalse(
+                simulate.Job(
+                    {"reference": ref_bin, "candidate": cand_bin},
+                    {"reference": root, "candidate": root},
+                    root / "out",
+                    10,
+                    {},
+                    benchmark=True,
+                ).counts_witnesses()
+            )
+            seen: list[tuple[str, bool, bool]] = []
+
+            def fake_run(
+                scenario: dict[str, object],
+                executable: Path,
+                _build: Path,
+                run_dir: Path,
+                _timeout: int,
+                _env: dict[str, str],
+                desync: bool,
+            ) -> dict[str, object]:
+                role = "candidate" if executable == cand_bin else "reference"
+                seen.append((role, bool(scenario.get("witnesses")), desync))
+                run_dir.mkdir(parents=True, exist_ok=True)
+                (run_dir.parent / "stations.sav").write_bytes(b"OTTN")
+                (run_dir.parent / "engines.sav").write_bytes(b"OTTN")
+                return {
+                    "dir": run_dir,
+                    "exit": 0,
+                    "log": [
+                        "STCMD complete",
+                        "STCMD resolver-roots false ordered purchase default",
+                        "STCMD resolver-parent-towns false station tile",
+                        "STCMD resolver-lifecycle false test execute reuse full partial clear",
+                        "ENGINE company-bits true",
+                        "ENGINE clear-special true",
+                        "ENGINE hidden true",
+                        "ENGINE disabled true",
+                        "ROADCMD rng 0",
+                    ],
+                    "snapshots": [save],
+                }
+
+            # stations.prepare_commands for road-stops-reload must enable desync and
+            # candidate witnesses and fail when candidate writes no branch-witnesses.json.
+            station_scenario: dict[str, Any] = {
+                "name": "stations-commands-road-stops-reload",
+                "station_commands": "road-stops-reload",
+                "save": str(save),
+                "ticks": 1,
+            }
+            with (
+                patch.object(stations_module, "read_save", return_value={}),
+                patch.object(
+                    simulate.Job,
+                    "prepared_console",
+                    return_value={"reference": ref_bin, "candidate": cand_bin},
+                ),
+                patch.object(game_module, "run_game", side_effect=fake_run),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                    stations_module.prepare_commands(
+                        cast(Any, station_scenario),
+                        job,
+                        cast(Any, {"findings": {}, "problems": [], "stats": {}}),
+                    )
+            self.assertEqual(
+                seen,
+                [("reference", False, True), ("candidate", True, True)],
+            )
+
+            # engines.prepare for engines-reload must wire candidate witnesses.
+            seen.clear()
+            engine_scenario: dict[str, Any] = {
+                "name": "engines-reload",
+                "engines": "reload",
+                "save": str(save),
+                "ticks": 1,
+            }
+            with (
+                patch.object(
+                    engines_module.core,
+                    "normalize",
+                    return_value=(save, {"normalized": True}),
+                ),
+                patch.object(
+                    simulate.Job,
+                    "prepared_console",
+                    return_value={"reference": ref_bin, "candidate": cand_bin},
+                ),
+                patch.object(game_module, "run_game", side_effect=fake_run),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                    engines_module.prepare(
+                        cast(Any, engine_scenario),
+                        job,
+                        cast(Any, {"findings": {}, "problems": [], "differences": []}),
+                    )
+            self.assertEqual(
+                seen,
+                [("reference", False, False), ("candidate", True, False)],
+            )
+
+            # roads.prepare_commands for roads-commands-reload must wire candidate witnesses.
+            seen.clear()
+            road_scenario: dict[str, Any] = {
+                "name": "roads-commands-reload",
+                "road_commands": "reload",
+                "save": str(save),
+                "ticks": 74,
+                "executables": {"reference": ref_bin, "candidate": cand_bin},
+            }
+            with (
+                patch.object(
+                    roads_module.signals,
+                    "prepare",
+                    return_value={**road_scenario, "signals": "road-commands"},
+                ),
+                patch.object(game_module, "run_game", side_effect=fake_run),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
+                    roads_module.prepare_commands(
+                        cast(Any, road_scenario),
+                        job,
+                        cast(Any, {"findings": {}, "problems": [], "stats": {}}),
+                    )
+            self.assertEqual(
+                seen,
+                [("reference", False, False), ("candidate", True, False)],
+            )
 
 
 if __name__ == "__main__":

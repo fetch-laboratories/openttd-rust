@@ -949,4 +949,74 @@ mod tests {
         assert_eq!(JOB_POOL.pool_size(), 0);
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
+
+    /// Asymmetric passenger and mail jobs with `demand_distance == 0` skip distance scaling
+    /// (`DemandCalculator` ignores station coordinates), whereas `demand_distance == 255`
+    /// scales around `base_distance` and shifts flow toward whichever station is closer.
+    #[test]
+    #[expect(unsafe_code, reason = "builds and runs a job record")]
+    fn asymmetric_demand_with_zero_demand_distance_skips_distance_scaling() {
+        let run_case = |class: CargoClass, demand_distance: u8, xy1: u32, xy2: u32| -> (u32, u32) {
+            let mut graph = LinkGraph::new_empty();
+            let settings = LinkGraphSettings {
+                recalc_time: 60,
+                recalc_interval: 4,
+                distribution_pax: DistributionType::DT_ASYMMETRIC,
+                distribution_mail: DistributionType::DT_ASYMMETRIC,
+                distribution_armoured: DistributionType::DT_MANUAL,
+                distribution_default: DistributionType::DT_MANUAL,
+                accuracy: 64,
+                demand_size: 0,
+                demand_distance,
+                short_path_saturation: 250,
+            };
+            graph.cargo = crate::cargo_type::CargoType::from_base(0);
+            graph.init(3);
+            graph.nodes[0].supply = 100;
+            graph.nodes[0].station = StationID::from_base(1);
+            graph.nodes[0].xy = TileIndex::from_base(0);
+            graph.nodes[1].demand = 10;
+            graph.nodes[1].station = StationID::from_base(2);
+            graph.nodes[1].xy = TileIndex::from_base(xy1);
+            graph.nodes[2].demand = 10;
+            graph.nodes[2].station = StationID::from_base(3);
+            graph.nodes[2].xy = TileIndex::from_base(xy2);
+            for to in [1_u16, 2] {
+                graph.nodes[0].add_edge(
+                    NodeID::from_base(to),
+                    200,
+                    0,
+                    0,
+                    EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted),
+                );
+            }
+            let job = Box::into_raw(Box::new(LinkGraphJob::new(
+                LinkGraphJobID::from_base(0),
+                &graph,
+                settings,
+            )));
+            // SAFETY: The uniquely owned job record lives until reclaimed below.
+            unsafe {
+                run(job, CargoClasses::from_element(class), 127, 127);
+                let job = Box::from_raw(job);
+                (job.edge_flows[0], job.edge_flows[1])
+            }
+        };
+
+        for class in [CargoClass::Passengers, CargoClass::Mail] {
+            let zero_near_first = run_case(class, 0, 3, 100);
+            let zero_far_first = run_case(class, 0, 100, 3);
+            assert_eq!(
+                zero_near_first, zero_far_first,
+                "{class:?} demand_distance=0 must be independent of station distance"
+            );
+            let scaled_near_first = run_case(class, 255, 3, 100);
+            let scaled_far_first = run_case(class, 255, 100, 3);
+            assert!(
+                scaled_near_first.0 > scaled_near_first.1
+                    && scaled_far_first.1 > scaled_far_first.0,
+                "{class:?} demand_distance=255 must shift flow to the nearer station: {scaled_near_first:?} vs {scaled_far_first:?}"
+            );
+        }
+    }
 }

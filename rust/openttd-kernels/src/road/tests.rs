@@ -1247,6 +1247,98 @@ mod controller {
         crate::window_func::testing::observe(None);
     }
 
+    /// `CheckIfRoadVehNeedsService` with an existing non-stop `OT_GOTO_DEPOT` order draws
+    /// `Chance16(1, 20)`: the adjacent cutoff draw 3277 retains the prior depot order and flags,
+    /// while 3276 installs the closer depot, keeps the non-stop flag, and sets
+    /// `GVF_SUPPRESS_IMPLICIT_ORDERS`.
+    #[test]
+    fn service_reroute_draws_one_in_twenty_for_existing_non_stop_depot_order() {
+        use crate::ground_vehicle::Owner;
+        use crate::random_func::testing::GAME;
+        crate::services_assert::isolate_test!(isolate_test_record);
+        let _types = DefaultRoadTypes::new();
+        const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
+        let depot = (crate::road_map::RoadTileType::Depot.to_underlying() << 6)
+            | crate::direction_type::DiagDirection::DIAGDIR_SW.to_underlying();
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.set_tile_type(VEHICLE_TILE, TileType::MP_ROAD);
+        map.set_m5(
+            VEHICLE_TILE,
+            crate::road_type::RoadBits::ROAD_X.to_underlying(),
+        );
+        map.set_tile_type(VEHICLE_TILE - 1, TileType::MP_ROAD);
+        map.set_m5(VEHICLE_TILE - 1, depot);
+        map.set_m2(VEHICLE_TILE - 1, 55);
+        settings_game().pf.yapf.maximum_go_to_depot_penalty.set(100);
+        let mut f = service_fixture();
+        let non_stop = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
+        let reset = |f: &mut Fixture| {
+            DEPOT_ORDERS.set(0);
+            let v = f.part().v;
+            v.set_tile(VEHICLE_TILE);
+            v.set_dest_tile(TileIndex::from_base(42));
+            v.set_cur_speed(0);
+            Owner::of(v).set_gv_flags(0);
+            crate::orders::current_order(v).make_go_to_depot(
+                DestinationID::from_base(99),
+                OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
+                non_stop,
+                OrderDepotActionFlags::EMPTY,
+                crate::cargo_type::CargoType::CARGO_NO_REFIT,
+            );
+            f.state().state = Trackdir::TRACKDIR_X_NE.to_underlying();
+        };
+        let suppress = 1_u16 << GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying();
+
+        // Chance16I(1, 20, 3277): ((3277 * 20 + 10) >> 16) == 1 -> false (retain).
+        reset(&mut f);
+        GAME.set(3277, 0);
+        f.game().check_if_road_veh_needs_service(f.part());
+        let v = f.part().v;
+        assert_eq!(GAME.taken(), 1);
+        assert_eq!(
+            (
+                v.current_order().get_destination(),
+                v.current_order().get_non_stop_type(),
+                v.dest_tile(),
+                Owner::of(v).gv_flags(),
+                DEPOT_ORDERS.get(),
+            ),
+            (
+                DestinationID::from_base(99),
+                non_stop,
+                TileIndex::from_base(42),
+                0,
+                0,
+            )
+        );
+
+        // Chance16I(1, 20, 3276): ((3276 * 20 + 10) >> 16) == 0 -> true (reroute).
+        reset(&mut f);
+        GAME.set(3276, 0);
+        f.game().check_if_road_veh_needs_service(f.part());
+        let v = f.part().v;
+        assert_eq!(GAME.taken(), 1);
+        assert_eq!(
+            (
+                v.current_order().get_destination(),
+                v.current_order().get_non_stop_type(),
+                v.dest_tile(),
+                Owner::of(v).gv_flags() & suppress,
+                DEPOT_ORDERS.get(),
+            ),
+            (
+                DestinationID::from_base(55),
+                non_stop,
+                VEHICLE_TILE - 1,
+                suppress,
+                1,
+            )
+        );
+        assert_eq!(crate::services_assert::failure_count(), 0);
+        crate::window_func::testing::observe(None);
+    }
+
     /// `CheckIfRoadVehNeedsService` of a chain on a depot tile. While the front moves, or a
     /// part is still outside, the vehicle gets an order to that depot, at distance zero, which
     /// clears its path. Only a stationary chain wholly in the depot is serviced there.
@@ -1662,5 +1754,150 @@ mod controller {
             }
         }
         bridge.set_speed(bridge_speed);
+    }
+
+    #[cfg(test)]
+    thread_local! {
+        static CRASH_DESTROYED: Cell<u32> = const { Cell::new(0) };
+        static CRASH_VISITS: Cell<*const crate::vehicle::visits::Services> =
+            const { Cell::new(std::ptr::null()) };
+        static CRASH_ORDERS: Cell<*const crate::orders::Leaves> =
+            const { Cell::new(std::ptr::null()) };
+        static CRASH_IDENTITY: Cell<*const crate::company_identity::Services> =
+            const { Cell::new(std::ptr::null()) };
+        static CRASH_COMPANY: Cell<*const crate::company::Services> =
+            const { Cell::new(std::ptr::null()) };
+        static CRASH_STATIONS: Cell<*const crate::station_cmd::CommandServicesTable> =
+            const { Cell::new(std::ptr::null()) };
+    }
+
+    /// Bind a `Fixture` whose vehicle deletion services count `destroy` calls cleanly.
+    fn crash_deletion_fixture(map: &crate::map_func::fixture::TestMap) -> Fixture {
+        extern "C" fn visits() -> *const crate::vehicle::visits::Services {
+            CRASH_VISITS.get()
+        }
+        extern "C" fn orders() -> *const crate::orders::Leaves {
+            CRASH_ORDERS.get()
+        }
+        extern "C" fn identity() -> *const crate::company_identity::Services {
+            CRASH_IDENTITY.get()
+        }
+        extern "C" fn company_services() -> *const crate::company::Services {
+            CRASH_COMPANY.get()
+        }
+        extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+            CRASH_STATIONS.get()
+        }
+        extern "C" fn local_company() -> u8 {
+            LOCAL.base()
+        }
+        extern "C" fn noop(_: VehicleRef) {}
+        extern "C" fn noop_autoreplace(_: u16, _: u16) {}
+        extern "C" fn count_destroy(_: VehicleRef) {
+            CRASH_DESTROYED.set(CRASH_DESTROYED.get() + 1);
+        }
+        crate::news_func::testing::take();
+        crate::window_func::testing::take();
+        let stations = crate::test_kit::leak(crate::test_kit::TestStations::new());
+        let vehicles = crate::test_kit::leak(crate::test_kit::TestVehicles::new());
+        let companies = crate::test_kit::TestCompanies::new().leak();
+        companies.add(LOCAL, |_| {});
+        let company_identity = companies.identity(&crate::test_tables::COMPANY_IDENTITY);
+        CRASH_IDENTITY.set(company_identity);
+        CRASH_COMPANY.set(crate::test_kit::leak(crate::company::Services {
+            identity: company_identity,
+            ..crate::test_tables::COMPANY
+        }));
+        CRASH_STATIONS.set(crate::test_kit::leak(
+            crate::station_cmd::CommandServicesTable {
+                command: crate::test_kit::leak(crate::services::CommandServices {
+                    company: company_services,
+                    ..crate::test_tables::COMMANDS
+                }),
+                ..crate::test_tables::STATION_COMMANDS
+            },
+        ));
+        let mut shared = *map.shared();
+        shared.station_pool = stations.slot();
+        shared.vehicle_pool = vehicles.slot();
+        shared.company_identity = identity;
+        shared.station_commands = station_commands;
+        shared.local_company = local_company;
+        let shared = crate::test_kit::leak(shared);
+        let mut f = Fixture::new(LOCAL, shared);
+        CRASH_ORDERS.set(&crate::test_tables::ORDERS);
+        CRASH_VISITS.set(crate::test_kit::leak(crate::vehicle::visits::Services {
+            shared,
+            ..crate::test_tables::VISITS
+        }));
+        let maintenance = crate::test_kit::leak(crate::vehicle::maintenance::Services {
+            company: company_identity,
+            group: crate::test_kit::leak(crate::fleet::GroupServices {
+                shared,
+                ..crate::test_tables::FLEET_GROUPS
+            }),
+            shared,
+            transaction: crate::test_kit::leak(crate::fleet::transactions::Services {
+                invalidate_autoreplace_window: noop_autoreplace,
+                ..crate::test_tables::FLEET_TRANSACTIONS
+            }),
+        });
+        let vehicle_services = crate::test_kit::leak(crate::vehicle::VehicleServices {
+            visits,
+            maintenance,
+            orders,
+            destroy: count_destroy,
+            delete_depot_highlight: noop,
+            delete_group_highlight: noop,
+            stop_global_follow: noop,
+            ..crate::test_tables::VEHICLE
+        });
+        f.leaves = crate::test_kit::leak(Leaves {
+            vehicle: vehicle_services,
+            ..*f.leaves
+        });
+        f
+    }
+
+    /// `road_veh_is_crashed` deletion boundary: a crashed road vehicle survives at
+    /// `crashed_ctr == 2238 -> 2239` when `tick_counter == 63` (not divisible by 32), and
+    /// survives at `crashed_ctr == 2218 -> 2219` even when `tick_counter == 64`; only when
+    /// `crashed_ctr >= 2220` AND `tick_counter & 0x1F == 0` does it delete the last vehicle.
+    #[test]
+    fn crashed_road_vehicle_survives_until_expiry_boundary() {
+        let map = crate::map_func::fixture::TestMap::new(6, 6);
+        let mut f = crash_deletion_fixture(&map);
+        let v = VehicleRef::of(f.record);
+        v.set_vehstatus(VehStates::from_element(VehState::Crashed).set(VehState::Hidden));
+        v.set_last_station_visited(StationID::Invalid);
+        let part = f.part();
+        CRASH_DESTROYED.set(0);
+
+        // Tick 2238 boundary (`tick_counter` becomes 63 after increment): survives with ctr 2239.
+        v.set_tick_counter(62);
+        part.set_crashed_ctr(2238);
+        assert!(f.game().tick(part));
+        assert_eq!(
+            (v.tick_counter(), part.crashed_ctr(), CRASH_DESTROYED.get()),
+            (63, 2239, 0)
+        );
+
+        // `tick_counter` becomes 64 (& 0x1F == 0) but `crashed_ctr` becomes 2219 (< 2220): survives.
+        v.set_tick_counter(63);
+        part.set_crashed_ctr(2218);
+        assert!(f.game().tick(part));
+        assert_eq!(
+            (v.tick_counter(), part.crashed_ctr(), CRASH_DESTROYED.get()),
+            (64, 2219, 0)
+        );
+
+        // `tick_counter` becomes 64 (& 0x1F == 0) AND `crashed_ctr` becomes 2220 (>= 2220): deletes.
+        v.set_tick_counter(63);
+        part.set_crashed_ctr(2219);
+        assert!(!f.game().tick(part));
+        assert_eq!(
+            (v.tick_counter(), part.crashed_ctr(), CRASH_DESTROYED.get()),
+            (64, 2220, 1)
+        );
     }
 }

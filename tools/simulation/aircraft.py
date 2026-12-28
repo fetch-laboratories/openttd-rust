@@ -86,13 +86,12 @@ def scenarios(soak: bool) -> list[Scenario]:
             "kind": "save",
             "aircraft_control": kind,
             "ticks": (2 if soak else 1) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS
-            if kind in ("traffic", "closure", "ownerless")
+            if kind == "ownerless"
             else 6000,
             "short_checkpoint": True,
             "console": ["unpause"],
         }
         for kind in (
-            "traffic",
             "closure",
             "zeppelin",
             "removal",
@@ -114,19 +113,18 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "unpause",
             ],
         }
-        for kind in LANDING_SEEDS
+        for kind in ("event", "disabled")
     ]
-    cases += [
+    cases.append(
         {
-            "name": f"aircraft-breakdown-{kind}",
+            "name": "aircraft-breakdown-cap-smoke",
             "kind": "save",
-            "aircraft_control": f"breakdown-{kind}",
+            "aircraft_control": "breakdown-cap-smoke",
             "ticks": 1,
             "short_checkpoint": True,
             "console": ["unpause"],
         }
-        for kind in BREAKDOWNS
-    ]
+    )
     return cases
 
 

@@ -39,6 +39,11 @@ class WaterScenes extends AIController {
 			this.Check("reuse-start", AIVehicle.StartStopVehicle(reused));
 			while (AIVehicle.GetLocation(reused) == depot || AIVehicle.GetLocation(reused) == depot + 1) this.Sleep(1);
 			this.Mark("reuse-moved " + reused);
+			this.Check("send-depot", AIVehicle.SendVehicleToDepot(WATER_SHIP));
+			while (!AIVehicle.IsStoppedInDepot(WATER_SHIP)) this.Sleep(1);
+			this.Mark("depot-arrival");
+			this.Check("restart", AIVehicle.StartStopVehicle(WATER_SHIP));
+			this.WaitRight(); this.Mark("depot-recovered");
 		} else if (WATER_MODE == "depot") {
 			this.Check("send-depot", AIVehicle.SendVehicleToDepot(WATER_SHIP));
 			while (!AIVehicle.IsStoppedInDepot(WATER_SHIP)) this.Sleep(1);

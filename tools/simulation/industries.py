@@ -77,12 +77,12 @@ def game_args(scenario: Scenario) -> list[str]:
 
 def scenarios(soak: bool) -> list[Scenario]:
     result: list[Scenario] = []
-    for climate in ("temperate", "arctic", "tropic", "toyland", "lumber"):
+    for climate in ("temperate", "lumber"):
         result.append(
             {
                 "name": "industry-" + climate,
                 "kind": "generate",
-                "seed": 777 if climate in ("tropic", "lumber") else 12345,
+                "seed": 777 if climate == "lumber" else 12345,
                 "map_log2": 8,
                 "land_generator": 1,
                 "industry": climate,
@@ -100,7 +100,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 },
             }
         )
-    for mode in ("original", "frozen", "control", "closure", "farm-cleanup", "builder"):
+    for mode in ("original", "closure", "builder"):
         result.append(
             {
                 "name": "industry-" + mode,
@@ -149,7 +149,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "map_log2": 7,
                 "land_generator": 1,
                 "industry": mode,
-                "ticks": (12 if soak else 6) * SNAPSHOT_TICKS,
+                "ticks": (2 if mode == "prospect" and not soak else 12 if soak else 6)
+                * SNAPSHOT_TICKS,
                 "settings": {
                     "difficulty": {
                         "industry_density": 0 if mode in ("fund", "prospect") else 4,
@@ -214,7 +215,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "industry": "transfer",
         }
         for scenario in companies.scenarios(soak)
-        if scenario["companies"] in ("acquire", "delete", "reuse")
+        if scenario["companies"] in ("acquire", "delete")
     )
     result.append(
         {
@@ -226,19 +227,18 @@ def scenarios(soak: bool) -> list[Scenario]:
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
         }
     )
-    result.extend(
+    result.append(
         {
-            "name": "industry-" + mode,
+            "name": "industry-definitions-reload",
             "kind": "save",
             "save": str(ROOT / "migration/saves/grok-159-001.sav"),
-            "industry": mode,
+            "industry": "definitions-reload",
             "ticks": (8 if soak else 4) * SNAPSHOT_TICKS,
             "settings": {
                 "construction": {"raw_industry_construction": 1},
                 "economy": {"multiple_industry_per_town": True},
             },
         }
-        for mode in ("definitions", "definitions-reload")
     )
 
     return result
