@@ -87,6 +87,8 @@ Changed bodies call each callee through its single shared binding, even while a 
 - Game-logic ports require the semantic simulation harness and existing tests: CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. Integrate new ports only after scenarios exercise their component (fidelity fixes to existing ports do not wait).
 - Repair a fixture's input, not its expected result; explain any fixture/expectation change in the PR.
 - Every new scenario, fixture, test or checker must name a behavior existing checks cannot distinguish (delete ones that name none or self-compare). Do not trace pure helpers solely to match source call order.
+- AI, GameScript, and NewGRF scenarios must assert meaningful gameplay activity (such as vehicles built, routes served, or cargo moved); never accept a silent pass where the script did nothing. Do not add duplicate mode variants or idle sleeping tick loops; share cached warmups (`Job.cached_reference`) and fixtures.
+- Only modern OpenTTD 15.x saves are supported and tested ([ADR 0002](adr/0002-original-game-is-the-specification.md)); pre-15.x legacy saves are out of scope.
 - Cited checks/witnesses/probes must run in default CI and fail when missing (no opt-in or `__main__`-only evidence).
 - Compare semantic state, not screenshots or compressed-save byte equality (screenshots/recordings may evidence graphical work).
 - Record newly uncovered unreachable branches on the sub-issue of #156 that fits.
@@ -139,5 +141,5 @@ Changed bodies call each callee through its single shared binding, even while a 
 - Tests must fail when their named behavior breaks: run production code against an independent expectation (original, fixture or table), never source/doc substring matching or historical-commit checks.
 - `cfg(test)` must not alter production layout or behavior; observe production paths via recording service mocks. Build-time flag queries (`_DEBUG` / `asserting`) may return test-bound values under `cfg(test)` if restricted to compiled build values and covered by a native test.
 - Tests of serialized-thread state must distinguish process-wide statics from `thread_local!`.
-- A Rust test runs once per CI job, through `cargo test --workspace`. Do not register it with CTest or call Cargo from a scenario or comparison; an evidence record names it, and `tools/evidence_replacements.py` checks that it exists.
+- A Rust test runs once per CI job, through `cargo test --workspace`. Do not register it with CTest or call Cargo from a scenario or comparison.
 - Write no test that cannot fail, that repeats what the types prove, that tests a framework, or that checks that something removed is still gone.

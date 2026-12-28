@@ -50,12 +50,13 @@ Watch for:
 - **Shell workarounds**: `cd <wt> &&`, manual worktrees, `sleep`, polling, env prefixes.
 - **Running dry**: shrinking items while an area lacks queued work.
 - **Debt recurrence**: missing original types/constants/comments/arg structs or rising stream inventories (step 4 case).
+- **Test rot & lying checks**: duplicate or idle scenarios, vacuous assertions (e.g., an AI scenario passing with zero vehicles built), skipped checks, or growing test runtime without matching signal.
 
 Done when every standing correction and landed fix has a verdict.
 
 ## 3. Audit independently
 
-1. Launch fresh read-only audits as Opus subagents (`claude-opus-5-6`; the user's instruction, not the review row of the role table) against root's worktrees/branches/`.local/`, giving each `AGENTS.md` and the roadmap. Cover at least: root's sessions and slot time; rule changes; CI, reviews and past fixes; code debt; open drafts, queue and roadmap; speed.
+1. Launch fresh read-only audits as Opus subagents (`claude-opus-5-6`; the user's instruction, not the review row of the role table) against root's worktrees/branches/`.local/`, giving each `AGENTS.md` and the roadmap. Cover at least: root's sessions and slot time; rule changes; CI, reviews and past fixes; code debt; test quality and real-gameplay signal (checking whether scenarios exercise the paths they claim, runtime bloat, duplicate/idle checks, and real AI/GameScript/NewGRF/save coverage); open drafts, queue and roadmap; speed.
 2. Target highest cost/risk (blockers, process vs. port time, review vs. code, speed).
 3. **Fidelity audit** (line-by-line vs. [fidelity](../../porting.md#fidelity), [boundary](../../porting.md#boundary), [standards](../../porting.md#code-standards)) only when: (a) review rules/model/work kind changed (1–2 passes); (b) a phase's first 3 ports merged (provisional); (c) divergence hit `rust-migration` (touching passes). Report misses per 1k lines vs. prior.
 4. Speed: callgrind counts (`.local/valgrind`) on play saves and `generate-tgp-256-1`, attributed by port; remeasure speed-parked PRs at head. Pair wall-clock medians with `ps -eo pid,pcpu,comm,args` and 1m load.
