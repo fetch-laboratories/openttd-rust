@@ -5,7 +5,7 @@ The tables' bytes; strgen's strings.h and every language file, and for good and
 malformed input its files, both output streams and exit code. Both tools get the same
 relative paths in directories of their own, so that messages compare unedited.
 The former integer_probe.cpp parser/builder/consumer observations now live in
-Rust tests (#736 U; migration/evidence-replacements/736-u-vectors.json).
+Rust tests (#736 U).
 """
 
 import os

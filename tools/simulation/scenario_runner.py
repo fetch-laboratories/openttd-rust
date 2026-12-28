@@ -1,5 +1,6 @@
 """Run scenario pairs and collect their semantic observations."""
 
+import functools
 import json
 import shutil
 import statistics
@@ -186,6 +187,35 @@ def _collect_prepare_sanitizer_reports(
             )
 
 
+def _record_sanitizer(sanitizer_reports: dict[str, Any], role: Role, run: Run) -> None:
+    if run.get("sanitizer") is not None:
+        from .sanitizers import Findings
+
+        found = sanitizer_reports.setdefault(role, Findings())
+        for key, text in run["sanitizer"].reports.items():
+            found.add(key, text)
+
+
+def _maybe_recheck_gui_reference(
+    scenario: Scenario,
+    runs: Mapping[Role, Run],
+    mode: Mode,
+    result: Result,
+    rerun: Callable[[], Run],
+) -> Run | None:
+    if (
+        "gui" not in scenario
+        or runs["reference"]["exit"] != 0
+        or runs["candidate"]["exit"] != 0
+    ):
+        return None
+    from . import gui
+
+    return gui.recheck_reference(
+        cast(gui.Scenario, scenario), runs, mode, result, rerun
+    )
+
+
 def run_scenario(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -247,55 +277,42 @@ def run_scenario(
                 or env.get(CANDIDATE_BOTH) == "1"
             ),
         }
+
+        def run_role(role: Role, run_dir: Path, mode_desync: bool) -> Run:
+            return (game_runner or run_game)(
+                cast(
+                    Scenario,
+                    dict(
+                        scenario,
+                        **scenario.get("role_inputs", {}).get(role, {}),
+                        witnesses=scenario["witnesses"] and role == "candidate",
+                    ),
+                ),
+                scenario.get("executables", binaries)[role],
+                builds[role],
+                run_dir,
+                timeout,
+                env,
+                mode_desync,
+                isolate=bool(benchmark_repetitions),
+                **cast(
+                    dict[str, Any],
+                    {"instructions": instructions} if instructions else {},
+                ),
+            )
+
         modes = scenario_modes(scenario, benchmark_repetitions)
         for index, (mode, desync) in enumerate(modes):
             runs = {
-                role: (game_runner or run_game)(
-                    cast(
-                        Scenario,
-                        dict(
-                            scenario,
-                            **scenario.get("role_inputs", {}).get(role, {}),
-                            witnesses=scenario["witnesses"] and role == "candidate",
-                        ),
-                    ),
-                    scenario.get("executables", binaries)[role],
-                    builds[role],
-                    out / name / mode / role,
-                    timeout,
-                    env,
-                    desync,
-                    isolate=bool(benchmark_repetitions),
-                    **cast(
-                        dict[str, Any],
-                        {"instructions": instructions} if instructions else {},
-                    ),
-                )
-                for role in ROLES
+                role: run_role(role, out / name / mode / role, desync) for role in ROLES
             }
-            exits = [
-                runs[role]["snapshots"][-1]
-                if runs[role]["snapshots"]
-                and runs[role]["snapshots"][-1].name == "exit.sav"
-                else None
-                for role in ("reference", "candidate")
-            ]
-            clean = all(exits) and all(run["exit"] == 0 for run in runs.values())
-            moments = [save_moment(path) if path else None for path in exits]
-            findings(result)[f"{mode}_end_moments"] = moments
-            same_end = clean and moments[0] == moments[1]
             for role, run in runs.items():
                 if run["exit"] != 0:
                     result["problems"].append(
                         f"{mode}: {role} exited with {run['exit']}"
                     )
             for role, run in runs.items():
-                if run.get("sanitizer") is not None:
-                    from .sanitizers import Findings
-
-                    found = sanitizer_reports.setdefault(role, Findings())
-                    for key, text in run["sanitizer"].reports.items():
-                        found.add(key, text)
+                _record_sanitizer(sanitizer_reports, role, run)
                 # A failed game lacks what its checks read; its exit is recorded, and
                 # a module may say more in `failed`.
                 hook: Hook = "check" if run["exit"] == 0 else "failed"
@@ -311,6 +328,38 @@ def run_scenario(
                 )
                 if warning:
                     result["problems"].append(f"{mode}: {role} logged {warning!r}")
+            if (
+                not benchmark_repetitions
+                and not instructions
+                and binaries["candidate"] != binaries["reference"]
+                and (
+                    rechecked := _maybe_recheck_gui_reference(
+                        scenario,
+                        runs,
+                        mode,
+                        result,
+                        functools.partial(
+                            run_role,
+                            "reference",
+                            out / name / mode / "reference-recheck",
+                            desync,
+                        ),
+                    )
+                )
+                is not None
+            ):
+                _record_sanitizer(sanitizer_reports, "reference", rechecked)
+            exits = [
+                runs[role]["snapshots"][-1]
+                if runs[role]["snapshots"]
+                and runs[role]["snapshots"][-1].name == "exit.sav"
+                else None
+                for role in ("reference", "candidate")
+            ]
+            clean = all(exits) and all(run["exit"] == 0 for run in runs.values())
+            moments = [save_moment(path) if path else None for path in exits]
+            findings(result)[f"{mode}_end_moments"] = moments
+            same_end = clean and moments[0] == moments[1]
             result["problems"] += exit_save_problems(scenario, mode, exits)
             periodic = [
                 [p.name for p in runs[role]["snapshots"] if p.name != "exit.sav"]

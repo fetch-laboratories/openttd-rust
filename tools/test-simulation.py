@@ -3603,35 +3603,221 @@ class GuiTests(unittest.TestCase):
         patched.start()
         self.addCleanup(patched.stop)
 
-    def test_an_original_that_differs_from_itself_is_named(self) -> None:
-        Frames = Sequence[tuple[int, int, dict[int, list[int]]]]
+    def run_recheck_case(
+        self,
+        roles: dict[str, dict[str, Any]],
+        *,
+        save_diffs: Callable[[Path, Path, int, object], list[dict[str, Any]]]
+        | None = None,
+    ) -> tuple[dict[str, Any], list[str]]:
+        scenario = cast(
+            simulate.Scenario,
+            {
+                "name": "gui-test",
+                "gui": "gui-test",
+                "ticks": 0,
+                "short_checkpoint": True,
+            },
+        )
+        binaries = {"reference": Path("/ref"), "candidate": Path("/cand")}
+        builds = {"reference": Path("/ref-build"), "candidate": Path("/cand-build")}
+        calls: list[str] = []
+        case_dir = self.root / f"case-{len(list(self.root.iterdir()))}"
+
+        def fake_run(
+            _scenario: object,
+            _binary: object,
+            _build: object,
+            folder: Path,
+            *_args: object,
+            **_kwargs: object,
+        ) -> dict[str, Any]:
+            calls.append(folder.name)
+            spec = roles[folder.name]
+            code = spec.get("exit", 0)
+            built = self.game(
+                str(folder.relative_to(self.root)),
+                spec["frames"],
+                settings=spec.get("settings", "zoom = 1"),
+            )
+            built["exit"] = code
+            built["seconds"] = 0.25
+            built["snapshots"] = [folder / "exit.sav"] if code == 0 else []
+            built["stdout"] = spec.get("stdout", "")
+            if "log" in spec:
+                built["log"] = spec["log"]
+            if code != 0:
+                (folder / gui.EXIT_STATUS).write_text(json.dumps({"exit": code}))
+            if "sanitizer" in spec:
+                built["sanitizer"] = spec["sanitizer"]
+            return built
+
+        compare_fn = save_diffs or (lambda *_args: [])
+        with (
+            patch.object(scenario_runner, "hook_modules", lambda _, h: [gui]),
+            patch.object(scenario_runner, "save_moment", return_value=(1, 0, 74)),
+            patch.object(scenario_runner, "compare_saves", side_effect=compare_fn),
+        ):
+            result = scenario_runner.run_scenario(
+                scenario,
+                binaries,
+                builds,
+                case_dir,
+                20,
+                10,
+                {},
+                game_runner=cast(Any, fake_run),
+                prepared=True,
+            )
+        return cast(dict[str, Any], result), calls
+
+    def test_gui_reference_recheck_recovers_original_frame_flake(self) -> None:
         other = (self.FRAMES[0], (33, 3, {2: [6]}))
 
-        def found(snapshots: Frames, plain: Frames, candidate: Frames) -> list[str]:
-            """What both modes report of an original with these frames in each."""
-            result: dict[str, Any] = {"problems": []}
-            for mode, frames in (("snapshots", snapshots), ("plain", plain)):
-                self.game(f"{mode}/reference", frames)
-                run = self.game(f"{mode}/candidate", candidate)
-                gui.check(
-                    cast(Any, {"gui": "gui-test"}),
-                    cast(Any, run),
-                    cast(Any, mode),
-                    "candidate",
-                    cast(Any, result),
-                )
-            return result["problems"]
+        # Passing run: no extra original run is started.
+        ok, calls = self.run_recheck_case(
+            {"reference": {"frames": self.FRAMES}, "candidate": {"frames": self.FRAMES}}
+        )
+        self.assertTrue(ok["passed"])
+        self.assertEqual(calls, ["reference", "candidate"])
+        self.assertEqual(ok["notes"], [])
 
-        said = "the original's own two games differ in frames: run this scenario again"
-        for flaky in ((other, self.FRAMES), (self.FRAMES, other)):
-            problems = found(*flaky, self.FRAMES)
-            self.assertEqual(len(problems), 3)
-            self.assertIn(said, problems[-1])
-        # A port that differs from an original that agrees with itself.
-        problems = found(self.FRAMES, self.FRAMES, other)
-        self.assertEqual(len(problems), 4)
-        self.assertNotIn("own two games", " ".join(problems))
-        self.assertEqual(found(self.FRAMES, self.FRAMES, self.FRAMES), [])
+        # Original flakes in frames alone and candidate matches the second original run.
+        recovered, calls = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertTrue(recovered["passed"])
+        self.assertEqual(calls, ["reference", "candidate", "reference-recheck"])
+        self.assertEqual(recovered["gui_reference_retries"], 1)
+        self.assertIn("src/gfx_layout_icu.cpp:438", recovered["notes"][0])
+        from simulation import cli as sim_cli
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            sim_cli.print_result(
+                recovered, cast(Any, SimpleNamespace(pass_count=0, limit=20))
+            )
+        self.assertIn(
+            "note: snapshots: original's own two runs differed", buf.getvalue()
+        )
+
+        # Sanitizer findings from the second original run are still preserved.
+        from simulation.sanitizers import Findings
+
+        ref_uaf = Findings({"uaf": "AddressSanitizer: heap-use-after-free"})
+        with_san, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES, "sanitizer": Findings()},
+                "reference-recheck": {"frames": self.FRAMES, "sanitizer": ref_uaf},
+            }
+        )
+        self.assertTrue(with_san["passed"])
+        self.assertEqual(with_san["gui_reference_retries"], 1)
+        self.assertEqual(with_san["sanitizer"]["reference_only"], ["uaf"])
+
+    def test_gui_reference_recheck_fails_on_real_or_non_frame_diffs(self) -> None:
+        other = (self.FRAMES[0], (33, 3, {2: [6]}))
+        third = (self.FRAMES[0], (33, 3, {2: [7]}))
+
+        # Consistent original + differing candidate: fails with no own-two-games note.
+        port_bug, calls = self.run_recheck_case(
+            {
+                "reference": {"frames": self.FRAMES},
+                "candidate": {"frames": other},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertFalse(port_bug["passed"])
+        self.assertEqual(calls, ["reference", "candidate", "reference-recheck"])
+        self.assertNotIn("own two games", " ".join(port_bug["problems"]))
+
+        # Original flakes in frames, but candidate still disagrees with the second run.
+        both_differ, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": third},
+                "reference-recheck": {"frames": self.FRAMES},
+            }
+        )
+        self.assertFalse(both_differ["passed"])
+        self.assertIn(
+            "the original's own two games differ in frames",
+            both_differ["problems"][-1],
+        )
+
+        # Original flakes in configuration: never auto-recovered even if second matches.
+        config_flake, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": self.FRAMES, "settings": "zoom = 2"},
+                "candidate": {"frames": self.FRAMES, "settings": "zoom = 1"},
+                "reference-recheck": {"frames": self.FRAMES, "settings": "zoom = 1"},
+            }
+        )
+        self.assertFalse(config_flake["passed"])
+        self.assertIn(
+            "the original's own two games differ in configuration",
+            config_flake["problems"][-1],
+        )
+
+        # Second original run crashes: fails and never recovers.
+        crashed, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES, "exit": 139},
+            }
+        )
+        self.assertFalse(crashed["passed"])
+        self.assertEqual(crashed["notes"], [])
+
+    def test_gui_reference_recheck_keeps_initial_save_and_log_diffs(self) -> None:
+        other = (self.FRAMES[0], (33, 3, {2: [6]}))
+
+        # Initial reference has a save-state diff even though the rerun matches frames.
+        def first_ref_save_diff(
+            ref_save: Path, _cand_save: Path, _limit: int, _stats: object
+        ) -> list[dict[str, Any]]:
+            if ref_save.parent.name == "reference":
+                return [
+                    {
+                        "chunk": "PATS",
+                        "element": "0",
+                        "field": "economy.found_town",
+                        "reference": 0,
+                        "candidate": 1,
+                    }
+                ]
+            return []
+
+        save_diverged, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other},
+                "candidate": {"frames": self.FRAMES},
+                "reference-recheck": {"frames": self.FRAMES},
+            },
+            save_diffs=first_ref_save_diff,
+        )
+        self.assertFalse(save_diverged["passed"])
+        self.assertEqual(save_diverged["differences"][0]["field"], "economy.found_town")
+
+        # Initial reference has a log diff even though the rerun matches frames and log.
+        log_diverged, _ = self.run_recheck_case(
+            {
+                "reference": {"frames": other, "log": ["first ref log"]},
+                "candidate": {"frames": self.FRAMES, "log": ["candidate log"]},
+                "reference-recheck": {
+                    "frames": self.FRAMES,
+                    "log": ["candidate log"],
+                },
+            }
+        )
+        self.assertFalse(log_diverged["passed"])
+        self.assertEqual(log_diverged["differences"][0]["snapshot"], "snapshots/log")
 
     def game(
         self,
@@ -4111,19 +4297,12 @@ class CommunityInputTests(unittest.TestCase):
             (run / "stderr.log").write_text("scenario failed")
             (run / "exit.sav").write_bytes(b"save metadata")
             (run / "step-3.png").write_bytes(b"both games' screens")
-            # A save under any `legacy-` folder holds an upstream map (#1242); its log
-            # is kept.
-            legacy = root / ".local/simulation/run/legacy-title-4/plain/reference"
-            (legacy / "save").mkdir(parents=True)
-            (legacy / "save/legacy-upgraded.sav").write_bytes(b"upstream map")
-            (legacy / "save/exit.sav").write_bytes(b"upstream map")
-            (legacy / "stderr.log").write_text("legacy log")
             evidence = root / "evidence"
             with patch.object(ci_native, "ROOT", root):
                 ci_native.collect_evidence(evidence)
             self.assertEqual(
                 sorted(p.name for p in evidence.rglob("*") if p.is_file()),
-                ["exit.sav", "stderr.log", "stderr.log", "step-3.png"],
+                ["exit.sav", "stderr.log", "step-3.png"],
             )
 
     def test_running_ai_identity_is_distinct_from_slot_configuration(self) -> None:
@@ -4593,85 +4772,6 @@ class InputViewportTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(
                 RuntimeError, "legacy-off-map.sav: a save from before table chunks"
-            ):
-                savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
-            self.assertFalse((root / "copy.sav").exists())
-
-    @staticmethod
-    def old_save(version: int, view: bytes, maps: bool, kinds: bytes) -> bytes:
-        """An uncompressed save of raw (`CH_RIFF`) VIEW, MAPS and MAPT chunks."""
-
-        def riff(cid: str, raw: bytes) -> bytes:
-            return cid.encode() + b"\0" + len(raw).to_bytes(3, "big") + raw
-
-        size = savegame.struct.pack(">II", 256, 256) if maps else b""
-        return (
-            b"OTTN"
-            + version.to_bytes(2, "big")
-            + b"\0\0"
-            + riff("VIEW", view)
-            + (riff("MAPS", size) if maps else b"")
-            + riff("MAPT", kinds)
-            + b"\0\0\0\0"
-        )
-
-    def test_old_saves_are_read_in_each_old_form(self) -> None:
-        """Upstream's old title games (#1242): an OTTZ (zlib) container, version 4's
-        16-bit VIEW, a save without MAPS (256 by 256 tiles) and, before `SLV_194`,
-        heights from the low four bits of MAPT."""
-        # Tile types in the high nibble, heights 0 to 15 in the low one.
-        kinds = bytes(((tile % 7) << 4) | (tile % 16) for tile in range(256 * 256))
-        heights = bytes(kind & 0x0F for kind in kinds)
-        view16 = savegame.struct.pack(">hhB", -1534, 2956, 0)
-        view32 = savegame.struct.pack(">iiB", -1534, 2956, 0)
-        cases = {
-            "version-4": (self.old_save(4, view16, False, kinds), False),
-            "version-6": (self.old_save(6, view32, True, kinds), False),
-            "ottz": (self.old_save(4, view16, False, kinds), True),
-        }
-        refuse = RuntimeError
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name, (data, ottz) in cases.items():
-                with self.subTest(form=name):
-                    source = root / f"{name}.sav"
-                    source.write_bytes(
-                        b"OTTZ" + data[4:8] + savegame.zlib.compress(data[8:])
-                        if ottz
-                        else data
-                    )
-                    unpacked, _, (view, size, _), read = savegame.read_viewport(
-                        source, refuse
-                    )
-                    self.assertEqual(unpacked, data)
-                    self.assertEqual(
-                        (view["x"], view["y"], view["zoom"]), (-1534, 2956, 0)
-                    )
-                    self.assertEqual((size["dim_x"], size["dim_y"]), (256, 256))
-                    self.assertEqual(read, heights)
-                    self.assertEqual(
-                        savegame.viewport_input(source, root / "copy.sav", (640, 480)),
-                        source,
-                    )
-            # The same 16-bit bytes read as a version 6 VIEW are too short.
-            short = root / "short-view.sav"
-            short.write_bytes(self.old_save(6, view16, True, kinds))
-            with self.assertRaisesRegex(RuntimeError, "short-view.sav: error"):
-                savegame.viewport_input(short, root / "copy.sav", (640, 480))
-            # From SLV_6 a save holds MAPS; one without it is refused.
-            no_maps = root / "no-maps.sav"
-            no_maps.write_bytes(self.old_save(18, view32, False, kinds))
-            with self.assertRaisesRegex(RuntimeError, "no-maps.sav: KeyError"):
-                savegame.viewport_input(no_maps, root / "copy.sav", (640, 480))
-            # A viewport off an old map is refused rather than copied.
-            off_map = root / "off-map.sav"
-            off_map.write_bytes(
-                self.old_save(
-                    4, savegame.struct.pack(">hhB", -30000, 0, 0), False, kinds
-                )
-            )
-            with self.assertRaisesRegex(
-                RuntimeError, "a save from before table chunks"
             ):
                 savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
             self.assertFalse((root / "copy.sav").exists())

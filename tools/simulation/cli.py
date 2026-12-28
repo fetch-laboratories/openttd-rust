@@ -669,6 +669,8 @@ def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
             " the candidate ran in both roles",
             flush=True,
         )
+    for note in result.get("notes", ()):
+        print(f"     note: {note}", flush=True)
     for problem in result["problems"]:
         print(f"     {problem}", flush=True)
     for diff in result["differences"][: args.limit]:

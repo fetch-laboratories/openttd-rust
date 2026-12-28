@@ -84,9 +84,10 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 
 `python3 tools/migration.py simulate` runs `tools/simulate.py` (`--list`, `--instructions`, `--threaded`, `--multiplayer`, `--pass-count`).
 
-- Put scenarios/hooks in `tools/simulation/` (`registry.py`). A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
-- Run `python3 tools/harness_inventory.py --write` after changing scenarios, cases, or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
-- Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). See [speed](speed.md), [deep checks](deep-checks.md).
+- Put scenarios/hooks in `tools/simulation/` (`registry.py`). Mark scenarios whose `prepare()` completes all comparisons with `prepare_only: True`; paused `draw` scenarios run `plain` only, `gui` and 1-tick scenarios run `snapshots` only, and multi-tick scenarios run both modes (`scenario_runner.scenario_modes`). Share identical setup warmups via `Job.cached_reference`, and let CI reuse the prebuilt `gui-input/libopenttd_gui_input.so` from `runtime.export()`.
+- A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
+- Run `python3 tools/harness_inventory.py --write` after changing comparisons or `MASKS` (it guards `MASKS`, comparisons, and unread scenario keys, and does not block deleting redundant scenarios); also `python3 tools/run-comparisons.py --record` for comparison cases.
+- Inputs/saves: [community-ai](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
 
 ### Windows (`gui-*`)
 
