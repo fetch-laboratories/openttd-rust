@@ -7,12 +7,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from simulation import coverage
+from simulation import coverage, game
 
 
 class CoverageTests(unittest.TestCase):
@@ -235,6 +236,59 @@ class CoverageTests(unittest.TestCase):
                     )
             collect.assert_not_called()
             self.assertTrue((root / "runs/broken/result.json").is_file())
+
+    def test_coverage_environment_reaches_own_and_native_thread_games(self) -> None:
+        self.assertEqual(game.coverage_environment({}), {})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prefix = root / "gcov"
+            env = {"OPENTTD_COVERAGE_PREFIX": str(prefix)}
+            first = game.coverage_environment(env)
+            second = game.coverage_environment(env)
+            self.assertEqual(first["GCOV_PREFIX_STRIP"], "0")
+            self.assertEqual(first["GCOV_EXIT_AT_ERROR"], "1")
+            self.assertTrue(Path(first["GCOV_PREFIX"]).parent == prefix)
+            self.assertNotEqual(first["GCOV_PREFIX"], second["GCOV_PREFIX"])
+
+            script = (
+                "import os; print(os.environ.get('GCOV_PREFIX', ''), "
+                "os.environ.get('GCOV_PREFIX_STRIP', ''))"
+            )
+            own = game.run_own_game(
+                [sys.executable, "-c", script],
+                root / "own",
+                cwd=root,
+                env=env,
+                timeout=30,
+            )
+            self.assertEqual(own.returncode, 0)
+            self.assertIn(f"{prefix}/", own.stdout.decode())
+            self.assertIn(" 0", own.stdout.decode())
+
+            proc = game.open_own_game(
+                [sys.executable, "-c", script],
+                root,
+                env,
+            )
+            opened = proc.communicate(timeout=30)[0]
+            self.assertEqual(proc.returncode, 0)
+            self.assertIn(f"{prefix}/", opened)
+
+            native_dir = root / "native"
+            native_dir.mkdir()
+            plan: game.Plan = {
+                "dir": native_dir,
+                "command": [sys.executable, "-c", script],
+                "env": env,
+                "build": root,
+                "timeout": 30,
+                "isolate": False,
+                "instructions": None,
+                "native_threads": True,
+            }
+            executed = game.execute_game(plan)
+            self.assertEqual(executed["exit"], 0)
+            self.assertIn(f"{prefix}/", (native_dir / "stdout.log").read_text())
 
 
 if __name__ == "__main__":

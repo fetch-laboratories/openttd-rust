@@ -8,12 +8,14 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+from .configuration import configuration
 from .console_settings import setting_line
-from .game import Job, prepare_scenario, run_game
+from .game import Job, log_lines, prepare_scenario, run_game
 from .instructions import Profiling
 from .models import (
     CANDIDATE_BOTH,
     ROLES,
+    ROOT,
     Check,
     Mode,
     Result,
@@ -23,7 +25,7 @@ from .models import (
     empty_stats,
     findings,
 )
-from .registry import Hook, hook_modules
+from .registry import Hook, hook_modules, sanitized
 from .savegame import (
     Row,
     compare_saves,
@@ -65,6 +67,53 @@ def exit_save_problems(
     if scenario.get("saveless"):
         return [f"{mode}: an exit save was written"] if any(exits) else []
     return [] if all(exits) else [f"{mode}: an exit save is missing"]
+
+
+def _prepare_role(path: Path, scenario_dir: Path) -> Role | None:
+    """Role that produced a preparation artifact under `scenario_dir`, or None."""
+    parts = path.relative_to(scenario_dir).parts
+    if not parts or parts[0] in ("snapshots", "plain"):
+        return None
+    for part in reversed(parts):
+        for role in ROLES:
+            if part == role or part.startswith(f"{role}-"):
+                return role
+    return None
+
+
+def _collect_prepare_sanitizer_reports(
+    scenario_dir: Path, sanitizer_reports: dict[str, Any]
+) -> None:
+    """Harvest sanitizer reports left by `prepare()` games under `scenario_dir`."""
+    if not sanitized() or not scenario_dir.is_dir():
+        return
+    from . import sanitizers
+
+    config = configuration()
+    roots = (config.reference.resolve(), ROOT)
+    builds = (config.reference_build, config.candidate_build)
+    for log in sorted(scenario_dir.rglob("stderr.log")):
+        role = _prepare_role(log.parent, scenario_dir)
+        if role is None:
+            continue
+        for r in ROLES:
+            sanitizer_reports.setdefault(r, sanitizers.Findings())
+        found = sanitizer_reports[role]
+        lines = log_lines(log.parent)
+        for key, text in sanitizers.split_log(lines, roots, builds)[1].reports.items():
+            found.add(key, text)
+        for line in log.read_text(errors="replace").splitlines():
+            if sanitizers.RUST_CHECK in line:
+                found.add(f"Rust {line.strip()}", line)
+    for reported in sorted(scenario_dir.rglob(sanitizers.REPORTS)):
+        if not reported.is_dir():
+            continue
+        role = _prepare_role(reported.parent, scenario_dir)
+        if role is None:
+            continue
+        for r in ROLES:
+            sanitizer_reports.setdefault(r, sanitizers.Findings())
+        sanitizers.file_findings(reported.parent, roots, sanitizer_reports[role], builds)
 
 
 def run_scenario(
@@ -284,6 +333,7 @@ def run_scenario(
         Exception
     ) as error:  # Record and continue, so the report covers every scenario.
         result["problems"].append(f"harness error: {type(error).__name__}: {error}")
+    _collect_prepare_sanitizer_reports(out / name, sanitizer_reports)
     # A game ASan stopped can end the scenario early; its reports still count.
     if len(sanitizer_reports) == 2:
         from .sanitizers import compare as compare_reports

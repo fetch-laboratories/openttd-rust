@@ -302,7 +302,12 @@ def main() -> int:
     report = {
         "candidate_commit": migration.git("rev-parse", "HEAD"),
         "candidate_status": migration.git("status", "--short"),
-        "execution": "SDL offscreen; native game/main and graph workers; combined stdout/stderr",
+        "execution": (
+            "SDL offscreen; native game/main and graph workers; combined stdout/stderr; "
+            "C++ ThreadSanitizer only (Rust code is uninstrumented)"
+            if migration.TSAN
+            else "SDL offscreen; native game/main and graph workers; combined stdout/stderr"
+        ),
         "sanitizers": core.sanitizer_summary(results),
         "results": results,
         "passed": all(r["passed"] for r in results),

@@ -28,6 +28,7 @@ from .models import (
     Scenario,
     empty_stats,
 )
+from .scenario_runner import exit_save_problems
 
 # The games of the candidate alone, beside the scenarios' own folders: a root for each
 # scenario, since some modules prepare in a folder that a run's scenarios share, and
@@ -79,8 +80,13 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
         )
         if run["exit"] != 0:
             problems.append(f"{mode}: candidate exited with {run['exit']}")
-        elif not run["snapshots"] or run["snapshots"][-1].name != "exit.sav":
-            problems.append(f"{mode}: an exit save is missing")
+        else:
+            exit_path = (
+                run["snapshots"][-1]
+                if run["snapshots"] and run["snapshots"][-1].name == "exit.sav"
+                else None
+            )
+            problems += exit_save_problems(scenario, mode, [exit_path])
     return problems
 
 

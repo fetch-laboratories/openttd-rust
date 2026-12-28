@@ -34,7 +34,7 @@ def installed() -> bool:
 def command(run_dir: Path) -> list[str]:
     """What the launch of the game in `run_dir` begins with."""
     folder = run_dir / REPORTS
-    folder.mkdir(exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True)
     return ["valgrind", *OPTIONS, f"--xml-file={folder / 'report.%p.xml'}"]
 
 

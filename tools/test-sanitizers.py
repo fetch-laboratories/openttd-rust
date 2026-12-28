@@ -434,6 +434,28 @@ class CandidateAloneTests(unittest.TestCase):
             result = self.run_one()
         self.assertIn("heap-use-after-free", result["problems"][0])
 
+    def test_saveless_scenario_passes_candidate_alone_without_exit_save(self) -> None:
+        def prepare(
+            scenario: core.Scenario, job: core.Job, result: core.Result
+        ) -> core.Scenario:
+            return {**scenario, "saveless": True, "save": "candidate.sav"}
+
+        def game_no_save(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+            folder = cast(Path, arguments[2])
+            folder.mkdir(parents=True)
+            (folder / "stderr.log").write_text("")
+            return {"exit": 0, "snapshots": []}
+
+        with (
+            patch.object(candidate_alone, "prepare_scenario", prepare),
+            patch.object(candidate_alone, "run_game", game_no_save),
+        ):
+            self.assertTrue(self.run_one()["passed"])
+        with patch.object(candidate_alone, "prepare_scenario", prepare):
+            failed = self.run_one()
+        self.assertFalse(failed["passed"])
+        self.assertIn("an exit save was written", failed["problems"][0])
+
     def test_a_failed_game_or_missing_save_fails(self) -> None:
         for code, save, shown in (
             (1, "exit.sav", "candidate exited with 1"),
@@ -683,6 +705,66 @@ class ReportTests(unittest.TestCase):
             sanitizers.compare(roles),
             sanitizers.Comparison(["both"], ["fault"], ["ported"]),
         )
+
+    def test_own_games_wrap_with_memcheck_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checked = replace(configuration.configuration(), memcheck=True)
+            seen: list[list[str]] = []
+
+            def fake_run(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+                seen.append(command)
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+
+            def fake_popen(command: list[str], **_: object) -> Any:
+                seen.append(command)
+                return object()
+
+            with (
+                patch.object(configuration, "_current", checked),
+                patch.object(game.subprocess, "run", side_effect=fake_run),
+                patch.object(game.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                game.run_own_game(["game"], root / "own", cwd=root, env={}, timeout=10)
+                game.open_own_game(["game"], root / "open", {})
+                game.open_own_game(["valgrind", "--tool=memcheck", "game"], root / "pre", {})
+            self.assertEqual(seen[0][0], "valgrind")
+            self.assertEqual(seen[0][-1], "game")
+            self.assertEqual(seen[1][0], "valgrind")
+            self.assertEqual(seen[1][-1], "game")
+            self.assertEqual(seen[2], ["valgrind", "--tool=memcheck", "game"])
+
+    def test_paired_sanitized_run_collects_prepare_reports(self) -> None:
+        from simulation import scenario_runner
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sanitized = replace(
+                configuration.configuration(),
+                sanitize=True,
+                reference=root / "ref-src",
+                reference_build=root / "ref-build",
+                candidate_build=root / "cand-build",
+            )
+            scenario_dir = root / "out/prep-case"
+            cand_dir = scenario_dir / "input/candidate/capture/sanitizer"
+            cand_dir.mkdir(parents=True)
+            (cand_dir / "report.7").write_text(
+                "==7==ERROR: AddressSanitizer: heap-use-after-free on address 0x1\n"
+                "    #0 0x55 in tile::hash ../rust/a.rs:5\n"
+            )
+            ref_dir = scenario_dir / "input/reference/capture"
+            ref_dir.mkdir(parents=True)
+            (ref_dir / "stderr.log").write_text("")
+            reports: dict[str, Any] = {}
+            with patch.object(configuration, "_current", sanitized):
+                scenario_runner._collect_prepare_sanitizer_reports(
+                    scenario_dir, reports
+                )
+            comparison = sanitizers.compare(reports)
+            self.assertEqual(comparison.original, [])
+            self.assertEqual(len(comparison.candidate_only), 1)
+            self.assertIn("heap-use-after-free", comparison.candidate_only[0])
 
 
 if __name__ == "__main__":
