@@ -94,7 +94,8 @@ CARGODIST = {
 }
 # What `WorldTycoon` needs: money for every engine and airport there ever was, flat land.
 EVERYTHING = {
-    "economy": {"found_town": 2},
+    # Upkeep makes a wrong count of anything built show in the accounts.
+    "economy": {"found_town": 2, "infrastructure_maintenance": "true"},
     "difficulty": {
         "terrain_type": 0,
         "quantity_sea_lakes": 0,
@@ -232,7 +233,7 @@ WORLDS: dict[str, World] = {
         climate="temperate",
         start=2045,
         seed=1624,
-        months=30,
+        months=36,
         checked_months=6,
         ai=scripts("WorldTycoon"),
         game=scripts("WorldDirector"),
@@ -248,6 +249,7 @@ WORLDS: dict[str, World] = {
             "work/tram": 1,
             "work/convert": 1,
             "work/replace": 1,
+            "work/crossing": 1,
             "work/goal-reached": 1,
         },
     ),
@@ -260,10 +262,16 @@ WORLDS: dict[str, World] = {
         ai=scripts("WorldTycoon"),
         game=scripts("WorldDirector"),
         newgrf=MODERN,
+        # No upkeep: it would take the money that the works need.
         settings=EVERYTHING | {"economy": {"found_town": 2, "type": 0}},
         promises=FAVOURS
         | AIRPORTS
-        | {"moved/rail/MTRO": 1, "moved/articulated_train": 3, "work/industries": 3},
+        | {
+            "moved/rail/MTRO": 1,
+            "moved/articulated_train": 3,
+            "work/industries": 3,
+            "work/crossing": 1,
+        },
     ),
 }
 

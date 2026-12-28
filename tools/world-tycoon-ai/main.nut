@@ -379,6 +379,7 @@ class WorldTycoon extends AIController {
 		local works = [
 			["reverse", function() : (train) { this.Must("reverse", AIVehicle.ReverseVehicle(train)); }],
 			["unshare", function() : (train) { this.Must("unshare", AIOrder.UnshareOrders(train)); }],
+			["crossing", this.Crossing],
 			["depot", function() : (bus) { this.Must("depot", AIVehicle.SendVehicleToDepot(bus)); }],
 			["close-airport", function() { this.Must("close", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
 			["reopen-airport", function() { this.Must("open", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
@@ -392,6 +393,17 @@ class WorldTycoon extends AIController {
 		];
 		local work = works[turn % works.len()];
 		this.Work(work[0], work[1]);
+	}
+
+	/* Lay a level crossing beside the lines and take its road, then its track, away again. */
+	function Crossing() {
+		local tile = this.At(24, -1), y = AIMap.GetTileIndex(0, 1);
+		AIRail.SetCurrentRailType(AIRail.GetRailType(this.At(10, this.Top(0) + 1)));
+		AIRoad.SetCurrentRoadType(AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin());
+		this.Must("track", AIRail.BuildRailTrack(tile, AIRail.RAILTRACK_NE_SW));
+		this.Must("road", AIRoad.BuildRoadFull(tile - y, tile + y) && AIRail.IsLevelCrossingTile(tile));
+		this.Must("road away", AIRoad.RemoveRoadFull(tile - y, tile + y) && !AIRail.IsLevelCrossingTile(tile));
+		this.Must("track away", AITile.DemolishTile(tile));
 	}
 
 	/* Replace the engines of the first line's trains by the runner-up. */
