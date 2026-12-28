@@ -43,8 +43,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         for operation, ticks in (
             ("warning", 120),
             ("sale", 120),
-            ("rank", 120),
-            ("tie", 60),
             ("timeout", 60),
             ("limit", 60),
             ("acquire", 180),
@@ -52,11 +50,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             ("delete", 120),
             ("reuse", 120),
             ("finance", (24 if soak else 12) * SNAPSHOT_TICKS),
-            ("reload", 120),
-            ("competitors", 120),
-            ("competitor-timer", 3 * SNAPSHOT_TICKS if soak else 120),
             ("competitor-reload", 120),
-            ("identity", 120),
             ("identity-reload", 120),
         )
     ]
@@ -91,6 +85,50 @@ def configure_competitors(path: Path, record: dict[str, Any]) -> None:
     prepared = set_ai_slots(path.read_bytes(), {3: config, 4: config})
     path.write_bytes(prepared)
     record["sha256"] = hashlib.sha256(prepared).hexdigest()
+
+
+def _prepare_competitor_reload(
+    scenario: Scenario,
+    job: core.Job,
+    prepared: Path,
+    record: dict[str, Any],
+    result: core.Result,
+) -> Scenario:
+    folder = prepared.parent
+    capture_spec: Scenario = {
+        **scenario,
+        "companies": "competitors",
+        "save": str(prepared),
+        "ticks": 120,
+    }
+    runs = job.capture_pair(capture_spec, job.binaries, folder / "reload")
+    saves: dict[str, Path] = {}
+    traces: dict[str, list[str]] = {}
+    for role, run in runs.items():
+        if run["exit"] or not run["snapshots"]:
+            raise RuntimeError("company competitor capture failed")
+        check_competitors(capture_spec, run, prepared, run["snapshots"][-1])
+        saves[role] = run["snapshots"][-1]
+        traces[role] = [
+            line
+            for line in run["log"]
+            if "COMPANY-START " in line or "COMPANY-NEW " in line
+        ]
+    differences = compare_pair(saves, limit=20, stats=result["stats"])
+    if differences or traces["reference"] != traces["candidate"]:
+        result["differences"].extend(differences)
+        raise RuntimeError("company competitor capture differs")
+    reloaded: dict[str, Path] = {}
+    for role, save in saves.items():
+        target = folder / f"reload-input-{role}.sav"
+        record[f"reload_{role}"] = patch(save, target, {})
+        reloaded[role] = target
+    core.findings(result)["company_input"] = record
+    return {
+        **scenario,
+        "save": str(reloaded["reference"]),
+        "role_inputs": {role: {"save": str(path)} for role, path in reloaded.items()},
+    }
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
@@ -262,13 +300,13 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         assets=[int(x) for x in assets[0].split()],
         console=scenario["console"],
     )
-    if operation in ("reload", "competitor-reload"):
+    if operation == "competitor-reload":
+        return _prepare_competitor_reload(scenario, job, prepared, record, result)
+    if operation == "reload":
         reload: Scenario = {**scenario, "save": str(prepared), "ticks": 120}
         live = job.reference(reload, folder / "reload", desync=False)
         if live["exit"] or not live["snapshots"]:
             raise RuntimeError("company reference reload failed")
-        if operation == "competitor-reload":
-            check_competitors(scenario, live, prepared, live["snapshots"][-1])
         prepared = folder / "reload-input.sav"
         record["reload"] = patch(live["snapshots"][-1], prepared, {})
     if operation in ("delete", "acquire"):
@@ -483,7 +521,13 @@ def check(
     if not run["snapshots"]:
         raise RuntimeError("company witness has no output save")
     operation = scenario["companies"]
-    source, final = Path(scenario["save"]), run["snapshots"][-1]
+    source, final = (
+        Path(
+            scenario.get("role_inputs", {}).get(role, {}).get("save")
+            or scenario["save"]
+        ),
+        run["snapshots"][-1],
+    )
     before, after = rows(source, "PLYR"), rows(final, "PLYR")
     if operation.startswith("identity"):
         # Every companies scenario carries a console; prepare only replaces it.

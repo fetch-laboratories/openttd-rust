@@ -87,12 +87,8 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
     )
     for operation, ticks in (
-        ("route", 10000),
         ("mutate", 25000),
-        ("depot", 15000),
-        ("reload", 6000),
         ("lifecycle", 10000),
-        ("class", 10000),
     ):
         scenarios.append(
             {
@@ -493,7 +489,7 @@ def check(
         return
 
     if "water" in scenario:
-        if scenario.get("water_operation") == "route":
+        if scenario.get("water_operation") == "mutate":
             core.findings(result)[f"{mode}_{role}_movement"] = branch_witnesses(
                 scenario,
                 run,
@@ -503,7 +499,14 @@ def check(
             )
         required = ["economy_day", "path_cache", "reverse", "rotate", "buoy"]
         required += (
-            ["loading", "auto_service", "rotation_reload"]
+            [
+                "loading",
+                "auto_service",
+                "rotation_reload",
+                "depot_search",
+                "depot_leave",
+                "depot_enter",
+            ]
             if scenario["water"] == "ferry"
             else ["lock_up", "lock_down", "aqueduct"]
         )

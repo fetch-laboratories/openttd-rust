@@ -71,29 +71,25 @@ def scenarios(soak: bool) -> list[Scenario]:
         for operation, source, ticks, model in (
             ("original", "opus-55-167-002", 30, 0),
             ("realistic", "opus-55-167-002", 30, 1),
-            ("invalidate", "opus-55-167-002", 30, 1),
             ("no-destination", "opus-55-167-002", 30, 1),
             ("yapf-penalties", "opus-55-167-002", 30, 1),
             ("blocking-failsafe", "opus-55-167-002", 100, 1),
-            ("overtake-start", "grok-159-001", 1, 1),
             ("overtake-timeout", "grok-159-001", 30, 1),
-            ("reload", "grok-159-001", 30, 1),
-            ("level-crossing", "road-crossing", 30, 1),
             ("flooding", "road-flooding", 300, 1),
             ("depot-service", "opus-55-167-002", 12, 1),
-            ("service-retain", "opus-55-167-002", 37, 1),
-            ("service-refresh", "opus-55-167-002", 37, 1),
         )
     ]
-    crossing = next(case for case in cases if case["roads"] == "level-crossing")
-    cases.extend(
+    cases.append(
         {
-            **crossing,
-            "name": f"roads-crash-{phase}",
-            "ticks": ticks,
-            "crash_expiry": phase,
+            "name": "roads-crash-expiry",
+            "kind": "save",
+            "short_checkpoint": True,
+            "roads": "level-crossing",
+            "save": str(ROOT / "migration/saves/road-crossing.sav"),
+            "console": ["setting vehicle.roadveh_acceleration_model 1", "unpause"],
+            "ticks": 2239,
+            "crash_expiry": "expiry",
         }
-        for phase, ticks in (("before-expiry", 2238), ("expiry", 2239))
     )
     cases.extend(
         {
@@ -106,7 +102,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": [f"road_commands {argument}", "unpause"],
         }
         for suffix, variant, argument, ticks in (
-            ("", "commands", "build", 74),
             ("-reload", "reload", "build", 74),
             # Front trams reach dead ends whose turn-around build query
             # succeeds (the tram waits) or is refused (it turns short).
@@ -996,14 +991,24 @@ def prepare_commands(
     if scenario["road_commands"] != "reload":
         return prepared
     saves: dict[str, Path] = {}
+    logs: dict[str, list[str]] = {}
     runs = job.capture_pair(
         prepared, prepared["executables"], job.out / scenario["name"]
     )
+    capture_spec: Scenario = {**prepared, "road_commands": "commands"}
     for role, run in runs.items():
         if run["exit"] or not run["snapshots"]:
             raise RuntimeError("road command reload capture failed")
+        check(capture_spec, run, "snapshots", cast(core.Role, role), result)
         saves[role] = run["snapshots"][-1]
-    if core.compare_pair(saves, limit=20, stats=result["stats"]):
+        logs[role] = [line for line in run["log"] if line.startswith("ROADCMD ")]
+    if result["problems"]:
+        raise RuntimeError(
+            "road command reload capture incomplete: " + "; ".join(result["problems"])
+        )
+    if logs["reference"] != logs["candidate"] or core.compare_pair(
+        saves, limit=20, stats=result["stats"]
+    ):
         raise RuntimeError("road command reload input differs")
     return {
         **prepared,

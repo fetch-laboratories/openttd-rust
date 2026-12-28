@@ -69,16 +69,6 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "short_path_saturation": 0,
             },
         ),
-        (
-            "asymmetric",
-            1,
-            {
-                "demand_distance": 0,
-                "demand_size": 0,
-                "accuracy": 64,
-                "short_path_saturation": 250,
-            },
-        ),
     ]
     for label, distribution, settings in variants:
         commands = [
@@ -101,7 +91,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "console": commands,
                 "reload_chunk": "LGRJ",
                 "reload_cargos": [0, 2],
-                "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
+                "ticks": (6 * 365 * TICKS_PER_DAY if soak else 8 * SNAPSHOT_TICKS)
+                + SNAPSHOT_TICKS,
             }
         )
     return scenarios

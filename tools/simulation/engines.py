@@ -104,11 +104,9 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 74 if soak or mode.startswith("properties") else 1,
         }
         for mode in (
-            "properties",
             "properties-reload",
             "loading-shared",
             "loading-reload",
-            "commands",
             "preview",
             "reliability",
             "reload",
@@ -176,6 +174,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
 
     runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
+    command_spec: Scenario = {**scenario, "engines": "commands"}
     for role, run in runs.items():
         if (
             run["exit"]
@@ -183,6 +182,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             or "ENGINE hidden true" not in run["log"]
         ):
             raise RuntimeError("engine reload capture failed")
+        check(command_spec, run, "snapshots", cast(core.Role, role), result)
         captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
     differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
@@ -535,7 +535,7 @@ def prepare_loading(
     variant = scenario["engines"]
     property_mode = variant.startswith("properties")
     command = "properties" if property_mode else "loading"
-    if variant == "properties":
+    if variant == "properties-reload":
         runtime_fatal_probes(scenario, executables, job, folder, result)
     if not variant.endswith("-reload"):
         return {
@@ -554,6 +554,7 @@ def prepare_loading(
 
     runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
+    capture_spec: Scenario = {**scenario, "engines": command}
     for role, run in runs.items():
         if (
             run["exit"]
@@ -561,6 +562,7 @@ def prepare_loading(
             or "ENGINE loading-complete true" not in run["log"]
         ):
             raise RuntimeError("file-loaded engine capture failed")
+        check(capture_spec, run, "snapshots", cast(core.Role, role), result)
         captures[role] = [
             line
             for line in run["log"]

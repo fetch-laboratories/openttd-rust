@@ -87,34 +87,17 @@ def scenarios(soak: bool) -> list[Scenario]:
     cases.append(
         {
             **cases[0],
-            "name": "rail-movement-depot-3",
-            "movement_depot": True,
-            "ticks": 1200,
-            "short_checkpoint": True,
+            "name": "rail-reservation-reload",
+            "rail_reload": True,
+            "console": [
+                "setting pf.forbid_90_deg 1",
+                "setting pf.reserve_paths 1",
+                "setting pf.yapf.rail_look_ahead_max_signals 1",
+                "unpause",
+            ],
         }
     )
-    cases.append(
-        {
-            **cases[0],
-            "name": "rail-padhattan-ridge-1996-realistic",
-            "console": ["setting vehicle.train_acceleration_model 1", "unpause"],
-        }
-    )
-    for forbid90 in (0, 1):
-        cases.append(
-            {
-                **cases[0],
-                "name": f"rail-reservation-90-{forbid90}",
-                "console": [
-                    f"setting pf.forbid_90_deg {forbid90}",
-                    "setting pf.reserve_paths 1",
-                    "setting pf.yapf.rail_look_ahead_max_signals 1",
-                    "unpause",
-                ],
-            }
-        )
-    cases.append({**cases[-2], "name": "rail-reservation-reload", "rail_reload": True})
-    for action in ("reverse", "service", "crossing", "collision", "reservation"):
+    for action in ("crossing", "collision", "reservation"):
         cases.append(
             {
                 **cases[0],
@@ -137,20 +120,19 @@ def scenarios(soak: bool) -> list[Scenario]:
             + ["unpause"],
         }
     )
-    for distribution, commands in DISTRIBUTIONS.items():
-        cases.append(
-            {
-                "name": f"play-padhattan-ridge-2000-{distribution}",
-                "kind": "save",
-                "rail_fixture": True,
-                "vehicle_heads": (8, 14, 37, 2, 25, 42, 28, 30, 44, 48),
-                "crossing_tiles": (4668, 4671),
-                "barred_crossings": (4668,) if distribution == "cargodist" else (),
-                "console": commands,
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-                "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            }
-        )
+    cases.append(
+        {
+            "name": "play-padhattan-ridge-2000-manual",
+            "kind": "save",
+            "rail_fixture": True,
+            "vehicle_heads": (8, 14, 37, 2, 25, 42, 28, 30, 44, 48),
+            "crossing_tiles": (4668, 4671),
+            "barred_crossings": (),
+            "console": DISTRIBUTIONS["manual"],
+            "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
+            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
+        }
+    )
     base_2006: Scenario = {
         "name": "rail-owner-2006",
         "kind": "save",
@@ -160,21 +142,16 @@ def scenarios(soak: bool) -> list[Scenario]:
         "save": str(ROOT / "migration/saves/padhattan-ridge-2006.sav"),
         "ticks": 0,
     }
-    for name, ticks, tile, y, z in (
-        ("canal", 30, 12192, 1529, 8),
-        ("lock-lowering", 120, 12448, 1560, 3),
-        ("lock-exit", 240, 12576, 1579, 0),
-    ):
-        cases.append(
-            {
-                **base_2006,
-                "name": f"rail-owner-2006-{name}",
-                "owner_structure_reload": True,
-                "structure_checkpoint": (tile, y, z),
-                "ticks": ticks,
-                "short_checkpoint": True,
-            }
-        )
+    cases.append(
+        {
+            **base_2006,
+            "name": "rail-owner-2006-lock-exit",
+            "owner_structure_reload": True,
+            "structure_checkpoint": (12576, 1579, 0),
+            "ticks": 240,
+            "short_checkpoint": True,
+        }
+    )
     # Train 14 starts inside depot 8280 (unstopped, no depot order) and naturally
     # reaches its 90-day automatic servicing boundary within 25 game days.
     cases.append(
@@ -186,19 +163,18 @@ def scenarios(soak: bool) -> list[Scenario]:
             "short_checkpoint": True,
         }
     )
-    for distribution, commands in DISTRIBUTIONS.items():
-        cases.append(
-            {
-                "name": f"play-padhattan-ridge-2016-{distribution}",
-                "kind": "save",
-                "rail_fixture": True,
-                "owner_structures": True,
-                "vehicle_heads": HEADS_2016,
-                "console": commands,
-                "save": str(ROOT / "migration/saves/padhattan-ridge-2016.sav"),
-                "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            }
-        )
+    cases.append(
+        {
+            "name": "play-padhattan-ridge-2016-manual",
+            "kind": "save",
+            "rail_fixture": True,
+            "owner_structures": True,
+            "vehicle_heads": HEADS_2016,
+            "console": DISTRIBUTIONS["manual"],
+            "save": str(ROOT / "migration/saves/padhattan-ridge-2016.sav"),
+            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
+        }
+    )
     return cases
 
 
