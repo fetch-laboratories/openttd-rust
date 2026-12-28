@@ -1248,110 +1248,92 @@ mod controller {
     }
 
     /// `CheckIfRoadVehNeedsService` with an existing non-stop `OT_GOTO_DEPOT` order draws
-    /// `Chance16(1, 20)`: a losing draw retains the prior depot order and flags, while a winning
-    /// draw installs the closer depot and sets `GVF_SUPPRESS_IMPLICIT_ORDERS`.
+    /// `Chance16(1, 20)`: the adjacent cutoff draw 3277 retains the prior depot order and flags,
+    /// while 3276 installs the closer depot, keeps the non-stop flag, and sets
+    /// `GVF_SUPPRESS_IMPLICIT_ORDERS`.
     #[test]
-    #[expect(
-        unsafe_code,
-        reason = "stores to the fixture's live record and reads its order state"
-    )]
     fn service_reroute_draws_one_in_twenty_for_existing_non_stop_depot_order() {
+        use crate::ground_vehicle::Owner;
         use crate::random_func::testing::GAME;
         crate::services_assert::isolate_test!(isolate_test_record);
         let _types = DefaultRoadTypes::new();
         const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let depot = (crate::road_map::RoadTileType::Depot.to_underlying() << 6)
             | crate::direction_type::DiagDirection::DIAGDIR_SW.to_underlying();
-        let mut base: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::BaseTileLayout {
-                r#type: 0,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5: 0,
-            })
-            .collect();
-        let extended: Vec<_> = (0..4096)
-            .map(|_| crate::map_func::ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        let road = TileType::MP_ROAD.to_underlying() << 4;
-        base[VEHICLE_TILE.base() as usize].r#type = road;
-        base[VEHICLE_TILE.base() as usize].m5 = crate::road_type::RoadBits::ROAD_X.to_underlying();
-        base[VEHICLE_TILE.base() as usize - 1].r#type = road;
-        base[VEHICLE_TILE.base() as usize - 1].m5 = depot;
-        base[VEHICLE_TILE.base() as usize - 1].m2 = 55;
-        crate::map_func::fixture::set(
-            crate::map_func::TileTypeAllocation {
-                base: base.as_ptr(),
-                extended: extended.as_ptr(),
-                count: 4096,
-                assertions: true,
-            },
-            6,
+        let mut map = crate::map_func::fixture::TestMap::new(6, 6);
+        map.set_tile_type(VEHICLE_TILE, TileType::MP_ROAD);
+        map.set_m5(
+            VEHICLE_TILE,
+            crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
+        map.set_tile_type(VEHICLE_TILE - 1, TileType::MP_ROAD);
+        map.set_m5(VEHICLE_TILE - 1, depot);
+        map.set_m2(VEHICLE_TILE - 1, 55);
         settings_game().pf.yapf.maximum_go_to_depot_penalty.set(100);
         let mut f = service_fixture();
+        let non_stop = OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate);
         let reset = |f: &mut Fixture| {
             DEPOT_ORDERS.set(0);
-            // SAFETY: The fixture's live record and owners.
-            unsafe {
-                let r = &mut *f.record;
-                r.tile = VEHICLE_TILE;
-                r.dest_tile = TileIndex::from_base(42);
-                r.cur_speed = 0;
-                (*r.ground).flags = 0;
-                crate::orders::current_order(VehicleRef::of(r)).make_go_to_depot(
-                    DestinationID::from_base(99),
-                    OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
-                    OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
-                    OrderDepotActionFlags::EMPTY,
-                    crate::cargo_type::CargoType::CARGO_NO_REFIT,
-                );
-            }
+            let v = f.part().v;
+            v.set_tile(VEHICLE_TILE);
+            v.set_dest_tile(TileIndex::from_base(42));
+            v.set_cur_speed(0);
+            Owner::of(v).set_gv_flags(0);
+            crate::orders::current_order(v).make_go_to_depot(
+                DestinationID::from_base(99),
+                OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
+                non_stop,
+                OrderDepotActionFlags::EMPTY,
+                crate::cargo_type::CargoType::CARGO_NO_REFIT,
+            );
             f.state().state = Trackdir::TRACKDIR_X_NE.to_underlying();
         };
+        let suppress = 1_u16 << GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying();
 
+        // Chance16I(1, 20, 3277): ((3277 * 20 + 10) >> 16) == 1 -> false (retain).
         reset(&mut f);
-        GAME.set(0xFFFF, 0);
+        GAME.set(3277, 0);
         f.game().check_if_road_veh_needs_service(f.part());
+        let v = f.part().v;
         assert_eq!(GAME.taken(), 1);
-        // SAFETY: The fixture's live record.
-        let (dest, dest_tile, gv_flags) = unsafe {
-            let r = &*f.record;
-            (
-                (*r.orders).current_order.dest,
-                r.dest_tile,
-                (*r.ground).flags,
-            )
-        };
         assert_eq!(
-            (dest, dest_tile, gv_flags, DEPOT_ORDERS.get()),
-            (99, TileIndex::from_base(42), 0, 0)
+            (
+                v.current_order().get_destination(),
+                v.current_order().get_non_stop_type(),
+                v.dest_tile(),
+                Owner::of(v).gv_flags(),
+                DEPOT_ORDERS.get(),
+            ),
+            (
+                DestinationID::from_base(99),
+                non_stop,
+                TileIndex::from_base(42),
+                0,
+                0,
+            )
         );
 
+        // Chance16I(1, 20, 3276): ((3276 * 20 + 10) >> 16) == 0 -> true (reroute).
         reset(&mut f);
-        GAME.set(0, 0);
+        GAME.set(3276, 0);
         f.game().check_if_road_veh_needs_service(f.part());
+        let v = f.part().v;
         assert_eq!(GAME.taken(), 1);
-        // SAFETY: The fixture's live record.
-        let (dest, dest_tile, gv_flags) = unsafe {
-            let r = &*f.record;
-            (
-                (*r.orders).current_order.dest,
-                r.dest_tile,
-                (*r.ground).flags,
-            )
-        };
-        let suppress = 1_u16 << GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying();
         assert_eq!(
-            (dest, dest_tile, gv_flags & suppress, DEPOT_ORDERS.get()),
-            (55, VEHICLE_TILE - 1, suppress, 1)
+            (
+                v.current_order().get_destination(),
+                v.current_order().get_non_stop_type(),
+                v.dest_tile(),
+                Owner::of(v).gv_flags() & suppress,
+                DEPOT_ORDERS.get(),
+            ),
+            (
+                DestinationID::from_base(55),
+                non_stop,
+                VEHICLE_TILE - 1,
+                suppress,
+                1,
+            )
         );
         assert_eq!(crate::services_assert::failure_count(), 0);
         crate::window_func::testing::observe(None);
