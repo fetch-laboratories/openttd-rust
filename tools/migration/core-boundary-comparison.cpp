@@ -464,7 +464,6 @@ int main()
  */
 #include "string_func.h"
 #include <climits>
-#include <cstdio>
 #include <sys/mman.h>
 
 int ByteStringsBoundary()
@@ -473,10 +472,7 @@ int ByteStringsBoundary()
 		size_t length = static_cast<size_t>(INT_MAX) + 17;
 		/* Real anonymous readable zero-filled storage; comparisons fault in no pages. */
 		void *allocation = mmap(nullptr, length, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-		if (allocation == MAP_FAILED) {
-			std::fprintf(stderr, "ByteStringsBoundary: mmap(%zu) failed\n", length);
-			return 2;
-		}
+		if (allocation == MAP_FAILED) return 2; // Fail loudly if mmap cannot reserve the test region.
 		std::string_view view(static_cast<const char *>(allocation), length), empty, one = view.substr(0, 1);
 		/* Original: wide 2147483647 -2147483648 2147483647 -2147483648 0 */
 		bool same = StrCompareIgnoreCase(view, empty) == INT_MAX && StrCompareIgnoreCase(empty, view) == INT_MIN
