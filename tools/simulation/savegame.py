@@ -621,7 +621,8 @@ def patch(
     ai: str | None = None,
 ) -> dict[str, Any]:
     """Only declared typed input fields, AIPL company 1 and optional GLOG change."""
-    original, chunks = source.read_bytes(), read_save(source)
+    original = uncompressed(source.read_bytes())
+    chunks = parse_save(original, source.name)
     work: Buffer = bytearray(original)
     allowed: set[int] = set()
     assignments: list[list[object]] = []
