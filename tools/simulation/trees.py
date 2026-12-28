@@ -1,5 +1,7 @@
 """trees scenario evidence."""
 
+import hashlib
+import json
 import re
 import struct
 from collections import Counter
@@ -45,6 +47,7 @@ def tree_coverage(path: Path) -> dict[str, Any]:
                 "game_creation.landscape",
                 "game_creation.tree_placer",
                 "construction.extra_tree_placement",
+                "construction.tree_frame_burst",
             )
         },
         "zone/ground/density/count-minus-one/growth": dict(sorted(states.items())),
@@ -61,12 +64,16 @@ def _cached_tree_base(scenario: Scenario, job: core.Job) -> tuple[Path, Path]:
     )
     setup["ticks"] = 1
     setup["short_checkpoint"] = True
-    gc = scenario["settings"]["game_creation"]
-    key = (
-        f"trees-{gc['landscape']}-{scenario['seed']}-"
-        f"{scenario['map_log2']}x{scenario.get('map_log2_y', scenario['map_log2'])}-"
-        f"{gc['tree_placer']}"
+    payload = json.dumps(
+        {
+            "seed": scenario["seed"],
+            "map_log2": scenario["map_log2"],
+            "map_log2_y": scenario.get("map_log2_y", scenario["map_log2"]),
+            "settings": scenario["settings"],
+        },
+        sort_keys=True,
     )
+    key = "trees-" + hashlib.sha256(payload.encode()).hexdigest()[:12]
     run = job.cached_reference(key, setup, desync=False)
     if run["exit"] != 0 or not run["snapshots"]:
         raise RuntimeError("tree input preparation failed")
@@ -335,6 +342,9 @@ def check(
             "construction.extra_tree_placement": scenario["settings"]["construction"][
                 "extra_tree_placement"
             ],
+            "construction.tree_frame_burst": scenario["settings"]["construction"].get(
+                "tree_frame_burst", 4096
+            ),
         }
         if settings != expected:
             raise RuntimeError("tree scenario settings were not applied")
