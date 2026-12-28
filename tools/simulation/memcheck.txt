@@ -1,13 +1,13 @@
 # The scenarios of `simulate --memcheck` (docs/deep-checks.md, #1533): small games that build
 # records in place and read storage that something else filled. No network scenario: its peers
 # would give up on a game this slow.
-aircraft-breakdown-cap-smoke
 commands-play-1
 draw-32bpp-sse4-anim
 fonts
-newgrf-loading-reload
 newgrf-profile
-orders-commands
 script-host-reload
-stations-commands-definitions-reload
 text-layout
+newgrf-loading-bindings
+orders-client-restore
+stations-commands-definitions-reordered
+companies-acquire

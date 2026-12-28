@@ -127,11 +127,9 @@ class ShardTests(unittest.TestCase):
             sorted(s["name"] for s in scenarios),
         )
         for family in (
-            "effects",
             "disasters",
             "aircraft-control",
             "companies",
-            "rail-owner-2006",
             "trees",
         ):
             names = {

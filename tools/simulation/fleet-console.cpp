@@ -217,7 +217,6 @@ static bool FleetScenario(std::span<std::string_view> args)
 	if (args.size() != 2) return false;
 	if (args[1] == "company-identity") { CompanyControlProbe(); CompanyIdentityProbe(); return true; }
 	if (args[1] == "company-control-observe") { _company_control_transfer = true; return true; }
-	if (args[1] == "company-inspect") { CompanyIdentityInspect(); return true; }
 	if (args[1] == "resolver") { ResolverProbe(); return true; }
 	if (args[1] != "resolver-inspect") return false;
 	Train *v = ResolverTrain();

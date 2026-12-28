@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file animation-console.hpp The queue of animated tiles: its tiles removed by commands, and its state after a reload. */
+/** @file animation-console.hpp The queue of animated tiles: its tiles removed by commands. */
 #include "animated_tile_map.h"
 #include "animated_tile_func.h"
 #include "industrytype.h"
@@ -59,14 +59,6 @@ static std::array<TileIndex, 6> AnimationFixtureTiles()
 	size_t largest = 0; for (const auto &[id, members] : stops) if (members.size() > largest) { largest = members.size(); tiles[4] = members.front(); }
 	if (std::ranges::find(tiles, INVALID_TILE) != tiles.end()) std::abort();
 	return tiles;
-}
-static void AnimationReloadObservation()
-{
-	const auto queue = AnimationQueue(); if (queue.empty()) std::abort();
-	fmt::print(stderr, "OBJECT animation-reload {} {} {}", queue.size(), _random.state[0], _random.state[1]);
-	for (auto t : queue) fmt::print(stderr, " {}:{}:{}", t.base(), GetAnimationFrame(t), to_underlying(GetAnimatedTileState(t)));
-	for (const auto *st : BaseStation::Iterate()) for (const auto &data : FIXTURE_FIELD(st, custom_roadstop_tile_data)) fmt::print(stderr, " r{}:{}:{}:{}", st->index.base(), data.tile.base(), data.random_bits, data.animation_frame);
-	fmt::print(stderr, "\n");
 }
 #include "town_cmd.h"
 #include "station_cmd.h"

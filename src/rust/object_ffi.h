@@ -45,7 +45,6 @@ extern "C++" inline bool openttd_rust_object_trigger_tile(Object *a0, uint32_t a
 uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, ObjectAnimationTrigger, const ObjectSpec *);
 extern "C++" inline bool openttd_rust_object_trigger(const OpenTTDObjectServices *a0, Object *a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_abi(a0, a1, a2, a3) != 0; }
 RustPoolCore *openttd_rust_object_pool();
-uint16_t openttd_rust_object_count(uint16_t);
 uint8_t openttd_rust_object_indirectly_cleared_abi(uint32_t, uint32_t);
 OpenTTDObjectHiddenArea openttd_rust_object_tunnel_hide(uint32_t, uint32_t);
 void openttd_rust_object_restore_first(OpenTTDObjectHiddenArea);

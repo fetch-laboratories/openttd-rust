@@ -229,18 +229,6 @@ void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool 
 }
 
 
-/**
- * Handle the orders of a vehicle and determine the next place
- * to go to if needed.
- * @param v the vehicle to do this for.
- * @return true *if* the vehicle is eligible for reversing
- *              (basically only when leaving a station).
- */
-bool ProcessOrders(Vehicle *v)
-{
-	return openttd_rust_process_orders(RustVehicle(v), &GetRustOrdersLeaves()) != 0;
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDOrdersLeaves.hpp"
 bool CheckAbi_order_cmd() { return AbiServicesComplete(_rust_orders_leaves); }

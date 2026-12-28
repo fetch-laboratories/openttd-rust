@@ -148,14 +148,13 @@ class SimulationDeterminismTests(unittest.TestCase):
                     lines[:index] + lines[index + 1 :], ("first",)
                 )
 
-    def test_unnamed_fixture_runs_and_named_river_diagnostics(self) -> None:
+    def test_unnamed_fixture_runs_launch_as_they_are(self) -> None:
         # Disaster and aircraft preparation call run_game directly with unnamed
         # generation/setup and save/stepping dictionaries. All hooks run there.
         generated = dict(kind="generate", seed=86, map_log2=7, land_generator=1)
         cases = (
-            (generated, []),
-            (dict(kind="save", save="fixture.sav"), []),
-            (dict(generated, name="generate-river-search"), ["-d", "yapf=3"]),
+            generated,
+            dict(kind="save", save="fixture.sav"),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -164,7 +163,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                 migration.ROOT / "migration/saves/road-crossing.sav",
                 root / "fixture.sav",
             )
-            for scenario, diagnostics in cases:
+            for scenario in cases:
                 with (
                     self.subTest(scenario=scenario),
                     patch.object(
@@ -183,22 +182,16 @@ class SimulationDeterminismTests(unittest.TestCase):
                         False,
                     )
                     self.assertEqual(run["exit"], 0)
-                    options = [
-                        run["command"][index - 1 : index + 1]
-                        for index, arg in enumerate(run["command"])
-                        if arg == "yapf=3"
-                    ]
-                    self.assertEqual(options, [diagnostics] if diagnostics else [])
                     launch.assert_called_once()
 
     def test_unnamed_controller_inputs_install_their_ai(self) -> None:
         cases = (
             (
-                {"aircraft_controller_setup": True, "aircraft_count": 1},
+                {"aircraft_controller_setup": True},
                 "aircraft-controller-ai",
                 "aircraft-controller",
                 "main.nut",
-                "AIRCRAFT_COUNT <- 1;",
+                'AIRCRAFT_ACTION <- "none";',
                 ["-d", "script=2"],
             ),
             (
@@ -503,11 +496,6 @@ class SimulationDeterminismTests(unittest.TestCase):
                 (("snapshots", True),),
             ),
             (
-                {"name": "one-effect", "ticks": 1, "effects": "controllers"},
-                0,
-                (("snapshots", True),),
-            ),
-            (
                 {"name": "threaded", "ticks": 0, "snapshot_minimum": 1},
                 0,
                 (("snapshots", True), ("plain", False)),
@@ -668,7 +656,7 @@ class SimulationRuntimeTests(unittest.TestCase):
                     self.assertFalse((builds[role] / "lang/missing-data").exists())
                 folder = (
                     "town-name-observer"
-                    if "town_style" in scenario
+                    if "town_seeds" in scenario
                     else "tree-scenario-ai"
                 )
                 self.assertEqual(
@@ -714,7 +702,7 @@ class SimulationRuntimeTests(unittest.TestCase):
                     simulation_cli,
                     "scenario_list",
                     return_value=[
-                        {"name": "a", "town_style": 0},
+                        {"name": "a", "town_seeds": True},
                         {"name": "b", "trees": "commands"},
                     ],
                 ),
@@ -5310,7 +5298,6 @@ class ReferenceStopTests(unittest.TestCase):
             ("asan-stop", "asan", False),
             ("asan-stop-reload", "asan", True),
             ("town-data-import", "assertion", False),
-            ("town-data-import-reload", "assertion", True),
         ):
             with self.subTest(name=name):
                 self.proof, self.preparation = proof, preparation
@@ -5764,7 +5751,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
 
     def test_capture_pair_enforces_candidate_witnesses_and_desync(self) -> None:
         """Reload preparation wires candidate witnesses and desync through capture_pair."""
-        from simulation import engines as engines_module
         from simulation import roads as roads_module
         from simulation import stations as stations_module
 
@@ -5809,7 +5795,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 seen.append((role, bool(scenario.get("witnesses")), desync))
                 run_dir.mkdir(parents=True, exist_ok=True)
                 (run_dir.parent / "stations.sav").write_bytes(b"OTTN")
-                (run_dir.parent / "engines.sav").write_bytes(b"OTTN")
                 return {
                     "dir": run_dir,
                     "exit": 0,
@@ -5818,10 +5803,6 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                         "STCMD resolver-roots false ordered purchase default",
                         "STCMD resolver-parent-towns false station tile",
                         "STCMD resolver-lifecycle false test execute reuse full partial clear",
-                        "ENGINE company-bits true",
-                        "ENGINE clear-special true",
-                        "ENGINE hidden true",
-                        "ENGINE disabled true",
                         "ROADCMD rng 0",
                     ],
                     "snapshots": [save],
@@ -5855,39 +5836,7 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 [("reference", False, True), ("candidate", True, True)],
             )
 
-            # engines.prepare for engines-reload must wire candidate witnesses.
-            seen.clear()
-            engine_scenario: dict[str, Any] = {
-                "name": "engines-reload",
-                "engines": "reload",
-                "save": str(save),
-                "ticks": 1,
-            }
-            with (
-                patch.object(
-                    engines_module.core,
-                    "normalize",
-                    return_value=(save, {"normalized": True}),
-                ),
-                patch.object(
-                    simulate.Job,
-                    "prepared_console",
-                    return_value={"reference": ref_bin, "candidate": cand_bin},
-                ),
-                patch.object(game_module, "run_game", side_effect=fake_run),
-            ):
-                with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
-                    engines_module.prepare(
-                        cast(Any, engine_scenario),
-                        job,
-                        cast(Any, {"findings": {}, "problems": [], "differences": []}),
-                    )
-            self.assertEqual(
-                seen,
-                [("reference", False, False), ("candidate", True, False)],
-            )
-
-            # roads.prepare_commands for roads-commands-reload must wire candidate witnesses.
+            # roads.prepare for roads-commands-reload must wire candidate witnesses.
             seen.clear()
             road_scenario: dict[str, Any] = {
                 "name": "roads-commands-reload",
@@ -5905,7 +5854,7 @@ class LandscapeControlComparisonTests(unittest.TestCase):
                 patch.object(game_module, "run_game", side_effect=fake_run),
             ):
                 with self.assertRaisesRegex(RuntimeError, "branch-witnesses.json"):
-                    roads_module.prepare_commands(
+                    roads_module.prepare(
                         cast(Any, road_scenario),
                         job,
                         cast(Any, {"findings": {}, "problems": [], "stats": {}}),

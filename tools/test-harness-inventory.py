@@ -55,6 +55,16 @@ class InventoryTests(unittest.TestCase):
         self.tree["comparisons"] = self.recorded["comparisons"]
         self.assertRegex(" ".join(self.errors()), "zero count")
 
+    def test_a_new_scenario_needs_a_time_and_a_place_in_the_budget(self) -> None:
+        self.assertEqual(hi.budget_errors(["a", "b"], {"a": 6, "b": 4}, 10), [])
+        for names, seconds, message in (
+            (["a", "b"], {"a": 1}, "no time for scenario b"),
+            (["a"], {"a": 1, "b": 1}, "time for no scenario: b"),
+            (["a", "b"], {"a": 6, "b": 5}, "11 s of a budget of 10 s"),
+        ):
+            (error,) = hi.budget_errors(names, seconds, 10)
+            self.assertIn(message, error)
+
     def test_masks_cannot_grow_or_widen_but_can_shrink(self) -> None:
         widened = [mask.replace("revision.text", "*") for mask in RECORDED["masks"]]
         for masks in ([*RECORDED["masks"], "MAPS:*"], widened):

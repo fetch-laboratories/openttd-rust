@@ -311,7 +311,7 @@ class CandidateAloneTests(unittest.TestCase):
         if self.memcheck and not desync:
             (folder / memcheck.REPORTS).mkdir()
             (folder / memcheck.REPORTS / "report.7.xml").write_text(self.memcheck)
-        return {"exit": self.exit, "snapshots": [folder / self.save]}
+        return {"exit": self.exit, "trace": [], "snapshots": [folder / self.save]}
 
     def pair(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
         self.assertNotIn("prepared", scenario)
@@ -444,7 +444,7 @@ class CandidateAloneTests(unittest.TestCase):
             folder = cast(Path, arguments[2])
             folder.mkdir(parents=True)
             (folder / "stderr.log").write_text("")
-            return {"exit": 0, "snapshots": []}
+            return {"exit": 0, "trace": [], "snapshots": []}
 
         with (
             patch.object(candidate_alone, "prepare_scenario", prepare),
@@ -508,7 +508,7 @@ class CandidateAloneTests(unittest.TestCase):
             memcheck.command(folder)
             if folder.parent.name == "plain":
                 (folder / memcheck.REPORTS / "report.7.xml").write_text("<a></a>")
-            return {"exit": 0, "snapshots": [folder / "exit.sav"]}
+            return {"exit": 0, "trace": [], "snapshots": [folder / "exit.sav"]}
 
         with patch.object(candidate_alone, "run_game", game):
             result = self.run_one(pair=False)

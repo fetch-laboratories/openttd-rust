@@ -2,18 +2,16 @@
 
 The pinned BaNaNaS sets load through the original `[newgrf]` new-game
 configuration, so loading, Action2/3 and callbacks run on real programs; the
-scenario AI builds a train and buses from them. `newgrf-profile` runs the same sets under the
-console's NewGRF profiler, then lists their types and reloads them (#1399)."""
+scenario AI builds a train and buses from them. The console's NewGRF profiler watches the sets,
+then the console lists their types and reloads them (#1399)."""
 
 import csv
 import re
 import shutil
 from pathlib import Path
-from typing import NotRequired
 
 from . import community_ai, core
 from .core import (
-    SNAPSHOT_TICKS,
     TICKS_PER_DAY,
     branch_witnesses,
     read_save,
@@ -43,7 +41,7 @@ REQUIRED = {
 }
 
 
-# `newgrf-profile`: every sub-command of `newgrf_profile`, in three scripts a month apart. The
+# Every sub-command of `newgrf_profile`, in three scripts a month apart. The
 # first profile ends by its tick limit; `stop` ends the second.
 PROFILE_LOG = "profile.txt"
 INDUSTRY_TILES = "0x9"
@@ -103,8 +101,7 @@ PROFILE_MARKERS = (
 
 
 class Scenario(core.Scenario):
-    newgrf_sets: bool
-    newgrf_profile: NotRequired[bool]
+    newgrf_profile: bool
 
 
 Run = core.Run
@@ -114,44 +111,29 @@ class Result(core.Result, total=False):
     newgrf_sets_witnesses: dict[str, dict[str, dict[str, int]]]
 
 
-def scenarios(soak: bool) -> list[Scenario]:
-    cases = [("newgrf-sets-arctic", 7, 2)]
-    if soak:
-        cases.append(("newgrf-sets-arctic-long", 8, 8))
-    sets: list[Scenario] = [
+def scenarios(_soak: bool) -> list[Scenario]:
+    return [
         {
-            "name": name,
+            "name": "newgrf-profile",
             "kind": "generate",
             "seed": 507,
-            "map_log2": size,
+            "map_log2": 7,
             "land_generator": 1,
-            "newgrf_sets": True,
-            "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            "console": ["start_ai MigrationNewGRFSets"],
+            "newgrf_profile": True,
+            "ticks": 95 * TICKS_PER_DAY,
+            "console": ["start_ai MigrationNewGRFSets", "exec profile-1.scr"],
             "settings": {
                 "game_creation": {"landscape": "arctic"},
                 "difficulty": {"max_loan": 1000000},
                 "newgrf": GRFS,
+                "gui": {"newgrf_developer_tools": "true", "show_date_in_logs": "false"},
             },
         }
-        for name, size, years in cases
     ]
-    profile: Scenario = {
-        **sets[0],
-        "name": "newgrf-profile",
-        "newgrf_profile": True,
-        "ticks": 95 * TICKS_PER_DAY,
-        "console": ["start_ai MigrationNewGRFSets", "exec profile-1.scr"],
-        "settings": {
-            **sets[0]["settings"],
-            "gui": {"newgrf_developer_tools": "true", "show_date_in_logs": "false"},
-        },
-    }
-    return [*sets, profile]
 
 
 def uses_ai(scenario: Scenario) -> bool:
-    return bool(scenario.get("newgrf_sets"))
+    return bool(scenario.get("newgrf_profile"))
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -159,9 +141,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         return
     shutil.copytree(scenario["scenario_ai"], run_dir / "ai/newgrf-sets")
     community_ai.install(SETS, run_dir)
-    if scenario.get("newgrf_profile"):
-        for name, text in PROFILE_SCRIPTS.items():
-            (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
+    for name, text in PROFILE_SCRIPTS.items():
+        (run_dir / name).write_text(text.replace("<run>", str(run_dir)))
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -291,8 +272,7 @@ def check(
             for line in run["log"]
         ):
             raise RuntimeError(f"the NewGRF API does not list {path}")
-    if scenario.get("newgrf_profile"):
-        check_profile(run, mode, role, result)
+    check_profile(run, mode, role, result)
     if run["snapshots"]:
         loaded = len(read_save(run["snapshots"][-1])["NGRF"]["elements"])
         if loaded != len(GRFS):

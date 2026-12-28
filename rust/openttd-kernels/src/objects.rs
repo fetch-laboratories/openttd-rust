@@ -177,13 +177,6 @@ pub(crate) fn reset_type_counts() {
     with_state(|s| s.counts.fill(0));
 }
 
-/// `Object::GetTypeCount`, for the native facade.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_object_count(r#type: u16) -> u16 {
-    get_type_count(ObjectType::from_base(r#type))
-}
-
 /// `ClearedObjectArea`: keeps track of removed objects during execution/testruns of commands.
 #[derive(Clone, Copy)]
 pub(crate) struct ClearedObjectArea {

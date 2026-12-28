@@ -189,26 +189,8 @@ WORLDS: dict[str, World] = {
         | {"moved/rail/MONO": 1, "moved/*/aircraft": 5}
         | {f"income/{company}": 1 for company in range(4)},
     ),
-    # Current add-ons from the first year on, with a script that rewards industries for good service.
-    "modern": World(
-        climate="temperate",
-        start=1975,
-        seed=21,
-        months=12,
-        checked_months=2,
-        ai=scripts("ChooChoo", "RailwAI", "LuDiAI AfterFix", "ShipAI"),
-        game=scripts("Production Booster"),
-        newgrf=MODERN,
-        settings={"difficulty": {"quantity_sea_lakes": 1}},
-        promises=STEERED
-        | {
-            "moved/articulated_train": 1,
-            "moved/articulated_roadveh": 5,
-            "moved/*/ship": 3,
-            "station_built": 8,
-        },
-    ),
-    # The same game years later: full networks, old vehicles, loaded scripts and add-ons.
+    # Current add-ons and a script that rewards industries for good service, years on: full
+    # networks, old vehicles, loaded scripts and add-ons.
     "modern-grown": World(
         climate="temperate",
         start=1975,

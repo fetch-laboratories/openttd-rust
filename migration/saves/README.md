@@ -77,19 +77,6 @@ two monorail tunnels, five road bridges, one clear canal tile and two locks (six
 rail bridge or aqueduct. The two older passenger trains remain stationary in the
 reference run; the default movement/cargo/delivery checks select active trains
 37/43, road vehicle 45, all four ships and all seven aircraft instead.
-`rail-owner-2006-canal`, `-lock-lowering` and `-lock-exit` reload the reference's
-naturally reached ship-65 upper-lock pose at tile12064 / y1515 / z8 after a
-47,000-tick warmup. Only GLOG is removed from that save. At 30/120/240 ticks,
-both plain/desync modes require respectively tile12192/y1529/z8,
-tile12448/y1560/z3 and tile12576/y1579/z0, comparing every semantic chunk.
-This witnesses canal movement, lowering and lower-part exit. Upward lock
-movement, road tunnels, rail bridges, tunnel reversal, arbitrary structures,
-stationary passenger routes and random/crash branches remain in [#156](https://github.com/fetch-laboratories/openttd-rust/issues/156).
-
-```sh
-python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --self --jobs 2
-python3 tools/migration.py simulate rail-owner-2006 rail-depot-service --jobs 2
-```
 
 ## Later owner-built electrified save (#221)
 
@@ -134,76 +121,6 @@ Only optional input GLOG history is removed; every other chunk is unchanged.
 The original owner-built saves retain their original bytes; the five converted
 road, water and aircraft fixtures are stored as OTTX with their uncompressed
 OTTN payload bytes preserved and checked via `uncompressed_sha256`.
-
-## Aircraft landing RNG witnesses (#156)
-
-Agent: /root/aircraft_landing_rng_156 | Model: gpt-6.1-sol | Reasoning effort: high
-
-`aircraft-controller-landing-*` reuses the existing eight-plane controller setup
-and 411-tick reference reload. Plane 2 naturally reaches state16/position34,
-speed293/target0 with passenger and mail cargo; the target station also has both.
-Typed DATE seeds are the only field edits; optional GLOG is removed. The event
-case additionally restores the setup's exact AIPL configuration for a passive
-observer. Preparation records record input hashes/assignments; the harness
-freezes the unchanged-reference runtime and scenario AI files.
-
-With crashes enabled (setting1), seeds `(2443390976,1012692424)` produce the
-third shared draw21 and crash at threshold equality; `(2443382784,1011643848)`
-produce22 and survive; `(2443390968,1012691400)` produce`0x400015` and crash,
-requiring the low22-bit mask. Setting0 survives after three shared draws,
-versus five for the enabled draw22 survivor (the equality crash uses six).
-One-tick witnesses require original DATE RNG, status8->138/counter0->3 on crash,
-empty plane/mail and station cargo, block mask3328, rating0 for goods0/2/5
-(nonzero status) and rating1 otherwise. Survivors retain cargo and ratings.
-The 16-tick passive observer requires exactly `LANDING-EVENT 2 10064 3 10`
-and counter93 in both plain/desync modes; every semantic chunk/log is compared.
-
-```sh
-python3 tools/migration.py simulate aircraft-controller-landing --self --jobs 2
-python3 tools/migration.py simulate aircraft aircraft-controller --jobs 2
-python3 tools/migration.py verify --jobs 2
-```
-
-Sensitivity: in the candidate only, change `maybe_crash`'s `> prob` to `>= prob`,
-then separately replace only its `self.random()` with `0`. Rebuild and run the
-landing selection above; each must fail. Restore exact Rust source and rerun
-the suite. Never alter reference bodies or expectations to fit a mutation.
-Short-strip fast jets, cheat/setting2 probability, flood crashes, finite-range
-NewGRF sequences, historical saves and arbitrary airport layouts remain limits.
-
-## Road service-routing RNG witness (#156)
-
-`roads-service-retain` and `roads-service-refresh` reuse `opus-55-167-002.sav`.
-The existing blocked vehicle 37 keeps its pose, speed and empty path cache.
-Declared typed edits set its current order to automatic non-stop service
-(type 66, flags 1), depot 5 / tile 3091, and last service date 727700.
-The refresh case sets both DATE RNG words to 8; retain keeps the original RNG.
-As in the other short road windows, link-job join dates move forward 32 days;
-only optional input GLOG history is removed. The record lists every assignment.
-
-At 37 ticks the unchanged original's `CheckIfRoadVehNeedsService` has run once:
-day counter 31 becomes 32 and blocked counter 185 becomes 222. The order stays
-at depot 5 with ground flags 0 on retention, or changes to closest depot 2 /
-tile 6206 with implicit-order suppression flag 4 on refresh. DATE RNG words are
-respectively `(2876180153, 3044549951)` and `(2072642750, 3270530758)`.
-Both plain/desync modes require these states and compare all semantic chunks.
-
-```sh
-python3 tools/migration.py simulate roads-service --jobs 2
-python3 tools/migration.py simulate roads-service --self --jobs 2
-python3 tools/migration.py verify --jobs 2
-uvx --from ruff==0.16.8 ruff check tools/
-uvx --from ruff==0.16.8 ruff format --check tools/
-```
-
-Negative probe: replace only `self.random()` in `service()`'s
-`chance16_i(1, 20, self.random())` with `0`, then run the focused pair above.
-The probe changes retain to depot 2 / tile 6206 / ground flags 4; refresh RNG
-becomes `(3680812379, 2696267631)`. Both fail their witnesses. Restore that
-scratch change and rerun the pair.
-This covers one stock blocked vehicle, two RNG outcomes and ordinary daily
-service dispatch; unblocked traffic, articulation/trams and the other #156
-coverage domains remain open. It changes no production behavior or reference source.
 
 ## Reference-built road crossing (#156)
 

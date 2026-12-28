@@ -109,7 +109,7 @@ function ProbeDates(who) {
 }
 
 /* The random calls, whose draws and clamps show in their results, and the NewGRF queries of a
- * file that is not loaded: newgrf-sets-arctic has loaded ones. */
+ * file that is not loaded: newgrf-profile has loaded ones. */
 function ProbeRandom(who) {
 	local text = ApiBase.Rand() + " " + ApiBase.RandItem(7);
 	foreach (max in [-5, 0, 1, 2, 1000, 0xFFFFFFFF, 0x100000000, 0x7FFFFFFFFFFFFFFF]) text += " " + max + "=" + ApiBase.RandRange(max) + "," + ApiBase.RandRangeItem(7, max);

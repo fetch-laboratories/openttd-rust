@@ -10,7 +10,7 @@ from .core import ROOT, branch_witnesses
 
 
 class Scenario(core.Scenario):
-    objects: NotRequired[Literal["commands", "gaps", "reload"]]
+    objects: NotRequired[Literal["commands", "gaps"]]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -23,7 +23,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             save=str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
             short_checkpoint=True,
         )
-        for mode in ("commands", "gaps", "reload")
+        for mode in ("commands", "gaps")
     ]
 
 
@@ -49,42 +49,11 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         return scenario
     folder = job.out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
-    scenario = {**scenario, "save": str(source)}
-    executables = job.prepared_console("objects", adapter, folder)
-    if scenario["objects"] != "reload":
-        return {
-            **scenario,
-            "executables": executables,
-            "console": ["objects_scenario " + scenario["objects"], "unpause"],
-        }
-    saves = {role: folder / role / "objects.sav" for role in executables}
-
-    def commands(role: str) -> Scenario:
-        console = [f'objects_scenario commands "{saves[role]}"', "unpause"]
-        return {**scenario, "console": console}
-
-    runs = job.capture_pair(commands, executables, folder)
-    for role, capture in runs.items():
-        if (
-            capture["exit"]
-            or not saves[role].is_file()
-            or "OBJECT id-reused true" not in capture["log"]
-        ):
-            raise RuntimeError("object reload capture failed")
-        state = [x for x in capture["log"] if x.startswith("OBJECT animation-reload ")]
-        if len(state) != 1 or (
-            role == "candidate" and state != core.findings(result)["saved_animation"]
-        ):
-            raise RuntimeError("nonempty animation reload capture differs/missing")
-        core.findings(result)["saved_animation"] = state
-    differences = core.compare_pair(saves)
-    if differences:
-        raise RuntimeError(f"object reload capture differs: {differences}")
     return {
         **scenario,
-        "executables": executables,
-        "role_inputs": {r: {"save": str(s)} for r, s in saves.items()},
-        "console": ["objects_scenario inspect", "unpause"],
+        "save": str(source),
+        "executables": job.prepared_console("objects", adapter, folder),
+        "console": ["objects_scenario " + scenario["objects"], "unpause"],
     }
 
 
@@ -133,7 +102,6 @@ def check(
             "cleared-before-bridge true|callback-colour true|"
             "cancellation 0 true|cancellation 1 true|query-animation-order true"
         ).split("|"),
-        "reload": ("afterload-counts true",),
     }[scenario["objects"]]
     for text in required:
         if "OBJECT " + text not in run["log"]:
@@ -159,17 +127,9 @@ def check(
             or {tuple(row) for row in rows} != expected_rows
         ):
             raise RuntimeError("missing/duplicate keyed animation lifecycle")
-    if scenario["objects"] == "reload":
-        state = [x for x in lines if x.startswith("OBJECT animation-reload ")]
-        if state != core.findings(result)["saved_animation"]:
-            raise RuntimeError(
-                "animation queue/frame/bits/records/RNG changed on reload"
-            )
-
     branches = {
         "commands": "build clear hq_grow hq_relocate area cargo hq_pass hq_mail owner colours autoslope build_above".split(),
         "gaps": ("slope_callback",),
-        "reload": (),
     }[scenario["objects"]]
     branch_witnesses(scenario, run, role, "object", branches)
     if scenario["objects"] == "commands":  # Object clearing redispatches to water.

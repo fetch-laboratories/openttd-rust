@@ -16,7 +16,6 @@
 
 /* Functions */
 void RemoveOrderFromAllVehicles(OrderType type, DestinationID destination, bool hangar = false);
-bool ProcessOrders(Vehicle *v);
 uint GetOrderDistance(VehicleOrderID prev, VehicleOrderID cur, const Vehicle *v, int conditional_depth = 0);
 
 void DrawOrderString(const Vehicle *v, const Order *order, VehicleOrderID order_index, int y, bool selected, bool timetable, int left, int middle, int right);

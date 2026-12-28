@@ -377,9 +377,7 @@ def run_scenario(
                 result["snapshots"] = len(common) + bool(same_end)
                 if len(common) < scenario.get(
                     "snapshot_minimum",
-                    0
-                    if "effects" in scenario or scenario.get("short_checkpoint")
-                    else 2,
+                    0 if scenario.get("short_checkpoint") else 2,
                 ):
                     result["problems"].append(
                         "fewer than the required periodic snapshots were written"

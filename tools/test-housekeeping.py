@@ -661,7 +661,7 @@ class HousekeepingTests(unittest.TestCase):
         runtime = tree / ".local/runtime"
         runtime.mkdir(parents=True)
         (runtime / "game").symlink_to(self.top / "missing-game")
-        # As `files-search-and-scan` leaves one.
+        # As a game's search for files can leave one.
         (runtime / "loop.obg").symlink_to("loop.obg")
         target = write(self.top / "target.log")
         (runtime / "output").symlink_to(target)

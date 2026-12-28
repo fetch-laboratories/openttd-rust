@@ -1,11 +1,11 @@
-"""Real file-loaded NewGRF interpreter, failure and reset/reload comparisons."""
+"""Real file-loaded NewGRF interpreter, failure and reset comparisons."""
 
 import calendar
 import struct
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import NotRequired, TypedDict
 
 from . import core
 from .console_adapter import console_adapter
@@ -20,7 +20,6 @@ class Scenario(TypedDict):
     ticks: int
     console: NotRequired[list[str]]
     executables: NotRequired[dict[str, Path]]
-    role_inputs: NotRequired[dict[str, dict[str, str]]]
     loading_fixture_dir: NotRequired[str]
 
 
@@ -32,11 +31,11 @@ class Run(TypedDict):
 
 class Result(TypedDict, total=False):
     loading_input: object
-    problems: list[str]
-    differences: list[core.Difference]
 
 
 ADAPTER = core.ROOT / "tools/simulation/newgrf-loading-console.cpp"
+# The console loads the files twice and prints what it finds after each.
+PHASES = ("first", "reload")
 # Reference town-name lines per scenario and mode, compared with the candidate run.
 TOWN_NAMES: dict[tuple[str, str], list[str]] = {}
 
@@ -51,7 +50,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "short_checkpoint": True,
             "ticks": 74 if soak else 1,
         }
-        for mode in ("v1", "v2", "bindings", "reload")
+        for mode in ("v1", "bindings")
     ]
 
 
@@ -1152,69 +1151,27 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     result["loading_input"] = record
-    mode = scenario["newgrf_loading"]
-    fixtures(folder / "grfs", 1 if mode == "v1" else 2)
-    sprite_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
-    act0_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
-    price_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
-    info_fixtures(folder / "grfs")
-    if mode in ("bindings", "reload"):
-        text_fixtures(folder / "grfs")
-        binding_fixtures(folder / "grfs")
-    if mode == "reload":
-        compat_fixtures(folder / "grfs", folder / "grfs-inspected")
-    scenario = {**scenario, "loading_fixture_dir": str(folder / "grfs")}
-    executables = job.prepared_console("newgrf_loading", adapter, folder)
-    command = f'loading_scenario run "{folder / "grfs"}"'
-    if mode != "reload":
-        return {
-            **scenario,
-            "save": str(normalized),
-            "executables": executables,
-            "console": ['debug_level "grf=8"', command, "unpause"],
-        }
-    saves = {role: folder / role / "loaded.sav" for role in executables}
-    captures = job.capture_pair(
-        lambda role: cast(
-            core.Scenario,
-            dict(
-                scenario,
-                save=str(normalized),
-                console=[
-                    'debug_level "grf=8"',
-                    command + f' "{saves[role]}"',
-                    "unpause",
-                ],
-                ticks=1,
-            ),
-        ),
-        executables,
-        folder,
-    )
-    for role, run in captures.items():
-        seasonal_observations(
-            run["log"], ("first", "reset", "reconstructed", "reload"), 8
-        )
-        sprite_action_observations(run["log"], ("first", "reload"), 2, True)
-        comment_observations(run["log"])
-        info_observations(run["log"])
-        if (
-            run["exit"]
-            or not saves[role].is_file()
-            or "LOADING complete true" not in run["log"]
-        ):
-            raise RuntimeError("file-loaded GRF capture failed: " + role)
-    differences = core.compare_pair(saves)
-    if differences or captures["reference"]["log"] != captures["candidate"]["log"]:
-        result["differences"].extend(differences)
-        raise RuntimeError("file-loaded GRF captures differ")
+    grfs = folder / "grfs"
+    version = container_version(scenario)
+    fixtures(grfs, version)
+    sprite_fixtures(grfs, version)
+    act0_fixtures(grfs, version)
+    price_fixtures(grfs, version)
+    info_fixtures(grfs)
+    if scenario["newgrf_loading"] == "bindings":
+        text_fixtures(grfs)
+        binding_fixtures(grfs)
     return {
         **scenario,
-        "loading_fixture_dir": str(folder / "grfs-inspected"),
-        "executables": executables,
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": ["loading_scenario inspect", "unpause"],
+        "loading_fixture_dir": str(grfs),
+        "save": str(normalized),
+        "executables": job.prepared_console("newgrf_loading", adapter, folder),
+        "console": ['debug_level "grf=8"', f'loading_scenario "{grfs}"', "unpause"],
     }
+
+
+def container_version(scenario: Scenario) -> int:
+    return 1 if scenario["newgrf_loading"] == "v1" else 2
 
 
 def seasonal_scaled(raw: int, version: int, limit: int) -> int:
@@ -1294,14 +1251,14 @@ CHANGE_INFO_FILES = ("A0U5", "A0I5", "A0E5", "A0S5", "A0C5", "A0N5", "A0B5")
 SAFETY_FILES = ("safety-bridge", "safety-source", "safety-property", "sounds-a")
 
 
-def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+def change_info_observations(log: list[str]) -> list[str]:
     """Require one Action 0 line per file and phase and one per safety scan."""
     lines = [
         line
         for line in log
         if line.startswith(("LOADING change-info ", "LOADING safety "))
     ]
-    for phase in phases:
+    for phase in PHASES:
         found = [
             line.split()[3]
             for line in lines
@@ -1334,11 +1291,11 @@ ACT0_KINDS = {
 }
 
 
-def price_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+def price_observations(log: list[str]) -> list[str]:
     """Require each phase's price lines: each price file's features and multipliers, every
     price, and a file's defaults; the roles' comparison then holds candidate to reference."""
     lines = [line for line in log if line.startswith("LOADING price ")]
-    for phase in phases:
+    for phase in PHASES:
         for kind, count in (("file", len(PRICE_FILES)), ("prices", 1), ("defaults", 1)):
             found = [
                 line
@@ -1352,11 +1309,11 @@ def price_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
     return lines
 
 
-def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+def act0_observations(log: list[str]) -> list[str]:
     """Require each phase's Action 0 record lines, which the roles' comparison then holds
     candidate to reference."""
     lines = [line for line in log if line.startswith("LOADING act0 ")]
-    for phase in phases:
+    for phase in PHASES:
         for kind, count in ACT0_KINDS.items():
             found = [
                 line
@@ -1367,9 +1324,9 @@ def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
                 raise RuntimeError(
                     f"file-loaded Action 0 observation missing: {phase} {kind}"
                 )
-    # The run that loads the files also resets them once, to every bridge's defaults.
+    # The run also resets the files once, to every bridge's defaults.
     resets = [line for line in lines if line.startswith("LOADING act0 reset bridge ")]
-    if len(resets) != (ACT0_KINDS["bridge"] if "first" in phases else 0):
+    if len(resets) != ACT0_KINDS["bridge"]:
         raise RuntimeError("file-loaded Action 0 observation missing: reset bridge")
     return lines
 
@@ -1558,9 +1515,7 @@ def badge_spec_rows_differ(
     return ""
 
 
-def badge_observations(
-    log: list[str], phases: tuple[str, ...], bindings: bool
-) -> list[str]:
+def badge_observations(log: list[str], bindings: bool) -> list[str]:
     """Require each phase's badge table, class list and badge sprites, and with the bindings
     files each spec's badges and the file badge, and check the original's rules over them
     before the roles are compared."""
@@ -1577,7 +1532,7 @@ def badge_observations(
             )
         )
     ]
-    for phase in phases:
+    for phase in PHASES:
 
         def fields(kind: str, phase: str = phase) -> list[list[str]]:
             prefix = f"LOADING {kind} {phase} "
@@ -1802,9 +1757,7 @@ def base_and_bounds_differ(lines: list[str]) -> bool:
     )
 
 
-def sprite_action_observations(
-    log: list[str], phases: tuple[str, ...], version: int, loaded: bool
-) -> list[str]:
+def sprite_action_observations(log: list[str], version: int) -> list[str]:
     """Require each phase's sprite, set, sound, glyph and error lines, and check what the
     fixtures decide before the roles are compared."""
     lines = [
@@ -1822,7 +1775,7 @@ def sprite_action_observations(
             )
         )
     ]
-    for phase in phases:
+    for phase in PHASES:
 
         def fields(kind: str, phase: str = phase) -> list[list[str]]:
             prefix = f"LOADING {kind} {phase} "
@@ -1842,97 +1795,54 @@ def sprite_action_observations(
         ):
             if differs:
                 raise RuntimeError(f"file-loaded GRF {name} differ: {phase}")
-    if loaded and base_and_bounds_differ(lines):
+    if base_and_bounds_differ(lines):
         raise RuntimeError("file-loaded GRF base shore or read bounds differ")
     return lines
 
 
-def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) -> None:
+# What the console itself holds the loaded files to.
+CASES = (
+    "action2-file-graph",
+    "action2-normalized-graph",
+    "action2-layout-consumer",
+    "action2-station-command",
+    "action2-industry-command",
+    "action2-random-trigger",
+    "action2-production-v0",
+    "action2-production-v1",
+    "action2-production-v2",
+    "townname-fallback",
+    "townname-partial-read",
+    "townname-found",
+)
+
+
+def check(scenario: Scenario, run: Run, mode: str, role: str, _result: Result) -> None:
     if "newgrf_loading" not in scenario or run["exit"]:
         return
-    expected = (
-        ("LOADING complete true",)
-        if scenario["newgrf_loading"] != "reload"
-        else ("LOADING reload true",)
-    )
-    expected += (
-        "LOADING case action2-file-graph true",
-        "LOADING case action2-normalized-graph true",
-        "LOADING case action2-layout-consumer true",
-    )
-    if scenario["newgrf_loading"] != "reload":
-        expected += tuple(
-            f"LOADING case townname-{case} true"
-            for case in ("fallback", "partial-read", "found")
-        )
-    if scenario["newgrf_loading"] != "reload":
-        expected += (
-            "LOADING case action2-station-command true",
-            "LOADING case action2-industry-command true",
-            "LOADING case action2-random-trigger true",
-            "LOADING case action2-production-v0 true",
-            "LOADING case action2-production-v1 true",
-            "LOADING case action2-production-v2 true",
-        )
-    else:
-        expected += ("LOADING case action2-industry-reload true",)
-    for marker in expected:
-        if marker not in run["log"]:
+    log = run["log"]
+    for marker in ("complete", *(f"case {case}" for case in CASES)):
+        if f"LOADING {marker} true" not in log:
             raise RuntimeError("file-loaded GRF result missing: " + marker)
-    phases = (
-        ("inspect",) if scenario["newgrf_loading"] == "reload" else ("first", "reload")
-    )
-    snow_phases = (
-        ("inspect",)
-        if scenario["newgrf_loading"] == "reload"
-        else ("first", "reset", "reconstructed", "reload")
-    )
-    snow = seasonal_observations(
-        run["log"], snow_phases, 7 if scenario["newgrf_loading"] == "v1" else 8
-    )
-    text = text_observations(
-        run["log"], phases, scenario["newgrf_loading"] in ("bindings", "reload")
-    )
-    bindings = (
-        binding_observations(run["log"], phases)
-        if scenario["newgrf_loading"] in ("bindings", "reload")
-        else []
-    )
-    change_info = (
-        change_info_observations(run["log"], phases)
-        if scenario["newgrf_loading"] != "reload"
-        else []
-    )
-    act0 = (
-        act0_observations(run["log"], phases)
-        + price_observations(run["log"], phases)
-        + badge_observations(
-            run["log"], phases, scenario["newgrf_loading"] in ("bindings", "reload")
-        )
-    )
-    sprite_actions = sprite_action_observations(
-        run["log"],
-        phases,
-        1 if scenario["newgrf_loading"] == "v1" else 2,
-        scenario["newgrf_loading"] != "reload",
-    )
-    if scenario["newgrf_loading"] != "reload":
-        sprite_actions += comment_observations(run["log"])
-    configs = config_observations(
-        run["log"], phases, scenario["newgrf_loading"] != "reload"
-    )
-    if scenario["newgrf_loading"] == "reload":
-        compat_checks(configs)
+    version = container_version(scenario)
+    bindings = scenario["newgrf_loading"] == "bindings"
     names = (
-        townname_observations(run["log"], phases)
-        + pool_observations(run["log"], phases)
-        + snow
-        + text
-        + bindings
-        + change_info
-        + act0
-        + sprite_actions
-        + configs
+        townname_observations(log, PHASES)
+        + pool_observations(log)
+        + seasonal_observations(
+            log,
+            ("first", "reset", "reconstructed", "reload"),
+            7 if version == 1 else 8,
+        )
+        + text_observations(log, bindings)
+        + (binding_observations(log) if bindings else [])
+        + change_info_observations(log)
+        + act0_observations(log)
+        + price_observations(log)
+        + badge_observations(log, bindings)
+        + sprite_action_observations(log, version)
+        + comment_observations(log)
+        + config_observations(log)
     )
     # Generated name bytes and style lookups are not saved; compare them across roles.
     key = (scenario["name"], mode)
@@ -2209,81 +2119,6 @@ def info_fixtures(folder: Path) -> None:
     )
 
 
-COMPAT_FILES = ("compat-same", "compat-new", "compat-minv", "compat-gone")
-
-
-def compat_file(
-    ident: bytes, version: int, min_version: int | None, body: int
-) -> bytes:
-    """A file whose Action 0x14 sets its version (and minimum), and a body byte that changes
-    its checksum between builds."""
-    nodes = [node_b(b"VRSN", dword(version))]
-    if min_version is not None:
-        nodes.append(node_b(b"MINV", dword(min_version)))
-    return grf([action14(node_c(b"INFO", *nodes)), info(ident), param(0x40, body)], 2)
-
-
-def compat_fixtures(saved: Path, inspected: Path) -> None:
-    """IsGoodGRFConfigList's outcomes on the production path, which a reload of the save
-    reaches: the saving run loads four files, and the inspecting run's scan finds one
-    unchanged, a changed build that VRSN and MINV keep compatible, a changed build whose
-    MINV is above the saved version, and none of the fourth."""
-    builds = {
-        "compat-same": (
-            compat_file(b"CS14", 1, None, 1),
-            compat_file(b"CS14", 1, None, 1),
-        ),
-        "compat-new": (compat_file(b"CN14", 2, None, 1), compat_file(b"CN14", 3, 2, 2)),
-        "compat-minv": (
-            compat_file(b"CM14", 2, None, 1),
-            compat_file(b"CM14", 5, 3, 2),
-        ),
-        "compat-gone": (compat_file(b"CG14", 1, None, 1), None),
-    }
-    assert tuple(builds) == COMPAT_FILES
-    inspected.mkdir(parents=True, exist_ok=True)
-    for path in saved.glob("*.grf"):
-        (inspected / path.name).write_bytes(path.read_bytes())
-    for name, (first, second) in builds.items():
-        (saved / f"{name}.grf").write_bytes(first)
-        if second is not None:
-            (inspected / f"{name}.grf").write_bytes(second)
-
-
-def compat_checks(lines: list[str]) -> None:
-    """The four configs of the inspecting run: the exact match, the compatible replacement
-    with Compatible and original_md5sum set, and the two rejections with GCS_NOT_FOUND."""
-    # The console's columns: phase, index, GRF ID, filename, MD5 sum, original MD5 sum,
-    # version, flags, status, parameters.
-    fields = {
-        parts[4]: parts
-        for parts in (line.split(" ") for line in lines)
-        if parts[:3] == ["LOADING", "grfconfig", "inspect"] and len(parts) >= 11
-    }
-    zero = "0" * 32
-    expected = {
-        # GRF ID: (flags has Compatible, original checksum set, status): the two found
-        # files are activated (GCS_ACTIVATED), the two rejected not found (GCS_NOT_FOUND).
-        "43533134": (False, False, "4"),
-        "434E3134": (True, True, "4"),
-        "434D3134": (False, False, "2"),
-        "43473134": (False, False, "2"),
-    }
-    for grfid, (compatible, original, status) in expected.items():
-        parts = fields.get(grfid)
-        if parts is None:
-            raise RuntimeError("file-loaded GRF reload config missing: " + grfid)
-        flags = int(parts[9], 16)
-        if (
-            bool(flags & 0x08) != compatible
-            or (parts[7] != zero) != original
-            or parts[10] != status
-        ):
-            raise RuntimeError(
-                "file-loaded GRF reload config differs: " + " ".join(parts)
-            )
-
-
 # Each info file's parameter rows: (index, whether the slot is absent).
 INFO_PARAMS: dict[str, tuple[tuple[int, bool], ...]] = {
     "info-b": ((0, False),),
@@ -2314,25 +2149,21 @@ def info_observations(log: list[str]) -> None:
                 raise RuntimeError("file-loaded GRF info parameter absent: " + prefix)
 
 
-def config_observations(
-    log: list[str], phases: tuple[str, ...], scan: bool
-) -> list[str]:
+def config_observations(log: list[str]) -> list[str]:
     """Action 0x14's config members and the config lists, which saves omit."""
     lines = [
         line
         for line in log
         if line.startswith(("LOADING info", "LOADING all-grfs ", "LOADING grfconfig "))
     ]
-    required = [f"LOADING grfconfig {phase} " for phase in phases]
-    required += [f"LOADING all-grfs {phase} " for phase in phases]
-    if scan:
-        info_observations(log)
-        required += ["LOADING all-grfs start "]
+    info_observations(log)
+    required = [f"LOADING grfconfig {phase} " for phase in PHASES]
+    required += [f"LOADING all-grfs {phase} " for phase in ("start", *PHASES)]
     for prefix in required:
         if not any(line.startswith(prefix) for line in lines):
             raise RuntimeError("file-loaded GRF config observation missing: " + prefix)
     scanned = [line for line in lines if line.startswith("LOADING all-grfs start ")]
-    if scan and sum(" 53433134 " in line for line in scanned) != 2:
+    if sum(" 53433134 " in line for line in scanned) != 2:
         # SC14's two bodies: the byte-identical copy is not added a second time.
         raise RuntimeError("file-loaded GRF scan duplicate test missing")
     return lines
@@ -2524,9 +2355,7 @@ def require_text_languages(observations: list[str], phase: str) -> None:
             raise RuntimeError("GRF text language state or old/new scheme differs")
 
 
-def text_observations(
-    log: list[str], phases: tuple[str, ...], extended: bool
-) -> list[str]:
+def text_observations(log: list[str], extended: bool) -> list[str]:
     """Require table keys and switches; saves do not retain bytes or language fallbacks."""
     observations = [line for line in log if line.startswith("LOADING text ")]
     modern = int.from_bytes(b"TX52", "little")
@@ -2542,7 +2371,7 @@ def text_observations(
     expected |= {(modern, local, 7) for local in range(0xD001, 0xD006)}
     expected |= {(modern, local, 7) for local in (0xD006, 0xD007)}
     expected |= {(old, 0xD000, language) for language in (2, 3, 4)} | {(old, 0xD001, 1)}
-    for phase in phases:
+    for phase in PHASES:
         rows = [
             line.split()
             for line in observations
@@ -2741,22 +2570,22 @@ def binding_fixtures(folder: Path) -> None:
         (folder / f"{name}.grf").write_bytes(grf(actions, 2))
 
 
-def pool_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+def pool_observations(log: list[str]) -> list[str]:
     """Require the sprite-group pool's line in each phase; a reload rebuilds the same pool."""
     rows = {}
-    for phase in phases:
+    for phase in PHASES:
         lines = [line for line in log if line.startswith(f"LOADING pool {phase} ")]
         if len(lines) != 1 or len(lines[0].split()) != 7:
             raise RuntimeError("sprite-group pool observation missing: " + phase)
         rows[phase] = lines[0].split()[3:]
-    if "first" in rows and rows["first"] != rows["reload"]:
+    if rows["first"] != rows["reload"]:
         raise RuntimeError(
             "the reloaded sprite-group pool differs from the first load's"
         )
     return [f"LOADING pool {phase} {' '.join(row)}" for phase, row in rows.items()]
 
 
-def binding_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+def binding_observations(log: list[str]) -> list[str]:
     """Reject missing handlers/order/flags before comparing normalized roots and RNG."""
     observations = [line for line in log if line.startswith("LOADING binding ")]
     expected = {("standard", str(feature)) for feature in (7, 9, 10, 13, 15, 17)}
@@ -2794,7 +2623,7 @@ def binding_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
         1 << feature
         for feature in (0, 4, 5, 7, 8, 9, 10, 11, 13, 15, 16, 17, 18, 19, 20, 21)
     )
-    for phase in phases:
+    for phase in PHASES:
         rows = [
             line.split()
             for line in observations

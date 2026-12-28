@@ -102,7 +102,7 @@ static bool IndustryDefinitionsScenario(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
 	if (args[1] == "inspect") { _interactive_random.SetSeed(0x47500002); ReloadNewGRFData(); DefinitionInspect(true); fmt::print(stderr, "INDUSTRY-DEFINITIONS complete true\n"); return true; }
-	if (args.size() < 3) return false;
+	if (args.size() < 4) return false;
 	DefinitionClimateReset();
 	SetRandomSeed(0x47500001);
 	ClearGRFConfigList(_grfconfig);
@@ -137,7 +137,7 @@ static bool IndustryDefinitionsScenario(std::span<std::string_view> args)
 		if (funded) break;
 	}
 	DefinitionRequire(funded, "funding");
-	if (args.size() > 3) DefinitionRequire(SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save-identities");
+	DefinitionRequire(SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save-identities");
 	fmt::print(stderr, "INDUSTRY-DEFINITIONS complete true\n");
 	return true;
 }

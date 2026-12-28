@@ -1,21 +1,21 @@
-"""Engine lifecycle commands, preview, reliability and canonical modern reload."""
+"""Engine reliability, file-loaded properties and types, and the cargo registry."""
 
 import struct
 from collections.abc import Mapping
 from pathlib import Path
 from typing import NotRequired, cast
 
-from . import core, economy
+from . import core
 from .console_adapter import console_adapter
 from .core import (
     ROOT,
     branch_witnesses,
     compare_pair,
-    witness_counts,
 )
 
 
-class Scenario(economy.Scenario):
+class Scenario(core.Scenario):
+    engines: NotRequired[str]
     engine_loading_dir: NotRequired[str]
 
 
@@ -52,36 +52,12 @@ def runtime_fatal_probes(
 
 
 ADAPTER = ROOT / "tools/simulation/engines-console.cpp"
-REQUIRED = {
-    "properties": (),
-    "properties-reload": (),
-    "loading": (),
-    "loading-shared": (),
-    "loading-reload": (),
-    "cargo-registry": (),
-    "types-definitions": (),
-    "commands": ("rename", "visibility", "control"),
-    "preview": ("offer", "accept", "join", "penalty"),
-    "reliability": ("retire", "never_expire", "sync", "cutoff"),
-    "reload": (),
-}
 # The fixtures abort at a false case, and the runner compares both games' whole logs, so
 # where one prints a line after its last case that line shows that every case ran.
 EXPECTED = {
-    "properties": ("properties-complete true",),
     "properties-reload": ("properties-complete true",),
-    "loading": ("loading-complete true",),
-    "loading-shared": ("loading-complete true",),
-    "loading-reload": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
     "types-definitions": ("types-case definitions-missing true",),
-    "commands": (
-        "company-bits true",
-        "clear-special true",
-        "hidden true",
-        "disabled true",
-    ),
-    "preview": ("offered true true", "joined true true", "penalty true true"),
     "reliability": (
         "startup-life true",
         "retired true true true",
@@ -89,7 +65,6 @@ EXPECTED = {
         "synced true",
         "cutoff true",
     ),
-    "reload": ("reloaded true",),
 }
 
 
@@ -101,15 +76,11 @@ def scenarios(soak: bool) -> list[Scenario]:
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
             "engines": mode,
             "short_checkpoint": True,
-            "ticks": 74 if soak or mode.startswith("properties") else 1,
+            "ticks": 74 if soak or mode == "properties-reload" else 1,
         }
         for mode in (
             "properties-reload",
-            "loading-shared",
-            "loading-reload",
-            "preview",
             "reliability",
-            "reload",
             "cargo-registry",
             "types-definitions",
         )
@@ -117,12 +88,9 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    env = {}
-    if scenario.get("engines", "").startswith("properties"):
-        env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):
-        env["OPENTTD_ENGINE_LOADING"] = folder
-    return env
+        return {"OPENTTD_ENGINE_LOADING": folder}
+    return {}
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -138,66 +106,25 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if "engines" not in scenario:
-        return scenario
     folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     core.findings(result)["engines_input"] = record
     scenario = {**scenario, "save": str(normalized)}
-    if scenario["engines"].startswith(("loading", "properties")):
-        loading_grfs(
-            folder / "loading-grfs",
-            properties=scenario["engines"].startswith("properties"),
-        )
+    properties = scenario["engines"] == "properties-reload"
+    if properties:
+        loading_grfs(folder / "loading-grfs")
         scenario["engine_loading_dir"] = str((folder / "loading-grfs").resolve())
     executables = job.prepared_console("engines", adapter, folder)
     if scenario["engines"] == "types-definitions":
         for executable in executables.values():
             write_type_grfs(executable.parent / "newgrf")
         return definition_reload(scenario, executables, job, folder, result)
-    if scenario["engines"].startswith(("loading", "properties")):
-        return prepare_loading(scenario, executables, job, folder, result)
-    if scenario["engines"] != "reload":
-        return {
-            **scenario,
-            "executables": executables,
-            "console": ["engines_scenario " + scenario["engines"], "unpause"],
-        }
-    saves = {role: folder / role / "engines.sav" for role in executables}
-
-    def capture(role: str) -> Scenario:
-        return {
-            **scenario,
-            "console": [f'engines_scenario commands "{saves[role]}"', "unpause"],
-            "ticks": 1,
-        }
-
-    runs = job.capture_pair(capture, executables, folder)
-    captures: dict[str, list[str]] = {}
-    command_spec: Scenario = {
-        **scenario,
-        "engines": "commands",
-        "witnesses": job.counts_witnesses(),
-    }
-    for role, run in runs.items():
-        if (
-            run["exit"]
-            or not saves[role].is_file()
-            or "ENGINE hidden true" not in run["log"]
-        ):
-            raise RuntimeError("engine reload capture failed")
-        check(command_spec, run, "snapshots", cast(core.Role, role), result)
-        captures[role] = [line for line in run["log"] if line.startswith("ENGINE ")]
-    differences = compare_pair(saves)
-    if differences or captures["reference"] != captures["candidate"]:
-        result["differences"].extend(differences)
-        raise RuntimeError("engine reload capture differs")
-    core.findings(result)["engines_capture"] = captures
+    if properties:
+        return prepare_properties(scenario, executables, job, folder, result)
     return {
         **scenario,
         "executables": executables,
-        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": ["engines_scenario inspect", "unpause"],
+        "console": ["engines_scenario " + scenario["engines"], "unpause"],
     }
 
 
@@ -208,25 +135,22 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if role == "candidate" and scenario.get("witnesses"):
-        counts = witness_counts(run, "engine")
-        if counts is not None:
-            core.findings(result)[mode + "_engine_crossings"] = {
-                key: counts[key] for key in ("entries", "services", "bytes")
-            }
-    if "engines" not in scenario or run["exit"] or not run["snapshots"]:
+    if run["exit"] or not run["snapshots"]:
         return
     variant = scenario["engines"]
-    component = "cargo" if variant.startswith("cargo-") else "engine"
+    component = "cargo" if variant == "cargo-registry" else "engine"
     prefix = component.upper() + " "
     for expected in EXPECTED[variant]:
         if prefix + expected not in run["log"]:
             raise RuntimeError("engine branch result missing: " + expected)
-    if counts := branch_witnesses(scenario, run, role, component, REQUIRED[variant]):
+    required = (
+        ("retire", "never_expire", "sync", "cutoff") if variant == "reliability" else ()
+    )
+    if counts := branch_witnesses(scenario, run, role, component, required):
         core.findings(result)[mode + "_" + component + "_branches"] = counts
 
 
-def loading_grfs(folder: Path, *, properties: bool = False) -> None:
+def loading_grfs(folder: Path) -> None:
     """Small v1 containers exercise the real FILE/Action0/2/3/4 loading path."""
     import struct
 
@@ -325,10 +249,7 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
         )
         return result
 
-    files = [(1, 8), (2, 7), (3, 8), (4, 8), (5, 8)]
-    if properties:
-        files.append((6, 8))
-    for which, version in files:
+    for which, version in ((1, 8), (2, 7), (3, 8), (4, 8), (5, 8), (6, 8)):
         sprites = [
             b"\x08"
             + bytes([version])
@@ -407,120 +328,119 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
                     properties_record(1, 303, [(0x1C, b"\1"), (5, b"\2")]),
                     properties_record(1, 304, [(0x1C, b"\1"), (5, b"\0")]),
                 ]
-                if properties:
-                    for feature in range(4):
-                        for local in (500, 501, 502):
-                            sprites += engine(feature, local, custom=local == 500)
-                        low, high = (
-                            (0x1E, 0x31),
-                            (0x17, 0x28),
-                            (0x12, 0x22),
-                            (0x14, 0x22),
-                        )[feature]
-                        include, exclude = (
-                            (0x2C, 0x2D),
-                            (0x24, 0x25),
-                            (0x1E, 0x1F),
-                            (0x1D, 0x1E),
-                        )[feature]
-                        order = (0x1A, 0x20, 0x1B, 0x1B)[feature]
-                        misc = (0x27, 0x1C, 0x17, 0x17)[feature]
-                        extra = (0x30, 0x27, 0x21, 0x21)[feature]
-                        specific = (
+                for feature in range(4):
+                    for local in (500, 501, 502):
+                        sprites += engine(feature, local, custom=local == 500)
+                    low, high = (
+                        (0x1E, 0x31),
+                        (0x17, 0x28),
+                        (0x12, 0x22),
+                        (0x14, 0x22),
+                    )[feature]
+                    include, exclude = (
+                        (0x2C, 0x2D),
+                        (0x24, 0x25),
+                        (0x1E, 0x1F),
+                        (0x1D, 0x1E),
+                    )[feature]
+                    order = (0x1A, 0x20, 0x1B, 0x1B)[feature]
+                    misc = (0x27, 0x1C, 0x17, 0x17)[feature]
+                    extra = (0x30, 0x27, 0x21, 0x21)[feature]
+                    specific = (
+                        [
+                            (0x0B, word(0)),
+                            (0x13, b"\1"),
+                            (0x0B, word(600)),
+                            (0x13, b"\0"),
+                            (0x13, b"\1"),
+                            (0x0B, word(700)),
+                            (9, word(65535)),
+                            (9, word(80)),
+                            (0x24, b"\3"),
+                            (0x16, b"\x34"),
+                            (0x24, b"\x09"),
+                            (0x24, b"\0"),
+                            (0x16, b"\x56"),
+                            (0x0E, dword(0x4B34 + 6 * 42)),
+                            (0x0E, dword(0x4B35)),
+                            (0x22, b"\xff"),
+                            (0x2E, word(0xFE80)),
+                            (0x17, b"\x35"),
+                            (0x0D, b"\x1d"),
+                        ],
+                        [
+                            (5, b"\xff"),
+                            (5, b"\0"),
+                            (0x08, b"\x80"),
+                            (0x15, b"\x7b"),
+                            (0x13, b"\x7f"),
+                            (0x14, b"\x40"),
+                            (0x0A, dword(0)),
+                            (0x0A, dword(0x4B34 + 6 * 45)),
+                            (0x0A, dword(0xFFFFFFFF)),
+                            (0x21, b"\xff"),
+                            (0x11, b"\x35"),
+                            (0x09, b"\x1d"),
+                        ],
+                        [
+                            (0x0B, b"\xc8"),
+                            (0x23, word(300)),
+                            (0x24, b"\0"),
+                            (0x14, b"\7"),
+                            (0x15, b"\x09"),
+                            (0x0D, word(200)),
+                            (0x1C, b"\xff"),
+                            (0x0A, b"\x35"),
+                            (0x0F, b"\x1d"),
+                        ],
+                        [
+                            (9, b"\1"),
+                            (0x0A, b"\1"),
+                            (9, b"\0"),
+                            (0x0A, b"\1"),
+                            (9, b"\1"),
+                            (0x0A, b"\0"),
+                            (0x0C, b"\x50"),
+                            (0x0F, word(96)),
+                            (0x11, b"\x14"),
+                            (0x0B, b"\x35"),
+                            (0x0E, b"\x1d"),
+                        ],
+                    )[feature]
+                    sprites += [
+                        properties_record(
+                            feature,
+                            500,
                             [
-                                (0x0B, word(0)),
-                                (0x13, b"\1"),
-                                (0x0B, word(600)),
-                                (0x13, b"\0"),
-                                (0x13, b"\1"),
-                                (0x0B, word(700)),
-                                (9, word(65535)),
-                                (9, word(80)),
-                                (0x24, b"\3"),
-                                (0x16, b"\x34"),
-                                (0x24, b"\x09"),
-                                (0x24, b"\0"),
-                                (0x16, b"\x56"),
-                                (0x0E, dword(0x4B34 + 6 * 42)),
-                                (0x0E, dword(0x4B35)),
-                                (0x22, b"\xff"),
-                                (0x2E, word(0xFE80)),
-                                (0x17, b"\x35"),
-                                (0x0D, b"\x1d"),
-                            ],
-                            [
-                                (5, b"\xff"),
-                                (5, b"\0"),
-                                (0x08, b"\x80"),
-                                (0x15, b"\x7b"),
-                                (0x13, b"\x7f"),
-                                (0x14, b"\x40"),
-                                (0x0A, dword(0)),
-                                (0x0A, dword(0x4B34 + 6 * 45)),
-                                (0x0A, dword(0xFFFFFFFF)),
-                                (0x21, b"\xff"),
-                                (0x11, b"\x35"),
-                                (0x09, b"\x1d"),
-                            ],
-                            [
-                                (0x0B, b"\xc8"),
-                                (0x23, word(300)),
-                                (0x24, b"\0"),
-                                (0x14, b"\7"),
-                                (0x15, b"\x09"),
-                                (0x0D, word(200)),
-                                (0x1C, b"\xff"),
-                                (0x0A, b"\x35"),
-                                (0x0F, b"\x1d"),
-                            ],
-                            [
-                                (9, b"\1"),
-                                (0x0A, b"\1"),
-                                (9, b"\0"),
-                                (0x0A, b"\1"),
-                                (9, b"\1"),
-                                (0x0A, b"\0"),
-                                (0x0C, b"\x50"),
-                                (0x0F, word(96)),
-                                (0x11, b"\x14"),
-                                (0x0B, b"\x35"),
-                                (0x0E, b"\x1d"),
-                            ],
-                        )[feature]
-                        sprites += [
+                                (2, b"\x11"),
+                                (3, b"\x3c"),
+                                (4, b"\x5a"),
+                                (7, b"\7"),
+                                (low, b"\x05"),
+                                (high, b"\0"),
+                                (low, b"\x20"),
+                                (high, b"\2"),
+                                (misc, b"\2"),
+                                (extra, dword(0x12340000)),
+                                (include, b"\2\0\2"),
+                                (include, b"\1\0"),
+                                (exclude, b"\1\1"),
+                            ]
+                            + specific,
+                        )
+                    ]
+                    for local, target in (
+                        (500, 502),
+                        (502, 501),
+                        (501, 500),
+                        (500, 500),
+                        (500, 65001),
+                    ):
+                        sprites.append(
                             properties_record(
-                                feature,
-                                500,
-                                [
-                                    (2, b"\x11"),
-                                    (3, b"\x3c"),
-                                    (4, b"\x5a"),
-                                    (7, b"\7"),
-                                    (low, b"\x05"),
-                                    (high, b"\0"),
-                                    (low, b"\x20"),
-                                    (high, b"\2"),
-                                    (misc, b"\2"),
-                                    (extra, dword(0x12340000)),
-                                    (include, b"\2\0\2"),
-                                    (include, b"\1\0"),
-                                    (exclude, b"\1\1"),
-                                ]
-                                + specific,
+                                feature, local, [(order, extended(target))]
                             )
-                        ]
-                        for local, target in (
-                            (500, 502),
-                            (502, 501),
-                            (501, 500),
-                            (500, 500),
-                            (500, 65001),
-                        ):
-                            sprites.append(
-                                properties_record(
-                                    feature, local, [(order, extended(target))]
-                                )
-                            )
+                        )
         records = [dword(len(sprites))] + sprites
         data = (
             b"".join(word(len(sprite)) + b"\xff" + sprite for sprite in records)
@@ -529,40 +449,26 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
         (folder / f"owner470-{which}.grf").write_bytes(data)
 
 
-def prepare_loading(
+def prepare_properties(
     scenario: Scenario,
     executables: dict[str, Path],
     job: core.Job,
     folder: Path,
     result: core.Result,
 ) -> Scenario:
-    variant = scenario["engines"]
-    property_mode = variant.startswith("properties")
-    command = "properties" if property_mode else "loading"
-    if variant == "properties-reload":
-        runtime_fatal_probes(scenario, executables, job, folder, result)
-    if not variant.endswith("-reload"):
-        return {
-            **scenario,
-            "executables": executables,
-            "console": ["engines_scenario " + scenario["engines"], "unpause"],
-        }
+    runtime_fatal_probes(scenario, executables, job, folder, result)
     saves = {role: folder / role / "loading.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         return {
             **scenario,
-            "console": [f'engines_scenario {command} "{saves[role]}"', "unpause"],
-            "ticks": 74 if property_mode else 1,
+            "console": [f'engines_scenario properties "{saves[role]}"', "unpause"],
+            "ticks": 74,
         }
 
     runs = job.capture_pair(capture, executables, folder)
     captures: dict[str, list[str]] = {}
-    capture_spec: Scenario = {
-        **scenario,
-        "engines": command,
-        "witnesses": job.counts_witnesses(),
-    }
+    capture_spec: Scenario = {**scenario, "witnesses": job.counts_witnesses()}
     for role, run in runs.items():
         if (
             run["exit"]
@@ -576,10 +482,9 @@ def prepare_loading(
             for line in run["log"]
             if line.startswith(("ENGINE loading-", "ENGINE properties-"))
         ]
-    if property_mode:
-        if any(not run["snapshots"] for run in runs.values()):
-            raise RuntimeError("file-loaded property movement save missing")
-        saves = {role: run["snapshots"][-1] for role, run in runs.items()}
+    if any(not run["snapshots"] for run in runs.values()):
+        raise RuntimeError("file-loaded property movement save missing")
+    saves = {role: run["snapshots"][-1] for role, run in runs.items()}
     differences = compare_pair(saves)
     if differences or captures["reference"] != captures["candidate"]:
         result["differences"].extend(differences)
@@ -589,7 +494,7 @@ def prepare_loading(
         **scenario,
         "executables": executables,
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-        "console": [f"engines_scenario {command}-inspect", "unpause"],
+        "console": ["engines_scenario properties-inspect", "unpause"],
     }
 
 

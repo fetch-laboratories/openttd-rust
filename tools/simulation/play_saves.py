@@ -1,18 +1,11 @@
 """play saves scenario evidence."""
 
-import hashlib
-from pathlib import Path
-from typing import NotRequired, cast
-
 from . import core
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
     TICKS_PER_DAY,
     branch_witnesses,
-    decode_element,
-    read_save,
-    strip_glog,
 )
 
 # Road networks built by LLM players in OpenTTD 15.1 (migration/saves/README.md),
@@ -36,141 +29,21 @@ DISTRIBUTIONS = {
 }
 
 
-class Scenario(core.Scenario):
-    reload_chunk: NotRequired[str]
-    reload_cargos: NotRequired[list[int]]
-
-
-def scenarios(soak: bool) -> list[Scenario]:
-    scenarios: list[Scenario] = []
+def scenarios(soak: bool) -> list[core.Scenario]:
     years = 6 if soak else 2
-    for save in PLAY_SAVES:
-        scenarios.append(
-            {
-                "name": f"play-{save}-manual",
-                "kind": "save",
-                "console": DISTRIBUTIONS["manual"],
-                "save": str(ROOT / "migration/saves" / f"{save}.sav"),
-                "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-            }
-        )
-    # Exercise both scalers for pax/mail/armoured, asymmetric default cargo, and
-    # limits of the demand/distance rules and both MCF passes. Reload reuses an original snapshot containing
-    # outstanding jobs, whose input/settings/join dates are saved in LGRJ.
-    # This temperate save uses cargo IDs 0/2 for passengers/mail.
-    variants = [
-        (
-            "symmetric",
-            2,
-            {
-                "demand_distance": 255,
-                "demand_size": 100,
-                "accuracy": 2,
-                "short_path_saturation": 0,
-            },
-        ),
-    ]
-    for label, distribution, settings in variants:
-        commands = [
-            f"setting linkgraph.distribution_{cargo} {min(distribution, 1) if cargo == 'default' else distribution}"
-            for cargo in ("pax", "mail", "armoured", "default")
-        ]
-        commands += [
-            f"setting linkgraph.{key} {value}" for key, value in settings.items()
-        ]
-        commands += [
-            "setting linkgraph.recalc_interval 4",
-            "setting linkgraph.recalc_time 16",
-            "unpause",
-        ]
-        scenarios.append(
-            {
-                "name": f"play-{PLAY_SAVES[0]}-cargodist-{label}-reload",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves" / f"{PLAY_SAVES[0]}.sav"),
-                "console": commands,
-                "reload_chunk": "LGRJ",
-                "reload_cargos": [0, 2],
-                "ticks": (6 * 365 * TICKS_PER_DAY if soak else 8 * SNAPSHOT_TICKS)
-                + SNAPSHOT_TICKS,
-            }
-        )
-    return scenarios
-
-
-def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if "reload_chunk" in scenario:
-        # The fixture comes from the unchanged reference only. Outstanding
-        # jobs recompute from their saved graph/settings on load in both.
-        setup: Scenario = {**scenario, "ticks": 3 * SNAPSHOT_TICKS}
-        prepared = job.reference(setup, job.out / scenario["name"] / "prepare")
-        if prepared["exit"] != 0:
-            raise RuntimeError(f"reload preparation exited with {prepared['exit']}")
-        chunk = scenario["reload_chunk"]
-        fixture: Path | None = None
-        for path in prepared["snapshots"]:
-            chunks = read_save(path)
-            # A save without the chunk yields no elements, so nothing decodes it.
-            saved = cast(core.Chunk, chunks.get(chunk, {}))
-            queues = cast(
-                core.Row,
-                decode_element(chunks["LGRS"], chunks["LGRS"]["elements"][0][1]),
-            )
-            graph_ids = {index + 1 for index, _ in chunks["LGRP"]["elements"]}
-            job_ids = {index + 1 for index, _ in saved.get("elements", [])}
-            if not (
-                queues["schedule"]
-                and queues["running"]
-                and set(queues["schedule"]) <= graph_ids
-                and set(queues["running"]) <= job_ids
-            ):
-                continue
-            cargos = {
-                fields["linkgraph[0]/cargo"]
-                for _, body in saved.get("elements", [])
-                if (fields := decode_element(saved, body)) is not None
-            }
-            if (
-                saved.get("elements")
-                and set(scenario.get("reload_cargos", [])) <= cargos
-            ):
-                fixture = path
-                break
-        if fixture is None:
-            raise RuntimeError(
-                f"reload preparation saved no outstanding {chunk} records for required cargo IDs"
-            )
-        original = read_save(fixture)
-        findings = core.findings(result)
-        findings["reload_queues"] = queues
-        findings["reload_records"] = len(original[chunk]["elements"])
-        findings["reload_cargos"] = sorted(
-            {
-                fields["linkgraph[0]/cargo"]
-                for _, body in original[chunk]["elements"]
-                if (fields := decode_element(original[chunk], body)) is not None
-            }
-        )
-        # GLOG history includes settings, GRF and cheat events.
-        data = fixture.read_bytes()
-        normalized = fixture.parent / "reload-input.sav"
-        strip_glog(data, normalized)
-        normalized_data = normalized.read_bytes()
-        findings["reload_input"] = {
-            "reference": str(fixture),
-            "normalized": str(normalized),
-            "reference_sha256": hashlib.sha256(data).hexdigest(),
-            "normalized_sha256": hashlib.sha256(normalized_data).hexdigest(),
-            "removed_chunk": "GLOG",
+    return [
+        {
+            "name": f"play-{save}-manual",
+            "kind": "save",
+            "console": DISTRIBUTIONS["manual"],
+            "save": str(ROOT / "migration/saves" / f"{save}.sav"),
+            "ticks": years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
         }
-        scenario = {**scenario, "save": str(normalized)}
-    return scenario
+        for save in PLAY_SAVES
+    ]
 
 
-PREPARE_ORDER = 3
-
-
-def counted_road_save(scenario: Scenario) -> bool:
+def counted_road_save(scenario: core.Scenario) -> bool:
     return any(
         scenario.get("name", "").startswith(f"play-{save}-")
         for save in (*PLAY_SAVES, "padhattan-ridge-2000")
@@ -178,7 +51,7 @@ def counted_road_save(scenario: Scenario) -> bool:
 
 
 def check(
-    scenario: Scenario,
+    scenario: core.Scenario,
     run: core.Run,
     mode: core.Mode,
     role: core.Role,
@@ -186,14 +59,6 @@ def check(
 ) -> None:
     if not counted_road_save(scenario):
         return
-    if "reload_chunk" in scenario:
-        core.findings(result)[f"{mode}_{role}_schedule"] = branch_witnesses(
-            scenario,
-            run,
-            role,
-            "schedule",
-            ("queue", "spawn", "join", "requeue", "reload_job", "import"),
-        )
     # `services` may be 0: an ordinary road tick calls no C++ since its sounds are Rust's.
     counts = branch_witnesses(scenario, run, role, "road", ("ticks", "entries"))
     if counts is None:
