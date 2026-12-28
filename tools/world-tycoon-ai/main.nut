@@ -380,6 +380,7 @@ class WorldTycoon extends AIController {
 			["reverse", function() : (train) { this.Must("reverse", AIVehicle.ReverseVehicle(train)); }],
 			["unshare", function() : (train) { this.Must("unshare", AIOrder.UnshareOrders(train)); }],
 			["crossing", this.Crossing],
+			["object", this.Object],
 			["depot", function() : (bus) { this.Must("depot", AIVehicle.SendVehicleToDepot(bus)); }],
 			["close-airport", function() { this.Must("close", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
 			["reopen-airport", function() { this.Must("open", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
@@ -393,6 +394,17 @@ class WorldTycoon extends AIController {
 		];
 		local work = works[turn % works.len()];
 		this.Work(work[0], work[1]);
+	}
+
+	/* Build each object that fits beside the lines, and take it away again. */
+	function Object() {
+		local tile = this.At(27, -2), built = 0;
+		foreach (type, unused in AIObjectTypeList()) {
+			if (!AIObjectType.BuildObject(type, AIObjectType.GetViews(type) - 1, tile)) continue;
+			this.Must("object away", AITile.DemolishTile(tile));
+			if (++built == 5) break;
+		}
+		this.Must("object", built > 0);
 	}
 
 	/* Lay a level crossing beside the lines and take its road, then its track, away again. */

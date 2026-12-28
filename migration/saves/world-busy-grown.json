@@ -1,9 +1,9 @@
 {
  "reference_commit": "14ec60f248547d4d062a1160f0fc26d742319888",
  "command": "python3 -m tools.simulation.worlds grow busy-grown",
- "ingredients": "c288629faa4609d8a150ae98ccc3ca8602d47f82421e27fc00f39815631ee696",
- "sha256": "2ea44922b17485110c323ca28e60013df4cfe7c47fb9be6883fc4aacf5c41a88",
- "seconds": 152,
+ "ingredients": "ed6ec36f40ab870e72551c91b0e27b10ace1cebac5ab52d0a170c1b83df5ebc1",
+ "sha256": "2b141db8804590cd2bfff2337d57c03beb734cb7a850b9e03bebf9ca9ddedd14",
+ "seconds": 139,
  "ledger": {
   "broken_down/aircraft": 101,
   "broken_down/roadveh": 184,
@@ -195,6 +195,7 @@
   "script_state/ai2": 97,
   "script_state/ai3": 32,
   "script_state/game0": 96,
-  "station_built": 235
+  "station_built": 235,
+  "transferred": 18991
  }
 }

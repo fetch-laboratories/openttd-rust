@@ -87,7 +87,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - Put scenarios/hooks in `tools/simulation/` (`registry.py`). Mark scenarios whose `prepare()` completes all comparisons with `prepare_only: True`; paused `draw` scenarios run `plain` only, `gui` and 1-tick scenarios run `snapshots` only, and multi-tick scenarios run both modes (`scenario_runner.scenario_modes`). Share identical setup warmups via `Job.cached_reference`, and let CI reuse the prebuilt `gui-input/libopenttd_gui_input.so` from `runtime.export()`.
 - A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
 - `python3 tools/harness_inventory.py` guards `MASKS`, comparisons, unread scenario keys and the [scenario budget](porting.md#evidence); run it with `--write` after changing comparisons or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
-- Every scenario compares `commands-out.log` whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
+- A game that logs its commands (`-d desync=1` or higher: every `snapshots` run and each world) has its `commands-out.log` compared whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
 - Inputs/saves: [community content](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
 
 ### Worlds
@@ -111,10 +111,10 @@ python3 tools/planted_faults.py build .local/worktrees/planted
 BUNDLE=.local/worktrees/planted/.local/bundle OUT=.local/faults
 python3 tools/planted_faults.py reach --bundle $BUNDLE --out $OUT            # which scenario runs what
 python3 tools/planted_faults.py run --bundle $BUNDLE --out $OUT --count 300  # which one notices
-python3 tools/planted_faults.py report --sites .local/worktrees/planted/planted.json --out $OUT --missed
+python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
 ```
 
-- Hours of a free host; `run` continues where it stopped. `reach` alone shows which scenarios run nothing that another does not.
+- Hours of a free host; `run` continues where it stopped. `--out` belongs to one planting: another gives its numbers to other faults, and is refused there. `reach` alone shows which scenarios run nothing that another does not.
 - A missed fault is a gap, or changes nothing that a game can show: read each one. Memory faults and other platforms are not measured.
 - It sees Rust alone: a scenario whose code is still C++ runs no fault, and is needed when that code is ported. Never delete a `gui-*` scenario by this measure while a window that it opens is C++.
 - Running a place is not checking it: a game without a screen runs window code, and compares none of it.

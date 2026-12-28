@@ -530,6 +530,11 @@ def check_construction(source: Path, save: Path) -> None:
     ]
     if heads[1] <= heads[0]:
         raise RuntimeError("the client's vehicle is not in the world")
+    old, new = (cast(bytes, chunks["MAPH"]["raw"]) for chunks in (before, after))
+    clear = int(construction(source).rsplit(" ", 1)[1])
+    raised = clear + 3 + 3 * int(len(old) ** 0.5)
+    if new[raised] != old[raised] + 1:
+        raise RuntimeError("the client's raised land is not in the world")
 
 
 def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:

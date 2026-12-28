@@ -95,7 +95,7 @@ The original is the test: given the same input, both games must do the same. A c
 - **Delete freely.** A scenario that notices nothing the others miss goes, with its fixtures, console adapter and witness counters, in any PR, without a record or a replacement.
 - **Nothing passes idle.** A world or script scenario names what must happen while it runs, counted by `ledger.py` on the original; what an input save already holds does not count. A script that starts, or a fixture that loads, is no evidence.
 - **A check of the harness** is tested against what the game really writes (a run, a real log, a committed save), never against an invented line: one such test hid that no cache warning was ever read (#1624).
-- **No new witness counter** (`witness.rs`). A counter says that a branch ran, not that a wrong one would be noticed. Those left go with their scenarios.
+- **No new witness counter** (`witness.rs`). A counter says that a branch ran, not that a wrong one would be noticed. Those left go when no scenario reads them, in a PR of their own: they sit in the port's bodies.
 - Game-logic ports require CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. A port whose behaviour nothing observes gets its evidence first (fidelity fixes to existing ports do not wait).
 - Repair a fixture's input, not its expected result; explain any fixture or expectation change in the PR.
 - Compare semantic state, not screenshots or compressed-save bytes, except where the pixels are the behaviour (`draw-*`, `gui-*`).

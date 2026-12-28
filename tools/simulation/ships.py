@@ -22,6 +22,7 @@ from .core import (
     run_game,
     save_moment,
 )
+from .game import cache_warnings
 
 
 class Scenario(core.Scenario):
@@ -157,6 +158,10 @@ def check(
     ]
     if not markers or markers[-1] != "complete":
         raise RuntimeError(f"{scenario['water_commands']} fixture did not finish")
+    if mode == "snapshots" and not cache_warnings(run["trace"]):
+        # Loading this save, the original finds a wrong count and says so. Unseen here, no
+        # scenario would see a cache that the port got wrong (#1624).
+        raise RuntimeError("the cache warning of the water save is not in the log")
     if scenario["water_commands"] == "ownership":
         check_ownership(scenario, run, role, markers)
         return

@@ -3,6 +3,7 @@
 
 import contextlib
 import dataclasses
+import datetime
 import fcntl
 import gzip
 import hashlib
@@ -354,42 +355,80 @@ class SimulationDeterminismTests(unittest.TestCase):
             ["snapshots/trace", "snapshots/log", "plain/trace", "plain/log"],
         )
 
-    def test_the_command_log_is_read_whole_but_for_what_differs_by_run(self) -> None:
+    # Two logs of the original at `-d desync=3`, with their folders replaced by `{run}`:
+    # `water-commands`, and the capture of `stations-commands-resolver-reload`.
+    WATER_LOG = """\
+[2026-12-28 08:15:29] new_map: 00000000
+[2026-12-28 08:15:29] save: 00000000; 00; dmp_cmds_00000000_00000000.sav
+[2026-12-28 08:15:29] load: opntitle.dat
+[2026-12-28 08:15:29] load: {run}/migration/saves/water-structures.sav
+[2026-12-28 08:15:29] cmd: 000ae5d1; 48; ff; 00000047; 00000000; 0100 (CmdPause)
+[2026-12-28 08:15:29] warning: infrastructure cache mismatch: company 1
+[2026-12-28 08:15:29] save: 000ae5d1; 49; exit.sav
+"""
+    STATION_LOG = """\
+[2026-12-28 08:17:14] load: {run}/input/reference/stations.sav
+[2026-12-28 08:17:14] warning: discarding persistent storage changes: Feature 22, GrfID 39395352, Tile 5825
+[2026-12-28 08:17:14] cmd: 000ae5df; 24; ff; 00000047; 00000000; 0100 (CmdPause)
+"""
+
+    def traced(self, text: str) -> list[str]:
         with tempfile.TemporaryDirectory() as directory:
             run = Path(directory)
             self.assertEqual(game_module.trace_lines(run), [])
             log = run / "save/autosave/commands-out.log"
             log.parent.mkdir(parents=True)
-            log.write_text(
-                f"[2026-12-28 08:00:00] load: {run}/input/engines-candidate.sav\n"
-                "[2026-12-28 08:00:01] cmd: 1; 2; 0; 3; 4; AB (CmdBuildRoad)\n"
-                "[2026-12-28 08:00:01] cmdf: 1; 2; 0; 3; 4; AB (CmdBuildRoad)\n"
-                f"[2026-12-28 08:00:02] save: 1; 2; {run}/save/a.sav\n"
-                "[2026-12-28 08:00:02] warning: town cache mismatch: town 1\n"
-                f"[2026-12-28 08:00:02] {game_module.DISCARDED}Feature 22\n"
-                f"[2026-12-28 08:00:02] {game_module.DISCARDED}Feature 13\n"
-            )
-            command = "1; 2; 0; 3; 4; AB (CmdBuildRoad)"
-            self.assertEqual(
-                game_module.trace_lines(run),
-                [
-                    "load: engines-<game>.sav",
-                    f"cmd: {command}",
-                    f"cmdf: {command}",
-                    "save: 1; 2; <run>/save/a.sav",
-                    "warning: town cache mismatch: town 1",
-                    f"{game_module.DISCARDED}Feature 13",
-                    f"{game_module.DISCARDED}Feature 22",
-                ],
-            )
-            self.assertEqual(
-                game_module.cache_warnings(game_module.trace_lines(run)),
-                ["warning: town cache mismatch: town 1"],
-            )
-            self.assertEqual(
-                game_module.command_lines(run),
-                [f"cmd: {command}", f"cmdf: {command}"],
-            )
+            log.write_text(text.replace("{run}", directory))
+            return game_module.trace_lines(run)
+
+    def test_the_command_log_is_read_whole_but_for_what_differs_by_run(self) -> None:
+        warning = "warning: infrastructure cache mismatch: company 1"
+        trace = self.traced(self.WATER_LOG)
+        self.assertEqual(
+            trace,
+            [
+                "new_map: 00000000",
+                "save: 00000000; 00; dmp_cmds_00000000_00000000.sav",
+                "load: opntitle.dat",
+                "load: water-structures.sav",
+                "cmd: 000ae5d1; 48; ff; 00000047; 00000000; 0100 (CmdPause)",
+                warning,
+                "save: 000ae5d1; 49; exit.sav",
+            ],
+        )
+        self.assertEqual(game_module.cache_warnings(trace), [warning])
+        lost = self.WATER_LOG.replace(f"[2026-12-28 08:15:29] {warning}\n", "")
+        self.assertNotEqual(self.traced(lost), trace)
+
+    def test_two_games_without_a_command_log_are_no_match(self) -> None:
+        run = {"exit": 0, "trace": []}
+        runs = cast(Any, dict.fromkeys(simulate.ROLES, run))
+        self.assertEqual(
+            scenario_runner.failures("snapshots", True, runs),
+            [f"snapshots: {role} has no command log" for role in simulate.ROLES],
+        )
+        self.assertEqual(scenario_runner.failures("plain", False, runs), [])
+        logged = cast(Any, dict.fromkeys(simulate.ROLES, run | {"trace": ["cmd: 1"]}))
+        self.assertEqual(scenario_runner.failures("snapshots", True, logged), [])
+
+    def test_an_input_named_after_its_game_compares(self) -> None:
+        # Of `companies-competitor-reload`.
+        line = "[2026-12-28 09:46:27] load: {run}/input/reload-input-candidate.sav\n"
+        self.assertEqual(
+            self.traced(line), self.traced(line.replace("candidate", "reference"))
+        )
+
+    def test_discarded_storages_compare_in_any_order(self) -> None:
+        trace = self.traced(self.STATION_LOG)
+        self.assertEqual(trace[0], "load: stations.sav")
+        self.assertEqual(game_module.cache_warnings(trace), [])
+        first = self.STATION_LOG.splitlines(keepends=True)[1]
+        other = first.replace("Tile 5825", "Tile 3019")
+        both = [
+            self.STATION_LOG.replace(first, a + b)
+            for a, b in ((first, other), (other, first))
+        ]
+        self.assertEqual(self.traced(both[0]), self.traced(both[1]))
 
     def test_a_failed_game_is_reported_by_its_exit_and_its_checks_are_skipped(
         self,
@@ -440,7 +479,7 @@ class SimulationDeterminismTests(unittest.TestCase):
                         folder / name for name in (saves if failed else ["exit.sav"])
                     ],
                     "log": [],
-                    "trace": [],
+                    "trace": ["save: exit.sav"],
                     "stdout": b"",
                 }
 
@@ -4323,6 +4362,43 @@ class LedgerTests(unittest.TestCase):
         )
 
 
+class WorldTests(unittest.TestCase):
+    """What `worlds.check` asks of the original besides its promises."""
+
+    SAVE = worlds.grown_save("busy-grown")
+
+    def test_every_month_up_to_the_exit_save_needs_its_save(self) -> None:
+        date = worlds.calendar(simulate.save_moment(self.SAVE)[0])
+        start = datetime.date(date.year - 1, 12, 31)
+        names = [f"dmp_cmds_month_{month:03}.sav" for month in range(2, date.month + 2)]
+        with tempfile.TemporaryDirectory() as directory:
+            exit_save = Path(directory) / "exit.sav"
+            shutil.copy(self.SAVE, exit_save)
+            saves = [Path(directory) / name for name in names]
+            self.assertEqual(worlds.unsaved(start, [*saves, exit_save]), [])
+            self.assertEqual(
+                worlds.unsaved(start, [*saves[:-1], exit_save]),
+                [f"no monthly save {names[-1]}"],
+            )
+            self.assertTrue(worlds.unsaved(start, [exit_save]))
+
+    def test_a_replaced_script_is_a_dead_one(self) -> None:
+        # The original's words for `world-busy-grown` without its scripts.
+        lost = "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available."
+        run = cast(Any, {"log": ["dbg: [script:4] [0] [I] going on", lost]})
+        self.assertEqual(worlds.deaths(run), [f"script failed: {lost}"])
+
+    def test_the_order_of_scripts_and_add_ons_is_an_ingredient(self) -> None:
+        world = worlds.WORLDS["modern-grown"]
+        same = worlds.ingredients("modern-grown", world)
+        for ordered in ("ai", "newgrf"):
+            turned = dict(reversed(getattr(world, ordered).items()))
+            other = dataclasses.replace(world, **{ordered: turned})
+            self.assertNotEqual(worlds.ingredients("modern-grown", other), same)
+        longer = dataclasses.replace(world, months=world.months + 1)
+        self.assertEqual(worlds.ingredients("modern-grown", longer), same)
+
+
 class InputViewportTests(unittest.TestCase):
     """#1216: every launched save's main viewport is inside its map."""
 
@@ -4828,7 +4904,7 @@ class ConsoleSettingTests(unittest.TestCase):
             **executed,
             snapshots=[*periodic, folder / "exit.sav"],
             log=[],
-            trace=[],
+            trace=["save: exit.sav"],
             stdout=b"",
             sanitizer=None,
         )
@@ -5267,7 +5343,7 @@ class ReferenceStopTests(unittest.TestCase):
             **executed,
             snapshots=[folder / "exit.sav"],
             log=[],
-            trace=[],
+            trace=["save: exit.sav"],
             stdout=b"",
             sanitizer=None,
         )

@@ -8,6 +8,7 @@ python3 -m tools.simulation.community_ai fetch   # download, check and unpack in
 
 - An archive is fetched from `https://bananas-cdn.openttd.org/<kind>/<uid>/<md5>/<file>`, checked against its SHA-256 on every use and linked, as the `.tar` the game reads, into each run. A missing or damaged one fails the scenario.
 - **Add a package** with a row whose `license` and `md5` come from its entry in the [content metadata](https://github.com/OpenTTD/BaNaNaS) and from the game's own console (`content update`, then `content state <name>`, which prints the full MD5).
+- **Licences.** An add-on set must have a licence compatible with GPLv2 (the approved plan of #1624). A script may have any licence that lets anyone run it, such as GPLv3 or CC-BY-SA: nothing of it is changed, linked or passed on.
 - **Choose a script** that is maintained, runs on 15.3 without an error, and still acts after a save is loaded. Play it with `python3 -m tools.simulation.worlds audition` first: a script that needs a library its author did not declare dies in its first tick, and the game goes on without it.
 - **Not usable** is a script that the original does not repeat: `audition` and `grow` play the original twice and refuse it.
   - One that reads the clock (`GetSystemTime`): Renewed Village Growth waits for a random time.

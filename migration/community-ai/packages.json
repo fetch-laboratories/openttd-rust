@@ -1,15 +1,5 @@
 [
   {
-    "name": "AAAHogEx",
-    "version": "115",
-    "kind": "ai",
-    "uid": "484f4745",
-    "md5": "db5fd180cdf633c1a3310c4a367052e9",
-    "sha256": "a67f6722b73d9b3179277e45d091747d94148fd8676d13d6bac98c9124c57e0e",
-    "license": "GPL v3",
-    "file": "484f4745-AAAHogEx-115.tar.gz"
-  },
-  {
     "name": "ChooChoo",
     "version": "434",
     "kind": "ai",
@@ -280,6 +270,17 @@
     "file": "56497356-Villages_Is_Villages-30.tar.gz"
   },
   {
+    "name": "Aircraftpack-2025 by Illusive",
+    "version": "1.6.0",
+    "kind": "newgrf",
+    "uid": "4c480101",
+    "md5": "17f8518af24d475ef6c9a483e946233b",
+    "sha256": "c3d751fca0ce56d11b2f2f5222bcdbee5a3f25471ef117a5ea0c41f331a178a7",
+    "license": "GPL v2",
+    "file": "4c480101-Aircraftpack_2025_by_Illusive-1.6.0.tar.gz",
+    "grf": "Aircraftpack_2025_by_Illusive-1.6.0/Aircraft2025.grf"
+  },
+  {
     "name": "CHIPS Station Set 2",
     "version": "2.0.0",
     "kind": "newgrf",
@@ -302,17 +303,6 @@
     "grf": "FIRS_Industries_5-5.2.0/firs.grf"
   },
   {
-    "name": "Improved Generic Tram Set",
-    "version": "1.0.0",
-    "kind": "newgrf",
-    "uid": "474c0001",
-    "md5": "1b9e61db26609df68cf2cb2b94c7f17f",
-    "sha256": "4c26f0608b8aff2c886d123dd3e70296f796b2c5e0e8395f9cc7a33e971a4e27",
-    "license": "GPL v3",
-    "file": "474c0001-Improved_Generic_Tram_Set-1.0.0.tar.gz",
-    "grf": "Improved_Generic_Tram_Set-1.0.0/ImprovedGenericTramSet.grf"
-  },
-  {
     "name": "Iron Horse 4 (Trains)",
     "version": "4.37.0",
     "kind": "newgrf",
@@ -322,6 +312,17 @@
     "license": "GPL v2",
     "file": "43411223-Iron_Horse_4_Trains-4.37.0.tar.gz",
     "grf": "Iron_Horse_4_Trains-4.37.0/iron-horse.grf"
+  },
+  {
+    "name": "Japan Style Objects Buildings",
+    "version": "4.2",
+    "kind": "newgrf",
+    "uid": "4a50504f",
+    "md5": "7c7b9bba211f329dded21f01c4d5f07d",
+    "sha256": "73ff03231af7663b8baab3fb2fa6927405ec7e017a2d76c42c5ec940b57d3b80",
+    "license": "GPL v2",
+    "file": "4a50504f-Japan_Style_Objects_Buildings-4.2.tar.gz",
+    "grf": "Japan_Style_Objects_Buildings-4.2/JP_Style_Objects_Buildings_V4.2.grf"
   },
   {
     "name": "OpenGFX+ Airports",
@@ -410,16 +411,5 @@
     "license": "GPL v2",
     "file": "55535333-Unsinkable_Sam_Ships-preview_28.tar.gz",
     "grf": "Unsinkable_Sam_Ships-preview_28/unsinkable-sam.grf"
-  },
-  {
-    "name": "av8 Aviators Aircraft Set",
-    "version": "2.21",
-    "kind": "newgrf",
-    "uid": "44440a01",
-    "md5": "fceec76cf44ec23e7fe9c88048cf11cc",
-    "sha256": "2f1912501e1595113d4ebde53dcb768e3ea806c1988fd083101d95c426e72556",
-    "license": "Custom",
-    "file": "44440a01-av8_Aviators_Aircraft_Set-2.21.tar.gz",
-    "grf": "av8_Aviators_Aircraft_Set-2.21/pb_av8w.grf"
   }
 ]

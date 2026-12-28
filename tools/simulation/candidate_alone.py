@@ -27,7 +27,7 @@ from .models import (
     Scenario,
     empty_stats,
 )
-from .scenario_runner import exit_save_problems, scenario_modes
+from .scenario_runner import exit_save_problems, played, scenario_modes
 
 # The games of the candidate alone, beside the scenarios' own folders: a root for each
 # scenario, since some modules prepare in a folder that a run's scenarios share, and
@@ -68,7 +68,7 @@ def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
     problems = []
     for mode, desync in scenario_modes(scenario):
         run = run_game(
-            scenario,
+            played(scenario, desync),
             scenario.get("executables", job.binaries)["candidate"],
             job.builds["candidate"],
             job.out / scenario["name"] / mode / "candidate",

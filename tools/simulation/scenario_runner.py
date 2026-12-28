@@ -70,6 +70,25 @@ def setting_problems(scenario: Scenario, runs: Mapping[Role, Run]) -> list[str]:
     return problems
 
 
+def played(scenario: Scenario, desync: bool) -> Scenario:
+    """The scenario at the length of its mode."""
+    if not desync or "checked_ticks" not in scenario:
+        return scenario
+    return {**scenario, "ticks": scenario["checked_ticks"]}
+
+
+def failures(mode: Mode, desync: bool, runs: Mapping[Role, Run]) -> list[str]:
+    """A game that failed, or whose command log the harness does not find: two missing
+    logs would compare equal."""
+    return [
+        f"{mode}: {role} exited with {run['exit']}"
+        if run["exit"] != 0
+        else f"{mode}: {role} has no command log"
+        for role, run in runs.items()
+        if run["exit"] != 0 or (desync and not run["trace"])
+    ]
+
+
 def scenario_modes(
     scenario: Scenario, benchmark_repetitions: int = 0
 ) -> tuple[tuple[Mode, bool], ...]:
@@ -290,12 +309,9 @@ def run_scenario(
                 cast(
                     Scenario,
                     dict(
-                        scenario,
+                        played(scenario, mode_desync),
                         **scenario.get("role_inputs", {}).get(role, {}),
                         witnesses=scenario["witnesses"] and role == "candidate",
-                        ticks=scenario.get("checked_ticks", scenario["ticks"])
-                        if mode_desync
-                        else scenario["ticks"],
                     ),
                 ),
                 scenario.get("executables", binaries)[role],
@@ -316,11 +332,7 @@ def run_scenario(
             runs = {
                 role: run_role(role, out / name / mode / role, desync) for role in ROLES
             }
-            for role, run in runs.items():
-                if run["exit"] != 0:
-                    result["problems"].append(
-                        f"{mode}: {role} exited with {run['exit']}"
-                    )
+            result["problems"] += failures(mode, desync, runs)
             for role, run in runs.items():
                 _record_sanitizer(sanitizer_reports, role, run)
                 # A failed game lacks what its checks read; its exit is recorded, and

@@ -11,6 +11,7 @@ says: a script that died compares equal in both games.
 
 import argparse
 import concurrent.futures
+import datetime
 import fnmatch
 import hashlib
 import json
@@ -74,16 +75,22 @@ MODERN = dict.fromkeys(
         "Iron Horse 4 (Trains)",
         "Road Hog (Buses, Trucks, Trams)",
         "Unsinkable Sam (Ships)",
-        "av8 Aviators Aircraft Set",
+        "Aircraftpack-2025 by Illusive",
         "OpenGFX+ Airports",
         "CHIPS Station Set 2",
         "Total Town Replacement Set",
         "OpenGFX+ Landscape",
+        "Japan Style Objects Buildings",
     ),
     "",
 )
 # The company number of a game script's commands is that of no company (OWNER_DEITY).
 STEERED = {"command/18/*": 1}
+# Every competitor of a grown world goes on building or ordering once the save is loaded; what
+# its vehicles do shows only the orders of old.
+AWAKE = {f"command/{company}/*": 3 for company in range(4)}
+# Cargo that changes vehicles on its way earns each of them a share.
+TRANSFERS = {"transferred": 10}
 ALIVE = {"moved/*/train": 1, "moved/*/roadveh": 10, "station_built": 15}
 CARGODIST = {
     "distribution_pax": 2,
@@ -151,6 +158,7 @@ WORLDS: dict[str, World] = {
             "linkgraph": CARGODIST,
         },
         promises=ALIVE
+        | TRANSFERS
         | {"moved/*/ship": 8, "linkgraph_job": 1}
         | {f"income/{company}": 1 for company in range(4)},
     ),
@@ -171,6 +179,7 @@ WORLDS: dict[str, World] = {
         },
         promises=ALIVE
         | STEERED
+        | TRANSFERS
         | {"moved/helicopter": 5, "moved/*/aircraft": 10}
         | {f"income/{company}": 1 for company in range(4)},
     ),
@@ -207,9 +216,9 @@ WORLDS: dict[str, World] = {
         | {
             "moved/*/train": 5,
             "moved/*/roadveh": 30,
-            "command/?/*": 50,
             "moved/*/aircraft": 5,
-        },
+        }
+        | AWAKE,
     ),
     # Heavy traffic: hundreds of road vehicles and trains, crashes, cargo with destinations.
     "busy-grown": World(
@@ -225,8 +234,7 @@ WORLDS: dict[str, World] = {
             "difficulty": {"quantity_sea_lakes": 0, "vehicle_breakdowns": 1},
             "linkgraph": CARGODIST,
         },
-        promises=STEERED
-        | {"moved/*/train": 20, "moved/*/roadveh": 100, "command/?/*": 50},
+        promises=STEERED | {"moved/*/train": 20, "moved/*/roadveh": 100} | AWAKE,
     ),
     # What no competitor does, done on purpose: `WorldTycoon` and `WorldDirector`.
     "everything": World(
@@ -237,9 +245,7 @@ WORLDS: dict[str, World] = {
         checked_months=6,
         ai=scripts("WorldTycoon"),
         game=scripts("WorldDirector"),
-        newgrf=dict.fromkeys(
-            ("Improved Generic Tram Set", "Road Hog (Buses, Trucks, Trams)"), ""
-        ),
+        newgrf={"Road Hog (Buses, Trucks, Trams)": ""},
         settings=EVERYTHING,
         promises=FAVOURS
         | AIRPORTS
@@ -271,6 +277,7 @@ WORLDS: dict[str, World] = {
             "moved/articulated_train": 3,
             "work/industries": 3,
             "work/crossing": 1,
+            "work/object": 1,
         },
     ),
 }
@@ -326,9 +333,14 @@ def grown_save(name: str) -> Path:
 def ingredients(name: str, world: World) -> str:
     """A digest of all that the original's growing of a save depends on, in this repo."""
     record = asdict(world) | {"name": name}
+    for ordered in ("ai", "game", "newgrf"):  # In the order that the game starts them.
+        record[ordered] = list(getattr(world, ordered).items())
     for changeable in ("months", "checked_months", "promises"):
         del record[changeable]
     used = set(world.content)
+    record["reference"] = json.loads(
+        (core.ROOT / "migration/baseline.json").read_text()
+    )["commit"]
     record["packages"] = sorted(
         package.sha256 for package in community_ai.named(used - OWN_SCRIPTS.keys())
     )
@@ -413,22 +425,48 @@ def check(
     result: core.Result,
 ) -> None:
     """The original keeps the world's promises; the comparison covers the candidate."""
-    if "world" not in scenario or role != "reference" or mode != "plain":
+    if "world" not in scenario or role != "reference":
         return
+    result["problems"] += deaths(run)
     # What a grown save already holds is no event of this run.
     source = [Path(scenario["save"])] if "save" in scenario else []
+    start = (
+        calendar(core.save_moment(source[0])[0])
+        if source
+        else datetime.date(WORLDS[scenario["world"]].start, 1, 1)
+    )
+    result["problems"] += unsaved(start, run["snapshots"])
+    if mode != "plain":
+        return
     happened = ledger([*source, *run["snapshots"]], run["trace"], run["log"])
     core.findings(result)["ledger"] = happened
     result["problems"] += broken(WORLDS[scenario["world"]].promises, happened)
-    result["problems"] += deaths(run)
+
+
+def calendar(date: int) -> datetime.date:
+    """The day of a date of the game, whose year 0 is a leap year of its own."""
+    return datetime.date.fromordinal(date - 365)
+
+
+def unsaved(start: datetime.date, snapshots: Sequence[Path]) -> list[str]:
+    """Each month's first day has its save, up to the save at exit."""
+    end = calendar(core.save_moment(snapshots[-1])[0])
+    months = 12 * (end.year - start.year) + end.month - start.month
+    expected = {f"dmp_cmds_month_{month:03}.sav" for month in range(2, months + 2)}
+    missing = expected - {path.name for path in snapshots}
+    return [f"no monthly save {name}" for name in sorted(missing)[:3]]
+
+
+# What the game logs when a script ends, or when it plays another in place of one that a
+# save names; it goes on in both cases.
+DEATHS = ("died unexpectedly", "Your script made an error", "is no longer available")
 
 
 def deaths(run: core.Run) -> list[str]:
-    """A script that fails: the game goes on without it."""
     return [
         f"script failed: {line}"
         for line in run["log"]
-        if "died unexpectedly" in line or "Your script made an error" in line
+        if any(death in line for death in DEATHS)
     ][:3]
 
 

@@ -42,6 +42,10 @@ class State:
         self.stations = rows(chunks, "STNN")
         self.subsidies = rows(chunks, "SUBS")
         self.jobs = set(rows(chunks, "LGRJ"))
+        # What the vehicles before the present one are owed for a packet of cargo.
+        self.shares: dict[int, int] = {
+            number: row["feeder_share"] for number, row in rows(chunks, "CAPA").items()
+        }
         date = next(iter(rows(chunks, "DATE").values()))
         self.day: int = date["economy_date"]
         self.railtypes = [
@@ -154,6 +158,9 @@ def step(
     seen["subsidy_offered"] |= offers - old_offers
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
+    events["transferred"] += sum(
+        share > old.shares.get(number, 0) for number, share in new.shares.items()
+    )
     for name, body in new.scripts.items():
         events["script_state/" + name] += old.scripts.get(name) != body
     events["station_built"] += sum(
