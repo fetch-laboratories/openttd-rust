@@ -440,6 +440,8 @@ def build(args: argparse.Namespace) -> None:
     shutil.rmtree(bundle, ignore_errors=True)
     for command in (["tools/migration.py", "build"], ["-c", EXPORT, str(bundle)]):
         subprocess.run([sys.executable, *command], cwd=tree, check=True)
+    # What each number means goes with the build, whatever is planted in the tree next.
+    shutil.copy2(tree / MANIFEST, bundle / MANIFEST)
     # A planted build must still be the game while every fault is off.
     runtime = bundle / "candidate-runtime"
     with tempfile.TemporaryDirectory() as home:
@@ -649,9 +651,26 @@ def names(selectors: list[str]) -> list[str]:
     ]
 
 
+def results(args: argparse.Namespace) -> Path:
+    """The folder of results, which belongs to one planting: another gives the same
+    numbers to other faults."""
+    out = args.out.resolve()
+    planting = hashlib.sha256((args.bundle / MANIFEST).read_bytes()).hexdigest()
+    stamp = out / "planting"
+    if stamp.is_file():
+        known = stamp.read_text().strip()
+    else:
+        known = "unknown" if any(out.glob("*.json*")) else planting
+    if known != planting:
+        sys.exit(f"{out} holds the results of another planting; choose another folder")
+    out.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(planting + "\n")
+    return out
+
+
 def reach(args: argparse.Namespace) -> None:
     """Play the healthy build once and write which scenario runs which site."""
-    out = args.out.resolve()
+    out = results(args)
     (out / "sites").mkdir(parents=True, exist_ok=True)
     known = (
         json.loads((out / "reach.json").read_text())
@@ -735,7 +754,7 @@ class Hunt:
 
 def switch(args: argparse.Namespace) -> None:
     """Switch faults on one at a time and record what each scenario that runs one says."""
-    out = args.out.resolve()
+    out = results(args)
     hunt = Hunt(out, names(args.scenarios), args.all)
     faults = args.faults or random.Random(args.seed).sample(
         sorted(hunt.runners), min(args.count, len(hunt.runners))
@@ -794,10 +813,10 @@ def area(path: str) -> str:
 
 def report(args: argparse.Namespace) -> None:
     """Print what the suite reaches and notices, by area, and what each scenario adds."""
-    out = args.out.resolve()
+    out = results(args)
     sites = {
         int(n): Site(**row)
-        for n, row in json.loads(args.sites.read_text())["sites"].items()
+        for n, row in json.loads((args.bundle / MANIFEST).read_text())["sites"].items()
     }
     plays = json.loads((out / "reach.json").read_text())
     reached: dict[int, set[str]] = defaultdict(set)
@@ -895,9 +914,7 @@ def main() -> None:
             )
         command.set_defaults(run=action)
     reporting = commands.add_parser("report")
-    reporting.add_argument(
-        "--sites", type=Path, required=True, help="the planted tree's planted.json"
-    )
+    reporting.add_argument("--bundle", type=Path, required=True)
     reporting.add_argument("--out", type=Path, required=True)
     reporting.add_argument("--top", type=int, default=40)
     reporting.add_argument(

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Check where the fault planter puts its faults, and what it leaves alone."""
 
+import argparse
+import tempfile
 import unittest
+from pathlib import Path
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
@@ -78,6 +81,23 @@ class SiteTests(unittest.TestCase):
             chosen = sorted(pf.disjoint(sites, 99, seed), key=lambda s: s.start)
             for first, second in zip(chosen, chosen[1:], strict=False):
                 self.assertLessEqual(first.end, second.start)
+
+    def test_results_belong_to_one_planting(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = argparse.Namespace(bundle=root / "bundle", out=root / "out")
+            args.bundle.mkdir()
+            manifest = args.bundle / pf.MANIFEST
+            manifest.write_text('{"seed": 1}')
+            (pf.results(args) / "verdicts.jsonl").write_text("")
+            self.assertEqual(pf.results(args), args.out.resolve())
+            manifest.write_text('{"seed": 2}')
+            with self.assertRaisesRegex(SystemExit, "another planting"):
+                pf.results(args)
+            # Results from before they were stamped could be of any planting.
+            (args.out / "planting").unlink()
+            with self.assertRaisesRegex(SystemExit, "another planting"):
+                pf.results(args)
 
 
 if __name__ == "__main__":
