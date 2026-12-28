@@ -1,11 +1,14 @@
-"""Giant screenshots, one per blitter: rendered image and Ir under ViewportDoDraw (#566).
+"""Viewport and giant screenshots, one per blitter: rendered image and Ir under ViewportDoDraw (#566).
 
 The null video driver forces the null blitter and never drains the main-thread
 queue `screenshot` posts to, so the paused save is drawn through SDL's headless
 dummy video driver instead, without game threads and with an explicit blitter.
 
-A giant screenshot sets `_screen_disable_anim`, so the animated blitters draw here
-through their parents; `40bpp-anim` needs OpenGL and has no scenario.
+A giant screenshot sets `_screen_disable_anim`, which makes animated 32bpp
+blitters delegate to their non-animated parents, so the animated 32bpp
+scenarios capture the viewport instead to keep `_screen_disable_anim` false
+and exercise their real animated draw path; `40bpp-anim` needs OpenGL and has
+no scenario.
 """
 
 import hashlib
@@ -45,6 +48,8 @@ BLITTERS = {
 def scenarios(soak: bool) -> list[Scenario]:
     # The save stays paused: `exit` writes the exit save, then the same draw
     # tick drains the queued screenshot before the main loop ends.
+    # Animated 32bpp blitters use `viewport no_con` rather than `giant` because
+    # `giant` sets `_screen_disable_anim`, bypassing their animated draw paths.
     return [
         {
             "name": name,
@@ -52,12 +57,17 @@ def scenarios(soak: bool) -> list[Scenario]:
             "draw": True,
             "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
             "settings": {"misc": {"screenshot_format": "bmp"}},
-            "console": ["screenshot giant drawing", "exit"],
+            "console": [
+                "screenshot viewport no_con drawing"
+                if blitter.endswith("-anim")
+                else "screenshot giant drawing",
+                "exit",
+            ],
             "video": "-vsdl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
         }
-        for name in BLITTERS
+        for name, blitter in BLITTERS.items()
     ]
 
 

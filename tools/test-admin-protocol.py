@@ -249,6 +249,96 @@ class Masks(unittest.TestCase):
         packet = bytes([admin.AUTH_REQUEST, 2]) + bytes(56)
         self.assertEqual(admin.masked(packet), "8002<key and nonce: 56 bytes>")
 
+    def test_enable_encryption_masks_its_nonce(self) -> None:
+        packet = bytes([admin.ENABLE_ENCRYPTION]) + bytes(24)
+        self.assertEqual(admin.masked(packet), "81<nonce: 24 bytes>")
+
+
+class Crypto(unittest.TestCase):
+    VECTORS = (
+        Path(__file__).resolve().parents[1]
+        / "rust/openttd-kernels/src/crypto/vectors.txt"
+    )
+
+    @classmethod
+    def vector_rows(cls) -> list[list[str]]:
+        return [
+            line.split()
+            for line in cls.VECTORS.read_text().splitlines()
+            if line and not line.startswith("#")
+        ]
+
+    @staticmethod
+    def raw(field: str) -> bytes:
+        return b"" if field == "-" else bytes.fromhex(field)
+
+    def test_authorized_keypair_and_x25519_kdf_vectors(self) -> None:
+        from simulation import crypto_peer
+
+        self.assertEqual(
+            crypto_peer.public_key(admin.AUTHORIZED_SECRET).hex().upper(),
+            admin.AUTHORIZED_KEY,
+        )
+        # Independent known-answer vectors captured from pinned 3rdparty/monocypher.
+        checked = {"x": 0, "public": 0, "kdf": 0}
+        for parts in self.vector_rows():
+            kind = parts[0]
+            if kind == "x":
+                self.assertEqual(
+                    crypto_peer.x25519(self.raw(parts[1]), self.raw(parts[2])),
+                    self.raw(parts[3]),
+                )
+                checked["x"] += 1
+            elif kind == "public":
+                self.assertEqual(
+                    crypto_peer.public_key(self.raw(parts[1])), self.raw(parts[2])
+                )
+                checked["public"] += 1
+            elif kind == "kdf":
+                server_secret, client_secret = self.raw(parts[1]), self.raw(parts[2])
+                server_pub = crypto_peer.public_key(server_secret)
+                client_pub = crypto_peer.public_key(client_secret)
+                c2s, s2c = crypto_peer.derive_keys(
+                    client_secret, client_pub, server_pub, self.raw(parts[3])
+                )
+                self.assertEqual(c2s + s2c, self.raw(parts[4]))
+                checked["kdf"] += 1
+        for kind, count in checked.items():
+            self.assertGreater(count, 0, kind)
+
+    def test_monocypher_aead_and_rekey_vectors(self) -> None:
+        from simulation import crypto_peer
+
+        writer = crypto_peer.Aead(bytes(32), bytes(24))
+        reader = crypto_peer.Aead(bytes(32), bytes(24))
+        checked = {"message": 0, "lock": 0}
+        for parts in self.vector_rows():
+            kind = parts[0]
+            if kind == "stream":
+                writer = crypto_peer.Aead(self.raw(parts[1]), self.raw(parts[2]))
+                reader = crypto_peer.Aead(self.raw(parts[1]), self.raw(parts[2]))
+            elif kind == "message":
+                plain, ad, expected, mac = (self.raw(parts[i]) for i in range(1, 5))
+                ciphertext, tag = writer.write(plain, ad)
+                self.assertEqual((ciphertext, tag), (expected, mac))
+                bad_mac = bytes([mac[0] ^ 1, *mac[1:]])
+                with self.assertRaises(ValueError):
+                    reader.read(ciphertext, bad_mac, ad)
+                self.assertEqual(reader.read(ciphertext, mac, ad), plain)
+                checked["message"] += 1
+            elif kind == "lock":
+                key, nonce, plain, ad, expected, mac = (
+                    self.raw(parts[i]) for i in range(1, 7)
+                )
+                ciphertext, tag = crypto_peer.Aead(key, nonce).write(plain, ad)
+                self.assertEqual((ciphertext, tag), (expected, mac))
+                self.assertEqual(
+                    crypto_peer.Aead(key, nonce).read(ciphertext, mac, ad), plain
+                )
+                checked["lock"] += 1
+        self.assertGreater(checked["lock"], 0)
+        self.assertGreaterEqual(checked["message"], 2)
+
     def test_command_log_masks_its_frame(self) -> None:
         packet = bytes([admin.CMD_LOGGING]) + bytes(5) + struct.pack("<I", 1234)
         self.assertEqual(admin.masked(packet), "7f0000000000<frame>")

@@ -44,15 +44,25 @@ class Summary(TypedDict):
 
 
 def fixture_family(scenario: core.Scenario) -> str:
-    # These preparation modules share mutable scratch fixtures within one run.
-    # Keeping them together avoids rebuilding them separately on multiple runners.
-    if "effects" in scenario:
-        return "effects"
-    if "disasters" in scenario:
-        return "disasters"
-    if "aircraft_control" in scenario:
-        return "aircraft-control"
-    return scenario["name"]
+    # Preparation modules that share scratch fixtures or cached warmups within a run
+    # stay on one shard so runners do not rebuild the same warmup independently.
+    family = scenario["name"]
+    for key, label in (
+        ("effects", "effects"),
+        ("disasters", "disasters"),
+        ("aircraft_control", "aircraft-control"),
+        ("companies", "companies"),
+        ("trees", "trees"),
+    ):
+        if key in scenario:
+            return label
+    if "town_names" in scenario:
+        family = f"town-names-{scenario['seed']}-{scenario['map_log2']}"
+    elif scenario["name"].startswith("rail-owner-2006-"):
+        family = "rail-owner-2006"
+    elif "economy" in scenario and "save" in scenario:
+        family = f"economy-{scenario['economy']}-{Path(scenario['save']).stem}"
+    return family
 
 
 def partition(

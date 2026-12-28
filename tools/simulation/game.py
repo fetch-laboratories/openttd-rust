@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,8 +43,60 @@ from .savegame import viewport_input
 
 # Each executed game's folder records its exit status and build here.
 EXIT_STATUS = "exit-status.json"
+# Role marker for sanitized `run_own_game`/`open_own_game` folders whose path names no role.
+SANITIZER_ROLE = ".sanitizer-role"
 # The game's screen when neither its configuration nor `-r` sets one.
 DEFAULT_SCREEN = (640, 480)
+
+
+def coverage_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """Per-process gcov prefix for games launched without `game_launcher.py`."""
+    prefix = env.get("OPENTTD_COVERAGE_PREFIX")
+    if not prefix:
+        return {}
+    return {
+        "GCOV_PREFIX": os.path.join(prefix, uuid.uuid4().hex),
+        "GCOV_PREFIX_STRIP": "0",
+        "GCOV_EXIT_AT_ERROR": "1",
+    }
+
+
+def memcheck_command(
+    command: list[str], folder: Path, *, child_reports: bool = False
+) -> list[str]:
+    """Wrap `command` with Valgrind under `--memcheck`, unless already wrapped."""
+    if not configuration().memcheck or "valgrind" in command:
+        return command
+    return [*memcheck.command(folder, child_reports=child_reports), *command]
+
+
+def _inferred_role(command: Iterable[str]) -> Literal["reference", "candidate"] | None:
+    found = {
+        role
+        for arg in command
+        for role in ROLES
+        if f"{role}-runtime" in arg or f"/{role}/" in arg
+    }
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def _record_sanitizer_role(
+    folder: Path,
+    command: Iterable[str],
+    role: Literal["reference", "candidate"] | None,
+) -> None:
+    if not sanitized():
+        return
+    resolved = role or _inferred_role(command)
+    if resolved is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / SANITIZER_ROLE).write_text(resolved)
+
+
+def _same_executable(first: Path, second: Path) -> bool:
+    return first == second or (
+        first.exists() and second.exists() and first.samefile(second)
+    )
 
 
 def sanitizer_environment(folder: Path) -> dict[str, str]:
@@ -68,6 +121,7 @@ def run_own_game(
     run: Path,
     *,
     env: Mapping[str, str],
+    role: Literal["reference", "candidate"] | None = None,
     **options: Unpack[OwnGameOptions],
 ) -> subprocess.CompletedProcess[bytes]:
     """Run a game that a module starts itself in its tree `run`, and capture its output.
@@ -75,12 +129,13 @@ def run_own_game(
     A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
     modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
     folder = run
-    if sanitized():
+    if sanitized() or configuration().memcheck:
         run.parent.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
+    _record_sanitizer_role(folder, command, role)
     completed = subprocess.run(
-        command,
-        env={**env, **sanitizer_environment(folder)},
+        memcheck_command(command, folder),
+        env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
         capture_output=True,
         check=False,
         **options,
@@ -103,10 +158,11 @@ def without_reports(stderr: bytes) -> bytes:
 
 
 class Streams(TypedDict, total=False):
-    """The streams of `open_own_game`'s game that are not its caller's."""
+    """The streams and sanitizer role of `open_own_game`'s game."""
 
     stdin: int
     stderr: int
+    role: Literal["reference", "candidate"] | None
 
 
 def open_own_game(
@@ -118,10 +174,11 @@ def open_own_game(
     **streams: Unpack[Streams],
 ) -> subprocess.Popen[str]:
     """Start a game that a module talks to or ends, in its own `folder` or in `cwd`."""
+    _record_sanitizer_role(folder, command, streams.get("role"))
     return subprocess.Popen(
-        command,
+        memcheck_command(command, folder),
         cwd=cwd or folder,
-        env={**env, **sanitizer_environment(folder)},
+        env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
         stdin=streams.get("stdin", subprocess.PIPE),
         stdout=output,
         stderr=streams.get("stderr", subprocess.STDOUT),
@@ -336,6 +393,22 @@ class Job:
         """One plain preparation game per role in folder/role/name.
 
         `scenario` is a dictionary or a function of the role."""
+        if (
+            configuration().memcheck
+            and not callable(scenario)
+            and _same_executable(executables["reference"], executables["candidate"])
+            and self.builds["reference"] == self.builds["candidate"]
+        ):
+            run = run_game(
+                cast(Scenario, scenario),
+                executables["candidate"],
+                self.builds["candidate"],
+                folder / "candidate" / name,
+                self.timeout,
+                self.env,
+                False,
+            )
+            return {"reference": run, "candidate": run}
         return {
             role: run_game(
                 cast(Scenario, scenario(role) if callable(scenario) else scenario),
@@ -543,16 +616,22 @@ def execute_game(plan: Plan) -> Executed:
         started = time.monotonic()
         code: int | Literal["timeout"]
         try:
+            native = bool(plan.get("native_threads"))
+            run_env = {
+                **plan["env"],
+                **(coverage_environment(plan["env"]) if native else {}),
+                **sanitizer_environment(run_dir),
+            }
             code = (benchmark_run if plan["isolate"] else subprocess.run)(
                 command
-                if plan.get("native_threads")
+                if native
                 else [
                     sys.executable,
                     str(ROOT / "tools/simulation/game_launcher.py"),
                     *command,
                 ],
                 cwd=plan["build"],
-                env={**plan["env"], **sanitizer_environment(run_dir)},
+                env=run_env,
                 stdout=out,
                 stderr=err,
                 timeout=plan["timeout"],

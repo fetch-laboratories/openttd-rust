@@ -1579,7 +1579,9 @@ def arguments(
         help="build or simulate the ASan and UBSan flavours of both games",
     )
     parser.add_argument(
-        "--tsan", action="store_true", help="C++ ThreadSanitizer builds"
+        "--tsan",
+        action="store_true",
+        help="C++ ThreadSanitizer builds only (Rust code is uninstrumented)",
     )
     parser.add_argument(
         "--threaded", action="store_true", help="SDL offscreen scenarios"

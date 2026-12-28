@@ -100,6 +100,7 @@ DEEP_SET = (
         "simulate-threaded",
         migration_command("simulate", "--threaded", "--timeout", str(GAME_TIMEOUT)),
     ),
+    # C++ ThreadSanitizer only; Rust code is uninstrumented (docs/deep-checks.md).
     Member(
         "simulate-tsan",
         migration_command(

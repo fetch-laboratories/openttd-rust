@@ -434,6 +434,28 @@ class CandidateAloneTests(unittest.TestCase):
             result = self.run_one()
         self.assertIn("heap-use-after-free", result["problems"][0])
 
+    def test_saveless_scenario_passes_candidate_alone_without_exit_save(self) -> None:
+        def prepare(
+            scenario: core.Scenario, job: core.Job, result: core.Result
+        ) -> core.Scenario:
+            return {**scenario, "saveless": True, "save": "candidate.sav"}
+
+        def game_no_save(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
+            folder = cast(Path, arguments[2])
+            folder.mkdir(parents=True)
+            (folder / "stderr.log").write_text("")
+            return {"exit": 0, "snapshots": []}
+
+        with (
+            patch.object(candidate_alone, "prepare_scenario", prepare),
+            patch.object(candidate_alone, "run_game", game_no_save),
+        ):
+            self.assertTrue(self.run_one()["passed"])
+        with patch.object(candidate_alone, "prepare_scenario", prepare):
+            failed = self.run_one()
+        self.assertFalse(failed["passed"])
+        self.assertIn("an exit save was written", failed["problems"][0])
+
     def test_a_failed_game_or_missing_save_fails(self) -> None:
         for code, save, shown in (
             (1, "exit.sav", "candidate exited with 1"),
@@ -683,6 +705,166 @@ class ReportTests(unittest.TestCase):
             sanitizers.compare(roles),
             sanitizers.Comparison(["both"], ["fault"], ["ported"]),
         )
+
+    def test_own_games_wrap_with_memcheck_once(self) -> None:
+        from simulation import startup
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checked = replace(configuration.configuration(), memcheck=True)
+            seen: list[list[str]] = []
+
+            def fake_run(
+                command: list[str], **_: object
+            ) -> subprocess.CompletedProcess[bytes]:
+                seen.append(command)
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+
+            def fake_popen(command: list[str], **_: object) -> object:
+                seen.append(command)
+                return object()
+
+            with (
+                patch.object(configuration, "_current", checked),
+                patch.object(game.subprocess, "run", side_effect=fake_run),
+                patch.object(game.subprocess, "Popen", side_effect=fake_popen),
+            ):
+                game.run_own_game(["game"], root / "own", cwd=root, env={}, timeout=10)
+                game.open_own_game(["game"], root / "open", {})
+                game.open_own_game(
+                    ["valgrind", "--tool=memcheck", "game"], root / "pre", {}
+                )
+                inner = game.memcheck_command(["game"], root / "bg", child_reports=True)
+                adopter = [sys.executable, "-c", startup.ADOPTER, "exits", *inner]
+                game.open_own_game(adopter, root / "bg", {})
+            self.assertEqual(seen[0][0], "valgrind")
+            self.assertEqual(seen[0][-1], "game")
+            self.assertEqual(seen[1][0], "valgrind")
+            self.assertEqual(seen[1][-1], "game")
+            self.assertEqual(seen[2], ["valgrind", "--tool=memcheck", "game"])
+            # Background subreaper wraps the game itself with child reporting enabled.
+            self.assertEqual(seen[3][0], sys.executable)
+            self.assertEqual(seen[3][4], "valgrind")
+            self.assertIn("--child-silent-after-fork=no", seen[3])
+            self.assertEqual(seen[3][-1], "game")
+
+            if memcheck.installed() and shutil.which("g++"):
+                target = root / "child-bin"
+                (root / "child.cpp").write_text(
+                    "#include <cstdlib>\n"
+                    "#include <unistd.h>\n"
+                    "int main() {\n"
+                    "  if (fork() == 0) {\n"
+                    "    volatile int *p = static_cast<int *>(std::malloc(sizeof(int)));\n"
+                    "    std::free(const_cast<int *>(p));\n"
+                    "    return *p ? 1 : 0;\n"
+                    "  }\n"
+                    "  return 0;\n"
+                    "}\n"
+                )
+                subprocess.run(
+                    ["g++", "-O0", "-g", str(root / "child.cpp"), "-o", str(target)],
+                    check=True,
+                )
+                run_dir = root / "adopter-run"
+                run_dir.mkdir()
+                with patch.object(configuration, "_current", checked):
+                    wrapped = game.memcheck_command(
+                        [str(target)], run_dir, child_reports=True
+                    )
+                    proc = game.open_own_game(
+                        [
+                            sys.executable,
+                            "-c",
+                            startup.ADOPTER,
+                            str(run_dir / "exits"),
+                            *wrapped,
+                        ],
+                        run_dir,
+                        {},
+                        stdin=subprocess.DEVNULL,
+                    )
+                    proc.communicate(timeout=60)
+                self.assertEqual(proc.returncode, 0)
+                xmls = sorted((run_dir / memcheck.REPORTS).glob("report.*.xml"))
+                self.assertEqual(len(xmls), 2)
+                for xml in xmls:
+                    exe = Path(
+                        memcheck.field(memcheck.field(xml.read_text(), "argv"), "exe")
+                    ).name
+                    self.assertEqual(exe, target.name)
+                found = [key for key, _ in memcheck.reports(run_dir)]
+                self.assertTrue(
+                    any("InvalidRead" in key for key in found),
+                    found,
+                )
+
+    def test_paired_sanitized_run_collects_roleless_prepare_reports(self) -> None:
+        from simulation import files, scenario_runner
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ref_build, cand_build = root / "ref-build", root / "cand-build"
+            ref_build.mkdir()
+            cand_build.mkdir()
+            # A tiny probe executable printing OpenTTD's search path plus a UBSan line.
+            probe = cand_build / "openttd-rust"
+            probe.write_text(
+                f"#!{sys.executable}\n"
+                "import sys\n"
+                "sys.stderr.write('/home/.openttd/ added as search path\\n')\n"
+                f"sys.stderr.write({OVERFLOW!r})\n"
+            )
+            probe.chmod(0o755)
+            sanitized = replace(
+                configuration.configuration(),
+                sanitize=True,
+                reference=root,
+                reference_build=ref_build,
+                candidate_build=cand_build,
+            )
+
+            def prepare(
+                scenario: core.Scenario, job: core.Job, _result: core.Result
+            ) -> core.Scenario:
+                again = job.out / scenario["name"] / "input/no-seed/again"
+                # Exercise files.personal_name -> files.start -> run_own_game in a roleless dir.
+                self.assertEqual(
+                    files.personal_name(again, probe, 30, {}, role="candidate"),
+                    "openttd",
+                )
+                ref_dir = job.out / scenario["name"] / "input/no-seed/replay-game"
+                ref_dir.mkdir(parents=True)
+                (ref_dir / game.SANITIZER_ROLE).write_text("reference")
+                (ref_dir / "stderr.log").write_text("")
+                return scenario
+
+            with (
+                patch.object(configuration, "_current", sanitized),
+                patch.object(scenario_runner, "prepare_scenario", prepare),
+            ):
+                result = scenario_runner.run_scenario(
+                    {
+                        "name": "startup-like",
+                        "kind": "generate",
+                        "ticks": 1,
+                        "prepare_only": True,
+                    },
+                    {
+                        "reference": ref_build / "openttd",
+                        "candidate": cand_build / "openttd-rust",
+                    },
+                    {"reference": ref_build, "candidate": cand_build},
+                    root / "out",
+                    20,
+                    30,
+                    {},
+                )
+            self.assertFalse(result["passed"])
+            self.assertEqual(
+                result["problems"],
+                [f"candidate-only sanitizer report: {OVERFLOW_KEY}"],
+            )
 
 
 if __name__ == "__main__":

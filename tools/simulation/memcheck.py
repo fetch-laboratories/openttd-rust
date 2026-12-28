@@ -19,7 +19,6 @@ OPTIONS = (
     "--quiet",
     "--error-limit=no",
     "--num-callers=30",
-    "--child-silent-after-fork=yes",
     "--xml=yes",
 )
 ERROR = re.compile(r"<error>.*?</error>", re.S)
@@ -31,11 +30,17 @@ def installed() -> bool:
     return shutil.which("valgrind") is not None
 
 
-def command(run_dir: Path) -> list[str]:
+def command(run_dir: Path, *, child_reports: bool = False) -> list[str]:
     """What the launch of the game in `run_dir` begins with."""
     folder = run_dir / REPORTS
-    folder.mkdir(exist_ok=True)
-    return ["valgrind", *OPTIONS, f"--xml-file={folder / 'report.%p.xml'}"]
+    folder.mkdir(parents=True, exist_ok=True)
+    child_silent = "no" if child_reports else "yes"
+    return [
+        "valgrind",
+        *OPTIONS,
+        f"--child-silent-after-fork={child_silent}",
+        f"--xml-file={folder / 'report.%p.xml'}",
+    ]
 
 
 def field(text: str, name: str) -> str:

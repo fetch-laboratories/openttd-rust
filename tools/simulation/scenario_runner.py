@@ -1,5 +1,6 @@
 """Run scenario pairs and collect their semantic observations."""
 
+import json
 import shutil
 import statistics
 import time
@@ -8,12 +9,21 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
+from .configuration import configuration
 from .console_settings import setting_line
-from .game import Job, prepare_scenario, run_game
+from .game import (
+    EXIT_STATUS,
+    SANITIZER_ROLE,
+    Job,
+    log_lines,
+    prepare_scenario,
+    run_game,
+)
 from .instructions import Profiling
 from .models import (
     CANDIDATE_BOTH,
     ROLES,
+    ROOT,
     Check,
     Mode,
     Result,
@@ -23,7 +33,7 @@ from .models import (
     empty_stats,
     findings,
 )
-from .registry import Hook, hook_modules
+from .registry import Hook, hook_modules, sanitized
 from .savegame import (
     Row,
     compare_saves,
@@ -59,12 +69,121 @@ def setting_problems(scenario: Scenario, runs: Mapping[Role, Run]) -> list[str]:
     return problems
 
 
+def scenario_modes(
+    scenario: Scenario, benchmark_repetitions: int = 0
+) -> tuple[tuple[Mode, bool], ...]:
+    """Which execution modes `scenario` needs.
+
+    Multi-tick scenarios run both `snapshots` (`desync=3`, verifying caches
+    every tick and writing periodic checkpoints) and `plain` (cached pathing
+    and uninstrumented speed). Prepare-only scenarios finish all comparisons in
+    `prepare()` and need no dummy game runs; paused `draw` scenarios run only
+    `plain` (preserving `plain_speed` for speed anchors); `gui` and 1-tick
+    scenarios run only `snapshots` (keeping `CheckCaches` and
+    `commands-out.log` without repeating identical runs).
+    """
+    if benchmark_repetitions:
+        return (("plain", False),) * benchmark_repetitions
+    if scenario.get("prepare_only"):
+        return ()
+    if scenario.get("draw"):
+        return (("plain", False),)
+    if "gui" in scenario or scenario.get("ticks") == 1:
+        return (("snapshots", True),)
+    return (("snapshots", True), ("plain", False))
+
+
 def exit_save_problems(
     scenario: Scenario, mode: Mode, exits: list[Path | None]
 ) -> list[str]:
     if scenario.get("saveless"):
         return [f"{mode}: an exit save was written"] if any(exits) else []
     return [] if all(exits) else [f"{mode}: an exit save is missing"]
+
+
+def _recorded_role(folder: Path, builds: Mapping[str, Path]) -> Role | None:
+    marker = folder / SANITIZER_ROLE
+    if marker.is_file():
+        value = marker.read_text().strip()
+        if value in ROLES:
+            return value
+    status = folder / EXIT_STATUS
+    if status.is_file() and builds["reference"] != builds["candidate"]:
+        build = json.loads(status.read_text()).get("build")
+        for role in ROLES:
+            if build == str(builds[role]):
+                return role
+    return None
+
+
+def _prepare_role(
+    path: Path, scenario_dir: Path, builds: Mapping[str, Path]
+) -> Role | None:
+    """Role that produced a preparation artifact under `scenario_dir`, or None."""
+    parts = path.relative_to(scenario_dir).parts
+    if not parts or parts[0] in ("snapshots", "plain"):
+        return None
+    if (recorded := _recorded_role(path, builds)) is not None:
+        return recorded
+    for part in reversed(parts):
+        for role in ROLES:
+            if part == role or part.startswith(f"{role}-"):
+                return role
+    return None
+
+
+def _ensure_sanitizer_roles(sanitizer_reports: dict[str, Any]) -> None:
+    from . import sanitizers
+
+    for role in ROLES:
+        sanitizer_reports.setdefault(role, sanitizers.Findings())
+
+
+def _collect_prepare_log(
+    log: Path,
+    role: Role,
+    roots: tuple[Path, Path],
+    builds: tuple[Path, Path],
+    sanitizer_reports: dict[str, Any],
+) -> None:
+    from . import sanitizers
+
+    _ensure_sanitizer_roles(sanitizer_reports)
+    found = sanitizer_reports[role]
+    lines = log_lines(log.parent)
+    for key, text in sanitizers.split_log(lines, roots, builds)[1].reports.items():
+        found.add(key, text)
+    for line in log.read_text(errors="replace").splitlines():
+        if sanitizers.RUST_CHECK in line:
+            found.add(f"Rust {line.strip()}", line)
+
+
+def _collect_prepare_sanitizer_reports(
+    scenario_dir: Path,
+    sanitizer_reports: dict[str, Any],
+    builds: Mapping[str, Path],
+) -> None:
+    """Harvest sanitizer reports left by `prepare()` games under `scenario_dir`."""
+    if not sanitized() or not scenario_dir.is_dir():
+        return
+    from . import sanitizers
+
+    config = configuration()
+    roots = (config.reference.resolve(), ROOT)
+    build_roots = (config.reference_build, config.candidate_build)
+    for log in sorted(scenario_dir.rglob("stderr.log")):
+        if (role := _prepare_role(log.parent, scenario_dir, builds)) is not None:
+            _collect_prepare_log(log, role, roots, build_roots, sanitizer_reports)
+    for reported in sorted(scenario_dir.rglob(sanitizers.REPORTS)):
+        if (
+            reported.is_dir()
+            and (role := _prepare_role(reported.parent, scenario_dir, builds))
+            is not None
+        ):
+            _ensure_sanitizer_roles(sanitizer_reports)
+            sanitizers.file_findings(
+                reported.parent, roots, sanitizer_reports[role], build_roots
+            )
 
 
 def run_scenario(
@@ -128,12 +247,8 @@ def run_scenario(
                 or env.get(CANDIDATE_BOTH) == "1"
             ),
         }
-        modes: tuple[tuple[Mode, bool], ...] = (
-            (("plain", False),) * benchmark_repetitions
-            if benchmark_repetitions
-            else (("snapshots", True), ("plain", False))
-        )
-        for mode, desync in modes:
+        modes = scenario_modes(scenario, benchmark_repetitions)
+        for index, (mode, desync) in enumerate(modes):
             runs = {
                 role: (game_runner or run_game)(
                     cast(
@@ -206,7 +321,7 @@ def run_scenario(
                     f"{mode}: snapshot dates differ: {first_difference(*periodic)}"
                 )
             common = sorted(set(periodic[0]) & set(periodic[1]))
-            if mode == "snapshots":
+            if mode == "snapshots" or (index == 0 and not benchmark_repetitions):
                 result["snapshots"] = len(common) + bool(same_end)
                 if len(common) < scenario.get(
                     "snapshot_minimum",
@@ -284,6 +399,7 @@ def run_scenario(
         Exception
     ) as error:  # Record and continue, so the report covers every scenario.
         result["problems"].append(f"harness error: {type(error).__name__}: {error}")
+    _collect_prepare_sanitizer_reports(out / name, sanitizer_reports, builds)
     # A game ASan stopped can end the scenario early; its reports still count.
     if len(sanitizer_reports) == 2:
         from .sanitizers import compare as compare_reports

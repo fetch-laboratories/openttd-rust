@@ -254,17 +254,25 @@ def scenarios(_soak: bool) -> list[Scenario]:
             "land_generator": 1,
             "ticks": 200,
             "short_checkpoint": True,
+            "prepare_only": True,
             "files": True,
         }
     ]
 
 
-def personal_name(run: Path, binary: Path, timeout: int, env: dict[str, str]) -> str:
+def personal_name(
+    run: Path,
+    binary: Path,
+    timeout: int,
+    env: dict[str, str],
+    *,
+    role: core.Role | None = None,
+) -> str:
     """The name of the game's personal folder, without its dot. It is a build option, and
     the two builds have different ones; the game itself prints it as a search path."""
     probe = Case("name", (), env=HOME, args=("-c", "{run}/own.cfg"), action=PATHS_ONLY)
     lay_out(probe, run, binary, "")
-    for line in start(probe, run, timeout, env)[1]:
+    for line in start(probe, run, timeout, env, role=role)[1]:
         if match := re.search(r"/home/\.([^/]+)/ added as search path", line):
             if match[1] != "local":
                 return match[1]
@@ -313,7 +321,12 @@ class Observation:
 
 
 def start(
-    case: Case, run: Path, timeout: int, env: dict[str, str]
+    case: Case,
+    run: Path,
+    timeout: int,
+    env: dict[str, str],
+    *,
+    role: core.Role | None = None,
 ) -> tuple[int, list[str]]:
     """Start the game in its tree: its exit, and the lines it prints."""
     unset = ("HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME")
@@ -330,6 +343,7 @@ def start(
         run,
         cwd=run / case.cwd,
         env=environment,
+        role=role,
         timeout=timeout,
     )
     text = (completed.stderr + completed.stdout).decode(errors="surrogateescape")

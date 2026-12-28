@@ -154,6 +154,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             save=str(core.ROOT / "migration/saves/padhattan-ridge-2000.sav"),
             ticks=1,
             short_checkpoint=True,
+            prepare_only=True,
         )
     ]
 
