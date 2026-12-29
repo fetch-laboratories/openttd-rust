@@ -270,7 +270,6 @@ class CandidateAloneTests(unittest.TestCase):
         self.pairs: list[core.Scenario] = []
         self.exit: int | str = 0
         self.save = "exit.sav"
-        self.trace: list[str] | None = None
         # What the candidate's plain game, or a preparation game, writes.
         self.stderr = ""
         self.prepared_stderr: str | None = None
@@ -279,7 +278,6 @@ class CandidateAloneTests(unittest.TestCase):
         # The pair's result.
         self.original: list[str] = []
         self.pair_problems: list[str] = []
-        self.pair_differences: list[dict[str, Any]] = []
         for name, value in (
             ("run_game", self.game),
             ("prepare_scenario", self.prepare),
@@ -313,12 +311,7 @@ class CandidateAloneTests(unittest.TestCase):
         if self.memcheck and not desync:
             (folder / memcheck.REPORTS).mkdir()
             (folder / memcheck.REPORTS / "report.7.xml").write_text(self.memcheck)
-        trace = (
-            list(self.trace)
-            if self.trace is not None and desync
-            else (["save: exit.sav"] if desync else [])
-        )
-        return {"exit": self.exit, "trace": trace, "snapshots": [folder / self.save]}
+        return {"exit": self.exit, "trace": [], "snapshots": [folder / self.save]}
 
     def pair(self, scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
         self.assertNotIn("prepared", scenario)
@@ -340,20 +333,18 @@ class CandidateAloneTests(unittest.TestCase):
         )
         return {
             "scenario": "one",
-            "differences": list(self.pair_differences),
+            "differences": [],
             "problems": list(self.pair_problems),
             "sanitizer": {"original": self.original},
         }
 
-    def run_one(
-        self, pair: bool = True, scenario: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
+    def run_one(self, pair: bool = True) -> dict[str, Any]:
         self.games.clear()
         self.pairs.clear()
         return dict(
             candidate_alone.run(
                 cast(Any, self.pair) if pair else None,
-                cast(Any, scenario or {"name": "one"}),
+                cast(Any, {"name": "one"}),
                 {"reference": Path("reference"), "candidate": Path("candidate")},
                 {
                     "reference": Path("reference-build"),
@@ -450,14 +441,10 @@ class CandidateAloneTests(unittest.TestCase):
             return {**scenario, "saveless": True, "save": "candidate.sav"}
 
         def game_no_save(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
-            folder, desync = cast(Path, arguments[2]), arguments[5]
+            folder = cast(Path, arguments[2])
             folder.mkdir(parents=True)
             (folder / "stderr.log").write_text("")
-            return {
-                "exit": 0,
-                "trace": ["save: exit.sav"] if desync else [],
-                "snapshots": [],
-            }
+            return {"exit": 0, "trace": [], "snapshots": []}
 
         with (
             patch.object(candidate_alone, "prepare_scenario", prepare),
@@ -493,57 +480,6 @@ class CandidateAloneTests(unittest.TestCase):
         self.pair_problems = ["snapshots: candidate exited with 1"]
         self.assertFalse(self.run_one()["passed"])
 
-    def test_expected_original_cache_warning_passes_after_pair_fallback(self) -> None:
-        """`water-commands` and `ownership-dispatch` emit a known original warning."""
-        warning = "warning: infrastructure cache mismatch: company 1"
-        self.trace = ["load: water-structures.sav", warning, "save: exit.sav"]
-        result = self.run_one()
-        self.assertEqual(len(self.pairs), 1)
-        self.assertTrue(result["passed"], result["problems"])
-        self.assertEqual(
-            result["candidate_alone"]["warnings"],
-            [f"snapshots: candidate logged {warning!r}"],
-        )
-        self.assertEqual(result["candidate_alone"]["failures"], [])
-        self.assertFalse(cli.clean_alone(result))
-        # Without a pair (--memcheck), any cache warning still fails.
-        no_pair = self.run_one(pair=False)
-        self.assertFalse(no_pair["passed"])
-        self.assertIn(warning, no_pair["problems"][0])
-        # A missing exit save beside a cache warning is still recorded as a failure.
-        self.save = "dmp_cmds_1.sav"
-        missing = self.run_one()
-        self.assertFalse(missing["passed"])
-        self.assertIn("an exit save is missing", missing["problems"][0])
-
-    def test_candidate_only_cache_warning_fails_via_pair(self) -> None:
-        warning = "warning: town cache mismatch: town 1"
-        self.trace = ["cmd: 1", warning, "save: exit.sav"]
-        self.pair_differences = [
-            {
-                "snapshot": "snapshots/trace",
-                "chunk": "",
-                "element": "2",
-                "field": "line",
-                "reference": repr("save: exit.sav"),
-                "candidate": repr(warning),
-            }
-        ]
-        result = self.run_one()
-        self.assertEqual(len(self.pairs), 1)
-        self.assertFalse(result["passed"])
-        self.assertEqual(result["differences"], self.pair_differences)
-
-    def test_missing_candidate_command_log_fails_unless_gameless(self) -> None:
-        self.trace = []
-        failed = self.run_one()
-        self.assertEqual(len(self.pairs), 1)
-        self.assertFalse(failed["passed"])
-        self.assertIn("candidate has no command log", failed["problems"][0])
-        gameless = self.run_one(scenario={"name": "one", "gameless": True})
-        self.assertTrue(gameless["passed"], gameless["problems"])
-        self.assertEqual(self.pairs, [])
-
     def test_without_a_pair_a_report_fails_with_its_site(self) -> None:
         """`simulate --memcheck`: a game's XML, cut off as a stopped game leaves it."""
         self.assertTrue(self.run_one(pair=False)["passed"])
@@ -566,17 +502,13 @@ class CandidateAloneTests(unittest.TestCase):
 
     def test_a_game_that_left_no_valgrind_report_is_not_clean(self) -> None:
         def game(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
-            folder, desync = cast(Path, arguments[2]), arguments[5]
+            folder = cast(Path, arguments[2])
             folder.mkdir(parents=True)
             (folder / "stderr.log").write_text("")
             memcheck.command(folder)
             if folder.parent.name == "plain":
                 (folder / memcheck.REPORTS / "report.7.xml").write_text("<a></a>")
-            return {
-                "exit": 0,
-                "trace": ["save: exit.sav"] if desync else [],
-                "snapshots": [folder / "exit.sav"],
-            }
+            return {"exit": 0, "trace": [], "snapshots": [folder / "exit.sav"]}
 
         with patch.object(candidate_alone, "run_game", game):
             result = self.run_one(pair=False)

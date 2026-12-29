@@ -1,3 +1,0 @@
-##plural 0
-STR_PLAIN                       :Einfach
-This line has no delimiter

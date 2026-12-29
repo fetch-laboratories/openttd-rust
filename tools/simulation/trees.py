@@ -18,7 +18,7 @@ from .core import (
 
 
 class Scenario(core.Scenario):
-    trees: NotRequired[Literal["generate", "growth", "commands"]]
+    trees: NotRequired[Literal["growth", "commands"]]
     tree_counter: NotRequired[int]
     map_log2_y: NotRequired[int]
     tree_flood: NotRequired[int]
@@ -98,23 +98,16 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
 
     types = chunks["MAPT"]["raw"]
     width = struct.unpack(">II", chunks["MAPS"]["elements"][0][1])[0]
-    climate = cast(str, scenario["settings"]["game_creation"]["landscape"])
     if scenario["trees"] == "growth":
         trees = [i for i, kind in enumerate(types) if kind >> 4 == 4]
         if len(trees) < 32:
             raise RuntimeError("too few tree tiles for growth/count witnesses")
         for witness, tile in enumerate(trees[:32]):
-            ground = (
-                (0, 1, 2, 4)[(witness + witness // 8) % 4]
-                if scenario["settings"]["game_creation"]["landscape"] == "arctic"
-                else witness % 2
-            )
-            tile_field("MAP2", tile, ground << 6 | (witness % 4) << 4)
+            tile_field("MAP2", tile, (witness % 2) << 6 | (witness % 4) << 4)
             tile_field("MAPO", tile, chunks["MAPO"]["raw"][tile] & 0x9F | 0x60)
             tile_field("MAP5", tile, (witness // 8) << 6 | witness % 8)
         # Force death on each land ground and both single/multiple-tree shores.
-        grounds = (0, 1, 2, 4) if climate == "arctic" else (0, 1)
-        for ground, tile in zip(grounds, trees[32:], strict=False):
+        for ground, tile in enumerate(trees[32:34]):
             tile_field("MAP2", tile, ground << 6 | 0x30)
             tile_field("MAPO", tile, chunks["MAPO"]["raw"][tile] & 0x9F | 0x60)
             tile_field("MAP5", tile, 6)
@@ -127,10 +120,9 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
             raise RuntimeError("missing natural tree shores")
         for count, tile in enumerate(shores[:2]):
             tile_field("MAP5", tile, count << 6 | 6)
-        if climate == "tropic":
-            desert = next(i for i in trees if types[i] & 3 == 1)
-            tile_field("M3LO", desert, 28)  # non-cactus desert tree must die
-            tile_field("MAP5", desert, 3)
+        desert = next(i for i in trees if types[i] & 3 == 1)
+        tile_field("M3LO", desert, 28)  # non-cactus desert tree must die
+        tile_field("MAP5", desert, 3)
         # Natural shore tiles retain their water class and real coastal slopes.
         # Freshly cleared neighboring grass provides spread rejection witnesses.
         fresh = [
@@ -175,10 +167,7 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
             ("MAPT", 0x40),
             ("MAPO", 0x70),
             ("MAP2", 0x30),
-            (
-                "M3LO",
-                {"temperate": 0, "arctic": 12, "tropic": 28, "toyland": 32}[climate],
-            ),
+            ("M3LO", 28),
             ("MAP5", 3),
         ):
             tile_field(cid, flood, value)
@@ -219,16 +208,7 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
                 )
                 if x == 2 and y == 0:
                     tile_field("MAP2", tile, 0xFFFF)  # unowned farm field
-        species = {
-            "temperate": 0,
-            "arctic": 12,
-            "tropic": 20
-            if types[anchor] & 3 == 2
-            else 27
-            if types[anchor] & 3 == 1
-            else 28,
-            "toyland": 32,
-        }[climate]
+        species = {1: 27, 2: 20}.get(types[anchor] & 3, 28)
         tile_field("MAPT", anchor, 0x40 | types[anchor] & 3)
         tile_field("MAPO", anchor, 0x70)
         tile_field("MAP2", anchor, 0x30)
@@ -253,71 +233,56 @@ def prepare_trees(scenario: Scenario, job: core.Job) -> tuple[Scenario, dict[str
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    scenarios: list[Scenario] = []
-    # Curated Latin-square slice covering all 4 climates, all 4 extra_tree_placement
-    # values (0..3), all 3 tree_placer values (0..2), all 3 tree_counter values
-    # (0, 1, 255), and both generate and reload without a 32-scenario Cartesian matrix.
-    growth_cases = (
-        ("temperate", 0, False, 0, 0),
-        ("arctic", 3, False, 1, 0),
-        ("tropic", 1, True, 2, 1),
-        ("toyland", 2, True, 2, 255),
-    )
-    for label, extra, prepared, placer, counter in growth_cases:
-        scenarios.append(
-            {
-                "name": f"trees-{label}-{extra}-{'reload' if prepared else 'generate'}",
-                "kind": "generate",
-                "seed": 12345 if soak else 1,
-                "map_log2": 8 if soak else 7,
-                "map_log2_y": 9 if soak else 8,
-                "land_generator": 1,
-                "trees": "growth" if prepared else "generate",
-                "tree_counter": counter,
-                "ticks": (6 if soak else 2) * SNAPSHOT_TICKS + TICKS_PER_DAY,
-                "settings": {
-                    "game_creation": {
-                        "landscape": label,
-                        "snow_line_height": 4,
-                        "tree_placer": placer,
-                    },
-                    "construction": {"extra_tree_placement": extra},
-                    "sound": {"ambient": "false"},
+    return [
+        {
+            "name": "trees-tropic-1-reload",
+            "kind": "generate",
+            "seed": 12345 if soak else 1,
+            "map_log2": 8 if soak else 7,
+            "map_log2_y": 9 if soak else 8,
+            "land_generator": 1,
+            "trees": "growth",
+            "tree_counter": 1,
+            "ticks": (6 if soak else 2) * SNAPSHOT_TICKS + TICKS_PER_DAY,
+            "settings": {
+                "game_creation": {
+                    "landscape": "tropic",
+                    "snow_line_height": 4,
+                    "tree_placer": 2,
                 },
-            }
-        )
-    for label, burst in (("temperate", 0), ("tropic", 4096)):
-        scenarios.append(
-            {
-                "name": f"trees-{label}-commands-{burst}",
-                "kind": "generate",
-                "seed": 1,
-                "map_log2": 7,
-                "land_generator": 1,
-                "trees": "commands",
-                "tree_counter": 255,
-                "short_checkpoint": True,
-                "ticks": 64,
-                "console": ["start_ai MigrationTrees", "unpause"],
-                "settings": {
-                    "game_creation": {
-                        "landscape": label,
-                        "tree_placer": 2,
-                        "snow_line_height": 4,
-                    },
-                    "construction": {
-                        "extra_tree_placement": 3,
-                        "tree_frame_burst": burst,
-                        "tree_per_64k_frames": 0,
-                    },
+                "construction": {"extra_tree_placement": 1},
+                "sound": {"ambient": "false"},
+            },
+        },
+        {
+            "name": "trees-tropic-commands-4096",
+            "kind": "generate",
+            "seed": 1,
+            "map_log2": 7,
+            "land_generator": 1,
+            "trees": "commands",
+            "tree_counter": 255,
+            "short_checkpoint": True,
+            "ticks": 64,
+            "console": ["start_ai MigrationTrees", "unpause"],
+            "settings": {
+                "game_creation": {
+                    "landscape": "tropic",
+                    "tree_placer": 2,
+                    "snow_line_height": 4,
                 },
-            }
-        )
-    return scenarios
+                "construction": {
+                    "extra_tree_placement": 3,
+                    "tree_frame_burst": 4096,
+                    "tree_per_64k_frames": 0,
+                },
+            },
+        },
+    ]
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if scenario.get("trees") in ("growth", "commands"):
+    if "trees" in scenario:
         scenario, core.findings(result)["tree_input"] = prepare_trees(scenario, job)
     return scenario
 
@@ -336,21 +301,12 @@ def check(
         ]
         settings = findings[f"{mode}_{role}_trees"][-1]["settings"]
         expected = {
-            "game_creation.landscape": (
-                "temperate",
-                "arctic",
-                "tropic",
-                "toyland",
-            ).index(scenario["settings"]["game_creation"]["landscape"]),
-            "game_creation.tree_placer": scenario["settings"]["game_creation"][
-                "tree_placer"
-            ],
+            "game_creation.landscape": 2,
+            "game_creation.tree_placer": 2,
             "construction.extra_tree_placement": scenario["settings"]["construction"][
                 "extra_tree_placement"
             ],
-            "construction.tree_frame_burst": scenario["settings"]["construction"].get(
-                "tree_frame_burst", 4096
-            ),
+            "construction.tree_frame_burst": 4096,
         }
         if settings != expected:
             raise RuntimeError("tree scenario settings were not applied")

@@ -24,8 +24,8 @@ OpenTTD 15.3 (savegame version 362) on a 128x128 temperate map: one human
 company (no AI, no GameScript, no NewGRFs), started 1990 and saved paused in
 August 1996 with breakdowns on. It runs a two-train rail network with signals,
 one ship route and road vehicles. The separate supplemental aircraft fixture below covers the
-aircraft slice of #86. The `play-padhattan-ridge-1996-manual` scenario loads it with manual
-distribution. The fixture is distributed under the fork's
+aircraft slice of #86. The `play-padhattan-ridge-1996-*` scenarios load it with manual
+distribution and with cargodist. The fixture is distributed under the fork's
 GPLv2 license. Original SHA-256:
 `539c68014ba7d6ea65f21a474bfe934d82a2662d8da87c7a16271e57ab487a0a`.
 The harness decompresses a temporary input and removes only optional GLOG
@@ -52,11 +52,12 @@ same owner's permission as the earlier fixture. SHA-256:
 `f7ccdf6b1a6d85e732d0b2d5c954f5eedea4c20ace1da6036e5c4698e230b3e0`.
 Temporary normalization uses the same byte-checked decompression/GLOG removal
 as 1996; the committed original and earlier fixture remain unchanged.
-`play-padhattan-ridge-2000-manual` runs for two years by default, six with
-`--soak`, requiring all train/ship/aircraft heads to move, carry cargo and earn
-delivery revenue; aircraft must also reach flying state. Crossing states and
-subsidy offers/awards are recorded, without proving live crossing audio, every
-PBS route, buoy traversal or a particular subsidy multiplier.
+`play-padhattan-ridge-2000-manual` and `-cargodist` run for two years by default,
+six with `--soak`, requiring all train/ship/aircraft heads to move, carry cargo
+and earn delivery revenue; aircraft must also reach flying state. Cargodist
+checkpoints require crossing 4668 to be barred and released. Other crossing
+states and subsidy offers/awards are recorded, without proving live crossing
+audio, every PBS route, buoy traversal or a particular subsidy multiplier.
 Remaining branch gaps are tracked in [#156](https://github.com/fetch-laboratories/openttd-rust/issues/156).
 
 ## Later owner-built structures save (#183)
@@ -90,19 +91,20 @@ Inventory: 24 road vehicles, three trains (16 parts), five ships, 13 aircraft
 new since 2006, 41 electrified tiles (one depot); two monorail tunnels, six road
 bridges, two crossings, one canal tile, two locks and six ship depots. There is
 no rail bridge, road tunnel or aqueduct. The two older passenger trains are gone.
-In the reference, aircraft 26, 48 and 57 crash and are deleted; every other head
-moves, carries cargo and earns delivery revenue, including the nine-part electric
-train 5 and new ship 70. `HEADS_2016` requires these in
-`play-padhattan-ridge-2016-manual` (two years, six with `--soak`), with the #183
-monorail/tunnel/road-bridge/lock occupancy checks and the `TRAIN_BRANCHES`
-witnesses. Occupancy is sampled every 32 days, so the new road bridge (heads
-15037/15041) and tunnel entry at tile 1217 are not required; branch gaps stay in
+In the reference, aircraft 26, 48 and 57 crash (only 48 with cargodist) and are
+deleted; every other head moves, carries cargo and earns delivery revenue,
+including the nine-part electric train 5 and new ship 70. `HEADS_2016` requires
+these in `play-padhattan-ridge-2016-manual`/`-cargodist` (two years, six with
+`--soak`), with the #183 monorail/tunnel/road-bridge/lock occupancy checks and
+the `TRAIN_BRANCHES` witnesses both distributions reach. Occupancy is sampled
+every 32 days, so the new road bridge (heads 15037/15041), tunnel entry at tile
+1217 and the canal tile (cargodist only) are not required; branch gaps stay in
 [#156](https://github.com/fetch-laboratories/openttd-rust/issues/156).
 
 ```sh
-python3 tools/migration.py simulate play-padhattan-ridge-2016-manual --self --jobs 2
-python3 tools/migration.py simulate play-padhattan-ridge-2016-manual --jobs 2
-python3 tools/migration.py simulate play-padhattan-ridge-2016-manual --soak --jobs 2
+python3 tools/migration.py simulate play-padhattan-ridge-2016 --self --jobs 2
+python3 tools/migration.py simulate play-padhattan-ridge-2016 --jobs 2
+python3 tools/migration.py simulate play-padhattan-ridge-2016 --soak --jobs 2
 ```
 
 ## Reference-built supplemental aircraft save (#86)
@@ -157,12 +159,3 @@ python3 -m tools.simulation.worlds grow modern-grown busy-grown
 ```
 
 They hold script state and add-on identities, no script source or add-on data.
-
-## Captured world load-error fixture (#1632)
-
-`world-load-errors.sav` and `world-load-errors.json` hold a 64×64 exit save, empty stderr,
-and verbatim `console.log` output from a real run of the pinned OpenTTD 15.3 reference
-loading the fork-generated `error-fatal-valid.grf` fixture (packed in `fatal-fixture.tar`)
-and executing `start_ai "NoSuchAI"`. `tools/test-simulation.py` uses this captured original
-output to verify that `worlds.deaths()` and `worlds.newgrf_problems()` catch console-only
-AI load failures and disabled NewGRFs whose `NGRF` chunk still matches the expected pin.

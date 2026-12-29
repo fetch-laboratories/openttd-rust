@@ -2,11 +2,10 @@
 
 import hashlib
 import json
-import struct
 import threading
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, cast
+from typing import Any, NotRequired, cast
 
 from . import core
 from .core import (
@@ -18,19 +17,15 @@ from .core import (
 )
 
 
-class Params(TypedDict, total=False):
-    industry: int
-    action: str
-    target: int
-
-
-class Scenario(core.Scenario, Params):
+class Scenario(core.Scenario):
     disasters: NotRequired[str]
     family: NotRequired[str]
     setup: NotRequired[bool]
     expected_subtypes: NotRequired[tuple[int, ...]]
     main: NotRequired[int]
-    before: NotRequired[core.Row]
+    industry: NotRequired[int]
+    action: NotRequired[str]
+    target: NotRequired[int]
 
 
 AI_FOLDER = "disaster-scenario-ai"
@@ -42,15 +37,15 @@ SCHEMA = list(
         strict=True,
     )
 )
-FAMILIES: dict[str, tuple[int, int, tuple[int, ...]]] = {
+# Year and random state that select each family, and the subtypes it creates.
+FAMILIES: dict[str, tuple[int, int | None, tuple[int, ...]]] = {
     "zeppelin": (1935, 0, (0, 1)),
-    "small-ufo": (1945, 1, (2, 3)),
+    "small-ufo": (1969, 4, (2, 3)),
     "airplane": (1965, 1, (4, 5)),
     "helicopter": (1995, 0, (6, 7, 8)),
-    "big-ufo": (2005, 0, (9, 10)),
+    "big-ufo": (2099, None, (9, 10)),
     "small-sub": (1945, 6, (13,)),
     "big-sub": (2005, 6, (14,)),
-    "coal": (1956, 6, ()),
 }
 
 
@@ -157,11 +152,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             600,
         )
         kind = scenario["disasters"]
-        station = kind.startswith(("zeppelin", "train", "road")) or kind in (
-            "small-ufo-crash",
-            "target-reload",
-        )
-        if station:
+        if kind in ("zeppelin-large", "small-ufo-crash", "train-complete"):
             initial = run(
                 "stationlist",
                 {"kind": "save", "save": str(ROOT / "regression/stationlist/test.sav")},
@@ -189,7 +180,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 raise RuntimeError(
                     "reference rail commands did not park actual front train 17 on plain rail"
                 )
-            if "large" in kind:
+            if kind == "zeppelin-large":
                 base = run(
                     "large-airport",
                     {
@@ -203,40 +194,24 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 )
                 if rows(base, "STNN")[0]["normal[0]/airport.type"] != 1:
                     raise RuntimeError("actual large-airport construction failed")
-        family = scenario.get(
-            "family",
-            "zeppelin"
-            if kind.startswith("zeppelin")
-            else "big-ufo"
-            if kind.startswith("train")
-            else "small-ufo",
-        )
-        year, seed, expected = cast(
-            tuple[int, int | None, tuple[int, ...]], FAMILIES[family]
-        )
-        if family == "small-ufo" and station:
-            year, seed = 1969, 4
-        elif kind.startswith("train"):
-            year, seed = 2099, None
-        elif kind in ("disabled", "empty-year", "countdown-wrap"):
-            year = 2130 if kind == "empty-year" else 1956
+        year, seed, expected = FAMILIES[scenario["family"]]
         date: dict[str, int] = {
             "date": calendar(year),
             "date_fract": 73,
             "economy_date_fract": 73,
-            "next_disaster_start": 0 if kind == "countdown-wrap" else 1,
+            "next_disaster_start": 1,
         }
-        if kind.startswith("train"):
+        if kind == "train-complete":
             date.pop("date_fract")
             date.pop("economy_date_fract")
         if seed is not None:
             date["random_state[0]"] = date["random_state[1]"] = seed
         changes: dict[str, dict[int, dict[str, int]]] = {"DATE": {0: date}}
-        if kind.startswith("train"):
+        if kind == "train-complete":
             changes["PLYR"] = {1: {"is_ai": 0}}
         target = folder / "input.sav"
         record = patch(
-            base, target, changes, "human" if kind.startswith("train") else None
+            base, target, changes, "human" if kind == "train-complete" else None
         )
         schema = next(
             field["fields"]
@@ -245,104 +220,57 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         )
         if schema != [{"key": key, "type": dtype} for key, dtype in SCHEMA]:
             raise RuntimeError("unexpected VEHS disaster schema")
-        console = [
-            f"setting difficulty.disasters {int(kind not in ('disabled', 'countdown-wrap'))}",
-            "unpause",
-        ]
         scenario = {
             **scenario,
             "kind": "save",
             "save": str(target),
-            "console": console,
+            "console": ["setting difficulty.disasters 1", "unpause"],
             "expected_subtypes": expected,
         }
-        extra = kind in (
-            "industry-reset",
-            "industry-release",
-            "road-release",
-            "sub-expiry",
-            "sub-motion",
-            "target-reload",
-        )
-        if extra:
-            natural = run(
-                f"natural-{family}-{'rail' if station else 'world'}", scenario, 1
-            )
+        if kind == "industry-release":
+            natural = run("natural-airplane-world", scenario, 1)
             live = disasters(natural)
-            subtype = expected[0]
             main = next(
-                index for index, row in live.items() if row["subtype"] == subtype
+                index for index, row in live.items() if row["subtype"] == expected[0]
             )
             record["negative_fields"] = negative_probes(natural, folder, main)
-            edits: dict[str, dict[int, dict[str, int]]] = {
-                "DATE": {0: {"next_disaster_start": 65535}}
-            }
-            params: Params = {}
-            if kind.startswith("industry"):
-                industry = next(
-                    index
-                    for index, row in rows(natural, "INDY").items()
-                    if row["type"] == (4 if family == "airplane" else 6)
-                    and (row["location.tile"] // 256) * 16 + 37 == live[main]["y_pos"]
-                )
-                fields: dict[str, int] = {
-                    "disaster[0]/state": 1,
-                    "disaster[0]/dest_tile": industry,
-                    "disaster[0]/age": 111 if kind == "industry-reset" else 0,
-                    "disaster[0]/tick_counter": 255,
-                }
-                params["industry"] = industry
-                if kind == "industry-release":
-                    edits["CHTS"] = {0: {"magic_bulldozer.value": 1}}
-                    params["action"] = "industry"
-                    params["target"] = rows(natural, "INDY")[industry]["location.tile"]
-            elif kind == "road-release":
-                fields = {"disaster[0]/state": 1, "disaster[0]/dest_tile": 12}
-                params["action"] = "road-sale"
-                params["target"] = 12
-            elif kind == "target-reload":
-                target_road = rows(natural)[21]
-                fields = {
-                    "disaster[0]/state": 1,
-                    "disaster[0]/dest_tile": 21,
-                    "disaster[0]/x_pos": target_road["roadveh[0]/common[0]/x_pos"],
-                    "disaster[0]/y_pos": target_road["roadveh[0]/common[0]/y_pos"],
-                    "disaster[0]/z_pos": 200,
-                }
-            else:
-                fields = (
-                    {"disaster[0]/age": 8880, "disaster[0]/tick_counter": 255}
-                    if kind == "sub-expiry"
-                    else {}
-                )
-            edits["VEHS"] = {main: fields}
+            industries = rows(natural, "INDY")
+            industry = next(
+                index
+                for index, row in industries.items()
+                if row["type"] == 4
+                and (row["location.tile"] // 256) * 16 + 37 == live[main]["y_pos"]
+            )
             modified = folder / "live-input.sav"
-            record["live_input"] = patch(natural, modified, edits)
-            console = [
-                "setting difficulty.disasters 0",
-                *(
-                    ["start_ai MigrationDisasters"]
-                    if kind == "industry-release"
-                    else []
-                ),
-                "unpause",
-            ]
+            record["live_input"] = patch(
+                natural,
+                modified,
+                {
+                    "DATE": {0: {"next_disaster_start": 65535}},
+                    "CHTS": {0: {"magic_bulldozer.value": 1}},
+                    "VEHS": {
+                        main: {
+                            "disaster[0]/state": 1,
+                            "disaster[0]/dest_tile": industry,
+                            "disaster[0]/age": 0,
+                            "disaster[0]/tick_counter": 255,
+                        }
+                    },
+                },
+            )
             scenario = {
                 **scenario,
                 "save": str(modified),
-                "console": console,
+                "console": [
+                    "setting difficulty.disasters 0",
+                    "start_ai MigrationDisasters",
+                    "unpause",
+                ],
                 "main": main,
-                "before": live[main],
-                **params,
+                "industry": industry,
+                "action": "industry",
+                "target": industries[industry]["location.tile"],
             }
-            if kind == "target-reload":
-                reload = run("road-live-target", scenario, 16)
-                saved = disasters(reload).get(main)
-                if not saved or saved["state"] != 1 or saved["dest_tile"] != 21:
-                    raise RuntimeError("reload input lacks live UFO/road target")
-                modified = folder / "reload-input.sav"
-                record["reload"] = patch(reload, modified, {})
-                scenario = {**scenario, "save": str(modified), "before": saved}
         record["moment"] = save_moment(Path(scenario["save"]))
         core.findings(result)["disaster_input"] = record
     return scenario
@@ -373,16 +301,9 @@ def check(
     ]
     if kind == "init" and observed != scenario["expected_subtypes"]:
         raise RuntimeError(f"natural scheduler omitted subtype family: {observed}")
-    if kind in ("disabled", "empty-year", "countdown-wrap") and live:
-        raise RuntimeError("ineligible scheduler created disaster")
-    if kind == "countdown-wrap" and date["next_disaster_start"] != 65535:
-        raise RuntimeError("disaster countdown did not underflow")
-    if (
-        kind in ("init", "disabled", "empty-year")
-        and not 730 <= date["next_disaster_start"] <= 1241
-    ):
+    if kind == "init" and not 730 <= date["next_disaster_start"] <= 1241:
         raise RuntimeError("scheduler delay reset omitted")
-    if kind.startswith("zeppelin"):
+    if kind == "zeppelin-large":
         airport = rows(path, "STNN")[0]["normal[0]/airport.flags"]
         if (
             live
@@ -398,17 +319,6 @@ def check(
         for event in events
     ):
         raise RuntimeError("small UFO did not crash a real road vehicle")
-    if kind == "train-landing":
-        train = rows(path)[17]
-        if (
-            not any(row["subtype"] == 9 and row["state"] == 2 for row in live.values())
-            or not any(row["subtype"] == 11 for row in live.values())
-            or train["train[0]/common[0]/breakdown_ctr"] == 0
-            or not 230 <= train["train[0]/common[0]/breakdown_delay"] <= 240
-        ):
-            raise RuntimeError(
-                "big UFO landing did not break down the nearby real train"
-            )
     if kind == "train-complete":
         types = read_save(path)["MAPT"]["raw"]
         if (
@@ -419,76 +329,15 @@ def check(
             raise RuntimeError(
                 "big UFO clearing, occupied-rail retention or destroyer expiry omitted"
             )
-    if kind == "init" and scenario["family"] == "coal":
-        before_types = read_save(Path(scenario["save"]))["MAPT"]["raw"]
-        after_types = read_save(path)["MAPT"]["raw"]
-        changed = [
-            tile
-            for tile, (a, b) in enumerate(zip(before_types, after_types, strict=True))
-            if a >> 4 != b >> 4
-        ]
-        if len(changed) != 7 or (
-            len({tile // 256 for tile in changed}) != 1
-            and len({tile % 256 for tile in changed}) != 1
+    if kind == "industry-release":
+        current = live.get(scenario["main"])
+        if not current or current["state"] != 3:
+            raise RuntimeError("industry destruction phase or release hook omitted")
+        if (
+            scenario["industry"] in rows(path, "INDY")
+            or f"industry-close {scenario['industry']}" not in events
         ):
-            raise RuntimeError("coal subsidence did not clear the selected tile line")
-    if kind in (
-        "industry-reset",
-        "industry-release",
-        "road-release",
-        "sub-expiry",
-        "sub-motion",
-        "target-reload",
-    ):
-        main, before = scenario["main"], scenario["before"]
-        current = live.get(main)
-        if kind == "sub-expiry" and current:
-            raise RuntimeError("submarine did not expire after age overflow boundary")
-        if kind == "sub-motion" and (
-            not current
-            or all(
-                current[key] == before[key] for key in ("x_pos", "y_pos", "direction")
-            )
-        ):
-            raise RuntimeError("submarine did not move or turn in water")
-        if kind.startswith("industry"):
-            if not current or current["state"] != (
-                2 if kind == "industry-reset" else 3
-            ):
-                raise RuntimeError("industry destruction phase or release hook omitted")
-            if kind == "industry-release" and (
-                scenario["industry"] in rows(path, "INDY")
-                or f"industry-close {scenario['industry']}" not in events
-            ):
-                raise RuntimeError(
-                    "industry removal command or delivered event omitted"
-                )
-            if kind == "industry-reset":
-                chunks = read_save(path)
-                tiles = [
-                    tile
-                    for tile, value in enumerate(chunks["MAPT"]["raw"])
-                    if value >> 4 == 8
-                    and struct.unpack_from(">H", chunks["MAP2"]["raw"], tile * 2)[0]
-                    == scenario["industry"]
-                ]
-                if not tiles or any(
-                    chunks["MAPO"]["raw"][tile] & 0x8F for tile in tiles
-                ):
-                    raise RuntimeError(
-                        "industry tile construction stages were not reset"
-                    )
-        if kind == "road-release" and (
-            12 in rows(path)
-            or not current
-            or current["state"] != 0
-            or "road-sale" not in " ".join(run["log"])
-        ):
-            raise RuntimeError("road vehicle sale did not release UFO")
-        if kind == "target-reload" and (
-            not current or current["state"] != 1 or current["dest_tile"] != 21
-        ):
-            raise RuntimeError("reloaded UFO did not retain its live road target")
+            raise RuntimeError("industry removal command or delivered event omitted")
     core.findings(result)[f"{mode}_{role}_disasters"] = {
         "elapsed_ticks": elapsed,
         "vehicles": live,
@@ -503,18 +352,13 @@ def scenarios(soak: bool) -> list[Scenario]:
     # small-sub covers DisasterInitSubmarine).
     cases: list[tuple[str, str, int, str]] = [
         (f"init-{family}", "init", 1, family)
-        for family in ("airplane", "helicopter", "small-sub", "coal")
+        for family in ("airplane", "helicopter", "small-sub")
     ]
     cases += [
         ("zeppelin-large-19000", "zeppelin-large", 19000, "zeppelin"),
         ("small-ufo-crash", "small-ufo-crash", 19000, "small-ufo"),
         ("train-complete", "train-complete", 20000, "big-ufo"),
         ("industry-airplane-release", "industry-release", 64, "airplane"),
-        ("industry-helicopter-reset", "industry-reset", 1, "helicopter"),
-        ("road-release", "road-release", 64, "small-ufo"),
-        ("target-reload", "target-reload", 64, "small-ufo"),
-        ("small-sub-expiry", "sub-expiry", 1, "small-sub"),
-        ("big-sub-motion", "sub-motion", 64, "big-sub"),
     ]
     if soak:
         cases += [

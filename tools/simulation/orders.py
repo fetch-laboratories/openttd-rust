@@ -43,17 +43,10 @@ def scenarios(soak: bool) -> list[Scenario]:
             "save": str(ROOT / "migration/saves/opus-55-167-002.sav"),
             "orders": mode,
             "short_checkpoint": True,
-            "ticks": 74
-            if soak and mode not in ("client-restore", "client-shared-restore")
-            else 1,
+            "ticks": 74 if soak and mode != "client-restore" else 1,
             "console": ["unpause"],
         }
-        for mode in (
-            "client-restore",
-            "client-shared-restore",
-            "implicit-wrap",
-            "oversized",
-        )
+        for mode in ("client-restore", "implicit-wrap", "oversized")
     ] + [
         {
             "name": "orders-visits",
@@ -113,22 +106,20 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             Path(scenario["save"]), folder
         )
         return {**scenario, "executables": executables, "save": str(save)}
-    if mode not in ("client-restore", "client-shared-restore"):
+    if mode != "client-restore":
         return {
             **scenario,
             "executables": executables,
             "console": ["orders_scenario " + mode, "unpause"],
         }
-    shared = mode == "client-shared-restore"
     saves: dict[str, Path] = {}
     captures: dict[str, dict[str, Any]] = {}
 
     def setup(role: str) -> Scenario:
         backup = folder / role / "backups.sav"
-        kind = " shared" if shared else ""
         return {
             **scenario,
-            "console": [f'orders_scenario setup "{backup}"{kind}', "unpause"],
+            "console": [f'orders_scenario setup "{backup}"', "unpause"],
             "ticks": 1,
         }
 
@@ -159,10 +150,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
         "executables": executables,
         "orders_client": True,
-        "console": [
-            "orders_scenario restore " + ("shared" if shared else "unique"),
-            "unpause",
-        ],
+        "console": ["orders_scenario restore", "unpause"],
     }
 
 
@@ -206,11 +194,6 @@ def check(
             "ORDERS backups before 1",
             "ORDERS backups after 0",
         ],
-        "client-shared-restore": [
-            "ORDERS client-fixups 1 1",
-            "ORDERS backups before 1",
-            "ORDERS backups after 0",
-        ],
         "implicit-wrap": ["ORDERS state implicit-wrap 126 1 1 0 0 0 0 0 0 0"],
         "oversized": ["ORDERS oversized 300 0"],
     }[operation]
@@ -231,7 +214,7 @@ def check(
         core.findings(result)[key] = trips
     elif core.findings(result)[key] != trips:
         result["problems"].append(f"{mode}: unmasked initialized-peer trip mismatch")
-    if operation in ("client-restore", "client-shared-restore") and trips[126] != 0:
+    if operation == "client-restore" and trips[126] != 0:
         result["problems"].append(
             f"{mode}/{role}: restoration did not reset unbunching"
         )

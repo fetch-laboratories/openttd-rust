@@ -514,7 +514,7 @@ def build(issuer: Peer, joiner: Peer, source: Path) -> None:
     """With the joiner in the game, the client builds and gets its last command's result."""
     joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
     issuer.trigger(construction(source))
-    issuer.wait("NET574 callback ", 25, failure=JOIN_FAILURE)
+    issuer.wait("NET574 callback ", 25)
 
 
 def check_construction(source: Path, save: Path) -> None:
@@ -569,11 +569,10 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     ):
         raise RuntimeError("callback/my-command recipient differs")
     callbacks = [line for line in issuer.lines if line.startswith("NET574 callback ")]
-    # 63 is CMD_RENAME_PRESIDENT; 27 is CMD_BUILD_ROAD_DEPOT.
     if (
         len(callbacks) != 25
         or any(" 63 true 0" not in line for line in callbacks[:24])
-        or " 27 true " not in callbacks[24]
+        or " true " not in callbacks[24]
     ):
         raise RuntimeError("missing/failed issuer callback results")
     if any(

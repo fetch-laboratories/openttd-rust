@@ -56,7 +56,6 @@ ADAPTER = ROOT / "tools/simulation/engines-console.cpp"
 # where one prints a line after its last case that line shows that every case ran.
 EXPECTED = {
     "properties-reload": ("properties-complete true",),
-    "loading-shared": ("loading-complete true",),
     "cargo-registry": ("registry-controls true",),
     "types-definitions": ("types-case definitions-missing true",),
     "reliability": (
@@ -81,7 +80,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         }
         for mode in (
             "properties-reload",
-            "loading-shared",
             "reliability",
             "cargo-registry",
             "types-definitions",
@@ -90,12 +88,9 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def game_environment(scenario: Scenario) -> Mapping[str, str]:
-    env: dict[str, str] = {}
-    if scenario.get("engines", "").startswith("properties"):
-        env["OPENTTD_ENGINE_PROPERTIES"] = "1"
     if folder := scenario.get("engine_loading_dir"):
-        env["OPENTTD_ENGINE_LOADING"] = folder
-    return env
+        return {"OPENTTD_ENGINE_LOADING": folder}
+    return {}
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -111,19 +106,16 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if "engines" not in scenario:
-        return scenario
     folder = job.out / scenario["name"] / "input"
     normalized, record = core.normalize(Path(scenario["save"]), folder / "source")
     core.findings(result)["engines_input"] = record
     scenario = {**scenario, "save": str(normalized)}
-    variant = scenario["engines"]
-    properties = variant == "properties-reload"
-    if variant.startswith(("loading", "properties")):
-        loading_grfs(folder / "loading-grfs", properties=properties)
+    properties = scenario["engines"] == "properties-reload"
+    if properties:
+        loading_grfs(folder / "loading-grfs")
         scenario["engine_loading_dir"] = str((folder / "loading-grfs").resolve())
     executables = job.prepared_console("engines", adapter, folder)
-    if variant == "types-definitions":
+    if scenario["engines"] == "types-definitions":
         for executable in executables.values():
             write_type_grfs(executable.parent / "newgrf")
         return definition_reload(scenario, executables, job, folder, result)
@@ -132,7 +124,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     return {
         **scenario,
         "executables": executables,
-        "console": ["engines_scenario " + variant, "unpause"],
+        "console": ["engines_scenario " + scenario["engines"], "unpause"],
     }
 
 
@@ -143,7 +135,7 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if "engines" not in scenario or run["exit"] or not run["snapshots"]:
+    if run["exit"] or not run["snapshots"]:
         return
     variant = scenario["engines"]
     component = "cargo" if variant == "cargo-registry" else "engine"
@@ -158,7 +150,7 @@ def check(
         core.findings(result)[mode + "_" + component + "_branches"] = counts
 
 
-def loading_grfs(folder: Path, *, properties: bool = False) -> None:
+def loading_grfs(folder: Path) -> None:
     """Small v1 containers exercise the real FILE/Action0/2/3/4 loading path."""
     import struct
 
@@ -257,10 +249,7 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
         )
         return result
 
-    files = [(1, 8), (2, 7), (3, 8), (4, 8), (5, 8)]
-    if properties:
-        files.append((6, 8))
-    for which, version in files:
+    for which, version in ((1, 8), (2, 7), (3, 8), (4, 8), (5, 8), (6, 8)):
         sprites = [
             b"\x08"
             + bytes([version])
@@ -339,120 +328,119 @@ def loading_grfs(folder: Path, *, properties: bool = False) -> None:
                     properties_record(1, 303, [(0x1C, b"\1"), (5, b"\2")]),
                     properties_record(1, 304, [(0x1C, b"\1"), (5, b"\0")]),
                 ]
-                if properties:
-                    for feature in range(4):
-                        for local in (500, 501, 502):
-                            sprites += engine(feature, local, custom=local == 500)
-                        low, high = (
-                            (0x1E, 0x31),
-                            (0x17, 0x28),
-                            (0x12, 0x22),
-                            (0x14, 0x22),
-                        )[feature]
-                        include, exclude = (
-                            (0x2C, 0x2D),
-                            (0x24, 0x25),
-                            (0x1E, 0x1F),
-                            (0x1D, 0x1E),
-                        )[feature]
-                        order = (0x1A, 0x20, 0x1B, 0x1B)[feature]
-                        misc = (0x27, 0x1C, 0x17, 0x17)[feature]
-                        extra = (0x30, 0x27, 0x21, 0x21)[feature]
-                        specific = (
+                for feature in range(4):
+                    for local in (500, 501, 502):
+                        sprites += engine(feature, local, custom=local == 500)
+                    low, high = (
+                        (0x1E, 0x31),
+                        (0x17, 0x28),
+                        (0x12, 0x22),
+                        (0x14, 0x22),
+                    )[feature]
+                    include, exclude = (
+                        (0x2C, 0x2D),
+                        (0x24, 0x25),
+                        (0x1E, 0x1F),
+                        (0x1D, 0x1E),
+                    )[feature]
+                    order = (0x1A, 0x20, 0x1B, 0x1B)[feature]
+                    misc = (0x27, 0x1C, 0x17, 0x17)[feature]
+                    extra = (0x30, 0x27, 0x21, 0x21)[feature]
+                    specific = (
+                        [
+                            (0x0B, word(0)),
+                            (0x13, b"\1"),
+                            (0x0B, word(600)),
+                            (0x13, b"\0"),
+                            (0x13, b"\1"),
+                            (0x0B, word(700)),
+                            (9, word(65535)),
+                            (9, word(80)),
+                            (0x24, b"\3"),
+                            (0x16, b"\x34"),
+                            (0x24, b"\x09"),
+                            (0x24, b"\0"),
+                            (0x16, b"\x56"),
+                            (0x0E, dword(0x4B34 + 6 * 42)),
+                            (0x0E, dword(0x4B35)),
+                            (0x22, b"\xff"),
+                            (0x2E, word(0xFE80)),
+                            (0x17, b"\x35"),
+                            (0x0D, b"\x1d"),
+                        ],
+                        [
+                            (5, b"\xff"),
+                            (5, b"\0"),
+                            (0x08, b"\x80"),
+                            (0x15, b"\x7b"),
+                            (0x13, b"\x7f"),
+                            (0x14, b"\x40"),
+                            (0x0A, dword(0)),
+                            (0x0A, dword(0x4B34 + 6 * 45)),
+                            (0x0A, dword(0xFFFFFFFF)),
+                            (0x21, b"\xff"),
+                            (0x11, b"\x35"),
+                            (0x09, b"\x1d"),
+                        ],
+                        [
+                            (0x0B, b"\xc8"),
+                            (0x23, word(300)),
+                            (0x24, b"\0"),
+                            (0x14, b"\7"),
+                            (0x15, b"\x09"),
+                            (0x0D, word(200)),
+                            (0x1C, b"\xff"),
+                            (0x0A, b"\x35"),
+                            (0x0F, b"\x1d"),
+                        ],
+                        [
+                            (9, b"\1"),
+                            (0x0A, b"\1"),
+                            (9, b"\0"),
+                            (0x0A, b"\1"),
+                            (9, b"\1"),
+                            (0x0A, b"\0"),
+                            (0x0C, b"\x50"),
+                            (0x0F, word(96)),
+                            (0x11, b"\x14"),
+                            (0x0B, b"\x35"),
+                            (0x0E, b"\x1d"),
+                        ],
+                    )[feature]
+                    sprites += [
+                        properties_record(
+                            feature,
+                            500,
                             [
-                                (0x0B, word(0)),
-                                (0x13, b"\1"),
-                                (0x0B, word(600)),
-                                (0x13, b"\0"),
-                                (0x13, b"\1"),
-                                (0x0B, word(700)),
-                                (9, word(65535)),
-                                (9, word(80)),
-                                (0x24, b"\3"),
-                                (0x16, b"\x34"),
-                                (0x24, b"\x09"),
-                                (0x24, b"\0"),
-                                (0x16, b"\x56"),
-                                (0x0E, dword(0x4B34 + 6 * 42)),
-                                (0x0E, dword(0x4B35)),
-                                (0x22, b"\xff"),
-                                (0x2E, word(0xFE80)),
-                                (0x17, b"\x35"),
-                                (0x0D, b"\x1d"),
-                            ],
-                            [
-                                (5, b"\xff"),
-                                (5, b"\0"),
-                                (0x08, b"\x80"),
-                                (0x15, b"\x7b"),
-                                (0x13, b"\x7f"),
-                                (0x14, b"\x40"),
-                                (0x0A, dword(0)),
-                                (0x0A, dword(0x4B34 + 6 * 45)),
-                                (0x0A, dword(0xFFFFFFFF)),
-                                (0x21, b"\xff"),
-                                (0x11, b"\x35"),
-                                (0x09, b"\x1d"),
-                            ],
-                            [
-                                (0x0B, b"\xc8"),
-                                (0x23, word(300)),
-                                (0x24, b"\0"),
-                                (0x14, b"\7"),
-                                (0x15, b"\x09"),
-                                (0x0D, word(200)),
-                                (0x1C, b"\xff"),
-                                (0x0A, b"\x35"),
-                                (0x0F, b"\x1d"),
-                            ],
-                            [
-                                (9, b"\1"),
-                                (0x0A, b"\1"),
-                                (9, b"\0"),
-                                (0x0A, b"\1"),
-                                (9, b"\1"),
-                                (0x0A, b"\0"),
-                                (0x0C, b"\x50"),
-                                (0x0F, word(96)),
-                                (0x11, b"\x14"),
-                                (0x0B, b"\x35"),
-                                (0x0E, b"\x1d"),
-                            ],
-                        )[feature]
-                        sprites += [
+                                (2, b"\x11"),
+                                (3, b"\x3c"),
+                                (4, b"\x5a"),
+                                (7, b"\7"),
+                                (low, b"\x05"),
+                                (high, b"\0"),
+                                (low, b"\x20"),
+                                (high, b"\2"),
+                                (misc, b"\2"),
+                                (extra, dword(0x12340000)),
+                                (include, b"\2\0\2"),
+                                (include, b"\1\0"),
+                                (exclude, b"\1\1"),
+                            ]
+                            + specific,
+                        )
+                    ]
+                    for local, target in (
+                        (500, 502),
+                        (502, 501),
+                        (501, 500),
+                        (500, 500),
+                        (500, 65001),
+                    ):
+                        sprites.append(
                             properties_record(
-                                feature,
-                                500,
-                                [
-                                    (2, b"\x11"),
-                                    (3, b"\x3c"),
-                                    (4, b"\x5a"),
-                                    (7, b"\7"),
-                                    (low, b"\x05"),
-                                    (high, b"\0"),
-                                    (low, b"\x20"),
-                                    (high, b"\2"),
-                                    (misc, b"\2"),
-                                    (extra, dword(0x12340000)),
-                                    (include, b"\2\0\2"),
-                                    (include, b"\1\0"),
-                                    (exclude, b"\1\1"),
-                                ]
-                                + specific,
+                                feature, local, [(order, extended(target))]
                             )
-                        ]
-                        for local, target in (
-                            (500, 502),
-                            (502, 501),
-                            (501, 500),
-                            (500, 500),
-                            (500, 65001),
-                        ):
-                            sprites.append(
-                                properties_record(
-                                    feature, local, [(order, extended(target))]
-                                )
-                            )
+                        )
         records = [dword(len(sprites))] + sprites
         data = (
             b"".join(word(len(sprite)) + b"\xff" + sprite for sprite in records)

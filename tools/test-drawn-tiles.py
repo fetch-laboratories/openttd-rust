@@ -14,7 +14,7 @@ class DrawnTiles(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.data = savegame.uncompressed(drawn_tiles.SAVE.read_bytes())
         cls.chunks = savegame.parse_save(cls.data)
-        cls.sight = drawn_tiles.SCENES["draw-tiles-land"]
+        cls.sight = drawn_tiles.SCENES["draw-tiles-road-desert"]
 
     def build(self) -> drawn_tiles.Scene:
         return drawn_tiles.build(self.chunks, self.sight.parts, self.sight.seed)
@@ -44,13 +44,15 @@ class DrawnTiles(unittest.TestCase):
     def test_the_census_names_a_case_that_a_scene_lacks(self) -> None:
         scene = self.build()
         drawn_tiles.census(scene, self.sight.claims)
-        lost = ("clear", 2, 3, 0, 23)
+        lost = ("road tunnel", "tram", 2)
         for y in drawn_tiles.ROWS:
             for x in drawn_tiles.COLUMNS:
                 tile = y * drawn_tiles.WIDTH + x
                 if lost in drawn_tiles.cases(scene, tile):
                     scene.put(tile, drawn_tiles.GRASS_LAND)
-        with self.assertRaisesRegex(RuntimeError, r"1 of 342 .*'clear', 2, 3, 0, 23"):
+        with self.assertRaisesRegex(
+            RuntimeError, r"1 of 12 .*'road tunnel', 'tram', 2"
+        ):
             drawn_tiles.census(scene, self.sight.claims)
 
     def check(self, exit_save: bytes, width: int) -> None:
@@ -59,7 +61,7 @@ class DrawnTiles(unittest.TestCase):
             before, after = Path(folder, "scene.sav"), Path(folder, "exit.sav")
             before.write_bytes(self.data)
             after.write_bytes(exit_save)
-            scenario = {"name": "draw-tiles-land", "save": str(before)}
+            scenario = {"name": "draw-tiles-road-desert", "save": str(before)}
             run = {"dir": Path(folder), "log": [], "snapshots": [after]}
             result = {"plain_image": {"width": width}, "differences": []}
             with patch.object(drawing, "check_images"):

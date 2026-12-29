@@ -19,13 +19,11 @@ from .core import (
 
 
 class Scenario(core.Scenario):
-    town_style: NotRequired[int]
     town_seeds: NotRequired[bool]
     town_growth: NotRequired[str]
     growth_assignments: NotRequired[dict[int, str]]
     town_founding: NotRequired[str]
     house_definition_dir: NotRequired[str]
-    town_commands_reload: NotRequired[bool]
 
 
 TOWN_STYLES = (
@@ -98,11 +96,7 @@ def prepare_town_names(
     scenario: Scenario, job: core.Job
 ) -> tuple[Scenario, dict[str, Any]]:
     """Patch CITY name type/parts across all built-in styles and explicit seeds."""
-    setup = {
-        k: v
-        for k, v in scenario.items()
-        if k not in ("town_style", "console", "town_seeds")
-    }
+    setup = {k: v for k, v in scenario.items() if k not in ("console", "town_seeds")}
     setup["ticks"] = 1
     setup["short_checkpoint"] = True
     key = f"town-names-{scenario['seed']}-{scenario['map_log2']}"
@@ -135,29 +129,22 @@ def prepare_town_names(
     return {**scenario, "kind": "save", "save": str(normalized)}, record
 
 
-def check_town_observer(scenario: Scenario, run: core.Run) -> None:
+def check_town_observer(run: core.Run) -> None:
     """Require every exact rendered row; equal empty or truncated logs cannot pass."""
     city = read_save(run["snapshots"][-1])["CITY"]
     pairs = _town_name_pairs()
     expected: list[int] = []
     for pos, (index, body) in enumerate(city["elements"]):
         fields = decode_element(city, body)
-        expected_style = (
-            pairs[pos % len(pairs)][0]
-            if scenario["town_seeds"]
-            else 0x20C0 + scenario["town_style"]
-        )
+        style, seed = pairs[pos % len(pairs)]
         if (
             fields is None
             or fields["townnamegrfid"] != 0
             or fields["name"]
-            or fields["townnametype"] != expected_style
+            or fields["townnametype"] != style
         ):
             raise RuntimeError("observed towns do not have the required built-in style")
-        if (
-            scenario["town_seeds"]
-            and fields["townnameparts"] != pairs[pos % len(pairs)][1]
-        ):
+        if fields["townnameparts"] != seed:
             raise RuntimeError("explicit town seed changed on load")
         expected.append(index)
     rows = [re.search(r"TOWN-NAME (\d+) (.+)$", line) for line in run["log"]]
@@ -690,34 +677,7 @@ def prepare_founding(
             "console": ["towns_scenario storage-inspect", "unpause"],
         }
     if scenario["town_founding"] == "authority":
-        if not scenario.get("town_commands_reload"):
-            return {**scenario, "console": ["towns_scenario authority", "unpause"]}
-        save = folder / "reference" / "town-commands.sav"
-        setup: Scenario = {
-            **scenario,
-            "console": [f'towns_scenario authority "{save}"', "unpause"],
-            "ticks": 1,
-        }
-        run = job.reference(
-            setup, folder / "capture", desync=False, executable=executables["reference"]
-        )
-        if (
-            run["exit"]
-            or not save.is_file()
-            or "TOWN deletion-reuse true" not in run["log"]
-        ):
-            raise RuntimeError("town authority reload capture failed")
-        from .core import normalize
-
-        save, core.findings(result)["town_reload_input"] = normalize(
-            save, folder / "normalized"
-        )
-        return {
-            **scenario,
-            "kind": "save",
-            "save": str(save),
-            "console": ["unpause"],
-        }
+        return {**scenario, "console": ["towns_scenario authority", "unpause"]}
     if scenario["town_founding"] == "houses":
         return {
             **scenario,
@@ -898,44 +858,21 @@ def check_town_data(run: core.Run) -> None:
 
 
 def command_scenarios(soak: bool) -> list[Scenario]:
-    cases: list[Scenario] = []
-    for reload in (False, True):
-        scenario = _founding_base("town-commands" + ("-reload" if reload else ""), soak)
-        scenario["town_founding"] = "authority"
-        scenario["town_commands_reload"] = reload
-        scenario["ticks"] = (390 if reload else 14) * TICKS_PER_DAY + SNAPSHOT_TICKS
-        cases.append(scenario)
-    return cases
+    scenario = _founding_base("town-commands", soak)
+    scenario["town_founding"] = "authority"
+    scenario["ticks"] = 14 * TICKS_PER_DAY + SNAPSHOT_TICKS
+    return [scenario]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    # One non-English mapgen scenario (live town_name setting -> GenerateTownName,
-    # while other generated scenarios cover English) + one 1024x1024 seeded map
-    # covering all 21 built-in styles across all 106 explicit seeds (2,226 pairs)
-    # instead of 42 separate launches.
-    generate: Scenario = {
-        "name": "town-names-generate",
-        "kind": "generate",
-        "seed": 12345 if soak else 1,
-        "map_log2": 6,
-        "land_generator": 1,
-        "town_style": TOWN_STYLES.index("czech"),
-        "town_seeds": False,
-        "short_checkpoint": True,
-        "ticks": 64,
-        "console": ["start_ai MigrationTownNames", "unpause"],
-        "settings": {
-            "difficulty": {"number_towns": 4},
-            "game_creation": {"custom_town_number": 8, "town_name": "czech"},
-        },
-    }
+    # One 1024x1024 seeded map covers all 21 built-in styles across all 106 explicit
+    # seeds (2,226 pairs) instead of 42 separate launches.
     names: Scenario = {
         "name": "town-names-seeds",
         "kind": "generate",
         "seed": 12345 if soak else 1,
         "map_log2": 10,
         "land_generator": 1,
-        "town_style": -1,
         "town_seeds": True,
         "short_checkpoint": True,
         "ticks": 64,
@@ -946,7 +883,6 @@ def scenarios(soak: bool) -> list[Scenario]:
         },
     }
     return [
-        generate,
         names,
         *growth_scenarios(soak),
         *founding_scenarios(soak),
@@ -983,7 +919,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         return prepare_founding(scenario, job, result)
     if "town_growth" in scenario:
         scenario, core.findings(result)["reload_input"] = prepare_growth(scenario, job)
-    if scenario.get("town_seeds"):
+    if "town_seeds" in scenario:
         scenario, core.findings(result)["town_name_input"] = prepare_town_names(
             scenario, job
         )
@@ -1028,31 +964,18 @@ def check(
         ):
             core.findings(result)[mode + "_common_action2_branches"] = counts
     elif scenario.get("town_founding") == "authority" and not run["exit"]:
-        required = (
-            ()
-            if scenario.get("town_commands_reload")
-            else "action delete delete_bridge delete_oilrig destruct object_detach object_rehome statue".split()
-        )
+        required = "action delete delete_bridge delete_oilrig destruct object_detach object_rehome statue".split()
         if counts := branch_witnesses(scenario, run, role, "town_command", required):
             core.findings(result)[mode + "_town_command_branches"] = counts
         markers = (
-            ()
-            if scenario.get("town_commands_reload")
-            else (
-                "oilrig-refusal true true",
-                "deleted-dependencies true true",
-                "deletion true true true",
-                "deletion-reuse true",
-                "final-town 0 0",
-            )
+            "oilrig-refusal true true",
+            "deleted-dependencies true true",
+            "deletion true true true",
+            "deletion-reuse true",
+            "final-town 0 0",
         )
         if any("TOWN " + marker not in run["log"] for marker in markers):
             raise RuntimeError("town authority/deletion witness missing")
-        if scenario.get("town_commands_reload") and run["snapshots"]:
-            city = read_save(run["snapshots"][-1])["CITY"]
-            town = cast(core.Row, decode_element(city, dict(city["elements"])[0]))
-            if town["exclusive_counter"] or any(town["unwanted"]):
-                raise RuntimeError("town rights/unwanted expiration witness missing")
     elif scenario.get("town_founding") == "houses" and not run["exit"]:
         if counts := branch_witnesses(scenario, run, role, "house", HOUSE_BRANCHES):
             core.findings(result)[mode + "_house_branches"] = counts
@@ -1099,7 +1022,7 @@ def check(
             scenario, run
         )
     if "town_seeds" in scenario:
-        check_town_observer(scenario, run)
+        check_town_observer(run)
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:

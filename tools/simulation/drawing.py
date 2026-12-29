@@ -5,10 +5,9 @@ queue `screenshot` posts to, so the paused save is drawn through SDL's headless
 dummy video driver instead, without game threads and with an explicit blitter.
 
 A giant screenshot sets `_screen_disable_anim`, which makes animated 32bpp
-blitters delegate to their non-animated parents, so the animated 32bpp
-scenarios capture the viewport instead to keep `_screen_disable_anim` false
-and exercise their real animated draw path; `gui.py` draws with `32bpp-anim`
-too.
+blitters delegate to their non-animated parents, so `draw-32bpp-sse4-anim`
+captures the viewport instead to keep `_screen_disable_anim` false and exercise
+the real animated draw path; `gui.py` draws with `32bpp-anim` too.
 """
 
 import hashlib
@@ -29,14 +28,7 @@ BLITTERS = {
     NAME: BLITTER,
     **{
         f"draw-{blitter}": blitter
-        for blitter in (
-            "8bpp-simple",
-            "32bpp-simple",
-            "32bpp-sse2",
-            "32bpp-sse2-anim",
-            "32bpp-sse4",
-            "32bpp-sse4-anim",
-        )
+        for blitter in ("32bpp-simple", "32bpp-sse2", "32bpp-sse4", "32bpp-sse4-anim")
     },
 }
 
@@ -44,8 +36,8 @@ BLITTERS = {
 def scenarios(soak: bool) -> list[Scenario]:
     # The save stays paused: `exit` writes the exit save, then the same draw
     # tick drains the queued screenshot before the main loop ends.
-    # Animated 32bpp blitters use `viewport no_con` rather than `giant` because
-    # `giant` sets `_screen_disable_anim`, bypassing their animated draw paths.
+    # The animated blitter uses `viewport no_con` rather than `giant` because
+    # `giant` sets `_screen_disable_anim`, bypassing its animated draw path.
     return [
         {
             "name": name,

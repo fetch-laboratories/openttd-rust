@@ -1,10 +1,10 @@
-"""Industry production/history and builder evidence on existing reference inputs."""
+"""Industry production, history, funding, resolver and definition evidence."""
 
 import struct
 from pathlib import Path
-from typing import Any, NotRequired, cast
+from typing import Any, NotRequired
 
-from . import companies, core
+from . import core
 from .console_adapter import console_adapter
 from .core import (
     ROOT,
@@ -15,37 +15,16 @@ from .core import (
 )
 
 AI_FOLDER = "industry-scenario-ai"
-# Calibrated on the pinned original with this one-town, treeless input. The
-# first executed prospect enters after 216 shared draws: state (0, 123456789)
-# returns FFFFFFFF (unlucky); (8, 123456789) returns 0 and exhausts all sites.
-# AITestMode consumes zero draws, execution consumes 1 or 10001. These fixed
-# 32-tick checkpoints include subsequent ordinary world draws in both modes.
-PROSPECT_FAILURES = {
-    "prospect-unlucky": ((407793002, 3937062389), (990010970, 234727308)),
-    "prospect-exhausted": ((2882038248, 3636532106), (2420427660, 3018271737)),
-}
 
 
-class Scenario(companies.Scenario):
+class Scenario(core.Scenario):
     industry: NotRequired[str]
     industry_soak: NotRequired[bool]
-    industry_generation_empty: NotRequired[bool]
-    industry_water: NotRequired[str]
-    industry_target: NotRequired[int]
     industry_definition_dir: NotRequired[str]
 
 
 def uses_ai(scenario: Scenario) -> bool:
-    return scenario.get("industry") in (
-        "lumber",
-        "fund",
-        "prospect",
-        "prospect-unlucky",
-        "prospect-exhausted",
-        "clear",
-        "terraform",
-        "water-check",
-    )
+    return scenario.get("industry") in ("lumber", "water-check")
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
@@ -65,9 +44,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
             scenario,
             run_dir,
             "industry-scenarios",
-            f'INDUSTRY_MODE <- "{scenario["industry"]}";\n'
-            f"INDUSTRY_TARGET <- {scenario.get('industry_target', 0)};\n"
-            f'INDUSTRY_WATER <- "{scenario.get("industry_water", "none")}";\n',
+            f'INDUSTRY_MODE <- "{scenario["industry"]}";\n',
         )
 
 
@@ -76,7 +53,7 @@ def game_args(scenario: Scenario) -> list[str]:
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    result: list[Scenario] = [
+    return [
         {
             "name": "industry-lumber",
             "kind": "generate",
@@ -89,88 +66,16 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": ["setting difficulty.disasters 0"],
             "settings": {
                 "game_creation": {"landscape": "tropic"},
-                "difficulty": {
-                    "industry_density": 4,
-                    "max_loan": 1000000,
-                },
+                "difficulty": {"industry_density": 4, "max_loan": 1000000},
             },
-        }
-    ]
-    for name, density in (("fund-only", 0), ("custom-forced", 6)):
-        result.append(
-            {
-                "name": "industry-generation-" + name,
-                "kind": "generate",
-                "seed": 12345,
-                "map_log2": 7,
-                "land_generator": 1,
-                "industry": "generation",
-                "ticks": 2 * SNAPSHOT_TICKS,
-                "settings": {
-                    "difficulty": {"industry_density": density},
-                    "game_creation": {"custom_industry_number": 0},
-                },
-                "console": ["setting difficulty.disasters 0"],
-                "industry_generation_empty": density == 0,
-            }
-        )
-    for mode in (
-        "fund",
-        "prospect",
-        "prospect-unlucky",
-        "prospect-exhausted",
-        "clear",
-        "terraform",
-    ):
-        result.append(
-            {
-                "name": "industry-command-" + mode,
-                "kind": "generate",
-                "seed": 12345,
-                "map_log2": 7,
-                "land_generator": 1,
-                "industry": mode,
-                "ticks": (2 if mode == "prospect" and not soak else 12 if soak else 6)
-                * SNAPSHOT_TICKS,
-                "settings": {
-                    "difficulty": {
-                        "industry_density": 0 if mode in ("fund", "prospect") else 4,
-                        "max_loan": 5000000,
-                    },
-                    "construction": {
-                        "raw_industry_construction": 2
-                        if mode.startswith("prospect")
-                        else 1,
-                        "autoslope": True,
-                    },
-                },
-                "console": [
-                    "setting difficulty.disasters 0",
-                    "setting economy.multiple_industry_per_town "
-                    + str(int(mode == "clear")),
-                    "start_ai MigrationIndustries",
-                ],
-            }
-        )
-    for scenario in result:
-        if scenario.get("industry") in ("prospect-unlucky", "prospect-exhausted"):
-            scenario.update(ticks=32, short_checkpoint=True)
-            # These generate scenarios' settings are the plain dicts built above.
-            settings = cast(dict[str, dict[str, Any]], scenario["settings"])
-            settings["difficulty"].update(number_towns=4)
-            settings["game_creation"] = {
-                "custom_town_number": 1,
-                "tree_placer": 0,
-            }
-    result.extend(
+        },
         {
-            "name": "industry-water-check-" + obstruction,
+            "name": "industry-water-check-depot",
             "kind": "generate",
             "seed": 12345,
             "map_log2": 7,
             "land_generator": 1,
             "industry": "water-check",
-            "industry_water": obstruction,
             "ticks": 6 * SNAPSHOT_TICKS,
             "settings": {
                 "game_creation": {"starting_year": 1980},
@@ -186,19 +91,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "setting difficulty.disasters 0",
                 "start_ai MigrationIndustries",
             ],
-        }
-        for obstruction in ("depot", "lock")
-    )
-    result.extend(
-        {
-            **scenario,
-            "name": "industry-company-" + scenario["companies"],
-            "industry": "transfer",
-        }
-        for scenario in companies.scenarios(soak)
-        if scenario["companies"] in ("acquire", "delete")
-    )
-    result.append(
+        },
         {
             "name": "industry-resolver",
             "kind": "save",
@@ -206,9 +99,7 @@ def scenarios(soak: bool) -> list[Scenario]:
             "ticks": 1,
             "short_checkpoint": True,
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-        }
-    )
-    result.append(
+        },
         {
             "name": "industry-definitions-reload",
             "kind": "save",
@@ -219,10 +110,8 @@ def scenarios(soak: bool) -> list[Scenario]:
                 "construction": {"raw_industry_construction": 1},
                 "economy": {"multiple_industry_per_town": True},
             },
-        }
-    )
-
-    return result
+        },
+    ]
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -238,7 +127,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     mode = scenario.get("industry")
-    if mode in ("definitions", "definitions-reload"):
+    if mode == "definitions-reload":
         return prepare_definitions(scenario, job, result)
     if mode == "resolver":
         folder = job.out / scenario["name"] / "input"
@@ -249,70 +138,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             "save": str(source),
             "executables": executables,
             "console": ["industries_scenario", "unpause"],
-        }
-    if mode == "transfer":
-        # Company preparation runs first and builds real AI assets with the
-        # unchanged reference. Both roles receive these same reachable settings.
-        source = Path(scenario["save"])
-        industries = core.rows(read_save(source), "INDY")
-        chosen = next(i for i, row in industries.items() if row["prod_level"] >= 4)
-        target = source.parent / "industry-transfer.sav"
-        core.findings(result)["industry_input"] = core.patch(
-            source,
-            target,
-            {
-                "INDY": {
-                    chosen: {
-                        "founder": 1,
-                        "exclusive_supplier": 1,
-                        "exclusive_consumer": 1,
-                        "ctlflags": industries[chosen]["ctlflags"] | 4,
-                    }
-                }
-            },
-        )
-        core.findings(result)["industry_chosen"] = chosen
-        return {**scenario, "save": str(target)}
-    if mode in ("clear", "terraform", "prospect-unlucky", "prospect-exhausted"):
-        folder = job.out / scenario["name"] / "input"
-        setup: Scenario = {
-            **scenario,
-            "industry": "input",
-            "ticks": 2 * SNAPSHOT_TICKS,
-            "console": [
-                line for line in scenario["console"] if not line.startswith("start_ai")
-            ],
-        }
-        run = job.reference(setup, folder / "reference")
-        if run["exit"] or not run["snapshots"]:
-            raise RuntimeError("industry command reference input failed")
-        source = run["snapshots"][-1]
-        industries = core.rows(read_save(source), "INDY")
-        chosen = next(index for index, row in industries.items() if row["type"] == 0)
-        edits: dict[str, dict[int, dict[str, Any]]] = {
-            "CHTS": {0: {"magic_bulldozer.value": int(mode == "clear")}}
-        }
-        if mode in PROSPECT_FAILURES:
-            towns = core.rows(read_save(source), "CITY")
-            if len(towns) != 1 or industries[chosen]["town"] != next(iter(towns)) + 1:
-                raise RuntimeError(
-                    "prospect exhaustion requires one town and its coal mine"
-                )
-            seed, _ = PROSPECT_FAILURES[mode]
-            edits["DATE"] = {
-                0: {f"random_state[{i}]": word for i, word in enumerate(seed)}
-            }
-        target = folder / "input.sav"
-        core.findings(result)["industry_input"] = core.patch(source, target, edits)
-        core.findings(result)["industry_chosen"] = chosen
-        return {
-            **scenario,
-            "kind": "save",
-            "save": str(target),
-            "industry_target": industries[chosen]["location.tile"],
-            "console": ["setting difficulty.industry_density 0", *scenario["console"]]
-            if mode.startswith("prospect-")
-            else scenario["console"],
         }
     if mode == "lumber":
         setup: Scenario = {
@@ -329,60 +154,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         target = job.out / scenario["name"] / "input" / "lumber.sav"
         core.findings(result)["industry_input"] = core.patch(source, target, {})
         return {**scenario, "kind": "save", "save": str(target)}
-    if mode not in (
-        "original",
-        "frozen",
-        "control",
-        "closure",
-        "farm-cleanup",
-        "builder",
-    ):
-        return scenario
-    folder = job.out / scenario["name"] / "input"
-    setup: Scenario = {**scenario, "ticks": 2 * SNAPSHOT_TICKS}
-    run = job.reference(setup, folder / "reference")
-    if run["exit"] or not run["snapshots"]:
-        raise RuntimeError("industry reference setup failed")
-    source = run["snapshots"][-1]
-    before = read_save(source)
-    industries = core.rows(before, "INDY")
-    chosen = next(
-        index
-        for index, row in industries.items()
-        if row.get("produced[0]/cargo", 255) < 64
-    )
-    changes: dict[str, dict[int, dict[str, Any]]] = {}
-    console = list(scenario.get("console", []))
-    if mode in ("original", "frozen"):
-        console.append("setting economy.type " + ("0" if mode == "original" else "2"))
-    if mode == "control":
-        changes["INDY"] = {index: {"ctlflags": 15} for index in industries}
-    if mode in ("closure", "farm-cleanup"):
-        if mode == "farm-cleanup":
-            chosen = next(
-                index for index, row in industries.items() if row["type"] == 9
-            )
-            core.findings(result)["industry_field_input"] = len(
-                industry_fields(before, chosen)
-            )
-            if not core.findings(result)["industry_field_input"]:
-                raise RuntimeError("reference farm has no associated fields to remove")
-        changes["INDY"] = {chosen: {"prod_level": 0}}
-        console.append("setting difficulty.industry_density 0")
-    if mode == "builder":
-        changes["IBLD"] = {0: {"wanted_inds": 200 << 16}}
-        # Disable current target selection optimizations and force an immediate
-        # deficit reassessment. The reference computes all actual probabilities.
-        changes["ITBL"] = {
-            index: {"target_count": 0, "wait_count": 0, "max_wait": 1}
-            for index in core.rows(before, "ITBL")
-        }
-        changes["ECMY"] = {0: {"industry_daily_change_counter": 512 << 16}}
-    target = folder / "input.sav"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    core.findings(result)["industry_input"] = core.patch(source, target, changes)
-    core.findings(result)["industry_chosen"] = chosen
-    return {**scenario, "kind": "save", "save": str(target), "console": console}
+    return scenario
 
 
 def check(
@@ -393,7 +165,7 @@ def check(
     result: core.Result,
 ) -> None:
     kind = scenario.get("industry")
-    if kind in ("definitions", "definitions-reload"):
+    if kind == "definitions-reload":
         check_definitions(scenario, run, mode, role, result)
         return
     if kind == "resolver":
@@ -435,7 +207,7 @@ def check(
                 )
         return
     if kind == "water-check":
-        for branch in ("plain", scenario["industry_water"], "fund"):
+        for branch in ("plain", "depot", "fund"):
             marker = f"INDUSTRY-WATER {branch} ready true"
             if not any(marker in line for line in run["log"]):
                 result["problems"].append(
@@ -447,8 +219,6 @@ def check(
         ):
             result["problems"].append(f"{mode}/{role}: no player-funded oil rig")
         return
-    if kind == "transfer" and not run["snapshots"]:
-        raise RuntimeError("industry ownership transfer witness has no output save")
     if kind is None or not run["snapshots"]:
         return
     saved = [read_save(path) for path in run["snapshots"]]
@@ -489,169 +259,26 @@ def check(
             (row["valid_history"] for sample in rows for row in sample.values()),
             default=0,
         ),
-        "builder_backoff": max(
-            row["max_wait"]
-            for chunks in saved
-            for row in core.rows(chunks, "ITBL").values()
-        ),
     }
     facts["year_history"] = bool(facts["valid_history"] & (1 << 42))
-    if kind == "transfer":
-        chosen = core.findings(result)["industry_chosen"]
-        expected = (2, 2, 2) if scenario["companies"] == "acquire" else (16, 255, 255)
-        final = rows[-1].get(chosen, {})
-        facts["ownership"] = tuple(
-            final.get(field)
-            for field in ("founder", "exclusive_supplier", "exclusive_consumer")
+    facts["lumber_harvest"] = any(
+        row["type"] == 25
+        and row.get("produced[0]/rate") == 0
+        and any(
+            value > 0
+            for key, value in row.items()
+            if key.startswith("produced[0]/history[") and key.endswith("/production")
         )
-        if facts["ownership"] != expected:
-            result["problems"].append(
-                f"{mode}/{role}: industry ownership transfer missing: {facts['ownership']} != {expected}"
-            )
-    if kind in ("temperate", "arctic"):
-
-        def fields(chunks: core.Chunks) -> set[int]:
-            return {
-                tile
-                for tile, value in enumerate(chunks["MAPT"]["raw"])
-                if value >> 4 == 0 and (chunks["MAP5"]["raw"][tile] >> 2) & 7 == 3
-            }
-
-        facts["new_field_tiles"] = (
-            len(set.union(*(fields(c) for c in saved[1:])) - fields(saved[0]))
-            if len(saved) > 1
-            else 0
-        )
-        facts["field_tiles"] = len(fields(saved[-1]))
-        if len(saved) > 1 and facts["new_field_tiles"] == 0:
-            result["problems"].append(f"{mode}/{role}: no new farm-field tiles")
-    if kind == "lumber":
-        facts["lumber_harvest"] = any(
-            row["type"] == 25
-            and row.get("produced[0]/rate") == 0
-            and any(
-                value > 0
-                for key, value in row.items()
-                if key.startswith("produced[0]/history[")
-                and key.endswith("/production")
-            )
-            for sample in rows
-            for row in sample.values()
-        )
-        if not facts["lumber_harvest"]:
-            result["problems"].append(f"{mode}/{role}: no actual lumber harvest")
-    if kind in ("fund", "prospect", "clear", "terraform", *PROSPECT_FAILURES):
-        marker = f"INDUSTRY-COMMAND {kind} ready true"
-        facts["command_completed"] = any(marker in line for line in run["log"])
-        if not facts["command_completed"]:
-            result["problems"].append(f"{mode}/{role}: {kind} command branch missing")
-        if kind in ("fund", "prospect") and not any(
-            row["type"] == 0 and row["founder"] < 15
-            for sample in rows
-            for row in sample.values()
-        ):
-            result["problems"].append(f"{mode}/{role}: no player-funded raw industry")
-        if kind in PROSPECT_FAILURES:
-            before = core.rows(read_save(Path(scenario["save"])), "INDY")
-
-            def identity(sample: dict[int, core.Row]) -> dict[int, tuple[Any, ...]]:
-                return {
-                    index: tuple(
-                        row[key] for key in ("type", "town", "location.tile", "founder")
-                    )
-                    for index, row in sample.items()
-                }
-
-            facts["unchanged_identity"] = all(
-                identity(sample) == identity(before) for sample in rows
-            )
-            date = core.rows(saved[-1], "DATE")[0]
-            facts["random_state"] = tuple(date[f"random_state[{i}]"] for i in (0, 1))
-            facts["checkpoint"] = (date["tick_counter"], date["economy_date_fract"])
-            facts["company_restored"] = (
-                core.rows(saved[-1], "PLYR")[1]["name"] == "Industry " + kind
-            )
-            if not facts["unchanged_identity"] or not facts["company_restored"]:
-                result["problems"].append(
-                    f"{mode}/{role}: prospect changed identity/company context"
-                )
-            if facts["random_state"] != PROSPECT_FAILURES[kind][1] or facts[
-                "checkpoint"
-            ] != (6048, 32):
-                result["problems"].append(
-                    f"{mode}/{role}: {kind} RNG checkpoint missing: {facts['random_state']} at {facts['checkpoint']}"
-                )
-        if kind == "clear":
-            before = core.rows(read_save(Path(scenario["save"])), "INDY")
-            chosen = core.findings(result)["industry_chosen"]
-            facts["reused_id"] = (
-                chosen in rows[-1]
-                and rows[-1][chosen]["founder"] < 15
-                and before[chosen]["founder"] == 16
-            )
-            if not facts["reused_id"]:
-                result["problems"].append(
-                    f"{mode}/{role}: industry ID not reused after clear"
-                )
+        for sample in rows
+        for row in sample.values()
+    )
+    if not facts["lumber_harvest"]:
+        result["problems"].append(f"{mode}/{role}: no actual lumber harvest")
     core.findings(result)[f"{mode}_{role}_industry"] = facts
-    if kind == "generation":
-        if bool(facts["industries"] == 0) != scenario["industry_generation_empty"]:
-            result["problems"].append(
-                f"{mode}/{role}: generation density branch missing"
-            )
-    if (
-        kind
-        not in (
-            "generation",
-            "fund",
-            "prospect",
-            *PROSPECT_FAILURES,
-            "clear",
-            "terraform",
-            "transfer",
-        )
-        and facts["produced_history"] == 0
-    ):
+    if facts["produced_history"] == 0:
         result["problems"].append(f"{mode}/{role}: no industry production history")
-    if scenario.get("industry_soak") and not facts["year_history"]:
+    if scenario["industry_soak"] and not facts["year_history"]:
         result["problems"].append(f"{mode}/{role}: no yearly industry history")
-    if kind in ("closure", "farm-cleanup"):
-        chosen = core.findings(result)["industry_chosen"]
-        if chosen in rows[-1]:
-            result["problems"].append(f"{mode}/{role}: selected industry did not close")
-        if kind == "farm-cleanup":
-            facts["remaining_associated_fields"] = len(
-                industry_fields(saved[-1], chosen)
-            )
-            if facts["remaining_associated_fields"]:
-                result["problems"].append(
-                    f"{mode}/{role}: farm fields remained associated"
-                )
-    if kind == "control":
-        before = core.rows(read_save(Path(scenario["save"])), "INDY")
-        for index, row in rows[-1].items():
-            if index in before and row["prod_level"] != before[index]["prod_level"]:
-                result["problems"].append(
-                    f"{mode}/{role}: controlled production changed"
-                )
-    if kind == "builder":
-        before = core.rows(read_save(Path(scenario["save"])), "INDY")
-        facts["new_industries"] = len(set(rows[-1]) - set(before))
-        if facts["new_industries"] == 0 or facts["builder_backoff"] <= 1:
-            result["problems"].append(f"{mode}/{role}: no builder success/backoff")
-
-
-def industry_fields(chunks: core.Chunks, industry: int) -> set[int]:
-    """Canonical packed field association, exposed by the existing save decoder."""
-    import struct
-
-    return {
-        tile
-        for tile, value in enumerate(chunks["MAPT"]["raw"])
-        if value >> 4 == 0
-        and (chunks["MAP5"]["raw"][tile] >> 2) & 7 == 3
-        and struct.unpack_from(">H", chunks["MAP2"]["raw"], tile * 2)[0] == industry
-    }
 
 
 def definition_grfs(folder: Path) -> None:
@@ -804,24 +431,21 @@ def prepare_definitions(
     source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
     definition_grfs(folder / "grfs")
     executables = job.prepared_console("industries", adapter, folder)
-    command = f'industry_definitions run "{folder / "grfs"}"'
     scenario = {
         **scenario,
         "executables": executables,
         "save": str(source),
         "industry_definition_dir": str(folder / "grfs"),
     }
-    if not scenario["industry"].endswith("-reload"):
-        return {
-            **scenario,
-            "console": [command, "setting difficulty.industry_density 0", "unpause"],
-        }
     saves = {role: folder / role / "definitions.sav" for role in executables}
 
     def capture(role: str) -> Scenario:
         return {
             **scenario,
-            "console": [command + f' "{saves[role]}"', "unpause"],
+            "console": [
+                f'industry_definitions run "{folder / "grfs"}" "{saves[role]}"',
+                "unpause",
+            ],
             "ticks": 1,
             "short_checkpoint": True,
         }

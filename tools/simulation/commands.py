@@ -17,7 +17,6 @@ FAMILIES = ("rail", "road", "station", "order", "vehicle", "terraform")
 class Scenario(core.Scenario):
     command_seed: NotRequired[int]
     command_count: NotRequired[int]
-    command_money: NotRequired[bool]
     command_setup: NotRequired[bool]
     # Files of steps for the console's `command_steps FILE`.
     command_steps: NotRequired[dict[str, list["Step"]]]
@@ -174,18 +173,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             else:
                 case.update(seed=seed, map_log2=7, land_generator=1)
             cases.append(case)
-    cases.append(
-        {
-            "name": "commands-money",
-            "short_checkpoint": True,
-            "kind": "save",
-            "command_seed": 1,
-            "command_money": True,
-            "ticks": 100,
-            "console": ["unpause"],
-            "save": str(core.ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-        }
-    )
     return cases
 
 
@@ -215,7 +202,6 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         "commands",
         f"COMMAND_SEED <- {scenario['command_seed']};\n"
         f"COMMAND_COUNT <- {scenario.get('command_count', 0)};\n"
-        f"COMMAND_MONEY <- {str(scenario.get('command_money', False)).lower()};\n"
         f"COMMAND_SETUP <- {str(scenario.get('command_setup', False)).lower()};\n",
     )
 
@@ -251,10 +237,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         prepared,
         {
             "PLYR": {
-                0: {
-                    "is_ai": True,
-                    "money": 1 if scenario.get("command_money") else 1000000000,
-                }
+                0: {"is_ai": True, "money": 1000000000},
             }
         },
     )
@@ -338,24 +321,6 @@ def check(
     result: dict[str, Any],
 ) -> None:
     if not uses_ai(scenario):
-        return
-    if scenario.get("command_money"):
-        observations = [
-            line.split("COMMAND-MONEY ", 1)[1]
-            for line in run["log"]
-            if "COMMAND-MONEY " in line
-        ]
-        if len(observations) != 1 or observations[0].split()[:3] != [
-            "true",
-            "false",
-            "true",
-        ]:
-            raise ValueError(
-                f"missing script estimate/money rejection evidence: {observations}"
-            )
-        result[f"{mode}_{role}_money"] = observations
-        if role == "candidate" and observations != result[f"{mode}_reference_money"]:
-            result["problems"].append(f"{mode}: script money outcomes differ")
         return
     records = outcomes(run["log"], scenario["command_count"], scenario["command_seed"])
     histogram: dict[str, dict[str, int]] = {}

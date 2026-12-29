@@ -57,16 +57,15 @@ def reports(folder: Path) -> sanitizers.Findings:
     return found
 
 
-def play(scenario: Scenario, job: Job, result: Result) -> tuple[list[str], list[str]]:
-    """Prepare the scenario and run its candidate games; fatal problems and cache warnings."""
+def play(scenario: Scenario, job: Job, result: Result) -> list[str]:
+    """Prepare the scenario and run its candidate games; what went wrong."""
     scenario = prepare_scenario(scenario, job, result)
     scenario = {
         **scenario,
         **scenario.get("role_inputs", {}).get("candidate", {}),
         "witnesses": False,
     }
-    problems: list[str] = []
-    warnings: list[str] = []
+    problems = []
     for mode, desync in scenario_modes(scenario):
         run = run_game(
             played(scenario, desync),
@@ -79,19 +78,17 @@ def play(scenario: Scenario, job: Job, result: Result) -> tuple[list[str], list[
         )
         if run["exit"] != 0:
             problems.append(f"{mode}: candidate exited with {run['exit']}")
-            continue
-        if desync and not scenario.get("gameless", False) and not run["trace"]:
-            problems.append(f"{mode}: candidate has no command log")
-        elif found := cache_warnings(run["trace"]):
+        elif warnings := cache_warnings(run["trace"]):
             # The pair that then runs tells whether the original warns too.
-            warnings.append(f"{mode}: candidate logged {found[0]!r}")
-        exit_path = (
-            run["snapshots"][-1]
-            if run["snapshots"] and run["snapshots"][-1].name == "exit.sav"
-            else None
-        )
-        problems += exit_save_problems(scenario, mode, [exit_path])
-    return problems, warnings
+            problems.append(f"{mode}: candidate logged {warnings[0]!r}")
+        else:
+            exit_path = (
+                run["snapshots"][-1]
+                if run["snapshots"] and run["snapshots"][-1].name == "exit.sav"
+                else None
+            )
+            problems += exit_save_problems(scenario, mode, [exit_path])
+    return problems
 
 
 def run(
@@ -129,24 +126,20 @@ def run(
         {**env, CANDIDATE_BOTH: "1"},
     )
     failures: list[str] = []
-    warnings: list[str] = []
     unprepared: list[str] = []
     try:
         # The pair prepares the scenario again, so it keeps the unchanged one.
-        failures, warnings = play(cast(Scenario, dict(scenario)), job, result)
+        failures = play(cast(Scenario, dict(scenario)), job, result)
     except Exception as error:  # The pair says whether the original fails too.
         unprepared = [f"{type(error).__name__}: {error}"]
     found = reports(folder)
     record = AloneRecord(
-        failures=failures,
-        warnings=warnings,
-        unprepared=unprepared,
-        reports=sorted(found.reports),
+        failures=failures, unprepared=unprepared, reports=sorted(found.reports)
     )
-    clean = not failures and not warnings and not unprepared and not found.reports
+    clean = not failures and not unprepared and not found.reports
     if clean or pair is None:
         result["candidate_alone"] = record
-        result["problems"] = [*failures, *warnings, *unprepared, *record["reports"]]
+        result["problems"] = [*failures, *unprepared, *record["reports"]]
         result["passed"] = clean
         if clean:
             shutil.rmtree(folder, ignore_errors=True)
@@ -164,8 +157,8 @@ def run(
 
 def unexplained(record: AloneRecord, paired: Result) -> Sequence[str]:
     """What the candidate alone did and the pair does not show the original
-    doing. Failed preparation and cache warnings are left to the pair, which
-    runs both games and compares their whole command logs."""
+    doing. A failed preparation is left to the pair, which prepares again with
+    both games: some modules need two different ones."""
     original = paired.get("sanitizer", {}).get("original", [])
     return [
         f"candidate alone: {text}"

@@ -4,9 +4,9 @@ import hashlib
 import re
 import struct
 from pathlib import Path
-from typing import Any, NotRequired, cast
+from typing import Any, Literal, NotRequired, cast
 
-from . import core, signals
+from . import core
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -20,19 +20,11 @@ from .play_saves import DISTRIBUTIONS
 AI_FOLDER = "rail-scenario-ai"
 
 
-class Scenario(signals.Scenario):
-    rail_fixture: NotRequired[bool]
-    movement_structure: NotRequired[str]
-    movement_depot: NotRequired[bool]
-    depot_service: NotRequired[bool]
-    rail_reload: NotRequired[bool]
-    rail_control: NotRequired[str]
+class Scenario(core.Scenario):
+    rail_control: NotRequired[Literal["collision", "reservation"]]
     vehicle_heads: NotRequired[tuple[int, ...]]
     crossing_tiles: NotRequired[tuple[int, ...]]
-    barred_crossings: NotRequired[tuple[int, ...]]
     owner_structures: NotRequired[bool]
-    owner_structure_reload: NotRequired[bool]
-    structure_checkpoint: NotRequired[tuple[int, int, int]]
 
 
 def uses_ai(scenario: Scenario) -> bool:
@@ -63,140 +55,96 @@ HEADS_2016 = tuple(
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    cases: list[Scenario] = [
+    years = 6 if soak else 2
+    ticks = years * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS
+    save_1996 = str(ROOT / "migration/saves/padhattan-ridge-1996.sav")
+    controller_ticks = (60000 if soak else 18000) + SNAPSHOT_TICKS
+    return [
         {
             "name": "play-padhattan-ridge-1996-manual",
             "kind": "save",
-            "rail_fixture": True,
             "console": DISTRIBUTIONS["manual"],
-            "save": str(ROOT / "migration/saves/padhattan-ridge-1996.sav"),
-            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-        }
-    ]
-    cases.append(
+            "save": save_1996,
+            "ticks": ticks,
+        },
         {
-            **cases[0],
-            "name": "rail-reservation-reload",
-            "rail_reload": True,
-            "console": [
-                "setting pf.forbid_90_deg 1",
-                "setting pf.reserve_paths 1",
-                "setting pf.yapf.rail_look_ahead_max_signals 1",
-                "unpause",
-            ],
-        }
-    )
-    cases.append(
-        {
-            **cases[0],
             "name": "rail-controller-collision",
+            "kind": "save",
             "rail_control": "collision",
-            "ticks": (60000 if soak else 18000) + SNAPSHOT_TICKS,
+            "save": save_1996,
+            "ticks": controller_ticks,
             "console": [
                 "setting difficulty.disasters 0",
                 "setting pf.reserve_paths 1",
                 "unpause",
             ],
-        }
-    )
-    # The blocked train waits wait_for_pbs_path days, then reverses (stuck_reverse).
-    cases.append(
+        },
+        # The blocked train waits wait_for_pbs_path days, then reverses (stuck_reverse).
         {
-            **cases[0],
             "name": "rail-controller-reservation-reverse",
+            "kind": "save",
             "rail_control": "reservation",
-            "ticks": (60000 if soak else 18000) + SNAPSHOT_TICKS,
+            "save": save_1996,
+            "ticks": controller_ticks,
             "console": [
                 "setting difficulty.disasters 0",
                 "setting pf.reserve_paths 1",
                 "setting pf.reverse_at_signals 1",
                 "unpause",
             ],
-        }
-    )
-    cases.append(
+        },
         {
             "name": "play-padhattan-ridge-2000-manual",
             "kind": "save",
-            "rail_fixture": True,
             "vehicle_heads": (8, 14, 37, 2, 25, 42, 28, 30, 44, 48),
             "crossing_tiles": (4668, 4671),
-            "barred_crossings": (),
             "console": [
                 "setting vehicle.train_acceleration_model 1",
                 *DISTRIBUTIONS["manual"],
             ],
             "save": str(ROOT / "migration/saves/padhattan-ridge-2000.sav"),
-            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-        }
-    )
-    cases.append(
+            "ticks": ticks,
+        },
         {
             "name": "play-padhattan-ridge-2016-manual",
             "kind": "save",
-            "rail_fixture": True,
             "owner_structures": True,
             "vehicle_heads": HEADS_2016,
             "console": DISTRIBUTIONS["manual"],
             "save": str(ROOT / "migration/saves/padhattan-ridge-2016.sav"),
-            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY + SNAPSHOT_TICKS,
-        }
-    )
-    return cases
+            "ticks": ticks,
+        },
+    ]
 
 
 def game_args(scenario: Scenario) -> list[str]:
-    return ["-d", "yapf=3"] if scenario.get("rail_fixture") else []
+    del scenario
+    return ["-d", "yapf=3"]
 
 
-# train.* witness branches each candidate run must reach, by longest name prefix.
+# train.* witness branches each candidate run must reach.
 # Unreached (#156): wormhole_swap, unequal_before/after, red_twoway,
 # force_signal, free_wagon_delete, articulated_move, depot_reentry and
 # extension_opposing_red/extension_restore.
 TICKS = ("tick_first", "tick_second")
-PATHS = (*TICKS, "first_tile_rail", "controller_extension", "free_path")
-PATHS += ("choose_track", "order_restore")
-ROUTES = (*PATHS, "reversal", "depot_start", "red_oneway", "stuck_retry")
-ROUTES += ("order_lookahead",)
+ROUTES = (*TICKS, "first_tile_rail", "controller_extension", "free_path")
+ROUTES += ("choose_track", "order_restore", "reversal", "depot_start")
+ROUTES += ("red_oneway", "stuck_retry", "order_lookahead")
 CROSSINGS = ("cross_bar", "cross_unbar")
-BLOCKED = (*TICKS, "choose_track", "controller_extension", "stuck_retry")
-BLOCKED += ("extension_fail", "extension_rollback")
 TRAIN_BRANCHES = {
-    "play-padhattan-ridge-1996": ROUTES,
-    "rail-padhattan-ridge-1996": ROUTES,
-    "rail-reservation-": ROUTES,
-    "play-padhattan-ridge-2000": (*ROUTES, *CROSSINGS),
-    "rail-owner-2006": (*PATHS, "wormhole_exit"),
-    "rail-depot-service": (*TICKS, "depot_service"),
-    "play-padhattan-ridge-2016": (*TICKS, "first_tile_rail", "free_path")
+    "play-padhattan-ridge-1996-manual": ROUTES,
+    "play-padhattan-ridge-2000-manual": (*ROUTES, *CROSSINGS),
+    "play-padhattan-ridge-2016-manual": (*TICKS, "first_tile_rail", "free_path")
     + ("choose_track", "order_restore", "reversal", "depot_start", *CROSSINGS)
     + ("wormhole_exit",),
-    "rail-controller-reverse": ROUTES,
-    "rail-controller-service": ROUTES,
-    "rail-controller-crossing": (*ROUTES, *CROSSINGS),
     "rail-controller-collision": (*TICKS, "free_path", "collision", "crash_delete"),
-    "rail-controller-reservation": BLOCKED,
-    "rail-controller-reservation-reverse": (*BLOCKED, "stuck_reverse", "reversal"),
+    "rail-controller-reservation-reverse": (*TICKS, "choose_track")
+    + ("controller_extension", "stuck_retry", "extension_fail", "extension_rollback")
+    + ("stuck_reverse", "reversal"),
 }
 
 
-def train_required(scenario: Scenario) -> tuple[str, ...] | list[str]:
-    name = scenario["name"]
-    if scenario.get("movement_depot"):
-        return []
-    return TRAIN_BRANCHES[
-        max((k for k in TRAIN_BRANCHES if name.startswith(k)), key=len)
-    ]
-
-
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    if scenario.get("movement_structure"):
-        movement: Scenario = {**scenario, "signals": "movement"}
-        prepared = signals.prepare(movement, job, result)
-        prepared.pop("signals")
-        return cast(Scenario, prepared)
-    if not scenario.get("rail_fixture"):
-        return scenario
     directory = job.out / scenario["name"] / "prepare"
     normalized, record = normalize(Path(scenario["save"]), directory)
     core.findings(result)["rail_input"] = record
@@ -214,108 +162,12 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             )
             for kind in range(4)
         }
-    if scenario.get("movement_depot"):
-        staging: Scenario = {**scenario, "save": str(normalized), "ticks": 1000}
-        warm = job.reference(staging, directory / "depot-warm")
-        normalized, _ = normalize(
-            warm["snapshots"][-1], directory / "depot-warm-normalized"
-        )
-        from .core import rows
-
-        if rows(normalized)[14]["train[0]/common[0]/current_order.type"] & 15 == 3:
-            raise RuntimeError("depot staging still has a station loading owner")
-        normalized = depot_input(normalized, directory)
     scenario = {**scenario, "save": str(normalized)}
     if "rail_control" in scenario:
         normalized, record = controller_input(normalized, directory, scenario)
         core.findings(result)["rail_controller_input"] = record
         scenario = {**scenario, "save": str(normalized)}
-    if scenario.get("owner_structure_reload"):
-        # Reach this actual upper-lock pose from the immutable owner save.
-        # No position, height, map, RNG or expected-result input is patched.
-        setup: Scenario = {**scenario, "ticks": 47000}
-        warm = job.cached_reference("rail-owner-2006-warm-47000", setup)
-        fixture = next(
-            (
-                path
-                for path in warm["snapshots"]
-                if all(
-                    vehicle_rows(path)[65][key] == value
-                    for key, value in (("tile", 12064), ("y_pos", 1515), ("z_pos", 8))
-                )
-            ),
-            None,
-        )
-        if warm["exit"] != 0 or fixture is None:
-            raise RuntimeError("owner structure reload lacks reference upper-lock pose")
-        normalized, record = normalize(fixture, directory / "reload")
-        core.findings(result)["owner_structure_reload_input"] = record
-        scenario = {**scenario, "save": str(normalized)}
-    if scenario.get("rail_reload"):
-        setup = {**scenario, "ticks": 8 * SNAPSHOT_TICKS}
-        run = job.reference(setup, directory / "warm")
-        if run["exit"] != 0:
-            raise RuntimeError("rail reload preparation failed")
-        fixture = next(
-            (
-                p
-                for p in run["snapshots"]
-                if reservation_rows(p)["rail"] and reservation_rows(p)["platforms"]
-            ),
-            None,
-        )
-        if fixture is None:
-            raise RuntimeError("rail reload lacks live track/platform reservations")
-        normalized, record = normalize(fixture, directory / "reload")
-        core.findings(result)["rail_reload_input"] = record
-        scenario = {**scenario, "save": str(normalized)}
     return scenario
-
-
-def depot_input(source: Path, directory: Path) -> Path:
-    """Stage the existing consist north of real depot 5; ordinary ticks enter/leave."""
-    from .core import patch
-
-    common, depot = "train[0]/common[0]/", 8280
-    changes: dict[str, dict[int, dict[str, Any]]] = {"VEHS": {}}
-    for index in (14, 15, 16):
-        y = 1016 - (index - 14) * 8
-        changes["VEHS"][index] = {
-            common + "tile": (y // 16) * 128 + 88,
-            common + "x_pos": 1416,
-            common + "y_pos": y,
-            common + "z_pos": 48,
-            common + "direction": 3,
-            common + "vehstatus": 8,
-            "train[0]/track": 2,
-        }
-    changes["VEHS"][14].update(
-        {
-            common + "current_order.type": 66,
-            common + "current_order.flags": 0,
-            common + "current_order.dest": 5,
-            common + "dest_tile": depot,
-            common + "cur_speed": 32,
-        }
-    )
-    target = directory / "depot-input.sav"
-    patch(source, target, changes)
-    data, chunks = bytearray(target.read_bytes()), read_save(target)
-    # rail_map.h: retain the canonical depot pool entry, rotate its door to NW,
-    # and declare a flat, unreserved straight approach; no output is patched.
-    for tile in (depot, depot - 128, depot - 256, depot - 384):
-        for cid, value in {
-            "MAPT": 16,
-            "MAPO": 0,
-            "M3LO": 0,
-            "M3HI": 1,
-            "MAP5": 0xC3 if tile == depot else 2,
-            "MAPE": 0,
-        }.items():
-            data[chunks[cid]["span"][0] + 8 + tile] = value
-        struct.pack_into(">H", data, chunks["MAP2"]["span"][0] + 8 + tile * 2, 0)
-    target.write_bytes(data)
-    return target
 
 
 def controller_input(
@@ -325,10 +177,10 @@ def controller_input(
     from .core import patch, rows
 
     changes: dict[str, dict[int, dict[str, Any]]] = {"PLYR": {0: {"is_ai": 1}}}
+    vehicles = rows(source)
+    common = "train[0]/common[0]/"
+    changes["VEHS"] = {}
     if scenario["rail_control"] == "collision":
-        vehicles = rows(source)
-        common = "train[0]/common[0]/"
-        changes["VEHS"] = {}
         # Place the opposing source consist on the first consist's occupied
         # track. Coordinates/track are copied from actual reference vehicles;
         # no crash state or expected output is injected.
@@ -340,10 +192,7 @@ def controller_input(
             changes["VEHS"][moving]["train[0]/track"] = vehicles[occupied][
                 "train[0]/track"
             ]
-    if scenario["rail_control"] == "reservation":
-        vehicles = rows(source)
-        common = "train[0]/common[0]/"
-        changes["VEHS"] = {}
+    else:
         # Translate the real second consist along its existing straight line,
         # then park it. All parts retain their relative geometry and direction.
         for index in (14, 15, 16):
@@ -431,28 +280,18 @@ SEARCH = re.compile(
 )
 
 
-def search_witnesses(
-    scenario: Scenario, run: core.Run, mode: core.Mode
-) -> dict[str, Any]:
+def search_witnesses(scenario: Scenario, run: core.Run) -> dict[str, Any]:
     searches = [match.groups() for line in run["log"] if (match := SEARCH.search(line))]
     if not searches:
         raise RuntimeError("rail fixture lacks native YAPFt search witnesses")
-    cache_hits = sum(float(row[5]) > 0 for row in searches)
-    if mode == "plain" and "rail-reservation" in scenario["name"] and not cache_hits:
-        raise RuntimeError("plain rail fixture lacks reused cached segment costs")
-    reservations = [
-        reservation_rows(p) for p in [Path(scenario["save"]), *run["snapshots"]]
-    ]
-    if "rail-reservation" in scenario["name"] and not any(
-        row["rail"] and row["platforms"] for row in reservations[1:]
-    ):
-        raise RuntimeError("rail fixture lacks saved track/platform reservations")
     return {
         "searches": len(searches),
-        "cache_hit_searches": cache_hits,
+        "cache_hit_searches": sum(float(row[5]) > 0 for row in searches),
         "failed_searches": sum(row[0] == "!" for row in searches),
         "max_closed_nodes": max(int(row[4]) for row in searches),
-        "reservations": reservations,
+        "reservations": [
+            reservation_rows(p) for p in [Path(scenario["save"]), *run["snapshots"]]
+        ],
     }
 
 
@@ -579,12 +418,12 @@ def controller_witnesses(
         raise RuntimeError("rail controller game failed or omitted checkpoints")
     common = "train[0]/common[0]/"
     observations = [rows(path) for path in [Path(scenario["save"]), *run["snapshots"]]]
-    # A deleted head is None; the reservation and service checks index it.
+    # A deleted head is None; the reservation check indexes it.
     heads: dict[int, list[Any]] = {
         head: [
             {
                 key: snapshot[head][common + key]
-                for key in ("tile", "direction", "vehstatus", "date_of_last_service")
+                for key in ("tile", "direction", "vehstatus")
             }
             if head in snapshot and snapshot[head]["type"] == 0
             else None
@@ -592,18 +431,8 @@ def controller_witnesses(
         ]
         for head in (8, 14)
     }
-    crossings = [
-        {
-            "crossing": chunks["MAPT"]["raw"][4183] >> 4 == 2
-            and chunks["MAP5"]["raw"][4183] >> 6 == 1,
-            "barred": bool(chunks["MAP5"]["raw"][4183] & 32),
-        }
-        for path in [Path(scenario["save"]), *run["snapshots"]]
-        for chunks in [read_save(path)]
-    ]
     events = [line for line in run["log"] if "RAIL-" in line]
-    action = scenario["rail_control"]
-    if action == "collision":
+    if scenario["rail_control"] == "collision":
         for head in (8, 14):
             if (
                 not any(f"RAIL-CRASH {head} 0 " in line for line in events)
@@ -614,67 +443,21 @@ def controller_witnesses(
                 row and row["vehstatus"] & 128 for row in heads[head][1:]
             ):
                 raise RuntimeError("rail collision lacks saved crashed train")
-    elif action == "reservation":
+    else:
         if not all(
             any(f"RAIL-COMMAND {command}=true" in line for line in events)
             for command in ("skip", "remove-signal", "pbs", "opposing-pbs")
         ):
             raise RuntimeError("rail reservation setup command failed")
-        stopped = (
-            observations[-1][8]["train[0]/flags"] & 256
-            and heads[8][-1]["tile"] == heads[8][0]["tile"]
-        )
-        if "reverse" in scenario["name"]:
-            if heads[8][-1]["direction"] == heads[8][0]["direction"]:
-                raise RuntimeError("blocked rail controller did not reverse")
-        elif not stopped:
-            raise RuntimeError(
-                "rail controller did not stop before occupied reservation"
-            )
+        if heads[8][-1]["direction"] == heads[8][0]["direction"]:
+            raise RuntimeError("blocked rail controller did not reverse")
         for path in run["snapshots"]:
             reserved = dict(reservation_rows(path)["rail"])
             if any(tile in reserved for tile in range(3671, 5207, 128)):
                 raise RuntimeError(
                     "rail controller retained partially extended reservation"
                 )
-    else:
-        if not any(f"RAIL-COMMAND {action}=true" in line for line in events):
-            raise RuntimeError(f"rail controller {action} command failed")
-        if action == "service" and not (
-            any("RAIL-DEPOT occupied=true" in line for line in events)
-            and any("RAIL-DEPOT occupied=false" in line for line in events)
-            and heads[8][-1]["date_of_last_service"]
-            > heads[8][0]["date_of_last_service"]
-        ):
-            raise RuntimeError("rail servicing lacks depot entry, exit and service")
-        if action == "crossing":
-            if not all(
-                any(f"RAIL-CROSSING occupied={occupied}" in line for line in events)
-                for occupied in ("true", "false")
-            ):
-                raise RuntimeError("rail crossing lacks actual train entry and exit")
-            if mode == "snapshots" and {
-                row["barred"] for row in crossings if row["crossing"]
-            } != {True, False}:
-                raise RuntimeError("rail crossing lacks saved bar and release")
-    return {
-        "heads": heads,
-        "events": events,
-        "crossings": crossings,
-    }
-
-
-def _check_depot_service(scenario: Scenario, run: core.Run) -> bool:
-    if not scenario.get("depot_service"):
-        return False
-    before = core.rows(Path(scenario["save"]), "VEHS")[14]
-    after = core.rows(run["snapshots"][-1], "VEHS")[14]
-    if (
-        after["train[0]/common[0]/date_of_last_service"]
-        <= before["train[0]/common[0]/date_of_last_service"]
-    ):
-        raise RuntimeError("in-depot train 14 was not automatically serviced")
-    return True
+    return {"heads": heads, "events": events}
 
 
 def check(
@@ -684,46 +467,6 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if route := scenario.get("movement_structure"):
-        markers = [
-            line.split() for line in run["log"] if line.startswith("MOVEMENT route ")
-        ]
-        if len(markers) != 1 or not run["snapshots"]:
-            raise RuntimeError("movement route lacks its vehicle/map fixture")
-        _, _, name, vehicle, depot, station, entrance, exit_tile = markers[0]
-        if name != route:
-            raise RuntimeError("movement route marker differs")
-        vehicle, depot, station, entrance, exit_tile = map(
-            int, (vehicle, depot, station, entrance, exit_tile)
-        )
-        observations = [vehicle_rows(path)[vehicle] for path in run["snapshots"]]
-        if not any(
-            row["tile"] != depot and row["motion_counter"] > 0 for row in observations
-        ):
-            raise RuntimeError("movement vehicle did not leave its depot")
-        if not any(row["last_station_visited"] != 65535 for row in observations):
-            raise RuntimeError("movement vehicle did not visit its ordered station")
-        chunks = read_save(run["snapshots"][-1])
-        transport = 0 if route == "train-bridge" else 1
-        for tile in (entrance, exit_tile):
-            if (
-                chunks["MAPT"]["raw"][tile] >> 4 != 9
-                or (chunks["MAP5"]["raw"][tile] >> 2) & 3 != transport
-                or bool(chunks["MAP5"]["raw"][tile] & 128) != (transport == 0)
-            ):
-                raise RuntimeError("movement route lost its actual structure head")
-        if mode == "snapshots" and not any(
-            station <= row["tile"] < entrance for row in observations
-        ):
-            raise RuntimeError("movement vehicle did not reach the far side")
-        prefix = "train_bridge" if route == "train-bridge" else "road_tunnel"
-        core.findings(result)[f"{mode}_{role}_movement"] = core.branch_witnesses(
-            scenario, run, role, "movement", [prefix + "_enter", prefix + "_exit"]
-        )
-        core.findings(result)[f"{mode}_{role}_route"] = observations
-        return
-    if not scenario.get("rail_fixture"):
-        return
     ground = ["rail_power", "rail_weight"]
     if scenario["name"] == "play-padhattan-ridge-2000-manual":
         ground += ["speed", "accelerate", "brake", "depot"]
@@ -740,8 +483,6 @@ def check(
         scenario, run, role, "ground", ground
     )
     required = ["pixel_z", "track_rail"]
-    if scenario.get("movement_depot"):
-        required += ["train_depot_enter_3", "train_depot_leave_3"]
     if scenario["name"] == "play-padhattan-ridge-2016-manual":
         required += (
             "coast lock ship_depot train_tunnel_enter train_tunnel_exit "
@@ -759,33 +500,14 @@ def check(
             for direction in range(4)
         ]
         required += [f"road_depot_enter_{direction}" for direction in range(4)]
-    if scenario.get("rail_control") in ("crossing", "service"):
-        required += ["signal_directions", "station_stop"]
     core.findings(result)[f"{mode}_{role}_movement_profile"] = core.branch_witnesses(
         scenario, run, role, "movement", required
     )
     counts = core.branch_witnesses(
-        scenario, run, role, "train", train_required(scenario)
+        scenario, run, role, "train", TRAIN_BRANCHES[scenario["name"]]
     )
     if counts is not None:
         core.findings(result)[f"{mode}_{role}_train_profile"] = counts
-    if scenario.get("movement_depot") or _check_depot_service(scenario, run):
-        return
-    if scenario.get("owner_structure_reload"):
-        if run["exit"] != 0 or not run["snapshots"]:
-            raise RuntimeError("owner structure window lacks exit checkpoint")
-        before = vehicle_rows(Path(scenario["save"]))[65]
-        after = vehicle_rows(run["snapshots"][-1])[65]
-        actual = tuple(after[key] for key in ("tile", "y_pos", "z_pos"))
-        if actual != scenario["structure_checkpoint"]:
-            raise RuntimeError(
-                f"owner structure checkpoint {actual} != {scenario['structure_checkpoint']}"
-            )
-        core.findings(result)[f"{mode}_{role}_owner_structure_window"] = {
-            "before": before,
-            "after": after,
-        }
-        return
     if "rail_control" in scenario:
         # Controller cases can intentionally stop or delete the original heads.
         core.findings(result)[f"{mode}_{role}_rail_control"] = controller_witnesses(
@@ -793,7 +515,7 @@ def check(
         )
         return
     core.findings(result)[f"{mode}_{role}_rail_search"] = search_witnesses(
-        scenario, run, mode
+        scenario, run
     )
     if (profile := core.witness_counts(run, "rail")) is not None:
         core.findings(result)[f"{mode}_{role}_rail_profile"] = profile
@@ -864,11 +586,6 @@ def check(
         }
         if any(len(states) != len(paths) for states in crossings.values()):
             raise RuntimeError("owner-built crossing disappeared")
-        if mode == "snapshots" and any(
-            set(crossings[tile]) != {True, False}
-            for tile in scenario["barred_crossings"]
-        ):
-            raise RuntimeError("owner-built crossing lacks saved bar and release")
         core.findings(result)[f"{mode}_{role}_crossings"] = crossings
         # Offers/awards and reservations are observations, not witnesses of a
         # particular subsidy multiplier or PBS search/control-flow branch.

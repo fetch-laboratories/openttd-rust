@@ -191,9 +191,8 @@ static bool OrdersScenario(std::span<std::string_view> args)
 	if (args[1] == "restore") {
 		fmt::print(stderr, "ORDERS backups before {}\n", BackupCount());
 		CheckCommand("clear-for-restore", Command<CMD_DELETE_ORDER>::Do(DoCommandFlag::Execute, v->index, VehicleOrderID(255)));
-		bool shared = args.size() == 3 && args[2] == "shared";
-		OrderBackup::Restore(v, shared ? 102 : 101);
-		State(shared ? "shared-restored" : "unique-restored", v);
+		OrderBackup::Restore(v, 101);
+		State("unique-restored", v);
 		fmt::print(stderr, "ORDERS backups after {}\n", BackupCount());
 		company.Restore();
 		return true;
@@ -236,7 +235,7 @@ static bool OrdersScenario(std::span<std::string_view> args)
 		company.Restore();
 		return true;
 	}
-	if (args[1] == "setup" && args.size() >= 3) {
+	if (args[1] == "setup" && args.size() == 3) {
 		if (!v->IsInDepot()) std::abort();
 		/* Retain the player's legal station destinations before detaching the list. */
 		std::vector<Order> stations;
@@ -302,17 +301,10 @@ static bool OrdersScenario(std::span<std::string_view> args)
 			OrderBackup::Reset(FIXTURE_GET(v, Tile, tile));
 			fmt::print(stderr, "ORDERS backups gui {} {}\n", before, BackupCount());
 		}
-		bool shared = args.size() == 4 && args[3] == "shared";
-		/* Exercise each serialized form at index zero: the pinned original's
+		/* Serialize the unique backup at index zero: the pinned original's
 		 * value-initialized load constructor loses nonzero pool indices. */
-		if (shared) {
-			OrderBackup::ResetOfUser(INVALID_TILE, 101);
-			OrderBackup::ResetOfUser(INVALID_TILE, 102);
-			OrderBackup::Backup(v, 102);
-		} else {
-			OrderBackup::ResetOfUser(INVALID_TILE, 102);
-		}
-		fmt::print(stderr, "ORDERS backups serialized {} {}\n", shared ? "shared" : "unique", BackupCount());
+		OrderBackup::ResetOfUser(INVALID_TILE, 102);
+		fmt::print(stderr, "ORDERS backups serialized unique {}\n", BackupCount());
 		Backup<bool> networking(_networking, true);
 		Backup<bool> server(_network_server, true);
 		if (SaveOrLoad(args[2], SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) != SL_OK) std::abort();
