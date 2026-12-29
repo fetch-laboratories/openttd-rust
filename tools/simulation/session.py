@@ -5,6 +5,8 @@ from typing import NotRequired, cast
 
 from . import core, landscape
 from .console_adapter import console_adapter, link_target
+from .game import cache_warnings
+from .models import CANDIDATE_BOTH
 
 STATES = (
     "normal",
@@ -176,6 +178,101 @@ def compare_state(folder: Path, mode: str, state: str, name: str) -> None:
         raise RuntimeError(f"{mode}: {state} session state differs: {differences}")
 
 
+def capture_trace(
+    capture: core.Run,
+    mode: str,
+    role: str,
+    states: Path,
+    env: dict[str, str],
+) -> list[str]:
+    """Validate and normalize a desync session capture's command log."""
+    if not capture["trace"]:
+        raise RuntimeError(f"{mode}: {role} session capture has no command log")
+    if env.get(CANDIDATE_BOTH) == "1" and (warnings := cache_warnings(capture["trace"])):
+        raise RuntimeError(f"{mode}: {role} session capture logged {warnings[0]!r}")
+    return [line.replace(str(states), "<states>") for line in capture["trace"]]
+
+
+def capture_mode(
+    scenario: Scenario,
+    executables: dict[str, Path],
+    job: core.Job,
+    folder: Path,
+    snapshots: bool,
+) -> tuple[dict[str, list[str]], dict[str, Path]]:
+    """Run both roles' session captures for one mode and verify equality."""
+    mode = "desync" if snapshots else "plain"
+    captures: dict[str, list[str]] = {}
+    traces: dict[str, list[str]] = {}
+    saves: dict[str, Path] = {}
+    for role in ("reference", "candidate"):
+        states = folder / role / f"states-{mode}"
+        states.mkdir(parents=True)
+        setup: Scenario = {
+            **scenario,
+            "console": [f'session_scenario capture "{states}"', "unpause"],
+        }
+        capture = core.run_game(
+            setup,
+            executables[role],
+            job.builds[role],
+            folder / role / mode,
+            job.timeout,
+            {**job.env, **witness_environment(scenario, role)},
+            snapshots,
+        )
+        # The load error a rejected save reports is part of the observation.
+        lines = [
+            line
+            for line in capture["log"]
+            if line.startswith(("SESSION ", "dbg: [sl:0] Game load failed"))
+        ]
+        captures[f"{mode}-{role}"] = lines
+        if snapshots:
+            traces[role] = capture_trace(capture, mode, role, states, job.env)
+        required = {
+            "clock-exception",
+            "script-exception",
+            "scan-request",
+            "scan-busy",
+            "scan-reentry",
+            "scan-replacement",
+            "missing-load",
+            "partial-load",
+            "landscaping-live-rates",
+            "configured-dimensions-differ",
+            "configured-dimensions-generated",
+            "new-settings",
+            "current-settings",
+            "editor-owner",
+            "heightmap-new-settings",
+            *SETTING_CHECKS,
+        }
+        observed = {
+            line.split()[2]
+            for line in lines
+            if line.startswith("SESSION check ") and line.endswith(" true")
+        }
+        if capture["exit"] or required - observed:
+            raise RuntimeError(
+                f"{mode}: {role} incomplete session evidence: exit {capture['exit']}, missing {required - observed}"
+            )
+        entry_observations(lines)
+        if witness_environment(scenario, role):
+            core.branch_witnesses(
+                scenario, capture, role, "settings", SETTING_WITNESSES
+            )
+        if not snapshots:
+            saves[role] = states / "final.sav"
+    if captures[f"{mode}-reference"] != captures[f"{mode}-candidate"]:
+        raise RuntimeError(f"{mode}: actual session entry observations differ")
+    if snapshots and traces["reference"] != traces["candidate"]:
+        raise RuntimeError(f"{mode}: actual session command logs differ")
+    for state in STATES:
+        compare_state(folder, mode, state, scenario["name"])
+    return captures, saves
+
+
 def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     if not scenario.get("session"):
         return scenario
@@ -192,68 +289,11 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     captures: dict[str, list[str]] = {}
     saves: dict[str, Path] = {}
     for snapshots in (False, True):
-        mode = "desync" if snapshots else "plain"
-        for role in ("reference", "candidate"):
-            states = folder / role / f"states-{mode}"
-            states.mkdir(parents=True)
-            setup: Scenario = {
-                **scenario,
-                "console": [f'session_scenario capture "{states}"', "unpause"],
-            }
-            capture = core.run_game(
-                setup,
-                executables[role],
-                job.builds[role],
-                folder / role / mode,
-                job.timeout,
-                {**job.env, **witness_environment(scenario, role)},
-                snapshots,
-            )
-            # The load error a rejected save reports is part of the observation.
-            lines = [
-                line
-                for line in capture["log"]
-                if line.startswith(("SESSION ", "dbg: [sl:0] Game load failed"))
-            ]
-            captures[f"{mode}-{role}"] = lines
-            required = {
-                "clock-exception",
-                "script-exception",
-                "scan-request",
-                "scan-busy",
-                "scan-reentry",
-                "scan-replacement",
-                "missing-load",
-                "partial-load",
-                "landscaping-live-rates",
-                "configured-dimensions-differ",
-                "configured-dimensions-generated",
-                "new-settings",
-                "current-settings",
-                "editor-owner",
-                "heightmap-new-settings",
-                *SETTING_CHECKS,
-            }
-            observed = {
-                line.split()[2]
-                for line in lines
-                if line.startswith("SESSION check ") and line.endswith(" true")
-            }
-            if capture["exit"] or required - observed:
-                raise RuntimeError(
-                    f"{mode}: {role} incomplete session evidence: exit {capture['exit']}, missing {required - observed}"
-                )
-            entry_observations(lines)
-            if witness_environment(scenario, role):
-                core.branch_witnesses(
-                    scenario, capture, role, "settings", SETTING_WITNESSES
-                )
-            if mode == "plain":
-                saves[role] = states / "final.sav"
-        if captures[f"{mode}-reference"] != captures[f"{mode}-candidate"]:
-            raise RuntimeError(f"{mode}: actual session entry observations differ")
-        for state in STATES:
-            compare_state(folder, mode, state, scenario["name"])
+        mode_captures, mode_saves = capture_mode(
+            scenario, executables, job, folder, snapshots
+        )
+        captures.update(mode_captures)
+        saves.update(mode_saves)
     result["session_capture"] = captures
     return {
         **scenario,
