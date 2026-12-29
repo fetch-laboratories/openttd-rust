@@ -4639,7 +4639,7 @@ class LedgerTests(unittest.TestCase):
             self.assertGreater(happened[event], 0, event)
         self.assertGreater(happened["days"], 5 * 365)
 
-    def test_ledger_delta_accounting_and_trivial_commands(self) -> None:
+    def test_ledger_delta_accounting(self) -> None:
         def make_state(**overrides: object) -> ledger.State:
             base: dict[str, object] = {
                 "vehicles": [],
@@ -4782,16 +4782,92 @@ class LedgerTests(unittest.TestCase):
             ledger.economy_quarter(datetime.date(2000, 4, 1).toordinal() + 365, False),
             (2000, 1),
         )
-        trace = [
-            f"cmd: 000b1d9c; 00; 00; 00000001; 00000000; AABB (Cmd{name})"
-            for name in sorted(ledger.TRIVIAL_COMMANDS)
-        ] + ["cmd: 000b1d9c; 00; 00; 00000001; 00000000; AABB (CmdBuildRoadStop)"]
-        actions = {
-            k: v
-            for k, v in ledger.commands(trace).items()
-            if k.startswith("action_command/")
-        }
-        self.assertEqual(actions, {"action_command/0/BuildRoadStop": 1})
+
+    def test_action_commands_allowlist_on_captured_traces(self) -> None:
+        """Verbatim OpenTTD 15.3 `commands-out.log` lines from `world-everything` and
+        `world-busy-grown`: gameplay-mutating commands count in `action_command/*`,
+        while cosmetic/bookkeeping/UI commands remain in `command/*` only."""
+        cosmetic = [
+            "cmd: 000b383e; 14; 00; 0000003c; 00000000; 840500002336352055686C20436F616C20547275636B00 (CmdRenameVehicle)",
+            "cmd: 000b65aa; 02; 00; 0000003e; 00000000; 4F6E65206F662045766572797468696E6700 (CmdRenameCompany)",
+            "cmd: 000b65aa; 03; 00; 0000003f; 00000000; 412E2054657374657200 (CmdRenamePresident)",
+            "cmd: 000b3838; 44; 03; 00000038; 00000000; 02204E000000000000 (CmdDecreaseLoan)",
+            "cmd: 000b383e; 03; 12; 0000004f; 00000000; 1500EE808033351EEE8080311EEE8080371EEE8082311EEE8080361EEE8082341EEE808033611EEE80831EEE808033631EEE808031391EEE808261313500 (CmdTownSetText)",
+            "cmd: 000b383e; 2f; 12; 00000061; 00000000; 0500EE808031641EEE80823500 (CmdSetGoalProgress)",
+            "cmd: 000b3838; 06; 12; 0000008f; 00000000; 0000A907000000000000EE808032381EEE808237613900 (CmdUpdateLeagueTableElementScore)",
+        ]
+        gameplay = [
+            "cmd: 000b3839; 22; 03; 00000018; 00000000; 4A5000004A510000000100000101 (CmdBuildLongRoad)",
+            "cmd: 000b65ad; 34; 00; 00000022; 00000000; 642D00006A010100FFFFFFFF (CmdBuildVehicle)",
+            "cmd: 000b65ad; 35; 00; 0000002e; 00000000; 080000000021000C00FE00000000FFFF (CmdInsertOrder)",
+            "cmd: 000b3838; 20; 03; 00000025; 00000000; 2A0400000000000000000000 (CmdSendVehicleToDepot)",
+            "cmd: 000b3838; 18; 03; 00000023; 00000000; C10400000000FFFFFFFF (CmdSellVehicle)",
+            "cmd: 000b383e; 0c; 00; 00000077; 00000000; BE0400003806000001 (CmdCloneVehicle)",
+            "cmd: 000b383e; 02; 12; 0000004d; 00000000; 1500FFFF (CmdTownGrowthRate)",
+            "cmd: 000b383e; 15; 12; 00000050; 00000000; 0C000100000003 (CmdExpandTown)",
+            "cmd: 000b65e7; 36; 12; 00000031; 00000000; 330005 (CmdIndustrySetFlags)",
+        ]
+        failed = [
+            "cmdf: 000b65ac; 17; 00; 00000018; 00000000; 481E0000481C0000000100010001 (CmdBuildLongRoad)",
+            "cmdf: 000b65bf; 12; 00; 00000076; 00000000; FDFF1900FFFF00 (CmdSetAutoReplace)",
+        ]
+        found = ledger.commands([*cosmetic, *gameplay, *failed])
+        for key in (
+            "command/0/RenameVehicle",
+            "command/0/RenameCompany",
+            "command/0/RenamePresident",
+            "command/3/DecreaseLoan",
+            "command/18/TownSetText",
+            "command/18/SetGoalProgress",
+            "command/18/UpdateLeagueTableElementScore",
+        ):
+            self.assertEqual(found[key], 1, key)
+        actions = {k: v for k, v in found.items() if k.startswith("action_command/")}
+        self.assertEqual(
+            actions,
+            {
+                "action_command/3/BuildLongRoad": 1,
+                "action_command/0/BuildVehicle": 1,
+                "action_command/0/InsertOrder": 1,
+                "action_command/3/SendVehicleToDepot": 1,
+                "action_command/3/SellVehicle": 1,
+                "action_command/0/CloneVehicle": 1,
+                "action_command/18/TownGrowthRate": 1,
+                "action_command/18/ExpandTown": 1,
+                "action_command/18/IndustrySetFlags": 1,
+            },
+        )
+        self.assertNotIn("command/0/BuildLongRoad", found)
+        self.assertNotIn("command/0/SetAutoReplace", found)
+
+    def test_ledger_orders_periodic_and_monthly_snapshots_chronologically(self) -> None:
+        """Periodic desync dumps (`dmp_cmds_<hex>_<hex>.sav`) sort before monthly saves
+        (`dmp_cmds_month_<NNN>.sav`) by filename; ledger must order by saved game moment."""
+        chronological = [
+            simulate.ROOT / f"migration/saves/padhattan-ridge-{year}.sav"
+            for year in (2000, 2006, 2016)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            periodic_later = root / "dmp_cmds_000b3158_000005c8.sav"
+            monthly_earlier = root / "dmp_cmds_month_002.sav"
+            exit_last = root / "exit.sav"
+            shutil.copy(chronological[1], periodic_later)
+            shutil.copy(chronological[0], monthly_earlier)
+            shutil.copy(chronological[2], exit_last)
+            by_filename = [*sorted(root.glob("dmp_cmds_*.sav")), exit_last]
+            self.assertEqual(
+                [p.name for p in by_filename],
+                [
+                    "dmp_cmds_000b3158_000005c8.sav",
+                    "dmp_cmds_month_002.sav",
+                    "exit.sav",
+                ],
+            )
+            self.assertEqual(
+                ledger.ledger(by_filename, [], []),
+                ledger.ledger(chronological, [], []),
+            )
 
     def test_a_broken_promise_is_named(self) -> None:
         promises = {"moved/*/train": 3, "subsidy_won": 1}
@@ -4909,6 +4985,58 @@ class WorldTests(unittest.TestCase):
                     self.assertIn("promised 1 work/restart, had 0", result["problems"])
                 else:
                     self.assertEqual(result["problems"], [])
+
+    def test_candidate_role_checks_console_and_newgrf_health_without_promises(
+        self,
+    ) -> None:
+        """Candidate-only console/script/NewGRF errors must fail `worlds.check`, while
+        ledger promises and trace presence stay on the reference role."""
+        scenario = {"world": "busy-grown", "save": str(self.SAVE)}
+        for mode in ("snapshots", "plain"):
+            with (
+                self.subTest(mode=mode),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                run_dir = Path(directory)
+                (run_dir / "scripts").mkdir()
+                (run_dir / "scripts/autoexec.scr").write_text('script "console.log"\n')
+                run = cast(
+                    Any,
+                    {"dir": run_dir, "snapshots": [self.SAVE], "trace": [], "log": []},
+                )
+                # Missing console.log fails candidate.
+                missing = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", missing)
+                self.assertEqual(
+                    missing["problems"],
+                    [f"{mode}: candidate: no console log written by autoexec.scr"],
+                )
+                # Clean console.log passes candidate even with empty trace/no ledger promises.
+                (run_dir / "console.log").write_text(
+                    "Console log output started to '<run>/console.log'.\n"
+                    "Console log file closed.\n"
+                )
+                clean = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", clean)
+                self.assertEqual(clean["problems"], [])
+                # Candidate-only console AI + fatal NewGRF errors are both caught.
+                (run_dir / "console.log").write_text(
+                    "Console log output started to '<run>/console.log'.\n"
+                    "Failed to load the specified AI.\n"
+                    'The NewGRF "Interpreter fixture" has returned a fatal error: '
+                    "fatal-fixture.tar/fatal-fixture/error-fatal-valid.grf is designed to be used with TestSwitch\n"
+                    "Console log file closed.\n"
+                )
+                bad = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", bad)
+                self.assertEqual(
+                    bad["problems"][0],
+                    f"{mode}: candidate: script failed: Failed to load the specified AI.",
+                )
+                self.assertIn(
+                    f"{mode}: candidate: newgrf error: ",
+                    bad["problems"][1],
+                )
 
     def test_a_replaced_script_or_work_failure_is_a_death(self) -> None:
         # Real OpenTTD 15.3 log lines: `world-busy-grown` without its scripts, and a

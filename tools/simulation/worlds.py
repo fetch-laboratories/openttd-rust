@@ -585,13 +585,19 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    """The original keeps the world's promises; the comparison covers the candidate."""
-    if "world" not in scenario or role != "reference":
+    """Both roles must pass console/script/NewGRF health checks; the original keeps
+    the world's promises while comparison covers the candidate."""
+    if "world" not in scenario:
         return
     world = WORLDS[scenario["world"]]
-    result["problems"] += console_problems(run)
-    result["problems"] += deaths(run)
-    result["problems"] += newgrf_problems(world, run)
+    health = console_problems(run) + deaths(run) + newgrf_problems(world, run)
+    result["problems"] += (
+        [f"{mode}: {role}: {problem}" for problem in health]
+        if role != "reference"
+        else health
+    )
+    if role != "reference":
+        return
     if not run["trace"]:
         # Two missing logs would compare equal.
         result["problems"].append(f"{mode}: no command log")

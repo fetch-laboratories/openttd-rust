@@ -12,22 +12,106 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .savegame import Chunks, read_save, rows
+from .savegame import Chunks, read_save, rows, save_moment
 
 KINDS = ("train", "roadveh", "ship", "aircraft")
 COMMAND = re.compile(r"^cmd: [0-9a-f]+; [0-9a-f]+; ([0-9a-f]{2}); .*\(Cmd(\w+)\)$")
-# Bookkeeping/cosmetic commands that cannot prove a script is actively playing.
-TRIVIAL_COMMANDS = frozenset(
+# Positive allowlist of gameplay-mutating commands (construction, fleet/orders,
+# town/industry/subsidy/economy steering) that prove a script is actively playing;
+# cosmetic/UI/bookkeeping commands (renames, signs, loans, settings, groups, goals,
+# league tables, story pages, text labels) remain in `command/*` only.
+ACTION_COMMANDS = frozenset(
     {
-        "ChangeCompanySetting",
-        "DecreaseLoan",
-        "IncreaseLoan",
-        "PlaceSign",
-        "RenameCompany",
-        "RenamePresident",
-        "RenameSign",
-        "SetAutoReplace",
-        "TownSetText",
+        # Rail construction and signaling
+        "BuildRailroadTrack",
+        "RemoveRailroadTrack",
+        "BuildSingleRail",
+        "RemoveSingleRail",
+        "BuildTrainDepot",
+        "BuildSingleSignal",
+        "RemoveSingleSignal",
+        "ConvertRail",
+        "BuildSignalTrack",
+        "RemoveSignalTrack",
+        # Road construction
+        "BuildLongRoad",
+        "RemoveLongRoad",
+        "BuildRoad",
+        "BuildRoadDepot",
+        "ConvertRoad",
+        # Stations, airports, docks, waypoints, buoys
+        "BuildAirport",
+        "BuildDock",
+        "BuildRailStation",
+        "RemoveFromRailStation",
+        "BuildRoadStop",
+        "RemoveRoadStop",
+        "OpenCloseAirport",
+        "BuildRailWaypoint",
+        "RemoveFromRailWaypoint",
+        "BuildRoadWaypoint",
+        "RemoveFromRoadWaypoint",
+        "BuildBuoy",
+        # Bridges, tunnels, water infrastructure
+        "BuildBridge",
+        "BuildTunnel",
+        "BuildShipDepot",
+        "BuildCanal",
+        "BuildLock",
+        # Landscaping, trees, objects
+        "LandscapeClear",
+        "ClearArea",
+        "TerraformLand",
+        "LevelLand",
+        "PlantTree",
+        "BuildObject",
+        "BuildObjectArea",
+        # Vehicle construction, fleet control, orders, timetables
+        "BuildVehicle",
+        "SellVehicle",
+        "RefitVehicle",
+        "SendVehicleToDepot",
+        "CloneVehicle",
+        "StartStopVehicle",
+        "MassStartStopVehicle",
+        "DepotSellAllVehicles",
+        "DepotMassAutoReplace",
+        "AutoreplaceVehicle",
+        "MoveRailVehicle",
+        "ForceTrainProceed",
+        "ReverseTrainDirection",
+        "TurnRoadVeh",
+        "InsertOrder",
+        "DeleteOrder",
+        "ModifyOrder",
+        "SkipToOrder",
+        "OrderRefit",
+        "CloneOrder",
+        "MoveOrder",
+        "ChangeTimetable",
+        "BulkChangeTimetable",
+        "SetVehicleOnTime",
+        "AutofillTimetable",
+        "SetTimetableStart",
+        # Economy, towns, industries, subsidies, engine availability
+        "FoundTown",
+        "DoTownAction",
+        "TownCargoGoal",
+        "TownGrowthRate",
+        "TownRating",
+        "ExpandTown",
+        "PlaceHouse",
+        "BuildIndustry",
+        "IndustrySetFlags",
+        "IndustrySetExclusivity",
+        "IndustrySetProduction",
+        "CreateSubsidy",
+        "BuyCompany",
+        "GiveMoney",
+        "WantEnginePreview",
+        "EngineCtrl",
+        "ChangeBankBalance",
+        "SetCompanyMaxLoan",
     }
 )
 # What the project's own world scripts report about each thing they set out to do.
@@ -155,7 +239,7 @@ def commands(trace: Iterable[str]) -> Counter[str]:
         if match := COMMAND.match(line):
             company, name = int(match[1], 16), match[2]
             found[f"command/{company}/{name}"] += 1
-            if name not in TRIVIAL_COMMANDS:
+            if name in ACTION_COMMANDS:
                 found[f"action_command/{company}/{name}"] += 1
     return found
 
@@ -275,18 +359,23 @@ def trade(events: Counter[str], old: State, new: State) -> None:
 def ledger(
     snapshots: Sequence[Path], trace: Iterable[str], log: Iterable[str]
 ) -> dict[str, int]:
-    """Every event between the first and the last save, by name"""
+    """Every event between the first and the last save, by name."""
     events: Counter[str] = commands(trace)
     events.update(f"work/{match[1]}" for line in log if (match := WORK.search(line)))
     seen: defaultdict[str, set[Any]] = defaultdict(set)
+    # Periodic desync dumps (`dmp_cmds_<hex>_<hex>.sav`) sort alphabetically before
+    # monthly saves (`dmp_cmds_month_<NNN>.sav`); order chronologically by game moment.
+    ordered = sorted(snapshots, key=save_moment)
     old: State | None = None
-    for path in snapshots:
+    first_day: int | None = None
+    for path in ordered:
         new = State(path)
+        if first_day is None:
+            first_day = new.day
         if old is not None:
             step(events, seen, old, new)
         old = new
-    if old is not None:
-        first = snapshots[0]
-        events["days"] = old.day - State(first).day
+    if old is not None and first_day is not None:
+        events["days"] = old.day - first_day
     events.update({name: len(members) for name, members in seen.items()})
     return {name: count for name, count in sorted(events.items()) if count}
