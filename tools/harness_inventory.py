@@ -5,8 +5,8 @@ migration/harness-inventory.json records active comparison drivers' case lines
 and savegame MASKS. Against --base-ref, MASKS gains no entry (shrinking is
 allowed). Deleting or refactoring scenarios and tests needs no replacement
 contract. A scenario key that no tool reads fails. So does a default scenario
-without a time in migration/ci-scenario-seconds.json, and an inventory whose times
-add up to more than the budget there: a new scenario replaces something
+without a positive finite time in migration/ci-scenario-seconds.json, and an
+inventory whose times add up to more than the budget there
 (docs/porting.md#evidence).
 """
 
@@ -14,6 +14,7 @@ import argparse
 import ast
 import dataclasses
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -124,21 +125,36 @@ def errors(tree: Inventory, recorded: Inventory, base: Inventory) -> list[str]:
     return found
 
 
+def valid_positive(value: object) -> bool:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    )
+
+
 def budget_errors(
     names: Iterable[str], seconds: Mapping[str, float], budget: float
 ) -> list[str]:
-    """Every default scenario has a measured time, none is left over, and all fit."""
+    """Every default scenario has a positive finite time, none is left over, and all fit."""
     expected = set(names)
     found = [f"no time for scenario {n} in {TIMINGS}" for n in expected - set(seconds)]
     found += [
         f"time for no scenario: {n} in {TIMINGS}" for n in set(seconds) - expected
     ]
-    total = sum(seconds.values())
-    if total > budget:
-        found.append(
-            f"scenarios take {total:.0f} s of a budget of {budget:.0f} s; take out what "
-            "the new ones replace"
-        )
+    bad_times = [
+        f"invalid time for scenario {n} ({v!r}) in {TIMINGS}"
+        for n, v in seconds.items()
+        if not valid_positive(v)
+    ]
+    found += bad_times
+    if not valid_positive(budget):
+        found.append(f"invalid budget {budget!r} in {TIMINGS}")
+    elif not bad_times:
+        total = sum(seconds.values())
+        if total > budget:
+            found.append(f"scenarios take {total:.0f} s of a budget of {budget:.0f} s")
     return sorted(found)
 
 

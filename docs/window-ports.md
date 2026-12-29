@@ -12,7 +12,7 @@ A window goes in `rust/openttd-gui/src/`, in a file named after the original's. 
 
 ## Steps
 
-1. **Scenario first.** Add a `gui-*` script ([windows](rust-migration.md#windows-gui-)) and pass it while the window is C++ in both games. It can merge as a PR of its own.
+1. **Scenario first.** Follow [evidence](porting.md#evidence): extend the owner's `gui-*` script ([windows](rust-migration.md#windows-gui-)) when the window has none yet, reuse existing saves, and pass it while the window is C++ in both games. It can merge as a PR of its own.
    - Open the window by its real button and by its hotkey. Use every widget once, every sort order up and down, the filter, the wheel and the scrollbar, the smallest and a larger size, right to left if it draws text beside icons, what its timer changes, and closing it with a child open.
    - Keep it to about 40 steps, and name each command it must send.
    - A choice in a drop-down list counts four rounds after the click. With Ctrl, hold the button until then: `with_ctrl(hold(label, x, y, 8))`. `carry` holds the button from the drop-down button into the list.

@@ -50,7 +50,7 @@ Watch for:
 - **Shell workarounds**: `cd <wt> &&`, manual worktrees, `sleep`, polling, env prefixes.
 - **Running dry**: shrinking items while an area lacks queued work.
 - **Debt recurrence**: missing original types/constants/comments/arg structs or rising stream inventories (step 4 case).
-- **Test rot & lying checks**: a scenario that adds nothing, a promise that a world no longer keeps for a good reason, skipped checks, a raised scenario budget, new evidence of a lower kind than [porting's order](../../porting.md#evidence) allows.
+- **Test rot & lying checks**: a scenario that adds nothing, a promise that a world no longer keeps for a good reason, skipped checks, an unexplained scenario budget jump, new evidence of a lower kind than [porting's order](../../porting.md#evidence) allows.
 
 Done when every standing correction and landed fix has a verdict.
 

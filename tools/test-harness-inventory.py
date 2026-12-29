@@ -65,6 +65,16 @@ class InventoryTests(unittest.TestCase):
             (error,) = hi.budget_errors(names, seconds, 10)
             self.assertIn(message, error)
 
+    def test_budget_rejects_non_positive_non_finite_and_bool_values(self) -> None:
+        bad = (0, -1, float("nan"), float("inf"), float("-inf"), True, False)
+        for value in bad:
+            with self.subTest(kind="scenario", value=value):
+                (error,) = hi.budget_errors(["a"], {"a": value}, 10)
+                self.assertIn("invalid time for scenario a", error)
+            with self.subTest(kind="budget", value=value):
+                (error,) = hi.budget_errors(["a"], {"a": 1}, value)
+                self.assertIn("invalid budget", error)
+
     def test_masks_cannot_grow_or_widen_but_can_shrink(self) -> None:
         widened = [mask.replace("revision.text", "*") for mask in RECORDED["masks"]]
         for masks in ([*RECORDED["masks"], "MAPS:*"], widened):

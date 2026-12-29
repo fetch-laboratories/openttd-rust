@@ -86,22 +86,14 @@ Changed bodies call each callee through its single shared binding, even while a 
 
 The original is the test: given the same input, both games must do the same. A check is worth the wrong port it would notice, not the lines it runs, and it costs CI time on every PR.
 
-- **Where a behaviour is observed.** Take the first that can reach and see it:
-  1. A [world](rust-migration.md#worlds) that plays it already.
-  2. A world that could: a work of `WorldTycoon` or `WorldDirector`, a setting, script or add-on, with a promise that says it happened. This is the place for anything that a player, a script or an add-on can do.
-  3. A Rust test: arithmetic, boundaries, codecs, error codes, a branch that needs a rare number.
-  4. A scenario of its own, only for what none of these can reach or see: windows, drawing, sound, devices, protocols, damaged input, start and exit, a rare accident. Extend the component's scenario before adding one.
-- **One in, one out.** `migration/ci-scenario-seconds.json` holds each default scenario's seconds, and `tools/harness_inventory.py` fails when they add up to more than its budget or one has none. To add a scenario, take out what it replaces; root alone raises the budget, naming what the time buys.
-- **Delete freely.** A scenario that notices nothing the others miss goes, with its fixtures, console adapter and witness counters, in any PR, without a record or a replacement.
-- **Nothing passes idle.** A world or script scenario names what must happen while it runs, counted by `ledger.py` on the original; what an input save already holds does not count. A script that starts, or a fixture that loads, is no evidence.
-- **A check of the harness** is tested against what the game really writes (a run, a real log, a committed save), never against an invented line: one such test hid that no cache warning was ever read (#1624).
-- **No new witness counter** (`witness.rs`). A counter says that a branch ran, not that a wrong one would be noticed. Those left go when no scenario reads them, in a PR of their own: they sit in the port's bodies.
-- Game-logic ports require CI's `native` run for the whole inventory, and locally only the scenarios [checks](workflow.md#checks) allows. A port whose behaviour nothing observes gets its evidence first (fidelity fixes to existing ports do not wait).
-- Repair a fixture's input, not its expected result; explain any fixture or expectation change in the PR.
-- Compare semantic state, not screenshots or compressed-save bytes, except where the pixels are the behaviour (`draw-*`, `gui-*`).
-- Record a branch that nothing can reach on the sub-issue of #156 that fits.
-- OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)).
-- Keep third-party test content out of Git and CI artifacts ([ADR 0015](adr/0015-third-party-test-content.md)); pin it in [community content](../migration/community-ai/README.md).
+- **Order of checks:** existing [`world-*`](rust-migration.md#worlds) -> work/setting added to `WorldTycoon`/`WorldDirector` with `ledger.py` promise -> Rust unit test -> dedicated scenario only for what headless worlds and Rust tests cannot observe (windows, drawing, audio, devices, protocols, damaged input, start/exit), extending the component's existing scenario first. Game-logic ports require CI's `native` run and only the local simulations [checks](workflow.md#checks) allows; a port whose behaviour nothing observes gets its evidence first (fidelity fixes do not wait).
+- **Real activity:** every `world-*` or script scenario names `ledger.py` promises that happen during the run on the original (what an input save already holds does not count); idle equality is no evidence.
+- **Delete freely:** delete any scenario, fixture, adapter, or unread `witness.rs` counter that adds no distinct failure mode, in any PR, with no manifest or replacement. Add no new `witness.rs` counters.
+- **Scenario budget:** `migration/ci-scenario-seconds.json` holds CI seconds per default scenario and a single integer `budget`; `tools/harness_inventory.py` checks valid positive times for every default scenario, no stale keys, `sum(seconds) <= budget`, no added/widened `MASKS`, and no unread scenario keys. Raising `budget` is a normal reviewed diff explained in the PR body.
+- **Real harness test inputs:** harness log/save parsers are tested against real game output (run log or committed save), never invented lines.
+- **Defaults and scope:** OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); third-party inputs stay out of Git and CI artifacts ([ADR 0015](adr/0015-third-party-test-content.md); pin in [community content](../migration/community-ai/README.md)); compare semantic state (pixels only for `draw-*`/`gui-*`); cited checks run in default CI and fail when missing; extend component scenario modules using `tools/probe.py`, `tools/simulation/core.py` and `runtime.py` instead of writing per-component comparison tools.
+- **Unobservable paths:** record unreachable or currently unobservable paths on the matching `#156` sub-issue.
+- **Oracle/fixture edits:** repair fixture inputs, not expected results; explain any expectation change in the PR and rerun `tools/oracle-capture.py` on touched oracles.
 
 ### Tests in Rust and C++
 
