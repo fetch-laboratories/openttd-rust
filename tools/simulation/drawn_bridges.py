@@ -1,9 +1,9 @@
-"""A scene that shows how the bridges of a NewGRF are drawn (#1447): their heads, the tiles below
-them with pillars, and the roads, tracks and wires on them.
+"""Scenes that show how bridges and tunnels are drawn (#1447): their heads, the tiles below them
+with pillars, and the roads, tracks and wires on them.
 
-The scene is built and checked as those of `drawn_tiles`, whose save, area and map arrays it
-shares. Here every tile is a fixture, for a bridge needs land that is level at both ends. `cases`
-reads the finished arrays and `CASES` names what the scene has to show, from the original's rules.
+The scenes are built and checked as those of `drawn_tiles`, whose save, area and map arrays they
+share. Here every tile is a fixture, for a bridge needs land that is level at both ends. `cases`
+reads the finished arrays and `CASES` names what a scene has to show, from the original's rules.
 """
 
 import functools
@@ -29,23 +29,37 @@ from .tile_rules import (
     AXIS_X,
     AXIS_Y,
     BRIDGE,
+    CANAL,
     CLEAR,
     EDGE_ROADS,
     GRASS_LAND,
+    INCLINED,
+    MAGLEV,
+    MONORAIL,
+    OPEN,
     RAIL,
     RAILS,
     RAILWAY,
     ROAD,
+    SEA,
+    SLOPES,
     STATION,
     STEEP,
+    STEPS,
     TRACKS,
+    WATER,
     Tile,
     Transport,
+    bridge_foundation,
     bridge_head,
+    bridge_head_slope,
+    founded,
     passage,
     rail,
     road,
+    slope_of,
     station,
+    water,
 )
 
 AXES = (AXIS_X, AXIS_Y)
@@ -54,10 +68,12 @@ TRANSPORTS = (*RAILS, *ROAD_KINDS)
 
 # BridgePieces.
 NORTH, SOUTH, INNER_NORTH, INNER_SOUTH, MIDDLE_ODD, MIDDLE_EVEN = range(6)
-# Of the original's bridge types: the first, and the concrete and girder ones, which have two
-# tiles at most.
-WOOD = 0
+# The original's bridge types: wood, concrete, arched girder, three suspension bridges, three
+# cantilever ones, girder and three tubular ones. Two of them have two tiles at most.
+TYPES = range(13)
 SHORT_TYPES = (1, 9)
+# Three that may have any length. The tubular one has the pillars of the cantilever ones.
+WOOD, SUSPENSION, TUBULAR = 0, 4, 10
 
 
 # What a tile shows.
@@ -80,6 +96,8 @@ def transport_of(scene: Scene, end: int) -> Transport:
     kind = scene.member("m5", end) >> 2 & 3
     if kind == 0:
         return scene.member("m8", end) & 63
+    if kind == 2:
+        return "water"
     has_road, has_tram = drawn_tiles.road_types(scene, end)
     return "both" if has_road and has_tram else "road" if has_road else "tram"
 
@@ -89,13 +107,49 @@ def is_head(scene: Scene, tile: int, direction: int) -> bool:
     return scene.member("type", tile) >> 4 == BRIDGE and m5 & 0x83 == 0x80 | direction
 
 
+def has_snow(scene: Scene, tile: int) -> int:
+    return scene.member("m7", tile) >> 5 & 1
+
+
+def is_reserved(scene: Scene, tile: int) -> int:
+    return scene.member("m5", tile) >> 4 & 1
+
+
 def cases(scene: Scene, tile: int) -> Iterator[Case]:
     if scene.member("type", tile) & 0x0C:
         yield from span_cases(scene, tile)
-    if scene.member("type", tile) >> 4 == BRIDGE and scene.member("m5", tile) & 0x80:
-        direction, transport = scene.member("m5", tile) & 3, transport_of(scene, tile)
+    if scene.member("type", tile) >> 4 == BRIDGE:
+        if scene.member("m5", tile) & 0x80:
+            yield from head_cases(scene, tile)
+        else:
+            yield from tunnel_cases(scene, tile)
+
+
+def tunnel_cases(scene: Scene, tile: int) -> Iterator[Case]:
+    direction, transport = scene.member("m5", tile) & 3, transport_of(scene, tile)
+    yield ("tunnel", transport, direction, has_snow(scene, tile))
+    if isinstance(transport, int) and is_reserved(scene, tile):
+        yield ("reserved tunnel", transport, direction)
+
+
+def head_cases(scene: Scene, tile: int) -> Iterator[Case]:
+    direction, transport = scene.member("m5", tile) & 3, transport_of(scene, tile)
+    slope, snow = scene.slope(tile)[0], has_snow(scene, tile)
+    top, level = scene.top(tile)
+    if transport == "water":
+        yield ("aqueduct head", direction, snow)
+    else:
         kind = scene.member("m6", tile) >> 2 & 15
-        yield ("typed head", kind, transport, direction, scene.top(tile)[0] != 0)
+        yield ("typed head", kind, transport, direction, top != 0)
+        yield ("head", transport, direction, top != 0)
+        yield ("head slope", direction, slope)
+        yield ("head ground", direction, top != 0, snow)
+        if isinstance(transport, int) and is_reserved(scene, tile):
+            yield ("reserved head", transport, direction, top != 0)
+    dx, dy = STEPS[direction]
+    beside = tile + dy * WIDTH + dx
+    if level == 0 and not snow and scene.member("type", beside) >> 4 == WATER:
+        yield ("head by water", direction, slope, scene.member("m1", beside) >> 5 & 3)
 
 
 def span_cases(scene: Scene, tile: int) -> Iterator[Case]:
@@ -114,8 +168,20 @@ def span_cases(scene: Scene, tile: int) -> Iterator[Case]:
     slope, z = scene.slope(tile)
     clearance = scene.top(south)[1] + 1 - z - (2 if slope & STEEP else bool(slope))
     below, m5 = scene.member("type", tile) >> 4, scene.member("m5", tile)
+    if transport == "water":
+        yield ("aqueduct", axis, min(clearance, 3))
+        return
+    yield ("span", transport, axis)
     yield ("piece", kind, transport, axis, piece)
+    if isinstance(transport, int):
+        yield (
+            *("reserved span", axis),
+            *(is_reserved(scene, north), is_reserved(scene, south)),
+        )
+        if is_reserved(scene, north):
+            yield ("reserved piece", transport, axis)
     if below == CLEAR:
+        yield ("pillars", kind, axis, slope, clearance)
         yield ("deep pillars", kind, axis, clearance)
     elif below == STATION:
         yield ("pillars at station", kind, axis, piece, m5)
@@ -132,23 +198,66 @@ def below_case(below: int, m5: int) -> tuple[str, int]:
     return ("head", m5 & 1) if m5 & 0x80 else ("tunnel", m5 & 3)
 
 
-def typed_cases(types: Iterable[int], transports: Sequence[Transport]) -> set[Case]:
-    """Each piece and each head of bridge types."""
-    return product("piece", types, transports, AXES, range(6)) | product(
-        "typed head", types, transports, range(4), (False, True)
-    )
+def typed_cases(
+    types: Iterable[int], transports: Sequence[Transport]
+) -> tuple[set[Case], set[Case]]:
+    """Each piece and each head of bridge types. The short ones have two pieces."""
+    pieces, heads = set(), set()
+    for kind in types:
+        shown = (NORTH, SOUTH) if kind in SHORT_TYPES else range(6)
+        pieces |= product("piece", (kind,), transports, AXES, shown)
+        heads |= product("typed head", (kind,), transports, range(4), (False, True))
+    return pieces, heads
 
 
 # The types whose pillars `bridges_newgrf` puts at one edge, by DiagDirection.
 EDGE_TYPES = {0: 0, 2: 1, 3: 2, 5: 3}
 WHOLE, SINGLE, FIRST, EMPTY, NEAR = 4, 6, 8, 10, 7
 
+PLAIN_PIECES, PLAIN_HEADS = typed_cases(TYPES, (RAIL, "road"))
+FAST_PIECES, FAST_HEADS = typed_cases(TYPES, (MONORAIL, MAGLEV))
+WHOLE_PIECES, WHOLE_HEADS = typed_cases((WHOLE,), TRANSPORTS)
+PART_PIECES, PART_HEADS = typed_cases((SINGLE, FIRST, EMPTY), (RAIL, "road"))
+VALID_HEADS = {(d, s) for d in range(4) for s in SLOPES if bridge_head_slope(d, s)}
+
 CASES: dict[str, set[Case]] = {
-    "whole table": typed_cases((WHOLE,), TRANSPORTS),
-    "part of the table": typed_cases((SINGLE, FIRST, EMPTY), (RAIL, "road")),
+    "piece": PLAIN_PIECES,
+    "typed head": PLAIN_HEADS,
+    "fast piece": FAST_PIECES,
+    "fast head": FAST_HEADS,
+    "span": product("span", TRANSPORTS, AXES),
+    "head": product("head", TRANSPORTS, range(4), (False, True)),
+    "head slope": {("head slope", *head) for head in VALID_HEADS},
+    "head ground": product("head ground", range(4), (False, True), range(2)),
+    "head by water": {
+        ("head by water", d, s, SEA)
+        for d, s in VALID_HEADS
+        if founded(s, bridge_foundation(s, d & 1))[1] == 0
+    }
+    | {("head by water", d, INCLINED[d ^ 2], CANAL) for d in range(4)},
+    "aqueduct": product("aqueduct", AXES, range(1, 4)),
+    "aqueduct head": product("aqueduct head", range(4), range(2)),
+    # The reservations of both heads differ while a train leaves the bridge.
+    "reserved span": product("reserved span", AXES, range(2), range(2)),
+    "reserved piece": product("reserved piece", (MONORAIL, MAGLEV), AXES),
+    "reserved head": product(
+        "reserved head", (MONORAIL, MAGLEV), range(4), (False, True)
+    ),
+    # With sprites of its own, the plain track differs on a flat and on a sloped ramp.
+    "reserved ramp": product("reserved head", (RAIL,), range(4), (False, True)),
+    "tunnel": product("tunnel", TRANSPORTS, range(4), range(2)),
+    "reserved tunnel": product("reserved tunnel", RAILS, range(4)),
+    "pillars": product("pillars", (WOOD,), AXES, SLOPES, range(1, 4)),
+    # Those layouts of a station have a large building, which blocks the pillars at some corners.
+    "pillars at station": product(
+        *("pillars at station", (WOOD, SUSPENSION, TUBULAR), AXES),
+        *((INNER_NORTH, INNER_SOUTH), range(4, 8)),
+    ),
+    # What `bridges_newgrf` changes.
+    "whole table": WHOLE_PIECES | WHOLE_HEADS,
+    "part of the table": PART_PIECES | PART_HEADS,
     "long piece": product("piece", SHORT_TYPES, (RAIL, "road"), AXES, range(6)),
     "no far pillars": product("deep pillars", (NEAR,), AXES, range(1, 6)),
-    # Those layouts of a station have a large building, which blocks the pillars at some corners.
     "whole table at station": product(
         *("pillars at station", (WHOLE,), AXES),
         *((INNER_NORTH, INNER_SOUTH), range(4, 8)),
@@ -187,7 +296,7 @@ FREE_COLUMNS, FREE_ROWS = range(99, 126), range(24, 126)
 
 
 def pack(
-    fixtures: Iterable[Fixture], taken: Iterable[tuple[int, int, int, int]]
+    fixtures: Iterable[Fixture], taken: Iterable[tuple[int, int, int, int]] = ()
 ) -> None:
     """Place each fixture in the first gap, the largest first. A taken place is a column, a row
     and a size."""
@@ -216,19 +325,37 @@ def steps(axis: int) -> tuple[int, int]:
     return (WIDTH, 1) if axis else (1, WIDTH)
 
 
-def crossing_of(transport: Transport, kind: int) -> Callable[[int], Tile]:
-    """The heads of a bridge by their direction."""
-    return functools.partial(bridge_head, transport=transport, bridge_type=kind)
+def crossing_of(
+    transport: Transport,
+    kind: int,
+    snow: tuple[bool, bool] = (False, False),
+    reserved: tuple[bool, bool] = (False, False),
+) -> Callable[[int], Tile]:
+    """The heads of a bridge by their direction; snow and reservation are of the northern and of
+    the southern one."""
+
+    def head(direction: int) -> Tile:
+        south = direction in (0, 3)
+        return bridge_head(
+            direction, transport, kind, snow=snow[south], reserved=reserved[south]
+        )
+
+    return head
 
 
 def spans(
-    scene: Scene, types: Iterable[int], transports: Iterable[Transport]
+    scene: Scene,
+    types: Iterable[int],
+    transports: Iterable[Transport],
+    reserved: bool = False,
+    long: bool = False,
 ) -> Iterator[Fixture]:
     """Two bridges of each type and transport on each axis, which show every piece and head: a
     shorter one from inclined heads, and one from flat heads."""
     for kind, transport, axis in itertools.product(types, transports, AXES):
-        make = crossing_of(transport, kind)
-        for inclined, length in ((True, 3), (False, 5)):
+        lengths = (1, 2) if kind in SHORT_TYPES and not long else (3, 5)
+        make = crossing_of(transport, kind, reserved=(reserved, reserved))
+        for inclined, length in zip((True, False), lengths, strict=True):
             heads = Heads(inclined=inclined, make=make)
             under = [GRASS_LAND] * length
             yield Fixture(
@@ -238,11 +365,13 @@ def spans(
 
 
 class Line(NamedTuple):
-    """A bridge across a valley."""
+    """A bridge across a valley. The land below one that is carved shows `pillars`."""
 
     kind: int
     transport: Transport
+    carved: bool = False
     stations: bool = False
+    reserved: tuple[bool, bool] = (False, False)
 
 
 VALLEY, DEPTH = (
@@ -250,26 +379,53 @@ VALLEY, DEPTH = (
     4,
 )  # Tiles between the heads, and levels that these stand above the sea.
 VALLEYS = (
+    Line(TUBULAR, "tram", stations=True),
+    Line(WOOD, "both", stations=True),
+    Line(SUSPENSION, "road", stations=True),
+    Line(WOOD, "water"),
+    *(
+        Line(WOOD, kind, carved=True, reserved=(kind < 2, kind % 2 == 0))
+        for kind in RAILS
+        if isinstance(kind, int)
+    ),
+)
+CUSTOM_VALLEYS = (
     Line(WHOLE, "road", stations=True),
     Line(NEAR, RAIL),
     Line(EMPTY, "both"),
 )
 
 
-def valley(scene: Scene, first: int, axis: int) -> None:
+def valley(scene: Scene, first: int, axis: int, lines: Sequence[Line]) -> None:
     """Parallel bridges between two ridges. `first` is the northern head of the first one."""
     step, across = steps(axis)
     corners = {
-        first + a * step + c * across: a
+        first + a * step + c * across: (a, c)
         for a in range(VALLEY + 3)
-        for c in range(2 * len(VALLEYS))
+        for c in range(2 * len(lines))
     }
-    for corner, a in corners.items():
+    for corner, (a, c) in corners.items():
         from_ridge = min(max(a - 1, 0), max(VALLEY + 1 - a, 0))
         scene.height[corner] = max(0, DEPTH - from_ridge)
+        # An aqueduct starts on slopes.
+        if lines[c // 2].transport == "water" and a in (0, VALLEY + 2):
+            scene.height[corner] += 1
+    carve(
+        scene,
+        axis,
+        {
+            corner: 1 < a < VALLEY + 1 and lines[c // 2].carved
+            for corner, (a, c) in corners.items()
+        },
+        [
+            tile
+            for tile, (a, c) in corners.items()
+            if 1 <= a <= VALLEY and c % 2 == 0 and lines[c // 2].carved
+        ],
+    )
     for corner in corners:
         scene.lift_corner(corner, scene.height[corner])
-    for c, line in enumerate(VALLEYS):
+    for c, line in enumerate(lines):
         north = first + 2 * c * across
         under: list[Tile | None] = [
             station(STATION_ID, 4 + (i // 2 + c) % 4, RAIL, False)
@@ -277,23 +433,68 @@ def valley(scene: Scene, first: int, axis: int) -> None:
             else GRASS_LAND
             for i in range(1, VALLEY + 1)
         ]
-        make = crossing_of(line.transport, line.kind)
+        make = crossing_of(line.transport, line.kind, reserved=line.reserved)
         scene.bridge(north, axis, under, Heads(make=make))
 
 
-def valley_size(axis: int) -> tuple[int, int]:
+def carve(
+    scene: Scene, axis: int, corners: dict[int, bool], tiles: Sequence[int]
+) -> None:
+    """Move single corners, those that are true, until the tiles show every slope at one to
+    three levels below the bridges over them. No neighbours come to differ by two levels."""
+    if not tiles:
+        return
+    wanted = {case[3:] for case in CASES["pillars"] if case[2] == axis}
+    judges = frozenset(tiles)
+    shown = {tile: pillar_case(scene, tile) for tile in tiles}
+    free = [corner for corner, moves in corners.items() if moves]
+    height = scene.height
+    for _ in range(400_000):
+        missing = len(wanted - set(shown.values()))
+        if not missing:
+            return
+        corner, move = scene.rng.choice(free), scene.rng.choice((-1, 1))
+        new = height[corner] + move
+        near = (corner - 1, corner + 1, corner - WIDTH, corner + WIDTH)
+        if not 0 <= new <= DEPTH or any(
+            at in corners and abs(height[at] - new) > 1 for at in near
+        ):
+            continue
+        height[corner] = new
+        around = [
+            tile
+            for tile in (corner, corner - 1, corner - WIDTH, corner - WIDTH - 1)
+            if tile in judges
+        ]
+        before = {tile: shown[tile] for tile in around}
+        shown.update({tile: pillar_case(scene, tile) for tile in around})
+        if len(wanted - set(shown.values())) > missing:
+            height[corner] -= move
+            shown.update(before)
+    raise RuntimeError(f"a valley lacks {sorted(wanted - set(shown.values()))}")
+
+
+def pillar_case(scene: Scene, tile: int) -> tuple[int, int]:
+    height, south = scene.height, tile + WIDTH
+    slope, z = slope_of(
+        height[tile + 1], height[south + 1], height[south], height[tile]
+    )
+    return slope, DEPTH + 1 - z - (2 if slope & STEEP else bool(slope))
+
+
+def valley_size(lines: Sequence[Line], axis: int) -> tuple[int, int]:
     """With the land that comes down from the ridges, but only on one side of each axis."""
-    size = VALLEY + 3 + DEPTH + 1, 2 * len(VALLEYS) + DEPTH
+    size = VALLEY + 3 + DEPTH + 1, 2 * len(lines) + DEPTH
     return size if axis == AXIS_X else size[::-1]
 
 
-def valleys(scene: Scene) -> list[tuple[int, int, int, int]]:
+def valleys(scene: Scene, lines: Sequence[Line]) -> list[tuple[int, int, int, int]]:
     """One along each axis, in the rows of the station; returns the places that they take."""
     taken = []
     top = STATION_ROWS[0] + DEPTH + 2
     for axis, column in ((AXIS_Y, FREE_COLUMNS[0]), (AXIS_X, 98)):
-        width, height = valley_size(axis)
-        valley(scene, top * WIDTH + column, axis)
+        width, height = valley_size(lines, axis)
+        valley(scene, top * WIDTH + column, axis, lines)
         taken.append(
             (column - DEPTH - 1, top - DEPTH - 1, width + DEPTH + 1, height + DEPTH + 1)
         )
@@ -301,6 +502,143 @@ def valleys(scene: Scene) -> list[tuple[int, int, int, int]]:
     if top > FREE_ROWS.stop + DEPTH:
         raise RuntimeError(f"the valleys end at row {top}")
     return taken
+
+
+def inclined_heads(scene: Scene) -> Iterator[Fixture]:
+    """A short bridge for each transport."""
+    for transport, axis in itertools.product(TRANSPORTS, AXES):
+        is_rail = isinstance(transport, int)
+        heads = Heads(
+            inclined=True,
+            make=crossing_of(transport, WOOD, reserved=(is_rail, is_rail)),
+        )
+        yield Fixture(
+            *(4, 2, axis),
+            functools.partial(scene.bridge, axis=axis, under=[GRASS_LAND], heads=heads),
+        )
+
+
+def head_slopes(scene: Scene) -> Iterator[Fixture]:
+    """Bridges between every slope that a head can stand on. Land around a steep slope rises too,
+    so those of one axis stand together."""
+    for axis in AXES:
+        north, south = 2 - axis, 3 * axis
+        pairs: list[tuple[int, int]] = []
+        for lifted in (False, True):
+            sides = [
+                [
+                    slope
+                    for d, slope in sorted(VALID_HEADS)
+                    if d == direction
+                    and bool(founded(slope, bridge_foundation(slope, axis))[1])
+                    == lifted
+                ]
+                for direction in (north, south)
+            ]
+            pairs += zip(*sides, strict=True)
+        bridges = []
+        for number, slopes in enumerate(pairs):
+            transport = TRANSPORTS[number % len(TRANSPORTS)]
+            snow = number // 2 % 2 == 0
+            bridges.append(
+                (slopes, crossing_of(transport, WOOD, snow=(snow, not snow)))
+            )
+        yield Fixture(
+            *(13, 3 * -(-len(bridges) // 2) + 1, axis),
+            functools.partial(place_heads, scene, axis, bridges),
+        )
+
+
+# The slopes below the northern and the southern head, and the heads by their direction.
+Ends = tuple[tuple[int, int], Callable[[int], Tile]]
+
+
+def place_heads(
+    scene: Scene,
+    axis: int,
+    bridges: Sequence[Ends],
+    at: int,
+) -> None:
+    step, across = steps(axis)
+    for number, ends in enumerate(bridges):
+        row, column = divmod(number, 2)
+        north = at + (1 + 6 * column) * step + (1 + 3 * row) * across
+        bridge_on_slopes(scene, north, axis, ends, [GRASS_LAND] * 2)
+
+
+def bridge_on_slopes(
+    scene: Scene,
+    north: int,
+    axis: int,
+    ends: Ends,
+    under: Sequence[Tile],
+) -> None:
+    """A bridge between a slope at either end, on a plain."""
+    slopes, make = ends
+    south = north + steps(axis)[0] * (len(under) + 1)
+    z = scene.slope(north)[1]
+    for tile, slope in ((north, slopes[0]), (south, slopes[1])):
+        corners = (tile + 1, tile + WIDTH + 1, tile + WIDTH, tile)  # W, S, E and N.
+        for bit, corner in enumerate(corners):
+            if slope >> bit & 1:
+                highest = slope & STEEP and not slope >> (bit ^ 2) & 1
+                scene.lift_corner(corner, z + (2 if highest else 1))
+    for tile, direction in ((north, 2 - axis), (south, 3 * axis)):
+        scene.put(tile, make(direction), fixed=True)
+    for i, values in enumerate(under, 1):
+        tile = north + steps(axis)[0] * i
+        scene.members["type"][tile] |= axis + 1 << 2
+        scene.put(tile, values, fixed=True)
+
+
+def heads_by_water(scene: Scene) -> Iterator[Fixture]:
+    """At sea level, beside the sea and beside a canal."""
+    for axis in AXES:
+        sides = [
+            sorted(case[2] for case in CASES["head by water"] if case[1::2] == (d, SEA))
+            for d in (2 - axis, 3 * axis)
+        ]
+        looks = [(slopes, SEA) for slopes in zip(*sides, strict=True)]
+        own = INCLINED[3 * axis], INCLINED[2 - axis]  # Which fall towards the bridge.
+        looks.append((own, CANAL))
+        for number, (slopes, water_class) in enumerate(looks):
+            make = crossing_of(TRANSPORTS[number], WOOD)
+            under = [water(OPEN, water_class)] * 2
+            yield Fixture(
+                *(5, 2, axis),
+                functools.partial(
+                    bridge_on_slopes,
+                    *(scene,),
+                    axis=axis,
+                    ends=(slopes, make),
+                    under=under,
+                ),
+            )
+        for snow in ((False, True), (True, False)):
+            make = crossing_of("water", WOOD, snow=snow)
+            yield Fixture(
+                *(5, 2, axis),
+                functools.partial(
+                    scene.bridge,
+                    axis=axis,
+                    under=[GRASS_LAND] * 2,
+                    heads=Heads(inclined=True, make=make),
+                ),
+            )
+
+
+def tunnels(scene: Scene) -> Iterator[Fixture]:
+    """One end of each has snow. The rail ends are reserved in turn."""
+    for axis, transport, snow in itertools.product(AXES, TRANSPORTS, (False, True)):
+
+        def entrance(d: int, t: Transport = transport, s: bool = snow) -> Tile:
+            snowy = s == (d in (0, 3))
+            return passage(d, t, snow=snowy, reserved=isinstance(t, int) and snowy)
+
+        yield Fixture(
+            *(5, 2, axis),
+            functools.partial(scene.tunnel, axis=axis, entrance=entrance),
+        )
 
 
 def edge_pillars(scene: Scene) -> Iterator[Fixture]:
@@ -341,12 +679,32 @@ def crossed_passage(
         scene.bridge(first, 1 - axis, under, Heads(rise=1, make=make))
 
 
-def place(scene: Scene, _part: Part) -> int:
-    taken = valleys(scene)
+def place_types(
+    transports: Sequence[Transport], reserved: bool
+) -> Callable[[Scene, Part], int]:
+    def place(scene: Scene, _part: Part) -> int:
+        pack(spans(scene, TYPES, transports, reserved))
+        return FREE_ROWS.stop
+
+    return place
+
+
+def place_ground(scene: Scene, _part: Part) -> int:
+    taken = valleys(scene, VALLEYS)
+    fixtures = (
+        *(*head_slopes(scene), *inclined_heads(scene)),
+        *(*heads_by_water(scene), *tunnels(scene)),
+    )
+    pack(fixtures, taken)
+    return FREE_ROWS.stop
+
+
+def place_custom(scene: Scene, _part: Part) -> int:
+    taken = valleys(scene, CUSTOM_VALLEYS)
     fixtures = (
         *spans(scene, (WHOLE,), TRANSPORTS),
         *spans(scene, (SINGLE, FIRST, EMPTY), (RAIL, "road")),
-        *spans(scene, SHORT_TYPES, (RAIL, "road")),
+        *spans(scene, SHORT_TYPES, (RAIL, "road"), long=True),
         *edge_pillars(scene),
     )
     pack(fixtures, taken)
@@ -415,10 +773,38 @@ def bridges_newgrf() -> bytes:
 
 
 STATION_ROWS = range(62, 126)
-SCENES = {
+
+
+def part(place: Callable[[Scene, Part], int]) -> tuple[Part]:
+    return (Part(range(18, 127), "bridges", level=0, place=place),)
+
+
+RESERVED = {"gui": {"show_track_reservation": "true"}}
+GROUND = part(place_ground)
+GROUND_CLAIMS = (
+    *("span", "head", "head slope", "head ground", "head by water", "aqueduct"),
+    *("aqueduct head", "reserved span", "tunnel", "reserved tunnel", "pillars"),
+    *("pillars at station", "reserved ramp"),
+)
+SCENES: dict[str, Sight] = {
+    "draw-tiles-bridges": Sight(
+        part(place_types((RAIL, "road"), False)), ("piece", "typed head")
+    ),
+    "draw-tiles-bridges-fast": Sight(
+        part(place_types((MONORAIL, MAGLEV), True)),
+        ("fast piece", "fast head", "reserved piece", "reserved head"),
+        RESERVED,
+    ),
+    "draw-tiles-bridges-newgrf": Sight(
+        GROUND, GROUND_CLAIMS, RESERVED, newgrf=True, station_rows=STATION_ROWS
+    ),
     "draw-tiles-bridges-custom": Sight(
-        (Part(range(18, 127), "bridges", level=0, place=place),),
-        tuple(CASES),
+        part(place_custom),
+        (
+            *("whole table", "part of the table", "long piece", "no far pillars"),
+            *("whole table at station", "pillars at road", "pillars at track"),
+            "pillars at passage",
+        ),
         station_rows=STATION_ROWS,
         file=(FILENAME, GRFID, bridges_newgrf()),
     ),

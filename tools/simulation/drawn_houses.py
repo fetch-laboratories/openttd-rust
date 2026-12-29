@@ -1,13 +1,13 @@
-"""A scene that shows how the houses of a NewGRF are drawn: their sprite layouts, lifts and
-foundations (#1447).
+"""Scenes that show how houses are drawn: every row of the original's table, lifts, foundations
+and the sprite layouts of NewGRFs (#1447).
 
-The scene is made as those of `drawn_tiles.py`, in the same area of the same save, whose games
+A scene is made as those of `drawn_tiles.py`, in the same area of the same save, whose games
 stay paused. It places whole buildings, for loading clears a large house with a part missing and
 gives a house whose NewGRF lacks it the substitute's type; `drawn_tiles.check` sees both.
-`cases` names what each tile shows, and the scene stops if one of `CASES` is missing.
+`cases` names what each tile shows, and a scene stops if a case that it claims is missing.
 
-The houses are those of the first-party file `newgrf()`, on every second column so that no house
-hides one behind it.
+`draw-tiles-houses` has the original's houses. `draw-tiles-houses-newgrf` has those of the
+first-party file `newgrf()`, each on every second column so that no house hides one behind it.
 """
 
 import functools
@@ -53,6 +53,15 @@ TOWNS = 6  # The save has more.
 Shape = tuple[tuple[int, int], ...]
 SINGLE: Shape = ((0, 0),)
 WIDE: Shape = ((0, 0), (1, 0))  # BuildingFlag::Size2x1.
+DEEP: Shape = ((0, 0), (0, 1))  # BuildingFlag::Size1x2.
+SQUARE: Shape = ((0, 0), (0, 1), (1, 0), (1, 1))  # BuildingFlag::Size2x2.
+# The original's larger houses by their northern tiles.
+LARGE = {
+    **dict.fromkeys((74, 76, 87), WIDE),
+    **dict.fromkeys((7, 66, 68, 99), DEEP),
+    **dict.fromkeys((20, 32, 40), SQUARE),
+}
+OTHER_PARTS = {first + i for first, s in LARGE.items() for i in range(1, len(s))}
 LIFT_HOUSES = (4, 5)  # The large office blocks.
 LIFT_POSITIONS = range(37)
 SLOPES = range(1, 15)  # Every slope but flat land and the steep ones.
@@ -76,6 +85,13 @@ class Building(NamedTuple):
             (self.house + i, north + dy * WIDTH + dx)
             for i, (dx, dy) in enumerate(self.shape)
         ]
+
+
+ORIGINALS = tuple(
+    Building(house, LARGE.get(house, SINGLE))
+    for house in range(NEW_HOUSE_OFFSET)
+    if house not in OTHER_PARTS
+)
 
 
 class Site:
@@ -129,6 +145,33 @@ def tiles(rows: Iterable[int]) -> Iterator[int]:
     return (y * WIDTH + x for y in rows for x in COLUMNS)
 
 
+def every_row(site: Site, rows: range) -> None:
+    """Each row of `_town_draw_tile_data`: on every free tile the building and stage of whose
+    parts most are new."""
+    missing = set(itertools.product(range(NEW_HOUSE_OFFSET), VARIANTS, STAGES))
+    for north in tiles(rows):
+        best: tuple[float, Building, int] | None = None
+        for building in ORIGINALS:
+            if not site.fits(building, north):
+                continue
+            parts = building.parts(north)
+            if not all(flat(site.scene, tile) for _, tile in parts):
+                continue
+            for stage in STAGES:
+                new = sum((h, variant(t), stage) in missing for h, t in parts)
+                # Of two that waste nothing the larger one, which fits in fewer places.
+                score = new / len(parts) + len(parts) / 100
+                if new and (best is None or score > best[0]):
+                    best = score, building, stage
+        if best:
+            _, building, stage = best
+            site.place(building, north, stage)
+            missing -= {(h, variant(t), stage) for h, t in building.parts(north)}
+        if not missing:
+            return
+    raise RuntimeError(f"no place for {len(missing)} rows of the table")
+
+
 def every_lift(site: Site, rows: range) -> None:
     """Each position of a lift, at the front of the building."""
     places = itertools.product(LIFT_HOUSES, LIFT_POSITIONS)
@@ -142,6 +185,21 @@ def spread(site: Site, rows: range, on_flat: bool) -> Iterator[int]:
         if tile % 2 and site.fits(Building(0), tile):
             if flat(site.scene, tile) == on_flat:
                 yield tile
+
+
+def on_slopes(site: Site, rows: range) -> None:
+    """Large houses across slopes, and small ones on the tiles that are left."""
+    rng = site.scene.rng
+    small = [b for b in ORIGINALS if b.shape == SINGLE]
+    large = itertools.cycle(b for b in ORIGINALS if b.shape != SINGLE)
+    building = next(large)
+    for tile in tiles(rows[::3]):
+        sloped = any(not flat(site.scene, t) for _, t in building.parts(tile))
+        if sloped and site.fits(building, tile):
+            site.place(building, tile, rng.choice(STAGES))
+            building = next(large)
+    for tile in spread(site, rows, False):
+        site.place(rng.choice(small), tile, rng.choice(STAGES))
 
 
 # The first-party file.
@@ -694,12 +752,24 @@ def cases(scene: Scene, tile: int) -> Iterator[Case]:
         yield ("house of the file", name, variant(tile), stage)
         if slope:
             yield ("slope of the file", name, slope)
+    if house < NEW_HOUSE_OFFSET:
+        yield ("house", house, variant(tile), stage)
+        if slope:
+            large = house in LARGE or house in OTHER_PARTS
+            yield ("slope of a large house", slope) if large else ("slope", slope)
     if house in LIFT_HOUSES and stage == COMPLETED:
         yield ("lift", house, scene.member("m6", tile) >> 2)
 
 
 CASES: dict[str, set[Case]] = {
+    "house": {
+        ("house", *row)
+        for row in itertools.product(range(NEW_HOUSE_OFFSET), VARIANTS, STAGES)
+    },
     "lift": {("lift", *row) for row in itertools.product(LIFT_HOUSES, LIFT_POSITIONS)},
+    "slope": {("slope", slope) for slope in SLOPES},
+    # The inclined slopes, on which a large house stands most often.
+    "slope of a large house": {("slope of a large house", s) for s in (3, 6, 9, 12)},
     "house of the file": {
         ("house of the file", *row)
         for row in itertools.product(KIND_OF.values(), VARIANTS, STAGES)
@@ -710,10 +780,32 @@ CASES: dict[str, set[Case]] = {
 }
 
 
+class Sight(NamedTuple):
+    """A scenario: what fills its flat and its hilly rows, and the cases that it claims."""
+
+    plain: tuple[Callable[[Site, range], None], ...]
+    hills: Callable[[Site, range], None]
+    claims: tuple[str, ...]
+    newgrf: bool = False
+
+
 FLAT_ROWS, HILLY_ROWS = range(18, 94), range(94, 127)
+SCENES = {
+    "draw-tiles-houses": Sight(
+        (every_row, every_lift),
+        on_slopes,
+        ("house", "lift", "slope", "slope of a large house"),
+    ),
+    "draw-tiles-houses-newgrf": Sight(
+        (every_lift, every_kind),
+        kinds_on_slopes,
+        ("lift", "house of the file", "slope of the file"),
+        newgrf=True,
+    ),
+}
 
 
-def build(chunks: core.Chunks) -> Scene:
+def build(chunks: core.Chunks, sight: Sight) -> Scene:
     scene = Scene(chunks)
     outside = tuple(scene.height)
     scene.plain(FLAT_ROWS, 1)
@@ -723,16 +815,17 @@ def build(chunks: core.Chunks) -> Scene:
     for tile in tiles(ROWS):
         scene.put(tile, drawn_tiles.GRASS_LAND)
     site = Site(scene)
-    every_lift(site, FLAT_ROWS)
-    every_kind(site, FLAT_ROWS)
-    kinds_on_slopes(site, HILLY_ROWS)
-    census(scene)
+    for fill in sight.plain:
+        fill(site, FLAT_ROWS)
+    sight.hills(site, HILLY_ROWS)
+    census(scene, sight.claims)
     return scene
 
 
-def census(scene: Scene) -> None:
+def census(scene: Scene, claims: Iterable[str]) -> None:
     shown = {case for tile in tiles(ROWS) for case in cases(scene, tile)}
-    for family, wanted in CASES.items():
+    for family in claims:
+        wanted = CASES[family]
         if missing := wanted - shown:
             raise RuntimeError(
                 f"{len(missing)} of {len(wanted)} cases of {family!r} are"
@@ -765,25 +858,29 @@ def with_file(data: bytes) -> bytes:
     return savegame.set_elements(data, "HIDS", header, houses)
 
 
-def scene_save(source: Path, folder: Path) -> Path:
+def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     """The scene in the climate with snow."""
     patched = folder / "patched.sav"
     climate = {"game_creation.landscape": drawn_tiles.ARCTIC}
     core.patch(source, patched, {"PATS": {0: climate}})
     data = patched.read_bytes()
-    scene = build(savegame.parse_save(data))
+    scene = build(savegame.parse_save(data), sight)
+    data = savegame.set_map_arrays(data, scene.arrays())
+    if sight.newgrf:
+        data = with_file(data)
     target = folder / "scene.sav"
-    target.write_bytes(with_file(savegame.set_map_arrays(data, scene.arrays())))
+    target.write_bytes(data)
     return target
 
 
 def scenarios(soak: bool) -> list[Scenario]:
     drawn = drawing.scenarios(soak)[0]
-    return [{**drawn, "name": "draw-tiles-houses-newgrf", "save": str(SAVE)}]
+    return [{**drawn, "name": name, "save": str(SAVE)} for name in SCENES]
 
 
-def install(_scenario: Scenario, run_dir: Path) -> None:
-    newgrf_drawing.install_file(run_dir, FILENAME, newgrf())
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if SCENES[scenario["name"]].newgrf:
+        newgrf_drawing.install_file(run_dir, FILENAME, newgrf())
 
 
 game_args = drawn_tiles.game_args
@@ -792,7 +889,7 @@ game_environment = drawn_tiles.game_environment
 
 def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     source = drawing.comparable_save(scenario, job)
-    scene = scene_save(source, source.parent)
+    scene = scene_save(source, source.parent, SCENES[scenario["name"]])
     return dict(scenario, save=str(scene))
 
 

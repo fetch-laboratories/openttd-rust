@@ -5,9 +5,11 @@ queue `screenshot` posts to, so the paused save is drawn through SDL's headless
 dummy video driver instead, without game threads and with an explicit blitter.
 
 A giant screenshot sets `_screen_disable_anim`, which makes animated 32bpp
-blitters delegate to their non-animated parents, so `draw-32bpp-sse4-anim`
-captures the viewport instead to keep `_screen_disable_anim` false and exercise
-the real animated draw path; `gui.py` draws with `32bpp-anim` too.
+blitters delegate to their non-animated parents, so the animated 32bpp
+scenarios (`draw-32bpp-sse2-anim`, `draw-32bpp-sse4-anim`) capture the viewport
+instead to keep `_screen_disable_anim` false and exercise their real animated
+draw paths; `8bpp-optimized` is covered by `drawn_*`, `32bpp-anim` by `gui.py`,
+and `40bpp-anim` needs OpenGL and has no scenario.
 """
 
 import hashlib
@@ -22,13 +24,23 @@ Scenario = dict[str, Any]
 
 NAME = "draw-padhattan-ridge-1996-giant"
 BLITTER = "32bpp-optimized"
-# By scenario name. NAME is a speed anchor, whose identity covers its name and every key of its
+# Blitters not already covered by other pixel-comparing families (`8bpp-optimized` in
+# `drawn_*`, `32bpp-anim` in `gui.py`) or requiring OpenGL (`40bpp-anim`), by scenario
+# name. NAME is a speed anchor, whose identity covers its name and every key of its
 # scenario: neither may change, so the blitter is no key.
 BLITTERS = {
     NAME: BLITTER,
     **{
         f"draw-{blitter}": blitter
-        for blitter in ("32bpp-simple", "32bpp-sse2", "32bpp-sse4", "32bpp-sse4-anim")
+        for blitter in (
+            "8bpp-simple",
+            "32bpp-simple",
+            "32bpp-sse2",
+            "32bpp-sse2-anim",
+            "32bpp-sse4",
+            "32bpp-sse4-anim",
+            "32bpp-ssse3",
+        )
     },
 }
 
@@ -36,8 +48,8 @@ BLITTERS = {
 def scenarios(soak: bool) -> list[Scenario]:
     # The save stays paused: `exit` writes the exit save, then the same draw
     # tick drains the queued screenshot before the main loop ends.
-    # The animated blitter uses `viewport no_con` rather than `giant` because
-    # `giant` sets `_screen_disable_anim`, bypassing its animated draw path.
+    # Animated 32bpp blitters use `viewport no_con` rather than `giant` because
+    # `giant` sets `_screen_disable_anim`, bypassing their animated draw paths.
     return [
         {
             "name": name,
