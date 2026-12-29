@@ -107,7 +107,7 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement), #1632 (fix PR #1630 / #1624 test-reset regressions before resuming porting; active), #1631 (retire the witness counters that no scenario reads; wait for #1632 PR 1). Porting remains paused until #1632 lands and the user says to resume. Give a port its evidence in [porting's order](porting.md#evidence).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement), #1631 (retire the witness counters that no scenario reads; re-scan at head per its latest comment before starting). The test suite reset (#1624) and its post-merge audit fixes (#1632: #1633, #1634, #1636, #1635) are done. Porting remains paused until the user says to resume. Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates).
