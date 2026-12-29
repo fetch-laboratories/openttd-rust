@@ -284,11 +284,11 @@ class SimulationDeterminismTests(unittest.TestCase):
                     {"name": "other-test"},
                 ],
             ),
-            patch.object(sys, "argv", ["simulate.py", "valid", "other", "--list"]),
+            patch.object(sys, "argv", ["simulate.py", "other", "valid", "--list"]),
             contextlib.redirect_stdout(output),
         ):
             self.assertEqual(simulate.main(), 0)
-        self.assertEqual(output.getvalue().splitlines(), ["valid", "other-test"])
+        self.assertEqual(output.getvalue().splitlines(), ["other-test", "valid"])
 
     def test_write_config_preserves_newgrf_order_and_updates_keys_in_place(
         self,

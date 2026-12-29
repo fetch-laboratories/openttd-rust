@@ -215,6 +215,26 @@ def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         )
 
 
+def select_scenarios(every: list[Scenario], names: Sequence[str]) -> list[Scenario]:
+    """Select scenarios matching `names`, preserving selector argument order."""
+    if not names:
+        return list(every)
+    exact = {s["name"] for s in every}
+    selected: list[Scenario] = []
+    seen: set[str] = set()
+    for selector in names:
+        matches = (
+            [s for s in every if s["name"] == selector]
+            if selector in exact
+            else [s for s in every if selector in s["name"]]
+        )
+        for match in matches:
+            if match["name"] not in seen:
+                seen.add(match["name"])
+                selected.append(match)
+    return selected
+
+
 def main(driver: ModuleType | None = None) -> int:
     if driver is None:
         import migration as driver
@@ -255,15 +275,7 @@ def main(driver: ModuleType | None = None) -> int:
     ]
     if unmatched:
         parser.error(f"no scenario matches selectors {unmatched}; see --list")
-    scenarios = [
-        s
-        for s in every
-        if not args.names
-        or any(
-            n == s["name"] if any(n == t["name"] for t in every) else n in s["name"]
-            for n in args.names
-        )
-    ]
+    scenarios = select_scenarios(every, args.names)
     if not scenarios:
         parser.error(f"no scenario matches {args.names}; see --list")
     if args.list:
