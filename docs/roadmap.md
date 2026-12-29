@@ -122,7 +122,7 @@ Porting dispatches are paused during active test-suite reset recovery (#1637); t
 
 | Item | State | Next action |
 | --- | --- | --- |
-| Open PRs, drafts, merge queue | Active recovery work under #1637; Phase 5 porting dispatches paused during #1637 | Complete #1637, then dispatch from the [ready queue](#ready-queue) |
+| Open PRs, drafts, merge queue | Active recovery work under #1637; Phase 5 porting dispatches paused during #1637 | Complete #1637 (Wave 1 and decoupling), then reassess |
 | First dispatches, in root's order | Planned and reviewed; none started | #1508 PR 2; #1513 PR 1b; #1515 PR 1; #1447 PR 5; #1447 PR 6b; #1199 and #668. Then #1521 PR 2a and #1523 PR 3 |
 | Tools batch | [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; its items with a measured cost: a simulation run that held a build slot for two hours, a preflight test that depends on timing, a failed push run that nobody was told of, and stacked PRs that GitHub drops from the merge queue | Dispatch beside the first ports |
 | Plans to write | #730 PR 4c, #1509 PR 2, #1511 PRs 2 to 4, #1512 PRs 2 to 5, #1513 PRs 2 to 4, #1514, #1522 (its comment says how OpenGL can be compared) | Planners as slots come near |
