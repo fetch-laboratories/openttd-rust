@@ -157,3 +157,12 @@ python3 -m tools.simulation.worlds grow modern-grown busy-grown
 ```
 
 They hold script state and add-on identities, no script source or add-on data.
+
+## Captured world load-error fixture (#1632)
+
+`world-load-errors.sav` and `world-load-errors.json` hold a 64×64 exit save, empty stderr,
+and verbatim `console.log` output from a real run of the pinned OpenTTD 15.3 reference
+loading the fork-generated `error-fatal-valid.grf` fixture (packed in `fatal-fixture.tar`)
+and executing `start_ai "NoSuchAI"`. `tools/test-simulation.py` uses this captured original
+output to verify that `worlds.deaths()` and `worlds.newgrf_problems()` catch console-only
+AI load failures and disabled NewGRFs whose `NGRF` chunk still matches the expected pin.

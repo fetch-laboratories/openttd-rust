@@ -9,7 +9,7 @@ register shows as wrong pixels.
 
 `draw-newgrf-lookups` draws a whole map with that file. `gui-newgrf-lookups` (`gui.py`) opens
 the windows that ask for a sprite without a tile or a vehicle, and builds the station.
-`draw-world-modern` draws the grown world of nine community NewGRFs (`worlds.py`), which stay
+`draw-world-modern` draws the grown world of ten community NewGRFs (`worlds.py`), which stay
 out of Git and are fetched where it runs (ADR 0015).
 """
 
@@ -862,6 +862,8 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
 
 
 def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
+    if scenario["name"] == WORLD:
+        worlds.verify_grown_save(GROWN)
     save = drawing.comparable_save(scenario, job)
     if scenario["name"] == NAME:
         save = lookup_save(save, save.parent)

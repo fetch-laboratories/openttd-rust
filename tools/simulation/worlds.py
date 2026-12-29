@@ -16,16 +16,18 @@ import fnmatch
 import hashlib
 import json
 import lzma
+import math
+import re
 import shutil
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, NotRequired
 
 from . import community_ai, core
 from .ledger import ledger
-from .savegame import first_difference
+from .savegame import first_difference, read_save, rows
 
 YEAR = 365 * core.TICKS_PER_DAY
 # This project's own scripts: their folder under tools/, named for the kind of script.
@@ -53,6 +55,8 @@ class World:
     # Goes on from the save that `grow` made after this many years of the original.
     grown_years: int = 0
     promises: Mapping[str, int] = field(default_factory=dict)
+    # Promises that must hold inside the `desync=3` `checked_months` run (`snapshots` mode).
+    checked_promises: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def content(self) -> list[str]:
@@ -85,10 +89,11 @@ MODERN = dict.fromkeys(
     "",
 )
 # The company number of a game script's commands is that of no company (OWNER_DEITY).
-STEERED = {"command/18/*": 1}
-# Every competitor of a grown world goes on building or ordering once the save is loaded; what
-# its vehicles do shows only the orders of old.
-AWAKE = {f"command/{company}/*": 3 for company in range(4)}
+STEERED = {"action_command/18/*": 1}
+# Every competitor keeps building, ordering or managing vehicles after reload.
+AWAKE = {f"action_command/{company}/*": 3 for company in range(4)}
+
+
 # Cargo that changes vehicles on its way earns each of them a share.
 TRANSFERS = {"transferred": 10}
 ALIVE = {"moved/*/train": 1, "moved/*/roadveh": 10, "station_built": 15}
@@ -107,6 +112,8 @@ EVERYTHING = {
         "terrain_type": 0,
         "quantity_sea_lakes": 0,
         "max_loan": 2_000_000,
+        # Very fast so `WorldTycoon` finishes building and runs cache-sensitive works inside `checked_months`.
+        "competitor_speed": 4,
         # Permissive: clearing the site of its trees upsets every town around.
         "town_council_tolerance": 3,
         "disasters": "true",
@@ -115,7 +122,7 @@ EVERYTHING = {
     "station": {"never_expire_airports": "true"},
 }
 FAVOURS = {f"work/town-action-{action}": 1 for action in range(8)}
-AIRPORTS = {f"called/airport_{kind}": 1 for kind in (0, 1, 3, 4, 5, 7)}
+AIRPORTS = {f"called/airport_{kind}": 1 for kind in range(9)}
 
 # The settings differ on purpose: each value a game can have should be played somewhere.
 WORLDS: dict[str, World] = {
@@ -207,18 +214,19 @@ WORLDS: dict[str, World] = {
         seed=21,
         months=6,
         checked_months=1,
-        grown_years=12,
+        grown_years=6,
         ai=scripts("ChooChoo", "RailwAI", "OpexAI", "ShipAI"),
         game=scripts("Production Booster"),
         newgrf=MODERN,
-        settings={"difficulty": {"quantity_sea_lakes": 1}},
-        promises=STEERED
+        settings={"difficulty": {"quantity_sea_lakes": 3}},
+        promises=AWAKE
+        | STEERED
         | {
             "moved/*/train": 5,
             "moved/*/roadveh": 30,
+            "moved/*/ship": 3,
             "moved/*/aircraft": 5,
-        }
-        | AWAKE,
+        },
     ),
     # Heavy traffic: hundreds of road vehicles and trains, crashes, cargo with destinations.
     "busy-grown": World(
@@ -227,17 +235,21 @@ WORLDS: dict[str, World] = {
         seed=16,
         months=6,
         checked_months=1,
-        grown_years=8,
-        ai=scripts("ChooChoo", "KrakenAI2", "OpexAI", "SqualoAI"),
+        grown_years=6,
+        ai=scripts("RailwAI", "KrakenAI2", "OpexAI", "SqualoAI"),
         game=scripts("City Controller"),
         settings={
             "difficulty": {"quantity_sea_lakes": 0, "vehicle_breakdowns": 1},
             "linkgraph": CARGODIST,
         },
-        promises=STEERED
-        | {"moved/*/train": 20, "moved/*/roadveh": 100}
-        | TRANSFERS
-        | AWAKE,
+        promises=AWAKE
+        | STEERED
+        | {
+            "moved/*/train": 20,
+            "moved/*/roadveh": 100,
+            "moved/*/aircraft": 10,
+        }
+        | TRANSFERS,
     ),
     # What no competitor does, done on purpose: `WorldTycoon` and `WorldDirector`.
     "everything": World(
@@ -253,13 +265,28 @@ WORLDS: dict[str, World] = {
         promises=FAVOURS
         | AIRPORTS
         | {f"moved/rail/{kind}": 1 for kind in ("RAIL", "ELRL", "MONO", "MGLV")}
-        | {"moved/articulated_roadveh": 1, "moved/helicopter": 2, "subsidy_won": 1}
+        | {
+            "moved/articulated_roadveh": 1,
+            "moved/helicopter": 2,
+            "subsidy_won": 1,
+            "transferred": 1,
+        }
         | {
             "work/tram": 1,
             "work/convert": 1,
             "work/replace": 1,
             "work/crossing": 1,
+            "work/depot": 1,
+            "work/restart": 1,
+            "work/engines": 1,
             "work/goal-reached": 1,
+        },
+        checked_promises={
+            "work/crossing": 1,
+            "work/depot": 1,
+            "work/replace": 1,
+            "work/restart": 1,
+            "work/convert": 1,
         },
     ),
     "everything-modern": World(
@@ -267,20 +294,41 @@ WORLDS: dict[str, World] = {
         start=2005,
         seed=22,
         months=24,
-        checked_months=3,
+        checked_months=5,
         ai=scripts("WorldTycoon"),
         game=scripts("WorldDirector"),
         newgrf=MODERN,
-        # No upkeep: it would take the money that the works need.
-        settings=EVERYTHING | {"economy": {"found_town": 2, "type": 0}},
+        settings=EVERYTHING
+        | {
+            "economy": {
+                "found_town": 2,
+                "type": 0,
+                "infrastructure_maintenance": "true",
+            }
+        },
         promises=FAVOURS
         | AIRPORTS
         | {
             "moved/rail/MTRO": 1,
             "moved/articulated_train": 3,
+            "moved/helicopter": 2,
+            "transferred": 1,
             "work/industries": 3,
             "work/crossing": 1,
             "work/object": 1,
+            "work/convert": 1,
+            "work/replace": 1,
+            "work/depot": 1,
+            "work/restart": 1,
+            "work/engines": 1,
+        },
+        checked_promises={
+            "work/crossing": 1,
+            "work/object": 1,
+            "work/depot": 1,
+            "work/replace": 1,
+            "work/restart": 1,
+            "work/convert": 1,
         },
     ),
 }
@@ -333,51 +381,83 @@ def grown_save(name: str) -> Path:
     return core.ROOT / f"migration/saves/world-{name}.sav"
 
 
+def own_script_hashes(names: Iterable[str]) -> dict[str, list[list[str]]]:
+    """Sorted relative path + SHA-256 of every source file of each named own script."""
+    found: dict[str, list[list[str]]] = {}
+    for script in sorted(set(names) & OWN_SCRIPTS.keys()):
+        root = core.ROOT / "tools" / OWN_SCRIPTS[script]
+        found[script] = [
+            [
+                path.relative_to(root).as_posix(),
+                hashlib.sha256(path.read_bytes()).hexdigest(),
+            ]
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        ]
+    return found
+
+
 def ingredients(name: str, world: World) -> str:
     """A digest of all that the original's growing of a save depends on, in this repo."""
     record = asdict(world) | {"name": name}
     for ordered in ("ai", "game", "newgrf"):  # In the order that the game starts them.
         record[ordered] = list(getattr(world, ordered).items())
-    for changeable in ("months", "checked_months", "promises"):
+    for changeable in ("months", "checked_months", "promises", "checked_promises"):
         del record[changeable]
     used = set(world.content)
     record["reference"] = json.loads(
         (core.ROOT / "migration/baseline.json").read_text()
     )["commit"]
     record["packages"] = sorted(
-        package.sha256 for package in community_ai.named(used - OWN_SCRIPTS.keys())
+        [package.sha256, package.grf]
+        for package in community_ai.named(used - OWN_SCRIPTS.keys())
     )
+    if own := own_script_hashes(used):
+        record["own_scripts"] = own
     return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
 
 
+def reload_scenario(name: str, world: World, months: int | None = None) -> Scenario:
+    """The scenario that actually runs for `name` (loading its grown save if grown)."""
+    played = scenario(name, world, months)
+    if world.grown_years:
+        # The save holds the settings, the scripts' names and state, and the add-ons.
+        played["kind"] = "save"
+        played["save"] = str(grown_save(name))
+        played["console"] = played["console"][-1:]
+        played["settings"] = {}
+    return played
+
+
 def scenarios(soak: bool) -> list[Scenario]:
-    found = []
-    for name, world in WORLDS.items():
-        played = scenario(name, world, 120 if soak else None)
-        if world.grown_years:
-            # The save holds the settings, the scripts' names and state, and the add-ons.
-            played["kind"] = "save"
-            played["save"] = str(grown_save(name))
-            played["console"] = played["console"][-1:]
-            played["settings"] = {}
-        found.append(played)
-    return found
+    return [
+        reload_scenario(name, world, 120 if soak else None)
+        for name, world in WORLDS.items()
+    ]
+
+
+def verify_grown_save(name: str, source_sha256: str | None = None) -> dict[str, Any]:
+    """Verify a grown save's record matches the world's ingredients and file hash."""
+    path = grown_save(name)
+    recorded = json.loads(path.with_suffix(".json").read_text())
+    if recorded["ingredients"] != ingredients(name, WORLDS[name]):
+        raise RuntimeError(
+            f"world {name} changed since its save was grown; grow it again"
+        )
+    actual = source_sha256 or hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != recorded["sha256"]:
+        raise RuntimeError(f"the save of world {name} differs from its record")
+    return recorded
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if scenario["kind"] != "save":
         return scenario
     name = scenario["world"]
-    recorded = json.loads(grown_save(name).with_suffix(".json").read_text())
-    if recorded["ingredients"] != ingredients(name, WORLDS[name]):
-        raise RuntimeError(
-            f"world {name} changed since its save was grown; grow it again"
-        )
     path, record = core.normalize(
         Path(scenario["save"]), job.out / scenario["name"] / "input"
     )
-    if record["source_sha256"] != recorded["sha256"]:
-        raise RuntimeError(f"the save of world {name} differs from its record")
+    verify_grown_save(name, record["source_sha256"])
     return {**scenario, "save": str(path)}
 
 
@@ -391,12 +471,22 @@ def install_content(content: Sequence[str], run_dir: Path) -> None:
         )
 
 
+def monthly_script_count(ticks: int) -> int:
+    """Upper bound on calendar month scripts needed to cover `ticks` (28-day months)."""
+    return math.ceil(ticks / (28 * core.TICKS_PER_DAY)) + 2
+
+
 def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
     if "world" not in scenario:
         return
     install_content(scenario["content"], run_dir)
+    # Capture in-game console output from startup (before NewGRF activation and start_ai).
+    scripts_dir = run_dir / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    console_path = str(run_dir / "console.log").replace('"', r"\"")
+    (scripts_dir / "autoexec.scr").write_text(f'script "{console_path}"\n')
     # The harness compares every save of this name, so a plain game has checkpoints too.
-    for month in range(1, scenario["ticks"] // month_ticks(1) + 2):
+    for month in range(1, monthly_script_count(scenario["ticks"]) + 1):
         (run_dir / f"month-{month:03}.scr").write_text(
             (f"save autosave/dmp_cmds_month_{month:03}\n" if month > 1 else "")
             + f"schedule on-next-calendar-month month-{month + 1:03}.scr\n"
@@ -404,7 +494,7 @@ def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
 
 
 def game_args(scenario: Mapping[str, Any]) -> list[str]:
-    # `desync=1` logs each command a script or company sends, at no cost.
+    # `desync=1` logs each command a script or company sends, at no cost; grf=0 already logs missing/disabled GRFs.
     return ["-d", "script=4,desync=1"] if "world" in scenario else []
 
 
@@ -420,6 +510,70 @@ def broken(promises: Mapping[str, int], happened: Mapping[str, int]) -> list[str
     return problems
 
 
+GRF_ERRORS = (
+    "NewGRF file is missing",
+    "maximum number of non-static GRFs has been reached",
+    "has returned a fatal error:",
+    "has returned an error:",
+    "Missing NewGRF file(s) have been disabled",
+    "Compatible NewGRF(s) loaded for missing files",
+    "Too many NewGRFs are loaded",
+    "contains a corrupt sprite.",
+    "ignoring invalid NewGRF",
+    "duplicate NewGRF ID",
+)
+
+
+def console_lines(run: core.Run) -> list[str]:
+    """Lines written to the in-game console log opened by `scripts/autoexec.scr`."""
+    run_dir = run.get("dir")
+    if not run_dir:
+        return []
+    path = Path(run_dir) / "console.log"
+    return path.read_text(errors="replace").splitlines() if path.is_file() else []
+
+
+def console_problems(run: core.Run) -> list[str]:
+    """Fail if `scripts/autoexec.scr` was installed but no console log was written."""
+    run_dir = run.get("dir")
+    if not run_dir:
+        return []
+    root = Path(run_dir)
+    if (root / "scripts/autoexec.scr").is_file() and not (
+        root / "console.log"
+    ).is_file():
+        return ["no console log written by autoexec.scr"]
+    return []
+
+
+def newgrf_problems(world: World, run: core.Run) -> list[str]:
+    """Check NewGRF load/activation errors in stderr + console log and NGRF in exit save."""
+    lines = [*run["log"], *console_lines(run)]
+    problems = [
+        f"newgrf error: {line}"
+        for line in lines
+        if ("NewGRF" in line and "not found" in line)
+        or any(marker in line for marker in GRF_ERRORS)
+    ][:3]
+    if not run["snapshots"]:
+        return problems
+    packages = {p.name: p for p in community_ai.packages() if p.grf}
+    expected = [
+        (community_ai.member(grf).lower(), tuple(bytes.fromhex(packages[grf].md5)))
+        for grf in world.newgrf
+    ]
+    loaded = [
+        (row["filename"].lower(), tuple(row["ident.md5sum"]))
+        for _, row in sorted(rows(read_save(run["snapshots"][-1]), "NGRF").items())
+    ]
+    if loaded != expected:
+        problems.append(
+            f"loaded NewGRFs {[name for name, _ in loaded]} differ from expected "
+            f"{[name for name, _ in expected]}"
+        )
+    return problems
+
+
 def check(
     scenario: Mapping[str, Any],
     run: core.Run,
@@ -430,7 +584,10 @@ def check(
     """The original keeps the world's promises; the comparison covers the candidate."""
     if "world" not in scenario or role != "reference":
         return
+    world = WORLDS[scenario["world"]]
+    result["problems"] += console_problems(run)
     result["problems"] += deaths(run)
+    result["problems"] += newgrf_problems(world, run)
     if not run["trace"]:
         # Two missing logs would compare equal.
         result["problems"].append(f"{mode}: no command log")
@@ -439,14 +596,20 @@ def check(
     start = (
         calendar(core.save_moment(source[0])[0])
         if source
-        else datetime.date(WORLDS[scenario["world"]].start, 1, 1)
+        else datetime.date(world.start, 1, 1)
     )
     result["problems"] += unsaved(start, run["snapshots"])
+    if mode == "snapshots":
+        if world.checked_promises:
+            happened = ledger([*source, *run["snapshots"]], run["trace"], run["log"])
+            core.findings(result)["checked_ledger"] = happened
+            result["problems"] += broken(world.checked_promises, happened)
+        return
     if mode != "plain":
         return
     happened = ledger([*source, *run["snapshots"]], run["trace"], run["log"])
     core.findings(result)["ledger"] = happened
-    result["problems"] += broken(WORLDS[scenario["world"]].promises, happened)
+    result["problems"] += broken(world.promises, happened)
 
 
 def calendar(date: int) -> datetime.date:
@@ -456,6 +619,8 @@ def calendar(date: int) -> datetime.date:
 
 def unsaved(start: datetime.date, snapshots: Sequence[Path]) -> list[str]:
     """Each month's first day has its save, up to the save at exit."""
+    if not snapshots:
+        return ["no snapshots saved"]
     end = calendar(core.save_moment(snapshots[-1])[0])
     months = 12 * (end.year - start.year) + end.month - start.month
     expected = {f"dmp_cmds_month_{month:03}.sav" for month in range(2, months + 2)}
@@ -463,20 +628,40 @@ def unsaved(start: datetime.date, snapshots: Sequence[Path]) -> list[str]:
     return [f"no monthly save {name}" for name in sorted(missing)[:3]]
 
 
-# What the game logs when a script ends, or when it plays another in place of one that a
-# save names; it goes on in both cases.
-DEATHS = ("died unexpectedly", "Your script made an error", "is no longer available")
+# What the game logs when a script ends, fails to load, or is substituted; it goes on in each case.
+DEATHS = (
+    "died unexpectedly",
+    "Your script made an error",
+    "is no longer available",
+    "was no longer found",
+    "Failed to load the specified AI.",
+    "Can't start a new AI",
+    "No suitable AI found",
+    "Fatal error",
+    "Unable to load the script.",
+    "Error compiling / running API compatibility script:",
+    "had no AIs",
+    "had no GameScript",
+)
+WORK_FAILED = re.compile(r"WORLD \S+ failed:")
 
 
 def deaths(run: core.Run) -> list[str]:
     return [
         f"script failed: {line}"
-        for line in run["log"]
-        if any(death in line for death in DEATHS)
+        for line in (*run["log"], *console_lines(run))
+        if any(death in line for death in DEATHS) or WORK_FAILED.search(line)
     ][:3]
 
 
-def alone(name: str, world: World, months: int) -> tuple[core.Run, dict[str, int]]:
+def alone(
+    name: str,
+    world: World,
+    months: int,
+    *,
+    reload: bool = False,
+    folder: Path | None = None,
+) -> tuple[core.Run, dict[str, int]]:
     """The original alone plays a world; what happened in it."""
     import migration
 
@@ -492,10 +677,15 @@ def alone(name: str, world: World, months: int) -> tuple[core.Run, dict[str, int
             memcheck=False,
         )
     )
-    output = core.ROOT / ".local/worlds"
-    output.mkdir(parents=True, exist_ok=True)
-    folder = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=output))
-    played = scenario(name, world, months)
+    if folder is None:
+        output = core.ROOT / ".local/worlds"
+        output.mkdir(parents=True, exist_ok=True)
+        folder = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=output))
+    played = (
+        reload_scenario(name, world, months)
+        if reload and world.grown_years
+        else scenario(name, world, months)
+    )
     binary = migration.REFERENCE_BUILD.resolve() / "openttd"
     plan = core.prepare_game(
         played,
@@ -510,31 +700,50 @@ def alone(name: str, world: World, months: int) -> tuple[core.Run, dict[str, int
         install(played, plan["dir"])
         plan["command"] += game_args(played)
     run = core.read_game(core.execute_game(plan))
-    return run, ledger(run["snapshots"], run["trace"], run["log"])
+    source = [Path(played["save"])] if "save" in played else []
+    return run, ledger([*source, *run["snapshots"]], run["trace"], run["log"])
 
 
-def twice(name: str, months: int) -> tuple[core.Run, dict[str, int]]:
+def twice(
+    name: str,
+    months: int,
+    *,
+    reload: bool = False,
+    keep_folder: Path | None = None,
+) -> tuple[core.Run, dict[str, int]]:
     """The original plays a world twice at once, and must do the same both times. A script
     that reads the clock does not, nor does one whose tables have objects for keys: the
     script engine files those by their address."""
-    with concurrent.futures.ThreadPoolExecutor() as pool:
-        plays = [pool.submit(alone, name, WORLDS[name], months) for _ in range(2)]
-        (run, happened), (again, _) = (play.result() for play in plays)
-    if run["trace"] != again["trace"]:
-        at, first, second = first_difference(run["trace"], again["trace"])
-        raise SystemExit(
-            f"{name}: the original differs from itself at line {at + 1} of its command "
-            f"log: {first} -> {second}"
-        )
-    if len(run["snapshots"]) != len(again["snapshots"]):
-        raise SystemExit(f"{name}: the original saves differently often")
-    for save, other in zip(run["snapshots"], again["snapshots"], strict=True):
-        if differences := core.compare_saves(save, other):
+    output = core.ROOT / ".local/worlds"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{name}-", dir=output) as temp:
+        first_dir = keep_folder if keep_folder is not None else Path(temp) / "first"
+        second_dir = Path(temp) / "second"
+        first_dir.mkdir(parents=True, exist_ok=True)
+        second_dir.mkdir(parents=True, exist_ok=True)
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            plays = [
+                pool.submit(
+                    alone, name, WORLDS[name], months, reload=reload, folder=directory
+                )
+                for directory in (first_dir, second_dir)
+            ]
+            (run, happened), (again, _) = (play.result() for play in plays)
+        if run["trace"] != again["trace"]:
+            at, first, second = first_difference(run["trace"], again["trace"])
             raise SystemExit(
-                f"{name}: the original differs from itself in {save.name}: "
-                f"{differences[0]}"
+                f"{name}: the original differs from itself at line {at + 1} of its command "
+                f"log: {first} -> {second}"
             )
-    return run, happened
+        if len(run["snapshots"]) != len(again["snapshots"]):
+            raise SystemExit(f"{name}: the original saves differently often")
+        for save, other in zip(run["snapshots"], again["snapshots"], strict=True):
+            if differences := core.compare_saves(save, other):
+                raise SystemExit(
+                    f"{name}: the original differs from itself in {save.name}: "
+                    f"{differences[0]}"
+                )
+        return run, happened
 
 
 def grow(name: str) -> None:
@@ -542,12 +751,24 @@ def grow(name: str) -> None:
     import migration
 
     world = WORLDS[name]
-    run, happened = twice(name, 12 * world.grown_years)
-    problems = deaths(run) + broken(world.promises, happened)
-    if run["exit"] != 0 or problems:
-        raise SystemExit(f"exit {run['exit']}: {problems or run['log'][-3:]}")
-    path = grown_save(name)
-    raw = run["snapshots"][-1].read_bytes()
+    output = core.ROOT / ".local/worlds"
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{name}-grow-", dir=output) as temp:
+        run, happened = twice(
+            name, 12 * world.grown_years, reload=False, keep_folder=Path(temp)
+        )
+        start = datetime.date(world.start, 1, 1)
+        problems = (
+            console_problems(run)
+            + deaths(run)
+            + newgrf_problems(world, run)
+            + unsaved(start, run["snapshots"])
+            + broken(world.promises, happened)
+        )
+        if run["exit"] != 0 or problems:
+            raise SystemExit(f"exit {run['exit']}: {problems or run['log'][-3:]}")
+        path = grown_save(name)
+        raw = run["snapshots"][-1].read_bytes()
     packed = b"OTTX" + raw[4:8] + lzma.compress(raw[8:], preset=9 | lzma.PRESET_EXTREME)
     path.write_bytes(packed)
     record = {
@@ -570,15 +791,40 @@ def main() -> None:
         "--months", type=int, help="audition only; default: the world's"
     )
     args = parser.parse_args()
+    output = core.ROOT / ".local/worlds"
+    output.mkdir(parents=True, exist_ok=True)
     for name in args.names:
         world = WORLDS[name]
         if args.action == "grow":
             grow(name)
             continue
-        run, happened = twice(name, args.months or world.months)
-        print(f"{name}: exit {run['exit']} after {run['seconds']} s in {run['dir']}")
+        reloading = world.grown_years > 0
+        if reloading:
+            verify_grown_save(name)
+        with tempfile.TemporaryDirectory(
+            prefix=f"{name}-audition-", dir=output
+        ) as temp:
+            run, happened = twice(
+                name,
+                args.months or world.months,
+                reload=reloading,
+                keep_folder=Path(temp),
+            )
+            start = (
+                calendar(core.save_moment(grown_save(name))[0])
+                if reloading
+                else datetime.date(world.start, 1, 1)
+            )
+            problems = (
+                broken(world.promises, happened)
+                + console_problems(run)
+                + deaths(run)
+                + newgrf_problems(world, run)
+                + unsaved(start, run["snapshots"])
+            )
+        print(f"{name}: exit {run['exit']} after {run['seconds']} s")
         print(json.dumps(happened, indent=1))
-        for problem in broken(world.promises, happened) + deaths(run):
+        for problem in problems:
             print("  " + problem)
 
 

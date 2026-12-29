@@ -3589,7 +3589,7 @@ class ReviewGateTests(unittest.TestCase):
                 reports=[behaviour, recheck_comment],
                 reviews=[recheck_review],
             )
-        closure = pr_review(
+        closure_findings = pr_review(
             11,
             HEAD,
             review(
@@ -3599,13 +3599,186 @@ class ReviewGateTests(unittest.TestCase):
             ),
             "2026-11-12T06:00:00Z",
         )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"(?s)closure check reported findings.*ci\.py enqueue 170 --override",
+        ):
+            self.enqueue(
+                rows=rows,
+                reports=[behaviour, recheck_comment],
+                reviews=[recheck_review, closure_findings],
+                entry=self.ENTRY,
+            )
+        closure_accepted = pr_review(
+            12,
+            HEAD,
+            review(HEAD, "/root/review-170-recheck-2", "Disposition: accepted"),
+            "2026-11-12T06:00:00Z",
+        )
         reported, _ = self.enqueue(
             rows=rows,
             reports=[behaviour, recheck_comment],
-            reviews=[recheck_review, closure],
+            reviews=[recheck_review, closure_accepted],
             entry=self.ENTRY,
         )
         self.assertTrue(reported.startswith("queued"))
+
+    def test_post_closure_gate_blocks_findings_and_uncovered_commits(self) -> None:
+        """Round 3 closure check passes without --override only when accepted at head
+        with no uncovered substantive commits after it (ADR 0059, #1632)."""
+        rows = [
+            row(PREVIOUS, "Feature: A"),
+            row(MERGE, "Fix: Round 1"),
+            row(HEAD, "Fix: Post-closure"),
+        ]
+        behaviour = comment(
+            1,
+            review(
+                PREVIOUS,
+                "/root/review-170-behaviour",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T01:00:00Z",
+        )
+        recheck = comment(
+            2,
+            review(
+                MERGE,
+                "/root/review-170-recheck",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T02:00:00Z",
+        )
+        # 1. Accepted closure check at HEAD passes cleanly without --override.
+        closure_at_head = comment(
+            3,
+            review(HEAD, "/root/review-170-recheck-2", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        reported, _ = self.enqueue(
+            rows=rows, reports=[behaviour, recheck, closure_at_head], entry=self.ENTRY
+        )
+        self.assertTrue(reported.startswith("queued"))
+
+        # 2. Closure check with findings + unreviewed fix commit is blocked without
+        # --override (and even with --no-recheck), and passes with --override REASON.
+        closure_findings = comment(
+            3,
+            review(
+                MERGE,
+                "/root/review-170-recheck-2",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        for no_recheck in (None, "exempt"):
+            with (
+                self.subTest(case="findings", no_recheck=no_recheck),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)closure check reported findings.*ci\.py enqueue 170 --override",
+                ) as raised,
+            ):
+                self.enqueue(
+                    rows=rows,
+                    reports=[behaviour, recheck, closure_findings],
+                    no_recheck=no_recheck,
+                )
+            self.assertNotIn("ci.py reviewer 170 recheck", str(raised.exception))
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                rows=rows,
+                reports=[behaviour, recheck, closure_findings],
+                override="root verified fix",
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "enqueue-override", "PR #170", HEAD, "root verified fix"
+        )
+
+        # 3. Post-closure substantive commit after an accepted closure check is
+        # blocked without --override (and even with --no-recheck), and passes with
+        # --override REASON.
+        closure_before_head = comment(
+            3,
+            review(MERGE, "/root/review-170-recheck-2", "Disposition: accepted"),
+            "2026-11-12T03:00:00Z",
+        )
+        for no_recheck in (None, "exempt"):
+            with (
+                self.subTest(case="post-closure", no_recheck=no_recheck),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)1 substantive commit\(s\) after closure check.*ci\.py enqueue 170 --override",
+                ) as raised,
+            ):
+                self.enqueue(
+                    rows=rows,
+                    reports=[behaviour, recheck, closure_before_head],
+                    no_recheck=no_recheck,
+                )
+            self.assertNotIn("ci.py reviewer 170 recheck", str(raised.exception))
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                rows=rows,
+                reports=[behaviour, recheck, closure_before_head],
+                override="root verified post-closure commit",
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "enqueue-override", "PR #170", HEAD, "root verified post-closure commit"
+        )
+
+        # 4. A scoped base review consumes Round 2, so a Round-3 re-check with
+        # findings hits the 3-round limit even with only one re-check report:
+        # --no-recheck must not bypass it, and only --override queues.
+        base_review = comment(
+            2,
+            review(MERGE, "/root/review-170-base", "Disposition: accepted"),
+            "2026-11-12T02:00:00Z",
+        )
+        round_three_recheck = comment(
+            3,
+            review(
+                MERGE,
+                "/root/review-170-recheck",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        for no_recheck in (None, "exempt"):
+            with (
+                self.subTest(case="base-plus-round3-recheck", no_recheck=no_recheck),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)recheck reported findings.*ci\.py enqueue 170 --override",
+                ) as raised,
+            ):
+                self.enqueue(
+                    rows=rows,
+                    reports=[behaviour, base_review, round_three_recheck],
+                    no_recheck=no_recheck,
+                )
+            self.assertNotIn("ci.py reviewer 170 recheck", str(raised.exception))
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                rows=rows,
+                reports=[behaviour, base_review, round_three_recheck],
+                override="root verified round-3 fix",
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "enqueue-override", "PR #170", HEAD, "root verified round-3 fix"
+        )
 
     def test_submitted_only_review_feeds_unreviewed_base_updates(self) -> None:
         submitted = pr_review(
@@ -4272,7 +4445,8 @@ class ReviewGateTests(unittest.TestCase):
                     [f"changed unsafe_code since {PREVIOUS[:10]}: {site}"],
                 )
                 check.assert_called_once_with(PREVIOUS, HEAD)
-        # Accepted records review at head clears both acceptances and enqueue.
+        # Accepted records review at head clears exempt unsafe_code; closure check
+        # with findings still requires root's --override (never silently bypassed).
         accepted_records = comment(
             6,
             review(HEAD, "/root/review-170-records-porting", "Disposition: accepted"),
@@ -4290,12 +4464,25 @@ class ReviewGateTests(unittest.TestCase):
                 ),
                 [],
             )
-            reported, _ = self.enqueue(
-                files=files,
-                rows=rows,
-                reports=[*closure_reports, accepted_records],
-                entry=self.ENTRY,
-            )
+            with self.assertRaises(ValueError) as raised:
+                self.enqueue(
+                    files=files,
+                    rows=rows,
+                    reports=[*closure_reports, accepted_records],
+                    entry=self.ENTRY,
+                )
+            self.assertIn("closure check reported findings", str(raised.exception))
+            self.assertNotIn("unsafe_code", str(raised.exception))
+            with patch.object(
+                ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+            ):
+                reported, _ = self.enqueue(
+                    files=files,
+                    rows=rows,
+                    reports=[*closure_reports, accepted_records],
+                    override="root verified",
+                    entry=self.ENTRY,
+                )
         check.assert_not_called()
         self.assertTrue(reported.startswith("queued"))
 
