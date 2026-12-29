@@ -3735,6 +3735,51 @@ class ReviewGateTests(unittest.TestCase):
             "enqueue-override", "PR #170", HEAD, "root verified post-closure commit"
         )
 
+        # 4. A scoped base review consumes Round 2, so a Round-3 re-check with
+        # findings hits the 3-round limit even with only one re-check report:
+        # --no-recheck must not bypass it, and only --override queues.
+        base_review = comment(
+            2,
+            review(MERGE, "/root/review-170-base", "Disposition: accepted"),
+            "2026-11-12T02:00:00Z",
+        )
+        round_three_recheck = comment(
+            3,
+            review(
+                MERGE,
+                "/root/review-170-recheck",
+                "Disposition: findings to remediate",
+            ),
+            "2026-11-12T03:00:00Z",
+        )
+        for no_recheck in (None, "exempt"):
+            with (
+                self.subTest(case="base-plus-round3-recheck", no_recheck=no_recheck),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)recheck reported findings.*ci\.py enqueue 170 --override",
+                ) as raised,
+            ):
+                self.enqueue(
+                    rows=rows,
+                    reports=[behaviour, base_review, round_three_recheck],
+                    no_recheck=no_recheck,
+                )
+            self.assertNotIn("ci.py reviewer 170 recheck", str(raised.exception))
+        with patch.object(
+            ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+        ) as logged:
+            reported, _ = self.enqueue(
+                rows=rows,
+                reports=[behaviour, base_review, round_three_recheck],
+                override="root verified round-3 fix",
+                entry=self.ENTRY,
+            )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "enqueue-override", "PR #170", HEAD, "root verified round-3 fix"
+        )
+
     def test_submitted_only_review_feeds_unreviewed_base_updates(self) -> None:
         submitted = pr_review(
             1,

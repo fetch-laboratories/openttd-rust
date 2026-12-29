@@ -453,10 +453,13 @@ def review_gate(
     reasons = review_gate_reasons(required, stage_reports, rechecks, coverage)
     if not reasons:
         return False
-    if len(rechecks) >= 2:
+    used_rounds = review_start.rounds(
+        (review.stage for review in review_facts.reviews), required
+    )
+    if used_rounds >= review_start.ROUNDS or len(rechecks) >= 2:
         raise ReviewDemand(
-            f"PR #{ctx.pr} at {ctx.head} cannot queue after its closure check: "
-            + "; ".join(reasons),
+            f"PR #{ctx.pr} at {ctx.head} cannot queue after its {review_start.ROUNDS} "
+            "review rounds: " + "; ".join(reasons),
             ("recheck",),
             "; root must inspect what is left and queue with "
             f"python3 tools/ci.py enqueue {ctx.pr} --override 'REASON'",

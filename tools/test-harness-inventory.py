@@ -3,13 +3,16 @@
 
 import copy
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+import cleanup_contract
 import harness_inventory as hi
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,7 +90,91 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(hi.budget_errors(["a"], {"a": 5}, 8, base_budget=10), [])
         (error,) = hi.budget_errors(["a"], {"a": 5}, 12, base_budget=10)
         self.assertIn("budget raised", error)
-        self.assertIn("12 s > base 10 s", error)
+        self.assertIn("without a matching budget_raise", error)
+        valid_raise = {"from": 10, "to": 12, "reason": "Phase 5 gui scenarios (#999)"}
+        for bad_raise in (
+            {"from": 9, "to": 12, "reason": "wrong base"},
+            {"from": 10, "to": 13, "reason": "wrong target"},
+            {"from": 10, "to": 12, "reason": "   "},
+            "not a dict",
+        ):
+            with self.subTest(bad_raise=bad_raise):
+                (error,) = hi.budget_errors(
+                    ["a"],
+                    {"a": 5},
+                    12,
+                    base_budget=10,
+                    raise_info=hi.BudgetRaise(bad_raise),
+                )
+                self.assertIn("without a matching budget_raise", error)
+        # Valid budget_raise requires root authorization when checked.
+        (error,) = hi.budget_errors(
+            ["a"],
+            {"a": 5},
+            12,
+            base_budget=10,
+            raise_info=hi.BudgetRaise(valid_raise, authorized=False),
+        )
+        self.assertIn("lacks root authorization", error)
+        self.assertEqual(
+            hi.budget_errors(
+                ["a"],
+                {"a": 5},
+                12,
+                base_budget=10,
+                raise_info=hi.BudgetRaise(valid_raise, authorized=True),
+            ),
+            [],
+        )
+        # Root PR or explicit /root budget-approval comment authorizes; subagent or
+        # quoted attribution does not.
+        self.assertTrue(hi.root_authorized_budget_raise("/root", [], 10, 12))
+        approval = (
+            "Agent: /root | Model: m | Reasoning effort: high\n\n"
+            '```budget-approval\n{"from": 10, "to": 12}\n```\n'
+        )
+        self.assertTrue(hi.root_authorized_budget_raise("/impl", [approval], 10, 12))
+        self.assertFalse(hi.root_authorized_budget_raise("/impl", [approval], 10, 14))
+        subagent = approval.replace("Agent: /root ", "Agent: /root/review-1-behaviour ")
+        self.assertFalse(hi.root_authorized_budget_raise("/impl", [subagent], 10, 12))
+        quoted = (
+            "Agent: /impl | Model: m | Reasoning effort: high\n\n"
+            "> Agent: /root | Model: m | Reasoning effort: high\n"
+            '```budget-approval\n{"from": 10, "to": 12}\n```\n'
+        )
+        self.assertFalse(hi.root_authorized_budget_raise("/impl", [quoted], 10, 12))
+
+        # CI rejects missing/unreadable PR context; local preflight allows pending before PR creation.
+        with (
+            mock.patch.object(hi, "git", return_value="a" * 40),
+            mock.patch.object(
+                cleanup_contract, "pull_discussion", return_value=("", [], "a" * 40)
+            ),
+            mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False),
+        ):
+            authorized, _ = hi.verify_budget_raise_authorization(10, 12)
+            self.assertIs(authorized, False)
+        with (
+            mock.patch.object(hi, "git", return_value="a" * 40),
+            mock.patch.object(
+                cleanup_contract, "pull_discussion", return_value=("", [], "a" * 40)
+            ),
+            mock.patch.dict(os.environ, {}, clear=True),
+        ):
+            authorized, note = hi.verify_budget_raise_authorization(10, 12)
+            self.assertIsNone(authorized)
+            self.assertIn("pending root authorization", note)
+        with (
+            mock.patch.object(hi, "git", return_value="a" * 40),
+            mock.patch.object(
+                cleanup_contract,
+                "pull_discussion",
+                return_value=("/root", [], "a" * 40),
+            ),
+            mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False),
+        ):
+            authorized, _ = hi.verify_budget_raise_authorization(10, 12)
+            self.assertIs(authorized, True)
 
     def test_masks_cannot_grow_or_widen_but_can_shrink(self) -> None:
         widened = [mask.replace("revision.text", "*") for mask in RECORDED["masks"]]
