@@ -53,6 +53,8 @@ class WorldDirector extends GSController {
 				this.Must("place", GSStoryPage.IsValidStoryPageElement(GSStoryPage.NewElement(this.page, GSStoryPage.SPET_LOCATION, GSTown.GetLocation(town), "Here.")));
 				this.progress = GSStoryPage.NewElement(this.page, GSStoryPage.SPET_TEXT, 0, "Month 0");
 			});
+			/* Give starting AIs a day to found their company so they are welcomed immediately instead of waiting a month. */
+			this.Sleep(74);
 		}
 		while (true) {
 			while (GSEventController.IsEventWaiting()) {
@@ -77,6 +79,10 @@ class WorldDirector extends GSController {
 					this.elements[c] <- GSLeagueTable.NewElement(this.table, 0, c, "Company " + c, "0", GSLeagueTable.LINK_COMPANY, c);
 					this.Must("element", GSLeagueTable.IsValidLeagueTableElement(this.elements[c]));
 				});
+			}
+			/* Keep companies solvent under high NewGRF infrastructure maintenance without disabling upkeep. */
+			for (local topup = 0; topup < 25 && GSCompany.GetBankBalance(c) < 20000000000; topup++) {
+				if (!GSCompany.ChangeBankBalance(c, 1000000000, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID)) break;
 			}
 			this.Work("count", function() : (c, passengers) {
 				foreach (town, unused in GSTownList()) {
@@ -165,7 +171,11 @@ class WorldDirector extends GSController {
 
 	function Engines() {
 		local company = this.Companies()[0];
-		local engine = GSEngineList(GSVehicle.VT_ROAD).Begin();
+		local engine = -1;
+		foreach (e, unused in GSEngineList(GSVehicle.VT_ROAD)) {
+			if (GSEngine.IsValidEngine(e)) { engine = e; break; }
+		}
+		this.Must("engine", engine != -1);
 		this.Must("disable", GSEngine.DisableForCompany(engine, company));
 		this.Must("enable", GSEngine.EnableForCompany(engine, company));
 	}

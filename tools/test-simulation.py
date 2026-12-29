@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -44,6 +45,7 @@ from simulation import (
     gui,
     ledger,
     memcheck,
+    newgrf_drawing,
     newgrf_loading,
     platform_subset,
     reference_counts,
@@ -4622,16 +4624,250 @@ class LedgerTests(unittest.TestCase):
             self.SAVES,
             [
                 "cmd: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
+                "cmd: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdPlaceSign)",
                 "cmdf: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
             ],
             ["dbg: [script:2] [0] [P] WORLD road ok", "[P] WORLD rail failed: no site"],
         )
         self.assertEqual(happened["command/2/BuildVehicle"], 1)
+        self.assertEqual(happened["action_command/2/BuildVehicle"], 1)
+        self.assertEqual(happened["command/2/PlaceSign"], 1)
+        self.assertNotIn("action_command/2/PlaceSign", happened)
         self.assertEqual(happened["work/road"], 1)
         self.assertNotIn("work/rail", happened)
         for event in ("moved/0/ship", "moved/helicopter", "called/roadveh"):
             self.assertGreater(happened[event], 0, event)
         self.assertGreater(happened["days"], 5 * 365)
+
+    def test_ledger_delta_accounting(self) -> None:
+        def make_state(**overrides: object) -> ledger.State:
+            base: dict[str, object] = {
+                "vehicles": [],
+                "companies": {},
+                "towns": {},
+                "industries": {},
+                "stations": {},
+                "subsidies": {},
+                "jobs": set(),
+                "shares": {},
+                "day": 730485,
+                "quarter": (2000, 0),
+                "railtypes": ["RAIL"],
+                "tile_types": {"raw": bytes(16)},
+                "scripts": {},
+            }
+            state = SimpleNamespace(**(base | overrides))
+            state.railtype = lambda _tile: "RAIL"
+            return cast(ledger.State, state)
+
+        def truck(x: int, bd: int, serviced: int) -> dict[str, int]:
+            return {
+                "type": 1,
+                "roadveh[0]/common[0]/subtype": ledger.FRONT,
+                "roadveh[0]/common[0]/vehstatus": 0,
+                "roadveh[0]/common[0]/owner": 0,
+                "roadveh[0]/common[0]/x_pos": x,
+                "roadveh[0]/common[0]/y_pos": 0,
+                "roadveh[0]/common[0]/tile": 0,
+                "roadveh[0]/common[0]/breakdowns_since_last_service": bd,
+                "roadveh[0]/common[0]/date_of_last_service": serviced,
+                "roadveh[0]/common[0]/last_station_visited": 0,
+            }
+
+        # StationFacility bitmask constants from src/station_type.h.
+        train_bit, bus_stop, ghost_bit, waypoint_bit = 1 << 0, 1 << 2, 1 << 6, 1 << 7
+        old = make_state(
+            vehicles=[
+                (1, truck(10, bd=2, serviced=100)),
+                (2, truck(20, bd=1, serviced=100)),
+                (3, truck(30, bd=3, serviced=100)),
+            ],
+            shares={1: -50, 2: 0, 3: 10},
+            stations={1: {"facilities": bus_stop}},
+            subsidies={
+                0: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": ledger.NOBODY,
+                }
+            },
+            companies={
+                0: {
+                    "cur_economy[0]/delivered_cargo": (100,),
+                    "cur_economy[0]/income": 1000,
+                    "old_economy[0]/delivered_cargo": (100,),
+                    "old_economy[0]/income": 1000,
+                }
+            },
+            quarter=(2000, 0),
+        )
+        new = make_state(
+            vehicles=[
+                (1, truck(11, bd=2, serviced=100)),  # pre-existing unchanged
+                (2, truck(21, bd=2, serviced=100)),  # new breakdown
+                (3, truck(31, bd=1, serviced=120)),  # serviced, then broke down
+            ],
+            shares={1: 0, 2: 25, 3: 10},  # -50->0 ignored, 0->25 counted
+            stations={
+                1: {"facilities": bus_stop},
+                2: {"facilities": 0},  # demolished empty ghost station ignored
+                3: {"facilities": ghost_bit},  # STATION_FACILITY_GHOST ignored
+                4: {"facilities": waypoint_bit | train_bit},  # rail waypoint ignored
+                5: {"facilities": bus_stop},  # real new station counted
+            },
+            subsidies={
+                0: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": 0,
+                },
+                # Newer unawarded duplicate on the same route must not hide slot 0.
+                1: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": ledger.NOBODY,
+                },
+            },
+            companies={
+                0: {
+                    "cur_economy[0]/delivered_cargo": (50,),
+                    "cur_economy[0]/income": 500,
+                    # Identical to old.old_economy[0]; quarter change still detected,
+                    # and closed < cur clamps at 0 instead of going negative.
+                    "old_economy[0]/delivered_cargo": (100,),
+                    "old_economy[0]/income": 1000,
+                }
+            },
+            quarter=(2000, 1),
+        )
+        events: ledger.Counter[str] = ledger.Counter()
+        seen: dict[str, set[Any]] = ledger.defaultdict(set)
+        ledger.step(events, seen, old, new)
+        self.assertEqual(seen["broken_down/roadveh"], {2, 3})
+        self.assertEqual(events["transferred"], 1)
+        self.assertEqual(events["station_built"], 1)
+        self.assertEqual(len(seen["subsidy_won"]), 1)
+        self.assertEqual(len(seen["subsidy_offered"]), 1)
+        self.assertEqual(events["delivered/0/0"], 50)
+        self.assertEqual(events["income/0"], 500)
+        # Quarter-close clamp: old cur_economy > closed old_economy must not subtract.
+        clamped_cargo, clamped_income = ledger.delivered(
+            {"cur_economy[0]/delivered_cargo": (80,), "cur_economy[0]/income": 400},
+            {
+                "cur_economy[0]/delivered_cargo": (10,),
+                "cur_economy[0]/income": 50,
+                "old_economy[0]/delivered_cargo": (60,),
+                "old_economy[0]/income": 300,
+            },
+            turned=True,
+        )
+        self.assertEqual(dict(clamped_cargo), {0: 10})
+        self.assertEqual(clamped_income, 50)
+        self.assertEqual(ledger.economy_quarter(360 * 10 + 89, wallclock=True), (10, 0))
+        self.assertEqual(ledger.economy_quarter(360 * 10 + 90, wallclock=True), (10, 1))
+        self.assertEqual(
+            ledger.economy_quarter(datetime.date(2000, 3, 31).toordinal() + 365, False),
+            (2000, 0),
+        )
+        self.assertEqual(
+            ledger.economy_quarter(datetime.date(2000, 4, 1).toordinal() + 365, False),
+            (2000, 1),
+        )
+
+    def test_action_commands_allowlist_on_captured_traces(self) -> None:
+        """Verbatim OpenTTD 15.3 `commands-out.log` lines from `world-everything` and
+        `world-busy-grown`: gameplay-mutating commands count in `action_command/*`,
+        while cosmetic/bookkeeping/UI commands remain in `command/*` only."""
+        cosmetic = [
+            "cmd: 000b383e; 14; 00; 0000003c; 00000000; 840500002336352055686C20436F616C20547275636B00 (CmdRenameVehicle)",
+            "cmd: 000b65aa; 02; 00; 0000003e; 00000000; 4F6E65206F662045766572797468696E6700 (CmdRenameCompany)",
+            "cmd: 000b65aa; 03; 00; 0000003f; 00000000; 412E2054657374657200 (CmdRenamePresident)",
+            "cmd: 000b3838; 44; 03; 00000038; 00000000; 02204E000000000000 (CmdDecreaseLoan)",
+            "cmd: 000b383e; 03; 12; 0000004f; 00000000; 1500EE808033351EEE8080311EEE8080371EEE8082311EEE8080361EEE8082341EEE808033611EEE80831EEE808033631EEE808031391EEE808261313500 (CmdTownSetText)",
+            "cmd: 000b383e; 2f; 12; 00000061; 00000000; 0500EE808031641EEE80823500 (CmdSetGoalProgress)",
+            "cmd: 000b3838; 06; 12; 0000008f; 00000000; 0000A907000000000000EE808032381EEE808237613900 (CmdUpdateLeagueTableElementScore)",
+        ]
+        gameplay = [
+            "cmd: 000b3839; 22; 03; 00000018; 00000000; 4A5000004A510000000100000101 (CmdBuildLongRoad)",
+            "cmd: 000b65ad; 34; 00; 00000022; 00000000; 642D00006A010100FFFFFFFF (CmdBuildVehicle)",
+            "cmd: 000b65ad; 35; 00; 0000002e; 00000000; 080000000021000C00FE00000000FFFF (CmdInsertOrder)",
+            "cmd: 000b3838; 20; 03; 00000025; 00000000; 2A0400000000000000000000 (CmdSendVehicleToDepot)",
+            "cmd: 000b3838; 18; 03; 00000023; 00000000; C10400000000FFFFFFFF (CmdSellVehicle)",
+            "cmd: 000b383e; 0c; 00; 00000077; 00000000; BE0400003806000001 (CmdCloneVehicle)",
+            "cmd: 000b383e; 02; 12; 0000004d; 00000000; 1500FFFF (CmdTownGrowthRate)",
+            "cmd: 000b383e; 15; 12; 00000050; 00000000; 0C000100000003 (CmdExpandTown)",
+            "cmd: 000b65e7; 36; 12; 00000031; 00000000; 330005 (CmdIndustrySetFlags)",
+        ]
+        failed = [
+            "cmdf: 000b65ac; 17; 00; 00000018; 00000000; 481E0000481C0000000100010001 (CmdBuildLongRoad)",
+            "cmdf: 000b65bf; 12; 00; 00000076; 00000000; FDFF1900FFFF00 (CmdSetAutoReplace)",
+        ]
+        found = ledger.commands([*cosmetic, *gameplay, *failed])
+        for key in (
+            "command/0/RenameVehicle",
+            "command/0/RenameCompany",
+            "command/0/RenamePresident",
+            "command/3/DecreaseLoan",
+            "command/18/TownSetText",
+            "command/18/SetGoalProgress",
+            "command/18/UpdateLeagueTableElementScore",
+        ):
+            self.assertEqual(found[key], 1, key)
+        actions = {k: v for k, v in found.items() if k.startswith("action_command/")}
+        self.assertEqual(
+            actions,
+            {
+                "action_command/3/BuildLongRoad": 1,
+                "action_command/0/BuildVehicle": 1,
+                "action_command/0/InsertOrder": 1,
+                "action_command/3/SendVehicleToDepot": 1,
+                "action_command/3/SellVehicle": 1,
+                "action_command/0/CloneVehicle": 1,
+                "action_command/18/TownGrowthRate": 1,
+                "action_command/18/ExpandTown": 1,
+                "action_command/18/IndustrySetFlags": 1,
+            },
+        )
+        self.assertNotIn("command/0/BuildLongRoad", found)
+        self.assertNotIn("command/0/SetAutoReplace", found)
+
+    def test_ledger_orders_periodic_and_monthly_snapshots_chronologically(self) -> None:
+        """Periodic desync dumps (`dmp_cmds_<hex>_<hex>.sav`) sort before monthly saves
+        (`dmp_cmds_month_<NNN>.sav`) by filename; ledger must order by saved game moment."""
+        chronological = [
+            simulate.ROOT / f"migration/saves/padhattan-ridge-{year}.sav"
+            for year in (2000, 2006, 2016)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            periodic_later = root / "dmp_cmds_000b3158_000005c8.sav"
+            monthly_earlier = root / "dmp_cmds_month_002.sav"
+            exit_last = root / "exit.sav"
+            shutil.copy(chronological[1], periodic_later)
+            shutil.copy(chronological[0], monthly_earlier)
+            shutil.copy(chronological[2], exit_last)
+            by_filename = [*sorted(root.glob("dmp_cmds_*.sav")), exit_last]
+            self.assertEqual(
+                [p.name for p in by_filename],
+                [
+                    "dmp_cmds_000b3158_000005c8.sav",
+                    "dmp_cmds_month_002.sav",
+                    "exit.sav",
+                ],
+            )
+            self.assertEqual(
+                ledger.ledger(by_filename, [], []),
+                ledger.ledger(chronological, [], []),
+            )
 
     def test_a_broken_promise_is_named(self) -> None:
         promises = {"moved/*/train": 3, "subsidy_won": 1}
@@ -4660,6 +4896,53 @@ class WorldTests(unittest.TestCase):
                 [f"no monthly save {names[-1]}"],
             )
             self.assertTrue(worlds.unsaved(start, [exit_save]))
+        self.assertEqual(worlds.unsaved(start, []), ["no snapshots saved"])
+
+    def test_install_generates_autoexec_game_start_and_soak_month_scripts(
+        self,
+    ) -> None:
+        soak = worlds.scenarios(soak=True)
+        self.assertEqual(len(soak), len(worlds.WORLDS))
+        for item in soak:
+            name = item["world"]
+            world = worlds.WORLDS[name]
+            start = (
+                worlds.calendar(simulate.save_moment(Path(item["save"]))[0])
+                if "save" in item
+                else datetime.date(world.start, 1, 1)
+            )
+            end = start + datetime.timedelta(
+                days=item["ticks"] // simulate.TICKS_PER_DAY
+            )
+            months = 12 * (end.year - start.year) + end.month - start.month
+            with (
+                self.subTest(world=name),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(worlds, "install_content"),
+            ):
+                run_dir = Path(directory)
+                worlds.install(item, run_dir)
+                self.assertIn(
+                    "console.log", (run_dir / "scripts/autoexec.scr").read_text()
+                )
+                self.assertIn(
+                    "exec month-001.scr",
+                    (run_dir / "scripts/game_start.scr").read_text(),
+                )
+                scripts = {p.name for p in run_dir.glob("month-*.scr")}
+                for month in range(1, months + 2):
+                    self.assertIn(f"month-{month:03}.scr", scripts)
+                saves = [
+                    run_dir / f"dmp_cmds_month_{month:03}.sav"
+                    for month in range(2, months + 2)
+                ]
+                exit_save = run_dir / "exit.sav"
+                with patch.object(
+                    simulate,
+                    "save_moment",
+                    return_value=(end.toordinal() + 365, 0, 0),
+                ):
+                    self.assertEqual(worlds.unsaved(start, [*saves, exit_save]), [])
 
     def test_a_world_without_its_command_log_fails_in_both_modes(self) -> None:
         scenario = {"world": "busy-grown", "save": str(self.SAVE)}
@@ -4672,13 +4955,240 @@ class WorldTests(unittest.TestCase):
                 worlds.check(scenario, run, mode, "reference", result)
                 self.assertIn(f"{mode}: no command log", result["problems"])
 
-    def test_a_replaced_script_is_a_dead_one(self) -> None:
-        # The original's words for `world-busy-grown` without its scripts.
-        lost = "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available."
-        run = cast(Any, {"log": ["dbg: [script:4] [0] [I] going on", lost]})
-        self.assertEqual(worlds.deaths(run), [f"script failed: {lost}"])
+    def test_snapshots_mode_enforces_checked_promises(self) -> None:
+        scenario = {"world": "everything-modern"}
+        for happened, expect_missing in (
+            ({"work/crossing": 1}, True),
+            (dict(worlds.WORLDS["everything-modern"].checked_promises), False),
+        ):
+            with (
+                self.subTest(expect_missing=expect_missing),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(worlds, "newgrf_problems", return_value=[]),
+                patch.object(worlds, "unsaved", return_value=[]),
+                patch.object(worlds, "ledger", return_value=happened),
+            ):
+                run = cast(
+                    Any,
+                    {
+                        "dir": Path(directory),
+                        "snapshots": [self.SAVE],
+                        "trace": ["cmd: 0"],
+                        "log": [],
+                    },
+                )
+                result = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, "snapshots", "reference", result)
+                if expect_missing:
+                    self.assertIn("promised 1 work/convert, had 0", result["problems"])
+                    self.assertIn("promised 1 work/replace, had 0", result["problems"])
+                    self.assertIn("promised 1 work/restart, had 0", result["problems"])
+                else:
+                    self.assertEqual(result["problems"], [])
 
-    def test_the_order_of_scripts_and_add_ons_is_an_ingredient(self) -> None:
+    def test_candidate_role_checks_console_and_newgrf_health_without_promises(
+        self,
+    ) -> None:
+        """Candidate-only console/script/NewGRF errors must fail `worlds.check`, while
+        ledger promises and trace presence stay on the reference role."""
+        scenario = {"world": "busy-grown", "save": str(self.SAVE)}
+        for mode in ("snapshots", "plain"):
+            with (
+                self.subTest(mode=mode),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                run_dir = Path(directory)
+                (run_dir / "scripts").mkdir()
+                (run_dir / "scripts/autoexec.scr").write_text('script "console.log"\n')
+                run = cast(
+                    Any,
+                    {"dir": run_dir, "snapshots": [self.SAVE], "trace": [], "log": []},
+                )
+                # Missing console.log fails candidate.
+                missing = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", missing)
+                self.assertEqual(
+                    missing["problems"],
+                    [f"{mode}: candidate: no console log written by autoexec.scr"],
+                )
+                # Clean console.log passes candidate even with empty trace/no ledger promises.
+                (run_dir / "console.log").write_text(
+                    "Console log output started to '<run>/console.log'.\n"
+                    "Console log file closed.\n"
+                )
+                clean = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", clean)
+                self.assertEqual(clean["problems"], [])
+                # Candidate-only console AI + fatal NewGRF errors are both caught.
+                (run_dir / "console.log").write_text(
+                    "Console log output started to '<run>/console.log'.\n"
+                    "Failed to load the specified AI.\n"
+                    'The NewGRF "Interpreter fixture" has returned a fatal error: '
+                    "fatal-fixture.tar/fatal-fixture/error-fatal-valid.grf is designed to be used with TestSwitch\n"
+                    "Console log file closed.\n"
+                )
+                bad = cast(Any, {"problems": [], "stats": simulate.empty_stats()})
+                worlds.check(scenario, run, mode, "candidate", bad)
+                self.assertEqual(
+                    bad["problems"][0],
+                    f"{mode}: candidate: script failed: Failed to load the specified AI.",
+                )
+                self.assertIn(
+                    f"{mode}: candidate: newgrf error: ",
+                    bad["problems"][1],
+                )
+
+    def test_a_replaced_script_or_work_failure_is_a_death(self) -> None:
+        # Real OpenTTD 15.3 log lines: `world-busy-grown` without its scripts, and a
+        # `WorldTycoon` work failure line.
+        for bad in (
+            "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available.",
+            "dbg: [script:2] [0] [P] WORLD advertise failed: advertise (ERR_PRECONDITION_FAILED)",
+        ):
+            with self.subTest(line=bad):
+                run = cast(Any, {"log": ["dbg: [script:4] [0] [I] going on", bad]})
+                self.assertEqual(worlds.deaths(run), [f"script failed: {bad}"])
+        ok = cast(Any, {"log": ["dbg: [script:2] [0] [P] WORLD advertise ok"]})
+        self.assertEqual(worlds.deaths(ok), [])
+
+    def test_ngrf_health_check_and_captured_console_errors(self) -> None:
+        """Committed saves and verbatim OpenTTD 15.3 (14ec60f248) console.log from a
+        1-tick run with an Action B fatal GRF and `start_ai "MissingTestAI"`."""
+        captured_console = (
+            "Console log output started to '<run>/console.log'.\n"
+            "Failed to load the specified AI.\n"
+            'The NewGRF "Interpreter fixture" has returned a fatal error: '
+            "fatal-fixture.tar/fatal-fixture/error-fatal-valid.grf is designed to be used with TestSwitch\n"
+            "Console log file closed.\n"
+        )
+        busy = worlds.WORLDS["busy-grown"]
+        modern = worlds.WORLDS["modern-grown"]
+        self.assertEqual(
+            worlds.newgrf_problems(
+                busy, cast(Any, {"log": [], "snapshots": [self.SAVE]})
+            ),
+            [],
+        )
+        self.assertEqual(
+            worlds.newgrf_problems(
+                modern,
+                cast(
+                    Any, {"log": [], "snapshots": [worlds.grown_save("modern-grown")]}
+                ),
+            ),
+            [],
+        )
+        # busy-grown has zero NGRF entries, so it must fail modern-grown's 10-GRF check.
+        wrong = worlds.newgrf_problems(
+            modern, cast(Any, {"log": [], "snapshots": [self.SAVE]})
+        )
+        self.assertEqual(len(wrong), 1)
+        self.assertIn("differ from expected", wrong[0])
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            (run_dir / "scripts").mkdir()
+            (run_dir / "scripts/autoexec.scr").write_text('script "console.log"\n')
+            run = cast(Any, {"dir": run_dir, "log": [], "snapshots": [self.SAVE]})
+            self.assertEqual(
+                worlds.console_problems(run),
+                ["no console log written by autoexec.scr"],
+            )
+            self.assertEqual(worlds.deaths(run), [])
+            self.assertEqual(worlds.newgrf_problems(busy, run), [])
+            (run_dir / "console.log").write_text(captured_console)
+            self.assertEqual(worlds.console_problems(run), [])
+            self.assertEqual(
+                worlds.deaths(run),
+                ["script failed: Failed to load the specified AI."],
+            )
+            (grf_err,) = worlds.newgrf_problems(busy, run)
+            self.assertIn("has returned a fatal error:", grf_err)
+
+    def test_live_openttd_console_capture_detects_fatal_grf_and_missing_ai(
+        self,
+    ) -> None:
+        """Run the pinned OpenTTD 15.3 binary in a temp dir (no committed synthetic
+        save) and verify autoexec.scr console capture catches console-only errors."""
+        binary = migration.REFERENCE_BUILD.resolve() / "openttd"
+        if not binary.is_file():
+            self.skipTest("the reference build is absent")
+        grf_bytes = newgrf_loading.grf(
+            [
+                newgrf_loading.info(b"FT01"),
+                bytes((0x0B, 0x03, 0x7F, 0x02)) + b"TestSwitch\x00",
+            ],
+            2,
+        )
+        pinned = community_ai.Package(
+            name="Fatal Fixture",
+            version="1",
+            kind="newgrf",
+            uid="46543031",
+            md5=newgrf_drawing.md5sum(grf_bytes).hex(),
+            sha256="0" * 64,
+            license="GPL v2",
+            file="fatal-fixture.tar.gz",
+            grf="fatal-fixture/error-fatal-valid.grf",
+        )
+        fixture_world = worlds.World(
+            climate="temperate",
+            start=1950,
+            seed=1,
+            months=1,
+            ai={"MissingTestAI": ""},
+            newgrf={"Fatal Fixture": ""},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tar_path = root / "fatal-fixture.tar"
+            with tarfile.open(tar_path, "w") as tf:
+                info = tarfile.TarInfo("fatal-fixture/error-fatal-valid.grf")
+                info.size = len(grf_bytes)
+                tf.addfile(info, io.BytesIO(grf_bytes))
+            with (
+                patch.object(
+                    community_ai,
+                    "packages",
+                    return_value=(*community_ai.packages(), pinned),
+                ),
+                patch.object(community_ai, "named", return_value=[pinned]),
+                patch.object(community_ai, "fetch", return_value={pinned: tar_path}),
+            ):
+                sc = worlds.scenario("fatal-test", fixture_world, 1)
+                sc["ticks"] = 1
+                sc["content"] = ["Fatal Fixture"]
+                run_dir = root / "run"
+                plan = simulate.prepare_game(
+                    sc,
+                    binary,
+                    binary.parent,
+                    run_dir,
+                    60,
+                    migration.environment(),
+                    False,
+                )
+                worlds.install(sc, plan["dir"])
+                live = simulate.read_game(simulate.execute_game(plan))
+                self.assertEqual(live["exit"], 0)
+                self.assertEqual(live["log"], [])
+                self.assertEqual(worlds.console_problems(live), [])
+                self.assertEqual(
+                    worlds.deaths(live),
+                    ["script failed: Failed to load the specified AI."],
+                )
+                (live_grf,) = worlds.newgrf_problems(fixture_world, live)
+                self.assertIn("has returned a fatal error:", live_grf)
+                self.assertIn("error-fatal-valid.grf", live_grf)
+                # Removing console.log proves NGRF + stderr alone missed both errors.
+                (run_dir / "console.log").unlink()
+                self.assertEqual(
+                    worlds.console_problems(live),
+                    ["no console log written by autoexec.scr"],
+                )
+                self.assertEqual(worlds.deaths(live), [])
+                self.assertEqual(worlds.newgrf_problems(fixture_world, live), [])
+
+    def test_ingredients_include_order_grf_member_and_own_scripts(self) -> None:
         world = worlds.WORLDS["modern-grown"]
         same = worlds.ingredients("modern-grown", world)
         for ordered in ("ai", "newgrf"):
@@ -4687,6 +5197,45 @@ class WorldTests(unittest.TestCase):
             self.assertNotEqual(worlds.ingredients("modern-grown", other), same)
         longer = dataclasses.replace(world, months=world.months + 1)
         self.assertEqual(worlds.ingredients("modern-grown", longer), same)
+        changed_pkgs = tuple(
+            replace(p, grf="alt.grf") if p.name == "FIRS Industries 5" else p
+            for p in community_ai.packages()
+        )
+        with patch.object(community_ai, "packages", return_value=changed_pkgs):
+            self.assertNotEqual(worlds.ingredients("modern-grown", world), same)
+        ev = worlds.WORLDS["everything"]
+        ev_same = worlds.ingredients("everything", ev)
+        with patch.object(
+            worlds,
+            "own_script_hashes",
+            return_value={"WorldTycoon": [["main.nut", "0" * 64]]},
+        ):
+            self.assertNotEqual(worlds.ingredients("everything", ev), ev_same)
+
+    def test_draw_world_modern_and_audition_verify_grown_save_records(self) -> None:
+        drawn = next(
+            s
+            for s in newgrf_drawing.scenarios(False)
+            if s["name"] == newgrf_drawing.WORLD
+        )
+        with (
+            patch.object(worlds, "ingredients", return_value="stale-digest"),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+        ):
+            newgrf_drawing.prepare(drawn, cast(Any, None), {})
+        reloaded = worlds.reload_scenario("busy-grown", worlds.WORLDS["busy-grown"], 6)
+        self.assertEqual(reloaded["kind"], "save")
+        self.assertEqual(reloaded["save"], str(worlds.grown_save("busy-grown")))
+        self.assertEqual(reloaded["settings"], {})
+        self.assertEqual(reloaded["start_scripts"], ["exec month-001.scr"])
+        fresh = worlds.reload_scenario("temperate", worlds.WORLDS["temperate"], 6)
+        self.assertEqual(fresh["kind"], "generate")
+        with (
+            patch.object(sys, "argv", ["worlds.py", "audition", "busy-grown"]),
+            patch.object(worlds, "ingredients", return_value="stale-digest"),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+        ):
+            worlds.main()
 
 
 class InputViewportTests(unittest.TestCase):

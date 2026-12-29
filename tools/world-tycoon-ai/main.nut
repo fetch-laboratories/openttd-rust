@@ -16,6 +16,13 @@ class WorldTycoon extends AIController {
 	towns = [];      ///< The towns founded at the west and the east end.
 	trains = [];
 	road = [];       ///< Vehicles of the road and tram routes.
+	road_depots = {}; ///< Road/tram VehicleID -> its depot tile.
+	road_route = null;
+	tram_route = null;
+	depoted = -1;
+	converted = false;
+	has_jppo = false;
+	start_year = 0;
 	planes = [];
 	airports = [];
 	passengers = -1;
@@ -54,11 +61,18 @@ class WorldTycoon extends AIController {
 	}
 
 	function Start() {
+		this.start_year = AIDate.GetYear(AIDate.GetCurrentDate());
 		this.passengers = this.TownCargo(AICargo.TE_PASSENGERS);
 		this.mail = this.TownCargo(AICargo.TE_MAIL);
+		for (local id = 0; id < 256; id++) {
+			if (AIObjectType.IsValidObjectType(AIObjectType.ResolveNewGRFID(0x4A50504F, id))) {
+				this.has_jppo = true;
+				break;
+			}
+		}
 		this.Work("company", this.Company);
-		/* The director of the world gives each company money in its first month. */
-		for (local day = 0; day < 62 && AICompany.GetBankBalance(AICompany.COMPANY_SELF) < 100000000; day++) this.Sleep(74);
+		/* The director of the world gives each company money right after startup. */
+		for (local step = 0; step < 180 && AICompany.GetBankBalance(AICompany.COMPANY_SELF) < 100000000; step++) this.Sleep(25);
 		if (!this.Work("site", this.Site)) return;
 		/* Tracks before the towns, whose streets would take their land, and before the
 		 * roads; trains last, which would be in the way of the roads. */
@@ -84,8 +98,9 @@ class WorldTycoon extends AIController {
 		this.Work("groups", this.Groups);
 		this.Work("town-favours", this.Favours);
 		print("WORLD built ok");
+		local fast_turns = this.has_jppo ? 6 : 5;
 		for (local turn = 0; true; turn++) {
-			this.Sleep(74 * 10);
+			this.Sleep(turn < fast_turns ? 74 * 3 : 74 * 10);
 			while (AIEventController.IsEventWaiting()) {
 				print("WORLD event-" + AIEventController.GetNextEvent().GetEventType() + " ok");
 			}
@@ -115,13 +130,13 @@ class WorldTycoon extends AIController {
 	}
 
 	function FindSite(towns) {
-		local width = this.YARD + 4, height = this.rows * this.ROW + 8;
+		local width = this.YARD + 4, height = this.rows * this.ROW + 10;
 		for (local y = 24; y + height + 24 < AIMap.GetMapSizeY(); y += 4) {
 			for (local x = 24; x + width + 24 < AIMap.GetMapSizeX(); x += 4) {
 				local tile = AIMap.GetTileIndex(x, y);
 				if (AITile.GetMinHeight(tile) < 1 || AITile.GetMaxHeight(tile) > 6) continue;
 				if (!AITile.IsBuildableRectangle(tile, width, height)) continue;
-				this.origin = tile + AIMap.GetTileIndex(1, 2);
+				this.origin = tile + AIMap.GetTileIndex(1, 4);
 				if (towns && !this.CouldFoundTowns()) continue;
 				if (this.Level(tile, width, height)) return true;
 			}
@@ -147,15 +162,17 @@ class WorldTycoon extends AIController {
 
 	/* A town beyond each end of the lines, so that their stations have passengers. */
 	function FoundTowns() {
+		local mid = (this.crossed > 0 ? this.crossed : this.rows) * this.ROW / 2;
 		foreach (x in [-6, this.YARD + 6]) {
 			this.Must("town at " + x, this.FoundTown(x));
-			this.towns.append(AITile.GetClosestTown(this.At(x, this.rows * this.ROW / 2)));
+			this.towns.append(AITile.GetClosestTown(this.At(x, mid)));
 		}
 	}
 
 	function FoundTown(x) {
+		local mid = (this.crossed > 0 ? this.crossed : this.rows) * this.ROW / 2;
 		for (local shift = 0; shift < 12; shift++) {
-			local tile = this.At(x, this.rows * this.ROW / 2 + (shift % 2 == 0 ? shift / 2 : -shift / 2));
+			local tile = this.At(x, mid + (shift % 2 == 0 ? shift / 2 : -shift / 2));
 			if (AITown.FoundTown(tile, AITown.TOWN_SIZE_MEDIUM, true, AITown.ROAD_LAYOUT_3x3, "")) return true;
 		}
 		return false;
@@ -206,7 +223,7 @@ class WorldTycoon extends AIController {
 		this.Must("waypoint", AIRail.BuildRailWaypoint(this.At(16, a)));
 	}
 
-	/* Three trains that share their orders. */
+	/* Two trains per line that share their orders. */
 	function Trains(line, type) {
 		local top = this.Top(line);
 		AIRail.SetCurrentRailType(type);
@@ -219,13 +236,13 @@ class WorldTycoon extends AIController {
 				function(e) { return AIEngine.GetCapacity(e); });
 		this.Must("engine", engine != -1);
 		local first = -1;
-		for (local count = 0; count < 3; count++) {
+		for (local count = 0; count < 2; count++) {
 			local train = AIVehicle.BuildVehicle(this.At(8, top), engine);
 			this.Must("train", AIVehicle.IsValidVehicle(train));
-			for (local cars = 0; wagon != -1 && cars < 4; cars++) {
-				local car = AIVehicle.BuildVehicleWithRefit(this.At(8, top), wagon, cars == 3 && AIEngine.CanRefitCargo(wagon, this.mail) ? this.mail : cargo);
+			for (local cars = 0; wagon != -1 && cars < 2 && AIVehicle.GetLength(train) <= 64; cars++) {
+				local car = AIVehicle.BuildVehicleWithRefit(this.At(8, top), wagon, cars == 1 && AIEngine.CanRefitCargo(wagon, this.mail) ? this.mail : cargo);
 				/* A wagon joins the last free chain by itself; put it behind this train. */
-				if (AIVehicle.IsValidVehicle(car) && AIVehicle.GetLength(train) <= 64) AIVehicle.MoveWagon(car, 0, train, 0);
+				if (AIVehicle.IsValidVehicle(car)) AIVehicle.MoveWagon(car, 0, train, 0);
 			}
 			if (first == -1) {
 				this.TrainOrders(train, line);
@@ -236,7 +253,7 @@ class WorldTycoon extends AIController {
 			this.Must("first order", AIOrder.SkipToOrder(train, 1));
 			this.Must("start", AIVehicle.StartStopVehicle(train));
 			this.trains.append(train);
-			this.Sleep(200);
+			this.Sleep(37);
 		}
 	}
 
@@ -246,17 +263,17 @@ class WorldTycoon extends AIController {
 		this.Must("order a", AIOrder.AppendOrder(train, west, line == 0 ? AIOrder.OF_FULL_LOAD_ANY : AIOrder.OF_NONE));
 		this.Must("order waypoint", AIOrder.AppendOrder(train, this.At(16, a), AIOrder.OF_NONE));
 		this.Must("order b", AIOrder.AppendOrder(train, east, AIOrder.OF_NONE));
-		this.Must("order depot", AIOrder.AppendOrder(train, this.At(8, top), AIOrder.OF_SERVICE_IF_NEEDED));
-		/* Skip the way back while the train is less than half full. */
+		/* Skip the depot visit while the train is less than half full. */
 		this.Must("order jump", AIOrder.AppendConditionalOrder(train, 0));
-		this.Must("condition", AIOrder.SetOrderCondition(train, 4, AIOrder.OC_LOAD_PERCENTAGE)
-				&& AIOrder.SetOrderCompareFunction(train, 4, AIOrder.CF_LESS_THAN) && AIOrder.SetOrderCompareValue(train, 4, 50));
+		this.Must("condition", AIOrder.SetOrderCondition(train, 3, AIOrder.OC_LOAD_PERCENTAGE)
+				&& AIOrder.SetOrderCompareFunction(train, 3, AIOrder.CF_LESS_THAN) && AIOrder.SetOrderCompareValue(train, 3, 50));
+		this.Must("order depot", AIOrder.AppendOrder(train, this.At(8, top), AIOrder.OF_SERVICE_IF_NEEDED));
 		this.Must("stop", AIOrder.SetStopLocation(train, 0, AIOrder.STOPLOCATION_NEAR));
 		/* Only wagons that a NewGRF marks for it refit at a station. */
 		if (line == 1) AIOrder.SetOrderRefit(train, 2, this.mail);
 	}
 
-	/* One street through every line, with a stop and a depot at each end. */
+	/* One road or tram route connecting the west and east towns across every crossable rail line. */
 	function Road(tram) {
 		local kind = -1;
 		foreach (type, unused in AIRoadTypeList(tram ? AIRoad.ROADTRAMTYPES_TRAM : AIRoad.ROADTRAMTYPES_ROAD)) {
@@ -264,45 +281,74 @@ class WorldTycoon extends AIController {
 		}
 		this.Must("road type", kind != -1);
 		AIRoad.SetCurrentRoadType(kind);
-		local x = tram ? 13 : 14, bottom = this.crossed * this.ROW + 1;
-		this.Must("street", AIRoad.BuildRoadFull(this.At(x, -1), this.At(x, bottom)));
-		this.Must("stop a", AIRoad.BuildDriveThroughRoadStation(this.At(x, 0), this.At(x, -1), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
-		this.Must("stop b", AIRoad.BuildDriveThroughRoadStation(this.At(x, bottom - 1), this.At(x, bottom), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
-		local side = tram ? -1 : 1;
-		local depot = this.At(x + side, bottom);
-		this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(x, bottom)) && AIRoad.BuildRoad(depot, this.At(x, bottom)));
+		local mid = this.crossed * this.ROW / 2, bottom = this.crossed * this.ROW + 1;
+		local stop_a, stop_b, depot;
+		if (!tram) {
+			/* West town (-1, mid-2) -> north (-1, -1) -> across rails (14) -> south (bottom) -> east town (30, mid+1). */
+			this.Must("west leg", AIRoad.BuildRoadFull(this.At(-1, mid - 1), this.At(-1, -1)));
+			this.Must("north leg", AIRoad.BuildRoadFull(this.At(-1, -1), this.At(14, -1)));
+			this.Must("cross leg", AIRoad.BuildRoadFull(this.At(14, -1), this.At(14, bottom)));
+			this.Must("south leg", AIRoad.BuildRoadFull(this.At(14, bottom), this.At(30, bottom)));
+			this.Must("east leg", AIRoad.BuildRoadFull(this.At(30, bottom), this.At(30, mid)));
+			stop_a = this.At(-1, mid - 2);
+			stop_b = this.At(30, mid + 1);
+			this.Must("stop a", AIRoad.BuildDriveThroughRoadStation(stop_a, this.At(-1, mid - 3), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+			this.Must("stop b", AIRoad.BuildDriveThroughRoadStation(stop_b, this.At(30, mid + 2), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+			depot = this.At(31, bottom);
+			this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(30, bottom)));
+			if (!AIRoad.AreRoadTilesConnected(depot, this.At(30, bottom))) this.Must("depot road", AIRoad.BuildRoad(depot, this.At(30, bottom)));
+			this.road_route = { depot = depot, stop_a = stop_a, stop_b = stop_b };
+		} else {
+			/* West town (-1, mid+2) -> south (bottom-1) -> across rails (13) -> north (0) -> east town (29, mid-1).
+			 * Use BuildRoad on the dead-end legs so tram turnaround loops form at (-1, mid+1) and (29, mid). */
+			this.Must("west leg", AIRoad.BuildRoad(this.At(-1, mid + 1), this.At(-1, bottom - 1)));
+			this.Must("south leg", AIRoad.BuildRoadFull(this.At(-1, bottom - 1), this.At(13, bottom - 1)));
+			this.Must("cross leg", AIRoad.BuildRoadFull(this.At(13, bottom - 1), this.At(13, 0)));
+			this.Must("north leg", AIRoad.BuildRoadFull(this.At(13, 0), this.At(29, 0)));
+			this.Must("east leg", AIRoad.BuildRoad(this.At(29, 0), this.At(29, mid)));
+			stop_a = this.At(-1, mid + 2);
+			stop_b = this.At(29, mid - 1);
+			this.Must("stop a", AIRoad.BuildDriveThroughRoadStation(stop_a, this.At(-1, mid + 3), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+			this.Must("stop b", AIRoad.BuildDriveThroughRoadStation(stop_b, this.At(29, mid - 2), AIRoad.ROADVEHTYPE_BUS, AIStation.STATION_NEW));
+			depot = this.At(29, -1);
+			this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(29, 0)));
+			if (!AIRoad.AreRoadTilesConnected(depot, this.At(29, 0))) this.Must("depot road", AIRoad.BuildRoad(depot, this.At(29, 0)));
+			this.tram_route = { depot = depot, stop_a = stop_a, stop_b = stop_b };
+		}
 		local cargo = this.passengers;
 		local engine = this.Best(AIVehicle.VT_ROAD,
 				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo) && !AIEngine.IsArticulated(e); }, function(e) { return AIEngine.GetMaxSpeed(e); });
 		if (engine == -1) engine = this.Best(AIVehicle.VT_ROAD,
 				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo); }, function(e) { return AIEngine.GetMaxSpeed(e); });
 		this.Must("engine", engine != -1);
-		this.Drive(depot, engine, x, 4);
+		/* Keep road/tram fleet lean under uncached desync=3 YAPF while keeping both normal and transfer vehicles. */
+		this.Drive(tram ? this.tram_route : this.road_route, engine, tram ? 1 : 2);
 	}
 
-	function Drive(depot, engine, x, count) {
-		local bottom = this.crossed * this.ROW + 1;
+	function Drive(route, engine, count) {
 		for (local i = 0; i < count; i++) {
-			local bus = AIVehicle.BuildVehicleWithRefit(depot, engine, this.passengers);
+			local bus = AIVehicle.BuildVehicleWithRefit(route.depot, engine, this.passengers);
 			this.Must("vehicle", AIVehicle.IsValidVehicle(bus));
-			this.Must("orders", AIOrder.AppendOrder(bus, this.At(x, 0), AIOrder.OF_NONE)
-					&& AIOrder.AppendOrder(bus, this.At(x, bottom - 1), i % 2 == 0 ? AIOrder.OF_NONE : AIOrder.OF_TRANSFER | AIOrder.OF_NO_LOAD));
+			this.Must("orders", AIOrder.AppendOrder(bus, route.stop_a, AIOrder.OF_NONE)
+					&& AIOrder.AppendOrder(bus, route.stop_b, i % 2 == 0 ? AIOrder.OF_NONE : AIOrder.OF_TRANSFER | AIOrder.OF_NO_LOAD));
 			this.Must("start", AIVehicle.StartStopVehicle(bus));
 			this.road.append(bus);
-			this.Sleep(60);
+			this.road_depots[bus] <- route.depot;
+			this.Sleep(20);
 		}
 	}
 
 	function Articulated() {
-		foreach (tram in [false, true]) {
-			local x = tram ? 13 : 14, depot = this.At(x + (tram ? -1 : 1), this.crossed * this.ROW + 1), cargo = this.passengers;
+		foreach (route in [this.road_route, this.tram_route]) {
+			if (route == null) continue;
+			local depot = route.depot, cargo = this.passengers;
 			if (!AIRoad.IsRoadDepotTile(depot)) continue;
 			local engine = this.Best(AIVehicle.VT_ROAD, function(e) : (depot, cargo) {
 				local test = AITestMode();
 				return AIEngine.IsArticulated(e) && AIEngine.CanRefitCargo(e, cargo) && AIVehicle.BuildVehicle(depot, e) != AIVehicle.VEHICLE_INVALID;
 			}, function(e) { return AIEngine.GetCapacity(e); });
 			if (engine == -1) continue;
-			this.Drive(depot, engine, x, 2);
+			this.Drive(route, engine, 2);
 			return;
 		}
 		throw "no articulated vehicle";
@@ -340,10 +386,12 @@ class WorldTycoon extends AIController {
 			foreach (tile in this.airports) {
 				local type = AIAirport.GetAirportType(tile);
 				local pads = type == AIAirport.AT_HELIPORT || type == AIAirport.AT_HELISTATION || type == AIAirport.AT_HELIDEPOT;
-				if (!pads || kind == AIAirport.PT_HELICOPTER) AIOrder.AppendOrder(plane, tile, AIOrder.OF_NONE);
+				/* AT_HELISTATION's north corner is its hangar, which would append a depot order instead of a station order. */
+				local target = AIAirport.IsHangarTile(tile) ? tile + AIMap.GetTileIndex(1, 0) : tile;
+				if (!pads || kind == AIAirport.PT_HELICOPTER) AIOrder.AppendOrder(plane, target, AIOrder.OF_NONE);
 			}
 			this.Must("destinations", AIOrder.GetOrderCount(plane) >= 2);
-			if (i == 1) AIOrder.SkipToOrder(plane, 1);
+			if (i == 1) AIOrder.SkipToOrder(plane, AIOrder.GetOrderCount(plane) - 1);
 			this.Must("start", AIVehicle.StartStopVehicle(plane));
 			this.planes.append(plane);
 		}
@@ -372,34 +420,44 @@ class WorldTycoon extends AIController {
 		}
 	}
 
-	/* One change every ten days, over and over. */
+	function LiveTrains() {
+		local found = [];
+		foreach (v, unused in AIVehicleList()) {
+			if (AIVehicle.GetVehicleType(v) == AIVehicle.VT_RAIL && AIVehicle.IsValidVehicle(v)) found.append(v);
+		}
+		this.trains = found;
+		return found;
+	}
+
+	/* Cache-sensitive works run first so they execute inside checked_months. */
 	function Turn(turn) {
-		local train = this.trains.len() > 0 ? this.trains[turn % this.trains.len()] : -1;
-		local bus = this.road.len() > 0 ? this.road[turn % this.road.len()] : -1;
+		local live = this.LiveTrains();
+		local train = live.len() > 0 ? live[turn % live.len()] : -1;
 		local works = [
-			["reverse", function() : (train) { this.Must("reverse", AIVehicle.ReverseVehicle(train)); }],
-			["unshare", function() : (train) { this.Must("unshare", AIOrder.UnshareOrders(train)); }],
 			["crossing", this.Crossing],
-			["object", this.Object],
-			["depot", function() : (bus) { this.Must("depot", AIVehicle.SendVehicleToDepot(bus)); }],
+			["depot", this.Depot],
+			["replace", this.Replace],
+			["restart", this.Restart],
+			["convert", this.Convert],
 			["close-airport", function() { this.Must("close", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
 			["reopen-airport", function() { this.Must("open", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
-			["restart", function() { foreach (v in this.road) if (AIVehicle.IsStoppedInDepot(v)) this.Must("restart", AIVehicle.StartStopVehicle(v)); }],
-			["replace", this.Replace],
-			["convert", this.Convert],
-			["trees", function() { this.Must("trees", AITile.PlantTreeRectangle(this.At(-8, -10), 6, 6)); }],
-			["advertise", function() { this.Must("advertise", AITown.PerformTownAction(this.towns[0], AITown.TOWN_ACTION_ADVERTISE_LARGE)); }],
-			["repay", function() { this.Must("repay", AICompany.SetLoanAmount(AICompany.GetLoanAmount() - AICompany.GetLoanInterval())); }],
-			["sign", function() : (turn) { this.Must("sign", AISign.IsValidSign(AISign.BuildSign(this.At(0, -2), "Turn " + turn))); }],
+			["reverse", function() : (turn) { this.Reverse(turn); }],
+			["unshare", function() : (turn) { this.Unshare(turn); }],
+			["trees", this.Trees],
+			["advertise", this.Advertise],
+			["repay", this.Repay],
+			["sign", function() : (turn) { this.Must("sign", AISign.IsValidSign(AISign.BuildSign(this.At(0, -3), "Turn " + turn))); }],
 		];
+		if (this.has_jppo) works.insert(1, ["object", this.Object]);
 		local work = works[turn % works.len()];
+		if (work[0] == "convert" && this.converted) return;
 		this.Work(work[0], work[1]);
 	}
 
 	/* Build objects of the object set beside the lines, and take each away again. Other add-ons
 	 * bring objects too, so the set is asked for by its ID ("JPPO"). */
 	function Object() {
-		local tile = this.At(27, -2), built = 0;
+		local tile = this.At(27, -3), built = 0;
 		for (local id = 0; id < 256 && built < 5; id++) {
 			local type = AIObjectType.ResolveNewGRFID(0x4A50504F, id);
 			if (!AIObjectType.IsValidObjectType(type)) continue;
@@ -412,7 +470,7 @@ class WorldTycoon extends AIController {
 
 	/* Lay a level crossing beside the lines and take its road, then its track, away again. */
 	function Crossing() {
-		local tile = this.At(24, -1), y = AIMap.GetTileIndex(0, 1);
+		local tile = this.At(24, -3), y = AIMap.GetTileIndex(0, 1);
 		AIRail.SetCurrentRailType(AIRail.GetRailType(this.At(10, this.Top(0) + 1)));
 		AIRoad.SetCurrentRoadType(AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin());
 		this.Must("track", AIRail.BuildRailTrack(tile, AIRail.RAILTRACK_NE_SW));
@@ -421,23 +479,144 @@ class WorldTycoon extends AIController {
 		this.Must("track away", AITile.DemolishTile(tile));
 	}
 
-	/* Replace the engines of the first line's trains by the runner-up. */
+	/* Send the closest live road vehicle to its depot so `Restart` can genuinely restart it. */
+	function Depot() {
+		local best = -1, near = 1000000;
+		foreach (v in this.road) {
+			if (!AIVehicle.IsValidVehicle(v) || AIVehicle.GetState(v) != AIVehicle.VS_RUNNING) continue;
+			local dist = (v in this.road_depots) ? AIMap.DistanceManhattan(AIVehicle.GetLocation(v), this.road_depots[v]) : 0;
+			if (dist < near) { best = v; near = dist; }
+		}
+		this.Must("road vehicle", best != -1);
+		this.Must("depot", AIVehicle.SendVehicleToDepot(best));
+		this.depoted = best;
+	}
+
+	/* Wait for a depoted road vehicle to stop in depot, then restart it. */
+	function Restart() {
+		local v = this.depoted;
+		if (!AIVehicle.IsValidVehicle(v) || AIVehicle.GetState(v) == AIVehicle.VS_CRASHED) {
+			this.Depot();
+			v = this.depoted;
+		}
+		for (local step = 0; step < 180 && !AIVehicle.IsStoppedInDepot(v); step++) {
+			if (!AIVehicle.IsValidVehicle(v) || AIVehicle.GetState(v) == AIVehicle.VS_CRASHED) break;
+			this.Sleep(25);
+		}
+		local restarted = 0;
+		foreach (veh in this.road) {
+			if (AIVehicle.IsValidVehicle(veh) && AIVehicle.IsStoppedInDepot(veh)) {
+				this.Must("restart", AIVehicle.StartStopVehicle(veh));
+				restarted++;
+			}
+		}
+		this.Must("restarted", restarted > 0);
+	}
+
+	/* Reverse a live running train, avoiding trains currently stopped in depot or loading. */
+	function Reverse(turn) {
+		local live = this.LiveTrains();
+		for (local i = 0; i < live.len(); i++) {
+			local train = live[(turn + i) % live.len()];
+			if (AIVehicle.GetState(train) == AIVehicle.VS_RUNNING && AIVehicle.ReverseVehicle(train)) return;
+		}
+		throw "no running train reversed";
+	}
+
+	/* Exercise UnshareOrders without stranding the train orderless: unshare from a peer, then re-share. */
+	function Unshare(turn) {
+		local live = this.LiveTrains();
+		for (local i = 0; i < live.len(); i++) {
+			local train = live[(turn + i) % live.len()];
+			local peer = -1;
+			foreach (other, unused in AIVehicleList_SharedOrders(train)) {
+				if (other != train) { peer = other; break; }
+			}
+			if (peer == -1) continue;
+			this.Must("unshare", AIOrder.UnshareOrders(train));
+			this.Must("reshare", AIOrder.ShareOrders(train, peer));
+			return;
+		}
+		throw "no shared train";
+	}
+
+	/* Advertise in a founded town whose council allows it (bribe in Favours can ban towns[0] for 6 months). */
+	function Advertise() {
+		foreach (town in this.towns) {
+			if (AITown.IsActionAvailable(town, AITown.TOWN_ACTION_ADVERTISE_LARGE)) {
+				this.Must("advertise", AITown.PerformTownAction(town, AITown.TOWN_ACTION_ADVERTISE_LARGE));
+				return;
+			}
+		}
+		throw "no town accepts advertising";
+	}
+
+	/* Plant trees inside the leveled area so they never land on water or foreign tiles. */
+	function Trees() {
+		local corner = this.At(1, -4);
+		if (AITile.HasTreeOnTile(corner)) AITile.DemolishTile(corner);
+		this.Must("trees", AITile.PlantTreeRectangle(corner, 6, 2));
+	}
+
+	/* Repay an interval when in debt, or borrow one back if loan is already zero. */
+	function Repay() {
+		local interval = AICompany.GetLoanInterval();
+		local loan = AICompany.GetLoanAmount();
+		local target = loan >= interval ? loan - interval : loan + interval;
+		this.Must("repay", AICompany.SetLoanAmount(target));
+	}
+
+	function CountEngine(engine) {
+		local count = 0;
+		foreach (v, unused in AIVehicleList()) {
+			if (AIVehicle.GetVehicleType(v) == AIVehicle.VT_RAIL && AIVehicle.GetEngineType(v) == engine) count++;
+		}
+		return count;
+	}
+
+	/* Replace the engines of a non-full-load line's train by a same-class runner-up and verify the swap. */
 	function Replace() {
-		local old = AIVehicle.GetEngineType(this.trains[0]), type = AIEngine.GetRailType(old), cargo = this.passengers;
-		local other = this.Best(AIVehicle.VT_RAIL,
-				function(e) : (type, cargo, old) { return e != old && !AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, type) && AIEngine.HasPowerOnRail(e, type) && AIEngine.CanPullCargo(e, cargo); },
-				function(e) { return AIEngine.GetPower(e); });
+		local live = this.LiveTrains(), train = -1, old = -1, other = -1, cargo = this.passengers;
+		foreach (t in live) {
+			local state = AIVehicle.GetState(t);
+			if (state == AIVehicle.VS_IN_DEPOT || state == AIVehicle.VS_CRASHED || state == AIVehicle.VS_STOPPED) continue;
+			if (AIOrder.GetOrderFlags(t, 0) != AIOrder.OF_NONE) continue;
+			local cur = AIVehicle.GetEngineType(t);
+			local depot = AIOrder.GetOrderDestination(t, 4);
+			if (!AIRail.IsRailDepotTile(depot)) continue;
+			local type = AIRail.GetRailType(depot), has_cap = AIEngine.GetCapacity(cur) > 0, cur_cargo = AIEngine.GetCargoType(cur);
+			local cand = this.Best(AIVehicle.VT_RAIL,
+					function(e) : (type, cargo, cur, has_cap, cur_cargo) {
+						return e != cur && !AIEngine.IsWagon(e) && AIEngine.CanRunOnRail(e, type) && AIEngine.HasPowerOnRail(e, type)
+								&& (AIEngine.GetCapacity(e) > 0) == has_cap
+								&& (!has_cap || AIEngine.GetCargoType(e) == cur_cargo)
+								&& AIEngine.CanPullCargo(e, cargo);
+					},
+					function(e) { return AIEngine.GetPower(e); });
+			if (cand != -1) { train = t; old = cur; other = cand; break; }
+		}
 		this.Must("other engine", other != -1);
+		local before = this.CountEngine(other);
+		AIGroup.StopAutoReplace(AIGroup.GROUP_ALL, other);
 		this.Must("replacement", AIGroup.SetAutoReplace(AIGroup.GROUP_ALL, old, other));
+		AIVehicle.SendVehicleToDepotForServicing(train);
+		/* Autoreplace assigns a fresh VehicleID, so track the live fleet's count of `other`. */
+		for (local step = 0; step < 180 && this.CountEngine(other) <= before; step++) this.Sleep(25);
+		this.LiveTrains();
+		this.Must("replaced", this.CountEngine(other) > before);
 	}
 
 	/* Rebuild a line, trains and all, in another type its trains can use. */
 	function Convert() {
+		/* Wait past March 1 of the opening year so month-003 observes trains on the unconverted rail type. */
+		local after_march = AIDate.GetDate(this.start_year, 3, 2);
+		while (AIDate.GetCurrentDate() < after_march) this.Sleep(74);
 		for (local line = 0; line < this.rows; line++) {
 			local top = this.Top(line), from = AIRail.GetRailType(this.At(10, top + 1));
 			foreach (to, unused in AIRailTypeList()) {
 				if (to == from || !AIRail.TrainHasPowerOnRail(from, to)) continue;
 				this.Must("convert", AIRail.ConvertRailType(this.At(0, top), this.At(this.YARD - 1, top + 3), to));
+				this.converted = true;
 				return;
 			}
 		}
