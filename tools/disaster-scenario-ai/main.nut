@@ -17,6 +17,8 @@ class MigrationDisasters extends AIController {
 		}
 		if (DISASTER_ACTION == "industry") {
 			print("DISASTER-ACTION industry=" + AITile.DemolishTile(DISASTER_TARGET));
+		} else if (DISASTER_ACTION == "road-sale") {
+			print("DISASTER-ACTION road-sale=" + AIVehicle.SellVehicle(DISASTER_TARGET));
 		} else if (DISASTER_ACTION == "large-airport") {
 			AIController.SetCommandDelay(1);
 			print("DISASTER-ACTION sell-plane=" + AIVehicle.SellVehicle(14));

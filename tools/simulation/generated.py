@@ -60,14 +60,14 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "ticks": ticks,
                 }
             )
-    # TGP ownership evidence: the 2 non-soak cases have unique branch witnesses
-    # (1: arctic/lighthouse/transmitter, 2: desert/tropic). Settings depend on the
-    # number in the name; no case has number 3.
+    # TGP ownership evidence: keep the 3 non-soak cases with unique branch witnesses
+    # (1: arctic/lighthouse/transmitter, 2: desert/tropic, 3: widen/toyland).
     generation_cases: list[tuple[int, int, int, int, int, int, int, int, int, int]] = [
         (7, 6, 12345, 1, 4, 4, 1, 2, 15, 30),
         (7, 8, 777, 2, 3, 7, 2, 3, 16, 20),
+        (8, 7, 31337, 3, 5, 10, 3, 4, 5, 0),
     ]
-    numbers = [1, 2]
+    base_index = 1
     if soak:
         generation_cases += [
             (
@@ -99,7 +99,6 @@ def scenarios(soak: bool) -> list[Scenario]:
             (6, 10, 777, 0, 5, 10, 2, 4, 8, 0),
             (10, 6, 12345, 3, 5, 10, 0, 0, 16, 255),
         ]
-        numbers += range(4, 18)
     for index, (
         mx,
         my,
@@ -111,7 +110,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         sea,
         border,
         limit,
-    ) in zip(numbers, generation_cases, strict=True):
+    ) in enumerate(generation_cases, start=base_index):
         scenarios.append(
             {
                 "name": f"generate-tgp-settings-{index}-{1 << mx}x{1 << my}-{seed}",
@@ -178,6 +177,28 @@ def scenarios(soak: bool) -> list[Scenario]:
             )
         )
     scenarios.append(
+        dict(
+            name="generate-river-search",
+            kind="generate",
+            seed=2,
+            map_log2=8,
+            land_generator=1,
+            generation_owner="snapshot",
+            ticks=2 * SNAPSHOT_TICKS + TICKS_PER_DAY,
+            settings={
+                "game_creation": {
+                    "landscape": "temperate",
+                    "amount_of_rivers": 4,
+                    "min_river_length": 4,
+                    "tgen_smoothness": 1,
+                },
+                "difficulty": {"terrain_type": 3, "quantity_sea_lakes": 0},
+                "construction": {"map_height_limit": 40},
+                "pf": {"yapf.max_search_nodes": 500},
+            },
+        )
+    )
+    scenarios.append(
         {
             "name": "generate-lifecycle",
             "kind": "generate",
@@ -235,6 +256,8 @@ def check(
         "generate-original-settings-1": "sea_flatten sea_edge long_attempt short_attempt flow_recurse yapf_open_update",
         "generate-original-settings-2": "wetland sea_cutoff",
         "generate-tgp-settings-2-128x256-777": "desert",
+        "generate-tgp-settings-3-256x128-31337": "widen widen_terraform widen_slope",
+        "generate-river-search": "lake wetland wetland_trees yapf_found yapf_limit widen",
     }
     required += branches.get(scenario["name"], "").split()
     counts = core.branch_witnesses(scenario, run, role, "generation", required)
@@ -242,14 +265,20 @@ def check(
         result.setdefault("generation_witnesses", {})[mode] = counts
     if scenario["name"].startswith(
         (
+            "generate-tgp-settings-0-",
             "generate-tgp-settings-1-",
             "generate-tgp-settings-2-",
+            "generate-tgp-settings-3-",
         )
     ):
         object_branches: tuple[str, ...] = ("generate",)
         if scenario["name"].startswith("generate-tgp-settings-1-"):
             object_branches += ("lighthouse", "transmitter")
         core.branch_witnesses(scenario, run, role, "object", object_branches)
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    return ["-d", "yapf=3"] if scenario.get("name") == "generate-river-search" else []
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:

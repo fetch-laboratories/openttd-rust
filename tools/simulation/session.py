@@ -188,7 +188,9 @@ def capture_trace(
     """Validate and normalize a desync session capture's command log."""
     if not capture["trace"]:
         raise RuntimeError(f"{mode}: {role} session capture has no command log")
-    if env.get(CANDIDATE_BOTH) == "1" and (warnings := cache_warnings(capture["trace"])):
+    if env.get(CANDIDATE_BOTH) == "1" and (
+        warnings := cache_warnings(capture["trace"])
+    ):
         raise RuntimeError(f"{mode}: {role} session capture logged {warnings[0]!r}")
     return [line.replace(str(states), "<states>") for line in capture["trace"]]
 

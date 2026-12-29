@@ -1,4 +1,4 @@
-"""Water and ownership commands, and the construction of the water saves."""
+"""Ship transport, water-region cache mutation and reference fixture construction."""
 
 import hashlib
 import json
@@ -6,12 +6,13 @@ import shutil
 import struct
 from pathlib import Path
 from types import ModuleType
-from typing import Any, Literal, cast
+from typing import Any, NotRequired, cast
 
 from . import core
 from .core import (
     FILE_TYPES,
     ROOT,
+    SNAPSHOT_TICKS,
     Reader,
     branch_witnesses,
     copy_runtime,
@@ -21,21 +22,45 @@ from .core import (
     read_value,
     run_game,
     save_moment,
+    strip_glog,
+    witness_counts,
 )
 from .game import cache_warnings
 
+AI_FOLDER = "water-scenario-ai"
+
 
 class Scenario(core.Scenario):
-    water_commands: Literal["water", "ownership"]
+    water: NotRequired[str]
+    water_operation: NotRequired[str]
+    water_commands: NotRequired[bool | str]
+    water_record: NotRequired[dict[str, Any]]
+
+
+def uses_ai(scenario: Scenario) -> bool:
+    return scenario.get("water") == "structures"
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    return ["-d", "yapf=3"] if scenario.get("water") else []
+
+
+def install(scenario: Scenario, run_dir: Path) -> None:
+    if uses_ai(scenario):
+        core.install_ai(
+            scenario,
+            run_dir,
+            "water-scenarios",
+            f'WATER_SHIP <- 22;\nWATER_MODE <- "{scenario["water_operation"]}";\n',
+        )
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    del soak
-    return [
+    scenarios: list[Scenario] = [
         {
             "name": "water-commands",
             "kind": "save",
-            "water_commands": "water",
+            "water_commands": True,
             "save": str(ROOT / "migration/saves/water-structures.sav"),
             "short_checkpoint": True,
             "ticks": 1,
@@ -51,6 +76,145 @@ def scenarios(soak: bool) -> list[Scenario]:
             "console": ["owner_scenario", "unpause"],
         },
     ]
+    for operation, ticks in (
+        ("mutate", 25000),
+        ("lifecycle", 20000),
+    ):
+        scenarios.append(
+            {
+                "name": f"water-structures-{operation}",
+                "kind": "save",
+                "water": "structures",
+                "water_operation": operation,
+                "save": str(ROOT / "migration/saves/water-structures.sav"),
+                "console": ["unpause"],
+                "ticks": 100000 if soak else ticks,
+            }
+        )
+    return scenarios
+
+
+def check_water(scenario: Scenario, run: core.Run, desync: bool) -> dict[str, Any]:
+    source = Path(scenario["save"])
+    record: dict[str, Any] = scenario.get("water_record") or json.loads(
+        source.with_suffix(".json").read_text()
+    )
+    core.verify_fixture_hash(source, record, "normalized_sha256", "water fixture")
+    ship = record["ship"]
+
+    def observe(path: Path) -> dict[str, Any]:
+        chunk = read_save(path)["VEHS"]
+        row = cast(core.Row, decode_element(chunk, dict(chunk["elements"])[ship]))
+        if row["type"] != 2:
+            raise RuntimeError("water witness is not a ship")
+        common = "ship[0]/common[0]/"
+        return {
+            "tick": save_moment(path)[2],
+            **{
+                key: row[common + key]
+                for key in (
+                    "tile",
+                    "x_pos",
+                    "y_pos",
+                    "z_pos",
+                    "motion_counter",
+                    "profit_this_year",
+                    "profit_last_year",
+                    "cargo.action_counts",
+                    "cur_real_order_index",
+                )
+            },
+            "state": row["ship[0]/state"],
+            "path_length": sum(k.startswith("ship[0]/path[") for k in row),
+        }
+
+    rows = [observe(source), *[observe(path) for path in run["snapshots"]]]
+    elapsed = rows[-1]["tick"] - rows[0]["tick"]
+    if (
+        elapsed < 2 * SNAPSHOT_TICKS
+        or rows[-1]["motion_counter"] == rows[0]["motion_counter"]
+    ):
+        raise RuntimeError("water fixture did not advance a moving ship")
+    if not rows[0]["path_length"]:
+        raise RuntimeError("water fixture lacks a saved live ship path")
+    loaded = any(sum(row["cargo.action_counts"]) > 0 for row in rows)
+    paid = any(
+        a["profit_last_year"] == b["profit_last_year"]
+        and b["profit_this_year"] > a["profit_this_year"]
+        for a, b in zip(rows, rows[1:], strict=False)
+    )
+    if desync and scenario["water"] == "ferry" and not (loaded and paid):
+        raise RuntimeError("ferry snapshots lack loaded cargo and a paid delivery")
+    markers = [
+        line.split("WATER ", 1)[1].split() for line in run["log"] if "WATER " in line
+    ]
+    operation = scenario.get("water_operation")
+    if scenario["water"] == "structures":
+        expected = _expected_water_markers(operation)
+        if [row[0] for row in markers] != expected:
+            raise RuntimeError("water command/lost/recovery witnesses are incomplete")
+    lifecycle = _check_water_lifecycle(operation, markers, ship, run["snapshots"][-1])
+    return {
+        "input": record,
+        "lifecycle": lifecycle,
+        "elapsed_ticks": elapsed,
+        "observations": rows,
+        "loaded": loaded,
+        "paid": paid,
+        "markers": markers,
+    }
+
+
+def _expected_water_markers(operation: str | None) -> list[str]:
+    middle = {
+        "mutate": [
+            "close-lock",
+            "lock-lost",
+            "open-lock",
+            "lock-recovered",
+            "close-canal",
+            "canal-lost",
+            "open-canal",
+            "canal-recovered",
+        ],
+        "depot": ["send-depot", "depot-arrival", "restart", "depot-recovered"],
+        "lifecycle": [
+            "build",
+            "sell",
+            "reuse",
+            "reuse-order-a",
+            "reuse-order-b",
+            "reuse-start",
+            "reuse-moved",
+            "send-depot",
+            "depot-arrival",
+            "restart",
+            "depot-recovered",
+        ],
+    }.get(operation or "", [])
+    return ["ship", "warm-right", "warm-left", *middle, "complete"]
+
+
+def _check_water_lifecycle(
+    operation: str | None, markers: list[list[str]], ship: int, final_save: Path
+) -> dict[str, Any] | None:
+    if operation != "lifecycle":
+        return None
+    ids = [
+        int(row[1])
+        for row in markers
+        if row[0] in ("build", "sell", "reuse", "reuse-moved")
+    ]
+    if len(ids) != 4 or len(set(ids)) != 1 or ids[0] == ship:
+        raise RuntimeError("ship build/sell/reuse markers lack actual ID reuse")
+    chunk = read_save(final_save)["VEHS"]
+    reused = cast(core.Row, decode_element(chunk, dict(chunk["elements"])[ids[0]]))
+    if reused["type"] != 2 or reused["ship[0]/common[0]/motion_counter"] == 0:
+        raise RuntimeError("rebuilt ship owner did not drive a moving ship")
+    return {
+        "reused_id": ids[0],
+        "motion_counter": reused["ship[0]/common[0]/motion_counter"],
+    }
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -67,8 +231,79 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
-    executables = job.prepared_console("ships", adapter, job.out / scenario["name"])
-    return {**scenario, "executables": executables}
+    if scenario.get("water_commands"):
+        executables = job.prepared_console("ships", adapter, job.out / scenario["name"])
+        return {**scenario, "executables": executables}
+
+    if scenario.get("water_operation") == "lifecycle":
+        # MakeRiver differs from the existing flat clear canal only in m1:
+        # WaterClass::River (2 << 5) and OWNER_WATER (17). Both roles load this
+        # explicit source input, so the controller crosses canal/river boundaries.
+        source = Path(scenario["save"])
+        unpacked = core.uncompressed(source.read_bytes())
+        data, chunks = bytearray(unpacked), core.parse_save(unpacked, source.name)
+        tile = 190 * 256 + 163
+        if (
+            chunks["MAPT"]["raw"][tile] != 96
+            or chunks["MAP5"]["raw"][tile] != 0
+            or chunks["MAPO"]["raw"][tile] != 33
+        ):
+            raise RuntimeError("water-class input is not the expected flat clear canal")
+        offset = chunks["MAPO"]["span"][1] - len(chunks["MAPO"]["raw"]) + tile
+        data[offset] = 81
+        folder = job.out / scenario["name"] / "input"
+        folder.mkdir(parents=True, exist_ok=True)
+        prepared = folder / "river-input.sav"
+        prepared.write_bytes(data)
+        record = {
+            "ship": 22,
+            "reference_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "normalized_sha256": hashlib.sha256(data).hexdigest(),
+            "changed": {"chunk": "MAPO", "tile": tile, "old": 33, "new": 81},
+        }
+        core.findings(result)["water_class_input"] = record
+        return {**scenario, "save": str(prepared), "water_record": record}
+    if scenario.get("water_operation") != "reload":
+        return scenario
+    setup: Scenario = {
+        **scenario,
+        "water_operation": "route",
+        "ticks": 3 * SNAPSHOT_TICKS,
+    }
+    run = job.reference(setup, job.out / scenario["name"] / "prepare")
+    if run["exit"] != 0:
+        raise RuntimeError("ship reload preparation failed")
+    ship = json.loads(Path(scenario["save"]).with_suffix(".json").read_text())["ship"]
+    fixture = next(
+        (
+            path
+            for path in run["snapshots"]
+            if any(
+                key.startswith("ship[0]/path[")
+                for key in cast(
+                    core.Row,
+                    decode_element(
+                        read_save(path)["VEHS"],
+                        dict(read_save(path)["VEHS"]["elements"])[ship],
+                    ),
+                )
+            )
+        ),
+        None,
+    )
+    if fixture is None:
+        raise RuntimeError("ship reload has no saved live path")
+    data = fixture.read_bytes()
+    normalized = fixture.parent / "ship-reload-input.sav"
+    strip_glog(data, normalized)
+    record = {
+        "ship": ship,
+        "reference_sha256": hashlib.sha256(data).hexdigest(),
+        "normalized_sha256": hashlib.sha256(normalized.read_bytes()).hexdigest(),
+        "removed_chunk": "GLOG",
+    }
+    core.findings(result)["water_reload_input"] = record
+    return {**scenario, "save": str(normalized), "water_record": record}
 
 
 # Successful builds per kind over both areas, and each bankrupt tile's (type, owner).
@@ -146,6 +381,21 @@ def require_forced_clears(markers: list[str]) -> None:
             raise RuntimeError("water fixture did not exercise " + command)
 
 
+def _ship_yapf_required(scenario: Scenario) -> list[str]:
+    required = ["region_nodes", "track_nodes", "cache_truncations"]
+    if scenario["water"] == "ferry" or scenario.get("water_operation") in (
+        "mutate",
+        "depot",
+        "lifecycle",
+    ):
+        required += ["final_region_clears", "reverse_chosen"]
+    return required + (
+        ["intermediate", "alternate_docking"]
+        if scenario["water"] == "ferry"
+        else ["retries", "lost", "random_draws", "blocked_calls"]
+    )
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -153,75 +403,143 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    markers = [
-        line.split("WATER-CMD ", 1)[1] for line in run["log"] if "WATER-CMD " in line
-    ]
-    if not markers or markers[-1] != "complete":
-        raise RuntimeError(f"{scenario['water_commands']} fixture did not finish")
-    if mode == "snapshots" and not cache_warnings(run["trace"]):
-        # Loading this save, the original finds a wrong count and says so. Unseen here, no
-        # scenario would see a cache that the port got wrong (#1624).
-        raise RuntimeError("the cache warning of the water save is not in the log")
-    if scenario["water_commands"] == "ownership":
+    if scenario.get("water_commands") == "ownership":
+        markers = [
+            line.split("WATER-CMD ", 1)[1]
+            for line in run["log"]
+            if "WATER-CMD " in line
+        ]
+        if not markers or markers[-1] != "complete":
+            raise RuntimeError("ownership fixture did not finish")
+        if mode == "snapshots" and not cache_warnings(run["trace"]):
+            # Loading this save, the original finds a wrong count and says so. Unseen here, no
+            # scenario would see a cache that the port got wrong (#1624).
+            raise RuntimeError("the cache warning of the water save is not in the log")
         check_ownership(scenario, run, role, markers)
         return
-    for command, count in {
-        "depot": 2,
-        "ship": 2,
-        "lock": 12,
-        "remove-lock": 12,
-        "force": 2,
-        "bankrupt-occupied": 2,
-        "native-object": 1,
-        "buoy-build": 3,
-        "buoy-bankrupt": 3,
-        "buoy-reuse": 3,
-        "buoy-remove": 3,
-    }.items():
-        if sum(row.startswith(f"cost {command} true ") for row in markers) != count:
-            raise RuntimeError("water fixture did not exercise " + command)
-    require_forced_clears(markers)
-    if not any(row.startswith("cost bankrupt-depot true ") for row in markers):
-        raise RuntimeError("water fixture missed live depot bankruptcy")
-    for name, kind in (
-        ("native-object-transfer", 10),
-        ("native-object-bankrupt", 0),
-    ):
-        if not any(row.startswith(f"state {name} 10280 {kind} ") for row in markers):
-            raise RuntimeError("water fixture missed " + name)
-    for row in (
-        "cost low-bridge-lock false 0 4138 ",  # bridge too low over the lower part
-        # The height comes from the middle tile: 150 m, not the lower part's 100 m.
-        "parameter low-bridge-lock \ue054\ue04eBridge is 150\xa0m too low for lock",
-        "cost sloped-end-lock false 0 3930 ",
-        "cost edge-lock false 0 3927 ",
-        "cost edge-clear false 0 3927 ",
-        "cost edge-lock-freeform true ",
-        "cost edge-clear-freeform true ",
-        "state editor-sea-zero 41120 6 17 ",
-    ):
-        if not any(marker.startswith(row) for marker in markers):
-            raise RuntimeError("water fixture missed " + row)
-    if sum(row.startswith("cost water-remove-lock false ") for row in markers) != 12:
-        raise RuntimeError("water fixture missed OWNER_WATER lock clears")
-    if sum(row.startswith("cost buoy-occupied false ") for row in markers) != 3:
-        raise RuntimeError("water fixture missed occupied buoy refusals")
-    branch_witnesses(
-        scenario,
-        run,
-        role,
-        "waypoint_command",
-        ["build_buoy", "remove_buoy", "bankrupt", "reuse"],
-    )
-    branches = branch_witnesses(
-        scenario,
-        run,
-        role,
-        "water_cmd",
-        "restore depot remove_depot force lock remove_lock canal skip clear owner desert".split(),
-    )
-    if branches is not None:
-        core.findings(result)[f"{mode}_{role}_water_command_profile"] = branches
+    if scenario.get("water_commands"):
+        markers = [
+            line.split("WATER-CMD ", 1)[1]
+            for line in run["log"]
+            if "WATER-CMD " in line
+        ]
+        if not markers or markers[-1] != "complete":
+            raise RuntimeError("water command fixture did not finish")
+        if mode == "snapshots" and not cache_warnings(run["trace"]):
+            # Loading this save, the original finds a wrong count and says so. Unseen here, no
+            # scenario would see a cache that the port got wrong (#1624).
+            raise RuntimeError("the cache warning of the water save is not in the log")
+        for command, count in {
+            "depot": 2,
+            "ship": 2,
+            "lock": 12,
+            "remove-lock": 12,
+            "force": 2,
+            "bankrupt-occupied": 2,
+            "native-object": 1,
+            "buoy-build": 3,
+            "buoy-bankrupt": 3,
+            "buoy-reuse": 3,
+            "buoy-remove": 3,
+        }.items():
+            if sum(row.startswith(f"cost {command} true ") for row in markers) != count:
+                raise RuntimeError("water fixture did not exercise " + command)
+        require_forced_clears(markers)
+        if not any(row.startswith("cost bankrupt-depot true ") for row in markers):
+            raise RuntimeError("water fixture missed live depot bankruptcy")
+        for name, kind in (
+            ("native-object-transfer", 10),
+            ("native-object-bankrupt", 0),
+        ):
+            if not any(
+                row.startswith(f"state {name} 10280 {kind} ") for row in markers
+            ):
+                raise RuntimeError("water fixture missed " + name)
+        for row in (
+            "cost low-bridge-lock false 0 4138 ",  # bridge too low over the lower part
+            # The height comes from the middle tile: 150 m, not the lower part's 100 m.
+            "parameter low-bridge-lock \ue054\ue04eBridge is 150\xa0m too low for lock",
+            "cost sloped-end-lock false 0 3930 ",
+            "cost edge-lock false 0 3927 ",
+            "cost edge-clear false 0 3927 ",
+            "cost edge-lock-freeform true ",
+            "cost edge-clear-freeform true ",
+            "state editor-sea-zero 41120 6 17 ",
+        ):
+            if not any(marker.startswith(row) for marker in markers):
+                raise RuntimeError("water fixture missed " + row)
+        if (
+            sum(row.startswith("cost water-remove-lock false ") for row in markers)
+            != 12
+        ):
+            raise RuntimeError("water fixture missed OWNER_WATER lock clears")
+        if sum(row.startswith("cost buoy-occupied false ") for row in markers) != 3:
+            raise RuntimeError("water fixture missed occupied buoy refusals")
+        branch_witnesses(
+            scenario,
+            run,
+            role,
+            "waypoint_command",
+            ["build_buoy", "remove_buoy", "bankrupt", "reuse"],
+        )
+        branches = branch_witnesses(
+            scenario,
+            run,
+            role,
+            "water_cmd",
+            "restore depot remove_depot force lock remove_lock canal skip clear owner desert".split(),
+        )
+        if branches is not None:
+            core.findings(result)[f"{mode}_{role}_water_command_profile"] = branches
+        return
+
+    if "water" in scenario:
+        if scenario.get("water_operation") == "mutate":
+            core.findings(result)[f"{mode}_{role}_movement"] = branch_witnesses(
+                scenario,
+                run,
+                role,
+                "movement",
+                ["ship_bridge_enter", "ship_bridge_exit"],
+            )
+        required = ["economy_day", "path_cache", "reverse", "rotate", "buoy"]
+        required += (
+            [
+                "loading",
+                "auto_service",
+                "rotation_reload",
+                "depot_search",
+                "depot_leave",
+                "depot_enter",
+            ]
+            if scenario["water"] == "ferry"
+            else ["lock_up", "lock_down", "aqueduct"]
+        )
+        if scenario.get("water_operation") == "lifecycle":
+            required += [
+                "build",
+                "depot_search",
+                "depot_enter",
+                "depot_leave",
+                "water_change",
+            ]
+        branches = branch_witnesses(scenario, run, role, "ship", required)
+        if branches is not None:
+            if scenario.get("water_operation") == "lifecycle" and branches["build"] < 2:
+                raise RuntimeError(
+                    "ship controller did not initialize both build/reuse owners"
+                )
+            core.findings(result)[f"{mode}_{role}_ship_control_profile"] = branches
+        core.findings(result)[f"{mode}_{role}_water"] = check_water(
+            scenario, run, mode == "snapshots"
+        )
+        if (profile := witness_counts(run, "water")) is not None:
+            core.findings(result)[f"{mode}_{role}_water_profile"] = profile
+        branches = branch_witnesses(
+            scenario, run, role, "ship_yapf", _ship_yapf_required(scenario)
+        )
+        if branches is not None:
+            core.findings(result)[f"{mode}_{role}_ship_yapf_profile"] = branches
 
 
 def prepare_water_save(
