@@ -12,6 +12,7 @@ objects-gaps
 objectives-native-boundaries
 saveload-load-errors
 saveload-formats
+files-search-and-scan
 fonts
 text-layout
 file-lists
@@ -24,6 +25,7 @@ world-everything
 world-everything-modern
 world-busy-grown
 world-modern-grown
+world-toyland
 town-founding-no-cities
 town-houses-binomial
 town-house-definitions-reload
@@ -34,6 +36,7 @@ trees-tropic-commands-4096
 engines-properties-reload
 engines-cargo-registry
 engines-types-definitions
+newgrf-loading-bindings
 newgrf-loading-v1
 sprite-cache
 drawing-primitives
@@ -71,6 +74,8 @@ companies-identity-reload
 commands-play-1
 script-host-generated
 script-host-reload
+script-host-strings
+script-discovery
 console-parser
 console-commands
 stations-airport-definitions-reload
@@ -89,9 +94,12 @@ orders-client-restore
 orders-implicit-wrap
 orders-oversized
 orders-visits
+draw-8bpp-simple
 draw-32bpp-simple
 draw-32bpp-sse2
+draw-32bpp-sse2-anim
 draw-32bpp-sse4-anim
+draw-32bpp-ssse3
 draw-newgrf-lookups
 draw-world-modern
 gui-toolbar
