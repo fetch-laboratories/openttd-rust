@@ -115,9 +115,9 @@ python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
 ```
 
 - Hours of a free host; `reach` and `run` continue where they stopped. `--out` belongs to one planting, bundle and state of the scenarios; any other is refused there. `report` separates semantic diffs and crashes from timeouts and harness errors, and warns when a partial run creates survivorship bias.
-- **Limits — never use alone to delete scenarios.** It samples a small fraction of mutable Rust expressions (statistically insufficient on its own to prove a subsystem has zero regressions), and it skips C++ code (`src/`), table/constant data (`table/`, `townname_data`), `openttd-crypto`, build-time `strgen`, memory faults, other platforms, and `-vnull` visual/pixel/blitter output (`-vnull` runs window and drawing code while comparing no pixels). Never delete scenarios covering still-C++ code, visual/pixel/blitter output (`draw-*`, `gui-*`), OS-specific paths, or rare deterministic edge cases solely from `planted_faults.py` reach or sampling.
+- **Scope.** It samples mutable Rust expressions only: it does not see C++ (`src/`), table data (`table/`, `townname_data`), memory faults, other platforms, or visual/pixel output under `-vnull` (a headless run executes window and drawing code while comparing no pixels).
 - A missed fault is a gap, or changes nothing that a game can show: read each one.
-- It informs [steering](skills/steer/SKILL.md) and deletions alongside human/agent code inspection. It is no gate, and an implementer does not run it on its own port.
+- It informs [steering](skills/steer/SKILL.md) and deletions alongside code inspection, not alone. It is no gate, and an implementer does not run it on its own port.
 
 ### Windows (`gui-*`)
 
