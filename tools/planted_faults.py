@@ -27,7 +27,7 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict
@@ -36,8 +36,6 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from rust_syntax import Node
     from simulation.game import Job
     from simulation.models import Executed, Plan, Run
@@ -48,6 +46,24 @@ ALL_KINDS: frozenset[str] = frozenset(
     {"passed", "diff", "crash", "timeout", "harness_error"}
 )
 NOTICED_KINDS: frozenset[str] = frozenset({"diff", "crash"})
+ERROR_KINDS: frozenset[str] = frozenset({"timeout", "harness_error"})
+COMPARISON_EXCEPTIONS: frozenset[str] = frozenset(
+    {"RuntimeError", "ValueError", "AssertionError"}
+)
+TIMEOUT_EXCEPTIONS: frozenset[str] = frozenset({"TimeoutExpired", "StepExpired"})
+MODE_EXIT = re.compile(
+    r"^(snapshots|plain):\s+(reference|candidate)\s+exited\s+with\s+(timeout|-?\d+)$"
+)
+HARNESS_EXC = re.compile(r"^harness error:\s*([A-Za-z_]\w*):\s*(.*)$", re.DOTALL)
+REFERENCE_ERROR = re.compile(
+    r"\b(?:the original|reference)\s+(?:did not|exits?|exited|made no|"
+    r"printed nothing|failed|console evidence incomplete|profile evidence incomplete)\b"
+)
+CANDIDATE_CRASH_MSG = re.compile(
+    r"\bcandidate\s+exits?\s+-?[1-9]\d*\b|\bexits\s+0\s+and\s+-?[1-9]\d*\b|"
+    r"\bexits\s+\[0,\s*-?[1-9]\d*\]"
+)
+TIMEOUT_MSG = re.compile(r"\bno progress in \d+|\btimed out\b|\btimeout\b", re.I)
 
 
 class Verdict(TypedDict):
@@ -750,26 +766,84 @@ def build(args: argparse.Namespace) -> None:
     print(f"Bundle: {bundle}")
 
 
+def _diff_mode(item: str | Mapping[str, object]) -> str | None:
+    snapshot = str(item.get("snapshot", "")) if isinstance(item, Mapping) else item
+    prefix = snapshot.split("/", 1)[0]
+    return prefix if prefix in ("snapshots", "plain") else None
+
+
+def _has_completed_diff(
+    differences: Sequence[str | Mapping[str, object]], incomplete: set[str]
+) -> bool:
+    if not differences:
+        return False
+    if not incomplete:
+        return True
+    return any(
+        (mode := _diff_mode(d)) is not None and mode not in incomplete
+        for d in differences
+    )
+
+
+def _mode_exits(problems: list[str]) -> tuple[set[str], set[str], set[str]]:
+    """(timeout_modes, ref_crash_modes, cand_crash_modes) parsed from exit problems."""
+    timeouts: set[str] = set()
+    ref_crashes: set[str] = set()
+    cand_crashes: set[str] = set()
+    for problem in problems:
+        if match := MODE_EXIT.match(problem):
+            mode, role, code = match.groups()
+            if code == "timeout":
+                timeouts.add(mode)
+            elif role == "reference":
+                ref_crashes.add(mode)
+            else:
+                cand_crashes.add(mode)
+    return timeouts, ref_crashes, cand_crashes
+
+
+def _classify_harness_exception(exc_type: str, msg: str) -> VerdictKind:
+    if exc_type in TIMEOUT_EXCEPTIONS:
+        return "timeout"
+    if exc_type not in COMPARISON_EXCEPTIONS:
+        return "harness_error"
+    if TIMEOUT_MSG.search(msg):
+        return "timeout"
+    if REFERENCE_ERROR.search(msg):
+        return "harness_error"
+    return "crash" if CANDIDATE_CRASH_MSG.search(msg) else "diff"
+
+
 def classify_verdict(
-    passed: bool, differences: list[str], problems: list[str]
+    passed: bool,
+    differences: Sequence[str | Mapping[str, object]],
+    problems: list[str],
 ) -> VerdictKind:
-    """Distinguish real fault detections (diff/crash) from timeouts and harness errors."""
+    """Distinguish real fault detections (diff/crash) from timeouts and harness errors.
+
+    Structured mode exits take precedence over incomplete stream diffs from that same
+    mode, while valid evidence from a completed sibling mode is preserved.
+    """
     if passed:
         return "passed"
-    if differences:
+    timeouts, ref_crashes, cand_crashes = _mode_exits(problems)
+    incomplete = timeouts | ref_crashes | cand_crashes
+    if _has_completed_diff(differences, incomplete):
         return "diff"
-    if any(
-        "harness error:" in p or re.search(r"\breference exited with -?\d+", p)
-        for p in problems
-    ):
-        return "harness_error"
-    if any("exited with timeout" in p for p in problems):
-        return "timeout"
-    if any(
-        re.search(r"exited with -?\d+", p) or "sanitizer report" in p for p in problems
+    if (cand_crashes - ref_crashes - timeouts) or any(
+        "sanitizer report" in p for p in problems
     ):
         return "crash"
-    return "diff"
+    exc_kinds = [
+        _classify_harness_exception(m[1], m[2])
+        for p in problems
+        if (m := HARNESS_EXC.match(p))
+    ]
+    if ref_crashes or "harness_error" in exc_kinds:
+        return "harness_error"
+    if timeouts or "timeout" in exc_kinds:
+        return "timeout"
+    return "crash" if "crash" in exc_kinds else "diff"
 
 
 class Suite:
@@ -824,7 +898,9 @@ class Suite:
         )  # fmt: skip
         shutil.rmtree(out, ignore_errors=True)
         differences = [
-            f"{d['chunk'] or d['snapshot']}/{d['field']}"
+            f"{d['snapshot']}/{d['chunk']}/{d['field']}"
+            if d["chunk"]
+            else f"{d['snapshot']}/{d['field']}"
             for d in result["differences"][:3]
         ]
         problems = [p[:200] for p in result["problems"][:3]]
@@ -832,7 +908,7 @@ class Suite:
         return {
             "scenario": name,
             "passed": passed,
-            "kind": classify_verdict(passed, differences, result["problems"]),
+            "kind": classify_verdict(passed, result["differences"], result["problems"]),
             "seconds": result["seconds"],
             "differences": differences,
             "problems": problems,
@@ -1156,26 +1232,44 @@ def comparison() -> str:
     return digest.hexdigest()
 
 
+def expected_adapters() -> list[str]:
+    from simulation import core
+
+    return sorted(m.__name__.rsplit(".", 1)[1] for m in core.adapter_modules())
+
+
+def _hash_binary(digest: "hashlib._Hash", root: Path, rel: str, label: str) -> None:
+    binary = root / rel
+    if not binary.is_file():
+        sys.exit(f"{root} lacks required {label} {rel}")
+    with binary.open("rb") as stream:
+        file_hash = hashlib.file_digest(stream, "sha256").digest()
+    digest.update(rel.encode() + b"\0" + file_hash)
+
+
 def bundle_digest(bundle: Path) -> str:
-    """Digest of the planting manifest and the actual binaries in `bundle`."""
+    """Digest of the manifest, main binaries, GUI preload library, and every adapter."""
     manifest = bundle / MANIFEST
     if not manifest.is_file():
         sys.exit(f"{bundle} lacks {MANIFEST}")
     digest = hashlib.sha256()
     digest.update(b"manifest\0" + hashlib.sha256(manifest.read_bytes()).digest())
     for rel in BUNDLE_BINARIES:
-        binary = bundle / rel
-        if not binary.is_file():
-            sys.exit(f"{bundle} lacks required binary {rel}")
-        with binary.open("rb") as stream:
-            file_hash = hashlib.file_digest(stream, "sha256").digest()
-        digest.update(rel.encode() + b"\0" + file_hash)
-    gui_input = bundle / "gui-input/libopenttd_gui_input.so"
-    if gui_input.is_file():
-        with gui_input.open("rb") as stream:
-            digest.update(
-                b"gui-input\0" + hashlib.file_digest(stream, "sha256").digest()
-            )
+        _hash_binary(digest, bundle, rel, "binary")
+    _hash_binary(digest, bundle, "gui-input/libopenttd_gui_input.so", "library")
+    adapters = expected_adapters()
+    for role in ("candidate", "reference"):
+        runtime = f"{role}-runtime"
+        expected = {f"{runtime}/{kind}/openttd-{kind}" for kind in adapters}
+        for rel in sorted(expected):
+            _hash_binary(digest, bundle, rel, "adapter")
+        extras = sorted(
+            str(path.relative_to(bundle))
+            for path in (bundle / runtime).glob("*/openttd-*")
+            if path.is_file() and str(path.relative_to(bundle)) not in expected
+        )
+        for rel in extras:
+            _hash_binary(digest, bundle, rel, "adapter")
     return digest.hexdigest()
 
 
@@ -1240,6 +1334,7 @@ def reach(args: argparse.Namespace) -> None:
                 or set(old.get("sites", ())) != set(entry["sites"])
             ):
                 (out / "verdicts.jsonl").unlink(missing_ok=True)
+                (out / "selected.json").unlink(missing_ok=True)
             known[result["scenario"]] = entry
             write_json_atomic(reach_path, known)
             print(
@@ -1329,6 +1424,7 @@ class Hunt:
         self.reached = json.loads((out / "reach.json").read_text())
         self.every = every
         self.done = verdicts_in(out / "verdicts.jsonl")
+        self.attempted: set[tuple[int, str]] = set()
         self.noticing = Counter(
             n
             for rows in self.done.values()
@@ -1346,15 +1442,20 @@ class Hunt:
         return (self.noticing[name] + 0.2) / (self.reached[name]["seconds"] + 1)
 
     def claim(self, fault: int) -> str | None:
-        """The cheapest likely notice, unless the fault is noticed or none is left."""
+        """The cheapest likely notice; retries prior inconclusive rows once per run."""
         rows = self.done[fault]
-        left = [n for n in self.runners[fault] if n not in rows]
-        if not left or (
-            not self.every and any(kind in NOTICED_KINDS for kind in rows.values())
-        ):
+        if not self.every and any(kind in NOTICED_KINDS for kind in rows.values()):
+            return None
+        left = [
+            n
+            for n in self.runners[fault]
+            if (fault, n) not in self.attempted
+            and (n not in rows or rows[n] in ERROR_KINDS)
+        ]
+        if not left:
             return None
         name = max(left, key=self.worth)
-        rows[name] = "passed"  # Placeholder until its verdict comes.
+        self.attempted.add((fault, name))
         return name
 
     def limit(self, name: str) -> int:
@@ -1379,6 +1480,11 @@ def switch(args: argparse.Namespace) -> None:
             sorted(hunt.runners), min(args.count, len(hunt.runners))
         )
     )
+    selected_path = out / "selected.json"
+    existing = json.loads(selected_path.read_text()) if selected_path.is_file() else []
+    write_json_atomic(
+        selected_path, list(dict.fromkeys([*(int(f) for f in existing), *faults]))
+    )
     started = time.monotonic()
     with workers(args) as pool, verdicts_path.open("a") as stream:
         running: dict[concurrent.futures.Future[Verdict], int] = {}
@@ -1393,6 +1499,8 @@ def switch(args: argparse.Namespace) -> None:
                 running[future] = fault
                 if args.all:
                     queue.append(fault)
+            if not running:
+                break
             finished, _ = concurrent.futures.wait(
                 running, return_when=concurrent.futures.FIRST_COMPLETED
             )
@@ -1434,12 +1542,14 @@ def area(path: str) -> str:
 
 
 def _fault_outcome(
-    runners: set[str], raw_rows: dict[str, VerdictKind]
+    runners: set[str], raw_rows: dict[str, VerdictKind], *, selected: bool = False
 ) -> tuple[str, set[VerdictKind]] | None:
     """Outcome bucket and observed kinds for one fault over its healthy runners."""
-    rows = {s: kind for s, kind in raw_rows.items() if s in runners}
-    if not runners or not rows:
+    if not runners:
         return None
+    rows = {s: kind for s, kind in raw_rows.items() if s in runners}
+    if not rows:
+        return ("pending", set()) if selected else None
     kinds = set(rows.values())
     if "diff" in kinds:
         bucket = "diff"
@@ -1455,7 +1565,10 @@ def _fault_outcome(
 
 
 def summarize(
-    plays: dict[str, PlayRecord], verdicts: dict[int, dict[str, VerdictKind]]
+    plays: dict[str, PlayRecord],
+    verdicts: dict[int, dict[str, VerdictKind]],
+    *,
+    selected: Collection[int] | None = None,
 ) -> Summary:
     """Partition attempted faults using only healthy scenarios from `reach.json`."""
     healthy = {n: row for n, row in plays.items() if row["passed"]}
@@ -1476,8 +1589,13 @@ def summarize(
             "harness_error",
         )
     }
-    for fault, raw_rows in verdicts.items():
-        outcome = _fault_outcome(reached.get(fault, set()), raw_rows)
+    selected_set = set(selected) if selected is not None else set()
+    for fault in set(verdicts) | selected_set:
+        outcome = _fault_outcome(
+            reached.get(fault, set()),
+            verdicts.get(fault, {}),
+            selected=fault in selected_set,
+        )
         if outcome is None:
             continue
         bucket, kinds = outcome
@@ -1512,7 +1630,13 @@ def report(args: argparse.Namespace) -> None:
     }
     plays = json.loads((out / "reach.json").read_text())
     verdicts = verdicts_in(out / "verdicts.jsonl")
-    summary = summarize(plays, verdicts)
+    selected_path = out / "selected.json"
+    selected = (
+        [int(f) for f in json.loads(selected_path.read_text())]
+        if selected_path.is_file()
+        else None
+    )
+    summary = summarize(plays, verdicts, selected=selected)
     print_areas(sites, summary.reached.keys(), summary.judged, summary.noticed)
     print_breakdown(summary)
     print_scenarios(summary.healthy, summary.reached, args.top, summary.unhealthy)

@@ -12,11 +12,13 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from typing import Literal
 from unittest import mock
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
-from simulation.models import Executed, Plan
+from simulation import drivers, scenario_runner
+from simulation.models import Executed, Plan, Run, Scenario
 
 import migration
 
@@ -51,9 +53,16 @@ def make_bundle(root: Path, *, manifest: str = '{"seed": 1, "sites": {}}') -> Pa
     bundle = root / "bundle"
     (bundle / "candidate-runtime").mkdir(parents=True, exist_ok=True)
     (bundle / "reference-runtime").mkdir(parents=True, exist_ok=True)
+    (bundle / "gui-input").mkdir(parents=True, exist_ok=True)
     (bundle / pf.MANIFEST).write_text(manifest)
     (bundle / "candidate-runtime/openttd-rust").write_bytes(b"candidate-bin-v1")
     (bundle / "reference-runtime/openttd").write_bytes(b"reference-bin-v1")
+    (bundle / "gui-input/libopenttd_gui_input.so").write_bytes(b"gui-input-v1")
+    for role in ("candidate", "reference"):
+        for kind in pf.expected_adapters():
+            adapter = bundle / f"{role}-runtime" / kind / f"openttd-{kind}"
+            adapter.parent.mkdir(parents=True, exist_ok=True)
+            adapter.write_bytes(f"{role}-{kind}-v1".encode())
     return bundle
 
 
@@ -94,7 +103,10 @@ class InlinePool:
         limit: int,
     ) -> concurrent.futures.Future[pf.Verdict]:
         future: concurrent.futures.Future[pf.Verdict] = concurrent.futures.Future()
-        future.set_result(fn(name, label, extra, limit))
+        try:
+            future.set_result(fn(name, label, extra, limit))
+        except BaseException as exc:
+            future.set_exception(exc)
         return future
 
 
@@ -461,6 +473,23 @@ class ResultsAndReportTests(unittest.TestCase):
                 pf.results(args, create=False)
             (bundle / "reference-runtime/openttd").write_bytes(b"reference-bin-v1")
 
+            # Swapping or removing an exported adapter or gui-input must be rejected.
+            adapter = bundle / "candidate-runtime/engines/openttd-engines"
+            original_adapter = adapter.read_bytes()
+            adapter.write_bytes(b"rebuilt-engines-adapter")
+            with self.assertRaisesRegex(SystemExit, "another planting or suite"):
+                pf.results(args, create=False)
+            adapter.unlink()
+            with self.assertRaisesRegex(SystemExit, "lacks required adapter"):
+                pf.results(args, create=False)
+            adapter.write_bytes(original_adapter)
+
+            gui_lib = bundle / "gui-input/libopenttd_gui_input.so"
+            gui_lib.write_bytes(b"gui-input-v2")
+            with self.assertRaisesRegex(SystemExit, "another planting or suite"):
+                pf.results(args, create=False)
+            gui_lib.write_bytes(b"gui-input-v1")
+
             (bundle / pf.MANIFEST).write_text('{"seed": 2, "sites": {}}')
             with self.assertRaisesRegex(SystemExit, "another planting"):
                 pf.results(args, create=False)
@@ -513,11 +542,14 @@ class ResultsAndReportTests(unittest.TestCase):
                 bundle=bundle, out=out, jobs=1, scenarios=[], rerun=False
             )
             calls: list[str] = []
+            interrupt_second = True
 
             def fake_play(
                 name: str, _label: str, extra: dict[str, str], _limit: int
             ) -> pf.Verdict:
                 calls.append(name)
+                if name == "scen-b" and interrupt_second:
+                    raise KeyboardInterrupt("mid-run stop")
                 payload = bytearray(4)
                 payload[1 if name == "scen-a" else 2] = 1
                 Path(extra["OPENTTD_FAULT_SITES"]).write_bytes(payload)
@@ -533,21 +565,43 @@ class ResultsAndReportTests(unittest.TestCase):
             with (
                 mock.patch.object(pf, "names", return_value=["scen-a", "scen-b"]),
                 mock.patch.object(pf, "workers", return_value=InlinePool()),
+                mock.patch.object(
+                    pf.concurrent.futures,
+                    "as_completed",
+                    side_effect=lambda futures: iter(futures),
+                ),
                 mock.patch.object(pf, "play", side_effect=fake_play),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
+                # Interruption after first completed row must keep `scen-a` persisted.
+                with self.assertRaises(KeyboardInterrupt):
+                    pf.reach(args)
+                partial = json.loads((out / "reach.json").read_text())
+                self.assertEqual(set(partial), {"scen-a"})
+                self.assertEqual(partial["scen-a"]["sites"], [1])
+
+                # Resume schedules only the remaining scenario (`scen-b`), never `scen-a`.
+                interrupt_second = False
+                calls.clear()
                 pf.reach(args)
-                self.assertEqual(calls, ["scen-a", "scen-b"])
-                # Resume skips already-recorded scenarios.
+                self.assertEqual(calls, ["scen-b"])
+                self.assertEqual(
+                    set(json.loads((out / "reach.json").read_text())),
+                    {"scen-a", "scen-b"},
+                )
+                # Further resume schedules nothing.
+                calls.clear()
                 pf.reach(args)
-                self.assertEqual(calls, ["scen-a", "scen-b"])
+                self.assertEqual(calls, [])
 
                 verdicts = out / "verdicts.jsonl"
+                selected = out / "selected.json"
                 verdicts.write_text(
                     '{"fault": 1, "scenario": "scen-a", "passed": true}\n'
                 )
+                selected.write_text("[1]\n")
 
-                # Rerun with changed reach invalidates stale verdicts.jsonl.
+                # Rerun with changed reach invalidates stale verdicts and selection.
                 def changed_play(
                     name: str, _label: str, extra: dict[str, str], _limit: int
                 ) -> pf.Verdict:
@@ -570,11 +624,27 @@ class ResultsAndReportTests(unittest.TestCase):
                 ):
                     pf.reach(rerun_args)
                 self.assertFalse(verdicts.exists())
+                self.assertFalse(selected.exists())
 
-    def test_switch_deduplicates_faults_and_repairs_truncated_jsonl(self) -> None:
+    def test_switch_deduplicates_retries_inconclusive_and_persists_selection(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            bundle = make_bundle(root)
+            sites = {
+                str(n): {
+                    "file": "rust/openttd-kernels/src/rail_cmd.rs",
+                    "line": n * 10,
+                    "function": f"f{n}",
+                    "kind": "bound",
+                    "start": 0,
+                    "end": 5,
+                    "original": "a < b",
+                    "text": "t",
+                }
+                for n in (1, 2)
+            }
+            bundle = make_bundle(root, manifest=json.dumps({"seed": 1, "sites": sites}))
             out = root / "out"
             pf.results(argparse.Namespace(bundle=bundle, out=out))
             (out / "reach.json").write_text(
@@ -586,11 +656,23 @@ class ResultsAndReportTests(unittest.TestCase):
                 '{"fault": 1, "scenario": "scen-a", "tr'
             )
             played: list[tuple[str, str]] = []
+            phase = "interrupt"
 
             def fake_play(
                 name: str, label: str, _extra: dict[str, str], _limit: int
             ) -> pf.Verdict:
                 played.append((name, label))
+                if phase == "interrupt" and label == "2":
+                    raise KeyboardInterrupt("stopped before second fault wrote")
+                if phase == "timeout" and label == "2":
+                    return {
+                        "scenario": name,
+                        "passed": False,
+                        "kind": "timeout",
+                        "seconds": 0.5,
+                        "differences": ["plain/stdout/line"],
+                        "problems": ["plain: candidate exited with timeout"],
+                    }
                 return {
                     "scenario": name,
                     "passed": False,
@@ -610,22 +692,245 @@ class ResultsAndReportTests(unittest.TestCase):
                 faults=[1, 1, 2, 1],
                 all=False,
             )
-            stdout = io.StringIO()
+
+            def ordered_wait(
+                running: dict[concurrent.futures.Future[pf.Verdict], int], **_kw: object
+            ) -> tuple[
+                set[concurrent.futures.Future[pf.Verdict]],
+                set[concurrent.futures.Future[pf.Verdict]],
+            ]:
+                first = next(iter(running))
+                return {first}, set(running) - {first}
+
             with (
                 mock.patch.object(pf, "names", return_value=["scen-a"]),
                 mock.patch.object(pf, "workers", return_value=InlinePool()),
+                mock.patch.object(
+                    pf.concurrent.futures, "wait", side_effect=ordered_wait
+                ),
                 mock.patch.object(pf, "play", side_effect=fake_play),
-                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
+                # Stopped after fault 1's detection before fault 2 wrote anything:
+                # selected.json persists both IDs so report() counts fault 2 pending!
+                with self.assertRaises(KeyboardInterrupt):
+                    pf.switch(args)
+                self.assertEqual(
+                    json.loads((out / "selected.json").read_text()), [1, 2]
+                )
+                partial_report = io.StringIO()
+                with contextlib.redirect_stdout(partial_report):
+                    pf.report(
+                        argparse.Namespace(bundle=bundle, out=out, top=10, missed=False)
+                    )
+                self.assertIn(
+                    "1 diff, 0 crash, 0 missed, 0 timeout, 0 harness_error, 1 pending",
+                    partial_report.getvalue(),
+                )
+                self.assertIn("survivorship bias", partial_report.getvalue())
+                self.assertIn("50%..100%", partial_report.getvalue())
+
+                # Run 2: fault 1 is preserved; fault 2 hits a transient timeout once (no loop).
+                phase = "timeout"
+                played.clear()
                 pf.switch(args)
-            self.assertEqual(played, [("scen-a", "1"), ("scen-a", "2")])
-            self.assertIn("2 of 2 faults noticed", stdout.getvalue())
-            rows = [
-                json.loads(line)
-                for line in (out / "verdicts.jsonl").read_text().splitlines()
-            ]
-            self.assertEqual(sorted(r["fault"] for r in rows), [1, 2])
+                self.assertEqual(played, [("scen-a", "2")])
+
+                # Run 3: fault 1 stays skipped; fault 2's prior timeout is retried and succeeds.
+                phase = "resolve"
+                played.clear()
+                pf.switch(args)
+                self.assertEqual(played, [("scen-a", "2")])
+
+            final_report = io.StringIO()
+            with contextlib.redirect_stdout(final_report):
+                pf.report(
+                    argparse.Namespace(bundle=bundle, out=out, top=10, missed=False)
+                )
+            self.assertIn(
+                "2 diff, 0 crash, 0 missed, 0 timeout, 0 harness_error, 0 pending",
+                final_report.getvalue(),
+            )
+            self.assertNotIn("survivorship bias", final_report.getvalue())
+
+    def test_runner_verdict_classification_for_exits_and_prepare_only_hooks(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binaries = {"reference": root / "ref", "candidate": root / "cand"}
+            builds = {"reference": root / "ref-dir", "candidate": root / "cand-dir"}
+            scenario: Scenario = {
+                "name": "synthetic-modes",
+                "kind": "generate",
+                "ticks": 200,
+                "seed": 1,
+                "map_log2": 6,
+                "land_generator": 0,
+                "saveless": True,
+                "short_checkpoint": True,
+            }
+
+            def run_with(
+                outcomes: dict[
+                    tuple[str, str], tuple[int | Literal["timeout"], list[str], bytes]
+                ],
+                tag: str,
+            ) -> pf.VerdictKind:
+                def fake_runner(
+                    _scen: Scenario,
+                    binary: Path,
+                    _build: Path,
+                    run_dir: Path,
+                    _timeout: int,
+                    _env: dict[str, str],
+                    desync: bool,
+                    **_kw: object,
+                ) -> Run:
+                    mode = "snapshots" if desync else "plain"
+                    role = (
+                        "reference" if binary == binaries["reference"] else "candidate"
+                    )
+                    code, trace, stdout = outcomes[mode, role]
+                    return {
+                        "dir": run_dir,
+                        "exit": code,
+                        "seconds": 0.1,
+                        "command": [str(binary)],
+                        "instructions": None,
+                        "snapshots": [],
+                        "log": [f"{role}-{mode}" if code != 0 else "same"],
+                        "trace": trace,
+                        "stdout": stdout,
+                        "sanitizer": None,
+                    }
+
+                res = scenario_runner.run_scenario(
+                    scenario,
+                    binaries,
+                    builds,
+                    root / tag,
+                    3,
+                    60,
+                    {},
+                    game_runner=fake_runner,
+                    prepared=True,
+                )
+                return pf.classify_verdict(
+                    bool(res["passed"]), res["differences"], res["problems"]
+                )
+
+            # Candidate timeout leaving truncated stdout/log -> timeout (NOT diff).
+            self.assertEqual(
+                run_with(
+                    {
+                        ("snapshots", "reference"): (0, ["cmd: 1"], b"ok\n"),
+                        ("snapshots", "candidate"): (0, ["cmd: 1"], b"ok\n"),
+                        ("plain", "reference"): (0, [], b"full output\n"),
+                        ("plain", "candidate"): ("timeout", [], b"partial"),
+                    },
+                    "cand-timeout",
+                ),
+                "timeout",
+            )
+            # Reference crash leaving truncated log/stdout -> harness_error (NOT diff).
+            self.assertEqual(
+                run_with(
+                    {
+                        ("snapshots", "reference"): (-11, [], b"short"),
+                        ("snapshots", "candidate"): (0, ["cmd: 1"], b"full\n"),
+                        ("plain", "reference"): (0, [], b"ok\n"),
+                        ("plain", "candidate"): (0, [], b"ok\n"),
+                    },
+                    "ref-crash",
+                ),
+                "harness_error",
+            )
+            # Completed snapshots diff preserved even when plain later times out.
+            self.assertEqual(
+                run_with(
+                    {
+                        ("snapshots", "reference"): (0, ["cmd: 1"], b"ok\n"),
+                        ("snapshots", "candidate"): (0, ["cmd: 2"], b"ok\n"),
+                        ("plain", "reference"): (0, [], b"full\n"),
+                        ("plain", "candidate"): ("timeout", [], b"partial"),
+                    },
+                    "completed-diff-then-timeout",
+                ),
+                "diff",
+            )
+            # Candidate crash leaving truncated log/stdout -> crash (NOT diff).
+            self.assertEqual(
+                run_with(
+                    {
+                        ("snapshots", "reference"): (0, ["cmd: 1"], b"full\n"),
+                        ("snapshots", "candidate"): (-6, [], b"short"),
+                        ("plain", "reference"): (0, [], b"ok\n"),
+                        ("plain", "candidate"): (0, [], b"ok\n"),
+                    },
+                    "cand-crash",
+                ),
+                "crash",
+            )
+
+            # Prepare-only hook (`driver-selection`) raising RuntimeError on candidate diff,
+            # candidate crash, and reference failure.
+            driver_scenario = drivers.scenarios(False)[0]
+            first_case = drivers.CASES[0]
+
+            for label, ref_exit, cand_exit, cand_extra, expected_kind in (
+                (
+                    "drivers-diff",
+                    first_case.exit,
+                    first_case.exit,
+                    ["diverged"],
+                    "diff",
+                ),
+                ("drivers-crash", first_case.exit, -6, [], "crash"),
+                (
+                    "drivers-ref-fail",
+                    first_case.exit + 1,
+                    first_case.exit,
+                    [],
+                    "harness_error",
+                ),
+            ):
+
+                def stub_start(
+                    role: str,
+                    case: drivers.Case,
+                    _folder: Path,
+                    _job: object,
+                    *,
+                    _ref_exit: int = ref_exit,
+                    _cand_exit: int = cand_exit,
+                    _cand_extra: list[str] = cand_extra,
+                ) -> drivers.Observation:
+                    base_lines = list(case.prints) + ["ok"]
+                    cfg = [case.writes + b"\n"] if case.writes else []
+                    if role == "candidate":
+                        return drivers.Observation(
+                            _cand_exit, [*base_lines, *_cand_extra], [], cfg
+                        )
+                    return drivers.Observation(_ref_exit, base_lines, [], cfg)
+
+                with (
+                    mock.patch.object(drivers, "CASES", (first_case,)),
+                    mock.patch.object(drivers, "start", side_effect=stub_start),
+                ):
+                    driver_res = scenario_runner.run_scenario(
+                        driver_scenario, binaries, builds, root / label, 3, 60, {}
+                    )
+                self.assertEqual(
+                    pf.classify_verdict(
+                        bool(driver_res["passed"]),
+                        driver_res["differences"],
+                        driver_res["problems"],
+                    ),
+                    expected_kind,
+                    label,
+                )
 
     def test_report_separates_kinds_handles_edge_cases_and_truncated_jsonl(
         self,
