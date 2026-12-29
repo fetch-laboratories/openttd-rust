@@ -19,6 +19,7 @@ from .core import (
 
 
 class Scenario(core.Scenario):
+    town_style: NotRequired[int]
     town_seeds: NotRequired[bool]
     town_growth: NotRequired[str]
     growth_assignments: NotRequired[dict[int, str]]
@@ -129,22 +130,29 @@ def prepare_town_names(
     return {**scenario, "kind": "save", "save": str(normalized)}, record
 
 
-def check_town_observer(run: core.Run) -> None:
+def check_town_observer(scenario: Scenario, run: core.Run) -> None:
     """Require every exact rendered row; equal empty or truncated logs cannot pass."""
     city = read_save(run["snapshots"][-1])["CITY"]
     pairs = _town_name_pairs()
     expected: list[int] = []
     for pos, (index, body) in enumerate(city["elements"]):
         fields = decode_element(city, body)
-        style, seed = pairs[pos % len(pairs)]
+        expected_style = (
+            pairs[pos % len(pairs)][0]
+            if scenario["town_seeds"]
+            else 0x20C0 + scenario["town_style"]
+        )
         if (
             fields is None
             or fields["townnamegrfid"] != 0
             or fields["name"]
-            or fields["townnametype"] != style
+            or fields["townnametype"] != expected_style
         ):
             raise RuntimeError("observed towns do not have the required built-in style")
-        if fields["townnameparts"] != seed:
+        if (
+            scenario["town_seeds"]
+            and fields["townnameparts"] != pairs[pos % len(pairs)][1]
+        ):
             raise RuntimeError("explicit town seed changed on load")
         expected.append(index)
     rows = [re.search(r"TOWN-NAME (\d+) (.+)$", line) for line in run["log"]]
@@ -865,8 +873,29 @@ def command_scenarios(soak: bool) -> list[Scenario]:
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    # One 1024x1024 seeded map covers all 21 built-in styles across all 106 explicit
-    # seeds (2,226 pairs) instead of 42 separate launches.
+    # One non-English mapgen scenario (live town_name setting -> GenerateTownName,
+    # while other generated scenarios cover English) + one 1024x1024 seeded map
+    # covering all 21 built-in styles across all 106 explicit seeds (2,226 pairs)
+    # instead of 42 separate launches.
+    generate_names: Scenario = {
+        "name": "town-names-generate",
+        "kind": "generate",
+        "seed": 12345 if soak else 1,
+        "map_log2": 6,
+        "land_generator": 1,
+        "town_style": TOWN_STYLES.index("czech"),
+        "town_seeds": False,
+        "short_checkpoint": True,
+        "ticks": 64,
+        "console": ["start_ai MigrationTownNames", "unpause"],
+        "settings": {
+            "difficulty": {"number_towns": 4},
+            "game_creation": {
+                "custom_town_number": 8,
+                "town_name": "czech",
+            },
+        },
+    }
     names: Scenario = {
         "name": "town-names-seeds",
         "kind": "generate",
@@ -883,6 +912,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         },
     }
     return [
+        generate_names,
         names,
         *growth_scenarios(soak),
         *founding_scenarios(soak),
@@ -919,7 +949,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         return prepare_founding(scenario, job, result)
     if "town_growth" in scenario:
         scenario, core.findings(result)["reload_input"] = prepare_growth(scenario, job)
-    if "town_seeds" in scenario:
+    if scenario.get("town_seeds"):
         scenario, core.findings(result)["town_name_input"] = prepare_town_names(
             scenario, job
         )
@@ -1022,7 +1052,7 @@ def check(
             scenario, run
         )
     if "town_seeds" in scenario:
-        check_town_observer(run)
+        check_town_observer(scenario, run)
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
