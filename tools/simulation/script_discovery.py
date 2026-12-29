@@ -210,7 +210,7 @@ def uses_ai(scenario: Mapping[str, Any]) -> bool:
 
 def console_script(run_dir: Path, commands: list[str]) -> str:
     """The console commands, with the lists logged to a file of this run."""
-    lines = [f"script {run_dir / CONSOLE_LOG}", *LISTS, "script", *commands]
+    lines = [f'script "{run_dir / CONSOLE_LOG}"', *LISTS, "script", *commands]
     return "".join(f"{line}\n" for line in lines)
 
 
