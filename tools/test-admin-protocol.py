@@ -3,9 +3,11 @@
 
 import copy
 import datetime
+import select
 import socket
 import struct
 import sys
+import threading
 import unittest
 from pathlib import Path
 
@@ -235,6 +237,206 @@ class Frames(unittest.TestCase):
         peer = self.reader(bytes((2, 0)))
         with self.assertRaisesRegex(RuntimeError, "frame size 2"):
             peer.wait_closed()
+
+
+def _send_frame(sock: socket.socket, kind: int, payload: bytes = b"") -> None:
+    sock.sendall(admin.u16(len(payload) + 3) + admin.u8(kind) + payload)
+
+
+def _recv_exact(sock: socket.socket, count: int) -> bytes:
+    chunks = bytearray()
+    while len(chunks) < count:
+        chunk = sock.recv(count - len(chunks))
+        if not chunk:
+            raise EOFError(f"closed with {len(chunks)} of {count} bytes")
+        chunks += chunk
+    return bytes(chunks)
+
+
+def _recv_frame(sock: socket.socket) -> tuple[int, bytes]:
+    size = struct.unpack("<H", _recv_exact(sock, 2))[0]
+    body = _recv_exact(sock, size - 2)
+    return body[0], body[1:]
+
+
+class _RefusalSession(admin.Session):
+    def __init__(self, sock: socket.socket) -> None:
+        self._sock = sock
+        self.admins = []
+        self.recorded: list[str] = []
+
+    def connect(self, label: str, source: str = "127.0.0.1") -> admin.Admin:
+        peer = admin.Admin(label, self._sock)
+        self.admins.append(peer)
+        return peer
+
+    def record(self, step: str) -> None:
+        self.recorded.append(step)
+
+
+class Refusal(unittest.TestCase):
+    def _pair(self) -> tuple[socket.socket, socket.socket]:
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        self.addCleanup(theirs.close)
+        theirs.settimeout(5.0)
+        return ours, theirs
+
+    def test_post_login_refusal_waits_for_welcome_before_invalid_packet(self) -> None:
+        ours, theirs = self._pair()
+        bad_payload = (
+            admin.text("source574") + admin.u16(255) + admin.text("user574", "colour")
+        )
+        events: list[str] = []
+        errors: list[BaseException] = []
+
+        def server() -> None:
+            try:
+                if _recv_frame(theirs) != admin.login("refused"):
+                    raise AssertionError("expected JOIN packet first")
+                events.append("join")
+                if select.select([theirs], [], [], 0.05)[0]:
+                    raise AssertionError("invalid packet pipelined before PROTOCOL")
+                _send_frame(theirs, admin.PROTOCOL, b"\x02\x00")
+                events.append("protocol")
+                if select.select([theirs], [], [], 0.05)[0]:
+                    raise AssertionError("invalid packet pipelined before WELCOME")
+                _send_frame(
+                    theirs,
+                    admin.WELCOME,
+                    admin.text("Admin574", "15.3") + b"\x01",
+                )
+                events.append("welcome")
+                if _recv_frame(theirs) != (admin.EXTERNAL_CHAT, bad_payload):
+                    raise AssertionError("expected post-login refusal packet")
+                events.append("external-chat")
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                theirs.close()
+
+        thread = threading.Thread(target=server)
+        thread.start()
+        session = _RefusalSession(ours)
+        session.refusal(
+            "external-chat-refused",
+            admin.login("refused"),
+            (admin.EXTERNAL_CHAT, bad_payload),
+        )
+        thread.join(5.0)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertEqual(events, ["join", "protocol", "welcome", "external-chat"])
+        self.assertEqual(
+            [packet[0] for packet in session.admins[0].packets],
+            [admin.PROTOCOL, admin.WELCOME],
+        )
+        self.assertTrue(session.admins[0].closed)
+        self.assertEqual(session.recorded, ["external-chat-refused"])
+
+    def test_post_login_refusal_fails_if_closed_before_welcome(self) -> None:
+        ours, theirs = self._pair()
+        errors: list[BaseException] = []
+
+        def server() -> None:
+            try:
+                _recv_frame(theirs)
+            except BaseException as error:
+                errors.append(error)
+            finally:
+                theirs.close()
+
+        thread = threading.Thread(target=server)
+        thread.start()
+        session = _RefusalSession(ours)
+        with self.assertRaisesRegex(RuntimeError, "closed before 1 of packet 104"):
+            session.refusal(
+                "chat-refused",
+                admin.login("refused"),
+                (
+                    admin.CHAT,
+                    admin.u8(6) + admin.u8(0) + admin.u32(0) + admin.text("x"),
+                ),
+            )
+        thread.join(5.0)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+
+    def test_pre_login_refusals_do_not_wait_for_welcome(self) -> None:
+        cases: tuple[tuple[str, tuple[tuple[int, bytes], ...]], ...] = (
+            ("poll-first", ((admin.POLL, admin.u8(admin.U_DATE) + admin.u32(0)),)),
+            (
+                "wrong-password",
+                ((admin.JOIN, admin.text("wrong", "refused", admin.VERSION)),),
+            ),
+            (
+                "empty-name",
+                ((admin.JOIN, admin.text(admin.PASSWORD, "", admin.VERSION)),),
+            ),
+            (
+                "insecure-off",
+                ((admin.JOIN, admin.text(admin.PASSWORD, "insecure", admin.VERSION)),),
+            ),
+            (
+                "secure-empty-name",
+                ((admin.JOIN_SECURE, admin.text("", admin.VERSION) + admin.u16(6)),),
+            ),
+            ("secure-response-first", ((admin.AUTH_RESPONSE, bytes(56)),)),
+            (
+                "non-join-multi",
+                (
+                    (admin.POLL, admin.u8(admin.U_DATE) + admin.u32(0)),
+                    (admin.PING, admin.u32(1)),
+                ),
+            ),
+        )
+        for step, packets in cases:
+            with self.subTest(step=step):
+                ours, theirs = self._pair()
+                received: list[tuple[int, bytes]] = []
+                errors: list[BaseException] = []
+
+                def server(
+                    peer: socket.socket = theirs,
+                    expected: int = len(packets),
+                    got: list[tuple[int, bytes]] = received,
+                    failed: list[BaseException] = errors,
+                ) -> None:
+                    try:
+                        for _ in range(expected):
+                            got.append(_recv_frame(peer))
+                    except BaseException as error:
+                        failed.append(error)
+                    finally:
+                        peer.close()
+
+                thread = threading.Thread(target=server)
+                thread.start()
+                session = _RefusalSession(ours)
+                session.refusal(step, *packets)
+                thread.join(5.0)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(errors, [])
+                self.assertEqual(received, list(packets))
+                self.assertEqual(session.admins[0].packets, [])
+                self.assertTrue(session.admins[0].closed)
+                self.assertEqual(session.recorded, [step])
+
+    def test_post_login_refusal_steps_require_protocol_and_welcome(self) -> None:
+        for step in (
+            "frequency-end",
+            "frequency-refused",
+            "poll-refused",
+            "chat-refused",
+            "external-chat-refused",
+        ):
+            with self.subTest(step=step):
+                run = complete()
+                run["steps"][step]["packets"][step] = []
+                self.assertEqual(
+                    admin.missing(run),
+                    [f"{step}: {step}:103", f"{step}: {step}:104"],
+                )
 
 
 class Masks(unittest.TestCase):
