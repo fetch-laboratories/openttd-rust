@@ -548,6 +548,7 @@ def scenarios(soak: bool) -> list[Scenario]:
                     "name": f"effects-{kind}-{ticks}",
                     "kind": "generate",
                     "effects": kind,
+                    "short_checkpoint": True,
                     "ticks": ticks,
                     "seed": 1,
                     "map_log2": 9,
