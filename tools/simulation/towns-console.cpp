@@ -36,7 +36,6 @@
 #include "command_func.h"
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
-#include "economy_func.h"
 #include "town_map.h"
 #include "newgrf_spritegroup.h"
 #include "newgrf_house.h"
@@ -161,13 +160,12 @@ static void HouseOverridePlacement(TileIndex tile, HouseID house)
 #include "house-resolver-console.inc"
 /* Every original house through CmdPlaceHouse, replacement, protection,
  * autoslope and company clearance; aged houses then reach the rebuild path. */
-static bool HousesScenario(std::span<std::string_view> args)
+static bool HousesScenario()
 {
 	using Place = Command<CMD_PLACE_HOUSE>;
 	using Clear = Command<CMD_LANDSCAPE_CLEAR>;
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
-	if (args.size() > 2 && args[2] == "recession") _economy.fluct = -1;
 	Backup<PlaceHouses> place(_settings_game.economy.place_houses, PH_FORBIDDEN);
 	Cost("house-forbidden", Place::Do(DoCommandFlag::Execute, TileIndex{}, 0, false, false));
 	place.Change(PH_ALLOWED);
@@ -238,7 +236,6 @@ static bool HousesScenario(std::span<std::string_view> args)
 	}
 	money.Restore(); place.Restore(); owner.Restore();
 	fmt::print(stderr, "TOWN house-done {}\n", cleared);
-	if (args.size() == 4) SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
 	return true;
 }
 /* Commands use the unchanged native bodies in the reference. The explicit pool
@@ -539,7 +536,7 @@ static bool HouseDefinitionsScenario(std::span<std::string_view> args)
 	return true;
 }
 /* Real JSON inputs listed by towns.py, imported in editor mode with alternating rotation. */
-static bool TownDataScenario(std::span<std::string_view> args)
+static bool TownDataScenario()
 {
 	AutoRestoreBackup<Randomizer> interactive_seed(_interactive_random, _interactive_random);
 	_interactive_random.SetSeed(12345);
@@ -563,26 +560,16 @@ static bool TownDataScenario(std::span<std::string_view> args)
 		town_data_errors = -1;
 	}
 	mode.Restore(); owner.Restore(); rotation.Restore();
-	if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
 	return true;
 }
 static bool TownsScenario(std::span<std::string_view> args)
 {
-	if (args.size() >= 2 && args[1] == "data") return TownDataScenario(args);
-	if (args.size() >= 2 && args[1] == "data-inspect") {
-		uint imported = 0; for (const Town *t : Towns().Iterate()) imported += GetTownCachedName(t).starts_with("Import ");
-		fmt::print(stderr, "TOWN data-reloaded {} {}\n", imported, FixtureSignCount()); return true;
-	}
 	if (args.size() < 2) return false;
+	if (args[1] == "data") return TownDataScenario();
 	if (args[1].starts_with("definitions")) return HouseDefinitionsScenario(args);
 	if (args[1].starts_with("storage")) return StorageScenario(args);
 	if (args[1] == "authority") return CommandsScenario(args);
-	if (args[1] == "inspect") {
-		bool found = false;
-		for (const Town *town : Towns().Iterate()) found |= GetTownCachedName(town) == "Migration renamed";
-		fmt::print(stderr, "TOWN reloaded {}\n", found); return true;
-	}
-	if (args[1] == "houses") return HousesScenario(args);
+	if (args[1] == "houses") return HousesScenario();
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
 	Backup<TownFounding> setting(_settings_game.economy.found_town, TF_CUSTOM_LAYOUT);
@@ -631,7 +618,6 @@ static bool TownsScenario(std::span<std::string_view> args)
 		for (uint8_t d = 0; d < 5; ++d) { density.Change(d); fmt::print(stderr, "TOWN default {} {}\n", d, GetDefaultTownsForMapSize()); } density.Restore(); custom.Restore();
 	}
 	mode.Restore(); money.Restore(); owner.Restore(); setting.Restore(); SetGeneratingWorldProgress(GWP_GAME_START, 1);
-	if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
 	return true;
 }
 extern "C" void __real__Z22IConsoleStdLibRegisterv();

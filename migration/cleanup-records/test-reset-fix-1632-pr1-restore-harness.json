@@ -8,7 +8,7 @@
       "tools/simulation/network_protocol-console.cpp": 2,
       "tools/simulation/newgrf-loading-console.cpp": 14,
       "tools/simulation/orders-console.cpp": 8,
-      "tools/simulation/towns-console.cpp": 17
+      "tools/simulation/towns-console.cpp": 4
     },
     "reason": "Restore pre-PR #1630 console-adapter fixture branches for five blinded scenarios that worlds do not cover (engines-loading-shared, economy-stockpile monitors-capture, newgrf-loading-reload, orders-client-shared-restore, town-commands-reload) plus input/bounds validation in network_protocol-console.cpp PostConstruction (issue #1632, PR 1).",
     "existing_alternatives": "Leave these five reload/shared-state scenarios blinded or omit PostConstruction input validation; worlds cannot reach dynamic_engines=false loading, shared client order-backup restore, compat NewGRF reload, or town authority reload expiry.",
