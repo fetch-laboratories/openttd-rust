@@ -56,12 +56,27 @@ MODE_EXIT = re.compile(
 )
 HARNESS_EXC = re.compile(r"^harness error:\s*([A-Za-z_]\w*):\s*(.*)$", re.DOTALL)
 REFERENCE_ERROR = re.compile(
-    r"\b(?:the original|reference)\s+(?:did not|exits?|exited|made no|"
+    r"\breference\s*:"
+    r"|\breference and candidate base graphics differ\b"
+    r"|\b(?:the original|reference)\s+(?:did not|exits?|exited|made no|"
     r"printed nothing|failed|console evidence incomplete|profile evidence incomplete)\b"
 )
 CANDIDATE_CRASH_MSG = re.compile(
-    r"\bcandidate\s+exits?\s+-?[1-9]\d*\b|\bexits\s+0\s+and\s+-?[1-9]\d*\b|"
-    r"\bexits\s+\[0,\s*-?[1-9]\d*\]"
+    r"\bcandidate\s+exits?\s+-?[1-9]\d*\b"
+    r"|\bexits\s+0\s+and\s+-?[1-9]\d*\b"
+    r"|\bexits\s+-?\d+\s+and\s+-\d+\b"
+    r"|\bexits\s+\[0,\s*-?[1-9]\d*\]"
+)
+COMPARISON_DIFF_MSG = re.compile(
+    r"\bdiffer(?:s|ed|ent)?\b"
+    r"|\bthe games have another\b"
+    r"|\bexits\s+-?\d+\s+and\s+-?\d+\b"
+    r"|\bexits\s+\[-?\d+,\s*-?\d+\]"
+    r"|\bcandidate wrote no branch-witnesses\.json\b"
+    r"|\blacks required branches\b"
+    r"|\bthe candidate did not mix\b"
+    r"|\bthe game changed [A-Z0-9_]+\b"
+    r"|\bthe image is not of the whole map\b"
 )
 TIMEOUT_MSG = re.compile(r"\bno progress in \d+|\btimed out\b|\btimeout\b", re.I)
 
@@ -803,6 +818,7 @@ def _mode_exits(problems: list[str]) -> tuple[set[str], set[str], set[str]]:
 
 
 def _classify_harness_exception(exc_type: str, msg: str) -> VerdictKind:
+    """Default-closed hook exception classifier: only positive comparisons detect."""
     if exc_type in TIMEOUT_EXCEPTIONS:
         return "timeout"
     if exc_type not in COMPARISON_EXCEPTIONS:
@@ -811,7 +827,9 @@ def _classify_harness_exception(exc_type: str, msg: str) -> VerdictKind:
         return "timeout"
     if REFERENCE_ERROR.search(msg):
         return "harness_error"
-    return "crash" if CANDIDATE_CRASH_MSG.search(msg) else "diff"
+    if CANDIDATE_CRASH_MSG.search(msg):
+        return "crash"
+    return "diff" if COMPARISON_DIFF_MSG.search(msg) else "harness_error"
 
 
 def classify_verdict(

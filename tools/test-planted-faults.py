@@ -17,7 +17,7 @@ from unittest import mock
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
-from simulation import drivers, scenario_runner
+from simulation import clocks, drivers, game, scenario_runner
 from simulation.models import Executed, Plan, Run, Scenario
 
 import migration
@@ -931,6 +931,93 @@ class ResultsAndReportTests(unittest.TestCase):
                     expected_kind,
                     label,
                 )
+
+            # Real `clocks.prepare()` hook: a timed-out reference capture must stay
+            # `harness_error` (inconclusive), while a real trace diff counts as `diff`.
+            clock_scenario = clocks.scenarios(False)[0]
+            normalized_save = root / "clocks-norm.sav"
+            normalized_save.write_bytes(b"sav")
+
+            def run_clocks_capture(
+                ref_exit: int | Literal["timeout"],
+                cand_log: list[str],
+                tag: str,
+            ) -> tuple[pf.VerdictKind, list[str]]:
+                def fake_capture(
+                    _self: game.Job,
+                    _capture: object,
+                    _execs: object,
+                    folder: Path,
+                ) -> dict[str, Run]:
+                    out_runs: dict[str, Run] = {}
+                    for role, code, log in (
+                        ("reference", ref_exit, ["CLOCK saved-fractions true"]),
+                        ("candidate", 0, cand_log),
+                    ):
+                        save = folder / role / "fractions.sav"
+                        save.parent.mkdir(parents=True, exist_ok=True)
+                        if code == 0:
+                            save.write_bytes(b"same-save")
+                        out_runs[role] = {
+                            "dir": save.parent,
+                            "exit": code,
+                            "seconds": 0.1,
+                            "command": [role],
+                            "instructions": None,
+                            "snapshots": [],
+                            "log": log,
+                            "trace": [],
+                            "stdout": b"",
+                            "sanitizer": None,
+                        }
+                    return out_runs
+
+                with (
+                    mock.patch.object(
+                        clocks.core,
+                        "normalize",
+                        return_value=(normalized_save, {}),
+                    ),
+                    mock.patch.object(clocks, "native_probes", return_value=None),
+                    mock.patch.object(clocks.core, "compare_pair", return_value=[]),
+                    mock.patch.object(
+                        game.Job, "prepared_console", return_value=binaries
+                    ),
+                    mock.patch.object(game.Job, "capture_pair", fake_capture),
+                ):
+                    res = scenario_runner.run_scenario(
+                        clock_scenario, binaries, builds, root / tag, 3, 60, {}
+                    )
+                return (
+                    pf.classify_verdict(
+                        bool(res["passed"]), res["differences"], res["problems"]
+                    ),
+                    res["problems"],
+                )
+
+            ref_timeout_kind, ref_timeout_problems = run_clocks_capture(
+                "timeout", ["CLOCK saved-fractions true"], "clocks-ref-timeout"
+            )
+            self.assertIn("reference: clock capture failed", ref_timeout_problems[0])
+            self.assertEqual(ref_timeout_kind, "harness_error")
+
+            clock_diff_kind, clock_diff_problems = run_clocks_capture(
+                0,
+                ["CLOCK saved-fractions true", "CLOCK diverged 1"],
+                "clocks-diff",
+            )
+            self.assertIn(
+                "clock capture state or trace differs", clock_diff_problems[0]
+            )
+            self.assertEqual(clock_diff_kind, "diff")
+            self.assertEqual(
+                pf.classify_verdict(
+                    False,
+                    [],
+                    ["harness error: RuntimeError: town-growth preparation failed"],
+                ),
+                "harness_error",
+            )
 
     def test_report_separates_kinds_handles_edge_cases_and_truncated_jsonl(
         self,
