@@ -30,6 +30,7 @@ INVENTORY = "migration/harness-inventory.json"
 TIMINGS = "migration/ci-scenario-seconds.json"
 COUNT = re.compile(r"\b\d+\b")
 BUDGET_APPROVAL = re.compile(r"```budget-approval\s*\n(.*?)\n```", re.S)
+TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 
 class Inventory(TypedDict):
@@ -43,6 +44,14 @@ class BudgetRaise:
 
     record: object = None
     authorized: bool | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class AuthoredText:
+    """A GitHub PR body, comment or review paired with its author association."""
+
+    body: str
+    author_association: str
 
 
 def discover() -> list[Path]:
@@ -161,32 +170,53 @@ def _budget_raise_valid(budget_raise: object, base_limit: float, limit: float) -
     )
 
 
-def root_authorized_budget_raise(
-    author: str, comments: Iterable[str], base_limit: float, limit: float
-) -> bool:
-    """Whether root authorized raising the scenario budget from `base_limit` to `limit`:
-    either the PR itself is authored by `/root`, or a comment attributed solely to `/root`
-    holds a fenced `budget-approval` JSON block matching `{from, to}`."""
-    if author == "/root":
-        return True
+def _is_trusted_root_attribution(item: AuthoredText) -> bool:
+    """Whether `item` comes from a trusted project GitHub identity attributed solely to `/root`."""
+    if item.author_association not in TRUSTED_ASSOCIATIONS:
+        return False
     import cleanup_contract
     import review_report
 
-    for body in comments:
-        own = review_report.own_text(body)
-        attributions = cleanup_contract.ATTRIBUTION.findall(own)
-        if len(attributions) != 1 or attributions[0][0] != "/root":
+    own = review_report.own_text(item.body)
+    attributions = cleanup_contract.ATTRIBUTION.findall(own)
+    return len(attributions) == 1 and attributions[0][0] == "/root"
+
+
+def root_authorized_budget_raise(
+    pr_body: AuthoredText,
+    comments: Iterable[AuthoredText],
+    base_limit: float,
+    limit: float,
+    expected_reason: str,
+) -> bool:
+    """Whether root authorized raising the scenario budget from `base_limit` to `limit`
+    for `expected_reason`: either the PR itself is authored by a trusted project identity
+    attributed solely to `/root`, or a comment from a trusted project identity attributed
+    solely to `/root` holds a fenced `budget-approval` JSON block matching
+    `{from, to, reason}`."""
+    expected = expected_reason.strip()
+    if not expected:
+        return False
+    if _is_trusted_root_attribution(pr_body):
+        return True
+    import review_report
+
+    for item in comments:
+        if not _is_trusted_root_attribution(item):
             continue
-        unquoted = review_report.QUOTED.sub("", body)
+        unquoted = review_report.QUOTED.sub("", item.body)
         for block in BUDGET_APPROVAL.findall(unquoted):
             try:
                 entry = json.loads(block)
             except json.JSONDecodeError:
                 continue
+            reason = entry.get("reason") if isinstance(entry, dict) else None
             if (
                 isinstance(entry, dict)
                 and _positive_float(entry.get("from")) == base_limit
                 and _positive_float(entry.get("to")) == limit
+                and isinstance(reason, str)
+                and reason.strip() == expected
             ):
                 return True
     return False
@@ -257,10 +287,95 @@ def _in_ci_authorization_context() -> bool:
     )
 
 
+def _resolve_pull_target(head: str) -> tuple[str, int | str | None, str]:
+    """Resolve `(repository, pr_number, expected_head)` for commit `head`."""
+    import cleanup_contract
+
+    event = (
+        json.loads(Path(path).read_text())
+        if (path := os.getenv("GITHUB_EVENT_PATH"))
+        else {}
+    )
+    pull = event.get("pull_request", {})
+    candidates: list[tuple[str, Any]] = [(head, lambda _: True)]
+    if pull:
+        head = pull["head"]["sha"]
+    elif len(git("rev-list", "--parents", "-n", "1", head).split()) == 3:
+        merge = head
+        second = git("rev-parse", f"{merge}^2").strip()
+        candidates += [
+            (
+                second,
+                lambda found: (
+                    found["state"] == "open" or found.get("merge_commit_sha") == merge
+                ),
+            ),
+            (
+                git("rev-parse", f"{merge}^1").strip(),
+                lambda found: found["state"] == "open",
+            ),
+        ]
+        head = second
+    repository = (
+        os.getenv("GITHUB_REPOSITORY")
+        or json.loads(vcs.gh("repo", "view", "--json", "nameWithOwner"))[
+            "nameWithOwner"
+        ]
+    )
+    number = pull.get("number") or (event.get("inputs") or {}).get("pr")
+    if not number:
+        for sha, accepts in candidates:
+            pulls = [
+                found
+                for found in cleanup_contract.commit_pulls(repository, sha)
+                if accepts(found)
+            ]
+            if candidate := cleanup_contract.associated_pull(pulls, sha):
+                number = candidate["number"]
+                head = candidate["head"]["sha"]
+                break
+    return repository, number, head
+
+
+def pull_budget_discussion(
+    head: str,
+) -> tuple[AuthoredText | None, list[AuthoredText], str]:
+    """Fetch PR body and discussion comments with GitHub `author_association`."""
+    import cleanup_contract
+
+    repository, number, expected_head = _resolve_pull_target(head)
+    if not number:
+        return None, [], expected_head
+    prefix = f"repos/{repository}"
+    current = json.loads(vcs.gh("api", f"{prefix}/pulls/{number}"))
+    if current["head"]["sha"] != expected_head:
+        raise cleanup_contract.ContractError(
+            "PR head changed since the captured checkout"
+        )
+    pr_body = AuthoredText(
+        current.get("body") or "", current.get("author_association") or ""
+    )
+    comments: list[AuthoredText] = []
+    for endpoint in (f"issues/{number}/comments", f"pulls/{number}/reviews"):
+        pages = json.loads(
+            vcs.gh("api", "--paginate", "--slurp", f"{prefix}/{endpoint}")
+        )
+        comments.extend(
+            AuthoredText(row.get("body") or "", row.get("author_association") or "")
+            for page in pages
+            for row in page
+        )
+    return pr_body, comments, expected_head
+
+
 def verify_budget_raise_authorization(
-    base_limit: float, limit: float, revision: str | None = None
+    base_limit: float,
+    limit: float,
+    expected_reason: str,
+    revision: str | None = None,
 ) -> tuple[bool | None, str]:
-    """Verify via GitHub PR discussion whether `/root` authorized `base_limit -> limit`.
+    """Verify via GitHub PR discussion whether a trusted `/root` identity authorized
+    `base_limit -> limit` for `expected_reason`.
 
     Returns `(True, note)` when authorized, `(False, note)` when unauthorized or
     unverifiable in CI, and `(None, note)` locally before a PR exists."""
@@ -269,7 +384,7 @@ def verify_budget_raise_authorization(
     head = git("rev-parse", revision or "HEAD").strip()
     in_ci = _in_ci_authorization_context()
     try:
-        author, comments, _ = cleanup_contract.pull_discussion(head)
+        pr_body, comments, _ = pull_budget_discussion(head)
     except (
         subprocess.CalledProcessError,
         OSError,
@@ -281,15 +396,17 @@ def verify_budget_raise_authorization(
             None,
             f"pending root authorization (PR discussion unreadable locally: {error})",
         )
-    if not author and not comments:
+    if pr_body is None:
         if in_ci:
             return False, "no pull request found to verify root budget authorization"
         return (
             None,
             f"pending root authorization: budget raise {base_limit:g} s -> {limit:g} s "
-            "awaits a /root PR or /root budget-approval comment",
+            "awaits a trusted /root PR or /root budget-approval comment",
         )
-    if root_authorized_budget_raise(author, comments, base_limit, limit):
+    if root_authorized_budget_raise(
+        pr_body, comments, base_limit, limit, expected_reason
+    ):
         return (
             True,
             f"budget raise {base_limit:g} s -> {limit:g} s authorized by /root",
@@ -324,8 +441,9 @@ def _push_budget_raise_errors(base_ref: str) -> list[str]:
         budget_raise = new_data.get("budget_raise")
         authorized: bool | None = None
         if _budget_raise_valid(budget_raise, old_limit, new_limit):
+            assert isinstance(budget_raise, Mapping)
             authorized, note = verify_budget_raise_authorization(
-                old_limit, new_limit, after
+                old_limit, new_limit, str(budget_raise["reason"]), after
             )
             if note:
                 print(note)
@@ -399,7 +517,10 @@ def main() -> int:
             and limit > base_limit
             and _budget_raise_valid(budget_raise, base_limit, limit)
         ):
-            authorized, note = verify_budget_raise_authorization(base_limit, limit)
+            assert isinstance(budget_raise, Mapping)
+            authorized, note = verify_budget_raise_authorization(
+                base_limit, limit, str(budget_raise["reason"])
+            )
             if note:
                 print(note)
         found += budget_errors(

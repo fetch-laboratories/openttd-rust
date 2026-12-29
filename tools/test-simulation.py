@@ -4751,63 +4751,88 @@ class WorldTests(unittest.TestCase):
                 self.assertEqual(worlds.deaths(run), [f"script failed: {bad}"])
         ok_run = cast(Any, {"log": ["dbg: [script:4] [0] [P] WORLD road ok"]})
         self.assertEqual(worlds.deaths(ok_run), [])
-        # Console-only start_ai failures (empty stderr) must also be caught via console.log.
-        with tempfile.TemporaryDirectory() as directory:
+
+    def test_captured_console_log_and_exit_save_detect_disabled_grf_and_missing_ai(
+        self,
+    ) -> None:
+        """Real pinned OpenTTD 15.3 run with clean stderr and matching NGRF chunk:
+        both the missing AI (`start_ai`) and disabled NewGRF pass undetected without
+        `console.log`, and both are caught once the captured console log is present."""
+        save = simulate.ROOT / "migration/saves/world-load-errors.sav"
+        record = json.loads(save.with_suffix(".json").read_text())
+        self.assertEqual(record["exit"], 0)
+        self.assertEqual(record["stderr"], [])
+        self.assertEqual(
+            hashlib.sha256(save.read_bytes()).hexdigest(), record["sha256"]
+        )
+        pinned = community_ai.Package(
+            name="Fatal Fixture",
+            version="1",
+            kind="newgrf",
+            uid="00000000",
+            md5=record["grf_md5"],
+            sha256="0" * 64,
+            license="GPL v2",
+            file=f"{record['grf_tar']}.gz",
+            grf=record["grf_member"],
+        )
+        fixture_world = worlds.World(
+            climate="temperate",
+            start=1950,
+            seed=1,
+            months=1,
+            newgrf={"Fatal Fixture": ""},
+        )
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                community_ai,
+                "packages",
+                return_value=(*community_ai.packages(), pinned),
+            ),
+        ):
             run_dir = Path(directory)
             (run_dir / "scripts").mkdir()
             (run_dir / "scripts/autoexec.scr").write_text('script "console.log"\n')
-            missing_console = cast(Any, {"dir": run_dir, "log": []})
+            run = cast(
+                Any,
+                {"dir": run_dir, "log": list(record["stderr"]), "snapshots": [save]},
+            )
+            # Without console.log, clean stderr + matching NGRF filename/MD5 slip past
+            # deaths() and newgrf_problems(), and console_problems() catches the missing file.
             self.assertEqual(
-                worlds.console_problems(missing_console),
+                worlds.console_problems(run),
                 ["no console log written by autoexec.scr"],
             )
-            (run_dir / "console.log").write_text(
-                "Console log output started to 'console.log'.\n"
-                "Failed to load the specified AI.\n"
-                "Console log file closed.\n"
-            )
-            console_run = cast(Any, {"dir": run_dir, "log": []})
-            self.assertEqual(worlds.console_problems(console_run), [])
+            self.assertEqual(worlds.deaths(run), [])
+            self.assertEqual(worlds.newgrf_problems(fixture_world, run), [])
+            # With the real captured OpenTTD 15.3 console.log, both failures are caught.
+            (run_dir / "console.log").write_text("\n".join(record["console"]) + "\n")
+            self.assertEqual(worlds.console_problems(run), [])
             self.assertEqual(
-                worlds.deaths(console_run),
+                worlds.deaths(run),
                 ["script failed: Failed to load the specified AI."],
             )
+            (grf_problem,) = worlds.newgrf_problems(fixture_world, run)
+            self.assertIn("has returned a fatal error:", grf_problem)
+            self.assertIn(record["grf_member"], grf_problem)
 
     def test_newgrf_health_check_detects_missing_and_mismatched_grfs(self) -> None:
         busy = worlds.WORLDS["busy-grown"]
         modern = worlds.WORLDS["modern-grown"]
-        ok_run = cast(Any, {"log": [], "snapshots": [self.SAVE]})
-        self.assertEqual(worlds.newgrf_problems(busy, ok_run), [])
-        missing_log = cast(
-            Any,
-            {
-                "log": [
-                    "dbg: [grf:0] NewGRF F1250009 (firs.grf) not found; checksum 00"
-                ],
-                "snapshots": [],
-            },
+        modern_save = worlds.grown_save("modern-grown")
+        self.assertEqual(
+            worlds.newgrf_problems(
+                busy, cast(Any, {"log": [], "snapshots": [self.SAVE]})
+            ),
+            [],
         )
-        self.assertEqual(len(worlds.newgrf_problems(modern, missing_log)), 1)
-        # Console-only NewGRF fatal/error/disabled messages (empty stderr, NGRF still in save)
-        # must be caught via console.log.
-        for console_line in (
-            'The NewGRF "Interpreter fixture" has returned a fatal error: error-fatal-valid.grf is designed to be used with V',
-            'The NewGRF "Interpreter fixture" has returned an error: errors.grf must be loaded before S',
-            "Missing NewGRF file(s) have been disabled",
-        ):
-            with (
-                self.subTest(console_line=console_line),
-                tempfile.TemporaryDirectory() as directory,
-            ):
-                run_dir = Path(directory)
-                (run_dir / "console.log").write_text(
-                    f"Console log output started.\n{console_line}\nConsole log file closed.\n"
-                )
-                run = cast(Any, {"dir": run_dir, "log": [], "snapshots": [self.SAVE]})
-                self.assertEqual(
-                    worlds.newgrf_problems(busy, run),
-                    [f"newgrf error: {console_line}"],
-                )
+        self.assertEqual(
+            worlds.newgrf_problems(
+                modern, cast(Any, {"log": [], "snapshots": [modern_save]})
+            ),
+            [],
+        )
         # busy-grown save has zero NGRF entries, so it must fail modern-grown's 10-GRF check.
         wrong_save = cast(Any, {"log": [], "snapshots": [self.SAVE]})
         problems = worlds.newgrf_problems(modern, wrong_save)
