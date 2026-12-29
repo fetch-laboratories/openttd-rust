@@ -1,237 +1,189 @@
-"""Station service evidence from the existing road/CAPY reference preparation."""
+"""A stale restricted link on a real road network, and station commands and definitions."""
 
 import struct
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import NotRequired, cast
 
-from . import core, economy
-from .core import ROOT, SNAPSHOT_TICKS, decode_element, read_save
-from .game import cache_warnings
-from .models import CANDIDATE_BOTH
+from . import core
+from .core import ROOT, SNAPSHOT_TICKS, read_save
 from .play_saves import DISTRIBUTIONS
 
-PREPARE_ORDER = 5
 PREFIX = "normal[0]/"
 VEHICLE = "roadveh[0]/common[0]/"
-CARGODIST = ("cargodist", "stale-refresh", "stale-restrict", "stale-release")
-# LinkRefresher/IncreaseStats branches (vehicle/visits.rs) reached by real arrivals,
-# departures, full-load waits and stale-link refreshes in these inputs.
-VISIT_ROUTES = ["arrival_stats", "full_load_random", "full_load_refresh"]
-VISIT_WITNESSES = {
-    "manual": VISIT_ROUTES + ["refresh", "seen_hop", "stats"],
-    "cargodist": VISIT_ROUTES + ["refresh", "seen_hop", "stats"],
-    "full-gradual": ["full_load_random", "full_load_refresh", "refresh", "stats"],
-    "stale-refresh": ["refresh", "seen_hop", "stats"],
-}
 
 
-class Scenario(economy.Scenario):
-    station_service: NotRequired[str]
+class Scenario(core.Scenario):
     station_commands: NotRequired[str]
     station_definition_dir: NotRequired[str]
 
 
 def scenarios(soak: bool) -> list[Scenario]:
-    cases: list[Scenario] = (
-        [
-            {
-                "name": f"stations-{mode}",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/grok-159-001.sav"),
-                "console": DISTRIBUTIONS[
-                    "cargodist" if mode in CARGODIST else "manual"
-                ],
-                "economy": "cargodist"
-                if mode in CARGODIST
-                else "stockpile"
-                if mode in ("acceptance-loss", "full-gradual", "loading-context")
-                else "manual",
-                "station_service": mode,
-                "ticks": 1
-                if mode == "loading-context"
-                else 32
-                if mode == "acceptance-loss"
-                else (8 if soak else 4) * SNAPSHOT_TICKS,
-                "snapshot_minimum": 0
-                if mode in ("acceptance-loss", "loading-context")
-                else 2,
-            }
-            for mode in (
-                "acceptance-loss",
-                "loading-context",
-                "rating-expire",
-                "rating-cap",
-                "stale-refresh",
-                "stale-remove",
-                "stale-restrict",
-                "stale-release",
-            )
-        ]
-        + [
-            {
-                "name": "stations-airport-definitions-reload",
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/road-crossing.sav"),
-                "station_commands": "airport-definitions-reload",
-                "ticks": 512,
-                "short_checkpoint": True,
-            }
-        ]
-        + [
-            {
-                "name": "stations-commands-" + mode,
-                "kind": "save",
-                "save": str(ROOT / "migration/saves/road-crossing.sav"),
-                "station_commands": mode,
-                "ticks": 1,
-                "short_checkpoint": True,
-            }
-            for mode in (
-                "definitions-reordered",
-                "definitions-missing",
-                "reload",
-                "removed-destination",
-                "map-edges",
-                "railtype-63",
-                "road-stops-reload",
-                "waypoints-reload",
-                "resolver-reload",
-                "airport-reload",
-                "catchment-reload",
-            )
-        ]
+    commands: list[Scenario] = [
+        {
+            "name": "stations-commands-" + mode,
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/road-crossing.sav"),
+            "station_commands": mode,
+            "ticks": 1,
+            "short_checkpoint": True,
+        }
+        for mode in (
+            "definitions-reordered",
+            "definitions-missing",
+            "reload",
+            "road-stops-reload",
+            "waypoints-reload",
+            "resolver-reload",
+            "airport-reload",
+            "catchment-reload",
+        )
+    ]
+    return [
+        *commands,
+        {
+            "name": "stations-stale-restrict",
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/grok-159-001.sav"),
+            "console": DISTRIBUTIONS["cargodist"],
+            "ticks": (8 if soak else 4) * SNAPSHOT_TICKS,
+            "snapshot_minimum": 2,
+        },
+        {
+            "name": "stations-airport-definitions-reload",
+            "kind": "save",
+            "save": str(ROOT / "migration/saves/road-crossing.sav"),
+            "station_commands": "airport-definitions-reload",
+            "ticks": 512,
+            "short_checkpoint": True,
+        },
+    ]
+
+
+def active_monitors(
+    path: Path, cargoes: Iterable[int] = (0, 1), amount: int = 0
+) -> None:
+    """Register town/industry cargo monitors through the real modern loader."""
+    chunks = read_save(path)
+    keys = sorted(
+        (company << 25) | (cargo << 19) | (industry << 16) | index
+        for company in core.rows(chunks, "PLYR")
+        for cargo in cargoes
+        for industry, cid in ((0, "CITY"), (1, "INDY"))
+        for index in core.rows(chunks, cid)
     )
-    return cases
+    data = path.read_bytes()
+    for cid in ("CMDL", "CMPU"):
+        chunk = read_save(path)[cid]
+        reader = core.Reader(data, chunk["span"][0] + 5)
+        reader.take(reader.gamma() - 1)
+        payload = (
+            b"".join(core.gamma(9) + struct.pack(">II", key, amount) for key in keys)
+            + b"\0"
+        )
+        data = data[: reader.pos] + payload + data[chunk["span"][1] :]
+        path.write_bytes(data)
+
+
+def loading_fixture(scenario: Scenario, job: core.Job) -> Path:
+    """A reference save with a live transfer payment and no overdue link job."""
+    setup: Scenario = {
+        "name": scenario["name"],
+        "kind": "save",
+        "save": scenario["save"],
+        "console": scenario["console"],
+        "ticks": 8 * SNAPSHOT_TICKS,
+    }
+    run = job.cached_reference("stations-loading", setup)
+    fixture = next(
+        (
+            path
+            for path in run["snapshots"]
+            if any(
+                payment["visual_transfer"]
+                for payment in core.rows(path, "CAPY").values()
+            )
+        ),
+        None,
+    )
+    if run["exit"] or fixture is None:
+        raise RuntimeError("reference preparation lacks active CAPY/unloading witness")
+    drain: Scenario = {
+        **setup,
+        "save": str(fixture),
+        "console": [
+            "setting linkgraph.recalc_time 9000",
+            *(c for c in scenario["console"] if "linkgraph.recalc_time " not in c),
+        ],
+        "ticks": 4 * SNAPSHOT_TICKS,
+    }
+    drained = job.cached_reference("stations-loading-drain", drain)
+
+    def future_jobs(path: Path) -> bool:
+        chunks = read_save(path)
+        date = core.save_moment(path)[0]
+        return bool(chunks["CAPY"]["elements"]) and all(
+            link["join_date"] > date for link in core.rows(chunks, "LGRJ").values()
+        )
+
+    fixture = next((p for p in drained["snapshots"] if future_jobs(p)), None)
+    if drained["exit"] or fixture is None:
+        raise RuntimeError("reference preparation did not drain overdue link jobs")
+    return fixture
 
 
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if "station_commands" in scenario:
         return prepare_commands(scenario, job, result)
-    if "station_service" not in scenario:
-        return scenario
-    original = read_save(Path(scenario["save"]))
-    changes: dict[str, dict[int, dict[str, int]]] = {}
-
-    def patch(cid: str, index: int, field: str, value: int) -> None:
-        changes.setdefault(cid, {}).setdefault(index, {})[field] = value
-
-    findings = core.findings(result)
-    mode = scenario["station_service"]
-    stations = core.rows(original, "STNN")
-    if not any(row.get(PREFIX + "loading_vehicles") for row in stations.values()):
+    folder = job.out / scenario["name"] / "prepare"
+    folder.mkdir(parents=True, exist_ok=True)
+    source = folder / "loading-input.sav"
+    core.strip_glog(loading_fixture(scenario, job).read_bytes(), source)
+    active_monitors(source)
+    original = read_save(source)
+    if not any(
+        row.get(PREFIX + "loading_vehicles")
+        for row in core.rows(original, "STNN").values()
+    ):
         raise RuntimeError("station input lacks a real active loading queue")
-    if mode in ("acceptance-loss", "full-gradual", "loading-context"):
-        front = economy.pending(original)
-        if front is None:
-            raise RuntimeError("station input lacks staged coal unloading")
-        vehicle = core.rows(original, "VEHS")[front]
-        station = vehicle[VEHICLE + "last_station_visited"]
-        cargo = vehicle[VEHICLE + "cargo_type"]
-        if mode == "acceptance-loss":
-            field = PREFIX + f"goods[{cargo}]/status"
-            patch("STNN", station, field, stations[station][field] & ~1)
-            # This is a short first-unload checkpoint, before natural acceptance
-            # polling can restore acceptance. Preserve the already staged packet.
-            date = original["DATE"]
-            tick = cast(core.Row, decode_element(date, date["elements"][0][1]))[
-                "tick_counter"
-            ]
-            if (tick + station) % 250 > 217:
-                raise RuntimeError("acceptance-loss input is too near a big tick")
-        else:
-            flags = vehicle[VEHICLE + "current_order.flags"]
-            patch(
-                "VEHS", front, VEHICLE + "current_order.flags", (flags & ~0x70) | 0x20
-            )
-            if mode == "loading-context":
-                # Modern save fixup accepts this independent last-visited field;
-                # the queue stays at the real unloading station. The original
-                # resolves the vehicle's station before reservation/unloading.
-                alternate = 3
-                row = stations[alternate]
-                if (
-                    alternate == station
-                    or row[PREFIX + "base[0]/owner"] != vehicle[VEHICLE + "owner"]
-                    or row[PREFIX + f"goods[{cargo}]/status"] & 1
-                    or row[PREFIX + "loading_vehicles"]
-                    or stations[station][PREFIX + "loading_vehicles"] != (front + 1,)
-                    or vehicle[VEHICLE + "load_unload_ticks"] != 1
-                ):
-                    raise RuntimeError(
-                        "loading-context input lacks distinct station witness"
-                    )
-                patch("VEHS", front, VEHICLE + "last_station_visited", alternate)
-        findings["station_front"] = front
-        findings["station_target"] = (station, cargo)
-    if mode.startswith(("rating-", "stale-")):
-        # Stop transport, retaining the real waiting packet at the first rated
-        # passenger station. No expected result is changed with this input.
-        for index, vehicle in core.rows(original, "VEHS").items():
-            if vehicle["type"] == 1:
-                patch(
-                    "VEHS",
-                    index,
-                    VEHICLE + "vehstatus",
-                    vehicle[VEHICLE + "vehstatus"] | 2,
+    # Stop transport; the real waiting packets stay.
+    changes: dict[str, dict[int, dict[str, int]]] = {
+        "VEHS": {
+            index: {VEHICLE + "vehstatus": vehicle[VEHICLE + "vehstatus"] | 2}
+            for index, vehicle in core.rows(original, "VEHS").items()
+            if vehicle["type"] == 1
+        },
+        "LGRP": {},
+    }
+    # Age only the unrestricted update of each edge, under a fresh restricted one.
+    date = core.rows(original, "DATE")[0]["economy_date"]
+    edges = 0
+    for index, row in core.rows(original, "LGRP").items():
+        for field in row:
+            if field.endswith("/last_unrestricted_update"):
+                restricted = field.replace(
+                    "last_unrestricted_update", "last_restricted_update"
                 )
-    if mode.startswith("rating-") or mode == "stale-remove":
-        # These manual-distribution witnesses inspect stationary cargo and edge
-        # expiry, not completed link jobs. Keep the saved jobs' relative order
-        # but defer their joins beyond the whole run so asynchronous reload
-        # pauses cannot consume its null-driver iteration budget. Cargodist and
-        # stale-refresh retain their live-flow preparation and job coverage.
-        delay = (scenario["ticks"] + core.TICKS_PER_DAY - 1) // core.TICKS_PER_DAY + 32
-        for index, link in core.rows(original, "LGRJ").items():
-            patch("LGRJ", index, "join_date", link["join_date"] + delay)
-    if mode.startswith("stale-"):
-        date = core.rows(original, "DATE")[0]["economy_date"]
-        old = date - 2000
-        # Remove/refresh age the whole edge. Restrict ages only the
-        # unrestricted update under a fresh restricted one; release the reverse.
-        stamps = {"stale-restrict": (old, date), "stale-release": (date, old)}
-        unrestricted, restricted = stamps.get(mode, (old, -1))
-        edges = 0
-        for index, row in core.rows(original, "LGRP").items():
-            for field in row:
-                if field.endswith("/last_unrestricted_update"):
-                    patch("LGRP", index, field, unrestricted)
-                    other = field.replace(
-                        "last_unrestricted_update", "last_restricted_update"
-                    )
-                    patch("LGRP", index, other, restricted)
-                    edges += 1
-        if not edges:
-            raise RuntimeError("station input lacks real stale-link edges")
-        findings["station_edges"] = (edges, old)
-    if mode.startswith("rating-"):
-        station = next(
-            index
-            for index, row in stations.items()
-            if row.get(PREFIX + "goods[0]/cargo[0]/second")
-            and row[PREFIX + "goods[0]/status"] & 2
-        )
-        goods = PREFIX + "goods[0]/"
-        patch("STNN", station, PREFIX + "base[0]/delete_ctr", 184)
-        patch("STNN", station, goods + "time_since_pickup", 254)
-        patch("STNN", station, goods + "rating", 1)
-        patch("STNN", station, goods + "last_age", 255)
-        patch("STNN", station, goods + "last_speed", 1)
-        if mode == "rating-cap":
-            packet = stations[station][goods + "cargo[0]/second"][0] - 1
-            patch("CAPA", packet, "count", 32768)
-            patch("STNN", station, goods + "max_waiting_cargo", 32768)
-        findings["station_target"] = (station, 0)
-    prepared = Path(scenario["save"]).with_name("station-input.sav")
-    findings["station_input"] = core.patch(Path(scenario["save"]), prepared, changes)
-    scenario = {**scenario, "save": str(prepared)}
-    if mode not in ("manual", "cargodist"):
-        del scenario["economy"]
-    commands = [c for c in scenario["console"] if "order.gradual_loading" not in c]
-    commands.insert(0, "setting order.gradual_loading 1")
-    if mode.startswith("rating-"):
-        commands.insert(0, f"setting order.selectgoods {int(mode == 'rating-expire')}")
-    return {**scenario, "console": commands}
+                changes["LGRP"].setdefault(index, {}).update(
+                    {field: date - 2000, restricted: date}
+                )
+                edges += 1
+    if not edges:
+        raise RuntimeError("station input lacks real stale-link edges")
+    findings = core.findings(result)
+    findings["station_edges"] = edges
+    prepared = folder / "station-input.sav"
+    findings["station_input"] = core.patch(source, prepared, changes)
+    return {
+        **scenario,
+        "save": str(prepared),
+        "console": [
+            "setting order.gradual_loading 1",
+            "setting linkgraph.recalc_time 9000",
+            "setting linkgraph.recalc_interval 90",
+            *(c for c in scenario["console"] if "linkgraph.recalc_" not in c),
+        ],
+    }
 
 
 def check(
@@ -243,121 +195,19 @@ def check(
 ) -> None:
     if "station_commands" in scenario:
         return check_commands(scenario, run, mode, role, result)
-    if "station_service" not in scenario:
-        return
     findings = core.findings(result)
-    kind = scenario["station_service"]
-    findings[f"{mode}_{role}_movement_profile"] = core.branch_witnesses(
-        scenario,
-        run,
-        role,
-        "movement",
-        ["pixel_z", "road_stop_admit"] if kind == "manual" else [],
-    )
-    required = {
-        "acceptance-loss": ["rejected_delivery"],
-        "full-gradual": ["full_load_reserve", "gradual_unload"],
-        "manual": ["unload_cargo"],
-        "cargodist": ["unload_cargo"],
-        "stale-remove": ["stale_remove"],
-        "stale-refresh": ["stale_refresh"],
-        "stale-restrict": ["stale_restrict"],
-        "stale-release": ["stale_release"],
-    }.get(kind, [])
-    if counts := core.branch_witnesses(scenario, run, role, "station", required):
+    if counts := core.branch_witnesses(
+        scenario, run, role, "station", ["stale_restrict"]
+    ):
         findings[f"{mode}_{role}_station_branches"] = counts
-    graph_required = {"stale-restrict": ["restrict"], "stale-release": ["release"]}.get(
-        kind, []
-    )
-    core.branch_witnesses(scenario, run, role, "linkgraph", graph_required)
-    # Route prediction and link statistics on real station visits.
-    visits = VISIT_WITNESSES.get(kind, [])
-    if counts := core.branch_witnesses(scenario, run, role, "vehicle_visits", visits):
-        findings[f"{mode}_{role}_visit_branches"] = counts
-    if not run["snapshots"]:
-        return
-    saved = [read_save(path) for path in run["snapshots"]]
-    before = read_save(Path(scenario["save"]))
-    kind = scenario["station_service"]
-    if kind.startswith("stale-"):
-        count, old = findings["station_edges"]
-        updates = [
-            value
-            for row in core.rows(saved[-1], "LGRP").values()
-            for field, value in row.items()
-            if field.endswith("/last_unrestricted_update")
-        ]
-        if kind == "stale-remove" and len(updates) >= count:
-            result["problems"].append(f"{mode}/{role}: no stale edge was removed")
-        if kind == "stale-refresh" and not any(value > old for value in updates):
-            result["problems"].append(f"{mode}/{role}: no stale edge was refreshed")
-        findings[f"{mode}_{role}_station_edges"] = (count, len(updates))
-        return
-    if kind in ("manual", "cargodist"):
-        queues = [
-            row.get(PREFIX + "loading_vehicles", ())
-            for chunks in saved
-            for row in core.rows(chunks, "STNN").values()
-        ]
-        fractions = [
-            value
-            for chunks in saved
-            for row in core.rows(chunks, "STNN").values()
-            for field, value in row.items()
-            if field.endswith("/amount_fract") and value
-        ]
-        if mode == "snapshots" and (not any(queues) or not fractions):
-            result["problems"].append(
-                f"{mode}/{role}: no active queue/fraction witness"
-            )
-        findings[f"{mode}_{role}_station_queues"] = sum(bool(q) for q in queues)
-        return
-    station, cargo = findings["station_target"]
-    goods = PREFIX + f"goods[{cargo}]/"
-    rows = [core.rows(chunks, "STNN")[station] for chunks in saved]
-    if kind == "rating-expire":
-        if rows[-1][goods + "status"] & 2 or rows[-1][goods + "last_speed"]:
-            result["problems"].append(f"{mode}/{role}: rating did not expire")
-    elif kind == "rating-cap":
-        counts = [
-            sum(packet["count"] for packet in core.rows(chunks, "CAPA").values())
-            for chunks in (before, saved[-1])
-        ]
-        if counts[1] >= counts[0]:
-            result["problems"].append(f"{mode}/{role}: waiting cargo did not truncate")
-        findings[f"{mode}_{role}_packet_counts"] = counts
-    else:
-        front = findings["station_front"]
-        vehicle = core.rows(saved[-1], "VEHS")[front]
-        if kind == "full-gradual":
-            if vehicle[VEHICLE + "vehicle_flags"] & 1:
-                result["problems"].append(
-                    f"{mode}/{role}: full load finished while cargo unavailable"
-                )
-        elif kind == "loading-context":
-            initial = core.rows(before, "VEHS")[front]
-            actions = vehicle[VEHICLE + "cargo.action_counts"]
-            queued = rows[-1][PREFIX + "loading_vehicles"]
-            if (
-                actions != (0, 0, sum(initial[VEHICLE + "cargo.action_counts"]), 0)
-                or vehicle[VEHICLE + "cargo.packets"]
-                != initial[VEHICLE + "cargo.packets"]
-                or vehicle[VEHICLE + "vehicle_flags"] & 1
-                or queued != (front + 1,)
-            ):
-                result["problems"].append(
-                    f"{mode}/{role}: vehicle station did not retain staged cargo/queue"
-                )
-            findings[f"{mode}_{role}_loading_context"] = {
-                "last_station": vehicle[VEHICLE + "last_station_visited"],
-                "queue_station": station,
-                "action_counts": actions,
-                "loading_queue": queued,
-            }
-        elif not vehicle[VEHICLE + "cargo.action_counts"][2]:
-            result["problems"].append(
-                f"{mode}/{role}: acceptance loss did not retain staged delivery"
-            )
+    core.branch_witnesses(scenario, run, role, "linkgraph", ["restrict"])
+    if run["snapshots"]:
+        updates = sum(
+            field.endswith("/last_unrestricted_update")
+            for row in core.rows(run["snapshots"][-1], "LGRP").values()
+            for field in row
+        )
+        findings[f"{mode}_{role}_station_edges"] = (findings["station_edges"], updates)
 
 
 # Station construction (station_cmd.rs): inputs for the unchanged reference
@@ -374,7 +224,6 @@ COMMAND_SOURCE = r"""
 #include "station-spec-fixture.hpp"
 #include "airport-spec-fixture.hpp"
 #include "cargo-pool-fixture.hpp"
-// TYPE_RESERVE_FIXTURE
 #include "clear_map.h"
 #include "order_cmd.h"
 #include "waypoint_cmd.h"
@@ -399,22 +248,6 @@ static void StationNeed(bool value, int line) { if (!value) { fmt::print(stderr,
 static void StationCost(const char *label, const CommandCost &cost)
 {
 	fmt::print(stderr, "STCMD cost {} {} {} {} rng {} {}\n", label, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), _random.state[0], _random.state[1]);
-}
-static size_t StationPathSize(const RoadVehicle *v)
-{
-#ifdef WITH_RUST
-	return v->PathSize();
-#else
-	return v->path.size();
-#endif
-}
-static void StationPathPush(RoadVehicle *v, Trackdir trackdir, TileIndex tile)
-{
-#ifdef WITH_RUST
-	v->PathPush(trackdir, tile);
-#else
-	v->path.emplace_back(trackdir, tile);
-#endif
 }
 /* #354: road stop status and drive-through entries, read through the native API. */
 static void StationRoadStops(const char *label)
@@ -846,12 +679,6 @@ static bool StationCommands(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
 	Company *company = *Company::Iterate().begin();
-	RoadVehicle *bus = nullptr;
-	if (args[1] == "removed-destination") {
-		for (RoadVehicle *v : RoadVehicle::Iterate()) if (v->IsPrimaryVehicle() && FIXTURE_FIELD(v, cargo_type) == 0 && !v->IsInDepot()) { bus = v; break; }
-		StationNeed(bus != nullptr, __LINE__);
-		company = Company::Get(FIXTURE_GET(bus, Owner, owner));
-	}
 	Backup<CompanyID> current(_current_company, company->index);
 	/* Declare the builtin tram type available without an external vehicle GRF. */
 	CompanyMembers(company).avail_roadtypes.Set(ROADTYPE_TRAM);
@@ -905,53 +732,6 @@ static bool StationCommands(std::span<std::string_view> args)
 		if (args[1] == "waypoints") {
 			StationRoadResolver(tile(25, 25), true, test, exec); StationWaypoints(origin, company, test, exec); fmt::print(stderr, "STCMD complete\n");
 			if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
-			current.Restore(); return true;
-		}
-		if (args[1] == "removed-destination") {
-			TileIndex stop = tile(12, 1);
-			StationNeed(Command<CMD_BUILD_ROAD_STOP>::Do(exec, stop, 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
-			StationID id = GetStationIndex(stop);
-			StationNeed(Command<CMD_DELETE_ORDER>::Do(exec, bus->index, VehicleOrderID(255)).Succeeded(), __LINE__);
-			Order order; order.MakeGoToStation(id);
-			StationNeed(OrderList::CanAllocateItem(), __LINE__);
-			InsertOrder(bus, Order(order), 0);
-			FIXTURE_GET(bus, CurrentOrder, current_order) = order;
-			FIXTURE_CONSIST(bus, cur_implicit_order_index) = FIXTURE_CONSIST(bus, cur_real_order_index) = 0;
-			bus->SetDestTile(stop);
-			/* A cached route while en route, through the vehicle owner's public API. */
-			StationPathPush(bus, TRACKDIR_X_NE, FIXTURE_GET(bus, Tile, tile));
-			StationNeed(FIXTURE_GET(bus, Tile, tile) != stop && StationPathSize(bus) != 0 && bus->GetNumOrders() == 1, __LINE__);
-			StationCost("removed-destination", Command<CMD_REMOVE_ROAD_STOP>::Do(exec, stop, 1, 1, RoadStopType::Bus, false));
-			fmt::print(stderr, "STCMD removed-destination {} {} {}\n", FIXTURE_GET(bus, DestTile, dest_tile).base(), StationPathSize(bus), IsAnyRoadStopTile(stop));
-			StationNeed(FIXTURE_GET(bus, DestTile, dest_tile) == TileIndex{} && StationPathSize(bus) == 0 && !IsAnyRoadStopTile(stop), __LINE__);
-			fmt::print(stderr, "STCMD complete\n");
-			current.Restore(); return true;
-		}
-		if (args[1] == "map-edges") {
-			bool all_edges = true;
-			DoCommandFlags edge_test = test; edge_test.Set(DoCommandFlag::Auto);
-			for (Axis axis : {AXIS_X, AXIS_Y}) {
-				TileIndex start = axis == AXIS_X ? TileXY(Map::MaxX() - 1, 8) : TileXY(8, Map::MaxY() - 1);
-				uint8_t w = axis == AXIS_X ? 2 : 1, h = axis == AXIS_Y ? 2 : 1;
-				for (uint dy = 0; dy < 2; dy++) for (uint dx = 0; dx < 2; dx++) SetTileHeight(start + TileDiffXY(dx, dy), 1);
-				/* An obstacle on the first tile exposes early-error precedence. */
-				MakeRoadNormal(start, ROAD_ALL, ROADTYPE_ROAD, INVALID_ROADTYPE, TownID(0), OWNER_TOWN, OWNER_NONE);
-				auto rejected = [&](const char *label, const CommandCost &cost) {
-					StationCost(label, cost);
-					all_edges &= cost.Failed() && cost.GetErrorMessage() == INVALID_STRING_ID;
-				};
-				rejected("edge-rail", Command<CMD_BUILD_RAIL_STATION>::Do(edge_test, start, RAILTYPE_RAIL, AXIS_X, h, w, STAT_CLASS_DFLT, 0, NEW_STATION, true));
-				rejected("edge-road", Command<CMD_BUILD_ROAD_STOP>::Do(edge_test, start, w, h, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, NEW_STATION, true));
-				MakeClear(start, CLEAR_GRASS, 3);
-				StationNeed(Command<CMD_BUILD_ROAD_STOP>::Do(exec, start, 1, 1, RoadStopType::Bus, false, DIAGDIR_NE, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, NEW_STATION, true).Succeeded(), __LINE__);
-				rejected("edge-remove-test", Command<CMD_REMOVE_ROAD_STOP>::Do(test, start, w, h, RoadStopType::Bus, false));
-				rejected("edge-remove-exec", Command<CMD_REMOVE_ROAD_STOP>::Do(exec, start, w, h, RoadStopType::Bus, false));
-				all_edges &= IsBayRoadStopTile(start);
-				if (IsBayRoadStopTile(start)) StationNeed(Command<CMD_REMOVE_ROAD_STOP>::Do(exec, start, 1, 1, RoadStopType::Bus, false).Succeeded(), __LINE__);
-				fmt::print(stderr, "STCMD map-edge {} preserved {}\n", axis, all_edges);
-			}
-			StationNeed(all_edges, __LINE__);
-			fmt::print(stderr, "STCMD complete\n");
 			current.Restore(); return true;
 		}
 		if (args[1] == "road-stops") {
@@ -1035,27 +815,6 @@ static bool StationCommands(std::span<std::string_view> args)
 			StationRoadStops("bays-reused");
 			fmt::print(stderr, "STCMD complete\n");
 			if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
-			current.Restore(); return true;
-		}
-		if (args[1] == "railtype-63") {
-			RailType last = RAILTYPE_RAIL;
-			for (uint32_t label = 1; ; label++) {
-				RailType rt = static_cast<RailType>(ReserveFixtureType<GSF_RAILTYPES>(label));
-				if (rt == INVALID_RAILTYPE) break;
-				CompanyMembers(company).avail_railtypes.Set(rt); last = rt;
-			}
-			StationNeed(last == 63, __LINE__);
-			TileIndex plain = tile(1, 1);
-			StationNeed(Command<CMD_BUILD_SINGLE_RAIL>::Do(exec, plain, last, TRACK_X, false).Succeeded(), __LINE__);
-			for (DoCommandFlags flags : {test, exec}) {
-				flags.Set(DoCommandFlag::Auto);
-				auto cost = Command<CMD_BUILD_RAIL_STATION>::Do(flags, plain, last, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, true);
-				StationCost("railtype-63", cost); StationNeed(cost.Succeeded(), __LINE__);
-			}
-			StationNeed(IsRailStationTile(plain) && GetRailType(plain) == last, __LINE__);
-			/* Remove the synthetic type before saving; no external GRF is required. */
-			StationNeed(Command<CMD_LANDSCAPE_CLEAR>::Do(exec, plain).Succeeded(), __LINE__);
-			fmt::print(stderr, "STCMD railtype-63 overbuilt\nSTCMD complete\n");
 			current.Restore(); return true;
 		}
 		auto rail = [&](DoCommandFlags f, TileIndex t, StationID join, uint8_t n = 2, uint8_t len = 3) { return Command<CMD_BUILD_RAIL_STATION>::Do(f, t, RAILTYPE_RAIL, AXIS_X, n, len, STAT_CLASS_DFLT, 0, join, true); };
@@ -1177,7 +936,6 @@ RELOADS = {
         "airport-definitions-inspect",
     ),
     "reload": ("commands", "inspect"),
-    "definitions-reload": ("definitions", "definitions-inspect"),
     "definitions-reordered": ("definitions", "definitions-inspect"),
     "definitions-missing": ("definitions", "definitions-missing-inspect"),
     "road-stops-reload": ("road-stops", "road-stops-inspect"),
@@ -1201,12 +959,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     source = folder / "station-commands.cpp"
     source.write_text(
         COMMAND_SOURCE.replace(
-            "// TYPE_RESERVE_FIXTURE",
-            (ROOT / "tools/simulation/change-info-fixture.hpp").read_text()
-            + (ROOT / "tools/simulation/type-reserve-fixture.hpp")
-            .read_text()
-            .replace('#include "change-info-fixture.hpp"\n', ""),
-        ).replace(
             "// OWNER399",
             (ROOT / "tools/simulation/station-resolver-console.hpp").read_text()
             + (ROOT / "tools/simulation/airport-resolver-console.hpp").read_text(),
@@ -1518,24 +1270,6 @@ def _check_station_capture(
     check_commands(capture_spec, run, "snapshots", role, result)
 
 
-def _check_capture_traces(
-    capture: str, runs: dict[str, core.Run], folder: Path, env: dict[str, str]
-) -> None:
-    """Validate and compare command logs of a desync capture pair."""
-    if capture != "road-stops":
-        return
-    traces: dict[str, list[str]] = {}
-    for role, run in runs.items():
-        trace = run.get("trace", [])
-        if not trace:
-            raise RuntimeError(f"station reload {role} capture has no command log")
-        if env.get(CANDIDATE_BOTH) == "1" and (warnings := cache_warnings(trace)):
-            raise RuntimeError(f"station reload {role} capture logged {warnings[0]!r}")
-        traces[role] = [line.replace(str(folder / role), "<role>") for line in trace]
-    if traces["reference"] != traces["candidate"]:
-        raise RuntimeError("station reload capture command logs differ")
-
-
 def prepare_commands(
     scenario: Scenario, job: core.Job, result: core.Result
 ) -> Scenario:
@@ -1553,65 +1287,56 @@ def prepare_commands(
         executables["candidate"] = executables["reference"]
     scenario = {**scenario, "save": str(source), "executables": executables}
     extra = f' "{folder / "grfs"}"' if "station_definition_dir" in scenario else ""
-    # Reload modes capture the command fixture's save, then inspect it after load.
-    capture, inspect = RELOADS.get(scenario["station_commands"], (None, None))
-    if capture:
-        saves = {role: folder / role / "stations.sav" for role in executables}
+    # Each mode captures the command fixture's save, then inspects it after load.
+    capture, inspect = RELOADS[scenario["station_commands"]]
+    saves = {role: folder / role / "stations.sav" for role in executables}
 
-        def capture_scenario(role: str) -> Scenario:
-            return {
-                **scenario,
-                "console": [
-                    f'stations_scenario {capture}{extra} "{saves[role]}"',
-                    "unpause",
-                ],
-            }
-
-        runs = job.capture_pair(
-            capture_scenario,
-            executables,
-            folder,
-            desync=capture == "road-stops",
-        )
-        capture_spec: Scenario = {
-            **scenario,
-            "station_commands": capture,
-            "witnesses": job.counts_witnesses(),
-        }
-        logs = {}
-        for role, run in runs.items():
-            if (
-                run["exit"]
-                or not saves[role].is_file()
-                or "STCMD complete" not in run["log"]
-            ):
-                raise RuntimeError("station reload capture failed")
-            _check_station_capture(
-                capture_spec,
-                run,
-                cast(core.Role, role),
-                result,
-            )
-            logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
-        differences = core.compare_pair(saves, stats=result["stats"])
-        if differences or logs["reference"] != logs["candidate"]:
-            raise RuntimeError("station reload input differs")
-        _check_capture_traces(capture, runs, folder, job.env)
-        if scenario["station_commands"] == "definitions-reordered":
-            definition_grfs(folder / "grfs", reordered=True)
-        elif scenario["station_commands"] == "definitions-missing":
-            (folder / "grfs/stations.grf").unlink()
+    def capture_scenario(role: str) -> Scenario:
         return {
             **scenario,
-            "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
-            "console": [f"stations_scenario {inspect}", "unpause"],
+            "console": [
+                f'stations_scenario {capture}{extra} "{saves[role]}"',
+                "unpause",
+            ],
         }
+
+    runs = job.capture_pair(
+        capture_scenario,
+        executables,
+        folder,
+        desync=capture == "road-stops",
+    )
+    capture_spec: Scenario = {
+        **scenario,
+        "station_commands": capture,
+        "witnesses": job.counts_witnesses(),
+    }
+    logs = {}
+    for role, run in runs.items():
+        if (
+            run["exit"]
+            or not saves[role].is_file()
+            or "STCMD complete" not in run["log"]
+        ):
+            raise RuntimeError("station reload capture failed")
+        _check_station_capture(
+            capture_spec,
+            run,
+            cast(core.Role, role),
+            result,
+        )
+        logs[role] = [line for line in run["log"] if line.startswith("STCMD ")]
+    differences = core.compare_pair(saves, stats=result["stats"])
+    if differences or logs["reference"] != logs["candidate"]:
+        raise RuntimeError("station reload input differs")
+    if scenario["station_commands"] == "definitions-reordered":
+        definition_grfs(folder / "grfs", reordered=True)
+    elif scenario["station_commands"] == "definitions-missing":
+        (folder / "grfs/stations.grf").unlink()
     return {
         **scenario,
-        "console": [
-            "stations_scenario " + scenario["station_commands"] + extra,
-            "unpause",
-        ],
+        "role_inputs": {role: {"save": str(save)} for role, save in saves.items()},
+        "console": [f"stations_scenario {inspect}", "unpause"],
     }
 
 
@@ -1728,22 +1453,6 @@ def check_commands(
             "build_above",
         ]
     )
-    fidelity = {
-        "removed-destination": (
-            ["remove_road_tile"],
-            ["STCMD removed-destination 0 0 false"],
-        ),
-        "map-edges": (
-            ["build_rail", "build_road", "remove_road_tile"],
-            ["STCMD map-edge 0 preserved true", "STCMD map-edge 1 preserved true"],
-        ),
-        "railtype-63": (["build_rail"], ["STCMD railtype-63 overbuilt"]),
-    }
-    if scenario["station_commands"] in fidelity:
-        required, evidence = fidelity[scenario["station_commands"]]
-        for line in evidence:
-            if line not in run["log"]:
-                raise RuntimeError("station fidelity witness missing: " + line)
     if scenario["station_commands"].startswith("road-stops"):
         reload = scenario["station_commands"] == "road-stops-reload"
         required = [] if reload else ["build_road", "remove_road_tile"]

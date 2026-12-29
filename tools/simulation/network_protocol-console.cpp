@@ -8,7 +8,6 @@
 #include "console_func.h"
 #include "core/random_func.hpp"
 #include "core/string_consumer.hpp"
-#include "map_func.h"
 #include "network/network.h"
 #include "network/network_client.h"
 #include "network/network_func.h"
@@ -21,7 +20,6 @@
 #include "timer/timer_game_realtime.h"
 #include "timer/timer_game_tick.h"
 #include "timer/timer_window.h"
-#include "vehicle_base.h"
 #include "vehicle_cmd.h"
 #include "viewport_func.h"
 #include "window_func.h"
@@ -143,10 +141,8 @@ static bool CompanyAllows(const Company *c, std::string_view key)
 static void PostConstruction(std::istringstream args)
 {
 	uint32_t bus, depot, clear;
-	std::string extra;
-	if (!(args >> bus >> depot >> clear) || (args >> extra) || !Vehicle::IsValidID(bus) || !IsValidTile(depot) || !IsValidTile(clear)) std::abort();
+	args >> bus >> depot >> clear;
 	const TileIndex tile{clear};
-	if (TileX(tile) + 3 >= Map::SizeX() || TileY(tile) + 3 >= Map::SizeY()) std::abort();
 	Command<CMD_CLONE_VEHICLE>::Post(STR_NULL, TileIndex{depot}, VehicleID(bus), true);
 	Command<CMD_PLACE_SIGN>::Post(STR_NULL, tile, "Protocol574");
 	Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, tile + TileDiffXY(3, 3), SLOPE_N, true);

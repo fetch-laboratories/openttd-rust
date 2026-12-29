@@ -5,7 +5,6 @@ script dies, a company has no money, a reload stops everything. A ledger counts 
 between the first and the last state, so nothing that an input save already holds counts.
 """
 
-import datetime
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -16,35 +15,11 @@ from .savegame import Chunks, read_save, rows
 
 KINDS = ("train", "roadveh", "ship", "aircraft")
 COMMAND = re.compile(r"^cmd: [0-9a-f]+; [0-9a-f]+; ([0-9a-f]{2}); .*\(Cmd(\w+)\)$")
-# Bookkeeping/cosmetic commands that cannot prove a script is actively playing.
-TRIVIAL_COMMANDS = frozenset(
-    {
-        "ChangeCompanySetting",
-        "DecreaseLoan",
-        "IncreaseLoan",
-        "PlaceSign",
-        "RenameCompany",
-        "RenamePresident",
-        "RenameSign",
-        "SetAutoReplace",
-        "TownSetText",
-    }
-)
 # What the project's own world scripts report about each thing they set out to do.
 WORK = re.compile(r"WORLD (\S+) ok$")
 FRONT, ARTICULATED = 1, 2  # Bits of a ground vehicle's subtype.
 CRASHED = 0x80  # VehState::Crashed
 NOBODY = 0xFF  # CompanyID::Invalid()
-
-
-def economy_quarter(day: int, wallclock: bool) -> tuple[int, int]:
-    """The (year, quarter 0..3) of an economy date (`TimerGameEconomy::ConvertDateToYMD`)."""
-    if wallclock:
-        return day // 360, (day % 360) // 90
-    if day <= 365:
-        return 0, min(3, max(0, day) // 91)
-    date = datetime.date.fromordinal(day - 365)
-    return date.year, (date.month - 1) // 3
 
 
 def label(value: int) -> str:
@@ -73,9 +48,6 @@ class State:
         }
         date = next(iter(rows(chunks, "DATE").values()))
         self.day: int = date["economy_date"]
-        pats = next(iter(rows(chunks, "PATS").values()), {})
-        wallclock = bool(pats.get("economy.timekeeping_units", 0))
-        self.quarter: tuple[int, int] = economy_quarter(self.day, wallclock)
         self.railtypes = [
             label(row["label"]) for _, row in sorted(rows(chunks, "RAIL").items())
         ]
@@ -120,10 +92,7 @@ def heads(state: State) -> dict[int, tuple[str, Mapping[str, Any], str]]:
 
 
 def delivered(
-    before: Mapping[str, Any],
-    after: Mapping[str, Any],
-    *,
-    turned: bool | None = None,
+    before: Mapping[str, Any], after: Mapping[str, Any]
 ) -> tuple[Counter[int], int]:
     """Cargo and income a company gained between two saves at most a quarter apart."""
 
@@ -135,10 +104,9 @@ def delivered(
 
     old, new = sums(before, "cur_economy[0]"), sums(after, "cur_economy[0]")
     closed = sums(after, "old_economy[0]")
-    if turned is None:
-        turned = closed != sums(before, "old_economy[0]") and any(closed)
+    turned = closed != sums(before, "old_economy[0]") and any(closed)
     gained = [
-        max(0, c - a) + b if turned else b - a
+        (c - a) + b if turned else b - a
         for a, b, c in zip(
             old, new, closed if len(closed) == len(new) else new, strict=True
         )
@@ -153,30 +121,23 @@ def commands(trace: Iterable[str]) -> Counter[str]:
     found: Counter[str] = Counter()
     for line in trace:
         if match := COMMAND.match(line):
-            company, name = int(match[1], 16), match[2]
-            found[f"command/{company}/{name}"] += 1
-            if name not in TRIVIAL_COMMANDS:
-                found[f"action_command/{company}/{name}"] += 1
+            found[f"command/{int(match[1], 16)}/{match[2]}"] += 1
     return found
 
 
 def subsidies(state: State) -> tuple[set[tuple[int, ...]], set[tuple[int, ...]]]:
-    """Each subsidy on offer or won, and each won, by pool slot and route."""
-    offered: set[tuple[int, ...]] = set()
-    won: set[tuple[int, ...]] = set()
-    for number, row in state.subsidies.items():
-        key = (
-            number,
+    """Each subsidy on offer or won, and each won, by what makes it that subsidy."""
+    keys = {
+        (
             row["cargo_type"],
             row["src_type"],
             row["src"],
             row["dst_type"],
             row["dst"],
-        )
-        offered.add(key)
-        if row["awarded"] != NOBODY:
-            won.add(key)
-    return offered, won
+        ): row
+        for row in state.subsidies.values()
+    }
+    return set(keys), {key for key, row in keys.items() if row["awarded"] != NOBODY}
 
 
 def step(
@@ -198,13 +159,12 @@ def step(
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
     events["transferred"] += sum(
-        share > 0 and share > old.shares.get(number, 0)
-        for number, share in new.shares.items()
+        share > old.shares.get(number, 0) for number, share in new.shares.items()
     )
     for name, body in new.scripts.items():
         events["script_state/" + name] += old.scripts.get(name) != body
     events["station_built"] += sum(
-        0 < station["facilities"] < 64
+        station["facilities"] < 64
         for number, station in new.stations.items()
         if number not in old.stations
     )
@@ -247,9 +207,7 @@ def moves(
         yield "moved/rail/" + new.railtype(row[prefix + "tile"])
     if kind == "aircraft" and row[prefix + "subtype"] == 0:
         yield "moved/helicopter"
-    bd = prefix + "breakdowns_since_last_service"
-    serviced = prefix + "date_of_last_service"
-    if row[bd] > was[bd] or (row[bd] > 0 and row[serviced] != was[serviced]):
+    if row[prefix + "breakdowns_since_last_service"]:
         yield "broken_down/" + kind
     last = row[prefix + "last_station_visited"]
     if last != was[prefix + "last_station_visited"]:
@@ -261,12 +219,11 @@ def moves(
 
 def trade(events: Counter[str], old: State, new: State) -> None:
     """What the companies of both saves delivered and earned in between."""
-    turned = old.quarter != new.quarter
     for number, company in new.companies.items():
         if number not in old.companies:
             events["company_founded"] += 1
             continue
-        cargo, income = delivered(old.companies[number], company, turned=turned)
+        cargo, income = delivered(old.companies[number], company)
         for kind, amount in cargo.items():
             events[f"delivered/{number}/{kind}"] += amount
         events[f"income/{number}"] += income

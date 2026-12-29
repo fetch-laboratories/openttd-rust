@@ -87,7 +87,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - Put scenarios/hooks in `tools/simulation/` (`registry.py`). Mark scenarios whose `prepare()` completes all comparisons with `prepare_only: True`; paused `draw` scenarios run `plain` only, `gui` and 1-tick scenarios run `snapshots` only, and multi-tick scenarios run both modes (`scenario_runner.scenario_modes`). Share identical setup warmups via `Job.cached_reference`, and let CI reuse the prebuilt `gui-input/libopenttd_gui_input.so` from `runtime.export()`.
 - A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
 - `python3 tools/harness_inventory.py` guards `MASKS`, comparisons, unread scenario keys and the [scenario budget](porting.md#evidence); run it with `--write` after changing comparisons or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
-- A game that logs its commands (`-d desync=1` or higher: every `snapshots` run and each world, except `gameless` scenarios such as `gui-bootstrap` that exit before starting a game) has its `commands-out.log` compared whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
+- A game that logs its commands (`-d desync=1` or higher: every `snapshots` run and each world) has its `commands-out.log` compared whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
 - Inputs/saves: [community content](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
 
 ### Worlds
@@ -99,25 +99,6 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - **Grown worlds** go on from a save that the original alone played for years ([saves](../migration/saves/README.md#grown-worlds-1624)).
 - `python3 -m tools.simulation.worlds audition NAME [--months N]` plays the original alone, twice at once, and prints the ledger; it refuses a world that the original does not repeat. Do that first: it takes about a minute.
 - A script waits for its commands, so nothing in it may run inside a native call: call `body()`, never `body.call(this)`. A test mode lasts until its function returns, not its block.
-
-### Planted faults
-
-[`tools/planted_faults.py`](../tools/planted_faults.py) measures what the suite notices. In a scratch checkout it makes thousands of expressions of the Rust game (`openttd-core`, the `openttd-strgen` library, `openttd-kernels` and `openttd-gui`) able to go wrong in one way each (a negated condition, a boundary, a constant, a dropped operand or statement), all in one build, and switches one on per game. It omits `openttd-crypto` (no dependency on `openttd-core`), `openttd-gui-input` (preloaded harness helper, not game code) and `rust/openttd-strgen/src/main.rs` (standalone build-time `strgen` CLI).
-
-```sh
-git worktree add --detach .local/worktrees/planted
-python3 tools/planted_faults.py plant .local/worktrees/planted --count 3000 --seed 7
-python3 tools/planted_faults.py build .local/worktrees/planted
-BUNDLE=.local/worktrees/planted/.local/bundle OUT=.local/faults
-python3 tools/planted_faults.py reach --bundle $BUNDLE --out $OUT            # which scenario runs what
-python3 tools/planted_faults.py run --bundle $BUNDLE --out $OUT --count 400  # which one notices
-python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
-```
-
-- Hours of a free host; `reach` and `run` continue where they stopped. `--out` belongs to one planting, bundle and state of the scenarios; any other is refused there. `report` separates semantic diffs and crashes from timeouts and harness errors, and warns when a partial run creates survivorship bias.
-- **Scope.** It samples mutable Rust expressions only: it does not see C++ (`src/`), table data (`table/`, `townname_data`), memory faults, other platforms, or visual/pixel output under `-vnull` (a headless run executes window and drawing code while comparing no pixels).
-- A missed fault is a gap, or changes nothing that a game can show: read each one.
-- It informs [steering](skills/steer/SKILL.md) and deletions alongside code inspection, not alone. It is no gate, and an implementer does not run it on its own port.
 
 ### Windows (`gui-*`)
 

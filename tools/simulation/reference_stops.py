@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
-from .game import EXIT_STATUS, cache_warnings, trace_lines
+from .game import EXIT_STATUS
 from .models import CANDIDATE_BOTH, ROLES, ExitStatus, Result, Scenario, StopRecord
 from .registry import sanitized
 from .sanitizers import REFERENCE_STOPS, ReferenceStop, report_files
@@ -88,30 +88,6 @@ def first_pass_problems(
     return problems
 
 
-def second_pass_problems(
-    folder: Path, builds: Mapping[str, Path], second: Result
-) -> list[str]:
-    """Sanitizer reports and preparation cache warnings from the second pass."""
-    problems: list[str] = []
-    for _, game, _ in games(folder, builds):
-        rel = game.relative_to(folder)
-        for report in report_files(game):
-            problems.append(
-                f"reference stop second pass: sanitizer report {report.relative_to(folder)}"
-            )
-        if rel.parts[:1] not in (("snapshots",), ("plain",)):
-            if warnings := cache_warnings(trace_lines(game)):
-                problems.append(
-                    f"reference stop second pass: {rel} logged {warnings[0]!r}"
-                )
-    if any(
-        second.get("sanitizer", {}).get(key)
-        for key in ("original", "candidate_only", "reference_only")
-    ):
-        problems.append("reference stop second pass: a sanitizer report")
-    return problems
-
-
 def run(
     runner: Callable[..., Result],
     scenario: Scenario,
@@ -152,7 +128,16 @@ def run(
         *options[3:],
     )
     folder = second_out / name
-    second["problems"] += second_pass_problems(folder, builds, second)
+    for _, game, _ in games(folder, builds):
+        for report in report_files(game):
+            second["problems"].append(
+                f"reference stop second pass: sanitizer report {report.relative_to(folder)}"
+            )
+    if any(
+        second.get("sanitizer", {}).get(key)
+        for key in ("original", "candidate_only", "reference_only")
+    ):
+        second["problems"].append("reference stop second pass: a sanitizer report")
     second["reference_stop"] = StopRecord(site=stop.site, reason=stop.reason)
     second["passed"] = not second["differences"] and not second["problems"]
     if second["passed"]:

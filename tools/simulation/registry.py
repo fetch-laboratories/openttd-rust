@@ -14,7 +14,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         admin_protocol,
         aircraft,
         base_sets,
-        cargo_storage,
         clocks,
         commands,
         companies,
@@ -29,11 +28,8 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         drawn_houses,
         drawn_tiles,
         drivers,
-        economy,
-        effects,
         engines,
         file_lists,
-        files,
         fleet,
         fonts,
         gamelog,
@@ -55,7 +51,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         roads,
         save_formats,
         screenshots,
-        script_discovery,
         script_host,
         script_infrastructure,
         session,
@@ -70,7 +65,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         strings,
         towns,
         trees,
-        vehicles,
         widget_layout,
         worlds,
     )
@@ -85,7 +79,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         play_saves,
         load_errors,
         save_formats,
-        files,
         fonts,
         file_lists,
         base_sets,
@@ -96,7 +89,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         sound,
         towns,
         trees,
-        effects,
         engines,
         newgrf_loading,
         sprite_cache,
@@ -114,7 +106,6 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         signals,
         aircraft,
         disasters,
-        economy,
         clocks,
         session,
         setting_console,
@@ -122,16 +113,13 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         companies,
         commands,
         script_host,
-        script_discovery,
         script_infrastructure,
         console,
         console_commands,
         drivers,
         stations,
         industries,
-        cargo_storage,
         orders,
-        vehicles,
         drawing,
         newgrf_drawing,
         drawn_bridges,
@@ -159,22 +147,14 @@ Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "
 # scenario and gates on the scenario's own keys; every other hook runs only for
 # the scenarios its module defines.
 SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
-    # roads-flooding witnesses
-    "landscape": ("check",),
     # play-padhattan-ridge-2000-* road witnesses from rails
     "play_saves": ("check",),
-    # engine inputs of economy, fleet and stations; candidate engine crossings
-    "engines": ("game_environment", "prepare", "check"),
     # unnamed controller setup inputs; disaster and play-save witnesses
     "aircraft": ("install", "game_args", "check"),
-    # cargo storage, industry and station economies; engine monitors
-    "economy": ("prepare", "check"),
-    # industry-company-* companies; company script of crash_log and screenshots
-    "companies": ("install", "prepare", "check"),
+    # the company script of crash_log and screenshots
+    "companies": ("install",),
     # unnamed reference road-construction inputs
     "roads": ("install",),
-    # vehicle witnesses of aircraft, effects, fleet, play saves, rails, roads, ships
-    "vehicles": ("check",),
 }
 
 

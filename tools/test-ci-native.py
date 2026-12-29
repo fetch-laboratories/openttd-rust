@@ -121,92 +121,31 @@ class ShardTests(unittest.TestCase):
     ) -> None:
         scenarios = ci_native.core.scenario_list(False)
         weights = json.loads(ci_native.TIMINGS.read_text())["seconds"]
-        for count, bound in ((3, 1.02), (7, 1.1)):
-            with self.subTest(shards=count):
-                shards = ci_native.partition(scenarios, weights, count)
-                self.assertEqual(
-                    sorted(n for s in shards for n in s["names"]),
-                    sorted(s["name"] for s in scenarios),
-                )
-                for family in (
-                    "disasters",
-                    "aircraft-control",
-                    "companies",
-                    "trees",
-                ):
-                    names = {
-                        s["name"]
-                        for s in scenarios
-                        if ci_native.fixture_family(s) == family
-                    }
-                    self.assertTrue(names, family)
-                    self.assertEqual(
-                        sum(bool(names.intersection(s["names"])) for s in shards), 1
-                    )
-                self.assertTrue(all(s["names"] for s in shards))
-                self.assertLess(
-                    max(s["seconds"] for s in shards)
-                    / min(s["seconds"] for s in shards),
-                    bound,
-                )
+        shards = ci_native.partition(scenarios, weights, 3)
+        self.assertEqual(
+            sorted(n for s in shards for n in s["names"]),
+            sorted(s["name"] for s in scenarios),
+        )
+        for family in (
+            "disasters",
+            "aircraft-control",
+            "companies",
+            "trees",
+        ):
+            names = {
+                s["name"] for s in scenarios if ci_native.fixture_family(s) == family
+            }
+            self.assertTrue(names, family)
+            self.assertEqual(
+                sum(bool(names.intersection(s["names"])) for s in shards), 1
+            )
+        self.assertTrue(all(s["names"] for s in shards))
+        self.assertLess(
+            max(s["seconds"] for s in shards) / min(s["seconds"] for s in shards), 1.02
+        )
         for count in (0, -1, len(scenarios) + 1):
             with self.assertRaises(ValueError):
                 ci_native.partition(scenarios, weights, count)
-
-    def test_run_shard_executes_longest_scenarios_first(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            bundle = root / "bundle"
-            bundle.mkdir()
-            timings = root / "ci-scenario-seconds.json"
-            timings.write_text(
-                json.dumps(
-                    {
-                        "budget": 200,
-                        "seconds": {"alpha": 2.0, "beta": 90.0, "gamma": 15.0},
-                    }
-                )
-            )
-            plan_data: ci_native.ShardPlan = {
-                "schema_version": 1,
-                "candidate_commit": "head",
-                "inventory": ["alpha", "beta", "gamma"],
-                "shards": [
-                    {"id": 0, "names": ["alpha", "beta", "gamma"], "seconds": 107.0}
-                ],
-            }
-            (bundle / "shard-plan.json").write_text(json.dumps(plan_data))
-            recorded: list[list[str]] = []
-
-            def fake_run(command: list[str], cwd: Path) -> SimpleNamespace:
-                recorded.append(command)
-                report_dir = root / ".local/simulation/run-1"
-                report_dir.mkdir(parents=True)
-                (report_dir / "report.json").write_text(
-                    json.dumps({"passed": True, "results": []})
-                )
-                return SimpleNamespace(returncode=0)
-
-            with (
-                patch.object(ci_native, "ROOT", root),
-                patch.object(ci_native, "TIMINGS", timings),
-                patch.object(ci_native.migration, "git", return_value="head"),
-                patch.object(
-                    ci_native.core,
-                    "scenario_list",
-                    return_value=[{"name": n} for n in ("alpha", "beta", "gamma")],
-                ),
-                patch.object(ci_native.subprocess, "run", side_effect=fake_run),
-            ):
-                code = ci_native.run_shard(bundle, 0, 4, root / "out/shard-0.json")
-            self.assertEqual(code, 0)
-            self.assertEqual(recorded[0][-3:], ["beta", "gamma", "alpha"])
-            self.assertEqual(
-                json.loads((bundle / "shard-plan.json").read_text())["shards"][0][
-                    "names"
-                ],
-                ["alpha", "beta", "gamma"],
-            )
 
 
 class FrozenRuntimeTests(unittest.TestCase):

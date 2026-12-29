@@ -836,7 +836,7 @@ These lessons apply to projects that reproduce or replace an existing system. Mo
 ### 13.4 Every cited check runs in default CI, and every new check names what it alone catches
 **Rule.** A check that a doc or PR cites as evidence runs in default CI and fails when its target is missing; an opt-in profile is not evidence. Each new test, fixture or checker names the behaviour existing checks cannot distinguish; one that names none, or compares an operation with itself, is deleted. Tests check production code against an independent expectation, never source or doc text.
 **Why.** "Three cited reference probes never run in CI (#210)" (3b657a2920). "Evidence plans listed coverage matrices instead of naming what existing checks miss: 1,858 tooling lines for 1,241 lines retired" (08b5a14907).
-*Active · general · [porting.md](../porting.md#evidence), [review-evidence-contract skill](../skills/review-evidence-contract/SKILL.md)*
+*Active · general · [porting.md](../porting.md#evidence) (retired: review-evidence-contract skill)*
 
 ### 13.5 The specification is observable behaviour, not the original's structure, and target-language idioms that change behaviour are bugs
 **Rule.** Preserve decisions and the order of observable effects, not function boundaries; code may be restructured. Do not import the new language's idiomatic "improvements" when they change behaviour.

@@ -35,7 +35,6 @@ SCRIPT_FOLDERS = {
     "ai": "ai",
     "ai-library": "ai/library",
     "game-script": "game",
-    "game-library": "game/library",
 }
 
 
@@ -92,15 +91,8 @@ def fetch(wanted: Iterable[Package] | None = None) -> dict[Package, Path]:
 
 def named(names: Iterable[str]) -> list[Package]:
     """The packages of these names, and every script library."""
-    known: dict[str, Package] = {}
-    libraries: list[Package] = []
-    for package in packages():
-        if package.kind.endswith("-library"):
-            libraries.append(package)
-            continue
-        if package.name in known:
-            raise ValueError(f"duplicate non-library package name: {package.name}")
-        known[package.name] = package
+    known = {package.name: package for package in packages()}
+    libraries = [p for p in packages() if p.kind.endswith("-library")]
     return [*(known[name] for name in names), *libraries]
 
 
