@@ -14,6 +14,7 @@ import argparse
 import ast
 import dataclasses
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -124,20 +125,58 @@ def errors(tree: Inventory, recorded: Inventory, base: Inventory) -> list[str]:
     return found
 
 
+def _positive_float(value: object) -> float | None:
+    """Return `float(value)` when `value` is a finite positive number (not bool)."""
+    if (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and value > 0
+    ):
+        return float(value)
+    return None
+
+
 def budget_errors(
-    names: Iterable[str], seconds: Mapping[str, float], budget: float
+    names: Iterable[str],
+    seconds: Mapping[str, object],
+    budget: object,
+    base_budget: object = None,
 ) -> list[str]:
-    """Every default scenario has a measured time, none is left over, and all fit."""
+    """Every default scenario has a valid positive time, none is left over,
+    the total fits `budget`, and `budget` does not exceed `base_budget`."""
     expected = set(names)
     found = [f"no time for scenario {n} in {TIMINGS}" for n in expected - set(seconds)]
     found += [
         f"time for no scenario: {n} in {TIMINGS}" for n in set(seconds) - expected
     ]
-    total = sum(seconds.values())
-    if total > budget:
+    parsed: list[float] = []
+    for name, value in seconds.items():
+        if (number := _positive_float(value)) is None:
+            found.append(
+                f"invalid time for scenario {name} in {TIMINGS}: {value!r} "
+                "(must be a finite number > 0)"
+            )
+        else:
+            parsed.append(number)
+    limit = _positive_float(budget)
+    if limit is None:
         found.append(
-            f"scenarios take {total:.0f} s of a budget of {budget:.0f} s; take out what "
-            "the new ones replace"
+            f"invalid budget in {TIMINGS}: {budget!r} (must be a finite number > 0)"
+        )
+    elif len(parsed) == len(seconds):
+        total = sum(parsed)
+        if total > limit:
+            found.append(
+                f"scenarios take {total:.0f} s of a budget of {limit:.0f} s; take out what "
+                "the new ones replace"
+            )
+    base_limit = _positive_float(base_budget) if base_budget is not None else None
+    if limit is not None and base_limit is not None and limit > base_limit:
+        found.append(
+            f"budget raised in {TIMINGS}: {limit:g} s > base "
+            f"{base_limit:g} s (root alone raises the budget; "
+            "docs/porting.md#evidence)"
         )
     return sorted(found)
 
@@ -184,10 +223,17 @@ def main() -> int:
     from simulation import core
 
     timings = json.loads((ROOT / TIMINGS).read_text())
+    tracked_timings = git("ls-tree", "--name-only", args.base_ref, TIMINGS).strip()
+    base_budget = (
+        json.loads(git("show", f"{args.base_ref}:{TIMINGS}"))["budget"]
+        if tracked_timings
+        else None
+    )
     found += budget_errors(
         [scenario["name"] for scenario in core.scenario_list(False)],
         timings["seconds"],
         timings["budget"],
+        base_budget=base_budget,
     )
     for line in found:
         print(f"error: {line}")
