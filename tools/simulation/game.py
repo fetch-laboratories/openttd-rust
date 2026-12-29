@@ -190,11 +190,38 @@ def open_own_game(
 
 
 def set_option(text: str, section: str, line: str) -> str:
-    """Add a line to an existing cfg section (a repeated section would be ignored)."""
-    text, count = re.subn(
-        rf"^\[{section}\]\s*$", f"[{section}]\n{line}", text, count=1, flags=re.M
-    )
-    return text if count else f"{text.rstrip()}\n[{section}]\n{line}\n"
+    """Update an existing key in place or append to the end of its cfg section
+    (a repeated section would be ignored, and prepending reverses `[newgrf]`)."""
+    header = re.search(rf"^\[{re.escape(section)}\][ \t]*\r?$", text, flags=re.M)
+    if header is None:
+        prefix = f"{text.rstrip()}\n" if text.strip() else ""
+        return f"{prefix}[{section}]\n{line}\n"
+    body_start = header.end()
+    if body_start < len(text) and text[body_start] == "\n":
+        body_start += 1
+        prefix = text[:body_start]
+    else:
+        prefix = text[:body_start] + "\n"
+    next_header = re.search(r"^\[", text[body_start:], flags=re.M)
+    body_end = body_start + next_header.start() if next_header else len(text)
+    body = text[body_start:body_end]
+    if "=" in line:
+        key = line.split("=", 1)[0].strip()
+        updated, count = re.subn(
+            rf"^[ \t]*{re.escape(key)}[ \t]*=.*$",
+            lambda _: line,
+            body,
+            count=1,
+            flags=re.M,
+        )
+        if count:
+            return prefix + updated + text[body_end:]
+    stripped = body.rstrip("\r\n")
+    trailing = body[len(stripped) :]
+    added = f"{stripped}\n{line}\n" if stripped else f"{line}\n"
+    if trailing and next_header:
+        added += "\n" * max(0, trailing.count("\n") - 1)
+    return prefix + added + text[body_end:]
 
 
 def write_config(scenario: Scenario, build: Path, run_dir: Path) -> None:

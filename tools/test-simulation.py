@@ -284,11 +284,58 @@ class SimulationDeterminismTests(unittest.TestCase):
                     {"name": "other-test"},
                 ],
             ),
-            patch.object(sys, "argv", ["simulate.py", "valid", "other", "--list"]),
+            patch.object(sys, "argv", ["simulate.py", "other", "valid", "--list"]),
             contextlib.redirect_stdout(output),
         ):
             self.assertEqual(simulate.main(), 0)
-        self.assertEqual(output.getvalue().splitlines(), ["valid", "other-test"])
+        self.assertEqual(output.getvalue().splitlines(), ["other-test", "valid"])
+
+    def test_write_config_preserves_newgrf_order_and_updates_keys_in_place(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            scenario = cast(
+                simulate.Scenario,
+                {
+                    "kind": "generate",
+                    "map_log2": 7,
+                    "land_generator": 1,
+                    "settings": {
+                        "difficulty": {"disasters": "false", "max_loan": 1000000},
+                        "newgrf": {
+                            "firs.tar/firs.grf": "",
+                            "iron-horse.tar/iron-horse.grf": "1 2",
+                            "jppo.tar/jppo.grf": "",
+                        },
+                    },
+                },
+            )
+            game_module.write_config(scenario, run_dir, run_dir)
+            text = (run_dir / "openttd.cfg").read_text()
+        sections: dict[str, list[str]] = {}
+        current = ""
+        for line in text.splitlines():
+            if line.startswith("[") and line.endswith("]"):
+                current = line[1:-1]
+                sections.setdefault(current, [])
+            elif line.strip():
+                sections[current].append(line)
+        self.assertEqual(
+            sections["newgrf"],
+            [
+                "firs.tar/firs.grf = ",
+                "iron-horse.tar/iron-horse.grf = 1 2",
+                "jppo.tar/jppo.grf = ",
+            ],
+        )
+        self.assertEqual(
+            [line for line in sections["difficulty"] if line.startswith("disasters")],
+            ["disasters = false"],
+        )
+        self.assertEqual(
+            game_module.set_option("[misc]", "misc", "a = 1"), "[misc]\na = 1\n"
+        )
 
     def test_end_mismatch_compares_exits_and_full_logs_without_retry(self) -> None:
         calls: list[Path]
@@ -4385,6 +4432,54 @@ class CommunityInputTests(unittest.TestCase):
                 ["exit.sav", "stderr.log", "step-3.png"],
             )
 
+    def test_game_library_folder_and_duplicate_non_library_rejection(self) -> None:
+        self.assertEqual(community_ai.SCRIPT_FOLDERS["game-library"], "game/library")
+        lib_v1 = replace(
+            community_package(b"v1", "SharedLib"),
+            kind="game-library",
+            version="1",
+            file="1-v1.tar.gz",
+        )
+        lib_v2 = replace(
+            community_package(b"v2", "SharedLib"),
+            kind="game-library",
+            version="2",
+            file="1-v2.tar.gz",
+        )
+        ai_a = replace(
+            community_package(b"a", "Bot"), kind="ai", version="1", file="2-a.tar.gz"
+        )
+        ai_dup = replace(
+            community_package(b"b", "Bot"), kind="ai", version="2", file="2-b.tar.gz"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tars = {}
+            for pkg in (lib_v1, lib_v2, ai_a):
+                t = root / pkg.tar
+                t.write_bytes(b"tar")
+                tars[pkg] = t
+            run = root / "run"
+            run.mkdir()
+            with (
+                patch.object(
+                    community_ai, "packages", return_value=(lib_v1, lib_v2, ai_a)
+                ),
+                patch.object(community_ai, "fetch", return_value=tars),
+            ):
+                self.assertEqual(community_ai.named(["Bot"]), [ai_a, lib_v1, lib_v2])
+                community_ai.install(["Bot"], run)
+            self.assertTrue((run / "ai" / ai_a.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v1.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v2.tar).is_file())
+        with (
+            patch.object(community_ai, "packages", return_value=(ai_a, ai_dup)),
+            self.assertRaisesRegex(
+                ValueError, "duplicate non-library package name: Bot"
+            ),
+        ):
+            community_ai.named(["Bot"])
+
 
 class LedgerTests(unittest.TestCase):
     """The owner's save of 2000 holds income, deliveries, moving vehicles and a won
@@ -4403,16 +4498,158 @@ class LedgerTests(unittest.TestCase):
             self.SAVES,
             [
                 "cmd: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
+                "cmd: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdPlaceSign)",
                 "cmdf: 000b1d9c; 00; 02; 00000001; 00000000; AABB (CmdBuildVehicle)",
             ],
             ["dbg: [script:2] [0] [P] WORLD road ok", "[P] WORLD rail failed: no site"],
         )
         self.assertEqual(happened["command/2/BuildVehicle"], 1)
+        self.assertEqual(happened["action_command/2/BuildVehicle"], 1)
+        self.assertEqual(happened["command/2/PlaceSign"], 1)
+        self.assertNotIn("action_command/2/PlaceSign", happened)
         self.assertEqual(happened["work/road"], 1)
         self.assertNotIn("work/rail", happened)
         for event in ("moved/0/ship", "moved/helicopter", "called/roadveh"):
             self.assertGreater(happened[event], 0, event)
         self.assertGreater(happened["days"], 5 * 365)
+
+    def test_delta_breakdowns_transfers_ghost_stations_subsidies_and_quarters(
+        self,
+    ) -> None:
+        def make_state(**overrides: object) -> ledger.State:
+            base: dict[str, object] = {
+                "vehicles": [],
+                "companies": {},
+                "towns": {},
+                "industries": {},
+                "stations": {},
+                "subsidies": {},
+                "jobs": set(),
+                "shares": {},
+                "day": 730485,
+                "quarter": (2000, 0),
+                "railtypes": ["RAIL"],
+                "tile_types": {"raw": bytes(16)},
+                "scripts": {},
+            }
+            state = SimpleNamespace(**(base | overrides))
+            state.railtype = lambda _tile: "RAIL"
+            return cast(ledger.State, state)
+
+        def truck(x: int, bd: int, serviced: int) -> dict[str, int]:
+            return {
+                "type": 1,
+                "roadveh[0]/common[0]/subtype": ledger.FRONT,
+                "roadveh[0]/common[0]/vehstatus": 0,
+                "roadveh[0]/common[0]/owner": 0,
+                "roadveh[0]/common[0]/x_pos": x,
+                "roadveh[0]/common[0]/y_pos": 0,
+                "roadveh[0]/common[0]/tile": 0,
+                "roadveh[0]/common[0]/breakdowns_since_last_service": bd,
+                "roadveh[0]/common[0]/date_of_last_service": serviced,
+                "roadveh[0]/common[0]/last_station_visited": 0,
+            }
+
+        old = make_state(
+            vehicles=[
+                (1, truck(10, bd=2, serviced=100)),
+                (2, truck(20, bd=1, serviced=100)),
+                (3, truck(30, bd=3, serviced=100)),
+            ],
+            shares={1: -50, 2: 0, 3: 10},
+            stations={1: {"facilities": 2}},
+            subsidies={
+                0: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": ledger.NOBODY,
+                }
+            },
+            companies={
+                0: {
+                    "cur_economy[0]/delivered_cargo": (100,),
+                    "cur_economy[0]/income": 1000,
+                    "old_economy[0]/delivered_cargo": (100,),
+                    "old_economy[0]/income": 1000,
+                }
+            },
+            quarter=(2000, 0),
+        )
+        new = make_state(
+            vehicles=[
+                (1, truck(11, bd=2, serviced=100)),  # pre-existing unchanged
+                (2, truck(21, bd=2, serviced=100)),  # new breakdown
+                (3, truck(31, bd=1, serviced=120)),  # serviced, then broke down
+            ],
+            shares={1: 0, 2: 25, 3: 10},  # -50->0 ignored, 0->25 counted
+            stations={
+                1: {"facilities": 2},
+                2: {"facilities": 0},  # demolished ghost station ignored
+                3: {"facilities": 64},  # waypoint ignored
+                4: {"facilities": 4},  # real new station counted
+            },
+            subsidies={
+                0: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": 0,
+                },
+                # Newer unawarded duplicate on the same route must not hide slot 0.
+                1: {
+                    "cargo_type": 0,
+                    "src_type": 0,
+                    "src": 1,
+                    "dst_type": 0,
+                    "dst": 2,
+                    "awarded": ledger.NOBODY,
+                },
+            },
+            companies={
+                0: {
+                    "cur_economy[0]/delivered_cargo": (50,),
+                    "cur_economy[0]/income": 500,
+                    # Identical to old.old_economy[0]; quarter change still detected.
+                    "old_economy[0]/delivered_cargo": (100,),
+                    "old_economy[0]/income": 1000,
+                }
+            },
+            quarter=(2000, 1),
+        )
+        events: ledger.Counter[str] = ledger.Counter()
+        seen: dict[str, set[Any]] = ledger.defaultdict(set)
+        ledger.step(events, seen, old, new)
+        self.assertEqual(seen["broken_down/roadveh"], {2, 3})
+        self.assertEqual(events["transferred"], 1)
+        self.assertEqual(events["station_built"], 1)
+        self.assertEqual(len(seen["subsidy_won"]), 1)
+        self.assertEqual(len(seen["subsidy_offered"]), 1)
+        self.assertEqual(events["delivered/0/0"], 50)
+        self.assertEqual(events["income/0"], 500)
+        self.assertEqual(ledger.economy_quarter(360 * 10 + 89, wallclock=True), (10, 0))
+        self.assertEqual(ledger.economy_quarter(360 * 10 + 90, wallclock=True), (10, 1))
+        self.assertEqual(
+            ledger.economy_quarter(datetime.date(2000, 3, 31).toordinal() + 365, False),
+            (2000, 0),
+        )
+        self.assertEqual(
+            ledger.economy_quarter(datetime.date(2000, 4, 1).toordinal() + 365, False),
+            (2000, 1),
+        )
+
+    def test_trivial_commands_do_not_produce_action_commands(self) -> None:
+        trace = [
+            f"cmd: 00000001; 00; 00; 00000000; 00000000; 0000 (Cmd{name})"
+            for name in sorted(ledger.TRIVIAL_COMMANDS)
+        ] + ["cmd: 00000001; 00; 00; 00000000; 00000000; 0000 (CmdBuildRoadStop)"]
+        found = ledger.commands(trace)
+        actions = {k: v for k, v in found.items() if k.startswith("action_command/")}
+        self.assertEqual(actions, {"action_command/0/BuildRoadStop": 1})
 
     def test_a_broken_promise_is_named(self) -> None:
         promises = {"moved/*/train": 3, "subsidy_won": 1}
