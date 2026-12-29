@@ -61,17 +61,12 @@ REFERENCE_ERROR = re.compile(
     r"|\b(?:the original|reference)\s+(?:did not|exits?|exited|made no|"
     r"printed nothing|failed|console evidence incomplete|profile evidence incomplete)\b"
 )
-CANDIDATE_CRASH_MSG = re.compile(
-    r"\bcandidate\s+exits?\s+-?[1-9]\d*\b"
-    r"|\bexits\s+0\s+and\s+-?[1-9]\d*\b"
-    r"|\bexits\s+-?\d+\s+and\s+-\d+\b"
-    r"|\bexits\s+\[0,\s*-?[1-9]\d*\]"
-)
+CANDIDATE_CRASH_MSG = re.compile(r"\bcandidate\s+exits?\s+-?[1-9]\d*\b")
+PAIRED_LIST_EXITS = re.compile(r"\bexits\s+\[(-?\d+|'timeout'),\s*(-?\d+|'timeout')\]")
+PAIRED_AND_EXITS = re.compile(r"\bexits\s+(-?\d+)\s+and\s+(-?\d+)\b")
 COMPARISON_DIFF_MSG = re.compile(
     r"\bdiffer(?:s|ed|ent)?\b"
     r"|\bthe games have another\b"
-    r"|\bexits\s+-?\d+\s+and\s+-?\d+\b"
-    r"|\bexits\s+\[-?\d+,\s*-?\d+\]"
     r"|\bcandidate wrote no branch-witnesses\.json\b"
     r"|\blacks required branches\b"
     r"|\bthe candidate did not mix\b"
@@ -817,30 +812,117 @@ def _mode_exits(problems: list[str]) -> tuple[set[str], set[str], set[str]]:
     return timeouts, ref_crashes, cand_crashes
 
 
-def _classify_harness_exception(exc_type: str, msg: str) -> VerdictKind:
+def _classify_paired_exits(msg: str) -> VerdictKind | None:
+    """Classify paired `(reference, candidate)` exit reports, checking reference first."""
+    if match := PAIRED_LIST_EXITS.search(msg):
+        ref_raw, cand_raw = match.groups()
+        if "'timeout'" in (ref_raw, cand_raw):
+            return "timeout"
+        return (
+            "harness_error"
+            if int(ref_raw) != 0
+            else ("crash" if int(cand_raw) != 0 else None)
+        )
+    if match := PAIRED_AND_EXITS.search(msg):
+        ref_code, cand_code = int(match[1]), int(match[2])
+        if ref_code < 0:
+            return "harness_error"
+        if cand_code < 0 or (ref_code == 0 and cand_code != 0):
+            return "crash"
+        return "diff" if ref_code != cand_code else None
+    return None
+
+
+def _classify_comparison_msg(msg: str, *, all_prepare_ok: bool) -> VerdictKind:
+    if TIMEOUT_MSG.search(msg):
+        return "timeout"
+    if REFERENCE_ERROR.search(msg):
+        return "harness_error"
+    if (paired := _classify_paired_exits(msg)) is not None:
+        return paired
+    if CANDIDATE_CRASH_MSG.search(msg):
+        return "crash"
+    if COMPARISON_DIFF_MSG.search(msg) or (
+        all_prepare_ok and re.search(r"\bcandidate\s*:", msg)
+    ):
+        return "diff"
+    return "harness_error"
+
+
+def _classify_harness_exception(
+    exc_type: str, msg: str, *, all_prepare_ok: bool = False
+) -> VerdictKind:
     """Default-closed hook exception classifier: only positive comparisons detect."""
     if exc_type in TIMEOUT_EXCEPTIONS:
         return "timeout"
     if exc_type not in COMPARISON_EXCEPTIONS:
         return "harness_error"
-    if TIMEOUT_MSG.search(msg):
-        return "timeout"
-    if REFERENCE_ERROR.search(msg):
+    return _classify_comparison_msg(msg, all_prepare_ok=all_prepare_ok)
+
+
+def _status_role(
+    path: Path, out: Path, build: object, builds: Mapping[str, Path]
+) -> str | None:
+    for role in ("reference", "candidate"):
+        if build == str(builds[role]):
+            return role
+    for part in reversed(path.relative_to(out).parts):
+        if part in ("reference", "candidate"):
+            return part
+    return None
+
+
+def prepare_exits(
+    out: Path, builds: Mapping[str, Path]
+) -> list[tuple[str, int | str | None]]:
+    """Collect `(role, exit)` from prepare-phase `exit-status.json` files under `out`."""
+    found: list[tuple[str, int | str | None]] = []
+    if not out.is_dir():
+        return found
+    for status in sorted(out.rglob("exit-status.json")):
+        if any(
+            part in ("snapshots", "plain") for part in status.relative_to(out).parts
+        ):
+            continue
+        try:
+            data = json.loads(status.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        role = _status_role(status.parent, out, data.get("build"), builds)
+        if role is not None:
+            found.append((role, data.get("exit")))
+    return found
+
+
+def _prepare_exit_verdict(
+    prepare_runs: Sequence[tuple[str, int | str | None]],
+) -> VerdictKind | None:
+    if any(
+        role == "reference" and code not in (0, None, "timeout")
+        for role, code in prepare_runs
+    ):
         return "harness_error"
-    if CANDIDATE_CRASH_MSG.search(msg):
+    if any(code == "timeout" for _, code in prepare_runs):
+        return "timeout"
+    if any(
+        role == "candidate" and code not in (0, None, "timeout")
+        for role, code in prepare_runs
+    ):
         return "crash"
-    return "diff" if COMPARISON_DIFF_MSG.search(msg) else "harness_error"
+    return None
 
 
 def classify_verdict(
     passed: bool,
     differences: Sequence[str | Mapping[str, object]],
     problems: list[str],
+    *,
+    prepare_runs: Sequence[tuple[str, int | str | None]] = (),
 ) -> VerdictKind:
     """Distinguish real fault detections (diff/crash) from timeouts and harness errors.
 
-    Structured mode exits take precedence over incomplete stream diffs from that same
-    mode, while valid evidence from a completed sibling mode is preserved.
+    Structured mode exits and prepare-child exits take precedence over incomplete stream
+    diffs and untyped hook exceptions, while preserving valid sibling-mode diffs.
     """
     if passed:
         return "passed"
@@ -852,16 +934,22 @@ def classify_verdict(
         "sanitizer report" in p for p in problems
     ):
         return "crash"
+    all_prepare_ok = bool(prepare_runs) and all(code == 0 for _, code in prepare_runs)
     exc_kinds = [
-        _classify_harness_exception(m[1], m[2])
+        _classify_harness_exception(m[1], m[2], all_prepare_ok=all_prepare_ok)
         for p in problems
         if (m := HARNESS_EXC.match(p))
     ]
+    prep = None if ref_crashes or timeouts else _prepare_exit_verdict(prepare_runs)
+    if prep is not None:
+        return prep
     if ref_crashes or "harness_error" in exc_kinds:
-        return "harness_error"
-    if timeouts or "timeout" in exc_kinds:
-        return "timeout"
-    return "crash" if "crash" in exc_kinds else "diff"
+        verdict: VerdictKind = "harness_error"
+    elif timeouts or "timeout" in exc_kinds:
+        verdict = "timeout"
+    else:
+        verdict = "crash" if "crash" in exc_kinds else "diff"
+    return verdict
 
 
 class Suite:
@@ -914,6 +1002,7 @@ class Suite:
             self.scenarios[name], self.binaries, self.builds, out, 3, limit,
             {**self.environment, **extra},
         )  # fmt: skip
+        prep_runs = prepare_exits(out, self.builds)
         shutil.rmtree(out, ignore_errors=True)
         differences = [
             f"{d['snapshot']}/{d['chunk']}/{d['field']}"
@@ -926,7 +1015,12 @@ class Suite:
         return {
             "scenario": name,
             "passed": passed,
-            "kind": classify_verdict(passed, result["differences"], result["problems"]),
+            "kind": classify_verdict(
+                passed,
+                result["differences"],
+                result["problems"],
+                prepare_runs=prep_runs,
+            ),
             "seconds": result["seconds"],
             "differences": differences,
             "problems": problems,

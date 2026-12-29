@@ -17,7 +17,7 @@ from unittest import mock
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
-from simulation import clocks, drivers, game, scenario_runner
+from simulation import clocks, drivers, game, scenario_runner, sprite_cache
 from simulation.models import Executed, Plan, Run, Scenario
 
 import migration
@@ -874,6 +874,12 @@ class ResultsAndReportTests(unittest.TestCase):
                 "crash",
             )
 
+    def test_runner_verdict_classification_for_prepare_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binaries = {"reference": root / "ref", "candidate": root / "cand"}
+            builds = {"reference": root / "ref-dir", "candidate": root / "cand-dir"}
+
             # Prepare-only hook (`driver-selection`) raising RuntimeError on candidate diff,
             # candidate crash, and reference failure.
             driver_scenario = drivers.scenarios(False)[0]
@@ -932,14 +938,16 @@ class ResultsAndReportTests(unittest.TestCase):
                     label,
                 )
 
-            # Real `clocks.prepare()` hook: a timed-out reference capture must stay
-            # `harness_error` (inconclusive), while a real trace diff counts as `diff`.
+            # Real `clocks.prepare()` hook with `exit-status.json`: distinguish
+            # reference/candidate timeouts (inconclusive) from candidate abort (`crash`),
+            # candidate bad observation at exit 0 (`diff`), and trace diff (`diff`).
             clock_scenario = clocks.scenarios(False)[0]
             normalized_save = root / "clocks-norm.sav"
             normalized_save.write_bytes(b"sav")
 
             def run_clocks_capture(
                 ref_exit: int | Literal["timeout"],
+                cand_exit: int | Literal["timeout"],
                 cand_log: list[str],
                 tag: str,
             ) -> tuple[pf.VerdictKind, list[str]]:
@@ -952,10 +960,13 @@ class ResultsAndReportTests(unittest.TestCase):
                     out_runs: dict[str, Run] = {}
                     for role, code, log in (
                         ("reference", ref_exit, ["CLOCK saved-fractions true"]),
-                        ("candidate", 0, cand_log),
+                        ("candidate", cand_exit, cand_log),
                     ):
                         save = folder / role / "fractions.sav"
                         save.parent.mkdir(parents=True, exist_ok=True)
+                        (save.parent / game.EXIT_STATUS).write_text(
+                            json.dumps({"exit": code, "build": str(builds[role])})
+                        )
                         if code == 0:
                             save.write_bytes(b"same-save")
                         out_runs[role] = {
@@ -972,6 +983,7 @@ class ResultsAndReportTests(unittest.TestCase):
                         }
                     return out_runs
 
+                run_root = root / tag
                 with (
                     mock.patch.object(
                         clocks.core,
@@ -986,22 +998,45 @@ class ResultsAndReportTests(unittest.TestCase):
                     mock.patch.object(game.Job, "capture_pair", fake_capture),
                 ):
                     res = scenario_runner.run_scenario(
-                        clock_scenario, binaries, builds, root / tag, 3, 60, {}
+                        clock_scenario, binaries, builds, run_root, 3, 60, {}
                     )
+                prep = pf.prepare_exits(run_root, builds)
                 return (
                     pf.classify_verdict(
-                        bool(res["passed"]), res["differences"], res["problems"]
+                        bool(res["passed"]),
+                        res["differences"],
+                        res["problems"],
+                        prepare_runs=prep,
                     ),
                     res["problems"],
                 )
 
             ref_timeout_kind, ref_timeout_problems = run_clocks_capture(
-                "timeout", ["CLOCK saved-fractions true"], "clocks-ref-timeout"
+                "timeout", 0, ["CLOCK saved-fractions true"], "clocks-ref-timeout"
             )
             self.assertIn("reference: clock capture failed", ref_timeout_problems[0])
-            self.assertEqual(ref_timeout_kind, "harness_error")
+            self.assertEqual(ref_timeout_kind, "timeout")
+
+            cand_timeout_kind, cand_timeout_problems = run_clocks_capture(
+                0, "timeout", [], "clocks-cand-timeout"
+            )
+            self.assertIn("candidate: clock capture failed", cand_timeout_problems[0])
+            self.assertEqual(cand_timeout_kind, "timeout")
+
+            cand_abort_kind, cand_abort_problems = run_clocks_capture(
+                0, -6, [], "clocks-cand-abort"
+            )
+            self.assertIn("candidate: clock capture failed", cand_abort_problems[0])
+            self.assertEqual(cand_abort_kind, "crash")
+
+            cand_bad_obs_kind, cand_bad_obs_problems = run_clocks_capture(
+                0, 0, ["CLOCK saved-fractions false"], "clocks-cand-bad-obs"
+            )
+            self.assertIn("candidate: clock capture failed", cand_bad_obs_problems[0])
+            self.assertEqual(cand_bad_obs_kind, "diff")
 
             clock_diff_kind, clock_diff_problems = run_clocks_capture(
+                0,
                 0,
                 ["CLOCK saved-fractions true", "CLOCK diverged 1"],
                 "clocks-diff",
@@ -1010,6 +1045,81 @@ class ResultsAndReportTests(unittest.TestCase):
                 "clock capture state or trace differs", clock_diff_problems[0]
             )
             self.assertEqual(clock_diff_kind, "diff")
+
+    def test_runner_verdict_classification_for_sprite_cache_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binaries = {"reference": root / "ref", "candidate": root / "cand"}
+            builds = {"reference": root / "ref-dir", "candidate": root / "cand-dir"}
+
+            # Real `sprite_cache.prepare()` hook: reference killed (`exits [-9, 0]`) must
+            # stay `harness_error` (both text-only and with exit-status.json); candidate
+            # crash (`exits [0, -6]`) counts as `crash`.
+            sprite_scenario = sprite_cache.scenarios(False)[0]
+            for tag, ref_code, cand_code, expected_kind in (
+                ("sprite-ref-killed", -9, 0, "harness_error"),
+                ("sprite-cand-crash", 0, -6, "crash"),
+            ):
+
+                def fake_sprite_capture(
+                    _self: game.Job,
+                    _capture: object,
+                    _execs: object,
+                    folder: Path,
+                    *,
+                    _ref: int = ref_code,
+                    _cand: int = cand_code,
+                ) -> dict[str, Run]:
+                    out_runs: dict[str, Run] = {}
+                    for role, code in (("reference", _ref), ("candidate", _cand)):
+                        rdir = folder / role
+                        rdir.mkdir(parents=True, exist_ok=True)
+                        (rdir / game.EXIT_STATUS).write_text(
+                            json.dumps({"exit": code, "build": str(builds[role])})
+                        )
+                        out_runs[role] = {
+                            "dir": rdir,
+                            "exit": code,
+                            "seconds": 0.1,
+                            "command": [role],
+                            "instructions": None,
+                            "snapshots": [],
+                            "log": [],
+                            "trace": [],
+                            "stdout": b"",
+                            "sanitizer": None,
+                        }
+                    return out_runs
+
+                run_root = root / tag
+                with (
+                    mock.patch.object(sprite_cache, "fixtures", return_value=None),
+                    mock.patch.object(
+                        game.Job, "prepared_console", return_value=binaries
+                    ),
+                    mock.patch.object(game.Job, "capture_pair", fake_sprite_capture),
+                ):
+                    sres = scenario_runner.run_scenario(
+                        sprite_scenario, binaries, builds, run_root, 3, 60, {}
+                    )
+                self.assertEqual(
+                    pf.classify_verdict(
+                        bool(sres["passed"]), sres["differences"], sres["problems"]
+                    ),
+                    expected_kind,
+                    tag,
+                )
+                self.assertEqual(
+                    pf.classify_verdict(
+                        bool(sres["passed"]),
+                        sres["differences"],
+                        sres["problems"],
+                        prepare_runs=pf.prepare_exits(run_root, builds),
+                    ),
+                    expected_kind,
+                    tag,
+                )
+
             self.assertEqual(
                 pf.classify_verdict(
                     False,
