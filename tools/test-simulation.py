@@ -290,6 +290,53 @@ class SimulationDeterminismTests(unittest.TestCase):
             self.assertEqual(simulate.main(), 0)
         self.assertEqual(output.getvalue().splitlines(), ["valid", "other-test"])
 
+    def test_write_config_preserves_newgrf_order_and_updates_keys_in_place(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            scenario = cast(
+                simulate.Scenario,
+                {
+                    "kind": "generate",
+                    "map_log2": 7,
+                    "land_generator": 1,
+                    "settings": {
+                        "difficulty": {"disasters": "false", "max_loan": 1000000},
+                        "newgrf": {
+                            "firs.tar/firs.grf": "",
+                            "iron-horse.tar/iron-horse.grf": "1 2",
+                            "jppo.tar/jppo.grf": "",
+                        },
+                    },
+                },
+            )
+            game_module.write_config(scenario, run_dir, run_dir)
+            text = (run_dir / "openttd.cfg").read_text()
+        sections: dict[str, list[str]] = {}
+        current = ""
+        for line in text.splitlines():
+            if line.startswith("[") and line.endswith("]"):
+                current = line[1:-1]
+                sections.setdefault(current, [])
+            elif line.strip():
+                sections[current].append(line)
+        self.assertEqual(
+            sections["newgrf"],
+            [
+                "firs.tar/firs.grf = ",
+                "iron-horse.tar/iron-horse.grf = 1 2",
+                "jppo.tar/jppo.grf = ",
+            ],
+        )
+        self.assertEqual(
+            [line for line in sections["difficulty"] if line.startswith("disasters")],
+            ["disasters = false"],
+        )
+        self.assertEqual(
+            game_module.set_option("[misc]", "misc", "a = 1"), "[misc]\na = 1\n"
+        )
+
     def test_end_mismatch_compares_exits_and_full_logs_without_retry(self) -> None:
         calls: list[Path]
         compared: list[Path]
@@ -4384,6 +4431,54 @@ class CommunityInputTests(unittest.TestCase):
                 sorted(p.name for p in evidence.rglob("*") if p.is_file()),
                 ["exit.sav", "stderr.log", "step-3.png"],
             )
+
+    def test_game_library_folder_and_duplicate_non_library_rejection(self) -> None:
+        self.assertEqual(community_ai.SCRIPT_FOLDERS["game-library"], "game/library")
+        lib_v1 = replace(
+            community_package(b"v1", "SharedLib"),
+            kind="game-library",
+            version="1",
+            file="1-v1.tar.gz",
+        )
+        lib_v2 = replace(
+            community_package(b"v2", "SharedLib"),
+            kind="game-library",
+            version="2",
+            file="1-v2.tar.gz",
+        )
+        ai_a = replace(
+            community_package(b"a", "Bot"), kind="ai", version="1", file="2-a.tar.gz"
+        )
+        ai_dup = replace(
+            community_package(b"b", "Bot"), kind="ai", version="2", file="2-b.tar.gz"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tars = {}
+            for pkg in (lib_v1, lib_v2, ai_a):
+                t = root / pkg.tar
+                t.write_bytes(b"tar")
+                tars[pkg] = t
+            run = root / "run"
+            run.mkdir()
+            with (
+                patch.object(
+                    community_ai, "packages", return_value=(lib_v1, lib_v2, ai_a)
+                ),
+                patch.object(community_ai, "fetch", return_value=tars),
+            ):
+                self.assertEqual(community_ai.named(["Bot"]), [ai_a, lib_v1, lib_v2])
+                community_ai.install(["Bot"], run)
+            self.assertTrue((run / "ai" / ai_a.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v1.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v2.tar).is_file())
+        with (
+            patch.object(community_ai, "packages", return_value=(ai_a, ai_dup)),
+            self.assertRaisesRegex(
+                ValueError, "duplicate non-library package name: Bot"
+            ),
+        ):
+            community_ai.named(["Bot"])
 
 
 class LedgerTests(unittest.TestCase):
