@@ -1,0 +1,10 @@
+##plural 7
+STR_PLAIN                       :Einfach
+STR_PLURAL                      :{NUM} Z{P ug üge "üge viele"}
+STR_ORDER                       :{1:COMMA} mit {0:NUM}
+
+STR_INNER                       :Drin{NUM}
+STR_NESTED                      :{1:NUM} aus {0:STRING}
+STR_RAW                         :Roh {STRING}
+STR_DIFFERS                     :Anders {COMMA}
+STR_NOT_IN_ENGLISH              :Unbekannt

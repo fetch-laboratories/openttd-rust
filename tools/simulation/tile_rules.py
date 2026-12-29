@@ -7,7 +7,7 @@ A slope is an int as in `Slope`, a foundation a kind with its axis or corner.
 import functools
 import itertools
 import random
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 Tile = dict[str, int]
 
@@ -198,6 +198,16 @@ def edge(slope: int, z: int, first: int, second: int) -> tuple[int, int]:
 
 # The corners of a tile's NW and NE edge, and those of its neighbour there.
 WALLS = (((0, -1), (W, N), (S, E)), ((-1, 0), (E, N), (S, W)))
+
+
+def possible_blocks(slope: int, foundation: Foundation) -> Iterator[int]:
+    """The blocks of foundation sprites that a tile can need. It has a wall at an edge where
+    it stands higher than its neighbour, which only its own foundation can bring about."""
+    top, lift = founded(slope, foundation)
+    raised = [edge(top, lift, *own) != edge(slope, 0, *own) for _, own, _ in WALLS]
+    for block in range(4):
+        if all(block >> i & 1 or raised[i] for i in range(2)):
+            yield block
 
 
 VALID_TRACKS = {
@@ -435,21 +445,39 @@ def road_tunnel(direction: int, types: str) -> Tile:
     )
 
 
-# What crosses a bridge or a tunnel: a rail type, "road", "tram" or "both".
+# What crosses a bridge or a tunnel: a rail type, "road", "tram" or "both", or "water".
 Transport = int | str
 RAILS: tuple[Transport, ...] = (RAIL, ELECTRIC, MONORAIL, MAGLEV)
 
 
-def passage(direction: int, transport: Transport) -> Tile:
+def passage(
+    direction: int, transport: Transport, snow: bool = False, reserved: bool = False
+) -> Tile:
     """The entrance of a tunnel."""
     if isinstance(transport, int):
-        return tunnel_or_bridge(direction, transport, False)
-    return road_tunnel(direction, transport)
+        made = tunnel_or_bridge(direction, transport, False, reserved)
+    else:
+        made = road_tunnel(direction, transport)
+    return dict(made, m7=made.get("m7", 0) | snow << 5)
 
 
-def bridge_head(direction: int, transport: Transport, bridge_type: int) -> Tile:
-    made = passage(direction, transport)
-    return dict(made, m5=made["m5"] | 1 << 7, m6=bridge_type << 2)
+def bridge_head(
+    direction: int,
+    transport: Transport,
+    bridge_type: int = 0,
+    snow: bool = False,
+    reserved: bool = False,
+) -> Tile:
+    if transport == "water":
+        made = dict(type=BRIDGE, m1=COMPANY, m5=2 << 2 | direction)
+    else:
+        made = passage(direction, transport, reserved=reserved)
+    return dict(
+        made,
+        m5=made["m5"] | 1 << 7,
+        m6=bridge_type << 2,
+        m7=made.get("m7", 0) | snow << 5,
+    )
 
 
 def road_waypoint(index: int, axis: int, look: Look, types: str) -> Tile:
