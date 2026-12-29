@@ -4607,15 +4607,43 @@ class ReviewGateTests(unittest.TestCase):
             ),
             "2026-11-12T03:00:00Z",
         )
+        # Round-3 scoped simulation findings after an accepted re-check must
+        # reject both plain enqueue and --no-recheck, demanding --override.
+        for no_recheck in (None, "exempt"):
+            with (
+                self.subTest(case="round3-scoped-findings", no_recheck=no_recheck),
+                patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]),
+                self.assertRaisesRegex(
+                    ValueError,
+                    r"(?s)1 substantive commit\(s\) after recheck.*ci\.py enqueue 170 --override",
+                ) as raised,
+            ):
+                self.enqueue(
+                    files=files,
+                    rows=rows,
+                    reports=[*stage_and_recheck, sim_findings],
+                    no_recheck=no_recheck,
+                )
+            text = str(raised.exception)
+            self.assertNotIn("--no-recheck", text)
+            self.assertNotIn("ci.py reviewer 170 recheck", text)
         with (
             patch.object(ci, "changed_exempt_unsafe_sites", return_value=[]),
-            self.assertRaisesRegex(
-                ValueError, r"1 substantive commit\(s\) after recheck"
-            ),
+            patch.object(
+                ci.preflight_stamp, "log_override", return_value=Path("overrides.log")
+            ) as logged,
         ):
-            self.enqueue(
-                files=files, rows=rows, reports=[*stage_and_recheck, sim_findings]
+            reported, _ = self.enqueue(
+                files=files,
+                rows=rows,
+                reports=[*stage_and_recheck, sim_findings],
+                override="root verified simulation fix",
+                entry=self.ENTRY,
             )
+        self.assertTrue(reported.startswith("queued"))
+        logged.assert_called_once_with(
+            "enqueue-override", "PR #170", HEAD, "root verified simulation fix"
+        )
         sim_accepted = comment(
             5,
             review(

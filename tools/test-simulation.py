@@ -53,6 +53,7 @@ from simulation import (
     sanitizers,
     savegame,
     scenario_runner,
+    session,
     worlds,
 )
 from simulation import core as simulate
@@ -510,6 +511,122 @@ class SimulationDeterminismTests(unittest.TestCase):
                                 for role in simulate.ROLES
                             ],
                         )
+
+    def test_session_capture_mode_checks_desync_command_logs(self) -> None:
+        """Real OpenTTD 15.3 `session-lifecycle` and `water-commands` desync traces
+        exercise missing logs, trace mismatches, and CANDIDATE_BOTH cache warnings."""
+        # Verbatim `SESSION state` lines and `-d desync=3` trace excerpt from OpenTTD 15.3 `session-lifecycle`.
+        real_checks = (
+            "clock-exception",
+            "script-exception",
+            "scan-request",
+            "scan-busy",
+            "scan-reentry",
+            "scan-replacement",
+            "missing-load",
+            "partial-load",
+            "landscaping-live-rates",
+            "configured-dimensions-differ",
+            "configured-dimensions-generated",
+            "new-settings",
+            "current-settings",
+            "editor-owner",
+            "heightmap-new-settings",
+            *session.SETTING_CHECKS,
+        )
+        real_log = [
+            "SESSION state before-normal 1 0 0 730846 44 0 730846 44 298286 1058554203 1542617746 0 18334461238609585427 0 0",
+            "SESSION state normal 1 0 0 730846 45 0 730846 45 298287 2943575791 1335727562 14680064 11623240663163862082 0 0",
+            "SESSION state paused 1 0 1 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state modal-paused 1 0 1 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state modal 1 0 0 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state before-editor 2 0 0 712223 0 0 712223 0 0 1074815794 4023459891 0 8287007480390330501 16 16",
+            "SESSION state editor 2 0 0 712223 0 0 712223 0 0 1074815794 4023459891 0 8287007480390330501 16 16",
+            *(f"SESSION check {name} true" for name in real_checks),
+        ]
+        real_trace = (
+            "load: opntitle.dat",
+            "load: input-viewport.sav",
+            "save: 000b26de; 2d; {states}/normal.sav",
+            "warning: discarding persistent storage changes: Feature 255, GrfID 00000000, Tile 4294967295",
+            "cmd: 000ade1f; 00; ff; 00000047; 00000000; 0001 (CmdPause)",
+            "save: 000b2575; 02; exit.sav",
+        )
+        water_trace = self.traced(self.WATER_LOG)
+        scenario = cast(
+            session.Scenario,
+            {"name": "session-lifecycle", "session": True, "witnesses": False},
+        )
+        executables: dict[str, Path] = {role: Path(role) for role in simulate.ROLES}
+
+        def run_case(
+            traces_by_role: dict[str, Sequence[str]],
+            env: dict[str, str],
+        ) -> None:
+            with tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+
+                def fake_run_game(
+                    setup: simulate.Scenario,
+                    binary: Path,
+                    build: Path,
+                    run_dir: Path,
+                    *args: object,
+                ) -> dict[str, Any]:
+                    role = run_dir.parent.name
+                    states = folder / role / "states-desync"
+                    return {
+                        "exit": 0,
+                        "log": list(real_log),
+                        "trace": [
+                            line.replace("{states}", str(states))
+                            for line in traces_by_role[role]
+                        ],
+                    }
+
+                job = simulate.Job(executables, executables, folder, 10, env)
+                with (
+                    patch.object(session.core, "run_game", side_effect=fake_run_game),
+                    patch.object(session, "compare_state"),
+                ):
+                    session.capture_mode(scenario, executables, job, folder, True)
+
+        # Equal real traces (normalizing per-role states dir and ignoring benign
+        # discarded-storage warning) pass even under CANDIDATE_BOTH=1.
+        run_case(
+            {"reference": real_trace, "candidate": real_trace},
+            {simulate_models.CANDIDATE_BOTH: "1"},
+        )
+        # (a) Missing command log in desync mode fails.
+        with self.assertRaisesRegex(
+            RuntimeError, "desync: candidate session capture has no command log"
+        ):
+            run_case({"reference": real_trace, "candidate": ()}, {})
+        # (b) Differing command logs between reference and candidate fail.
+        with self.assertRaisesRegex(
+            RuntimeError, "desync: actual session command logs differ"
+        ):
+            run_case(
+                {
+                    "reference": real_trace,
+                    "candidate": [
+                        line for line in real_trace if "(CmdPause)" not in line
+                    ],
+                },
+                {},
+            )
+        # (c) Identical real cache warning passes pair comparison when CANDIDATE_BOTH
+        # is unset, and fails when CANDIDATE_BOTH=1.
+        run_case({"reference": water_trace, "candidate": water_trace}, {})
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "desync: reference session capture logged "
+            "'warning: infrastructure cache mismatch: company 1'",
+        ):
+            run_case(
+                {"reference": water_trace, "candidate": water_trace},
+                {simulate_models.CANDIDATE_BOTH: "1"},
+            )
 
     def test_an_input_named_after_its_game_compares(self) -> None:
         # Of `companies-competitor-reload`.

@@ -427,6 +427,32 @@ def required_stages(ctx: ReviewContext) -> tuple[str, ...]:
     return review_start.first_stage([n for n in names if isinstance(n, str)], ctx.head)
 
 
+def _latest_round_accepted(
+    pr: int,
+    required: tuple[str, ...],
+    reports: Sequence[PostedReport],
+    rechecks: Sequence[PostedReport],
+) -> bool:
+    """Whether the latest whole-PR review and every report posted after it accepted."""
+    whole_stages = ("recheck",) if rechecks else required
+    latest = {
+        stage: report.disposition
+        for report in reports
+        if (stage := review_start.stage(pr, report.agent)) in whole_stages
+    }
+    last_whole = max(
+        (
+            index
+            for index, report in enumerate(reports)
+            if review_start.stage(pr, report.agent) in whole_stages
+        ),
+        default=-1,
+    )
+    return all(latest.get(stage) == "accepted" for stage in whole_stages) and all(
+        report.disposition == "accepted" for report in reports[last_whole + 1 :]
+    )
+
+
 def review_gate(
     ctx: ReviewContext,
     review_facts: PrReviewFacts,
@@ -457,17 +483,8 @@ def review_gate(
         (review.stage for review in review_facts.reviews), required
     )
     if used_rounds >= review_start.ROUNDS or len(rechecks) >= 2:
-        latest_stage_dispositions = {
-            stage: report.disposition
-            for report in review_facts.reports
-            if (stage := review_start.stage(ctx.pr, report.agent)) in required
-        }
-        latest_accepted = (
-            rechecks[-1].disposition == "accepted"
-            if rechecks
-            else all(
-                latest_stage_dispositions.get(stage) == "accepted" for stage in required
-            )
+        latest_accepted = _latest_round_accepted(
+            ctx.pr, required, review_facts.reports, rechecks
         )
         if no_recheck is not None and latest_accepted:
             return True
