@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""Check where the fault planter puts its faults, and what it leaves alone."""
+"""Check where the fault planter puts its faults, its runtime, cache, and reporting."""
 
 import argparse
+import concurrent.futures
+import contextlib
+import io
+import json
+import stat
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
 import planted_faults as pf
 from rust_syntax import PARSER, parser_input
+from simulation.models import Executed, Plan
+
+import migration
 
 CODE = """
 const LIMIT: u32 = 3 + 4;
@@ -27,10 +36,66 @@ fn body(v: &mut V, a: u32, b: u32) -> u32 {
 """
 
 
-def planted() -> set[tuple[str, str]]:
-    root = PARSER.parse(parser_input(CODE)).root_node
-    sites = pf.file_sites("rust/openttd-kernels/src/x.rs", CODE.encode(), root)
-    return {(site.kind, site.original) for site in sites}
+def parse_sites(
+    code: str, path: str = "rust/openttd-kernels/src/x.rs"
+) -> list[pf.Site]:
+    root = PARSER.parse(parser_input(code)).root_node
+    return list(pf.file_sites(path, code.encode(), root))
+
+
+def planted(code: str = CODE) -> set[tuple[str, str]]:
+    return {(site.kind, site.original) for site in parse_sites(code)}
+
+
+def make_bundle(root: Path, *, manifest: str = '{"seed": 1, "sites": {}}') -> Path:
+    bundle = root / "bundle"
+    (bundle / "candidate-runtime").mkdir(parents=True, exist_ok=True)
+    (bundle / "reference-runtime").mkdir(parents=True, exist_ok=True)
+    (bundle / pf.MANIFEST).write_text(manifest)
+    (bundle / "candidate-runtime/openttd-rust").write_bytes(b"candidate-bin-v1")
+    (bundle / "reference-runtime/openttd").write_bytes(b"reference-bin-v1")
+    return bundle
+
+
+def make_plan(
+    folder: Path,
+    command: list[str],
+    *,
+    build: Path,
+    env: dict[str, str] | None = None,
+) -> Plan:
+    return {
+        "dir": folder,
+        "command": command,
+        "env": env if env is not None else {},
+        "build": build,
+        "timeout": 60,
+        "isolate": False,
+        "instructions": None,
+        "native_threads": False,
+    }
+
+
+class InlinePool:
+    """Synchronous stand-in for `ProcessPoolExecutor` in unit tests."""
+
+    def __enter__(self) -> "InlinePool":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def submit(
+        self,
+        fn: Callable[[str, str, dict[str, str], int], pf.Verdict],
+        name: str,
+        label: str,
+        extra: dict[str, str],
+        limit: int,
+    ) -> concurrent.futures.Future[pf.Verdict]:
+        future: concurrent.futures.Future[pf.Verdict] = concurrent.futures.Future()
+        future.set_result(fn(name, label, extra, limit))
+        return future
 
 
 class SiteTests(unittest.TestCase):
@@ -51,9 +116,7 @@ class SiteTests(unittest.TestCase):
         )
 
     def test_a_replacement_keeps_the_right_meaning_and_names_the_switch(self) -> None:
-        root = PARSER.parse(parser_input(CODE)).root_node
-        sites = pf.file_sites("rust/openttd-kernels/src/x.rs", CODE.encode(), root)
-        texts = {(s.kind, s.original): s.text for s in sites}
+        texts = {(s.kind, s.original): s.text for s in parse_sites(CODE)}
         self.assertEqual(
             texts["bound", "a < b"],
             "(if @ON@ { (a) <= (b) } else { (a) < (b) })",
@@ -75,32 +138,333 @@ class SiteTests(unittest.TestCase):
         self.assertIsNone(pf.raised("1.5"))
 
     def test_chosen_sites_never_overlap(self) -> None:
-        root = PARSER.parse(parser_input(CODE)).root_node
-        sites = list(
-            pf.file_sites("rust/openttd-kernels/src/x.rs", CODE.encode(), root)
-        )
+        sites = parse_sites(CODE)
         for seed in range(20):
             chosen = sorted(pf.disjoint(sites, 99, seed), key=lambda s: s.start)
             for first, second in zip(chosen, chosen[1:], strict=False):
                 self.assertLessEqual(first.end, second.start)
 
-    def test_results_belong_to_one_planting_and_suite(self) -> None:
+    def test_cfg_keeps_production_code_and_skips_only_test_or_inactive_items(
+        self,
+    ) -> None:
+        code = """
+        #[cfg(unix)]
+        mod unix_paths {
+            pub fn open(n: u32) -> bool { if n < 10 { ping(); } n < 10 }
+        }
+        #[cfg(not(test))]
+        fn prod_only(n: u32) { if n > 2 { work(); } }
+        #[cfg(feature = "zlib")]
+        fn zlib_only(n: u32) { if n > 3 { inflate(); } }
+        #[cfg(any(feature = "lzo", test))]
+        fn lzo_prod(n: u32) { if n > 4 { decode(); } }
+        /// Doc mentioning #[cfg(test)] must not hide production code.
+        fn doc_commented(n: u32) { if n > 5 { live(); } }
+        #[cfg(test)]
+        /* block comment between attr and item */
+        mod block_commented_tests {
+            fn skipped() { if x < 1 { nope(); } }
+        }
+        #[cfg(any(test, feature = "test-kit"))]
+        mod test_kit_helper {
+            fn skipped() { if x < 2 { nope(); } }
+        }
+        #[cfg(all(test, target_os = "linux"))]
+        fn linux_test() { if x < 3 { nope(); } }
+        #[test]
+        fn unit_test() { if x < 4 { nope(); } }
+        #[cfg(windows)]
+        fn win_only() { if x < 5 { nope(); } }
+        """
+        functions = {site.function for site in parse_sites(code)}
+        self.assertEqual(
+            functions, {"open", "prod_only", "zlib_only", "lzo_prod", "doc_commented"}
+        )
+
+    def test_fileio_paths_unix_module_has_planted_sites(self) -> None:
+        rel = "rust/openttd-kernels/src/fileio_func/paths.rs"
+        source = (pf.ROOT / rel).read_bytes()
+        root = PARSER.parse(parser_input(source.decode())).root_node
+        unix_sites = [
+            s for s in pf.file_sites(rel, source, root) if 98 <= s.line <= 413
+        ]
+        self.assertGreater(len(unix_sites), 20)
+
+    def test_witness_and_test_fixture_code_are_excluded(self) -> None:
+        code = """
+        fn hit(branch: Witness) {
+            crate::witness::hit(crate::witness::LANDSCAPE + branch as usize);
+        }
+        fn witness_search(flag: bool) {
+            if flag { witness::hit(witness::RAIL_FOUND); }
+        }
+        mod testing {
+            fn helper() { if a < 1 { fake(); } }
+        }
+        mod fixture {
+            fn setup() { if b < 2 { mock(); } }
+        }
+        fn real_logic(bay_nr: u32, cost: u32) {
+            crate::witness::hit(if bay_nr == 0 { A } else { B });
+            witness::hit(X);
+            w::hit(w::Y);
+            w::add(w::Z, u64::from(cost > 5));
+            crate::ground::hit(crate::ground::Witness::HalfRail);
+            hit(Witness::SnowStart);
+            if crate::witness::enabled() {
+                if cost < 9 { crate::witness::hit(W); }
+            }
+            if cost < 7 { real_step(); }
+        }
+        """
+        sites = parse_sites(code, "rust/openttd-kernels/src/ground.rs")
+        self.assertEqual({s.function for s in sites}, {"real_logic"})
+        self.assertEqual(
+            {(s.kind, s.original) for s in sites},
+            {
+                ("condition", "cost < 7"),
+                ("bound", "cost < 7"),
+                ("constant", "7"),
+                ("statement", "real_step();"),
+            },
+        )
+        for skipped in (
+            "fileio_func/fixture.rs",
+            "viewport/testing.rs",
+            "witness.rs",
+            "tests.rs",
+        ):
+            self.assertIsNotNone(pf.SKIPPED_FILES.search(skipped), skipped)
+        self.assertIsNone(pf.SKIPPED_FILES.search("ground.rs"))
+
+    def test_multiline_bound_preserves_line_count_and_skips_uncollapsible(self) -> None:
+        code = """fn check(a: u32, b: u32) -> bool {
+    let ok = a
+        .wrapping_add(1)
+        <= b
+            .wrapping_add(2);
+    let commented = (a // inline comment inside operand stops flattening
+        + 1)
+        < b;
+    ok && commented
+}
+"""
+        sites = parse_sites(code)
+        bounds = [s for s in sites if s.kind == "bound"]
+        self.assertEqual(len(bounds), 1)
+        bound = bounds[0]
+        self.assertIn("wrapping_add(1)", bound.original)
+        self.assertLessEqual(bound.text.count("\n"), bound.original.count("\n"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            target = tree / "rust/openttd-kernels/src/x.rs"
+            target.parent.mkdir(parents=True)
+            target.write_text(code)
+            core_lib = tree / pf.LIB_FILE
+            core_lib.parent.mkdir(parents=True)
+            core_lib.write_text(pf.LIB_ANCHOR)
+
+            def fake_git(_tree: Path, name: str) -> bytes:
+                return (
+                    code.encode()
+                    if name == "rust/openttd-kernels/src/x.rs"
+                    else pf.LIB_ANCHOR.encode()
+                )
+
+            with mock.patch.object(pf, "git_text", side_effect=fake_git):
+                pf.write(tree, [bound], set())
+            rewritten = target.read_text()
+            self.assertEqual(rewritten.count("\n"), code.count("\n"))
+            self.assertIn("openttd_core::planted::on(1)", rewritten)
+            self.assertIn("pub mod planted;", core_lib.read_text())
+
+            # Missing anchor must fail loudly instead of silently skipping `pub mod planted;`.
+            with (
+                mock.patch.object(
+                    pf,
+                    "git_text",
+                    side_effect=lambda _t, n: (
+                        code.encode() if n.endswith("x.rs") else b"// no forbid here\n"
+                    ),
+                ),
+                self.assertRaisesRegex(RuntimeError, "inject"),
+            ):
+                pf.write(tree, [bound], set())
+
+
+class CacheTests(unittest.TestCase):
+    def test_original_key_hits_across_fault_labels_and_checks_env_and_build(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            args = argparse.Namespace(bundle=root / "bundle", out=root / "out")
-            args.bundle.mkdir()
-            manifest = args.bundle / pf.MANIFEST
-            manifest.write_text('{"seed": 1}')
+            games = root / "games"
+            shared = root / "shared"
+            shared.mkdir()
+            preload = shared / "libpreload.so"
+            preload.write_bytes(b"preload-bytes")
+            build_a = root / "bundle-a/reference-runtime"
+            build_b = root / "bundle-b/reference-runtime"
+            for b in (build_a, build_b):
+                b.mkdir(parents=True)
+                (b / "openttd").write_bytes(b"ref-bin")
+
+            def setup_run(
+                label: str,
+                *,
+                save_bytes: bytes = b"save-data",
+                build: Path = build_a,
+                extra_env: dict[str, str] | None = None,
+                extra_cmd: list[str] | None = None,
+            ) -> Plan:
+                scen = games / label / "prepared-scen"
+                run_dir = scen / "prepared-scen/snapshots/reference"
+                run_dir.mkdir(parents=True)
+                save = scen / "input/prepared.sav"
+                save.parent.mkdir(parents=True)
+                save.write_bytes(save_bytes)
+                (scen / "gui-input").symlink_to(shared)
+                (run_dir / "openttd.cfg").write_text("[misc]\n")
+                env = {
+                    "HOME": str(run_dir),
+                    "XDG_CONFIG_HOME": str(run_dir / "xdg-config"),
+                    "OPENTTD_FAULT": label,
+                    "OPENTTD_HARNESS_PRELOAD": str(scen / "gui-input/libpreload.so"),
+                    **(extra_env or {}),
+                }
+                cmd = [
+                    str(build / "openttd"),
+                    "-c",
+                    str(run_dir / "openttd.cfg"),
+                    "-g",
+                    str(save),
+                    *(extra_cmd or []),
+                ]
+                return make_plan(run_dir, cmd, build=build, env=env)
+
+            key1 = pf.original_key(setup_run("1"), games)
+            key2 = pf.original_key(setup_run("2"), games)
+            self.assertIsNotNone(key1)
+            self.assertEqual(key1, key2)
+
+            # Changed prepared save content invalidates cache.
+            self.assertNotEqual(
+                key1, pf.original_key(setup_run("3", save_bytes=b"other-save"), games)
+            )
+            # Changed non-fault env var or build directory invalidates cache.
+            self.assertNotEqual(
+                key1,
+                pf.original_key(
+                    setup_run("4", extra_env={"OPENTTD_ORDERS_CLIENT": "1"}), games
+                ),
+            )
+            self.assertNotEqual(
+                key1, pf.original_key(setup_run("5", build=build_b), games)
+            )
+            # External path under `games/` in env returns None (uncacheable).
+            self.assertIsNone(
+                pf.original_key(
+                    setup_run(
+                        "6", extra_env={"FONTCONFIG_FILE": str(games / "6/fonts.conf")}
+                    ),
+                    games,
+                )
+            )
+            # Non-file external path under `games/` in command returns None.
+            self.assertIsNone(
+                pf.original_key(
+                    setup_run("7", extra_cmd=[str(games / "7/out.sav")]), games
+                )
+            )
+            # Prefix sibling (`games/80/...` referenced from `games/8/...`) is NOT normalized.
+            other_label_file = games / "80/other.sav"
+            other_label_file.parent.mkdir(parents=True)
+            other_label_file.write_bytes(b"other-label")
+            self.assertIsNone(
+                pf.original_key(
+                    setup_run("8", extra_cmd=[str(other_label_file)]), games
+                )
+            )
+
+    def test_keep_and_recall_protect_shared_cache_from_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first_dir = root / "games/1/scen/reference"
+            first_dir.mkdir(parents=True)
+            (first_dir / "exit.sav").write_bytes(b"SAV-BYTES")
+            (first_dir / "stderr.log").write_text(f"opened {first_dir}/cfg\n")
+            entry = root / "cache/key1"
+            executed: Executed = {
+                "dir": first_dir,
+                "exit": 0,
+                "seconds": 1.2,
+                "command": ["cmd"],
+                "instructions": None,
+            }
+            pf.keep(entry, executed)
+            cached_sav = entry / "files/exit.sav"
+            self.assertEqual(stat.S_IMODE(cached_sav.stat().st_mode) & 0o222, 0)
+
+            second_dir = root / "games/2/scen/reference"
+            second_dir.mkdir(parents=True)
+            pf.recall(entry, make_plan(second_dir, ["cmd"], build=root))
+            # Text log got path rewritten without altering the cached copy.
+            self.assertIn(str(second_dir), (second_dir / "stderr.log").read_text())
+            self.assertIn(str(first_dir), (entry / "files/stderr.log").read_text())
+            # Hardlinked binary file is read-only; writable legacy entries are copied instead.
+            self.assertEqual(
+                stat.S_IMODE((second_dir / "exit.sav").stat().st_mode) & 0o222, 0
+            )
+
+            cached_sav.chmod(0o644)
+            third_dir = root / "games/3/scen/reference"
+            third_dir.mkdir(parents=True)
+            pf.recall(entry, make_plan(third_dir, ["cmd"], build=root))
+            (third_dir / "exit.sav").write_bytes(b"MUTATED")
+            self.assertEqual(cached_sav.read_bytes(), b"SAV-BYTES")
+
+
+class ResultsAndReportTests(unittest.TestCase):
+    def test_results_bind_to_bundle_binaries_and_report_is_read_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = make_bundle(root)
+            missing_out = root / "never-created"
+            report_args = argparse.Namespace(
+                bundle=bundle, out=missing_out, top=10, missed=False
+            )
+            with self.assertRaisesRegex(SystemExit, "no planted-fault results"):
+                pf.report(report_args)
+            self.assertFalse(missing_out.exists())
+
+            args = argparse.Namespace(bundle=bundle, out=root / "out")
             (pf.results(args) / "verdicts.jsonl").write_text("")
-            self.assertEqual(pf.results(args), args.out.resolve())
+            self.assertEqual(pf.results(args, create=False), args.out.resolve())
+
             with (
                 mock.patch.object(pf, "comparison", return_value="a changed scenario"),
                 self.assertRaisesRegex(SystemExit, "another planting or suite"),
             ):
-                pf.results(args)
-            manifest.write_text('{"seed": 2}')
+                pf.results(args, create=False)
+
+            # Swapping candidate binary without changing planted.json must be rejected.
+            (bundle / "candidate-runtime/openttd-rust").write_bytes(b"candidate-bin-v2")
+            with self.assertRaisesRegex(SystemExit, "another planting or suite"):
+                pf.results(args, create=False)
+            (bundle / "candidate-runtime/openttd-rust").write_bytes(b"candidate-bin-v1")
+            self.assertEqual(pf.results(args, create=False), args.out.resolve())
+
+            # Swapping reference binary must also be rejected.
+            (bundle / "reference-runtime/openttd").write_bytes(b"reference-bin-v2")
+            with self.assertRaisesRegex(SystemExit, "another planting or suite"):
+                pf.results(args, create=False)
+            (bundle / "reference-runtime/openttd").write_bytes(b"reference-bin-v1")
+
+            (bundle / pf.MANIFEST).write_text('{"seed": 2, "sites": {}}')
             with self.assertRaisesRegex(SystemExit, "another planting"):
-                pf.results(args)
+                pf.results(args, create=False)
+
             # Results from before they were stamped could be of any planting.
             (args.out / "inputs").unlink()
             with self.assertRaisesRegex(SystemExit, "another planting"):
@@ -123,9 +487,406 @@ class SiteTests(unittest.TestCase):
                     (pf.ROOT / name).write_text(text)
                     suites.append(pf.comparison())
             self.assertEqual(len(set(suites)), len(suites))
+            # Tracked file outside scenario trees also invalidates when modified.
+            tracked = pf.ROOT / "rust/openttd-kernels/src/other.txt"
+            tracked.parent.mkdir(parents=True, exist_ok=True)
+            tracked.write_text("v1")
+            subprocess.run(["git", "add", str(tracked)], cwd=pf.ROOT, check=True)
+            suites.append(pf.comparison())
+            tracked.write_text("v2")
+            suites.append(pf.comparison())
+            self.assertEqual(len(set(suites)), len(suites))
+            # Docs and unrelated untracked scratch files do NOT break resume.
             (pf.ROOT / "docs").mkdir()
             (pf.ROOT / "docs/porting.md").write_text("prose")
+            (pf.ROOT / "scratch.log").write_text("untracked note")
             self.assertEqual(pf.comparison(), suites[-1])
+
+    def test_reach_persists_incrementally_resumes_and_invalidates_stale_verdicts(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = make_bundle(root)
+            out = root / "out"
+            args = argparse.Namespace(
+                bundle=bundle, out=out, jobs=1, scenarios=[], rerun=False
+            )
+            calls: list[str] = []
+
+            def fake_play(
+                name: str, _label: str, extra: dict[str, str], _limit: int
+            ) -> pf.Verdict:
+                calls.append(name)
+                payload = bytearray(4)
+                payload[1 if name == "scen-a" else 2] = 1
+                Path(extra["OPENTTD_FAULT_SITES"]).write_bytes(payload)
+                return {
+                    "scenario": name,
+                    "passed": True,
+                    "kind": "passed",
+                    "seconds": 1.0,
+                    "differences": [],
+                    "problems": [],
+                }
+
+            with (
+                mock.patch.object(pf, "names", return_value=["scen-a", "scen-b"]),
+                mock.patch.object(pf, "workers", return_value=InlinePool()),
+                mock.patch.object(pf, "play", side_effect=fake_play),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                pf.reach(args)
+                self.assertEqual(calls, ["scen-a", "scen-b"])
+                # Resume skips already-recorded scenarios.
+                pf.reach(args)
+                self.assertEqual(calls, ["scen-a", "scen-b"])
+
+                verdicts = out / "verdicts.jsonl"
+                verdicts.write_text(
+                    '{"fault": 1, "scenario": "scen-a", "passed": true}\n'
+                )
+
+                # Rerun with changed reach invalidates stale verdicts.jsonl.
+                def changed_play(
+                    name: str, _label: str, extra: dict[str, str], _limit: int
+                ) -> pf.Verdict:
+                    Path(extra["OPENTTD_FAULT_SITES"]).write_bytes(bytes([0, 1, 1, 0]))
+                    return {
+                        "scenario": name,
+                        "passed": True,
+                        "kind": "passed",
+                        "seconds": 1.0,
+                        "differences": [],
+                        "problems": [],
+                    }
+
+                rerun_args = argparse.Namespace(
+                    bundle=bundle, out=out, jobs=1, scenarios=["scen-a"], rerun=True
+                )
+                with (
+                    mock.patch.object(pf, "names", return_value=["scen-a"]),
+                    mock.patch.object(pf, "play", side_effect=changed_play),
+                ):
+                    pf.reach(rerun_args)
+                self.assertFalse(verdicts.exists())
+
+    def test_switch_deduplicates_faults_and_repairs_truncated_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bundle = make_bundle(root)
+            out = root / "out"
+            pf.results(argparse.Namespace(bundle=bundle, out=out))
+            (out / "reach.json").write_text(
+                json.dumps(
+                    {"scen-a": {"passed": True, "seconds": 1.0, "sites": [1, 2]}}
+                )
+            )
+            (out / "verdicts.jsonl").write_text(
+                '{"fault": 1, "scenario": "scen-a", "tr'
+            )
+            played: list[tuple[str, str]] = []
+
+            def fake_play(
+                name: str, label: str, _extra: dict[str, str], _limit: int
+            ) -> pf.Verdict:
+                played.append((name, label))
+                return {
+                    "scenario": name,
+                    "passed": False,
+                    "kind": "diff",
+                    "seconds": 0.5,
+                    "differences": ["snapshots/exit.sav/x"],
+                    "problems": [],
+                }
+
+            args = argparse.Namespace(
+                bundle=bundle,
+                out=out,
+                jobs=1,
+                scenarios=[],
+                count=10,
+                seed=1,
+                faults=[1, 1, 2, 1],
+                all=False,
+            )
+            stdout = io.StringIO()
+            with (
+                mock.patch.object(pf, "names", return_value=["scen-a"]),
+                mock.patch.object(pf, "workers", return_value=InlinePool()),
+                mock.patch.object(pf, "play", side_effect=fake_play),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                pf.switch(args)
+            self.assertEqual(played, [("scen-a", "1"), ("scen-a", "2")])
+            self.assertIn("2 of 2 faults noticed", stdout.getvalue())
+            rows = [
+                json.loads(line)
+                for line in (out / "verdicts.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual(sorted(r["fault"] for r in rows), [1, 2])
+
+    def test_report_separates_kinds_handles_edge_cases_and_truncated_jsonl(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sites = {
+                str(n): {
+                    "file": "rust/openttd-kernels/src/rail_cmd.rs",
+                    "line": n * 10,
+                    "function": f"f{n}",
+                    "kind": "bound",
+                    "start": 0,
+                    "end": 5,
+                    "original": "a < b",
+                    "text": "t",
+                }
+                for n in range(1, 8)
+            }
+            bundle = make_bundle(root, manifest=json.dumps({"seed": 1, "sites": sites}))
+            out = root / "out"
+            pf.results(argparse.Namespace(bundle=bundle, out=out))
+            # scen-bad failed in reach and must be excluded from reached/print_scenarios;
+            # fault 7 is reached ONLY by scen-bad (0 healthy runners -> NOT missed!).
+            reach_data = {
+                "scen-1": {"passed": True, "seconds": 2.0, "sites": [1, 2, 3, 4, 5, 6]},
+                "scen-2": {"passed": True, "seconds": 3.0, "sites": [3, 4, 5, 6]},
+                "scen-bad": {"passed": False, "seconds": 5.0, "sites": [1, 7]},
+            }
+            (out / "reach.json").write_text(json.dumps(reach_data))
+            verdict_rows = [
+                # Fault 1: semantic diff -> noticed (diff).
+                {
+                    "fault": 1,
+                    "scenario": "scen-1",
+                    "passed": False,
+                    "differences": ["snapshots/exit.sav/x"],
+                    "problems": [],
+                },
+                # Fault 2: candidate crash -> noticed (crash).
+                {
+                    "fault": 2,
+                    "scenario": "scen-1",
+                    "passed": False,
+                    "differences": [],
+                    "problems": ["plain: candidate exited with -6"],
+                },
+                # Fault 3: timeout on scen-1, passed on scen-2 -> errored (NOT noticed, NOT missed).
+                {
+                    "fault": 3,
+                    "scenario": "scen-1",
+                    "passed": False,
+                    "differences": [],
+                    "problems": ["plain: candidate exited with timeout"],
+                },
+                {
+                    "fault": 3,
+                    "scenario": "scen-2",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+                # Fault 4: harness error on scen-1, passed on scen-2 -> errored.
+                {
+                    "fault": 4,
+                    "scenario": "scen-1",
+                    "passed": False,
+                    "differences": [],
+                    "problems": ["harness error: OSError: boom"],
+                },
+                {
+                    "fault": 4,
+                    "scenario": "scen-2",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+                # Fault 5: passed on all healthy runners -> missed.
+                {
+                    "fault": 5,
+                    "scenario": "scen-1",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+                {
+                    "fault": 5,
+                    "scenario": "scen-2",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+                # Fault 6: passed on scen-1 only -> pending (partial run!).
+                {
+                    "fault": 6,
+                    "scenario": "scen-1",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+                # Fault 7: verdict present, 0 healthy runners -> must NOT count as missed!
+                {
+                    "fault": 7,
+                    "scenario": "scen-bad",
+                    "passed": True,
+                    "differences": [],
+                    "problems": [],
+                },
+            ]
+            # Append a truncated trailing JSONL line to verify graceful tolerance.
+            log_path = out / "verdicts.jsonl"
+            log_path.write_text(
+                "\n".join(json.dumps(r) for r in verdict_rows)
+                + '\n{"fault": 6, "scenario": "scen-2", "pas'
+            )
+
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with (
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
+                pf.report(
+                    argparse.Namespace(bundle=bundle, out=out, top=10, missed=True)
+                )
+            output = stdout.getvalue()
+            self.assertIn("ignoring truncated trailing line", stderr.getvalue())
+            self.assertIn(
+                "verdicts: 1 diff, 1 crash, 1 missed, 1 timeout, 1 harness_error, 1 pending",
+                output,
+            )
+            self.assertIn("survivorship bias", output)
+            self.assertIn("in 2 healthy scenarios", output)
+            self.assertIn("excluded 1 unhealthy scenarios", output)
+            # Only fault 5 is missed; fault 7 (0 healthy runners) is NOT listed as missed.
+            self.assertIn("5 rust/openttd-kernels/src/rail_cmd.rs:50", output)
+            self.assertNotIn("7 rust/openttd-kernels/src/rail_cmd.rs:70", output)
+
+            # Repair strips the truncated trailing line before appending.
+            with contextlib.redirect_stderr(io.StringIO()):
+                pf.repair_truncated_jsonl(log_path)
+            lines = log_path.read_text().splitlines()
+            self.assertEqual(len(lines), len(verdict_rows))
+            for line in lines:
+                json.loads(line)
+
+            # Corrupt interior line must still raise ValueError.
+            log_path.write_text(
+                '{"bad\n{"fault": 1, "scenario": "scen-1", "passed": true}\n'
+            )
+            with self.assertRaises(ValueError):
+                pf.verdicts_in(log_path)
+
+    def test_build_smoke_check_requires_nonempty_reached_sites(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory)
+            (tree / pf.MANIFEST).write_text('{"sites": {"1": {}}}\n')
+
+            def fake_run(
+                cmd: list[str],
+                *,
+                cwd: Path,
+                env: dict[str, str] | None = None,
+                **_kw: object,
+            ) -> subprocess.CompletedProcess[bytes]:
+                if len(cmd) >= 2 and cmd[1] == "-c":
+                    (Path(cmd[3]) / "candidate-runtime").mkdir(parents=True)
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (
+                mock.patch.object(pf.subprocess, "run", side_effect=fake_run),
+                self.assertRaisesRegex(RuntimeError, "wrote no reached sites"),
+            ):
+                pf.build(argparse.Namespace(tree=tree))
+
+            def writing_run(
+                cmd: list[str],
+                *,
+                cwd: Path,
+                env: dict[str, str] | None = None,
+                **_kw: object,
+            ) -> subprocess.CompletedProcess[bytes]:
+                if len(cmd) >= 2 and cmd[1] == "-c":
+                    (Path(cmd[3]) / "candidate-runtime").mkdir(parents=True)
+                if env and (sites_path := env.get("OPENTTD_FAULT_SITES")):
+                    Path(sites_path).write_bytes(bytes([0, 1]))
+                return subprocess.CompletedProcess(cmd, 0)
+
+            with (
+                mock.patch.object(pf.subprocess, "run", side_effect=writing_run),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                pf.build(argparse.Namespace(tree=tree))
+
+
+class RuntimeTests(unittest.TestCase):
+    def test_runtime_rejects_sentinels_and_records_concurrently(self) -> None:
+        harness = (
+            "mod planted {\n"
+            + pf.RUNTIME.replace("#![allow", "#[allow")
+            + "\nconst COUNT: u64 = 10;\n"
+            "}\n"
+            "fn main() {\n"
+            "    match std::env::args().nth(1).unwrap().as_str() {\n"
+            '        "sentinel" => {\n'
+            "            assert!(!planted::on(0));\n"
+            "            assert!(!planted::on(1));\n"
+            "            assert!(!planted::on(u32::MAX - 1));\n"
+            "            assert!(!planted::on(u32::MAX));\n"
+            "            assert!(!planted::on(10));\n"
+            "        }\n"
+            '        "active" => {\n'
+            "            assert!(!planted::on(1));\n"
+            "            assert!(planted::on(3));\n"
+            "            assert!(!planted::on(9));\n"
+            "        }\n"
+            '        "record" => {\n'
+            "            let threads: Vec<_> = (1..=8u32).map(|id| std::thread::spawn(move || {\n"
+            "                for _ in 0..500 { assert!(!planted::on(id)); }\n"
+            "            })).collect();\n"
+            "            for t in threads { t.join().unwrap(); }\n"
+            "        }\n"
+            "        _ => unreachable!(),\n"
+            "    }\n"
+            "}\n"
+        )
+        env_base = {
+            k: v
+            for k, v in migration.environment().items()
+            if not k.startswith("OPENTTD_FAULT")
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / "runtime_test.rs"
+            binary = root / "runtime_test"
+            src.write_text(harness)
+            subprocess.run(
+                ["rustc", "--edition=2024", str(src), "-o", str(binary)],
+                env=env_base,
+                check=True,
+            )
+            # Sentinels (RECORDING=u32::MAX-1, UNREAD=u32::MAX), 0, and >= COUNT must not crash or activate.
+            for invalid in ("4294967294", "4294967295", "0", "10", "999", "bogus"):
+                subprocess.run(
+                    [str(binary), "sentinel"],
+                    env={**env_base, "OPENTTD_FAULT": invalid},
+                    check=True,
+                )
+            subprocess.run(
+                [str(binary), "active"],
+                env={**env_base, "OPENTTD_FAULT": "3"},
+                check=True,
+            )
+            sites_file = root / "sites"
+            subprocess.run(
+                [str(binary), "record"],
+                env={**env_base, "OPENTTD_FAULT_SITES": str(sites_file)},
+                check=True,
+            )
+            self.assertEqual(
+                list(sites_file.read_bytes()), [0, 1, 1, 1, 1, 1, 1, 1, 1, 0]
+            )
 
 
 if __name__ == "__main__":
