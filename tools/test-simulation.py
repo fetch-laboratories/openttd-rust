@@ -4678,6 +4678,46 @@ class WorldTests(unittest.TestCase):
                 [f"no monthly save {names[-1]}"],
             )
             self.assertTrue(worlds.unsaved(start, [exit_save]))
+        self.assertEqual(worlds.unsaved(start, []), ["no snapshots saved"])
+
+    def test_install_generates_enough_monthly_scripts_for_soak_on_all_worlds(
+        self,
+    ) -> None:
+        soak = worlds.scenarios(soak=True)
+        self.assertEqual(len(soak), len(worlds.WORLDS))
+        for item in soak:
+            name = item["world"]
+            world = worlds.WORLDS[name]
+            start = (
+                worlds.calendar(simulate.save_moment(Path(item["save"]))[0])
+                if "save" in item
+                else datetime.date(world.start, 1, 1)
+            )
+            end = start + datetime.timedelta(
+                days=item["ticks"] // simulate.TICKS_PER_DAY
+            )
+            months = 12 * (end.year - start.year) + end.month - start.month
+            with (
+                self.subTest(world=name),
+                tempfile.TemporaryDirectory() as directory,
+                patch.object(worlds, "install_content"),
+            ):
+                run_dir = Path(directory)
+                worlds.install(item, run_dir)
+                scripts = {p.name for p in run_dir.glob("month-*.scr")}
+                for month in range(1, months + 2):
+                    self.assertIn(f"month-{month:03}.scr", scripts)
+                saves = [
+                    run_dir / f"dmp_cmds_month_{month:03}.sav"
+                    for month in range(2, months + 2)
+                ]
+                exit_save = run_dir / "exit.sav"
+                with patch.object(
+                    simulate,
+                    "save_moment",
+                    return_value=(end.toordinal() + 365, 0, 0),
+                ):
+                    self.assertEqual(worlds.unsaved(start, [*saves, exit_save]), [])
 
     def test_a_world_without_its_command_log_fails_in_both_modes(self) -> None:
         scenario = {"world": "busy-grown", "save": str(self.SAVE)}
@@ -4690,13 +4730,48 @@ class WorldTests(unittest.TestCase):
                 worlds.check(scenario, run, mode, "reference", result)
                 self.assertIn(f"{mode}: no command log", result["problems"])
 
-    def test_a_replaced_script_is_a_dead_one(self) -> None:
-        # The original's words for `world-busy-grown` without its scripts.
-        lost = "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available."
-        run = cast(Any, {"log": ["dbg: [script:4] [0] [I] going on", lost]})
-        self.assertEqual(worlds.deaths(run), [f"script failed: {lost}"])
+    def test_replaced_failed_and_world_work_failures_are_deaths(self) -> None:
+        lines = [
+            "dbg: [script:0] The savegame has an AI by the name 'SqualoAI', version 15 which is no longer available.",
+            "dbg: [script:0] After a reload, the AI by the name 'Foo' was no longer found.",
+            "Failed to load the specified AI.",
+            "dbg: [script:0] No suitable AI found, loading 'dummy' AI.",
+            "dbg: [script:0] Fatal error 'boom' when trying to load the script 'x'.",
+            "dbg: [script:0] Unable to load the script.",
+            "dbg: [script:0] Error compiling / running API compatibility script: err",
+            "dbg: [script:0] The savegame had no AIs available at the time of saving.",
+            "dbg: [script:0] The savegame had no GameScript available at the time of saving.",
+            "dbg: [script:2] [0] [P] WORLD replace failed: replaced (ERR_NONE)",
+        ]
+        for bad in lines:
+            with self.subTest(line=bad):
+                run = cast(Any, {"log": ["dbg: [script:4] [0] [P] WORLD road ok", bad]})
+                self.assertEqual(worlds.deaths(run), [f"script failed: {bad}"])
+        ok_run = cast(Any, {"log": ["dbg: [script:4] [0] [P] WORLD road ok"]})
+        self.assertEqual(worlds.deaths(ok_run), [])
 
-    def test_the_order_of_scripts_and_add_ons_is_an_ingredient(self) -> None:
+    def test_newgrf_health_check_detects_missing_and_mismatched_grfs(self) -> None:
+        busy = worlds.WORLDS["busy-grown"]
+        modern = worlds.WORLDS["modern-grown"]
+        ok_run = cast(Any, {"log": [], "snapshots": [self.SAVE]})
+        self.assertEqual(worlds.newgrf_problems(busy, ok_run), [])
+        missing_log = cast(
+            Any,
+            {
+                "log": [
+                    "dbg: [grf:0] NewGRF F1250009 (firs.grf) not found; checksum 00"
+                ],
+                "snapshots": [],
+            },
+        )
+        self.assertEqual(len(worlds.newgrf_problems(modern, missing_log)), 1)
+        # busy-grown save has zero NGRF entries, so it must fail modern-grown's 10-GRF check.
+        wrong_save = cast(Any, {"log": [], "snapshots": [self.SAVE]})
+        problems = worlds.newgrf_problems(modern, wrong_save)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("differ from expected", problems[0])
+
+    def test_ingredients_include_order_grf_member_and_own_scripts(self) -> None:
         world = worlds.WORLDS["modern-grown"]
         same = worlds.ingredients("modern-grown", world)
         for ordered in ("ai", "newgrf"):
@@ -4705,6 +4780,44 @@ class WorldTests(unittest.TestCase):
             self.assertNotEqual(worlds.ingredients("modern-grown", other), same)
         longer = dataclasses.replace(world, months=world.months + 1)
         self.assertEqual(worlds.ingredients("modern-grown", longer), same)
+        # Changing a NewGRF's `grf` member changes ingredients.
+        changed_pkgs = tuple(
+            replace(p, grf="alt.grf") if p.name == "FIRS Industries 5" else p
+            for p in community_ai.packages()
+        )
+        with patch.object(community_ai, "packages", return_value=changed_pkgs):
+            self.assertNotEqual(worlds.ingredients("modern-grown", world), same)
+        # Changing an OWN_SCRIPTS file hash changes ingredients.
+        ev = worlds.WORLDS["everything"]
+        ev_same = worlds.ingredients("everything", ev)
+        with patch.object(
+            worlds,
+            "own_script_hashes",
+            return_value={"WorldTycoon": [["main.nut", "0" * 64]]},
+        ):
+            self.assertNotEqual(worlds.ingredients("everything", ev), ev_same)
+
+    def test_draw_world_modern_prepare_verifies_grown_save_record(self) -> None:
+        from simulation import newgrf_drawing
+
+        drawn = next(
+            s
+            for s in newgrf_drawing.scenarios(False)
+            if s["name"] == newgrf_drawing.WORLD
+        )
+        with (
+            patch.object(worlds, "ingredients", return_value="stale-digest"),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+        ):
+            newgrf_drawing.prepare(drawn, cast(Any, None), {})
+
+    def test_reload_scenario_uses_grown_save_only_for_grown_worlds(self) -> None:
+        reloaded = worlds.reload_scenario("busy-grown", worlds.WORLDS["busy-grown"], 6)
+        self.assertEqual(reloaded["kind"], "save")
+        self.assertEqual(reloaded["save"], str(worlds.grown_save("busy-grown")))
+        self.assertEqual(reloaded["settings"], {})
+        fresh = worlds.reload_scenario("temperate", worlds.WORLDS["temperate"], 6)
+        self.assertEqual(fresh["kind"], "generate")
 
 
 class InputViewportTests(unittest.TestCase):

@@ -78,6 +78,10 @@ class WorldDirector extends GSController {
 					this.Must("element", GSLeagueTable.IsValidLeagueTableElement(this.elements[c]));
 				});
 			}
+			/* Keep companies solvent under high NewGRF infrastructure maintenance without disabling upkeep. */
+			for (local topup = 0; topup < 15 && GSCompany.GetBankBalance(c) < 10000000000; topup++) {
+				if (!GSCompany.ChangeBankBalance(c, 1000000000, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID)) break;
+			}
 			this.Work("count", function() : (c, passengers) {
 				foreach (town, unused in GSTownList()) {
 					local amount = GSCargoMonitor.GetTownDeliveryAmount(c, passengers, town, true);
@@ -165,7 +169,11 @@ class WorldDirector extends GSController {
 
 	function Engines() {
 		local company = this.Companies()[0];
-		local engine = GSEngineList(GSVehicle.VT_ROAD).Begin();
+		local engine = -1;
+		foreach (e, unused in GSEngineList(GSVehicle.VT_ROAD)) {
+			if (GSEngine.IsValidEngine(e)) { engine = e; break; }
+		}
+		this.Must("engine", engine != -1);
 		this.Must("disable", GSEngine.DisableForCompany(engine, company));
 		this.Must("enable", GSEngine.EnableForCompany(engine, company));
 	}
@@ -173,10 +181,5 @@ class WorldDirector extends GSController {
 	function Save() {
 		return { month = this.month, table = this.table, elements = this.elements, goals = this.goals,
 			page = this.page, progress = this.progress, delivered = this.delivered };
-	}
-
-	function Load(version, data) {
-		foreach (key, value in data) this[key] = value;
-		print("WORLD loaded ok");
 	}
 }
