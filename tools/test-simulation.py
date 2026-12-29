@@ -411,6 +411,59 @@ class SimulationDeterminismTests(unittest.TestCase):
         logged = cast(Any, dict.fromkeys(simulate.ROLES, run | {"trace": ["cmd: 1"]}))
         self.assertEqual(scenario_runner.failures("snapshots", True, logged), [])
 
+    def test_gameless_scenario_needs_no_command_log(self) -> None:
+        """`gui-bootstrap` ends at the graphics prompt before a game starts (#1624)."""
+
+        def run(
+            scenario: simulate.Scenario,
+            binary: Path,
+            build: Path,
+            folder: Path,
+            *args: object,
+            **kwargs: object,
+        ) -> dict[str, Any]:
+            return {
+                "exit": 0,
+                "seconds": 0,
+                "snapshots": [],
+                "log": ["same"],
+                "trace": [],
+                "stdout": b"",
+            }
+
+        nothing = cast(dict[str, Path], dict.fromkeys(simulate.ROLES))
+        with (
+            patch.object(registry, "scenario_modules", return_value=[]),
+            patch.object(scenario_runner, "run_game", side_effect=run),
+        ):
+            for gameless, expected in ((True, True), (False, False)):
+                with self.subTest(gameless=gameless):
+                    scenario = {
+                        "name": "bootstrap",
+                        "short_checkpoint": True,
+                        "saveless": True,
+                        "ticks": 1,
+                        **({"gameless": True} if gameless else {}),
+                    }
+                    result = simulate.run_scenario(
+                        cast(simulate.Scenario, scenario),
+                        nothing,
+                        nothing,
+                        Path("unused"),
+                        20,
+                        10,
+                        {},
+                    )
+                    self.assertEqual(result["passed"], expected, result["problems"])
+                    if not gameless:
+                        self.assertEqual(
+                            result["problems"],
+                            [
+                                f"snapshots: {role} has no command log"
+                                for role in simulate.ROLES
+                            ],
+                        )
+
     def test_an_input_named_after_its_game_compares(self) -> None:
         # Of `companies-competitor-reload`.
         line = "[2026-12-28 09:46:27] load: {run}/input/reload-input-candidate.sav\n"
@@ -596,8 +649,10 @@ class SimulationDeterminismTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), ["(0, 0)", "denied"])
 
-    @unittest.skipIf(os.geteuid() == 0, "the launcher refuses to run as root")
+    @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
     def test_a_game_that_logs_without_end_dies(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("the launcher refuses to run as root")
         from simulation import game_launcher
 
         launcher = str(simulate.ROOT / "tools/simulation/game_launcher.py")
@@ -1100,7 +1155,12 @@ class ContinuedRunTests(unittest.TestCase):
             result = self.scenario(scenario, *args)
             pairs.append(pair)
             failures = [] if result["passed"] else ["plain: candidate exited with 1"]
-            record = {"failures": failures, "unprepared": [], "reports": []}
+            record = {
+                "failures": failures,
+                "warnings": [],
+                "unprepared": [],
+                "reports": [],
+            }
             return result | {"candidate_alone": record}
 
         with (
@@ -1131,7 +1191,7 @@ class ContinuedRunTests(unittest.TestCase):
         ) -> dict[str, Any]:
             result = self.scenario(scenario, *args)
             calls.append((pair, configuration.configuration().memcheck))
-            record = {"failures": [], "unprepared": [], "reports": []}
+            record = {"failures": [], "warnings": [], "unprepared": [], "reports": []}
             return result | {"candidate_alone": record}
 
         with (
@@ -5350,11 +5410,15 @@ class ReferenceStopTests(unittest.TestCase):
 
     def read(self, executed: simulate.Executed) -> simulate.Run:
         folder = executed["dir"]
+        desync = self.second_fault == "desync" and "reference-stops" in folder.parts
+        trace = ["save: exit.sav"]
+        if desync:
+            trace.append("warning: infrastructure cache mismatch: company 1")
         return simulate.Run(
             **executed,
             snapshots=[folder / "exit.sav"],
             log=[],
-            trace=["save: exit.sav"],
+            trace=trace,
             stdout=b"",
             sanitizer=None,
         )
@@ -5454,6 +5518,7 @@ class ReferenceStopTests(unittest.TestCase):
                 "sanitizer report input/reference/capture/sanitizer",
             ),
             ("exit", "snapshots: candidate exited with 1"),
+            ("desync", "logged 'warning: infrastructure cache mismatch: company 1'"),
             ("counter", "candidate wrote no branch-witnesses.json"),
         ):
             with self.subTest(fault=fault):
