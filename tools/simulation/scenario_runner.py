@@ -16,6 +16,7 @@ from .game import (
     EXIT_STATUS,
     SANITIZER_ROLE,
     Job,
+    cache_warnings,
     log_lines,
     prepare_scenario,
     run_game,
@@ -86,6 +87,19 @@ def failures(mode: Mode, logged: bool, runs: Mapping[Role, Run]) -> list[str]:
         else f"{mode}: {role} has no command log"
         for role, run in runs.items()
         if run["exit"] != 0 or (logged and not run["trace"])
+    ]
+
+
+def candidate_both_warnings(
+    mode: Mode, runs: Mapping[Role, Run], env: Mapping[str, str]
+) -> list[str]:
+    """Fail CANDIDATE_BOTH=1 runs on any candidate cache warning."""
+    if env.get(CANDIDATE_BOTH) != "1":
+        return []
+    return [
+        f"{mode}: {role} logged {warnings[0]!r}"
+        for role, run in runs.items()
+        if (warnings := cache_warnings(run["trace"]))
     ]
 
 
@@ -333,7 +347,9 @@ def run_scenario(
                 role: run_role(role, out / name / mode / role, desync) for role in ROLES
             }
             logged = desync and not scenario.get("gameless", False)
-            result["problems"] += failures(mode, logged, runs)
+            result["problems"] += failures(
+                mode, logged, runs
+            ) + candidate_both_warnings(mode, runs, env)
             for role, run in runs.items():
                 _record_sanitizer(sanitizer_reports, role, run)
                 # A failed game lacks what its checks read; its exit is recorded, and

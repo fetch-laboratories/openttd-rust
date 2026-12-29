@@ -142,6 +142,8 @@ class AloneRecord(TypedDict):
     """What a scenario's candidate did when it ran alone (`candidate_alone.py`)."""
 
     failures: list[str]
+    # Cache warnings in the command log; the pair tells whether the original warns too.
+    warnings: list[str]
     # Why the preparation with the candidate in both roles did not finish.
     unprepared: list[str]
     reports: list[str]

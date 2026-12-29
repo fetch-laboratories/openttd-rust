@@ -381,15 +381,20 @@ def stage_one_issue(
     return "; ".join(parts) if parts else None
 
 
-def recheck_issue(recheck: PostedReport, coverage: CommitCoverage) -> str | None:
-    """Why a single re-check does not satisfy State C, or None."""
+def recheck_issue(
+    recheck: PostedReport,
+    coverage: CommitCoverage,
+    *,
+    label: str = "recheck",
+) -> str | None:
+    """Why a re-check or closure check does not satisfy the gate, or None."""
     if recheck.disposition != "accepted":
-        return f"recheck reported {recheck.disposition} at {recheck.sha[:10]}"
+        return f"{label} reported {recheck.disposition} at {recheck.sha[:10]}"
     problem, substantive = uncovered_after(recheck.sha, coverage)
     if problem:
-        return f"recheck at {recheck.sha[:10]}: {problem}"
+        return f"{label} at {recheck.sha[:10]}: {problem}"
     if substantive:
-        return f"{len(substantive)} substantive commit(s) after recheck ({recheck.sha[:10]})"
+        return f"{len(substantive)} substantive commit(s) after {label} ({recheck.sha[:10]})"
     return None
 
 
@@ -399,18 +404,20 @@ def review_gate_reasons(
     rechecks: Sequence[PostedReport],
     coverage: CommitCoverage,
 ) -> list[str]:
-    """Why the PR is in State D (needs a re-check or --no-recheck), or empty
-    for States A (clean stage-1), B (closure check), or C (accepted re-check)."""
+    """Why the PR is in State D (needs a re-check, --no-recheck, or --override),
+    or empty for States A (clean stage-1), B (accepted closure check at head),
+    or C (accepted re-check at head)."""
     stage_issues = [
         issue
         for stage in required
         if (issue := stage_one_issue(stage, stage_reports[stage], coverage))
     ]
-    if not stage_issues or len(rechecks) >= 2:
+    if not stage_issues:
         return []
     if not rechecks:
         return stage_issues
-    issue = recheck_issue(rechecks[0], coverage)
+    label = "closure check" if len(rechecks) >= 2 else "recheck"
+    issue = recheck_issue(rechecks[-1], coverage, label=label)
     return [*stage_issues, issue] if issue else []
 
 
@@ -418,6 +425,32 @@ def required_stages(ctx: ReviewContext) -> tuple[str, ...]:
     """The first stage the PR's changed files need."""
     names = [item.get("filename") for item in (ctx.files or ())]
     return review_start.first_stage([n for n in names if isinstance(n, str)], ctx.head)
+
+
+def _latest_round_accepted(
+    pr: int,
+    required: tuple[str, ...],
+    reports: Sequence[PostedReport],
+    rechecks: Sequence[PostedReport],
+) -> bool:
+    """Whether the latest whole-PR review and every report posted after it accepted."""
+    whole_stages = ("recheck",) if rechecks else required
+    latest = {
+        stage: report.disposition
+        for report in reports
+        if (stage := review_start.stage(pr, report.agent)) in whole_stages
+    }
+    last_whole = max(
+        (
+            index
+            for index, report in enumerate(reports)
+            if review_start.stage(pr, report.agent) in whole_stages
+        ),
+        default=-1,
+    )
+    return all(latest.get(stage) == "accepted" for stage in whole_stages) and all(
+        report.disposition == "accepted" for report in reports[last_whole + 1 :]
+    )
 
 
 def review_gate(
@@ -446,6 +479,28 @@ def review_gate(
     reasons = review_gate_reasons(required, stage_reports, rechecks, coverage)
     if not reasons:
         return False
+    used_rounds = review_start.rounds(
+        (review.stage for review in review_facts.reviews), required
+    )
+    if used_rounds >= review_start.ROUNDS or len(rechecks) >= 2:
+        latest_accepted = _latest_round_accepted(
+            ctx.pr, required, review_facts.reports, rechecks
+        )
+        if no_recheck is not None and latest_accepted:
+            return True
+        raise ReviewDemand(
+            f"PR #{ctx.pr} at {ctx.head} cannot queue after its {review_start.ROUNDS} "
+            "review rounds: " + "; ".join(reasons),
+            ("recheck",),
+            "; root must inspect what is left and queue with "
+            f"python3 tools/ci.py enqueue {ctx.pr} --override 'REASON'",
+            flag_remedy=(
+                "For rule-exempt post-review fixes, pass "
+                f"python3 tools/ci.py enqueue {ctx.pr} --no-recheck 'REASON'."
+                if latest_accepted
+                else ""
+            ),
+        )
     if no_recheck is not None:
         return True
     raise ReviewDemand(

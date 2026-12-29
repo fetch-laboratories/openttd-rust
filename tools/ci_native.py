@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
@@ -119,11 +120,18 @@ def validate_plan(value: ShardPlan) -> None:
         raise ValueError("Shard plan differs from complete inventory/candidate")
 
 
+def longest_first(names: Sequence[str], seconds: Mapping[str, float]) -> list[str]:
+    """Order a shard's scenarios longest first so heavy worlds start immediately."""
+    return sorted(names, key=lambda name: (-seconds.get(name, 0.0), name))
+
+
 def run_shard(bundle: Path, index: int, jobs: int, output: Path) -> int:
     value: ShardPlan = json.loads((bundle / "shard-plan.json").read_text())
     validate_plan(value)
     if not 0 <= index < len(value["shards"]):
         raise ValueError("Invalid shard index")
+    seconds = json.loads(TIMINGS.read_text())["seconds"]
+    ordered = longest_first(value["shards"][index]["names"], seconds)
     old = set((ROOT / ".local/simulation").glob("*/report.json"))
     command = [
         sys.executable,
@@ -132,7 +140,7 @@ def run_shard(bundle: Path, index: int, jobs: int, output: Path) -> int:
         str(bundle),
         "--jobs",
         str(jobs),
-        *value["shards"][index]["names"],
+        *ordered,
     ]
     completed = subprocess.run(command, cwd=ROOT)
     fresh = set((ROOT / ".local/simulation").glob("*/report.json")) - old

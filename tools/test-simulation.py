@@ -53,6 +53,7 @@ from simulation import (
     sanitizers,
     savegame,
     scenario_runner,
+    session,
     worlds,
 )
 from simulation import core as simulate
@@ -284,11 +285,58 @@ class SimulationDeterminismTests(unittest.TestCase):
                     {"name": "other-test"},
                 ],
             ),
-            patch.object(sys, "argv", ["simulate.py", "valid", "other", "--list"]),
+            patch.object(sys, "argv", ["simulate.py", "other", "valid", "--list"]),
             contextlib.redirect_stdout(output),
         ):
             self.assertEqual(simulate.main(), 0)
-        self.assertEqual(output.getvalue().splitlines(), ["valid", "other-test"])
+        self.assertEqual(output.getvalue().splitlines(), ["other-test", "valid"])
+
+    def test_write_config_preserves_newgrf_order_and_updates_keys_in_place(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            scenario = cast(
+                simulate.Scenario,
+                {
+                    "kind": "generate",
+                    "map_log2": 7,
+                    "land_generator": 1,
+                    "settings": {
+                        "difficulty": {"disasters": "false", "max_loan": 1000000},
+                        "newgrf": {
+                            "firs.tar/firs.grf": "",
+                            "iron-horse.tar/iron-horse.grf": "1 2",
+                            "jppo.tar/jppo.grf": "",
+                        },
+                    },
+                },
+            )
+            game_module.write_config(scenario, run_dir, run_dir)
+            text = (run_dir / "openttd.cfg").read_text()
+        sections: dict[str, list[str]] = {}
+        current = ""
+        for line in text.splitlines():
+            if line.startswith("[") and line.endswith("]"):
+                current = line[1:-1]
+                sections.setdefault(current, [])
+            elif line.strip():
+                sections[current].append(line)
+        self.assertEqual(
+            sections["newgrf"],
+            [
+                "firs.tar/firs.grf = ",
+                "iron-horse.tar/iron-horse.grf = 1 2",
+                "jppo.tar/jppo.grf = ",
+            ],
+        )
+        self.assertEqual(
+            [line for line in sections["difficulty"] if line.startswith("disasters")],
+            ["disasters = false"],
+        )
+        self.assertEqual(
+            game_module.set_option("[misc]", "misc", "a = 1"), "[misc]\na = 1\n"
+        )
 
     def test_end_mismatch_compares_exits_and_full_logs_without_retry(self) -> None:
         calls: list[Path]
@@ -410,6 +458,175 @@ class SimulationDeterminismTests(unittest.TestCase):
         self.assertEqual(scenario_runner.failures("plain", False, runs), [])
         logged = cast(Any, dict.fromkeys(simulate.ROLES, run | {"trace": ["cmd: 1"]}))
         self.assertEqual(scenario_runner.failures("snapshots", True, logged), [])
+
+    def test_gameless_scenario_needs_no_command_log(self) -> None:
+        """`gui-bootstrap` ends at the graphics prompt before a game starts (#1624)."""
+
+        def run(
+            scenario: simulate.Scenario,
+            binary: Path,
+            build: Path,
+            folder: Path,
+            *args: object,
+            **kwargs: object,
+        ) -> dict[str, Any]:
+            return {
+                "exit": 0,
+                "seconds": 0,
+                "snapshots": [],
+                "log": ["same"],
+                "trace": [],
+                "stdout": b"",
+            }
+
+        nothing = cast(dict[str, Path], dict.fromkeys(simulate.ROLES))
+        with (
+            patch.object(registry, "scenario_modules", return_value=[]),
+            patch.object(scenario_runner, "run_game", side_effect=run),
+        ):
+            for gameless, expected in ((True, True), (False, False)):
+                with self.subTest(gameless=gameless):
+                    scenario = {
+                        "name": "bootstrap",
+                        "short_checkpoint": True,
+                        "saveless": True,
+                        "ticks": 1,
+                        **({"gameless": True} if gameless else {}),
+                    }
+                    result = simulate.run_scenario(
+                        cast(simulate.Scenario, scenario),
+                        nothing,
+                        nothing,
+                        Path("unused"),
+                        20,
+                        10,
+                        {},
+                    )
+                    self.assertEqual(result["passed"], expected, result["problems"])
+                    if not gameless:
+                        self.assertEqual(
+                            result["problems"],
+                            [
+                                f"snapshots: {role} has no command log"
+                                for role in simulate.ROLES
+                            ],
+                        )
+
+    def test_session_capture_mode_checks_desync_command_logs(self) -> None:
+        """Real OpenTTD 15.3 `session-lifecycle` and `water-commands` desync traces
+        exercise missing logs, trace mismatches, and CANDIDATE_BOTH cache warnings."""
+        # Verbatim `SESSION state` lines and `-d desync=3` trace excerpt from OpenTTD 15.3 `session-lifecycle`.
+        real_checks = (
+            "clock-exception",
+            "script-exception",
+            "scan-request",
+            "scan-busy",
+            "scan-reentry",
+            "scan-replacement",
+            "missing-load",
+            "partial-load",
+            "landscaping-live-rates",
+            "configured-dimensions-differ",
+            "configured-dimensions-generated",
+            "new-settings",
+            "current-settings",
+            "editor-owner",
+            "heightmap-new-settings",
+            *session.SETTING_CHECKS,
+        )
+        real_log = [
+            "SESSION state before-normal 1 0 0 730846 44 0 730846 44 298286 1058554203 1542617746 0 18334461238609585427 0 0",
+            "SESSION state normal 1 0 0 730846 45 0 730846 45 298287 2943575791 1335727562 14680064 11623240663163862082 0 0",
+            "SESSION state paused 1 0 1 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state modal-paused 1 0 1 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state modal 1 0 0 730846 45 0 730846 45 298287 2943575791 1335727562 29360128 11623240663163862082 0 0",
+            "SESSION state before-editor 2 0 0 712223 0 0 712223 0 0 1074815794 4023459891 0 8287007480390330501 16 16",
+            "SESSION state editor 2 0 0 712223 0 0 712223 0 0 1074815794 4023459891 0 8287007480390330501 16 16",
+            *(f"SESSION check {name} true" for name in real_checks),
+        ]
+        real_trace = (
+            "load: opntitle.dat",
+            "load: input-viewport.sav",
+            "save: 000b26de; 2d; {states}/normal.sav",
+            "warning: discarding persistent storage changes: Feature 255, GrfID 00000000, Tile 4294967295",
+            "cmd: 000ade1f; 00; ff; 00000047; 00000000; 0001 (CmdPause)",
+            "save: 000b2575; 02; exit.sav",
+        )
+        water_trace = self.traced(self.WATER_LOG)
+        scenario = cast(
+            session.Scenario,
+            {"name": "session-lifecycle", "session": True, "witnesses": False},
+        )
+        executables: dict[str, Path] = {role: Path(role) for role in simulate.ROLES}
+
+        def run_case(
+            traces_by_role: dict[str, Sequence[str]],
+            env: dict[str, str],
+        ) -> None:
+            with tempfile.TemporaryDirectory() as directory:
+                folder = Path(directory)
+
+                def fake_run_game(
+                    setup: simulate.Scenario,
+                    binary: Path,
+                    build: Path,
+                    run_dir: Path,
+                    *args: object,
+                ) -> dict[str, Any]:
+                    role = run_dir.parent.name
+                    states = folder / role / "states-desync"
+                    return {
+                        "exit": 0,
+                        "log": list(real_log),
+                        "trace": [
+                            line.replace("{states}", str(states))
+                            for line in traces_by_role[role]
+                        ],
+                    }
+
+                job = simulate.Job(executables, executables, folder, 10, env)
+                with (
+                    patch.object(session.core, "run_game", side_effect=fake_run_game),
+                    patch.object(session, "compare_state"),
+                ):
+                    session.capture_mode(scenario, executables, job, folder, True)
+
+        # Equal real traces (normalizing per-role states dir and ignoring benign
+        # discarded-storage warning) pass even under CANDIDATE_BOTH=1.
+        run_case(
+            {"reference": real_trace, "candidate": real_trace},
+            {simulate_models.CANDIDATE_BOTH: "1"},
+        )
+        # (a) Missing command log in desync mode fails.
+        with self.assertRaisesRegex(
+            RuntimeError, "desync: candidate session capture has no command log"
+        ):
+            run_case({"reference": real_trace, "candidate": ()}, {})
+        # (b) Differing command logs between reference and candidate fail.
+        with self.assertRaisesRegex(
+            RuntimeError, "desync: actual session command logs differ"
+        ):
+            run_case(
+                {
+                    "reference": real_trace,
+                    "candidate": [
+                        line for line in real_trace if "(CmdPause)" not in line
+                    ],
+                },
+                {},
+            )
+        # (c) Identical real cache warning passes pair comparison when CANDIDATE_BOTH
+        # is unset, and fails when CANDIDATE_BOTH=1.
+        run_case({"reference": water_trace, "candidate": water_trace}, {})
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "desync: reference session capture logged "
+            "'warning: infrastructure cache mismatch: company 1'",
+        ):
+            run_case(
+                {"reference": water_trace, "candidate": water_trace},
+                {simulate_models.CANDIDATE_BOTH: "1"},
+            )
 
     def test_an_input_named_after_its_game_compares(self) -> None:
         # Of `companies-competitor-reload`.
@@ -596,8 +813,10 @@ class SimulationDeterminismTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.splitlines(), ["(0, 0)", "denied"])
 
-    @unittest.skipIf(os.geteuid() == 0, "the launcher refuses to run as root")
+    @unittest.skipUnless(sys.platform == "linux", "Linux child resource policy")
     def test_a_game_that_logs_without_end_dies(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("the launcher refuses to run as root")
         from simulation import game_launcher
 
         launcher = str(simulate.ROOT / "tools/simulation/game_launcher.py")
@@ -1100,7 +1319,12 @@ class ContinuedRunTests(unittest.TestCase):
             result = self.scenario(scenario, *args)
             pairs.append(pair)
             failures = [] if result["passed"] else ["plain: candidate exited with 1"]
-            record = {"failures": failures, "unprepared": [], "reports": []}
+            record = {
+                "failures": failures,
+                "warnings": [],
+                "unprepared": [],
+                "reports": [],
+            }
             return result | {"candidate_alone": record}
 
         with (
@@ -1131,7 +1355,7 @@ class ContinuedRunTests(unittest.TestCase):
         ) -> dict[str, Any]:
             result = self.scenario(scenario, *args)
             calls.append((pair, configuration.configuration().memcheck))
-            record = {"failures": [], "unprepared": [], "reports": []}
+            record = {"failures": [], "warnings": [], "unprepared": [], "reports": []}
             return result | {"candidate_alone": record}
 
         with (
@@ -4325,6 +4549,54 @@ class CommunityInputTests(unittest.TestCase):
                 ["exit.sav", "stderr.log", "step-3.png"],
             )
 
+    def test_game_library_folder_and_duplicate_non_library_rejection(self) -> None:
+        self.assertEqual(community_ai.SCRIPT_FOLDERS["game-library"], "game/library")
+        lib_v1 = replace(
+            community_package(b"v1", "SharedLib"),
+            kind="game-library",
+            version="1",
+            file="1-v1.tar.gz",
+        )
+        lib_v2 = replace(
+            community_package(b"v2", "SharedLib"),
+            kind="game-library",
+            version="2",
+            file="1-v2.tar.gz",
+        )
+        ai_a = replace(
+            community_package(b"a", "Bot"), kind="ai", version="1", file="2-a.tar.gz"
+        )
+        ai_dup = replace(
+            community_package(b"b", "Bot"), kind="ai", version="2", file="2-b.tar.gz"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tars = {}
+            for pkg in (lib_v1, lib_v2, ai_a):
+                t = root / pkg.tar
+                t.write_bytes(b"tar")
+                tars[pkg] = t
+            run = root / "run"
+            run.mkdir()
+            with (
+                patch.object(
+                    community_ai, "packages", return_value=(lib_v1, lib_v2, ai_a)
+                ),
+                patch.object(community_ai, "fetch", return_value=tars),
+            ):
+                self.assertEqual(community_ai.named(["Bot"]), [ai_a, lib_v1, lib_v2])
+                community_ai.install(["Bot"], run)
+            self.assertTrue((run / "ai" / ai_a.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v1.tar).is_file())
+            self.assertTrue((run / "game/library" / lib_v2.tar).is_file())
+        with (
+            patch.object(community_ai, "packages", return_value=(ai_a, ai_dup)),
+            self.assertRaisesRegex(
+                ValueError, "duplicate non-library package name: Bot"
+            ),
+        ):
+            community_ai.named(["Bot"])
+
 
 class LedgerTests(unittest.TestCase):
     """The owner's save of 2000 holds income, deliveries, moving vehicles and a won
@@ -5350,11 +5622,15 @@ class ReferenceStopTests(unittest.TestCase):
 
     def read(self, executed: simulate.Executed) -> simulate.Run:
         folder = executed["dir"]
+        desync = self.second_fault == "desync" and "reference-stops" in folder.parts
+        trace = ["save: exit.sav"]
+        if desync:
+            trace.append("warning: infrastructure cache mismatch: company 1")
         return simulate.Run(
             **executed,
             snapshots=[folder / "exit.sav"],
             log=[],
-            trace=["save: exit.sav"],
+            trace=trace,
             stdout=b"",
             sanitizer=None,
         )
@@ -5454,6 +5730,7 @@ class ReferenceStopTests(unittest.TestCase):
                 "sanitizer report input/reference/capture/sanitizer",
             ),
             ("exit", "snapshots: candidate exited with 1"),
+            ("desync", "logged 'warning: infrastructure cache mismatch: company 1'"),
             ("counter", "candidate wrote no branch-witnesses.json"),
         ):
             with self.subTest(fault=fault):
