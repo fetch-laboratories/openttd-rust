@@ -1,0 +1,3 @@
+##plural junk
+STR_PLAIN                       :Simple
+STR_DIFFERS                     :Autre
