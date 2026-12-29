@@ -16,6 +16,7 @@ from .game import (
     EXIT_STATUS,
     SANITIZER_ROLE,
     Job,
+    cache_warnings,
     log_lines,
     prepare_scenario,
     run_game,
@@ -334,6 +335,12 @@ def run_scenario(
             }
             logged = desync and not scenario.get("gameless", False)
             result["problems"] += failures(mode, logged, runs)
+            if env.get(CANDIDATE_BOTH) == "1":
+                for role, run in runs.items():
+                    if warnings := cache_warnings(run["trace"]):
+                        result["problems"].append(
+                            f"{mode}: {role} logged {warnings[0]!r}"
+                        )
             for role, run in runs.items():
                 _record_sanitizer(sanitizer_reports, role, run)
                 # A failed game lacks what its checks read; its exit is recorded, and

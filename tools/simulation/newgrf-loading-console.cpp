@@ -57,6 +57,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "newgrf_engine.h"
 #include "newgrf/newgrf_internal.h"
 #include "settings_type.h"
+#include "saveload/saveload.h"
 #include "vehicle_cmd.h"
 #include "newgrf_townname.h"
 #include "strings_func.h"
@@ -247,7 +248,7 @@ static void GrfPool(const char *phase)
 	Require(range != std::end(root->ranges) && FixtureAs<RandomizedSpriteGroup>(range->result.group) != nullptr, "pool-graph-first");
 	fmt::print(stderr, "LOADING pool {} {} {} {} {}\n", phase, FixtureGroupCount(), FixtureGroupPoolSize(), FixtureGroupIndex(FixtureBase(root)), FixtureGroupIndex(range->result.group));
 }
-static void GrfTownStyles(const char *phase)
+static void GrfTownStyles(const char *phase, bool loaded)
 {
 	auto names = GetGRFTownNameList();
 	auto params = [](uint16_t gen) { return TownNameParams(static_cast<uint8_t>(BUILTIN_TOWNNAME_GENERATOR_COUNT + gen)); };
@@ -257,6 +258,7 @@ static void GrfTownStyles(const char *phase)
 		StringID name = GetGRFTownNameName(gen);
 		fmt::print(stderr, "LOADING townname {} style {} {:08X} {} {} {}\n", phase, gen, par.grfid, par.type, gen < names.size() && name == names[gen], Hex(GetString(name)));
 	}
+	if (!loaded) return;
 	Require(params(4).grfid == 0 && params(4).type == SPECSTR_TOWNNAME_START && GetGRFTownNameName(4) == STR_UNDEFINED, "townname-fallback");
 	GRFConfig *truncated = GetGRFConfig(ID("TNS5"));
 	Require(truncated->status == GCS_DISABLED && truncated->errors.size() == 1 && truncated->errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS, "townname-partial-read");
@@ -281,7 +283,7 @@ static void GrfTownNameTowns()
 		fmt::print(stderr, "LOADING townname town {} {} {:08X} {} {:08X} {}\n", gen, id.base(), t->townnamegrfid, t->townnametype, t->townnameparts, Hex(GetTownName(t)));
 	}
 }
-static void Inspect()
+static void Inspect(bool reload)
 {
 	Require(_cur_gps.file == nullptr && _cur_gps.grffile == nullptr && _cur_gps.grfconfig == nullptr && _cur_gps.nfo_line == 0 && _cur_gps.skip_sprites == 0 && std::ranges::all_of(_cur_gps.spritegroups, [](const auto *group) { return group == nullptr; }), "execution-restored");
 	GRFConfig *main = GetGRFConfig(ID("R471"));
@@ -341,10 +343,15 @@ static void Inspect()
 		const auto *wrapper = FixtureAs<DeterministicSpriteGroup>(spec->grf_prop.GetSpriteGroup(true));
 		const auto *production = FixtureAs<IndustryProductionSpriteGroup>(wrapper->ranges[0].result.group);
 		Require(production != nullptr && production->version == variant && (variant != 0 || (production->subtract_input[0] == -2 && production->add_output[0] == 7)), "action2-production-parsed");
+		if (reload) {
+			bool found = false;
+			for (const Industry *industry : Industries().Iterate()) found |= industry->type == FixtureOverrideGetID(_industry_mngr, variant, file->grfid) && industry->produced[0].waiting >= 7;
+			Require(found, "action2-industry-reload");
+		}
 	}
-	Require(GetGRFConfig(ID("MISS"))->status == GCS_NOT_FOUND, "missing");
+	if (!reload) Require(GetGRFConfig(ID("MISS"))->status == GCS_NOT_FOUND, "missing");
 	fmt::print(stderr, "LOADING state {} {} {} {} {}\n", id.base(), partial_id.base(), FixtureGetParam(*file, 3), broken->errors.front().nfo_line, broken->errors.front().param_value[0]);
-	fmt::print(stderr, "LOADING complete true\n");
+	fmt::print(stderr, "LOADING {} true\n", reload ? "reload" : "complete");
 }
 static std::string HexOrDash(std::string_view text)
 {
@@ -767,32 +774,40 @@ static void SeasonalSnow(const char *phase, bool loaded)
 static bool LoadingScenario(std::span<std::string_view> args)
 {
 	if (args.size() < 2) return false;
+	if (args[1] == "inspect") {
+		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
+		_interactive_random.SetSeed(0x61700001);
+		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
+		ConfigLists("inspect"); Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfPool("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
+	}
+	if (args.size() < 3) return false;
 	ConfigLists("start");
 	BaseSetShore();
 	SetRandomSeed(0x47100001);
 	ClearGRFConfigList(_grfconfig);
-	bool strings = std::filesystem::exists(std::filesystem::path(args[1]) / "text-modern.grf");
+	bool strings = std::filesystem::exists(std::filesystem::path(args[2]) / "text-modern.grf");
 	if (strings) Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack");
 	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
 	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-no-file-badge", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
-	bool fallback = std::filesystem::exists(std::filesystem::path(args[1]) / "sprites-fallback.grf");
+	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
 	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound", "badge-sprites"});
 	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
 	files.insert(files.end(), PRICE_FILES.begin(), PRICE_FILES.end());
+	if (std::filesystem::exists(std::filesystem::path(args[2]) / "compat-same.grf")) files.insert(files.end(), {"compat-same", "compat-new", "compat-minv", "compat-gone"});
 	for (const char *name : files) {
-		auto c = FixtureMakeGRFConfig(std::string(args[1]) + "/" + name + ".grf");
+		auto c = FixtureMakeGRFConfig(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
 		c->flags.Reset(GRFConfigFlag::InitOnly);
 		FixtureAppend(_grfconfig, std::move(c));
 	}
-	auto missing = FixtureMakeGRFConfig(std::string(args[1]) + "/absent.grf");
+	auto missing = FixtureMakeGRFConfig(std::string(args[2]) + "/absent.grf");
 	missing->ident.grfid = ID("MISS");
 	FixtureAppend(_grfconfig, std::move(missing));
 	/* The non-static source of a safety scan is a config of the list. */
-	SafetyScans(args[1]);
-	BoundsScans(args[1]);
-	StaticInfo(args[1]);
+	SafetyScans(args[2]);
+	BoundsScans(args[2]);
+	StaticInfo(args[2]);
 	_settings_game.vehicle.dynamic_engines = false;
 	ReloadNewGRFData();
 	if (strings) Require(GetGRFConfig(ID("BE52"))->status == GCS_ACTIVATED, "binding-empty-predecessor");
@@ -802,10 +817,10 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	BridgeRecords("reset");
 	ReloadNewGRFData();
 	SeasonalSnow("reconstructed", true);
-	Inspect();
+	Inspect(false);
 	ConfigLists("first");
 	ChangeInfoCases("first");
-	GrfTownStyles("first");
+	GrfTownStyles("first", true);
 	GrfStrings("first");
 	GrfBindings("first");
 	GrfPool("first");
@@ -813,10 +828,10 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	Action0Records("first");
 	PriceRecords("first");
 	ReloadNewGRFData();
-	Inspect();
+	Inspect(false);
 	ConfigLists("reload");
 	ChangeInfoCases("reload");
-	GrfTownStyles("reload");
+	GrfTownStyles("reload", true);
 	GrfStrings("reload");
 	GrfBindings("reload");
 	GrfPool("reload");
@@ -846,6 +861,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	Action2Consumers();
 	fmt::print(stderr, "LOADING rng {} {} {} {}\n", _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 	FixtureEraseGRFConfigs(_grfconfig, [](const GRFConfig *c) { return c->status == GCS_NOT_FOUND; });
+	if (args.size() > 3) Require(SaveOrLoad(std::string(args[3]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save");
 	return true;
 }
 extern "C" void __real__Z22IConsoleStdLibRegisterv();

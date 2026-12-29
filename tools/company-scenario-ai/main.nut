@@ -42,10 +42,20 @@ class MigrationCompanies extends AIController {
 			this.Check("group-vehicle", AIGroup.MoveVehicle(group, vehicle));
 			print("COMPANY-ASSETS " + depot + " " + station + " " + vehicle + " " + group);
 		}
+		if (!COMPANY_SETUP && COMPANY_ACTION == "finance" && self == 2) {
+			local before = AICompany.GetLoanAmount(), amount = before + AICompany.GetLoanInterval();
+			{ local test = AITestMode(); this.Check("loan-test", AICompany.SetLoanAmount(amount)); }
+			this.Check("loan-test-unchanged", AICompany.GetLoanAmount() == before);
+			this.Check("loan-execute", AICompany.SetLoanAmount(amount));
+			this.Check("loan-changed", AICompany.GetLoanAmount() == amount);
+			this.Check("loan-repay", AICompany.SetLoanAmount(before));
+			print("COMPANY-FINANCE-END");
+		}
 		while (true) {
 			while (AIEventController.IsEventWaiting()) {
 				local event = AIEventController.GetNextEvent(), type = event.GetEventType();
 				if (type == AIEvent.ET_COMPANY_NEW) print("COMPANY-NEW " + self + " " + AIEventCompanyNew.Convert(event).GetCompanyID());
+				if (type == AIEvent.ET_COMPANY_IN_TROUBLE) print("COMPANY-TROUBLE " + self + " " + AIEventCompanyInTrouble.Convert(event).GetCompanyID());
 				if (type == AIEvent.ET_COMPANY_ASK_MERGER) {
 					local offer = AIEventCompanyAskMerger.Convert(event);
 					print("COMPANY-OFFER " + self + " " + offer.GetCompanyID() + " " + offer.GetValue());

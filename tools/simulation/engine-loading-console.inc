@@ -41,7 +41,7 @@ static void LoadingScan()
 {
 	const char *folder = std::getenv("OPENTTD_ENGINE_LOADING");
 	if (folder == nullptr) return;
-	for (uint which = 1; which <= 6; ++which) {
+	for (uint which = 1; which <= (std::getenv("OPENTTD_ENGINE_PROPERTIES") == nullptr ? 5U : 6U); ++which) {
 		auto config = FixtureMakeGRFConfig(fmt::format("{}/owner470-{}.grf", folder, which));
 		LoadingRequire(FillGRFDetails(*config, which == 4), "file-scan");
 		LoadingRequire(config->ident.grfid == 0x4700A000 + which, "file-identity");
@@ -73,12 +73,13 @@ static void LoadingInspect()
 {
 	const CargoType goods = GetCargoTypeByLabel(CT_GOODS), mail = GetCargoTypeByLabel(CT_MAIL), passengers = GetCargoTypeByLabel(CT_PASSENGERS);
 	LoadingRequire(IsValidCargoType(goods) && IsValidCargoType(mail) && IsValidCargoType(passengers), "cargo-inputs");
+	const bool dynamic = _settings_game.vehicle.dynamic_engines;
 	for (VehicleType type = VEH_BEGIN; type != VEH_COMPANY_END; type++) {
 		Engine *a = LoadingEngine(1, type, 300), *b = LoadingEngine(2, type, 300), *c = LoadingEngine(3, type, 300);
-		LoadingRequire(a->index != b->index && a == c, "scopes-overrides");
+		LoadingRequire((a->index != b->index) == dynamic && a == c, "scopes-overrides");
 		LoadingRequire(EngineFields(a).info.cargo_type == goods && EngineFields(a).info.refit_mask == ((CargoTypes{1} << goods) | (CargoTypes{1} << mail)), "custom-refit-v8");
-		LoadingRequire(EngineFields(b).info.cargo_type == mail, "local-slot-version");
-		LoadingRequire(LoadingEngineID(type, 0, INVALID_GRFID) == EngineID::Invalid(), "reservation");
+		LoadingRequire(EngineFields(b).info.cargo_type == (dynamic ? mail : goods), "local-slot-version");
+		LoadingRequire(LoadingEngineID(type, 0, dynamic ? INVALID_GRFID : GetFileByGRFID(0x4700A001)->grfid) == EngineID::Invalid(), "reservation");
 		fmt::print(stderr, "ENGINE loading-engine {} {} {} {} {} {} {} {} {}\n", type, a->index, b->index, a->GetGRFID(), EngineFields(a).info.cargo_type, EngineFields(a).info.refit_mask, EngineFields(a).info.climates.base(), EngineFields(a).info.variant_id, EngineFields(a).info.callback_mask.base());
 		const auto map = LoadingMappings(type);
 		LoadingRequire(std::ranges::is_sorted(map, std::less{}, EngineIDMappingKeyProjection{}), "mapping-order");
@@ -95,7 +96,7 @@ static void LoadingInspect()
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.cargo_type == passengers && EngineFields(LoadingEngine(1, VEH_TRAIN, 312)).info.refit_mask == _cargo_mask, "unset-refit");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.cargo_type == mail && EngineFields(LoadingEngine(1, VEH_TRAIN, 313)).info.refit_mask == (CargoTypes{1} << mail), "required-classes");
 	LoadingRequire(EngineFields(LoadingEngine(1, VEH_TRAIN, 315)).info.cargo_type == mail, "missing-cargo-label");
-	const auto stale = LoadingEngineID(VEH_TRAIN, 450, 0x4700A005);
+	const auto stale = LoadingEngineID(VEH_TRAIN, 450, dynamic ? 0x4700A005 : INVALID_GRFID);
 	LoadingRequire(Engine::IsValidID(stale) && GetFileByGRFID(0x4700A005) == nullptr && EngineFields(Engine::Get(stale)).info.string_id == STR_NEWGRF_INVALID_ENGINE, "persistent-mapping");
 	fmt::print(stderr, "ENGINE loading-stale {}\n", stale);
 	LoadingRequire(LoadingEngine(1, VEH_TRAIN, 303)->VehInfo<RailVehicleInfo>().railtypes == RailTypes{RAILTYPE_RAIL, RAILTYPE_ELECTRIC}, "rail-label-list");
@@ -108,7 +109,7 @@ static void LoadingInspect()
 	const auto size = Engine::GetNumItems();
 	LoadingRequire(names != nullptr && GetNewEngine(names, VEH_TRAIN, 65000, true) == nullptr && Engine::GetNumItems() == size, "static-no-allocation");
 	LoadingRequire(LoadingEngineID(VEH_TRAIN, 1, INVALID_GRFID) == EngineID{1}, "static-no-reservation");
-	LoadingRequire(GetNewEngineID(names, VEH_TRAIN, 1) == EngineID::Invalid(), "static-lookup");
+	LoadingRequire(GetNewEngineID(names, VEH_TRAIN, 1) == (dynamic ? EngineID::Invalid() : EngineID{1}), "static-lookup");
 	fmt::print(stderr, "ENGINE loading-liveries {}\n", _loaded_newgrf_features.used_liveries);
 }
 struct RuntimeObserver : FixtureNativeSpriteGroup {
@@ -267,7 +268,7 @@ static void PropertiesReadFailures()
 	current.Restore();
 	ReloadNewGRFData();
 }
-static void LoadingBuild()
+static void LoadingBuild(uint16_t local = 300)
 {
 	Company *company = *Company::Iterate().begin();
 	Backup<CompanyID> current(_current_company, company->index);
@@ -287,7 +288,7 @@ static void LoadingBuild()
 			}
 		}
 		LoadingRequire(tile != INVALID_TILE, "depot");
-		Engine *engine = LoadingEngine(1, type, 500);
+		Engine *engine = LoadingEngine(1, type, local);
 		SavedRandomSeeds before, after;
 		SaveRandomSeeds(&before);
 		auto tested = Command<CMD_BUILD_VEHICLE>::Do({}, tile, engine->index, false, INVALID_CARGO, INVALID_CLIENT_ID);
@@ -308,30 +309,38 @@ static void LoadingBuild()
 		auto refit = Command<CMD_REFIT_VEHICLE>::Do(DoCommandFlag::Execute, id, mail, 0, false, false, 0);
 		LoadingRequire(std::get<0>(refit).Succeeded() && std::get<0>(refit).GetCost() == std::get<0>(refit_test).GetCost() && std::get<1>(refit) == std::get<1>(refit_test) && FIXTURE_FIELD(Vehicle::Get(id), cargo_type) == mail, "refit-execute");
 		fmt::print(stderr, "ENGINE loading-refit {} {} {} {} {}\n", type, id, std::get<0>(refit).GetCost(), std::get<1>(refit), FIXTURE_FIELD(Vehicle::Get(id), cargo_cap));
-		bool orders = false;
-		for (const Vehicle *source : Vehicle::Iterate()) {
-			if (source->index == id || FIXTURE_GET(source, Type, type) != type || FIXTURE_GET(source, Owner, owner) != company->index || !source->IsPrimaryVehicle() || source->GetNumOrders() == 0) continue;
-			if (type == VEH_ROAD && (FIXTURE_FIELD(source, cargo_type) == passengers) != (FIXTURE_FIELD(Vehicle::Get(id), cargo_type) == passengers)) continue;
-			if (Command<CMD_CLONE_ORDER>::Do({}, CO_COPY, id, source->index).Failed()) continue;
-			orders = Command<CMD_CLONE_ORDER>::Do(DoCommandFlag::Execute, CO_COPY, id, source->index).Succeeded();
-			break;
+		if (local == 500) {
+			bool orders = false;
+			for (const Vehicle *source : Vehicle::Iterate()) {
+				if (source->index == id || FIXTURE_GET(source, Type, type) != type || FIXTURE_GET(source, Owner, owner) != company->index || !source->IsPrimaryVehicle() || source->GetNumOrders() == 0) continue;
+				if (type == VEH_ROAD && (FIXTURE_FIELD(source, cargo_type) == passengers) != (FIXTURE_FIELD(Vehicle::Get(id), cargo_type) == passengers)) continue;
+				if (Command<CMD_CLONE_ORDER>::Do({}, CO_COPY, id, source->index).Failed()) continue;
+				orders = Command<CMD_CLONE_ORDER>::Do(DoCommandFlag::Execute, CO_COPY, id, source->index).Succeeded();
+				break;
+			}
+			LoadingRequire(orders, "properties-orders");
+			LoadingRequire(Command<CMD_START_STOP_VEHICLE>::Do(DoCommandFlag::Execute, id, false).Succeeded(), "properties-start");
+			SaveRandomSeeds(&after);
+			fmt::print(stderr, "ENGINE properties-built {} {} {} {} {} {}\n", type, id, after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
 		}
-		LoadingRequire(orders, "properties-orders");
-		LoadingRequire(Command<CMD_START_STOP_VEHICLE>::Do(DoCommandFlag::Execute, id, false).Succeeded(), "properties-start");
-		SaveRandomSeeds(&after);
-		fmt::print(stderr, "ENGINE properties-built {} {} {} {} {} {}\n", type, id, after.random.state[0], after.random.state[1], after.interactive_random.state[0], after.interactive_random.state[1]);
 	}
 	current.Restore();
 }
 static bool LoadingScenario(std::span<std::string_view> args)
 {
-	const bool inspect = args[1].ends_with("inspect");
-	_interactive_random.SetSeed(0x491);
+	const bool properties = args[1].starts_with("properties"), inspect = args[1].ends_with("inspect");
+	if (properties) _interactive_random.SetSeed(0x491);
+	const uint16_t local = properties ? 500 : 300;
 	if (!inspect) {
-		_settings_game.vehicle.dynamic_engines = true;
+		_settings_game.vehicle.dynamic_engines = args[1] != "loading-shared";
 		ClearGRFConfigList(_grfconfig);
-		for (uint which : {1, 2, 3, 5, 6}) {
+		for (uint which : {1, 2, 3, 5}) {
 			const GRFConfig *found = FindGRFConfig(0x4700A000 + which, FGCM_NEWEST);
+			if (found == nullptr) FixtureAbort(__LINE__);
+			FixtureAppend(_grfconfig, FixtureCopyGRFConfig(*found));
+		}
+		if (properties) {
+			const GRFConfig *found = FindGRFConfig(0x4700A006, FGCM_NEWEST);
 			if (found == nullptr) FixtureAbort(__LINE__);
 			FixtureAppend(_grfconfig, FixtureCopyGRFConfig(*found));
 		}
@@ -348,27 +357,28 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		LoadingRequire(Engine::GetPoolSize() > size, "pool-growth");
 	}
 	LoadingInspect();
-	if (!inspect) PropertiesReadFailures();
-	PropertiesInspect();
+	if (properties) { if (!inspect) PropertiesReadFailures(); PropertiesInspect(); }
+	uint moving = 0;
 	if (inspect) {
-		uint moving = 0;
 		for (VehicleType type = VEH_BEGIN; type != VEH_COMPANY_END; type++) {
 			uint count = 0;
 			for (const Vehicle *v : Vehicle::Iterate()) {
-				if (FIXTURE_GET(v, Type, type) != type || !v->IsPrimaryVehicle() || FIXTURE_GET(v, EngineType, engine_type) != LoadingEngine(1, type, 500)->index) continue;
+				if (FIXTURE_GET(v, Type, type) != type || !v->IsPrimaryVehicle() || FIXTURE_GET(v, EngineType, engine_type) != LoadingEngine(1, type, local)->index) continue;
 				LoadingRequire(FIXTURE_FIELD(v, cargo_type) == GetCargoTypeByLabel(CT_MAIL) && FIXTURE_FIELD(v, cargo_cap) > 0, "reloaded-vehicle");
 				fmt::print(stderr, "ENGINE loading-vehicle {} {} {} {} {}\n", type, v->index, FIXTURE_GET(v, EngineType, engine_type), FIXTURE_FIELD(v, cargo_type), FIXTURE_FIELD(v, cargo_cap));
-				moving += !v->IsInDepot() && FIXTURE_FIELD(v, cur_speed) != 0;
-				fmt::print(stderr, "ENGINE properties-movement {} {} {} {} {}\n", type, FIXTURE_GET(v, Tile, tile), FIXTURE_FIELD(v, x_pos), FIXTURE_FIELD(v, y_pos), FIXTURE_FIELD(v, cur_speed));
+				if (properties) {
+					moving += !v->IsInDepot() && FIXTURE_FIELD(v, cur_speed) != 0;
+					fmt::print(stderr, "ENGINE properties-movement {} {} {} {} {}\n", type, FIXTURE_GET(v, Tile, tile), FIXTURE_FIELD(v, x_pos), FIXTURE_FIELD(v, y_pos), FIXTURE_FIELD(v, cur_speed));
+				}
 				++count;
 			}
 			LoadingRequire(count == 1, "reloaded-count");
 		}
-		LoadingRequire(moving > 0, "properties-movement");
 	}
-	LoadingBuild();
+	if (properties && inspect) LoadingRequire(moving > 0, "properties-movement");
+	LoadingBuild(local);
 	if (args.size() == 3) LoadingRequire(SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false) == SL_OK, "save-eids");
 	fmt::print(stderr, "ENGINE loading-complete true\n");
-	fmt::print(stderr, "ENGINE properties-complete true\n");
+	if (properties) fmt::print(stderr, "ENGINE properties-complete true\n");
 	return true;
 }

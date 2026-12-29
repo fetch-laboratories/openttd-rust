@@ -5,6 +5,10 @@ normalizes its optional GLOG history, then declares company zero as an AI and
 installs this frozen script through the existing simulation runner. Both roles
 receive identical prepared input bytes and script bytes.
 
+The reversal, servicing and crossing cases issue ordinary game commands. The
+crossing is built across the existing straight rail at tile 4183; the observer
+records actual train entry/exit, and snapshots require both barred/open states.
+
 The collision case copies the second consist's position/direction/track from
 the first reference consist. It injects no crash state: real collision detection
 must emit both train crash events, save crashed trains, and delete both consists.
@@ -12,10 +16,10 @@ must emit both train crash events, save crashed trains, and delete both consists
 The reservation case translates both real consists along their existing line,
 parks the second and copies the source TRACK_Y reservation onto occupied tiles.
 The AI skips the first train's loading order through the ordinary command and
-builds PBS signals. The first train is blocked; every checkpoint must show
-that the corridor's partially extended reservations were cleared.
-`pf.reverse_at_signals` is on, so the blocked train reverses after waiting. The
-candidate's `extension_fail` and `extension_rollback`
+builds PBS signals. The first train remains blocked; every checkpoint must show
+that the corridor's partially extended reservations were cleared. Its
+`-reverse` variant also sets `pf.reverse_at_signals`, so the blocked train
+reverses after waiting. The candidate's `extension_fail` and `extension_rollback`
 must be positive. These are controller extension branches, distinct from YAPF's
 search rollback.
 

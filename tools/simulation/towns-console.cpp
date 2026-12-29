@@ -240,7 +240,7 @@ static bool HousesScenario()
 }
 /* Commands use the unchanged native bodies in the reference. The explicit pool
  * associations below cover editor/lifetime inputs absent from ordinary games. */
-static bool CommandsScenario()
+static bool CommandsScenario(std::span<std::string_view> args)
 {
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Company *other = DoStartupNewCompany(false, CompanyID::Invalid());
@@ -266,6 +266,8 @@ static bool CommandsScenario()
 	for (TownAction action{}; action < TownAction::Bribe; ++action) {
 		Cost("action-test", CommandProc<CMD_DO_TOWN_ACTION>::Run({}, id, action)); Cost("action-exec", CommandProc<CMD_DO_TOWN_ACTION>::Run(DoCommandFlag::Execute, id, action));
 	}
+	/* The reloaded game counts both this and the bought rights down. */
+	town->unwanted[company->index] = 6;
 	delete station;
 	/* Real founded town and real command-built map contents; explicit shells cover later veto phases. */
 	owner.Change(OWNER_DEITY);
@@ -361,16 +363,19 @@ static bool CommandsScenario()
 	Cost("delete-reuse", reused, extra, reused_id); fmt::print(stderr, "TOWN deletion-reuse {}\n", reused.Succeeded() && reused_id == removed);
 	mode.Restore(); money.Restore(); other_money.Restore(); owner.Restore(); roads.Restore(); buildings.Restore(); rights.Restore(); bribes.Restore();
 	SetGeneratingWorldProgress(GWP_GAME_START, 1);
-	Backup<GameMode> cleanup_mode(_game_mode, GM_EDITOR); Backup<CompanyID> cleanup_owner(_current_company, OWNER_DEITY);
-	while (Towns().GetNumItems() != 0) {
-		TownID last = (*Towns().Iterate().begin())->index;
-		CommandCost cost = CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
+	if (args.size() == 3) SaveOrLoad(std::string(args[2]), SLO_SAVE, DFT_GAME_FILE, NO_DIRECTORY, false);
+	else {
+		Backup<GameMode> cleanup_mode(_game_mode, GM_EDITOR); Backup<CompanyID> cleanup_owner(_current_company, OWNER_DEITY);
+		while (Towns().GetNumItems() != 0) {
+			TownID last = (*Towns().Iterate().begin())->index;
+			CommandCost cost = CommandProc<CMD_DELETE_TOWN>::Run(DoCommandFlag::Execute, last); Cost("delete-final", cost); if (cost.Failed()) std::abort();
+		}
+		fmt::print(stderr, "TOWN final-town {} {}\n", Towns().GetNumItems(), FixtureObjectCount());
+		/* Keep the simulation valid after the final-town input. */
+		auto recovery = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");
+		Cost("delete-final-recover", recovery); if (std::get<0>(recovery).Failed()) std::abort();
+		cleanup_owner.Restore(); cleanup_mode.Restore();
 	}
-	fmt::print(stderr, "TOWN final-town {} {}\n", Towns().GetNumItems(), FixtureObjectCount());
-	/* Keep the simulation valid after the final-town input. */
-	auto recovery = CommandProc<CMD_FOUND_TOWN>::Run(DoCommandFlag::Execute, Site(), TSZ_SMALL, false, TL_ORIGINAL, false, 0, "Recovery town");
-	Cost("delete-final-recover", recovery); if (std::get<0>(recovery).Failed()) std::abort();
-	cleanup_owner.Restore(); cleanup_mode.Restore();
 	return true;
 }
 #include "storage-console.inc"
@@ -563,7 +568,7 @@ static bool TownsScenario(std::span<std::string_view> args)
 	if (args[1] == "data") return TownDataScenario();
 	if (args[1].starts_with("definitions")) return HouseDefinitionsScenario(args);
 	if (args[1].starts_with("storage")) return StorageScenario(args);
-	if (args[1] == "authority") return CommandsScenario();
+	if (args[1] == "authority") return CommandsScenario(args);
 	if (args[1] == "houses") return HousesScenario();
 	Company *company = Company::GetNumItems() == 0 ? DoStartupNewCompany(false, CompanyID::Invalid()) : *Company::Iterate().begin();
 	Backup<CompanyID> owner(_current_company, OWNER_DEITY);
