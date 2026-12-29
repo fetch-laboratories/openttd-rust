@@ -100,26 +100,6 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - `python3 -m tools.simulation.worlds audition NAME [--months N]` plays the original alone, twice at once, and prints the ledger; it refuses a world that the original does not repeat. Do that first: it takes about a minute.
 - A script waits for its commands, so nothing in it may run inside a native call: call `body()`, never `body.call(this)`. A test mode lasts until its function returns, not its block.
 
-### Planted faults
-
-[`tools/planted_faults.py`](../tools/planted_faults.py) measures what the suite notices. In a scratch checkout it makes thousands of expressions of the Rust game able to go wrong in one way each (a negated condition, a boundary, a constant, a dropped operand or statement), all in one build, and switches one on per game.
-
-```sh
-git worktree add --detach .local/worktrees/planted
-python3 tools/planted_faults.py plant .local/worktrees/planted --count 4000 --seed 7
-python3 tools/planted_faults.py build .local/worktrees/planted
-BUNDLE=.local/worktrees/planted/.local/bundle OUT=.local/faults
-python3 tools/planted_faults.py reach --bundle $BUNDLE --out $OUT            # which scenario runs what
-python3 tools/planted_faults.py run --bundle $BUNDLE --out $OUT --count 300  # which one notices
-python3 tools/planted_faults.py report --bundle $BUNDLE --out $OUT --missed
-```
-
-- Hours of a free host; `run` continues where it stopped. `--out` belongs to one planting and one state of the scenarios; any other is refused there. `reach` alone shows which scenarios run nothing that another does not.
-- A missed fault is a gap, or changes nothing that a game can show: read each one. Memory faults and other platforms are not measured.
-- It sees Rust alone: a scenario whose code is still C++ runs no fault, and is needed when that code is ported. Never delete a `gui-*` scenario by this measure while a window that it opens is C++.
-- Running a place is not checking it: a game without a screen runs window code, and compares none of it.
-- It informs [steering](skills/steer/SKILL.md) and deletions. It is no gate, and an implementer does not run it on its own port.
-
 ### Windows (`gui-*`)
 
 A `gui-*` scenario gives both games one script of mouse and keyboard input on a clock that moves only when they sleep, and compares every frame, the commands sent, the exit save and the configuration files (`tools/simulation/gui.py`; its preloaded library is `rust/openttd-gui-input`).
