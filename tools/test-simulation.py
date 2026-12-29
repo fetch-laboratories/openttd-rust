@@ -4704,6 +4704,8 @@ class WorldTests(unittest.TestCase):
             ):
                 run_dir = Path(directory)
                 worlds.install(item, run_dir)
+                autoexec = (run_dir / "scripts/autoexec.scr").read_text()
+                self.assertIn("console.log", autoexec)
                 scripts = {p.name for p in run_dir.glob("month-*.scr")}
                 for month in range(1, months + 2):
                     self.assertIn(f"month-{month:03}.scr", scripts)
@@ -4749,6 +4751,27 @@ class WorldTests(unittest.TestCase):
                 self.assertEqual(worlds.deaths(run), [f"script failed: {bad}"])
         ok_run = cast(Any, {"log": ["dbg: [script:4] [0] [P] WORLD road ok"]})
         self.assertEqual(worlds.deaths(ok_run), [])
+        # Console-only start_ai failures (empty stderr) must also be caught via console.log.
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = Path(directory)
+            (run_dir / "scripts").mkdir()
+            (run_dir / "scripts/autoexec.scr").write_text('script "console.log"\n')
+            missing_console = cast(Any, {"dir": run_dir, "log": []})
+            self.assertEqual(
+                worlds.console_problems(missing_console),
+                ["no console log written by autoexec.scr"],
+            )
+            (run_dir / "console.log").write_text(
+                "Console log output started to 'console.log'.\n"
+                "Failed to load the specified AI.\n"
+                "Console log file closed.\n"
+            )
+            console_run = cast(Any, {"dir": run_dir, "log": []})
+            self.assertEqual(worlds.console_problems(console_run), [])
+            self.assertEqual(
+                worlds.deaths(console_run),
+                ["script failed: Failed to load the specified AI."],
+            )
 
     def test_newgrf_health_check_detects_missing_and_mismatched_grfs(self) -> None:
         busy = worlds.WORLDS["busy-grown"]
@@ -4765,11 +4788,76 @@ class WorldTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(worlds.newgrf_problems(modern, missing_log)), 1)
+        # Console-only NewGRF fatal/error/disabled messages (empty stderr, NGRF still in save)
+        # must be caught via console.log.
+        for console_line in (
+            'The NewGRF "Interpreter fixture" has returned a fatal error: error-fatal-valid.grf is designed to be used with V',
+            'The NewGRF "Interpreter fixture" has returned an error: errors.grf must be loaded before S',
+            "Missing NewGRF file(s) have been disabled",
+        ):
+            with (
+                self.subTest(console_line=console_line),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                run_dir = Path(directory)
+                (run_dir / "console.log").write_text(
+                    f"Console log output started.\n{console_line}\nConsole log file closed.\n"
+                )
+                run = cast(Any, {"dir": run_dir, "log": [], "snapshots": [self.SAVE]})
+                self.assertEqual(
+                    worlds.newgrf_problems(busy, run),
+                    [f"newgrf error: {console_line}"],
+                )
         # busy-grown save has zero NGRF entries, so it must fail modern-grown's 10-GRF check.
         wrong_save = cast(Any, {"log": [], "snapshots": [self.SAVE]})
         problems = worlds.newgrf_problems(modern, wrong_save)
         self.assertEqual(len(problems), 1)
         self.assertIn("differ from expected", problems[0])
+
+    def test_snapshots_mode_enforces_checked_promises(self) -> None:
+        scenario = {"world": "everything-modern"}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(worlds, "newgrf_problems", return_value=[]),
+            patch.object(worlds, "unsaved", return_value=[]),
+            patch.object(worlds, "ledger", return_value={"work/crossing": 1}),
+        ):
+            run = cast(
+                Any,
+                {
+                    "dir": Path(directory),
+                    "snapshots": [self.SAVE],
+                    "trace": ["cmd: 0"],
+                    "log": [],
+                },
+            )
+            result = cast(Any, {"problems": [], "findings": {}})
+            worlds.check(scenario, run, "snapshots", "reference", result)
+            self.assertIn("promised 1 work/convert, had 0", result["problems"])
+            self.assertIn("promised 1 work/replace, had 0", result["problems"])
+            self.assertIn("promised 1 work/restart, had 0", result["problems"])
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(worlds, "newgrf_problems", return_value=[]),
+            patch.object(worlds, "unsaved", return_value=[]),
+            patch.object(
+                worlds,
+                "ledger",
+                return_value=dict(worlds.WORLDS["everything-modern"].checked_promises),
+            ),
+        ):
+            run = cast(
+                Any,
+                {
+                    "dir": Path(directory),
+                    "snapshots": [self.SAVE],
+                    "trace": ["cmd: 0"],
+                    "log": [],
+                },
+            )
+            result = cast(Any, {"problems": [], "findings": {}})
+            worlds.check(scenario, run, "snapshots", "reference", result)
+            self.assertEqual(result["problems"], [])
 
     def test_ingredients_include_order_grf_member_and_own_scripts(self) -> None:
         world = worlds.WORLDS["modern-grown"]
@@ -4818,6 +4906,13 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(reloaded["settings"], {})
         fresh = worlds.reload_scenario("temperate", worlds.WORLDS["temperate"], 6)
         self.assertEqual(fresh["kind"], "generate")
+        # audition verifies the grown save record before running twice().
+        with (
+            patch.object(sys, "argv", ["worlds.py", "audition", "busy-grown"]),
+            patch.object(worlds, "ingredients", return_value="stale-digest"),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+        ):
+            worlds.main()
 
 
 class InputViewportTests(unittest.TestCase):

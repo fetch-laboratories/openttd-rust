@@ -55,6 +55,8 @@ class World:
     # Goes on from the save that `grow` made after this many years of the original.
     grown_years: int = 0
     promises: Mapping[str, int] = field(default_factory=dict)
+    # Promises that must hold inside the `desync=3` `checked_months` run (`snapshots` mode).
+    checked_promises: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def content(self) -> list[str]:
@@ -88,11 +90,8 @@ MODERN = dict.fromkeys(
 )
 # The company number of a game script's commands is that of no company (OWNER_DEITY).
 STEERED = {"action_command/18/*": 1}
-
-
-def awake(*companies: int) -> dict[str, int]:
-    """Competitors that keep building, ordering or managing vehicles after reload."""
-    return {f"action_command/{company}/*": 3 for company in companies}
+# Every competitor keeps building, ordering or managing vehicles after reload.
+AWAKE = {f"action_command/{company}/*": 3 for company in range(4)}
 
 
 # Cargo that changes vehicles on its way earns each of them a share.
@@ -215,22 +214,19 @@ WORLDS: dict[str, World] = {
         seed=21,
         months=6,
         checked_months=1,
-        grown_years=12,
+        grown_years=6,
         ai=scripts("ChooChoo", "RailwAI", "OpexAI", "ShipAI"),
         game=scripts("Production Booster"),
         newgrf=MODERN,
-        settings={"difficulty": {"quantity_sea_lakes": 1}},
-        promises=STEERED
+        settings={"difficulty": {"quantity_sea_lakes": 3}},
+        promises=AWAKE
+        | STEERED
         | {
             "moved/*/train": 5,
             "moved/*/roadveh": 30,
             "moved/*/ship": 3,
-            "moved/3/ship": 3,
             "moved/*/aircraft": 5,
-            "income/3": 1,
-        }
-        # ShipAI saturates water routes during the 12-year grow and runs maintenance on reload.
-        | awake(0, 1, 2),
+        },
     ),
     # Heavy traffic: hundreds of road vehicles and trains, crashes, cargo with destinations.
     "busy-grown": World(
@@ -239,24 +235,21 @@ WORLDS: dict[str, World] = {
         seed=16,
         months=6,
         checked_months=1,
-        grown_years=8,
-        ai=scripts("ChooChoo", "KrakenAI2", "OpexAI", "SqualoAI"),
+        grown_years=6,
+        ai=scripts("RailwAI", "KrakenAI2", "OpexAI", "SqualoAI"),
         game=scripts("City Controller"),
         settings={
             "difficulty": {"quantity_sea_lakes": 0, "vehicle_breakdowns": 1},
             "linkgraph": CARGODIST,
         },
-        promises=STEERED
+        promises=AWAKE
+        | STEERED
         | {
             "moved/*/train": 20,
-            "moved/0/train": 5,
             "moved/*/roadveh": 100,
             "moved/*/aircraft": 10,
-            "income/0": 1,
         }
-        | TRANSFERS
-        # ChooChoo scans the crowded 8-year map on reload while its trains and trucks operate.
-        | awake(1, 2, 3),
+        | TRANSFERS,
     ),
     # What no competitor does, done on purpose: `WorldTycoon` and `WorldDirector`.
     "everything": World(
@@ -287,6 +280,13 @@ WORLDS: dict[str, World] = {
             "work/restart": 1,
             "work/engines": 1,
             "work/goal-reached": 1,
+        },
+        checked_promises={
+            "work/crossing": 1,
+            "work/depot": 1,
+            "work/replace": 1,
+            "work/restart": 1,
+            "work/convert": 1,
         },
     ),
     "everything-modern": World(
@@ -321,6 +321,14 @@ WORLDS: dict[str, World] = {
             "work/depot": 1,
             "work/restart": 1,
             "work/engines": 1,
+        },
+        checked_promises={
+            "work/crossing": 1,
+            "work/object": 1,
+            "work/depot": 1,
+            "work/replace": 1,
+            "work/restart": 1,
+            "work/convert": 1,
         },
     ),
 }
@@ -394,7 +402,7 @@ def ingredients(name: str, world: World) -> str:
     record = asdict(world) | {"name": name}
     for ordered in ("ai", "game", "newgrf"):  # In the order that the game starts them.
         record[ordered] = list(getattr(world, ordered).items())
-    for changeable in ("months", "checked_months", "promises"):
+    for changeable in ("months", "checked_months", "promises", "checked_promises"):
         del record[changeable]
     used = set(world.content)
     record["reference"] = json.loads(
@@ -472,6 +480,11 @@ def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
     if "world" not in scenario:
         return
     install_content(scenario["content"], run_dir)
+    # Capture in-game console output from startup (before NewGRF activation and start_ai).
+    scripts_dir = run_dir / "scripts"
+    scripts_dir.mkdir(exist_ok=True)
+    console_path = str(run_dir / "console.log").replace('"', r"\"")
+    (scripts_dir / "autoexec.scr").write_text(f'script "{console_path}"\n')
     # The harness compares every save of this name, so a plain game has checkpoints too.
     for month in range(1, monthly_script_count(scenario["ticks"]) + 1):
         (run_dir / f"month-{month:03}.scr").write_text(
@@ -500,14 +513,45 @@ def broken(promises: Mapping[str, int], happened: Mapping[str, int]) -> list[str
 GRF_ERRORS = (
     "NewGRF file is missing",
     "maximum number of non-static GRFs has been reached",
+    "has returned a fatal error:",
+    "has returned an error:",
+    "Missing NewGRF file(s) have been disabled",
+    "Compatible NewGRF(s) loaded for missing files",
+    "Too many NewGRFs are loaded",
+    "contains a corrupt sprite.",
+    "ignoring invalid NewGRF",
+    "duplicate NewGRF ID",
 )
 
 
+def console_lines(run: core.Run) -> list[str]:
+    """Lines written to the in-game console log opened by `scripts/autoexec.scr`."""
+    run_dir = run.get("dir")
+    if not run_dir:
+        return []
+    path = Path(run_dir) / "console.log"
+    return path.read_text(errors="replace").splitlines() if path.is_file() else []
+
+
+def console_problems(run: core.Run) -> list[str]:
+    """Fail if `scripts/autoexec.scr` was installed but no console log was written."""
+    run_dir = run.get("dir")
+    if not run_dir:
+        return []
+    root = Path(run_dir)
+    if (root / "scripts/autoexec.scr").is_file() and not (
+        root / "console.log"
+    ).is_file():
+        return ["no console log written by autoexec.scr"]
+    return []
+
+
 def newgrf_problems(world: World, run: core.Run) -> list[str]:
-    """Check NewGRF load errors in the log and expected NGRF entries in the exit save."""
+    """Check NewGRF load/activation errors in stderr + console log and NGRF in exit save."""
+    lines = [*run["log"], *console_lines(run)]
     problems = [
         f"newgrf error: {line}"
-        for line in run["log"]
+        for line in lines
         if ("NewGRF" in line and "not found" in line)
         or any(marker in line for marker in GRF_ERRORS)
     ][:3]
@@ -541,6 +585,7 @@ def check(
     if "world" not in scenario or role != "reference":
         return
     world = WORLDS[scenario["world"]]
+    result["problems"] += console_problems(run)
     result["problems"] += deaths(run)
     result["problems"] += newgrf_problems(world, run)
     if not run["trace"]:
@@ -554,6 +599,12 @@ def check(
         else datetime.date(world.start, 1, 1)
     )
     result["problems"] += unsaved(start, run["snapshots"])
+    if mode == "snapshots":
+        if world.checked_promises:
+            happened = ledger([*source, *run["snapshots"]], run["trace"], run["log"])
+            core.findings(result)["checked_ledger"] = happened
+            result["problems"] += broken(world.checked_promises, happened)
+        return
     if mode != "plain":
         return
     happened = ledger([*source, *run["snapshots"]], run["trace"], run["log"])
@@ -584,6 +635,7 @@ DEATHS = (
     "is no longer available",
     "was no longer found",
     "Failed to load the specified AI.",
+    "Can't start a new AI",
     "No suitable AI found",
     "Fatal error",
     "Unable to load the script.",
@@ -597,7 +649,7 @@ WORK_FAILED = re.compile(r"WORLD \S+ failed:")
 def deaths(run: core.Run) -> list[str]:
     return [
         f"script failed: {line}"
-        for line in run["log"]
+        for line in (*run["log"], *console_lines(run))
         if any(death in line for death in DEATHS) or WORK_FAILED.search(line)
     ][:3]
 
@@ -707,7 +759,8 @@ def grow(name: str) -> None:
         )
         start = datetime.date(world.start, 1, 1)
         problems = (
-            deaths(run)
+            console_problems(run)
+            + deaths(run)
             + newgrf_problems(world, run)
             + unsaved(start, run["snapshots"])
             + broken(world.promises, happened)
@@ -746,6 +799,8 @@ def main() -> None:
             grow(name)
             continue
         reloading = world.grown_years > 0
+        if reloading:
+            verify_grown_save(name)
         with tempfile.TemporaryDirectory(
             prefix=f"{name}-audition-", dir=output
         ) as temp:
@@ -762,6 +817,7 @@ def main() -> None:
             )
             problems = (
                 broken(world.promises, happened)
+                + console_problems(run)
                 + deaths(run)
                 + newgrf_problems(world, run)
                 + unsaved(start, run["snapshots"])

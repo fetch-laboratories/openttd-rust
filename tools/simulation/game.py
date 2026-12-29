@@ -330,7 +330,7 @@ def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
     for module in hook_modules(scenario, "install"):
         cast(Install, module.install)(scenario, run_dir)
     if "console" in scenario:
-        (run_dir / "scripts").mkdir()
+        (run_dir / "scripts").mkdir(exist_ok=True)
         (run_dir / "scripts/game_start.scr").write_text(
             "".join(f"{line}\n" for line in scenario["console"])
         )
