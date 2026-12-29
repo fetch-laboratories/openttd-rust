@@ -395,8 +395,17 @@ class Session:
 
     def refusal(self, step: str, *packets: tuple[int, bytes]) -> None:
         """A fresh connection that sends `packets` and is closed for them. The
-        server prints its lines before it closes the socket."""
+        server prints its lines before it closes the socket.
+
+        When `packets` starts with `JOIN` followed by post-login packets, wait
+        for `WELCOME` before sending the rest so the server flushes `PROTOCOL`
+        and `WELCOME` before closing the socket.
+        """
         admin = self.connect(step)
+        if len(packets) > 1 and packets[0][0] == JOIN:
+            admin.send(*packets[0])
+            admin.expect(WELCOME)
+            packets = packets[1:]
         for kind, payload in packets:
             admin.send(kind, payload)
         admin.wait_closed()
@@ -1106,9 +1115,19 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "quit": ("quit:closed", "line:'quit' (574) has disconnected"),
     "frequencies": ("frequencies:silent",),
     "frequencies-quit": ("frequencies:closed",),
-    "frequency-end": ("frequency-end:closed", "line:Not supported update frequency"),
+    "frequency-end": (
+        "frequency-end:103",
+        "frequency-end:104",
+        "frequency-end:closed",
+        "line:Not supported update frequency",
+    ),
     "frequency-cast": ("frequency-cast:silent",),
-    "frequency-refused": ("frequency-refused:closed", "line:Not supported update"),
+    "frequency-refused": (
+        "frequency-refused:103",
+        "frequency-refused:104",
+        "frequency-refused:closed",
+        "line:Not supported update",
+    ),
     "subscribe": ("events:silent", "poll-and-automatic:silent"),
     "client-join": (
         "events:108",
@@ -1133,7 +1152,12 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "poll-4-0": ("polls:118",),
     "poll-7-0": ("polls:122*2",),
     "client-error": ("events:112",),
-    "poll-refused": ("poll-refused:closed", "line:Not supported poll"),
+    "poll-refused": (
+        "poll-refused:103",
+        "poll-refused:104",
+        "poll-refused:closed",
+        "line:Not supported poll",
+    ),
     "ping": ("ping:126*2",),
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
@@ -1142,8 +1166,18 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     # A reply per add, remove and refusal, two lists' titles and one key.
     "authorized-keys": ("monitor:120*7", "monitor:125*6"),
     "chat": ("events:119",),
-    "chat-refused": ("chat-refused:closed", "line:Invalid chat action"),
-    "external-chat-refused": ("external-chat-refused:closed", "line:chat colour"),
+    "chat-refused": (
+        "chat-refused:103",
+        "chat-refused:104",
+        "chat-refused:closed",
+        "line:Invalid chat action",
+    ),
+    "external-chat-refused": (
+        "external-chat-refused:103",
+        "external-chat-refused:104",
+        "external-chat-refused:closed",
+        "line:chat colour",
+    ),
     "game-script": ("script:124*2", "events:115", "events:127"),
     "client-rename": ("events:110",),
     "client-move": ("events:110",),
