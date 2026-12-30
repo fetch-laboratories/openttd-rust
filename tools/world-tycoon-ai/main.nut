@@ -40,8 +40,10 @@ class WorldTycoon extends AIController {
 
 	function Work(name, body) {
 		try {
-			body(); // Not `body.call(this)`: a script cannot wait for a command inside a native call.
-			print("WORLD " + name + " ok");
+			/* Not `body.call(this)`: a script cannot wait for a command inside a native call.
+			 * Work that found nothing to do returns "skipped", which keeps no promise. */
+			local done = body();
+			print("WORLD " + name + (done == "skipped" ? " skipped" : " ok"));
 			return true;
 		} catch (error) {
 			print("WORLD " + name + " failed: " + error + " (" + AIError.GetLastErrorString() + ")");
@@ -799,6 +801,7 @@ class WorldTycoon extends AIController {
 		/* In ten years one can be late for its depot. The next turn restarts it. */
 		this.restarted = this.restarted || restarted > 0;
 		this.Must("restarted", this.restarted);
+		if (restarted == 0) return "skipped";
 	}
 
 	/* Reverse a live running train, avoiding trains currently stopped in depot or loading. */
@@ -935,7 +938,7 @@ class WorldTycoon extends AIController {
 	function Save() {
 		return { origin = this.origin, rows = this.rows, crossed = this.crossed, towns = this.towns, trains = this.trains,
 			road = this.road, road_depots = this.road_depots, road_route = this.road_route, tram_route = this.tram_route,
-			depoted = this.depoted, converted = this.converted, has_jppo = this.has_jppo, start_year = this.start_year,
+			depoted = this.depoted, restarted = this.restarted, converted = this.converted, has_jppo = this.has_jppo, start_year = this.start_year,
 			airports = this.airports, passengers = this.passengers, mail = this.mail, special = this.special,
 			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted };
 	}

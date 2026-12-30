@@ -14,8 +14,10 @@ class WorldDirector extends GSController {
 
 	function Work(name, body) {
 		try {
-			body(); // Not `body.call(this)`: a script cannot wait for a command inside a native call.
-			print("WORLD " + name + " ok");
+			/* Not `body.call(this)`: a script cannot wait for a command inside a native call.
+			 * Work that found nothing to do returns "skipped", which keeps no promise. */
+			local done = body();
+			print("WORLD " + name + (done == "skipped" ? " skipped" : " ok"));
 		} catch (error) {
 			print("WORLD " + name + " failed: " + error + " (" + GSError.GetLastErrorString() + ")");
 		}
@@ -197,6 +199,7 @@ class WorldDirector extends GSController {
 		}
 		/* Ten years of towns fill the map; a world that never took one is a fault. */
 		this.Must("no place", founded);
+		return "skipped";
 	}
 
 	function Engines() {
