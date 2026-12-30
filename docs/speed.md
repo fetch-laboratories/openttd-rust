@@ -2,7 +2,7 @@
 
 ## Policy
 
-- Ceilings are measured on the merged tip at each stocktake, the only count of speed: no PR counts speed and no plan asks for a count, a hot path included. From merge 327 to 401, 18 PRs counted; none rose on a whole scenario, and their base builds held a tenth of the build slots other ports waited for ([#1438](https://github.com/fetch-laboratories/openttd-rust/issues/1438)). A path that no anchored scenario shows goes on #275 for the stocktake to attribute. PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
+- Ceilings are measured on the merged tip at each stocktake, the only count of speed: no PR counts speed and no plan asks for a count, a hot path included ([#1438](https://github.com/fetch-laboratories/openttd-rust/issues/1438)). A path that no anchored scenario shows goes on #275 for the stocktake to attribute. PRs never edit `SPEED_ANCHORS` or `SPEED_INTEGRATED`.
 - Decisions use the mean of a scenario's last three speed-pass ratios on current [hardware](rust-migration.md#hardware), carried forward by projection (fewer until three exist).
 
 | Scenario | Ceiling | Band starts |

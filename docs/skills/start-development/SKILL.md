@@ -17,13 +17,13 @@ Pursue a complete Rust rewrite through [goal and phases](../../planning.md#goal-
 
 1. Read [AGENTS.md](../../../AGENTS.md), [roadmap](../../roadmap.md), [team](../../team.md), [workflow](../../workflow.md), [root workflow](../../root-workflow.md), [planning](../../planning.md); apply "Phases" and "Latest steering actions" first.
 2. Run `python3 docs/skills/steer/issues.py`; place unplaced issues (user's included).
-3. Start the [routine agent](../../team.md#routine-agent).
+3. Start the [routine agent](../../team.md#routine-agent): run [housekeeping](../../root-workflow.md#housekeeping) with `--apply` and any [cadence](../../root-workflow.md#cadences) overdue by merge count since its last run.
 4. Resume from `gh pr list` and status comments, then roadmap work order/checkpoint (GitHub wins when newer).
 
 ## Work loop (repeat indefinitely)
 
 ### 1. Fill slots
-Handle finished work first, then planned work per [selection](../../planning.md#selection), [integration](../../root-workflow.md#integration) and host rules. Answer child results/messages as they arrive; peripheral host failures do not stop you.
+Handle finished work first, then planned work per [selection](../../planning.md#selection), [integration](../../root-workflow.md#integration) and host rules. Answer child results/messages as they arrive; peripheral host failures do not stop you. When a slot or implementer place is free but a start is deferred on an active run, wait in the background on what frees it so you wake.
 
 ### 2. Carry changes through
 Follow [workflow](../../workflow.md), [cadences](../../root-workflow.md#cadences) and [automatic rollback](../../root-workflow.md#automatic-rollback-and-wind-down).
@@ -36,6 +36,6 @@ Trigger next-phase planning per [goal and phases](../../planning.md#goal-and-pha
 - Take the [stocktake](../../root-workflow.md#cadences) when it is due, update "Where the fork stands" (HEAD figures only), and adjust if fork C++ stalls, residue grows, speed nears its ceiling or review stalls.
 
 ### 5. Preserve checkpoint
-Push milestones; keep one status comment per task (state, next action). Commit `docs/roadmap.md` only at stocktake, course change, wind-down, or ready-queue refill ([records](../../workflow.md#records)), never on every merge.
+Push milestones; keep one status comment per task (state, next action). Commit `docs/roadmap.md` only at stocktake, course change, wind-down, or when fewer than two reviewed plans wait ([records](../../workflow.md#records)); live open PRs and per-merge records stay on GitHub, never on every merge.
 
 On wind-down, follow [wind-down rules](../../root-workflow.md#automatic-rollback-and-wind-down). For `may change: user` ADRs, open a `question` issue immediately with cost and recommendation (not only a chat message) and keep moving.
