@@ -2,8 +2,8 @@
 //! The sprite-layout records of `sprite.h` and `core/geometry_type.hpp`, in their native layouts,
 //! and drawing them (`sprite.cpp`).
 //!
-//! C++ builds these records in its constant tables (`table/*.h`) and in the `NewGRF` sprite
-//! layouts Rust allocates; both languages read them in place.
+//! C++ builds these records in its last constant tables (`table/*.h`); both languages read them, and
+//! the `NewGRF` sprite layouts that Rust allocates, in place.
 use crate::bitmath_func::{gb, has_bit};
 use crate::geometry_type::Point;
 use crate::gfx_func::screen::gui_zoom;
@@ -147,34 +147,8 @@ impl DrawTileSprites {
     }
 }
 
-/// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
+/// The `std::span<const DrawTileSeqStruct>` of a sequence that C++ draws.
 pub type DrawTileSeqSpan = crate::industrytype::NativeSpan<DrawTileSeqStruct>;
-
-/// `DrawTileSpriteSpan`: ground palette sprite of a tile, together with its sprite layout,
-/// for static sprite layouts in the code. Its `DrawTileSprites` base has a virtual table.
-#[repr(C)]
-#[derive(Debug)]
-pub struct DrawTileSpriteSpan {
-    /// The `DrawTileSprites` virtual-table pointer, which Rust never reads.
-    vtable: *const std::ffi::c_void,
-    /// Palette and sprite for the ground.
-    pub ground: PalSpriteID,
-    /// Child sprites.
-    pub seq: DrawTileSeqSpan,
-}
-
-impl DrawTileSpriteSpan {
-    /// `GetSequence()`: the child sprites.
-    ///
-    /// # Safety
-    /// `self` is a live native `DrawTileSpriteSpan`, such as an entry of a constant table, whose
-    /// span names live elements for the borrow.
-    #[expect(unsafe_code, reason = "views the native span's elements")]
-    pub unsafe fn get_sequence(&self) -> &[DrawTileSeqStruct] {
-        // SAFETY: The caller's contract.
-        unsafe { self.seq.as_slice() }
-    }
-}
 
 /// `DrawBuildingsTileStruct`: this structure is the same for both Industries and Houses. Buildings
 /// here reference a general type of construction.
@@ -405,7 +379,7 @@ pub(crate) fn draw_common_tile_seq_in_gui(
 /// Action1 to use.
 pub(crate) fn draw_rail_tile_seq(
     world: Coord3D<i32>,
-    dts: &DrawTileSprites,
+    seq: &[DrawTileSeqStruct],
     to: TransparencyOption,
     total_offset: i32,
     newgrf_offset: u32,
@@ -417,7 +391,7 @@ pub(crate) fn draw_rail_tile_seq(
         default_palette,
         child_offset_is_unsigned: false,
     };
-    draw_common_tile_seq(world, dts.seq, to, &style);
+    draw_common_tile_seq(world, seq, to, &style);
 }
 
 /// `DrawRailTileSeqInGUI`: draw tile sprite sequence in GUI with railroad specifics. The offsets
@@ -425,7 +399,7 @@ pub(crate) fn draw_rail_tile_seq(
 pub(crate) fn draw_rail_tile_seq_in_gui(
     x: i32,
     y: i32,
-    dts: &DrawTileSprites,
+    seq: &[DrawTileSeqStruct],
     total_offset: i32,
     newgrf_offset: u32,
     default_palette: PaletteID,
@@ -436,7 +410,7 @@ pub(crate) fn draw_rail_tile_seq_in_gui(
         default_palette,
         child_offset_is_unsigned: false,
     };
-    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
+    draw_common_tile_seq_in_gui(x, y, seq, &style);
 }
 
 /// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.
@@ -586,6 +560,5 @@ crate::abi::layouts! {
     fn abi_layout;
     "Coord3D<int8_t>" ["sprite"] => Coord3D<i8> { x, y, z };
     "DrawTileSeqStruct" ["sprite"] => DrawTileSeqStruct { origin, extent, offset, image };
-    "DrawTileSpriteSpan" ["sprite"] => DrawTileSpriteSpan { ground, seq };
     "SpriteBounds" ["sprite"] => SpriteBounds { origin, extent, offset };
 }

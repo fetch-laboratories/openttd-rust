@@ -11,25 +11,9 @@
 
 #include "order_func.h"
 #include "window_func.h"
-#include "newgrf_station.h"
 #include "waypoint_base.h"
 
 #include "safeguards.h"
-
-/**
- * Draw a waypoint
- * @param x coordinate
- * @param y coordinate
- * @param station_class Station class.
- * @param station_type Station type within class.
- * @param railtype RailType to use for
- */
-void DrawWaypointSprite(int x, int y, StationClassID station_class, uint16_t station_type, RailType railtype)
-{
-	if (!DrawStationTile(x, y, railtype, AXIS_X, station_class, station_type)) {
-		StationPickerDrawSprite(x, y, StationType::RailWaypoint, railtype, INVALID_ROADTYPE, AXIS_X);
-	}
-}
 
 TileArea Waypoint::GetTileArea(StationType type) const
 {

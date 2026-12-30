@@ -17,7 +17,6 @@
 #include "newgrf_station.h"
 #include "newgrf_airport.h"
 #include "newgrf_spritegroup.h"
-#include "newgrf_railtype.h"
 #include "town.h"
 #include "newgrf_town.h"
 #include "company_func.h"
@@ -26,7 +25,6 @@
 #include "rust/station_resolver_ffi.h"
 #include "rust/station_resolver_table.h"
 #include "rust/services_rail.h"
-#include "rust/station_definition_table.h"
 #include "timer/timer_game_calendar.h"
 
 #include "table/strings.h"
@@ -53,15 +51,6 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 		.shared = &GetRustSharedServices(),
 	};
 
-	return services;
-}
-
-const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
-{
-	extern const DrawTileSpriteSpan _station_display_datas_rail[8];
-	static const OpenTTDStationDefinitionServices services{
-		.origin = _station_display_datas_rail,
-	};
 	return services;
 }
 
@@ -124,133 +113,10 @@ StationResolverObject::StationResolverObject(const StationSpec *statspec, BaseSt
 	openttd_rust_station_resolver_object(this->CommonState(), &this->station_scope.state);
 }
 
-/**
- * Resolve sprites for drawing a station tile.
- * @param statspec Station spec
- * @param st Station (nullptr in GUI)
- * @param tile Station tile being drawn (INVALID_TILE in GUI)
- * @param var10 Value to put in variable 10; normally 0; 1 when resolving the groundsprite and StationSpecFlag::SeparateGround is set.
- * @return First sprite of the Action 1 spriteset to use, minus an offset of SPR_RAIL_PLATFORM_Y_FRONT (0x42D) to accommodate for weird NewGRF specs.
- */
-SpriteID GetCustomStationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint32_t var10)
-{
-	return openttd_rust_custom_station_relocation(statspec, StationRecordOrNull(st), tile.base(), var10);
-}
-
-void GetCustomStationRelocation(SpriteLayoutProcessor &processor, const StationSpec *statspec, BaseStation *st, TileIndex tile)
-{
-	StationResolverObject object(statspec, st, tile, CBID_NO_CALLBACK);
-	for (uint8_t var10 : processor.Var10Values()) {
-		object.callback_param1 = var10;
-		const auto *group = object.Resolve<ResultSpriteGroup>();
-
-		/* ProcessRegisters must be called no matter the type of the sprite resolve result or whether it is valid.
-		 * The sprite offset is only used for layouts with the SPRITE_MODIFIER_CUSTOM_SPRITE flag, however other aspects of layouts
-		 * such as register operations must still be processed even if this flag is not set and the sprite offset is never used.
-		 * A zero-length ResultSpriteGroup is valid because the output value is an offset, not a sprite ID within the ResultSpriteGroup. */
-		processor.ProcessRegisters(object, var10, group != nullptr ? group->sprite - SPR_RAIL_PLATFORM_Y_FRONT : 0);
-	}
-}
-
-/**
- * Resolve the sprites for custom station foundations.
- * @param statspec Station spec
- * @param st Station
- * @param tile Station tile being drawn
- * @param layout Spritelayout as returned by previous callback
- * @param edge_info Information about northern tile edges; whether they need foundations or merge into adjacent tile's foundations.
- * @return First sprite of a set of foundation sprites for various slopes, or 0 if default foundations shall be drawn.
- */
-SpriteID GetCustomStationFoundationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint layout, uint edge_info)
-{
-	return openttd_rust_custom_station_foundation_relocation(statspec, StationRecordOrNull(st), tile.base(), layout, edge_info);
-}
-
-
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100)
 {
 	return openttd_rust_station_callback(callback, param1, param2, statspec, StationRecordOrNull(st), tile.base(), regs100.data(), regs100.size());
 }
-
-/**
- * Draw representation of a station tile for GUI purposes.
- * @param x Position x of image.
- * @param y Position y of image.
- * @param axis Axis.
- * @param railtype Rail type.
- * @param sclass, station Type of station.
- * @param station station ID
- * @return True if the tile was drawn (allows for fallback to default graphic)
- */
-bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID sclass, uint station)
-{
-	const DrawTileSprites *sprites = nullptr;
-	const RailTypeInfo *rti = GetRailTypeInfo(railtype);
-	PaletteID palette = GetCompanyPalette(_local_company);
-	uint tile = 2;
-
-	const StationSpec *statspec = StationClass::Get(sclass)->GetSpec(station);
-	if (statspec == nullptr) return false;
-
-	if (statspec->callback_mask.Test(StationCallbackMask::DrawTileLayout)) {
-		uint16_t callback = GetStationCallback(CBID_STATION_DRAW_TILE_LAYOUT, 0, 0, statspec, nullptr, INVALID_TILE);
-		if (callback != CALLBACK_FAILED) tile = callback & ~1;
-	}
-
-	uint32_t total_offset = rti->GetRailtypeSpriteOffset();
-	uint32_t relocation = 0;
-	uint32_t ground_relocation = 0;
-	const NewGRFSpriteLayout *layout = nullptr;
-	SpriteLayoutProcessor processor; // owns heap, borrowed by tmp_rail_layout and sprites
-	DrawTileSpriteSpan tmp_rail_layout;
-
-	if (statspec->renderdata.empty()) {
-		sprites = GetStationTileLayout(StationType::Rail, tile + axis);
-	} else {
-		layout = &statspec->renderdata[(tile < statspec->renderdata.size()) ? tile + axis : (uint)axis];
-		if (!NeedsPreprocessing(*layout)) {
-			/* The layout has no virtual table; draw its ground and sequence. */
-			tmp_rail_layout = DrawTileSpriteSpan{layout->ground, layout->seq};
-			sprites = &tmp_rail_layout;
-			layout = nullptr;
-		}
-	}
-
-	if (layout != nullptr) {
-		/* Sprite layout which needs preprocessing */
-		bool separate_ground = statspec->flags.Test(StationSpecFlag::SeparateGround);
-		processor = SpriteLayoutProcessor(*layout, total_offset, rti->fallback_railtype, 0, 0, separate_ground);
-		GetCustomStationRelocation(processor, statspec, nullptr, INVALID_TILE);
-		tmp_rail_layout = processor.GetLayout();
-		sprites = &tmp_rail_layout;
-		total_offset = 0;
-	} else {
-		/* Simple sprite layout */
-		ground_relocation = relocation = GetCustomStationRelocation(statspec, nullptr, INVALID_TILE, 0);
-		if (HasBit(sprites->ground.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE)) {
-			ground_relocation = GetCustomStationRelocation(statspec, nullptr, INVALID_TILE, 1);
-		}
-		ground_relocation += rti->fallback_railtype;
-	}
-
-	SpriteID image = sprites->ground.sprite;
-	PaletteID pal = sprites->ground.pal;
-	RailTrackOffset overlay_offset;
-	if (rti->UsesOverlay() && SplitGroundSpriteForOverlay(nullptr, &image, &overlay_offset)) {
-		SpriteID ground = GetCustomRailSprite(rti, INVALID_TILE, RTSG_GROUND);
-		DrawSprite(image, PAL_NONE, x, y);
-		DrawSprite(ground + overlay_offset, PAL_NONE, x, y);
-	} else {
-		image += HasBit(image, SPRITE_MODIFIER_CUSTOM_SPRITE) ? ground_relocation : total_offset;
-		if (HasBit(pal, SPRITE_MODIFIER_CUSTOM_SPRITE)) pal += ground_relocation;
-		DrawSprite(image, GroundSpritePaletteTransform(image, pal, palette), x, y);
-	}
-
-	DrawRailTileSeqInGUI(x, y, sprites, total_offset, relocation, palette);
-
-	return true;
-}
-
 
 const StationSpec *GetStationSpec(TileIndex t)
 {

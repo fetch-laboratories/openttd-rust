@@ -14,7 +14,6 @@
 #include "newgrf_badge.h"
 #include "newgrf_roadstop.h"
 #include "newgrf_cargo.h"
-#include "newgrf_roadtype.h"
 #include "gfx_type.h"
 #include "company_func.h"
 #include "road.h"
@@ -22,7 +21,6 @@
 #include "timer/timer_game_calendar.h"
 #include "town.h"
 #include "tile_cmd.h"
-#include "viewport_func.h"
 #include "rust/roadstop_resolver_table.h"
 #include "rust/services_station.h"
 
@@ -68,87 +66,6 @@ uint16_t GetRoadStopCallback(CallbackID callback, uint32_t param1, uint32_t para
 {
 	return openttd_rust_roadstop_callback(callback, param1, param2, roadstopspec, StationRecordOrNull(st), tile.base(), roadtype, to_underlying(type), view, regs100.data(), regs100.size());
 }
-
-/**
- * Draw representation of a road stop tile for GUI purposes.
- * @param x position x of image.
- * @param y position y of image.
- * @param image an int offset for the sprite.
- * @param roadtype the RoadType of the underlying road.
- * @param spec the RoadStop's spec.
- * @return true of the tile was drawn (allows for fallback to default graphics)
- */
-void DrawRoadStopTile(int x, int y, RoadType roadtype, const RoadStopSpec *spec, StationType type, int view)
-{
-	assert(roadtype != INVALID_ROADTYPE);
-	assert(spec != nullptr);
-
-	const RoadTypeInfo *rti = GetRoadTypeInfo(roadtype);
-	RoadStopResolverObject object(spec, nullptr, INVALID_TILE, roadtype, type, view);
-	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) return;
-	auto processor = ProcessRegisters(*group, object, nullptr);
-	auto dts = processor.GetLayout();
-
-	PaletteID palette = GetCompanyPalette(_local_company);
-
-	SpriteID image = dts.ground.sprite;
-	PaletteID pal = dts.ground.pal;
-
-	RoadStopDrawModes draw_mode;
-	if (spec->flags.Test(RoadStopSpecFlag::DrawModeRegister)) {
-		draw_mode = static_cast<RoadStopDrawModes>(object.GetRegister(0x100));
-	} else {
-		draw_mode = spec->draw_mode;
-	}
-
-	if (type == StationType::RoadWaypoint) {
-		DrawSprite(SPR_ROAD_PAVED_STRAIGHT_X, PAL_NONE, x, y);
-		if (draw_mode.Test(RoadStopDrawMode::WaypGround) && GB(image, 0, SPRITE_WIDTH) != 0) {
-			DrawSprite(image, GroundSpritePaletteTransform(image, pal, palette), x, y);
-		}
-	} else if (GB(image, 0, SPRITE_WIDTH) != 0) {
-		DrawSprite(image, GroundSpritePaletteTransform(image, pal, palette), x, y);
-	}
-
-	if (view >= 4) {
-		/* Drive-through stop */
-		uint sprite_offset = 5 - view;
-
-		/* Road underlay takes precedence over tram */
-		if (type == StationType::RoadWaypoint || draw_mode.Test(RoadStopDrawMode::Overlay)) {
-			if (rti->UsesOverlay()) {
-				SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_GROUND);
-				DrawSprite(ground + sprite_offset, PAL_NONE, x, y);
-
-				SpriteID overlay = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_OVERLAY);
-				if (overlay) DrawSprite(overlay + sprite_offset, PAL_NONE, x, y);
-			} else if (RoadTypeIsTram(roadtype)) {
-				DrawSprite(SPR_TRAMWAY_TRAM + sprite_offset, PAL_NONE, x, y);
-			}
-		}
-	} else {
-		/* Bay stop */
-		if (draw_mode.Test(RoadStopDrawMode::Road) && rti->UsesOverlay()) {
-			SpriteID ground = GetCustomRoadSprite(rti, INVALID_TILE, ROTSG_ROADSTOP);
-			DrawSprite(ground + view, PAL_NONE, x, y);
-		}
-	}
-
-	DrawCommonTileSeqInGUI(x, y, &dts, 0, 0, palette, true);
-}
-
-std::optional<SpriteLayoutProcessor> GetRoadStopLayout(TileInfo *ti, const RoadStopSpec *spec, BaseStation *st, StationType type, int view, std::span<int32_t> regs100)
-{
-	RoadStopResolverObject object(spec, st, ti->tile, INVALID_ROADTYPE, type, view);
-	auto group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) return std::nullopt;
-	for (uint i = 0; i < regs100.size(); ++i) {
-		regs100[i] = object.GetRegister(0x100 + i);
-	}
-	return ProcessRegisters(*group, object, nullptr);
-}
-
 
 /**
  * Trigger road stop randomisation

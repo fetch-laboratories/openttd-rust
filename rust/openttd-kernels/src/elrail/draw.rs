@@ -65,7 +65,7 @@ use crate::newgrf_railtype::get_custom_rail_sprite;
 use crate::rail::{RailTypeSpriteGroup, get_rail_type_info};
 use crate::rail_map::RailTileType;
 use crate::rail_type::RailType;
-use crate::services_assert::{native_assert, not_reached, shared};
+use crate::services_assert::{native_assert, not_reached};
 use crate::slope_func::{
     get_halftile_slope_corner, inclined_slope, is_halftile_slope, is_steep_slope,
 };
@@ -711,6 +711,7 @@ fn draw_pylons(
             && (!world.is_rail_station_tile(ti.tile) || world.can_station_tile_have_pylons(ti.tile))
             && let Some(place) = find_pylon_place(i, tlg, allowed, &neighbour)
         {
+            // We already have drawn a pylon, bail out: no other place is looked for.
             add_pylon(pylon_base, ti, i, place, elevation);
         }
     }
@@ -868,18 +869,6 @@ pub(crate) fn draw_rail_catenary(world: &World<'_>, ti: &TileInfo) {
 
         _ => {}
     }
-}
-
-/// `DrawRailCatenary`, for the C++ drawing.
-///
-/// # Safety
-/// `ti` is the caller's tile. It may be `_cur_ti`, to which no reference is formed.
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_rail_catenary(ti: *const TileInfo) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
-    draw_rail_catenary(&World::new(shared()), &ti);
 }
 
 #[cfg(test)]

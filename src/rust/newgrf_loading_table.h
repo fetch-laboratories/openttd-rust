@@ -6,7 +6,6 @@
 #include "../gfx_type.h"
 struct OpenTTDObjectServices;
 struct OpenTTDHouseResolverServices;
-struct OpenTTDStationDefinitionServices;
 struct OpenTTDEngineLoadingServices;
 struct OpenTTDGenericServices;
 struct OpenTTDEngineServices;

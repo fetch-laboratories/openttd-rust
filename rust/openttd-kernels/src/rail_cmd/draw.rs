@@ -1102,7 +1102,7 @@ fn draw_depot(
     }
 
     let to = TransparencyOption::TO_BUILDINGS;
-    draw_rail_tile_seq(ti.position(), dts, to, relocation, 0, pal);
+    draw_rail_tile_seq(ti.position(), dts.seq, to, relocation, 0, pal);
 }
 
 /// The distance from the sprites of a depot in the table to those of a rail type, whose custom
@@ -1152,7 +1152,7 @@ fn draw_train_depot_sprite(x: i32, y: i32, dir: DiagDirection, railtype: RailTyp
     let depot_sprite = custom(RailTypeSpriteGroup::RTSG_DEPOT);
     let offset = depot_relocation(rti, depot_sprite);
 
-    draw_rail_tile_seq_in_gui(x, y, dts, offset, 0, palette);
+    draw_rail_tile_seq_in_gui(x, y, dts.seq, offset, 0, palette);
 }
 
 /// `DrawTrainDepotSprite`, for the C++ window.

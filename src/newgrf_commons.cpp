@@ -117,19 +117,12 @@ SpriteLayoutProcessor::SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layou
 
 	this->result_seq.insert(this->result_seq.end(), this->raw_layout->seq.begin(), this->raw_layout->seq.end());
 
-	/* Determine the var10 values the action-1-2-3 chains needs to be resolved for,
-	 * and apply the default sprite offsets (unless disabled). */
+	/* Apply the default sprite offsets (unless disabled). */
 	const TileLayoutRegisters *regs = this->raw_layout->registers.empty() ? nullptr : this->raw_layout->registers.begin();
 	bool ground = true;
 	for (DrawTileSeqStruct &result : this->result_seq) {
 		TileLayoutFlags flags = TLF_NOTHING;
 		if (regs != nullptr) flags = regs->flags;
-
-		/* Record var10 value for the sprite */
-		if (HasBit(result.image.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE) || (flags & TLF_SPRITE_REG_FLAGS)) {
-			uint8_t var10 = (flags & TLF_SPRITE_VAR10) ? regs->sprite_var10 : (ground && this->separate_ground ? 1 : 0);
-			SetBit(this->var10_values, var10);
-		}
 
 		/* Add default sprite offset, unless there is a custom one */
 		if (!(flags & TLF_SPRITE)) {
@@ -139,12 +132,6 @@ SpriteLayoutProcessor::SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layou
 			} else {
 				result.image.sprite += orig_offset;
 			}
-		}
-
-		/* Record var10 value for the palette */
-		if (HasBit(result.image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE) || (flags & TLF_PALETTE_REG_FLAGS)) {
-			uint8_t var10 = (flags & TLF_PALETTE_VAR10) ? regs->palette_var10 : (ground && this->separate_ground ? 1 : 0);
-			SetBit(this->var10_values, var10);
 		}
 
 		/* Add default palette offset, unless there is a custom one */

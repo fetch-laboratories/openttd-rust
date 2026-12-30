@@ -22,7 +22,6 @@
 #include "vehicle_func.h"
 #include "viewport_func.h"
 #include "gfx_func.h"
-#include "elrail_func.h"
 #include "linkgraph/linkgraphschedule.h"
 #include "network/network.h"
 #include "network/network_func.h"

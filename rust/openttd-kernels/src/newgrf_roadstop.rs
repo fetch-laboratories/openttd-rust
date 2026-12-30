@@ -1,13 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_roadstop.h` and `newgrf_roadstop.cpp`: handling of `NewGRF` road stops, without the
-//! drawing functions (`DrawRoadStopTile`, `GetRoadStopLayout`) and the build-menu filters
-//! (`GetIfClassHasNewStopsByType`, `GetIfStopIsForType`), which stay C++.
+//! build-menu filters (`GetIfClassHasNewStopsByType`, `GetIfStopIsForType`), which stay C++.
+//! Submodule `draw` has the drawing functions.
 //!
 //! # The resolver
 //!
 //! [`RoadStopScopeResolver`] is the original's scope as one record that both languages use in
 //! place: a Rust caller builds it inside its own [`RoadStopResolverObject`], and the C++
-//! `RoadStopScopeResolver` embeds it for the drawing callers, the debug window and the fixtures
+//! `RoadStopScopeResolver` embeds it for the debug window and the fixtures
 //! that still build the C++ object. The scope's functions take the record on either path; the
 //! town scope is built on first use, in the Rust object's own member or in the C++ object's
 //! `std::optional`.
@@ -63,6 +63,8 @@ use crate::timer_game_common::calendar_date;
 use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
+
+pub(crate) mod draw;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;
@@ -1286,12 +1288,16 @@ pub extern "C" fn openttd_rust_roadstop_randomise(
 
 /// `GetRoadStopSpec`: the road stop spec of the tile `t`, or null where it has none.
 pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
-    let world = World::new(services().shared());
+    road_stop_spec_of(&World::new(services().shared()), t)
+}
+
+/// [`get_road_stop_spec`] over an entry's `World`.
+pub(crate) fn road_stop_spec_of(world: &World<'_>, t: TileIndex) -> *const RoadStopSpec {
     if !world.is_custom_road_stop_spec_index(t) {
         return ptr::null();
     }
 
-    let st = BaseStation::get_by_tile(&world, t);
+    let st = BaseStation::get_by_tile(world, t);
     let specindex = world.get_custom_road_stop_spec_index(t) as usize;
     if specindex < roadstop_speclist(st).size() {
         roadstop_speclist(st).get(specindex).spec
