@@ -222,14 +222,6 @@ static void GenerationSnapshot(std::string_view name)
 	for (TileIndex tile : Map::Iterate()) for (uint32_t value : GenerationTile(Tile{tile})) map = (map ^ value) * 1099511628211ULL;
 	fmt::print(stderr, "GENERATION map {} {} {} {} {} {} {} {}\n", name, map, _random.state[0], _random.state[1], _settings_game.construction.freeform_edges, _settings_game.game_creation.snow_line_height, _interactive_random.state[0], _interactive_random.state[1]);
 }
-/** The number of errors that a call shows, each of which it prints. */
-template <typename Tcall>
-static size_t GenerationErrors(Tcall &&call)
-{
-	std::vector<std::string> errors = ErrorMessagesOf(call);
-	for (const std::string &error : errors) fmt::print(stderr, "GENERATION error {}\n", error);
-	return errors.size();
-}
 /* Real PNG and BMP inputs listed by landscape.py: dimensions, then a full load, alternating rotation. */
 static void GenerationInputs()
 {
@@ -242,8 +234,8 @@ static void GenerationInputs()
 		_settings_game.game_creation.heightmap_rotation = rotate;
 		uint x = UINT_MAX, y = UINT_MAX;
 		bool dimensions, loaded;
-		size_t dimension_errors = GenerationErrors([&] { dimensions = GetHeightmapDimensions(type, path, &x, &y); });
-		size_t load_errors = GenerationErrors([&] { loaded = GenerationLoadHeightmap(type, path); });
+		size_t dimension_errors = PrintErrorMessagesOf("GENERATION error", [&] { dimensions = GetHeightmapDimensions(type, path, &x, &y); });
+		size_t load_errors = PrintErrorMessagesOf("GENERATION error", [&] { loaded = GenerationLoadHeightmap(type, path); });
 		fmt::print(stderr, "GENERATION input {} {} {} {} {} {} {}\n", name, dimensions, x, y, dimension_errors, loaded, load_errors);
 		GenerationSnapshot("input");
 	}
@@ -271,7 +263,7 @@ static bool GenerationScenario(std::span<std::string_view> args)
 		GenerationSnapshot("heightmap");
 	}
 	bool loaded;
-	GenerationErrors([&] { loaded = GenerationLoadHeightmap(DFT_HEIGHTMAP_BMP, "generation-missing.bmp"); });
+	PrintErrorMessagesOf("GENERATION error", [&] { loaded = GenerationLoadHeightmap(DFT_HEIGHTMAP_BMP, "generation-missing.bmp"); });
 	GenerationInputs();
 	fmt::print(stderr, "GENERATION missing {}\n", loaded);
 	for (TileIndex index : Map::Iterate()) {

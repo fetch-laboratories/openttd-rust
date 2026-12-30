@@ -6,26 +6,28 @@
 #include <cstdio>
 #include <fstream>
 #include <string>
-#include <vector>
 
 /**
- * The error messages that a call shows, commands' excepted. ShowErrorMessage prints each to the console, whose command `script` copies its lines to a file.
+ * Print the error messages that a call shows, commands' excepted. ShowErrorMessage prints each to the console, whose command `script` copies its lines to a file.
+ * @param prefix What to print before each message.
  * @param call What to observe.
- * @return The text of each message.
+ * @return The number of messages.
  */
 template <typename Tcall>
-static std::vector<std::string> ErrorMessagesOf(Tcall &&call)
+static size_t PrintErrorMessagesOf(std::string_view prefix, Tcall &&call)
 {
 	const std::string path = std::string(std::getenv("HOME")) + "/error-messages.txt";
 	std::remove(path.c_str());
 	IConsoleCmdExec("script \"" + path + "\"");
 	call();
 	IConsoleCmdExec("script");
-	std::vector<std::string> messages;
+	size_t count = 0;
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line); ) {
-		if (!line.starts_with("Console log output ")) messages.push_back(line);
+		if (line.starts_with("Console log output ")) continue;
+		fmt::print(stderr, "{} {}\n", prefix, line);
+		++count;
 	}
-	return messages;
+	return count;
 }
 #endif /* ERROR_MESSAGES_FIXTURE_HPP */

@@ -533,9 +533,8 @@ static bool TownDataScenario()
 		_file_to_saveload.name = home + "/town-data/" + name;
 		uint towns = Towns().GetNumItems(), signs = FixtureSignCount();
 		std::vector<TownID> before; for (const Town *t : Towns().Iterate()) before.push_back(t->index);
-		std::vector<std::string> errors = ErrorMessagesOf(LoadTownData);
-		for (const std::string &error : errors) fmt::print(stderr, "TOWN data-error {}\n", error);
-		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Towns().GetNumItems() - towns, FixtureSignCount() - signs, errors.size(), _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
+		size_t errors = PrintErrorMessagesOf("TOWN data-error", LoadTownData);
+		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Towns().GetNumItems() - towns, FixtureSignCount() - signs, errors, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 		for (const Town *t : Towns().Iterate()) {
 			if (std::ranges::find(before, t->index) != before.end()) continue;
 			fmt::print(stderr, "TOWN data-town {} {} {} {} {} {}\n", name, GetTownCachedName(t), t->xy.base(), t->larger_town, t->cache.num_houses, t->cache.population);
