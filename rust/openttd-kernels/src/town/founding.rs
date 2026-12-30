@@ -663,7 +663,8 @@ pub(crate) unsafe fn cmd_found_town(
     let par = unsafe {
         crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
     };
-    crate::command_func::cmd_error(crate::services::Cost(result, f.cost));
+    let out = crate::services::Cost(result, f.cost);
+    crate::command_func::cmd_error(out);
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         return (0, TownID::Invalid);
     }
@@ -696,7 +697,7 @@ pub(crate) unsafe fn cmd_found_town(
         if !unsafe { names::verify_town_name(townnameparts, &raw const par, std::ptr::null_mut()) }
         {
             w::hit(w::TOWN_DUPLICATE);
-            (f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
     } else {
@@ -707,18 +708,18 @@ pub(crate) unsafe fn cmd_found_town(
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
-            (f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
     }
     // Allocate town struct.
     if !TOWN_POOL.can_allocate(1) {
-        (f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.base());
+        out.error(STR_ERROR_TOO_MANY_TOWNS);
         return (0, TownID::Invalid);
     }
     if !random_location {
         if let Some(error) = f.town_can_be_placed_here(tile, false) {
-            (f.cost.error)(result, error.base());
+            out.error(error);
             return (0, TownID::Invalid);
         }
     }
@@ -727,15 +728,15 @@ pub(crate) unsafe fn cmd_found_town(
         &mut cost,
         price_mult[usize::from(city)][usize::from(size.to_underlying())],
     );
-    (f.cost.expense_money)(result, ExpensesType::EXPENSES_OTHER.to_underlying(), cost);
+    out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
     // Create the town.
     if execute {
-        if (f.cost.money)(result) > {
+        if out.get_cost() > {
             let command = unsafe { &*f.s.command };
             crate::company::get_available_money_for_command(command.finance)
         } {
-            let extra_money = (f.cost.money)(result);
-            (f.cost.expense_money)(result, ExpensesType::EXPENSES_OTHER.to_underlying(), 0);
+            let extra_money = out.get_cost();
+            out.expense_money(ExpensesType::EXPENSES_OTHER, 0);
             return (extra_money, TownID::Invalid);
         }
         let previous = crate::genworld::generating();
@@ -767,7 +768,7 @@ pub(crate) unsafe fn cmd_found_town(
         }
         crate::genworld::set_generating(previous);
         let Some(town) = town else {
-            (f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base());
+            out.error(STR_ERROR_NO_SPACE_FOR_TOWN);
             return (0, TownID::Invalid);
         };
         let new_town = super::index(town);
@@ -987,7 +988,8 @@ pub(crate) unsafe fn cmd_rename_town(
     let f = unsafe { Founding::new(s) };
     w::hit(w::TOWN_RENAME);
     let town = TOWN_POOL.get_if_valid(town_id);
-    crate::command_func::cmd_error(crate::services::Cost(result, f.cost));
+    let out = crate::services::Cost(result, f.cost);
+    crate::command_func::cmd_error(out);
     let Some(town) = town else {
         return;
     };
@@ -998,7 +1000,7 @@ pub(crate) unsafe fn cmd_rename_town(
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
-            (f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }
@@ -1019,7 +1021,7 @@ pub(crate) unsafe fn cmd_rename_town(
         crate::industry::clear_all_industry_cached_names();
         update_all_station_virt_coords(f.shared);
     }
-    (f.cost.zero)(result);
+    out.zero();
 }
 
 #[cfg(test)]

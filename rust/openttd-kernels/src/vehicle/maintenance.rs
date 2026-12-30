@@ -20,7 +20,6 @@ use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replace
 use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::company::{CompanyRef, get_available_money};
-use crate::company_type::CompanyID;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::engine_type::{EngineID, EngineMiscFlag};
 use crate::landscape_type::LandscapeType;
@@ -566,7 +565,7 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
     // Don't warn about vehicles which are non-primary (e.g., part of an articulated vehicle),
     // don't belong to us, are crashed, or are stopped.
     if v.previous().is_some()
-        || v.owner() != CompanyID::from_base((shared.local_company)())
+        || v.owner() != crate::company_func::local_company(shared)
         || v.vehstatus().any(
             VehStates::from_element(VehState::Crashed)
                 .with(VehStates::from_element(VehState::Stopped)),
@@ -616,6 +615,7 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
 mod tests {
     use super::*;
     use crate::company_identity::Services as Companies;
+    use crate::company_type::CompanyID;
     use crate::engine::Lifecycle;
     use crate::group_type::GroupID;
     use crate::newgrf_vehicle;
