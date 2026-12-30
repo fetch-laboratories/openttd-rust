@@ -17,24 +17,24 @@ use openttd_kernels::gfx_type::{
 use openttd_kernels::gui_api::{
     AspectFlag, AspectFlags, CalendarTime, CmdLandscapeClear, CmdMoveStationName,
     CmdMoveWaypointName, CommandCallback, Dimension, EventState, HighLightStyle, INVALID_WIDGET,
-    IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK,
-    PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc, QueryString, QueryStringFlag,
-    QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SZSP_NONE,
-    TextStyle, Tile, TileDesc, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID,
-    WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlag,
-    WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition,
-    WindowRecord, WindowRef, accepted_cargo_of_tile, build_cargo_acceptance_string,
-    close_window_by_class, close_window_by_id, closest_town_id_from_tile, ctrl_pressed,
-    current_company, cursor, debug, draw_string, draw_string_multi_line, find_window_from_pt,
-    get_grf_spec_feature_of_tile, get_height, get_main_view_bottom, get_main_view_top,
-    get_main_window, get_params_for_owned_by, get_string, get_string_bounding_box,
-    get_string_height, get_string_multi_line_bounding_box, get_tile_desc, gfx_fill_rect,
-    handle_place_push_button, is_newgrf_inspectable, is_pt_in_viewport, is_station,
+    IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart,
+    NativeQueryCallback, PC_BLACK, PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc,
+    QueryString, QueryStringFlag, QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN,
+    SPR_GOTO_LOCATION, SZSP_NONE, TextStyle, TileDesc, TooltipCloseCondition, VehicleType,
+    WidgetDimensions, WidgetID, WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass,
+    WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
+    WindowNumberEnum, WindowPosition, WindowRecord, WindowRef, accepted_cargo_of_tile,
+    build_cargo_acceptance_string, close_window_by_class, close_window_by_id,
+    closest_town_id_from_tile, ctrl_pressed, current_company, cursor, debug, draw_string,
+    draw_string_multi_line, find_window_from_pt, get_grf_spec_feature_of_tile, get_height,
+    get_main_view_bottom, get_main_view_top, get_main_window, get_params_for_owned_by, get_string,
+    get_string_bounding_box, get_string_height, get_string_multi_line_bounding_box, get_tile_desc,
+    gfx_fill_rect, handle_place_push_button, is_newgrf_inspectable, is_pt_in_viewport, is_station,
     is_valid_company, local_company, maxdim, mouse_hovering, new_window, openttd_revision_year,
     pack_velocity, print_water_region_debug_info, right_button_down, scale_gui_trad, screen_size,
     scroll_main_window_to_tile, set_focused_window, set_viewport_station_rect,
     set_viewport_waypoint_rect, settings_game, show_newgrf_inspect_window, soft_clamp_int,
-    widget_dimensions, windows_from_back,
+    widget_dimensions, windows_from_back, with_tile,
 };
 use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -76,7 +76,6 @@ use openttd_kernels::widgets::{
 };
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::ptr::NonNull;
 
 /// `_nested_land_info_widgets`.
 #[rustfmt::skip]
@@ -156,26 +155,27 @@ impl LandInfoWindow {
                 w.init_nested(WindowNumber::from_base(0));
 
                 let landinfod_level = i32::from(!NATIVE_DEBUG);
-                let t = Tile::new(tile);
-                let index = tile.base();
-                debug!(
-                    misc,
-                    landinfod_level,
-                    "TILE: {0} (0x{0:x}) ({1},{2})",
-                    index,
-                    t.x(),
-                    t.y()
-                );
-                debug!(misc, landinfod_level, "type   = 0x{:x}", t.r#type());
-                debug!(misc, landinfod_level, "height = 0x{:x}", t.height());
-                debug!(misc, landinfod_level, "m1     = 0x{:x}", t.m1());
-                debug!(misc, landinfod_level, "m2     = 0x{:x}", t.m2());
-                debug!(misc, landinfod_level, "m3     = 0x{:x}", t.m3());
-                debug!(misc, landinfod_level, "m4     = 0x{:x}", t.m4());
-                debug!(misc, landinfod_level, "m5     = 0x{:x}", t.m5());
-                debug!(misc, landinfod_level, "m6     = 0x{:x}", t.m6());
-                debug!(misc, landinfod_level, "m7     = 0x{:x}", t.m7());
-                debug!(misc, landinfod_level, "m8     = 0x{:x}", t.m8());
+                with_tile(tile, |t| {
+                    let index = tile.base();
+                    debug!(
+                        misc,
+                        landinfod_level,
+                        "TILE: {0} (0x{0:x}) ({1},{2})",
+                        index,
+                        t.x(),
+                        t.y()
+                    );
+                    debug!(misc, landinfod_level, "type   = 0x{:x}", t.r#type());
+                    debug!(misc, landinfod_level, "height = 0x{:x}", t.height());
+                    debug!(misc, landinfod_level, "m1     = 0x{:x}", t.m1());
+                    debug!(misc, landinfod_level, "m2     = 0x{:x}", t.m2());
+                    debug!(misc, landinfod_level, "m3     = 0x{:x}", t.m3());
+                    debug!(misc, landinfod_level, "m4     = 0x{:x}", t.m4());
+                    debug!(misc, landinfod_level, "m5     = 0x{:x}", t.m5());
+                    debug!(misc, landinfod_level, "m6     = 0x{:x}", t.m6());
+                    debug!(misc, landinfod_level, "m7     = 0x{:x}", t.m7());
+                    debug!(misc, landinfod_level, "m8     = 0x{:x}", t.m8());
+                });
 
                 print_water_region_debug_info(tile);
             },
@@ -206,16 +206,12 @@ impl LandInfoWindow {
     }
 
     /// The lines about the place of the tile: coordinates, index and local authority.
-    fn describe_place(&self, lines: &mut Vec<Vec<u8>>, town: Option<u16>) {
-        let tile = Tile::new(self.tile);
+    fn describe_place(&self, lines: &mut Vec<Vec<u8>>, town: Option<TownID>) {
         // Location
+        let (x, y, z) = with_tile(self.tile, |tile| (tile.x(), tile.y(), tile.z()));
         lines.push(get_string(
             STR_LAND_AREA_INFORMATION_LANDINFO_COORDS,
-            [
-                Integer(tile.x().into()),
-                Integer(tile.y().into()),
-                signed_param(tile.z()),
-            ],
+            [Integer(x.into()), Integer(y.into()), signed_param(z)],
         ));
 
         // Tile index
@@ -231,7 +227,7 @@ impl LandInfoWindow {
                 string_param(STR_LAND_AREA_INFORMATION_LOCAL_AUTHORITY_NONE),
                 Empty,
             ],
-            Some(town) => [string_param(STR_TOWN_NAME), Integer(town.into())],
+            Some(town) => [string_param(STR_TOWN_NAME), Integer(town.base().into())],
         };
         lines.push(get_string(
             STR_LAND_AREA_INFORMATION_LOCAL_AUTHORITY,
@@ -431,7 +427,7 @@ impl WindowHandler for LandInfoWindow {
         // Cost to clear/revenue when cleared
         landinfo_data.push(self.cost_to_clear());
 
-        self.describe_place(&mut landinfo_data, town.map(TownID::base));
+        self.describe_place(&mut landinfo_data, town);
         describe_contents(&mut landinfo_data, &td);
 
         // Cargo acceptance is displayed in a extra multiline
@@ -868,14 +864,24 @@ pub(crate) fn gui_show_tooltips(
     text: &EncodedString,
     close_tooltip: TooltipCloseCondition,
 ) {
+    show_tooltips(parent, text.is_empty(), || text.clone(), close_tooltip);
+}
+
+/// [`gui_show_tooltips`], which copies the string only for a window.
+fn show_tooltips(
+    parent: Option<WindowRef>,
+    is_empty: bool,
+    text: impl FnOnce() -> EncodedString,
+    close_tooltip: TooltipCloseCondition,
+) {
     let number = WindowNumber::from_base(0);
     close_window_by_id(WindowClass::WC_TOOLTIPS, number, false, 0);
 
-    if text.is_empty() || !cursor().in_window.get() {
+    if is_empty || !cursor().in_window.get() {
         return;
     }
 
-    TooltipsWindow::open(parent, text.clone(), close_tooltip);
+    TooltipsWindow::open(parent, text(), close_tooltip);
 }
 
 /// `QueryStringWindow`: class for the string query window.
@@ -1351,9 +1357,10 @@ pub unsafe extern "C" fn openttd_rust_gui_show_tooltips(
     text: ByteSpan,
     close_tooltip: TooltipCloseCondition,
 ) {
-    // SAFETY: This function's contract.
-    let text = unsafe { encoded(text) };
-    gui_show_tooltips(WindowRef::from_ptr(parent), &text, close_tooltip);
+    let parent = WindowRef::from_ptr(parent);
+    // SAFETY: This function's contract: the caller's string outlives the call.
+    let copy = || unsafe { encoded(text) };
+    show_tooltips(parent, text.size == 0, copy, close_tooltip);
 }
 
 /// `ShowQueryString`.
@@ -1398,12 +1405,13 @@ pub unsafe extern "C" fn openttd_rust_show_query(
 ) {
     // SAFETY: This function's contract.
     let (caption, message) = unsafe { (encoded(caption), encoded(message)) };
-    let callback = NonNull::new(callback).map(QueryCallbackProc::Native);
+    // SAFETY: As above.
+    let callback = unsafe { NativeQueryCallback::from_ptr(callback) };
     show_query(
         caption,
         message,
         WindowRef::from_ptr(parent),
-        callback,
+        callback.map(QueryCallbackProc::Native),
         focus,
     );
 }

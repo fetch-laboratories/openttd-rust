@@ -42,11 +42,30 @@ impl_enum_bitset!(QueryStringFlags, QueryStringFlag, u8; EMPTY, set, test);
 #[derive(Debug)]
 pub struct QueryCallback(pub fn(WindowRef, bool));
 
+/// The address of a `QueryCallbackProc` of C++, which can be called.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeQueryCallback(NonNull<c_void>);
+
+impl NativeQueryCallback {
+    /// The callback that C++ passes, or `None` for null.
+    ///
+    /// # Safety
+    /// `proc` is null, or the address of a function of the type `QueryCallbackProc`.
+    #[expect(unsafe_code, reason = "the caller vouches for the function's type")]
+    #[must_use]
+    pub const unsafe fn from_ptr(proc: *mut c_void) -> Option<Self> {
+        match NonNull::new(proc) {
+            Some(proc) => Some(Self(proc)),
+            None => None,
+        }
+    }
+}
+
 /// `QueryCallbackProc *`: callback procedure for the [`show_query`] method.
 #[derive(Clone, Copy, Debug)]
 pub enum QueryCallbackProc {
     /// That of a C++ window.
-    Native(NonNull<c_void>),
+    Native(NativeQueryCallback),
     /// That of a Rust window, or of the core.
     Rust(&'static QueryCallback),
 }
@@ -66,7 +85,8 @@ impl QueryCallbackProc {
     pub fn call(self, parent: WindowRef, confirmed: bool) {
         match self {
             Self::Native(proc) => {
-                (openers().query_callback)(proc.as_ptr(), parent.as_ptr(), confirmed);
+                // `NativeQueryCallback::from_ptr` had a function of this type.
+                (openers().query_callback)(proc.0.as_ptr(), parent.as_ptr(), confirmed);
             }
             Self::Rust(callback) => (callback.0)(parent, confirmed),
         }

@@ -740,46 +740,52 @@ impl TileTypeAccess {
         }
     }
     // Named, field-sized loads. No Rust reference or record value is formed.
-    map_fields! { base: BaseTileLayout => r#type: u8, height: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
+    map_fields! { base: BaseTileLayout => r#type: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
     map_fields! { extended: ExtendedTileLayout => m6: u8, m7: u8, m8: u16 }
     map_stores! { base: BaseTileLayout => set_kind.r#type: u8, set_height.height: u8, set_m1.m1: u8, set_m2.m2: u16, set_m4.m4: u8, set_m5.m5: u8 }
     map_stores! { extended: ExtendedTileLayout => set_m6.m6: u8, set_m7.m7: u8 }
 }
 
-/// `Tile`, for the windows: the map data of a single tile. Each accessor is one load.
-pub struct Tile {
-    world: World<'static>,
+/// `Tile`, for the windows: the map data of a single tile, which [`with_tile`] lends. Each accessor of
+/// a field is one load.
+pub struct Tile<'a> {
+    world: &'a World<'a>,
+    fields: TileFields<'a>,
     tile: TileIndex,
 }
 
-impl std::fmt::Debug for Tile {
+impl std::fmt::Debug for Tile<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("Tile").field(&self.tile).finish()
     }
 }
 
-/// The accessors of [`Tile`] over those of [`TileTypeAccess`].
+/// The accessors of [`Tile`] over those of [`TileFields`].
 macro_rules! tile_accessors {
     ($($(#[$doc:meta])* $field:ident: $scalar:ty;)+) => {$(
         $(#[$doc])*
-        ///
-        /// # Panics
-        /// There is no map.
         #[must_use]
         pub fn $field(&self) -> $scalar {
-            self.world.types.$field(self.tile).expect("live map scalar")
+            self.fields.$field()
         }
     )+};
 }
 
-impl Tile {
-    /// `Tile(tile)`.
-    #[must_use]
-    pub fn new(tile: TileIndex) -> Self {
-        let world = World::new(crate::services_assert::shared());
-        Self { world, tile }
-    }
+/// Read `Tile(tile)`. `read` neither loads nor resets the map, and yields no mutex.
+///
+/// # Panics
+/// There is no map.
+pub fn with_tile<R>(tile: TileIndex, read: impl FnOnce(&Tile<'_>) -> R) -> R {
+    let world = World::new(crate::services_assert::shared());
+    let fields = world.types.fields(tile).expect("live map scalar");
+    read(&Tile {
+        world: &world,
+        fields,
+        tile,
+    })
+}
 
+impl Tile<'_> {
     /// `TileX`: get the X component of the tile.
     #[must_use]
     pub fn x(&self) -> u32 {
