@@ -48,7 +48,7 @@
 
 use crate::stdio::c_string;
 use libc::{_libc_fpstate, c_int, c_void, pid_t, ucontext_t};
-use std::ffi::c_char;
+use std::ffi::{CStr, c_char};
 use std::mem::{MaybeUninit, offset_of};
 use std::ptr::{from_ref, null_mut};
 
@@ -147,7 +147,10 @@ extern "C" fn thread_entry(argument: *mut c_void) -> c_int {
         libc::close(argument.fdes[1]);
         // Block here until the crashing process unblocks us when we're allowed to use ptrace.
         let mut message = 0_u8;
-        handle_eintr(|| libc::read(argument.fdes[0], (&raw mut message).cast(), 1));
+        let r = handle_eintr(|| libc::read(argument.fdes[0], (&raw mut message).cast(), 1));
+        if r == -1 {
+            log_error(c"ExceptionHandler::WaitForContinueSignal sys_read failed:");
+        }
         libc::close(argument.fdes[0]);
 
         let written = write_minidump_of(
@@ -163,9 +166,80 @@ extern "C" fn thread_entry(argument: *mut c_void) -> c_int {
     }
 }
 
-/// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file at `path`.
+/// `CreateGUID` (`common/linux/guid_creator.cc`): random bytes of the system or, without any, of
+/// the C library. The first draw of the latter seeds it.
+#[expect(unsafe_code, reason = "system calls over a local buffer")]
+fn create_guid() -> [u8; 16] {
+    const LENGTH: usize = 16;
+    let mut guid = [0_u8; LENGTH];
+    // SAFETY: The module's contract.
+    unsafe {
+        let buf = guid.as_mut_ptr().cast::<c_void>();
+        let mut read_bytes = libc::getrandom(buf, LENGTH, libc::GRND_NONBLOCK);
+        if read_bytes.cast_unsigned() != LENGTH {
+            let fd = libc::open(c"/dev/urandom".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
+            read_bytes = -1;
+            if fd != -1 {
+                read_bytes = handle_eintr(|| libc::read(fd, buf, LENGTH));
+                libc::close(fd);
+            }
+        }
+        if read_bytes.cast_unsigned() != LENGTH {
+            let time = libc::time(null_mut()).to_le_bytes();
+            libc::srand(u32::from_le_bytes([time[0], time[1], time[2], time[3]]));
+            guid = guid.map(|_| libc::rand().to_le_bytes()[0]);
+        }
+    }
+
+    // Put in the version according to RFC 4122.
+    guid[7] = guid[7] & 0x0F | 0x40;
+    // Put in the variant according to RFC 4122.
+    guid[8] = guid[8] & 0x3F | 0x80;
+    guid
+}
+
+/// `GUIDToString`, whose groups are those of Breakpad and not the usual ones.
+fn guid_to_string(guid: [u8; 16]) -> String {
+    let [a, b, c, d, e, f, g, h, i @ ..] = guid;
+    let [i, j, k, l, m, n, o, p] = i;
+    format!(
+        "{:08x}-{:04x}-{:04x}-{:08x}-{:08x}",
+        u32::from_le_bytes([a, b, c, d]),
+        u16::from_le_bytes([e, f]),
+        u16::from_le_bytes([g, h]),
+        u32::from_le_bytes([i, j, k, l]),
+        u32::from_le_bytes([m, n, o, p]),
+    )
+}
+
+/// `logger::write` of a message, the text of the last error and a line end. It takes no lock.
+#[expect(unsafe_code, reason = "C library calls over live strings")]
+fn log_error(msg: &CStr) {
+    let error = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+    // SAFETY: The module's contract; the library's text is terminated.
+    unsafe {
+        for text in [msg, CStr::from_ptr(libc::strerror(error)), c"\n"] {
+            libc::write(
+                libc::STDERR_FILENO,
+                text.as_ptr().cast(),
+                text.count_bytes(),
+            );
+        }
+    }
+}
+
+/// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file in the directory
+/// `dump_path`. Returns the file's name, and whether Breakpad wrote it.
+pub(super) fn write_minidump(dump_path: &[u8]) -> (Vec<u8>, bool) {
+    let guid = guid_to_string(create_guid());
+    let path = [dump_path, b"/", guid.as_bytes(), b".dmp"].concat();
+    let written = write_minidump_to(&path);
+    (path, written)
+}
+
+/// The rest of `ExceptionHandler::WriteMinidump`, for a new file at `path`.
 #[expect(unsafe_code, reason = "system calls over local variables")]
-pub(super) fn write_minidump(path: &[u8]) -> bool {
+fn write_minidump_to(path: &[u8]) -> bool {
     let path = c_string(path);
     let mut context = MaybeUninit::<CrashContext>::zeroed();
     // SAFETY: The module's contract: all zeros are such a record. The context's own pointer to
@@ -191,7 +265,7 @@ pub(super) fn write_minidump(path: &[u8]) -> bool {
 
 /// `ExceptionHandler::GenerateDump`.
 #[expect(unsafe_code, reason = "system calls over local variables")]
-fn generate_dump(path: &std::ffi::CStr, context: &CrashContext) -> bool {
+fn generate_dump(path: &CStr, context: &CrashContext) -> bool {
     // SAFETY: The module's contract. The child has its own copy of the mapping and of this frame.
     unsafe {
         let stack = libc::mmap(
@@ -211,7 +285,10 @@ fn generate_dump(path: &std::ffi::CStr, context: &CrashContext) -> bool {
         // can use to block the cloned process after creating it, until we have explicitly enabled
         // ptrace. Without a pipe we carry on, as we'll probably still get a useful dump.
         let mut fdes = [-1; 2];
-        libc::pipe(fdes.as_mut_ptr());
+        if libc::pipe(fdes.as_mut_ptr()) == -1 {
+            log_error(c"ExceptionHandler::GenerateDump sys_pipe failed:");
+            fdes = [-1; 2];
+        }
         let mut argument = ThreadArgument {
             pid: libc::getpid(),
             path: path.as_ptr(),
@@ -232,8 +309,13 @@ fn generate_dump(path: &std::ffi::CStr, context: &CrashContext) -> bool {
         if child != -1 {
             // Allow the child to ptrace us.
             libc::prctl(libc::PR_SET_PTRACER, child, 0, 0, 0);
-            handle_eintr(|| libc::write(fdes[1], c"a".as_ptr().cast(), 1));
+            if handle_eintr(|| libc::write(fdes[1], c"a".as_ptr().cast(), 1)) == -1 {
+                log_error(c"ExceptionHandler::SendContinueSignalToChild sys_write failed:");
+            }
             waited = handle_eintr(|| libc::waitpid(child, &raw mut status, libc::__WALL));
+            if waited == -1 {
+                log_error(c"ExceptionHandler::GenerateDump waitpid failed:");
+            }
         }
         libc::close(fdes[1]);
         libc::munmap(stack, CHILD_STACK_SIZE);

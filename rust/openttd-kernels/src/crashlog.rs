@@ -62,7 +62,6 @@ use crate::json::Value;
 use crate::local_time::DateTime;
 use crate::map_func::Map;
 use crate::openttd::GameMode;
-use crate::random_func::random_bytes_with_fallback;
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
@@ -535,6 +534,10 @@ fn dump(survey: &Value) -> Vec<u8> {
         .unwrap_or_else(|error| terminate(&error.to_string()))
 }
 
+/// Writes a dump to a new file in a directory, with a random name that takes nothing from the
+/// game's state. Returns the name, and whether the dump was written.
+type WriteMinidump = fn(&[u8]) -> (Vec<u8>, bool);
+
 /// `CrashLog::WriteCrashDump`: write the (crash) dump to a file. Sets `crashdump_filename` when
 /// there is a successful return. Returns true iff the crashdump was successfully created.
 ///
@@ -548,31 +551,12 @@ fn write_crash_dump(log: *mut CrashLog) -> bool {
         return false;
     };
     let filename = create_file_name(".dmp", true);
-    let path = [personal_dir(), b"/", guid().as_bytes(), b".dmp"].concat();
-    let written = write_minidump(&path);
+    let (path, written) = write_minidump(personal_dir());
     let (from, to) = (stdio::c_string(&path), stdio::c_string(&filename));
     // SAFETY: Both strings live for the call.
     unsafe { libc::rename(from.as_ptr(), to.as_ptr()) };
     with(log, |log| log.crashdump_filename = filename);
     written
-}
-
-/// A new random GUID as text (RFC 4122).
-fn guid() -> String {
-    let mut bytes = [0; 16];
-    random_bytes_with_fallback(&mut bytes);
-    // The version and the variant.
-    bytes[6] = bytes[6] & 0x0F | 0x40;
-    bytes[8] = bytes[8] & 0x3F | 0x80;
-    let digits = format!("{:032x}", u128::from_be_bytes(bytes));
-    [
-        &digits[..8],
-        &digits[8..12],
-        &digits[12..16],
-        &digits[16..20],
-        &digits[20..],
-    ]
-    .join("-")
 }
 
 /// `CrashLog::WriteSavegame`: write the (crash) savegame to a file. The filename will be written

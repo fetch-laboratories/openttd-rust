@@ -31,9 +31,10 @@ pub(super) type Cause = c_int;
 
 /// The writer of a dump, or nothing in a build without Breakpad.
 #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "breakpad"))]
-pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = Some(super::breakpad::write_minidump);
+pub(super) const WRITE_MINIDUMP: Option<super::WriteMinidump> =
+    Some(super::breakpad::write_minidump);
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64", feature = "breakpad")))]
-pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = None;
+pub(super) const WRITE_MINIDUMP: Option<super::WriteMinidump> = None;
 
 /// `gettid()` of the thread that writes the log.
 static OWNER: AtomicI32 = AtomicI32::new(0);

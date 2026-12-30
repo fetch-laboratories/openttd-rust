@@ -46,14 +46,15 @@
 //! has ended, so what its frame holds lives as long as both use it. Each call of the system
 //! reads and writes only the variables it is given, for its own duration.
 
-use super::windows::Context;
+use super::windows::{Context, size_of_record};
 use crate::library_loader::{close_library, get_symbol, open_library};
 use crate::stdio::ottd2fs_terminated;
 use std::ffi::c_void;
 use std::mem::transmute;
 use std::ptr::{NonNull, null, null_mut, with_exposed_provenance};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, STATUS_NONCONTINUABLE_EXCEPTION,
+    CloseHandle, FALSE, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
+    STATUS_NONCONTINUABLE_EXCEPTION, TRUE,
 };
 use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
 use windows_sys::Win32::System::Diagnostics::Debug;
@@ -69,7 +70,7 @@ use windows_sys::Win32::System::Threading::{
     CreateThread, GetCurrentProcess, GetCurrentThreadId, GetProcessId, INFINITE,
     WaitForSingleObject,
 };
-use windows_sys::core::BOOL;
+use windows_sys::core::{BOOL, GUID};
 
 type MiniDumpWriteDump = unsafe extern "system" fn(
     HANDLE,
@@ -81,11 +82,13 @@ type MiniDumpWriteDump = unsafe extern "system" fn(
     *const MINIDUMP_CALLBACK_INFORMATION,
 ) -> BOOL;
 
-const TRUE: BOOL = 1;
-const FALSE: BOOL = 0;
-
 /// `MD_BREAKPAD_INFO_STREAM`: the type of the stream that holds a [`BreakpadInfo`].
 const BREAKPAD_INFO_STREAM: u32 = 0x4767_0001;
+
+/// `MD_BREAKPAD_INFO_VALID_DUMP_THREAD_ID`.
+const VALID_DUMP_THREAD_ID: u32 = 1 << 0;
+/// `MD_BREAKPAD_INFO_VALID_REQUESTING_THREAD_ID`.
+const VALID_REQUESTING_THREAD_ID: u32 = 1 << 1;
 
 /// `MDRawBreakpadInfo`: which threads wrote the dump and asked for it, for those who read it.
 #[repr(C)]
@@ -112,12 +115,41 @@ struct Request<'a> {
     written: bool,
 }
 
-/// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file at `path`.
+/// `ExceptionHandler::UpdateNextID`: a new name, from `UuidCreate` of the system's `rpcrt4.dll`,
+/// or of zeros without it.
+#[expect(unsafe_code, reason = "gives the library's function its type")]
+fn next_minidump_id() -> String {
+    type UuidCreate = unsafe extern "system" fn(*mut GUID) -> i32;
+    let mut id = GUID::from_u128(0);
+    if let Ok(rpcrt4) = open_library(b"rpcrt4.dll") {
+        if let Ok(function) = get_symbol(rpcrt4, b"UuidCreate") {
+            // SAFETY: The module's contract; the type is what `rpcdce.h` declares for the name.
+            unsafe { transmute::<NonNull<c_void>, UuidCreate>(function)(&raw mut id) };
+        }
+        close_library(rpcrt4);
+    }
+    let [a, b, node @ ..] = id.data4;
+    let node = node.map(|byte| format!("{byte:02x}")).concat();
+    format!(
+        "{:08x}-{:04x}-{:04x}-{a:02x}{b:02x}-{node}",
+        id.data1, id.data2, id.data3
+    )
+}
+
+/// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file in the directory
+/// `dump_path`. Returns the file's name, and whether the system wrote it.
+pub(super) fn write_minidump(dump_path: &[u8]) -> (Vec<u8>, bool) {
+    let path = [dump_path, b"/", next_minidump_id().as_bytes(), b".dmp"].concat();
+    let written = write_minidump_to(&path);
+    (path, written)
+}
+
+/// `WriteMinidump` and `WriteMinidumpOnHandlerThread`, to a new file at `path`.
 #[expect(
     unsafe_code,
     reason = "gives the library's function its type and calls the system over local records"
 )]
-pub(super) fn write_minidump(path: &[u8]) -> bool {
+fn write_minidump_to(path: &[u8]) -> bool {
     /// `kExceptionHandlerThreadInitialStackSize`.
     const STACK_SIZE: usize = 64 * 1024;
 
@@ -208,13 +240,13 @@ fn write_minidump_with_exception(request: &Request<'_>) -> bool {
         // Add an MDRawBreakpadInfo stream to the minidump, to provide additional information
         // about the exception handler to the Breakpad processor.
         let mut breakpad_info = BreakpadInfo {
-            validity: 3,
+            validity: VALID_DUMP_THREAD_ID | VALID_REQUESTING_THREAD_ID,
             dump_thread_id: GetCurrentThreadId(),
             requesting_thread_id: request.requesting_thread_id,
         };
         let mut user_stream = MINIDUMP_USER_STREAM {
             Type: BREAKPAD_INFO_STREAM,
-            BufferSize: 12,
+            BufferSize: size_of_record::<BreakpadInfo>(),
             Buffer: (&raw mut breakpad_info).cast(),
         };
         let user_streams = MINIDUMP_USER_STREAM_INFORMATION {
@@ -332,7 +364,7 @@ mod tests {
     #[expect(unsafe_code, reason = "calls the callback as the system does")]
     fn the_callback_gives_the_memory_around_the_instruction_once() {
         // Well inside the code of this program.
-        let instruction = write_minidump as *const () as u64;
+        let instruction = write_minidump_to as *const () as u64;
         // SAFETY: A call without a precondition.
         let mut memory = instruction_memory(unsafe { GetCurrentProcess() }, instruction);
         let input = MINIDUMP_CALLBACK_INPUT {
@@ -352,7 +384,7 @@ mod tests {
                 (answer, region.MemoryBase, region.MemorySize)
             }
         };
-        assert!(ask() == (1, instruction - 128, 256));
+        assert_eq!(ask(), (1, instruction - 128, 256));
         assert_eq!(ask().0, 0);
         assert!(instruction_memory(std::ptr::null_mut(), instruction).is_none());
     }

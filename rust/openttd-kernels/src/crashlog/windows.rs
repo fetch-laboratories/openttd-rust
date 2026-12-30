@@ -118,7 +118,8 @@ const EXCEPTION_CODE_TO_NAME: [(NTSTATUS, &str); 23] = [
 ];
 
 /// The writer of a dump.
-pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = Some(super::minidump::write_minidump);
+pub(super) const WRITE_MINIDUMP: Option<super::WriteMinidump> =
+    Some(super::minidump::write_minidump);
 
 /// Information about the encountered exception, which lives until its handler returns.
 pub(super) type Cause = *const EXCEPTION_POINTERS;
@@ -176,7 +177,7 @@ struct SymbolInfo {
     clippy::cast_possible_truncation,
     reason = "the size of a small record into the original's DWORD"
 )]
-const fn size_of_record<T>() -> u32 {
+pub(super) const fn size_of_record<T>() -> u32 {
     size_of::<T>() as u32
 }
 
