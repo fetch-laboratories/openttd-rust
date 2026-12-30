@@ -25,7 +25,7 @@ from typing import Any, NotRequired
 
 from . import community_ai, core
 from .community_ai import grown_save, install_content
-from .ledger import ledger
+from .ledger import ledger, moment
 from .savegame import first_difference, read_save, rows
 from .world_specs import (
     WORLDS as WORLDS,
@@ -203,6 +203,11 @@ def console_problems(run: core.Run) -> list[str]:
     return []
 
 
+def last_save(snapshots: Sequence[Path]) -> Path:
+    """The latest save by its game time: their names do not sort by it."""
+    return max(snapshots, key=moment)
+
+
 def newgrf_problems(world: World, run: core.Run) -> list[str]:
     """Check NewGRF load/activation errors in stderr + console log and NGRF in exit save."""
     lines = [*run["log"], *console_lines(run)]
@@ -221,7 +226,9 @@ def newgrf_problems(world: World, run: core.Run) -> list[str]:
     ]
     loaded = [
         (row["filename"].lower(), tuple(row["ident.md5sum"]))
-        for _, row in sorted(rows(read_save(run["snapshots"][-1]), "NGRF").items())
+        for _, row in sorted(
+            rows(read_save(last_save(run["snapshots"])), "NGRF").items()
+        )
     ]
     if loaded != expected:
         problems.append(
@@ -284,7 +291,7 @@ def unsaved(start: datetime.date, snapshots: Sequence[Path]) -> list[str]:
     """Each month's first day has its save, up to the save at exit."""
     if not snapshots:
         return ["no snapshots saved"]
-    end = calendar(core.save_moment(snapshots[-1])[0])
+    end = calendar(moment(last_save(snapshots))[0])
     months = 12 * (end.year - start.year) + end.month - start.month
     expected = {f"dmp_cmds_month_{month:03}.sav" for month in range(2, months + 2)}
     missing = expected - {path.name for path in snapshots}
@@ -431,7 +438,7 @@ def grow(name: str) -> None:
         if run["exit"] != 0 or problems:
             raise SystemExit(f"exit {run['exit']}: {problems or run['log'][-3:]}")
         path = grown_save(name)
-        raw = run["snapshots"][-1].read_bytes()
+        raw = last_save(run["snapshots"]).read_bytes()
     packed = b"OTTX" + raw[4:8] + lzma.compress(raw[8:], preset=9 | lzma.PRESET_EXTREME)
     path.write_bytes(packed)
     record = {

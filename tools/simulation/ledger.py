@@ -12,7 +12,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .savegame import Chunks, read_save, rows, save_moment
+from .savegame import Chunks, iter_chunks, read_save, rows, uncompressed
 
 KINDS = ("train", "roadveh", "ship", "aircraft")
 COMMAND = re.compile(r"^cmd: [0-9a-f]+; [0-9a-f]+; ([0-9a-f]{2}); .*\(Cmd(\w+)\)$")
@@ -119,6 +119,19 @@ WORK = re.compile(r"WORLD (\S+) ok$")
 FRONT, ARTICULATED = 1, 2  # Bits of a ground vehicle's subtype.
 CRASHED = 0x80  # VehState::Crashed
 NOBODY = 0xFF  # CompanyID::Invalid()
+NO_ROAD = 63  # INVALID_ROADTYPE, for a tile without road or without tram track.
+# TileType (`tile_type.h`), the upper half of a `MAPT` byte.
+ROAD, STATION, WATER, INDUSTRY, TUNNELBRIDGE, OBJECT = 2, 5, 6, 8, 9, 10
+ROAD_STATIONS = (2, 3, 8)  # StationType: Truck, Bus and RoadWaypoint.
+HOUSES = re.compile(rb"[\x30-\x3f]")
+WATER_OR_TUNNELBRIDGE = re.compile(rb"[\x60-\x6f\x90-\x9f]")
+WATER_TILES = {2: "lock", 3: "ship_depot"}  # WaterTileType
+# Whether it is a bridge, and its TransportType. Other bridges are no event yet.
+TUNNELBRIDGES = {
+    (False, 0): "rail_tunnel",
+    (False, 1): "road_tunnel",
+    (True, 2): "aqueduct",
+}
 
 
 def economy_quarter(day: int, wallclock: bool) -> tuple[int, int]:
@@ -133,6 +146,53 @@ def economy_quarter(day: int, wallclock: bool) -> tuple[int, int]:
 
 def label(value: int) -> str:
     return value.to_bytes(4, "big").decode("latin-1")
+
+
+def moment(path: Path) -> tuple[int, int, int]:
+    """`save_moment` without reading what follows DATE, which is nearly all of a save: a
+    world's saves are put in order several times."""
+    chunks = iter_chunks(uncompressed(path.read_bytes()), path.name)
+    date = next(chunk for name, chunk in chunks if name == "DATE")
+    (row,) = rows({"DATE": date}, "DATE").values()
+    return row["date"], row["date_fract"], row["tick_counter"]
+
+
+def structures(chunks: Chunks) -> dict[str, set[int]]:
+    """The tiles of each kind of waterway and tunnel (`water_map.h`, `tunnelbridge_map.h`)."""
+    m1, m5 = chunks["MAPO"]["raw"], chunks["MAP5"]["raw"]
+    found: defaultdict[str, set[int]] = defaultdict(set)
+    for match in WATER_OR_TUNNELBRIDGE.finditer(chunks["MAPT"]["raw"]):
+        tile = match.start()
+        if match[0][0] >> 4 == TUNNELBRIDGE:
+            name = TUNNELBRIDGES.get((m5[tile] > 0x7F, m5[tile] >> 2 & 3))
+        elif m5[tile] >> 4:
+            name = WATER_TILES.get(m5[tile] >> 4)
+        else:  # WaterTileType::Clear, whose WaterClass is 1 for a canal.
+            name = "canal" if m1[tile] >> 5 & 3 == 1 else None
+        if name:
+            found[name].add(tile)
+    return found
+
+
+def houses(chunks: Chunks) -> Counter[int]:
+    """How many tiles the houses of each town cover."""
+    m2 = chunks["MAP2"]["raw"]
+    return Counter(
+        m2[2 * tile] << 8 | m2[2 * tile + 1]
+        for tile in (match.start() for match in HOUSES.finditer(chunks["MAPT"]["raw"]))
+    )
+
+
+def custom_stations(stations: Mapping[int, Mapping[str, Any]]) -> set[tuple[int, str]]:
+    """Each station with the ID of each NewGRF that draws some of its tiles, written as
+    in the set's documents. The save has the bytes in reverse; entry 0 is the default."""
+    return {
+        (number, row[name].to_bytes(4, "little").hex().upper())
+        for number, row in stations.items()
+        if 0 < row["facilities"] < 64
+        for name in row
+        if name.startswith("speclist[") and name.endswith("/grfid") and row[name]
+    }
 
 
 class State:
@@ -163,7 +223,15 @@ class State:
         self.railtypes = [
             label(row["label"]) for _, row in sorted(rows(chunks, "RAIL").items())
         ]
-        self.tile_types = chunks["MAP8"]
+        self.roadtypes = [
+            label(row["label"]) for _, row in sorted(rows(chunks, "ROTT").items())
+        ]
+        self.map = {
+            name: chunks[name]["raw"]
+            for name in ("MAPT", "MAPO", "M3HI", "MAP5", "MAPE", "MAP8")
+        }
+        self.structures = structures(chunks)
+        self.houses = houses(chunks)
         self.scripts = {
             f"{name}{number}": bytes(body)
             for chunk, name in (("AIPL", "ai"), ("GSDT", "game"))
@@ -172,8 +240,39 @@ class State:
         }
 
     def railtype(self, tile: int) -> str:
-        raw = self.tile_types["raw"]
-        return self.railtypes[raw[2 * tile + 1] & 0x3F]
+        return self.railtypes[self.map["MAP8"][2 * tile + 1] & 0x3F]
+
+    def on_canal(self, tile: int) -> bool:
+        """Whether this tile is a canal or stands on one, which it leaves when it goes. The
+        middle of a lock has a canal's class even on land, and `RemoveLock` clears it."""
+        kind, m5 = self.map["MAPT"][tile] >> 4, self.map["MAP5"][tile]
+        if kind == WATER and WATER_TILES.get(m5 >> 4) == "lock" and m5 >> 2 & 3 == 0:
+            return False
+        return (
+            kind in (WATER, STATION, INDUSTRY, OBJECT)
+            and self.map["MAPO"][tile] >> 5 & 3 == 1
+        )
+
+    def roadtype(self, tile: int) -> tuple[str, str] | None:
+        """Whether a road vehicle on this tile is a "tram" or on the "road", and the label
+        of the type under it. A save names neither for the vehicle, so a tile that has both
+        tells nothing: None."""
+        kind = self.map["MAPT"][tile] >> 4
+        if not (  # MayHaveRoad: elsewhere these bits mean something else.
+            kind == ROAD
+            or (kind == STATION and self.map["MAPE"][tile] >> 3 & 15 in ROAD_STATIONS)
+            or (kind == TUNNELBRIDGE and self.map["MAP5"][tile] >> 2 & 3 == 1)
+        ):
+            return None
+        m8 = self.map["MAP8"][2 * tile] << 8 | self.map["MAP8"][2 * tile + 1]
+        road, tram = self.map["M3HI"][tile] & 0x3F, m8 >> 6 & 0x3F
+        if (road == NO_ROAD) == (tram == NO_ROAD):
+            return None
+        return (
+            ("tram", self.roadtypes[tram])
+            if road == NO_ROAD
+            else ("road", self.roadtypes[road])
+        )
 
 
 def vehicle(row: Mapping[str, Any]) -> tuple[str, str]:
@@ -281,6 +380,19 @@ def step(
     seen["subsidy_offered"] |= offers - old_offers
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
+    for name, tiles in new.structures.items():
+        fresh = tiles - old.structures.get(name, set())
+        if name == "canal":
+            fresh = {tile for tile in fresh if not old.on_canal(tile)}
+        seen["built/" + name] |= fresh
+    for number, grf in custom_stations(new.stations) - custom_stations(old.stations):
+        seen["custom_station/" + grf].add(number)
+    # A save holds no population. A town that grows covers more tiles with houses.
+    seen["town_grown"] |= {
+        number
+        for number, tiles in new.houses.items()
+        if number in old.towns and tiles > old.houses[number]
+    }
     events["transferred"] += sum(
         share > 0 and share > old.shares.get(number, 0)
         for number, share in new.shares.items()
@@ -316,6 +428,8 @@ def travel(seen: dict[str, set[Any]], old: State, new: State) -> None:
             and places.get(number, place(row)) != place(row)
         ):
             seen["moved/articulated_" + kind].add(number)
+            if kind == "roadveh" and (under := new.roadtype(row[prefix + "tile"])):
+                seen["moved/articulated_" + under[0]].add(number)
 
 
 def moves(
@@ -329,6 +443,8 @@ def moves(
     yield f"moved/{row[prefix + 'owner']}/{kind}"
     if kind == "train":
         yield "moved/rail/" + new.railtype(row[prefix + "tile"])
+    if kind == "roadveh" and (under := new.roadtype(row[prefix + "tile"])):
+        yield "moved/" + "/".join(under)
     if kind == "aircraft" and row[prefix + "subtype"] == 0:
         yield "moved/helicopter"
     bd = prefix + "breakdowns_since_last_service"
@@ -365,7 +481,7 @@ def ledger(
     seen: defaultdict[str, set[Any]] = defaultdict(set)
     # Periodic desync dumps (`dmp_cmds_<hex>_<hex>.sav`) sort alphabetically before
     # monthly saves (`dmp_cmds_month_<NNN>.sav`); order chronologically by game moment.
-    ordered = sorted(snapshots, key=save_moment)
+    ordered = sorted(snapshots, key=moment)
     old: State | None = None
     first_day: int | None = None
     for path in ordered:

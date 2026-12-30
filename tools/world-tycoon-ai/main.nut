@@ -297,7 +297,7 @@ class WorldTycoon extends AIController {
 			depot = this.At(31, bottom);
 			this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(30, bottom)));
 			if (!AIRoad.AreRoadTilesConnected(depot, this.At(30, bottom))) this.Must("depot road", AIRoad.BuildRoad(depot, this.At(30, bottom)));
-			this.road_route = { depot = depot, stop_a = stop_a, stop_b = stop_b };
+			this.road_route = { depot = depot, type = kind, stop_a = stop_a, stop_b = stop_b, front_a = this.At(-1, mid - 3), front_b = this.At(30, mid + 2) };
 		} else {
 			/* West town (-1, mid+2) -> south (bottom-1) -> across rails (13) -> north (0) -> east town (29, mid-1).
 			 * Use BuildRoad on the dead-end legs so tram turnaround loops form at (-1, mid+1) and (29, mid). */
@@ -313,7 +313,7 @@ class WorldTycoon extends AIController {
 			depot = this.At(29, -1);
 			this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(29, 0)));
 			if (!AIRoad.AreRoadTilesConnected(depot, this.At(29, 0))) this.Must("depot road", AIRoad.BuildRoad(depot, this.At(29, 0)));
-			this.tram_route = { depot = depot, stop_a = stop_a, stop_b = stop_b };
+			this.tram_route = { depot = depot, type = kind, stop_a = stop_a, stop_b = stop_b, front_a = this.At(-1, mid + 3), front_b = this.At(29, mid - 2) };
 		}
 		local cargo = this.passengers;
 		local engine = this.Best(AIVehicle.VT_ROAD,
@@ -322,12 +322,12 @@ class WorldTycoon extends AIController {
 				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo); }, function(e) { return AIEngine.GetMaxSpeed(e); });
 		this.Must("engine", engine != -1);
 		/* Keep road/tram fleet lean under uncached desync=3 YAPF while keeping both normal and transfer vehicles. */
-		this.Drive(tram ? this.tram_route : this.road_route, engine, tram ? 1 : 2);
+		this.Drive(tram ? this.tram_route : this.road_route, engine, cargo, tram ? 1 : 2);
 	}
 
-	function Drive(route, engine, count) {
+	function Drive(route, engine, cargo, count) {
 		for (local i = 0; i < count; i++) {
-			local bus = AIVehicle.BuildVehicleWithRefit(route.depot, engine, this.passengers);
+			local bus = AIVehicle.BuildVehicleWithRefit(route.depot, engine, cargo);
 			this.Must("vehicle", AIVehicle.IsValidVehicle(bus));
 			this.Must("orders", AIOrder.AppendOrder(bus, route.stop_a, AIOrder.OF_NONE)
 					&& AIOrder.AppendOrder(bus, route.stop_b, i % 2 == 0 ? AIOrder.OF_NONE : AIOrder.OF_TRANSFER | AIOrder.OF_NO_LOAD));
@@ -338,20 +338,47 @@ class WorldTycoon extends AIController {
 		}
 	}
 
+	/* One articulated vehicle on the road and one on the tram track. Where a set has none for
+	 * passengers, as Road Hog has only trucks, it carries mail between truck stops. */
 	function Articulated() {
 		foreach (route in [this.road_route, this.tram_route]) {
-			if (route == null) continue;
-			local depot = route.depot, cargo = this.passengers;
-			if (!AIRoad.IsRoadDepotTile(depot)) continue;
-			local engine = this.Best(AIVehicle.VT_ROAD, function(e) : (depot, cargo) {
-				local test = AITestMode();
-				return AIEngine.IsArticulated(e) && AIEngine.CanRefitCargo(e, cargo) && AIVehicle.BuildVehicle(depot, e) != AIVehicle.VEHICLE_INVALID;
-			}, function(e) { return AIEngine.GetCapacity(e); });
-			if (engine == -1) continue;
-			this.Drive(route, engine, 2);
-			return;
+			this.Must("route", route != null);
+			if (this.HasArticulated(route)) continue;
+			local engine = this.ArticulatedEngine(route.depot, this.passengers);
+			if (engine != -1) {
+				this.Drive(route, engine, this.passengers, 1);
+				continue;
+			}
+			engine = this.ArticulatedEngine(route.depot, this.mail);
+			this.Must("articulated engine", engine != -1);
+			this.Drive(this.TruckRoute(route), engine, this.mail, 1);
 		}
-		throw "no articulated vehicle";
+	}
+
+	function HasArticulated(route) {
+		foreach (v in this.road) {
+			if (this.road_depots[v] == route.depot && AIVehicle.IsValidVehicle(v) && AIEngine.IsArticulated(AIVehicle.GetEngineType(v))) return true;
+		}
+		return false;
+	}
+
+	function ArticulatedEngine(depot, cargo) {
+		return this.Best(AIVehicle.VT_ROAD, function(e) : (depot, cargo) {
+			local test = AITestMode();
+			return AIEngine.IsArticulated(e) && AIEngine.CanRefitCargo(e, cargo) && AIVehicle.BuildVehicle(depot, e) != AIVehicle.VEHICLE_INVALID;
+		}, function(e) { return AIEngine.GetCapacity(e); });
+	}
+
+	/* The same route with a truck stop beyond each bus stop, as part of its station. */
+	function TruckRoute(route) {
+		AIRoad.SetCurrentRoadType(route.type);
+		local stops = [];
+		foreach (pair in [[route.stop_a, route.front_a], [route.stop_b, route.front_b]]) {
+			local stop = pair[1], front = 2 * pair[1] - pair[0];
+			this.Must("truck stop", AIRoad.BuildDriveThroughRoadStation(stop, front, AIRoad.ROADVEHTYPE_TRUCK, AIStation.STATION_JOIN_ADJACENT));
+			stops.append(stop);
+		}
+		return { depot = route.depot, stop_a = stops[0], stop_b = stops[1] };
 	}
 
 	function Airport(type) {

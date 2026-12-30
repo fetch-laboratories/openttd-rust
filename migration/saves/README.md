@@ -157,3 +157,85 @@ python3 -m tools.simulation.worlds grow modern-grown busy-grown
 ```
 
 They hold script state and add-on identities, no script source or add-on data.
+
+## Road and tram rings with a custom station (#1644)
+
+`road-and-tram-february.sav` and `road-and-tram-march.sav` are one game of the unchanged
+original (64x64, temperate, 1 February and 1 March 2045), recompressed and otherwise as it
+wrote them. `tools/test-worlds.py` reads what `ledger.py` counts between the two, which no
+other save here has: a van and an articulated truck on a road, an articulated tram on a tram
+track, another tram on tiles that have both, and, in March only, a rail station drawn by
+Industrial Stations Renewal. No scenario loads them. They name two add-ons (Road Hog as in
+[`packages.json`](../community-ai/packages.json), and Industrial Stations Renewal 1.0.2, MD5
+`93eac5f5396584b92d4c5f0aaaf3f6c5`) and hold no data of either.
+
+SHA-256: `b8a50f01fa3cab51659f7cab5c4d4e59eecf36954efe7eea6fdad930337e338e` (February),
+`d8830bbe791a40af7aba17ed33e9d77e4c12e97cdadbddbb9a50c5f18ff166e4` (March).
+
+They are the saves of months 2 and 3 of this `World`, played by `worlds.alone`, with the
+station set added to `community_ai.packages()` and the script below under the name of
+`WorldTycoon`: `climate="temperate"`, `start=2045`, `seed=2`, `months=3`, `map_log2=6`, Road Hog
+before the station set, and the settings `difficulty` (`terrain_type` 0, `quantity_sea_lakes` 0,
+`max_loan` 2000000, `town_council_tolerance` 3, `number_towns` 1, `industry_density` 0) and
+`vehicle.never_expire_vehicles`.
+
+<details><summary>The script (GPLv2)</summary>
+
+```squirrel
+class Rings extends AIController {
+	at = null;
+	function At(x, y) { return this.at + AIMap.GetTileIndex(x, y); }
+	function Must(what, ok) { if (!ok) throw what + " " + AIError.GetLastErrorString(); return ok; }
+	function Lay(y, type) {
+		AIRoad.SetCurrentRoadType(type);
+		foreach (leg in [[0, y, 7, y], [7, y, 7, y + 3], [7, y + 3, 0, y + 3], [0, y + 3, 0, y]]) this.Must("leg", AIRoad.BuildRoadFull(this.At(leg[0], leg[1]), this.At(leg[2], leg[3])));
+	}
+	function Stops(y, kind) {
+		foreach (stop in [y, y + 3]) this.Must("stop", AIRoad.BuildDriveThroughRoadStation(this.At(3, stop), this.At(4, stop), kind, AIStation.STATION_NEW));
+	}
+	function Run(y, x, engine, cargo) {
+		local depot = this.At(x, y + 1);
+		this.Must("depot", AIRoad.BuildRoadDepot(depot, this.At(x, y)) && AIRoad.BuildRoad(depot, this.At(x, y)));
+		local v = AIVehicle.BuildVehicleWithRefit(depot, engine, cargo);
+		this.Must("vehicle " + engine, AIVehicle.IsValidVehicle(v));
+		this.Must("orders", AIOrder.AppendOrder(v, this.At(3, y), AIOrder.OF_NONE) && AIOrder.AppendOrder(v, this.At(3, y + 3), AIOrder.OF_NONE));
+		this.Must("start", AIVehicle.StartStopVehicle(v));
+	}
+	function Pick(cargo, tram, articulated) {
+		foreach (e, unused in AIEngineList(AIVehicle.VT_ROAD)) {
+			if (AIEngine.IsBuildable(e) && AIEngine.CanRefitCargo(e, cargo) && AIEngine.IsArticulated(e) == articulated && AIRoad.GetRoadTramType(AIEngine.GetRoadType(e)) == (tram ? AIRoad.ROADTRAMTYPES_TRAM : AIRoad.ROADTRAMTYPES_ROAD)) return e;
+		}
+		throw "no engine";
+	}
+	function Save() { return {}; }
+	function Start() {
+		AIController.SetCommandDelay(1);
+		AICompany.SetLoanAmount(AICompany.GetMaxLoanAmount());
+		for (local t = 0; this.at == null; t++) {
+			local tile = AIMap.GetTileIndex(2 + t % 48, 2 + t / 48);
+			if (t > 48 * 44) throw "no site";
+			if (AITile.GetMinHeight(tile) < 1 || !AITile.IsBuildableRectangle(tile, 12, 16)) continue;
+			AITile.LevelTiles(tile, tile + AIMap.GetTileIndex(12, 16));
+			this.at = tile + AIMap.GetTileIndex(1, 1);
+		}
+		local pass = 0, mail = 2;
+		local road = AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin(), tram = AIRoadTypeList(AIRoad.ROADTRAMTYPES_TRAM).Begin();
+		this.Lay(0, road); this.Stops(0, AIRoad.ROADVEHTYPE_TRUCK);
+		this.Run(0, 5, this.Pick(mail, false, false), mail);
+		this.Run(0, 2, this.Pick(mail, false, true), mail);
+		this.Lay(5, tram); this.Stops(5, AIRoad.ROADVEHTYPE_BUS);
+		this.Run(5, 5, this.Pick(pass, true, true), pass);
+		this.Lay(10, road); this.Lay(10, tram); this.Stops(10, AIRoad.ROADVEHTYPE_BUS);
+		this.Run(10, 5, this.Pick(pass, true, true), pass);
+		print("WORLD rings ok");
+		while (AIDate.GetMonth(AIDate.GetCurrentDate()) == 1) this.Sleep(20);
+		this.Sleep(200);
+		AIRail.SetCurrentRailType(AIRailTypeList().Begin());
+		this.Must("station", AIRail.BuildNewGRFRailStation(this.At(9, 0), AIRail.RAILTRACK_NW_SE, 1, 3, AIStation.STATION_NEW, 1, AIIndustryType.INDUSTRYTYPE_UNKNOWN, AIIndustryType.INDUSTRYTYPE_UNKNOWN, 50, true));
+		print("WORLD station ok");
+		while (true) this.Sleep(1000);
+	}
+}
+```
+
+</details>
