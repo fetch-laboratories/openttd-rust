@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: refuse three kinds of Bash call (#1183, #1231, #1575).
+"""Claude Code PreToolUse hook: refuse four kinds of Bash call (#1183, #1231, #1575, #1441).
 
 The first stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
 `killall`, `kill $(pgrep ...)`) stops other agents' jobs as well as one's own
@@ -34,6 +34,14 @@ substitutions and `bash -c` or `sh -c` scripts. A `sleep` sent to the
 background with `&`, and every sleep in a `run_in_background` call, passes;
 a `( ... ) &` group is not read as one command, so its sleeps count;
 so do `time.sleep` in Python and sleeps in the scripts a command runs.
+
+The fourth closes an issue by hand (`gh issue close N`) with no `Owed:` in
+its words. An issue's closer reads only its own comments, so work that other
+PRs, issues, records or code still give it was lost when it closed (#1441:
+#1400 and #1624). The refusal names `residue_holders.py owed N`, which lists
+that work; the closing comment's `Owed:` line says where each item went, or
+that nothing was left. A PR's `Closes #N` is not seen here: `ci.py enqueue`
+prints the same list for it.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
 a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
@@ -78,6 +86,15 @@ WAIT_REASON = (
     "can go on and it takes under 10 minutes, run that command in the "
     "foreground with `timeout: 600000` instead. A sleep inside a "
     "run_in_background call passes; see docs/team.md#background-jobs."
+)
+CLOSE_REASON = (
+    "Refused: closing #{issue} by hand needs an `Owed:` line in its comment. "
+    "Run `python3 tools/residue_holders.py owed {issue}`: it lists what other "
+    "PRs, issues, records and code still give #{issue}, which its own comments "
+    "do not show. Put each item the issue leaves undone in a comment on the open "
+    "issue that will do it (or fix the record or row), then close with "
+    "`gh issue close {issue} --comment '...\nOwed: <where each went, or "
+    "nothing>'`; see docs/planning.md#issue-placement-and-deferral."
 )
 # Sleeps of at most this many seconds in all, outside a loop, pass.
 WAIT_ALLOWED = 5.0
@@ -719,9 +736,26 @@ def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | Non
         starts = SEARCHES.get(invocation.name, lambda _: [])(invocation.args)
         if any(is_root(start) for start in starts):
             return SEARCH_REASON
+        if (closed := closes_unowed(invocation)) is not None:
+            return CLOSE_REASON.format(issue=closed)
         names, by_name = variables_set(commands, n, held)
         held = held | names if by_name else held - names
     return None
+
+
+def closes_unowed(invocation: Invocation) -> str | None:
+    """The issue a `gh issue close` closes with no `Owed:` among its words."""
+    if invocation.name != "gh" or invocation.args[:2] != ["issue", "close"]:
+        return None
+    if any("Owed:" in word for word in invocation.args):
+        return None
+    args, operands = iter(invocation.args[2:]), []
+    for arg in args:
+        if arg in ("-c", "--comment", "-r", "--reason", "-R", "--repo"):
+            next(args, None)
+        elif not arg.startswith("-"):
+            operands.append(arg)
+    return operands[0].rsplit("/", 1)[-1].lstrip("#") if operands else "N"
 
 
 def sleep_seconds(args: list[str]) -> float:

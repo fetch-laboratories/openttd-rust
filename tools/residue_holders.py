@@ -12,24 +12,41 @@ more sub-issues, such as a phase plan or #156, whose sub-issues do the work):
   is part of and does not close, or a later PR of it ("PR 2 of #1397");
 - an item of `## Known limits` that names another issue or a phase hands work
   to it, so it needs the same link; one that names neither is a note and passes;
+- an item of `## Stays in C++` that names another issue or a phase is read the
+  same way, but a comment the body links elsewhere on that issue also holds it
+  (#1595 wrote "until `main` is Rust (#1400)" there, with Residue "None");
 - an item that links an ADR is held by that standing decision (a platform it
   leaves unsupported).
 
 Enqueue runs it; GitHub's answers come in as two functions, so tests and
 history replays pass their own.
+
+`owed` lists, for an issue about to close, what other text still gives it work:
+items of merged PRs, lines of open issues and lines of the tree that name it.
+Its closer reads only its own issue's comments, so these are what it would miss
+(#1441: #1400 closed without #1595's export or #736's row for it).
+
+    python3 tools/residue_holders.py owed 1400
 """
 
 from __future__ import annotations
 
+import argparse
+import json
 import re
-from collections.abc import Callable, Collection
+import subprocess
+import sys
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 RULE = "docs/planning.md#issue-placement-and-deferral"
 # Trackers hold 7 to 25 sub-issues (#669, #156, #1067, #1393, #1505); an issue
 # that does work holds at most 2 (#736).
 TRACKER_SUB_ISSUES = 3
-SECTIONS = ("Residue", "Known limits")
+SECTIONS = ("Residue", "Known limits", "Stays in C++")
+# Sections whose item hands work on only when it names an issue or a phase.
+NOTES = ("Known limits", "Stays in C++")
 
 _HEADING = re.compile(r"^##\s+(.+?)\s*$", re.M)
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
@@ -134,6 +151,29 @@ def _reasons(
     return held, reasons
 
 
+def _holders(
+    body: str,
+    closes: Collection[int],
+    comment_issue: Callable[[int], int | None],
+    ref: Callable[[int], Ref | None],
+) -> set[int]:
+    """The issues on which an item of the body links a comment that holds work."""
+    found: set[int] = set()
+    for item in items(body):
+        for _, comment in _COMMENT_LINK.findall(item.text):
+            on = comment_issue(int(comment))
+            known = ref(on) if on is not None else None
+            if (
+                on is not None
+                and known
+                and known.open
+                and not (known.pull or known.tracker)
+            ):
+                if on not in closes:
+                    found.add(on)
+    return found
+
+
 def problems(
     body: str,
     closes: Collection[int],
@@ -149,13 +189,16 @@ def problems(
     own = {
         n for n in set(part_of) - set(closes) if (r := ref(n)) and r.open and not r.pull
     }
+    linked = _holders(body, closes, comment_issue, ref)
     for item in items(body):
         held, reasons = _reasons(item, closes, comment_issue, ref)
         if held or (not reasons and _ADR.search(item.text)):
             continue
         named = {n for n in _named(item.text) if (r := ref(n)) and not r.pull}
+        if item.section == "Stays in C++":
+            named -= linked  # a Residue item links the comment that holds it
         if not reasons and not _PHASE.search(item.text):
-            if item.section == "Known limits" or _NONE.match(item.text):
+            if item.section in NOTES or _NONE.match(item.text):
                 if not named - own:
                     continue  # "None", a note, or one on this PR's own open issue
             elif own and named <= own and (named or _LATER_PR.search(item.text)):
@@ -181,3 +224,104 @@ def message(pr: int, found: list[str]) -> str:
 def part_of(body: str) -> set[int]:
     """The issues the body says the PR is part of."""
     return {int(n) for n in re.findall(r"\bPart of #(\d+)", body or "")}
+
+
+def _names(number: int) -> re.Pattern[str]:
+    return re.compile(rf"(?<![\w/&])#{number}\b|/(?:issues|pull)/{number}\b")
+
+
+def _excerpt(text: str, limit: int = 160) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def owed(
+    number: int,
+    pulls: Iterable[tuple[int, str]],
+    issues: Iterable[tuple[int, str]],
+    tree: Iterable[str],
+) -> list[str]:
+    """What still names issue `number` outside its own comments: the items of
+    merged PRs' handing-on sections, the lines of other open issues' bodies,
+    and the lines of the tree (`path:line:text`). Each is one line."""
+    names = _names(number)
+    found = [
+        f"PR #{pr}, {item.section}: {_excerpt(item.text)}"
+        for pr, body in sorted(pulls)
+        for item in items(body)
+        if names.search(item.text)
+    ]
+    for issue, body in sorted(issues):
+        if issue == number:
+            continue
+        text = _HTML_COMMENT.sub("", (body or "").replace("\r\n", "\n"))
+        found += [
+            f"#{issue}: {_excerpt(line)}"
+            for line in text.splitlines()
+            if names.search(line)
+        ]
+    found += [_excerpt(line, 200) for line in tree if names.search(line)]
+    return found
+
+
+def _gh(*args: str) -> str:
+    return subprocess.run(
+        ["gh", *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+def read_owed(
+    number: int, repository: str, at: str, cwd: str | Path | None = None
+) -> list[str]:
+    """`owed` over GitHub's merged PRs and open issues and the tree at `at`."""
+    fields = ("--repo", repository, "--json", "number,body")
+    pulls = json.loads(
+        _gh("pr", "list", "--state", "merged", "--search", f"{number} in:body",
+            "--limit", "1000", *fields)
+    )  # fmt: skip
+    issues = json.loads(
+        _gh("issue", "list", "--state", "open", "--limit", "1000", *fields)
+    )
+    grep = subprocess.run(
+        ["git", "grep", "-n", "-E", f"#{number}([^0-9]|$)", at, "--",
+         "rust", "src", "tools", "migration", "docs", ".github", ":!docs/history",
+         ":!docs/roadmap.md"],
+        capture_output=True, text=True, cwd=cwd,
+    )  # fmt: skip
+    if grep.returncode > 1:
+        raise RuntimeError(grep.stderr.strip())
+    tree = [line.removeprefix(f"{at}:") for line in grep.stdout.splitlines()]
+    return owed(
+        number,
+        [(p["number"], p["body"] or "") for p in pulls],
+        [(i["number"], i["body"] or "") for i in issues],
+        tree,
+    )
+
+
+def owed_report(number: int, found: list[str]) -> str:
+    if not found:
+        return f"Nothing outside #{number}'s own comments names it."
+    lines = "\n".join(f"  - {line}" for line in found)
+    return (
+        f"Outside its own comments, these still name #{number} ({RULE}):\n{lines}\n"
+        f"Before #{number} closes, put each item it leaves undone in a comment on the "
+        "open issue that will do it (or fix the record, row or table that names it), "
+        "and say where in the closing comment's `Owed:` line."
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    listing = commands.add_parser("owed", help="what still names an issue")
+    listing.add_argument("issue", type=int)
+    listing.add_argument("--repo", default="fetch-laboratories/openttd-rust")
+    listing.add_argument("--at", default="origin/rust-migration")
+    args = parser.parse_args(argv)
+    print(owed_report(args.issue, read_owed(args.issue, args.repo, args.at)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the PreToolUse hook that refuses stopping processes by name,
-searching from the root folders and waiting in the foreground."""
+searching from the root folders, waiting in the foreground and closing an
+issue by hand without an `Owed:` line."""
 
 import importlib.util
 import io
@@ -29,6 +30,29 @@ def run(event: object) -> tuple[int, str]:
 
 def bash(command: str) -> dict[str, object]:
     return {"tool_name": "Bash", "tool_input": {"command": command}}
+
+
+class CloseTests(unittest.TestCase):
+    def test_closing_an_issue_without_owed_is_refused_with_the_listing(self) -> None:
+        for command in (
+            "gh issue close 1400",
+            "gh issue close -c 'Finished with #1602.' 1400",
+            "cd x && gh issue close https://github.com/o/r/issues/1400 -r completed",
+        ):
+            with self.subTest(command=command):
+                code, err = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("residue_holders.py owed 1400", err)
+
+    def test_an_owed_line_or_another_gh_command_passes(self) -> None:
+        for command in (
+            "gh issue close 1400 --comment $'Finished.\\nOwed: #736 row on #1523.'",
+            "gh issue view 1400",
+            "gh issue comment 1400 --body 'gh issue close'",
+            "echo gh issue close 1400",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command))[0], 0)
 
 
 class JobStopGuardTests(unittest.TestCase):

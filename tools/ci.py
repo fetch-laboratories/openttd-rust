@@ -773,6 +773,25 @@ def unheld_residue(repository: str, pr: int, body: str) -> list[str]:
     )
 
 
+def print_owed(repository: str, pr: int, body: str, head: str) -> None:
+    """For each issue the body closes, what other text still gives it work
+    (#1441): its closer reads only its own comments. A note, never a refusal."""
+    for number in sorted({int(n) for n in CLOSING_WORD.findall(body)}):
+        try:
+            if "pull_request" in (residue_read(repository, f"issues/{number}") or {}):
+                continue
+            present = subprocess.run(
+                ["git", "cat-file", "-e", f"{head}^{{commit}}"],
+                cwd=CHECKOUT, capture_output=True, check=False,
+            )  # fmt: skip
+            at = head if present.returncode == 0 else "origin/rust-migration"
+            found = residue_holders.read_owed(number, repository, at, CHECKOUT)
+        except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+            print(f"Could not list what still names #{number}: {error}", flush=True)
+            continue
+        print(residue_holders.owed_report(number, found), flush=True)
+
+
 def residue_gate(
     repository: str, pr: int, body: str, override: str | None
 ) -> list[str]:
@@ -3293,6 +3312,7 @@ def enqueue(args: argparse.Namespace) -> str:
     )
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
+    print_owed(repository, args.pr, pull.get("body") or "", head)
     requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)
     if skipped and override is not None:
         log = preflight_stamp.log_override(
