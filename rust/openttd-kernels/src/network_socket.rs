@@ -149,8 +149,10 @@ pub(crate) fn defer(socket: *mut GameSocket) {
 /// vector borrow crosses it. `clear` retains capacity.
 pub(crate) fn process_deferred() {
     /* Calls deleter on all items */
+    // SAFETY: The module's contract; the borrow ends with the statement.
     let count = unsafe { (*DEFERRED.get()).len() };
     for index in 0..count {
+        // SAFETY: As above; a deletion adds nothing to the list, which keeps its length until the end.
         let socket = unsafe { *(*DEFERRED.get()).as_ptr().add(index) };
         // A query is erased by its own loop, and never deferred.
         if read_field!(socket, role) == role::SERVER {
@@ -159,6 +161,7 @@ pub(crate) fn process_deferred() {
             crate::network_client::delete(socket);
         }
     }
+    // SAFETY: As above.
     unsafe { (*DEFERRED.get()).clear() };
 }
 

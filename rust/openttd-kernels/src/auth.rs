@@ -192,6 +192,7 @@ impl Handler {
     }
     /// `GetPeerPublicKey`: the hexadecimal string representation of the peer's public key.
     pub(crate) fn peer_public_key(&self) -> Vec<u8> {
+        // SAFETY: The module's lifetime contract; the borrow ends with the copy.
         array_as_hex(unsafe { &self.single().session.peer })
     }
 
@@ -747,6 +748,7 @@ mod tests {
         let mut socket = crate::network_core::NetworkSocketHandler::new();
         let mut request = packet::State::new(COMPAT_MTU, &raw mut socket);
         let mut response = packet::State::new(COMPAT_MTU, &raw mut socket);
+        // SAFETY: The caller's handlers, and packets and a socket that outlive the exchange.
         unsafe {
             send_request(server, &raw mut request);
             let asked = receive_request(client, &raw mut request);
@@ -793,21 +795,25 @@ mod tests {
         let mask = NetworkAuthenticationMethodMask::from_base(7);
         let secret = [2; X25519_KEY_SIZE];
         let password = &raw mut *crate::test_kit::leak_mut(NativeVec::from_vec(b"old".to_vec()));
+        // SAFETY: The settings live as long as the test.
         let mut server = unsafe { server_new(random, password, ptr::null(), mask) };
         let mut client = client_new(random, &secret);
-        let result = exchange(&mut server, &mut client, b"new", || unsafe {
-            *password = NativeVec::from_vec(b"new".to_vec());
+        let result = exchange(&mut server, &mut client, b"new", || {
+            // SAFETY: The test's own setting, which nothing borrows between the two packets.
+            unsafe { *password = NativeVec::from_vec(b"new".to_vec()) };
         });
         assert!(result == (RequestResult::AwaitUserInput, ResponseResult::Authenticated));
 
         let key = |hex: Vec<u8>| NativeVec::from_vec(vec![NativeVec::from_vec(hex)]);
         let keys: *mut NetworkAuthorizedKeys =
             &raw mut *crate::test_kit::leak_mut(key(b"another key".to_vec()));
+        // SAFETY: The settings live as long as the test.
         let mut server = unsafe { server_new(random, ptr::null(), keys, mask) };
         // The comparison ignores the case.
         let public = crate::byte_strings::array_as_hex(&crate::crypto::public_key(&secret));
-        let result = exchange(&mut server, &mut client, b"", || unsafe {
-            *keys = key(public.to_ascii_lowercase());
+        let result = exchange(&mut server, &mut client, b"", || {
+            // SAFETY: As above.
+            unsafe { *keys = key(public.to_ascii_lowercase()) };
         });
         assert!(
             result
@@ -816,9 +822,11 @@ mod tests {
                     ResponseResult::Authenticated
                 )
         );
+        // SAFETY: The settings live as long as the test.
         let mut server = unsafe { server_new(random, ptr::null(), keys, mask) };
-        let result = exchange(&mut server, &mut client, b"", || unsafe {
-            *keys = key(b"another key".to_vec());
+        let result = exchange(&mut server, &mut client, b"", || {
+            // SAFETY: As above.
+            unsafe { *keys = key(b"another key".to_vec()) };
         });
         assert!(
             result

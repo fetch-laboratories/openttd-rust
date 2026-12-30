@@ -2267,12 +2267,12 @@ pub extern "C" fn openttd_rust_network_public_key_of_client(client_id: u32) -> B
 /// Sockets of the pool for the tests, and for the fixtures in C++.
 #[cfg(any(test, feature = "native-test-support"))]
 pub(crate) mod testing {
-    use super::{ClientID, GameSocket, NETWORK_CLIENT_SOCKET_POOL, Socket};
+    use super::{ClientID, GameSocket, NETWORK_CLIENT_SOCKET_POOL, Socket, native_assert};
 
     /// The socket of this client, without a connection.
     #[expect(unsafe_code, reason = "a field-sized store to the new socket")]
     pub(crate) fn client(client_id: u32) -> *mut GameSocket {
-        assert!(NETWORK_CLIENT_SOCKET_POOL.can_allocate(1));
+        native_assert!(NETWORK_CLIENT_SOCKET_POOL.can_allocate(1));
         let cs = super::create(Socket::INVALID_SOCKET);
         let client_id = ClientID::from_underlying(client_id);
         crate::raw_field::write_field!(cs, client_id, client_id);
