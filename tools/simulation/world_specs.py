@@ -30,6 +30,8 @@ class World:
     settings: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     # Goes on from the save that `grow` made after this many years of the original.
     grown_years: int = 0
+    # Loads its own save of the first day of this month, and plays the rest from there.
+    load_month: int = 0
     promises: Mapping[str, int] = field(default_factory=dict)
     # Promises that must hold inside the `desync=3` `checked_months` run (`snapshots` mode).
     checked_promises: Mapping[str, int] = field(default_factory=dict)
@@ -116,6 +118,16 @@ WATERWAY = {
 # that a save may never find it there.
 TUNNELS = {"built/rail_tunnel": 2, "built/road_tunnel": 2, "used/road_tunnel": 1}
 PRE_SIGNALS = {f"built/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
+# What both scripts do once a save is loaded: each goes on from the number it had saved and does
+# the work that the save interrupted (`convert`) or that needs what they knew (the others).
+GOES_ON = {
+    "after_load/turns/ai0": 1,
+    "after_load/turns/game0": 1,
+    "after_load/action_command/0/ConvertRail": 1,
+    "after_load/action_command/18/*": 1,
+    "after_load/work/convert": 1,
+    "after_load/work/page": 1,
+}
 AIRPORTS = {f"called/airport_{kind}": 1 for kind in range(9)}
 
 # The settings differ on purpose: each value a game can have should be played somewhere.
@@ -253,6 +265,8 @@ WORLDS: dict[str, World] = {
         seed=1624,
         months=36,
         checked_months=2,
+        # In the middle of `convert`, and between `close-waterway` and `open-waterway`.
+        load_month=3,
         ai={"WorldTycoon": "landscape=1"},
         game=scripts("WorldDirector"),
         newgrf={"Road Hog (Buses, Trucks, Trams)": ""},
@@ -277,6 +291,16 @@ WORLDS: dict[str, World] = {
             "rebuilt/lock": 3,
             "rebuilt/ship_depot": 2,
         }
+        | GOES_ON
+        | {
+            "after_load/turns/ai0": 80,
+            "after_load/turns/game0": 30,
+            "after_load/action_command/0/*": 100,
+            "after_load/action_command/18/*": 100,
+            "after_load/work/open-waterway": 1,
+            "after_load/work/close-waterway": 1,
+            "after_load/work/town": 3,
+        }
         # A signal changes only for the trains that pass.
         | {f"changed/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
         | {
@@ -292,6 +316,7 @@ WORLDS: dict[str, World] = {
         checked_promises=WATERWAY
         | TUNNELS
         | PRE_SIGNALS
+        | GOES_ON
         | {
             "work/crossing": 1,
             "work/depot": 1,
@@ -308,7 +333,8 @@ WORLDS: dict[str, World] = {
         checked_months=2,
         ai={"WorldTycoon": "freight=8"},  # The number of iron ore in this economy.
         game=scripts("WorldDirector"),
-        newgrf=MODERN,
+        # The one station set known to answer `AIRail.BuildNewGRFRailStation`.
+        newgrf=MODERN | {"Industrial Stations Renewal": ""},
         settings=EVERYTHING
         | {
             "economy": {
@@ -327,6 +353,9 @@ WORLDS: dict[str, World] = {
             "subsidy_won": 1,
             "transferred": 1,
             "work/industries": 3,
+            # Both of every line but the first, and seven different ones among them.
+            "custom_station/4A430002": 8,
+            "custom_station_kind/4A430002": 7,
             # Iron ore, which only the steel mill beside the mine is given, and steel from it.
             "delivered/0/8": 500,
             "fed/8": 1,
@@ -340,6 +369,8 @@ WORLDS: dict[str, World] = {
             "work/engines": 1,
         },
         checked_promises={
+            "custom_station/4A430002": 8,
+            "custom_station_kind/4A430002": 7,
             "work/crossing": 1,
             "work/object": 1,
             "work/depot": 1,
@@ -374,6 +405,8 @@ def ingredients(name: str, world: World) -> str:
         record[ordered] = list(getattr(world, ordered).items())
     for changeable in ("months", "checked_months", "promises", "checked_promises"):
         del record[changeable]
+    if not world.load_month:  # Newer than the grown saves, which no load made.
+        del record["load_month"]
     used = set(world.content)
     record["reference"] = json.loads(
         (core.ROOT / "migration/baseline.json").read_text()

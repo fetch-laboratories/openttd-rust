@@ -303,6 +303,17 @@
     "grf": "FIRS_Industries_5-5.2.0/firs.grf"
   },
   {
+    "name": "Industrial Stations Renewal",
+    "version": "1.0.2",
+    "kind": "newgrf",
+    "uid": "4a430002",
+    "md5": "93eac5f5396584b92d4c5f0aaaf3f6c5",
+    "sha256": "ca8f9d42de4805000e7e203720136a818469911e7e86a9952ce466a88c2ea090",
+    "license": "GPL v2",
+    "file": "4a430002-Industrial_Stations_Renewal-1.0.2.tar.gz",
+    "grf": "Industrial_Stations_Renewal-1.0.2/indstatr.grf"
+  },
+  {
     "name": "Iron Horse 4 (Trains)",
     "version": "4.37.0",
     "kind": "newgrf",

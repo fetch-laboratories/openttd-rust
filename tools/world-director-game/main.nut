@@ -39,8 +39,10 @@ class WorldDirector extends GSController {
 		return GSCargoList().Begin();
 	}
 
+	/* A save can fall between any two commands. The game that is loaded from it starts here again,
+	 * and does once more what the save interrupted. */
 	function Start() {
-		if (this.table == null) {
+		if (this.progress == null) {
 			this.Work("league", function() {
 				this.table = GSLeagueTable.New("Deliveries", "Cargo a company delivered to towns", "Counted by the director");
 				this.Must("table", GSLeagueTable.IsValidLeagueTable(this.table));
@@ -70,7 +72,6 @@ class WorldDirector extends GSController {
 		local passengers = this.Passengers();
 		foreach (c in this.Companies()) {
 			if (!(c in this.delivered)) {
-				this.delivered[c] <- 0;
 				this.Work("welcome", function() : (c) {
 					this.Must("max loan", GSCompany.SetMaxLoanAmountForCompany(c, 50000000));
 					this.Must("gift", GSCompany.ChangeBankBalance(c, 1000000000, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID));
@@ -79,6 +80,7 @@ class WorldDirector extends GSController {
 					this.elements[c] <- GSLeagueTable.NewElement(this.table, 0, c, "Company " + c, "0", GSLeagueTable.LINK_COMPANY, c);
 					this.Must("element", GSLeagueTable.IsValidLeagueTableElement(this.elements[c]));
 				});
+				this.delivered[c] <- 0;
 			}
 			/* Keep companies solvent under high NewGRF infrastructure maintenance without disabling upkeep. */
 			for (local topup = 0; topup < 25 && GSCompany.GetBankBalance(c) < 20000000000; topup++) {
@@ -162,9 +164,11 @@ class WorldDirector extends GSController {
 	}
 
 	function Town() {
+		local name = "Directorville " + this.month;
+		foreach (town, unused in GSTownList()) if (GSTown.GetName(town) == name) return; // The save came after it.
 		for (local tile = GSMap.GetMapSizeX() * 9 + 9; tile < GSMap.GetMapSize(); tile += 1009) {
 			if (!GSMap.IsValidTile(tile) || !GSTile.IsBuildable(tile)) continue;
-			if (GSTown.FoundTown(tile, GSTown.TOWN_SIZE_SMALL, false, GSTown.ROAD_LAYOUT_2x2, "Directorville " + this.month)) return;
+			if (GSTown.FoundTown(tile, GSTown.TOWN_SIZE_SMALL, false, GSTown.ROAD_LAYOUT_2x2, name)) return;
 		}
 		throw "no place";
 	}

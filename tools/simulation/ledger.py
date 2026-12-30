@@ -127,6 +127,13 @@ ROAD_STATIONS = (2, 3, 8)  # StationType: Truck, Bus and RoadWaypoint.
 SIGNALS = re.compile(rb"[\x10-\x1f]")
 # SignalType (`signal_type.h`).
 SIGNAL_TYPES = ("block", "entry", "exit", "combo", "path", "one_way_path")
+# A world that loads a save of its own (`World.load_month`), in its command and script logs.
+LOADED = re.compile(r"load: (dmp_cmds_month_\d+\.sav)$")
+SCRIPT_LOADED = "WORLD loaded ok"
+# The number that this project's scripts save of what they have done: `WorldTycoon` of its
+# turns, `WorldDirector` of its months. `ScriptInstance::SaveObject` writes the name as a
+# string (1, its length) with its end, and the number as an integer (0, eight bytes).
+TURNS = re.compile(rb"\x01[\x05\x06](?:turn|month)\0\0(.{8})", re.DOTALL)
 MADE_LATELY = re.compile(r"produced\[\d+\]/history\[[01]\]/production")
 # What says that a vehicle is between the ends of a tunnel or a bridge, and its value then:
 # `TRACK_BIT_WORMHOLE` and `RVSB_WORMHOLE`.
@@ -216,11 +223,18 @@ def houses(chunks: Chunks) -> Counter[int]:
     )
 
 
-def custom_stations(stations: Mapping[int, Mapping[str, Any]]) -> set[tuple[int, str]]:
+def custom_stations(
+    stations: Mapping[int, Mapping[str, Any]],
+) -> set[tuple[int, str, int]]:
     """Each station with the ID of each NewGRF that draws some of its tiles, written as
-    in the set's documents. The save has the bytes in reverse; entry 0 is the default."""
+    in the set's documents, and the number of the station in that set. The save has the
+    bytes of the ID in reverse; entry 0 is the default."""
     return {
-        (number, row[name].to_bytes(4, "little").hex().upper())
+        (
+            number,
+            row[name].to_bytes(4, "little").hex().upper(),
+            row[name.removesuffix("grfid") + "localidx"],
+        )
         for number, row in stations.items()
         if 0 < row["facilities"] < 64
         for name in row
@@ -277,6 +291,11 @@ class State:
             for chunk, name in (("AIPL", "ai"), ("GSDT", "game"))
             for number, body in chunks[chunk]["elements"]
             if len(body) > 64
+        }
+        self.turns = {
+            script: int.from_bytes(match[1], "big")
+            for script, body in self.scripts.items()
+            if (match := TURNS.search(body))
         }
 
     def railtype(self, tile: int) -> str:
@@ -443,8 +462,11 @@ def step(
             seen["built/signal_" + name].add(track)
         elif was[1] != green:
             seen["changed/signal_" + name].add(track)
-    for number, grf in custom_stations(new.stations) - custom_stations(old.stations):
+    for number, grf, kind in custom_stations(new.stations) - custom_stations(
+        old.stations
+    ):
         seen["custom_station/" + grf].add(number)
+        seen["custom_station_kind/" + grf].add(kind)
     # A save holds no population. A town that grows covers more tiles with houses.
     seen["town_grown"] |= {
         number
@@ -558,20 +580,51 @@ def process(seen: dict[str, set[Any]], old: State, new: State) -> None:
                 seen[f"processed/{cargo}"].add(number)
 
 
+def after_load(
+    trace: Sequence[str],
+    log: Sequence[str],
+    turns: Sequence[tuple[str, dict[str, int]]],
+) -> dict[str, int]:
+    """What came from after the load of a save that the game had made itself, by name. A
+    script's turns count only if no later save has fewer: one that begins again has."""
+    loads = [
+        (i, match[1]) for i, row in enumerate(trace) if (match := LOADED.match(row))
+    ]
+    if not loads:
+        return {}
+    at, name = loads[0]
+    events = commands(trace[at:])
+    begun = next((i for i, row in enumerate(log) if row.endswith(SCRIPT_LOADED)), None)
+    if begun is not None:
+        events.update(works(log[begun:]))
+    first = [save for save, _ in turns].index(name)
+    for script, had in turns[first][1].items():
+        later = [found.get(script, -1) for _, found in turns[first + 1 :]]
+        if later and min(later) >= had:
+            events["turns/" + script] = later[-1] - had
+    return {f"after_load/{event}": count for event, count in events.items()}
+
+
+def works(log: Iterable[str]) -> Counter[str]:
+    return Counter(f"work/{match[1]}" for line in log if (match := WORK.search(line)))
+
+
 def ledger(
-    snapshots: Sequence[Path], trace: Iterable[str], log: Iterable[str]
+    snapshots: Sequence[Path], trace: Sequence[str], log: Sequence[str]
 ) -> dict[str, int]:
     """Every event between the first and the last save, by name."""
     events: Counter[str] = commands(trace)
-    events.update(f"work/{match[1]}" for line in log if (match := WORK.search(line)))
+    events.update(works(log))
     seen: defaultdict[str, set[Any]] = defaultdict(set)
     # Periodic desync dumps (`dmp_cmds_<hex>_<hex>.sav`) sort alphabetically before
     # monthly saves (`dmp_cmds_month_<NNN>.sav`); order chronologically by game moment.
     ordered = sorted(snapshots, key=moment)
     old: State | None = None
     first_day: int | None = None
+    turns: list[tuple[str, dict[str, int]]] = []
     for path in ordered:
         new = State(path)
+        turns.append((path.name, new.turns))
         if first_day is None:
             first_day = new.day
         if old is not None:
@@ -580,4 +633,5 @@ def ledger(
     if old is not None and first_day is not None:
         events["days"] = old.day - first_day
     events.update({name: len(members) for name, members in seen.items()})
+    events.update(after_load(trace, log, turns))
     return {name: count for name, count in sorted(events.items()) if count}

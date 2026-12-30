@@ -8,6 +8,8 @@
  * stops nothing else. The world's promises name the works that must succeed. */
 class WorldTycoon extends AIController {
 	static YARD = 29;  ///< Tiles of a rail line, both stations included.
+	/** The cargo that the stations of each line but the first are asked for. */
+	static STATION_CARGOES = ["COAL", "GOOD", "FRUT", "LVST"];
 	static ROW = 4;    ///< Rows of a rail line: the depot, track a, the bends' own row and track b.
 
 	origin = null;     ///< North corner of the levelled site.
@@ -23,13 +25,17 @@ class WorldTycoon extends AIController {
 	converted = false;
 	has_jppo = false;
 	start_year = 0;
-	planes = [];
 	airports = [];
 	passengers = -1;
 	mail = -1;
 	special = -1;    ///< The line with a tunnel and pre-signals; the one that is converted later.
 	yard = null;     ///< North corner of the land for the waterway and the road tunnel.
 	ship = -1;
+	types = null;    ///< The rail type of each line, once the site is ready.
+	step = 0;        ///< How many pieces of the building have begun.
+	turn = 0;        ///< The turn to play next, or the one being played.
+	playing = false; ///< Whether that turn has begun.
+	freighted = false;
 
 	function Work(name, body) {
 		try {
@@ -63,7 +69,33 @@ class WorldTycoon extends AIController {
 		return best;
 	}
 
+	/* A save can fall between any two commands, and the game that is loaded from it starts here
+	 * again. A turn that it interrupted is played once more. A piece of the building is not: what
+	 * stands of it would be in its own way. */
 	function Start() {
+		AIController.SetCommandDelay(1); // No save holds it.
+		if (this.types == null && !this.Prepare()) return;
+		this.Build();
+		local fast_turns = this.has_jppo || AIController.GetSetting("landscape") ? 6 : 5;
+		while (true) {
+			if (!this.playing) this.Sleep(this.turn < fast_turns ? 74 * 3 : 74 * 10);
+			this.playing = true;
+			while (AIEventController.IsEventWaiting()) {
+				print("WORLD event-" + AIEventController.GetNextEvent().GetEventType() + " ok");
+			}
+			this.Turn(this.turn);
+			/* After the months that are played with every cache checked, where it would cost most. */
+			if (this.turn >= fast_turns && !this.freighted && AIController.GetSetting("freight") >= 0) {
+				this.freighted = true;
+				this.Work("freight", function() { this.Freight(AIController.GetSetting("freight")); });
+			}
+			this.playing = false;
+			this.turn++;
+		}
+	}
+
+	/* Money, land and the choice of what goes where. */
+	function Prepare() {
 		this.start_year = AIDate.GetYear(AIDate.GetCurrentDate());
 		this.passengers = this.TownCargo(AICargo.TE_PASSENGERS);
 		this.mail = this.TownCargo(AICargo.TE_MAIL);
@@ -76,9 +108,7 @@ class WorldTycoon extends AIController {
 		this.Work("company", this.Company);
 		/* The director of the world gives each company money right after startup. */
 		for (local step = 0; step < 180 && AICompany.GetBankBalance(AICompany.COMPANY_SELF) < 100000000; step++) this.Sleep(25);
-		if (!this.Work("site", this.Site)) return;
-		/* Tracks before the towns, whose streets would take their land, and before the
-		 * roads; trains last, which would be in the way of the roads. */
+		if (!this.Work("site", this.Site)) return false;
 		local types = [];
 		local closed = [];
 		foreach (type, unused in AIRailTypeList()) (this.Crossable(type) ? types : closed).append(type);
@@ -86,39 +116,43 @@ class WorldTycoon extends AIController {
 		types.extend(closed);
 		types = types.slice(0, this.rows);
 		if (AIController.GetSetting("landscape")) this.special = this.ConvertibleLine(types);
-		foreach (line, type in types) this.Work("rail-" + AIRail.GetName(type), function() : (line, type) { this.Rail(line, type); });
-		this.Work("road", function() { this.Road(false); });
-		this.Work("tram", function() { this.Road(true); });
-		this.Work("towns", this.FoundTowns);
-		foreach (line, type in types) this.Work("trains-" + AIRail.GetName(type), function() : (line, type) { this.Trains(line, type); });
-		this.Work("articulated", this.Articulated);
+		this.types = types;
+		return true;
+	}
+
+	/* Every piece that has not begun yet. */
+	function Build() {
+		/* Tracks before the towns, whose streets would take their land, and before the
+		 * roads; trains last, which would be in the way of the roads. */
+		local pieces = [];
+		foreach (line, type in this.types) pieces.append(["rail-" + AIRail.GetName(type), function() : (line, type) { this.Rail(line, type); }]);
+		pieces.append(["road", function() { this.Road(false); }]);
+		pieces.append(["tram", function() { this.Road(true); }]);
+		pieces.append(["towns", this.FoundTowns]);
+		foreach (line, type in this.types) pieces.append(["trains-" + AIRail.GetName(type), function() : (line, type) { this.Trains(line, type); }]);
+		pieces.append(["articulated", this.Articulated]);
 		foreach (type in [AIAirport.AT_SMALL, AIAirport.AT_LARGE, AIAirport.AT_HELIPORT, AIAirport.AT_METROPOLITAN,
 				AIAirport.AT_INTERNATIONAL, AIAirport.AT_COMMUTER, AIAirport.AT_HELIDEPOT, AIAirport.AT_INTERCON, AIAirport.AT_HELISTATION]) {
-			if (AIAirport.IsAirportInformationAvailable(type)) this.Work("airport-" + type, function() : (type) { this.Airport(type); });
+			if (AIAirport.IsAirportInformationAvailable(type)) pieces.append(["airport-" + type, function() : (type) { this.Airport(type); }]);
 		}
-		this.Work("plane", function() { this.Plane(AIAirport.PT_BIG_PLANE); });
-		this.Work("small-plane", function() { this.Plane(AIAirport.PT_SMALL_PLANE); });
-		this.Work("helicopter", function() { this.Plane(AIAirport.PT_HELICOPTER); });
+		pieces.append(["plane", function() { this.Plane(AIAirport.PT_BIG_PLANE); }]);
+		pieces.append(["small-plane", function() { this.Plane(AIAirport.PT_SMALL_PLANE); }]);
+		pieces.append(["helicopter", function() { this.Plane(AIAirport.PT_HELICOPTER); }]);
 		if (AIController.GetSetting("landscape")) {
-			if (this.Work("yard", this.Yard)) {
-				this.Work("waterway", this.Waterway);
-				this.Work("ship", this.Ship);
-				this.Work("road-tunnel", this.RoadTunnel);
-			}
+			pieces.append(["yard", this.Yard]);
+			pieces.append(["waterway", this.Waterway]);
+			pieces.append(["ship", this.Ship]);
+			pieces.append(["road-tunnel", this.RoadTunnel]);
 		}
-		this.Work("groups", this.Groups);
-		this.Work("town-favours", this.Favours);
+		pieces.append(["groups", this.Groups]);
+		pieces.append(["town-favours", this.Favours]);
+		if (this.step >= pieces.len()) return;
+		while (this.step < pieces.len()) {
+			local piece = pieces[this.step];
+			this.step++;
+			this.Work(piece[0], piece[1]);
+		}
 		print("WORLD built ok");
-		local fast_turns = this.has_jppo || AIController.GetSetting("landscape") ? 6 : 5;
-		for (local turn = 0; true; turn++) {
-			this.Sleep(turn < fast_turns ? 74 * 3 : 74 * 10);
-			while (AIEventController.IsEventWaiting()) {
-				print("WORLD event-" + AIEventController.GetNextEvent().GetEventType() + " ok");
-			}
-			this.Turn(turn);
-			/* After the months that are played with every cache checked, where it would cost most. */
-			if (turn == fast_turns && AIController.GetSetting("freight") >= 0) this.Work("freight", function() { this.Freight(AIController.GetSetting("freight")); });
-		}
 	}
 
 	function TownCargo(effect) {
@@ -128,10 +162,11 @@ class WorldTycoon extends AIController {
 	}
 
 	function Company() {
-		AIController.SetCommandDelay(1);
 		this.Must("loan", AICompany.SetLoanAmount(AICompany.GetMaxLoanAmount()));
-		this.Must("name", AICompany.SetName("One of Everything"));
-		this.Must("president", AICompany.SetPresidentName("A. Tester"));
+		/* The game refuses a name that is taken, even by this company itself. */
+		local own = AICompany.COMPANY_SELF, name = "One of Everything", president = "A. Tester";
+		this.Must("name", AICompany.GetName(own) == name || AICompany.SetName(name));
+		this.Must("president", AICompany.GetPresidentName(own) == president || AICompany.SetPresidentName(president));
 		this.Must("colour", AICompany.SetPrimaryLiveryColour(AICompany.LS_DEFAULT, AICompany.COLOUR_PINK));
 		this.Must("renewal", AICompany.SetAutoRenewStatus(true) && AICompany.SetAutoRenewMonths(-6) && AICompany.SetAutoRenewMoney(100000));
 	}
@@ -214,9 +249,8 @@ class WorldTycoon extends AIController {
 	function Rail(line, type) {
 		AIRail.SetCurrentRailType(type);
 		local top = this.Top(line), a = top + 1, b = top + 3, last = this.YARD - 1;
-		local X = AIRail.RAILTRACK_NE_SW, new = AIStation.STATION_NEW;
-		this.Must("station a", AIRail.BuildRailStation(this.At(1, a), X, 3, 5, new));
-		this.Must("station b", AIRail.BuildRailStation(this.At(last - 5, a), X, 3, 5, new));
+		this.Must("station a", this.RailStation(line, this.At(1, a), true));
+		this.Must("station b", this.RailStation(line, this.At(last - 5, a), false));
 		this.Must("track a", AIRail.BuildRail(this.At(5, a), this.At(6, a), this.At(last - 5, a)));
 		this.Must("track b", AIRail.BuildRail(this.At(5, b), this.At(6, b), this.At(15, b)));
 		local bridges = AIBridgeList_Length(3);
@@ -247,6 +281,21 @@ class WorldTycoon extends AIController {
 		this.Must("depot", AIRail.BuildRailDepot(this.At(8, top), this.At(8, a)));
 		this.Must("depot track", AIRail.BuildRailTrack(this.At(8, a), AIRail.RAILTRACK_NW_NE) && AIRail.BuildRailTrack(this.At(8, a), AIRail.RAILTRACK_NW_SW));
 		this.Must("waypoint", AIRail.BuildRailWaypoint(this.At(16, a)));
+	}
+
+	/* Three platforms at one end of a line. The first line has ordinary stations; for each other one
+	 * the add-ons are asked for the station of a cargo between the industries that make and take it.
+	 * Where none has an answer, the call builds an ordinary station and does not say so. */
+	function RailStation(line, tile, source) {
+		local X = AIRail.RAILTRACK_NE_SW, new = AIStation.STATION_NEW, town = AIIndustryType.INDUSTRYTYPE_TOWN;
+		if (line == 0) return AIRail.BuildRailStation(tile, X, 3, 5, new);
+		local cargo = this.passengers, from = town, to = town;
+		foreach (other, unused in AICargoList()) if (AICargo.GetCargoLabel(other) == this.STATION_CARGOES[line - 1]) cargo = other;
+		foreach (type, unused in AIIndustryTypeList()) {
+			if (from == town && AIIndustryType.GetProducedCargo(type).HasItem(cargo)) from = type;
+			if (to == town && AIIndustryType.GetAcceptedCargo(type).HasItem(cargo)) to = type;
+		}
+		return AIRail.BuildNewGRFRailStation(tile, X, 3, 5, new, cargo, from, to, this.YARD, source);
 	}
 
 	/* Two trains per line that share their orders. */
@@ -451,7 +500,6 @@ class WorldTycoon extends AIController {
 			this.Must("destinations", AIOrder.GetOrderCount(plane) >= 2);
 			if (i == 1) AIOrder.SkipToOrder(plane, AIOrder.GetOrderCount(plane) - 1);
 			this.Must("start", AIVehicle.StartStopVehicle(plane));
-			this.planes.append(plane);
 		}
 	}
 
@@ -534,8 +582,16 @@ class WorldTycoon extends AIController {
 		this.Must("start", AIVehicle.StartStopVehicle(bus));
 	}
 
+	/* Whether a vehicle is on its way to stop in a depot, or to be serviced there. The same command
+	 * a second time would call it off. */
+	function HeadsForDepot(v, stop) {
+		local now = AIOrder.ORDER_CURRENT;
+		return AIOrder.IsGotoDepotOrder(v, now) && ((AIOrder.GetOrderFlags(v, now) & AIOrder.OF_STOP_IN_DEPOT) != 0) == stop;
+	}
+
 	function ShipToDepot() {
-		this.Must("to depot", AIVehicle.SendVehicleToDepot(this.ship));
+		if (AIVehicle.IsStoppedInDepot(this.ship)) return;
+		if (!this.HeadsForDepot(this.ship, true)) this.Must("to depot", AIVehicle.SendVehicleToDepot(this.ship));
 		for (local step = 0; step < 90 && !AIVehicle.IsStoppedInDepot(this.ship); step++) this.Sleep(25);
 		this.Must("in depot", AIVehicle.IsStoppedInDepot(this.ship));
 	}
@@ -545,17 +601,18 @@ class WorldTycoon extends AIController {
 	function CloseWaterway() {
 		this.ShipToDepot();
 		local at = AIVehicle.GetLocation(this.ship) == this.InYard(4, 3) ? 4 : 21;
-		this.Must("lock away", AIMarine.RemoveLock(this.InYard(6, 2)));
-		this.Must("canal away", AIMarine.RemoveCanal(this.InYard(9, 2)));
-		this.Must("depot away", AIMarine.RemoveWaterDepot(this.InYard(25 - at, 3)));
+		local lock = this.InYard(6, 2), canal = this.InYard(9, 2), depot = this.InYard(25 - at, 3);
+		if (AIMarine.IsLockTile(lock)) this.Must("lock away", AIMarine.RemoveLock(lock));
+		if (AIMarine.IsCanalTile(canal)) this.Must("canal away", AIMarine.RemoveCanal(canal));
+		if (AIMarine.IsWaterDepotTile(depot)) this.Must("depot away", AIMarine.RemoveWaterDepot(depot));
 		this.Must("start", AIVehicle.StartStopVehicle(this.ship));
 	}
 
 	/* Put back what `CloseWaterway` took. */
 	function OpenWaterway() {
 		this.ShipToDepot(); // Out of the way of the lock.
-		this.Must("canal", AIMarine.BuildCanal(this.InYard(9, 2)));
-		this.OpenLock(6);
+		if (!AIMarine.IsCanalTile(this.InYard(9, 2))) this.Must("canal", AIMarine.BuildCanal(this.InYard(9, 2)));
+		if (!AIMarine.IsLockTile(this.InYard(6, 2))) this.OpenLock(6);
 		foreach (x in [4, 21]) if (!AIMarine.IsWaterDepotTile(this.InYard(x, 3))) this.OpenShipDepot(x);
 		this.Must("start", AIVehicle.StartStopVehicle(this.ship));
 	}
@@ -653,8 +710,8 @@ class WorldTycoon extends AIController {
 			["restart", this.Restart],
 			["convert", this.Convert],
 			["full-load", this.FullLoad],
-			["close-airport", function() { this.Must("close", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
-			["reopen-airport", function() { this.Must("open", AIStation.OpenCloseAirport(AIStation.GetStationID(this.airports[0]))); }],
+			["close-airport", function() { this.SwitchAirport(true); }],
+			["reopen-airport", function() { this.SwitchAirport(false); }],
 			["reverse", function() : (turn) { this.Reverse(turn); }],
 			["unshare", function() : (turn) { this.Unshare(turn); }],
 			["trees", this.Trees],
@@ -672,10 +729,16 @@ class WorldTycoon extends AIController {
 		this.Work(work[0], work[1]);
 	}
 
+	function SwitchAirport(close) {
+		local station = AIStation.GetStationID(this.airports[0]);
+		if (AIStation.IsAirportClosed(station) != close) this.Must("switch", AIStation.OpenCloseAirport(station));
+	}
+
 	/* Build objects of the object set beside the lines, and take each away again. Other add-ons
 	 * bring objects too, so the set is asked for by its ID ("JPPO"). */
 	function Object() {
 		local tile = this.At(27, -3), built = 0;
+		if (!AITile.IsBuildable(tile)) this.Must("object left", AITile.DemolishTile(tile));
 		for (local id = 0; id < 256 && built < 5; id++) {
 			local type = AIObjectType.ResolveNewGRFID(0x4A50504F, id);
 			if (!AIObjectType.IsValidObjectType(type)) continue;
@@ -691,6 +754,10 @@ class WorldTycoon extends AIController {
 		local tile = this.At(24, -3), y = AIMap.GetTileIndex(0, 1);
 		AIRail.SetCurrentRailType(AIRail.GetRailType(this.At(10, this.Top(0) + 1)));
 		AIRoad.SetCurrentRoadType(AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin());
+		if (!AITile.IsBuildable(tile)) {
+			AIRoad.RemoveRoadFull(tile - y, tile + y);
+			this.Must("crossing left", AITile.DemolishTile(tile));
+		}
 		this.Must("track", AIRail.BuildRailTrack(tile, AIRail.RAILTRACK_NE_SW));
 		this.Must("road", AIRoad.BuildRoadFull(tile - y, tile + y) && AIRail.IsLevelCrossingTile(tile));
 		this.Must("road away", AIRoad.RemoveRoadFull(tile - y, tile + y) && !AIRail.IsLevelCrossingTile(tile));
@@ -706,7 +773,7 @@ class WorldTycoon extends AIController {
 			if (dist < near) { best = v; near = dist; }
 		}
 		this.Must("road vehicle", best != -1);
-		this.Must("depot", AIVehicle.SendVehicleToDepot(best));
+		if (!this.HeadsForDepot(best, true)) this.Must("depot", AIVehicle.SendVehicleToDepot(best));
 		this.depoted = best;
 	}
 
@@ -829,11 +896,12 @@ class WorldTycoon extends AIController {
 		local before = this.CountEngine(other);
 		AIGroup.StopAutoReplace(AIGroup.GROUP_ALL, other);
 		this.Must("replacement", AIGroup.SetAutoReplace(AIGroup.GROUP_ALL, old, other));
-		AIVehicle.SendVehicleToDepotForServicing(train);
-		/* Autoreplace assigns a fresh VehicleID, so track the live fleet's count of `other`. */
-		for (local step = 0; step < 180 && this.CountEngine(other) <= before; step++) this.Sleep(25);
+		if (!this.HeadsForDepot(train, false)) AIVehicle.SendVehicleToDepotForServicing(train);
+		/* Autoreplace assigns a fresh VehicleID, so track the live fleet's count of `other`. A train
+		 * that was already on its way when a save was made may have been replaced before the count. */
+		for (local step = 0; step < 180 && this.CountEngine(other) <= before && AIVehicle.IsValidVehicle(train); step++) this.Sleep(25);
 		this.LiveTrains();
-		this.Must("replaced", this.CountEngine(other) > before);
+		this.Must("replaced", this.CountEngine(other) > (AIVehicle.IsValidVehicle(train) ? before : 0));
 	}
 
 	/* Rebuild a line, trains and all, in another type its trains can use. */
@@ -861,6 +929,16 @@ class WorldTycoon extends AIController {
 		return -1;
 	}
 
-	function Save() { return {}; }
-	function Load(version, data) {}
+	function Save() {
+		return { origin = this.origin, rows = this.rows, crossed = this.crossed, towns = this.towns, trains = this.trains,
+			road = this.road, road_depots = this.road_depots, road_route = this.road_route, tram_route = this.tram_route,
+			depoted = this.depoted, converted = this.converted, has_jppo = this.has_jppo, start_year = this.start_year,
+			airports = this.airports, passengers = this.passengers, mail = this.mail, special = this.special,
+			yard = this.yard, ship = this.ship, types = this.types, step = this.step, turn = this.turn, playing = this.playing, freighted = this.freighted };
+	}
+
+	function Load(version, data) {
+		foreach (key, value in data) this[key] = value;
+		print("WORLD loaded ok");
+	}
 }
