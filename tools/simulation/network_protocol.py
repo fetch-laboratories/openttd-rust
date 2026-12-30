@@ -633,23 +633,6 @@ def build_live(
     return builders
 
 
-def live_commands(server: Peer, client: Peer) -> list[Command]:
-    """What the client received of the running game's building."""
-    held = held_frame(server)
-    after = [
-        found
-        for data in network_map.received(client, 30)
-        if (found := command(data)).frame > held
-    ]
-    return after[: 2 * LIVE_COMMANDS]
-
-
-def held_frame(server: Peer) -> int:
-    return next(
-        int(line.split()[3]) for line in server.lines if line.startswith("NET574 held ")
-    )
-
-
 def sync_checks(peer: Peer, since: int) -> set[int]:
     """The random states that the client compared with its own in the frames from `since` on.
     It checks a sync packet that comes before its frame has run, unless the next one comes
@@ -668,24 +651,18 @@ def sync_checks(peer: Peer, since: int) -> set[int]:
     }
 
 
-def await_sync(server: Peer, client: Peer) -> None:
-    """Wait until the client has compared its state often enough after the last command."""
+def await_sync(client: Peer, last: int) -> None:
+    """Wait until the client has compared its state often enough from the frame `last` on. Once
+    the states differ they stay so: a check of any later frame shows it."""
 
     def lost() -> str | None:
         with client.condition:
             return next((x for x in client.lines if SYNC_ERROR.search(x)), None)
 
-    def checked() -> bool:
-        commands = live_commands(server, client)
-        return (
-            len(commands) == 2 * LIVE_COMMANDS
-            and len(sync_checks(client, commands[-1].frame)) >= SYNC_CHECKS
-        )
-
     network_map.until(
         client,
-        f"{SYNC_CHECKS} sync checks after the last of {2 * LIVE_COMMANDS} live commands",
-        lambda: lost() is not None or checked(),
+        f"{SYNC_CHECKS} sync checks after the last live command",
+        lambda: lost() is not None or len(sync_checks(client, last)) >= SYNC_CHECKS,
     )
     if error := lost():
         raise RuntimeError(f"{client.folder.name}: {error}")
@@ -693,25 +670,28 @@ def await_sync(server: Peer, client: Peer) -> None:
 
 def run_live(
     server: Peer, clients: tuple[Peer, Peer], sites: list[Site]
-) -> tuple[Peer, Peer]:
+) -> tuple[tuple[Peer, Peer], Live]:
     """End the pause, let both clients build, and wait until every peer has saved its world and
     each client has compared its state."""
     enter(server, "exec scripts/live.scr")
     builders = build_live(server, clients, sites)
-    for peer in (server, *clients):
+    # A client that finds a difference says so before the server hears of it.
+    for peer in (*clients, server):
         peer.wait("NET574 saved ", failure=SYNC_ERROR)
+    held, live = observe_live(server, builders)
     for peer in clients:
-        await_sync(server, peer)
-    return builders
+        await_sync(peer, held + LIVE_COMMANDS)
+    return builders, live
 
 
-def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
-    """The server runs one command of each client in each frame after the held one, and tells
+def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> tuple[int, Live]:
+    """The held frame, and what followed it. The server runs one command of each client in each frame after the held one, and tells
     both clients the same; only its sender gets a command as its own, with its callback."""
-    start = next(
-        i for i, line in enumerate(server.lines) if line.startswith("NET574 held ")
+    start, held = next(
+        (i, int(line.split()[3]))
+        for i, line in enumerate(server.lines)
+        if line.startswith("NET574 held ")
     )
-    held = held_frame(server)
     sent: dict[int, list[bytes]] = {identity(peer): [] for peer in builders}
     for line in server.lines[start:]:
         if line.startswith("NET574 packet ") and (parts := line.split())[5] == "29":
@@ -732,15 +712,13 @@ def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
             for place, sender, data, callback in turns
             for own in (sender == number,)
         ]
-        received = live_commands(server, peer)
+        received = [
+            found for data in packets(peer, 30) if (found := command(data)).frame > held
+        ]
         if received != expected:
             wrong = next(
-                (
-                    i
-                    for i, pair in enumerate(zip(received, expected))
-                    if len(set(map(repr, pair))) > 1
-                ),
-                len(received),
+                (i for i, item in enumerate(expected) if received[i : i + 1] != [item]),
+                len(expected),
             )
             raise RuntimeError(
                 f"{peer.folder.name}: live command {wrong} of {len(expected)} is "
@@ -754,7 +732,7 @@ def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
     states = [seeds[held + place] for place in range(LIVE_COMMANDS + 1)]
     if len(set(states)) != len(states):
         raise RuntimeError(f"the random state stands still between commands: {states}")
-    return {
+    return held, {
         "commands": [
             f"{place} {sender} {data.hex()} {callback}"
             for place, sender, data, callback in turns
@@ -891,7 +869,7 @@ def observe(
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
-        "live": observe_live(server, builders),
+        "live": {"commands": [], "seeds": []},
         "map": network_map.observe(server, (issuer, 3), (joiner, 2)),
         "replayed": replayed,
         "refused": refused_lines(issuer),
@@ -1100,7 +1078,7 @@ def session(
             issuer.wait("NET574 callback ", 8)
             joiner.release()
             issuer.wait("NET574 callback ", 24)
-            paused, *live = sites = construction(source)
+            paused, *others = sites = construction(source)
             build(issuer, joiner, paused)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             found += observe_discovery(server, host, port)
@@ -1114,7 +1092,7 @@ def session(
             )
             talk = network_talk.Talk(server, issuer, joiner)
             talk.before()
-            builders = run_live(server, (issuer, joiner), live)
+            builders, live = run_live(server, (issuer, joiner), others)
             talk.after()
             issuer.finish()
             joiner.finish()
@@ -1123,6 +1101,7 @@ def session(
             summary |= {
                 "banned": banned,
                 "game_info": check_discovery(server, found),
+                "live": live,
                 "said": talk.said,
             }
     except Exception as error:
