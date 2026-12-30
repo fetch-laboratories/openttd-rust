@@ -457,7 +457,7 @@ fn make_toggle_item(
 
 /// `BuildBadgeClassConfigurationList`. `columns` is the number of columns, and
 /// `column_separators` has the text below each, or `STR_NULL` for a line.
-fn build_badge_class_configuration_list(
+pub(crate) fn build_badge_class_configuration_list(
     gui_classes: &GUIBadgeClasses,
     columns: u32,
     column_separators: &[StringID],
@@ -674,7 +674,7 @@ pub(crate) fn get_badge_filter_string(filters: &BadgeFilters, widget: WidgetID) 
 /// # Panics
 /// The row has no such filter.
 #[must_use]
-fn get_badge_filter_drop_down_list(
+pub(crate) fn get_badge_filter_drop_down_list(
     filters: &BadgeFilters,
     widget: WidgetID,
     palette: PaletteID,

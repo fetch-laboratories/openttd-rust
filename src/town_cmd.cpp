@@ -93,18 +93,6 @@ static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_po
  */
 uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(); }
 
-/**
- * Get accepted cargo of a house prototype.
- * @param hs Spec of the house.
- * @return CargoArray filled with cargo accepted by the house.
- */
-CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs)
-{
-	CargoArray acceptance;
-	openttd_rust_house_accepted_prototype(&GetRustTownServices(), &GetRustSharedServices(), GetHouseIndex(hs), acceptance.data());
-	return acceptance;
-}
-
 /* Constants consumed by the Rust policy retain their original values. */
 static_assert(MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);

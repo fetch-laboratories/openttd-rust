@@ -71,9 +71,6 @@ bool IsObjectSpecEverAvailable(const ObjectSpec *spec);
 bool WasObjectSpecEverAvailable(const ObjectSpec *spec);
 bool IsObjectSpecAvailable(const ObjectSpec *spec);
 
-/** All the object specifications (ObjectSpec::Specs). */
-inline std::span<const ObjectSpec> GetObjectSpecs() { return openttd_rust_object_specs()->specs; }
-
 /**
  * Get the specification associated with a specific ObjectType (ObjectSpec::Get).
  * @param index The object type to fetch.
@@ -88,13 +85,6 @@ inline const ObjectSpec *GetObjectSpec(ObjectType index)
 	return &storage->specs.begin()[index];
 }
 const ObjectSpec *GetObjectSpecByTile(TileIndex tile);
-
-/**
- * Gets the index of this spec (ObjectSpec::Index).
- * @param spec The object.
- * @return The index.
- */
-inline uint GetObjectSpecIndex(const ObjectSpec *spec) { return spec - GetObjectSpecs().data(); }
 
 /** Object scope resolver. */
 struct ObjectScopeResolver : public ScopeResolver {

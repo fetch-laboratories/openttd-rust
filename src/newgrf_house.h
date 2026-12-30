@@ -68,7 +68,6 @@ struct HouseResolverObject : public SpecializedResolverObject<HouseRandomTrigger
  * purpose. Since the class ID is not saved anywhere, this mapping does not
  * need to be persistent; it just needs to keep class ids unique.
  */
-std::span<const uint> GetBuildingHouseIDCounts();
 
 /* see also: void TriggerHouseAnimation_TileLoop(TileIndex tile, uint16_t random_bits) */
 

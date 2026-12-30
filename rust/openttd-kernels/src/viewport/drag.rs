@@ -673,7 +673,7 @@ fn measure_area(start: Point, end: Point) {
 /// `VpSelectTilesWithMethod`: selects tiles while dragging. `x` and `y` are the coordinates of the
 /// end of the selection, and `method` modifies the way tiles are selected.
 #[inline(never)] // Callgrind names it.
-fn vp_select_tiles_with_method(mut x: i32, mut y: i32, method: Method) {
+pub fn vp_select_tiles_with_method(mut x: i32, mut y: i32, method: Method) {
     if x == -1 {
         THD.set_selend(Point {
             x: -1,

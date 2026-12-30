@@ -325,6 +325,7 @@ mod palette_func;
 mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
+mod picker_gui;
 #[cfg(feature = "zlib")]
 mod png;
 pub mod pool;

@@ -77,17 +77,6 @@ uint32_t HouseResolverObject::GetDebugID() const
 }
 
 
-/**
- * Get read-only span of total HouseID building counts.
- * @return span of HouseID building counts.
- */
-std::span<const uint> GetBuildingHouseIDCounts()
-{
-	const auto counts = openttd_rust_town_global_id_counts();
-	return {static_cast<const uint *>(counts.data), counts.size};
-}
-
-
 uint32_t HouseScopeResolver::GetVariable(uint8_t variable, uint32_t parameter, bool &available) const
 {
 	return openttd_rust_house_variable(&GetHouseResolverServices(), &this->context, this->ro.CommonState(), variable, parameter, &available);

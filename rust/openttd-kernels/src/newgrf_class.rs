@@ -110,6 +110,10 @@ pub(crate) trait ClassSpec: Sized + 'static {
     ///
     /// `spec` is a live spec, as the module's contract states.
     fn class_index(spec: *const Self) -> Self::Index;
+    /// `spec->index`.
+    ///
+    /// `spec` is a live spec, as the module's contract states.
+    fn index(spec: *const Self) -> u16;
     /// `spec->index = index`.
     ///
     /// `spec` is a live spec, which no reference reaches during the store.
@@ -767,25 +771,11 @@ pub extern "C" fn openttd_rust_object_class_count() -> u32 {
 pub extern "C" fn openttd_rust_object_class_ui_count() -> u32 {
     NewGRFClass::<crate::newgrf_object::ObjectSpec>::get_ui_class_count()
 }
-/// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_specs(
-    class: u16,
-) -> *const *mut crate::newgrf_object::ObjectSpec {
-    NewGRFClass::at(usize::from(class)).specs().0
-}
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_object_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_object::ObjectSpec>::at(usize::from(class)).get_spec_count()
-}
-/// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::newgrf_object::ObjectSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
@@ -795,15 +785,6 @@ pub extern "C" fn openttd_rust_object_class_spec(
     index: u32,
 ) -> *const crate::newgrf_object::ObjectSpec {
     NewGRFClass::at(usize::from(class)).get_spec(index)
-}
-/// `NewGRFClass::GetByGrf`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_object_class_by_grf(
-    grfid: u32,
-    local_id: u16,
-) -> *const crate::newgrf_object::ObjectSpec {
-    NewGRFClass::get_by_grf(grfid, local_id)
 }
 
 crate::abi::layouts! {
