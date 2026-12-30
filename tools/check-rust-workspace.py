@@ -482,16 +482,21 @@ def link_only_reads(text: str) -> str:
         reads = FEATURE_READ.findall(condition)
         rest = CONDITION_GLUE.sub("", CFG_READ.sub("", FEATURE_READ.sub("", condition)))
         end = block_end(text, match.end() - 1)
-        if len(reads) == 1 and not rest and only_links(text[match.end() : end - 1]):
+        # An `else` acts when the feature is off, so the read stays.
+        has_else = re.match(r"\s*else\b", text[end:]) is not None
+        if (
+            len(reads) == 1
+            and not rest
+            and not has_else
+            and only_links(text[match.end() : end - 1])
+        ):
             text = text[: match.start()] + " " + text[end:]
     return text
 
 
-def build_script_pairs(text: str, known: set[str]) -> set[tuple[str, str]]:
-    """The pairs of features that a build script may read together for a check.
-
-    Reads that only name libraries to link are left out. All others meet, and
-    one whose feature the script computes meets every feature."""
+def build_script_reads(text: str, known: set[str]) -> set[str]:
+    """The features that a build script may read for a check: all it reads but
+    those that only name libraries to link, or all if it computes a name."""
     rest = link_only_reads(text)
     env_names = {
         "CARGO_FEATURE_" + name.upper().replace("-", "_"): name for name in known
@@ -503,8 +508,32 @@ def build_script_pairs(text: str, known: set[str]) -> set[tuple[str, str]]:
         or any(name not in env_names for name in named)
         or any(not plain_read(key, rest) for key in DYNAMIC_READ.findall(rest))
     ):
-        return set(combinations(sorted(known), 2))
-    return set(combinations(sorted({env_names[name] for name in named}), 2))
+        return set(known)
+    return {env_names[name] for name in named}
+
+
+def build_script_outputs(text: str) -> set[str] | None:
+    """The cfg and environment names that a build script sets for the compiler,
+    or None if it computes one."""
+    constants = dict(NAME_CONSTANT.findall(text))
+    loops = dict(LOOP_ARRAY.findall(text))
+    names: set[str] = set()
+    for name in re.findall(r"cargo::?rustc-(?:cfg|env)=([^\s=\"]*)", text):
+        braced = re.fullmatch(r"\{(\w+)\}", name)
+        if braced is None:
+            if not re.fullmatch(r"\w+", name):
+                return None
+            names.add(name)
+        elif braced.group(1) in constants:
+            names.add(constants[braced.group(1)])
+        elif braced.group(1) in loops:
+            # The loop binds the first of each tuple, or each item.
+            array = loops[braced.group(1)]
+            firsts = re.findall(r'\(\s*"(\w+)"', array)
+            names.update(firsts or re.findall(r'"(\w+)"', array))
+        else:
+            return None
+    return names
 
 
 def plain_read(key: str, text: str) -> bool:
@@ -542,9 +571,10 @@ def gated_feature_pairs(
     Two features meet in a file that names both outside gated `mod name;` items,
     whether in one gate, nested ones or gated `use`s, in two gated `mod` items of
     one name, in a file under a module gated on one that names the other, or in a
-    macro that such a file calls. A build script's features meet as
-    `build_script_pairs` says, and the features in code it writes meet those of
-    each file that includes it. A Rust file that no module path reaches, as under
+    macro that such a file calls. The features a build script reads
+    (`build_script_reads`) meet each other and those of each file that includes
+    code it writes or names a cfg or variable it sets, and the features in code it
+    writes meet those of each file that includes it. A Rust file that no module path reaches, as under
     an inline module, meets every feature if it names or expands any."""
     known = {name for name in features if name not in UNPAIRED}
     texts = crate_texts(crate_dir)
@@ -555,10 +585,14 @@ def gated_feature_pairs(
     macros = macro_features(texts, known)
     outer, build_files = module_gates(crate_dir, texts, known)
     generated = set().union(*(named[path] for path in build_files if path in named))
+    builds = [texts[path] for path in sorted(build_files) if path in texts]
+    reads = set().union(*(build_script_reads(text, known) for text in builds))
+    outputs = [build_script_outputs(text) for text in builds]
+    set_names = set().union(*(names for names in outputs if names is not None))
+    consumed: set[str] = set()
     pairs: set[tuple[str, str]] = set()
     for path, text in texts.items():
         if path in build_files:
-            pairs |= build_script_pairs(text, known)
             continue
         meeting = named[path] | outer.get(path, set())
         for name, gates in macros.items():
@@ -570,6 +604,19 @@ def gated_feature_pairs(
             meeting = known
         pairs.update(combinations(sorted(meeting), 2))
         pairs |= same_module_pairs(texts[path], known)
+        if (
+            None in outputs
+            or "OUT_DIR" in text
+            or any(re.search(rf"\b{name}\b", text) for name in set_names)
+        ):
+            consumed |= meeting
+    # What a build script reads can reach any file that reads what it sets.
+    pairs.update(
+        (min(read, other), max(read, other))
+        for read in reads
+        for other in consumed | reads
+        if read != other
+    )
     return pairs
 
 

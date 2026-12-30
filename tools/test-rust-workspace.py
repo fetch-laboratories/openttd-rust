@@ -278,7 +278,12 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                     ("d", "g"),
                     ("e", "h"),
                     ("i", "j"),
+                    # The build script's reads meet the file that includes its code.
                     ("a", "b"),
+                    ("a", "i"),
+                    ("a", "j"),
+                    ("b", "i"),
+                    ("b", "j"),
                 },
             )
 
@@ -328,7 +333,51 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 {("a", "b"), ("a", "t"), ("b", "t"), ("e", "f")},
             )
 
-    def test_build_script_pairs_leave_out_only_reads_that_link(self) -> None:
+    def test_build_script_reads_meet_the_files_that_read_what_it_sets(
+        self,
+    ) -> None:
+        # The script sets a cfg on a feature that a file joins with two others.
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp) / "demo"
+            write_tree(
+                crate,
+                {
+                    "src/lib.rs": "mod uses;\nmod plain;\n",
+                    "src/uses.rs": (
+                        '#[cfg(all(feature = "b", not(fallback), not(feature = "c")))]\n'
+                        "fn x() {}\n"
+                    ),
+                    "src/plain.rs": '#[cfg(feature = "d")]\nfn d() {}\n',
+                    "build.rs": (
+                        "fn main() {\n"
+                        '    if env::var_os("CARGO_FEATURE_A").is_some() {\n'
+                        '        println!("cargo:rustc-link-lib=a");\n'
+                        "    } else {\n"
+                        '        println!("cargo:rustc-cfg=fallback");\n'
+                        "    }\n"
+                        "}\n"
+                    ),
+                },
+            )
+            self.assertEqual(
+                MODULE.gated_feature_pairs(crate, ["a", "b", "c", "d"]),
+                {("a", "b"), ("a", "c"), ("b", "c")},
+            )
+            self.assertIsNone(
+                MODULE.build_script_outputs('println!("cargo:rustc-cfg={x}");')
+            )
+            self.assertEqual(
+                MODULE.build_script_outputs(
+                    'const N: &str = "OPENTTD_N";\n'
+                    'println!("cargo:rustc-env={N}=1");\n'
+                    'for (name, default) in [("OPENTTD_V", "0")] {\n'
+                    '    println!("cargo:rustc-env={name}={default}");\n'
+                    "}\n"
+                ),
+                {"OPENTTD_N", "OPENTTD_V"},
+            )
+
+    def test_build_script_reads_leave_out_only_reads_that_link(self) -> None:
         known = {"a", "b", "c", "d", "e", "f"}
         links = (
             "fn main() {\n"
@@ -348,7 +397,7 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             "        let _ = env::var(name).unwrap_or(default.into());\n"
             "    }\n"
         )
-        self.assertEqual(MODULE.build_script_pairs(links + "}\n", known), set())
+        self.assertEqual(MODULE.build_script_reads(links + "}\n", known), set())
         # Reads kept in locals and used together (#1664 review) meet.
         stored = (
             '    let d = env::var_os("CARGO_FEATURE_D").is_some();\n'
@@ -356,21 +405,32 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             '    if d && e { println!("cargo:rustc-cfg=both"); }\n'
         )
         self.assertEqual(
-            MODULE.build_script_pairs(links + stored + "}\n", known), {("d", "e")}
+            MODULE.build_script_reads(links + stored + "}\n", known), {"d", "e"}
+        )
+        # A read whose `else` sets something for the compiler stays (#1664 re-check).
+        fallback = (
+            '    if env::var_os("CARGO_FEATURE_F").is_some() {\n'
+            '        println!("cargo:rustc-link-lib=f");\n'
+            "    } else {\n"
+            '        println!("cargo:rustc-cfg=no_f");\n'
+            "    }\n"
+        )
+        self.assertEqual(
+            MODULE.build_script_reads(links + stored + fallback + "}\n", known),
+            {"d", "e", "f"},
         )
         # A read that also sets something for the compiler meets the others.
         icu = '    if env::var_os("CARGO_FEATURE_F").is_some() { link_f(); }\n'
         self.assertEqual(
-            MODULE.build_script_pairs(links + stored + icu + "}\n", known),
-            {("d", "e"), ("d", "f"), ("e", "f")},
+            MODULE.build_script_reads(links + stored + icu + "}\n", known),
+            {"d", "e", "f"},
         )
         # A name the script computes may be any feature.
         computed = '    let _ = env::var_os(format!("CARGO_FEATURE_{}", key()));\n'
         unknown = "    let _ = env::var_os(key());\n"
-        everything = set(MODULE.combinations(sorted(known), 2))
         for read in (computed, unknown):
             self.assertEqual(
-                MODULE.build_script_pairs(links + read + "}\n", known), everything
+                MODULE.build_script_reads(links + read + "}\n", known), known
             )
 
     def test_gated_feature_pairs_count_expansions_in_unreached_files(self) -> None:
