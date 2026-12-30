@@ -884,6 +884,7 @@ REQUIRED = (
     "CONTENT queried ERROR status=0",
     "CONTENT queried ILLEGAL status=0",
     "CONTENT queried HANGUP status=0",
+    "CONTENT patient SILENT",
     "CONTENT queried SILENT status=0",
     "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<HANGUP>",
     "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<SILENT>",

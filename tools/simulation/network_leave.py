@@ -2,7 +2,10 @@
 kick, the server's password, and a ban that another client asks for, in the running game."""
 
 import re
+from collections.abc import Callable
 from typing import TYPE_CHECKING, TypedDict
+
+from . import multiplayer
 
 if TYPE_CHECKING:
     from .network_protocol import Peer
@@ -26,6 +29,8 @@ MASKED = {
     SERVER_ERROR_QUIT: (1, 5),
 }
 WRONG_PASSWORD, KICKED = 10, 12
+# NetworkAuthenticationMethod::X25519_AuthorizedKey, the second byte of an AUTH_REQUEST.
+BY_KEY = 2
 PASSWORD = "door574"
 # Where both clients connect from.
 ADDRESS = "127.0.0.1"
@@ -84,8 +89,17 @@ def connect(talk: "Talk", password: str | None, *expected: tuple[int, int]) -> N
     talk.act(joiner, f"password {password}", (server, AUTH_RESPONSE, 1), *answers)
 
 
-def leave(talk: "Talk") -> Left:
-    """The joiner is kicked, comes back with the password, is banned and stays out."""
+def admit(talk: "Talk", guest: "Peer", active: int) -> None:
+    """The server takes a client by its key, which it lists, and asks for no password."""
+    guest.wait("NET574 ready leaver")
+    talk.server.wait("status = ACTIVE", active)
+    if last(talk, guest, AUTH_REQUEST)[1] != BY_KEY:
+        raise RuntimeError("the listed key is not the server's first method")
+
+
+def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Left:
+    """The joiner is kicked and comes back with the password; then it and a guest, who joined
+    by key, are banned at once, and the joiner stays out."""
     server, issuer, joiner = talk.peers
     starts = []
     for peer in talk.peers:
@@ -106,21 +120,35 @@ def leave(talk: "Talk") -> Left:
     connect(talk, PASSWORD, (SERVER_WELCOME, 1))
     server.wait("status = ACTIVE", active + 1)
 
-    # Both clients have the address, and the one that asks for the ban stays.
+    talk.act(server, f"authorized_key add server {multiplayer.AUTH_PUBLIC}")
+    guest = start()
+    # The session ends every process of this list if a step fails.
+    peers.append(guest)
+    admit(talk, guest, active + 2)
+
+    # All three clients have the address, and the one that asks for the ban stays.
     talk.act(
         issuer,
         f'rcon right574 "ban {talk.identity(joiner)}"',
-        *out,
+        (joiner, SERVER_ERROR, 1),
+        (guest, SERVER_ERROR, 1),
+        (issuer, SERVER_ERROR_QUIT, 2),
         (issuer, SERVER_RCON, 1),
     )
     reply = last(talk, issuer, SERVER_RCON)[3:]
-    if reply != b"Banned 1 client(s).\0":
+    if reply != b"Banned 2 client(s).\0":
         raise RuntimeError(f"the ban is answered with {reply!r}")
     connect(talk, None, (SERVER_BANNED, 1))
     talk.act(server, f"unban {ADDRESS}")
     server.wait(f"Unbanned {ADDRESS}.")
 
-    found = [seen(peer, start) for peer, start in zip(talk.peers, starts, strict=True)]
+    guest.finish()
+    peers.remove(guest)
+
+    found = [
+        seen(peer, since)
+        for peer, since in zip((*talk.peers, guest), (*starts, 0), strict=True)
+    ]
     names = {
         name: packets for part in found for name, packets in part["packets"].items()
     }

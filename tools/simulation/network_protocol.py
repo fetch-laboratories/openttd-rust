@@ -1163,7 +1163,11 @@ def session(
             talk.before()
             builders, live = run_live(server, (issuer, joiner), others)
             talk.after()
-            left = network_leave.leave(talk)
+            left = network_leave.leave(
+                talk,
+                peers,
+                lambda: launch(binaries[client_role], folder / "guest", mode="leaver"),
+            )
             lose_sync(peers, issuer)
             joiner.finish()
             finish_server(server)
