@@ -266,6 +266,9 @@ class LedgerTests(unittest.TestCase):
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
         ledger.step(ledger.Counter(), seen, old, new)
         self.assertEqual(seen["built/canal"], {48800})
+        # The other way round: what is built on a canal does not take it away.
+        ledger.step(ledger.Counter(), seen, new, old)
+        self.assertEqual(seen["removed/canal"], {48800})
 
     def test_signals_are_told_by_type_and_a_change_of_their_state(self) -> None:
         january, february, march = (
@@ -313,6 +316,11 @@ class LedgerTests(unittest.TestCase):
             self.assertNotIn(f"rebuilt/{name}", happened)
         self.assertEqual(happened["used/canal"], 1)
         self.assertNotIn("used/lock", happened)
+        # What stands for the first time is not built once more.
+        first = [SAVES / "rail-and-water-january.sav", saves[0]]
+        built = ledger.ledger(first, [], [])
+        self.assertEqual(built["built/lock"], 6)
+        self.assertEqual([name for name in built if name.startswith("rebuilt/")], [])
         # March, then February again: what February has back was built once more.
         february, march = map(ledger.State, saves)
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
