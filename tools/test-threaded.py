@@ -344,6 +344,7 @@ class ThreadedTests(unittest.TestCase):
                 "snapshot_minimum": 0,
                 "moment": moment,
                 "tile": 10814,
+                "link_graph_jobs": 5,
             }
             log = [
                 "THREAD506 credits true",
