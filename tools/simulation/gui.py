@@ -41,6 +41,7 @@ from . import (
     files,
     newgrf_badges,
     newgrf_drawing,
+    newgrf_income,
     newgrf_pickers,
     newgrf_trams,
     preload,
@@ -374,6 +375,8 @@ class Script:
     newgrf_badges: bool = False
     # Whether the save has that of `newgrf_trams.py`.
     newgrf_trams: bool = False
+    # Whether the save has that of `newgrf_income.py`.
+    newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -839,26 +842,46 @@ EXTREMES = {
 }
 
 
-def last_day(save: Path) -> Path:
-    """The save, paused, on the last day of the quarter, at whose end the second company is
-    deleted after ten months in debt."""
+def at_months_end(save: Path, days: int, elapsed: int) -> dict[str, Any]:
+    """What makes the save, paused, a number of days older, at the first tick of the last day of
+    a month, of which this many days have passed."""
     date = savegame.rows(save, "DATE")[0]
-    days = 22  # From 8 to 30 June.
     dates = {name: date[name] + days for name in ("date", "economy_date")}
     fractions = {"date_fract": 0, "economy_date_fract": 0}
-    elapsed = {"days_since_last_month": 29, "pause_mode": 1}
-    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
-    target = save.with_name("last-day.sav")
-    changes = {
-        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
-        "DATE": {0: {**dates, **fractions, **elapsed}},
+    return {
+        "DATE": {
+            0: {
+                **dates,
+                **fractions,
+                "days_since_last_month": elapsed,
+                "pause_mode": 1,
+            }
+        },
         "LGRJ": {
             index: {"join_date": job["join_date"] + days}
             for index, job in savegame.rows(save, "LGRJ").items()
         },
     }
+
+
+def last_day(save: Path) -> Path:
+    """The save, paused, on the last day of the quarter, at whose end the second company is
+    deleted after ten months in debt."""
+    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
+    target = save.with_name("last-day.sav")
+    changes = {
+        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
+        **at_months_end(save, 22, 29),  # From 8 to 30 June.
+    }
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
+    return target
+
+
+def last_of_august(save: Path) -> Path:
+    """`SAVE`, paused, on 31 August instead of 7 August."""
+    target = save.with_name("last-of-august.sav")
+    core.patch(save, target, at_months_end(save, 24, 30))
     return target
 
 
@@ -3351,6 +3374,9 @@ industry_list = CTRL+SHIFT+J
             unseen(click("details: press the button of no company", 413, 290)),
             click("details: choose the first company", 333, 290),
             click("details: choose the second company again", 373, 290),
+            click("details: close them", 317, 270),
+            click("performance: open the details, still of the second", 491, 30),
+            drag("details: move them there again", (177, 44), (475, 274)),
             click(
                 "main toolbar: end the pause, and the month a day later", 10, 11, 180
             ),
@@ -3461,7 +3487,30 @@ industry_list = CTRL+SHIFT+J
                 (210, 179),
                 60,
             ),
+            # The end of a month, which both graphs of a history follow.
+            drag("town: move the graph down", (267, 44), (267, 290)),
+            shown_graph(
+                "factory beside the town",
+                at_tile(click("", 320, 240), 71, 72),
+                (452, 207),
+                60,
+            ),
+            click(
+                "main toolbar: end the pause, and the month a day later", 10, 11, 180
+            ),
+            click("main toolbar: pause", 10, 11),
+            key("close both graphs", "delete"),
+            # Coal pays by the day, so its line is new after the three seconds of a timer.
+            tool("payment rates, as the days pass", "graphs", 78),
+            click("main toolbar: end the pause again", 10, 11, 240),
+            click("main toolbar: pause again", 10, 11),
+            move("payment rates: coal blinks, with its new rates", 522, 116, 60),
         ),
+        ("CmdPause",),
+        # The newspaper would cover the windows.
+        settings={"news_display": {"company_info": "off", "economy": "off"}},
+        changed_by=last_of_august,
+        newgrf_income=True,
         files=CLEAR_CONSOLE,
     ),
     # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
@@ -3708,6 +3757,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = newgrf_badges.badge_save(save, save.parent)
     if script.newgrf_trams:
         save = newgrf_trams.tram_save(save, save.parent)
+    if script.newgrf_income:
+        save = newgrf_income.income_save(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -3811,6 +3862,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_badges.install_badges(run_dir)
     if script.newgrf_trams:
         newgrf_trams.install_trams(run_dir)
+    if script.newgrf_income:
+        newgrf_income.install_income(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
@@ -3825,6 +3878,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.newgrf_badges
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_income
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -4220,6 +4274,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.newgrf_badges
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_income
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":
