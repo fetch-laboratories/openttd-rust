@@ -220,8 +220,8 @@ class LedgerTests(unittest.TestCase):
         # Industrial Stations Renewal, as its documents write the ID.
         self.assertEqual(happened["custom_station/4A430002"], 1)
         self.assertEqual(happened["station_built"], 1)
-        # The six road stations have the default look, and no save before March has more.
-        self.assertEqual(ledger.custom_stations(ledger.State(saves[0]).stations), set())
+        # One that the first save already holds is no event.
+        self.assertEqual(ledger.ledger([saves[1]] * 2, [], []), {})
 
     def test_new_waterways_and_tunnels_are_counted_by_tile(self) -> None:
         for before, after, built in (
@@ -236,6 +236,8 @@ class LedgerTests(unittest.TestCase):
                 "water-structures",
                 {"aqueduct": 2, "canal": 25, "lock": 3, "ship_depot": 2},
             ),
+            # Another map: the grown world has one road tunnel and nine for rail.
+            ("water-ferry", "world-busy-grown", {"rail_tunnel": 18, "road_tunnel": 2}),
         ):
             with self.subTest(after=after):
                 happened = ledger.ledger(
@@ -245,12 +247,17 @@ class LedgerTests(unittest.TestCase):
                     {k: n for k, n in happened.items() if k.startswith("built/")},
                     {f"built/{name}": tiles for name, tiles in built.items()},
                 )
-        # Only the grown worlds have road tunnels: this one has one, and nine for rail.
-        grown = ledger.State(SAVES / "world-busy-grown.sav").structures
-        self.assertEqual(
-            {name: len(tiles) for name, tiles in grown.items()},
-            {"road_tunnel": 2, "rail_tunnel": 18},
-        )
+
+    def test_a_canal_that_a_ship_depot_leaves_is_not_built(self) -> None:
+        """`RemoveShipDepot` keeps the water class: a depot on a canal leaves a canal."""
+        old, new = (ledger.State(SAVES / "water-structures.sav") for _ in range(2))
+        depot = {48794, 48795}  # The save's other ship depot is on the sea.
+        self.assertLess(depot, new.structures["ship_depot"])
+        new.structures["ship_depot"] -= depot
+        new.structures["canal"] |= depot
+        seen: dict[str, set[Any]] = ledger.defaultdict(set)
+        ledger.step(ledger.Counter(), seen, old, new)
+        self.assertEqual(seen["built/canal"], set())
 
     def test_a_town_grows_when_houses_cover_more_of_it(self) -> None:
         happened = ledger.ledger(self.SAVES, [], [])
@@ -535,6 +542,10 @@ class WorldTests(unittest.TestCase):
                 [f"no monthly save {names[-1]}"],
             )
             self.assertTrue(worlds.unsaved(start, [exit_save]))
+            # The exit save counts as the last wherever the list has it.
+            self.assertTrue(
+                worlds.unsaved(start, [exit_save, worlds.grown_save("modern-grown")])
+            )
         self.assertEqual(worlds.unsaved(start, []), ["no snapshots saved"])
 
     def test_install_generates_autoexec_game_start_and_soak_month_scripts(

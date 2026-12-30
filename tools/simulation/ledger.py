@@ -121,7 +121,7 @@ CRASHED = 0x80  # VehState::Crashed
 NOBODY = 0xFF  # CompanyID::Invalid()
 NO_ROAD = 63  # INVALID_ROADTYPE, for a tile without road or without tram track.
 # TileType (`tile_type.h`), the upper half of a `MAPT` byte.
-ROAD, HOUSE, STATION, WATER, TUNNELBRIDGE = 2, 3, 5, 6, 9
+ROAD, STATION, WATER, INDUSTRY, TUNNELBRIDGE, OBJECT = 2, 5, 6, 8, 9, 10
 ROAD_STATIONS = (2, 3, 8)  # StationType: Truck, Bus and RoadWaypoint.
 HOUSES = re.compile(rb"[\x30-\x3f]")
 WATER_OR_TUNNELBRIDGE = re.compile(rb"[\x60-\x6f\x90-\x9f]")
@@ -228,7 +228,7 @@ class State:
         ]
         self.map = {
             name: chunks[name]["raw"]
-            for name in ("MAPT", "M3HI", "MAP5", "MAPE", "MAP8")
+            for name in ("MAPT", "MAPO", "M3HI", "MAP5", "MAPE", "MAP8")
         }
         self.structures = structures(chunks)
         self.houses = houses(chunks)
@@ -241,6 +241,13 @@ class State:
 
     def railtype(self, tile: int) -> str:
         return self.railtypes[self.map["MAP8"][2 * tile + 1] & 0x3F]
+
+    def on_canal(self, tile: int) -> bool:
+        """Whether this tile is a canal or stands on one, which it leaves when it goes."""
+        return (
+            self.map["MAPT"][tile] >> 4 in (WATER, STATION, INDUSTRY, OBJECT)
+            and self.map["MAPO"][tile] >> 5 & 3 == 1
+        )
 
     def roadtype(self, tile: int) -> tuple[str, str] | None:
         """Whether a road vehicle on this tile is a "tram" or on the "road", and the label
@@ -370,7 +377,10 @@ def step(
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
     for name, tiles in new.structures.items():
-        seen["built/" + name] |= tiles - old.structures.get(name, set())
+        fresh = tiles - old.structures.get(name, set())
+        if name == "canal":
+            fresh = {tile for tile in fresh if not old.on_canal(tile)}
+        seen["built/" + name] |= fresh
     for number, grf in custom_stations(new.stations) - custom_stations(old.stations):
         seen["custom_station/" + grf].add(number)
     # A save holds no population. A town that grows covers more tiles with houses.
