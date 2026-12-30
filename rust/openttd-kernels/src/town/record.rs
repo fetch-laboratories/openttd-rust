@@ -216,7 +216,6 @@ pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();
 #[derive(Clone, Copy, Debug)]
 pub struct TownRef(*mut Town);
 
-#[expect(unsafe_code, reason = "reads the live town's fields")]
 impl TownRef {
     /// `Town::Get(index)`.
     #[must_use]
@@ -226,12 +225,14 @@ impl TownRef {
 
     /// `valid_history`: mask of valid history records.
     #[must_use]
+    #[expect(unsafe_code, reason = "a load of the live town")]
     pub fn valid_history(self) -> ValidHistoryMask {
         // SAFETY: A live town; one field-sized read.
         unsafe { (*self.0).valid_history }
     }
 
     /// Lend `supplied`, the cargoes that the town produces, to a closure that changes no town.
+    #[expect(unsafe_code, reason = "borrows a vector of the live town")]
     pub fn with_supplied<R>(self, read: impl FnOnce(&[SuppliedCargo]) -> R) -> R {
         // SAFETY: A live town, whose cargoes nothing changes while the closure runs.
         read(unsafe { &(*self.0).supplied })

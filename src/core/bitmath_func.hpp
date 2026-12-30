@@ -173,21 +173,6 @@ constexpr uint8_t FindFirstBit(T x)
 }
 
 /**
- * Search the last set bit in a value.
- * When no bit is set, it returns 0.
- *
- * @param x The value to search.
- * @return The position of the last bit set.
- */
-template <typename T>
-constexpr uint8_t FindLastBit(T x)
-{
-	if (x == 0) return 0;
-
-	return std::numeric_limits<T>::digits - std::countl_zero(x) - 1;
-}
-
-/**
  * Clear the first bit in an integer.
  *
  * This function returns a value where the first bit (from LSB)

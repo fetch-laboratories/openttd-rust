@@ -363,7 +363,6 @@ unsafe fn fill_cached_name(industry: *mut Industry) {
 #[derive(Clone, Copy, Debug)]
 pub struct IndustryRef(*mut Industry);
 
-#[expect(unsafe_code, reason = "reads the live industry's fields")]
 impl IndustryRef {
     /// `Industry::Get(index)`.
     #[must_use]
@@ -385,18 +384,21 @@ impl IndustryRef {
 
     /// `valid_history`: mask of valid history records.
     #[must_use]
+    #[expect(unsafe_code, reason = "a load of the live industry")]
     pub fn valid_history(self) -> ValidHistoryMask {
         // SAFETY: A live industry; one field-sized read.
         unsafe { (*self.0).valid_history }
     }
 
     /// Lend `accepted`, the accepted cargo slots, to a closure that changes no industry.
+    #[expect(unsafe_code, reason = "borrows a vector of the live industry")]
     pub fn with_accepted<R>(self, read: impl FnOnce(&[AcceptedCargo]) -> R) -> R {
         // SAFETY: A live industry, whose slots nothing changes while the closure runs.
         read(unsafe { &(*self.0).accepted })
     }
 
     /// Lend `produced`, the produced cargo slots, to a closure that changes no industry.
+    #[expect(unsafe_code, reason = "borrows a vector of the live industry")]
     pub fn with_produced<R>(self, read: impl FnOnce(&[ProducedCargo]) -> R) -> R {
         // SAFETY: As `with_accepted`.
         read(unsafe { &(*self.0).produced })

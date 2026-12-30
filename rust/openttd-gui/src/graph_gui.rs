@@ -102,11 +102,16 @@ const INVALID_DATAPOINT: i64 = i64::MAX;
 const INVALID_DATAPOINT_POS: i32 = -1;
 
 /// The biggest double that when cast to `int64_t` still fits in a `int64_t`.
+const INT64_MAX_IN_DOUBLE: f64 = to_double(i64::MAX - 512);
+
+/// `(double)value`, of an `int64_t`.
 #[expect(
     clippy::cast_precision_loss,
-    reason = "static_cast<double>(INT64_MAX - 512)"
+    reason = "the graphs scale their int64_t values in double (graph_gui.cpp)"
 )]
-const INT64_MAX_IN_DOUBLE: f64 = (i64::MAX - 512) as f64;
+const fn to_double(value: i64) -> f64 {
+    value as f64
+}
 
 /// `_legend_excluded_companies`.
 #[expect(unsafe_code, reason = "loads the module's static")]
@@ -123,11 +128,6 @@ fn number(value: impl Into<i64>) -> StringParameterData<'static> {
 /// A string as a parameter of a text.
 fn string(value: StringID) -> StringParameterData<'static> {
     number(value.base())
-}
-
-/// `GetCharacterHeight`.
-fn character_height(size: FontSize) -> i32 {
-    get_height(size)
 }
 
 /// `_current_text_dir == TD_RTL`.
@@ -229,7 +229,7 @@ impl WindowHandler for GraphLegendWindow {
         draw_string(
             tr.left,
             tr.right,
-            centre_bounds(tr.top, tr.bottom, character_height(FontSize::FS_NORMAL)),
+            centre_bounds(tr.top, tr.bottom, get_height(FontSize::FS_NORMAL)),
             &get_string(STR_COMPANY_NAME_COMPANY_NUM, [company, company]),
             TextStyle {
                 colour: if legend_excluded_companies().test(cid) {
@@ -584,7 +584,6 @@ impl BaseGraphWindow {
     /// values of the graph (ignoring disabled data).
     #[expect(
         clippy::cast_possible_truncation,
-        clippy::cast_precision_loss,
         reason = "GetValuesInterval computes the grids in double and casts them to int and int64_t (graph_gui.cpp)"
     )]
     fn get_values_interval(&self, num_hori_lines: i32) -> ValuesInterval {
@@ -607,9 +606,9 @@ impl BaseGraphWindow {
         let mut abs_lower = if lowest > 0 {
             0.0
         } else {
-            lowest.saturating_abs() as f64
+            to_double(lowest.saturating_abs())
         };
-        let mut abs_higher = if highest < 0 { 0.0 } else { highest as f64 };
+        let mut abs_higher = if highest < 0 { 0.0 } else { to_double(highest) };
 
         // Prevent showing values too close to the graph limits.
         abs_higher = (11.0 * abs_higher) / 10.0;
@@ -700,13 +699,12 @@ impl BaseGraphWindow {
     /// `DrawGraph`: actually draw the graph. `r` is the rectangle of the data field of the graph.
     #[expect(
         clippy::cast_possible_truncation,
-        clippy::cast_precision_loss,
         reason = "DrawGraph places the x axis in double and casts it to int (graph_gui.cpp)"
     )]
     fn draw_graph(&self, w: WindowRef, mut r: Rect) {
         native_assert!(self.num_vert_lines > 0);
         let num_vert_lines = i32::from(self.num_vert_lines);
-        let small_height = character_height(FontSize::FS_SMALL);
+        let small_height = get_height(FontSize::FS_SMALL);
 
         let rtl = is_rtl();
 
@@ -752,8 +750,8 @@ impl BaseGraphWindow {
             .highest
             .saturating_add(interval.lowest.saturating_abs());
         // Where to draw the X axis. Use floating point to avoid overflowing and results of zero.
-        let x_axis_offset =
-            (f64::from(r.bottom - r.top) * interval.highest as f64 / interval_size as f64) as i32;
+        let x_axis_offset = (f64::from(r.bottom - r.top) * to_double(interval.highest)
+            / to_double(interval_size)) as i32;
 
         if rtl {
             x_sep = -x_sep;
@@ -865,7 +863,7 @@ impl BaseGraphWindow {
         let y_label_separation =
             highest.saturating_sub(lowest).saturating_abs() / i64::from(num_hori_lines);
 
-        let mut y = r.top - character_height(FontSize::FS_SMALL) / 2;
+        let mut y = r.top - get_height(FontSize::FS_SMALL) / 2;
         let (left, right) = if field.rtl {
             let left = r.right + scale_gui_trad(4);
             (left, r.right + label_width + scale_gui_trad(4))
@@ -909,7 +907,7 @@ impl BaseGraphWindow {
                 bottom,
             };
             let label = Self::month_label(month, number(year.base()));
-            draw_string_multi_line_with_clipping(place, &label, style);
+            let _ = draw_string_multi_line_with_clipping(place, &label, style);
 
             month = month.wrapping_add(self.month_increment.get());
             if month >= 12 {
@@ -1179,7 +1177,7 @@ impl BaseGraphWindow {
                         + scaled(9),
                 );
                 let lines = 1 + MIN_GRAPH_NUM_LINES_Y * 2 + if self.draw_dates { 3 } else { 1 };
-                let lines = (lines * character_height(FontSize::FS_SMALL)).cast_unsigned();
+                let lines = (lines * get_height(FontSize::FS_SMALL)).cast_unsigned();
                 size.height = size.height.max(scaled(5) + lines + scaled(4));
                 size.height = size.height.max(size.width / 3);
             }
@@ -1191,7 +1189,7 @@ impl BaseGraphWindow {
     /// The height of a line of the ranges and of the scales.
     fn line_height() -> i32 {
         let padding = widget_dimensions().framerect.vertical().cast_signed();
-        character_height(FontSize::FS_SMALL) + padding
+        get_height(FontSize::FS_SMALL) + padding
     }
 
     /// `DrawWidget`.
@@ -1831,7 +1829,7 @@ impl<T: CargoGraph> WindowHandler for CargoGraphWindow<T> {
     fn on_init(&self, _w: WindowRef) {
         // Width of the legend blob.
         self.legend_width
-            .set(character_height(FontSize::FS_SMALL) * 9 / 6);
+            .set(get_height(FontSize::FS_SMALL) * 9 / 6);
         T::on_init(&self.base);
     }
 
@@ -2216,7 +2214,7 @@ impl WindowHandler for PerformanceRatingDetailWindow {
         let hsep_wide = dimensions.hsep_wide.cast_unsigned();
 
         let bar_height =
-            character_height(FontSize::FS_NORMAL).cast_unsigned() + dimensions.fullbevel.vertical();
+            get_height(FontSize::FS_NORMAL).cast_unsigned() + dimensions.fullbevel.vertical();
         self.bar_height.set(bar_height);
         size.size.height = bar_height + dimensions.matrix.vertical();
 
@@ -2339,7 +2337,7 @@ impl WindowHandler for PerformanceRatingDetailWindow {
 
         let bar_height = self.bar_height.get().cast_signed();
         let bar_top = centre_bounds(r.top, r.bottom, bar_height);
-        let text_height = character_height(FontSize::FS_NORMAL);
+        let text_height = get_height(FontSize::FS_NORMAL);
         let text_top = centre_bounds(r.top, r.bottom, text_height);
 
         let info_left = self.score_info_left.get().cast_signed();

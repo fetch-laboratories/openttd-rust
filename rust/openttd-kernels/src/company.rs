@@ -296,12 +296,9 @@ impl CompanyRef {
         Self::get_if_valid(crate::services_assert::shared(), index)
     }
     /// `UpdateCompanyRatingAndValue`, for the windows, which have no table.
-    #[expect(
-        clippy::must_use_candidate,
-        reason = "the original's window ignores the score"
-    )]
-    pub fn update_rating_and_value(self, update: bool) -> i32 {
-        update_company_rating_and_value(crate::command_post::company(), self, update)
+    /// The one that calls it ignores the score.
+    pub fn update_rating_and_value(self, update: bool) {
+        update_company_rating_and_value(crate::command_post::company(), self, update);
     }
     /// `Company::GetNumItems()`, for the windows, which have no table.
     #[must_use]
