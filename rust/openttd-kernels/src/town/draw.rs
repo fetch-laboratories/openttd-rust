@@ -266,7 +266,7 @@ fn draw_house_tile_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
 /// `DrawHouseInGUI`: draw a house that does not exist. `x` and `y` are the position of the image,
 /// `house_id` the house ID to draw and `view` the house's 'view'.
 #[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
-fn draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
+pub fn draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
     let draw = |x, y, part: HouseID| draw_house_tile_in_gui(x, y, house_id + part, view);
 
     /* Houses can have 1x1, 1x2, 2x1 and 2x2 layouts which are individual HouseIDs. For the GUI we
@@ -291,11 +291,4 @@ fn draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
     } else {
         draw(x, y, 0);
     }
-}
-
-/// `DrawHouseInGUI`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_house_in_gui(x: i32, y: i32, house_id: HouseID, view: i32) {
-    draw_house_in_gui(x, y, house_id, view);
 }

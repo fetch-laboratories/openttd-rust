@@ -621,7 +621,7 @@ const NESTED_BUILD_OBJECT_WIDGETS: &[NWidgetPart] = &[
     end_container(),
     ncontainer(WidgetType::NWID_HORIZONTAL),
         ncontainer(WidgetType::NWID_VERTICAL),
-            nwidget_function(make_picker_class_widgets),
+            nwidget_function(|| Some(make_picker_class_widgets())),
             nwidget(WidgetType::WWT_PANEL, Colours::COLOUR_DARK_GREEN),
                 ncontainer(WidgetType::NWID_VERTICAL), set_pip(0, VSEP_PICKER, 0), set_padding_rect(WidgetDimensions::UNSCALED.picker),
                     nwidget(WidgetType::WWT_LABEL, Colours::INVALID_COLOUR), set_string_tip(STR_STATION_BUILD_ORIENTATION, STR_NULL), set_fill(1, 0),
@@ -635,7 +635,7 @@ const NESTED_BUILD_OBJECT_WIDGETS: &[NWidgetPart] = &[
                     end_container(),
                 end_container(),
             end_container(),
-        nwidget_function(make_picker_type_widgets),
+        nwidget_function(|| Some(make_picker_type_widgets())),
     end_container(),
 ];
 

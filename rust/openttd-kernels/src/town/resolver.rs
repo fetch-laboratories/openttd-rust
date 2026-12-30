@@ -968,6 +968,15 @@ impl CallbackArgs {
         }
     }
 }
+impl CallbackArgs {
+    /// The arguments for a house that stands nowhere, with the first parameter of the callback.
+    pub(super) const fn prototype(house_id: HouseID, callback: CallbackID, param1: u32) -> Self {
+        Self {
+            param1,
+            ..Self::in_gui(house_id, callback, 0)
+        }
+    }
+}
 impl RandomTriggersBase for HouseRandomTriggers {
     fn base(self) -> u32 {
         u32::from(self.base())

@@ -1190,11 +1190,8 @@ const fn up_down_button_aspect() -> NWidgetPart {
 }
 
 /// `MakePickerClassWidgets`: create nested widgets for the class picker widgets.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the function of a widget part may give none"
-)]
-pub(crate) fn make_picker_class_widgets() -> Option<WidgetRef> {
+#[must_use]
+pub(crate) fn make_picker_class_widgets() -> WidgetRef {
     #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
     const PICKER_CLASS_WIDGETS: &[NWidgetPart] = &[
         nwidget_id(WidgetType::NWID_SELECTION, Colours::INVALID_COLOUR, WID_PW_CLASS_SEL),
@@ -1213,15 +1210,12 @@ pub(crate) fn make_picker_class_widgets() -> Option<WidgetRef> {
         end_container(),
     ];
 
-    Some(make_nwidgets(PICKER_CLASS_WIDGETS, None))
+    make_nwidgets(PICKER_CLASS_WIDGETS, None)
 }
 
 /// `MakePickerTypeWidgets`: create nested widgets for the type picker widgets.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the function of a widget part may give none"
-)]
-pub(crate) fn make_picker_type_widgets() -> Option<WidgetRef> {
+#[must_use]
+pub(crate) fn make_picker_type_widgets() -> WidgetRef {
     #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
     const PICKER_TYPE_WIDGETS: &[NWidgetPart] = &[
         nwidget_id(WidgetType::NWID_SELECTION, Colours::INVALID_COLOUR, WID_PW_TYPE_SEL),
@@ -1260,5 +1254,5 @@ pub(crate) fn make_picker_type_widgets() -> Option<WidgetRef> {
         end_container(),
     ];
 
-    Some(make_nwidgets(PICKER_TYPE_WIDGETS, None))
+    make_nwidgets(PICKER_TYPE_WIDGETS, None)
 }

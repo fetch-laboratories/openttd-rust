@@ -34,7 +34,7 @@
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
 //! Drawing, the town signs, packed house tile fields, and language I/O remain native
-//! behind `Leaves`. Every entry is serialized by the game-state mutex; `Slots` views end before
+//! behind `Leaves`. Every entry is serialized by the game-state mutex; views of the counts end before
 //! any vector resize, the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and
 //! `NewGRF` callbacks run directly only after all borrows of a record end.
 #![allow(
@@ -231,7 +231,7 @@ use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
 pub(crate) use record::{
     SuppliedCargo, SuppliedHistory, TOWN_POOL, Town, index, is_valid_id, set_sign, sign,
 };
-use std::{cell::OnceCell, ffi::c_void};
+use std::cell::OnceCell;
 
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).
 ///
@@ -619,24 +619,16 @@ struct GlobalCounts {
     ids: Vec<u32>,
     classes: Vec<u32>,
 }
-/// A view of a vector's elements.
-#[repr(C)]
-pub struct Slots {
-    pub data: *mut c_void,
-    pub size: usize,
-}
 static BUILDING_COUNTS: GameState<GlobalCounts> = GameState::new(GlobalCounts {
     ids: Vec::new(),
     classes: Vec::new(),
 });
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_town_global_id_counts() -> Slots {
-    // SAFETY: Game-state-mutex serialized access; no service call or reentry.
-    let counts = unsafe { &mut (*BUILDING_COUNTS.get()).ids };
-    Slots {
-        data: counts.as_mut_ptr().cast(),
-        size: counts.len(),
-    }
+/// `GetBuildingHouseIDCounts` (`newgrf_house.cpp`): the total building counts by `HouseID`, for a
+/// closure that places and removes no house.
+#[expect(unsafe_code, reason = "borrows the serialised counts for one closure")]
+pub fn with_building_house_id_counts<R>(f: impl FnOnce(&[u32]) -> R) -> R {
+    // SAFETY: Game-state-mutex serialized access; the closure changes no count.
+    f(unsafe { &(*BUILDING_COUNTS.get()).ids })
 }
 /// `IncreaseBuildingCount`: count one built house part in its town and the
 /// process-wide totals.
@@ -3178,10 +3170,6 @@ crate::abi::layouts! {
     "OpenTTDTownStationActivity" ["probe"] => StationActivity {
         time_since_load,
         time_since_unload,
-    };
-    "OpenTTDTownSlots" ["probe"] => Slots {
-        data,
-        size,
     };
 
 }

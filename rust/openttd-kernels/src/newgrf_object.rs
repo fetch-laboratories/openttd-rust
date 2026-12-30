@@ -280,6 +280,7 @@ impl ObjectSpecRef {
     /// `ObjectSpec::Get`.
     #[must_use]
     pub(crate) fn get(index: ObjectType) -> Self {
+        // Empty object if index is out of range -- this might happen if NewGRFs are changed.
         let spec = Self::from_ptr(ObjectSpec::get(index));
         spec.expect("an index past the specs gives the empty one")
     }

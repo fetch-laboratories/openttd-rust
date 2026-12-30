@@ -13,13 +13,15 @@ use crate::gfx_type::Colours;
 use crate::house_type::{HouseClassID, HouseID};
 use crate::industrytype::{NativeVec, SubstituteProps};
 use crate::landscape_type::LandscapeType;
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationInfo;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::HouseCallbackMasks;
-use crate::services_assert::native_assert;
+use crate::newgrf_specs::BadgeSpan;
+use crate::services_assert::{native_assert, shared};
 use crate::strings_type::StringID;
 use crate::timer_game_calendar::CalendarYear;
-use crate::window_openers::openers;
+use std::ptr::NonNull;
 
 /// Simple value that indicates the house has reached the final stage of construction.
 pub const TOWN_HOUSE_COMPLETED: u8 = 3;
@@ -40,7 +42,8 @@ pub const HOUSE_ORIGINAL_NUM_ACCEPTS: u8 = 3;
 
 /// Get the `HouseZones` climate mask for the current landscape type; declared in `house.h`
 /// (`GetClimateMaskForLandscape`), with the native unreachable landscape domain.
-pub(crate) fn get_climate_mask_for_landscape(landscape: LandscapeType) -> HouseZones {
+#[must_use]
+pub fn get_climate_mask_for_landscape(landscape: LandscapeType) -> HouseZones {
     match landscape {
         LandscapeType::Temperate => HouseZones::from_element(HouseZone::ClimateTemperate),
         LandscapeType::Arctic => HouseZones::from_element(HouseZone::ClimateSubarcticAboveSnow)
@@ -178,6 +181,102 @@ impl HouseSpec {
     pub(crate) fn move_from(&mut self, source: &mut Self) {
         let badges = std::mem::take(&mut source.badges);
         *self = Self { badges, ..*source };
+    }
+}
+
+/// The spec of a house, read in place. It is valid until the next change of the specs, which only
+/// the loading of `NewGRF`s brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HouseSpecRef(NonNull<HouseSpec>);
+
+impl HouseSpecRef {
+    /// `HouseSpec::Get`.
+    ///
+    /// # Panics
+    /// Never: a house past the specs has the empty one.
+    #[must_use]
+    pub fn get(house_id: HouseID) -> Self {
+        Self(NonNull::new(HouseSpec::get(house_id)).expect("each house has a spec"))
+    }
+
+    /// `HouseSpec::Specs()`: the specs, each found when it is reached.
+    pub fn iterate() -> impl Iterator<Item = Self> {
+        (0..).take(Self::count()).map(Self::get)
+    }
+
+    /// `HouseSpec::Specs().size()`.
+    #[expect(unsafe_code, reason = "reads the length of the specs")]
+    #[must_use]
+    pub fn count() -> usize {
+        // SAFETY: The module's contract; the borrow ends with the statement.
+        unsafe { house_specs() }.len()
+    }
+
+    /// The address of the spec.
+    pub(crate) const fn as_ptr(self) -> *const HouseSpec {
+        self.0.as_ptr()
+    }
+
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr();
+        /// introduction year of the house
+        @public get min_year: CalendarYear;
+        /// last year it can be built
+        @public get max_year: CalendarYear;
+        /// population (Zero on other tiles in multi tile house.)
+        @public get population: u8;
+        /// building name
+        @public get building_name: StringID;
+        /// some flags that describe the house (size, stadium etc...)
+        @public get building_flags: BuildingFlags;
+        /// where can it be built (climates, zones)
+        @public get building_availability: HouseZones;
+        /// the house is available to build (true by default, but can be disabled by newgrf)
+        @public get enabled: bool;
+        /// Bitmask of house callbacks that have to be called
+        @public get callback_mask: HouseCallbackMasks;
+        /// some more flags
+        @public get extra_flags: HouseExtraFlags;
+    }
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr(), grf_prop.props;
+        /// The number of the house in its file.
+        @public get local_id: u16;
+        /// The ID of its file, or 0.
+        @public get grfid: u32;
+        get grffile: *const std::ffi::c_void;
+    }
+
+    /// `spec->Index()`: the index of this spec.
+    #[must_use]
+    pub fn index(self) -> HouseID {
+        HouseSpec::index(self.as_ptr())
+    }
+
+    /// `spec->badges`.
+    #[expect(unsafe_code, reason = "reads the header of the live badge vector")]
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
+        // SAFETY: The module's contract; the header is read, not the IDs.
+        let (data, len) = unsafe { NativeVec::raw_parts(&raw const (*self.as_ptr()).badges) };
+        BadgeSpan {
+            data: data.cast(),
+            len,
+        }
+    }
+
+    /// `spec->grf_prop.HasGrfFile()`: test if this house was introduced by a `NewGRF`.
+    #[must_use]
+    pub fn has_grf_file(self) -> bool {
+        !self.grffile().is_null()
+    }
+
+    /// `spec->grf_prop.grffile`, of a house that a `NewGRF` introduced.
+    #[expect(unsafe_code, reason = "names the live file of the spec")]
+    #[must_use]
+    pub fn grf_file(self) -> GRFFileRef<'static> {
+        // SAFETY: The file of a spec lives until the specs are reset.
+        unsafe { GRFFileRef::of(shared(), self.grffile().cast()) }
     }
 }
 
@@ -375,11 +474,6 @@ pub(crate) fn get_translated_house_id(hid: HouseID) -> HouseID {
     } else {
         override_id
     }
-}
-
-/// `ShowBuildHousePicker` (`house.h`): open the window to place houses. It goes with #1513.
-pub fn show_build_house_picker() {
-    (openers().show_build_house_picker)();
 }
 
 /// The test fixture of the specs: a test that reads or changes `_house_specs` or the empty

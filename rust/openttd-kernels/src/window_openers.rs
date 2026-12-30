@@ -81,8 +81,6 @@ crate::abi::service_table! {
         pub show_build_docks_scen_toolbar: extern "C" fn(),
         /// `ShowBuildDocksToolbar()`.
         pub show_build_docks_toolbar: extern "C" fn(),
-        /// `ShowBuildHousePicker(nullptr)`.
-        pub show_build_house_picker: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildRailToolbar(railtype)`.

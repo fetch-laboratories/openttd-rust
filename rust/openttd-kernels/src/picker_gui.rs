@@ -142,6 +142,9 @@ pub struct Picker {
 /// The picker of objects.
 pub static OBJECT_PICKER: Picker = Picker::new(b"fav_objects");
 
+/// The picker of houses.
+pub static HOUSE_PICKER: Picker = Picker::new(b"fav_houses");
+
 impl Picker {
     /// `PickerCallbacks(ini_group)`.
     const fn new(ini_group: &'static [u8]) -> Self {
@@ -218,6 +221,7 @@ impl Picker {
 pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoadFile)) {
     OBJECT_PICKER.load_config(ini);
     native(ini);
+    HOUSE_PICKER.load_config(ini);
 }
 
 /// `PickerSaveConfig`: save favourites of all pickers to config. `native` saves those of the
@@ -228,6 +232,7 @@ pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoad
 pub(crate) fn picker_save_config(ini: &mut IniLoadFile, native: impl FnOnce(&mut IniLoadFile)) {
     OBJECT_PICKER.save_config(ini);
     native(ini);
+    HOUSE_PICKER.save_config(ini);
 }
 
 /// `InvalidateAllPickerWindows`.

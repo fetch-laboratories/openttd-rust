@@ -18,6 +18,7 @@ mod console_gui;
 mod desc_text;
 mod dropdown;
 mod engine_gui;
+mod house_picker_gui;
 mod league_gui;
 mod newgrf_badge_gui;
 mod object_gui;
@@ -46,6 +47,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
+    ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
     (
         "vehicle_gui.cpp",
         5,

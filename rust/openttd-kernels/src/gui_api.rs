@@ -14,9 +14,14 @@ pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_norma
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
 pub use crate::backup_type::with_cur_dpi;
-pub use crate::cargo_registry::{cargo_mask, get_cargo_type_by_label, iterate_sorted_cargo_specs};
+pub use crate::cargo_registry::{
+    cargo_mask, get_cargo_translation, get_cargo_type_by_label, iterate_sorted_cargo_specs,
+    town_production_cargoes,
+};
 pub use crate::cargo_type::{EMPTY_CARGO_ARRAY, cargo_array_get_count, is_valid_cargo_type};
-pub use crate::cargotype::{CargoSpecRef, cargo_spec_get, get_largest_cargo_icon_size};
+pub use crate::cargotype::{
+    CargoSpecRef, build_cargo_acceptance_string, cargo_spec_get, get_largest_cargo_icon_size,
+};
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
 pub use crate::company::CompanyRef;
@@ -87,7 +92,6 @@ pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
 pub use crate::highscore::show_highscore_table;
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
-pub use crate::house::show_build_house_picker;
 pub use crate::integer::parse_integer_clamped;
 pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
@@ -123,7 +127,7 @@ pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::palette::get_colour_gradient;
 pub use crate::palette_func::{ColourShade, PC_BLACK, PC_DARK_RED, PC_VERY_DARK_RED};
 pub use crate::picker_gui::{
-    NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker, PickerFilterMode,
+    HOUSE_PICKER, NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker, PickerFilterMode,
     PickerFilterModes, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems,
 };
 pub use crate::querystring_gui::QueryString;
@@ -152,8 +156,8 @@ pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
     PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, PALETTE_TO_GREEN, PALETTE_TO_YELLOW,
     SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
-    SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_CURSOR_TRANSMITTER, SPR_EMPTY,
-    SPR_EXTRA_MENU, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST,
+    SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER,
+    SPR_EMPTY, SPR_EXTRA_MENU, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST,
     SPR_IMG_AIRPORT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD,
     SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL,
     SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL,
@@ -188,6 +192,11 @@ pub use crate::toolbar_gui::{
     set_starting_year, set_toolbar_width, toggle_bounding_boxes, toggle_dirty_blocks,
     toggle_widget_outlines, toolbar_width,
 };
+pub use crate::town::draw::draw_house_in_gui;
+pub use crate::town::house::{
+    CmdPlaceHouse, get_accepted_cargo_of_house, get_house_callback_of_prototype, get_house_name,
+};
+pub use crate::town::with_building_house_id_counts;
 pub use crate::train::freight_wagon_mult;
 pub use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_transparency_set,
