@@ -1120,8 +1120,9 @@ SCRIPTS = {
         additions=Additions(),
         shows_folder=True,
     ),
-    # The scenario editor's toolbar: each button, menu entry and hotkey. The exit save has the
-    # dates of the vehicles and link graphs, which a new starting year shifts.
+    # The scenario editor's toolbar: each button, menu entry and hotkey, and the object picker
+    # with the original's objects. The exit save has the dates of the vehicles and link graphs,
+    # which a new starting year shifts.
     "gui-editor-toolbar": Script(
         "32bpp-optimized",
         (
@@ -1184,6 +1185,15 @@ SCRIPTS = {
                     key(f"close {what}", "delete", 40),
                 )
             ),
+            # The original's objects, in two classes, without a NewGRF.
+            click("editor toolbar: open the land generation again", 411, 11),
+            click("land generation: open the object picker", 137, 51),
+            at_tile(click("main view: build a lighthouse", 540, 300), 99, 62),
+            click("object picker: choose the class of transmitters", 231, 78),
+            click("object picker: make them a favourite", 348, 94, ctrl=True),
+            click("main view: build a transmitter", 540, 340),
+            click("object picker: show the used", 378, 60),
+            key("close the object picker and the land generation", "delete", 40),
             click("editor toolbar: choose the sign", 565, 11, 40),
             click("main view: place the sign", 300, 300),
             text("sign window: type the name", "Here"),
@@ -1250,7 +1260,7 @@ SCRIPTS = {
             key("take the view at the default zoom", "ctrl+d"),
             choose("save menu: exit", (91, 11), 88),
         ),
-        ("CmdPause", "CmdPlaceSign"),
+        ("CmdBuildObjectArea", "CmdPause", "CmdPlaceSign"),
         settings={
             "misc": {"screenshot_format": "bmp"},
             "gui": {"fast_forward_speed_limit": 300},
@@ -1261,13 +1271,15 @@ SCRIPTS = {
         editor=True,
         closes=False,
         files={
+            **CLEAR_CONSOLE,
             "hotkeys.cfg": """\
 [scenedit_maintoolbar]
 fastforward = SHIFT+G
 build_tram = SHIFT+U
 giant_screenshot = SHIFT+X
-"""
+""",
         },
+        favourites=PICKER_GROUPS,
         screenshots=("screenshot.bmp", "screenshot#1.bmp"),
     ),
     # The editor's toolbar in two rows, twice as large.
