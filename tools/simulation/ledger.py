@@ -427,7 +427,8 @@ def step(
     seen["subsidy_offered"] |= offers - old_offers
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
-    for name in old.structures.keys() | new.structures.keys():
+    # Canals may all lie under something in both saves, and then no structure names them.
+    for name in old.structures.keys() | new.structures.keys() | {"canal"}:
         now, then = (state.structures.get(name, set()) for state in (new, old))
         fresh, gone = now - then, then - now
         if name == "canal":

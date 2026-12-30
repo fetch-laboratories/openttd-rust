@@ -331,6 +331,11 @@ class LedgerTests(unittest.TestCase):
         seen.clear()
         ledger.step(ledger.Counter(), seen, old, before)
         self.assertEqual(len(seen["removed/canal"]), 7 + 4 + 2 + 4)
+        # The same where no canal shows in either save.
+        old.canals -= old.structures.pop("canal")
+        seen.clear()
+        ledger.step(ledger.Counter(), seen, old, before)
+        self.assertEqual(len(seen["removed/canal"]), 4 + 2 + 4)
 
     def test_only_what_is_inside_uses_a_tunnel_or_an_aqueduct(self) -> None:
         saves = [SAVES / f"rail-and-water-{month}.sav" for month in ("april", "may")]
