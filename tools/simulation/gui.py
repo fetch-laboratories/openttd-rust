@@ -3563,6 +3563,33 @@ industry_list = CTRL+SHIFT+J
             "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,CTRL+J,GLOBAL+J\n",
         },
     ),
+    # The object picker without its list of classes, as only one class offers anything, in a
+    # language written from right to left and twice as large.
+    "gui-object-picker-one-class": Script(
+        "8bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            text("object picker: filter by name", "pavi"),
+            click("object picker: clear the filter", 48, 92),
+            click("object picker: choose the object with four views", 100, 188),
+            click("object picker: larger pictures", 11, 120),
+            click("object picker: smaller pictures", 33, 120),
+            drag("object picker: make it larger", (14, 345), (14, 375)),
+            drag("object picker: move it to show its views", (500, 60), (400, 60)),
+            click("object picker: choose the view on the left", 430, 240),
+            at_tile(click("main view: build it", 300, 430), 71, 51),
+            pause("object picker: the used one appears", 200),
+        ),
+        ("CmdBuildObjectArea",),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="one class",
+        settings={"misc": {"language": "hebrew.lng", "gui_scale": 200}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
+        },
+    ),
     # The house picker, with the houses of the first-party file: their names, years and cargo, a
     # protected one, one of each size placed, one replaced, the modes, favourites and the filter
     # by badge. `gui-house-picker` is for the pictures. The groups of `favs.cfg` that are there
