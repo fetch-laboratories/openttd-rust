@@ -186,39 +186,5 @@ class SessionTests(unittest.TestCase):
             )
 
 
-# The sync packets that a client of the original received around the held tick of a run: three
-# came in one loop, so that it compared its state with the last of them alone.
-SYNC_LOG = """NET574 packet false 0 230 28 1ce70000009a0791aa
-NET574 packet false 0 231 28 1ce8000000de4288ec
-NET574 packet false 0 232 28 1ce9000000f4a33f92
-NET574 packet false 0 232 28 1cea0000000ae1ac34
-NET574 packet false 0 232 28 1ceb00000032a70e60
-NET574 packet false 0 235 28 1cec000000c25d3dbc
-NET574 packet false 0 236 28 1ced000000d34d613c"""
-
-
-class SyncCheckTests(unittest.TestCase):
-    def checks(self, log: str, since: int) -> set[int]:
-        with stubs() as peers:
-            client = peers.start("issuer", log)
-            client.wait(log.splitlines()[-1])
-            return network_protocol.sync_checks(client, since)
-
-    def test_an_overtaken_sync_packet_is_no_check(self) -> None:
-        # Frames 231, 232, 235 and 236: not 233 and 234, nor 237, which may not have run.
-        states = {0xAA91079A, 0xEC8842DE, 0x600EA732, 0xBC3D5DC2}
-        self.assertEqual(self.checks(SYNC_LOG, 231), states)
-        self.assertEqual(self.checks(SYNC_LOG, 233), {0x600EA732, 0xBC3D5DC2})
-
-    def test_a_sync_packet_after_its_frame_is_no_check(self) -> None:
-        # The same packets for a client that had run each frame when its packet came.
-        late = SYNC_LOG.replace(" 230 28", " 231 28").replace(" 235 28", " 236 28")
-        self.assertEqual(self.checks(late, 231), {0xEC8842DE, 0x600EA732})
-
-    def test_the_client_s_desync_line_is_an_error(self) -> None:
-        line = "[2026-12-30 05:37:30] dbg: [net:0] Sync error detected"
-        self.assertRegex(line, network_protocol.SYNC_ERROR)
-
-
 if __name__ == "__main__":
     unittest.main()

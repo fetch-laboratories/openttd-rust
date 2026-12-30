@@ -52,7 +52,7 @@ SERVER_ONLY = (
 )
 # What a client says when the random state of a sync packet is not its own. It may also log
 # "Missed frame for sync-test": the server sends a frame and its sync packet by two calls, and
-# a client that reads between them runs the frame first. So the checks made are counted.
+# a client that reads between them runs the frame first. So the comparisons are counted.
 SYNC_ERROR = re.compile(r"Sync error|sync_err", re.I)
 SENT_SYNC = re.compile(
     r"client\[(\d+)\] SendSync\(\), frame_counter=(\d+), sync_seed_1=(\d+)"
@@ -62,8 +62,10 @@ HOLD_TICK, STOP_TICK = 4, 20
 # The clear places of a client in the running game, and the commands that build on each.
 LIVE_PLACES, PLACE_COMMANDS = 2, 4
 LIVE_COMMANDS = LIVE_PLACES * PLACE_COMMANDS
-# The least number of different random states that each client compares with the server's
-# from the last live command on.
+# The server waits a second time, in the frame of this command of each client, until both have
+# compared their states in a frame of an earlier one.
+SECOND_HOLD = 4
+# The least number of live frames from the last command's on that each client compares.
 SYNC_CHECKS = 5
 CMD_ROAD_DEPOT, CMD_RENAME = 27, 63
 # An address of this machine that only the scenario's own peers connect from.
@@ -311,7 +313,7 @@ class Peer:
             )
 
     def release(self, held: str = "map") -> None:
-        """Release the held map, the held save "save-n" or the held tick, each through its own FIFO. That
+        """Release the held map, the held save "save-n" or the held tick "tick-n", each through its own FIFO. That
         opens without blocking, retried until the step limit, so a peer that died cannot hold
         the session."""
         deadline = time.monotonic() + self.step
@@ -392,7 +394,8 @@ def start(
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
     if mode == "server":
-        os.mkfifo(folder / "tick-release")
+        for held in (1, 2):
+            os.mkfifo(folder / f"tick-{held}-release")
         for held in range(1, network_map.HELD_SAVES + 1):
             os.mkfifo(folder / f"save-{held}-release")
     arguments = (
@@ -621,7 +624,8 @@ def build_live(
     server: Peer, clients: tuple[Peer, Peer], sites: list[Site]
 ) -> tuple[Peer, Peer]:
     """Both clients build at once in the running game. The server waits inside a tick until the
-    commands of both are in its sockets, so it runs them in the same ticks each time."""
+    commands of both are in its sockets, so it runs them in the same ticks each time, and once
+    more until both have compared their states between the commands."""
     server.wait("NET574 held")
     builders = in_server_order(server, clients)
     sent = [sum("NET574 sent" in line for line in peer.lines) for peer in builders]
@@ -629,43 +633,58 @@ def build_live(
         peer.trigger(site.action())
     for peer, before in zip(builders, sent, strict=True):
         peer.wait("NET574 sent", before + 1, SYNC_ERROR)
-    server.release("tick")
+    server.release("tick-1")
+    server.wait("NET574 held", 2)
+    first = held_frame(server) + 1
+    for peer in clients:
+        await_sync(peer, range(first, first + SECOND_HOLD - 1), 1)
+    server.release("tick-2")
     return builders
 
 
-def sync_checks(peer: Peer, since: int) -> set[int]:
-    """The random states that the client compared with its own in the frames from `since` on.
-    It checks a sync packet that comes before its frame has run, unless the next one comes
-    before that too. A paused game keeps its state, so its checks count as one."""
+def held_frame(server: Peer) -> int:
+    """The frame in which the server first waited."""
+    return next(
+        int(line.split()[3]) for line in server.lines if line.startswith("NET574 held ")
+    )
+
+
+def sync_error(peer: Peer) -> str | None:
     with peer.condition:
-        lines = list(peer.lines)
-    found = [
-        (int(parts[4]), *struct.unpack_from("<II", bytes.fromhex(parts[6]), 1))
-        for line in lines
-        if line.startswith("NET574 packet ") and (parts := line.split())[5] == "28"
-    ]
-    return {
-        seed
-        for (now, frame, seed), (later, _, _) in pairwise(found)
-        if frame >= since and now < frame <= later
-    }
+        return next((line for line in peer.lines if SYNC_ERROR.search(line)), None)
 
 
-def await_sync(client: Peer, last: int) -> None:
-    """Wait until the client has compared its state often enough from the frame `last` on. Once
-    the states differ they stay so: a check of any later frame shows it."""
+def await_sync(client: Peer, frames: range, count: int) -> None:
+    """Wait until the client has compared its state in so many of these live frames. States that
+    differ stay so: a comparison in any later frame shows it."""
 
-    def lost() -> str | None:
+    def compared() -> int:
         with client.condition:
-            return next((x for x in client.lines if SYNC_ERROR.search(x)), None)
+            return sum(
+                int(line.split()[2]) in frames
+                for line in client.lines
+                if line.startswith("NET574 compares ")
+            )
 
     network_map.until(
         client,
-        f"{SYNC_CHECKS} sync checks after the last live command",
-        lambda: lost() is not None or len(sync_checks(client, last)) >= SYNC_CHECKS,
+        f"{count} sync checks from frame {frames.start} on",
+        lambda: sync_error(client) is not None or compared() >= count,
     )
-    if error := lost():
+    if error := sync_error(client):
         raise RuntimeError(f"{client.folder.name}: {error}")
+
+
+def lose_sync(peers: list[Peer], client: Peer) -> None:
+    """The comparisons are real: none failed so far, and the first one after the client drew a
+    random number of its own does. It tells the server, which closes the connection, and ends."""
+    for peer in peers:
+        if error := sync_error(peer):
+            raise RuntimeError(f"{peer.folder.name}: {error}")
+    client.trigger("draw")
+    client.wait("Sync error detected")
+    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
+    client.finish()
 
 
 def run_live(
@@ -678,28 +697,31 @@ def run_live(
     # A client that finds a difference says so before the server hears of it.
     for peer in (*clients, server):
         peer.wait("NET574 saved ", failure=SYNC_ERROR)
-    held, live = observe_live(server, builders)
+    live = observe_live(server, builders)
+    last = held_frame(server) + LIVE_COMMANDS
     for peer in clients:
-        await_sync(peer, held + LIVE_COMMANDS)
+        await_sync(peer, range(last, 1 << 32), SYNC_CHECKS)
     return builders, live
 
 
-def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> tuple[int, Live]:
-    """The held frame, and what followed it. The server runs one command of each client in each frame after the held one, and tells
+def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
+    """The server runs one command of each client in each frame after the held one, and tells
     both clients the same; only its sender gets a command as its own, with its callback."""
-    start, held = next(
-        (i, int(line.split()[3]))
-        for i, line in enumerate(server.lines)
-        if line.startswith("NET574 held ")
-    )
+    held = held_frame(server)
     sent: dict[int, list[bytes]] = {identity(peer): [] for peer in builders}
-    for line in server.lines[start:]:
-        if line.startswith("NET574 packet ") and (parts := line.split())[5] == "29":
-            sent.setdefault(int(parts[3]), []).append(bytes.fromhex(parts[6]))
+    # Both queues were full before the first pair ran: the server read them in one loop, after
+    # the held frame and before the next.
+    for line in server.lines:
+        if (
+            line.startswith("NET574 packet true ")
+            and (parts := line.split())[5] == "29"
+        ):
+            if int(parts[4]) == held:
+                sent.setdefault(int(parts[3]), []).append(bytes.fromhex(parts[6]))
     if [len(data) for data in sent.values()] != [LIVE_COMMANDS] * 2:
         raise RuntimeError(
-            f"the clients sent {[len(data) for data in sent.values()]} live commands, "
-            f"not {LIVE_COMMANDS} each"
+            f"the clients sent {[len(data) for data in sent.values()]} live commands "
+            f"by the held frame, not {LIVE_COMMANDS} each"
         )
     turns = [
         (place, sender, data[1:-1], data[-1])
@@ -732,7 +754,7 @@ def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> tuple[int, Live]:
     states = [seeds[held + place] for place in range(LIVE_COMMANDS + 1)]
     if len(set(states)) != len(states):
         raise RuntimeError(f"the random state stands still between commands: {states}")
-    return held, {
+    return {
         "commands": [
             f"{place} {sender} {data.hex()} {callback}"
             for place, sender, data, callback in turns
@@ -758,8 +780,8 @@ def check_callbacks(
         places = paused.places if issuer else []
         if peer is not server:
             places = places + live[builders.index(peer)].places
-        renames = [(str(CMD_RENAME), "true")] * (24 if issuer else 0)
-        if [(x[0], x[1]) for x in found[: len(renames)]] != renames or [
+        renames = [(str(CMD_RENAME), "true", "0")] * (24 if issuer else 0)
+        if [(x[0], x[1], x[2]) for x in found[: len(renames)]] != renames or [
             (x[0], x[1], x[3]) for x in found[len(renames) :]
         ] != [(str(CMD_ROAD_DEPOT), "true", str(place)) for place in places]:
             raise RuntimeError(f"{peer.folder.name}: callback results are {found}")
@@ -846,7 +868,7 @@ def observe(
     welcomes = [struct.unpack_from("<I", data, 1)[0] for data in packets(issuer, 16)]
     if len(welcomes) != 3 or len(set(welcomes)) != 3:
         raise RuntimeError("reconnect did not allocate a fresh client identity")
-    if len(packets(server, 40)) < 6 or rejected != bytes((4, 0, 3, 7)):
+    if len(packets(server, 40)) < 5 or rejected != bytes((4, 0, 3, 7)):
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
@@ -861,8 +883,6 @@ def observe(
         final[f"random_state[{i}]"] == initial[f"random_state[{i}]"] for i in (0, 1)
     ):
         raise RuntimeError("missing controlled simulation/RNG progress")
-    if any(SYNC_ERROR.search(line) for peer in peers for line in peer.lines):
-        raise RuntimeError("network sync failure")
     check_threaded_saves(peers)
     return {
         "banned": [],
@@ -1027,8 +1047,8 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
 
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit. It logs no quit of the one that
-    left during its download."""
-    server.wait("Receive_CLIENT_QUIT()", 5)
+    left during its download, and the issuer ended with an error."""
+    server.wait("Receive_CLIENT_QUIT()", 4)
     enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
@@ -1094,7 +1114,7 @@ def session(
             talk.before()
             builders, live = run_live(server, (issuer, joiner), others)
             talk.after()
-            issuer.finish()
+            lose_sync(peers, issuer)
             joiner.finish()
             finish_server(server)
             summary = observe(peers, rejected, source, builders, sites)

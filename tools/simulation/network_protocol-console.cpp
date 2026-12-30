@@ -12,6 +12,7 @@
 #include "network/network.h"
 #include "network/network_client.h"
 #include "network/network_func.h"
+#include "network/network_internal.h"
 #include "network/network_server.h"
 #include "road_cmd.h"
 #include "settings_type.h"
@@ -181,6 +182,8 @@ static void RunControl()
 		for (uint i = 0; i < 24; i++) Command<CMD_RENAME_PRESIDENT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, fmt::format("Protocol574_{}", i));
 	} else if (action.starts_with("build ")) {
 		PostConstruction(std::istringstream(action.substr(6)));
+	} else if (action == "draw") {
+		Random();
 	} else {
 		IConsoleCmdExec(action);
 	}
@@ -201,11 +204,15 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 	fmt::print(stderr, "NET574 saved {} {} {}\n", TimerGameTick::counter, _random.state[0], _random.state[1]);
 });
 
-/* The server stops inside one live tick, unpaused. Its next loop receives what the clients sent meanwhile before it distributes. */
-static IntervalTimer<TimerGameTick> hold_timer({TimerGameTick::NONE, 1}, [](auto) {
-	if (!armed || !_network_server || TimerGameTick::counter != hold_tick) return;
+/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits.
+ * The server stops inside two live ticks, unpaused: its next loop receives what the clients sent meanwhile before it distributes. */
+static IntervalTimer<TimerGameTick> live_timer({TimerGameTick::NONE, 1}, [](auto) {
+	static uint holds = 0;
+	if (!armed || hold_tick == 0) return;
+	if (!_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
+	if (!_network_server || holds == 2 || TimerGameTick::counter != hold_tick + 4 * holds) return;
 	fmt::print(stderr, "NET574 held {} {}\n", TimerGameTick::counter, _frame_counter);
-	AwaitRelease("tick-release");
+	AwaitRelease(fmt::format("tick-{}-release", ++holds));
 });
 
 static bool ProtocolCommand(std::span<std::string_view> argv)
