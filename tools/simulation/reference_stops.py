@@ -54,13 +54,13 @@ def own_log(game: Path) -> str:
 
 
 def before_running_on(stop: ReferenceStop, game: Path) -> str | None:
-    """What a game that the memory error let run on logged before the record's
-    lines, or None for a game without them."""
+    """What a game that the memory error let run on logged before the line that
+    the error changed, or None for a game without them."""
     if not stop.ran_on:
         return None
     log = own_log(game)
     found = re.search(rf"^(?:{stop.ran_on})$", log, re.M)
-    return log[: found.start()] if found else None
+    return log[: found.start("error")] if found else None
 
 
 def first_pass_problems(

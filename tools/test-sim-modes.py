@@ -504,6 +504,11 @@ class ReferenceStopTests(unittest.TestCase):
             ),
             ("TOWN data missing.json 0 0 1 1 2 12345 12345\n", "not proven"),
             ("TOWN data x.json\n" + TOWN_RAN_ON, "the candidate differ before"),
+            # The random state after the last input that the error does not touch.
+            (
+                TOWN_RAN_ON.replace("4124395101", "4124395102"),
+                "candidate differ before",
+            ),
             # The reference behaves as the candidate does.
             (TOWN_LOG, "the record is stale"),
         ):
