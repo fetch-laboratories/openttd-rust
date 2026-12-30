@@ -64,7 +64,7 @@ python3 tools/migration.py simulate --multiplayer
 
 | Command | Limits |
 | --- | --- |
-| `migration.py simulate --threaded` | Road Opus and Padhattan 2000 only; no SDL determinism, interactive RNG, or Rust race-freedom claim. |
+| `migration.py simulate --threaded` | Road Opus and Padhattan 2000 only; no link graph job is due in the run, since a pause at a due join is a race (#1657), so workers start and are never joined before the exit; no SDL determinism, interactive RNG, or Rust race-freedom claim. |
 | `migration.py build --tsan` / `simulate --tsan --threaded` | Rust is uninstrumented; reference-only findings may reflect accesses moved to Rust. |
 | `migration.py simulate --multiplayer` | Spectator networking and server unpause only (no client build commands, release-version, or arbitrary NewGRF interop). |
 | `migration.py build --sanitize` / `simulate --sanitize [NAME...]` | Linux only; no name runs every scenario; precompiled stdlib is uninstrumented. |
@@ -72,5 +72,5 @@ python3 tools/migration.py simulate --multiplayer
 - `simulate --sanitize --candidate-alone [NAME...]` looks only for the candidate's own memory faults: it runs the candidate in every role and compares nothing. A scenario whose candidate leaves a report, fails or writes no exit save (respecting `saveless`) then runs both games as usual, and a report that the original does not make fails it. Both `candidate_alone` and paired `--sanitize` runs collect sanitizer reports left by preparation games. Scenarios share no prepared input in `candidate_alone` mode.
 - `python3 tools/migration.py sanitized-tests [FILTER...]` runs the Cargo tests under ASan and Rust's unsafe precondition checks without building a game. Each test has a process of its own, so neither the thread count nor the order can change a result.
 - Common sanitizer reports are recorded as original behavior; candidate-only reports fail; reference-only reports are recorded. UBSan suppressions (`tools/simulation/ubsan-suppressions.txt`) name the scenario and original site.
-- Known original memory stops (`REFERENCE_STOPS` in `tools/simulation/sanitizers.py`) skip original comparison: they must fail reference with the recorded proof while passing candidate in both roles cleanly, and are listed in `sanitizers.reference_stops` (never reported upstream).
+- Known original memory stops (`REFERENCE_STOPS` in `tools/simulation/sanitizers.py`) skip original comparison: they must fail reference with the recorded proof, or let it run on with exit 0 and the record's own log lines (`town-data-import`, whose uninitialized town ID may be a real town's, #1657), while passing candidate in both roles cleanly, and are listed in `sanitizers.reference_stops` (never reported upstream).
 - Deterministic sanitized launcher games use a 1 GiB stack (or hard limit if lower). Continued sanitized runs with probes also need an ordinary `build` beside `build --sanitize`.

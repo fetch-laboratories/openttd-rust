@@ -2,22 +2,23 @@
 
 Such a scenario cannot be compared with the original (#1241). Under `--sanitize`
 it runs twice: first as usual, which must stop the reference as its record in
-`sanitizers.REFERENCE_STOPS` says, with every candidate game clean; then with
-the candidate in both roles, through every preparation game, check, exit and
-desync check, with no sanitizer report anywhere. Each run proves the record
+`sanitizers.REFERENCE_STOPS` says, or let it run on as the record says, with
+every candidate game clean; then with the candidate in both roles, through every
+preparation game, check, exit and desync check, with no sanitizer report anywhere. Each run proves the record
 again, so a record cannot outlive its cause.
 """
 
 import json
+import re
 import shutil
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
-from .game import EXIT_STATUS, cache_warnings, trace_lines
+from .game import EXIT_STATUS, cache_warnings, log_lines, trace_lines
 from .models import CANDIDATE_BOTH, ROLES, ExitStatus, Result, Scenario, StopRecord
 from .registry import sanitized
-from .sanitizers import REFERENCE_STOPS, ReferenceStop, report_files
+from .sanitizers import REFERENCE_STOPS, ReferenceStop, report_files, split_log
 
 # The second passes' folders, beside the scenarios' own.
 SECOND_PASS = "reference-stops"
@@ -45,6 +46,23 @@ def beside(folder: Path, game: Path) -> Path | None:
     return folder.joinpath(*parts[:index], "candidate", *parts[index + 1 :])
 
 
+def own_log(game: Path) -> str:
+    """A game's log without timestamps and sanitizer reports."""
+    if not (game / "stderr.log").is_file():
+        return ""  # Its launch did not complete, which is a problem of its own.
+    return "\n".join(split_log(log_lines(game), ())[0])
+
+
+def before_running_on(stop: ReferenceStop, game: Path) -> str | None:
+    """What a game that the memory error let run on logged before the record's
+    lines, or None for a game without them."""
+    if not stop.ran_on:
+        return None
+    log = own_log(game)
+    found = re.search(rf"^(?:{stop.ran_on})$", log, re.M)
+    return log[: found.start()] if found else None
+
+
 def first_pass_problems(
     stop: ReferenceStop, folder: Path, builds: Mapping[str, Path]
 ) -> list[str]:
@@ -56,7 +74,9 @@ def first_pass_problems(
         where = game.relative_to(folder)
         if role == "reference":
             # The stop's own exit: not a timeout, a kill nor a failed launch.
-            if code == stop.exit and stop.proven(game):
+            if (code == stop.exit and stop.proven(game)) or (
+                code == 0 and before_running_on(stop, game) is not None
+            ):
                 proofs.append(game)
             continue
         candidates.add(game)
@@ -76,14 +96,29 @@ def first_pass_problems(
         problems.insert(
             0,
             f"reference stop at {stop.site} not proven: no reference game"
-            f" folder holds its proof with the stop's exit {stop.exit}",
+            f" folder holds its proof with the stop's exit {stop.exit}"
+            + (", nor its other outcome with exit 0" if stop.ran_on else ""),
         )
+    return problems + beside_problems(stop, folder, proofs, candidates)
+
+
+def beside_problems(
+    stop: ReferenceStop, folder: Path, proofs: list[Path], candidates: set[Path]
+) -> list[str]:
+    """Each proof whose candidate game is missing, or logged something else
+    before the error where the reference ran on."""
+    problems = []
     for proof in proofs:
         candidate = beside(folder, proof)
-        if candidate is not None and candidate not in candidates:
+        if candidate is None:
+            continue
+        where = proof.relative_to(folder)
+        if candidate not in candidates:
+            problems.append(f"reference stop: no candidate game ran beside {where}")
+        elif not own_log(candidate).startswith(before_running_on(stop, proof) or ""):
             problems.append(
-                f"reference stop: no candidate game ran beside"
-                f" {proof.relative_to(folder)}"
+                f"reference stop: the logs of {where} and the candidate differ"
+                f" before {stop.site}"
             )
     return problems
 

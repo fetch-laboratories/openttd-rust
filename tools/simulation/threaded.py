@@ -25,6 +25,8 @@ from simulation.console_adapter import console_adapter  # noqa: E402
 class Scenario(core.Scenario):
     moment: tuple[int, int, int]
     tile: int
+    # Link graph jobs of the input: the load starts a worker for each.
+    link_graph_jobs: int
 
 
 Run = core.Run
@@ -43,6 +45,41 @@ INPUTS = (
     ("opus-55-167-002", (727960, 0, 84677), 10814),
     ("padhattan-ridge-2000", (730851, 0, 298611), 14790),
 )
+
+
+# Days until a link graph job of the input or of the run is due.
+JOIN_DAYS = 4500
+# `StartNewThread` at `-d misc=1`; the game then runs the job on its own thread.
+NO_WORKER = "Can't create thread 'ottd:linkgraph'"
+
+
+def without_joins(source: Path, target: Path) -> int:
+    """Copy the input with no link graph job due in the run, and count its jobs. The original
+    pauses at a due join only while the job's worker still runs, so whether it does is a race
+    (#1657). The workers of the loaded jobs start all the same, as do those of the run."""
+    save = core.read_save(source)
+    due = core.rows(save, "DATE")[0]["economy_date"] + JOIN_DAYS
+    jobs = core.rows(save, "LGRJ")
+    core.patch(
+        source,
+        target,
+        {
+            # In seconds, two for each day.
+            "PATS": {0: {"linkgraph.recalc_time": 2 * JOIN_DAYS}},
+            "LGRJ": {index: {"join_date": due} for index in jobs},
+        },
+    )
+    return len(jobs)
+
+
+def check_workers(scenario: Scenario, run: Run) -> None:
+    """The loaded jobs and at least one of the run got workers, and none was joined."""
+    if any(NO_WORKER in line for line in run["log"]):
+        raise RuntimeError("a link graph job got no worker thread")
+    jobs = core.rows(core.read_save(run["dir"] / "save/autosave/exit.sav"), "LGRJ")
+    loaded = scenario["link_graph_jobs"]
+    if not 0 < loaded < len(jobs):
+        raise RuntimeError(f"{len(jobs)} link graph jobs at exit after {loaded} loaded")
 
 
 def check(scenario: Scenario, run: Run) -> None:
@@ -110,7 +147,7 @@ def prepare(
         "-r",
         "640x480",
         "-d",
-        "driver=1,script=2" + (",desync=3" if desync else ""),
+        "driver=1,script=2,misc=1" + (",desync=3" if desync else ""),
     ]
     env = env | {
         "HOME": str(run),
@@ -181,6 +218,9 @@ def run_game(
         for key, text in found.reports.items():
             reports[build.name.removesuffix("-runtime")].add(key, text)
     check(scenario, run)
+    check_workers(scenario, run)
+    # `misc=1` is for that check alone: its lines hold each game's own folder.
+    run["log"] = [line for line in run["log"] if "[misc:1]" not in line]
     run["stdout"] = (run_dir / "console.log").read_bytes()
     return run
 
@@ -247,10 +287,12 @@ def main() -> int:
         source, _ = core.normalize(
             core.ROOT / f"migration/saves/{name}.sav", out / "inputs" / name
         )
+        prepared = source.with_name("no-join.sav")
         scenario: Scenario = {
             "name": f"threaded-{name}",
             "kind": "save",
-            "save": str(source),
+            "link_graph_jobs": without_joins(source, prepared),
+            "save": str(prepared),
             "ticks": 0,
             "snapshot_minimum": 1,
             "moment": moment,

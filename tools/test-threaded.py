@@ -383,6 +383,38 @@ class ThreadedTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     threaded.check(scenario, run)
 
+    def test_the_prepared_input_leaves_no_join_due_and_the_run_starts_workers(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, _ = core.normalize(
+                core.ROOT / "migration/saves/opus-55-167-002.sav", root / "input"
+            )
+            save = root / "save/autosave/exit.sav"
+            save.parent.mkdir(parents=True)
+            loaded = threaded.without_joins(source, save)
+            state = core.read_save(save)
+            jobs = core.rows(state, "LGRJ")
+            date = core.rows(state, "DATE")[0]["economy_date"]
+            self.assertEqual(loaded, len(jobs))
+            self.assertEqual(
+                {job["join_date"] for job in jobs.values()}, {date + threaded.JOIN_DAYS}
+            )
+            self.assertEqual(core.rows(state, "PATS")[0]["linkgraph.recalc_time"], 9000)
+            run = cast(threaded.Run, {"dir": root, "log": []})
+            # An exit save with one job more than its input: the run started a worker.
+            scenario = cast(threaded.Scenario, {"link_graph_jobs": loaded - 1})
+            threaded.check_workers(scenario, run)
+            for count, log in (
+                (loaded, []),
+                (0, []),
+                (loaded - 1, [f"dbg: [misc:1] {threaded.NO_WORKER}: x"]),
+            ):
+                scenario["link_graph_jobs"], run["log"] = count, log
+                with self.subTest(count=count), self.assertRaises(RuntimeError):
+                    threaded.check_workers(scenario, run)
+
 
 if __name__ == "__main__":
     unittest.main()
