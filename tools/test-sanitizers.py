@@ -21,6 +21,7 @@ from simulation import (
     core,
     game,
     memcheck,
+    network_protocol,
     sanitizers,
 )
 
@@ -48,9 +49,9 @@ int main(int argc, char **)
 UBSAN = "UBSan {} in Grow(int): signed integer overflow: N + N cannot be represented in type 'int'"
 
 
-def build_probe(root: Path) -> None:
+def build_probe(root: Path, *, sanitize: bool = True) -> None:
     (root / "probe.cpp").write_text(PROBE)
-    flags = migration.SANITIZER_FLAGS.split()
+    flags = migration.SANITIZER_FLAGS.split() if sanitize else []
     subprocess.run(
         ["g++", "-O1", "-g", *flags, "probe.cpp", "-o", "probe"], cwd=root, check=True
     )
@@ -170,6 +171,48 @@ class SanitizedGameTests(unittest.TestCase):
                 found = candidate_alone.reports(root).reports
             self.assertEqual(exits, [0, 1])
             self.assertEqual({key.split()[0] for key in found}, {"UBSan", "ASan"})
+
+    @unittest.skipUnless(memcheck.installed(), "needs valgrind")
+    def test_a_plan_that_a_module_builds_runs_under_valgrind(self) -> None:
+        """Every launch of `execute_game`, and only under `--memcheck` (#1656)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build_probe(root, sanitize=False)
+            for asked in (True, False):
+                out = root / f"memcheck-{asked}"
+                run_dir = out / "one/input/load"
+                run_dir.mkdir(parents=True)
+                plan: core.Plan = {
+                    "dir": run_dir,
+                    "command": [str(root / "probe"), "x", "y"],
+                    "env": {},
+                    "build": root,
+                    "timeout": 60,
+                    "isolate": False,
+                    "instructions": None,
+                    "native_threads": False,
+                }
+                checked = replace(
+                    configuration.configuration(), sanitize=False, memcheck=asked
+                )
+                with (
+                    self.subTest(asked=asked),
+                    patch.object(configuration, "_current", checked),
+                    patch.object(game, "GAME_LOCK", root / "game.lock"),
+                ):
+                    core.execute_game(plan)
+                    found = list(candidate_alone.reports(out).reports)
+                    self.assertEqual(len(found), int(asked), found)
+                    self.assertEqual((run_dir / memcheck.REPORTS).is_dir(), asked)
+                    if asked:
+                        self.assertIn(
+                            "Memcheck InvalidRead in main (probe.cpp:", found[0]
+                        )
+                        shutil.rmtree(run_dir / memcheck.REPORTS)
+                        self.assertEqual(
+                            list(candidate_alone.reports(out).reports),
+                            ["launched without Valgrind: one/input/load"],
+                        )
 
 
 # What the simulation modules start themselves that is no game of a scenario. Every
@@ -517,7 +560,7 @@ class CandidateAloneTests(unittest.TestCase):
         )
         self.assertEqual(result["candidate_alone"]["failures"], [])
         self.assertFalse(cli.clean_alone(result))
-        # Without a pair (--memcheck), any cache warning still fails.
+        # Without a pair (--memcheck), any cache warning that is not recorded still fails.
         no_pair = self.run_one(pair=False)
         self.assertFalse(no_pair["passed"])
         self.assertIn(warning, no_pair["problems"][0])
@@ -526,6 +569,36 @@ class CandidateAloneTests(unittest.TestCase):
         missing = self.run_one()
         self.assertFalse(missing["passed"])
         self.assertIn("an exit save is missing", missing["problems"][0])
+
+    def test_without_a_pair_only_what_is_recorded_of_the_original_passes(self) -> None:
+        warnings = [f"warning: town cache mismatch: town {town}" for town in (3, 20)]
+        recorded = f"snapshots: candidate logged {warnings[0]!r}"
+        report = "Memcheck InvalidRead in __strlen_avx2"
+        other = (
+            "Memcheck UninitCondition in kernels::orders::reallocate (orders.rs:372)"
+        )
+        records = {"one": {recorded: "its site", report: "its site"}}
+        with patch.object(memcheck, "ORIGINAL", records):
+            self.trace, self.memcheck = [*warnings[:1] * 2, "save: exit.sav"], ""
+            stale = f"did not occur, so its record is stale: {report}"
+            self.assertEqual(self.run_one(pair=False)["problems"], [stale])
+            # A second warning is no part of the recorded one's text.
+            self.trace, self.memcheck = [*warnings, "save: exit.sav"], MEMCHECK_XML
+            self.assertEqual(
+                self.run_one(pair=False)["problems"],
+                [f"snapshots: candidate logged {warnings[1]!r}", other],
+            )
+            self.trace = [warnings[0], "save: exit.sav"]
+            self.memcheck = MEMCHECK_XML.replace("UninitCondition", "Leak_Definite")
+            result = self.run_one(pair=False)
+            self.assertTrue(result["passed"], result["problems"])
+            self.assertTrue(cli.clean_alone(result))
+            self.assertEqual(
+                result["notes"],
+                [f"the original does so too: {x}: its site" for x in records["one"]],
+            )
+            # A run with a pair asks the original itself.
+            self.assertEqual(self.run_one()["candidate_alone"]["warnings"], [recorded])
 
     def test_candidate_only_cache_warning_fails_via_pair(self) -> None:
         warning = "warning: town cache mismatch: town 1"
@@ -573,6 +646,16 @@ class CandidateAloneTests(unittest.TestCase):
         self.memcheck, self.prepare_error = "", RuntimeError("no console")
         self.assertEqual(
             self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
+        )
+
+    def test_a_report_of_a_crashs_save_has_a_text_of_its_own(self) -> None:
+        self.memcheck = MEMCHECK_XML.replace(
+            "<fn>__strlen_avx2</fn></frame>",
+            f"<fn>__strlen_avx2</fn></frame><frame><fn>{memcheck.CRASH_SAVE}</fn></frame>",
+        )
+        self.assertEqual(
+            self.run_one(pair=False)["problems"][0],
+            "Memcheck InvalidRead in __strlen_avx2, saving a crashed game",
         )
 
     def test_a_game_that_left_no_valgrind_report_is_not_clean(self) -> None:
@@ -806,6 +889,15 @@ class ReportTests(unittest.TestCase):
             sanitizers.compare(roles),
             sanitizers.Comparison(["both"], ["fault"], ["ported"]),
         )
+
+    def test_network_waits_are_longer_under_memcheck_alone(self) -> None:
+        checked = replace(configuration.configuration(), memcheck=True)
+        self.assertEqual(network_protocol.step_limit(7200), 120)
+        self.assertEqual(network_protocol.patience(), {})
+        with patch.object(configuration, "_current", checked):
+            self.assertEqual(network_protocol.step_limit(7200), 1200)
+            self.assertEqual(network_protocol.step_limit(600), 600)
+            self.assertEqual(network_protocol.patience()["max_init_time"], "32000")
 
     def test_own_games_wrap_with_memcheck_once(self) -> None:
         from simulation import startup

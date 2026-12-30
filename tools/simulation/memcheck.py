@@ -7,7 +7,7 @@ nothing has written, and accesses inside libraries that are not instrumented.
 
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from html import unescape
 from pathlib import Path
 
@@ -23,6 +23,32 @@ OPTIONS = (
 )
 ERROR = re.compile(r"<error>.*?</error>", re.S)
 FRAME = re.compile(r"<frame>(.*?)</frame>", re.S)
+# What the original does too, by scenario: the exact text of the report or warning, and why.
+# `--memcheck` has no original to ask. Anything else still fails, and so does a record whose
+# text did not occur.
+WARNING = "snapshots: candidate logged 'warning: {} cache mismatch: {}'"
+ORIGINAL: dict[str, dict[str, str]] = {
+    "ownership-dispatch": {
+        WARNING.format("infrastructure", "company 1"): "ChangeTileOwner_Station"
+        " (src/station_cmd.cpp) leaves the old owner its count of airports",
+    },
+    "saveload-load-errors": {
+        "Memcheck InvalidRead in openttd_kernels::saveload::save_load_ref,"
+        " saving a crashed game": "CrashLog::WriteSavegame (src/crashlog.cpp) saves a"
+        " world whose load crashed, and ReferenceToInt (src/saveload/saveload.cpp)"
+        " follows a reference that is still an index",
+    },
+    "water-commands": {
+        WARNING.format("infrastructure", "company 1"): "the scenario lays canals and"
+        " clears land behind the game, which CheckCaches (src/cachecheck.cpp) finds",
+        **{
+            WARNING.format("town", f"town {town}"): "the scenario clears houses behind"
+            " the game, which CheckCaches (src/cachecheck.cpp) finds"
+            for town in (3, 11, 20)
+        },
+    },
+}
+CRASH_SAVE = "openttd_kernels::crashlog::write_savegame"
 RUST_HASH = re.compile(r"::h[0-9a-f]{16}$")
 
 
@@ -58,11 +84,16 @@ def site(error: str, game: str) -> str:
     return f"{place} ({field(frame, 'file')}:{line})" if line else place
 
 
-def reports(folder: Path) -> Iterator[tuple[str, str]]:
+def reports(folder: Path, launched: Iterable[Path] = ()) -> Iterator[tuple[str, str]]:
     """Each report under `folder`: its kind and site, and its text. A game that
     was stopped leaves its file open, so this reads whole errors, not a tree. A
     game whose folder holds no file did not run under Valgrind: that is a report
-    too, or its silence would read as clean (#1568)."""
+    too, or its silence would read as clean (#1568). So is each folder of `launched`
+    games without a folder of reports: nothing put Valgrind before its game (#1656)."""
+    for game_folder in sorted(launched):
+        if not (game_folder / REPORTS).is_dir():
+            where = game_folder.relative_to(folder)
+            yield f"launched without Valgrind: {where}", str(game_folder)
     for games in sorted(folder.rglob(REPORTS)):
         if games.is_dir() and not any(games.glob("report.*.xml")):
             where = games.parent.relative_to(folder)
@@ -77,4 +108,8 @@ def reports(folder: Path) -> Iterator[tuple[str, str]]:
             # Valgrind 3.22 lists it with `--xml=yes` whatever `--leak-check` says.
             if kind.startswith("Leak_"):
                 continue
-            yield f"Memcheck {kind} in {site(error, game)}", error
+            place = site(error, game)
+            # A crash's save meets a half-loaded world: no fault of an ordinary save (#1656).
+            if CRASH_SAVE in (field(frame, "fn") for frame in FRAME.findall(error)):
+                place += ", saving a crashed game"
+            yield f"Memcheck {kind} in {place}", error

@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, multiplayer, network_map, network_talk
+from .configuration import under_memcheck
 from .console_adapter import RESOLVER_ORDER, console_adapter
 
 NAME = "network-protocol-loopback"
@@ -37,6 +38,12 @@ INVALID_ADMISSION = re.compile(
 # timeout when smaller. A passing step takes about two seconds; the per-game
 # timeout equals the shard job's limit, which cancelled the job before (#693).
 STEP_LIMIT = 120
+# Valgrind slows a game down this much or more: `simulate --memcheck` waits so many times
+# longer, and a server allows its clients the most ticks that the settings take.
+MEMCHECK_FACTOR = 10
+MEMCHECK_PATIENCE = {
+    f"max_{wait}_time": "32000" for wait in ("init", "join", "password", "lag")
+}
 REFUSAL = re.compile(r"only available to a network server|forbidden|Only the server")
 # What only a server may run, for a client to try, and the log of its console.
 SERVER_ONLY = (
@@ -124,8 +131,18 @@ class StepExpired(RuntimeError):
     """A bounded wait of a session ended without what it waited for."""
 
 
+def patient(limit: int) -> int:
+    """The wait `limit`, longer for games under Valgrind."""
+    return limit * MEMCHECK_FACTOR if under_memcheck() else limit
+
+
+def patience() -> dict[str, str]:
+    """The [network] settings of a server whose clients may run under Valgrind."""
+    return MEMCHECK_PATIENCE if under_memcheck() else {}
+
+
 def step_limit(timeout: int) -> int:
-    return min(STEP_LIMIT, timeout)
+    return min(patient(STEP_LIMIT), timeout)
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -373,6 +390,7 @@ def start(
                         # A client whose map the scenario holds must not time out.
                         "max_download_time": "32000",
                         "client_secret_key": multiplayer.AUTH_SECRET,
+                        **patience(),
                     },
                 },
             },
@@ -485,8 +503,10 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
         raise RuntimeError("joiner received a quit for an unknown client")
 
 
-def reconnect(issuer: Peer) -> None:
+def reconnect(server: Peer, issuer: Peer, joiner: Peer) -> None:
     """Let a joined client try what only a server may run, and then join anew."""
+    if under_memcheck():
+        network_talk.Talk(server, issuer, joiner).settle_join()
     issuer.trigger(REFUSED)
     issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
     issuer.trigger("reconnect 1")
@@ -985,7 +1005,7 @@ def game_info(host: str, port: int, source: str = "") -> bytes:
     """The server's answer to PACKET_CLIENT_GAME_INFO (7), which needs no join, to a peer
     whose address is `source`, or any."""
     with socket.create_connection(
-        (host, port), timeout=STEP_LIMIT, source_address=(source, 0)
+        (host, port), timeout=patient(STEP_LIMIT), source_address=(source, 0)
     ) as query:
         query.sendall(bytes((3, 0, 7)))
         data = b""
@@ -1002,7 +1022,7 @@ def game_info(host: str, port: int, source: str = "") -> bytes:
 def discover(host: str, port: int) -> bytes:
     """The server's answer to PACKET_UDP_CLIENT_FIND_SERVER on its own port."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
-        peer.settimeout(STEP_LIMIT)
+        peer.settimeout(patient(STEP_LIMIT))
         # A client's own type first, which a server does not answer.
         peer.sendto(bytes((3, 0, 1)), (host, port))
         peer.sendto(bytes((3, 0, 0)), (host, port))
@@ -1043,7 +1063,7 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
     enter(server, f"ban {BANNED}")
     server.wait("address added to banlist")
     with socket.create_connection(
-        (host, port), timeout=STEP_LIMIT, source_address=(BANNED, 0)
+        (host, port), timeout=patient(STEP_LIMIT), source_address=(BANNED, 0)
     ) as banned:
         refusal = b""
         while chunk := banned.recv(16):
@@ -1125,7 +1145,7 @@ def session(
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
-            reconnect(issuer)
+            reconnect(server, issuer, joiner)
             issuer.wait("NET574 ready issuer", 2, SEND_ERROR)
             server.wait("status = ACTIVE", 3, SEND_ERROR, allowed=INVALID_ADMISSION)
             network_map.leave(

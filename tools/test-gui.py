@@ -13,23 +13,20 @@ import unittest
 import unittest.mock
 import zlib
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
-from simulation import (
-    configuration,
-    gui,
-    memcheck,
-    registry,
-    savegame,
-    scenario_runner,
-)
 from simulation import core as simulate
 from simulation import (
     game as game_module,
+)
+from simulation import (
+    gui,
+    registry,
+    savegame,
+    scenario_runner,
 )
 from simulation import instructions as ir
 
@@ -674,33 +671,6 @@ class InputViewportTests(unittest.TestCase):
                             savegame.viewport_input(source, target, screen), source
                         )
                         self.assertFalse(target.exists())
-
-    def test_prepare_game_launches_under_memcheck_only_when_asked(self) -> None:
-        save = str(self.SAVES / "padhattan-ridge-2006.sav")
-        scenario = cast(
-            simulate.Scenario,
-            {"name": "small", "kind": "save", "save": save, "ticks": 1},
-        )
-        for asked in (False, True):
-            with (
-                self.subTest(memcheck=asked),
-                tempfile.TemporaryDirectory() as directory,
-                patch.object(
-                    configuration,
-                    "_current",
-                    replace(configuration.configuration(), memcheck=asked),
-                ),
-            ):
-                root = Path(directory)
-                run_dir = root / "small/candidate"
-                plan = game_module.prepare_game(
-                    scenario, root / "openttd-rust", root, run_dir, 10, {}, False
-                )
-                start = memcheck.command(run_dir) if asked else []
-                self.assertEqual(
-                    plan["command"][: len(start) + 1],
-                    [*start, str(root / "openttd-rust")],
-                )
 
     def test_prepare_game_launches_the_copy_and_identity_sees_it(self) -> None:
         def prepared(root: Path, name: str) -> tuple[simulate.Scenario, Any]:

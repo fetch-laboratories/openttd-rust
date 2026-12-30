@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 from . import core, crypto_peer, multiplayer, network_protocol, newgrf_loading
-from .network_protocol import Peer, StepExpired, clean_up
+from .network_protocol import Peer, StepExpired, clean_up, patience, patient
 
 NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
@@ -203,6 +203,7 @@ class Admin:
     def until(
         self, done: Callable[[], bool], what: str, limit: int = STEP_LIMIT
     ) -> None:
+        limit = patient(limit)
         deadline = time.monotonic() + limit
         while not done():
             if self.closed:
@@ -223,10 +224,11 @@ class Admin:
         self.until(lambda: pong in self.packets[self.taken :], f"pong {token}")
 
     def wait_closed(self) -> None:
-        deadline = time.monotonic() + STEP_LIMIT
+        limit = patient(STEP_LIMIT)
+        deadline = time.monotonic() + limit
         while not self.closed:
             if time.monotonic() >= deadline:
-                raise StepExpired(f"{self.label}: open {STEP_LIMIT} s after refusal")
+                raise StepExpired(f"{self.label}: open {limit} s after refusal")
             self.pump(deadline)
 
     def take(self) -> list[bytes]:
@@ -284,7 +286,9 @@ class Session:
 
     def connect(self, label: str, source: str = "127.0.0.1") -> Admin:
         sock = socket.create_connection(
-            (HOST, self.admin_port), timeout=STEP_LIMIT, source_address=(source, 0)
+            (HOST, self.admin_port),
+            timeout=patient(STEP_LIMIT),
+            source_address=(source, 0),
         )
         admin = Admin(label, sock)
         self.admins.append(admin)
@@ -335,7 +339,7 @@ class Session:
 
         with server.condition:
             server.condition.wait_for(
-                lambda: seen() >= count or server.ended, timeout=STEP_LIMIT
+                lambda: seen() >= count or server.ended, timeout=patient(STEP_LIMIT)
             )
             if seen() < count:
                 raise StepExpired(
@@ -492,6 +496,7 @@ def start_server(
             "allow_insecure_admin_login": "true",
             # The join pause ends by a command whose frame races the client's.
             "pause_on_join": "false",
+            **patience(),
         },
     )
     with (folder / "openttd.cfg").open("a") as config:
@@ -718,7 +723,7 @@ def game_info(run: Session) -> None:
 
 def poll(run: Session, events: Admin, client_id: int) -> Admin:
     """Polls, while a raw game-port connection holds a socket with no info."""
-    with socket.create_connection((HOST, run.game_port), timeout=STEP_LIMIT):
+    with socket.create_connection((HOST, run.game_port), timeout=patient(STEP_LIMIT)):
         run.lines("[server] Client connected from")
         polls = run.admin("polls")
         for kind, d1 in (

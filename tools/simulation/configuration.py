@@ -27,3 +27,8 @@ def configuration() -> Configuration:
     if _current is None:
         raise RuntimeError("simulation configuration has not been supplied")
     return _current
+
+
+def under_memcheck() -> bool:
+    """Whether the run's games are under Valgrind; false before any configuration."""
+    return _current is not None and _current.memcheck

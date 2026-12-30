@@ -97,6 +97,12 @@ class Talk:
         """The client ID of the peer's last welcome."""
         return struct.unpack_from("<I", self.received(peer, 16)[-1], 1)[0]
 
+    def settle_join(self) -> None:
+        """Wait until every peer has heard that the joiner's join is over. Its pause ends
+        by a command, so a quit packet can overtake it where a frame takes long."""
+        for peer, count in ((self.server, 2), (self.issuer, 2), (self.joiner, 1)):
+            self.wait_text(peer, "still paused (manual)", count)
+
     def begin(self) -> None:
         """Open the consoles' logs, once every peer has heard that the last join is over: it
         ends a pause by a command, and the two of a further reason follow it."""

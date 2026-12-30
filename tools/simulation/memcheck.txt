@@ -1,6 +1,8 @@
 # The scenarios of `simulate --memcheck` (docs/deep-checks.md, #1533): small games that build
-# records in place and read storage that something else filled. No network scenario: its peers
-# would give up on a game this slow.
+# records in place and read storage that something else filled, and one that loads malformed
+# saves. Network scenarios can run so too when named (network-protocol-loopback, admin-protocol
+# and content-protocol were clean, #1656): under Valgrind their waits and their server's limits
+# on a client are longer. They are not listed, since each takes minutes and has found nothing.
 commands-play-1
 draw-32bpp-sse4-anim
 fonts
@@ -11,3 +13,4 @@ newgrf-loading-bindings
 orders-client-restore
 stations-commands-definitions-reordered
 companies-acquire
+saveload-load-errors
