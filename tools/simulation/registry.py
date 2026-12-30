@@ -1,4 +1,4 @@
-"""Scenario families and their explicitly shared hooks."""
+"""Scenario families and their module hooks."""
 
 import functools
 from types import ModuleType
@@ -147,20 +147,6 @@ def probe_modules() -> list[ModuleType]:
 
 Hook = Literal["install", "prepare", "game_args", "game_environment", "check", "failed"]
 
-# Hooks that also act on other families' scenarios. Each runs for every
-# scenario and gates on the scenario's own keys; every other hook runs only for
-# the scenarios its module defines.
-SHARED_HOOKS: dict[str, tuple[Hook, ...]] = {
-    # play-padhattan-ridge-2000-* road witnesses from rails
-    "play_saves": ("check",),
-    # unnamed controller setup inputs; disaster and play-save witnesses
-    "aircraft": ("install", "game_args", "check"),
-    # the company script of crash_log and screenshots
-    "companies": ("install",),
-    # unnamed reference road-construction inputs
-    "roads": ("install",),
-}
-
 
 @functools.cache
 def _owners(modules: tuple[ModuleType, ...]) -> dict[str, ModuleType]:
@@ -173,19 +159,9 @@ def _owners(modules: tuple[ModuleType, ...]) -> dict[str, ModuleType]:
 
 
 def hook_modules(scenario: Scenario, hook: Hook) -> list[ModuleType]:
-    """Modules whose `hook` runs for this scenario, in scenario-list order: the
-    module defining it and the SHARED_HOOKS entries."""
-    modules = tuple(scenario_modules())
-    owner = _owners(modules).get(scenario.get("name", ""))
-    return [
-        module
-        for module in modules
-        if hasattr(module, hook)
-        and (
-            module is owner
-            or hook in SHARED_HOOKS.get(module.__name__.rsplit(".", 1)[1], ())
-        )
-    ]
+    """The module defining `scenario` when it implements `hook`, else empty."""
+    owner = _owners(tuple(scenario_modules())).get(scenario.get("name", ""))
+    return [owner] if owner is not None and hasattr(owner, hook) else []
 
 
 def sanitized() -> bool:

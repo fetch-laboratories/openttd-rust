@@ -4,6 +4,7 @@ import hashlib
 import json
 import shutil
 import threading
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
@@ -18,7 +19,6 @@ from .core import (
     patch,
     read_save,
     rows,
-    run_game,
     save_moment,
 )
 from .play_saves import DISTRIBUTIONS
@@ -93,6 +93,13 @@ def game_args(scenario: Scenario) -> list[str]:
     )
 
 
+def configure_setup(scenario: Scenario, plan: core.Plan) -> core.Plan:
+    """Install aircraft setup AI and diagnostics on an unnamed preparation plan."""
+    install(scenario, plan["dir"])
+    plan["command"] += game_args(scenario)
+    return plan
+
+
 def prepare_aircraft_save(migration: ModuleType, out: Path, timeout: int) -> None:
     """Construct with the pinned reference; comparison never installs the setup AI."""
     runtime = out / "reference-runtime"
@@ -126,16 +133,20 @@ def prepare_aircraft_save(migration: ModuleType, out: Path, timeout: int) -> Non
             "economy": {"initial_city_size": 4},
         },
     }
-    # A preparation game outside the scenario list: it has no name.
-    run = run_game(
+    # A preparation game outside the scenario list: install diagnostics explicitly.
+    plan = configure_setup(
         cast(Scenario, setup),
-        binary,
-        runtime,
-        out / "built",
-        timeout,
-        migration.environment(),
-        False,
+        core.prepare_game(
+            cast(Scenario, setup),
+            binary,
+            runtime,
+            out / "built",
+            timeout,
+            migration.environment(),
+            False,
+        ),
     )
+    run = core.read_game(core.execute_game(plan))
     markers = [
         line.split("AIRCRAFT-SETUP-END ", 1)[1]
         for line in run["log"]
@@ -181,13 +192,72 @@ CROSSING_CAPS = {
 }
 
 
-def counted_scenario(scenario: Scenario) -> str | bool:
+def counted_scenario(scenario: Mapping[str, Any]) -> str | bool:
     return (
         scenario.get("aircraft_control")
         or scenario.get("aircraft_fixture")
         or scenario.get("name", "").startswith("play-")
         or "disasters" in scenario
     )
+
+
+def check_boundary(
+    scenario: Mapping[str, Any],
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if not counted_scenario(scenario):
+        return
+    counts = core.branch_witnesses(
+        cast(core.Scenario, scenario),
+        run,
+        role,
+        "aircraft",
+        (
+            *(
+                # Loading aircraft, or ticking stopped ones, need call no service.
+                ("ticks", "services", "station_resolutions", "observation_bytes")
+                if scenario.get("aircraft_control")
+                or scenario.get("aircraft_fixture")
+                or "padhattan-ridge-2000" in scenario.get("name", "")
+                or "padhattan-ridge-2016" in scenario.get("name", "")
+                else ()
+            ),
+            *(
+                ("disaster_entries",)
+                if scenario.get("family") in ("airplane", "helicopter")
+                and scenario.get("disasters") in ("industry-release", "init-soak")
+                else ()
+            ),
+            "entries",
+        ),
+    )
+    if counts is None:
+        return
+    core.findings(result)[f"{mode}_{role}_aircraft_boundary"] = dict(
+        counts,
+        services_per_tick=counts["services"] / counts["ticks"]
+        if counts["ticks"]
+        else None,
+        entries_per_tick=counts["entries"] / counts["ticks"]
+        if counts["ticks"]
+        else None,
+        observation_bytes_per_tick=counts["observation_bytes"] / counts["ticks"]
+        if counts["ticks"]
+        else None,
+    )
+
+    cap = CROSSING_CAPS.get(scenario["name"])
+    if (
+        mode == "plain"
+        and cap is not None
+        and counts["services"] / counts["ticks"] > cap
+    ):
+        raise RuntimeError(
+            f"aircraft boundary exceeds {cap} outgoing services/tick: {counts}"
+        )
 
 
 def check(
@@ -197,54 +267,7 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
-    if counted_scenario(scenario):
-        counts = core.branch_witnesses(
-            scenario,
-            run,
-            role,
-            "aircraft",
-            (
-                *(
-                    # Loading aircraft, or ticking stopped ones, need call no service.
-                    ("ticks", "services", "station_resolutions", "observation_bytes")
-                    if scenario.get("aircraft_control")
-                    or scenario.get("aircraft_fixture")
-                    or "padhattan-ridge-2000" in scenario.get("name", "")
-                    or "padhattan-ridge-2016" in scenario.get("name", "")
-                    else ()
-                ),
-                *(
-                    ("disaster_entries",)
-                    if scenario.get("family") in ("airplane", "helicopter")
-                    and scenario.get("disasters") in ("industry-release", "init-soak")
-                    else ()
-                ),
-                "entries",
-            ),
-        )
-        if counts is not None:
-            core.findings(result)[f"{mode}_{role}_aircraft_boundary"] = dict(
-                counts,
-                services_per_tick=counts["services"] / counts["ticks"]
-                if counts["ticks"]
-                else None,
-                entries_per_tick=counts["entries"] / counts["ticks"]
-                if counts["ticks"]
-                else None,
-                observation_bytes_per_tick=counts["observation_bytes"] / counts["ticks"]
-                if counts["ticks"]
-                else None,
-            )
-
-            cap = CROSSING_CAPS.get(scenario["name"])
-            if (
-                mode == "plain"
-                and cap is not None
-                and counts["services"] / counts["ticks"] > cap
-            ):
-                raise RuntimeError(
-                    f"aircraft boundary exceeds {cap} outgoing services/tick: {counts}"
-                )
+    check_boundary(scenario, run, mode, role, result)
 
     if scenario.get("aircraft_control"):
         check_control(scenario, run)
@@ -360,8 +383,20 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     "vehicle": {"plane_crashes": 0},
                 },
             }
-            # A preparation game outside the scenario list: it has no name.
-            trial = job.reference(cast(Scenario, setup), folder, desync=False)
+            # A preparation game outside the scenario list: install its AI and args explicitly.
+            plan = configure_setup(
+                cast(Scenario, setup),
+                core.prepare_game(
+                    cast(Scenario, setup),
+                    job.binaries["reference"],
+                    job.builds["reference"],
+                    folder,
+                    job.timeout,
+                    job.env,
+                    False,
+                ),
+            )
+            trial = core.read_game(core.execute_game(plan))
             if trial["exit"] or not any(
                 "AIRCRAFT-CONTROL-END" in line for line in trial["log"]
             ):

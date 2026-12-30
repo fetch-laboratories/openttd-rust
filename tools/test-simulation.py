@@ -34,9 +34,7 @@ from unittest.mock import patch
 
 from code_lines import without_comments
 from simulation import (
-    cli as simulation_cli,
-)
-from simulation import (
+    aircraft,
     community_ai,
     configuration,
     console_settings,
@@ -51,12 +49,16 @@ from simulation import (
     reference_counts,
     reference_stops,
     registry,
+    roads,
     runtime,
     sanitizers,
     savegame,
     scenario_runner,
     session,
     worlds,
+)
+from simulation import (
+    cli as simulation_cli,
 )
 from simulation import core as simulate
 from simulation import (
@@ -153,8 +155,8 @@ class SimulationDeterminismTests(unittest.TestCase):
                 )
 
     def test_unnamed_fixture_runs_and_named_river_diagnostics(self) -> None:
-        # Disaster and aircraft preparation call run_game directly with unnamed
-        # generation/setup and save/stepping dictionaries. All hooks run there.
+        # Unnamed preparation dicts run no family hooks, while registered
+        # scenarios run their owning module's hooks.
         generated = dict(kind="generate", seed=86, map_log2=7, land_generator=1)
         cases = (
             (generated, []),
@@ -204,6 +206,9 @@ class SimulationDeterminismTests(unittest.TestCase):
                 "main.nut",
                 'AIRCRAFT_ACTION <- "none";',
                 ["-d", "script=2"],
+                lambda sc, plan: aircraft.configure_setup(
+                    cast(aircraft.Scenario, sc), plan
+                ),
             ),
             (
                 {"road_setup": "flooding"},
@@ -212,27 +217,29 @@ class SimulationDeterminismTests(unittest.TestCase):
                 "setup.nut",
                 'ROAD_SETUP <- "flooding";',
                 [],
+                lambda sc, plan: roads.install(cast(roads.Scenario, sc), plan["dir"]),
             ),
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for keys, source, installed, main, parameter, diagnostics in cases:
+            for keys, source, installed, main, parameter, diagnostics, apply in cases:
                 with self.subTest(source=source):
                     source_dir = simulate.ROOT / "tools" / source
                     run_dir = root / installed
-                    plan = simulate.prepare_game(
-                        cast(
-                            simulate.Scenario,
-                            dict(
-                                kind="generate",
-                                seed=86,
-                                map_log2=7,
-                                land_generator=1,
-                                ticks=1,
-                                scenario_ai=str(source_dir),
-                                **keys,
-                            ),
+                    scenario = cast(
+                        simulate.Scenario,
+                        dict(
+                            kind="generate",
+                            seed=86,
+                            map_log2=7,
+                            land_generator=1,
+                            ticks=1,
+                            scenario_ai=str(source_dir),
+                            **keys,
                         ),
+                    )
+                    plan = simulate.prepare_game(
+                        scenario,
                         root / "openttd",
                         root,
                         run_dir,
@@ -241,6 +248,10 @@ class SimulationDeterminismTests(unittest.TestCase):
                         False,
                     )
                     ai = run_dir / "ai" / installed
+                    # Without SHARED_HOOKS, unnamed setups receive no implicit hooks.
+                    self.assertFalse(ai.exists())
+                    self.assertNotIn("-d", plan["command"])
+                    apply(scenario, plan)
                     self.assertEqual(
                         (ai / "main.nut").read_bytes(), (source_dir / main).read_bytes()
                     )
@@ -5219,8 +5230,23 @@ class WorldTests(unittest.TestCase):
             if s["name"] == newgrf_drawing.WORLD
         )
         with (
-            patch.object(worlds, "ingredients", return_value="stale-digest"),
-            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+            patch.object(
+                community_ai,
+                "verify_grown_save_manifest",
+                wraps=community_ai.verify_grown_save_manifest,
+            ) as verify_manifest,
+            patch.object(community_ai, "packages", return_value=()),
+            self.assertRaisesRegex(RuntimeError, "unpinned"),
+        ):
+            newgrf_drawing.prepare(drawn, cast(Any, None), {})
+        verify_manifest.assert_called_once_with(newgrf_drawing.GROWN)
+        with (
+            patch.object(
+                community_ai.hashlib,
+                "sha256",
+                return_value=SimpleNamespace(hexdigest=lambda: "0" * 64),
+            ),
+            self.assertRaisesRegex(RuntimeError, "differs from its record"),
         ):
             newgrf_drawing.prepare(drawn, cast(Any, None), {})
         reloaded = worlds.reload_scenario("busy-grown", worlds.WORLDS["busy-grown"], 6)

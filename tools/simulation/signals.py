@@ -5,6 +5,7 @@ from typing import Any, NotRequired
 
 from . import core
 from .console_adapter import console_adapter
+from .savegame import vehicle_rows
 
 ADAPTER = core.ROOT / "tools/simulation/signals-console.cpp"
 
@@ -161,7 +162,6 @@ def check(
         return
     if not any(line.startswith("SIGNALS cost convert true ") for line in run["log"]):
         result["problems"].append(f"{mode}/{role}: missing signal conversions")
-    from .rails import vehicle_rows
 
     positions: dict[int, set[tuple[int, int, int]]] = {}
     for path in [Path(scenario["save"]), *run["snapshots"]]:

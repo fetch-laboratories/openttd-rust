@@ -9,7 +9,6 @@ from .cli import sanitizer_summary as sanitizer_summary
 from .game import WITNESS_ENVIRONMENT as WITNESS_ENVIRONMENT
 from .game import Job as Job
 from .game import Prepare as Prepare
-from .game import _copy_runtime as _copy_runtime
 from .game import benchmark_run as benchmark_run
 from .game import branch_witnesses as branch_witnesses
 from .game import copy_runtime as copy_runtime
@@ -52,9 +51,7 @@ from .models import SpeedSample as SpeedSample
 from .models import Stats as Stats
 from .models import empty_stats as empty_stats
 from .models import findings as findings
-from .registry import SHARED_HOOKS as SHARED_HOOKS
 from .registry import Hook as Hook
-from .registry import _owners as _owners
 from .registry import adapter_modules as adapter_modules
 from .registry import hook_modules as hook_modules
 from .registry import sanitized as sanitized
@@ -93,6 +90,7 @@ from .savegame import set_ai_slots as set_ai_slots
 from .savegame import strip_glog as strip_glog
 from .savegame import strip_glog_ottx as strip_glog_ottx
 from .savegame import uncompressed as uncompressed
+from .savegame import vehicle_rows as vehicle_rows
 from .savegame import verify_fixture_hash as verify_fixture_hash
 from .scenario_runner import GameRunner as GameRunner
 from .scenario_runner import run_scenario as run_scenario

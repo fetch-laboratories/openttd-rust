@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NotRequired, cast
 
-from . import core
+from . import aircraft, core
 from .core import (
     ROOT,
     patch,
@@ -283,6 +283,7 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
+    aircraft.check_boundary(scenario, run, mode, role, result)
     if "disasters" not in scenario or run["exit"] or not run["snapshots"]:
         return
     path = run["snapshots"][-1]

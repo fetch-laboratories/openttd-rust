@@ -8,7 +8,7 @@ from types import ModuleType
 from typing import NotRequired, cast
 
 from . import continuation, core, signals
-from .core import ROOT, copy_runtime, decode_element, patch, read_save, run_game
+from .core import ROOT, copy_runtime, decode_element, patch, read_save
 
 ROAD = "roadveh[0]/"
 COMMON = ROAD + "common[0]/"
@@ -206,7 +206,7 @@ def prepare_crossing(migration: ModuleType, out: Path, operation: str) -> None:
                 },
             },
         )
-    # A preparation game outside the scenario list: it has no name.
+    # A preparation game outside the scenario list: install its setup AI explicitly.
     scenario = cast(
         Scenario,
         {
@@ -218,7 +218,7 @@ def prepare_crossing(migration: ModuleType, out: Path, operation: str) -> None:
             "console": ["unpause"],
         },
     )
-    run = run_game(
+    plan = core.prepare_game(
         scenario,
         binary,
         runtime,
@@ -227,6 +227,8 @@ def prepare_crossing(migration: ModuleType, out: Path, operation: str) -> None:
         migration.environment(),
         False,
     )
+    install(scenario, plan["dir"])
+    run = core.read_game(core.execute_game(plan))
     marker = "ROAD-FLOOD-BUILT " if operation == "flooding" else "ROAD-CROSSING-BUILT "
     markers = [line.split(marker, 1)[1] for line in run["log"] if marker in line]
     expected = ["1201"] if operation == "flooding" else ["10005 1"]

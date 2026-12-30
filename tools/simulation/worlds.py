@@ -18,7 +18,6 @@ import json
 import lzma
 import math
 import re
-import shutil
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
@@ -26,12 +25,11 @@ from pathlib import Path
 from typing import Any, NotRequired
 
 from . import community_ai, core
+from .community_ai import OWN_SCRIPTS, grown_save, install_content
 from .ledger import ledger
 from .savegame import first_difference, read_save, rows
 
 YEAR = 365 * core.TICKS_PER_DAY
-# This project's own scripts: their folder under tools/, named for the kind of script.
-OWN_SCRIPTS = {"WorldTycoon": "world-tycoon-ai", "WorldDirector": "world-director-game"}
 
 
 @dataclass(frozen=True)
@@ -378,10 +376,6 @@ def scenario(name: str, world: World, months: int | None = None) -> Scenario:
     )
 
 
-def grown_save(name: str) -> Path:
-    return core.ROOT / f"migration/saves/world-{name}.sav"
-
-
 def own_script_hashes(names: Iterable[str]) -> dict[str, list[list[str]]]:
     """Sorted relative path + SHA-256 of every source file of each named own script."""
     found: dict[str, list[list[str]]] = {}
@@ -439,15 +433,11 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 def verify_grown_save(name: str, source_sha256: str | None = None) -> dict[str, Any]:
     """Verify a grown save's record matches the world's ingredients and file hash."""
-    path = grown_save(name)
-    recorded = json.loads(path.with_suffix(".json").read_text())
+    recorded = community_ai.verify_grown_save_manifest(name, source_sha256)
     if recorded["ingredients"] != ingredients(name, WORLDS[name]):
         raise RuntimeError(
             f"world {name} changed since its save was grown; grow it again"
         )
-    actual = source_sha256 or hashlib.sha256(path.read_bytes()).hexdigest()
-    if actual != recorded["sha256"]:
-        raise RuntimeError(f"the save of world {name} differs from its record")
     return recorded
 
 
@@ -460,16 +450,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     )
     verify_grown_save(name, record["source_sha256"])
     return {**scenario, "save": str(path)}
-
-
-def install_content(content: Sequence[str], run_dir: Path) -> None:
-    """The scripts and add-ons of these names, where a run's game searches them."""
-    community_ai.install([name for name in content if name not in OWN_SCRIPTS], run_dir)
-    for name in OWN_SCRIPTS.keys() & set(content):
-        folder = OWN_SCRIPTS[name]
-        shutil.copytree(
-            core.ROOT / "tools" / folder, run_dir / folder.rsplit("-", 1)[1] / folder
-        )
 
 
 def monthly_script_count(ticks: int) -> int:

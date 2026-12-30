@@ -4,9 +4,9 @@ import hashlib
 import re
 import struct
 from pathlib import Path
-from typing import Any, Literal, NotRequired, cast
+from typing import Any, Literal, NotRequired
 
-from . import core
+from . import aircraft, core, play_saves
 from .core import (
     ROOT,
     SNAPSHOT_TICKS,
@@ -16,6 +16,7 @@ from .core import (
     read_save,
 )
 from .play_saves import DISTRIBUTIONS
+from .savegame import vehicle_rows
 
 AI_FOLDER = "rail-scenario-ai"
 
@@ -295,41 +296,6 @@ def search_witnesses(scenario: Scenario, run: core.Run) -> dict[str, Any]:
     }
 
 
-def vehicle_rows(path: Path) -> dict[int, core.Row]:
-    chunk = read_save(path)["VEHS"]
-    rows: dict[int, core.Row] = {}
-    for index, body in chunk["elements"]:
-        fields = cast(core.Row, decode_element(chunk, body))
-        if fields["type"] not in (0, 1, 2, 3):
-            continue
-        kind = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}[fields["type"]]
-        prefix = f"{kind}[0]/common[0]/"
-        rows[index] = {
-            name: fields[prefix + name]
-            for name in (
-                "next",
-                "tile",
-                "x_pos",
-                "y_pos",
-                "z_pos",
-                "last_station_visited",
-                "motion_counter",
-                "cargo.packets",
-                "cargo.action_counts",
-                "profit_this_year",
-                "profit_last_year",
-            )
-        }
-        rows[index]["type"] = fields["type"]
-        if kind == "roadveh":
-            rows[index]["state"] = fields["roadveh[0]/state"]
-        if kind == "train":
-            rows[index]["track"] = fields["train[0]/track"]
-        if kind == "aircraft":
-            rows[index]["airport_state"] = fields["aircraft[0]/state"]
-    return rows
-
-
 def structure_inventory(path: Path) -> dict[str, list[int]]:
     """Decode native map accessors; presence is independent of vehicle use."""
     chunks = read_save(path)
@@ -460,6 +426,39 @@ def controller_witnesses(
     return {"heads": heads, "events": events}
 
 
+def _check_crossings(
+    scenario: Scenario,
+    paths: list[Path],
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    if "crossing_tiles" not in scenario:
+        return
+    chunks = [read_save(path) for path in paths]
+    crossings = {
+        tile: [
+            bool(chunk["MAP5"]["raw"][tile] & 32)
+            for chunk in chunks
+            if chunk["MAPT"]["raw"][tile] >> 4 == 2
+            and chunk["MAP5"]["raw"][tile] >> 6 == 1
+        ]
+        for tile in scenario["crossing_tiles"]
+    }
+    if any(len(states) != len(paths) for states in crossings.values()):
+        raise RuntimeError("owner-built crossing disappeared")
+    core.findings(result)[f"{mode}_{role}_crossings"] = crossings
+    # Offers/awards and reservations are observations, not witnesses of a
+    # particular subsidy multiplier or PBS search/control-flow branch.
+    core.findings(result)[f"{mode}_{role}_subsidies"] = [
+        {
+            index: decode_element(chunk["SUBS"], body)
+            for index, body in chunk["SUBS"]["elements"]
+        }
+        for chunk in chunks
+    ]
+
+
 def check(
     scenario: Scenario,
     run: core.Run,
@@ -467,6 +466,8 @@ def check(
     role: core.Role,
     result: core.Result,
 ) -> None:
+    play_saves.check_road_witnesses(scenario, run, mode, role, result)
+    aircraft.check_boundary(scenario, run, mode, role, result)
     ground = ["rail_power", "rail_weight"]
     if scenario["name"] == "play-padhattan-ridge-2000-manual":
         ground += ["speed", "accelerate", "brake", "depot"]
@@ -573,26 +574,4 @@ def check(
         core.findings(result)[f"{mode}_{role}_owner_structures"] = structure_witnesses(
             paths, observations, mode
         )
-    if "crossing_tiles" in scenario:
-        chunks = [read_save(path) for path in paths]
-        crossings = {
-            tile: [
-                bool(chunk["MAP5"]["raw"][tile] & 32)
-                for chunk in chunks
-                if chunk["MAPT"]["raw"][tile] >> 4 == 2
-                and chunk["MAP5"]["raw"][tile] >> 6 == 1
-            ]
-            for tile in scenario["crossing_tiles"]
-        }
-        if any(len(states) != len(paths) for states in crossings.values()):
-            raise RuntimeError("owner-built crossing disappeared")
-        core.findings(result)[f"{mode}_{role}_crossings"] = crossings
-        # Offers/awards and reservations are observations, not witnesses of a
-        # particular subsidy multiplier or PBS search/control-flow branch.
-        core.findings(result)[f"{mode}_{role}_subsidies"] = [
-            {
-                index: decode_element(chunk["SUBS"], body)
-                for index, body in chunk["SUBS"]["elements"]
-            }
-            for chunk in chunks
-        ]
+    _check_crossings(scenario, paths, mode, role, result)

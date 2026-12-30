@@ -825,3 +825,39 @@ def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(work)
     return target
+
+
+def vehicle_rows(path: Path) -> dict[int, Row]:
+    """Decode common transport-vehicle fields from a save's VEHS chunk."""
+    chunk = read_save(path)["VEHS"]
+    vehicles: dict[int, Row] = {}
+    for index, body in chunk["elements"]:
+        fields = cast(Row, decode_element(chunk, body))
+        if fields["type"] not in (0, 1, 2, 3):
+            continue
+        kind = {0: "train", 1: "roadveh", 2: "ship", 3: "aircraft"}[fields["type"]]
+        prefix = f"{kind}[0]/common[0]/"
+        vehicles[index] = {
+            name: fields[prefix + name]
+            for name in (
+                "next",
+                "tile",
+                "x_pos",
+                "y_pos",
+                "z_pos",
+                "last_station_visited",
+                "motion_counter",
+                "cargo.packets",
+                "cargo.action_counts",
+                "profit_this_year",
+                "profit_last_year",
+            )
+        }
+        vehicles[index]["type"] = fields["type"]
+        if kind == "roadveh":
+            vehicles[index]["state"] = fields["roadveh[0]/state"]
+        if kind == "train":
+            vehicles[index]["track"] = fields["train[0]/track"]
+        if kind == "aircraft":
+            vehicles[index]["airport_state"] = fields["aircraft[0]/state"]
+    return vehicles
