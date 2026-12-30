@@ -13,7 +13,7 @@
 #[cfg(feature = "harfbuzz")]
 mod layout;
 #[cfg(feature = "harfbuzz")]
-pub(crate) use layout::*;
+pub(crate) use layout::{Buffer, Direction, Font};
 
 use std::ffi::{CStr, c_char};
 
