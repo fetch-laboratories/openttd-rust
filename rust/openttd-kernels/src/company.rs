@@ -295,6 +295,12 @@ impl CompanyRef {
     pub fn from_valid_id(index: CompanyID) -> Option<Self> {
         Self::get_if_valid(crate::services_assert::shared(), index)
     }
+    /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
+    /// `MAX_HISTORY_QUARTERS` quarters.
+    #[must_use]
+    pub fn old_economy(self, quarter: usize) -> CompanyEconomyEntryRef {
+        CompanyEconomyEntryRef(old_economy(self.finances(), quarter))
+    }
     /// `UpdateCompanyRatingAndValue`, for the windows, which have no table.
     /// The one that calls it ignores the score.
     pub fn update_rating_and_value(self, update: bool) {
@@ -414,12 +420,6 @@ impl CompanyRef {
     pub(crate) fn finances(self) -> *mut Finances {
         // SAFETY: The record is live under `company_base`'s contract; no reference is made.
         unsafe { &raw mut (*self.0).finances }
-    }
-    /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
-    /// `MAX_HISTORY_QUARTERS` quarters.
-    #[must_use]
-    pub fn old_economy(self, quarter: usize) -> CompanyEconomyEntryRef {
-        CompanyEconomyEntryRef(old_economy(self.finances(), quarter))
     }
     /// `&c->infrastructure`.
     pub(crate) fn infrastructure(self) -> *mut crate::company_base::CompanyInfrastructure {
