@@ -9,7 +9,7 @@
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone, by
-//! one load or store each.
+//! one load or store of a member each.
 
 use crate::newgrf_badge_gui::draw_badge_name_list;
 use crate::picker_gui::{
@@ -21,13 +21,13 @@ use openttd_core::bitmath_func::{gb, has_bit};
 use openttd_kernels::gfx_type::{Colours, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
     BadgeSpan, CmdBuildObject, CmdBuildObjectArea, CommandCallback, EventState, GameState,
-    HighLightStyle, Hotkey, HotkeyList, NWidgetPart, OBJECT_CLASS_ITEMS, OBJECT_PICKER, PAL_NONE,
-    Picker, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems, Point, PostedCommand,
-    Rect, RustWindowDesc, SPR_CURSOR_TRANSMITTER, TextStyle, ViewportDragDropSelectionProcess,
-    ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
-    allocate_window_desc_front, ctrl_pressed, draw_clipped_to, draw_object_in_gui,
-    draw_string_multi_line, error_unknown_callback_result, game_mode,
+    HighLightStyle, Hotkey, HotkeyList, Map, NWidgetPart, OBJECT_CLASS_ITEMS, OBJECT_PICKER,
+    PAL_NONE, Picker, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems, Point,
+    PostedCommand, Rect, RustWindowDesc, SPR_CURSOR_TRANSMITTER, TextStyle,
+    ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
+    WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, World, allocate_window_desc_front, ctrl_pressed, draw_clipped_to,
+    draw_object_in_gui, draw_string_multi_line, error_unknown_callback_result, game_mode,
     get_grf_string_with_text_stack, get_string, iterate_own_object_specs, new_window,
     reset_object_to_place, scale_gui_trad, set_object_to_place_wnd, set_tile_select_size,
     settings_game, snd_click_beep, vp_select_tiles_with_method, vp_start_place_sizing,
@@ -61,45 +61,35 @@ use openttd_kernels::zoom_func::scale_sprite_trad;
 use std::cell::Cell;
 
 /// `ObjectPickerSelection`.
-#[derive(Clone, Copy)]
 struct ObjectPickerSelection {
     /// `sel_class`: selected object class.
-    class: ObjectClassID,
+    class: Cell<ObjectClassID>,
     /// `sel_type`: selected object type within the class.
-    r#type: u16,
+    r#type: Cell<u16>,
     /// `sel_view`: selected view of the object.
-    view: u8,
+    view: Cell<u8>,
 }
 
 /// `_object_gui`: settings of the object picker.
 static OBJECT_GUI: GameState<ObjectPickerSelection> = GameState::new(ObjectPickerSelection {
-    class: ObjectClassID::OBJECT_CLASS_BEGIN,
-    r#type: 0,
-    view: 0,
+    class: Cell::new(ObjectClassID::OBJECT_CLASS_BEGIN),
+    r#type: Cell::new(0),
+    view: Cell::new(0),
 });
 
-/// `_object_gui`.
-#[expect(unsafe_code, reason = "loads the module's static")]
-fn object_gui() -> ObjectPickerSelection {
-    // SAFETY: The module's contract; the load takes no reference.
-    unsafe { OBJECT_GUI.get().read() }
+/// `_object_gui`, whose members are loaded and stored one by one.
+#[expect(unsafe_code, reason = "names the module's static")]
+fn object_gui() -> &'static ObjectPickerSelection {
+    // SAFETY: The module's contract; nothing borrows the static mutably.
+    unsafe { &*OBJECT_GUI.get() }
 }
 
-/// Change a member of `_object_gui`.
-#[expect(unsafe_code, reason = "loads and stores the module's static")]
-fn change_object_gui(change: impl FnOnce(&mut ObjectPickerSelection)) {
-    let mut selection = object_gui();
-    change(&mut selection);
-    // SAFETY: The module's contract; the store takes no reference.
-    unsafe { OBJECT_GUI.get().write(selection) };
-}
-
-/// `ObjectClass::Get(_object_gui.class)->GetSpec(_object_gui.r#type)`: the selected object.
+/// `ObjectClass::Get(_object_gui.sel_class)->GetSpec(_object_gui.sel_type)`: the selected object.
 fn selected_spec() -> Option<ObjectSpecRef> {
     let selection = object_gui();
     ObjectSpecRef::of_class(
-        selection.class.to_underlying().into(),
-        selection.r#type.into(),
+        selection.class.get().to_underlying().into(),
+        selection.r#type.get().into(),
     )
 }
 
@@ -139,8 +129,7 @@ impl PickerCallbacks for ObjectPickerCallbacks {
 
     fn is_active(&self) -> bool {
         (0..self.get_class_count()).any(|cls_id| {
-            let mut types = 0..self.get_type_count(cls_id);
-            types.any(|id| Self::get_usable_spec(cls_id, id).is_some())
+            ObjectSpecRef::iterate_class(cls_id).any(ObjectSpecRef::is_ever_available)
         })
     }
 
@@ -152,7 +141,7 @@ impl PickerCallbacks for ObjectPickerCallbacks {
     }
 
     fn get_selected_class(&self) -> i32 {
-        object_gui().class.to_underlying().into()
+        object_gui().class.get().to_underlying().into()
     }
     #[expect(
         clippy::cast_possible_truncation,
@@ -160,7 +149,9 @@ impl PickerCallbacks for ObjectPickerCallbacks {
         reason = "GetClassIndex casts the int to an ObjectClassID"
     )]
     fn set_selected_class(&self, id: i32) {
-        change_object_gui(|gui| gui.class = ObjectClassID::from_underlying(id as u16));
+        object_gui()
+            .class
+            .set(ObjectClassID::from_underlying(id as u16));
     }
 
     fn get_class_name(&self, id: i32) -> StringID {
@@ -168,7 +159,7 @@ impl PickerCallbacks for ObjectPickerCallbacks {
     }
 
     fn get_selected_type(&self) -> i32 {
-        object_gui().r#type.into()
+        object_gui().r#type.get().into()
     }
     #[expect(
         clippy::cast_possible_truncation,
@@ -176,7 +167,7 @@ impl PickerCallbacks for ObjectPickerCallbacks {
         reason = "ObjectPickerSelection::sel_type is a uint16_t"
     )]
     fn set_selected_type(&self, id: i32) {
-        change_object_gui(|gui| gui.r#type = id as u16);
+        object_gui().r#type.set(id as u16);
     }
 
     fn get_type_count(&self, cls_id: i32) -> i32 {
@@ -202,7 +193,7 @@ impl PickerCallbacks for ObjectPickerCallbacks {
     fn draw_type(&self, x: i32, y: i32, cls_id: i32, id: i32) {
         let spec = ObjectSpecRef::of_class(cls_id, id).expect("a listed type has a spec");
         // Only an object of a NewGRF is drawn in its view.
-        let view = object_gui().view.min(spec.views().wrapping_sub(1));
+        let view = object_gui().view.get().min(spec.views().wrapping_sub(1));
         draw_object_in_gui(x, y, spec, view);
     }
 
@@ -260,7 +251,7 @@ impl BuildObjectWindow {
         Self::limit_view(spec);
         let mode = HighLightStyle::HT_RECT.with(HighLightStyle::HT_DIAGONAL);
         set_object_to_place_wnd(SPR_CURSOR_TRANSMITTER, PAL_NONE, mode, w);
-        let (width, height) = size_in_view(spec.size(), object_gui().view);
+        let (width, height) = size_in_view(spec.size(), object_gui().view.get());
         set_tile_select_size(width.cast_signed(), height.cast_signed());
         w.re_init(0, 0, false);
     }
@@ -268,12 +259,12 @@ impl BuildObjectWindow {
     /// `_object_gui.sel_view = std::min<int>(_object_gui.sel_view, spec->views - 1)`.
     fn limit_view(spec: ObjectSpecRef) {
         let last = spec.views().wrapping_sub(1);
-        change_object_gui(|gui| gui.view = gui.view.min(last));
+        object_gui().view.set(object_gui().view.get().min(last));
     }
 
     /// `UpdateButtons`: update buttons to show the selection, the object `spec`, to the user.
     fn update_buttons(w: WindowRef, spec: Option<ObjectSpecRef>) {
-        matrix_widget(w, WID_BO_OBJECT_MATRIX).set_clicked(object_gui().view.into());
+        matrix_widget(w, WID_BO_OBJECT_MATRIX).set_clicked(object_gui().view.get().into());
         Self::update_select_size(w, spec);
         w.set_dirty();
     }
@@ -286,7 +277,7 @@ impl BuildObjectWindow {
         // `std::array<int32_t, 16> regs100`, which the original leaves uninitialised.
         let mut regs100 = [0; 16];
         let callback = CallbackID::CBID_OBJECT_FUND_MORE_TEXT;
-        let callback_res = spec.callback_in_gui(callback, object_gui().view, &mut regs100);
+        let callback_res = spec.callback_in_gui(callback, object_gui().view.get(), &mut regs100);
         if callback_res == CALLBACK_FAILED || callback_res == 0x400 {
             return None;
         }
@@ -366,7 +357,7 @@ impl WindowHandler for BuildObjectWindow {
     fn get_widget_string(&self, _w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {
         if widget == WID_BO_OBJECT_SIZE {
             let size = selected_spec().map_or(0, ObjectSpecRef::size);
-            let (width, height) = size_in_view(size, object_gui().view);
+            let (width, height) = size_in_view(size, object_gui().view.get());
             return get_string(
                 STR_OBJECT_BUILD_SIZE,
                 [Integer(width.into()), Integer(height.into())],
@@ -502,9 +493,9 @@ impl WindowHandler for BuildObjectWindow {
 
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, _click_count: i32) {
         if widget == WID_BO_OBJECT_SPRITE {
-            if object_gui().r#type != u16::MAX {
+            if object_gui().r#type.get() != u16::MAX {
                 let element = current_matrix_element(w, widget);
-                change_object_gui(|gui| gui.view = view_of(element));
+                object_gui().view.set(view_of(element));
                 invalidate_picker_data(
                     w,
                     PickerInvalidations::from_element(PickerInvalidation::Position),
@@ -529,7 +520,7 @@ impl WindowHandler for BuildObjectWindow {
             CmdBuildObject {
                 tile,
                 r#type: spec.index(),
-                view: object_gui().view,
+                view: object_gui().view.get(),
             }
             .post(
                 STR_ERROR_CAN_T_BUILD_OBJECT,
@@ -566,11 +557,12 @@ impl WindowHandler for BuildObjectWindow {
         if !settings_game().construction.freeform_edges.get() {
             /* When end_tile is MP_VOID, the error tile will not be visible to the
              * user. This happens when terraforming at the southern border. */
-            let map = shared().map();
+            let world = World::new(shared());
+            let map = world.dimensions;
             if map.tile_x(end_tile) == map.max_x() {
                 end_tile += map.diff(-1, 0);
             }
-            if map.tile_y(end_tile) == shared().map_max_y() {
+            if map.tile_y(end_tile) == Map::max_y(world.size_y()) {
                 end_tile += map.diff(0, -1);
             }
         }
@@ -579,7 +571,7 @@ impl WindowHandler for BuildObjectWindow {
             tile: end_tile,
             start_tile,
             r#type: spec.index(),
-            view: object_gui().view,
+            view: object_gui().view.get(),
             diagonal: ctrl_pressed(),
         }
         .post(
@@ -670,5 +662,5 @@ pub extern "C" fn openttd_rust_show_build_object_picker() {
 
 /// `InitializeObjectGui`: reset all data of the object GUI.
 pub(crate) fn initialize_object_gui() {
-    change_object_gui(|gui| gui.class = ObjectClassID::OBJECT_CLASS_BEGIN);
+    object_gui().class.set(ObjectClassID::OBJECT_CLASS_BEGIN);
 }

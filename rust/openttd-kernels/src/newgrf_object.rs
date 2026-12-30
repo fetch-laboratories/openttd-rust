@@ -109,10 +109,13 @@ impl ClassSpec for ObjectSpec {
         // SAFETY: The class module's contract: a live spec.
         unsafe { (*spec).class_index }
     }
-    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn index(spec: *const Self) -> u16 {
-        // SAFETY: The class module's contract: a live spec.
-        unsafe { (*spec).index }
+        crate::raw_field::record_accessors! {
+            spec: ObjectSpec => spec;
+            /// `index`.
+            @private get index: u16;
+        }
+        index(spec)
     }
     #[expect(unsafe_code, reason = "a field-sized store to a live spec")]
     fn set_index(spec: *mut Self, index: u16) {
@@ -292,6 +295,14 @@ impl ObjectSpecRef {
         Self::from_ptr(class.get_spec(id.cast_unsigned()))
     }
 
+    /// `ObjectClass::Get(cls_id)->Specs()`: the specs of a class that are not null.
+    #[expect(unsafe_code, reason = "loads one element of the class's specs")]
+    pub fn iterate_class(cls_id: i32) -> impl Iterator<Item = Self> {
+        let (specs, count) = ObjectClass::get(class_index_of::<ObjectSpec>(cls_id)).specs();
+        // SAFETY: The class module's contract: the span is live until specs are assigned.
+        (0..count).filter_map(move |index| Self::from_ptr(unsafe { specs.add(index).read() }))
+    }
+
     /// The spec at an address, unless that is null.
     const fn from_ptr(spec: *const ObjectSpec) -> Option<Self> {
         match NonNull::new(spec.cast_mut()) {
@@ -324,7 +335,6 @@ impl ObjectSpecRef {
         @public get local_id: u16;
         /// The ID of its file, or 0.
         @public get grfid: u32;
-        get grffile: *const std::ffi::c_void;
     }
 
     /// `spec->Index()`: the index of this spec.
@@ -350,9 +360,11 @@ impl ObjectSpecRef {
     }
 
     /// `spec->grf_prop.HasGrfFile()`: test if this object was introduced by a `NewGRF`.
+    #[expect(unsafe_code, reason = "borrows the live props for a field-sized load")]
     #[must_use]
     pub fn has_grf_file(self) -> bool {
-        !self.grffile().is_null()
+        // SAFETY: The module's contract: nothing writes a spec during the call.
+        unsafe { (*self.as_ptr()).grf_prop.has_grf_file() }
     }
 
     /// `spec->grf_prop.grffile`, of an object that a `NewGRF` introduced.
@@ -360,7 +372,7 @@ impl ObjectSpecRef {
     #[must_use]
     pub fn grf_file(self) -> GRFFileRef<'static> {
         // SAFETY: The file of a spec lives until the specs are reset.
-        unsafe { GRFFileRef::of(shared(), self.grffile().cast()) }
+        unsafe { GRFFileRef::of(shared(), (*self.as_ptr()).grf_prop.grffile.cast()) }
     }
 
     /// `spec->IsEverAvailable()`: check whether the object might be available at some point in this

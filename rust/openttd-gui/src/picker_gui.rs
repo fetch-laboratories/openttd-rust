@@ -243,9 +243,16 @@ const fn type_id_sorter(a: PickerItem, b: PickerItem) -> bool {
     r < 0
 }
 
-/// Whether one of the items is of a class.
-fn has_item_of(items: &PickerItems, class_index: i32) -> bool {
-    items.iter().any(|item| item.class_index == class_index)
+/// `list.Filter(..)`, which asks for the name of each item, so that the list is not lent meanwhile.
+fn filter_list<T: Copy>(list: &WindowCell<GUIList<T>>, accepts: impl Fn(T) -> bool) {
+    let mut kept = 0;
+    for place in 0..list.with(|list| list.len()) {
+        if accepts(list.with(|list| list[place])) {
+            list.with_mut(|list| list.move_item(place, kept));
+            kept += 1;
+        }
+    }
+    list.with_mut(|list| list.truncate(kept));
 }
 
 /// The set of these invalidations.
@@ -333,7 +340,7 @@ impl PickerWindow {
 
     /// `callbacks.mode`.
     fn mode(&self) -> PickerFilterModes {
-        self.callbacks.picker().with(|picker| picker.mode)
+        self.callbacks.picker().mode()
     }
 
     /// `ConstructWindow`, for the window `w` with the data `W`.
@@ -344,8 +351,8 @@ impl PickerWindow {
         let is_active = self.callbacks.is_active();
 
         let picker = self.callbacks.picker();
-        let preview_height = picker.with(|picker| picker.preview_height);
-        self.preview_height.set(preview_height.max(PREVIEW_HEIGHT));
+        self.preview_height
+            .set(picker.preview_height().max(PREVIEW_HEIGHT));
 
         /* Functionality depends on widgets being present, not window class. */
         self.has_class_picker.set(
@@ -370,10 +377,10 @@ impl PickerWindow {
         });
 
         /* Update saved type information. */
-        picker.with(|picker| picker.saved = self.callbacks.update_saved_items(&picker.saved));
+        picker.update_saved(|saved| self.callbacks.update_saved_items(saved));
 
         /* Clear used type information. */
-        picker.with(|picker| picker.used.clear());
+        picker.set_used(PickerItems::new());
 
         if self.has_type_picker.get() {
             /* Populate used type information. */
@@ -406,7 +413,7 @@ impl PickerWindow {
     /// `callbacks.FillUsedItems(callbacks.used)`, of an empty set.
     fn fill_used_items(&self) {
         let used = self.callbacks.used_items();
-        self.callbacks.picker().with(|picker| picker.used = used);
+        self.callbacks.picker().set_used(used);
     }
 
     /// `OnInit`.
@@ -522,10 +529,11 @@ impl PickerWindow {
                 let selected = self.callbacks.get_selected_class();
                 let y_step = w.core_widget(widget).resize_y();
                 let shown = self.classes.with(|classes| {
-                    let vscroll = w.scrollbar(WID_PW_CLASS_SCROLL);
-                    classes[vscroll.visible_range(classes.len())].to_vec()
+                    w.scrollbar(WID_PW_CLASS_SCROLL)
+                        .visible_range(classes.len())
                 });
-                for class_index in shown {
+                for row in shown {
+                    let class_index = self.classes.with(|classes| classes[row]);
                     let colour = if class_index == selected {
                         TextColour::TC_WHITE
                     } else {
@@ -600,12 +608,10 @@ impl PickerWindow {
             });
 
             let picker = self.callbacks.picker();
-            let (saved, used) =
-                picker.with(|picker| (picker.saved.contains(&item), picker.used.contains(&item)));
-            if saved {
+            if picker.is_saved(&item) {
                 draw_sprite(SPR_BLOT, PALETTE_TO_YELLOW, 0, 0, None, gui_zoom());
             }
-            if used {
+            if picker.is_used(&item) {
                 let blot = get_sprite_size(SPR_BLOT, gui_zoom()).0;
                 let x = ir.width().wrapping_sub_unsigned(blot.width);
                 draw_sprite(SPR_BLOT, PALETTE_TO_GREEN, x, 0, None, gui_zoom());
@@ -642,13 +648,12 @@ impl PickerWindow {
                     _ => PickerFilterMode::PFM_SAVED,
                 };
                 let all_disabled = w.is_widget_disabled(WID_PW_MODE_ALL);
-                self.callbacks.picker().with(|picker| {
-                    picker.mode = picker.mode.flip(mode);
-                    if !all_disabled && picker.mode.test(mode) {
-                        /* Enabling used or saved filters automatically enables all. */
-                        picker.mode = picker.mode.set(PickerFilterMode::PFM_ALL);
-                    }
-                });
+                let picker = self.callbacks.picker();
+                picker.set_mode(picker.mode().flip(mode));
+                if !all_disabled && picker.mode().test(mode) {
+                    /* Enabling used or saved filters automatically enables all. */
+                    picker.set_mode(picker.mode().set(PickerFilterMode::PFM_ALL));
+                }
                 invalidate_picker_data(
                     w,
                     invalidations([
@@ -729,9 +734,8 @@ impl PickerWindow {
         if self.callbacks.get_selected_class() != class_index
             || self.mode().test(PickerFilterMode::PFM_ALL)
         {
-            self.callbacks.picker().with(|picker| {
-                picker.mode = picker.mode.reset(PickerFilterMode::PFM_ALL); // Disable showing all.
-            });
+            let mode = self.mode().reset(PickerFilterMode::PFM_ALL); // Disable showing all.
+            self.callbacks.picker().set_mode(mode);
             self.callbacks.set_selected_class(class_index);
             invalidate_picker_data(
                 w,
@@ -749,11 +753,7 @@ impl PickerWindow {
     /// A click on an item of the grid of types.
     fn on_click_type(&self, w: WindowRef, item: PickerItem) {
         if ctrl_pressed() {
-            self.callbacks.picker().with(|picker| {
-                if !picker.saved.remove(&item) {
-                    picker.saved.insert(item);
-                }
-            });
+            self.callbacks.picker().toggle_saved(item);
             invalidate_picker_data(
                 w,
                 PickerInvalidations::from_element(PickerInvalidation::Type),
@@ -779,9 +779,7 @@ impl PickerWindow {
     /// Change the height of the pictures, here and for the next window.
     fn set_preview_height(&self, w: WindowRef, preview_height: i32) {
         self.preview_height.set(preview_height);
-        self.callbacks
-            .picker()
-            .with(|picker| picker.preview_height = preview_height);
+        self.callbacks.picker().set_preview_height(preview_height);
         invalidate_picker_data(w, PickerInvalidations::EMPTY);
         w.re_init(0, 0, false);
     }
@@ -976,29 +974,32 @@ impl PickerWindow {
         let mode = self.mode();
         let filter_used = mode.test(PickerFilterMode::PFM_USED);
         let filter_saved = mode.test(PickerFilterMode::PFM_SAVED);
-        let mut classes = Vec::new();
-        for i in 0..self.callbacks.get_class_count() {
+        let picker = self.callbacks.picker();
+        let count = self.callbacks.get_class_count();
+        self.classes.with_mut(|classes| {
+            classes.clear();
+            classes.reserve(usize::try_from(count).unwrap_or_default());
+        });
+        for i in 0..count {
             if self.callbacks.get_class_name(i) == StringID::INVALID_STRING_ID {
                 continue;
             }
-            let (used, saved) = self.callbacks.picker().with(|picker| {
-                (
-                    !filter_used || has_item_of(&picker.used, i),
-                    !filter_saved || has_item_of(&picker.saved, i),
-                )
-            });
-            if used && saved {
-                classes.push(i);
+            if filter_used && !picker.iterate_used().any(|item| item.class_index == i) {
+                continue;
             }
+            if filter_saved && !picker.iterate_saved().any(|item| item.class_index == i) {
+                continue;
+            }
+            self.classes.with_mut(|classes| classes.push(i));
         }
 
         if self.classes_filtered.get() {
-            classes.retain(|&item| self.class_tag_name_filter(item));
+            filter_list(&self.classes, |item| self.class_tag_name_filter(item));
         }
-        let count = classes.len();
-        self.classes.with_mut(|list| {
-            list.rebuild(classes);
-            list.sort(|&a, &b| class_id_sorter(a, b));
+        let count = self.classes.with_mut(|classes| {
+            classes.rebuild_done();
+            classes.sort(|&a, &b| class_id_sorter(a, b));
+            classes.len()
         });
 
         if !self.has_class_picker.get() {
@@ -1061,14 +1062,32 @@ impl PickerWindow {
         );
     }
 
-    /// The types of a class that have a name.
-    fn types_of_class(&self, class_index: i32) -> impl Iterator<Item = PickerItem> {
-        let callbacks = self.callbacks;
-        (0..callbacks.get_type_count(class_index))
-            .filter(move |&i| {
-                callbacks.get_type_name(class_index, i) != StringID::INVALID_STRING_ID
-            })
-            .map(move |i| callbacks.get_picker_item(class_index, i))
+    /// `types.reserve`.
+    fn reserve_types(&self, count: usize) {
+        self.types.with_mut(|types| types.reserve(count));
+    }
+
+    /// Add a type of the used or saved ones to the list, if it is to be shown.
+    fn add_listed_type(&self, item: PickerItem, show_all: bool, cls_id: i32) {
+        if !show_all && item.class_index != cls_id {
+            return;
+        }
+        let name = self.callbacks.get_type_name(item.class_index, item.index);
+        if name == StringID::INVALID_STRING_ID {
+            return;
+        }
+        self.types.with_mut(|types| types.push(item));
+    }
+
+    /// Add the types of a class that have a name to the list.
+    fn add_types_of_class(&self, class_index: i32, count: i32) {
+        for i in 0..count {
+            if self.callbacks.get_type_name(class_index, i) == StringID::INVALID_STRING_ID {
+                continue;
+            }
+            let item = self.callbacks.get_picker_item(class_index, i);
+            self.types.with_mut(|types| types.push(item));
+        }
     }
 
     /// `BuildPickerTypeList`: builds the filter list of types.
@@ -1077,52 +1096,59 @@ impl PickerWindow {
             return;
         }
 
+        self.types.with_mut(GUIList::clear);
+
         let mode = self.mode();
         let show_all = mode.test(PickerFilterMode::PFM_ALL);
         let filter_used = mode.test(PickerFilterMode::PFM_USED);
         let filter_saved = mode.test(PickerFilterMode::PFM_SAVED);
         let cls_id = self.callbacks.get_selected_class();
+        let picker = self.callbacks.picker();
+        let as_size = |count: i32| usize::try_from(count).unwrap_or_default();
 
-        let mut types: Vec<PickerItem> = if filter_used || filter_saved {
-            let picker = self.callbacks.picker();
-            let mut types: Vec<_> = picker.with(|picker| {
-                if filter_used {
-                    /* Showing used items. May also be filtered by saved items. */
-                    picker.used.iter().copied().collect()
-                } else {
-                    /* Showing only saved items. */
-                    /* The used list may contain items that aren't currently loaded, skip these. */
-                    let saved = picker.saved.iter().copied();
-                    saved.filter(|item| item.class_index != -1).collect()
+        if filter_used {
+            /* Showing used items. May also be filtered by saved items. */
+            self.reserve_types(picker.count_used());
+            for item in picker.iterate_used() {
+                self.add_listed_type(item, show_all, cls_id);
+            }
+        } else if filter_saved {
+            /* Showing only saved items. */
+            self.reserve_types(picker.count_saved());
+            for item in picker.iterate_saved() {
+                /* The used list may contain items that aren't currently loaded, skip these. */
+                if item.class_index == -1 {
+                    continue;
                 }
-            });
-            types.retain(|item| {
-                (show_all || item.class_index == cls_id)
-                    && self.callbacks.get_type_name(item.class_index, item.index)
-                        != StringID::INVALID_STRING_ID
-            });
-            types
+                self.add_listed_type(item, show_all, cls_id);
+            }
         } else if show_all {
+            let count = self.classes.with(|classes| classes.len());
+            let class_at = |place: usize| self.classes.with(|classes| classes[place]);
+            /* Reserve enough space for everything. */
+            let total = (0..count).map(|place| self.callbacks.get_type_count(class_at(place)));
+            self.reserve_types(as_size(total.sum()));
             /* Add types in all classes. */
-            let classes = self.classes.with(|classes| classes.to_vec());
-            classes
-                .into_iter()
-                .flat_map(|class_index| self.types_of_class(class_index))
-                .collect()
-        } else if cls_id >= 0 && cls_id < self.callbacks.get_class_count() {
-            /* Add types in only the selected class. */
-            self.types_of_class(cls_id).collect()
+            for class_index in (0..count).map(class_at) {
+                let count = self.callbacks.get_type_count(class_index);
+                self.add_types_of_class(class_index, count);
+            }
         } else {
-            Vec::new()
-        };
+            /* Add types in only the selected class. */
+            if cls_id >= 0 && cls_id < self.callbacks.get_class_count() {
+                let count = self.callbacks.get_type_count(cls_id);
+                self.reserve_types(as_size(count));
+                self.add_types_of_class(cls_id, count);
+            }
+        }
 
         if self.types_filtered.get() {
-            types.retain(|&item| self.type_tag_name_filter(item));
+            filter_list(&self.types, |item| self.type_tag_name_filter(item));
         }
-        let count = types.len();
-        self.types.with_mut(|list| {
-            list.rebuild(types);
-            list.sort(|&a, &b| type_id_sorter(a, b));
+        let count = self.types.with_mut(|types| {
+            types.rebuild_done();
+            types.sort(|&a, &b| type_id_sorter(a, b));
+            types.len()
         });
 
         if !self.has_type_picker.get() {

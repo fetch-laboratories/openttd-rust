@@ -2313,10 +2313,13 @@ impl ClassSpec for StationSpec {
         // SAFETY: The caller's contract.
         unsafe { (*spec).class_index }
     }
-    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     fn index(spec: *const Self) -> u16 {
-        // SAFETY: The class module's contract: a live spec.
-        unsafe { (*spec).index }
+        crate::raw_field::record_accessors! {
+            spec: StationSpec => spec;
+            /// `index`.
+            @private get index: u16;
+        }
+        index(spec)
     }
     #[expect(unsafe_code, reason = "a field access of a live spec")]
     fn set_index(spec: *mut Self, index: u16) {

@@ -96,6 +96,7 @@ pub use crate::integer::parse_integer_clamped;
 pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
+pub use crate::map_func::{Map, World};
 pub use crate::math::{ceil_div, clamp_to_i32, to_percent16};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
@@ -192,11 +193,11 @@ pub use crate::toolbar_gui::{
     set_starting_year, set_toolbar_width, toggle_bounding_boxes, toggle_dirty_blocks,
     toggle_widget_outlines, toolbar_width,
 };
+pub use crate::town::building_house_id_counts;
 pub use crate::town::draw::draw_house_in_gui;
 pub use crate::town::house::{
     CmdPlaceHouse, get_accepted_cargo_of_house, get_house_callback_of_prototype, get_house_name,
 };
-pub use crate::town::with_building_house_id_counts;
 pub use crate::train::freight_wagon_mult;
 pub use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_transparency_set,

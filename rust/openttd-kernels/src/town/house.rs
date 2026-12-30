@@ -53,6 +53,7 @@ use crate::endian_buffer::command_args;
 use crate::history_type::THIS_MONTH;
 use crate::house::{
     BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, HouseSpecRef, NEW_HOUSE_OFFSET,
+    spec_grffile,
 };
 use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
@@ -201,14 +202,6 @@ impl<'a> House<'a> {
         self.world
             .get_or_init(|| crate::map_func::World::new(self.s))
     }
-}
-/// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the house's callback
-/// has answered.
-#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
-fn spec_grffile(s: &Services, hs: *const HouseSpec) -> crate::newgrf::GRFFileRef<'_> {
-    // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized load. A spec's
-    // file is live until the loader's next reset, and a house whose callback answered has one.
-    unsafe { crate::newgrf::GRFFileRef::of(s, (*hs).grf_prop.props.grffile.cast()) }
 }
 pub(super) fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
     // SAFETY: Native immutable static tables outlive every synchronous entry.
@@ -1262,11 +1255,11 @@ impl<'a> House<'a> {
         &self,
         tile: TileIndex,
         house: HouseID,
+        hs: *const HouseSpec,
         t: *mut Town,
         acceptance: &mut CargoArray,
         always_accepted: &mut CargoTypes,
     ) {
-        let hs = HouseSpec::get(house);
         // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
         let callback_mask = unsafe { (*hs).callback_mask };
         let not_yet_constructed = tile == TileIndex::INVALID_TILE;
@@ -1356,7 +1349,8 @@ impl<'a> House<'a> {
     ) {
         let house = self.world().get_house_type(tile);
         let town = get_by_tile(self.world(), tile);
-        self.add_accepted_cargo_of_house(tile, house, town, acceptance, always);
+        let hs = HouseSpec::get(house);
+        self.add_accepted_cargo_of_house(tile, house, hs, town, acceptance, always);
     }
     /// `AddProducedCargo_Town`.
     fn add_produced_cargo_town(&self, tile: TileIndex, produced: &mut CargoArray) {
@@ -1664,17 +1658,19 @@ pub(crate) unsafe fn terraform_tile_town(
 
 /// `AddAcceptedCargoOfHouse`: determine accepted cargo for a house.
 /// # Safety
-/// Live immutable tables; `town` is a live town or null for a prototype.
+/// Live immutable tables; `hs` is the spec of the house `id`, and `town` a live town or null for a
+/// prototype.
 pub(crate) unsafe fn add_accepted_cargo_of_house(
     leaves: *const Leaves,
     services: *const Services,
     tile: TileIndex,
     id: HouseID,
+    hs: *const HouseSpec,
     town: *mut Town,
     acceptance: &mut CargoArray,
     always: &mut CargoTypes,
 ) {
-    house(leaves, services).add_accepted_cargo_of_house(tile, id, town, acceptance, always);
+    house(leaves, services).add_accepted_cargo_of_house(tile, id, hs, town, acceptance, always);
 }
 /// `AddProducedCargo_Town`.
 /// # Safety
@@ -1731,24 +1727,19 @@ pub(crate) unsafe fn economy_towns_yearly(leaves: *const Leaves, services: *cons
 }
 
 /// `GetAcceptedCargoOfHouse`: get accepted cargo of a house prototype.
-#[expect(unsafe_code, reason = "names the bound process-lifetime tables")]
 #[must_use]
 pub fn get_accepted_cargo_of_house(hs: HouseSpecRef) -> CargoArray {
     let mut acceptance = EMPTY_CARGO_ARRAY;
     let mut always = CargoTypes::from_base(0);
     let tables = crate::command_post::town_founding();
-    // SAFETY: The tables live for the process, and a prototype has no town.
-    unsafe {
-        add_accepted_cargo_of_house(
-            tables.growth,
-            crate::command_post::shared(),
-            TileIndex::INVALID_TILE,
-            hs.index(),
-            std::ptr::null_mut(),
-            &mut acceptance,
-            &mut always,
-        );
-    }
+    house(tables.growth, crate::command_post::shared()).add_accepted_cargo_of_house(
+        TileIndex::INVALID_TILE,
+        hs.index(),
+        hs.as_ptr(),
+        std::ptr::null_mut(),
+        &mut acceptance,
+        &mut always,
+    );
     acceptance
 }
 

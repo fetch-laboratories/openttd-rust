@@ -623,12 +623,12 @@ static BUILDING_COUNTS: GameState<GlobalCounts> = GameState::new(GlobalCounts {
     ids: Vec::new(),
     classes: Vec::new(),
 });
-/// `GetBuildingHouseIDCounts` (`newgrf_house.cpp`): the total building counts by `HouseID`, for a
-/// closure that places and removes no house.
-#[expect(unsafe_code, reason = "borrows the serialised counts for one closure")]
-pub fn with_building_house_id_counts<R>(f: impl FnOnce(&[u32]) -> R) -> R {
-    // SAFETY: Game-state-mutex serialized access; the closure changes no count.
-    f(unsafe { &(*BUILDING_COUNTS.get()).ids })
+/// `GetBuildingHouseIDCounts` (`newgrf_house.cpp`): the total building counts by `HouseID`, each
+/// copied when it is reached.
+#[expect(unsafe_code, reason = "copies one of the serialised counts")]
+pub fn building_house_id_counts() -> impl Iterator<Item = u32> {
+    // SAFETY: Game-state-mutex serialized access; the borrow ends with the copy.
+    (0..).map_while(|house: usize| unsafe { &(*BUILDING_COUNTS.get()).ids }.get(house).copied())
 }
 /// `IncreaseBuildingCount`: count one built house part in its town and the
 /// process-wide totals.

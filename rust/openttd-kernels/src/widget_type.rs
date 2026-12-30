@@ -422,6 +422,11 @@ impl WidgetLookup {
         }
     }
 
+    /// `widget_lookup.clear()`, which keeps the memory.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
     /// `widget_lookup[index] = widget`: the last widget that is filled in wins.
     fn insert(&mut self, index: WidgetID, widget: WidgetRef) {
         let entry = WidgetLookupEntry {
@@ -943,7 +948,7 @@ impl WidgetRef {
         @public get r#type: WidgetType;
         /// Index of the nested widget (`INVALID_WIDGET` means 'not used').
         @public get index: WidgetID;
-        @private set parent, set_parent: *mut WidgetRecord;
+        @private both parent, set_parent: *mut WidgetRecord;
         /// Window's widget lookup, updated when a stacked widget changes its plane.
         both widget_lookup, set_widget_lookup: *mut WidgetLookup;
         /// Horizontal fill stepsize (from initial size, `0` means not resizable).
@@ -1207,10 +1212,9 @@ impl WidgetRef {
     }
 
     /// `parent`: the widget this one stands in, or none for the root.
-    #[expect(unsafe_code, reason = "a field-sized load of the live record")]
     #[must_use]
     pub fn parent_widget(self) -> Option<Self> {
-        Self::from_ptr(crate::raw_field::read_field!(self.as_ptr(), parent))
+        Self::from_ptr(self.parent())
     }
 
     /// Set the widget this one stands in.

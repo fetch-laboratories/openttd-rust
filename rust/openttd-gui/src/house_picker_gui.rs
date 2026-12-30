@@ -9,14 +9,14 @@
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone, by
-//! one load or store each.
+//! one load or store of a member each.
 
 use crate::picker_gui::{
     HasPicker, PCWHK_FOCUS_FILTER_BOX, PickerCallbacks, PickerTimers, PickerWindow,
     invalidate_picker_data, make_picker_class_widgets, make_picker_type_widgets,
     picker_invalidations,
 };
-use openttd_core::bitmath_func::{find_first_bit, gb};
+use openttd_core::bitmath_func::{find_first_bit, gb, has_bit, set_bit8};
 use openttd_kernels::cargo_type::{CargoTypes, is_valid_cargo_type};
 use openttd_kernels::cargotype::TownProductionEffect;
 use openttd_kernels::gfx_type::{Colours, FontSize};
@@ -27,10 +27,10 @@ use openttd_kernels::gui_api::{
     RustWindowDesc, SPR_CURSOR_TOWN, TextStyle, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, allocate_window_desc_front, build_cargo_acceptance_string,
-    draw_house_in_gui, draw_string_multi_line, get_accepted_cargo_of_house, get_cargo_translation,
-    get_house_callback_of_prototype, get_house_name, get_string, new_window, reset_object_to_place,
-    set_object_to_place_wnd, set_tile_select_size, settings_game, snd_click_beep,
-    town_production_cargoes, with_building_house_id_counts,
+    building_house_id_counts, draw_house_in_gui, draw_string_multi_line,
+    get_accepted_cargo_of_house, get_cargo_translation, get_house_callback_of_prototype,
+    get_house_name, get_string, new_window, reset_object_to_place, set_object_to_place_wnd,
+    set_tile_select_size, settings_game, snd_click_beep, town_production_cargoes,
 };
 use openttd_kernels::house::{
     BuildingFlag, HouseExtraFlag, HouseSpecRef, HouseZone, HouseZones, NUM_HOUSE_ZONES,
@@ -59,51 +59,42 @@ use openttd_kernels::widget::part_functions::{
     set_minimal_text_lines, set_padding_rect, set_pip, set_string_tip,
 };
 use openttd_kernels::widgets::{WID_BH_INFO, WID_BH_PROTECT_TOGGLE, WID_BH_REPLACE_TOGGLE};
+use std::cell::Cell;
 
 /// What the picker of houses keeps from window to window: the static members of
 /// `HousePickerCallbacks` and `BuildHouseWindow`, and the masks of the one instance of the former.
-#[derive(Clone, Copy)]
 struct HouseGui {
     /// `climate_mask`: the zones of the current landscape.
-    climate_mask: HouseZones,
+    climate_mask: Cell<HouseZones>,
     /// `class_mask`: mask of available 'classes'.
-    class_mask: u8,
+    class_mask: Cell<u8>,
     /// `sel_class`: currently selected 'class'.
-    class: i32,
+    class: Cell<i32>,
     /// `sel_type`: currently selected `HouseID`.
-    r#type: i32,
+    r#type: Cell<i32>,
     /// `sel_view`: currently selected 'view'. This is not controllable as its based on random data.
-    view: i32,
+    view: Cell<i32>,
     /// `house_protected`: whether the next house is protected from the town upgrading it.
-    house_protected: bool,
+    house_protected: Cell<bool>,
     /// `replace`: whether the next house replaces an existing one.
-    replace: bool,
+    replace: Cell<bool>,
 }
 
 static HOUSE_GUI: GameState<HouseGui> = GameState::new(HouseGui {
-    climate_mask: HouseZones::from_base(0),
-    class_mask: 0,
-    class: 0,
-    r#type: 0,
-    view: 0,
-    house_protected: false,
-    replace: false,
+    climate_mask: Cell::new(HouseZones::from_base(0)),
+    class_mask: Cell::new(0),
+    class: Cell::new(0),
+    r#type: Cell::new(0),
+    view: Cell::new(0),
+    house_protected: Cell::new(false),
+    replace: Cell::new(false),
 });
 
-/// The state of the picker.
-#[expect(unsafe_code, reason = "loads the module's static")]
-fn house_gui() -> HouseGui {
-    // SAFETY: The module's contract; the load takes no reference.
-    unsafe { HOUSE_GUI.get().read() }
-}
-
-/// Change the state of the picker.
-#[expect(unsafe_code, reason = "loads and stores the module's static")]
-fn change_house_gui(change: impl FnOnce(&mut HouseGui)) {
-    let mut gui = house_gui();
-    change(&mut gui);
-    // SAFETY: The module's contract; the store takes no reference.
-    unsafe { HOUSE_GUI.get().write(gui) };
+/// The state of the picker, whose members are loaded and stored one by one.
+#[expect(unsafe_code, reason = "names the module's static")]
+fn house_gui() -> &'static HouseGui {
+    // SAFETY: The module's contract; nothing borrows the static mutably.
+    unsafe { &*HOUSE_GUI.get() }
 }
 
 /// `HouseSpec::Get(id)` of a type of the picker.
@@ -153,19 +144,20 @@ impl HousePickerCallbacks {
     fn set_climate_mask(&self) {
         let landscape = settings_game().game_creation.landscape.get();
         let climate_mask = get_climate_mask_for_landscape(landscape);
-        change_house_gui(|gui| gui.climate_mask = climate_mask);
+        house_gui().climate_mask.set(climate_mask);
 
         /* In some cases, not all 'classes' (house zones) have distinct houses, so we need to disable those.
          * As we need to check all types, and this cannot change with the picker window open, pre-calculate it.
          * This loop calls GetTypeName() instead of directly checking properties so that there is no discrepancy. */
-        let mut class_mask = 0;
-        for cls_id in 0..self.get_class_count() {
+        house_gui().class_mask.set(0);
+        for (cls_id, bit) in (0..self.get_class_count()).zip(0..) {
             let mut types = 0..self.get_type_count(cls_id);
             if types.any(|id| self.get_type_name(cls_id, id) != StringID::INVALID_STRING_ID) {
-                class_mask |= 1 << cls_id;
+                let mut class_mask = house_gui().class_mask.get();
+                set_bit8(&mut class_mask, bit);
+                house_gui().class_mask.set(class_mask);
             }
         }
-        change_house_gui(|gui| gui.class_mask = class_mask);
     }
 
     /// The spec of a house that is offered in a class.
@@ -175,7 +167,7 @@ impl HousePickerCallbacks {
             return None;
         }
         let availability = spec.building_availability();
-        if !availability.any(house_gui().climate_mask) {
+        if !availability.any(house_gui().climate_mask.get()) {
             return None;
         }
         let in_class = |cls_id| {
@@ -224,18 +216,18 @@ impl PickerCallbacks for HousePickerCallbacks {
     }
 
     fn get_selected_class(&self) -> i32 {
-        house_gui().class
+        house_gui().class.get()
     }
     fn set_selected_class(&self, id: i32) {
-        change_house_gui(|gui| gui.class = id);
+        house_gui().class.set(id);
     }
 
     fn get_class_name(&self, id: i32) -> StringID {
-        let class_mask = house_gui().class_mask;
-        let name = usize::try_from(id).ok().and_then(|id| ZONE_NAMES.get(id));
-        name.filter(|_| class_mask & (1 << id) != 0)
-            .copied()
-            .unwrap_or(StringID::INVALID_STRING_ID)
+        let class_mask = house_gui().class_mask.get();
+        let mut names = (0..).zip(0_u8..).zip(ZONE_NAMES);
+        names
+            .find(|&((cls_id, bit), _)| cls_id == id && has_bit(class_mask, bit))
+            .map_or(StringID::INVALID_STRING_ID, |(_, name)| name)
     }
 
     fn get_type_count(&self, cls_id: i32) -> i32 {
@@ -265,10 +257,10 @@ impl PickerCallbacks for HousePickerCallbacks {
     }
 
     fn get_selected_type(&self) -> i32 {
-        house_gui().r#type
+        house_gui().r#type.get()
     }
     fn set_selected_type(&self, id: i32) {
-        change_house_gui(|gui| gui.r#type = id);
+        house_gui().r#type.set(id);
     }
 
     fn get_type_name(&self, cls_id: i32, id: i32) -> StringID {
@@ -289,23 +281,22 @@ impl PickerCallbacks for HousePickerCallbacks {
         reason = "DrawHouseInGUI takes the int as a HouseID"
     )]
     fn draw_type(&self, x: i32, y: i32, _cls_id: i32, id: i32) {
-        draw_house_in_gui(x, y, id as HouseID, house_gui().view);
+        draw_house_in_gui(x, y, id as HouseID, house_gui().view.get());
     }
 
     fn used_items(&self) -> PickerItems {
-        with_building_house_id_counts(|id_count| {
-            let used = (0..).zip(id_count).filter(|&(_, &count)| count != 0);
-            used.map(|(house, _): (HouseID, _)| {
-                let hs = HouseSpecRef::get(house);
-                PickerItem {
-                    grfid: 0,
-                    local_id: house,
-                    class_index: get_class_id_from_house_zone(hs.building_availability()),
-                    index: house.into(),
-                }
-            })
-            .collect()
+        let used = (0..).zip(building_house_id_counts());
+        let used = used.filter(|&(_, count)| count != 0);
+        used.map(|(house, _): (HouseID, _)| {
+            let hs = HouseSpecRef::get(house);
+            PickerItem {
+                grfid: 0,
+                local_id: house,
+                class_index: get_class_id_from_house_zone(hs.building_availability()),
+                index: house.into(),
+            }
         })
+        .collect()
     }
 
     fn update_saved_items(&self, src: &PickerItems) -> PickerItems {
@@ -337,6 +328,10 @@ impl PickerCallbacks for HousePickerCallbacks {
 }
 
 /// `GetProducedCargoOfHouse`: get the cargo types produced by a house.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "GetCargoTranslation takes the 7 bits as a uint8_t"
+)]
 fn get_produced_cargo_of_house(hs: HouseSpecRef) -> CargoTypes {
     let mut produced = CargoTypes::from_base(0);
     if hs.callback_mask().test(HouseCallbackMask::ProduceCargo) {
@@ -348,12 +343,13 @@ fn get_produced_cargo_of_house(hs: HouseSpecRef) -> CargoTypes {
                 break;
             }
 
-            let [amt, cargo] = callback.to_le_bytes();
-            let cargo = get_cargo_translation(cargo & 0x7F, hs.grf_file(), false);
+            let callback = u32::from(callback);
+            let cargo = get_cargo_translation(gb(callback, 8, 7) as u8, hs.grf_file(), false);
             if !is_valid_cargo_type(cargo) {
                 continue;
             }
 
+            let amt = gb(callback, 0, 8);
             if amt == 0 {
                 continue;
             }
@@ -460,7 +456,7 @@ impl BuildHouseWindow {
                 _view_refresh_interval: IntervalTimer::new(w, 2500, |_, w, _| {
                     /* There are four different 'views' that are random based on house tile position. As this is not
                      * user-controllable, instead we automatically cycle through them. */
-                    change_house_gui(|gui| gui.view = (gui.view + 1) % 4);
+                    house_gui().view.set((house_gui().view.get() + 1) % 4);
                     w.set_dirty();
                 }),
             },
@@ -549,16 +545,21 @@ impl WindowHandler for BuildHouseWindow {
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, _click_count: i32) {
         match widget {
             WID_BH_PROTECT_TOGGLE => {
-                change_house_gui(|gui| gui.house_protected = !gui.house_protected);
-                w.set_widget_lowered_state(WID_BH_PROTECT_TOGGLE, house_gui().house_protected);
+                house_gui()
+                    .house_protected
+                    .set(!house_gui().house_protected.get());
+                w.set_widget_lowered_state(
+                    WID_BH_PROTECT_TOGGLE,
+                    house_gui().house_protected.get(),
+                );
 
                 snd_click_beep();
                 w.set_dirty();
             }
 
             WID_BH_REPLACE_TOGGLE => {
-                change_house_gui(|gui| gui.replace = !gui.replace);
-                w.set_widget_lowered_state(WID_BH_REPLACE_TOGGLE, house_gui().replace);
+                house_gui().replace.set(!house_gui().replace.get());
+                w.set_widget_lowered_state(WID_BH_REPLACE_TOGGLE, house_gui().replace.get());
 
                 snd_click_beep();
                 w.set_dirty();
@@ -574,7 +575,7 @@ impl WindowHandler for BuildHouseWindow {
             return;
         }
 
-        let spec = get_house_spec(house_gui().r#type);
+        let spec = get_house_spec(house_gui().r#type.get());
 
         if picker_invalidations(data).test(PickerInvalidation::Position) {
             Self::update_select_size(w, spec);
@@ -589,12 +590,12 @@ impl WindowHandler for BuildHouseWindow {
         /* If house spec already has the protected flag, handle it automatically and disable the buttons. */
         let hasflag = spec.extra_flags().test(HouseExtraFlag::BuildingIsProtected);
         if hasflag {
-            change_house_gui(|gui| gui.house_protected = true);
+            house_gui().house_protected.set(true);
         }
 
         let gui = house_gui();
-        w.set_widget_lowered_state(WID_BH_PROTECT_TOGGLE, gui.house_protected);
-        w.set_widget_lowered_state(WID_BH_REPLACE_TOGGLE, gui.replace);
+        w.set_widget_lowered_state(WID_BH_PROTECT_TOGGLE, gui.house_protected.get());
+        w.set_widget_lowered_state(WID_BH_REPLACE_TOGGLE, gui.replace.get());
 
         w.set_widget_disabled_state(WID_BH_PROTECT_TOGGLE, hasflag);
     }
@@ -603,9 +604,9 @@ impl WindowHandler for BuildHouseWindow {
         let gui = house_gui();
         CmdPlaceHouse {
             tile,
-            house: get_house_spec(gui.r#type).index(),
-            is_protected: gui.house_protected,
-            replace: gui.replace,
+            house: get_house_spec(gui.r#type.get()).index(),
+            is_protected: gui.house_protected.get(),
+            replace: gui.replace.get(),
         }
         .post(
             STR_ERROR_CAN_T_BUILD_HOUSE,
@@ -621,7 +622,7 @@ impl WindowHandler for BuildHouseWindow {
 )]
 const VSEP_PICKER: u8 = WidgetDimensions::UNSCALED.vsep_picker as u8;
 
-/// Nested widget definition for the build `NewGRF` rail waypoint window
+/// `_nested_build_house_widgets`: nested widget definition for the house picker.
 #[rustfmt::skip] // The indentation shows which container a widget is in, as in the original.
 const NESTED_BUILD_HOUSE_WIDGETS: &[NWidgetPart] = &[
     ncontainer(WidgetType::NWID_HORIZONTAL),

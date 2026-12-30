@@ -265,6 +265,7 @@ pub(crate) mod testing {
                 ..Openers::TEST_TABLE
             }));
         }
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         SoundsSet::media().use_new_set(SoundsSet::new());
         WORLD.set(leak(crate::genworld::WorldServices {
             landscape: leak(crate::landscape_generation::GenerationServices {

@@ -274,11 +274,6 @@ impl Services {
         // SAFETY: The module's contract: `map` names the process-lifetime map record.
         unsafe { (*self.map).log_y }
     }
-    /// `Map::MaxY()`.
-    #[must_use]
-    pub fn map_max_y(&self) -> u32 {
-        crate::map_func::Map::max_y(1 << self.map_log_y())
-    }
     /// `Map::Size()`, loaded at the observation point.
     #[allow(unsafe_code, reason = "a field-sized load of the map's static")]
     pub(crate) fn map_size(&self) -> u32 {

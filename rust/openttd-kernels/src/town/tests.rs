@@ -29,8 +29,9 @@ fn gui_and_game_threads_share_original_globals() {
         counts.ids.resize(4096, 0);
         counts.classes.resize(16, 0);
     }
-    let ids = with_building_house_id_counts(<[u32]>::as_ptr);
     // SAFETY: The process runs one test; sized above and not resized until the end.
+    let ids = unsafe { (*BUILDING_COUNTS.get()).ids.as_mut_ptr() };
+    // SAFETY: As above.
     let classes = unsafe { (*BUILDING_COUNTS.get()).classes.as_mut_ptr() };
     let mut owner = Town::default();
     owner.cache.building_counts.id_count.resize(4096, 0);
@@ -60,7 +61,8 @@ fn gui_and_game_threads_share_original_globals() {
         // SAFETY: The parent does not touch its live owner until this join.
         let rating = unsafe { get_rating(owner, CompanyID::from_base(0)) };
         (
-            with_building_house_id_counts(<[u32]>::as_ptr) as usize,
+            // SAFETY: The parent does not touch the counts until this join.
+            unsafe { (*BUILDING_COUNTS.get()).ids.as_ptr() } as usize,
             // SAFETY: The parent does not touch the counts until this join.
             unsafe { (*BUILDING_COUNTS.get()).classes.as_ptr() } as usize,
             rating,

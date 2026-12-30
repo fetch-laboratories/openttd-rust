@@ -18,6 +18,7 @@ use crate::newgrf_animation_type::AnimationInfo;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_specs::BadgeSpan;
+use crate::services::Services;
 use crate::services_assert::{native_assert, shared};
 use crate::strings_type::StringID;
 use crate::timer_game_calendar::CalendarYear;
@@ -199,9 +200,13 @@ impl HouseSpecRef {
         Self(NonNull::new(HouseSpec::get(house_id)).expect("each house has a spec"))
     }
 
-    /// `HouseSpec::Specs()`: the specs, each found when it is reached.
+    /// `HouseSpec::Specs()`: the specs.
+    #[expect(unsafe_code, reason = "names the specs of one view of the vector")]
     pub fn iterate() -> impl Iterator<Item = Self> {
-        (0..).take(Self::count()).map(Self::get)
+        // SAFETY: The module's contract; the borrow ends with the statement.
+        let specs = unsafe { house_specs() }.as_mut_ptr();
+        (0..Self::count())
+            .filter_map(move |index| NonNull::new(specs.wrapping_add(index)).map(Self))
     }
 
     /// `HouseSpec::Specs().size()`.
@@ -244,7 +249,6 @@ impl HouseSpecRef {
         @public get local_id: u16;
         /// The ID of its file, or 0.
         @public get grfid: u32;
-        get grffile: *const std::ffi::c_void;
     }
 
     /// `spec->Index()`: the index of this spec.
@@ -266,18 +270,27 @@ impl HouseSpecRef {
     }
 
     /// `spec->grf_prop.HasGrfFile()`: test if this house was introduced by a `NewGRF`.
+    #[expect(unsafe_code, reason = "borrows the live props for a field-sized load")]
     #[must_use]
     pub fn has_grf_file(self) -> bool {
-        !self.grffile().is_null()
+        // SAFETY: The module's contract: nothing writes a spec during the call.
+        unsafe { (*self.as_ptr()).grf_prop.has_grf_file() }
     }
 
     /// `spec->grf_prop.grffile`, of a house that a `NewGRF` introduced.
-    #[expect(unsafe_code, reason = "names the live file of the spec")]
     #[must_use]
     pub fn grf_file(self) -> GRFFileRef<'static> {
-        // SAFETY: The file of a spec lives until the specs are reset.
-        unsafe { GRFFileRef::of(shared(), self.grffile().cast()) }
+        spec_grffile(shared(), self.as_ptr())
     }
+}
+
+/// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the house's callback
+/// has answered.
+#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
+pub(crate) fn spec_grffile(s: &Services, hs: *const HouseSpec) -> GRFFileRef<'_> {
+    // SAFETY: The module's contract: `hs` is live; one field-sized load. A spec's file is live until
+    // the loader's next reset, and a house whose callback answered has one.
+    unsafe { GRFFileRef::of(s, (*hs).grf_prop.props.grffile.cast()) }
 }
 
 /// `_house_specs`.

@@ -13,8 +13,8 @@
 //!
 //! # Safety
 //!
-//! The game-state mutex serialises every access. The content of a [`Picker`] is lent to one closure,
-//! which reaches no picker and runs no callback of a `NewGRF`.
+//! The game-state mutex serialises every access. The content of a [`Picker`] is borrowed inside this
+//! module alone, by closures that reach no picker again, and what leaves it is a copy.
 
 use crate::byte_strings::hex_as_array;
 use crate::debug::format;
@@ -28,6 +28,7 @@ use openttd_core::string_consumer::StringConsumer;
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
+use std::ops::Bound;
 
 /// `PickerItem`: an item of a picker. Two with the same `grfid` and `local_id` are the same one, in
 /// whatever place of the lists.
@@ -120,15 +121,15 @@ impl PickerInvalidations {
 
 /// The members of `PickerCallbacks` that change.
 #[derive(Debug)]
-pub struct PickerState {
+struct PickerState {
     /// Which items the picker shows.
-    pub mode: PickerFilterModes,
+    mode: PickerFilterModes,
     /// Previously adjusted height.
-    pub preview_height: i32,
+    preview_height: i32,
     /// Set of items used in the current game by the current company.
-    pub used: PickerItems,
+    used: PickerItems,
     /// Set of saved favourite items.
-    pub saved: PickerItems,
+    saved: PickerItems,
 }
 
 /// The state of one picker, which lasts from window to window.
@@ -159,11 +160,98 @@ impl Picker {
         }
     }
 
-    /// Lend the state to a closure, which may not ask the picker for a name or enter a window.
+    /// Borrow the state for a closure of this module, none of which reaches a picker again.
     #[expect(unsafe_code, reason = "borrows the serialised state for one closure")]
-    pub fn with<R>(&self, f: impl FnOnce(&mut PickerState) -> R) -> R {
+    fn with<R>(&self, f: impl FnOnce(&mut PickerState) -> R) -> R {
         // SAFETY: The module's contract.
         f(unsafe { &mut *self.state.get() })
+    }
+
+    /// `mode`: which items the picker shows.
+    #[must_use]
+    pub fn mode(&self) -> PickerFilterModes {
+        self.with(|state| state.mode)
+    }
+
+    /// Store `mode`.
+    pub fn set_mode(&self, mode: PickerFilterModes) {
+        self.with(|state| state.mode = mode);
+    }
+
+    /// `preview_height`: previously adjusted height.
+    #[must_use]
+    pub fn preview_height(&self) -> i32 {
+        self.with(|state| state.preview_height)
+    }
+
+    /// Store `preview_height`.
+    pub fn set_preview_height(&self, preview_height: i32) {
+        self.with(|state| state.preview_height = preview_height);
+    }
+
+    /// Replace `used`, the items used in the current game by the current company.
+    pub fn set_used(&self, used: PickerItems) {
+        self.with(|state| state.used = used);
+    }
+
+    /// `saved = update(saved)`. The favourites are none while `update` runs.
+    pub fn update_saved(&self, update: impl FnOnce(&PickerItems) -> PickerItems) {
+        let saved = self.with(|state| std::mem::take(&mut state.saved));
+        let saved = update(&saved);
+        self.with(|state| state.saved = saved);
+    }
+
+    /// Make an item a favourite, or no favourite if it is one.
+    pub fn toggle_saved(&self, item: PickerItem) {
+        self.with(|state| {
+            if !state.saved.remove(&item) {
+                state.saved.insert(item);
+            }
+        });
+    }
+
+    /// `used.contains(item)`.
+    #[must_use]
+    pub fn is_used(&self, item: &PickerItem) -> bool {
+        self.with(|state| state.used.contains(item))
+    }
+
+    /// `saved.contains(item)`.
+    #[must_use]
+    pub fn is_saved(&self, item: &PickerItem) -> bool {
+        self.with(|state| state.saved.contains(item))
+    }
+
+    /// `used.size()`.
+    #[must_use]
+    pub fn count_used(&self) -> usize {
+        self.with(|state| state.used.len())
+    }
+
+    /// `saved.size()`.
+    #[must_use]
+    pub fn count_saved(&self) -> usize {
+        self.with(|state| state.saved.len())
+    }
+
+    /// The items of `used` in their order, each copied when it is reached.
+    pub fn iterate_used(&self) -> impl Iterator<Item = PickerItem> {
+        self.iterate(|state| &state.used)
+    }
+
+    /// The items of `saved` in their order, each copied when it is reached.
+    pub fn iterate_saved(&self) -> impl Iterator<Item = PickerItem> {
+        self.iterate(|state| &state.saved)
+    }
+
+    /// The items of a set, each found behind the one before, so that no borrow lasts between them.
+    fn iterate(&self, set: fn(&PickerState) -> &PickerItems) -> impl Iterator<Item = PickerItem> {
+        let after = move |from| {
+            self.with(|state| set(state).range((from, Bound::Unbounded)).next().copied())
+        };
+        std::iter::successors(after(Bound::Unbounded), move |&item| {
+            after(Bound::Excluded(item))
+        })
     }
 
     /// `PickerLoadConfig(ini, callbacks)`: load favourites of a picker from config.

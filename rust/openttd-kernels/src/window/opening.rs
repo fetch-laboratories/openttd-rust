@@ -27,7 +27,7 @@ use crate::settings_type::settings_client;
 use crate::viewport::highlight::reset_tile_highlight;
 use crate::widget::{invalidate_dimension_caches, make_window_nwidget_tree};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
-use crate::widget_type::{SizingType, WidgetLookup, WidgetType};
+use crate::widget_type::{SizingType, WidgetType};
 use crate::window_func::find_window_by_id;
 #[cfg(test)]
 use crate::window_func::testing::{Effect, note};
@@ -51,11 +51,11 @@ impl WindowRef {
 
     /// `widget_lookup.clear()` and `nested_root->FillWidgetLookup(widget_lookup)`, after widgets were
     /// added to the tree or taken from it.
-    #[expect(unsafe_code, reason = "stores an empty lookup in the live record")]
+    #[expect(unsafe_code, reason = "empties the lookup of the live record")]
     pub fn refill_widget_lookup(self) {
         let Some(root) = self.root() else { return };
-        // SAFETY: The contract of `window_gui.rs`; nothing borrows the lookup.
-        unsafe { *self.widget_lookup() = WidgetLookup::new() };
+        // SAFETY: The contract of `window_gui.rs`; the borrow ends with the statement.
+        unsafe { (*self.widget_lookup()).clear() };
         root.fill_widget_lookup(self.widget_lookup());
     }
 
