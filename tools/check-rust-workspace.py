@@ -344,6 +344,90 @@ def crate_roots(crate_dir: Path) -> list[Path]:
     return [path for path in roots if path.is_file()]
 
 
+def crate_texts(crate_dir: Path) -> dict[Path, str]:
+    """Each Rust file of the crate, outside build output, with its comments masked."""
+    return {
+        path: without_comments(
+            path.read_text(encoding="utf-8", errors="replace"), str(path)
+        )
+        for path in sorted(crate_dir.rglob("*.rs"))
+        if "target" not in path.relative_to(crate_dir).parts
+    }
+
+
+def macro_features(texts: Mapping[Path, str], known: set[str]) -> dict[str, set[str]]:
+    """The features that each of the crate's `macro_rules!` names, by macro."""
+    macros: dict[str, set[str]] = {}
+    for text in texts.values():
+        for name, body in macro_bodies(text).items():
+            gates = set(FEATURE_NAME.findall(body)) & known
+            if gates:
+                macros.setdefault(name, set()).update(gates)
+    return macros
+
+
+def module_files(path: Path, text: str, is_root: bool) -> list[tuple[str, list[Path]]]:
+    """Each `mod name;` in a file: its attributes and the files it may load."""
+    folder = path.parent if is_root or path.name == "mod.rs" else path.with_suffix("")
+    found: list[tuple[str, list[Path]]] = []
+    for match in MOD_DECLARATION.finditer(text):
+        attributes, name = match.groups()
+        own_path = PATH_ATTRIBUTE.search(attributes)
+        if own_path:
+            found.append((attributes, [path.parent / own_path.group(1)]))
+        else:
+            found.append(
+                (attributes, [folder / f"{name}.rs", folder / name / "mod.rs"])
+            )
+    return found
+
+
+def module_gates(
+    crate_dir: Path, texts: Mapping[Path, str], known: set[str]
+) -> tuple[dict[Path, set[str]], set[Path]]:
+    """Each reached file's module gates, gathered down every module path to it, and
+    the files of the build script."""
+    by_real = {path.resolve(): path for path in texts}
+    roots = crate_roots(crate_dir)
+    build_files = {crate_dir / "build.rs"}
+    outer: dict[Path, set[str]] = {root: set() for root in roots}
+    pending = list(roots)
+    while pending:
+        path = pending.pop()
+        if path not in texts:
+            continue
+        for attributes, candidates in module_files(path, texts[path], path in roots):
+            real = next((c.resolve() for c in candidates if c.is_file()), None)
+            child = by_real.get(real) if real else None
+            if child is None:
+                continue
+            gates = outer[path] | (set(FEATURE_NAME.findall(attributes)) & known)
+            if path in build_files:
+                build_files.add(child)
+            if child not in outer or not gates <= outer[child]:
+                outer[child] = outer.get(child, set()) | gates
+                pending.append(child)
+    return outer, build_files
+
+
+def build_script_pairs(text: str, known: set[str]) -> set[tuple[str, str]]:
+    """The pairs of features that one expression of a build script reads together."""
+    if "CARGO_CFG_FEATURE" in text:
+        return set(combinations(sorted(known), 2))
+    env_names = {
+        "CARGO_FEATURE_" + name.upper().replace("-", "_"): name for name in known
+    }
+    pairs: set[tuple[str, str]] = set()
+    for part in re.split(r"[;,{}]", text):
+        together = {
+            env_names[name]
+            for name in re.findall(r"CARGO_FEATURE_\w+", part)
+            if name in env_names
+        }
+        pairs.update(combinations(sorted(together), 2))
+    return pairs
+
+
 def gated_feature_pairs(
     crate_dir: Path, features: Sequence[str]
 ) -> set[tuple[str, str]]:
@@ -353,79 +437,27 @@ def gated_feature_pairs(
     (`GATED_DECLARATION`), whether in one gate or in nested ones, in a file under a
     module gated on one that names the other, or in a macro that such a file calls.
     A build script's features meet in one expression (between `;`, `,` and braces),
-    and the features in code it writes
-    meet those of each file that includes it. A Rust file that no module path
-    reaches, from `#[path]` or an inline module, meets every feature."""
+    and the features in code it writes meet those of each file that includes it. A
+    Rust file that no module path reaches, from `#[path]` or an inline module,
+    meets every feature."""
     known = {name for name in features if name not in UNPAIRED}
-    env_names = {
-        "CARGO_FEATURE_" + name.upper().replace("-", "_"): name for name in known
-    }
-    texts = {
-        path: without_comments(
-            path.read_text(encoding="utf-8", errors="replace"), str(path)
-        )
-        for path in sorted(crate_dir.rglob("*.rs"))
-        if "target" not in path.relative_to(crate_dir).parts
-    }
+    texts = crate_texts(crate_dir)
     named = {
         path: set(FEATURE_NAME.findall(GATED_DECLARATION.sub(" ", text))) & known
         for path, text in texts.items()
     }
-    macros: dict[str, set[str]] = {}
-    for text in texts.values():
-        for name, body in macro_bodies(text).items():
-            gates = set(FEATURE_NAME.findall(body)) & known
-            if gates:
-                macros.setdefault(name, set()).update(gates)
-    # Each file's module gates, gathered down every module path that reaches it.
-    roots = crate_roots(crate_dir)
-    build_files = {crate_dir / "build.rs"}
-    outer: dict[Path, set[str]] = {root: set() for root in roots}
-    pending = list(roots)
-    while pending:
-        path = pending.pop()
-        if path not in texts:
-            continue
-        if path in roots or path.name == "mod.rs":
-            folder = path.parent
-        else:
-            folder = path.with_suffix("")
-        for match in MOD_DECLARATION.finditer(texts[path]):
-            attributes, name = match.groups()
-            own_path = PATH_ATTRIBUTE.search(attributes)
-            if own_path:
-                children = [path.parent / own_path.group(1)]
-            else:
-                children = [folder / f"{name}.rs", folder / name / "mod.rs"]
-            child = next((c.resolve() for c in children if c.is_file()), None)
-            if child is None:
-                continue
-            child = next((p for p in texts if p.resolve() == child), child)
-            gates = outer[path] | (set(FEATURE_NAME.findall(attributes)) & known)
-            if path in build_files:
-                build_files.add(child)
-            if child not in outer or not gates <= outer[child]:
-                outer[child] = outer.get(child, set()) | gates
-                pending.append(child)
+    macros = macro_features(texts, known)
+    outer, build_files = module_gates(crate_dir, texts, known)
     generated = set().union(*(named[path] for path in build_files if path in named))
     pairs: set[tuple[str, str]] = set()
     for path, text in texts.items():
         if path in build_files:
-            for part in re.split(r"[;,{}]", text):
-                together = {
-                    env_names[name]
-                    for name in re.findall(r"CARGO_FEATURE_\w+", part)
-                    if name in env_names
-                }
-                pairs.update(combinations(sorted(together), 2))
-            if "CARGO_CFG_FEATURE" in text:
-                pairs.update(combinations(sorted(known), 2))
+            pairs |= build_script_pairs(text, known)
             continue
-        meeting = set(named[path])
         if path not in outer:
-            meeting = known if meeting else set()
+            meeting = known if named[path] else set()
         else:
-            meeting |= outer[path]
+            meeting = named[path] | outer[path]
         for name, gates in macros.items():
             if re.search(rf"\b{name}\s*!", text):
                 meeting |= gates
