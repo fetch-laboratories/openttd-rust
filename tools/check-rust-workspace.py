@@ -47,9 +47,9 @@ FEATURE_GATED_MOD = re.compile(
     r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;"
 )
 WORKSPACE_FEATURE_FILES = frozenset({"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"})
-# Features that open only helpers for tests, which no other feature changes: each is
-# checked alone and with all, and not in pairs, whose number grows with the square.
-UNPAIRED = frozenset({"test-kit"})
+# Features that open only a module or helpers of their own, which no other feature changes:
+# each is checked alone and with all, and not in pairs, whose number grows with the square.
+UNPAIRED = frozenset({"breakpad", "test-kit"})
 PREFLIGHT_BASE_ENV = "OPENTTD_PREFLIGHT_BASE"
 DEPENDENCY_SECTIONS = ("dependencies", "build-dependencies", "dev-dependencies")
 INHERITED_PACKAGE_FIELDS = ("edition", "rust-version", "license")
