@@ -12,6 +12,10 @@ from pathlib import Path
 
 # What an adapter that includes resolver-order.hpp wraps.
 RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo", "sendto")
+# What an adapter that includes error-messages-fixture.hpp wraps.
+ERROR_MESSAGES = (
+    "_Z26NetworkServerSendAdminRcon6PoolIDIh10AdminIDTagLh16ELh255EE10TextColourSt17basic_string_viewIcSt11char_traitsIcEE",
+)
 
 
 def link_target(build: Path) -> str:
