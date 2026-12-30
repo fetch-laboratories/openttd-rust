@@ -39,21 +39,37 @@ class WorldDirector extends GSController {
 		return GSCargoList().Begin();
 	}
 
+	/* What `make` makes, or what it made before a save that came before its number was kept. No one
+	 * else makes any, so that is the one that is not among the known ones. */
+	function Made(valid, known, make) {
+		for (local id = 0; id < 64; id++) {
+			if (!valid(id)) continue;
+			local kept = false;
+			foreach (other in known) kept = kept || other == id;
+			if (!kept) return id;
+		}
+		return make();
+	}
+
 	/* A save can fall between any two commands. The game that is loaded from it starts here again,
-	 * and does once more what the save interrupted. */
+	 * and goes on with what the save interrupted. */
 	function Start() {
 		if (this.progress == null) {
 			this.Work("league", function() {
-				this.table = GSLeagueTable.New("Deliveries", "Cargo a company delivered to towns", "Counted by the director");
+				this.table = this.Made(function(id) { return GSLeagueTable.IsValidLeagueTable(id); }, [],
+						function() { return GSLeagueTable.New("Deliveries", "Cargo a company delivered to towns", "Counted by the director"); });
 				this.Must("table", GSLeagueTable.IsValidLeagueTable(this.table));
 			});
 			this.Work("story", function() {
-				this.page = GSStoryPage.New(GSCompany.COMPANY_INVALID, "The story so far");
+				local valid = function(id) { return GSStoryPage.IsValidStoryPageElement(id); };
+				this.page = this.Made(function(id) { return GSStoryPage.IsValidStoryPage(id); }, [], function() { return GSStoryPage.New(GSCompany.COMPANY_INVALID, "The story so far"); });
 				this.Must("page", GSStoryPage.IsValidStoryPage(this.page));
-				this.Must("text", GSStoryPage.IsValidStoryPageElement(GSStoryPage.NewElement(this.page, GSStoryPage.SPET_TEXT, 0, "It began.")));
+				local text = this.Made(valid, [], function() { return GSStoryPage.NewElement(this.page, GSStoryPage.SPET_TEXT, 0, "It began."); });
+				this.Must("text", valid(text));
 				local town = GSTownList().Begin();
-				this.Must("place", GSStoryPage.IsValidStoryPageElement(GSStoryPage.NewElement(this.page, GSStoryPage.SPET_LOCATION, GSTown.GetLocation(town), "Here.")));
-				this.progress = GSStoryPage.NewElement(this.page, GSStoryPage.SPET_TEXT, 0, "Month 0");
+				local place = this.Made(valid, [text], function() : (town) { return GSStoryPage.NewElement(this.page, GSStoryPage.SPET_LOCATION, GSTown.GetLocation(town), "Here."); });
+				this.Must("place", valid(place));
+				this.progress = this.Made(valid, [text, place], function() { return GSStoryPage.NewElement(this.page, GSStoryPage.SPET_TEXT, 0, "Month 0"); });
 			});
 			/* Give starting AIs a day to found their company so they are welcomed immediately instead of waiting a month. */
 			this.Sleep(74);
@@ -75,9 +91,14 @@ class WorldDirector extends GSController {
 				this.Work("welcome", function() : (c) {
 					this.Must("max loan", GSCompany.SetMaxLoanAmountForCompany(c, 50000000));
 					this.Must("gift", GSCompany.ChangeBankBalance(c, 1000000000, GSCompany.EXPENSES_OTHER, GSMap.TILE_INVALID));
-					this.goals[c] <- GSGoal.New(c, "Deliver 1000 passengers", GSGoal.GT_COMPANY, c);
+					if (!(c in this.goals)) {
+						this.goals[c] <- this.Made(function(id) { return GSGoal.IsValidGoal(id); }, this.goals, function() : (c) { return GSGoal.New(c, "Deliver 1000 passengers", GSGoal.GT_COMPANY, c); });
+					}
 					this.Must("goal", GSGoal.IsValidGoal(this.goals[c]));
-					this.elements[c] <- GSLeagueTable.NewElement(this.table, 0, c, "Company " + c, "0", GSLeagueTable.LINK_COMPANY, c);
+					if (!(c in this.elements)) {
+						this.elements[c] <- this.Made(function(id) { return GSLeagueTable.IsValidLeagueTableElement(id); }, this.elements,
+								function() : (c) { return GSLeagueTable.NewElement(this.table, 0, c, "Company " + c, "0", GSLeagueTable.LINK_COMPANY, c); });
+					}
 					this.Must("element", GSLeagueTable.IsValidLeagueTableElement(this.elements[c]));
 				});
 				this.delivered[c] <- 0;
