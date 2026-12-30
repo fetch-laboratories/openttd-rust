@@ -6,6 +6,7 @@ between the first and the last state, so nothing that an input save already hold
 """
 
 import datetime
+import itertools
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -123,6 +124,10 @@ NO_ROAD = 63  # INVALID_ROADTYPE, for a tile without road or without tram track.
 # TileType (`tile_type.h`), the upper half of a `MAPT` byte.
 ROAD, STATION, WATER, INDUSTRY, TUNNELBRIDGE, OBJECT = 2, 5, 6, 8, 9, 10
 ROAD_STATIONS = (2, 3, 8)  # StationType: Truck, Bus and RoadWaypoint.
+SIGNALS = re.compile(rb"[\x10-\x1f]")
+# SignalType (`signal_type.h`).
+SIGNAL_TYPES = ("block", "entry", "exit", "combo", "path", "one_way_path")
+MADE_LATELY = re.compile(r"produced\[\d+\]/history\[[01]\]/production")
 HOUSES = re.compile(rb"[\x30-\x3f]")
 WATER_OR_TUNNELBRIDGE = re.compile(rb"[\x60-\x6f\x90-\x9f]")
 WATER_TILES = {2: "lock", 3: "ship_depot"}  # WaterTileType
@@ -171,6 +176,26 @@ def structures(chunks: Chunks) -> dict[str, set[int]]:
             name = "canal" if m1[tile] >> 5 & 3 == 1 else None
         if name:
             found[name].add(tile)
+    return found
+
+
+def signals(chunks: Chunks) -> dict[tuple[int, int], tuple[str, int]]:
+    """Each track with signals, as a tile and the half of its bits that the track uses: the
+    type of its signals and which of them are green (`rail_map.h`)."""
+    m2, m3, m4, m5 = (chunks[n]["raw"] for n in ("MAP2", "M3LO", "M3HI", "MAP5"))
+    found = {}
+    for match in SIGNALS.finditer(chunks["MAPT"]["raw"]):
+        tile = match.start()
+        if m5[tile] >> 6 != 1:  # RailTileType::Signals
+            continue
+        # `GetSignalType`: the lower and the right track use the upper half of the types
+        # and the lower half of the signals, every other track the reverse.
+        for half in (0, 1):
+            present = m3[tile] >> (4 if half else 6) & 3
+            if present:
+                kind = SIGNAL_TYPES[m2[2 * tile + 1] >> 4 * half & 7]
+                green = m4[tile] >> (4 if half else 6) & present
+                found[tile, half] = (kind, green)
     return found
 
 
@@ -231,6 +256,7 @@ class State:
             for name in ("MAPT", "MAPO", "M3HI", "MAP5", "MAPE", "MAP8")
         }
         self.structures = structures(chunks)
+        self.signals = signals(chunks)
         self.houses = houses(chunks)
         self.scripts = {
             f"{name}{number}": bytes(body)
@@ -368,6 +394,7 @@ def step(
     """Add what changed from one save to the next."""
     travel(seen, old, new)
     trade(events, old, new)
+    process(seen, old, new)
     for name, now, then in (
         ("company_closed", old.companies, new.companies),
         ("industry_opened", new.industries, old.industries),
@@ -380,11 +407,21 @@ def step(
     seen["subsidy_offered"] |= offers - old_offers
     seen["subsidy_won"] |= wins - old_wins
     seen["linkgraph_job"] |= new.jobs - old.jobs
-    for name, tiles in new.structures.items():
-        fresh = tiles - old.structures.get(name, set())
+    for name in old.structures.keys() | new.structures.keys():
+        now, then = (state.structures.get(name, set()) for state in (new, old))
+        fresh, gone = now - then, then - now
         if name == "canal":
             fresh = {tile for tile in fresh if not old.on_canal(tile)}
+            gone = {tile for tile in gone if not new.on_canal(tile)}
+        seen["rebuilt/" + name] |= fresh & seen["removed/" + name]
         seen["built/" + name] |= fresh
+        seen["removed/" + name] |= gone
+    for track, (name, green) in new.signals.items():
+        was = old.signals.get(track)
+        if was is None or was[0] != name:
+            seen["built/signal_" + name].add(track)
+        elif was[1] != green:
+            seen["changed/signal_" + name].add(track)
     for number, grf in custom_stations(new.stations) - custom_stations(old.stations):
         seen["custom_station/" + grf].add(number)
     # A save holds no population. A town that grows covers more tiles with houses.
@@ -419,6 +456,10 @@ def travel(seen: dict[str, set[Any]], old: State, new: State) -> None:
         ):
             for name in moves(kind, row, was, prefix, new):
                 seen[name].add(number)
+            # In a tunnel or on a bridge a vehicle keeps the tile where it went in.
+            for name, tiles in new.structures.items():
+                if row[prefix + "tile"] in tiles:
+                    seen["used/" + name].add(number)
     places = {number: place(row) for number, row in old.vehicles}
     for number, row in new.vehicles:
         kind, prefix = vehicle(row)
@@ -470,6 +511,27 @@ def trade(events: Counter[str], old: State, new: State) -> None:
         for kind, amount in cargo.items():
             events[f"delivered/{number}/{kind}"] += amount
         events[f"income/{number}"] += income
+
+
+def process(seen: dict[str, set[Any]], old: State, new: State) -> None:
+    """Which industries took a cargo in between, by the cargo's number, and which of those
+    made something in the same or the last month."""
+    for number, row in new.industries.items():
+        was = old.industries.get(number, {})
+        for slot in itertools.count():
+            cargo = row.get(f"accepted[{slot}]/cargo")
+            if cargo is None:
+                break
+            last = f"accepted[{slot}]/last_accepted"
+            if row[last] <= was.get(last, 0):
+                continue
+            seen[f"fed/{cargo}"].add(number)
+            if any(
+                made and MADE_LATELY.fullmatch(name)
+                for name, made in row.items()
+                if name.startswith("produced[")
+            ):
+                seen[f"processed/{cargo}"].add(number)
 
 
 def ledger(

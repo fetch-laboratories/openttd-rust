@@ -245,7 +245,11 @@ class LedgerTests(unittest.TestCase):
                     [SAVES / f"{before}.sav", SAVES / f"{after}.sav"], [], []
                 )
                 self.assertEqual(
-                    {k: n for k, n in happened.items() if k.startswith("built/")},
+                    {
+                        k: n
+                        for k, n in happened.items()
+                        if k.startswith("built/") and "/signal_" not in k
+                    },
                     {f"built/{name}": tiles for name, tiles in built.items()},
                 )
 
@@ -262,6 +266,75 @@ class LedgerTests(unittest.TestCase):
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
         ledger.step(ledger.Counter(), seen, old, new)
         self.assertEqual(seen["built/canal"], {48800})
+
+    def test_signals_are_told_by_type_and_a_change_of_their_state(self) -> None:
+        january, february, march = (
+            SAVES / f"rail-and-water-{month}.sav"
+            for month in ("january", "february", "march")
+        )
+
+        def of_signals(*saves: Path) -> dict[str, int]:
+            happened = ledger.ledger(saves, [], [])
+            return {name: n for name, n in happened.items() if "/signal_" in name}
+
+        self.assertEqual(
+            of_signals(january, february),
+            {
+                "built/signal_combo": 1,
+                "built/signal_entry": 1,
+                "built/signal_exit": 1,
+                "built/signal_one_way_path": 4,
+            },
+        )
+        # Only a train changes a signal; none is built.
+        self.assertEqual(
+            of_signals(february, march),
+            {"changed/signal_combo": 1, "changed/signal_one_way_path": 1},
+        )
+        grown = of_signals(SAVES / "water-ferry.sav", SAVES / "world-busy-grown.sav")
+        self.assertEqual(
+            grown,
+            {
+                "built/signal_block": 7,
+                "built/signal_path": 17,
+                "built/signal_one_way_path": 54,
+            },
+        )
+
+    def test_a_waterway_is_used_taken_away_and_built_again(self) -> None:
+        saves = [
+            SAVES / f"rail-and-water-{month}.sav" for month in ("february", "march")
+        ]
+        happened = ledger.ledger(saves, [], [])
+        gone = {"canal": 1, "lock": 3, "ship_depot": 2}
+        for name, tiles in gone.items():
+            self.assertEqual(happened[f"removed/{name}"], tiles)
+            self.assertNotIn(f"built/{name}", happened)
+            self.assertNotIn(f"rebuilt/{name}", happened)
+        self.assertEqual(happened["used/canal"], 1)
+        self.assertNotIn("used/lock", happened)
+        # March, then February again: what February has back was built once more.
+        february, march = map(ledger.State, saves)
+        seen: dict[str, set[Any]] = ledger.defaultdict(set)
+        ledger.step(ledger.Counter(), seen, february, march)
+        ledger.step(ledger.Counter(), seen, march, february)
+        for name, tiles in gone.items():
+            self.assertEqual(len(seen[f"rebuilt/{name}"]), tiles)
+        # A ship in a lock is no event while it stands still.
+        ferry = [SAVES / f"water-{name}.sav" for name in ("ferry", "structures")]
+        self.assertEqual(ledger.ledger(ferry, [], [])["used/lock"], 1)
+        self.assertEqual(ledger.ledger([ferry[1]] * 2, [], []), {})
+
+    def test_an_industry_that_takes_cargo_need_not_make_anything_of_it(self) -> None:
+        happened = ledger.ledger(self.SAVES, [], [])
+        # The takers of 3 and 8 had their last cargo long before the second save, which
+        # holds no output of theirs in its last two months.
+        self.assertEqual(
+            {name: n for name, n in happened.items() if name.startswith("processed/")},
+            {"processed/4": 1, "processed/6": 1, "processed/7": 1},
+        )
+        for cargo in (3, 4, 6, 7, 8):
+            self.assertEqual(happened[f"fed/{cargo}"], 1)
 
     def test_a_town_grows_when_houses_cover_more_of_it(self) -> None:
         happened = ledger.ledger(self.SAVES, [], [])
@@ -290,6 +363,7 @@ class LedgerTests(unittest.TestCase):
                 "quarter": (2000, 0),
                 "railtypes": ["RAIL"],
                 "structures": {},
+                "signals": {},
                 "houses": ledger.Counter(),
                 "scripts": {},
             }

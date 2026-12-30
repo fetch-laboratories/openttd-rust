@@ -239,3 +239,50 @@ class Rings extends AIController {
 ```
 
 </details>
+
+## A line with pre-signals, and a waterway (#1644)
+
+`rail-and-water-january.sav`, `rail-and-water-february.sav` and `rail-and-water-march.sav` are
+one game of the unchanged original (64x64, temperate, 2045), recompressed and otherwise as it
+wrote them: before the script starts, on 1 February and on 1 March. `tools/test-worlds.py`
+reads what `ledger.py` counts between them, which no other save here has: entry, exit and combo
+signals that trains pass, beside a tunnel, and a waterway that loses a lock, a canal and a ship
+depot in February. No scenario loads them, and they name no add-on.
+
+SHA-256: `ae9565ff75af2f24cebefec59f391a4174bf606fbf8adef30b4b5fd18eeeb7bc` (January),
+`bdc1fe62335910ce88e7f88ec3c10090e5bf5e17be4c8c3c2b2d7eee62b360e7` (February),
+`84dacec787eb1b321a38e289e54374bedbdac8b04099756e88a1378281f724e2` (March).
+
+They are the saves `dmp_cmds_00000000_00000000` and of months 2 and 3 of this `World`, played by
+`worlds.alone`: `climate="temperate"`, `start=2045`, `seed=10`, `months=3`, `map_log2=6`,
+`ai={"WorldTycoon": "landscape=1"}` and the settings `EVERYTHING` with `max_loan` 100000000,
+`number_towns` 1 and `industry_density` 0. The script is `WorldTycoon` as the
+second pull request of #1644 left it, with this `Start`:
+
+<details><summary>The function (GPLv2)</summary>
+
+```squirrel
+	function Start() {
+		this.passengers = this.TownCargo(AICargo.TE_PASSENGERS);
+		this.mail = this.TownCargo(AICargo.TE_MAIL);
+		this.Work("company", this.Company);
+		for (local y = 2; this.origin == null && y < 56; y++) for (local x = 2; this.origin == null && x < 30; x++) {
+			local tile = AIMap.GetTileIndex(x, y);
+			if (AITile.GetMinHeight(tile) > 0 && AITile.IsBuildableRectangle(tile, 31, 7) && this.Level(tile, 31, 7)) this.origin = tile + AIMap.GetTileIndex(1, 1);
+		}
+		local type = AIRailTypeList().Begin();
+		this.special = 0;
+		this.Work("rail", function() : (type) { this.Rail(0, type); });
+		this.Work("trains", function() : (type) { this.Trains(0, type); });
+		this.Work("full-load", this.FullLoad);
+		this.Work("yard", this.Yard);
+		this.Work("waterway", this.Waterway);
+		this.Work("ship", this.Ship);
+		while (AIDate.GetMonth(AIDate.GetCurrentDate()) < 2) this.Sleep(1);
+		this.Sleep(74);
+		this.Work("close-waterway", this.CloseWaterway);
+		while (true) this.Sleep(1000);
+	}
+```
+
+</details>

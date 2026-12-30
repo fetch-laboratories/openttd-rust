@@ -101,6 +101,21 @@ STREETS = {
     "moved/articulated_tram": 1,
     "town_grown": 7,
 }
+# The first call of the only ship is in the east, beyond both locks and the aqueduct.
+WATERWAY = {
+    "built/canal": 7,
+    "built/lock": 6,
+    "built/aqueduct": 2,
+    "built/ship_depot": 4,
+    "called/ship": 1,
+    "removed/canal": 1,
+    "removed/lock": 3,
+    "removed/ship_depot": 2,
+}
+# The bus has no other way, and half of it is the tunnel. A train is in its short one so seldom
+# that a save may never find it there.
+TUNNELS = {"built/rail_tunnel": 2, "built/road_tunnel": 2, "used/road_tunnel": 1}
+PRE_SIGNALS = {f"built/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
 AIRPORTS = {f"called/airport_{kind}": 1 for kind in range(9)}
 
 # The settings differ on purpose: each value a game can have should be played somewhere.
@@ -238,19 +253,32 @@ WORLDS: dict[str, World] = {
         seed=1624,
         months=36,
         checked_months=2,
-        ai=scripts("WorldTycoon"),
+        ai={"WorldTycoon": "landscape=1"},
         game=scripts("WorldDirector"),
         newgrf={"Road Hog (Buses, Trucks, Trams)": ""},
         settings=EVERYTHING,
         promises=FAVOURS
         | AIRPORTS
         | STREETS
+        | WATERWAY
+        | TUNNELS
+        | PRE_SIGNALS
         | {f"moved/rail/{kind}": 1 for kind in ("RAIL", "ELRL", "MONO", "MGLV")}
         | {
             "moved/helicopter": 2,
             "subsidy_won": 1,
             "transferred": 1,
         }
+        | {
+            "moved/0/ship": 1,
+            "used/lock": 1,
+            "used/aqueduct": 1,
+            "rebuilt/canal": 1,
+            "rebuilt/lock": 3,
+            "rebuilt/ship_depot": 2,
+        }
+        # A signal changes only for the trains that pass.
+        | {f"changed/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
         | {
             "work/tram": 1,
             "work/convert": 1,
@@ -261,7 +289,10 @@ WORLDS: dict[str, World] = {
             "work/engines": 1,
             "work/goal-reached": 1,
         },
-        checked_promises={
+        checked_promises=WATERWAY
+        | TUNNELS
+        | PRE_SIGNALS
+        | {
             "work/crossing": 1,
             "work/depot": 1,
             "work/replace": 1,
@@ -275,7 +306,7 @@ WORLDS: dict[str, World] = {
         seed=22,
         months=24,
         checked_months=2,
-        ai=scripts("WorldTycoon"),
+        ai={"WorldTycoon": "freight=8"},  # The number of iron ore in this economy.
         game=scripts("WorldDirector"),
         newgrf=MODERN,
         settings=EVERYTHING
@@ -296,6 +327,10 @@ WORLDS: dict[str, World] = {
             "subsidy_won": 1,
             "transferred": 1,
             "work/industries": 3,
+            # Iron ore, which only the steel mill beside the mine is given, and steel from it.
+            "delivered/0/8": 500,
+            "fed/8": 1,
+            "processed/8": 1,
             "work/crossing": 1,
             "work/object": 1,
             "work/convert": 1,
