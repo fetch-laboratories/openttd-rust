@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Distinguish unsafe C bool returns from byte returns and inbound declarations."""
+"""Tell unsafe C bool returns and scoped enum parameters from their safe forms."""
 
 import importlib.util
 import unittest
@@ -159,6 +159,74 @@ extern "C" fn fixture() -> bool { true }
 """),
             [],
         )
+
+
+class ScopedEnumParameterTests(unittest.TestCase):
+    ENUMS = """enum class Kind : uint8_t { A, B };
+enum class Signed : std::int16_t;
+enum class Wide : uint32_t { A };
+enum class Plain { A };
+enum Unscoped : uint8_t { U };
+using Alias = Kind;
+"""
+
+    def check(self, source: str, path: str = "src/entry.h") -> list[str]:
+        return checker.scoped_enum_parameters({"src/types.h": self.ENUMS, path: source})
+
+    def test_exports_take_the_base_integer(self) -> None:
+        for parameter, failures in (
+            ("Kind kind", 1),
+            ("Kind", 1),
+            ("const ::Kind kind", 1),
+            ("Owner::Signed", 1),
+            ("Alias kind", 1),
+            ("uint8_t kind", 0),
+            ("Kind *kind", 0),
+            ("const Kind &kind", 0),
+            ("Wide wide", 0),
+            ("Plain plain", 0),
+            ("Unscoped unscoped", 0),
+        ):
+            for source in (
+                f'extern "C" {{\nvoid openttd_rust_f(int, {parameter});\n}}',
+                f'extern "C" void openttd_rust_f({parameter}, int);',
+            ):
+                with self.subTest(source=source):
+                    self.assertEqual(len(self.check(source)), failures)
+
+    def test_callbacks_in_both_directions(self) -> None:
+        for path, source, failures in (
+            ("src/rust/a_table.h", "struct T { void (*visit)(void *, Kind); };", 1),
+            ("generated-abi/a.h", "struct T { void (*visit)(Kind) noexcept; };", 1),
+            ("src/a.h", "using F = void (OPENTTD_RUST_CALL *)(Kind);", 1),
+            ("src/a.h", 'extern "C" void openttd_rust_f(void (*visit)(Kind));', 1),
+            ("src/a.cpp", 'extern "C" void openttd_cpp_f(Kind kind) { g(kind); }', 1),
+            ("src/rust/a_table.h", "struct T { void (*visit)(uint8_t); };", 0),
+            ("src/a.h", "using Internal = void (*)(Kind);", 0),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(len(self.check(source, path)), failures)
+
+    def test_cpp_functions_calls_and_comments_are_allowed(self) -> None:
+        self.assertEqual(
+            self.check("""inline void F(Kind kind) { openttd_rust_f(to_underlying(kind)); }
+extern "C" {
+/* void openttd_rust_g(Kind kind); */
+void openttd_rust_f(uint8_t kind); // not a Kind
+extern "C++" inline void G(Kind kind) { openttd_rust_f(to_underlying(kind)); }
+extern "C++" void H(Kind kind);
+inline void I() { openttd_rust_f(to_underlying(Kind::A)); }
+}
+extern "C" void __real__Z1F4Kind(Kind kind);
+extern "C" void __wrap__Z1F4Kind(Kind kind) { __real__Z1F4Kind(kind); }
+"""),
+            [],
+        )
+
+    def test_a_violation_names_its_line(self) -> None:
+        found = self.check('extern "C" {\nvoid f();\nvoid g(Kind kind);\n}')
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("src/entry.h:3: "), found)
 
 
 if __name__ == "__main__":

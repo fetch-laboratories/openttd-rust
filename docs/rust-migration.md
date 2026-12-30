@@ -128,7 +128,7 @@ Quick runs all except `port-metrics.py`; baselines only shrink. To measure a win
 | `shared-accessors.py` | [Shared accessors](porting.md#callees-and-shared-accessors). |
 | `rebound-callees.py` | Duplicate bindings / forwarded fields. |
 | `rust-only.py` | `WITH_RUST` conditionals in `src/`. |
-| `ffi-bool-returns.py` | Rust-defined C `bool` returns. |
+| `ffi-bool-returns.py` | Rust-defined C `bool` returns; scoped enum parameters of C declarations and callbacks. |
 | `orphan-exports.py` | Unused exports/declarations/functions (`--help`). |
 | `port-metrics.py` | Line counts/retirement (`.local/growth-inputs` cache). |
 

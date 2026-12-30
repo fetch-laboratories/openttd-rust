@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
-"""Reject bool register returns from Rust-defined C entries and callbacks (#644)."""
+"""Reject scalars that C++ and Rust pass in a register under different promises.
+
+Rust may not return `bool` from a C entry or callback (#644). C++ may not declare
+a parameter of one as a scoped enum narrower than 32 bits (#1666): GCC extends an
+integer argument to 32 bits but no scoped enum, and Rust reads all 32.
+"""
 
 import argparse
 import re
+import runpy
+from bisect import bisect_right
 from pathlib import Path
 
 from code_lines import persist_repo_masks, without_comments
@@ -138,9 +145,143 @@ def violations(files: dict[str, str]) -> list[str]:
     ]
 
 
+CPP_SUFFIXES = {".cc", ".cpp", ".h", ".hpp", ".inc", ".mm"}
+CPP_MASKED = re.compile(
+    r"//[^\n]*|/\*.*?\*/"
+    r"|(?P<linkage>\bextern\s*\"C(?:\+\+)?\")"
+    r"|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])'",
+    re.S,
+)
+SCOPED_ENUM = re.compile(r"\benum\s+(?:class|struct)\s+(\w+)\s*:\s*([\w:\s]+?)\s*[{;]")
+CPP_ALIAS = re.compile(
+    r"\busing\s+(\w+)\s*=\s*([\w:]+)\s*;|\btypedef\s+([\w:]+)\s+(\w+)\s*;"
+)
+# A base type that is not here counts as narrow, so an unknown name is refused.
+WIDE = {
+    *("int", "unsigned", "unsigned int", "uint", "long", "unsigned long"),
+    *("int32_t", "uint32_t", "int64_t", "uint64_t", "size_t"),
+}
+LINKAGE = re.compile(r'\bextern\s*"C(\+\+)?"\s*')
+CALLBACK = re.compile(r"\(\s*(OPENTTD_RUST_CALL\s*)?\*\s*\w*\s*\)\s*\(")
+# The linker's `--wrap` of a C++ function by its mangled name: C++ on both sides.
+WRAPPED = re.compile(r"\b__(?:real|wrap)__Z\w+\s*\(")
+
+
+def blank(text: str) -> str:
+    """Spaces in place of the text, on the same lines."""
+    return re.sub(r"[^\n]", " ", text)
+
+
+def cpp_code(text: str) -> str:
+    """C++ without comments and literals, retaining positions and linkage."""
+    return CPP_MASKED.sub(lambda m: m[0] if m["linkage"] else blank(m[0]), text)
+
+
+def narrow_scoped_enums(sources: dict[str, str]) -> set[str]:
+    """Names of the scoped enums narrower than 32 bits, and of their aliases."""
+    names = {
+        name
+        for source in sources.values()
+        for name, base in SCOPED_ENUM.findall(source)
+        if " ".join(base.split()).removeprefix("std::") not in WIDE
+    }
+    aliases = [
+        (name or old_name, (target or old_target).split("::")[-1])
+        for source in sources.values()
+        for name, target, old_target, old_name in CPP_ALIAS.findall(source)
+    ]
+    while added := {name for name, target in aliases if target in names} - names:
+        names |= added
+    return names
+
+
+def linkage_end(source: str, start: int) -> int:
+    """End of the block, definition or declaration that a linkage begins."""
+    body = re.compile(r"[{;]").search(source, start)
+    if body is None:
+        return len(source)
+    if body[0] == ";":
+        return body.end()
+    return closing(source, body.start(), "{", "}") + 1
+
+
+def boundary_spans(path: str, source: str) -> list[tuple[int, int]]:
+    """What has C linkage, and the parameters of pointers to Rust or C++ callbacks."""
+    spans = []
+    for match in LINKAGE.finditer(source):
+        if match[1] is None:
+            spans.append((match.end(), linkage_end(source, match.end())))
+    for match in CALLBACK.finditer(source):
+        if match[1] or path.startswith(("src/rust/", "generated-abi/")):
+            start = match.end() - 1
+            spans.append((start, closing(source, start, "(", ")") + 1))
+    return spans
+
+
+def without_cpp_functions(source: str) -> str:
+    """Blank the C++ functions that stand between C ones."""
+    for match in reversed(list(LINKAGE.finditer(source))):
+        if match[1]:
+            end = linkage_end(source, match.end())
+            source = (
+                source[: match.start()]
+                + blank(source[match.start() : end])
+                + source[end:]
+            )
+    for match in WRAPPED.finditer(source):
+        end = closing(source, match.end() - 1, "(", ")") + 1
+        source = (
+            source[: match.start()] + blank(source[match.start() : end]) + source[end:]
+        )
+    return source
+
+
+def scoped_enum_parameters(files: dict[str, str]) -> list[str]:
+    """Scan C++ declarations, definitions and callback types at the boundary."""
+    sources = {path: cpp_code(text) for path, text in files.items()}
+    names = narrow_scoped_enums(sources)
+    if not names:
+        return []
+    parameter = re.compile(
+        r"(?<=[(,])\s*(?:\[\[[^]]*\]\]\s*)?(?:const\s+)?(?:enum\s+)?(?:::\s*)?"
+        rf"(?:\w+\s*::\s*)*({'|'.join(sorted(names))})\b"
+        r"(?:\s+const\b)?(?:\s+\w+)?\s*(?:=[^,()]*)?(?=[,)])"
+    )
+    hits = []
+    for path, text in sources.items():
+        if not LINKAGE.search(text) and not CALLBACK.search(text):
+            continue
+        source = without_cpp_functions(text)
+        found = {
+            match.start(1): match[1]
+            for start, end in boundary_spans(path, source)
+            for match in parameter.finditer(source, start, end)
+        }
+        lines = [match.start() for match in re.finditer(r"\n", source)]
+        hits += [
+            f"{path}:{bisect_right(lines, at) + 1}: C parameter of scoped enum {name};"
+            " declare its base integer and convert at the call"
+            for at, name in sorted(found.items())
+        ]
+    return hits
+
+
+def cpp_sources() -> dict[str, str]:
+    """The game's and the fixtures' C++, and the tables generated from Rust."""
+    generator = runpy.run_path(str(ROOT / "tools/generate-abi.py"))
+    sources = {
+        str(path.relative_to(ROOT)): path.read_text(errors="replace")
+        for directory in ("src", "tools")
+        for path in sorted((ROOT / directory).rglob("*"))
+        if path.suffix in CPP_SUFFIXES and "3rdparty" not in path.parts
+    }
+    generated = generator["generate"](ROOT)
+    return sources | {f"generated-abi/{name}": generated[name] for name in generated}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("files", nargs="*", type=Path)
+    parser.add_argument("files", nargs="*", type=Path, help="Rust files only")
     args = parser.parse_args()
     persist_repo_masks(ROOT)
     paths = args.files or sorted(
@@ -153,7 +294,11 @@ def main() -> int:
     for hit in hits:
         print(hit)
     print(f"Rust C bool returns: {len(hits)} violations")
-    return int(bool(hits))
+    enums = [] if args.files else scoped_enum_parameters(cpp_sources())
+    for hit in enums:
+        print(hit)
+    print(f"C++ scoped enum parameters: {len(enums)} violations")
+    return int(bool(hits or enums))
 
 
 if __name__ == "__main__":
