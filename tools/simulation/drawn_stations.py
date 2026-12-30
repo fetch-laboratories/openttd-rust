@@ -639,9 +639,24 @@ def add_set(file: File, feature: int, number: int, sprites: Sequence[Sprite]) ->
     file.add(bytes((1, feature, 0, number, 1, len(sprites))), *sprites)
 
 
-def at_set(place: int, **other: Any) -> Image:
+def at_set(
+    place: int,
+    *,
+    at: tuple[int, int, int] = (0, 0, 0),
+    palette: int = 0,
+    coloured: bool = False,
+    flags: int = 0,
+    registers: tuple[int, ...] = (),
+) -> Image:
     """A sprite of the set that a station's lookup gives."""
-    return Image(BASE + place, **other)
+    return Image(
+        BASE + place,
+        at=at,
+        palette=palette,
+        coloured=coloured,
+        flags=flags,
+        registers=registers,
+    )
 
 
 def station_layout(ground: Image, *images: Image) -> bytes:
@@ -1220,12 +1235,14 @@ def airport_looks() -> Iterator[Look]:
             yield from (Look(AIRPORT, gfx, frame=frame) for frame in range(10))
 
 
-def of_file(kind: int, name: str, gfx: int = 0, **other: Any) -> Look:
+def of_file(
+    kind: int, name: str, gfx: int = 0, *, track: int = RAIL, roads: str = "road"
+) -> Look:
     if kind == AIRPORT:
         gfx = NEW_AIRPORTTILE_OFFSET + LOCALS[AIRPORT][name]
-        return Look(AIRPORT, gfx, **other)
+        return Look(AIRPORT, gfx)
     listed = LOCALS[TRAIN if kind in RAIL_KINDS else BUS]
-    return Look(kind, gfx, local=listed[name], **other)
+    return Look(kind, gfx, local=listed[name], track=track, roads=roads)
 
 
 FOUNDATIONS = tuple(name for name in RAIL_TYPES if name.startswith("foundation"))
