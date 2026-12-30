@@ -104,12 +104,8 @@
     "tools/simulation/trees.py | prepare_trees | C901": [16],
     "tools/simulation/trees.py | prepare_trees | PLR0912": [15],
     "tools/simulation/trees.py | prepare_trees | PLR0915": [60],
-    "tools/test-simulation.py | InstructionSpeedTests.test_real_nested_scope_extraction_identity_and_semantic_rejection | C901": [15],
-    "tools/test-simulation.py | InstructionSpeedTests.test_real_nested_scope_extraction_identity_and_semantic_rejection | PLR0915": [106],
     "tools/test-simulation.py | SimulationRuntimeTests.exercise | C901": [15],
     "tools/test-simulation.py | SimulationRuntimeTests.exercise | PLR0915": [71],
-    "tools/test-simulation.py | SpeedPassTests.test_anchor_is_median_of_group_medians | PLR0915": [57],
-    "tools/test-simulation.py | SpeedPassTests.test_preparation_identities_match_each_profiled_role.prepare | PLR0913": [8],
     "tools/validation_execution.py | run_logged | C901": [11],
     "tools/validation_execution.py | run_logged | PLR0913": [8]
   },
