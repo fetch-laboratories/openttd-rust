@@ -326,8 +326,9 @@ endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
-# The libraries that only the archive calls, as CMake found them. They stand before the archive's own
-# -l options, which name them again, so that those take no other copy.
+# The libraries that only the archive calls, as CMake found them. The archive's own -l options for
+# them go: a library outside the linker's folders would not be found, or another copy would.
+list(REMOVE_ITEM RUST_NATIVE_LIBS -lcurl -llzo2)
 if(LZO_FOUND)
     # Its find module defines no target. On Windows vcpkg's library is on no search path.
     target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
