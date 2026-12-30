@@ -511,7 +511,7 @@ class WorldTycoon extends AIController {
 		this.ship = ship;
 	}
 
-	/* A road under a ridge, too long to miss: a save finds the bus inside every other month. */
+	/* A road under a ridge, so long that the bus is inside for much of its way and saves find it there. */
 	function RoadTunnel() {
 		AIRoad.SetCurrentRoadType(this.road_route.type);
 		local y = 8;
