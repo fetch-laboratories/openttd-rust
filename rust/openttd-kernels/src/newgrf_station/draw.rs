@@ -64,7 +64,7 @@ pub(crate) fn process_custom_station_relocation(
 }
 
 /// `DrawStationTile`: draw representation of a station tile for GUI purposes. `x` and `y` are the
-/// position of the image, `sclass` the type of station and `station` its ID within the class.
+/// position of the image, `sclass` the type of station and `spec_index` its ID within the class.
 /// Returns true if the tile was drawn (allows for fallback to default graphic).
 fn draw_station_tile(
     x: i32,
@@ -72,14 +72,14 @@ fn draw_station_tile(
     railtype: RailType,
     axis: Axis,
     sclass: StationClassID,
-    station: u32,
+    spec_index: u32,
 ) -> bool {
     let rti = get_rail_type_info(railtype);
     let palette = get_company_palette(local_company(shared()));
     let axis = u32::from(axis.to_underlying());
     let mut tile = 2;
 
-    let Some(statspec) = station_spec(StationClass::get(sclass).get_spec(station)) else {
+    let Some(statspec) = station_spec(StationClass::get(sclass).get_spec(spec_index)) else {
         return false;
     };
 
@@ -155,8 +155,8 @@ fn draw_station_tile(
     clippy::cast_possible_truncation,
     reason = "the original passes the uint of a callback as a uint8_t"
 )]
-const fn layout_gfx(tile: u32) -> u8 {
-    tile as u8
+const fn layout_gfx(layout: u32) -> u8 {
+    layout as u8
 }
 
 /// `DrawStationTile`, for the C++ window.
@@ -168,22 +168,22 @@ pub extern "C" fn openttd_rust_draw_station_tile(
     railtype: RailType,
     axis: Axis,
     sclass: StationClassID,
-    station: u32,
+    spec_index: u32,
 ) -> u8 {
-    draw_station_tile(x, y, railtype, axis, sclass, station).into()
+    draw_station_tile(x, y, railtype, axis, sclass, spec_index).into()
 }
 
 /// `DrawWaypointSprite`: draw a waypoint. `x` and `y` are its coordinates, `station_class` the station
-/// class, `station_type` the station type within the class and `railtype` the `RailType` to use.
+/// class, `spec_index` the station type within the class and `railtype` the `RailType` to use.
 fn draw_waypoint_sprite(
     x: i32,
     y: i32,
     station_class: StationClassID,
-    station_type: u16,
+    spec_index: u16,
     railtype: RailType,
 ) {
     let axis = Axis::AXIS_X;
-    if !draw_station_tile(x, y, railtype, axis, station_class, station_type.into()) {
+    if !draw_station_tile(x, y, railtype, axis, station_class, spec_index.into()) {
         station_picker_draw_sprite(
             x,
             y,
@@ -202,8 +202,8 @@ pub extern "C" fn openttd_rust_draw_waypoint_sprite(
     x: i32,
     y: i32,
     station_class: StationClassID,
-    station_type: u16,
+    spec_index: u16,
     railtype: RailType,
 ) {
-    draw_waypoint_sprite(x, y, station_class, station_type, railtype);
+    draw_waypoint_sprite(x, y, station_class, spec_index, railtype);
 }
