@@ -185,6 +185,8 @@ def main(arguments: list[str]) -> int:
     metadata["input_hashes"] = hashes
     for case in cases:
         name = case["name"]
+        # The Linux half has checked the console of this commit's scenarios.
+        case["console_checked"] = not original
         if original:
             for mode, desync in MODES:
                 run = core.run_game(
