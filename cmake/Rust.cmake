@@ -333,7 +333,8 @@ if(LZO_FOUND)
     target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
 endif()
 if(CURL_FOUND)
-    target_link_libraries(openttd_rust INTERFACE ${CURL_LIBRARIES})
+    # A curl that brings its own package may name this target alone.
+    target_link_libraries(openttd_rust INTERFACE CURL::libcurl)
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # rustc includes /defaultlib:libcmt among native dependencies. A slash-prefixed
