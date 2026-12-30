@@ -223,12 +223,6 @@ impl WindowHandler for OskWindow {
                 }
             }
 
-            WID_OSK_SPECIAL => {
-                // Anything device specific can go here.
-                // The button itself is hidden by default, and when you need it you
-                // can not hide it in the create event.
-            }
-
             WID_OSK_CAPS => self.toggle_key(w, KeyStateBits::KEYS_CAPS),
 
             WID_OSK_SHIFT => self.toggle_key(w, KeyStateBits::KEYS_SHIFT),
@@ -281,7 +275,12 @@ impl WindowHandler for OskWindow {
                 }
             }
 
-            _ => {}
+            // `WID_OSK_SPECIAL` has no arm of its own.
+            _ => {
+                // Anything device specific can go here.
+                // The button itself is hidden by default, and when you need it you
+                // can not hide it in the create event.
+            }
         }
     }
 

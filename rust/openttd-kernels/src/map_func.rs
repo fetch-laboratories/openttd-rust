@@ -751,12 +751,12 @@ impl TileTypeAccess {
 pub struct Tile<'a> {
     world: &'a World<'a>,
     fields: TileFields<'a>,
-    tile: TileIndex,
+    index: TileIndex,
 }
 
 impl std::fmt::Debug for Tile<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Tile").field(&self.tile).finish()
+        f.debug_tuple("Tile").field(&self.index).finish()
     }
 }
 
@@ -781,7 +781,7 @@ pub fn with_tile<R>(tile: TileIndex, read: impl FnOnce(&Tile<'_>) -> R) -> R {
     read(&Tile {
         world: &world,
         fields,
-        tile,
+        index: tile,
     })
 }
 
@@ -789,19 +789,19 @@ impl Tile<'_> {
     /// `TileX`: get the X component of the tile.
     #[must_use]
     pub fn x(&self) -> u32 {
-        self.world.dimensions.tile_x(self.tile)
+        self.world.dimensions.tile_x(self.index)
     }
 
     /// `TileY`: get the Y component of the tile.
     #[must_use]
     pub fn y(&self) -> u32 {
-        self.world.dimensions.tile_y(self.tile)
+        self.world.dimensions.tile_y(self.index)
     }
 
     /// `GetTileZ`: get bottom height of the tile.
     #[must_use]
     pub fn z(&self) -> i32 {
-        self.world.tile_z(self.tile)
+        self.world.tile_z(self.index)
     }
 
     tile_accessors! {
