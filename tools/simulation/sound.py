@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import core, midi
-from .base_sets import SOUNDS, base_set, cat, md5, music
 from .base_sets import SONGS as MUSIC_ENTRIES
+from .base_sets import SOUNDS, base_set, cat, md5, music
 from .console_adapter import console_adapter
 from .newgrf_loading import change, dword, info, word
 
