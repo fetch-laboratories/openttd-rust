@@ -25,7 +25,6 @@ from . import core, drawing, drawn_tiles, newgrf_drawing, savegame
 from .drawn_houses import (
     BOX_XY,
     BOX_Z,
-    CHILD,
     CHILD_X,
     CHILD_Y,
     CUSTOM_PALETTE,
@@ -41,10 +40,10 @@ from .drawn_houses import (
 from .drawn_tiles import COLUMNS, ROWS, SAVE, WIDTH, Case, Heads, Scenario, Scene
 from .newgrf_drawing import (
     ADD,
+    COAL_LORRY,
     CONSTANT,
     FAILED,
     FIRST_COLOUR,
-    COAL_LORRY,
     MUL,
     RESULT,
     ROADTYPES,
@@ -72,7 +71,6 @@ from .newgrf_loading import (
 )
 from .newgrf_trams import INTRODUCTION
 from .tile_rules import (
-    BLOCKED,
     CANAL,
     COMPANY,
     DRY,
@@ -83,7 +81,6 @@ from .tile_rules import (
     MONORAIL,
     NO_ROAD,
     NOBODY,
-    OPEN,
     PYLONS,
     RAIL,
     RIVER,
@@ -93,11 +90,9 @@ from .tile_rules import (
     STATION,
     STEEP,
     STEPS,
-    TOWN,
     TRAM_TYPE,
     WIRES,
     Tile,
-    water,
 )
 
 # StationType.
