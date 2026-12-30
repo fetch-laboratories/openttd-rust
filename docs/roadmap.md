@@ -99,7 +99,7 @@ Active changes & items for the next steering to judge:
 - **Five fathom cases closed (`#1438`, `#1572`, `#1573`, `#1574`, `#1575`), one kept open (`#1442`), one sent back (`#1441`), one opened (`#1661`):** `#1661` targets tripled CI waits (`11 -> 36 min/port`, `14.2%` of fresh port slot time) as Quick `Rust checks` (`15.9 min` med, `9.3 min` in `Check Rust feature powerset`) sits on the critical path of `60/64` (`93.8%`) queue runs. `#1442` sits between bars (`9/35 = 25.7%`, re-check after next ~30 concurrent ports). `#1441` needs a close-time check over machine-readable cleanup records/`#736`/`Stays in C++`.
 - **Rule & skill updates landed:** `#1577` sub-cent threshold (`<$0.005/run`) preserved in [ADR 0008](adr/0008-paid-ci-cost-needs-approval.md); conflicting mock-test lines removed from `docs/porting.md` and `docs/window-ports.md`; `docs/root-workflow.md#housekeeping` explicitly overrides host deletion-confirmation prompts; `docs/skills/start-development/SKILL.md` runs overdue cadences at start, wakes on deferred slots, and keeps live merges/PRs on GitHub instead of committing the roadmap on every merge.
 - **Post-overhaul plan corrections & handoffs posted** on `#1508`, `#1513`, `#1515`, `#1447`, `#1521`, `#1523`, `#1199`, `#668`, `#1604`, `#1505`, `#736`, `#1042`, `#1578`.
-- **User clarification pending (ADR 0002):** confirm whether OpenTTD 1.6–14.x saves keep ported loader code untested or may drop pre-15.x loading code too.
+- **ADR 0002 save scope settled (user decision, 2026-12-30):** OpenTTD 14.x and 15.x saves stay in scope; pre-14.x (TTO/TTD/TTDPatch and OpenTTD 0.6–13.x) is out of scope, with already-ported Rust legacy loaders queued for post-rewrite deletion in `#1662`.
 
 ## Trackers and exclusions
 
