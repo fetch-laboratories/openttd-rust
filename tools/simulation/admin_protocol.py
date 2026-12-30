@@ -1408,7 +1408,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             role: pool.submit(
                 session,
                 executables[role],
-                folder / role / "game",
+                # `prepared_console` links the build's `game` folder beside the executable.
+                folder / role / "session",
                 job.timeout,
                 job.env | services,
             )

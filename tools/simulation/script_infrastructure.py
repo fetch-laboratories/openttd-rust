@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, NotRequired
 
 from . import core
+from .models import CANDIDATE_BOTH
 
 AI_FOLDER = "script-infrastructure-ai"
 CONSOLE = ["start_ai MigrationInfra", "unpause"]
@@ -185,7 +186,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         reason = re.search(
             rb"Reason: NOT_REACHED triggered at line \d+ of ([^\r\n]+)", run["stdout"]
         )
-        site = b"slope_func.h" if role == "reference" else b"script_road.rs"
+        original = role == "reference" and job.env.get(CANDIDATE_BOTH) != "1"
+        site = b"slope_func.h" if original else b"script_road.rs"
         if reason is None or not reason.group(1).endswith(site):
             raise RuntimeError(f"{role} NOT_REACHED does not name {site.decode()}")
     core.findings(result)["script_road_slope_fatal"] = {

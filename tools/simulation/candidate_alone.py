@@ -165,8 +165,11 @@ def run(
 def unexplained(record: AloneRecord, paired: Result) -> Sequence[str]:
     """What the candidate alone did and the pair does not show the original
     doing. Failed preparation and cache warnings are left to the pair, which
-    runs both games and compares their whole command logs."""
-    original = paired.get("sanitizer", {}).get("original", [])
+    runs both games and compares their whole command logs. A report that only
+    the original's games of the pair make is original behaviour too: the pair may
+    play a preparation with the original alone."""
+    pair = paired.get("sanitizer", {})
+    original = {*pair.get("original", []), *pair.get("reference_only", [])}
     return [
         f"candidate alone: {text}"
         for text in (
