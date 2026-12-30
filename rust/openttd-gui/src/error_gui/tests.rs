@@ -1,19 +1,20 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! What no scenario shows of the queue of errors: critical ones, of which a game shows one at most, and
-//! the order in `Close`. Expected values are worked out from the original's `error_gui.cpp`. Each test
-//! has a process of its own.
+//! What no scenario shows of errors: critical ones, of which a game shows one at most, the order in
+//! `Close`, and the colours in the console. Expected values are worked out from the original's
+//! `error_gui.cpp`. Each test has a process of its own.
 
 use super::{
     ErrmsgWindow, clear_error_messages, error_window, schedule_error_message, show_error_message,
     show_first_error, unshow_critical_error, with_error_list,
 };
 use openttd_kernels::company_type::CompanyID;
-use openttd_kernels::gfx_type::Colours;
+use openttd_kernels::gfx_type::{Colours, TextColour};
 use openttd_kernels::gui_api::{
-    ErrorMessageData, Point, RustWindowDesc, SHARED, WarningLevel, WidgetType, WindowClass,
-    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, bind_test_services,
-    forget_red_error_square, install_empty_strings, install_missing_sprite, install_windows,
-    new_window, settings_client, windows_from_back,
+    CC_ERROR, CC_WARNING, ErrorMessageData, Point, RustWindowDesc, RustWindows, SHARED,
+    WarningLevel, WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRef, bind_test_services, forget_red_error_square, install,
+    install_console, install_empty_strings, install_missing_sprite, install_windows, new_window,
+    settings_client, windows_from_back,
 };
 use openttd_kernels::strings_type::EncodedString;
 use openttd_kernels::widget::part_functions::{end_container, nwidget, set_minimal_size};
@@ -30,8 +31,16 @@ fn message(text: &str, is_critical: bool) -> ErrorMessageData {
     }
 }
 
-fn install() {
+/// What was printed to the console.
+static PRINTED: Mutex<Vec<(TextColour, Vec<u8>)>> = Mutex::new(Vec::new());
+
+fn set_up() {
     install_windows(640, 480);
+    install_console();
+    install(Box::leak(Box::new(RustWindows {
+        iconsole_gui_print: |colour, line| PRINTED.lock().unwrap().push((colour, line.to_vec())),
+        ..crate::WINDOWS
+    })));
     bind_test_services(&SHARED, true);
     // There is no map whose tile a square could be on.
     forget_red_error_square();
@@ -55,12 +64,11 @@ fn queued() -> Vec<EncodedString> {
 /// one away puts it back before the one that waits, and shows none.
 #[test]
 fn critical_errors_wait_for_each_other() {
-    install();
+    set_up();
     schedule_error_message(message("first", true));
     show_first_error();
     assert_eq!((shown(), queued()), (Some(text("first")), vec![]));
-    let second = message("second", true);
-    with_error_list(|list| list.push_back(second));
+    show_error_message(WarningLevel::WL_CRITICAL, message("second", true));
     show_error_message(WarningLevel::WL_INFO, message("dropped", false));
     let second = text("second");
     assert_eq!(
@@ -117,7 +125,7 @@ static CHILD_DESC: RustWindowDesc = RustWindowDesc::new(
 /// `Close` shows the next message before the window itself closes, and its children with it.
 #[test]
 fn the_next_error_opens_before_the_window_closes() {
-    install();
+    set_up();
     schedule_error_message(message("first", false));
     schedule_error_message(message("second", false));
     show_first_error();
@@ -134,4 +142,21 @@ fn the_next_error_opens_before_the_window_closes() {
     let second = text("second");
     assert!(AT_CLOSE.lock().unwrap().contains(&second));
     assert_eq!(open_messages(), [second]);
+}
+
+/// A warning has the colour of one in the console, any worse message that of an error, and a mere
+/// information is not printed.
+#[test]
+fn the_console_tells_warnings_from_errors() {
+    set_up();
+    for wl in [
+        WarningLevel::WL_INFO,
+        WarningLevel::WL_WARNING,
+        WarningLevel::WL_ERROR,
+        WarningLevel::WL_CRITICAL,
+    ] {
+        show_error_message(wl, message("message", wl == WarningLevel::WL_CRITICAL));
+    }
+    let colours: Vec<_> = PRINTED.lock().unwrap().iter().map(|line| line.0).collect();
+    assert_eq!(colours, [CC_WARNING, CC_ERROR, CC_ERROR]);
 }

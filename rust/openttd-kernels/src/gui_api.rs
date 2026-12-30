@@ -295,6 +295,7 @@ pub mod train {
 // For the tests of windows alone.
 #[cfg(feature = "test-kit")]
 pub use crate::{
+    console::install_console,
     dropdown_type::{
         DropDownListItemRecord, Services as DropDownItemServices, openttd_rust_drop_down_item_bind,
     },
