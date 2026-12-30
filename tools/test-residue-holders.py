@@ -8,8 +8,12 @@ nothing on. `owed` lists what still names an issue that is about to close.
 
 from __future__ import annotations
 
+import subprocess
+import tempfile
 import unittest
 from collections.abc import Collection
+from pathlib import Path
+from unittest import mock
 
 import residue_holders as rh
 
@@ -23,13 +27,14 @@ REFS = {
     1401: rh.Ref(False, True),
     1495: rh.Ref(True, False),
     1520: rh.Ref(False, True),
+    1578: rh.Ref(False, True),
     656: rh.Ref(False, False),
     1505: rh.Ref(False, True, tracker=True),
     1563: rh.Ref(True, True),
     1500: rh.Ref(False, False),
     736: rh.Ref(False, True),
 }
-COMMENTS = {11: 736, 12: 1401, 13: 656, 14: 1043, 15: 1505, 16: 1563}
+COMMENTS = {11: 736, 12: 1401, 13: 656, 14: 1043, 15: 1505, 16: 1563, 17: 1578}
 
 
 def check(
@@ -101,6 +106,24 @@ class StaysTests(unittest.TestCase):
     def test_a_stay_left_to_a_phase_is_refused(self) -> None:
         self.assertEqual(len(check("None.", stays="The slots stay until phase 6.")), 1)
 
+    def test_a_phase_whose_issue_a_residue_link_holds_passes(self) -> None:
+        # #1563's script-engine slots: "until phase 6 (#1578)", linked on #1578.
+        stays = "- The script engine's slots, until phase 6 (#1578)."
+        self.assertEqual(
+            check(f"- The slots: {URL}/1578#issuecomment-17", stays=stays), []
+        )
+
+    def test_each_table_row_is_an_item(self) -> None:
+        # #1540: one row's link held the whole table, and its last row went to phase 6.
+        stays = (
+            "| What | Removed by |\n| --- | --- |\n"
+            f"| `settings.cpp`'s lists | [#736]({URL}/736#issuecomment-11) |\n"
+            "| `script_gamesettings.cpp` | phase 6 |"
+        )
+        found = check("None.", stays=stays)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("script_gamesettings", found[0])
+
 
 class OwedTests(unittest.TestCase):
     def test_each_text_naming_the_issue_is_listed_once(self) -> None:
@@ -123,6 +146,21 @@ class OwedTests(unittest.TestCase):
         self.assertTrue(found[2].startswith("#736: | #1400"))
         self.assertIn("cleanup-records", found[3])
         self.assertIn("Owed:", rh.owed_report(1400, found))
+
+    def test_the_tree_search_finds_a_url_as_well_as_a_number(self) -> None:
+        # tools/kept-fixture-exports.txt names #736's comment by its URL alone.
+        with tempfile.TemporaryDirectory() as root:
+            git = ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t"]
+            subprocess.run([*git, "init", "-q"], check=True)
+            Path(root, "tools").mkdir()
+            Path(root, "tools", "kept.txt").write_text(
+                f"# ({URL}/736#issuecomment-6804817013)\nx | y | #736\nz | #7360\n"
+            )
+            subprocess.run([*git, "add", "."], check=True)
+            subprocess.run([*git, "commit", "-qm", "x"], check=True)
+            with mock.patch.object(rh, "_gh", return_value="[]"):
+                found = rh.read_owed(736, "o/r", "HEAD", root)
+        self.assertEqual([f.split(":")[1] for f in found], ["1", "2"], found)
 
     def test_nothing_named_says_so(self) -> None:
         self.assertIn("Nothing", rh.owed_report(7, rh.owed(7, [], [], [])))

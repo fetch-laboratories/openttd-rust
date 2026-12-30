@@ -92,9 +92,35 @@ def sections(body: str) -> dict[str, str]:
     return found
 
 
+_TABLE_RULE = re.compile(r"^\|[\s:|-]+\|?$")
+
+
+def _rows(text: str) -> tuple[str, list[str]]:
+    """The text without its Markdown tables, and each table's data rows: one
+    row can hold an item while the next hands work to nobody (#1540)."""
+    lines, kept, rows = text.splitlines(), [], []
+    for n, line in enumerate(lines):
+        row = line.strip()
+        if not row.startswith("|"):
+            kept.append(line)
+        elif _TABLE_RULE.match(row):
+            continue
+        elif n + 1 < len(lines) and _TABLE_RULE.match(lines[n + 1].strip()):
+            continue  # the header above the rule
+        else:
+            rows.append(" ".join(row.strip("|").split()))
+    return "\n".join(kept), rows
+
+
 def _split(text: str) -> list[str]:
     """Each top-level list entry with its continuation lines, a lead-in ending
-    in ':' joined to each; each paragraph where there is no list."""
+    in ':' joined to each; each paragraph where there is no list; each table
+    row."""
+    text, rows = _rows(text)
+    return _entries(text) + rows
+
+
+def _entries(text: str) -> list[str]:
     lines = text.splitlines()
     if not any(_ITEM.match(line) for line in lines):
         return [" ".join(p.split()) for p in re.split(r"\n\s*\n", text) if p.strip()]
@@ -195,8 +221,9 @@ def problems(
         if held or (not reasons and _ADR.search(item.text)):
             continue
         named = {n for n in _named(item.text) if (r := ref(n)) and not r.pull}
-        if item.section == "Stays in C++":
-            named -= linked  # a Residue item links the comment that holds it
+        if item.section == "Stays in C++" and not reasons and named & linked:
+            if not named - linked - own:
+                continue  # a Residue item links the comment that holds it
         if not reasons and not _PHASE.search(item.text):
             if item.section in NOTES or _NONE.match(item.text):
                 if not named - own:
@@ -283,7 +310,8 @@ def read_owed(
         _gh("issue", "list", "--state", "open", "--limit", "1000", *fields)
     )
     grep = subprocess.run(
-        ["git", "grep", "-n", "-E", f"#{number}([^0-9]|$)", at, "--",
+        ["git", "grep", "-n", "-E",
+         f"(#|/issues/|/pull/){number}([^0-9]|$)", at, "--",
          "rust", "src", "tools", "migration", "docs", ".github", ":!docs/history",
          ":!docs/roadmap.md"],
         capture_output=True, text=True, cwd=cwd,

@@ -38,6 +38,7 @@ class CloseTests(unittest.TestCase):
             "gh issue close 1400",
             "gh issue close -c 'Finished with #1602.' 1400",
             "cd x && gh issue close https://github.com/o/r/issues/1400 -r completed",
+            "gh issue close 1400 -c 'The Owed: line comes later.'",
         ):
             with self.subTest(command=command):
                 code, err = run(bash(command))
@@ -47,6 +48,7 @@ class CloseTests(unittest.TestCase):
     def test_an_owed_line_or_another_gh_command_passes(self) -> None:
         for command in (
             "gh issue close 1400 --comment $'Finished.\\nOwed: #736 row on #1523.'",
+            "gh issue close 1400 --comment \"$(cat <<'EOF'\nDone.\nOwed: nothing\nEOF\n)\"",
             "gh issue view 1400",
             "gh issue comment 1400 --body 'gh issue close'",
             "echo gh issue close 1400",

@@ -35,13 +35,14 @@ background with `&`, and every sleep in a `run_in_background` call, passes;
 a `( ... ) &` group is not read as one command, so its sleeps count;
 so do `time.sleep` in Python and sleeps in the scripts a command runs.
 
-The fourth closes an issue by hand (`gh issue close N`) with no `Owed:` in
-its words. An issue's closer reads only its own comments, so work that other
-PRs, issues, records or code still give it was lost when it closed (#1441:
-#1400 and #1624). The refusal names `residue_holders.py owed N`, which lists
-that work; the closing comment's `Owed:` line says where each item went, or
-that nothing was left. A PR's `Closes #N` is not seen here: `ci.py enqueue`
-prints the same list for it.
+The fourth closes an issue by hand (`gh issue close N`) when no line of its
+comment starts with `Owed:`, whether the line comes in a word, after a `\\n`
+of `$'...'` or in a here-document. An issue's closer reads only its own
+comments, so work that other PRs, issues, records or code still give it was
+lost when it closed (#1441: #1400 and #1624). The refusal names
+`residue_holders.py owed N`, which lists that work; the `Owed:` line says where
+each item went, or that nothing was left. A PR's `Closes #N` is not seen here:
+`ci.py enqueue` prints the same list for it.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
 a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
@@ -88,7 +89,7 @@ WAIT_REASON = (
     "run_in_background call passes; see docs/team.md#background-jobs."
 )
 CLOSE_REASON = (
-    "Refused: closing #{issue} by hand needs an `Owed:` line in its comment. "
+    "Refused: closing #{issue} by hand needs a comment line starting `Owed:`. "
     "Run `python3 tools/residue_holders.py owed {issue}`: it lists what other "
     "PRs, issues, records and code still give #{issue}, which its own comments "
     "do not show. Put each item the issue leaves undone in a comment on the open "
@@ -96,6 +97,8 @@ CLOSE_REASON = (
     "`gh issue close {issue} --comment '...\nOwed: <where each went, or "
     "nothing>'`; see docs/planning.md#issue-placement-and-deferral."
 )
+# A line of the closing comment, as a word or a here-document gives it.
+OWED_LINE = re.compile(r"(?m)(?:^|\\n)[ \t]*Owed:")
 # Sleeps of at most this many seconds in all, outside a loop, pass.
 WAIT_ALLOWED = 5.0
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -747,7 +750,7 @@ def closes_unowed(invocation: Invocation) -> str | None:
     """The issue a `gh issue close` closes with no `Owed:` among its words."""
     if invocation.name != "gh" or invocation.args[:2] != ["issue", "close"]:
         return None
-    if any("Owed:" in word for word in invocation.args):
+    if any(OWED_LINE.search(word) for word in invocation.args):
         return None
     args, operands = iter(invocation.args[2:]), []
     for arg in args:
@@ -832,7 +835,11 @@ def check(command: str, background: bool = False) -> str | None:
         commands = Scanner(command).commands()
     except Unreadable:
         return None
-    if (reason := refusal(commands)) is not None or background:
+    reason = refusal(commands)
+    if reason is not None and reason.startswith("Refused: closing #"):
+        # A comment from `$(cat <<'EOF' ...)` is no word the scanner keeps.
+        reason = None if OWED_LINE.search(command) else reason
+    if reason is not None or background:
         return reason
     seconds, in_loop = waits(commands)
     return WAIT_REASON if in_loop or seconds > WAIT_ALLOWED else None
