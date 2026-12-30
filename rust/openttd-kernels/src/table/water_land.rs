@@ -8,26 +8,9 @@
 //! `table/water_land.h`: sprites to use and how to display them for water tiles (depots/locks).
 
 use crate::direction_type::{Axis, DiagDirection};
-use crate::gfx_type::{PalSpriteID, SpriteID};
-use crate::sprite::{Coord3D, DrawTileSeqStruct, DrawTileSprites, TILE_SIZE_EXTENT};
-use crate::sprites::{PAL_NONE, PALETTE_MODIFIER_COLOUR};
+use crate::sprite::{DrawTileSeqStruct, DrawTileSprites, TILE_SIZE_EXTENT, tile_seq_line};
+use crate::sprites::PALETTE_MODIFIER_COLOUR;
 use crate::water_map::{DepotPart, LockPart};
-
-/// The macro `TILE_SEQ_LINE`: an image without a palette in a sequence, from its offset, its size
-/// and the sprite to draw.
-const fn tile_seq_line(origin: [i8; 3], extent: [u8; 3], img: SpriteID) -> DrawTileSeqStruct {
-    let ([x, y, z], [sx, sy, sz]) = (origin, extent);
-    DrawTileSeqStruct {
-        origin: Coord3D { x, y, z },
-        extent: Coord3D {
-            x: sx,
-            y: sy,
-            z: sz,
-        },
-        offset: Coord3D { x: 0, y: 0, z: 0 },
-        image: PalSpriteID::new(img, PAL_NONE),
-    }
-}
 
 /// `_shipdepot_display_ne_seq`.
 static SHIPDEPOT_DISPLAY_NE_SEQ: [DrawTileSeqStruct; 1] = [tile_seq_line(

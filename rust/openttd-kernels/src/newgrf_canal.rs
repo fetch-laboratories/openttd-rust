@@ -367,13 +367,5 @@ pub(crate) fn get_canal_sprite_offset(
     cur_offset
 }
 
-/// `GetCanalSprite`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_canal_sprite(feature: u8, tile: TileIndex) -> SpriteID {
-    let world = World::new(shared());
-    get_canal_sprite(&world, CanalFeature::from_underlying(feature), tile)
-}
-
 #[cfg(test)]
 mod tests;

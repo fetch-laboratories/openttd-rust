@@ -21,9 +21,7 @@ use crate::newgrf_spritegroup::{
     ScopeResolver, result_num_sprites, result_sprite,
 };
 use crate::rail_type::RailType;
-use crate::road::{
-    RoadTypeInfo, RoadTypeInfoRef, RoadTypeSpriteGroup, get_road_tram_type, road_type_is_road,
-};
+use crate::road::{RoadTypeInfoRef, RoadTypeSpriteGroup, get_road_tram_type, road_type_is_road};
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services_assert::{native_assert, shared};
 use crate::tile_type::TileIndex;
@@ -261,29 +259,6 @@ pub(crate) fn get_custom_road_sprite(
     }
 
     result_sprite(group)
-}
-
-/// `GetCustomRoadSprite`, for the C++ drawing.
-///
-/// # Safety
-/// `rti` is an element of `_roadtypes`, and `num_results` null or writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_road_sprite(
-    rti: *const RoadTypeInfo,
-    tile: TileIndex,
-    rtsg: u8,
-    context: u8,
-    num_results: *mut u32,
-) -> SpriteID {
-    get_custom_road_sprite(
-        RoadTypeInfoRef(rti.cast_mut()),
-        tile,
-        RoadTypeSpriteGroup::from_underlying(rtsg),
-        TileContext::from_underlying(context),
-        // SAFETY: The caller's contract.
-        unsafe { num_results.as_mut() },
-    )
 }
 
 /// `RoadTypeScopeResolver::GetVariable` of an object without a road type, for the `NewGRF`

@@ -184,13 +184,7 @@ fn activation(
             F::GSF_AIRCRAFT => {
                 vehicles::aircraft_vehicle_change_info(s.engine(), file(), first, last, prop, buf)
             }
-            F::GSF_STATIONS => {
-                let c = stations::StationChangeCtx {
-                    s: &*s.stations,
-                    grffile: file(),
-                };
-                stations::station_change_info(&c, first, last, prop, buf)
-            }
+            F::GSF_STATIONS => stations::station_change_info(file(), first, last, prop, buf),
             F::GSF_CANALS => {
                 crate::newgrf_act0_canals::canal_change_info(file(), first, last, prop, buf)
             }

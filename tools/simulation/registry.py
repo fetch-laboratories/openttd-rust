@@ -26,6 +26,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         drawing_primitives,
         drawn_bridges,
         drawn_houses,
+        drawn_stations,
         drawn_tiles,
         drivers,
         engines,
@@ -129,6 +130,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         drawn_bridges,
         drawn_tiles,
         drawn_houses,
+        drawn_stations,
         gui,
     )
 

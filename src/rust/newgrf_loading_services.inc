@@ -6,7 +6,6 @@
 #include "engine_ffi.h"
 #include "company_adapter.h"
 #include "house_resolver_table.h"
-#include "station_definition_table.h"
 #include "newgrf_global_ffi.h"
 #include "generic_ffi.h"
 #include "../string_func.h"
@@ -31,7 +30,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.linkstats_legend = []() noexcept { BuildLinkStatsLegend(); },
 		.objects = &GetRustObjectServices(),
 		.sort_industries = []() noexcept { SortIndustryTypes(); },
-		.stations = &GetStationDefinitionServices(),
 		.update_newgrf_scan_status = [](uint32_t num, const uint8_t *name, size_t size) noexcept { UpdateNewGRFScanStatus(num, std::string{reinterpret_cast<const char *>(name), size}); },
 	};
 	return services;

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared `newgrf_commons.h` vocabulary: tile layout flags, sprite layouts and their processor,
 //! cargo sprite-group keys and the fixed-property helpers.
-use crate::bitmath_func::{gb, has_bit};
+use crate::bitmath_func::{SetBitIterator, gb, has_bit, set_bit64};
 use crate::cargo_type::CargoType;
 use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
@@ -178,8 +178,8 @@ crate::abi::shared_records! {
     /// this struct is for allocated layouts on the heap; it frees them on destruction.
     ///
     /// The original derives it from `DrawTileSprites`, whose `GetSequence` is virtual; the
-    /// record has no virtual table, and its C++ readers that draw it as a `DrawTileSprites`
-    /// build a `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
+    /// record has no virtual table, and the C++ `SpriteLayoutProcessor` builds a
+    /// `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
     /// with both vectors empty, is the original's default.
     #[derive(Clone, Debug, Default)]
     "NewGRFSpriteLayout" ["newgrf_sprite_layout"] => pub struct NewGRFSpriteLayout {
@@ -351,6 +351,43 @@ impl<'a> SpriteLayoutProcessor<'a> {
             result_seq,
             separate_ground,
         }
+    }
+
+    /// `SpriteLayoutProcessor::Var10Values`: the values of variable 10 that the action-1-2-3 chains
+    /// need to be resolved for, in rising order. Only stations have others than 0.
+    pub(crate) fn var10_values(&self) -> SetBitIterator {
+        let raw = self.raw_layout;
+        let images = std::iter::once(raw.ground).chain(raw.seq.iter().map(|seq| seq.image));
+        let mut var10_values = 0_u64;
+        for (i, image) in images.enumerate() {
+            let regs = raw.registers.get(i).unwrap_or(&TileLayoutRegisters::NONE);
+            let default_var10 = u8::from(i == 0 && self.separate_ground);
+
+            // Record var10 value for the sprite
+            if has_bit(image.sprite, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                || regs.flags.has(TileLayoutFlags::TLF_SPRITE_REG_FLAGS)
+            {
+                let var10 = if regs.flags.has(TileLayoutFlags::TLF_SPRITE_VAR10) {
+                    regs.sprite_var10
+                } else {
+                    default_var10
+                };
+                set_bit64(&mut var10_values, var10);
+            }
+
+            // Record var10 value for the palette
+            if has_bit(image.pal, SPRITE_MODIFIER_CUSTOM_SPRITE)
+                || regs.flags.has(TileLayoutFlags::TLF_PALETTE_REG_FLAGS)
+            {
+                let var10 = if regs.flags.has(TileLayoutFlags::TLF_PALETTE_VAR10) {
+                    regs.palette_var10
+                } else {
+                    default_var10
+                };
+                set_bit64(&mut var10_values, var10);
+            }
+        }
+        SetBitIterator::new(var10_values)
     }
 
     /// `SpriteLayoutProcessor::ProcessRegisters`: evaluates the register modifiers and integrates

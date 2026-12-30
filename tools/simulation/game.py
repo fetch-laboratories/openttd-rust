@@ -118,6 +118,33 @@ class OwnGameOptions(TypedDict):
     input: NotRequired[bytes]
 
 
+class GamesStopped(RuntimeError):
+    """A game not started because an earlier one ran into its limit."""
+
+
+class HangStop:
+    """Whether this process starts no game after one that ran into its limit, as a
+    local run does (#1604), and that game's folder once there is one."""
+
+    def __init__(self) -> None:
+        self.enabled = False
+        self.hung: Path | None = None
+
+    def reset(self, enabled: bool) -> None:
+        self.enabled, self.hung = enabled, None
+
+    def record(self, folder: Path) -> None:
+        if self.enabled and self.hung is None:
+            self.hung = folder
+
+    def check(self) -> None:
+        if self.hung is not None:
+            raise GamesStopped(f"no game starts after {self.hung} ran into its limit")
+
+
+HANG_STOP = HangStop()
+
+
 def run_own_game(
     command: list[str],
     run: Path,
@@ -130,18 +157,23 @@ def run_own_game(
 
     A sanitized game's reports and stderr go to a new folder beside `run`, whose tree the
     modules compare and lay out again; the stderr returned has no reports in it (#1533)."""
+    HANG_STOP.check()
     folder = run
     if sanitized() or configuration().memcheck:
         run.parent.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix=f"{run.name}-game-", dir=run.parent))
     _record_sanitizer_role(folder, command, role)
-    completed = subprocess.run(
-        memcheck_command(command, folder),
-        env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
-        capture_output=True,
-        check=False,
-        **options,
-    )
+    try:
+        completed = subprocess.run(
+            memcheck_command(command, folder),
+            env={**env, **coverage_environment(env), **sanitizer_environment(folder)},
+            capture_output=True,
+            check=False,
+            **options,
+        )
+    except subprocess.TimeoutExpired:
+        HANG_STOP.record(folder)
+        raise
     if sanitized():
         (folder / "stderr.log").write_bytes(completed.stderr)
         completed.stderr = without_reports(completed.stderr)
@@ -176,6 +208,7 @@ def open_own_game(
     **streams: Unpack[Streams],
 ) -> subprocess.Popen[str]:
     """Start a game that a module talks to or ends, in its own `folder` or in `cwd`."""
+    HANG_STOP.check()
     _record_sanitizer_role(folder, command, streams.get("role"))
     return subprocess.Popen(
         memcheck_command(command, folder),
@@ -260,6 +293,8 @@ def game_slot() -> Generator[None, None, None]:
     if path is None:
         path = configuration().common_local / "simulation-game.lock"
     with file_lock(path, shared=True, label="simulation game"):
+        # Windows has no shared lock: a waiter gets the slot when a hung game ends.
+        HANG_STOP.check()
         yield
 
 
@@ -688,6 +723,7 @@ def execute_game(plan: Plan) -> Executed:
             ).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
+            HANG_STOP.record(run_dir)
         seconds = round(time.monotonic() - started, 3)
     status["exit"] = code
     (run_dir / EXIT_STATUS).write_text(json.dumps(status))

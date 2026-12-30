@@ -128,7 +128,6 @@ inline bool NeedsPreprocessing(const NewGRFSpriteLayout &layout)
 class SpriteLayoutProcessor {
 	const NewGRFSpriteLayout *raw_layout = nullptr;
 	std::vector<DrawTileSeqStruct> result_seq;
-	uint32_t var10_values = 0;
 	bool separate_ground = false;
 public:
 	SpriteLayoutProcessor() = default;
@@ -137,12 +136,6 @@ public:
 	SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layout) : raw_layout(&raw_layout) {}
 
 	SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layout, uint32_t orig_offset, uint32_t newgrf_ground_offset, uint32_t newgrf_offset, uint constr_stage, bool separate_ground);
-
-	/**
-	 * Get values for variable 10 to resolve sprites for.
-	 * NewStations only.
-	 */
-	SetBitIterator<uint8_t, uint32_t> Var10Values() const { return this->var10_values; }
 
 	void ProcessRegisters(const struct ResolverObject &object, uint8_t resolved_var10, uint32_t resolved_sprite);
 

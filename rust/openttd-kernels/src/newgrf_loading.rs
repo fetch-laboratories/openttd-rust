@@ -340,8 +340,6 @@ crate::abi::service_table! {
         pub(crate) objects: *const crate::objects::ObjectServices,
         /// `SortIndustryTypes` (`industry_gui.cpp`).
         pub(crate) sort_industries: extern "C" fn(),
-        /// The station definitions' table.
-        pub(crate) stations: *const crate::station_definitions::Services,
         /// `UpdateNewGRFScanStatus(num, name)` (`newgrf_gui.cpp`).
         pub(crate) update_newgrf_scan_status: extern "C" fn(u32, *const u8, usize),
     }
