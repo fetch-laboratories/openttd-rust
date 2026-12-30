@@ -44,6 +44,7 @@ type Keyboard = [[u32; OSK_KEYBOARD_ENTRIES]; 2];
 static KEYBOARD: GameState<Keyboard> = GameState::new([[0; OSK_KEYBOARD_ENTRIES]; 2]);
 
 /// `KeyStateBits`: a bit of `_keystate`.
+#[repr(transparent)]
 #[derive(Clone, Copy)]
 struct KeyStateBits(u8);
 
