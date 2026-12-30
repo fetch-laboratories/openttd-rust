@@ -643,20 +643,24 @@ def at_set(
     place: int,
     *,
     at: tuple[int, int, int] = (0, 0, 0),
-    palette: int = 0,
-    coloured: bool = False,
     flags: int = 0,
     registers: tuple[int, ...] = (),
 ) -> Image:
     """A sprite of the set that a station's lookup gives."""
-    return Image(
-        BASE + place,
-        at=at,
-        palette=palette,
-        coloured=coloured,
-        flags=flags,
-        registers=registers,
-    )
+    return Image(BASE + place, at=at, flags=flags, registers=registers)
+
+
+def painted(
+    place: int,
+    *,
+    at: tuple[int, int, int] = (0, 0, 0),
+    palette: int = 0,
+    flags: int = 0,
+    registers: tuple[int, ...] = (),
+) -> Image:
+    """One in the colours of the company or of a palette."""
+    image = at_set(place, at=at, flags=flags, registers=registers)
+    return image._replace(palette=palette, coloured=True)
 
 
 def station_layout(ground: Image, *images: Image) -> bytes:
@@ -723,7 +727,9 @@ def answered(answer: int | None, count: int = 4) -> Kind:
 
 def plain_layouts(count: int = 8) -> list[bytes]:
     """Layouts without registers."""
-    painted_ground = at_set(PAINTED_GROUNDS, coloured=True)
+    painted_ground = painted(
+        PAINTED_GROUNDS,
+    )
     grounds = (
         at_set(GROUNDS),
         painted_ground,
@@ -735,7 +741,7 @@ def plain_layouts(count: int = 8) -> list[bytes]:
         station_layout(
             grounds[i % 4],
             at_set(WALLS + i % 6),
-            at_set(PAINTED + i % 4, coloured=True, at=(8, 8, 0)),
+            painted(PAINTED + i % 4, at=(8, 8, 0)),
             child(BASE + WALLS + (i + 1) % 6, 14, 3),
             child(BASE + WALLS + (i + 2) % 6, 200, 6),
         )
@@ -776,9 +782,8 @@ def by_variable_10(flags: int) -> Kind:
         station_layout(
             at_set(GROUNDS, flags=SPRITE, registers=(r,)),
             at_set(WALLS, flags=SPRITE_VAR10, registers=(3,)),
-            at_set(
+            painted(
                 PAINTED,
-                coloured=True,
                 palette=BASE + MAPS,
                 at=(8, 8, 0),
                 flags=custom | SPRITE_VAR10,
@@ -790,16 +795,14 @@ def by_variable_10(flags: int) -> Kind:
             ),
         ),
         station_layout(
-            at_set(
+            painted(
                 PAINTED_GROUNDS,
-                coloured=True,
                 palette=BASE + MAPS,
                 flags=custom | SPRITE_VAR10,
                 registers=(6, 7),
             ),
-            at_set(
+            painted(
                 PAINTED,
-                coloured=True,
                 palette=BASE + MAPS,
                 flags=PALETTE | custom,
                 registers=(r + 1, 1),
@@ -853,15 +856,13 @@ def rail_kinds() -> dict[str, Kind]:
                 0x1A: layouts(
                     *(
                         station_layout(
-                            at_set(
+                            painted(
                                 PAINTED_GROUNDS,
-                                coloured=True,
                                 palette=BASE + MAPS + i,
                                 flags=CUSTOM_PALETTE,
                             ),
-                            at_set(
+                            painted(
                                 PAINTED + i,
-                                coloured=True,
                                 palette=BASE + MAPS + i,
                                 flags=CUSTOM_PALETTE,
                             ),
@@ -891,9 +892,11 @@ def rail_kinds() -> dict[str, Kind]:
                     ),
                 ),
                 station_layout(
-                    at_set(PAINTED_GROUNDS, coloured=True),
+                    painted(
+                        PAINTED_GROUNDS,
+                    ),
                     at_set(WALLS + 2, flags=DODRAW, registers=(r + 1,)),
-                    at_set(PAINTED, coloured=True, flags=SPRITE, registers=(r,)),
+                    painted(PAINTED, flags=SPRITE, registers=(r,)),
                 ),
             ),
         ),
@@ -1336,7 +1339,9 @@ def check_foundations(board: Board, wanted: Sequence[Look], walls: bool) -> None
     have each pair of walls at the far edges."""
     scene = board.scene
     shown: set[Case] = set()
-    claimed = {("slope", i, slope) for i in range(len(wanted)) for slope in SLOPES}
+    claimed: set[Case] = {
+        ("slope", i, slope) for i in range(len(wanted)) for slope in SLOPES
+    }
     if walls:
         simple = LOCALS[TRAIN]["foundation: simple"]
         extended = LOCALS[TRAIN]["foundation: extended"]
