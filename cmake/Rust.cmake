@@ -326,6 +326,15 @@ endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
+# The libraries that only the archive calls, as CMake found them. They stand before the archive's own
+# -l options, which name them again, so that those take no other copy.
+if(LZO_FOUND)
+    # Its find module defines no target. On Windows vcpkg's library is on no search path.
+    target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
+endif()
+if(CURL_FOUND)
+    target_link_libraries(openttd_rust INTERFACE ${CURL_LIBRARIES})
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # rustc includes /defaultlib:libcmt among native dependencies. A slash-prefixed
     # token is a linker option, not an absolute file dependency. Keep the complete
@@ -349,10 +358,6 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LIBLZMA_FOUND)
     # Likewise.
     target_link_libraries(openttd_rust INTERFACE LibLZMA::LibLZMA)
-endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LZO_FOUND)
-    # Likewise; its find module defines no target.
-    target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND ZLIB_FOUND)
     # Likewise.
