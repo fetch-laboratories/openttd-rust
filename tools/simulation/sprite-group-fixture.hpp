@@ -27,7 +27,7 @@
 #include "../../src/rust/pool_ffi.h"
 #include "../../src/rust/services_ffi.h"
 extern "C" {
-SpriteGroup *openttd_test_sprite_group_new(SpriteGroupKind);
+SpriteGroup *openttd_test_sprite_group_new(uint8_t);
 void openttd_test_sprite_group_delete(SpriteGroup *);
 void openttd_test_sprite_group_drop(SpriteGroup *);
 const RustPoolDescriptor *openttd_test_sprite_group_pool();
@@ -50,7 +50,7 @@ inline void FixtureConstruct(ResultSpriteGroup &group, SpriteID sprite, uint8_t 
 template <typename T, typename... Args>
 inline T *FixtureNew(Args... args)
 {
-	T *group = reinterpret_cast<T *>(openttd_test_sprite_group_new(FIXTURE_GROUP_KIND<T>));
+	T *group = reinterpret_cast<T *>(openttd_test_sprite_group_new(to_underlying(FIXTURE_GROUP_KIND<T>)));
 	FixtureConstruct(*group, args...);
 	return group;
 }
