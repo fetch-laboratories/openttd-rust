@@ -174,6 +174,15 @@ impl From<Vec<u8>> for EncodedBytes {
     }
 }
 
+impl From<&[u8]> for EncodedBytes {
+    /// A copy, which allocates only when the bytes do not fit in place.
+    fn from(bytes: &[u8]) -> Self {
+        let mut result = Self::default();
+        result.extend_from_slice(bytes);
+        result
+    }
+}
+
 impl std::fmt::Debug for EncodedBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.as_slice().fmt(f)
@@ -221,7 +230,7 @@ impl EncodedString {
     /// A copy of the bytes of an `EncodedString` that C++ passes.
     #[must_use]
     pub fn from_native(string: &[u8]) -> Self {
-        Self::from_encoded(string.to_vec())
+        Self::from_encoded(string)
     }
     /// The encoded bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
@@ -276,6 +285,13 @@ mod tests {
             EncodedBytes::Inline { length: 15, .. }
         ));
         assert_eq!(inline.as_bytes(), fifteen);
+        let copied = EncodedString::from_native(&fifteen);
+        assert!(matches!(
+            copied.string,
+            EncodedBytes::Inline { length: 15, .. }
+        ));
+        assert_eq!(copied, inline);
+        assert_eq!(EncodedString::from_native(&sixteen).as_bytes(), sixteen);
         let heap = EncodedString::from_encoded(sixteen.clone());
         assert!(matches!(heap.string, EncodedBytes::Heap(_)));
         assert_eq!(heap.as_bytes(), sixteen);

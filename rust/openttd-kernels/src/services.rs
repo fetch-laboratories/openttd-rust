@@ -373,9 +373,10 @@ impl Cost<'_> {
     #[expect(unsafe_code, reason = "borrows the bytes of the live result")]
     pub(crate) fn take_encoded_message(self) -> EncodedString {
         // SAFETY: The result lives, and the borrow ends with the copy.
-        let message = unsafe { (self.1.encoded_message)(self.0).bytes() }.to_vec();
+        let message = unsafe { (self.1.encoded_message)(self.0).bytes() };
+        let message = EncodedString::from_native(message);
         self.set_encoded_message(&EncodedString::default());
-        EncodedString::from_encoded(message)
+        message
     }
     /// `SetEncodedMessage(message)`.
     pub(crate) fn set_encoded_message(self, message: &EncodedString) {
