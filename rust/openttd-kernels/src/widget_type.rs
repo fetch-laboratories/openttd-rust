@@ -998,7 +998,7 @@ impl WidgetRef {
         /// Minimal size in terms of toolbar images.
         both toolbar_size, set_toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
-        both shown_plane, set_shown_plane: i32;
+        @public both shown_plane, set_shown_plane: i32;
         @private set highlight_colour, set_highlight_colour: TextColour;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
@@ -1022,6 +1022,12 @@ impl WidgetRef {
         self => self.0.as_ptr(), widget_data;
         /// `SetString`: set string of the nested widget.
         @public set string, set_string: StringID;
+    }
+
+    /// `NWidgetCore::GetString`: the string of the nested widget.
+    #[must_use]
+    pub fn get_string(self) -> StringID {
+        self.widget_data().string
     }
 
     record_accessors! {

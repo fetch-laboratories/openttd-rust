@@ -22,6 +22,7 @@ use crate::league_gui::show_first_league_table;
 use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
 use crate::signs_gui::show_sign_list;
+use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::{
     show_extra_viewport_window, show_extra_viewport_window_for_tile_under_cursor,
 };
@@ -77,9 +78,9 @@ use openttd_kernels::gui_api::{
     show_query_string, show_save_load_dialog, show_screenshot_window, show_script_debug_window,
     show_script_league_table, show_small_map, show_sprite_aligner_window, show_story_book,
     show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
-    show_vehicle_list_window, snd_click_beep, snd_confirm_beep, sprite_exists,
-    toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
-    toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,
+    snd_click_beep, snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
+    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
+    type_availability, user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};

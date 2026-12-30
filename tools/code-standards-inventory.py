@@ -1045,6 +1045,11 @@ ORIGINAL_STATICS = (
         "src/build_vehicle_gui.cpp: last_name",
     ),
     OriginalStatic(
+        "rust/openttd-gui/src/vehicle_gui_base.rs",
+        "LAST_NAME",
+        "src/vehicle_gui.cpp: last_name",
+    ),
+    OriginalStatic(
         f"{RUST}/base_media_func.rs",
         "available_sets",
         "src/base_media_base.h: available_sets",

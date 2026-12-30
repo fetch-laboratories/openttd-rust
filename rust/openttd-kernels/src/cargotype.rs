@@ -321,7 +321,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::name`: name of this type of cargo.
-    pub(crate) fn name(self) -> StringID {
+    #[must_use]
+    pub fn name(self) -> StringID {
         read_field!(self.0, name)
     }
 
@@ -520,7 +521,7 @@ pub extern "C" fn openttd_rust_largest_cargo_icon_size(size: &mut Dimension) {
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?
 #[must_use]
-pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
+pub fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
     cargo_spec_get(cargo).classes().any(cc)
 }
 

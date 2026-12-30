@@ -74,15 +74,15 @@ unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlag
 }
 /// `CmdMassStartStopVehicle`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdMassStartStopVehicle {
+pub struct CmdMassStartStopVehicle {
     /// Tile of the depot where the vehicles are started/stopped (only used for depots).
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Set = start vehicles, unset = stop vehicles.
-    pub(crate) do_start: bool,
+    pub do_start: bool,
     /// If set, then it's a vehicle list window, not a depot and Tile is ignored in this case.
-    pub(crate) vehicle_list_window: bool,
+    pub vehicle_list_window: bool,
     /// `VehicleListIdentifier`.
-    pub(crate) vli: VehicleListIdentifier,
+    pub vli: VehicleListIdentifier,
 }
 
 command_args!(CMD_MASS_START_STOP: CmdMassStartStopVehicle {
@@ -434,13 +434,13 @@ unsafe fn send_all_vehicles_to_depot(
 }
 /// `CmdSendVehicleToDepot`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSendVehicleToDepot {
+pub struct CmdSendVehicleToDepot {
     /// Vehicle ID to send to the depot.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// The depot command flags.
-    pub(crate) depot_cmd: DepotCommandFlags,
+    pub depot_cmd: DepotCommandFlags,
     /// The vehicle list, for a mass send.
-    pub(crate) vli: VehicleListIdentifier,
+    pub vli: VehicleListIdentifier,
 }
 
 command_args!(CMD_SEND_VEHICLE_TO_DEPOT: CmdSendVehicleToDepot { veh_id, depot_cmd, vli });

@@ -156,7 +156,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.claim_mouse_pointer = []() noexcept { VideoDriver::GetInstance()->ClaimMousePointer(); },
 	.clean_pools = [](uint8_t pt) noexcept { PoolBase::Clean(PoolTypes{pt}); },
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
-	.initialize_gui = []() noexcept { InitializeGUI(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
 	.music_set_volume = [](uint8_t vol) noexcept { MusicDriver::GetInstance()->SetVolume(vol); },

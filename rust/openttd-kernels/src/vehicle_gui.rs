@@ -9,7 +9,6 @@
 //! draw, and the windows, are in `vehicle_gui.rs` of `openttd-gui`.
 
 use crate::cargo_type::CargoType;
-use crate::company_type::CompanyID;
 use crate::engine_capabilities::can_carry_cargo;
 use crate::game_state::GameState;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
@@ -18,10 +17,14 @@ use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text_type::GRFStringID;
 use crate::newgrf_vehicle::{get_vehicle_callback, invalidate_newgrf_cache};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::STR_EMPTY;
+use crate::tilehighlight_type::HighLightStyle;
 use crate::vehicle::{EngineRef, VehicleRef};
-use crate::vehicle_type::VehicleType;
+use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::viewport::placing::{callback_window, place_mode};
+use crate::window_gui::WindowRef;
 use crate::window_openers::openers;
 use crate::window_type::WindowClass;
 
@@ -230,7 +233,7 @@ pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
 }
 
 /// `ShowVehicleViewWindow`: shows the vehicle view window of the given vehicle.
-pub(crate) fn show_vehicle_view_window(v: VehicleRef) {
+pub fn show_vehicle_view_window(v: VehicleRef) {
     (openers().show_vehicle_view_window)(v);
 }
 
@@ -240,10 +243,49 @@ pub(crate) fn start_stop_vehicle(v: VehicleRef, texteffect: bool) {
     (openers().start_stop_vehicle)(v, texteffect);
 }
 
-/// `VehicleClicked`: dispatch a "vehicle selected" event if any window waits for it. Returns
+/// `_thd.GetCallbackWnd()`, which has the tool that selects a vehicle: closing it ends the tool.
+fn callback_wnd() -> WindowRef {
+    callback_window().expect("the window with the tool is open")
+}
+
+/// `VehicleClicked(v)`: dispatch a "vehicle selected" event if any window waits for it. Returns
 /// whether any window accepted the vehicle.
-pub(crate) fn vehicle_clicked(v: VehicleRef) -> bool {
-    (openers().vehicle_clicked)(v) != 0
+#[must_use]
+pub fn vehicle_clicked(v: VehicleRef) -> bool {
+    if !place_mode().any(HighLightStyle::HT_VEHICLE) {
+        return false;
+    }
+
+    let v = v.first();
+    if !v.is_primary_vehicle() {
+        return false;
+    }
+
+    callback_wnd().on_vehicle_select(v.index())
+}
+
+/// `VehicleClicked(begin, end)`: dispatch a "vehicle group selected" event if any window waits for
+/// it. `vehicles` are live, and at least one. Returns whether any window accepted the vehicle group.
+#[must_use]
+pub fn vehicles_clicked(vehicles: &[VehicleID]) -> bool {
+    native_assert!(!vehicles.is_empty());
+    if !place_mode().any(HighLightStyle::HT_VEHICLE) {
+        return false;
+    }
+
+    // If there is only one vehicle in the group, act as if we clicked a single vehicle
+    if let &[v] = vehicles {
+        return callback_wnd().on_vehicle_select(v);
+    }
+
+    callback_wnd().on_vehicles_select(vehicles)
+}
+
+/// `VehicleClicked(v)`, for the C++ windows.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_vehicle_clicked(v: VehicleRef) -> u8 {
+    vehicle_clicked(v).into()
 }
 
 /// `GetWindowClassForVehicleType`: get the window class for the vehicle list of the given
@@ -256,12 +298,6 @@ pub(crate) fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass 
         VehicleType::VEH_AIRCRAFT => WindowClass::WC_AIRCRAFT_LIST,
         _ => crate::services_assert::not_reached(),
     }
-}
-
-/// `ShowVehicleListWindow` (`vehicle_gui.h`): open the list of the vehicles of a company. It goes
-/// with #1511.
-pub fn show_vehicle_list_window(company: CompanyID, vehicle_type: VehicleType) {
-    (openers().show_vehicle_list_window)(company, vehicle_type);
 }
 
 #[cfg(test)]

@@ -819,7 +819,7 @@ impl Order {
 /// the members its `order_base.h` getter reads, when it is called. A view of a borrowed
 /// order lives no longer than the borrow.
 #[derive(Clone, Copy)]
-pub(crate) struct OrderView<'a>(*const Order, std::marker::PhantomData<&'a Order>);
+pub struct OrderView<'a>(*const Order, std::marker::PhantomData<&'a Order>);
 
 impl OrderView<'_> {
     /// View the order at `order`.
@@ -853,7 +853,8 @@ impl OrderView<'_> {
     }
     /// `Order::IsType`: check whether this order is of the given type.
     #[inline]
-    pub(crate) fn is_type(self, r#type: OrderType) -> bool {
+    #[must_use]
+    pub fn is_type(self, r#type: OrderType) -> bool {
         self.get_type() == r#type
     }
     /// `Order::GetType`: get the type of order of this order.
@@ -876,7 +877,8 @@ impl OrderView<'_> {
     /// IsType(OT_GOTO_STATION)`.
     #[inline]
     #[expect(unsafe_code, reason = "field-sized read of a live order")]
-    pub(crate) fn get_destination(self) -> DestinationID {
+    #[must_use]
+    pub fn get_destination(self) -> DestinationID {
         DestinationID::from_base(read_field!(self.0, dest))
     }
     /// `Order::IsRefit`: is this order a refit order.
@@ -1150,7 +1152,7 @@ impl OrderView<'_> {
 /// A live `Order` written in place: a list's order or a vehicle's `current_order`. Each
 /// setter writes only the members its `order_base.h` or `order_cmd.cpp` setter writes.
 #[derive(Clone, Copy)]
-pub(crate) struct OrderRef(*mut Order);
+pub struct OrderRef(*mut Order);
 
 impl OrderRef {
     record_accessors! {
@@ -1179,7 +1181,8 @@ impl OrderRef {
         Self(order)
     }
     /// This order, read in place.
-    pub(crate) fn view(self) -> OrderView<'static> {
+    #[must_use]
+    pub fn view(self) -> OrderView<'static> {
         // SAFETY: The handle names a live order.
         unsafe { OrderView::of(self.0) }
     }
@@ -1428,7 +1431,7 @@ impl OrderVectorRef {
 /// A live `OrderList`'s record, read and written in place. A vehicle's list is resolved once
 /// by an entry and again only after a call that can replace the vehicle's list.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct OrderListRef(*mut OrderList);
+pub struct OrderListRef(*mut OrderList);
 
 impl OrderListRef {
     /// The live list whose record is `list`.
@@ -1464,12 +1467,19 @@ impl OrderListRef {
     /// The number of stored orders: `GetOrders().size()`, without the `VehicleOrderID`
     /// narrowing of `GetNumOrders`.
     #[expect(unsafe_code, reason = "field-sized read of a live order vector")]
-    pub(crate) fn len(self) -> usize {
+    #[must_use]
+    pub fn len(self) -> usize {
         read_field!(self.vector(), length)
+    }
+    /// `GetOrders().empty()`.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
     }
     /// `orders[index]` for an index below [`Self::len`], read and written in place.
     #[expect(unsafe_code, reason = "indexes a live order vector within length")]
-    pub(crate) fn order(self, index: usize) -> OrderRef {
+    #[must_use]
+    pub fn order(self, index: usize) -> OrderRef {
         // SAFETY: An index below the length names a live stored order of the span.
         unsafe { OrderRef::of(self.data().add(index)) }
     }
@@ -1480,7 +1490,7 @@ impl OrderListRef {
     }
     /// `OrderList::GetFirstOrder`: get the first order of the order chain.
     pub(crate) fn get_first_order(self) -> VehicleOrderID {
-        if self.len() == 0 {
+        if self.is_empty() {
             VehicleOrderID::INVALID_VEH_ORDER_ID
         } else {
             VehicleOrderID::from_base(0)
@@ -1496,7 +1506,7 @@ impl OrderListRef {
     }
     /// `OrderList::GetLastOrder`: get the last order of the order chain.
     pub(crate) fn get_last_order(self) -> VehicleOrderID {
-        if self.len() == 0 {
+        if self.is_empty() {
             VehicleOrderID::INVALID_VEH_ORDER_ID
         } else {
             VehicleOrderID::from_base(self.get_num_orders().base().wrapping_sub(1))
@@ -1509,8 +1519,9 @@ impl OrderListRef {
         clippy::cast_sign_loss,
         reason = "the original's static_cast"
     )]
-    pub(crate) fn get_next(self, cur: VehicleOrderID) -> VehicleOrderID {
-        if self.len() == 0 {
+    #[must_use]
+    pub fn get_next(self, cur: VehicleOrderID) -> VehicleOrderID {
+        if self.is_empty() {
             return VehicleOrderID::INVALID_VEH_ORDER_ID;
         }
         // `(cur + 1) % GetNumOrders()` in `int`, narrowed to `VehicleOrderID`.
@@ -2104,7 +2115,8 @@ impl OrderListRef {
 }
 
 /// `Vehicle::orders`: the vehicle's order list, `None` where it has none.
-pub(crate) fn order_list(v: VehicleRef) -> Option<OrderListRef> {
+#[must_use]
+pub fn order_list(v: VehicleRef) -> Option<OrderListRef> {
     let list = crate::vehicle_base::orders(v.0.as_ptr());
     (!list.is_null()).then(|| OrderListRef::of(list))
 }
@@ -2216,7 +2228,8 @@ pub(crate) fn previous_shared(v: VehicleRef) -> Option<VehicleRef> {
 }
 
 /// `Vehicle::FirstShared`: get the first vehicle of this vehicle chain.
-pub(crate) fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
+#[must_use]
+pub fn first_shared(v: VehicleRef) -> Option<VehicleRef> {
     first_shared_in(order_list(v), v)
 }
 

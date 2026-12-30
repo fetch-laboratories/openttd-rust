@@ -51,9 +51,6 @@
 #include "safeguards.h"
 
 
-static std::array<std::array<BaseVehicleListWindow::GroupBy, VEH_COMPANY_END>, VLT_END> _grouping{};
-static std::array<Sorting, BaseVehicleListWindow::GB_END> _sorting{};
-
 static BaseVehicleListWindow::VehicleIndividualSortFunction VehicleNumberSorter;
 static BaseVehicleListWindow::VehicleIndividualSortFunction VehicleNameSorter;
 static BaseVehicleListWindow::VehicleIndividualSortFunction VehicleAgeSorter;
@@ -167,7 +164,7 @@ const StringID BaseVehicleListWindow::vehicle_depot_name[] = {
 BaseVehicleListWindow::BaseVehicleListWindow(WindowDesc &desc, const VehicleListIdentifier &vli) : Window(desc), vli(vli)
 {
 	this->vehicle_sel = VehicleID::Invalid();
-	this->grouping = _grouping[vli.type][vli.vtype];
+	this->grouping = static_cast<GroupBy>(*openttd_rust_vehicle_list_grouping(vli.type, vli.vtype));
 	this->UpdateSortingFromGrouping();
 }
 
@@ -475,15 +472,12 @@ DropDownList BaseVehicleListWindow::BuildActionDropdownList(bool show_autoreplac
 	return list;
 }
 
-/* cached values for VehicleNameSorter to spare many GetString() calls */
-static const Vehicle *_last_vehicle[2] = { nullptr, nullptr };
-
 void BaseVehicleListWindow::SortVehicleList()
 {
 	if (this->vehgroups.Sort()) return;
 
 	/* invalidate cached values for name sorter - vehicle names could change */
-	_last_vehicle[0] = _last_vehicle[1] = nullptr;
+	openttd_rust_vehicle_name_sorter_reset();
 }
 
 void DepotSortList(VehicleList *list)
@@ -1246,20 +1240,7 @@ static bool VehicleNumberSorter(const Vehicle * const &a, const Vehicle * const 
 /** Sort vehicles by their name */
 static bool VehicleNameSorter(const Vehicle * const &a, const Vehicle * const &b)
 {
-	static std::string last_name[2] = { {}, {} };
-
-	if (a != _last_vehicle[0]) {
-		_last_vehicle[0] = a;
-		last_name[0] = GetString(STR_VEHICLE_NAME, a->index);
-	}
-
-	if (b != _last_vehicle[1]) {
-		_last_vehicle[1] = b;
-		last_name[1] = GetString(STR_VEHICLE_NAME, b->index);
-	}
-
-	int r = StrNaturalCompare(last_name[0], last_name[1]); // Sort by name (natural sorting).
-	return (r != 0) ? r < 0: VehicleNumberSorter(a, b);
+	return openttd_rust_vehicle_name_sorter(RustVehicle(a), RustVehicle(b)) != 0;
 }
 
 /** Sort vehicles by their age */
@@ -1356,72 +1337,6 @@ static bool VehicleTimetableDelaySorter(const Vehicle * const &a, const Vehicle 
 	int r = a->Record().consist->lateness_counter - b->Record().consist->lateness_counter;
 	return (r != 0) ? r < 0 : VehicleNumberSorter(a, b);
 }
-
-void InitializeGUI()
-{
-	_grouping = {};
-	_sorting = {};
-}
-
-static constexpr std::initializer_list<NWidgetPart> _nested_vehicle_list = {
-	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_CLOSEBOX, COLOUR_GREY),
-		NWidget(NWID_SELECTION, INVALID_COLOUR, WID_VL_CAPTION_SELECTION),
-			NWidget(WWT_CAPTION, COLOUR_GREY, WID_VL_CAPTION),
-			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_CAPTION, COLOUR_GREY, WID_VL_CAPTION_SHARED_ORDERS),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_VL_ORDER_VIEW), SetMinimalSize(61, 14), SetStringTip(STR_GOTO_ORDER_VIEW, STR_GOTO_ORDER_VIEW_TOOLTIP),
-			EndContainer(),
-		EndContainer(),
-		NWidget(WWT_SHADEBOX, COLOUR_GREY),
-		NWidget(WWT_DEFSIZEBOX, COLOUR_GREY),
-		NWidget(WWT_STICKYBOX, COLOUR_GREY),
-	EndContainer(),
-
-	NWidget(NWID_HORIZONTAL),
-		NWidget(NWID_VERTICAL, NWidContainerFlag::EqualSize),
-			NWidget(WWT_TEXTBTN, COLOUR_GREY, WID_VL_GROUP_ORDER), SetMinimalSize(0, 12), SetFill(1, 1), SetStringTip(STR_STATION_VIEW_GROUP, STR_TOOLTIP_GROUP_ORDER),
-			NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_VL_SORT_ORDER), SetMinimalSize(0, 12), SetFill(1, 1), SetStringTip(STR_BUTTON_SORT_BY, STR_TOOLTIP_SORT_ORDER),
-		EndContainer(),
-		NWidget(NWID_VERTICAL, NWidContainerFlag::EqualSize),
-			NWidget(WWT_DROPDOWN, COLOUR_GREY, WID_VL_GROUP_BY_PULLDOWN), SetMinimalSize(0, 12), SetFill(1, 1), SetToolTip(STR_TOOLTIP_GROUP_ORDER),
-			NWidget(WWT_DROPDOWN, COLOUR_GREY, WID_VL_SORT_BY_PULLDOWN), SetMinimalSize(0, 12), SetFill(1, 1), SetToolTip(STR_TOOLTIP_SORT_CRITERIA),
-		EndContainer(),
-		NWidget(NWID_VERTICAL, NWidContainerFlag::EqualSize),
-			NWidget(WWT_PANEL, COLOUR_GREY), SetMinimalSize(0, 12), SetFill(1, 1), SetResize(1, 0), EndContainer(),
-			NWidget(NWID_HORIZONTAL),
-				NWidget(NWID_SELECTION, INVALID_COLOUR, WID_VL_FILTER_BY_CARGO_SEL),
-					NWidget(WWT_DROPDOWN, COLOUR_GREY, WID_VL_FILTER_BY_CARGO), SetMinimalSize(0, 12), SetFill(0, 1), SetToolTip(STR_TOOLTIP_FILTER_CRITERIA),
-				EndContainer(),
-				NWidget(WWT_PANEL, COLOUR_GREY), SetMinimalSize(0, 12), SetFill(1, 1), SetResize(1, 0), EndContainer(),
-			EndContainer(),
-		EndContainer(),
-	EndContainer(),
-
-	NWidget(NWID_HORIZONTAL),
-		NWidget(WWT_MATRIX, COLOUR_GREY, WID_VL_LIST), SetMinimalSize(248, 0), SetFill(1, 0), SetResize(1, 1), SetMatrixDataTip(1, 0), SetScrollbar(WID_VL_SCROLLBAR),
-		NWidget(NWID_VSCROLLBAR, COLOUR_GREY, WID_VL_SCROLLBAR),
-	EndContainer(),
-
-	NWidget(NWID_HORIZONTAL),
-		NWidget(NWID_SELECTION, INVALID_COLOUR, WID_VL_HIDE_BUTTONS),
-			NWidget(NWID_HORIZONTAL),
-				NWidget(WWT_PUSHTXTBTN, COLOUR_GREY, WID_VL_AVAILABLE_VEHICLES), SetMinimalSize(106, 12), SetFill(0, 1),
-								SetToolTip(STR_VEHICLE_LIST_AVAILABLE_ENGINES_TOOLTIP),
-				NWidget(WWT_PANEL, COLOUR_GREY), SetMinimalSize(0, 12), SetResize(1, 0), SetFill(1, 1), EndContainer(),
-				NWidget(WWT_DROPDOWN, COLOUR_GREY, WID_VL_MANAGE_VEHICLES_DROPDOWN), SetMinimalSize(118, 12), SetFill(0, 1),
-								SetStringTip(STR_VEHICLE_LIST_MANAGE_LIST, STR_VEHICLE_LIST_MANAGE_LIST_TOOLTIP),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, WID_VL_STOP_ALL), SetAspect(WidgetDimensions::ASPECT_VEHICLE_FLAG), SetFill(0, 1),
-								SetSpriteTip(SPR_FLAG_VEH_STOPPED, STR_VEHICLE_LIST_MASS_STOP_LIST_TOOLTIP),
-				NWidget(WWT_PUSHIMGBTN, COLOUR_GREY, WID_VL_START_ALL), SetAspect(WidgetDimensions::ASPECT_VEHICLE_FLAG), SetFill(0, 1),
-								SetSpriteTip(SPR_FLAG_VEH_RUNNING, STR_VEHICLE_LIST_MASS_START_LIST_TOOLTIP),
-			EndContainer(),
-			/* Widget to be shown for other companies hiding the previous 5 widgets. */
-			NWidget(WWT_PANEL, COLOUR_GREY), SetFill(1, 1), SetResize(1, 0), EndContainer(),
-		EndContainer(),
-		NWidget(WWT_RESIZEBOX, COLOUR_GREY),
-	EndContainer(),
-};
 
 static void DrawSmallOrderList(const Vehicle *v, int left, int right, int y, uint order_arrow_width, VehicleOrderID start)
 {
@@ -1610,16 +1525,10 @@ void BaseVehicleListWindow::DrawVehicleListItems(VehicleID selected_vehicle, int
 
 void BaseVehicleListWindow::UpdateSortingFromGrouping()
 {
-	/* Set up sorting. Make the window-specific _sorting variable
-	 * point to the correct global _sorting struct so we are freed
+	/* Set up sorting. Make the window-specific sorting variable
+	 * point to the correct global entry so we are freed
 	 * from having conditionals during window operation */
-	switch (this->vli.vtype) {
-		case VEH_TRAIN:    this->sorting = &_sorting[this->grouping].train; break;
-		case VEH_ROAD:     this->sorting = &_sorting[this->grouping].roadveh; break;
-		case VEH_SHIP:     this->sorting = &_sorting[this->grouping].ship; break;
-		case VEH_AIRCRAFT: this->sorting = &_sorting[this->grouping].aircraft; break;
-		default: NOT_REACHED();
-	}
+	this->sorting = openttd_rust_vehicle_list_sorting(this->grouping, this->vli.vtype);
 	this->vehgroups.SetSortFuncs(this->GetVehicleSorterFuncs());
 	this->vehgroups.SetListing(*this->sorting);
 	this->vehgroups.ForceRebuild();
@@ -1634,437 +1543,10 @@ void BaseVehicleListWindow::UpdateVehicleGroupBy(GroupBy group_by)
 		*this->sorting = this->vehgroups.GetListing();
 
 		this->grouping = group_by;
-		_grouping[this->vli.type][this->vli.vtype] = group_by;
+		*openttd_rust_vehicle_list_grouping(this->vli.type, this->vli.vtype) = group_by;
 		this->UpdateSortingFromGrouping();
 	}
 }
-
-/**
- * Window for the (old) vehicle listing.
- * See #VehicleListIdentifier::Pack for the contents of the window number.
- */
-struct VehicleListWindow : public BaseVehicleListWindow {
-private:
-	/** Enumeration of planes of the button row at the bottom. */
-	enum ButtonPlanes : uint8_t {
-		BP_SHOW_BUTTONS, ///< Show the buttons.
-		BP_HIDE_BUTTONS, ///< Show the empty panel.
-	};
-
-	/** Enumeration of planes of the title row at the top. */
-	enum CaptionPlanes : uint8_t {
-		BP_NORMAL,        ///< Show shared orders caption and buttons.
-		BP_SHARED_ORDERS, ///< Show the normal caption.
-	};
-
-public:
-	VehicleListWindow(WindowDesc &desc, WindowNumber window_number, const VehicleListIdentifier &vli) : BaseVehicleListWindow(desc, vli)
-	{
-		this->CreateNestedTree();
-
-		this->GetWidget<NWidgetStacked>(WID_VL_FILTER_BY_CARGO_SEL)->SetDisplayedPlane((this->vli.type == VL_SHARED_ORDERS) ? SZSP_NONE : 0);
-
-		this->vscroll = this->GetScrollbar(WID_VL_SCROLLBAR);
-
-		/* Set up the window widgets */
-		this->GetWidget<NWidgetCore>(WID_VL_LIST)->SetToolTip(STR_VEHICLE_LIST_TRAIN_LIST_TOOLTIP + this->vli.vtype);
-
-		NWidgetStacked *nwi = this->GetWidget<NWidgetStacked>(WID_VL_CAPTION_SELECTION);
-		if (this->vli.type == VL_SHARED_ORDERS) {
-			this->GetWidget<NWidgetCore>(WID_VL_CAPTION_SHARED_ORDERS)->SetString(STR_VEHICLE_LIST_SHARED_ORDERS_LIST_CAPTION);
-			/* If we are in the shared orders window, then disable the group-by dropdown menu.
-			 * Remove this when the group-by dropdown menu has another option apart from grouping by shared orders. */
-			this->SetWidgetDisabledState(WID_VL_GROUP_ORDER, true);
-			this->SetWidgetDisabledState(WID_VL_GROUP_BY_PULLDOWN, true);
-			nwi->SetDisplayedPlane(BP_SHARED_ORDERS);
-		} else {
-			this->GetWidget<NWidgetCore>(WID_VL_CAPTION)->SetString(STR_VEHICLE_LIST_TRAIN_CAPTION + this->vli.vtype);
-			nwi->SetDisplayedPlane(BP_NORMAL);
-		}
-
-		this->FinishInitNested(window_number);
-		if (this->vli.company != OWNER_NONE) this->owner = this->vli.company;
-
-		this->BuildVehicleList();
-		this->SortVehicleList();
-	}
-
-	~VehicleListWindow()
-	{
-		*this->sorting = this->vehgroups.GetListing();
-	}
-
-	void UpdateWidgetSize(WidgetID widget, Dimension &size, [[maybe_unused]] const Dimension &padding, [[maybe_unused]] Dimension &fill, [[maybe_unused]] Dimension &resize) override
-	{
-		switch (widget) {
-			case WID_VL_LIST:
-				fill.height = resize.height = GetVehicleListHeight(this->vli.vtype, 1);
-
-				switch (this->vli.vtype) {
-					case VEH_TRAIN:
-					case VEH_ROAD:
-						size.height = 6 * resize.height;
-						break;
-					case VEH_SHIP:
-					case VEH_AIRCRAFT:
-						size.height = 4 * resize.height;
-						break;
-					default: NOT_REACHED();
-				}
-				break;
-
-			case WID_VL_SORT_ORDER: {
-				Dimension d = GetStringBoundingBox(this->GetWidget<NWidgetCore>(widget)->GetString());
-				d.width += padding.width + Window::SortButtonWidth() * 2; // Doubled since the string is centred and it also looks better.
-				d.height += padding.height;
-				size = maxdim(size, d);
-				break;
-			}
-
-			case WID_VL_GROUP_BY_PULLDOWN:
-				size.width = GetStringListWidth(this->vehicle_group_by_names) + padding.width;
-				break;
-
-			case WID_VL_SORT_BY_PULLDOWN:
-				size.width = GetStringListWidth(this->vehicle_group_none_sorter_names_calendar);
-				size.width = std::max(size.width, GetStringListWidth(this->vehicle_group_none_sorter_names_wallclock));
-				size.width = std::max(size.width, GetStringListWidth(this->vehicle_group_shared_orders_sorter_names_calendar));
-				size.width = std::max(size.width, GetStringListWidth(this->vehicle_group_shared_orders_sorter_names_wallclock));
-				size.width += padding.width;
-				break;
-
-			case WID_VL_FILTER_BY_CARGO:
-				size.width = std::max(size.width, GetDropDownListDimension(this->BuildCargoDropDownList(true)).width + padding.width);
-				break;
-
-			case WID_VL_MANAGE_VEHICLES_DROPDOWN: {
-				Dimension d = this->GetActionDropdownSize(this->vli.type == VL_STANDARD, false, true);
-				d.height += padding.height;
-				d.width  += padding.width;
-				size = maxdim(size, d);
-				break;
-			}
-		}
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		switch (widget) {
-			case WID_VL_AVAILABLE_VEHICLES:
-				return GetString(STR_VEHICLE_LIST_AVAILABLE_TRAINS + this->vli.vtype);
-
-			case WID_VL_GROUP_BY_PULLDOWN:
-				return GetString(std::data(this->vehicle_group_by_names)[this->grouping]);
-
-			case WID_VL_SORT_BY_PULLDOWN:
-				return GetString(this->GetVehicleSorterNames()[this->vehgroups.SortType()]);
-
-			case WID_VL_FILTER_BY_CARGO:
-				return GetString(this->GetCargoFilterLabel(this->cargo_filter_criteria));
-
-			case WID_VL_CAPTION:
-			case WID_VL_CAPTION_SHARED_ORDERS: {
-				switch (this->vli.type) {
-					case VL_SHARED_ORDERS: // Shared Orders
-						return GetString(stringid, this->vehicles.size());
-
-					case VL_STANDARD: // Company Name
-						return GetString(stringid, STR_COMPANY_NAME, this->vli.ToCompanyID(), std::monostate{}, this->vehicles.size());
-
-					case VL_STATION_LIST: // Station/Waypoint Name
-						return GetString(stringid, Station::IsExpected(BaseStation::Get(this->vli.ToStationID())) ? STR_STATION_NAME : STR_WAYPOINT_NAME, this->vli.ToStationID(), std::monostate{}, this->vehicles.size());
-
-					case VL_DEPOT_LIST:
-						return GetString(stringid, STR_DEPOT_CAPTION, this->vli.vtype, this->vli.ToDestinationID(), this->vehicles.size());
-
-					default: NOT_REACHED();
-				}
-			}
-
-			default:
-				return this->Window::GetWidgetString(widget, stringid);
-		}
-	}
-
-	void DrawWidget(const Rect &r, WidgetID widget) const override
-	{
-		switch (widget) {
-			case WID_VL_SORT_ORDER:
-				/* draw arrow pointing up/down for ascending/descending sorting */
-				this->DrawSortButtonState(widget, this->vehgroups.IsDescSortOrder() ? SBS_DOWN : SBS_UP);
-				break;
-
-			case WID_VL_LIST:
-				this->DrawVehicleListItems(VehicleID::Invalid(), this->resize.step_height, r);
-				break;
-		}
-	}
-
-	void OnPaint() override
-	{
-		this->BuildVehicleList();
-		this->SortVehicleList();
-
-		if (this->vehicles.empty() && this->IsWidgetLowered(WID_VL_MANAGE_VEHICLES_DROPDOWN)) {
-			this->CloseChildWindows(WC_DROPDOWN_MENU);
-		}
-
-		/* Hide the widgets that we will not use in this window
-		 * Some windows contains actions only fit for the owner */
-		int plane_to_show = (this->owner == _local_company) ? BP_SHOW_BUTTONS : BP_HIDE_BUTTONS;
-		NWidgetStacked *nwi = this->GetWidget<NWidgetStacked>(WID_VL_HIDE_BUTTONS);
-		if (plane_to_show != nwi->shown_plane) {
-			nwi->SetDisplayedPlane(plane_to_show);
-			nwi->SetDirty(this);
-		}
-		if (this->owner == _local_company) {
-			this->SetWidgetDisabledState(WID_VL_AVAILABLE_VEHICLES, this->vli.type != VL_STANDARD);
-			this->SetWidgetsDisabledState(this->vehicles.empty(),
-				WID_VL_MANAGE_VEHICLES_DROPDOWN,
-				WID_VL_STOP_ALL,
-				WID_VL_START_ALL);
-		}
-
-		this->DrawWidgets();
-	}
-
-	bool last_overlay_state = false;
-	void OnMouseLoop() override
-	{
-		if (last_overlay_state != ShowCargoIconOverlay()) {
-			last_overlay_state = ShowCargoIconOverlay();
-			this->SetDirty();
-		}
-	}
-
-	void OnClick([[maybe_unused]] Point pt, WidgetID widget, [[maybe_unused]] int click_count) override
-	{
-		switch (widget) {
-		    case WID_VL_ORDER_VIEW: // Open the shared orders window
-				assert(this->vli.type == VL_SHARED_ORDERS);
-				assert(!this->vehicles.empty());
-				ShowOrdersWindow(this->vehicles[0]);
-				break;
-
-			case WID_VL_SORT_ORDER: // Flip sorting method ascending/descending
-				this->vehgroups.ToggleSortOrder();
-				this->SetDirty();
-				break;
-
-			case WID_VL_GROUP_BY_PULLDOWN: // Select sorting criteria dropdown menu
-				ShowDropDownMenu(this, this->vehicle_group_by_names, this->grouping, WID_VL_GROUP_BY_PULLDOWN, 0, 0);
-				return;
-
-			case WID_VL_SORT_BY_PULLDOWN: // Select sorting criteria dropdown menu
-				ShowDropDownMenu(this, this->GetVehicleSorterNames(), this->vehgroups.SortType(), WID_VL_SORT_BY_PULLDOWN, 0,
-						(this->vli.vtype == VEH_TRAIN || this->vli.vtype == VEH_ROAD) ? 0 : (1 << 10));
-				return;
-
-			case WID_VL_FILTER_BY_CARGO: // Cargo filter dropdown
-				ShowDropDownList(this, this->BuildCargoDropDownList(false), this->cargo_filter_criteria, widget);
-				break;
-
-			case WID_VL_LIST: { // Matrix to show vehicles
-				auto it = this->vscroll->GetScrolledItemFromWidget(this->vehgroups, pt.y, this, WID_VL_LIST);
-				if (it == this->vehgroups.end()) return; // click out of list bound
-
-				const GUIVehicleGroup &vehgroup = *it;
-				switch (this->grouping) {
-					case GB_NONE: {
-						const Vehicle *v = vehgroup.GetSingleVehicle();
-						if (!VehicleClicked(v)) {
-							if (_ctrl_pressed) {
-								ShowCompanyGroupForVehicle(v);
-							} else {
-								ShowVehicleViewWindow(v);
-							}
-						}
-						break;
-					}
-
-					case GB_SHARED_ORDERS: {
-						assert(vehgroup.NumVehicles() > 0);
-						if (!VehicleClicked(vehgroup)) {
-							const Vehicle *v = vehgroup.vehicles_begin[0];
-							if (_ctrl_pressed) {
-								ShowOrdersWindow(v);
-							} else {
-								if (vehgroup.NumVehicles() == 1) {
-									ShowVehicleViewWindow(v);
-								} else {
-									ShowVehicleListWindow(v);
-								}
-							}
-						}
-						break;
-					}
-
-					default: NOT_REACHED();
-				}
-
-				break;
-			}
-
-			case WID_VL_AVAILABLE_VEHICLES:
-				ShowBuildVehicleWindow(INVALID_TILE, this->vli.vtype);
-				break;
-
-			case WID_VL_MANAGE_VEHICLES_DROPDOWN: {
-				ShowDropDownList(this, this->BuildActionDropdownList(this->vli.type == VL_STANDARD, false, true), 0, WID_VL_MANAGE_VEHICLES_DROPDOWN);
-				break;
-			}
-
-			case WID_VL_STOP_ALL:
-			case WID_VL_START_ALL:
-				Command<CMD_MASS_START_STOP>::Post(TileIndex{}, widget == WID_VL_START_ALL, true, this->vli);
-				break;
-		}
-	}
-
-	void OnDropdownSelect(WidgetID widget, int index, int) override
-	{
-		switch (widget) {
-			case WID_VL_GROUP_BY_PULLDOWN:
-				this->UpdateVehicleGroupBy(static_cast<GroupBy>(index));
-				break;
-
-			case WID_VL_SORT_BY_PULLDOWN:
-				this->vehgroups.SetSortType(index);
-				break;
-
-			case WID_VL_FILTER_BY_CARGO:
-				this->SetCargoFilter(index);
-				break;
-
-			case WID_VL_MANAGE_VEHICLES_DROPDOWN:
-				assert(!this->vehicles.empty());
-
-				switch (index) {
-					case ADI_REPLACE: // Replace window
-						ShowReplaceGroupVehicleWindow(ALL_GROUP, this->vli.vtype);
-						break;
-					case ADI_SERVICE: // Send for servicing
-					case ADI_DEPOT: // Send to Depots
-						Command<CMD_SEND_VEHICLE_TO_DEPOT>::Post(GetCmdSendToDepotMsg(this->vli.vtype), VehicleID::Invalid(), (index == ADI_SERVICE ? DepotCommandFlag::Service : DepotCommandFlags{}) | DepotCommandFlag::MassSend, this->vli);
-						break;
-
-					case ADI_CREATE_GROUP: // Create group
-						Command<CMD_ADD_VEHICLE_GROUP>::Post(CcAddVehicleNewGroup, NEW_GROUP, VehicleID::Invalid(), false, this->vli);
-						break;
-
-					default: NOT_REACHED();
-				}
-				break;
-
-			default: NOT_REACHED();
-		}
-		this->SetDirty();
-	}
-
-	void OnGameTick() override
-	{
-		if (this->vehgroups.NeedResort()) {
-			StationID station = (this->vli.type == VL_STATION_LIST) ? this->vli.ToStationID() : StationID::Invalid();
-
-			Debug(misc, 3, "Periodic resort {} list company {} at station {}", this->vli.vtype, this->owner, station);
-			this->SetDirty();
-		}
-	}
-
-	void OnResize() override
-	{
-		this->vscroll->SetCapacityFromWidget(this, WID_VL_LIST);
-	}
-
-	/**
-	 * Some data on this window has become invalid.
-	 * @param data Information about the changed data.
-	 * @param gui_scope Whether the call is done from GUI scope. You may not do everything when not in GUI scope. See #InvalidateWindowData() for details.
-	 */
-	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
-	{
-		if (!gui_scope && HasBit(data, 31) && this->vli.type == VL_SHARED_ORDERS) {
-			/* Needs to be done in command-scope, so everything stays valid */
-			this->vli.SetIndex(GB(data, 0, 20));
-			this->window_number = this->vli.ToWindowNumber();
-			this->vehgroups.ForceRebuild();
-			return;
-		}
-
-		if (data == 0) {
-			/* This needs to be done in command-scope to enforce rebuilding before resorting invalid data */
-			this->vehgroups.ForceRebuild();
-		} else {
-			this->vehgroups.ForceResort();
-		}
-	}
-};
-
-static WindowDesc _vehicle_list_desc[] = {
-	{
-		WDP_AUTO, "list_vehicles_train", 325, 246,
-		WC_TRAINS_LIST, WC_NONE,
-		{},
-		_nested_vehicle_list
-	},
-	{
-		WDP_AUTO, "list_vehicles_roadveh", 260, 246,
-		WC_ROADVEH_LIST, WC_NONE,
-		{},
-		_nested_vehicle_list
-	},
-	{
-		WDP_AUTO, "list_vehicles_ship", 260, 246,
-		WC_SHIPS_LIST, WC_NONE,
-		{},
-		_nested_vehicle_list
-	},
-	{
-		WDP_AUTO, "list_vehicles_aircraft", 260, 246,
-		WC_AIRCRAFT_LIST, WC_NONE,
-		{},
-		_nested_vehicle_list
-	}
-};
-
-static void ShowVehicleListWindowLocal(CompanyID company, VehicleListType vlt, VehicleType vehicle_type, uint32_t unique_number)
-{
-	if (!Company::IsValidID(company) && company != OWNER_NONE) return;
-
-	assert(vehicle_type < std::size(_vehicle_list_desc));
-	VehicleListIdentifier vli(vlt, vehicle_type, company, unique_number);
-	AllocateWindowDescFront<VehicleListWindow>(_vehicle_list_desc[vehicle_type], vli.ToWindowNumber(), vli);
-}
-
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type)
-{
-	/* If _settings_client.gui.advanced_vehicle_list > 1, display the Advanced list
-	 * if _settings_client.gui.advanced_vehicle_list == 1, display Advanced list only for local company
-	 * if _ctrl_pressed, do the opposite action (Advanced list x Normal list)
-	 */
-
-	if ((_settings_client.gui.advanced_vehicle_list > (uint)(company != _local_company)) != _ctrl_pressed) {
-		ShowCompanyGroup(company, vehicle_type);
-	} else {
-		ShowVehicleListWindowLocal(company, VL_STANDARD, vehicle_type, company.base());
-	}
-}
-
-void ShowVehicleListWindow(const Vehicle *v)
-{
-	ShowVehicleListWindowLocal(v->GetOwner(), VL_SHARED_ORDERS, v->GetType(), v->FirstShared()->index.base());
-}
-
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station)
-{
-	ShowVehicleListWindowLocal(company, VL_STATION_LIST, vehicle_type, station.base());
-}
-
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile)
-{
-	ShowVehicleListWindowLocal(company, VL_DEPOT_LIST, vehicle_type, GetDepotDestinationIndex(depot_tile).base());
-}
-
 
 /* Unified vehicle GUI - Vehicle View Window */
 
@@ -2681,22 +2163,6 @@ static WindowDesc _train_view_desc(
 void ShowVehicleViewWindow(const Vehicle *v)
 {
 	AllocateWindowDescFront<VehicleViewWindow>((v->GetType() == VEH_TRAIN) ? _train_view_desc : _vehicle_view_desc, v->index);
-}
-
-/**
- * Dispatch a "vehicle selected" event if any window waits for it.
- * @param v selected vehicle;
- * @return did any window accept vehicle selection?
- */
-bool VehicleClicked(const Vehicle *v)
-{
-	assert(v != nullptr);
-	if (!(_thd.place_mode & HT_VEHICLE)) return false;
-
-	v = v->First();
-	if (!v->IsPrimaryVehicle()) return false;
-
-	return _thd.GetCallbackWnd()->OnVehicleSelect(v);
 }
 
 /**

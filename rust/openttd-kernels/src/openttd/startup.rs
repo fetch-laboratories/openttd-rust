@@ -135,7 +135,7 @@ impl AfterNewGrfScan {
 
         /* initialize the ingame console */
         crate::console_func::iconsole_init();
-        (startup_services().initialize_gui)();
+        crate::window::installed::initialize_gui();
         session.exec_console(b"exec scripts/autoexec.scr 0")?;
 
         /* Make sure _settings is filled with _settings_newgame if we switch to a game directly */

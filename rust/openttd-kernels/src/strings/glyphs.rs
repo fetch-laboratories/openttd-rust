@@ -268,7 +268,8 @@ pub(crate) fn check_for_missing_glyphs(lines: Option<&TextLines>) {
 
 /// `GetParamMaxDigits`: get some number that is suitable for string size computations.
 /// `count` is the number of digits which shall be displayable, in the font `size`.
-fn get_param_max_digits(count: u32, size: FontSize) -> u64 {
+#[must_use]
+pub fn get_param_max_digits(count: u32, size: FontSize) -> u64 {
     let (front, next) = get_broadest_digit(size);
     let mut val = u64::from(if count > 1 { front } else { next });
     for _ in 1..count {

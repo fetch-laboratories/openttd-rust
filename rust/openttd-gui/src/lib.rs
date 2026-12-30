@@ -31,8 +31,10 @@ mod signs_gui;
 mod toolbar_gui;
 mod train_gui;
 mod vehicle_gui;
+mod vehicle_gui_base;
 mod viewport_gui;
 
+use crate::vehicle_gui::list_window;
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 
 /// The descriptions that are Rust, sorted: the original's source file, the number of the
@@ -48,6 +50,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
+    ("vehicle_gui.cpp", 1, &list_window::VEHICLE_LIST_DESC[0]),
+    ("vehicle_gui.cpp", 2, &list_window::VEHICLE_LIST_DESC[1]),
+    ("vehicle_gui.cpp", 3, &list_window::VEHICLE_LIST_DESC[2]),
+    ("vehicle_gui.cpp", 4, &list_window::VEHICLE_LIST_DESC[3]),
     (
         "vehicle_gui.cpp",
         5,
@@ -73,6 +79,7 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
 };

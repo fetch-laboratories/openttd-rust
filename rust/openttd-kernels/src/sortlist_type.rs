@@ -45,13 +45,16 @@ impl SortListFlag {
 struct SortListFlags(u8);
 impl_enum_bitset!(SortListFlags, SortListFlag, u8; EMPTY, test, set, reset);
 
-/// Data structure describing how to show the list (what sort direction and criteria).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Listing {
-    /// Ascending/descending
-    pub order: bool,
-    /// Sorting criteria
-    pub criteria: u8,
+crate::abi::shared_records! {
+    fn abi_record;
+    /// Data structure describing how to show the list (what sort direction and criteria).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    "Listing" ["sortlist"] => pub struct Listing {
+        /// Ascending/descending
+        pub order: bool,
+        /// Sorting criteria
+        pub criteria: u8,
+    }
 }
 
 /// List of 'things' `T` to sort in a GUI.
@@ -204,19 +207,16 @@ impl<T: Copy> GUIList<T> {
 }
 
 /// What a list needs whose order the player can choose.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1508 to #1519: the windows with sort buttons")
-)]
 impl<T: Copy> GUIList<T> {
     /// `SortType`: get the sorttype of the list.
-    pub(crate) const fn sort_type(&self) -> u8 {
+    #[must_use]
+    pub const fn sort_type(&self) -> u8 {
         self.sort_type
     }
 
     /// `SetSortType`: set the sorttype of the list, which is a place among the `sorters`
     /// functions that the window has to sort by.
-    pub(crate) fn set_sort_type(&mut self, n_type: u8, sorters: usize) {
+    pub fn set_sort_type(&mut self, n_type: u8, sorters: usize) {
         native_assert!(usize::from(n_type) < sorters);
         if self.sort_type != n_type {
             self.force_resort();
@@ -225,7 +225,8 @@ impl<T: Copy> GUIList<T> {
     }
 
     /// `GetListing`: export current sort conditions.
-    pub(crate) const fn get_listing(&self) -> Listing {
+    #[must_use]
+    pub const fn get_listing(&self) -> Listing {
         Listing {
             order: self.is_desc_sort_order(),
             criteria: self.sort_type,
@@ -233,7 +234,7 @@ impl<T: Copy> GUIList<T> {
     }
 
     /// `SetListing`: import sort conditions.
-    pub(crate) fn set_listing(&mut self, l: Listing) {
+    pub fn set_listing(&mut self, l: Listing) {
         self.flags = if l.order {
             self.flags.set(SortListFlag::Desc)
         } else {
@@ -243,13 +244,14 @@ impl<T: Copy> GUIList<T> {
     }
 
     /// `IsDescSortOrder`: check if the sort order is descending.
-    pub(crate) const fn is_desc_sort_order(&self) -> bool {
+    #[must_use]
+    pub const fn is_desc_sort_order(&self) -> bool {
         self.flags.test(SortListFlag::Desc)
     }
 
     /// `ToggleSortOrder`: toggle the sort order. Since that is the worst condition for the sort
     /// function reverse the list here.
-    pub(crate) fn toggle_sort_order(&mut self) {
+    pub fn toggle_sort_order(&mut self) {
         self.set_listing(Listing {
             order: !self.is_desc_sort_order(),
             criteria: self.sort_type,

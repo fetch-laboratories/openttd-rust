@@ -132,8 +132,6 @@ crate::abi::service_table! {
         pub(crate) clean_pools: extern "C" fn(PoolTypes),
         /// `HandleBootstrap()`.
         pub(crate) handle_bootstrap: extern "C" fn() -> u8,
-        /// `InitializeGUI()`.
-        pub(crate) initialize_gui: extern "C" fn(),
         /// `InitializeLanguagePacks()`.
         pub(crate) initialize_language_packs: extern "C" fn(),
         /// `VideoDriver::GetInstance()->MainLoop()`.
