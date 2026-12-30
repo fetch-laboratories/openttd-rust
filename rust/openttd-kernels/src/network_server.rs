@@ -108,7 +108,7 @@ pub(crate) fn iterate() -> impl Iterator<Item = *mut GameSocket> {
 }
 
 /// The whole record of a server's socket.
-fn whole(cs: *mut GameSocket) -> *mut ServerNetworkGameSocketHandler {
+fn whole_raw(cs: *mut GameSocket) -> *mut ServerNetworkGameSocketHandler {
     cs.cast()
 }
 
@@ -116,21 +116,21 @@ fn whole(cs: *mut GameSocket) -> *mut ServerNetworkGameSocketHandler {
 #[expect(unsafe_code, reason = "deletes a pool item")]
 pub(crate) fn delete(cs: *mut GameSocket) {
     // SAFETY: The module's contract: a live item of the pool, not read after.
-    unsafe { NETWORK_CLIENT_SOCKET_POOL.delete(whole(cs)) };
+    unsafe { NETWORK_CLIENT_SOCKET_POOL.delete(whole_raw(cs)) };
 }
 
 /// `cs->outgoing_queue`.
 #[expect(unsafe_code, reason = "the address of a field of the live record")]
 pub(crate) fn outgoing(cs: *mut GameSocket) -> *mut CommandQueue {
     // SAFETY: The module's contract; no reference is formed.
-    unsafe { &raw mut (*whole(cs)).outgoing }
+    unsafe { &raw mut (*whole_raw(cs)).outgoing }
 }
 
 /// `cs->authentication_handler`, or null while the client has none.
 #[expect(unsafe_code, reason = "borrows the live record's handler")]
 pub(crate) fn authentication_handler(cs: *mut GameSocket) -> *mut crate::auth::Handler {
     // SAFETY: The module's contract; the borrow ends here, and the handler stays in its box.
-    unsafe { (*whole(cs)).authentication_handler.as_deref_mut() }
+    unsafe { (*whole_raw(cs)).authentication_handler.as_deref_mut() }
         .map_or(std::ptr::null_mut(), |handler| &raw mut *handler)
 }
 
@@ -141,14 +141,14 @@ pub(crate) fn set_authentication_handler(
     handler: Option<Box<crate::auth::Handler>>,
 ) {
     // SAFETY: The module's contract; the old handler's drop only wipes its keys.
-    unsafe { (*whole(cs)).authentication_handler = handler };
+    unsafe { (*whole_raw(cs)).authentication_handler = handler };
 }
 
 /// `cs->peer_public_key = key`.
 #[expect(unsafe_code, reason = "stores a field of the live record")]
 pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
     // SAFETY: The module's contract: no borrow of the old key is read after this.
-    unsafe { (*whole(cs)).peer_public_key = NativeVec::from_vec(key) };
+    unsafe { (*whole_raw(cs)).peer_public_key = NativeVec::from_vec(key) };
 }
 
 /// `cs->savegame`, the writer of the map that the client downloads.
@@ -156,14 +156,14 @@ pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
 fn savegame<'a>(cs: *mut GameSocket) -> Option<&'a PacketWriter> {
     // SAFETY: The module's contract: the socket's reference keeps the writer until `set_savegame`,
     // and each caller's borrow ends before it calls that.
-    unsafe { (*whole(cs)).savegame.as_deref() }
+    unsafe { (*whole_raw(cs)).savegame.as_deref() }
 }
 
 /// `cs->savegame = savegame`.
 #[expect(unsafe_code, reason = "stores a field of the live record")]
 fn set_savegame(cs: *mut GameSocket, savegame: Option<Arc<PacketWriter>>) {
     // SAFETY: The module's contract; the borrow ends with the exchange.
-    let old = unsafe { std::mem::replace(&mut (*whole(cs)).savegame, savegame) };
+    let old = unsafe { std::mem::replace(&mut (*whole_raw(cs)).savegame, savegame) };
     // Its last reference waits for the end of the save.
     drop(old);
 }
@@ -950,7 +950,7 @@ fn accept_connection(s: Socket, address: &NetworkAddress) {
     let cs = create(s);
     // Save the IP of the client
     // SAFETY: The module's contract; the new record's address is empty.
-    unsafe { (*whole(cs)).client_address = address.clone() };
+    unsafe { (*whole_raw(cs)).client_address = address.clone() };
 
     invalidate_client_list();
 }
@@ -1049,7 +1049,7 @@ pub extern "C" fn openttd_rust_network_server_accept_connection(
 pub extern "C" fn openttd_rust_network_client_socket_by_id(
     client_id: u32,
 ) -> *mut ServerNetworkGameSocketHandler {
-    get_by_client_id(ClientID::from_underlying(client_id)).map_or(std::ptr::null_mut(), whole)
+    get_by_client_id(ClientID::from_underlying(client_id)).map_or(std::ptr::null_mut(), whole_raw)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.
@@ -1262,7 +1262,7 @@ pub(crate) unsafe fn receive_client_rcon(
 #[expect(unsafe_code, reason = "borrows the live socket's key")]
 pub(crate) unsafe fn peer_public_key<'a>(cs: *mut GameSocket) -> &'a [u8] {
     // SAFETY: The caller's contract.
-    unsafe { &(*whole(cs)).peer_public_key }
+    unsafe { &(*whole_raw(cs)).peer_public_key }
 }
 
 /// `GetClientIP`: get the IP address/hostname of the connected client.
@@ -1273,7 +1273,7 @@ pub(crate) unsafe fn peer_public_key<'a>(cs: *mut GameSocket) -> &'a [u8] {
 #[expect(unsafe_code, reason = "borrows the live socket's address")]
 pub(crate) unsafe fn get_client_ip<'a>(cs: *mut GameSocket) -> &'a [u8] {
     // SAFETY: The caller's contract.
-    unsafe { (*whole(cs)).client_address.get_hostname() }
+    unsafe { (*whole_raw(cs)).client_address.get_hostname() }
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE`.
@@ -1967,7 +1967,7 @@ fn network_server_kick_or_ban_ip(ip: &[u8], ban: bool, reason: &[u8]) -> u32 {
             continue;
         }
         // SAFETY: The module's contract; the borrow ends with the call.
-        if unsafe { (*whole(cs)).client_address.is_in_netmask(ip) } {
+        if unsafe { (*whole_raw(cs)).client_address.is_in_netmask(ip) } {
             network_server_kick_client(client_id, reason);
             n += 1;
         }
@@ -2239,8 +2239,8 @@ pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_ip(
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_public_key_of_client(client_id: u32) -> ByteSpan {
-    // SAFETY: The live socket's key, which is set once, before the client has a name.
     get_by_client_id(ClientID::from_underlying(client_id)).map_or(ByteSpan::EMPTY, |cs| {
+        // SAFETY: The live socket's key, which is set once, before the client has a name.
         ByteSpan::of(unsafe { peer_public_key(cs) })
     })
 }

@@ -162,7 +162,7 @@ fn a_packet_reaches_the_handler_of_its_role() {
         // SAFETY: The live socket's queue.
         let queue = unsafe { &*socket::incoming(game) };
         assert_eq!(queue.len(), queued, "case {n}");
-        if let [cp] = &queue[..] {
+        if let [cp] = queue.as_slice() {
             assert_eq!(cp.cmd.to_underlying(), 71);
             assert_eq!(cp.company, CompanyID::from_base(255));
             assert_eq!(cp.err_msg.base(), 0x1234);

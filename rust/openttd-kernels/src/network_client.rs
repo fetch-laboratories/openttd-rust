@@ -110,7 +110,7 @@ pub(crate) fn create(s: Socket, connection_string: &[u8]) {
 /// `delete game` of the client's socket.
 pub(crate) fn delete(game: *mut socket::GameSocket) {
     // SAFETY: The module's contract: `create` made the record, and nothing reads it any more.
-    drop(unsafe { Box::from_raw(client(game)) });
+    drop(unsafe { Box::from_raw(client_raw(game)) });
 }
 
 impl Drop for ClientNetworkGameSocketHandler {
@@ -133,14 +133,14 @@ impl Drop for ClientNetworkGameSocketHandler {
 }
 
 /// The whole record of a client's socket.
-fn client(game: *mut socket::GameSocket) -> *mut ClientNetworkGameSocketHandler {
+fn client_raw(game: *mut socket::GameSocket) -> *mut ClientNetworkGameSocketHandler {
     game.cast()
 }
 
 /// `authentication_handler`, or null while the client has none.
 pub(crate) fn authentication_handler(game: *mut socket::GameSocket) -> *mut crate::auth::Handler {
     // SAFETY: The module's contract; the borrow ends here, and the handler stays in its box.
-    unsafe { (*client(game)).authentication_handler.as_deref_mut() }
+    unsafe { (*client_raw(game)).authentication_handler.as_deref_mut() }
         .map_or(std::ptr::null_mut(), |handler| &raw mut *handler)
 }
 
@@ -150,13 +150,13 @@ pub(crate) fn set_authentication_handler(
     handler: Option<Box<crate::auth::Handler>>,
 ) {
     // SAFETY: The module's contract; the old handler's drop only wipes its keys.
-    unsafe { (*client(game)).authentication_handler = handler };
+    unsafe { (*client_raw(game)).authentication_handler = handler };
 }
 
 /// `savegame`: the bytes of the savegame that the server sends.
 fn savegame<'a>(game: *mut socket::GameSocket) -> &'a mut Option<Vec<u8>> {
     // SAFETY: The module's contract; each caller's borrow ends with its statement.
-    unsafe { &mut (*client(game)).savegame }
+    unsafe { &mut (*client_raw(game)).savegame }
 }
 
 /// `NetworkJoinInfo`: information required to join a server.

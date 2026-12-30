@@ -555,8 +555,8 @@ pub(crate) unsafe fn server_new(
 }
 
 // Exports for C++'s handler of an admin. Success values are 0-or-1 u8 (#644).
-/// [`server_new`] with the system's entropy.
 
+/// [`server_new`] with the system's entropy.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
     password: *const NativeVec<u8>,

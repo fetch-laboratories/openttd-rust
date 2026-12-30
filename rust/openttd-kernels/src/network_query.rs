@@ -51,22 +51,24 @@ impl Drop for QueryNetworkGameSocketHandler {
 }
 
 /// `queries`: pending queries.
-static QUERIES: GameState<Vec<Box<QueryNetworkGameSocketHandler>>> = GameState::new(Vec::new());
+static QUERIES: GameState<Vec<*mut QueryNetworkGameSocketHandler>> = GameState::new(Vec::new());
 
 /// The query at `index`, if there is one.
 #[expect(unsafe_code, reason = "borrows the process-wide list")]
 fn query_at(index: usize) -> Option<*mut GameSocket> {
-    // SAFETY: The module's contract; the borrow ends here, and the query stays in its box.
-    let query = unsafe { (&mut *QUERIES.get()).get_mut(index) };
-    query.map(|query| (&raw mut **query).cast())
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    let query = unsafe { (&*QUERIES.get()).get(index).copied() };
+    query.map(<*mut _>::cast)
 }
 
 /// `queries.erase(it)`.
 #[expect(unsafe_code, reason = "shrinks the process-wide list")]
 fn erase(index: usize) {
-    // SAFETY: The module's contract; the borrow ends with the removal.
-    let query = unsafe { (&mut *QUERIES.get()).remove(index) };
-    drop(query);
+    // SAFETY: The module's contract; the borrow ends with the removal, and the list owned the box.
+    unsafe {
+        let query = (&mut *QUERIES.get()).remove(index);
+        drop(Box::from_raw(query));
+    }
 }
 
 /// `connection_string`.
@@ -86,11 +88,11 @@ fn game_list_item(game: *mut GameSocket) -> *mut NetworkGame {
 /// - `connection_string`: the connection string of the server.
 #[expect(unsafe_code, reason = "grows the process-wide list")]
 pub(crate) fn query_server(s: Socket, connection_string: &[u8]) {
-    let mut query = Box::new(QueryNetworkGameSocketHandler {
+    let query = Box::into_raw(Box::new(QueryNetworkGameSocketHandler {
         game: GameSocket::new(s, role::QUERY),
         connection_string: connection_string.to_vec(),
-    });
-    send_game_info((&raw mut *query).cast());
+    }));
+    send_game_info(query.cast());
 
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (&mut *QUERIES.get()).push(query) };
@@ -269,8 +271,12 @@ pub(crate) fn send_receive(session: &Session, s: &Services, frame: *mut Frame) -
 /// The destruction of `queries` at exit: each query that still waits closes its connection.
 #[expect(unsafe_code, reason = "empties the process-wide list")]
 pub(crate) fn shutdown() {
-    // SAFETY: The module's contract; the borrow ends with the exchange.
-    drop(std::mem::take(unsafe { &mut *QUERIES.get() }));
+    // SAFETY: The module's contract; the borrow ends with the exchange, and the list owned the boxes.
+    unsafe {
+        for query in std::mem::take(&mut *QUERIES.get()) {
+            drop(Box::from_raw(query));
+        }
+    }
 }
 
 /// A query for the tests.

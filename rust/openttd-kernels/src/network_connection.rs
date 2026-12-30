@@ -47,7 +47,8 @@ use crate::window_type::{WindowClass, WindowNumber};
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The native state and operations of the server's game sockets.
+    /// The admins' part in what happens to the server's clients.
+    #[expect(clippy::struct_field_names, reason = "every call left is one of the admins'")]
     "OpenTTDNetworkConnectionServices" ["network_connection"] => pub struct Services {
         /// `NetworkAdminChat(action, desttype, client_id, msg, data, from_admin)`, with the
         /// message's bytes borrowed for the call.
