@@ -89,26 +89,6 @@ void DrawCommonTileSeq(const struct TileInfo *ti, const DrawTileSprites *dts, Tr
 void DrawCommonTileSeqInGUI(int x, int y, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
 
 /**
- * Draw tile sprite sequence on tile with railroad specifics.
- * @param total_offset Spriteoffset from normal rail to current railtype.
- * @param newgrf_offset Startsprite of the Action1 to use.
- */
-inline void DrawRailTileSeq(const struct TileInfo *ti, const DrawTileSprites *dts, TransparencyOption to, int32_t total_offset, uint32_t newgrf_offset, PaletteID default_palette)
-{
-	DrawCommonTileSeq(ti, dts, to, total_offset, newgrf_offset, default_palette, false);
-}
-
-/**
- * Draw tile sprite sequence in GUI with railroad specifics.
- * @param total_offset Spriteoffset from normal rail to current railtype.
- * @param newgrf_offset Startsprite of the Action1 to use.
- */
-inline void DrawRailTileSeqInGUI(int x, int y, const DrawTileSprites *dts, int32_t total_offset, uint32_t newgrf_offset, PaletteID default_palette)
-{
-	DrawCommonTileSeqInGUI(x, y, dts, total_offset, newgrf_offset, default_palette, false);
-}
-
-/**
  * Draw NewGRF industrytile or house sprite layout
  * @param stage Sprite inside the Action1 spritesets to use, i.e. construction stage.
  */

@@ -19,7 +19,9 @@
 #include "newgrf_roadstop.h"
 #include "tree_map.h"
 #include "tunnel_map.h"
+#ifndef WITH_RUST
 #include "road_internal.h"
+#endif
 #ifdef WITH_RUST
 extern RoadTypes &_roadtypes_road;
 #else

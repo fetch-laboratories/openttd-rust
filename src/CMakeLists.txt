@@ -122,7 +122,6 @@ add_files(
     effectvehicle.cpp
     effectvehicle_base.h
     effectvehicle_func.h
-    elrail_func.h
     engine.cpp
     rust/engine_lifecycle.hpp
     rust/engine_ffi.h
@@ -366,7 +365,6 @@ add_files(
     road_func.h
     road_gui.cpp
     road_gui.h
-    road_internal.h
     road_map.cpp
     road_map.h
     road_type.h

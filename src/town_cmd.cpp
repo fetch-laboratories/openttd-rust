@@ -10,7 +10,6 @@
 #include "stdafx.h"
 #include "misc/history_type.hpp"
 #include "road.h"
-#include "road_internal.h" /* Cleaning up road bits */
 #include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"

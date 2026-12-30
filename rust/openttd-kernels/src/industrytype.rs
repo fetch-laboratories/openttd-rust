@@ -282,9 +282,9 @@ impl<T: Clone> Clone for NativeVec<T> {
     }
 }
 
-/// A `std::span<const T>` or `std::span<T>` viewed in place: its data pointer, then its length. A span has no
-/// named members; the ABI probe of `DrawTileSpriteSpan` (`tools/migration/windows-abi/sprite.inc`)
-/// checks this word order on every target. Copying a span copies the view, never the elements.
+/// A `std::span<const T>` or `std::span<T>` viewed in place: its data pointer, then its length. A
+/// span has no named members; an ABI probe (`tools/migration/windows-abi/sprite.inc`) checks this
+/// word order on every target. Copying a span copies the view, never the elements.
 #[repr(C)]
 #[derive(Debug)]
 pub struct NativeSpan<T> {

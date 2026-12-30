@@ -104,7 +104,12 @@ fn is_edge_higher(
 }
 
 /// `HasFoundationNW`.
-fn has_foundation_nw(world: &World<'_>, tile: TileIndex, slope_here: Slope, z_here: u32) -> bool {
+pub(crate) fn has_foundation_nw(
+    world: &World<'_>,
+    tile: TileIndex,
+    slope_here: Slope,
+    z_here: u32,
+) -> bool {
     is_edge_higher(
         world,
         (slope_here, z_here),
@@ -115,7 +120,12 @@ fn has_foundation_nw(world: &World<'_>, tile: TileIndex, slope_here: Slope, z_he
 }
 
 /// `HasFoundationNE`.
-fn has_foundation_ne(world: &World<'_>, tile: TileIndex, slope_here: Slope, z_here: u32) -> bool {
+pub(crate) fn has_foundation_ne(
+    world: &World<'_>,
+    tile: TileIndex,
+    slope_here: Slope,
+    z_here: u32,
+) -> bool {
     is_edge_higher(
         world,
         (slope_here, z_here),
@@ -123,20 +133,6 @@ fn has_foundation_ne(world: &World<'_>, tile: TileIndex, slope_here: Slope, z_he
         world.dimensions.tile_add_xy(tile, -1, 0),
         DiagDirection::DIAGDIR_SW,
     )
-}
-
-/// `HasFoundationNW`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_has_foundation_nw(tile: TileIndex, slope: Slope, z: u32) -> u8 {
-    u8::from(has_foundation_nw(&World::new(shared()), tile, slope, z))
-}
-
-/// `HasFoundationNE`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_has_foundation_ne(tile: TileIndex, slope: Slope, z: u32) -> u8 {
-    u8::from(has_foundation_ne(&World::new(shared()), tile, slope, z))
 }
 
 /// Add the sprite of a foundation at its tile.

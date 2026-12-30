@@ -20,21 +20,9 @@ struct SpriteGroup;
 
 extern "C" {
 WaterFeature *openttd_rust_water_feature();
-SpriteID openttd_rust_canal_sprite(CanalFeature, uint32_t);
 }
 
 /** Table of canal 'feature' sprite groups, the first of CF_END water features. */
 inline std::array<WaterFeature, CF_END> &_water_feature = *reinterpret_cast<std::array<WaterFeature, CF_END> *>(openttd_rust_water_feature());
-
-/**
- * Lookup the base sprite to use for a canal.
- * @param feature Which canal feature we want.
- * @param tile Tile index of canal, if appropriate.
- * @return Base sprite returned by GRF, or \c 0 if none.
- */
-inline SpriteID GetCanalSprite(CanalFeature feature, TileIndex tile)
-{
-	return openttd_rust_canal_sprite(feature, tile.base());
-}
 
 #endif /* NEWGRF_CANAL_H */
