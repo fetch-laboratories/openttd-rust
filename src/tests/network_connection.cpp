@@ -7,7 +7,9 @@
 #include "../network/core/tcp_game.h"
 #include "../network/network_crypto_internal.h"
 #include "../network/network_func.h"
+#include "../network/network.h"
 #include "../console_internal.h"
+#include "../core/backup_type.hpp"
 #include "../rust/network_frame_ffi.h"
 #include "../rust/owned_bytes.h"
 #include "../rust/session_native.hpp"
@@ -20,6 +22,7 @@ static bool ThrowingExec(std::span<std::string_view>) { throw 574; }
 
 TEST_CASE("Network ack - console exception stops before token consumption")
 {
+	AutoRestoreBackup server(_network_server, true); // The deletion of the client's socket is the server's.
 	IConsole::CmdRegister("exec", ThrowingExec);
 	NetworkSocketHandler sender;
 	Packet packet(&sender, PACKET_CLIENT_ACK);

@@ -360,8 +360,8 @@ fn receive(text: &str) -> packet::State {
 }
 
 impl Endpoint {
-    fn new() -> Box<Self> {
-        Box::new(Self {
+    fn new() -> Self {
+        Self {
             random_sizes: Vec::new(),
             random_seed: 0,
             logs: 0,
@@ -377,7 +377,7 @@ impl Endpoint {
             client: null_mut(),
             server: null_mut(),
             stream: null_mut(),
-        })
+        }
     }
     /// `stream.reset(); server.reset(); client.reset();`
     #[allow(unsafe_code, reason = "destroys the endpoint's handlers and stream")]
@@ -845,8 +845,8 @@ fn endpoints_match_original_transcripts() {
             let mut run = Run {
                 pairing,
                 recorded: &oracle[case.name],
-                server: Endpoint::new(),
-                client: Endpoint::new(),
+                server: Box::new(Endpoint::new()),
+                client: Box::new(Endpoint::new()),
                 calls: Vec::new(),
             };
             scenario(&mut run, case);
