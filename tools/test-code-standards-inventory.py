@@ -405,10 +405,10 @@ mod tests {
             self.assertRegex(
                 source or "",
                 r"(?m)^\t*(?:static (?:inline )?)?"
-                # `NetworkAddressList`, `CargoSummary` and `ErrorList` are the original's names for a
-                # `std::vector`, another and a `std::list`.
+                # `NetworkAddressList`, `CommandQueue`, `CargoSummary` and `ErrorList` are the
+                # original's names for three of a `std::vector` and a `std::list`.
                 r"(?:std::array<)?"
-                r"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|CargoSummary|ErrorList|std::string)"
+                r"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|CommandQueue|CargoSummary|ErrorList|std::string)"
                 rf"(?:, [\w:]+>)? {name}(?:\[\w+\])?(?: = [^;]*)?;",
             )
 
