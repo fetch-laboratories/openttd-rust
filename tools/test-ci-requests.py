@@ -3063,5 +3063,30 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             self.enqueue(quick=skipped)
 
 
+class OwedNoteTests(unittest.TestCase):
+    """Enqueue lists what still names each issue the merge closes (#1441)."""
+
+    def test_an_issue_linked_in_the_sidebar_is_listed(self) -> None:
+        out = io.StringIO()
+        with (
+            patch.object(ci, "closing_issues", return_value={1400}),
+            patch.object(ci, "residue_read", return_value={"number": 1400}),
+            patch.object(ci.residue_holders, "read_owed", return_value=["#736: row"]),
+            contextlib.redirect_stdout(out),
+        ):
+            ci.print_owed("o/r", 7, "Part of #1400.", "abc")
+        self.assertIn("#736: row", out.getvalue())
+
+    def test_a_failed_read_is_a_note(self) -> None:
+        out = io.StringIO()
+        with (
+            patch.object(ci, "closing_issues", side_effect=KeyError("refs")),
+            patch.object(ci, "residue_read", side_effect=ValueError("down")),
+            contextlib.redirect_stdout(out),
+        ):
+            ci.print_owed("o/r", 7, "Closes #1400.", "abc")
+        self.assertIn("Could not list what still names #1400", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

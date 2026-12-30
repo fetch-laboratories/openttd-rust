@@ -37,7 +37,9 @@ use super::{
     update_town_radius,
 };
 use crate::bitmath_func::{gb, has_bit};
-use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
+use crate::cargo_type::{
+    CargoArray, CargoLabel, CargoType, CargoTypes, EMPTY_CARGO_ARRAY, is_valid_cargo_type,
+};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -49,7 +51,10 @@ use crate::economy_func::scale_by_cargo_scale;
 use crate::economy_type::ExpensesType;
 use crate::endian_buffer::command_args;
 use crate::history_type::THIS_MONTH;
-use crate::house::{BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, NEW_HOUSE_OFFSET};
+use crate::house::{
+    BuildingFlag, BuildingFlags, HouseExtraFlag, HouseSpec, HouseSpecRef, NEW_HOUSE_OFFSET,
+    spec_grffile,
+};
 use crate::house_type::{HouseID, HouseRandomTrigger};
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, World};
@@ -75,6 +80,7 @@ use crate::settings_type::PlaceHouses;
 use crate::settings_type::settings_game;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_BUILDING_IS_PROTECTED, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
@@ -143,12 +149,16 @@ fn add_one(cargoes: &mut CargoArray, cargo: CargoType) {
 }
 
 /// Gameplay arguments of `town_cmd.cpp::CmdPlaceHouse`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdPlaceHouse {
-    pub(crate) tile: TileIndex,
-    pub(crate) house: HouseID,
-    pub(crate) is_protected: bool,
-    pub(crate) replace: bool,
+#[derive(Clone, Copy, Debug)]
+pub struct CmdPlaceHouse {
+    /// tile on which to place the house
+    pub tile: TileIndex,
+    /// the house to place
+    pub house: HouseID,
+    /// Whether the house is protected from the town upgrading it.
+    pub is_protected: bool,
+    /// Whether to automatically demolish an existing house on this tile, if present.
+    pub replace: bool,
 }
 
 command_args!(CMD_PLACE_HOUSE: CmdPlaceHouse { tile, house, is_protected, replace });
@@ -192,14 +202,6 @@ impl<'a> House<'a> {
         self.world
             .get_or_init(|| crate::map_func::World::new(self.s))
     }
-}
-/// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the house's callback
-/// has answered.
-#[expect(unsafe_code, reason = "a field-sized load of the house's spec")]
-fn spec_grffile(s: &Services, hs: *const HouseSpec) -> crate::newgrf::GRFFileRef<'_> {
-    // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized load. A spec's
-    // file is live until the loader's next reset, and a house whose callback answered has one.
-    unsafe { crate::newgrf::GRFFileRef::of(s, (*hs).grf_prop.props.grffile.cast()) }
 }
 pub(super) fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
     // SAFETY: Native immutable static tables outlive every synchronous entry.
@@ -1253,11 +1255,11 @@ impl<'a> House<'a> {
         &self,
         tile: TileIndex,
         house: HouseID,
+        hs: *const HouseSpec,
         t: *mut Town,
         acceptance: &mut CargoArray,
         always_accepted: &mut CargoTypes,
     ) {
-        let hs = HouseSpec::get(house);
         // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
         let callback_mask = unsafe { (*hs).callback_mask };
         let not_yet_constructed = tile == TileIndex::INVALID_TILE;
@@ -1347,7 +1349,8 @@ impl<'a> House<'a> {
     ) {
         let house = self.world().get_house_type(tile);
         let town = get_by_tile(self.world(), tile);
-        self.add_accepted_cargo_of_house(tile, house, town, acceptance, always);
+        let hs = HouseSpec::get(house);
+        self.add_accepted_cargo_of_house(tile, house, hs, town, acceptance, always);
     }
     /// `AddProducedCargo_Town`.
     fn add_produced_cargo_town(&self, tile: TileIndex, produced: &mut CargoArray) {
@@ -1665,7 +1668,8 @@ pub(crate) unsafe fn add_accepted_cargo_of_house(
     acceptance: &mut CargoArray,
     always: &mut CargoTypes,
 ) {
-    house(leaves, services).add_accepted_cargo_of_house(tile, id, town, acceptance, always);
+    let hs = HouseSpec::get(id);
+    house(leaves, services).add_accepted_cargo_of_house(tile, id, hs, town, acceptance, always);
 }
 /// `AddProducedCargo_Town`.
 /// # Safety
@@ -1721,28 +1725,57 @@ pub(crate) unsafe fn economy_towns_yearly(leaves: *const Leaves, services: *cons
     house(leaves, services).increment_house_ages();
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
-    leaves: *const Leaves,
-    services: *const Services,
-    id: u16,
-    acceptance: *mut u32,
-) {
-    unsafe {
-        std::ptr::write_bytes(
-            acceptance,
-            0,
-            usize::from(crate::cargo_type::CargoType::NUM_CARGO.base()),
-        );
-    }
+/// `GetAcceptedCargoOfHouse`: get accepted cargo of a house prototype.
+#[must_use]
+pub fn get_accepted_cargo_of_house(hs: HouseSpecRef) -> CargoArray {
+    let mut acceptance = EMPTY_CARGO_ARRAY;
     let mut always = CargoTypes::from_base(0);
-    house(leaves, services).add_accepted_cargo_of_house(
+    let tables = crate::command_post::town_founding();
+    house(tables.growth, crate::command_post::shared()).add_accepted_cargo_of_house(
         TileIndex::INVALID_TILE,
-        id,
+        hs.index(),
+        hs.as_ptr(),
         std::ptr::null_mut(),
-        unsafe { &mut *acceptance.cast::<CargoArray>() },
+        &mut acceptance,
         &mut always,
     );
+    acceptance
+}
+
+/// The name that the `NewGRF` of a house gives it by `CBID_HOUSE_CUSTOM_NAME`, if it gives one.
+fn get_custom_house_name(grfid: u32, args: &CallbackArgs) -> Option<StringID> {
+    // `std::array<int32_t, 1> regs100`, which the original leaves uninitialised.
+    let mut regs100 = [0; 1];
+    let callback_res = get_house_callback_args(args, RegisterSpan::from(&mut regs100[..]));
+    if callback_res == CALLBACK_FAILED || callback_res == 0x400 {
+        return None;
+    }
+    let new_name = if callback_res == 0x40F {
+        get_grf_string_id(grfid, GRFStringID::from_base(regs100[0].cast_unsigned()))
+    } else if callback_res > 0x400 {
+        error_unknown_callback_result(grfid, CallbackID::CBID_HOUSE_CUSTOM_NAME, callback_res);
+        return None;
+    } else {
+        let string = GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(callback_res);
+        get_grf_string_id(grfid, string)
+    };
+    (new_name != STR_NULL && new_name != STR_UNDEFINED).then_some(new_name)
+}
+
+/// `GetHouseCallback(callback, param1, 0, GetHouseIndex(hs), nullptr, INVALID_TILE, {}, true)`: ask a
+/// house that stands nowhere.
+#[must_use]
+pub fn get_house_callback_of_prototype(hs: HouseSpecRef, callback: CallbackID, param1: u32) -> u16 {
+    let args = CallbackArgs::prototype(hs.index(), callback, param1);
+    get_house_callback_args(&args, RegisterSpan::from(&mut [0_i32; 0][..]))
+}
+
+/// `GetHouseName` (`town_gui.cpp`): get name for a prototype house.
+#[must_use]
+pub fn get_house_name(hs: HouseSpecRef) -> StringID {
+    // The house is completed.
+    let args = CallbackArgs::prototype(hs.index(), CallbackID::CBID_HOUSE_CUSTOM_NAME, 1);
+    get_custom_house_name(hs.grfid(), &args).unwrap_or_else(|| hs.building_name())
 }
 
 /// `GetTileDesc_Town`.
@@ -1757,27 +1790,9 @@ pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut Ti
     td.town_can_upgrade = u8::from(!world.is_house_protected(tile));
 
     let grfid = read_field!(hs, grf_prop.props.grfid);
-    // `std::array<int32_t, 1> regs100`, which the original leaves uninitialised.
-    let mut regs100 = [0; 1];
-    let callback_res = get_house_callback_args(
-        &CallbackArgs::custom_name(house, tile, get_by_tile(world, tile), house_completed),
-        RegisterSpan::from(&mut regs100[..]),
-    );
-    if callback_res != CALLBACK_FAILED && callback_res != 0x400 {
-        let mut new_name = STR_NULL;
-        if callback_res == 0x40F {
-            new_name = get_grf_string_id(grfid, GRFStringID::from_base(regs100[0].cast_unsigned()));
-        } else if callback_res > 0x400 {
-            error_unknown_callback_result(grfid, CallbackID::CBID_HOUSE_CUSTOM_NAME, callback_res);
-        } else {
-            new_name = get_grf_string_id(
-                grfid,
-                GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(callback_res),
-            );
-        }
-        if new_name != STR_NULL && new_name != STR_UNDEFINED {
-            td.str = new_name;
-        }
+    let args = CallbackArgs::custom_name(house, tile, get_by_tile(world, tile), house_completed);
+    if let Some(new_name) = get_custom_house_name(grfid, &args) {
+        td.str = new_name;
     }
 
     if !house_completed {

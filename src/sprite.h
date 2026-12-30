@@ -89,14 +89,6 @@ void DrawCommonTileSeq(const struct TileInfo *ti, const DrawTileSprites *dts, Tr
 void DrawCommonTileSeqInGUI(int x, int y, const DrawTileSprites *dts, int32_t orig_offset, uint32_t newgrf_offset, PaletteID default_palette, bool child_offset_is_unsigned);
 
 /**
- * Draw TTD sprite sequence in GUI.
- */
-inline void DrawOrigTileSeqInGUI(int x, int y, const DrawTileSprites *dts, PaletteID default_palette)
-{
-	DrawCommonTileSeqInGUI(x, y, dts, 0, 0, default_palette, false);
-}
-
-/**
  * Draw NewGRF industrytile or house sprite layout
  * @param stage Sprite inside the Action1 spritesets to use, i.e. construction stage.
  */

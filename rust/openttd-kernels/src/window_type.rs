@@ -68,6 +68,16 @@ impl WindowClass {
     pub const WC_CHEATS: Self = Self(93);
     /// Sprite aligner (debug).
     pub const WC_SPRITE_ALIGNER: Self = Self(101);
+    /// Build object.
+    pub const WC_BUILD_OBJECT: Self = Self(52);
+    /// Build house.
+    pub const WC_BUILD_HOUSE: Self = Self(53);
+    /// Build bus station.
+    pub const WC_BUS_STATION: Self = Self(57);
+    /// Build truck station.
+    pub const WC_TRUCK_STATION: Self = Self(58);
+    /// Build waypoint.
+    pub const WC_BUILD_WAYPOINT: Self = Self(60);
     /// Main toolbar (the long bar at the top).
     pub const WC_MAIN_TOOLBAR: Self = Self(1);
     /// Statusbar (at the bottom of your screen).

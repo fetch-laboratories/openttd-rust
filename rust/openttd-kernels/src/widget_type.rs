@@ -307,9 +307,9 @@ impl_enum_bitset!(NWidContainerFlags, NWidContainerFlag, u8; EMPTY, from_element
 /// `StackedZeroSizePlanes`: display planes with zero size for a stacked widget.
 pub mod stacked_zero_size_planes {
     /// Display plane with zero size horizontally, and filling and resizing vertically.
-    pub(crate) const SZSP_VERTICAL: i32 = i32::MAX / 2;
+    pub const SZSP_VERTICAL: i32 = i32::MAX / 2;
     /// Display plane with zero size vertically, and filling and resizing horizontally.
-    pub(crate) const SZSP_HORIZONTAL: i32 = SZSP_VERTICAL + 1;
+    pub const SZSP_HORIZONTAL: i32 = SZSP_VERTICAL + 1;
     /// Display plane with zero size in both directions (none filling and resizing).
     pub const SZSP_NONE: i32 = SZSP_HORIZONTAL + 1;
     /// First zero-size plane.
@@ -420,6 +420,11 @@ impl WidgetLookup {
         Self {
             entries: NativeVec::new(),
         }
+    }
+
+    /// `widget_lookup.clear()`, which keeps the memory.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
     }
 
     /// `widget_lookup[index] = widget`: the last widget that is filled in wins.
@@ -943,7 +948,7 @@ impl WidgetRef {
         @public get r#type: WidgetType;
         /// Index of the nested widget (`INVALID_WIDGET` means 'not used').
         @public get index: WidgetID;
-        @private set parent, set_parent: *mut WidgetRecord;
+        @private both parent, set_parent: *mut WidgetRecord;
         /// Window's widget lookup, updated when a stacked widget changes its plane.
         both widget_lookup, set_widget_lookup: *mut WidgetLookup;
         /// Horizontal fill stepsize (from initial size, `0` means not resizable).
@@ -999,7 +1004,7 @@ impl WidgetRef {
         /// Data of the widget.
         both widget_data, set_widget_data: WidgetData;
         /// Tooltip of the widget.
-        both tool_tip, set_tool_tip: StringID;
+        @public both tool_tip, set_tool_tip: StringID;
         /// Index of an attached scrollbar.
         both scrollbar_index, set_scrollbar_index: WidgetID;
         /// Colour of this widget.
@@ -1051,7 +1056,7 @@ impl WidgetRef {
         /// Amount of valid elements.
         both count, set_element_count: i32;
         /// The element currently being processed.
-        both current_element, set_current_element: i32;
+        @public both current_element, set_current_element: i32;
         /// The width of the child widget including inter spacing.
         both widget_w, set_widget_w: i32;
         /// The height of the child widget including inter spacing.
@@ -1060,7 +1065,7 @@ impl WidgetRef {
         both widgets_x, set_widgets_x: i32;
         /// The number of visible widgets in vertical direction.
         both widgets_y, set_widgets_y: i32;
-        @private get sb: *mut WidgetRecord;
+        @private both sb, set_sb: *mut WidgetRecord;
     }
 
     /// `disp_flags.Test`: whether a flag is set.
@@ -1145,6 +1150,11 @@ impl WidgetRef {
         Self::from_ptr(self.sb()).map(ScrollbarRef)
     }
 
+    /// `SetScrollbar`: assign a scrollbar to a matrix.
+    pub fn set_matrix_scrollbar(self, sb: ScrollbarRef) {
+        self.set_sb(sb.0.as_ptr());
+    }
+
     /// The child widget at a position of the container, if there are that many.
     #[expect(unsafe_code, reason = "loads one element of the children")]
     fn child_at(self, position: usize) -> Option<Self> {
@@ -1199,6 +1209,12 @@ impl WidgetRef {
     pub(crate) fn own_child(self, child: Self) {
         // SAFETY: The module's contract; the borrow ends with the call, which enters no other code.
         unsafe { (*self.as_ptr()).children.push(child.as_ptr()) };
+    }
+
+    /// `parent`: the widget this one stands in, or none for the root.
+    #[must_use]
+    pub fn parent_widget(self) -> Option<Self> {
+        Self::from_ptr(self.parent())
     }
 
     /// Set the widget this one stands in.

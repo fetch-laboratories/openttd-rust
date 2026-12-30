@@ -773,6 +773,30 @@ def unheld_residue(repository: str, pr: int, body: str) -> list[str]:
     )
 
 
+def print_owed(repository: str, pr: int, body: str, head: str) -> None:
+    """For each issue the merge closes, what other text still gives it work
+    (#1441): its closer reads only its own comments. A note, never a refusal."""
+    try:
+        closing = closing_issues(repository, pr, body)
+    except (ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"Could not read the issues PR #{pr} closes: {error}", flush=True)
+        closing = {int(n) for n in CLOSING_WORD.findall(body)}
+    for number in sorted(closing):
+        try:
+            if "pull_request" in (residue_read(repository, f"issues/{number}") or {}):
+                continue
+            present = subprocess.run(
+                ["git", "cat-file", "-e", f"{head}^{{commit}}"],
+                cwd=CHECKOUT, capture_output=True, check=False,
+            )  # fmt: skip
+            at = head if present.returncode == 0 else "origin/rust-migration"
+            found = residue_holders.read_owed(number, repository, at, CHECKOUT)
+        except (ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+            print(f"Could not list what still names #{number}: {error}", flush=True)
+            continue
+        print(residue_holders.owed_report(number, found), flush=True)
+
+
 def residue_gate(
     repository: str, pr: int, body: str, override: str | None
 ) -> list[str]:
@@ -3319,6 +3343,8 @@ def enqueue(args: argparse.Namespace) -> str:
     with joined_check.locked(clone_local(), args.pr):
         refuse_clash(repository, args.pr, head)
         merge_pull(repository, args.pr, head)
+    # After the merge, so that a failed read cannot hold up the queue.
+    print_owed(repository, args.pr, pull.get("body") or "", head)
     state = queue_state(repository, args.pr)
     if entry := state["mergeQueueEntry"]:
         return entry_text(entry)

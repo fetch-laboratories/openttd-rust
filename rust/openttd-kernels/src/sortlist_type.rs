@@ -170,8 +170,34 @@ impl<T: Copy> GUIList<T> {
 
     /// `clear`, `push_back` of each item, and `RebuildDone`: the rebuild, which forces a resort.
     pub fn rebuild(&mut self, items: impl IntoIterator<Item = T>) {
-        self.items.clear();
+        self.clear();
         self.items.extend(items);
+        self.rebuild_done();
+    }
+
+    /// `clear`, for a rebuild in steps: what finds an item may enter a window, so the list cannot be
+    /// lent to [`Self::rebuild`] meanwhile.
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    /// `push_back`: add an item in a rebuild in steps.
+    pub fn push(&mut self, item: T) {
+        self.items.push(item);
+    }
+
+    /// Move the item at the place `from` to the place `to`, for a filter in steps.
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        self.items[to] = self.items[from];
+    }
+
+    /// Drop the items behind the first `count`, for a filter in steps.
+    pub fn truncate(&mut self, count: usize) {
+        self.items.truncate(count);
+    }
+
+    /// `RebuildDone`: notify the sortlist that the rebuild is done. This forces a resort.
+    pub fn rebuild_done(&mut self) {
         self.flags = self.flags.reset(SortListFlag::Rebuild);
         self.force_resort();
     }

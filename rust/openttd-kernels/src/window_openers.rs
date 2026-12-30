@@ -59,8 +59,6 @@ crate::abi::service_table! {
         pub initialize_graph_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
-        /// `InitializeObjectGui()`.
-        pub initialize_object_gui: extern "C" fn(),
         /// `InitializeRailGui()`.
         pub initialize_rail_gui: extern "C" fn(),
         /// `InitializeRoadGui()`.
@@ -83,8 +81,6 @@ crate::abi::service_table! {
         pub show_build_docks_scen_toolbar: extern "C" fn(),
         /// `ShowBuildDocksToolbar()`.
         pub show_build_docks_toolbar: extern "C" fn(),
-        /// `ShowBuildHousePicker(nullptr)`.
-        pub show_build_house_picker: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildRailToolbar(railtype)`.

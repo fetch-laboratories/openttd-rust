@@ -26,6 +26,8 @@ class Scenario(TypedDict):
     name: str
     kind: Kind
     ticks: int
+    # Another host has compared the console with the original's settings tables.
+    console_checked: NotRequired[bool]
     seed: NotRequired[int]
     map_log2: NotRequired[int]
     map_log2_y: NotRequired[int]

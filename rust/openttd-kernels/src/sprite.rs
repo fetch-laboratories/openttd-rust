@@ -173,8 +173,34 @@ impl DrawTileSprites {
     }
 }
 
-/// The `std::span<const DrawTileSeqStruct>` of a sequence that C++ draws.
+/// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
 pub type DrawTileSeqSpan = crate::industrytype::NativeSpan<DrawTileSeqStruct>;
+
+/// `DrawTileSpriteSpan`: ground palette sprite of a tile, together with its sprite layout,
+/// for static sprite layouts in the code. Its `DrawTileSprites` base has a virtual table.
+#[repr(C)]
+#[derive(Debug)]
+pub struct DrawTileSpriteSpan {
+    /// The `DrawTileSprites` virtual-table pointer, which Rust never reads.
+    vtable: *const std::ffi::c_void,
+    /// Palette and sprite for the ground.
+    pub ground: PalSpriteID,
+    /// Child sprites.
+    pub seq: DrawTileSeqSpan,
+}
+
+impl DrawTileSpriteSpan {
+    /// `GetSequence()`: the child sprites.
+    ///
+    /// # Safety
+    /// `self` is a live native `DrawTileSpriteSpan`, such as an entry of a constant table, whose
+    /// span names live elements for the borrow.
+    #[expect(unsafe_code, reason = "views the native span's elements")]
+    pub unsafe fn get_sequence(&self) -> &[DrawTileSeqStruct] {
+        // SAFETY: The caller's contract.
+        unsafe { self.seq.as_slice() }
+    }
+}
 
 /// `DrawBuildingsTileStruct`: this structure is the same for both Industries and Houses. Buildings
 /// here reference a general type of construction.
@@ -586,5 +612,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "Coord3D<int8_t>" ["sprite"] => Coord3D<i8> { x, y, z };
     "DrawTileSeqStruct" ["sprite"] => DrawTileSeqStruct { origin, extent, offset, image };
+    "DrawTileSpriteSpan" ["sprite"] => DrawTileSpriteSpan { ground, seq };
     "SpriteBounds" ["sprite"] => SpriteBounds { origin, extent, offset };
 }

@@ -3,6 +3,8 @@
 #include "../stdafx.h"
 #include "../landscape.h"
 #include "../linkgraph/linkgraph_gui.h"
+#include "../newgrf_object.h"
+#include "../sprite.h"
 #include "../station_base.h"
 #include "../vehicle_base.h"
 #include "../vehicle_func.h"
@@ -41,12 +43,16 @@ static void RebuildViewportOverlay(Window *w)
 	}
 }
 
+extern const DrawTileSpriteSpan _objects[]; // object_cmd.cpp
+
 static const OpenTTDViewportServices _rust_viewport_services{
+	.draw_new_object_tile_in_gui = [](int32_t x, int32_t y, const ObjectSpec *spec, uint8_t view) noexcept { DrawNewObjectTileInGUI(x, y, spec, view); },
 	.draw_overlay = [](const ViewportRecord *record, DrawPixelInfo *dpi) noexcept {
 		const Viewport &vp = static_cast<const Viewport &>(*record);
 		if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) vp.overlay->Draw(dpi);
 	},
 	.draw_tile = [](uint8_t tile_type, TileInfo *ti) noexcept { _tile_type_procs[tile_type]->draw_tile_proc(ti); },
+	.objects = _objects,
 	.rebuild_viewport_overlay = [](OpenTTDWindow *w) noexcept { RebuildViewportOverlay(static_cast<Window *>(w)); },
 };
 [[maybe_unused]] static const bool _rust_viewport_bound = (openttd_rust_viewport_bind(&_rust_viewport_services), true);

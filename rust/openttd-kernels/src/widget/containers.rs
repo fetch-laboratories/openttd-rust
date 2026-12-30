@@ -650,7 +650,7 @@ impl WidgetRef {
     }
 
     /// `SetClicked`: sets the clicked element in the matrix.
-    pub(super) fn set_clicked(self, clicked: i32) {
+    pub fn set_clicked(self, clicked: i32) {
         self.set_clicked_element(clicked);
         if clicked < 0 || self.widgets_x() == 0 {
             return;
@@ -678,7 +678,7 @@ impl WidgetRef {
         clippy::cast_sign_loss,
         reason = "NWidgetMatrix::SetCount passes int values as size_t (widget.cpp)"
     )]
-    pub(super) fn set_count(self, count: i32) {
+    pub fn set_count(self, count: i32) {
         self.set_element_count(count);
 
         let Some(sb) = self.matrix_scrollbar() else {

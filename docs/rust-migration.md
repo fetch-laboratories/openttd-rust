@@ -88,7 +88,7 @@ Real `.local/` dirs live on the SSD: write no `/mnt/storage` paths and do not re
 - A known divergence fails until fixed: give it an [issue](porting.md), never a new `MASKS` entry.
 - `python3 tools/harness_inventory.py` guards `MASKS`, comparisons, unread scenario keys and the [scenario budget](porting.md#evidence); run it with `--write` after changing comparisons or `MASKS`; also `python3 tools/run-comparisons.py --record` for comparison cases.
 - A game that logs its commands (`-d desync=1` or higher: every `snapshots` run and each world) has its `commands-out.log` compared whole: each command, and each warning of a cache that differs from its recomputation, which the game repairs before a save could show it.
-- Inputs/saves: [community content](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). OpenTTD 15.x is the save-compatibility scope ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
+- Inputs/saves: [community content](../migration/community-ai/README.md), [evidence](porting.md#evidence), [saves](../migration/saves/README.md). Save-compatibility scope is OpenTTD 14.x and 15.x ([ADR 0002](adr/0002-original-game-is-the-specification.md)); only the bundled version-211 internal fixture `regression/stationlist/test.sav` remains for `disasters.py` behaviour. See [speed](speed.md), [deep checks](deep-checks.md).
 
 ### Worlds
 

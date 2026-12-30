@@ -1150,8 +1150,9 @@ SCRIPTS = {
         additions=Additions(),
         shows_folder=True,
     ),
-    # The scenario editor's toolbar: each button, menu entry and hotkey. The exit save has the
-    # dates of the vehicles and link graphs, which a new starting year shifts.
+    # The scenario editor's toolbar: each button, menu entry and hotkey, and the object picker
+    # with the original's objects. The exit save has the dates of the vehicles and link graphs,
+    # which a new starting year shifts.
     "gui-editor-toolbar": Script(
         "32bpp-optimized",
         (
@@ -1214,6 +1215,15 @@ SCRIPTS = {
                     key(f"close {what}", "delete", 40),
                 )
             ),
+            # The original's objects, in two classes, without a NewGRF.
+            click("editor toolbar: open the land generation again", 411, 11),
+            click("land generation: open the object picker", 137, 51),
+            at_tile(click("main view: build a lighthouse", 540, 300), 99, 62),
+            click("object picker: choose the class of transmitters", 231, 78),
+            click("object picker: make them a favourite", 348, 94, ctrl=True),
+            click("main view: build a transmitter", 540, 340),
+            click("object picker: show the used", 378, 60),
+            key("close the object picker and the land generation", "delete", 40),
             click("editor toolbar: choose the sign", 565, 11, 40),
             click("main view: place the sign", 300, 300),
             text("sign window: type the name", "Here"),
@@ -1280,7 +1290,7 @@ SCRIPTS = {
             key("take the view at the default zoom", "ctrl+d"),
             choose("save menu: exit", (91, 11), 88),
         ),
-        ("CmdPause", "CmdPlaceSign"),
+        ("CmdBuildObjectArea", "CmdPause", "CmdPlaceSign"),
         settings={
             "misc": {"screenshot_format": "bmp"},
             "gui": {"fast_forward_speed_limit": 300},
@@ -1291,13 +1301,15 @@ SCRIPTS = {
         editor=True,
         closes=False,
         files={
+            **CLEAR_CONSOLE,
             "hotkeys.cfg": """\
 [scenedit_maintoolbar]
 fastforward = SHIFT+G
 build_tram = SHIFT+U
 giant_screenshot = SHIFT+X
-"""
+""",
         },
+        favourites=PICKER_GROUPS,
         screenshots=("screenshot.bmp", "screenshot#1.bmp"),
     ),
     # The editor's toolbar in two rows, twice as large.
@@ -3644,6 +3656,33 @@ industry_list = CTRL+SHIFT+J
         ),
         save=newgrf_drawing.SAVE,
         drawn_stations=True,
+    ),
+    # The object picker without its list of classes, as only one class offers anything, in a
+    # language written from right to left and twice as large.
+    "gui-object-picker-one-class": Script(
+        "8bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            text("object picker: filter by name", "pavi"),
+            click("object picker: clear the filter", 48, 92),
+            click("object picker: choose the object with four views", 100, 188),
+            click("object picker: larger pictures", 11, 120),
+            click("object picker: smaller pictures", 33, 120),
+            drag("object picker: make it larger", (14, 345), (14, 375)),
+            drag("object picker: move it to show its views", (500, 60), (400, 60)),
+            click("object picker: choose the view on the left", 430, 240),
+            at_tile(click("main view: build it", 300, 430), 71, 51),
+            pause("object picker: the used one appears", 200),
+        ),
+        ("CmdBuildObjectArea",),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="one class",
+        settings={"misc": {"language": "hebrew.lng", "gui_scale": 200}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
+        },
     ),
     # The house picker, with the houses of the first-party file: their names, years and cargo, a
     # protected one, one of each size placed, one replaced, the modes, favourites and the filter
