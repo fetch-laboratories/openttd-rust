@@ -23,6 +23,7 @@
 //!
 //! Submodules:
 //! - `commands`: town commands, authority actions, and ordered deletion.
+//! - `draw`: drawing houses, on their tiles and in the house picker.
 //! - `founding`: town founding, placement, and map generation.
 //! - `house`: house lifecycle, tile loop, clearing, terraforming, cargo, placement, and caches.
 //! - `import`: `LoadTownData` ordered validation and partial import.
@@ -33,10 +34,10 @@
 //!   `HouseAnimationBase`.
 //! - `spatial`: simulation town kd-tree index (`GameState<Kdtree<TownID>>`).
 //!
-//! Drawing, the town signs, packed house tile fields, and language I/O remain native
-//! behind `Leaves`. Every entry is serialized by the game-state mutex; views of the counts end before
-//! any vector resize, the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and
-//! `NewGRF` callbacks run directly only after all borrows of a record end.
+//! `Leaves` runs the commands with which towns build bridges and tunnels, and gives the house table.
+//! Every entry is serialized by the game-state mutex; views of the counts end before any vector resize,
+//! the `OnceCell` cache inside `Engine<'_>` is entry-local, and commands and `NewGRF` callbacks run
+//! directly only after all borrows of a record end.
 #![allow(
     unsafe_code,
     missing_docs,

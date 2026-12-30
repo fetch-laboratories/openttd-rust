@@ -11,7 +11,6 @@
 #include "misc/history_type.hpp"
 #include "misc/history_func.hpp"
 #include "road.h"
-#include "road_internal.h" /* Cleaning up road bits */
 #include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"

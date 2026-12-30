@@ -47,8 +47,6 @@ inline void MaxZoomInOut(ZoomStateChange how, Window *w)
 
 /* The faces of `viewport/sprites.rs`, which describes them. */
 
-inline void OffsetGroundSprite(int x, int y) { openttd_rust_offset_ground_sprite(x, y); }
-
 inline void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
 {
 	const Coord3D<int32_t> offset(x, y, z);
@@ -71,9 +69,6 @@ inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y,
 }
 
 inline void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent = false) { openttd_rust_add_child_sprite(image, pal, x, y, transparent); }
-
-inline void StartSpriteCombine() { openttd_rust_start_sprite_combine(); }
-inline void EndSpriteCombine() { openttd_rust_end_sprite_combine(); }
 
 /**
  * Set a tile to display a red error square.

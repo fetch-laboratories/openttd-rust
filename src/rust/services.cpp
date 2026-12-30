@@ -51,7 +51,6 @@
 #include "../depot_map.h"
 #include "../bridge.h"
 #include "../road_func.h"
-#include "../road_internal.h"
 #include "../spriteloader/sprite_file_type.hpp"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"

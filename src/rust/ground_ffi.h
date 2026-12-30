@@ -42,6 +42,5 @@ struct OpenTTDAircraftLeaves;
 /** The table (abi-table-water_ground.h) is defined only where C++ fills or checks it. */
 const OpenTTDWaterGroundServices &GetRustWaterGroundServices() noexcept;
 extern "C" {
-int32_t openttd_rust_apply_foundation_to_slope(Foundation, Slope *);
 }
 #endif /* RUST_GROUND_FFI_H */

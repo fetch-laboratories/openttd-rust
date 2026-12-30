@@ -2,8 +2,8 @@
 //! The sprite-layout records of `sprite.h` and `core/geometry_type.hpp`, in their native layouts,
 //! and drawing them (`sprite.cpp`).
 //!
-//! C++ builds these records in its constant tables (`table/*.h`) and in the `NewGRF` sprite
-//! layouts Rust allocates; both languages read them in place.
+//! C++ builds these records in its last constant tables (`table/*.h`); both languages read them, and
+//! the `NewGRF` sprite layouts that Rust allocates, in place.
 use crate::bitmath_func::{gb, has_bit};
 use crate::geometry_type::Point;
 use crate::gfx_func::screen::gui_zoom;
@@ -134,6 +134,32 @@ pub(crate) struct DrawTileSprites {
     pub(crate) ground: PalSpriteID,
     /// Child sprites.
     pub(crate) seq: &'static [DrawTileSeqStruct],
+}
+
+/// The macro `TILE_SEQ_LINE_PAL`: an image with a palette in a sequence, from its offset, its size,
+/// the sprite to draw and the palette sprite.
+pub(crate) const fn tile_seq_line_pal(
+    origin: [i8; 3],
+    extent: [u8; 3],
+    img: SpriteID,
+    pal: PaletteID,
+) -> DrawTileSeqStruct {
+    let bounds = SpriteBounds::new(origin, extent);
+    DrawTileSeqStruct {
+        origin: bounds.origin,
+        extent: bounds.extent,
+        offset: bounds.offset,
+        image: PalSpriteID::new(img, pal),
+    }
+}
+
+/// The macro `TILE_SEQ_LINE`: an image without a palette in a sequence.
+pub(crate) const fn tile_seq_line(
+    origin: [i8; 3],
+    extent: [u8; 3],
+    img: SpriteID,
+) -> DrawTileSeqStruct {
+    tile_seq_line_pal(origin, extent, img, PAL_NONE)
 }
 
 impl DrawTileSprites {
@@ -405,7 +431,7 @@ pub(crate) fn draw_common_tile_seq_in_gui(
 /// Action1 to use.
 pub(crate) fn draw_rail_tile_seq(
     world: Coord3D<i32>,
-    dts: &DrawTileSprites,
+    seq: &[DrawTileSeqStruct],
     to: TransparencyOption,
     total_offset: i32,
     newgrf_offset: u32,
@@ -417,7 +443,7 @@ pub(crate) fn draw_rail_tile_seq(
         default_palette,
         child_offset_is_unsigned: false,
     };
-    draw_common_tile_seq(world, dts.seq, to, &style);
+    draw_common_tile_seq(world, seq, to, &style);
 }
 
 /// `DrawRailTileSeqInGUI`: draw tile sprite sequence in GUI with railroad specifics. The offsets
@@ -425,7 +451,7 @@ pub(crate) fn draw_rail_tile_seq(
 pub(crate) fn draw_rail_tile_seq_in_gui(
     x: i32,
     y: i32,
-    dts: &DrawTileSprites,
+    seq: &[DrawTileSeqStruct],
     total_offset: i32,
     newgrf_offset: u32,
     default_palette: PaletteID,
@@ -436,7 +462,7 @@ pub(crate) fn draw_rail_tile_seq_in_gui(
         default_palette,
         child_offset_is_unsigned: false,
     };
-    draw_common_tile_seq_in_gui(x, y, dts.seq, &style);
+    draw_common_tile_seq_in_gui(x, y, seq, &style);
 }
 
 /// `DrawOrigTileSeqInGUI`: draw TTD sprite sequence in GUI.

@@ -34,7 +34,6 @@ static_assert(std::is_trivially_copyable_v<OpenTTDEconomyDate> && std::is_standa
 
 enum Slope : uint8_t;
 struct OpenTTDCalendarYMD { int32_t year; uint8_t month, day; };
-struct OpenTTDFoundationSlope { int32_t z; Slope slope; };
 /* The tables C++ fills for Rust are defined in shared_services_table.h, which only the C++ that fills or calls them includes. */
 struct OpenTTDSharedServices;
 extern const OpenTTDSharedServices _rust_shared_services;

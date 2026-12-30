@@ -45,7 +45,6 @@
 
 #include "rust/engine_loading_services.hpp"
 #include "rust/cargo_registry_ffi.h"
-#include "rust/station_definition_table.h"
 
 
 #include "safeguards.h"
