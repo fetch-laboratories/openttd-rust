@@ -77,23 +77,6 @@
 /** The cargo payment pool's place in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _cargo_payment_pool_base(PoolType::Normal, openttd_rust_cargo_payment_pool());
 
-
-/**
- * Score info, values used for computing the detailed performance rating.
- */
-const ScoreInfo _score_info[] = {
-	{     120, 100}, // SCORE_VEHICLES
-	{      80, 100}, // SCORE_STATIONS
-	{   10000, 100}, // SCORE_MIN_PROFIT
-	{   50000,  50}, // SCORE_MIN_INCOME
-	{  100000, 100}, // SCORE_MAX_INCOME
-	{   40000, 400}, // SCORE_DELIVERED
-	{       8,  50}, // SCORE_CARGO
-	{10000000,  50}, // SCORE_MONEY
-	{  250000,  50}, // SCORE_LOAN
-	{       0,   0}  // SCORE_TOTAL
-};
-
 Economy &GetRustEconomy()
 {
 	static Economy *state = new (openttd_rust_economy_state()) Economy{};
@@ -104,12 +87,6 @@ Prices &GetRustPrices()
 	static Money *prices = new (openttd_rust_economy_prices()) Prices{};
 	return *reinterpret_cast<Prices *>(prices);
 }
-CompanyScoreParts &GetRustCompanyScores()
-{
-	static CompanyScoreParts *scores = new (openttd_rust_company_scores()) CompanyScoreParts{};
-	return *scores;
-}
-
 
 /**
  * Calculate the value of the company. That is the value of all
@@ -144,19 +121,6 @@ Money CalculateCompanyValue(const Company *c, bool including_loan)
 Money CalculateHostileTakeoverValue(const Company *c)
 {
 	return openttd_rust_company_hostile_takeover_value(&GetRustCompanyServices(), c->record);
-}
-
-/**
- * if update is set to true, the economy is updated with this score
- *  (also the house is updated, should only be true in the on-tick event)
- * @param update the economy with calculated score
- * @param c company been evaluated
- * @return actual score of this company
- *
- */
-int UpdateCompanyRatingAndValue(Company *c, bool update)
-{
-	return openttd_rust_company_update_rating(&GetRustCompanyServices(), c->record, update);
 }
 
 /**
@@ -203,11 +167,6 @@ static const OpenTTDCargoServices _cargo_services = {
 };
 
 const OpenTTDCargoServices &GetRustCargoServices() noexcept { return _cargo_services; }
-
-Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_periods, CargoType cargo_type)
-{
-	return openttd_rust_cargo_income(num_pieces, dist, transit_periods, cargo_type);
-}
 
 static_assert(to_underlying(VehicleCallbackMask::LoadAmount) == 2);
 static const OpenTTDStationLoading _rust_station_loading = {

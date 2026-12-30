@@ -41,7 +41,6 @@ using TownFlags = EnumBitSet<TownFlag, uint8_t>;
 
 #include "abi-record-town_history.h"
 #include "abi-record-town.h"
-#include "rust/history_adapter.hpp"
 /* Town, the town data structure, is defined in Rust (town/record.rs). */
 
 /** The pool with all towns: Rust's, read in place. */

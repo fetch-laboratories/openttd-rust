@@ -69,6 +69,8 @@ crate::enum_type::impl_underlying!(ResizeWidgetValues, u8; to_underlying);
 impl ResizeWidgetValues {
     /// Bevel of resize box is shown.
     pub const RWV_SHOW_BEVEL: Self = Self(0);
+    /// Bevel of resize box is hidden.
+    pub const RWV_HIDE_BEVEL: Self = Self(1);
 }
 
 /// `WidgetType`: window widget types, nested widget types, and nested widget part types.
@@ -999,7 +1001,7 @@ impl WidgetRef {
         /// Data of the widget.
         both widget_data, set_widget_data: WidgetData;
         /// Tooltip of the widget.
-        both tool_tip, set_tool_tip: StringID;
+        @public both tool_tip, set_tool_tip: StringID;
         /// Index of an attached scrollbar.
         both scrollbar_index, set_scrollbar_index: WidgetID;
         /// Colour of this widget.
@@ -1017,6 +1019,9 @@ impl WidgetRef {
         self => self.0.as_ptr(), widget_data;
         /// `SetString`: set string of the nested widget.
         @public set string, set_string: StringID;
+        /// `SetMatrixDimension`: set the matrix dimension, the number of columns and that of rows,
+        /// each 0 for autoscaling.
+        @public set matrix, set_matrix_dimension: Dimension;
     }
 
     record_accessors! {
@@ -1126,7 +1131,8 @@ impl WidgetRef {
     }
 
     /// `IsDisabled`: return whether the widget is disabled.
-    pub(crate) fn is_disabled(self) -> bool {
+    #[must_use]
+    pub fn is_disabled(self) -> bool {
         self.has_disp_flag(NWidgetDisplayFlag::Disabled)
     }
 

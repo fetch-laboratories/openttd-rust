@@ -45,6 +45,8 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitializeGraphGui`.
+    pub initialize_graph_gui: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
 }
@@ -108,6 +110,12 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitializeGraphGui` (`graph_gui.cpp`): show every company and cargo in the graphs of a new
+/// game.
+pub(crate) fn initialize_graph_gui() {
+    (rust_windows().initialize_graph_gui)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -126,5 +134,6 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    initialize_graph_gui: || {},
     show_engine_preview_window: |_| {},
 };

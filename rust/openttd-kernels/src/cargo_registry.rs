@@ -242,6 +242,13 @@ fn set_sorted_standard_cargo_specs(data: *mut *const CargoSpec, len: usize) {
     unsafe { (*lists()).sorted_standard_cargo_specs = NativeSpan::of_mut(data, len) };
 }
 
+/// `_sorted_standard_cargo_specs.size()`.
+#[expect(unsafe_code, reason = "a load of the static's span")]
+fn sorted_standard_cargo_specs_len() -> usize {
+    // SAFETY: The static is live, and nothing changes the span meanwhile.
+    unsafe { (*lists()).sorted_standard_cargo_specs.len }
+}
+
 /// The shared table the last setup or sort installed.
 #[allow(unsafe_code, reason = "the installed process-lifetime table")]
 fn services() -> &'static Services {
@@ -280,7 +287,8 @@ pub fn cargo_mask() -> CargoTypes {
 
 /// `_standard_cargo_mask`: bitmask of real cargo types available. Phony cargoes like
 /// regearing cargoes are excluded. One field-sized load.
-pub(crate) fn standard_cargo_mask() -> CargoTypes {
+#[must_use]
+pub fn standard_cargo_mask() -> CargoTypes {
     global!(standard_cargo_mask: CargoTypes).load()
 }
 
@@ -461,6 +469,12 @@ impl TownProductionCargoes {
 /// `_sorted_cargo_specs`, in order.
 pub fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
     (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
+}
+
+/// `_sorted_standard_cargo_specs`, in order.
+pub fn iterate_sorted_standard_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
+    // The span is the first part of `_sorted_cargo_specs`.
+    (0..sorted_standard_cargo_specs_len()).map(|index| list_at(sorted_cargo_specs(), index))
 }
 
 /// `CargoSpecNameSorter`: sort cargo specifications by their name.

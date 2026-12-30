@@ -173,6 +173,15 @@ impl AcceptedCargo {
         }
     }
 
+    /// `history.get()`: the slot's history, if it has one yet.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the slot's own history")]
+    pub fn history(&self) -> Option<&HistoryData<AcceptedHistory>> {
+        // SAFETY: The slot's own allocation or null, and nothing changes it while the slot is
+        // borrowed.
+        unsafe { self.history.as_ref() }
+    }
+
     /// `AcceptedCargo::GetOrCreateHistory`: get history data, creating it if necessary.
     pub(crate) fn get_or_create_history(&mut self) -> *mut HistoryData<AcceptedHistory> {
         if self.history.is_null() {
@@ -347,6 +356,50 @@ unsafe fn fill_cached_name(industry: *mut Industry) {
             [Integer(u64::from(index.base()))],
         );
         (*industry).cached_name = NativeVec::from_vec(name);
+    }
+}
+
+/// A live industry, for the windows.
+#[derive(Clone, Copy, Debug)]
+pub struct IndustryRef(*mut Industry);
+
+#[expect(unsafe_code, reason = "reads the live industry's fields")]
+impl IndustryRef {
+    /// `Industry::Get(index)`.
+    #[must_use]
+    pub fn get(index: IndustryID) -> Self {
+        Self(INDUSTRY_POOL.get(index))
+    }
+
+    /// `IsCargoAccepted()`: whether the industry accepts any cargo.
+    #[must_use]
+    pub fn is_cargo_accepted(self) -> bool {
+        super::is_cargo_accepted(self.0)
+    }
+
+    /// `IsCargoProduced()`: whether the industry produces any cargo.
+    #[must_use]
+    pub fn is_cargo_produced(self) -> bool {
+        super::is_cargo_produced(self.0)
+    }
+
+    /// `valid_history`: mask of valid history records.
+    #[must_use]
+    pub fn valid_history(self) -> ValidHistoryMask {
+        // SAFETY: A live industry; one field-sized read.
+        unsafe { (*self.0).valid_history }
+    }
+
+    /// Lend `accepted`, the accepted cargo slots, to a closure that changes no industry.
+    pub fn with_accepted<R>(self, read: impl FnOnce(&[AcceptedCargo]) -> R) -> R {
+        // SAFETY: A live industry, whose slots nothing changes while the closure runs.
+        read(unsafe { &(*self.0).accepted })
+    }
+
+    /// Lend `produced`, the produced cargo slots, to a closure that changes no industry.
+    pub fn with_produced<R>(self, read: impl FnOnce(&[ProducedCargo]) -> R) -> R {
+        // SAFETY: As `with_accepted`.
+        read(unsafe { &(*self.0).produced })
     }
 }
 

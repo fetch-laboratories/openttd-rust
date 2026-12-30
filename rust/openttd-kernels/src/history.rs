@@ -24,7 +24,7 @@ crate::abi::layouts! {
 /// `SumHistory<T>`: sum history data elements.
 /// The summation should prevent overflowing, and perform transformations relevant to the type
 /// of data.
-pub(crate) trait HistoryElement: Copy + Default {
+pub trait HistoryElement: Copy + Default {
     /// `SumHistory<T>(history)`: the sum of `history`'s elements.
     fn sum_history(history: &[Self]) -> Self;
 }
@@ -224,83 +224,45 @@ pub(crate) unsafe fn get_history<T: HistoryElement>(
     None
 }
 
-/// `IsValidHistory` for C++.
+/// `FillFromHistory`: fill some data with historical data, over the last `N` ages. `fill` gets the
+/// place, from 0 for the oldest age, and the data there: none where the history is not valid.
 ///
-/// # Safety
-/// `hr` is a live range.
-#[allow(unsafe_code, reason = "reads the range C++ passes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_history_is_valid(
-    mask: u64,
-    hr: *const HistoryRange,
-    age: u32,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(is_valid_history(mask, unsafe { &*hr }, age))
-}
+/// `history` is none for data that was never created. Then every valid age is zero.
+pub fn fill_from_history<const N: u32, T: HistoryElement>(
+    history: Option<&HistoryData<T>>,
+    valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
+    mut fill: impl FnMut(u32, Option<T>),
+) {
+    let Some(history) = history else {
+        // History isn't present, fill zero or invalid instead.
+        for i in 0..N {
+            let is_valid = is_valid_history(valid_history, hr, N - i - 1);
+            fill(i, is_valid.then(T::default));
+        }
+        return;
+    };
 
-/// `GetHistory<Industry::ProducedHistory>` for C++; an age past the range takes the native
-/// `NOT_REACHED()`.
-///
-/// # Safety
-/// `history` is an initialized `HistoryData`, `result` writable (possibly an element of
-/// `history`) and `hr` a live range.
-#[expect(unsafe_code, reason = "reads the history and range C++ passes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_history_get_produced(
-    history: *const crate::industry::ProducedHistory,
-    mask: u64,
-    hr: *const HistoryRange,
-    age: u32,
-    result: *mut crate::industry::ProducedHistory,
-) -> u8 {
-    // SAFETY: This function's contract.
-    match unsafe { get_history(history, mask, &*hr, age, result) } {
-        Some(is_valid) => u8::from(is_valid),
-        None => crate::services_assert::not_reached(),
+    for i in 0..N {
+        let mut result = T::default();
+        let is_valid = history_at(history, valid_history, hr, N - i - 1, &mut result);
+        fill(i, is_valid.then_some(result));
     }
 }
 
-/// `GetHistory<Industry::AcceptedHistory>` for C++; an age past the range takes the native
+/// [`get_history`] into a result apart from the history. An age past the range takes the native
 /// `NOT_REACHED()`.
-///
-/// # Safety
-/// As [`openttd_rust_history_get_produced`].
-#[expect(unsafe_code, reason = "reads the history and range C++ passes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_history_get_accepted(
-    history: *const crate::industry::AcceptedHistory,
-    mask: u64,
-    hr: *const HistoryRange,
+#[expect(unsafe_code, reason = "queries a borrowed history")]
+fn history_at<T: HistoryElement>(
+    history: &HistoryData<T>,
+    valid_history: ValidHistoryMask,
+    hr: &HistoryRange,
     age: u32,
-    result: *mut crate::industry::AcceptedHistory,
-) -> u8 {
-    // SAFETY: This function's contract.
-    match unsafe { get_history(history, mask, &*hr, age, result) } {
-        Some(is_valid) => u8::from(is_valid),
-        None => crate::services_assert::not_reached(),
-    }
-}
-
-/// `GetHistory<Town::SuppliedHistory>` for C++; an age past the range takes the native
-/// `NOT_REACHED()`.
-///
-/// # Safety
-/// As [`openttd_rust_history_get_produced`].
-#[allow(unsafe_code, reason = "reads the history and range C++ passes")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_history_get_town(
-    history: *const crate::town::SuppliedHistory,
-    mask: u64,
-    hr: *const HistoryRange,
-    age: u32,
-    result: *mut crate::town::SuppliedHistory,
-) -> u8 {
-    // SAFETY: This function's contract.
-    match unsafe { get_history(history, mask, &*hr, age, result) } {
-        Some(is_valid) => u8::from(is_valid),
-        None => crate::services_assert::not_reached(),
-    }
+    result: &mut T,
+) -> bool {
+    // SAFETY: Both are borrowed, so the history is initialized and the result writable.
+    let is_valid = unsafe { get_history(history.as_ptr(), valid_history, hr, age, result) };
+    is_valid.unwrap_or_else(|| crate::services_assert::not_reached())
 }
 
 #[cfg(test)]
@@ -562,21 +524,20 @@ mod comparison_tests {
         quarter: &HistoryRange,
         present: bool,
     ) -> String {
-        let mut result = 0_u16;
         let mut events = Vec::new();
-        for i in 0..6_u32 {
-            let age = 5 - i;
-            let event = match (
-                present,
-                present && get(filled, mask, quarter, age, &mut result).expect("in range"),
-            ) {
-                (true, true) => format!("F:{result}"),
-                (false, _) if is_valid_history(mask, quarter, age) => "Z".to_owned(),
-                _ => "I".to_owned(),
+        let history = present.then_some(filled);
+        super::fill_from_history::<6, _>(history, mask, quarter, |i, value| {
+            let event = match value {
+                Some(result) if present => format!("F:{result}"),
+                Some(result) => {
+                    assert_eq!(result, 0);
+                    "Z".to_owned()
+                }
+                None => "I".to_owned(),
             };
             events.push(format!("1:{i}:{event}"));
             events.push(format!("2:{i}:{event}"));
-        }
+        });
         events.join(" ")
     }
 
@@ -673,24 +634,14 @@ mod comparison_tests {
         assert_eq!(update_valid_history(mask, &hr, 0), expected);
     }
 
-    /// `GetHistory` past a range's periods reaches `NOT_REACHED()`: the industry export takes
-    /// the native unreachable path, where the oracle records a fatal outcome.
+    /// `GetHistory` past a range's periods reaches `NOT_REACHED()`: the filler takes the native
+    /// unreachable path, where the oracle records a fatal outcome.
     #[test]
-    #[allow(unsafe_code, reason = "calls the export as C++ does")]
-    fn industry_query_past_the_range_is_not_reached() {
+    fn filling_past_the_range_is_not_reached() {
         crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let history = [ProducedHistory::default(); RECORDS];
-        let mut result = ProducedHistory::default();
-        // SAFETY: An initialized array, a distinct result and a static range.
-        unsafe {
-            super::openttd_rust_history_get_produced(
-                history.as_ptr(),
-                u64::MAX,
-                &raw const crate::history_type::HISTORY_MONTH,
-                u32::from(crate::history_type::HISTORY_PERIODS),
-                &raw mut result,
-            );
-        }
+        let range = &crate::history_type::HISTORY_MONTH;
+        super::fill_from_history::<25, _>(Some(&history), u64::MAX, range, |_, _| {});
         unreachable!("NOT_REACHED ends the child");
     }
 }

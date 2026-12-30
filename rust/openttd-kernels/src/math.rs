@@ -112,7 +112,8 @@ pub(crate) fn max_element<T: PartialOrd>(values: &[T]) -> usize {
 
 /// `Clamp`: clamp a value between an interval. Returns `min` when the value is at or below
 /// it, `max` when at or above it, otherwise the value. The `int` overload is `T = i32`.
-pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {
+#[must_use]
+pub fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {
     native_check!(min <= max);
     if a <= min {
         return min;

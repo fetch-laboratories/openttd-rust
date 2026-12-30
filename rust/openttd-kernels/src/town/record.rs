@@ -212,6 +212,32 @@ pool_record!(Town, TownID(u16), "Town", 64);
 /// `_town_pool`: the pool of towns.
 pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();
 
+/// A live town, for the windows.
+#[derive(Clone, Copy, Debug)]
+pub struct TownRef(*mut Town);
+
+#[expect(unsafe_code, reason = "reads the live town's fields")]
+impl TownRef {
+    /// `Town::Get(index)`.
+    #[must_use]
+    pub fn get(index: TownID) -> Self {
+        Self(TOWN_POOL.get(index))
+    }
+
+    /// `valid_history`: mask of valid history records.
+    #[must_use]
+    pub fn valid_history(self) -> ValidHistoryMask {
+        // SAFETY: A live town; one field-sized read.
+        unsafe { (*self.0).valid_history }
+    }
+
+    /// Lend `supplied`, the cargoes that the town produces, to a closure that changes no town.
+    pub fn with_supplied<R>(self, read: impl FnOnce(&[SuppliedCargo]) -> R) -> R {
+        // SAFETY: A live town, whose cargoes nothing changes while the closure runs.
+        read(unsafe { &(*self.0).supplied })
+    }
+}
+
 /// `_town_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]

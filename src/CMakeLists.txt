@@ -158,7 +158,6 @@ add_files(
     goal_cmd.h
     goal_gui.cpp
     goal_type.h
-    graph_gui.cpp
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
