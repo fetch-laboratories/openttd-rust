@@ -614,8 +614,6 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
 )]
 mod tests {
     use super::*;
-    use crate::company_identity::Services as Companies;
-    use crate::company_type::CompanyID;
     use crate::engine::Lifecycle;
     use crate::group_type::GroupID;
     use crate::newgrf_vehicle;
@@ -627,6 +625,7 @@ mod tests {
     use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
     use crate::window_func::testing::Effect as Window;
+    use crate::{company_identity::Services as Companies, company_type::CompanyID};
     use std::cell::{Cell, RefCell};
     use std::ptr;
 
