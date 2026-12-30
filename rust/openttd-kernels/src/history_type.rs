@@ -9,6 +9,7 @@
 
 /// Native immutable `HistoryRange` chain from `misc/history_type.hpp`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct HistoryRange {
     /// Previous subdivision, or null for the initial range.
     pub hr: Option<&'static Self>,

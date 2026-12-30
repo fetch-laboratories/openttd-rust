@@ -368,11 +368,11 @@ crate::abi::layouts! {
 /// Representation of an invalid number of ticks.
 pub const INVALID_TICKS: Ticks = -1;
 
+/// Ticks per day.
+///
 /// 1 day is 74 ticks; `TimerGameCalendar::date_fract` used to be `uint16_t` and incremented by
 /// 885. On an overflow the new day begun and 65535 / 885 = 74. 1 tick is approximately 27 ms.
 /// 1 day is thus about 2 seconds (74 * 27 = 1998) on a machine that can run `OpenTTD` normally.
-///
-/// Ticks per day.
 pub const DAY_TICKS: Ticks = 74;
 /// Estimation of how many ticks fit in a single second.
 #[allow(
