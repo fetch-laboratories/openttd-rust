@@ -161,8 +161,21 @@ WIDE = {
     *("int", "unsigned", "unsigned int", "uint", "long", "unsigned long"),
     *("int32_t", "uint32_t", "int64_t", "uint64_t", "size_t"),
 }
+# Every function type that these files name or spell belongs to the boundary.
+BOUNDARY_FILES = ("src/rust/", "generated-abi/")
 LINKAGE = re.compile(r'\bextern\s*"C(\+\+)?"\s*')
 CALLBACK = re.compile(r"\(\s*(OPENTTD_RUST_CALL\s*)?\*\s*\w*\s*\)\s*\(")
+# `using F = R(A);`, `using F = R (*)(A);`, `typedef R F(A);` and `typedef R (*F)(A);`,
+# each up to the parenthesis that opens its parameters.
+FUNCTION_ALIAS = re.compile(
+    r"\busing\s+(\w+)\s*=[^;=(){}]*(?:\([\w\s]*\*\s*\)\s*)?\("
+    r"|\btypedef\b[^;=(){}]*?\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)\s*\("
+    r"|\btypedef\b[^;=(){}]*?\b(\w+)\s*\("
+)
+FUNCTION_REALIAS = re.compile(
+    r"\busing\s+(\w+)\s*=\s*([\w:]+)\s*\*?\s*;"
+    r"|\btypedef\s+([\w:]+)\s*\*?\s*(\w+)\s*;"
+)
 # The linker's `--wrap` of a C++ function by its mangled name: C++ on both sides.
 WRAPPED = re.compile(r"\b__(?:real|wrap)__Z\w+\s*\(")
 
@@ -212,9 +225,41 @@ def boundary_spans(path: str, source: str) -> list[tuple[int, int]]:
         if match[1] is None:
             spans.append((match.end(), linkage_end(source, match.end())))
     for match in CALLBACK.finditer(source):
-        if match[1] or path.startswith(("src/rust/", "generated-abi/")):
+        if match[1] or path.startswith(BOUNDARY_FILES):
             start = match.end() - 1
             spans.append((start, closing(source, start, "(", ")") + 1))
+    return spans
+
+
+def aliased_spans(sources: dict[str, str]) -> dict[str, list[tuple[int, int]]]:
+    """The parameters of the named function types that the boundary uses."""
+    aliases = [
+        (match[1] or match[2] or match[3], path, match.end() - 1)
+        for path, source in sources.items()
+        for match in FUNCTION_ALIAS.finditer(source)
+    ]
+    renamed = [
+        (name or old_name, (target or old_target).split("::")[-1])
+        for source in sources.values()
+        for name, target, old_target, old_name in FUNCTION_REALIAS.findall(source)
+    ]
+    used = {
+        word
+        for path, source in sources.items()
+        for start, end in (
+            [(0, len(source))]
+            if path.startswith(BOUNDARY_FILES)
+            else boundary_spans(path, source)
+        )
+        for word in re.findall(r"\w+", source[start:end])
+    }
+    while added := {target for name, target in renamed if name in used} - used:
+        used |= added
+    spans: dict[str, list[tuple[int, int]]] = {}
+    for name, path, start in aliases:
+        if name in used:
+            end = closing(sources[path], start, "(", ")") + 1
+            spans.setdefault(path, []).append((start, end))
     return spans
 
 
@@ -243,18 +288,17 @@ def scoped_enum_parameters(files: dict[str, str]) -> list[str]:
     if not names:
         return []
     parameter = re.compile(
-        r"(?<=[(,])\s*(?:\[\[[^]]*\]\]\s*)?(?:const\s+)?(?:enum\s+)?(?:::\s*)?"
+        r"(?<=[(,])(?<!\bsizeof\()(?<!\balignof\()\s*(?:\[\[[^]]*\]\]\s*)?(?:const\s+)?(?:enum\s+)?(?:::\s*)?"
         rf"(?:\w+\s*::\s*)*({'|'.join(sorted(names))})\b"
         r"(?:\s+const\b)?(?:\s+\w+)?\s*(?:=[^,()]*)?(?=[,)])"
     )
+    sources = {path: without_cpp_functions(text) for path, text in sources.items()}
+    aliased = aliased_spans(sources)
     hits = []
-    for path, text in sources.items():
-        if not LINKAGE.search(text) and not CALLBACK.search(text):
-            continue
-        source = without_cpp_functions(text)
+    for path, source in sources.items():
         found = {
             match.start(1): match[1]
-            for start, end in boundary_spans(path, source)
+            for start, end in boundary_spans(path, source) + aliased.get(path, [])
             for match in parameter.finditer(source, start, end)
         }
         lines = [match.start() for match in re.finditer(r"\n", source)]

@@ -207,6 +207,28 @@ using Alias = Kind;
             with self.subTest(source=source):
                 self.assertEqual(len(self.check(source, path)), failures)
 
+    def test_named_function_types_that_the_boundary_uses(self) -> None:
+        for alias in (
+            "using F = void({}) noexcept;",
+            "using F = void (*)({});",
+            "typedef void F({});",
+            "typedef void (*F)({});",
+            "using G = void({}); using F = G *;",
+        ):
+            for use, parameter, failures in (
+                ('extern "C" void openttd_rust_f(F *visit);', "int, Kind kind", 1),
+                ('extern "C" { extern F openttd_rust_f; }', "Kind", 1),
+                ('extern "C" void openttd_rust_f(F *visit);', "uint8_t kind", 0),
+                ("void Internal(F *visit);", "Kind kind", 0),
+            ):
+                source = f"{alias.format(parameter)}\n{use}"
+                with self.subTest(source=source):
+                    self.assertEqual(len(self.check(source)), failures)
+        header = {"src/types.h": self.ENUMS + "using F = void(Kind);"}
+        table = {"src/rust/a_table.h": "struct T { F *visit; };"}
+        self.assertEqual(len(checker.scoped_enum_parameters(header | table)), 1)
+        self.assertEqual(checker.scoped_enum_parameters(header), [])
+
     def test_cpp_functions_calls_and_comments_are_allowed(self) -> None:
         self.assertEqual(
             self.check("""inline void F(Kind kind) { openttd_rust_f(to_underlying(kind)); }
@@ -215,6 +237,7 @@ extern "C" {
 void openttd_rust_f(uint8_t kind); // not a Kind
 extern "C++" inline void G(Kind kind) { openttd_rust_f(to_underlying(kind)); }
 extern "C++" void H(Kind kind);
+static_assert(sizeof(Kind) == alignof(Kind));
 inline void I() { openttd_rust_f(to_underlying(Kind::A)); }
 }
 extern "C" void __real__Z1F4Kind(Kind kind);
