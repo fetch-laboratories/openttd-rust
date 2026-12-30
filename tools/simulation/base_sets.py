@@ -94,18 +94,18 @@ def in_tar(*sets: bytes) -> dict[str, bytes]:
     return {"work/baseset/sets.tar": b"".join(members)}
 
 
-def cat(*names: bytes) -> bytes:
-    """A CAT file of songs with these names and no data."""
-    entries = [bytes([len(name)]) + name for name in names]
-    start = 8 * len(names)
-    table = b""
-    for entry in entries:
-        table += start.to_bytes(4, "little") + bytes(4)
-        start += len(entry)
-    return table + b"".join(entries)
+def cat(*songs: tuple[bytes, bytes]) -> bytes:
+    """A CAT file of songs, each a name and its data."""
+    start = 8 * len(songs)
+    table, entries = b"", b""
+    for name, data in songs:
+        table += start.to_bytes(4, "little") + len(data).to_bytes(4, "little")
+        entries += bytes([len(name)]) + name + data
+        start = 8 * len(songs) + len(entries)
+    return table + entries
 
 
-SONG_FILES = cat(b"First song", b"Second \xff song")
+SONG_FILES = cat((b"First song", b""), (b"Second \xff song", b""))
 
 
 def music(name: str, shortname: str, songs: Mapping[str, str], more: str) -> bytes:
