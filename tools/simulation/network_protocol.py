@@ -66,6 +66,8 @@ LIVE_COMMANDS = LIVE_PLACES * PLACE_COMMANDS
 SECOND_HOLD = 4
 # The least number of live frames from the last command's on that each client compares.
 SYNC_CHECKS = 5
+# How many commands the client may need until one runs in a frame with a comparison.
+DRAWS = 50
 CMD_ROAD_DEPOT, CMD_RENAME = 27, 63
 # An address of this machine that only the scenario's own peers connect from.
 BANNED = "127.0.0.3"
@@ -680,22 +682,25 @@ def await_sync(client: Peer, frames: range, count: int) -> None:
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
     """The comparisons are real, those of a command's frame too: none failed so far, and the
-    first one after the client drew a random number of its own, in the frame of its command,
-    does. The client tells the server, which closes the connection, and ends."""
+    client loses its sync in the very frame of its command in which it drew a random number of
+    its own. It tells the server, which closes the connection, and ends."""
     for peer in peers:
         if error := sync_error(peer):
             raise RuntimeError(f"{peer.folder.name}: {error}")
-    client.trigger("draw")
-    client.wait("NET574 drew ")
+    # It draws only where a sync packet waits for the frame, which not every frame has.
+    for attempt in range(1, DRAWS + 1):
+        client.trigger("draw")
+        client.wait("NET574 drew ", attempt)
+        with client.condition:
+            draws = [line for line in client.lines if line.startswith("NET574 drew ")]
+        drew, due = draws[-1].split()[2:]
+        if due == "true":
+            break
+    else:
+        raise RuntimeError(f"{client.folder.name}: no sync check in {draws}")
     client.wait("Sync error detected")
-    with client.condition:
-        drew = next(
-            int(line.split()[2])
-            for line in client.lines
-            if line.startswith("NET574 drew ")
-        )
-    after = [frame for frame in compared(client) if frame >= drew]
-    if len(after) != 1:
+    after = [frame for frame in compared(client) if frame >= int(drew)]
+    if after != [int(drew)]:
         raise RuntimeError(
             f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
             f"in frames {after} until it noticed"

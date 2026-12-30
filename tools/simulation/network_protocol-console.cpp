@@ -35,7 +35,7 @@
 #include <thread>
 #include <utility>
 
-static bool armed, held_map, saved, awaiting_key, posted, drawing;
+static bool armed, held_map, saved, awaiting_key, posted;
 static uint connections;
 static uint64_t stop_tick, hold_tick;
 
@@ -94,10 +94,11 @@ static void ObserveGamePackets() {}
 extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
 extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
 {
-	if (drawing) {
-		/* This client alone draws a number, in the frame of its command: it must lose its sync there. */
-		Random();
-		fmt::print(stderr, "NET574 drew {}\n", _frame_counter);
+	if (cmd == CMD_PLACE_SIGN) {
+		/* This client alone draws a number, in the frame of its command where that ends with a comparison: it must lose its sync there. */
+		const bool due = _sync_frame == _frame_counter;
+		if (due) Random();
+		fmt::print(stderr, "NET574 drew {} {}\n", _frame_counter, due);
 		return;
 	}
 	fmt::print(stderr, "NET574 callback {} {} {} {} {}\n", _network_own_client_id, cmd, result.Succeeded(), result.GetCost(), tile.base());
@@ -189,7 +190,6 @@ static void RunControl()
 	} else if (action.starts_with("build ")) {
 		PostConstruction(std::istringstream(action.substr(6)));
 	} else if (action == "draw") {
-		drawing = true;
 		Command<CMD_PLACE_SIGN>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, TileXY(1, 1), "Draw574");
 	} else {
 		IConsoleCmdExec(action);
