@@ -118,7 +118,7 @@ const EXCEPTION_CODE_TO_NAME: [(NTSTATUS, &str); 23] = [
 ];
 
 /// The writer of a dump.
-pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = None;
+pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = Some(super::minidump::write_minidump);
 
 /// Information about the encountered exception, which lives until its handler returns.
 pub(super) type Cause = *const EXCEPTION_POINTERS;
@@ -157,7 +157,7 @@ const MAX_FRAMES: usize = 64;
 
 /// A `CONTEXT` where the system's instructions need it: `windows-sys` leaves the alignment out.
 #[repr(C, align(16))]
-struct Context(CONTEXT);
+pub(super) struct Context(pub(super) CONTEXT);
 
 /// Space for symbol info.
 ///

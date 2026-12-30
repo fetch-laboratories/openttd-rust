@@ -16,7 +16,7 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
-# Native `WITH_UNOFFICIAL_BREAKPAD` (CMake `unofficial-breakpad_FOUND`): `crashlog/breakpad.rs` calls the installed
+# CMake `unofficial-breakpad_FOUND`: `crashlog/breakpad.rs` calls the installed
 # library on Linux x86-64.
 breakpad = []
 # Native `WITH_ALLEGRO` (CMake `Allegro_FOUND`): `allegro_s.rs` calls the installed Allegro library.
@@ -28,14 +28,16 @@ freetype = []
 # Native `WITH_FONTCONFIG` (CMake `Fontconfig_FOUND`): `fontconfig.rs` calls the installed Fontconfig library.
 fontconfig = ["freetype"]
 # Native `WITH_HARFBUZZ` with the two libraries it lays text out with (CMake `Harfbuzz_FOUND`).
-harfbuzz = ["freetype", "icu-i18n"]
+harfbuzz = ["freetype", "harfbuzz-library", "icu-i18n"]
+# Native `WITH_HARFBUZZ` alone (CMake `Harfbuzz_FOUND`): `survey.rs` asks the installed library for its version.
+harfbuzz-library = []
 # CMake `OpusFile_FOUND`: `soundloader/opus.rs` calls the installed opusfile library.
 opusfile = []
-# Native `WITH_CURL` (CMake `CURL_FOUND`): `http_curl.rs` calls the installed libcurl, but on Windows.
+# CMake `CURL_FOUND`: `http_curl.rs` calls the installed libcurl, but on Windows.
 curl = []
 # Native `WITH_LIBLZMA` (CMake `LIBLZMA_FOUND`): `lzma.rs` calls the installed liblzma.
 liblzma = []
-# Native `WITH_LZO` (CMake `LZO_FOUND`): `lzo.rs` calls the installed LZO library.
+# CMake `LZO_FOUND`: `lzo.rs` calls the installed LZO library.
 lzo = []
 # Native `WITH_ZLIB` (CMake `ZLIB_FOUND`): `zlib.rs` calls the installed zlib, over which `png.rs` reads and writes.
 zlib = []

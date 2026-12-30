@@ -184,7 +184,14 @@ freetype_functions! {
     fn FT_Done_Face(face: *mut FaceRec) -> c_int;
     fn FT_Get_Char_Index(face: *mut FaceRec, charcode: c_ulong) -> c_uint;
     fn FT_Get_Sfnt_Table(face: *mut FaceRec, tag: c_uint) -> *const c_void;
+    fn FT_Done_FreeType(library: *mut c_void) -> c_int;
     fn FT_Init_FreeType(library: *mut *mut c_void) -> c_int;
+    fn FT_Library_Version(
+        library: *mut c_void,
+        major: *mut c_int,
+        minor: *mut c_int,
+        patch: *mut c_int,
+    );
     fn FT_Load_Glyph(face: *mut FaceRec, glyph_index: c_uint, flags: i32) -> c_int;
     fn FT_New_Face(
         library: *mut c_void,
@@ -217,6 +224,20 @@ pub(crate) fn is_initialized() -> bool {
 pub(crate) fn init() -> Result<(), Error> {
     // SAFETY: The module's contract; the static is writable for the handle.
     check(unsafe { FT_Init_FreeType(FT_LIBRARY.get()) })
+}
+
+/// `FT_Library_Version`: the version of the installed library, of a handle made for it.
+#[expect(unsafe_code, reason = "FreeType calls over local variables")]
+pub(crate) fn version() -> [c_int; 3] {
+    let mut library = ptr::null_mut();
+    let [mut major, mut minor, mut patch] = [0; 3];
+    // SAFETY: The handle is this function's own, and FreeType takes a null one in either call.
+    unsafe {
+        FT_Init_FreeType(&raw mut library);
+        FT_Library_Version(library, &raw mut major, &raw mut minor, &raw mut patch);
+        FT_Done_FreeType(library);
+    }
+    [major, minor, patch]
 }
 
 /// `c_str()` of the text with a NUL behind it: it ends at the first NUL.

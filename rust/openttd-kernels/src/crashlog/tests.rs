@@ -5,8 +5,9 @@
 //! What the handler prints is not seen here: a pipe loses it when the process ends.
 
 use super::*;
-use crate::fileio_func::fixture::TestSearchPaths;
+use crate::fileio_func::fixture::{TestSearchPaths, set_personal_dir};
 use crate::rev::RevisionVariables;
+use crate::services::ByteSpan;
 use crate::services_assert::test_name;
 use crate::test_kit::{TestDir, leak};
 use std::process::Command;
@@ -26,10 +27,11 @@ const NO_CAUSE: system::Cause = 0;
 #[cfg(windows)]
 const NO_CAUSE: system::Cause = std::ptr::null();
 
-/// How a child ended, and its log.
+/// How a child ended, and what it left.
 struct End {
     code: Option<i32>,
     log: Option<Value>,
+    folder: TestDir,
 }
 
 /// The value that a slot is to fill.
@@ -56,7 +58,8 @@ extern "C" fn revision() -> *const RevisionVariables {
 extern "C" fn abort_slot(_: *mut c_void) {
     abort();
 }
-extern "C" fn panic_slot(_: *mut c_void) {
+/// `GetRustCompanyIdentityServices`, which the section of the companies calls first.
+extern "C" fn panic_identity() -> *const crate::company_identity::Services {
     panic!("a panic inside a section");
 }
 extern "C" fn abort_company() -> u8 {
@@ -91,22 +94,24 @@ extern "C" fn company() -> u8 {
 }
 
 const SERVICES: Services = Services {
-    survey_compiler: fill,
     survey_configuration: fill,
-    survey_libraries: fill,
     survey_recent_news: fill,
     ..Services::TEST_TABLE
 };
 
-/// The handler's table, over a shared one with `local_company` and no company, and with the
-/// table that the survey of the settings reads.
-fn with_shared(services: &Services, local_company: extern "C" fn() -> u8) -> Services {
+/// The shared table of a game without companies.
+const SHARED: Shared = Shared {
+    company_identity: crate::test_kit::no_companies,
+    local_company: company,
+    revision,
+    ..crate::test_tables::SHARED
+};
+
+/// The handler's table over a shared one, with the table that the survey of the settings reads.
+fn with_shared(services: &Services, shared: &Shared) -> Services {
     let shared = leak(Shared {
-        company_identity: crate::test_kit::no_companies,
-        local_company,
         map: crate::map_func::fixture::statics(),
-        revision,
-        ..crate::test_tables::SHARED
+        ..*shared
     });
     crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
         shared,
@@ -134,11 +139,12 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
     if std::env::var(CHILD).is_ok_and(|child| child == name) {
         let folder = std::env::var_os(FOLDER).expect("the parent's folder");
         std::env::set_current_dir(&folder).expect("the parent's folder");
-        // The log's name has no folder, as there is no personal directory; opening a file
-        // needs a search path all the same.
+        // Opening a file needs a search path, even one with a folder in its name.
         std::mem::forget(TestSearchPaths::new(&[&TestDir::new()]));
+        set_personal_dir(folder.as_ref());
         windowless_driver();
-        initialise_crash_log(leak(services()));
+        super::SERVICES.exchange(leak(services()));
+        initialise_crash_log();
         crash();
         std::process::exit(0);
     }
@@ -149,10 +155,7 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
         .env(FOLDER, folder.path())
         .output()
         .expect("the child runs");
-    let logs: Vec<_> = std::fs::read_dir(folder.path())
-        .expect("the folder")
-        .map(|entry| entry.expect("an entry").path())
-        .collect();
+    let logs = files(&folder, "log");
     assert!(logs.len() <= 1, "{logs:?}");
     let log = logs.first().map(|path| {
         let name = path.file_name().expect("a file").to_string_lossy();
@@ -164,7 +167,17 @@ fn crashed(name: &'static str, services: impl FnOnce() -> Services, crash: fn())
     End {
         code: output.status.code(),
         log,
+        folder,
     }
+}
+
+/// The files of a folder with an extension.
+fn files(folder: &TestDir, extension: &str) -> Vec<std::path::PathBuf> {
+    std::fs::read_dir(folder.path())
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| path.extension().is_some_and(|found| found == extension))
+        .collect()
 }
 
 /// The members of the log that say their section crashed.
@@ -205,7 +218,7 @@ fn a_crash_by_abort_leaves_the_whole_log() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(&SERVICES, company),
+        || with_shared(&SERVICES, &SHARED),
         || abort(),
     );
     assert_eq!(end.code, Some(2));
@@ -272,7 +285,7 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(&SERVICES, company),
+        || with_shared(&SERVICES, &SHARED),
         || panic!("the {} of the panic", "text"),
     );
     assert_eq!(end.code, Some(2));
@@ -290,19 +303,27 @@ fn a_panic_is_a_crash_whose_reason_is_its_text() {
 fn a_section_that_crashes_is_marked_and_the_others_follow() {
     fn item() {}
     let services = || Services {
-        survey_compiler: panic_slot,
         survey_configuration: access_violation_slot,
-        survey_libraries: abort_slot,
-        ..with_shared(&SERVICES, company)
+        survey_recent_news: abort_slot,
+        ..with_shared(
+            &SERVICES,
+            &Shared {
+                company_identity: panic_identity,
+                ..SHARED
+            },
+        )
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(2));
     let log = end.log.expect("a log");
     assert_eq!(
         crashed_sections(&log),
-        ["info.compiler", "info.configuration", "info.libraries"]
+        ["game.companies", "game.news", "info.configuration"]
     );
-    assert_eq!(log.at("game").at("news").string(), FILLED.as_bytes());
+    let version = log.at("info").at("openttd").at("version");
+    assert_eq!(version.at("revision").string(), FILLED.as_bytes());
+    let company = log.at("game").at("local_company");
+    assert!(matches!(company, Value::NumberUnsigned(3)));
 }
 
 /// The local company is read between two sections.
@@ -311,7 +332,13 @@ fn a_crash_outside_every_section_ends_the_handler() {
     fn item() {}
     let end = crashed(
         test_name(item),
-        || with_shared(&SERVICES, abort_company),
+        || {
+            let shared = Shared {
+                local_company: abort_company,
+                ..SHARED
+            };
+            with_shared(&SERVICES, &shared)
+        },
         || abort(),
     );
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));
@@ -327,8 +354,8 @@ fn a_crash_of_another_thread_inside_a_section_ends_the_handler() {
         let _ = std::thread::spawn(access_violation).join();
     }
     let services = || Services {
-        survey_compiler: crash_elsewhere,
-        ..with_shared(&SERVICES, company)
+        survey_configuration: crash_elsewhere,
+        ..with_shared(&SERVICES, &SHARED)
     };
     let end = crashed(test_name(item), services, || abort());
     assert_eq!(end.code, Some(SERIOUSLY_WRONG));
@@ -370,4 +397,95 @@ fn each_section_marks_the_member_that_the_original_marks() {
         .collect();
     let expected = expected.map(|(name, member)| (name, vec![member.to_owned()]));
     assert_eq!(marked, expected);
+}
+
+/// The file in the child's folder that names the thread that crashes.
+#[cfg(windows)]
+const THREAD: &str = "thread.txt";
+
+/// The little-endian number at `at`.
+#[cfg(windows)]
+fn number(dump: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(dump[at..at + 4].try_into().expect("four bytes"))
+}
+
+/// Where the stream of a type is in a minidump.
+#[cfg(windows)]
+fn stream(dump: &[u8], kind: u32) -> usize {
+    let directory = number(dump, 12) as usize;
+    (0..number(dump, 8) as usize)
+        .map(|entry| directory + 12 * entry)
+        .find(|&entry| number(dump, entry) == kind)
+        .map(|entry| number(dump, entry + 8) as usize)
+        .expect("the dump has the stream")
+}
+
+/// The dump of the system's own library, by the layout of `minidumpapiset.h`.
+#[cfg(windows)]
+#[test]
+fn a_crash_leaves_a_dump_beside_the_log() {
+    fn item() {}
+    #[expect(unsafe_code, reason = "a system call without arguments")]
+    fn crash() {
+        // SAFETY: It has no precondition.
+        let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        std::fs::write(THREAD, thread.to_string()).expect("the child's folder");
+        abort();
+    }
+    /// `ThreadListStream`.
+    const THREADS: u32 = 3;
+    /// `ModuleListStream`.
+    const MODULES: u32 = 4;
+    /// `ExceptionStream`.
+    const EXCEPTION: u32 = 6;
+    /// `SystemInfoStream`.
+    const SYSTEM: u32 = 7;
+    let end = crashed(test_name(item), || with_shared(&SERVICES, &SHARED), crash);
+    assert_eq!(end.code, Some(2));
+    let (logs, dumps) = (files(&end.folder, "log"), files(&end.folder, "dmp"));
+    assert_eq!((logs.len(), dumps.len()), (1, 1));
+    let log = logs[0].file_name().expect("a file").to_string_lossy();
+    let dump = dumps[0].file_name().expect("a file").to_string_lossy();
+    assert_eq!(log.strip_suffix(".json.log"), dump.strip_suffix(".dmp"));
+
+    let thread = std::fs::read_to_string(end.folder.path().join(THREAD)).expect("the thread");
+    let thread: u32 = thread.parse().expect("a number");
+    let dump = std::fs::read(&dumps[0]).expect("the dump");
+    assert!(dump.starts_with(b"MDMP"));
+    let threads = stream(&dump, THREADS);
+    let mut listed = (0..number(&dump, threads) as usize).map(|i| threads + 4 + 48 * i);
+    assert!(listed.any(|at| number(&dump, at) == thread));
+    assert_ne!(number(&dump, stream(&dump, MODULES)), 0);
+    stream(&dump, SYSTEM);
+    let exception = stream(&dump, EXCEPTION);
+    assert_eq!(number(&dump, exception), thread);
+    // STATUS_NONCONTINUABLE_EXCEPTION.
+    assert_eq!(number(&dump, exception + 8), 0xC000_0025);
+    let info = stream(&dump, minidump::BREAKPAD_INFO_STREAM);
+    assert_eq!(number(&dump, info), 3);
+    assert_ne!(number(&dump, info + 4), thread);
+    assert_eq!(number(&dump, info + 8), thread);
+}
+
+/// Windows renames no file to a name that is taken, and the original does not ask.
+#[cfg(windows)]
+#[test]
+fn a_dump_whose_name_is_taken_keeps_its_first_one() {
+    let folder = TestDir::new();
+    set_personal_dir(folder.path());
+    let log = CrashLog::start(NO_CAUSE);
+    assert!(write_crash_dump(log));
+    let first = files(&folder, "dmp");
+    assert_eq!(first.len(), 1);
+    std::fs::write(&first[0], b"old").expect("the first dump");
+
+    assert!(write_crash_dump(log));
+    assert_eq!(std::fs::read(&first[0]).expect("the first dump"), b"old");
+    let mut dumps = files(&folder, "dmp");
+    dumps.retain(|dump| *dump != first[0]);
+    assert_eq!(dumps.len(), 1);
+    assert_eq!(dumps[0].file_stem().expect("a name").len(), 36);
+
+    set_personal_dir(&folder.path().join("none"));
+    assert!(!write_crash_dump(log));
 }

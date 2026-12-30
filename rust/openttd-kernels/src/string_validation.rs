@@ -48,6 +48,29 @@ pub fn write_plan(position: usize, consumed: usize, length: usize) -> Write {
     }
 }
 
+/// `StrMakeValidInPlace`: scans the string for invalid characters and replaces them with a question
+/// mark, if `settings` do not have them ignored. Returns the length of the valid string at its
+/// start, or nothing where the builder overtakes its consumer, which the original does not reach.
+pub fn make_valid_in_place(str: &mut [u8], settings: StringValidationSettings) -> Option<usize> {
+    let mut consumed = 0;
+    let mut written = 0;
+    while consumed < str.len() {
+        let step = step(&str[consumed..], settings);
+        consumed += step.consumed;
+        if step.stopped != 0 {
+            break;
+        }
+        let output = &step.output.bytes[..step.output.length];
+        let write = write_plan(written, consumed, output.len());
+        if write.accepted == 0 {
+            return None;
+        }
+        str[written..write.position].copy_from_slice(output);
+        written = write.position;
+    }
+    Some(written)
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDValidationStep" ["probe"] => Step {
@@ -122,7 +145,7 @@ pub unsafe extern "C" fn openttd_rust_inplace_write(
 /// observations, frozen from the unchanged original (`utf8/comparison-oracle.txt`).
 #[cfg(test)]
 mod tests {
-    use super::{make_valid, step, valid};
+    use super::{make_valid, make_valid_in_place, valid};
     use crate::oracle;
     use crate::utf8::tests::{ORACLE, original_encoding};
     use std::fmt::Write as _;
@@ -191,27 +214,6 @@ mod tests {
         }
     }
 
-    /// The candidate `StrMakeValid` template loop (src/string.cpp) over an in-place pair:
-    /// skip each step's consumption before writing its output.
-    fn make_valid_in_place(buffer: &mut [u8], span: usize, settings: u8) -> Pair {
-        let mut pair = Pair::new(span);
-        while pair.read < span {
-            let decision = step(
-                &buffer[pair.read..span],
-                crate::string_type::StringValidationSettings::from_base(settings),
-            );
-            pair.skip(decision.consumed);
-            if decision.stopped != 0 {
-                break;
-            }
-            if decision.output.length != 0 {
-                let output = decision.output;
-                assert!(pair.put_bytes(buffer, &output.bytes[..output.length]));
-            }
-        }
-        pair
-    }
-
     fn corpus() -> Vec<Vec<u8>> {
         const BOUNDARIES: [u32; 23] = [
             0, 1, 9, 10, 13, 0x1e, 0x1f, 0x20, 0x7f, 0x80, 0xd7ff, 0xd800, 0xdfff, 0xe000, 0xe001,
@@ -249,25 +251,20 @@ mod tests {
 
     /// One validation row: the `string_view`, in-place `std::string` and in-place `char *` results.
     fn validation_case(input: &[u8], settings: u8) -> String {
+        let settings = crate::string_type::StringValidationSettings::from_base(settings);
         // StrMakeValid(std::string_view): the same loop appending to a string.
-        let output = make_valid(
-            input,
-            crate::string_type::StringValidationSettings::from_base(settings),
-        );
+        let output = make_valid(input, settings);
         // StrMakeValidInPlace(std::string &): empty returns early; erase tail.
         let mut inplace = input.to_vec();
-        if !inplace.is_empty() {
-            let length = inplace.len();
-            let written = make_valid_in_place(&mut inplace, length, settings).written;
-            inplace.truncate(written);
-        }
+        let written = make_valid_in_place(&mut inplace, settings).unwrap();
+        inplace.truncate(written);
         // StrMakeValidInPlace(char *): strlen span, then a NUL if bytes remain.
         let mut cstring = input.to_vec();
         cstring.extend_from_slice(b"\0T!");
         let span = cstring.iter().position(|&byte| byte == 0).unwrap();
-        let mut pair = make_valid_in_place(&mut cstring, span, settings);
-        if pair.read > pair.written {
-            assert!(pair.put_bytes(&mut cstring, b"\0"));
+        let written = make_valid_in_place(&mut cstring[..span], settings).unwrap();
+        if written < span {
+            cstring[written] = 0;
         }
         format!("{}/{}/{}/", hex(&output), hex(&inplace), hex(&cstring))
     }

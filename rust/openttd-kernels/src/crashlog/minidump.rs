@@ -1,0 +1,295 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! `CrashLog::WriteCrashDump` on Windows, where Breakpad had the system write the dump.
+//!
+//! This is `google_breakpad::ExceptionHandler::WriteMinidump`
+//! (`client/windows/handler/exception_handler.cc`). A thread made for it calls the system, so
+//! that the stack of the one that asks stands still. As in the original, the dump names the place
+//! that asks for it, and not the crash.
+//!
+//! Safety contract, beside that of the parent module: the thread that asks waits until the other
+//! has ended, so what its frame holds lives as long as both use it. Each call of the system
+//! reads and writes only the variables it is given, for its own duration.
+
+use super::windows::Context;
+use crate::library_loader::{close_library, get_symbol, open_library};
+use crate::stdio::ottd2fs_terminated;
+use std::ffi::c_void;
+use std::mem::transmute;
+use std::ptr::{NonNull, null, null_mut, with_exposed_provenance};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, STATUS_NONCONTINUABLE_EXCEPTION,
+};
+use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    CONTEXT, CancelCallback, EXCEPTION_POINTERS, EXCEPTION_RECORD, IncludeModuleCallback,
+    IncludeThreadCallback, MINIDUMP_CALLBACK_INFORMATION, MINIDUMP_CALLBACK_INPUT,
+    MINIDUMP_CALLBACK_OUTPUT, MINIDUMP_CALLBACK_OUTPUT_0, MINIDUMP_CALLBACK_OUTPUT_0_0,
+    MINIDUMP_CALLBACK_OUTPUT_0_1, MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE,
+    MINIDUMP_USER_STREAM, MINIDUMP_USER_STREAM_INFORMATION, MemoryCallback, MiniDumpNormal,
+    ModuleCallback, RtlCaptureContext, ThreadCallback,
+};
+use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQueryEx};
+use windows_sys::Win32::System::Threading::{
+    CreateThread, GetCurrentProcess, GetCurrentThreadId, GetProcessId, INFINITE,
+    WaitForSingleObject,
+};
+use windows_sys::core::BOOL;
+
+type MiniDumpWriteDump = unsafe extern "system" fn(
+    HANDLE,
+    u32,
+    HANDLE,
+    MINIDUMP_TYPE,
+    *const MINIDUMP_EXCEPTION_INFORMATION,
+    *const MINIDUMP_USER_STREAM_INFORMATION,
+    *const MINIDUMP_CALLBACK_INFORMATION,
+) -> BOOL;
+
+const TRUE: BOOL = 1;
+const FALSE: BOOL = 0;
+
+/// `MD_BREAKPAD_INFO_STREAM`: the type of the stream that holds a [`BreakpadInfo`].
+pub(super) const BREAKPAD_INFO_STREAM: u32 = 0x4767_0001;
+
+/// `MDRawBreakpadInfo`: which threads wrote the dump and asked for it, for those who read it.
+#[repr(C)]
+struct BreakpadInfo {
+    /// Whether each of the two is valid, a bit for each.
+    validity: u32,
+    dump_thread_id: u32,
+    requesting_thread_id: u32,
+}
+
+/// `AppMemory`: a part of the memory that the dump holds beside what the system puts there.
+#[derive(Clone, Copy)]
+struct AppMemory {
+    ptr: u64,
+    length: u32,
+}
+
+/// What the thread that writes the dump gets, and its answer.
+struct Request<'a> {
+    minidump_write_dump: MiniDumpWriteDump,
+    path: &'a [u16],
+    requesting_thread_id: u32,
+    exinfo: *mut EXCEPTION_POINTERS,
+    written: bool,
+}
+
+/// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file at `path`.
+#[expect(
+    unsafe_code,
+    reason = "gives the library's function its type and calls the system over local records"
+)]
+pub(super) fn write_minidump(path: &[u8]) -> bool {
+    /// `kExceptionHandlerThreadInitialStackSize`.
+    const STACK_SIZE: usize = 64 * 1024;
+
+    let Ok(dbghelp) = open_library(b"dbghelp.dll") else {
+        return false;
+    };
+    let Ok(function) = get_symbol(dbghelp, b"MiniDumpWriteDump") else {
+        close_library(dbghelp);
+        return false;
+    };
+
+    // Make up an exception record for the current thread and CPU context to make it possible for
+    // the crash processor to classify these as do regular crashes, and to make it humane for
+    // developers to analyze them.
+    let mut exception_record = EXCEPTION_RECORD {
+        ExceptionCode: STATUS_NONCONTINUABLE_EXCEPTION,
+        ..Default::default()
+    };
+    let mut exception_context = Context(CONTEXT::default());
+    let path = ottd2fs_terminated(path);
+    // SAFETY: The module's contract; the type is what `minidumpapiset.h` declares for the name.
+    let written = unsafe {
+        RtlCaptureContext(&raw mut exception_context.0);
+        let mut exinfo = EXCEPTION_POINTERS {
+            ExceptionRecord: &raw mut exception_record,
+            ContextRecord: &raw mut exception_context.0,
+        };
+        let mut request = Request {
+            minidump_write_dump: transmute::<NonNull<c_void>, MiniDumpWriteDump>(function),
+            path: &path,
+            requesting_thread_id: GetCurrentThreadId(),
+            exinfo: &raw mut exinfo,
+            written: false,
+        };
+        let request = &raw mut request;
+        let thread = CreateThread(
+            null(),
+            STACK_SIZE,
+            Some(handler_thread_main),
+            request.cast(),
+            0,
+            null_mut(),
+        );
+        if !thread.is_null() {
+            WaitForSingleObject(thread, INFINITE);
+            CloseHandle(thread);
+        }
+        (*request).written
+    };
+    close_library(dbghelp);
+    written
+}
+
+/// `ExceptionHandler::ExceptionHandlerThreadMain`, for its one request.
+#[expect(unsafe_code, reason = "the entry of a thread of the system")]
+unsafe extern "system" fn handler_thread_main(request: *mut c_void) -> u32 {
+    // SAFETY: The module's contract: the thread that asks only waits.
+    let request = unsafe { &mut *request.cast::<Request<'_>>() };
+    request.written = write_minidump_with_exception(request);
+    0
+}
+
+/// `ExceptionHandler::WriteMinidumpWithExceptionForProcess`, of this process.
+#[expect(unsafe_code, reason = "system calls over local records")]
+fn write_minidump_with_exception(request: &Request<'_>) -> bool {
+    // SAFETY: The module's contract; the path is terminated.
+    unsafe {
+        let process = GetCurrentProcess();
+        let dump_file = CreateFileW(
+            request.path.as_ptr(),
+            GENERIC_WRITE,
+            0, // no sharing
+            null(),
+            CREATE_NEW, // fail if exists
+            FILE_ATTRIBUTE_NORMAL,
+            null_mut(),
+        );
+        if dump_file == INVALID_HANDLE_VALUE {
+            return false;
+        }
+
+        let except_info = MINIDUMP_EXCEPTION_INFORMATION {
+            ThreadId: request.requesting_thread_id,
+            ExceptionPointers: request.exinfo,
+            ClientPointers: FALSE,
+        };
+
+        // Add an MDRawBreakpadInfo stream to the minidump, to provide additional information
+        // about the exception handler to the Breakpad processor.
+        let mut breakpad_info = BreakpadInfo {
+            validity: 3,
+            dump_thread_id: GetCurrentThreadId(),
+            requesting_thread_id: request.requesting_thread_id,
+        };
+        let mut user_stream = MINIDUMP_USER_STREAM {
+            Type: BREAKPAD_INFO_STREAM,
+            BufferSize: 12,
+            Buffer: (&raw mut breakpad_info).cast(),
+        };
+        let user_streams = MINIDUMP_USER_STREAM_INFORMATION {
+            UserStreamCount: 1,
+            UserStreamArray: &raw mut user_stream,
+        };
+
+        let mut memory = instruction_memory(process, (*(*request.exinfo).ContextRecord).Rip);
+        let callback = MINIDUMP_CALLBACK_INFORMATION {
+            CallbackRoutine: Some(minidump_write_dump_callback),
+            CallbackParam: (&raw mut memory).cast(),
+        };
+
+        let success = (request.minidump_write_dump)(
+            process,
+            GetProcessId(process),
+            dump_file,
+            MiniDumpNormal,
+            &raw const except_info,
+            &raw const user_streams,
+            &raw const callback,
+        ) == TRUE;
+
+        CloseHandle(dump_file);
+        success
+    }
+}
+
+/// Older versions of `DbgHelp.dll` don't correctly put the memory around the faulting
+/// instruction pointer into the minidump. [`minidump_write_dump_callback`] will ensure that it
+/// gets included.
+#[expect(unsafe_code, reason = "a system call over a local record")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "reinterpret_cast<LPCVOID>(instruction_pointer)"
+)]
+fn instruction_memory(process: HANDLE, instruction_pointer: u64) -> Option<AppMemory> {
+    // Find a memory region of 256 bytes centered on the faulting instruction pointer.
+    const IP_MEMORY_SIZE: u64 = 256;
+    let mut info = MEMORY_BASIC_INFORMATION::default();
+    // SAFETY: The module's contract: the address is only looked up.
+    let found = unsafe {
+        VirtualQueryEx(
+            process,
+            with_exposed_provenance(instruction_pointer as usize),
+            &raw mut info,
+            size_of::<MEMORY_BASIC_INFORMATION>(),
+        )
+    };
+    if found == 0 || info.State != MEM_COMMIT {
+        return None;
+    }
+    // Attempt to get 128 bytes before and after the instruction pointer, but settle for
+    // whatever's available up to the boundaries of the memory region.
+    let region = info.BaseAddress.addr() as u64;
+    let base = region.max(instruction_pointer.wrapping_sub(IP_MEMORY_SIZE / 2));
+    let end_of_range = region
+        .wrapping_add(info.RegionSize as u64)
+        .min(instruction_pointer.wrapping_add(IP_MEMORY_SIZE / 2));
+    let length = u32::try_from(end_of_range.wrapping_sub(base)).ok()?;
+    Some(AppMemory { ptr: base, length })
+}
+
+/// `ExceptionHandler::MinidumpWriteDumpCallback`. `context` is the memory still to include.
+#[expect(
+    unsafe_code,
+    non_upper_case_globals,
+    reason = "a callback of the system, which names its reasons"
+)]
+unsafe extern "system" fn minidump_write_dump_callback(
+    context: *mut c_void,
+    callback_input: *const MINIDUMP_CALLBACK_INPUT,
+    callback_output: *mut MINIDUMP_CALLBACK_OUTPUT,
+) -> BOOL {
+    // SAFETY: The module's contract: the system passes live records, whose members have no
+    // alignment, and the context of `write_minidump_with_exception`.
+    unsafe {
+        match (*callback_input).CallbackType.cast_signed() {
+            MemoryCallback => {
+                let Some(memory) = (*context.cast::<Option<AppMemory>>()).take() else {
+                    return FALSE;
+                };
+                // Include the specified memory region.
+                (*callback_output).Anonymous = MINIDUMP_CALLBACK_OUTPUT_0 {
+                    Anonymous1: MINIDUMP_CALLBACK_OUTPUT_0_0 {
+                        MemoryBase: memory.ptr,
+                        MemorySize: memory.length,
+                    },
+                };
+                TRUE
+            }
+            // Include all modules and all threads.
+            IncludeModuleCallback | ModuleCallback | IncludeThreadCallback | ThreadCallback => TRUE,
+            // Stop receiving cancel callbacks.
+            CancelCallback => {
+                (*callback_output).Anonymous = MINIDUMP_CALLBACK_OUTPUT_0 {
+                    Anonymous2: MINIDUMP_CALLBACK_OUTPUT_0_1 {
+                        CheckCancel: FALSE,
+                        Cancel: FALSE,
+                    },
+                };
+                TRUE
+            }
+            // Ignore other callback types.
+            _ => FALSE,
+        }
+    }
+}

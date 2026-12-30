@@ -127,6 +127,9 @@ if(Fontconfig_FOUND)
     list(APPEND RUST_FEATURES "fontconfig")
     add_compile_definitions(OPENTTD_RUST_FONTCONFIG)
 endif()
+if(Harfbuzz_FOUND)
+    list(APPEND RUST_FEATURES "harfbuzz-library")
+endif()
 if(Harfbuzz_FOUND AND Freetype_FOUND AND ICU_i18n_FOUND)
     list(APPEND RUST_FEATURES "harfbuzz")
     add_compile_definitions(OPENTTD_RUST_HARFBUZZ)
@@ -165,21 +168,20 @@ endif()
 if(OpusFile_FOUND)
     list(APPEND RUST_FEATURES "opusfile")
 endif()
-# And whether it has libcurl (WITH_CURL), which http_curl.rs calls. services.cpp rejects a game
-# that differs from the feature.
+# And whether it has libcurl, which http_curl.rs calls.
 if(CURL_FOUND)
     list(APPEND RUST_FEATURES "curl")
-    add_compile_definitions(OPENTTD_RUST_CURL)
+elseif(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
+    message(WARNING "CURL not found; compiling OpenTTD without CURL is strongly discouraged")
 endif()
-# And whether it has liblzma and LZO (WITH_LIBLZMA, WITH_LZO), which lzma.rs and lzo.rs call.
-# services.cpp rejects a game that differs.
+# And whether it has liblzma (WITH_LIBLZMA) and LZO, which lzma.rs and lzo.rs call. services.cpp
+# rejects a game that differs in the first.
 if(LIBLZMA_FOUND)
     list(APPEND RUST_FEATURES "liblzma")
     add_compile_definitions(OPENTTD_RUST_LIBLZMA)
 endif()
 if(LZO_FOUND)
     list(APPEND RUST_FEATURES "lzo")
-    add_compile_definitions(OPENTTD_RUST_LZO)
 endif()
 # And whether it has zlib (WITH_ZLIB), which zlib.rs calls. services.cpp rejects a game that differs.
 if(ZLIB_FOUND)

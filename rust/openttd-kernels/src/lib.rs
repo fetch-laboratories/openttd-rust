@@ -556,6 +556,8 @@ pub mod type_registry;
 mod udp;
 #[cfg(unix)]
 mod unix;
+#[cfg(unix)]
+mod unix_main;
 mod utf8;
 mod vehicle;
 mod vehicle_base;
@@ -583,6 +585,8 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(any(windows, test))]
+mod win32_main;
 #[cfg(all(windows, not(openttd_dedicated)))]
 mod win32_s;
 mod window;

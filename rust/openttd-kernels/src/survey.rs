@@ -120,6 +120,86 @@ pub(crate) fn survey_game_session(survey: &mut Value) {
     }
 }
 
+/// `SurveyCompiler`: convert compiler information to JSON. That is `rustc`, which compiles the
+/// game; the original names its C++ compiler.
+pub(crate) fn survey_compiler(survey: &mut Value) {
+    /// What `rustc -V` prints: its name, its version, and in brackets its commit.
+    const RUSTC: &str = env!("OPENTTD_RUSTC_VERSION");
+    survey.set("name", "rustc".into());
+    survey.set("version", RUSTC.split(' ').nth(1).unwrap_or(RUSTC).into());
+    survey.set("extra", RUSTC.into());
+}
+
+/// `SurveyLibraries`: convert compiled libraries information to JSON. Without a library the value
+/// stays null.
+pub(crate) fn survey_libraries(survey: &mut Value) {
+    #[cfg(any(
+        feature = "allegro",
+        feature = "harfbuzz-library",
+        feature = "liblzma",
+        feature = "lzo",
+        feature = "zlib",
+        all(unix, feature = "curl")
+    ))]
+    let text = |text: &std::ffi::CStr| Value::String(text.to_bytes().to_vec());
+
+    #[cfg(feature = "allegro")]
+    survey.set("allegro", text(crate::allegro_s::version()));
+
+    #[cfg(feature = "fontconfig")]
+    {
+        let version = crate::fontconfig::version();
+        let version = [version / 10000, (version / 100) % 100, version % 100];
+        survey.set("fontconfig", dotted(version));
+    }
+
+    #[cfg(feature = "freetype")]
+    survey.set("freetype", dotted(crate::freetype::version()));
+
+    #[cfg(feature = "harfbuzz-library")]
+    survey.set("harfbuzz", text(harfbuzz_version()));
+
+    #[cfg(feature = "icu-i18n")]
+    survey.set("icu_i18n", Value::String(crate::icu::version()));
+
+    #[cfg(feature = "liblzma")]
+    survey.set("lzma", text(crate::lzma::version()));
+
+    #[cfg(feature = "lzo")]
+    survey.set("lzo", text(crate::lzo::version()));
+
+    #[cfg(feature = "sdl2")]
+    survey.set("sdl2", dotted(crate::sdl2_s::version()));
+
+    #[cfg(feature = "zlib")]
+    survey.set("zlib", text(crate::zlib::version()));
+
+    #[cfg(all(unix, feature = "curl"))]
+    {
+        let (version, ssl_version) = crate::http_curl::version();
+        survey.set("curl", text(version));
+        survey.set("curl_ssl", text(ssl_version.unwrap_or(c"none")));
+    }
+}
+
+/// `fmt::format("{}.{}.{}", major, minor, patch)`.
+#[cfg(any(feature = "fontconfig", feature = "freetype", feature = "sdl2"))]
+fn dotted<T: std::fmt::Display>([major, minor, patch]: [T; 3]) -> Value {
+    format!("{major}.{minor}.{patch}").into()
+}
+
+/// `hb_version_string`: the version of the installed `HarfBuzz`. `harfbuzz.rs` binds what lays
+/// text out, which also needs `FreeType` and ICU; the original names the library without them too.
+#[cfg(feature = "harfbuzz-library")]
+#[expect(unsafe_code, reason = "a call of the library without arguments")]
+fn harfbuzz_version() -> &'static std::ffi::CStr {
+    unsafe extern "C" {
+        fn hb_version_string() -> *const std::ffi::c_char;
+    }
+    // SAFETY: The call has no precondition, and gives a constant of the library.
+    unsafe { std::ffi::CStr::from_ptr(hb_version_string()) }
+}
+
 /// `SurveyFont`: convert font information to JSON.
 pub(crate) fn survey_font(survey: &mut Value) {
     for (key, fs) in [
@@ -492,6 +572,17 @@ pub unsafe extern "C" fn openttd_rust_survey_companies(
     survey_companies(unsafe { &mut *survey }, services.shared());
 }
 
+/// `SurveyCompiler`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_compiler(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_compiler(unsafe { &mut *survey });
+}
+
 /// `SurveyFont`.
 ///
 /// # Safety
@@ -512,6 +603,17 @@ pub unsafe extern "C" fn openttd_rust_survey_font(survey: *mut Value) {
 pub unsafe extern "C" fn openttd_rust_survey_game_session(survey: *mut Value) {
     // SAFETY: The module's contract.
     survey_game_session(unsafe { &mut *survey });
+}
+
+/// `SurveyLibraries`.
+///
+/// # Safety
+/// The module's contract.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export over a live value")]
+pub unsafe extern "C" fn openttd_rust_survey_libraries(survey: *mut Value) {
+    // SAFETY: The module's contract.
+    survey_libraries(unsafe { &mut *survey });
 }
 
 /// `SurveyOpenTTD`.

@@ -31,7 +31,7 @@
 
 extern "C" {
 void openttd_rust_crash_log_init_thread();
-void openttd_rust_crash_log_initialise(const OpenTTDCrashLogServices *services);
+void openttd_rust_crash_log_bind(const OpenTTDCrashLogServices *services);
 void openttd_rust_set_current_thread_name(OpenTTDByteSpan name);
 }
 
@@ -62,15 +62,13 @@ static JsonRef SurveyValue(void *survey)
 
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
-	.survey_compiler = [](void *survey) noexcept { SurveyCompiler(SurveyValue(survey)); },
 	.survey_configuration = [](void *survey) noexcept { SurveyConfiguration(SurveyValue(survey)); },
-	.survey_libraries = [](void *survey) noexcept { SurveyLibraries(SurveyValue(survey)); },
 	.survey_recent_news = [](void *survey) noexcept { SurveyRecentNews(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
 };
+[[maybe_unused]] static const bool _rust_crash_log_bound = (openttd_rust_crash_log_bind(&_rust_crash_log_services), true);
 bool CheckAbi_crash_log() { return AbiServicesComplete(_rust_crash_log_services); }
 
-/* static */ void CrashLog::InitialiseCrashLog() { openttd_rust_crash_log_initialise(&_rust_crash_log_services); }
 /* static */ void CrashLog::InitThread() { openttd_rust_crash_log_init_thread(); }
 
 void SetCurrentThreadName(const std::string &name) { openttd_rust_set_current_thread_name(RustByteSpan(name)); }

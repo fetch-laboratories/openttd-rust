@@ -42,6 +42,8 @@
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "breakpad"))]
 mod breakpad;
+#[cfg(windows)]
+mod minidump;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -78,12 +80,8 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `SurveyCompiler`.
-        pub survey_compiler: extern "C" fn(*mut c_void),
         /// `SurveyConfiguration`.
         pub survey_configuration: extern "C" fn(*mut c_void),
-        /// `SurveyLibraries`.
-        pub survey_libraries: extern "C" fn(*mut c_void),
         /// `SurveyRecentNews`.
         pub survey_recent_news: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
@@ -237,12 +235,8 @@ static STEPS: &[Step] = &[
         (services().survey_configuration)(std::ptr::from_mut(survey).cast());
     }),
     survey("info", "font", survey::survey_font),
-    survey("info", "compiler", |survey| {
-        (services().survey_compiler)(std::ptr::from_mut(survey).cast());
-    }),
-    survey("info", "libraries", |survey| {
-        (services().survey_libraries)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("info", "compiler", survey::survey_compiler),
+    survey("info", "libraries", survey::survey_libraries),
     survey("info", "plugins", survey::survey_plugins),
     Step::Plain(survey_game_companies),
     // The original's slip: it marks "libraries", and what the section filled stays.
@@ -662,8 +656,7 @@ fn hook_panics() {
 
 /// `CrashLog::InitialiseCrashLog`: initialiser for crash logs; do the appropriate things so
 /// crashes are handled by our crash handler instead of returning straight to the OS.
-fn initialise_crash_log(services: &'static Services) {
-    SERVICES.exchange(services);
+pub(crate) fn initialise_crash_log() {
     hook_panics();
     system::initialise_crash_log();
 }
@@ -673,11 +666,11 @@ pub(crate) fn init_thread() {
     system::init_thread();
 }
 
-/// [`initialise_crash_log`], which `main` calls first.
+/// Bind the native table, before `main`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_crash_log_initialise(services: &'static Services) {
-    initialise_crash_log(services);
+pub extern "C" fn openttd_rust_crash_log_bind(services: &'static Services) {
+    SERVICES.exchange(services);
 }
 
 /// [`init_thread`], for the threads that C++ starts.

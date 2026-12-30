@@ -30,10 +30,21 @@ use std::thread::JoinHandle;
 
 /// The functions, types and constants of `curl/curl.h` that this module uses.
 mod curl {
-    use std::ffi::{c_char, c_int, c_long, c_void};
+    use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
 
     /// `CURL`: a handle.
     pub(super) enum Handle {}
+    /// `curl_version_info_data`, up to the last member that is read. These members are in every
+    /// form of the record.
+    #[repr(C)]
+    pub(super) struct VersionInfo {
+        _age: c_int,
+        pub(super) version: *const c_char,
+        _version_num: c_uint,
+        _host: *const c_char,
+        _features: c_int,
+        pub(super) ssl_version: *const c_char,
+    }
     /// `struct curl_slist`: a list of strings.
     pub(super) enum CurlSlist {}
     /// `CURLcode`.
@@ -91,6 +102,7 @@ mod curl {
             string: *const c_char,
         ) -> *mut CurlSlist;
         pub(super) fn curl_slist_free_all(list: *mut CurlSlist);
+        pub(super) fn curl_version_info(age: c_int) -> *const VersionInfo;
     }
 
     /// `CURLOPT_WRITEFUNCTION`.
@@ -101,6 +113,22 @@ mod curl {
         unsafe extern "C" fn(*mut c_void, i64, i64, i64, i64) -> c_int;
 }
 use curl::{CURLcode, CURLoption, Handle};
+
+/// `curl_version_info`: the versions of the installed library and, if it has one, of its library
+/// for TLS.
+#[expect(unsafe_code, reason = "reads a constant record of the library")]
+pub(crate) fn version() -> (&'static CStr, Option<&'static CStr>) {
+    // SAFETY: The call only reads its argument, if at all; the record and its texts are the
+    // library's constants, and a text that is not there is null.
+    unsafe {
+        let curl_v = &*curl::curl_version_info(0);
+        let ssl_version = curl_v.ssl_version;
+        (
+            CStr::from_ptr(curl_v.version),
+            (!ssl_version.is_null()).then(|| CStr::from_ptr(ssl_version)),
+        )
+    }
+}
 
 /// List of certificate bundles, depending on OS. Taken from: <https://go.dev/src/crypto/x509/root_linux.go>.
 const CERTIFICATE_FILES: [&str; 6] = [
