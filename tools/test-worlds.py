@@ -227,6 +227,13 @@ class LedgerTests(unittest.TestCase):
             ledger.custom_stations(ledger.State(saves[1]).stations),
             {(6, "4A430002", 3)},
         )
+        # A second station like it is another station, but no other kind.
+        old, new = (ledger.State(save) for save in saves)
+        new.stations[7] = new.stations[6]
+        seen = ledger.defaultdict(set)
+        ledger.step(ledger.Counter(), seen, old, new)
+        self.assertEqual(len(seen["custom_station/4A430002"]), 2)
+        self.assertEqual(seen["custom_station_kind/4A430002"], {3})
         # One that the first save already holds is no event.
         self.assertEqual(ledger.ledger([saves[1]] * 2, [], []), {})
 
