@@ -317,6 +317,8 @@ def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
 
     Every scenario game's folder is made here, so a console line that sets a
     setting no save holds is refused here, before any game of any mode starts.
+    The check reads the original's sources, so a host without them runs only
+    scenarios that another host has checked.
     """
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
@@ -325,7 +327,8 @@ def prepare_run_dir(scenario: Scenario, build: Path, run_dir: Path) -> None:
     (run_dir / EXIT_STATUS).write_text(
         json.dumps(ExitStatus(exit=None, build=str(build)))
     )
-    refuse_unsaved(scenario)
+    if not scenario.get("console_checked"):
+        refuse_unsaved(scenario)
     write_config(scenario, build, run_dir)
     for module in hook_modules(scenario, "install"):
         cast(Install, module.install)(scenario, run_dir)
