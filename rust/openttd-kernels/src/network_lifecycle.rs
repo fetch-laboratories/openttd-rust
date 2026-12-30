@@ -252,6 +252,19 @@ pub(crate) fn connect_game(
     default_company: CompanyID,
     join_server_password: &[u8],
 ) -> bool {
+    let ready = prepare_join(connection_string, default_company, join_server_password);
+    if ready {
+        start_join(s, f);
+    }
+    ready
+}
+
+/// The first part of [`connect_game`], which copies what it keeps: false when the join cannot start.
+fn prepare_join(
+    connection_string: &[u8],
+    default_company: CompanyID,
+    join_server_password: &[u8],
+) -> bool {
     debug!(
         net,
         9,
@@ -271,6 +284,11 @@ pub(crate) fn connect_game(
         join_as,
         join_server_password.to_vec(),
     );
+    true
+}
+
+/// The rest of [`connect_game`], which may store `network.last_joined` anew.
+fn start_join(s: &Services, f: &FrameServices) {
     if crate::session::game_mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
         join_game(s, f);
@@ -282,7 +300,6 @@ pub(crate) fn connect_game(
          */
         crate::session::set_switch_mode(SwitchMode::SM_JOIN_GAME);
     }
-    true
 }
 
 /// The bytes of a setting.
@@ -293,7 +310,9 @@ fn copy(setting: &std::cell::Cell<NativeVec<u8>>) -> Vec<u8> {
 }
 
 /// `NetworkInitGameInfo`.
+#[expect(unsafe_code, reason = "stores the process-wide game info")]
 fn init_game_info(f: &FrameServices, session: &SessionServices) {
+    // SAFETY: The session table's world services live for the process.
     let dedicated = (unsafe { &*(session.world)() }.dedicated)();
     network_game_info::fill_static_network_server_game_info(f.command.company.shared, dedicated);
     /* The server is a client too */
@@ -418,6 +437,7 @@ pub extern "C" fn openttd_rust_network_update_server_game_type() {
 
 /// `NetworkServerStart`: start a server, which false says it did not. `Err` is a recorded script
 /// exception.
+#[expect(unsafe_code, reason = "reads live settings")]
 pub(crate) fn server_start(
     s: &Services,
     f: &FrameServices,
@@ -611,20 +631,18 @@ pub unsafe extern "C" fn openttd_rust_network_connect_game(
     join_server_password: ByteSpan,
 ) -> u8 {
     let f = crate::command_post::network_frame();
-    // SAFETY: The caller's contract; both borrows end with the copies.
-    let (connection_string, join_server_password) = unsafe {
-        (
-            connection_string.bytes().to_vec(),
-            join_server_password.bytes().to_vec(),
+    // SAFETY: The caller's contract; both borrows end with the call, before the join starts.
+    let ready = unsafe {
+        prepare_join(
+            connection_string.bytes(),
+            CompanyID::from_base(default_company),
+            join_server_password.bytes(),
         )
     };
-    u8::from(connect_game(
-        f.lifecycle,
-        f,
-        &connection_string,
-        CompanyID::from_base(default_company),
-        &join_server_password,
-    ))
+    if ready {
+        start_join(f.lifecycle, f);
+    }
+    ready.into()
 }
 
 #[cfg(test)]
