@@ -523,35 +523,45 @@ impl CommandServices {
     }
 }
 
-/// The end of a test's vehicle record. The hash is process-wide and outlives every fixture: a
-/// record freed in it is written by the next test that puts a vehicle in the same bucket.
+/// The end of a test's vehicle record. The tile and the viewport hash are process-wide and
+/// outlive every fixture: a record freed in one is written by the next vehicle that a test puts
+/// in the same bucket.
 #[cfg(test)]
 pub(crate) mod fixture {
     use super::{
         TOTAL_TILE_HASH_SIZE, TileIndex, VehicleRecord, VehicleRef, ptr, tile_hash_bucket,
         tile_hash_head,
     };
+    use crate::vehicle::viewport::reset_vehicle_viewport_hash;
+    use crate::vehicle::viewport::testing::{is_hash_empty, leave_hash};
 
-    /// Take `record` out of the hash, as `delete_vehicle` does, and free it.
+    /// Take `record` out of both hashes, as `delete_vehicle` does, and free it.
     ///
     /// # Safety
-    /// As [`VehicleRecord::delete`]; a record in the hash also needs the hash's serialization.
+    /// As [`VehicleRecord::delete`]; a record in a hash also needs the hash's serialization.
     #[expect(unsafe_code, reason = "frees the caller's record")]
     pub(crate) unsafe fn free_vehicle(record: *mut VehicleRecord) {
         super::update_vehicle_tile_hash(VehicleRef::of(record), ptr::null_mut());
-        // SAFETY: The caller's contract; the hash no longer names the record.
+        leave_hash(VehicleRef::of(record));
+        // SAFETY: The caller's contract; neither hash names the record any more.
         unsafe { VehicleRecord::delete(record) };
     }
 
     /// Fail the test when a bucket still names a vehicle after the caller freed its vehicles.
-    /// The hash is emptied first, so that nothing walks the freed records.
+    /// The hashes are emptied first, so that nothing walks the freed records.
     #[expect(unsafe_code, reason = "empties the process-wide hash")]
-    pub(crate) fn assert_tile_hash_empty() {
+    pub(crate) fn assert_vehicle_hashes_empty() {
         let left = (0..TOTAL_TILE_HASH_SIZE).find(|&hash| !tile_hash_head(hash).is_null());
+        let viewport_empty = is_hash_empty();
         // SAFETY: The hash's whole extent, which the process's one test reaches.
         unsafe { ptr::write_bytes(tile_hash_bucket(0), 0, TOTAL_TILE_HASH_SIZE) };
+        reset_vehicle_viewport_hash();
         if !std::thread::panicking() {
             assert_eq!(left, None, "a freed fixture left a vehicle in this bucket");
+            assert!(
+                viewport_empty,
+                "a freed fixture left a vehicle in the viewport hash"
+            );
         }
     }
 
@@ -675,7 +685,7 @@ mod index_tests {
                 // SAFETY: The fixture's records, each freed once, in a process with one test.
                 unsafe { fixture::free_vehicle(v.0.as_ptr()) };
             }
-            fixture::assert_tile_hash_empty();
+            fixture::assert_vehicle_hashes_empty();
         }
     }
 

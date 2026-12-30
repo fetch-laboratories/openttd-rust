@@ -82,6 +82,14 @@ pub(crate) fn blank_sprite(sprite: SpriteID, size: (u16, u16), offset: (i16, i16
     set_sprite(sprite, SpriteType::Normal, 1, header.as_flattened());
 }
 
+/// Take a vehicle that a fixture frees out of the hash, which no observer sees: the test's own
+/// updates are over.
+pub(crate) fn leave_hash(v: VehicleRef) {
+    let see = OBSERVER.take();
+    super::remove_from_viewport_hash(v);
+    OBSERVER.set(see);
+}
+
 /// Whether no vehicle is in the hash.
 pub(crate) fn is_hash_empty() -> bool {
     (0_u32..)

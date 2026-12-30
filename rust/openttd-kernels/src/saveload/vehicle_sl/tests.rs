@@ -20,7 +20,7 @@ use crate::test_kit::{TestPool, leak};
 use crate::tile_type::TileIndex;
 use crate::track_type::Trackdir;
 use crate::vehicle::VehicleRef;
-use crate::vehicle::occupancy::fixture::{assert_tile_hash_empty, free_vehicle};
+use crate::vehicle::occupancy::fixture::{assert_vehicle_hashes_empty, free_vehicle};
 use crate::vehicle::scheduler::SchedulerServices;
 use crate::vehicle_base::{OpenTTDVehicleShell, VehicleRecord};
 use crate::vehicle_type::{VehicleID, VehicleType};
@@ -106,7 +106,7 @@ impl Vehicles {
         }
     }
 
-    /// `delete v` of every vehicle, which `AfterLoadVehiclesPhase2` may have put in the hash.
+    /// `delete v` of every vehicle, which `AfterLoadVehiclesPhase2` may have put in the hashes.
     #[expect(unsafe_code, reason = "frees the fixture's records")]
     fn clear() {
         POOL.with_borrow_mut(|pool| {
@@ -120,7 +120,7 @@ impl Vehicles {
             }
             pool.clear();
         });
-        assert_tile_hash_empty();
+        assert_vehicle_hashes_empty();
     }
 }
 
