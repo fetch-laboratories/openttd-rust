@@ -6,6 +6,7 @@ import datetime
 import gzip
 import hashlib
 import io
+import json
 import shutil
 import sys
 import tarfile
@@ -24,6 +25,7 @@ from simulation import (
     ledger,
     newgrf_drawing,
     newgrf_loading,
+    world_specs,
     worlds,
 )
 from simulation import core as simulate
@@ -756,7 +758,7 @@ class WorldTests(unittest.TestCase):
         ev = worlds.WORLDS["everything"]
         ev_same = worlds.ingredients("everything", ev)
         with patch.object(
-            worlds,
+            world_specs,
             "own_script_hashes",
             return_value={"WorldTycoon": [["main.nut", "0" * 64]]},
         ):
@@ -768,22 +770,35 @@ class WorldTests(unittest.TestCase):
             for s in newgrf_drawing.scenarios(False)
             if s["name"] == newgrf_drawing.WORLD
         )
+        # Changing modern-grown's seed/settings/NewGRFs fails draw-world-modern via ingredients().
+        mutated = dataclasses.replace(
+            world_specs.WORLDS[newgrf_drawing.GROWN],
+            seed=world_specs.WORLDS[newgrf_drawing.GROWN].seed + 1,
+        )
         with (
-            patch.object(
-                community_ai,
-                "verify_grown_save_manifest",
-                wraps=community_ai.verify_grown_save_manifest,
-            ) as verify_manifest,
-            patch.object(community_ai, "packages", return_value=()),
-            self.assertRaisesRegex(RuntimeError, "unpinned"),
+            patch.dict(world_specs.WORLDS, {newgrf_drawing.GROWN: mutated}),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
         ):
             newgrf_drawing.prepare(drawn, cast(Any, None), {})
-        verify_manifest.assert_called_once_with(newgrf_drawing.GROWN)
+        with (
+            patch.object(world_specs, "ingredients", return_value="stale-digest"),
+            self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
+        ):
+            newgrf_drawing.prepare(drawn, cast(Any, None), {})
         with (
             patch.object(
-                community_ai.hashlib,
+                world_specs.hashlib,
                 "sha256",
                 return_value=SimpleNamespace(hexdigest=lambda: "0" * 64),
+            ),
+            patch.object(
+                world_specs,
+                "ingredients",
+                return_value=json.loads(
+                    worlds.grown_save(newgrf_drawing.GROWN)
+                    .with_suffix(".json")
+                    .read_text()
+                )["ingredients"],
             ),
             self.assertRaisesRegex(RuntimeError, "differs from its record"),
         ):
@@ -797,7 +812,7 @@ class WorldTests(unittest.TestCase):
         self.assertEqual(fresh["kind"], "generate")
         with (
             patch.object(sys, "argv", ["worlds.py", "audition", "busy-grown"]),
-            patch.object(worlds, "ingredients", return_value="stale-digest"),
+            patch.object(world_specs, "ingredients", return_value="stale-digest"),
             self.assertRaisesRegex(RuntimeError, "changed since its save was grown"),
         ):
             worlds.main()

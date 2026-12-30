@@ -467,7 +467,6 @@ def check(
     result: core.Result,
 ) -> None:
     play_saves.check_road_witnesses(scenario, run, mode, role, result)
-    aircraft.check_boundary(scenario, run, mode, role, result)
     ground = ["rail_power", "rail_weight"]
     if scenario["name"] == "play-padhattan-ridge-2000-manual":
         ground += ["speed", "accelerate", "brake", "depot"]
@@ -575,3 +574,4 @@ def check(
             paths, observations, mode
         )
     _check_crossings(scenario, paths, mode, role, result)
+    aircraft.check_boundary(scenario, run, mode, role, result)

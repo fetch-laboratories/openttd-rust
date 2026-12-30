@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import community_ai, core, drawing, savegame
+from . import community_ai, core, drawing, savegame, world_specs
 from .core import ROOT
 from .newgrf_loading import (
     Real,
@@ -850,9 +850,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         install_lookups(run_dir)
     else:
         # The save's scripts too, whose absence would replace them. Both games are paused.
-        community_ai.install_content(
-            community_ai.save_content(community_ai.grown_save(GROWN)), run_dir
-        )
+        community_ai.install_content(world_specs.WORLDS[GROWN].content, run_dir)
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -865,7 +863,7 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
 
 def prepare(scenario: Scenario, job: core.Job, result: dict[str, Any]) -> Scenario:
     if scenario["name"] == WORLD:
-        community_ai.verify_grown_save_manifest(GROWN)
+        world_specs.verify_grown_save(GROWN)
     save = drawing.comparable_save(scenario, job)
     if scenario["name"] == NAME:
         save = lookup_save(save, save.parent)

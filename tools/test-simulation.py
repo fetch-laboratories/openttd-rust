@@ -178,75 +178,128 @@ class SimulationDeterminismTests(unittest.TestCase):
                     self.assertEqual(options, [diagnostics] if diagnostics else [])
                     launch.assert_called_once()
 
+    @staticmethod
+    def _capture_builder_plan(builder: Callable[[], object]) -> simulate.Plan:
+        class CapturedPlan(BaseException):
+            def __init__(self, plan: simulate.Plan) -> None:
+                self.plan = plan
+
+        def stop(plan: simulate.Plan) -> simulate.Executed:
+            raise CapturedPlan(plan)
+
+        with patch.object(simulate, "execute_game", side_effect=stop):
+            try:
+                builder()
+            except CapturedPlan as caught:
+                return caught.plan
+        raise AssertionError("builder did not reach execute_game")
+
     def test_unnamed_controller_inputs_install_their_ai(self) -> None:
-        cases = (
-            (
-                {"aircraft_controller_setup": True},
-                "aircraft-controller-ai",
-                "aircraft-controller",
-                "main.nut",
-                'AIRCRAFT_ACTION <- "none";',
-                ["-d", "script=2"],
-                lambda sc, plan: aircraft.configure_setup(
-                    cast(aircraft.Scenario, sc), plan
-                ),
-            ),
-            (
-                {"road_setup": "flooding"},
-                "road-scenario-ai",
-                "road-crossing",
-                "setup.nut",
-                'ROAD_SETUP <- "flooding";',
-                [],
-                lambda sc, plan: roads.install(cast(roads.Scenario, sc), plan["dir"]),
-            ),
-        )
+        def debug_pairs(plan: simulate.Plan) -> list[list[str]]:
+            return [
+                list(pair)
+                for pair in zip(plan["command"], plan["command"][1:], strict=False)
+                if pair[0] == "-d"
+            ]
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for keys, source, installed, main, parameter, diagnostics, apply in cases:
-                with self.subTest(source=source):
-                    source_dir = simulate.ROOT / "tools" / source
-                    run_dir = root / installed
-                    scenario = cast(
-                        simulate.Scenario,
-                        dict(
-                            kind="generate",
-                            seed=86,
-                            map_log2=7,
-                            land_generator=1,
-                            ticks=1,
-                            scenario_ai=str(source_dir),
-                            **keys,
-                        ),
-                    )
-                    plan = simulate.prepare_game(
-                        scenario,
-                        root / "openttd",
-                        root,
-                        run_dir,
-                        10,
-                        {},
-                        False,
-                    )
-                    ai = run_dir / "ai" / installed
-                    # Without SHARED_HOOKS, unnamed setups receive no implicit hooks.
-                    self.assertFalse(ai.exists())
-                    self.assertNotIn("-d", plan["command"])
-                    apply(scenario, plan)
-                    self.assertEqual(
-                        (ai / "main.nut").read_bytes(), (source_dir / main).read_bytes()
-                    )
-                    self.assertIn(parameter, (ai / "parameters.nut").read_text())
-                    self.assertEqual(
-                        [
-                            list(pair)
-                            for pair in zip(
-                                plan["command"], plan["command"][1:], strict=False
-                            )
-                            if pair[0] == "-d"
-                        ],
-                        [diagnostics] if diagnostics else [],
-                    )
+            ref_build = root / "ref-build"
+            ref_build.mkdir()
+            binary = ref_build / "openttd"
+            binary.write_bytes(b"ref")
+            fake_migration = cast(
+                ModuleType,
+                SimpleNamespace(
+                    REFERENCE_BUILD=ref_build,
+                    reference_lock=lambda shared=True: contextlib.nullcontext(),
+                    environment=dict,
+                ),
+            )
+            # Without SHARED_HOOKS, unnamed prepare_game installs no AI or -d args.
+            bare_dir = root / "bare"
+            bare_plan = simulate.prepare_game(
+                cast(
+                    simulate.Scenario,
+                    dict(
+                        kind="generate",
+                        seed=86,
+                        map_log2=7,
+                        land_generator=1,
+                        ticks=1,
+                        aircraft_controller_setup=True,
+                        road_setup="flooding",
+                        scenario_ai=str(simulate.ROOT / "tools/road-scenario-ai"),
+                    ),
+                ),
+                binary,
+                ref_build,
+                bare_dir,
+                10,
+                {},
+                False,
+            )
+            self.assertFalse((bare_dir / "ai").exists())
+            self.assertEqual(debug_pairs(bare_plan), [])
+
+            # Production builder: aircraft.prepare (unnamed controller setup game).
+            job = simulate.Job(
+                {"reference": binary, "candidate": binary},
+                {"reference": ref_build, "candidate": ref_build},
+                root / "aircraft-ctrl",
+                10,
+                {},
+            )
+            ctrl = cast(
+                aircraft.Scenario,
+                {
+                    "name": "aircraft-controller-crash",
+                    "kind": "save",
+                    "aircraft_control": "crash",
+                    "ticks": 1,
+                    "scenario_ai": str(simulate.ROOT / "tools/aircraft-controller-ai"),
+                },
+            )
+            ctrl_plan = self._capture_builder_plan(
+                lambda: aircraft.prepare(ctrl, job, cast(simulate.Result, {}))
+            )
+            ai = ctrl_plan["dir"] / "ai/aircraft-controller"
+            self.assertEqual(
+                (ai / "main.nut").read_bytes(),
+                (simulate.ROOT / "tools/aircraft-controller-ai/main.nut").read_bytes(),
+            )
+            self.assertIn(
+                'AIRCRAFT_ACTION <- "none";', (ai / "parameters.nut").read_text()
+            )
+            self.assertEqual(debug_pairs(ctrl_plan), [["-d", "script=2"]])
+
+            # Production builder: aircraft.prepare_aircraft_save.
+            out_air = root / "aircraft-save"
+            out_air.mkdir()
+            air_plan = self._capture_builder_plan(
+                lambda: aircraft.prepare_aircraft_save(fake_migration, out_air, 10)
+            )
+            self.assertEqual(
+                (out_air / "reference-runtime/ai/aircraft-setup/main.nut").read_bytes(),
+                (simulate.ROOT / "tools/aircraft-scenario-ai/main.nut").read_bytes(),
+            )
+            self.assertEqual(debug_pairs(air_plan), [["-d", "script=2"]])
+
+            # Production builder: roads.prepare_crossing ("flooding").
+            out_road = root / "road-crossing"
+            out_road.mkdir()
+            with patch.object(roads.continuation, "native_inputs"):
+                road_plan = self._capture_builder_plan(
+                    lambda: roads.prepare_crossing(fake_migration, out_road, "flooding")
+                )
+            road_ai = road_plan["dir"] / "ai/road-crossing"
+            self.assertEqual(
+                (road_ai / "main.nut").read_bytes(),
+                (simulate.ROOT / "tools/road-scenario-ai/setup.nut").read_bytes(),
+            )
+            self.assertIn(
+                'ROAD_SETUP <- "flooding";', (road_ai / "parameters.nut").read_text()
+            )
 
     def test_each_requested_selector_must_match_before_any_run(self) -> None:
         stderr = io.StringIO()
