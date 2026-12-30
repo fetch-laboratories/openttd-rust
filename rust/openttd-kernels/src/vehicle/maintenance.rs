@@ -413,7 +413,6 @@ pub(crate) fn check_vehicle_breakdown(v: VehicleRef) {
 /// adding smoke and sounds, and ending the breakdown when appropriate. Returns true iff the vehicle
 /// is stopped because of a breakdown; this function always returns false for aircraft, since these
 /// never stop for breakdowns.
-#[allow(clippy::too_many_lines)] // The complete `Vehicle::HandleBreakdown` body.
 pub(crate) fn handle_breakdown(v: VehicleRef, base: &VehicleServices) -> bool {
     // Possible states for Vehicle::breakdown_ctr
     // 0  - vehicle is running normally
@@ -485,8 +484,7 @@ pub(crate) fn handle_breakdown(v: VehicleRef, base: &VehicleServices) -> bool {
         1 => {}
 
         counter => {
-            if v.current_order().is_type(OrderType::OT_LOADING) {
-            } else {
+            if !v.current_order().is_type(OrderType::OT_LOADING) {
                 v.set_breakdown_ctr(counter - 1);
             }
             return false;
@@ -529,7 +527,6 @@ pub(crate) fn economy_age_vehicle(v: VehicleRef, base: &VehicleServices) {
         if v.is_primary_vehicle() && economy_age == VEHICLE_PROFIT_MIN_AGE + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
         }
-    } else {
     }
 }
 
@@ -540,7 +537,6 @@ pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
     if calendar_age < CalendarTime::MAX_DATE {
         calendar_age = calendar_age + 1;
         v.set_age(calendar_age);
-    } else {
     }
 
     if !v.is_primary_vehicle()

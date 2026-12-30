@@ -123,6 +123,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
 }
 
 /// Landscape branch witnesses, also hit by the water and station loops.
+#[derive(Clone, Copy)]
 pub(crate) enum Witness {
     SnowStart,
     SnowChange,
