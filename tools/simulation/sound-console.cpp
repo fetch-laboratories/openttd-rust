@@ -1,13 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file sound-console.cpp The sounds of base sets and NewGRFs, and the mixer's output. */
 #include "stdafx.h"
+#include "console_func.h"
 #include "console_internal.h"
+#include "base_media_music.h"
 #include "base_media_sounds.h"
 #include "core/format.hpp"
 #include "landscape.h"
 #include "map_func.h"
 #include "mixer.h"
+#include "music/midifile.hpp"
 #include "sound_func.h"
+#include "string_func.h"
 #include "viewport_func.h"
 #include "viewport_type.h"
 #include "window_func.h"
@@ -226,6 +230,24 @@ static void Places()
 	vp = saved;
 }
 
+/** Each song of the music set as the reader gives it, and written by `dumpsmf`, which exists since the first MidiFile. */
+static void Midi()
+{
+	IConsoleCmdExec("dumpsmf early.mid");
+	uint index = 0;
+	for (const MusicSongInfo &song : BaseMusic::GetUsedSet()->songinfo) {
+		if (song.songname.empty()) continue;
+		MidiFile file;
+		bool loaded = file.LoadSong(song);
+		fmt::print(stderr, "SOUND midi {} {} {}\n", index, loaded, file.tickdiv);
+		for (const auto &tempo : file.tempos) fmt::print(stderr, "SOUND midi tempo {} {}\n", tempo.ticktime, tempo.tempo);
+		for (const auto &block : file.blocks) fmt::print(stderr, "SOUND midi block {} {} {}\n", block.ticktime, block.realtime, FormatArrayAsHex(block.data));
+		if (loaded) IConsoleCmdExec(fmt::format("dumpsmf {}.mid", index));
+		index++;
+	}
+	for (std::string_view command : {"dumpsmf", "dumpsmf late.mid", "dumpsmf two names.mid", "help dumpsmf"}) IConsoleCmdExec(command);
+}
+
 static bool SoundScenario(std::span<std::string_view> args)
 {
 	if (args.size() != 1) return false;
@@ -255,6 +277,7 @@ static bool SoundScenario(std::span<std::string_view> args)
 		output.Drain();
 		fmt::print(stderr, "SOUND override {} {} {}\n", id, GetSound(id)->grf_container_ver, output.Text());
 	}
+	Midi();
 	fmt::print(stderr, "SOUND complete\n");
 	return true;
 }

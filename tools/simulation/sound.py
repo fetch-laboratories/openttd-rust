@@ -6,6 +6,9 @@ NewGRFs, asks the mixer for its output as a driver would, and prints a checksum 
 values of it. Every file here is generated, the Opus streams included: any payload decodes, so
 they need no encoder.
 
+It also loads each song of a made-up music set as the drivers of Windows would, which no driver
+of Linux does, prints the tempos and blocks, and has the console command `dumpsmf` write them.
+
 The Opus sounds load only in games built with the opusfile library. Both games must have it or
 both lack it, and CI must have it.
 """
@@ -19,8 +22,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import core
-from .base_sets import SOUNDS, base_set, md5
+from . import core, midi
+from .base_sets import SOUNDS, base_set, cat, md5, music
+from .base_sets import SONGS as MUSIC_ENTRIES
 from .console_adapter import console_adapter
 from .newgrf_loading import change, dword, info, word
 
@@ -60,6 +64,21 @@ REQUIRED = {
 # The refusals of the loaders, which `-d grf=2` logs.
 LOGGED = re.compile(
     r"(SoundLoader_\w+: .*|LoadSound \[.*|LoadNewGRFSound \[.*|Incorrect number of sounds.*)"
+)
+MUSIC_SET = "MIDI songs"
+SONGS = (*midi.LOADED, *midi.REFUSED)
+LOADS = re.compile(r"midi \d+ (true|false) ")
+CONSOLE_LOG = "midi-console.log"
+# What the console says of `dumpsmf` before the first song, after a song, and after the last.
+UNKNOWN = "Command 'dumpsmf' not found."
+DUMPED = "File written successfully."
+USAGE = "Write the current song to a Standard MIDI File. Usage: 'dumpsmf <filename>'."
+NOT_DUMPED = ("An error occurred writing MIDI file.", USAGE)
+NO_NAME = ("You must specify a filename to write MIDI data to.", USAGE)
+NO_SONG = (
+    "There is no MIDI file loaded currently, make sure music is playing, and you're using a "
+    "driver that works with raw MIDI.",
+    USAGE,
 )
 REFUSALS = (
     "SoundLoader_Wav: Unsupported format 3,",
@@ -319,6 +338,23 @@ def sound_set(name: str, shortname: str, samples: bytes, file: str) -> bytes:
     return base_set(SOUNDS, name, shortname, file=file, checksum=md5(samples))
 
 
+def write_songs(folder: Path) -> None:
+    """The music set, which has every song it can have: the standard files, then one of the
+    DOS format."""
+    files = [f"song-{index}.mid" for index in range(len(SONGS))]
+    for file, song in zip(files, SONGS, strict=True):
+        (folder / file).write_bytes(song.data)
+    (folder / "dos.cat").write_bytes(cat((b"DOS song", midi.DOS_SONG)))
+    names = "".join(f"{file} = A song\n" for file in files)
+    text = music(
+        MUSIC_SET,
+        "MIDI",
+        dict(zip(MUSIC_ENTRIES, (*files, "dos.cat"), strict=True)),
+        f"[catindex]\n{MUSIC_ENTRIES[-1]} = 0\n[names]\n{names}",
+    )
+    (folder / "midi.obm").write_bytes(text)
+
+
 def write_files(folder: Path) -> None:
     """The sets and NewGRFs, in the folders of a personal directory."""
     banks = {
@@ -331,6 +367,7 @@ def write_files(folder: Path) -> None:
         (folder / f"baseset/{file}.cat").write_bytes(samples)
         text = sound_set(name, shortname, samples, f"{file}.cat")
         (folder / f"baseset/{file}.obs").write_bytes(text)
+    write_songs(folder / "baseset")
     (folder / "newgrf").mkdir()
     for version, name in enumerate(GRFS, 1):
         (folder / "newgrf" / name).write_bytes(newgrf(version))
@@ -391,18 +428,53 @@ def blind_spots(lines: list[str], opus_loads: bool) -> list[str]:
     return missing
 
 
+def dumps(run: Path) -> tuple[list[str], dict[str, bytes]]:
+    """What the console printed while the songs were loaded, and the files `dumpsmf` wrote."""
+    text = (run / CONSOLE_LOG).read_text(encoding="utf-8").replace(str(run), "<RUN>")
+    return text.splitlines(), {
+        path.name: path.read_bytes() for path in (run / "screenshot").iterdir()
+    }
+
+
+def midi_blind_spots(
+    lines: list[str], console: list[str], written: Mapping[str, bytes]
+) -> list[str]:
+    """Where the original did not load, refuse or write a song as its case says."""
+    songs = [*SONGS, midi.Song("a DOS song", midi.DOS_SONG)]
+    results = [found[1] for line in lines if (found := LOADS.match(line))]
+    expected = [str(song.loads).lower() for song in songs]
+    if results != expected:
+        return [f"songs loaded: {core.first_difference(expected, results)}"]
+    missing = []
+    said = [UNKNOWN]
+    for index, song in enumerate(songs):
+        if song.loads:
+            said.append(f"Dumping MIDI to '<RUN>/screenshot/{index}.mid'.")
+            said += [DUMPED] if song.writes else NOT_DUMPED
+            if written[f"{index}.mid"].endswith(midi.END) != song.writes:
+                missing.append(f"{song.name}: written whole or not")
+    said += [*NO_NAME, *NO_SONG, *NO_NAME, USAGE]
+    # The log's first and last lines are about itself.
+    if console[1:-1] != said:
+        missing.append(f"console: {core.first_difference(said, console[1:-1])}")
+    return missing
+
+
 def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     folder = job.out / scenario["name"] / "input"
     write_files(folder / "files")
     executables = job.prepared_console("sound", adapter, folder)
     opus_loads = opus_games(executables)
     captures = job.capture_pair(
-        {
+        lambda role: {
             **scenario,
             "sound_files": str(folder / "files"),
-            "console": ["sound_scenario"],
+            "console": [
+                f'script "{folder / role / "capture" / CONSOLE_LOG}"',
+                "sound_scenario",
+            ],
             "settings": {
-                "misc": {"soundsset": "Old bank"},
+                "misc": {"soundsset": "Old bank", "musicset": MUSIC_SET},
                 "newgrf": dict.fromkeys(GRFS, ""),
             },
         },
@@ -415,8 +487,20 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     original, port = (observations(captures[role]) for role in core.ROLES)
     if missing := blind_spots(original, opus_loads):
         raise RuntimeError(f"sound: the original did not show {missing}")
+    console, files = zip(
+        *(dumps(folder / role / "capture") for role in core.ROLES), strict=True
+    )
+    if missing := midi_blind_spots(original, console[0], files[0]):
+        raise RuntimeError(f"sound: the original's songs differ from {missing}")
     if original != port:
         difference = core.first_difference(original, port)
         raise RuntimeError(f"sound: the games differ: {difference}")
+    if console[0] != console[1]:
+        difference = core.first_difference(*console)
+        raise RuntimeError(f"sound: the consoles differ: {difference}")
+    if files[0] != files[1]:
+        names = files[0].keys() | files[1].keys()
+        wrong = sorted(n for n in names if files[0].get(n) != files[1].get(n))
+        raise RuntimeError(f"sound: the files of dumpsmf differ: {wrong}")
     core.findings(result)["sound_lines"] = len(original)
     return scenario
