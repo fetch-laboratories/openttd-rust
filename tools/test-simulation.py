@@ -18,7 +18,7 @@ import time
 import unittest
 import unittest.mock
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -1250,6 +1250,74 @@ class ContinuedRunTests(unittest.TestCase):
         ):
             code = simulate.main(self.driver)
         return code, output.getvalue()
+
+    def one_run(self, *arguments: str, jobs: str = "1") -> tuple[int, str]:
+        """A run in its own new directory, whose scenarios `b` and `c` hang."""
+        limits: list[object] = []
+        asked: list[object] = []
+        cancelled = threading.Event()
+        cancel = Future.cancel
+
+        def cancelling(future: Future[object]) -> bool:
+            asked.append(future)
+            answer = cancel(future)
+            if len(asked) == len(self.SCENARIOS):
+                cancelled.set()
+            return answer
+
+        def hung(scenario: simulate.Scenario, *args: object) -> dict[str, Any]:
+            result = self.scenario(scenario, *args)
+            limits.append(args[4])
+            if scenario["name"] == "c":  # begun before the cancel, and still running
+                self.assertTrue(cancelled.wait(30))
+            game = cast(Path, args[2]) / scenario["name"] / "plain/reference"
+            game.mkdir(parents=True)
+            exit = "timeout" if scenario["name"] in "bc" else 0
+            (game / simulation_cli.EXIT_STATUS).write_text(
+                json.dumps({"exit": exit, "build": ""})
+            )
+            return result
+
+        output = io.StringIO()
+        with (
+            patch.object(simulation_cli, "ROOT", self.root),
+            patch.object(
+                simulation_cli,
+                "scenario_list",
+                return_value=[dict(s) for s in self.SCENARIOS],
+            ),
+            patch.object(simulation_cli, "run_scenario", side_effect=hung),
+            patch.object(Future, "cancel", cancelling),
+            patch.object(sys, "argv", ["simulate.py", "--jobs", jobs, *arguments]),
+            patch.object(configuration, "_current", configuration.configuration()),
+            contextlib.redirect_stdout(output),
+        ):
+            code = simulate.main(self.driver)
+        self.assertEqual(set(limits), {600})
+        return code, output.getvalue()
+
+    def test_a_local_run_starts_no_scenario_after_a_hung_game(self) -> None:
+        """Ten hung scenarios held a build slot for two hours (#1612, #1604)."""
+        code, output = self.one_run()
+        self.assertEqual(code, 1)
+        # The one worker may have begun the next scenario before the cancel.
+        self.assertEqual(self.ran[:2], ["a", "b"])
+        self.assertLessEqual(len(self.ran), 3)
+        self.assertIn("a game of b ran into its limit of 600 s", output)
+        self.assertRegex(output, r"Not run after the timeout: (c, )?d, e\n")
+        (report,) = (self.root / ".local/simulation").glob("*/report.json")
+        self.assertIn("e", json.loads(report.read_text())["not_run"])
+
+    def test_the_limit_of_a_game_follows_the_kind_of_run(self) -> None:
+        for arguments, sanitize, seconds in (
+            ([], False, 600),
+            ([], True, 1200),
+            (["--soak"], False, 1200),
+            (["--soak", "--timeout", "7200"], False, 7200),
+        ):
+            with self.subTest(arguments=arguments, sanitize=sanitize):
+                args = simulation_cli.argument_parser().parse_args(arguments)
+                self.assertEqual(simulation_cli.game_seconds(args, sanitize), seconds)
 
     def cut_after_two(self) -> dict[str, bytes]:
         self.cut_at = 3
