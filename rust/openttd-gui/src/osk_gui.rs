@@ -8,6 +8,7 @@
 //! The On Screen Keyboard GUI (`osk_gui.cpp`): the keyboard that edits the text of an edit box of its
 //! parent window.
 
+use openttd_core::bitmath_func::{has_bit, toggle_bit8};
 use openttd_core::string_consumer::StringConsumer;
 use openttd_kernels::gfx_type::{Colours, FontSize, TextColour, WindowKeyCodes};
 use openttd_kernels::gui_api::{
@@ -42,12 +43,18 @@ type Keyboard = [[u32; OSK_KEYBOARD_ENTRIES]; 2];
 /// `_keyboard`.
 static KEYBOARD: GameState<Keyboard> = GameState::new([[0; OSK_KEYBOARD_ENTRIES]; 2]);
 
-/// `KEYS_SHIFT`: the bit of `_keystate` for shift.
-const KEYS_SHIFT: u8 = 1;
-/// `KEYS_CAPS`: the bit of `_keystate` for caps lock.
-const KEYS_CAPS: u8 = 2;
+/// `KeyStateBits`: a bit of `_keystate`.
+#[derive(Clone, Copy)]
+struct KeyStateBits(u8);
+
+impl KeyStateBits {
+    const KEYS_NONE: Self = Self(0);
+    const KEYS_SHIFT: Self = Self(1);
+    const KEYS_CAPS: Self = Self(2);
+}
+
 /// `_keystate`. Caps lock outlives the window.
-static KEYSTATE: GameState<u8> = GameState::new(0);
+static KEYSTATE: GameState<u8> = GameState::new(KeyStateBits::KEYS_NONE.0);
 
 /// `_keyboard[shift][key]`.
 #[expect(unsafe_code, reason = "loads an element of the module's static")]
@@ -58,20 +65,17 @@ fn keyboard(shift: bool, key: usize) -> u32 {
 
 /// `HasBit(_keystate, bit)`.
 #[expect(unsafe_code, reason = "loads the module's static")]
-fn has_keystate(bit: u8) -> bool {
+fn has_keystate(bit: KeyStateBits) -> bool {
     // SAFETY: The contract of `GameState`; the load takes no reference.
     let keystate = unsafe { KEYSTATE.get().read() };
-    keystate & (1 << bit) != 0
+    has_bit(keystate, bit.0)
 }
 
 /// `ToggleBit(_keystate, bit)`.
 #[expect(unsafe_code, reason = "changes the module's static")]
-fn toggle_keystate(bit: u8) {
-    // SAFETY: The contract of `GameState`; neither access takes a reference.
-    unsafe {
-        let keystate = KEYSTATE.get().read();
-        KEYSTATE.get().write(keystate ^ (1 << bit));
-    }
+fn toggle_keystate(bit: KeyStateBits) {
+    // SAFETY: The contract of `GameState`; the borrow ends with the statement.
+    toggle_bit8(unsafe { &mut *KEYSTATE.get() }, bit.0);
 }
 
 /// The place of a key in a row of [`Keyboard`].
@@ -101,11 +105,6 @@ fn parent_of(w: WindowRef) -> WindowRef {
 fn query_string_of(w: WindowRef) -> QueryStringRef {
     let qs = w.query_string(WID_OSK_TEXT);
     qs.expect("the keyboard has the edit box of its parent")
-}
-
-/// `IsValidChar(c, qs->text.afilter)`.
-fn is_allowed(w: WindowRef, c: u32) -> bool {
-    is_valid_char(c, query_string_of(w).with_text(|text| text.afilter))
 }
 
 /// Change the text, which enters no window.
@@ -155,30 +154,24 @@ impl OskWindow {
     /// characters that are not allowed to be entered.
     fn update_osk_state(&self, w: WindowRef) {
         self.shift
-            .set(has_keystate(KEYS_CAPS) ^ has_keystate(KEYS_SHIFT));
+            .set(has_keystate(KeyStateBits::KEYS_CAPS) ^ has_keystate(KeyStateBits::KEYS_SHIFT));
+        let afilter = query_string_of(w).with_text(|text| text.afilter);
 
         for widget in WID_OSK_LETTERS..=WID_OSK_ZXCVB_LAST {
             let c = keyboard(self.shift.get(), letter(widget));
-            w.set_widget_disabled_state(widget, !is_allowed(w, c) || c == u32::from(b' '));
+            w.set_widget_disabled_state(widget, !is_valid_char(c, afilter) || c == u32::from(b' '));
         }
-        w.set_widget_disabled_state(WID_OSK_SPACE, !is_allowed(w, b' '.into()));
+        w.set_widget_disabled_state(WID_OSK_SPACE, !is_valid_char(b' '.into(), afilter));
 
-        w.set_widget_lowered_state(WID_OSK_SHIFT, has_keystate(KEYS_SHIFT));
-        w.set_widget_lowered_state(WID_OSK_CAPS, has_keystate(KEYS_CAPS));
+        w.set_widget_lowered_state(WID_OSK_SHIFT, has_keystate(KeyStateBits::KEYS_SHIFT));
+        w.set_widget_lowered_state(WID_OSK_CAPS, has_keystate(KeyStateBits::KEYS_CAPS));
     }
 
     /// Press or release shift or caps lock.
-    fn toggle_key(&self, w: WindowRef, bit: u8) {
+    fn toggle_key(&self, w: WindowRef, bit: KeyStateBits) {
         toggle_keystate(bit);
         self.update_osk_state(w);
         w.set_dirty();
-    }
-
-    /// Insert a character at the caret.
-    fn insert_char(&self, w: WindowRef, c: u32) {
-        if edit_text(w, |text| text.insert_char(c)) {
-            self.on_editbox_changed(w, WID_OSK_TEXT);
-        }
     }
 }
 
@@ -208,14 +201,17 @@ impl WindowHandler for OskWindow {
         if widget >= WID_OSK_LETTERS {
             let c = keyboard(self.shift.get(), letter(widget));
 
-            if !is_allowed(w, c) {
+            let qs = query_string_of(w);
+            if !is_valid_char(c, qs.with_text(|text| text.afilter)) {
                 return;
             }
 
-            self.insert_char(w, c);
+            if qs.with_text(|text| text.insert_char(c)) {
+                self.on_editbox_changed(w, WID_OSK_TEXT);
+            }
 
-            if has_keystate(KEYS_SHIFT) {
-                self.toggle_key(w, KEYS_SHIFT);
+            if has_keystate(KeyStateBits::KEYS_SHIFT) {
+                self.toggle_key(w, KeyStateBits::KEYS_SHIFT);
             }
             return;
         }
@@ -227,14 +223,21 @@ impl WindowHandler for OskWindow {
                 }
             }
 
-            // Anything device specific can go here for WID_OSK_SPECIAL.
-            // The button itself is hidden by default, and when you need it you
-            // can not hide it in the create event.
-            WID_OSK_CAPS => self.toggle_key(w, KEYS_CAPS),
+            WID_OSK_SPECIAL => {
+                // Anything device specific can go here.
+                // The button itself is hidden by default, and when you need it you
+                // can not hide it in the create event.
+            }
 
-            WID_OSK_SHIFT => self.toggle_key(w, KEYS_SHIFT),
+            WID_OSK_CAPS => self.toggle_key(w, KeyStateBits::KEYS_CAPS),
 
-            WID_OSK_SPACE => self.insert_char(w, b' '.into()),
+            WID_OSK_SHIFT => self.toggle_key(w, KeyStateBits::KEYS_SHIFT),
+
+            WID_OSK_SPACE => {
+                if edit_text(w, |text| text.insert_char(b' '.into())) {
+                    self.on_editbox_changed(w, WID_OSK_TEXT);
+                }
+            }
 
             WID_OSK_LEFT => {
                 if edit_text(w, |text| text.move_pos(WindowKeyCodes::WKC_LEFT)) {
