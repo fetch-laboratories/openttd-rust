@@ -680,6 +680,7 @@ pub(crate) fn receive_server_error(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_CHECK_NEWGRFS`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_server_check_newgrfs(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -688,6 +689,7 @@ pub(crate) fn receive_server_check_newgrfs(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
+    // SAFETY: The live packet being handled.
     let grf_count = u32::from(unsafe { packet::recv_uint8(p) });
 
     debug!(
@@ -716,6 +718,7 @@ pub(crate) fn receive_server_check_newgrfs(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_WELCOME`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_server_welcome(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -728,6 +731,7 @@ pub(crate) fn receive_server_welcome(
     debug!(net, 9, "Client::status = AUTHORIZED");
     set_status(game, ServerStatus::STATUS_AUTHORIZED);
 
+    // SAFETY: The live packet being handled.
     set_own_client_id(ClientID::from_underlying(unsafe { packet::recv_uint32(p) }));
 
     debug!(
@@ -827,6 +831,7 @@ pub(crate) fn receive_server_map_begin(
 
     replace_savegame(game, Some(Vec::new()));
 
+    // SAFETY: The live packet being handled.
     crate::network_frame::map_begin(unsafe { packet::recv_uint32(p) });
 
     debug!(
@@ -836,6 +841,7 @@ pub(crate) fn receive_server_map_begin(
         crate::network_frame::frame_counter()
     );
 
+    // SAFETY: The game-state mutex serializes the two statics; one store each.
     unsafe {
         NETWORK_JOIN_BYTES.get().write(0);
         NETWORK_JOIN_BYTES_TOTAL.get().write(0);
@@ -890,6 +896,10 @@ pub(crate) fn receive_server_map_size(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     reason = "the original stores the size_t in the uint32_t `_network_join_bytes`"
+)]
+#[expect(
+    unsafe_code,
+    reason = "commits the packet's cursor, and stores what the join window reads in place"
 )]
 pub(crate) fn receive_server_map_data(
     game: *mut socket::GameSocket,

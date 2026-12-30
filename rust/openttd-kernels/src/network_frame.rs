@@ -234,6 +234,7 @@ pub(crate) fn send_sync(game: *mut socket::GameSocket) -> NetworkRecvStatus {
 ///
 /// # Safety
 /// `socket` is a live server-side record; `p` is the packet being handled.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_ack(
     session: &crate::session::Services,
     s: &Services,
@@ -247,6 +248,7 @@ pub(crate) unsafe fn receive_ack(
         return send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_NOT_AUTHORIZED);
     }
 
+    // SAFETY: The live packet being handled.
     let frame = unsafe { packet::recv_uint32(p) };
     debug!(
         net,
@@ -287,6 +289,7 @@ pub(crate) unsafe fn receive_ack(
     }
 
     /* Get, and validate the token. */
+    // SAFETY: The live packet being handled.
     let token = unsafe { packet::recv_uint8(p) };
     if token == read_field!(sync, last_token) {
         /* We differentiate between last_token_frame and last_frame so the lag
@@ -326,6 +329,7 @@ fn send_ack() -> NetworkRecvStatus {
 ///
 /// # Safety
 /// `sync` is the live client socket's record and `p` the packet being handled.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_frame(
     status: ServerStatus,
     sync: *mut SocketSync,
@@ -335,10 +339,14 @@ pub(crate) unsafe fn receive_frame(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
+    // SAFETY: The live packet being handled.
     state!(frame_counter_server = unsafe { packet::recv_uint32(p) });
+    // SAFETY: The live packet being handled.
     state!(frame_counter_max = unsafe { packet::recv_uint32(p) });
     /* Receive the token. */
+    // SAFETY: The live packet being handled.
     if unsafe { packet::can_read(p, 1, false) } {
+        // SAFETY: The live packet being handled.
         write_field!(sync, token, unsafe { packet::recv_uint8(p) });
     }
 

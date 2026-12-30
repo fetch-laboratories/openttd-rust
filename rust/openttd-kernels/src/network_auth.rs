@@ -77,6 +77,7 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
 
     let owner = server::authentication_handler(socket);
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     unsafe {
         auth::send_request(owner, &raw mut p);
     }
@@ -87,12 +88,14 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
 
 /// `ClientNetworkGameSocketHandler::SendAuthResponse`: only the password method uses `password`,
 /// the game password as requested.
+#[expect(unsafe_code, reason = "writes the packet with the live handler")]
 pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendAuthResponse()");
 
     let my_client = client::my_client();
     let owner = client::authentication_handler(my_client);
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_AUTH_RESPONSE);
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     unsafe {
         auth::send_response(owner, &raw mut p, password);
     }
@@ -112,6 +115,10 @@ fn ask_user_for_password(f: &Services) {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_AUTH_REQUEST`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet being handled with the live handler"
+)]
 pub(crate) fn receive_server_auth_request(
     f: &Services,
     game: *mut GameSocket,
@@ -134,6 +141,7 @@ pub(crate) fn receive_server_auth_request(
         client::set_authentication_handler(game, Some(handler));
     }
     let owner = client::authentication_handler(game);
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     match unsafe { auth::receive_request(owner, p) } {
         RequestResult::ReadyForResponse => send_auth_response(b""),
 
@@ -148,6 +156,10 @@ pub(crate) fn receive_server_auth_request(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ENABLE_ENCRYPTION`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet being handled with the live handler"
+)]
 pub(crate) fn receive_server_enable_encryption(
     game: *mut GameSocket,
     p: *mut State,
@@ -162,6 +174,7 @@ pub(crate) fn receive_server_enable_encryption(
 
     debug!(net, 9, "Client::Receive_SERVER_ENABLE_ENCRYPTION()");
 
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     if !unsafe { auth::receive_enable(owner, p) } {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
@@ -191,6 +204,7 @@ fn get_error_for_authentication_method(method: NetworkAuthenticationMethod) -> N
 /// `ServerNetworkGameSocketHandler::SendEnableEncryption`: notify the client that the
 /// authentication has completed and tell that for the remainder of this socket encryption is
 /// enabled.
+#[expect(unsafe_code, reason = "writes the packet with the live handler")]
 fn send_enable_encryption(
     f: &Services,
     socket: *mut GameSocket,
@@ -213,6 +227,7 @@ fn send_enable_encryption(
     }
 
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION);
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     unsafe {
         auth::send_enable(owner, &raw mut p);
     }
@@ -249,7 +264,9 @@ pub(crate) fn receive_client_auth_response(
     );
 
     let owner = server::authentication_handler(socket);
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     let authentication_method = unsafe { (*owner).method() };
+    // SAFETY: The module's contract: the socket's live handler, and the packet.
     match unsafe { auth::receive_response(owner, p) } {
         ResponseResult::Authenticated => (),
 

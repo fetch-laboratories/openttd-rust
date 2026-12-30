@@ -8,7 +8,7 @@
       "tools/simulation/resolver-order.hpp": 4
     },
     "reason": "The console answers the server's password dialog by its text and a click, for the kick, password and ban that network-protocol-loopback now compares. The resolver's order learns the end of a Rust NetworkBackgroundLoop, which calls no symbol that the harness could wrap, from an observer of native_test_support. The content console says when a query was given all of its 5 seconds.",
-    "existing_alternatives": "None: no console command answers the password dialog, and the wrapped symbol is not called by the candidate's game loop.",
+    "existing_alternatives": "None: no console command answers the password dialog, and the wrapped symbol is not called by the candidate's game loop. Only the console sees when a query starts and ends: the harness reads its log later, without the time of a line.",
     "retirement_condition": "With the console and the resolver's order.",
     "retiring_owner": "#730"
   },

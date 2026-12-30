@@ -260,8 +260,11 @@ fn new_single(random_bytes: RandomBytes, args: SingleArgs<'_>) -> Handler {
     }
 }
 
+#[expect(unsafe_code, reason = "reads the live handler and its settings")]
 unsafe fn can_be_used(owner: *const Handler) -> bool {
+    // SAFETY: The caller's contract: a live handler.
     match unsafe { &(*owner).kind } {
+        // SAFETY: The settings outlive the handler, and each borrow ends with its test.
         Kind::Single(single) => unsafe {
             match single.class {
                 Class::KeyExchangeOnly => true,
@@ -406,7 +409,8 @@ pub(crate) unsafe fn receive_response(
     let password: &[u8] =
         // SAFETY: The caller's contract: a live handler and packet.
         if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
-            // SAFETY: The setting outlives the handler, and nothing stores it before the borrow ends.
+            // SAFETY: The setting outlives the handler, and nothing stores it before the borrow
+            // ends.
             unsafe { &*single_mut(owner).server_password }
         } else {
             &[]
@@ -501,6 +505,10 @@ pub(crate) fn client_new(random_bytes: RandomBytes, secret: &X25519SecretKey) ->
 /// connection does not have.
 /// # Safety
 /// Both settings outlive the handler.
+#[expect(
+    unsafe_code,
+    reason = "takes the settings that the handler reads later"
+)]
 pub(crate) unsafe fn server_new(
     random_bytes: RandomBytes,
     password: *const NativeVec<u8>,
@@ -522,6 +530,7 @@ pub(crate) unsafe fn server_new(
             },
         );
         /* Is the handler configured correctly, e.g. does it have a password? */
+        // SAFETY: The handler made above, whose settings the caller vouches for.
         if unsafe { can_be_used(&raw const handler) } {
             handlers.push(handler);
         }
@@ -538,6 +547,7 @@ pub(crate) unsafe fn server_new(
             },
         );
         /* Is the handler configured correctly, e.g. does it have a password? */
+        // SAFETY: The handler made above, whose settings the caller vouches for.
         if unsafe { can_be_used(&raw const handler) } {
             handlers.push(handler);
         }

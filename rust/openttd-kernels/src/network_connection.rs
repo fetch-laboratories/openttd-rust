@@ -293,6 +293,7 @@ pub(crate) fn check_next_client_to_send_map(
 }
 
 /// `ServerNetworkGameSocketHandler::SendMap`: this sends the map to the client.
+#[expect(unsafe_code, reason = "hands the save to the live socket")]
 pub(crate) fn send_map(
     s: &Services,
     f: &FrameServices,
@@ -326,6 +327,7 @@ pub(crate) fn send_map(
         p.send_uint32(crate::network_frame::frame_counter());
         packet_send(socket, p);
 
+        // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
         unsafe {
             crate::network_command::sync_command_queue(server::outgoing(socket));
         };
@@ -474,9 +476,11 @@ pub(crate) fn receive_map_ok(
             socket::client_id(socket).to_underlying()
         );
         server::set_status(socket, ClientStatus::STATUS_PRE_ACTIVE);
+        // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
         unsafe {
             crate::network_command::handle_command_queue(socket, server::outgoing(socket));
         };
+        // SAFETY: The live socket and its counters.
         unsafe { crate::network_frame::send_frame(socket, socket::sync(socket)) };
         crate::network_frame::send_sync(socket);
 
@@ -508,6 +512,10 @@ pub(crate) fn receive_map_ok(
 }
 
 /// `ServerNetworkGameSocketHandler::SendNewGRFCheck`: send the check for the `NewGRFs`.
+#[expect(
+    unsafe_code,
+    reason = "reads the live configurations and writes the packet"
+)]
 pub(crate) fn send_newgrf_check(
     s: &Services,
     f: &FrameServices,
@@ -544,6 +552,7 @@ pub(crate) fn send_newgrf_check(
         return send_welcome(s, f, socket);
     }
 
+    // SAFETY: The live socket, which outlives its packet.
     let mut p = unsafe {
         packet::new_outgoing(
             socket::base(socket),
@@ -669,6 +678,7 @@ pub(crate) fn next_client_id() -> ClientID {
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_JOIN`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_join(
     s: &Services,
     f: &FrameServices,
@@ -698,7 +708,9 @@ pub(crate) fn receive_join(
     }
 
     let client_revision =
+        // SAFETY: The live packet being handled.
         unsafe { packet_recv_text(p, crate::network_config::NETWORK_REVISION_LENGTH) };
+    // SAFETY: The live packet being handled.
     let newgrf_version = unsafe { packet::recv_uint32(p) };
 
     debug!(
@@ -854,6 +866,7 @@ pub(crate) fn receive_identify(
 /// `ServerNetworkGameSocketHandler::SendError`: send an error to the client, and close its
 /// connection. `error` is the error to disconnect for; in case of kicking a client, `reason`
 /// specifies the reason for kicking the client.
+#[expect(unsafe_code, reason = "writes the packet")]
 pub(crate) fn send_error(
     s: &Services,
     f: &FrameServices,
@@ -1043,6 +1056,7 @@ pub(crate) fn send_new_game(socket: *mut socket::GameSocket) -> NetworkRecvStatu
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_ERROR`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_error(
     s: &Services,
     f: &FrameServices,
@@ -1051,6 +1065,7 @@ pub(crate) fn receive_error(
 ) -> NetworkRecvStatus {
     /* This packets means a client noticed an error and is reporting this
      *  to us. Display the error and report it to the other clients */
+    // SAFETY: The live packet being handled.
     let errorno = NetworkErrorCode::from_underlying(unsafe { packet::recv_uint8(p) });
 
     debug!(

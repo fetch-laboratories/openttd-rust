@@ -270,7 +270,8 @@ pub(crate) fn send_receive(session: &Session, s: &Services, frame: *mut Frame) -
 /// The destruction of `queries` at exit: each query that still waits closes its connection.
 #[expect(unsafe_code, reason = "empties the process-wide list")]
 pub(crate) fn shutdown() {
-    // SAFETY: The module's contract; the borrow ends with the exchange, and the list owned the boxes.
+    // SAFETY: The module's contract; the borrow ends with the exchange, and the list owned the
+    // boxes.
     unsafe {
         for query in std::mem::take(&mut *QUERIES.get()) {
             drop(Box::from_raw(query));

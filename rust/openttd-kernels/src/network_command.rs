@@ -484,7 +484,10 @@ pub(crate) fn send_command(
 ///
 /// # Safety
 /// `outgoing` is the live queue of a client socket.
+#[expect(unsafe_code, reason = "walks the process-wide queue")]
 pub(crate) unsafe fn sync_command_queue(outgoing: *mut CommandQueue) {
+    // SAFETY: The caller's live queue, which is none of the statics; the game-state mutex
+    // serializes those.
     unsafe {
         (*outgoing).extend((*EXECUTION.get()).iter().map(|p| {
             let mut c = p.clone();
@@ -496,6 +499,7 @@ pub(crate) unsafe fn sync_command_queue(outgoing: *mut CommandQueue) {
 
 /// `NetworkExecuteLocalCommandQueue`: execute all commands on the local command queue that ought
 /// to be executed this frame.
+#[expect(unsafe_code, reason = "takes from the process-wide queue")]
 pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s: &Services) {
     native_assert!(crate::company::is_local_company(session.shared()));
 
@@ -537,7 +541,9 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
 }
 
 /// `NetworkFreeLocalCommandQueue`: free the local command queues.
+#[expect(unsafe_code, reason = "empties the process-wide queues")]
 pub(crate) fn free_local_command_queue() {
+    // SAFETY: The game-state mutex serializes both queues; each borrow ends with its statement.
     unsafe {
         (*WAIT.get()).clear();
         (*EXECUTION.get()).clear();
@@ -578,6 +584,7 @@ unsafe fn distribute_command_packet(cp: *mut CommandPacket, owner: *const socket
 /// `DistributeQueue`: "Send" a particular `CommandQueue` to all clients.
 /// `queue` is the queue of commands that has to be distributed and `owner` the client that owns
 /// the commands.
+#[expect(unsafe_code, reason = "takes from the caller's queue")]
 unsafe fn distribute_queue(
     s: &Services,
     queue: *mut CommandQueue,
@@ -593,6 +600,8 @@ unsafe fn distribute_queue(
 
     /* Not technically the most performant way, but consider clients rarely click more than once per tick. */
     let mut index = 0;
+    // SAFETY: The caller's live queue; distributing a command reaches the queues of the clients
+    // alone, and no borrow of an item lasts over its removal.
     unsafe {
         while index < (*queue).len() {
             let cp = &raw mut (&mut *queue)[index];
@@ -639,10 +648,13 @@ pub(crate) fn distribute_commands(s: &Services) {
 ///
 /// # Safety
 /// `outgoing` is the live queue of `cs`.
+#[expect(unsafe_code, reason = "takes from the live socket's queue")]
 pub(crate) unsafe fn handle_command_queue(
     cs: *mut socket::GameSocket,
     outgoing: *mut CommandQueue,
 ) {
+    // SAFETY: The caller's live queue; sending a command reaches the send queue of the socket
+    // alone.
     unsafe {
         for cp in &*outgoing {
             server_send_command(cs, cp);
@@ -801,6 +813,7 @@ fn empty_packet() -> CommandPacket {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_COMMAND`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_server(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
@@ -813,7 +826,9 @@ pub(crate) fn receive_server(
 
     let mut cp = empty_packet();
     let err = receive_command(f, p, &mut cp);
+    // SAFETY: The live packet being handled.
     cp.frame = unsafe { crate::packet::recv_uint32(p) };
+    // SAFETY: The live packet being handled.
     cp.my_cmd = unsafe { crate::packet::recv_bool(p) };
 
     debug!(
@@ -829,6 +844,7 @@ pub(crate) fn receive_server(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
+    // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
     unsafe {
         (*socket::incoming(game)).push(cp);
     }
@@ -1016,6 +1032,7 @@ pub(crate) fn receive_client(
             socket::client_id(game),
         ));
     }
+    // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
     unsafe {
         (*socket::incoming(game)).push(cp);
     }
