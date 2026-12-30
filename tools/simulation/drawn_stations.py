@@ -934,6 +934,24 @@ def rail_kinds() -> dict[str, Kind]:
             )
             for name, (flags, root) in foundations.items()
         },
+        # The foundations are asked about the layout as a byte, 4 or 5.
+        "foundation: layout beyond a byte": Kind(
+            {
+                0x0B: bytes((1 << 1,)),
+                0x13: bytes((CUSTOM_FOUNDATIONS,)),
+                0x1A: plain,
+            },
+            (
+                by_callback(
+                    OWN,
+                    {LAYOUT_CALLBACK: IS_RESULT | 0x104},
+                    WITH_FOUNDATION,
+                    feature=STATIONS,
+                ),
+            ),
+            OWN,
+            range(2),
+        ),
         # Two layouts have a height and pillars of their own, and the others none.
         "pillars": Kind(
             {
@@ -1141,15 +1159,16 @@ def plain_road_types(file: File) -> None:
         )
 
 
-def newgrf(with_tram: bool = False) -> bytes:
+def newgrf(with_tram: bool = False, with_tracks: bool = True) -> bytes:
     """Tracks, roads and canal features of `newgrf_drawing`, whose overlays replace the ground of
     a station, and the types of the three features. A tram makes the game offer tram tracks."""
     file = File([info(GRFID)])
     if with_tram:
         file.add(grf_property(ROADVEHICLES, COAL_LORRY, 0x1C, b"\1"))
         plain_road_types(file)
-    newgrf_drawing.track_types(file)
-    newgrf_drawing.canals(file)
+    if with_tracks:
+        newgrf_drawing.track_types(file)
+        newgrf_drawing.canals(file)
     file.add(texts(0xD000, b"Drawn stations", b"Drawn waypoints", b"Drawn type"))
     picture_groups(file)
     for local, (name, kind) in enumerate(RAIL_TYPES.items()):
@@ -1282,6 +1301,27 @@ def with_newgrf(board: Board) -> None:
     on_slopes(board, FILE_HILLS, SLOPED_OF_FILE)
 
 
+# Beside the tiles of `drawn_tiles`, whose scenes hide what stands on a tile.
+AMONG_TILES = (
+    *(of_file(TRAIN, name, i) for name in ("layouts", "registers") for i in range(2)),
+    of_file(RAIL_WAYPOINT, "waypoint with registers"),
+    *(of_file(BUS, "choice", view) for view in range(6)),
+    of_file(TRUCK, "registers", 4, roads="tram"),
+    of_file(TRUCK, "registers", 1),
+    of_file(BUS, "no wires", 5, roads="both"),
+    of_file(ROAD_WAYPOINT, "waypoint with ground", 4, roads="both"),
+    of_file(ROAD_WAYPOINT, "waypoint on the road alone", 5),
+    *(of_file(AIRPORT, name) for name in TILE_TYPES),
+)
+
+
+def place(scene: Scene, rows: range) -> None:
+    """Put these stations into another module's scene."""
+    pool = Pool(scene.chunks, scene)
+    singles(Board(scene, pool), every_second(rows[1:]), AMONG_TILES)
+    scene.stations = lambda data: with_airport_tiles(pool.save(data))
+
+
 # What a scene shows by chance.
 
 
@@ -1390,9 +1430,13 @@ def build(chunks: core.Chunks, sight: Sight) -> Board:
 
 
 def with_file(data: bytes) -> bytes:
-    """List the file in the save, and the ID of each of its airport tiles."""
+    """List the file in the save, and its airport tiles."""
     row = savegame.NewGRFRow(FILENAME, GRFID, newgrf_drawing.md5sum(newgrf()))
-    data = savegame.set_newgrfs(data, [row])
+    return with_airport_tiles(savegame.set_newgrfs(data, [row]))
+
+
+def with_airport_tiles(data: bytes) -> bytes:
+    """List the ID of each of the file's airport tiles."""
     header: list[savegame.Field] = [
         {"type": 6, "key": "grfid"},
         {"type": 4, "key": "entity_id"},

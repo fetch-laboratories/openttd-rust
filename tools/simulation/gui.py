@@ -678,6 +678,17 @@ def stop_views(kind: str) -> tuple[Step, ...]:
     )
 
 
+def tram_axes(kind: str, left: int) -> tuple[Step, ...]:
+    """The picker of a tram toolbar's station, made larger: its types on both axes. The picker
+    opens with the Y axis, the last choice in another, and its first button is at a position."""
+    corner = left + 256
+    return (
+        drag(f"{kind} tram picker: make it larger", (corner, 264), (corner, 450)),
+        click(f"{kind} tram picker: along the X axis", left, 378),
+        click(f"{kind} tram picker: along the Y axis", left + 68, 378),
+    )
+
+
 def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
     """Choose each direction in a depot picker whose left edge is at a position. The picker
     opens with the one to the north-west."""
@@ -3612,7 +3623,9 @@ industry_list = CTRL+SHIFT+J
             click("trams menu: open the tram toolbar", 500, 33),
             click("tram toolbar: choose the passenger station", 488, 49),
             click("tram picker: choose the file's class", 392, 116),
-            drag("tram picker: make it larger", (625, 264), (625, 450)),
+            *tram_axes("passenger", 369),
+            click("tram toolbar: choose the freight station", 510, 49),
+            *tram_axes("freight", 369),
             click("tram toolbar: choose the waypoint", 466, 49),
             drag(
                 "waypoint picker: show every type on the track", (476, 167), (476, 330)
@@ -3620,8 +3633,10 @@ industry_list = CTRL+SHIFT+J
             unseen(key("close the tram toolbar", "delete", 4)),
             menu("trams"),
             click("trams menu: open that of the type without sprites", 500, 53),
+            click("tram toolbar: choose the passenger station of it", 488, 49),
+            *tram_axes("passenger", 378),
             click("tram toolbar: choose the freight station of it", 510, 49),
-            drag("freight tram picker: make it larger", (633, 264), (633, 450)),
+            *tram_axes("freight", 378),
             click("freight tram picker: choose the default class", 400, 102),
             click("tram toolbar: choose the waypoint of it", 466, 49),
             drag("waypoint picker: show every type on it", (500, 167), (500, 330)),

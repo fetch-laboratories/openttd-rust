@@ -149,6 +149,10 @@ WPF_ROAD = 1 << 0  # Of `Waypoint::waypoint_flags`.
 STATION_COLUMNS, STATION_ROWS = range(94, 99), range(62, 74)
 LARGEST_SPREAD = 64  # Of the setting `station.station_spread`.
 
+# The layouts of the stations below a bridge: of their three tiles for each axis, two get
+# the station type in `newgrf`.
+BRIDGED = (0, 2, 4, 1, 3, 5)
+
 # The flags of the four pairs of layouts of the station type in `newgrf`: those that no
 # station of the original has.
 STATION_FLAGS = (BLOCKED | WIRES | PYLONS, BLOCKED, 0, PYLONS)
@@ -187,6 +191,7 @@ class Scene:
             for member, (cid, size) in ARRAYS.items()
             for raw in (chunks[cid]["raw"],)
         }
+        self.chunks = chunks
         self.height = self.members["height"]
         self.rng = random.Random(seed)
         self.fixed: set[int] = set()
@@ -194,6 +199,8 @@ class Scene:
         self.waypoints: list[
             tuple[int, int, int]
         ] = []  # Northern tile, width and height.
+        # What stations of another module add to the save.
+        self.stations: Callable[[bytes], bytes] | None = None
 
     def arrays(self) -> dict[str, bytes]:
         return {
@@ -725,6 +732,8 @@ def bridge_cases(scene: Scene, tile: int, kind: int, z: int) -> Iterator[Case]:
             yield ("wires at bridge", axis - 1, m5 & 63, min(clearance, 2))
     elif kind == ROAD and m5 >> 6 == 0:
         yield from road_bridge_cases(scene, tile, axis - 1, min(clearance, 3))
+    elif kind == STATION:
+        yield ("bridge over station", m5 & 1, scene.member("m4", tile) != 0)
     if electric:
         yield ("wires on bridge", axis - 1, tile % WIDTH & 1, tile // WIDTH & 1)
         if scene.member("type", tile + step) >> 4 == BRIDGE:
@@ -756,6 +765,8 @@ NEAR_WIRES = ("track", "plain rail", "station", "crossing", "tunnel", "bridge", 
 def catenary_cases(scene: Scene, tile: int, kind: int, slope: int) -> Iterator[Case]:
     m5 = scene.member("m5", tile)
     if kind == STATION:
+        if not has_rail(scene, tile):
+            return
         yield ("wires at station", m5)
         yield ("station flags", m5 & 1, scene.member("m3", tile) & 7)
     elif kind == ROAD:
@@ -789,9 +800,16 @@ def edge_wire_cases(scene: Scene, tile: int, tracks: int) -> Iterator[Case]:
                 yield ("blocked at junction", axis, flags & WIRES)
 
 
+def has_rail(scene: Scene, tile: int) -> bool:
+    """`HasStationRail` of a station tile: a train station or a rail waypoint."""
+    return scene.member("m6", tile) >> 3 & 15 in (0, 7)
+
+
 def neighbour(scene: Scene, tile: int) -> str | None:
     kind, m5 = scene.member("type", tile) >> 4, scene.member("m5", tile)
     if kind not in (RAILWAY, ROAD, STATION, BRIDGE):
+        return None
+    if kind == STATION and not has_rail(scene, tile):
         return None
     if scene.member("m8", tile) & 63 != ELECTRIC:
         return "plain rail"
@@ -910,6 +928,7 @@ CASES: dict[str, set[Case]] = {
     },
     "wires at depot": product("wires at depot", range(4)),
     "wires at bridge": product("wires at bridge", range(2), TRACKS, (1, 2)),
+    "bridge over station": product("bridge over station", range(2), (False, True)),
     "wires on bridge": product("wires on bridge", range(2), range(2), range(2)),
     "last wire": product("last wire", range(2), range(2)),
     "wires at joined heads": product("wires at joined heads", range(4)),
@@ -1347,6 +1366,9 @@ def build(chunks: core.Chunks, parts: Sequence[Part], seed: int) -> Scene:
     if any(part.kind == "catenary" for part in parts):
         for y, x in itertools.product(STATION_ROWS, STATION_COLUMNS):
             scene.lift(y * WIDTH + x, 6)
+        under = [station(STATION_ID, layout, ELECTRIC, False) for layout in BRIDGED]
+        at = STATION_ROWS[0] * WIDTH + STATION_COLUMNS[2]
+        scene.bridge(at, 1, under, Heads(ELECTRIC))
     for part in parts:
         if part.level is not None:
             place_fixtures(scene, part)
@@ -1463,10 +1485,22 @@ MIXED_CLAIMS = (
     *("reserved depot", "rail depot", "bridge over rail", "wire place"),
     *("wires beside", "wires at station", "wires at crossing", "wires at head"),
     *("wires at depot", "wires at bridge", "wires on bridge", "last wire"),
-    "wires at joined heads",
+    *("wires at joined heads", "bridge over station", "station flags"),
 )
 
 
+def stations_of_file(scene: Scene, part: Part) -> int:
+    from . import drawn_stations  # It has this module's scenes as its base.
+
+    drawn_stations.place(scene, part.rows)
+    return part.rows.stop
+
+
+MIXED_WITH_STATIONS = (
+    Part(range(18, 25), "land"),
+    Part(range(25, 33), "stations", level=1, place=stations_of_file),
+    *MIXED[1:],
+)
 TO_CATENARY = 7
 
 
@@ -1530,16 +1564,18 @@ SCENES: dict[str, Sight] = {
         seed=4,
     ),
     "draw-tiles-transparent": Sight(
-        MIXED,
+        MIXED_WITH_STATIONS,
         (*MIXED_CLAIMS, "bridge over lock"),
         debug_view(invisible=False),
         signals_left=True,
+        newgrf=True,
     ),
     "draw-tiles-invisible": Sight(
-        MIXED,
+        MIXED_WITH_STATIONS,
         (*MIXED_CLAIMS, "bridge over lock"),
         debug_view(invisible=True),
         signals_left=True,
+        newgrf=True,
     ),
     "draw-tiles-newgrf": Sight(
         (*MIXED[:-1], Part(MIXED[-1].rows, "edges", level=1)),
@@ -1549,11 +1585,9 @@ SCENES: dict[str, Sight] = {
             "whole track",
             "reserved whole track",
             "rocks",
-            "station flags",
             "blocked at junction",
         ),
         {"gui": {"show_track_reservation": "true"}},
-        seed=3,
         newgrf=True,
     ),
     "draw-tiles-road": Sight(
@@ -1653,6 +1687,17 @@ def desert_newgrf() -> bytes:
     file.add(bytes((5, 0x80 | 0x0B, 6, 49)))
     file.add(*(Real(1 + n * 7, 20 + n, 12, -10, -6) for n in range(6)))
     return grf(file.actions, 2)
+
+
+def scene_files(sight: Sight) -> list[tuple[str, bytes, bytes]]:
+    """The scene's own NewGRF, and that of the stations beside it."""
+    files = [file] if (file := scene_file(sight)) else []
+    if any(part.kind == "stations" for part in sight.parts):
+        from . import drawn_stations
+
+        name, grfid = drawn_stations.FILENAME, drawn_stations.GRFID
+        files.append((name, grfid, drawn_stations.newgrf(with_tracks=False)))
+    return files
 
 
 def scene_file(sight: Sight) -> tuple[str, bytes, bytes] | None:
@@ -1808,10 +1853,14 @@ def scene_save(
     data = savegame.set_map_arrays(data, scene.arrays())
     if scene.waypoints:
         data = with_waypoints(data, scene.waypoints)
-    if file := scene_file(sight):
-        filename, grfid, contents = file
-        row = savegame.NewGRFRow(filename, grfid, newgrf_drawing.md5sum(contents))
-        data = savegame.set_newgrfs(data, [row])
+    if scene.stations:
+        data = scene.stations(data)
+    if files := scene_files(sight):
+        rows_of_files = [
+            savegame.NewGRFRow(filename, grfid, newgrf_drawing.md5sum(contents))
+            for filename, grfid, contents in files
+        ]
+        data = savegame.set_newgrfs(data, rows_of_files)
     if sight.newgrf:
         data = with_station_type(data)
     target = folder / "scene.sav"
@@ -1903,8 +1952,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
 
 
 def install_file(sight: Sight, run_dir: Path) -> None:
-    if file := scene_file(sight):
-        filename, _, contents = file
+    for filename, _, contents in scene_files(sight):
         newgrf_drawing.install_file(run_dir, filename, contents)
 
 
