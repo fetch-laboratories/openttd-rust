@@ -53,6 +53,14 @@ def report(root: Path, other: str = "Pause", global_name: str = "_pause_mode") -
     )
 
 
+# What the adapter logs of threads, copied from a run of `simulate --threaded`.
+STARTED_THREADS = [
+    "THREAD506 started ottd:http",
+    "THREAD506 started ottd:game",
+    "THREAD506 started ottd:linkgraph",
+]
+
+
 class ThreadedTests(unittest.TestCase):
     def test_reports_keep_actual_roles_in_same_build_pairs(self) -> None:
         reference, candidate = sanitizers.Findings(), sanitizers.Findings()
@@ -404,8 +412,13 @@ class ThreadedTests(unittest.TestCase):
             )
             self.assertEqual(core.rows(state, "PATS")[0]["linkgraph.recalc_time"], 9000)
             # The input stands for the title game too, whose jobs start workers first.
-            workers = [threaded.WORKER] * 2 * loaded
-            run = cast(threaded.Run, {"dir": root, "log": workers})
+            workers = [
+                line for line in STARTED_THREADS if line.endswith("ottd:linkgraph")
+            ] * (2 * loaded)
+            self.assertEqual(len(workers), 2 * loaded)
+            run = cast(
+                threaded.Run, {"dir": root, "log": STARTED_THREADS[:2] + workers}
+            )
             # An exit save with one job more than its input: the run started a worker.
             scenario = cast(threaded.Scenario, {"link_graph_jobs": loaded - 1})
             threaded.check_workers(scenario, run, source)

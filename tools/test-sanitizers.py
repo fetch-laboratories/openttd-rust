@@ -302,6 +302,33 @@ MEMCHECK_XML = """<valgrindoutput><args>
 <error><kind>InvalidWrite</kind><stack>"""
 
 
+# Valgrind's report of `table-without-header`'s crash, copied from a run of
+# `saveload-load-errors`: without the code addresses, the crash handler's callers and the run's path.
+CRASH_REPORT = """<valgrindoutput><args><argv><exe>/run/openttd-rust</exe></argv></args>
+<error>
+<unique>0x0</unique>
+<tid>1</tid>
+<kind>InvalidRead</kind>
+<what>Invalid read of size 4</what>
+<stack>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::save_load_ref</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::containers::save_load</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::object::sl_object</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::object::sl_object</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>&lt;openttd_kernels::saveload::vehicle_sl::SlVehicleType as openttd_kernels::saveload::descriptor::StructHandler&gt;::save</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::object::sl_object</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>&lt;openttd_kernels::saveload::vehicle_sl::VehsChunkHandler as openttd_kernels::saveload::chunks::RustChunkHandler&gt;::save</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::chunks::save_chunks</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::control::do_save</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::saveload::control::save_or_load</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::crashlog::write_savegame</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::crashlog::run_steps</fn></frame>
+<frame><obj>/run/openttd-rust</obj><fn>openttd_kernels::crashlog::unix::handle_crash</fn></frame></stack>
+<auxwhat>Address 0x31 is not stack'd, malloc'd or (recently) free'd</auxwhat>
+</error>
+"""
+
+
 class CandidateAloneTests(unittest.TestCase):
     """`simulate --sanitize --candidate-alone` (#1533)."""
 
@@ -648,42 +675,40 @@ class CandidateAloneTests(unittest.TestCase):
             self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
         )
 
-    def test_a_report_of_a_crashs_save_names_all_that_tells_it_from_another(
-        self,
-    ) -> None:
-        """A record of the original's bad read must hide no other one (#1656)."""
-
-        def error(address: str, size: int, chunk: str) -> str:
-            calls = (
-                "save_load_ref",
-                f"&lt;x::{chunk} as y&gt;::save",
-                memcheck.CRASH_SAVE,
-            )
-            frames = "".join(f"<frame><fn>{call}</fn></frame>" for call in calls)
-            return (
-                f"<error><kind>InvalidRead</kind><what>Invalid read of size {size}</what>"
-                f"<stack>{frames}</stack><auxwhat>Address {address}</auxwhat></error>"
-            )
-
-        def text(address: str, size: int, chunk: str) -> str:
-            return (
-                f"Memcheck InvalidRead in save_load_ref, saving {chunk} of crashed "
-                f"one/plain/candidate: Invalid read of size {size}, Address {address}"
-            )
-
-        known = ("0x31", 4, "VehsChunkHandler")
+    def test_only_the_originals_read_of_a_crashs_save_is_recorded(self) -> None:
+        """The record of `saveload-load-errors` must hide no other report (#1656)."""
+        name = "saveload-load-errors"
         others = [
-            ("0x31", 2, "VehsChunkHandler"),
-            ("0x31", 4, "StnnChunkHandler"),
-            ("0x41", 4, "VehsChunkHandler"),
-        ]
-        self.memcheck = "".join(error(*read) for read in (known, *others))
-        records = {"one": {text(*known): "its site"}}
-        with patch.object(memcheck, "ORIGINAL", records):
-            self.assertEqual(
-                self.run_one(pair=False)["problems"],
-                sorted(text(*read) for read in others),
+            CRASH_REPORT.replace(old, new)
+            for old, new in (
+                ("0x31", "0x41"),
+                ("size 4", "size 2"),
+                ("VehsChunkHandler", "StnnChunkHandler"),
+                ("crashlog::write_savegame", "session::autosave"),
             )
+        ]
+        for case, texts, unmatched, reported in (
+            ("table-without-header", [CRASH_REPORT], 0, 0),
+            # Three of each role, and one of an ordinary save, which names no game.
+            ("table-without-header", [CRASH_REPORT, *others], 0, 7),
+            # The same read in the crash of another fixture.
+            ("riff-size", [CRASH_REPORT], 2, 2),
+        ):
+            folder = self.out / f"{case}-{len(texts)}"
+            for role in ("reference", "candidate"):
+                games = (
+                    folder / name / "input" / role / case / "load" / memcheck.REPORTS
+                )
+                games.mkdir(parents=True)
+                for number, text in enumerate(texts):
+                    (games / f"report.{number}.xml").write_text(text)
+            result = cast(core.Result, {"scenario": name, "notes": []})
+            found = candidate_alone.reports(folder)
+            stale = candidate_alone.settle_recorded(result, [], found)
+            with self.subTest(case=case, reports=len(texts)):
+                self.assertEqual(len(stale), unmatched)
+                self.assertEqual(len(result["notes"]), 2 - unmatched)
+                self.assertEqual(len(found.reports), reported, list(found.reports))
 
     def test_a_game_that_left_no_valgrind_report_is_not_clean(self) -> None:
         def game(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:
