@@ -212,6 +212,7 @@ pub(crate) fn reboot(s: &Services, f: &FrameServices, session: &SessionServices)
 /// `NetworkClientJoinGame`: actually perform the joining to the server. Use
 /// `NetworkClientConnectGame` when you want to connect to a specific server/company. This
 /// function assumes `_network_join` is already fully set up.
+#[expect(unsafe_code, reason = "stores a setting")]
 pub(crate) fn join_game(s: &Services, f: &FrameServices) {
     disconnect(s, f, true);
     initialize(s, true);
@@ -578,6 +579,7 @@ pub(crate) fn network_background_loop(
 /// # Safety
 /// `frame` is live for the call.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_network_background_loop(
     session: &SessionServices,
     frame: *mut crate::session::Frame,
@@ -587,6 +589,7 @@ pub unsafe extern "C" fn openttd_rust_network_background_loop(
 }
 
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_network_disconnect(
     s: &Services,
     f: &FrameServices,
@@ -598,23 +601,29 @@ pub extern "C" fn openttd_rust_network_disconnect(
 /// `NetworkClientConnectGame` for C++.
 ///
 /// # Safety
-/// Both texts are readable for the call, and `connection_string` is no setting.
+/// Both texts are readable until the join starts, which may store `connection_string`'s setting anew
+/// (`network.last_joined`).
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_network_connect_game(
     connection_string: ByteSpan,
     default_company: u8,
     join_server_password: ByteSpan,
 ) -> u8 {
     let f = crate::command_post::network_frame();
-    // SAFETY: The caller's contract.
-    let (connection_string, join_server_password) =
-        unsafe { (connection_string.bytes(), join_server_password.bytes()) };
+    // SAFETY: The caller's contract; both borrows end with the copies.
+    let (connection_string, join_server_password) = unsafe {
+        (
+            connection_string.bytes().to_vec(),
+            join_server_password.bytes().to_vec(),
+        )
+    };
     u8::from(connect_game(
         f.lifecycle,
         f,
-        connection_string,
+        &connection_string,
         CompanyID::from_base(default_company),
-        join_server_password,
+        &join_server_password,
     ))
 }
 
