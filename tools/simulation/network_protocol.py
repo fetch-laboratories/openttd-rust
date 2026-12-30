@@ -49,12 +49,41 @@ SERVER_ONLY = (
     "rescan_ai",
     "rescan_game",
 )
+# What a client says when the random state of a sync packet is not its own. It may also log
+# "Missed frame for sync-test": the server sends a frame and its sync packet by two calls, and
+# a client that reads between them runs the frame first. So the comparisons are counted.
+SYNC_ERROR = re.compile(r"Sync error|sync_err", re.I)
+SENT_SYNC = re.compile(
+    r"client\[(\d+)\] SendSync\(\), frame_counter=(\d+), sync_seed_1=(\d+)"
+)
+# Ticks after the save's: the server stops for the clients' commands, and every peer saves.
+HOLD_TICK, STOP_TICK = 4, 20
+# The clear places of a client in the running game, and the commands that build on each.
+LIVE_PLACES, PLACE_COMMANDS = 2, 4
+LIVE_COMMANDS = LIVE_PLACES * PLACE_COMMANDS
+# The server waits a second time, in the frame of this command of each client, until both have
+# compared their states in a frame of an earlier one.
+SECOND_HOLD = 4
+# The least number of live frames from the last command's on that each client compares.
+SYNC_CHECKS = 5
+# How many commands the client may need until one runs in a frame with a comparison.
+DRAWS = 50
+CMD_ROAD_DEPOT, CMD_RENAME = 27, 63
 # An address of this machine that only the scenario's own peers connect from.
 BANNED = "127.0.0.3"
 # What a server's console and log say of a ban, and of the peers that its listener meets.
 BAN_LINE = re.compile(
     r"^(?:\[[-0-9: ]+\] )?(?:dbg: \[net:(?P<level>\d)\] )?"
     r"(?P<text>\[server\] .*|Banlist:|  \d+\) .*|Unbanned .*|.* banlist\.)$"
+)
+# How the server's game goes on: a sync check in each frame, and no limit on the bytes that it
+# reads from a client in one. What is left of that limit depends on the frames since the client
+# last sent any. One script, as the server reads one line of its console at a time.
+LIVE = (
+    "set network.sync_freq 1",
+    "set network.bytes_per_frame 65535",
+    "set network.bytes_per_frame_burst 65535",
+    "unpause",
 )
 REFUSED = "exec scripts/refused.scr"
 REFUSED_LOG = "refused.txt"
@@ -65,11 +94,20 @@ class Scenario(core.Scenario, total=False):
     network_protocol: bool
 
 
+class Live(TypedDict):
+    """The commands of the running game in the order of the server, each with its frame after
+    the held one and which client sent it, and the random state after each of those frames."""
+
+    commands: list[str]
+    seeds: list[int]
+
+
 class Summary(TypedDict):
     banned: list[str]
     command_payloads: list[str]
     callbacks: int
     game_info: list[str]
+    live: Live
     map: network_map.Observed
     replayed: int
     refused: list[str]
@@ -276,7 +314,7 @@ class Peer:
             )
 
     def release(self, held: str = "map") -> None:
-        """Release the held map, or the held save "save-n", each through its own FIFO. That
+        """Release the held map, the held save "save-n" or the held tick "tick-n", each through its own FIFO. That
         opens without blocking, retried until the step limit, so a peer that died cannot hold
         the session."""
         deadline = time.monotonic() + self.step
@@ -352,10 +390,13 @@ def start(
     (scripts / "on_client.scr").write_text(f"network574 {mode}\n")
     refused = [f"script {folder / REFUSED_LOG}", *SERVER_ONLY, "script"]
     (scripts / "refused.scr").write_text("\n".join(refused) + "\n")
+    (scripts / "live.scr").write_text("\n".join(LIVE) + "\n")
     if mode == "hold":
         (folder / "hold-map").touch()
         os.mkfifo(folder / "map-release")
     if mode == "server":
+        for held in (1, 2):
+            os.mkfifo(folder / f"tick-{held}-release")
         for held in range(1, network_map.HELD_SAVES + 1):
             os.mkfifo(folder / f"save-{held}-release")
     arguments = (
@@ -388,7 +429,10 @@ def start(
             "SDL_VIDEODRIVER": "offscreen",
             "OPENTTD_PROTOCOL_KEY": multiplayer.AUTH_PUBLIC,
             "OPENTTD_PROTOCOL_STOP": str(
-                core.rows(source, "DATE")[0]["tick_counter"] + 20
+                core.rows(source, "DATE")[0]["tick_counter"] + STOP_TICK
+            ),
+            "OPENTTD_PROTOCOL_HOLD": str(
+                core.rows(source, "DATE")[0]["tick_counter"] + HOLD_TICK
             ),
         },
     )
@@ -479,65 +523,335 @@ def unpack(save: Path) -> None:
     save.write_bytes(b"OTTN" + packed[4:8] + zlib.decompress(packed[8:]))
 
 
-def construction(source: Path) -> str:
-    """The client's `build` line: a bus of its company 0, a depot of its road type and a
-    clear flat place, all from the save that both games load."""
+@dataclass
+class Site:
+    """What one client builds: at each clear place a depot, raised land and a sign with a name
+    of its own, and a copy of the vehicle in the depot."""
+
+    sign: str
+    vehicle: int
+    depot: int
+    places: list[int]
+
+    def action(self) -> str:
+        """The adapter's `build` line."""
+        numbers = (self.vehicle, self.depot, *self.places)
+        return " ".join(("build", self.sign, *map(str, numbers)))
+
+
+def clear_places(
+    chunks: core.Chunks, reach: range, count: int, taken: list[int]
+) -> list[int]:
+    """The first `count` tiles that are clear and flat as far as `reach` in both directions,
+    each 8 tiles from the others and from the ones taken."""
+    types, heights = (cast(bytes, chunks[cid]["raw"]) for cid in ("MAPT", "MAPH"))
+    side = int(len(types) ** 0.5)
+    square = [dx + dy * side for dx in reach for dy in reach]
+    found: list[int] = []
+    for tile in range(8 * side + 8, len(types) - 8 * side):
+        # Tile type 0 is clear land.
+        if (
+            8 <= tile % side < side - 8
+            and all(
+                max(abs(tile % side - x % side), abs(tile // side - x // side)) >= 8
+                for x in taken + found
+            )
+            and all(
+                types[tile + step] >> 4 == 0 and heights[tile + step] == heights[tile]
+                for step in square
+            )
+        ):
+            found.append(tile)
+            if len(found) == count:
+                return found
+    raise RuntimeError(f"the save has {len(found)} clear places, not {count}")
+
+
+def construction(source: Path) -> list[Site]:
+    """The sites of the paused game's builder and of the running game's two: a bus of their
+    company 0, a depot of its road type and clear flat places, all from the save that both
+    games load."""
     chunks = core.read_save(source)
     prefix = "roadveh[0]/common[0]/"
-    buses = [
-        (number, row[prefix + "tile"])
+    bus = next(
+        number
         for number, row in core.rows(chunks, "VEHS").items()
         if row["type"] == 1
         and row[prefix + "owner"] == 0
         and row[prefix + "subtype"] & 1
-    ]
-    types, heights = (cast(bytes, chunks[cid]["raw"]) for cid in ("MAPT", "MAPH"))
-    side = int(len(types) ** 0.5)
-    depots = [row["xy"] for row in core.rows(chunks, "DEPT").values()]
-    # Tile type 0 is clear land, and MP_ROAD is 2.
-    clear = next(
-        tile
-        for tile in range(8 * side + 8, len(types) - 8 * side)
-        if 8 <= tile % side < side - 8
-        and all(
-            types[tile + dx + dy * side] >> 4 == 0
-            and heights[tile + dx + dy * side] == heights[tile]
-            for dx in range(-1, 6)
-            for dy in range(-1, 6)
-        )
     )
-    depot = next(tile for tile in depots if types[tile] >> 4 == 2)
-    return f"build {buses[0][0]} {depot} {clear}"
+    types = cast(bytes, chunks["MAPT"]["raw"])
+    # MP_ROAD is 2.
+    depot = next(
+        row["xy"]
+        for row in core.rows(chunks, "DEPT").values()
+        if types[row["xy"]] >> 4 == 2
+    )
+    paused = clear_places(chunks, range(-1, 6), 1, [])
+    live = clear_places(chunks, range(5), 2 * LIVE_PLACES, paused)
+    return [
+        Site("Protocol574", bus, depot, paused),
+        Site("First574", bus, depot, live[:LIVE_PLACES]),
+        Site("Second574", bus, depot, live[LIVE_PLACES:]),
+    ]
 
 
-def build(issuer: Peer, joiner: Peer, source: Path) -> None:
+def build(issuer: Peer, joiner: Peer, site: Site) -> None:
     """With the joiner in the game, the client builds and gets its last command's result."""
     joiner.wait("NET574 ready hold", failure=JOIN_FAILURE)
-    issuer.trigger(construction(source))
+    issuer.trigger(site.action())
     issuer.wait("NET574 callback ", 25, failure=JOIN_FAILURE)
 
 
-def check_construction(source: Path, save: Path) -> None:
-    """The client's vehicle, sign and depot are in the world that every peer saved."""
+def identity(peer: Peer) -> int:
+    """The client ID of the peer's last welcome."""
+    return struct.unpack_from("<I", packets(peer, 16)[-1], 1)[0]
+
+
+def in_server_order(server: Peer, clients: tuple[Peer, Peer]) -> tuple[Peer, Peer]:
+    """The clients in the order in which the server goes through their sockets, as it logs its
+    last sync packets. It accepts a connection before it reads a quit, so whether a client that
+    joined anew has its old place depends on the time between the two."""
+    with server.condition:
+        sent = [m for line in server.lines if (m := SENT_SYNC.search(line))][-2:]
+    order = [int(found[1]) for found in sent]
+    known = {identity(peer): peer for peer in clients}
+    if sorted(order) != sorted(known) or len({found[2] for found in sent}) != 1:
+        raise RuntimeError(f"the last sync packets went to {order}, not {list(known)}")
+    return known[order[0]], known[order[1]]
+
+
+def build_live(
+    server: Peer, clients: tuple[Peer, Peer], sites: list[Site]
+) -> tuple[Peer, Peer]:
+    """Both clients build at once in the running game. The server waits inside a tick until the
+    commands of both are in its sockets, so it runs them in the same ticks each time, and once
+    more until both have compared their states between the commands."""
+    server.wait("NET574 held")
+    builders = in_server_order(server, clients)
+    sent = [sum("NET574 sent" in line for line in peer.lines) for peer in builders]
+    for peer, site in zip(builders, sites, strict=True):
+        peer.trigger(site.action())
+    for peer, before in zip(builders, sent, strict=True):
+        peer.wait("NET574 sent", before + 1, SYNC_ERROR)
+    server.release("tick-1")
+    server.wait("NET574 held", 2)
+    first = held_frame(server) + 1
+    for peer in clients:
+        await_sync(peer, range(first, first + SECOND_HOLD - 1), 1)
+    server.release("tick-2")
+    return builders
+
+
+def held_frame(server: Peer) -> int:
+    """The frame in which the server first waited."""
+    return next(
+        int(line.split()[3]) for line in server.lines if line.startswith("NET574 held ")
+    )
+
+
+def sync_error(peer: Peer) -> str | None:
+    with peer.condition:
+        return next((line for line in peer.lines if SYNC_ERROR.search(line)), None)
+
+
+def compared(client: Peer) -> list[int]:
+    """The live frames that ended with a comparison of the client's state."""
+    with client.condition:
+        return [
+            int(line.split()[2])
+            for line in client.lines
+            if line.startswith("NET574 compares ")
+        ]
+
+
+def await_sync(client: Peer, frames: range, count: int) -> None:
+    """Wait until the client has compared its state in so many of these live frames. States that
+    differ stay so: a comparison in any later frame shows it."""
+    network_map.until(
+        client,
+        f"{count} sync checks from frame {frames.start} on",
+        lambda: (
+            sync_error(client) is not None
+            or sum(frame in frames for frame in compared(client)) >= count
+        ),
+    )
+    if error := sync_error(client):
+        raise RuntimeError(f"{client.folder.name}: {error}")
+
+
+def lose_sync(peers: list[Peer], client: Peer) -> None:
+    """The comparisons are real, those of a command's frame too: none failed so far, and the
+    client loses its sync in the very frame of its command in which it drew a random number of
+    its own. It tells the server, which closes the connection, and ends."""
+    for peer in peers:
+        if error := sync_error(peer):
+            raise RuntimeError(f"{peer.folder.name}: {error}")
+    # It draws only where a sync packet waits for the frame, which not every frame has.
+    for attempt in range(1, DRAWS + 1):
+        client.trigger("draw")
+        client.wait("NET574 drew ", attempt)
+        with client.condition:
+            draws = [line for line in client.lines if line.startswith("NET574 drew ")]
+        drew, due = draws[-1].split()[2:]
+        if due == "true":
+            break
+    else:
+        raise RuntimeError(f"{client.folder.name}: no sync check in {draws}")
+    client.wait("Sync error detected")
+    after = [frame for frame in compared(client) if frame >= int(drew)]
+    if after != [int(drew)]:
+        raise RuntimeError(
+            f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
+            f"in frames {after} until it noticed"
+        )
+    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
+    client.finish()
+
+
+def run_live(
+    server: Peer, clients: tuple[Peer, Peer], sites: list[Site]
+) -> tuple[tuple[Peer, Peer], Live]:
+    """End the pause, let both clients build, and wait until every peer has saved its world and
+    each client has compared its state."""
+    enter(server, "exec scripts/live.scr")
+    builders = build_live(server, clients, sites)
+    # A client that finds a difference says so before the server hears of it.
+    for peer in (*clients, server):
+        peer.wait("NET574 saved ", failure=SYNC_ERROR)
+    live = observe_live(server, builders)
+    last = held_frame(server) + LIVE_COMMANDS
+    for peer in clients:
+        await_sync(peer, range(last, 1 << 32), SYNC_CHECKS)
+    return builders, live
+
+
+def observe_live(server: Peer, builders: tuple[Peer, Peer]) -> Live:
+    """The server runs one command of each client in each frame after the held one, and tells
+    both clients the same; only its sender gets a command as its own, with its callback."""
+    held = held_frame(server)
+    sent: dict[int, list[bytes]] = {identity(peer): [] for peer in builders}
+    # Both queues were full before the first pair ran: the server read them in one loop, after
+    # the held frame and before the next.
+    for line in server.lines:
+        if (
+            line.startswith("NET574 packet true ")
+            and (parts := line.split())[5] == "29"
+        ):
+            if int(parts[4]) == held:
+                sent.setdefault(int(parts[3]), []).append(bytes.fromhex(parts[6]))
+    if [len(data) for data in sent.values()] != [LIVE_COMMANDS] * 2:
+        raise RuntimeError(
+            f"the clients sent {[len(data) for data in sent.values()]} live commands "
+            f"by the held frame, not {LIVE_COMMANDS} each"
+        )
+    turns = [
+        (place, sender, data[1:-1], data[-1])
+        for place, pair in enumerate(zip(*sent.values(), strict=True), 1)
+        for sender, data in enumerate(pair)
+    ]
+    for number, peer in enumerate(builders):
+        expected = [
+            Command(data, callback if own else 0, held + place, own)
+            for place, sender, data, callback in turns
+            for own in (sender == number,)
+        ]
+        received = [
+            found for data in packets(peer, 30) if (found := command(data)).frame > held
+        ]
+        if received != expected:
+            wrong = next(
+                (i for i, item in enumerate(expected) if received[i : i + 1] != [item]),
+                len(expected),
+            )
+            raise RuntimeError(
+                f"{peer.folder.name}: live command {wrong} of {len(expected)} is "
+                f"{received[wrong : wrong + 1]}, not {expected[wrong : wrong + 1]}"
+            )
+    seeds = {
+        int(found[2]): int(found[3])
+        for line in server.lines
+        if (found := SENT_SYNC.search(line))
+    }
+    states = [seeds[held + place] for place in range(LIVE_COMMANDS + 1)]
+    if len(set(states)) != len(states):
+        raise RuntimeError(f"the random state stands still between commands: {states}")
+    return {
+        "commands": [
+            f"{place} {sender} {data.hex()} {callback}"
+            for place, sender, data, callback in turns
+        ],
+        "seeds": states,
+    }
+
+
+def check_callbacks(
+    server: Peer, builders: tuple[Peer, Peer], sites: list[Site]
+) -> int:
+    """Each client got the results of its own commands and of no other: the issuer's renames
+    and the depots of each builder. The number of all."""
+    paused, *live = sites
+    count = 0
+    for peer in (server, *builders):
+        found = [
+            line.split()[3:]
+            for line in peer.lines
+            if line.startswith("NET574 callback ")
+        ]
+        issuer = peer.folder.name == "issuer"
+        places = paused.places if issuer else []
+        if peer is not server:
+            places = places + live[builders.index(peer)].places
+        renames = [(str(CMD_RENAME), "true", "0")] * (24 if issuer else 0)
+        if [(x[0], x[1], x[2]) for x in found[: len(renames)]] != renames or [
+            (x[0], x[1], x[3]) for x in found[len(renames) :]
+        ] != [(str(CMD_ROAD_DEPOT), "true", str(place)) for place in places]:
+            raise RuntimeError(f"{peer.folder.name}: callback results are {found}")
+        count += len(found)
+    return count
+
+
+def check_construction(source: Path, save: Path, sites: list[Site]) -> None:
+    """The clients' vehicles, signs, depots and raised land are in the world that every peer
+    saved, each sign with its builder's name at its builder's place."""
     before, after = core.read_save(source), core.read_save(save)
-    for cid in ("SIGN", "DEPT"):
-        new = len(core.rows(after, cid)) - len(core.rows(before, cid))
-        if new != 1:
-            raise RuntimeError(f"the client built {new} records of {cid}")
-    heads = [
-        sum(row["type"] == 1 for row in core.rows(chunks, "VEHS").values())
+    old, new = (cast(bytes, chunks["MAPH"]["raw"]) for chunks in (before, after))
+    side = int(len(old) ** 0.5)
+    built = sorted((site.sign, place) for site in sites for place in site.places)
+    signs = sorted(
+        (str(row["name"]), row["x"] // 16 + row["y"] // 16 * side)
+        for row in core.rows(after, "SIGN").values()
+    )
+    if signs != built:
+        raise RuntimeError(f"the clients' signs are {signs}, not {built}")
+    depots = {row["xy"] for row in core.rows(after, "DEPT").values()} - {
+        row["xy"] for row in core.rows(before, "DEPT").values()
+    }
+    if depots != {place for _, place in built}:
+        raise RuntimeError(f"the clients' new depots are at {sorted(depots)}")
+    subtype = "roadveh[0]/common[0]/subtype"
+    fronts = [
+        sum(
+            row["type"] == 1 and row[subtype] & 1
+            for row in core.rows(chunks, "VEHS").values()
+        )
         for chunks in (before, after)
     ]
-    if heads[1] <= heads[0]:
-        raise RuntimeError("the client's vehicle is not in the world")
-    old, new = (cast(bytes, chunks["MAPH"]["raw"]) for chunks in (before, after))
-    clear = int(construction(source).rsplit(" ", 1)[1])
-    raised = clear + 3 + 3 * int(len(old) ** 0.5)
-    if new[raised] != old[raised] + 1:
-        raise RuntimeError("the client's raised land is not in the world")
+    if fronts[1] != fronts[0] + len(built):
+        raise RuntimeError(f"the clients built {fronts[1] - fronts[0]} vehicles")
+    for _, place in built:
+        raised = place + 3 + 3 * side
+        if new[raised] != old[raised] + 1:
+            raise RuntimeError(f"the land that a client raised at {raised} is not")
 
 
-def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
+def observe(
+    peers: list[Peer],
+    rejected: bytes,
+    source: Path,
+    builders: tuple[Peer, Peer],
+    sites: list[Site],
+) -> Summary:
     server, issuer, joiner = peers
     sent = [
         data
@@ -568,18 +882,6 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
         item.callback != 0 or item.own for item in second
     ):
         raise RuntimeError("callback/my-command recipient differs")
-    callbacks = [line for line in issuer.lines if line.startswith("NET574 callback ")]
-    # 63 is CMD_RENAME_PRESIDENT; 27 is CMD_BUILD_ROAD_DEPOT.
-    if (
-        len(callbacks) != 25
-        or any(" 63 true 0" not in line for line in callbacks[:24])
-        or " 27 true " not in callbacks[24]
-    ):
-        raise RuntimeError("missing/failed issuer callback results")
-    if any(
-        "NET574 callback " in line for peer in (server, joiner) for line in peer.lines
-    ):
-        raise RuntimeError("callback leaked to another recipient")
     # The joiner's first frame follows MAP_OK, after the held map's queued commands replay.
     replay_frame = struct.unpack_from("<I", packets(joiner, 26)[0], 1)[0]
     replayed = sum(item.frame <= replay_frame for item in second)
@@ -588,7 +890,7 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     welcomes = [struct.unpack_from("<I", data, 1)[0] for data in packets(issuer, 16)]
     if len(welcomes) != 3 or len(set(welcomes)) != 3:
         raise RuntimeError("reconnect did not allocate a fresh client identity")
-    if len(packets(server, 40)) < 6 or rejected != bytes((4, 0, 3, 7)):
+    if len(packets(server, 40)) < 5 or rejected != bytes((4, 0, 3, 7)):
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
@@ -597,24 +899,19 @@ def observe(peers: list[Peer], rejected: bytes, source: Path) -> Summary:
     for save in saves[1:]:
         if core.compare_saves(saves[0], save, stats=stats):
             raise RuntimeError("controlled-tick client/server semantic worlds differ")
-    check_construction(source, saves[0])
+    check_construction(source, saves[0], sites)
     initial, final = core.rows(source, "DATE")[0], core.rows(saves[0], "DATE")[0]
-    if final["tick_counter"] != initial["tick_counter"] + 20 or any(
+    if final["tick_counter"] != initial["tick_counter"] + STOP_TICK or any(
         final[f"random_state[{i}]"] == initial[f"random_state[{i}]"] for i in (0, 1)
     ):
         raise RuntimeError("missing controlled simulation/RNG progress")
-    if any(
-        re.search(r"Sync error|sync_err|Missed frame for sync-test", line, re.I)
-        for peer in peers
-        for line in peer.lines
-    ):
-        raise RuntimeError("network sync failure")
     check_threaded_saves(peers)
     return {
         "banned": [],
         "command_payloads": [data.hex() for data in payloads],
-        "callbacks": len(callbacks),
+        "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
+        "live": {"commands": [], "seeds": []},
         "map": network_map.observe(server, (issuer, 3), (joiner, 2)),
         "replayed": replayed,
         "refused": refused_lines(issuer),
@@ -772,8 +1069,8 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
 
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit. It logs no quit of the one that
-    left during its download."""
-    server.wait("Receive_CLIENT_QUIT()", 5)
+    left during its download, and the issuer ended with an error."""
+    server.wait("Receive_CLIENT_QUIT()", 4)
     enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
@@ -823,7 +1120,8 @@ def session(
             issuer.wait("NET574 callback ", 8)
             joiner.release()
             issuer.wait("NET574 callback ", 24)
-            build(issuer, joiner, source)
+            paused, *others = sites = construction(source)
+            build(issuer, joiner, paused)
             server.wait("status = ACTIVE", 2, JOIN_FAILURE)
             found += observe_discovery(server, host, port)
             rejected = invalid_admission(server, host, port)
@@ -836,17 +1134,16 @@ def session(
             )
             talk = network_talk.Talk(server, issuer, joiner)
             talk.before()
-            enter(server, "unpause")
-            for peer in peers:
-                peer.wait("NET574 saved ")
+            builders, live = run_live(server, (issuer, joiner), others)
             talk.after()
-            issuer.finish()
+            lose_sync(peers, issuer)
             joiner.finish()
             finish_server(server)
-            summary = observe(peers, rejected, source)
+            summary = observe(peers, rejected, source, builders, sites)
             summary |= {
                 "banned": banned,
                 "game_info": check_discovery(server, found),
+                "live": live,
                 "said": talk.said,
             }
     except Exception as error:
@@ -897,10 +1194,15 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         return scenario
     folder = job.out / NAME / "input"
     normalized, _ = core.normalize(Path(scenario["save"]), folder / "source")
-    # The server stays paused until the end, and a client builds before that.
+    # A client builds before the pause ends, and the company must be able to pay for it all.
     source = folder / "source/paused-building.sav"
     core.patch(
-        normalized, source, {"PATS": {0: {"construction.command_pause_level": 3}}}
+        normalized,
+        source,
+        {
+            "PATS": {0: {"construction.command_pause_level": 3}},
+            "PLYR": {0: {"money": 1_000_000}},
+        },
     )
     executables = job.prepared_console("network_protocol", adapter, folder)
     saves: dict[str, Path] = {}
@@ -921,6 +1223,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         "command_payloads",
         "callbacks",
         "game_info",
+        "live",
         "map",
         "refused",
         "rejected",

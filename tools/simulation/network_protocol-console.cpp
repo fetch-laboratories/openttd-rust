@@ -12,6 +12,7 @@
 #include "network/network.h"
 #include "network/network_client.h"
 #include "network/network_func.h"
+#include "network/network_internal.h"
 #include "network/network_server.h"
 #include "road_cmd.h"
 #include "settings_type.h"
@@ -32,10 +33,19 @@
 #include <fstream>
 #include <sstream>
 #include <thread>
+#include <utility>
 
-static bool armed, held_map, saved, awaiting_key;
+static bool armed, held_map, saved, awaiting_key, posted;
 static uint connections;
-static uint64_t stop_tick;
+static uint64_t stop_tick, hold_tick;
+
+/** Block this thread until the scenario writes to its FIFO. */
+static void AwaitRelease(const std::string &fifo)
+{
+	std::ifstream release(fifo);
+	std::string line;
+	if (!std::getline(release, line) || line != "release") std::abort();
+}
 
 /** Log a packet that a socket of the game received, and hold the map's last one where the file hold-map asks for it. */
 static void ObservePacket(uint32_t client_id, std::span<const uint8_t> payload)
@@ -52,9 +62,7 @@ static void ObservePacket(uint32_t client_id, std::span<const uint8_t> payload)
 	if (!held_map && payload[0] == PACKET_SERVER_MAP_DONE && std::ifstream("hold-map").good()) {
 		held_map = true;
 		/* The peer keeps receiving commands while this joiner awaits its map completion. */
-		std::ifstream release("map-release");
-		std::string line;
-		if (!std::getline(release, line) || line != "release") std::abort();
+		AwaitRelease("map-release");
 	}
 }
 
@@ -86,7 +94,14 @@ static void ObserveGamePackets() {}
 extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
 extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
 {
-	fmt::print(stderr, "NET574 callback {} {} {} {}\n", _network_own_client_id, cmd, result.Succeeded(), result.GetCost());
+	if (cmd == CMD_PLACE_SIGN) {
+		/* This client alone draws a number, in the frame of its command where that ends with a comparison: it must lose its sync there. */
+		const bool due = _sync_frame == _frame_counter;
+		if (due) Random();
+		fmt::print(stderr, "NET574 drew {} {}\n", _frame_counter, due);
+		return;
+	}
+	fmt::print(stderr, "NET574 callback {} {} {} {} {}\n", _network_own_client_id, cmd, result.Succeeded(), result.GetCost(), tile.base());
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
 
@@ -104,9 +119,7 @@ extern "C" int __wrap_pthread_setname_np(pthread_t thread, const char *name)
 		static std::atomic<uint> held_saves = 0;
 		save_held = true;
 		fmt::print(stderr, "NET574 save held\n");
-		std::ifstream release(fmt::format("save-{}-release", ++held_saves));
-		std::string line;
-		if (!std::getline(release, line) || line != "release") std::abort();
+		AwaitRelease(fmt::format("save-{}-release", ++held_saves));
 		save_held = false;
 	}
 	return result;
@@ -139,23 +152,30 @@ static bool CompanyAllows(const Company *c, std::string_view key)
 #endif
 }
 
-/** A client builds with "build VEHICLE DEPOT CLEAR": the last command alone reports back, once the server has run them all. */
+/** A client builds with "build SIGN VEHICLE DEPOT CLEAR...": the last command of each clear place alone reports back. */
 static void PostConstruction(std::istringstream args)
 {
 	uint32_t bus, depot, clear;
-	std::string extra;
-	if (!(args >> bus >> depot >> clear) || (args >> extra) || !Vehicle::IsValidID(bus) || !IsValidTile(depot) || !IsValidTile(clear)) std::abort();
-	const TileIndex tile{clear};
-	if (TileX(tile) + 3 >= Map::SizeX() || TileY(tile) + 3 >= Map::SizeY()) std::abort();
-	Command<CMD_CLONE_VEHICLE>::Post(STR_NULL, TileIndex{depot}, VehicleID(bus), true);
-	Command<CMD_PLACE_SIGN>::Post(STR_NULL, tile, "Protocol574");
-	Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, tile + TileDiffXY(3, 3), SLOPE_N, true);
-	Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROADTYPE_ROAD, DIAGDIR_NE);
+	std::string sign;
+	if (!(args >> sign >> bus >> depot >> clear) || !Vehicle::IsValidID(bus) || !IsValidTile(depot)) std::abort();
+	do {
+		const TileIndex tile{clear};
+		if (!IsValidTile(tile) || TileX(tile) + 3 >= Map::SizeX() || TileY(tile) + 3 >= Map::SizeY()) std::abort();
+		Command<CMD_CLONE_VEHICLE>::Post(STR_NULL, TileIndex{depot}, VehicleID(bus), true);
+		Command<CMD_PLACE_SIGN>::Post(STR_NULL, tile, sign);
+		Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, tile + TileDiffXY(3, 3), SLOPE_N, true);
+		Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROADTYPE_ROAD, DIAGDIR_NE);
+	} while (args >> clear);
+	if (!args.eof()) std::abort();
+	posted = true;
 }
 
 static void RunControl()
 {
 	if (!armed) return;
+	/* GameLoop runs this timer before NetworkGameLoop, whose NetworkSend writes what the client posted. So the commands of
+	 * one pass are in the socket when the timer runs in the next one, and not before. */
+	if (std::exchange(posted, false)) fmt::print(stderr, "NET574 sent\n");
 	if (awaiting_key && CompanyAllows(Company::Get(CompanyID{0}), std::getenv("OPENTTD_PROTOCOL_KEY"))) {
 		awaiting_key = false;
 		fmt::print(stderr, "NET574 allowed\n");
@@ -169,6 +189,8 @@ static void RunControl()
 		for (uint i = 0; i < 24; i++) Command<CMD_RENAME_PRESIDENT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, fmt::format("Protocol574_{}", i));
 	} else if (action.starts_with("build ")) {
 		PostConstruction(std::istringstream(action.substr(6)));
+	} else if (action == "draw") {
+		Command<CMD_PLACE_SIGN>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, TileXY(1, 1), "Draw574");
 	} else {
 		IConsoleCmdExec(action);
 	}
@@ -189,6 +211,17 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 	fmt::print(stderr, "NET574 saved {} {} {}\n", TimerGameTick::counter, _random.state[0], _random.state[1]);
 });
 
+/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits.
+ * The server stops inside two live ticks, unpaused: its next loop receives what the clients sent meanwhile before it distributes. */
+static IntervalTimer<TimerGameTick> live_timer({TimerGameTick::NONE, 1}, [](auto) {
+	static uint holds = 0;
+	if (!armed || hold_tick == 0) return;
+	if (!_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
+	if (!_network_server || holds == 2 || TimerGameTick::counter != hold_tick + 4 * holds) return;
+	fmt::print(stderr, "NET574 held {} {}\n", TimerGameTick::counter, _frame_counter);
+	AwaitRelease(fmt::format("tick-{}-release", ++holds));
+});
+
 static bool ProtocolCommand(std::span<std::string_view> argv)
 {
 	if (argv.size() != 2) return false;
@@ -204,6 +237,7 @@ static bool ProtocolCommand(std::span<std::string_view> argv)
 	}
 	armed = true;
 	stop_tick = ParseInteger<uint64_t>(std::getenv("OPENTTD_PROTOCOL_STOP")).value();
+	if (const char *hold = std::getenv("OPENTTD_PROTOCOL_HOLD"); hold != nullptr) hold_tick = ParseInteger<uint64_t>(hold).value();
 	if (_network_server) {
 		_settings_client.network.commands_per_frame = 1;
 		_settings_client.network.commands_per_frame_server = 1;
