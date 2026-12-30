@@ -11,8 +11,8 @@
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::services::{ByteSpan, CommandCost, Cost};
-use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringID};
+use crate::strings_func::get_encoded_string_if_valid;
+use crate::strings_type::EncodedString;
 use crate::window::installed::rust_windows;
 
 /// Message severity/type.
@@ -85,15 +85,6 @@ pub(crate) fn show_error_message(
         company,
     };
     (rust_windows().show_error_message)(wl, data);
-}
-
-/// `GetEncodedStringIfValid` (`strings_func.h`): encode a string with no parameters into an encoded
-/// string, if the string id is valid.
-fn get_encoded_string_if_valid(str: StringID) -> EncodedString {
-    if str == StringID::INVALID_STRING_ID {
-        return EncodedString::default();
-    }
-    get_encoded_string(str, &[])
 }
 
 /// `ShowErrorMessage`: display an error message in a window, for the result of a command.
