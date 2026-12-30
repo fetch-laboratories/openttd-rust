@@ -21,11 +21,9 @@
 #include "roadveh.h"
 #include "train.h"
 #include "aircraft.h"
-#include "depot_map.h"
 #include "group_gui.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
-#include "autoreplace_gui.h"
 #include "string_func.h"
 #include "dropdown_type.h"
 #include "dropdown_func.h"
@@ -44,7 +42,6 @@
 #include "roadveh_cmd.h"
 #include "train_cmd.h"
 #include "hotkeys.h"
-#include "group_cmd.h"
 
 #include "table/strings.h"
 
