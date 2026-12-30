@@ -1559,7 +1559,6 @@ impl<'a> Ctx<'a> {
 
                 let mut v = Handle::NONE;
                 if self.world.has_tunnel_bridge_reservation(tile) {
-                    w::hit(w::TB_RESERVATION);
                     v = self.get_train_for_reservation(tile, track);
                     if v != Handle::NONE {
                         self.free_train_track_reservation(v);
@@ -1685,7 +1684,6 @@ impl<'a> Ctx<'a> {
             let mut v = Handle::NONE;
 
             if rail && self.world.has_tunnel_bridge_reservation(tile) {
-                w::hit(w::TB_RESERVATION);
                 v = self.get_train_for_reservation(tile, diag_dir_to_diag_track(direction));
                 if v != Handle::NONE {
                     self.free_train_track_reservation(v);

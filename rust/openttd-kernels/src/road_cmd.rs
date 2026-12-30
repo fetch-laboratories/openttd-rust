@@ -436,7 +436,6 @@ struct Ctx<'a> {
 impl Ctx<'_> {
     /// The context of a command's procedure, over the process's tables.
     fn of_tables() -> Self {
-        w::hit(w::ROAD_COMMANDS_ENTRIES);
         Self::new(crate::command_post::roads())
     }
 }
@@ -624,13 +623,9 @@ impl<'a> Ctx<'a> {
         out: Cost<'_>,
         tile: TileIndex,
         flags: DoCommandFlags,
-        mut body: impl FnMut(DoCommandFlags) -> T,
+        body: impl FnMut(DoCommandFlags) -> T,
     ) -> T {
-        crate::command::command_do(self.command, out, tile, flags, |flags| {
-            // Each run of a nested body is a command entry, as the native dispatch's was.
-            w::hit(w::ROAD_COMMANDS_ENTRIES);
-            body(flags)
-        })
+        crate::command::command_do(self.command, out, tile, flags, body)
     }
     /// `Command<CMD_BUILD_ROAD>::Do(flags, ...)` into `out`, with `ret` as the command's
     /// scratch result.
@@ -2913,7 +2908,6 @@ pub(crate) fn check_allow_remove_road(
     args: CheckAllowRemoveRoad,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.check_allow_remove_road(x.c(out), flags, args);
 }
 /// `RemoveRoad` into `cost`.
@@ -2924,7 +2918,6 @@ pub(crate) fn remove_road(
     args: RemoveRoad,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.remove_road(x.c(cost), flags, args);
 }
 /// `ClearTile_Road` into `cost`; `ret` is its scratch result.
@@ -2936,13 +2929,11 @@ pub(crate) fn clear_tile_road(
     flags: DoCommandFlags,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.clear_tile_road(x.c(cost), x.c(ret), tile, flags);
 }
 /// `UpdateNearestTownForRoadTiles`.
 pub(crate) fn update_nearest_town_for_road_tiles(s: &RoadCommandServices, invalidate: bool) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.update_nearest_town_for_road_tiles(invalidate);
 }
 /// `ChangeTileOwner_Road`; `ret` receives the discarded command results.
@@ -2954,7 +2945,6 @@ pub(crate) fn change_tile_owner_road(
     new_owner: Owner,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.change_tile_owner_road(x.c(ret), tile, old_owner, new_owner);
 }
 /// `TerraformTile_Road` into `cost`; `scratch` is its scratch result.
@@ -2968,7 +2958,6 @@ pub(crate) fn terraform_tile_road(
     tileh_new: Slope,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.terraform_tile_road(x.c(cost), x.c(scratch), tile, flags, z_new, tileh_new);
 }
 /// `CheckBuildAbove_Road` into `cost`.
@@ -2979,7 +2968,6 @@ pub(crate) fn check_build_above_road(
     flags: DoCommandFlags,
 ) {
     let x = Ctx::new(s);
-    w::hit(w::ROAD_COMMANDS_ENTRIES);
     x.check_build_above_road(x.c(cost), tile, flags);
 }
 

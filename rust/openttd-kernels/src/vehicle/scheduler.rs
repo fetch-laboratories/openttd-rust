@@ -108,57 +108,6 @@ impl SchedulerServices {
     }
 }
 
-// Select counted/plain implementations once at entry. In the plain monomorph,
-// COUNTED=false erases every per-visit witness branch, load and update.
-/// One C call of this file: a `vehicle.crossings` hit and its result's size.
-macro_rules! svc {
-    ($counted:ident, $function:expr $(, $arg:expr)*) => {
-        crate::witness::counted!(
-            VEHICLE_CROSSINGS, VEHICLE_OBSERVED_BYTES if $counted, ($function)($($arg),*)
-        )
-    };
-}
-/// A record member the body after `Tick` loads; its size counts in `vehicle.scalar_read_bytes`.
-macro_rules! load {
-    ($counted:ident, $read:expr) => {{
-        let value = $read;
-        if $counted {
-            crate::witness::add(
-                crate::witness::VEHICLE_SCALAR_READ_BYTES,
-                ::std::mem::size_of_val(&value) as u64,
-            );
-        }
-        value
-    }};
-}
-/// A record member the body after `Tick` stores; its size counts in
-/// `vehicle.scalar_write_bytes`.
-macro_rules! store {
-    ($counted:ident, $v:ident . $set:ident($value:expr)) => {{
-        let value = $value;
-        if $counted {
-            crate::witness::add(
-                crate::witness::VEHICLE_SCALAR_WRITE_BYTES,
-                ::std::mem::size_of_val(&value) as u64,
-            );
-        }
-        $v.$set(value);
-    }};
-}
-
-/// `VehicleServices::newgrf`, the resolver getter, as one counted crossing of this file.
-fn resolver<const COUNTED: bool>(vs: &VehicleServices) -> &'static newgrf_vehicle::Services {
-    let newgrf = vs.newgrf();
-    if COUNTED {
-        crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
-        crate::witness::add(
-            crate::witness::VEHICLE_OBSERVED_BYTES,
-            size_of::<*const newgrf_vehicle::Services>() as u64,
-        );
-    }
-    newgrf
-}
-
 /// `v->Tick()`: the virtual's dispatch; true when the vehicle survives. Other types keep the
 /// base class's `return true;`.
 fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef) -> bool {
@@ -215,7 +164,7 @@ fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef) {
 /// `RunVehicleCalendarDayProc`: age all vehicles, spreading out the action using the current
 /// `TimerGameCalendar::date_fract`.
 #[allow(unsafe_code)]
-fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
+fn run_vehicle_calendar_day_proc(s: &SchedulerServices) {
     if session::game_mode() != GameMode::GM_NORMAL {
         return;
     }
@@ -228,9 +177,6 @@ fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     while i < unsafe { pool.pool_size() } {
         let id = vehicle_base::pool_id(i);
         if let Some(v) = unsafe { vehicle_base::get(&pool, id) } {
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_DAYS);
-            }
             on_new_calendar_day(s, v);
         }
         i += DAY_TICKS as usize;
@@ -246,7 +192,7 @@ fn run_vehicle_calendar_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     clippy::verbose_bit_mask,
     reason = "RunEconomyVehicleDayProc's (v->day_counter & 0x1F) == 0"
 )]
-fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
+fn run_economy_vehicle_day_proc(s: &SchedulerServices) {
     if session::game_mode() != GameMode::GM_NORMAL {
         return;
     }
@@ -260,17 +206,10 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
     while i < unsafe { pool.pool_size() } {
         let id = vehicle_base::pool_id(i);
         if let Some(v) = unsafe { vehicle_base::get(&pool, id) } {
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_DAYS);
-            }
-
             // Call the 32-day callback if needed
             if (v.day_counter() & 0x1F) == 0 && v.has_engine_type() {
-                if COUNTED {
-                    crate::witness::hit(crate::witness::VEHICLE_CALLBACK32);
-                }
                 let callback = newgrf_vehicle::get_vehicle_callback(
-                    resolver::<COUNTED>(vs),
+                    vs.newgrf(),
                     CallbackID::CBID_VEHICLE_32DAY_CALLBACK,
                     0,
                     0,
@@ -316,17 +255,11 @@ fn run_economy_vehicle_day_proc<const COUNTED: bool>(s: &SchedulerServices) {
 /// `for (Station *st : Station::Iterate()) LoadUnloadStation(st);`. No world/owner borrow
 /// spans any station loading service.
 #[allow(unsafe_code)]
-fn load_stations<const COUNTED: bool>(tables: &Tables) {
+fn load_stations(tables: &Tables) {
     // SAFETY: The caller's live scheduler table.
     let shared = unsafe { &*tables.scheduler }.shared();
     // The station pass.
-    if COUNTED {
-        crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
-    }
     for st in Station::iterate(shared) {
-        if COUNTED {
-            crate::witness::hit(crate::witness::VEHICLE_STATIONS);
-        }
         // SAFETY: The live station and the caller's live tables.
         unsafe {
             station_service::load_station(
@@ -343,50 +276,25 @@ fn load_stations<const COUNTED: bool>(tables: &Tables) {
 
 /// The cargo ageing of a transport vehicle that survived its `Tick`.
 #[allow(unsafe_code)]
-fn age_cargo<const COUNTED: bool>(v: VehicleRef) {
-    if load!(COUNTED, v.cached_cargo_age_period()) != 0 {
-        let counter =
-            load!(COUNTED, v.cargo_age_counter()).min(load!(COUNTED, v.cached_cargo_age_period()));
-        store!(COUNTED, v.set_cargo_age_counter(counter));
+fn age_cargo(v: VehicleRef) {
+    if v.cached_cargo_age_period() != 0 {
+        let counter = v.cargo_age_counter().min(v.cached_cargo_age_period());
+        v.set_cargo_age_counter(counter);
         let counter = counter.wrapping_sub(1);
-        store!(COUNTED, v.set_cargo_age_counter(counter));
+        v.set_cargo_age_counter(counter);
         if counter == 0 {
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_CARGO_OWNER);
-            }
-            let cargo = load!(COUNTED, v.cargo());
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_CARGO_AGES);
-            }
+            let cargo = v.cargo();
             // SAFETY: The surviving vehicle's live list.
-            unsafe { cargo_storage::VehicleCargoList::age_cargo::<COUNTED>(cargo) };
-            store!(
-                COUNTED,
-                v.set_cargo_age_counter(load!(COUNTED, v.cached_cargo_age_period()))
-            );
+            unsafe { cargo_storage::VehicleCargoList::age_cargo(cargo) };
+            v.set_cargo_age_counter(v.cached_cargo_age_period());
         }
     }
 }
 
 /// The loop body of [`call_vehicle_ticks`] after `v->Tick()` returned true: its
 /// `switch (v->type)`.
-fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
-    if COUNTED {
-        crate::witness::hit(crate::witness::VEHICLE_POST_TICK);
-    }
-    let kind = load!(COUNTED, v.r#type());
-    if COUNTED {
-        crate::witness::hit(match kind {
-            VehicleType::VEH_TRAIN => crate::witness::VEHICLE_VISITS,
-            VehicleType::VEH_ROAD => crate::witness::VEHICLE_VISITS_ROAD,
-            VehicleType::VEH_SHIP => crate::witness::VEHICLE_VISITS_SHIP,
-            VehicleType::VEH_AIRCRAFT => crate::witness::VEHICLE_VISITS_AIRCRAFT,
-            VehicleType::VEH_EFFECT => crate::witness::VEHICLE_VISITS_EFFECT,
-            VehicleType::VEH_DISASTER => crate::witness::VEHICLE_VISITS_DISASTER,
-            VehicleType::VEH_END => crate::witness::VEHICLE_VISITS_END,
-            _ => crate::witness::VEHICLE_VISITS_INVALID,
-        });
-    }
+fn after_tick(vs: &VehicleServices, v: VehicleRef) {
+    let kind = v.r#type();
     match kind {
         VehicleType::VEH_TRAIN
         | VehicleType::VEH_ROAD
@@ -394,66 +302,56 @@ fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
         | VehicleType::VEH_SHIP => {}
         _ => return,
     }
-    let front = load!(COUNTED, v.first());
+    let front = v.first();
 
-    age_cargo::<COUNTED>(v);
+    age_cargo(v);
 
     // Do not play any sound when crashed
-    if load!(COUNTED, front.vehstatus()).test(VehState::Crashed) {
+    if front.vehstatus().test(VehState::Crashed) {
         return;
     }
 
     // Do not play any sound when in depot or tunnel
-    if load!(COUNTED, v.vehstatus()).test(VehState::Hidden) {
+    if v.vehstatus().test(VehState::Hidden) {
         return;
     }
 
     // Do not play any sound when stopped
-    if load!(COUNTED, front.vehstatus()).test(VehState::Stopped)
-        && (load!(COUNTED, front.r#type()) != VehicleType::VEH_TRAIN
-            || load!(COUNTED, front.cur_speed()) == 0)
+    if front.vehstatus().test(VehState::Stopped)
+        && (front.r#type() != VehicleType::VEH_TRAIN || front.cur_speed() == 0)
     {
         return;
     }
 
-    if COUNTED {
-        crate::witness::hit(crate::witness::VEHICLE_MOTION);
-    }
     // Update motion counter for animation purposes.
-    store!(
-        COUNTED,
-        v.set_motion_counter(
-            load!(COUNTED, v.motion_counter())
-                .wrapping_add(u32::from(load!(COUNTED, front.cur_speed())))
-        )
+    v.set_motion_counter(
+        v.motion_counter()
+            .wrapping_add(u32::from(front.cur_speed())),
     );
 
     // Check vehicle type specifics
     // The switch's read of `v->type` serves the `From` casts' type assertions and
     // `IsFrontEngine`'s ground test: nothing between them writes, calls or draws.
-    let kind = load!(COUNTED, v.r#type());
+    let kind = v.r#type();
     match kind {
         VehicleType::VEH_TRAIN => {
             // `Train::From(v)`.
             train::Handle::assert_from(|| kind);
-            if !ground_vehicle::is_engine(load!(COUNTED, v.subtype())) {
+            if !ground_vehicle::is_engine(v.subtype()) {
                 return;
             }
         }
         VehicleType::VEH_ROAD => {
             // `RoadVehicle::From(v)`.
             native_assert!(kind == VehicleType::VEH_ROAD);
-            if !vehicle_base::is_front_engine(
-                vehicle_base::is_ground_vehicle(kind),
-                load!(COUNTED, v.subtype()),
-            ) {
+            if !vehicle_base::is_front_engine(vehicle_base::is_ground_vehicle(kind), v.subtype()) {
                 return;
             }
         }
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::From(v)`.
             native_assert!(kind == VehicleType::VEH_AIRCRAFT);
-            if !aircraft::is_normal_aircraft(load!(COUNTED, v.subtype())) {
+            if !aircraft::is_normal_aircraft(v.subtype()) {
                 return;
             }
         }
@@ -461,24 +359,18 @@ fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
     }
 
     // Play a running sound if the motion counter passes 256 (Do we not skip sounds?)
-    if gb(load!(COUNTED, v.motion_counter()), 0, 8) < u32::from(load!(COUNTED, front.cur_speed())) {
-        if COUNTED {
-            crate::witness::hit(crate::witness::VEHICLE_RUNNING_SOUND);
-        }
+    if gb(v.motion_counter(), 0, 8) < u32::from(front.cur_speed()) {
         play_vehicle_sound(vs, v, SoundEvent::VSE_RUNNING, false);
     }
 
     // Play an alternating running sound every 16 ticks
-    if gb_u8(load!(COUNTED, v.tick_counter()), 0, 4) == 0 {
+    if gb_u8(v.tick_counter(), 0, 4) == 0 {
         // Play running sound when speed > 0 and not braking
-        let running = (load!(COUNTED, front.cur_speed()) > 0)
-            && !load!(COUNTED, front.vehstatus()).any(
+        let running = (front.cur_speed() > 0)
+            && !front.vehstatus().any(
                 VehStates::from_element(VehState::Stopped)
                     .with(VehStates::from_element(VehState::TrainSlowing)),
             );
-        if COUNTED {
-            crate::witness::hit(crate::witness::VEHICLE_PERIODIC_SOUND);
-        }
         let event = if running {
             SoundEvent::VSE_RUNNING_16
         } else {
@@ -490,49 +382,28 @@ fn after_tick<const COUNTED: bool>(vs: &VehicleServices, v: VehicleRef) {
 
 /// `CallVehicleTicks` up to its autoreplace loop, which `fleet::pending::drain` ports.
 #[allow(unsafe_code)]
-fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
+fn call_vehicle_ticks(tables: &Tables) {
     // SAFETY: The caller's live scheduler table.
     let s = unsafe { &*tables.scheduler };
     // SAFETY: Serial game thread; no pending entry is borrowed.
     unsafe { fleet::pending::clear() };
 
-    run_economy_vehicle_day_proc::<COUNTED>(s);
+    run_economy_vehicle_day_proc(s);
 
     {
         let mut storage = MaybeUninit::uninit();
-        // The measurer's begin and end are two counted crossings.
         // SAFETY: `CallVehicleTicks` runs in the game loop, serialized by the game-state
         // mutex; the guard drops at the end of this block, as do the resets below.
         let _framerate =
             unsafe { PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_GL_ECONOMY) };
-        if COUNTED {
-            crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
-            crate::witness::hit(crate::witness::VEHICLE_CROSSINGS);
-        }
-        load_stations::<COUNTED>(tables);
+        load_stations(tables);
     }
     // SAFETY: As the measurer's.
     unsafe {
-        svc!(
-            COUNTED,
-            PerformanceAccumulator::reset,
-            PerformanceElement::PFE_GL_TRAINS
-        );
-        svc!(
-            COUNTED,
-            PerformanceAccumulator::reset,
-            PerformanceElement::PFE_GL_ROADVEHS
-        );
-        svc!(
-            COUNTED,
-            PerformanceAccumulator::reset,
-            PerformanceElement::PFE_GL_SHIPS
-        );
-        svc!(
-            COUNTED,
-            PerformanceAccumulator::reset,
-            PerformanceElement::PFE_GL_AIRCRAFT
-        );
+        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_TRAINS);
+        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_ROADVEHS);
+        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_SHIPS);
+        PerformanceAccumulator::reset(PerformanceElement::PFE_GL_AIRCRAFT);
     }
 
     let vs = s.vehicle();
@@ -549,9 +420,6 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
         // assertions read it. `v` is the slot's record and `shell` its native shell, the
         // iterator's `Vehicle::Get(index)`.
         let vehicle_index = id;
-        if COUNTED {
-            crate::witness::hit(crate::witness::VEHICLE_OUTER_VISITS);
-        }
 
         // Vehicle could be deleted in this tick
         if !tick(tables, s, v) {
@@ -560,16 +428,13 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
             // the index below `first_unused`, `FreeItem` never lowers it, and `CleanPool` does
             // not run during this entry.
             native_assert!(unsafe { pool.shell(vehicle_index) }.is_null());
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_DELETED);
-            }
             continue;
         }
 
         // `Tick` can delete or allocate vehicles, so the slot is read again.
         native_assert!(unsafe { pool.shell(vehicle_index) } == shell);
 
-        after_tick::<COUNTED>(vs, v);
+        after_tick(vs, v);
     }
 
     // SAFETY: No pool or record borrow survives into the fleet commands.
@@ -581,28 +446,20 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
 /// The session's calendar-day entry: `RunVehicleCalendarDayProc`.
 /// # Safety
 /// `tables` and the tables it links are live for this call.
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the caller's live tables")]
 pub(crate) unsafe fn calendar_day(tables: *const Tables) {
     // SAFETY: The caller's live tables.
     let s = unsafe { &*(*tables).scheduler };
-    if crate::witness::enabled() {
-        run_vehicle_calendar_day_proc::<true>(s);
-    } else {
-        run_vehicle_calendar_day_proc::<false>(s);
-    }
+    run_vehicle_calendar_day_proc(s);
 }
 /// The session's tick entry: `CallVehicleTicks`.
 /// # Safety
 /// As [`calendar_day`].
-#[allow(unsafe_code)]
+#[expect(unsafe_code, reason = "reads the caller's live tables")]
 pub(crate) unsafe fn ticks(tables: *const Tables) {
     // SAFETY: The caller's live tables.
     let tables = unsafe { &*tables };
-    if crate::witness::enabled() {
-        call_vehicle_ticks::<true>(tables);
-    } else {
-        call_vehicle_ticks::<false>(tables);
-    }
+    call_vehicle_ticks(tables);
 }
 
 crate::abi::layouts! {

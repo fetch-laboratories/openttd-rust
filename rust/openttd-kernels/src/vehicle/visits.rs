@@ -160,7 +160,6 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 // SAFETY: The newly allocated live graph; no borrow spans the station write.
                 unsafe { live::join(lg, st2) };
             } else {
-                witness::hit(witness::VISITS_GRAPH_FAILURE);
                 debug!(misc, 0, "Can't allocate link graph");
             }
         } else {
@@ -231,7 +230,6 @@ fn increase_vehicle_stats(
              * among the wagons in that case.
              * As usage is not such an important figure anyway we just
              * ignore the additional cargo then.*/
-            witness::hit(witness::VISITS_ARRIVAL_STATS);
             increase_stats(
                 s,
                 IncreaseStats {
@@ -609,7 +607,6 @@ impl Refresher {
                 } else if random_func::random_range(span.get_total_duration().cast_unsigned())
                     < effective_capacity
                 {
-                    witness::hit(witness::VISITS_FULL_LOAD_RANDOM);
                     increase_stats(
                         s,
                         stats(
@@ -619,7 +616,6 @@ impl Refresher {
                         ),
                     );
                 } else {
-                    witness::hit(witness::VISITS_FULL_LOAD_REFRESH);
                     increase_stats(
                         s,
                         stats(
@@ -706,7 +702,6 @@ impl Refresher {
                 cargo: self.cargo,
             };
             if !seen_hops.insert(hop) {
-                witness::hit(witness::VISITS_SEEN_HOP);
                 break;
             }
 
@@ -736,7 +731,6 @@ impl Refresher {
                 if cur_order.can_leave_with_cargo(flags.test(RefreshFlag::HasCargo)) {
                     flags = flags.set(RefreshFlag::HasCargo);
                     self.refresh_stats(cur, next, s);
-                    witness::hit(witness::VISITS_STATS);
                 } else {
                     flags = flags.reset(RefreshFlag::HasCargo);
                 }
@@ -771,7 +765,6 @@ pub(crate) fn refresh_links(v: VehicleRef, allow_merge: bool, is_full_loading: b
     } else {
         RefreshFlags::from(RefreshFlag::HasCargo)
     };
-    witness::hit(witness::VISITS_REFRESH);
     refresher.refresh_links(first, first, flags, 0, &mut seen_hops, s);
 }
 
@@ -1080,7 +1073,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
             }
         }
 
-        OrderType::OT_DUMMY => witness::hit(witness::VISITS_DUMMY),
+        OrderType::OT_DUMMY => {}
 
         _ => return,
     }
@@ -1213,7 +1206,6 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             }
         {
             /* We are heading for another depot, keep driving. */
-            witness::hit(witness::VISITS_DEPOT_ELSEWHERE);
             return;
         }
 
@@ -1344,7 +1336,6 @@ fn depot_refit_result(
             }
         }
     } else {
-        witness::hit(witness::VISITS_DEPOT_REFIT_FAILED);
         set_vehicle_to_autoreplace(index, false);
         if owner_is_local_company(v, s) {
             /* Notify the user that we stopped the vehicle */

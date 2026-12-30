@@ -1225,7 +1225,6 @@ pub(crate) fn generate_terrain_perlin(
     }
 
     if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-        crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
 
@@ -1236,7 +1235,6 @@ pub(crate) fn generate_terrain_perlin(
     }
 
     if !world.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
-        crate::witness::hit(crate::witness::GENERATION_TGP_ABORT);
         return false;
     }
 

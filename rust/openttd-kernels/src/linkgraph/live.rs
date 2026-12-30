@@ -169,7 +169,6 @@ impl BaseEdge {
 
     /// `BaseEdge::Release`.
     pub(crate) fn release(&mut self) {
-        witness::hit(witness::LINKGRAPH_RELEASE);
         self.last_restricted_update = EconomyTime::INVALID_DATE;
     }
 
@@ -422,7 +421,6 @@ impl LinkGraph {
 
     /// `LinkGraph::Compress`.
     pub(crate) fn compress(&mut self) {
-        witness::hit(witness::LINKGRAPH_COMPRESS);
         self.last_compression =
             EconomyDate::from_base((economy_date() + self.last_compression).base() / 2);
         for node1 in 0..self.size().base() {
@@ -452,7 +450,6 @@ impl LinkGraph {
     /// `graph` and `other` are distinct live graphs of the pool.
     #[expect(unsafe_code, reason = "the module's contract over two live graphs")]
     pub(crate) unsafe fn merge(graph: *mut Self, other: *mut Self, services: &Services) {
-        witness::hit(witness::LINKGRAPH_MERGE);
         // SAFETY: The module's contract; each borrow ends before the next station call.
         let (age, other_age, first, cargo) = unsafe {
             (
@@ -525,11 +522,6 @@ impl LinkGraph {
         };
         let st = Station::get(services.shared(), last_station);
         set_goods_node(st, cargo, id);
-        witness::hit(if id == last_node {
-            witness::LINKGRAPH_REMOVE_LAST
-        } else {
-            witness::LINKGRAPH_REMOVE_NONLAST
-        });
         // SAFETY: As above; no call lies inside this borrow.
         let nodes = unsafe { &mut (*graph).nodes };
         /* Erase node by swapping with the last element. Node index is referenced

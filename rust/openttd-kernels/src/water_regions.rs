@@ -375,7 +375,6 @@ impl WaterRegion {
     fn force_update(self, regions: &mut Regions, world: &World<'_>, s: &Services) {
         let map = regions.map;
         let movement = CachedTable::new(s);
-        crate::witness::hit(crate::witness::WATER_REBUILDS);
         debug!(
             map,
             3,
@@ -410,7 +409,6 @@ impl WaterRegion {
 
             let mut increase_label = false;
             while let Some(tile) = tiles_to_check.pop() {
-                crate::witness::hit(crate::witness::WATER_TRACKS);
                 let valid_dirs = track_bits_to_trackdir_bits(get_water_tracks(&movement, tile));
                 if valid_dirs == TrackdirBits::TRACKDIR_BIT_NONE {
                     continue;
@@ -427,7 +425,6 @@ impl WaterRegion {
 
                 for dir in set_trackdir_bit_iterator(valid_dirs) {
                     // By using a TrackFollower we "play by the same rules" as the actual ship pathfinder
-                    crate::witness::hit(crate::witness::WATER_FOLLOWS);
                     let mut ft = CFollowTrackT::vehicle(
                         TransportType::TRANSPORT_WATER,
                         None,
@@ -915,7 +912,6 @@ pub(crate) fn visit_water_region_patch_neighbours(
             if get_water_region_patch_info(regions, world, s, tile) != water_region_patch {
                 continue;
             }
-            crate::witness::hit(crate::witness::WATER_AQUEDUCTS);
             if !is_aqueduct_tile(world, tile) {
                 continue;
             }

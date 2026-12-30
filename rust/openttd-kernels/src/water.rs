@@ -471,7 +471,6 @@ impl<'a> Flood<'a> {
             let dest = tile + self.world.dimensions.tile_offs_by_dir(dir);
             if self.world.is_valid_tile(dest) && self.world.is_tile_type(dest, TileType::MP_WATER) {
                 self.world.set_non_flooding_water_tile(dest, false);
-                hit(Witness::Wakeup);
             }
         }
     }
@@ -512,14 +511,12 @@ impl<'a> Flood<'a> {
         if settings_client().sound.disaster.get() {
             crate::sound::snd_play_vehicle_fx(SoundFx::SND_12_EXPLOSION.into(), v);
         }
-        hit(Witness::VehicleCrash);
     }
 
     /// `FloodVehicleProc`: flood a vehicle if we are allowed to flood it, i.e. when it is on
     /// the ground. `z` is the z of level to flood.
     fn flood_vehicle_proc(&self, v: VehicleRef, z: i32) {
         if v.vehstatus().test(VehState::Crashed) {
-            hit(Witness::CrashedSkip);
             return;
         }
 
@@ -590,7 +587,6 @@ impl<'a> Flood<'a> {
             for airport_tile in crate::station_base::Airport::area(st).tiles(self.world.dimensions)
             {
                 if crate::station_base::tile_belongs_to_airport(self.world, index, airport_tile) {
-                    hit(Witness::AirportMember);
                     self.flood_vehicles_on_tile(airport_tile, 0);
                 }
             }
@@ -607,9 +603,7 @@ impl<'a> Flood<'a> {
         let end = self.world.get_other_bridge_end(tile);
         let z = self.world.get_bridge_pixel_height(tile);
 
-        hit(Witness::BridgeStart);
         self.flood_vehicles_on_tile(tile, z);
-        hit(Witness::BridgeEnd);
         self.flood_vehicles_on_tile(end, z);
     }
 
@@ -673,9 +667,6 @@ impl<'a> Flood<'a> {
 
             WaterServices::check_possible_docking(self.shared(), target);
             self.water.invalidate_water_region(self.shared(), target);
-            hit(Witness::FloodSuccess);
-        } else {
-            hit(Witness::FloodFail);
         }
 
         set_current_company(cur_company);

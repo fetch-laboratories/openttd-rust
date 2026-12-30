@@ -22,7 +22,6 @@ use crate::settings_type::settings_game;
 use crate::thread::start_new_thread;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
-use crate::witness;
 use std::{collections::VecDeque, mem::MaybeUninit};
 
 crate::abi::service_table! {
@@ -82,7 +81,6 @@ pub(crate) fn queue(s: &Services, lg: *mut Graph) {
     // SAFETY: The module's contract: a live graph and the live pool.
     native_assert!(unsafe { s.graphs().pool().get((*lg).index) } == lg);
     access(|q| q.schedule.push_back(lg));
-    witness::hit(witness::SCHEDULE_QUEUE);
 }
 
 /// `LinkGraphSchedule::Dequeue`: remove a link graph from the execution queue.
@@ -162,7 +160,6 @@ fn spawn_next(s: &Services) {
             q.schedule.rotate_left(1);
             q.schedule[0]
         });
-        witness::hit(witness::SCHEDULE_ROTATE);
         if next == first {
             return;
         }
@@ -177,7 +174,6 @@ fn spawn_next(s: &Services) {
         });
         spawn_thread(s, job);
         access(|q| q.running.push_back(job));
-        witness::hit(witness::SCHEDULE_SPAWN);
     } else {
         not_reached();
     }
@@ -221,9 +217,7 @@ fn join_next(s: &Services) {
     if !lg.is_null() {
         dequeue(lg); // Dequeue to avoid double-queueing recycled IDs.
         queue(s, lg);
-        witness::hit(witness::SCHEDULE_REQUEUE);
     }
-    witness::hit(witness::SCHEDULE_JOIN);
 }
 
 /// `LinkGraphSchedule::SpawnAll`: start all threads in the running list. This is only useful
@@ -232,7 +226,6 @@ pub(crate) fn spawn_all(s: &Services) {
     let mut i = 0;
     while let Some(job) = access(|q| q.running.get(i).copied()) {
         spawn_thread(s, job);
-        witness::hit(witness::SCHEDULE_RELOAD_JOB);
         i += 1;
     }
 }
@@ -307,7 +300,6 @@ pub(crate) fn state_game_loop_link_graph_pause_control() {
             crate::strings_type::StringID::from_base(0),
             crate::network_command::CommandCallback::NONE,
         );
-        witness::hit(witness::SCHEDULE_PAUSE);
     }
 }
 

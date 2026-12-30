@@ -239,7 +239,6 @@ impl Services {
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_offer(id));
         invalidate_subsidies_list();
-        crate::witness::hit(crate::witness::SUBSIDY_CREATE);
     }
     /// Marks subsidy as awarded, creates news and AI event
     #[allow(
@@ -282,7 +281,6 @@ impl Services {
         crate::ai::broadcast_new_event(&ScriptEvent::subsidy_awarded(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_awarded(id));
         invalidate_subsidies_list();
-        crate::witness::hit(crate::witness::SUBSIDY_AWARD);
     }
     /// Tries to create a passenger subsidy between two towns.
     fn find_subsidy_passenger_route(&self) -> bool {
@@ -568,7 +566,6 @@ impl Services {
             // SAFETY: The live subsidy the walk visits, not read after.
             unsafe { SUBSIDY_POOL.delete(s) };
             modified = true;
-            crate::witness::hit(crate::witness::SUBSIDY_EXPIRE);
         }
         if modified {
             Self::rebuild_subsidised_source_and_destination_cache();

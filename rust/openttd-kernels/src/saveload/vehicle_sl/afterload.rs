@@ -479,7 +479,6 @@ fn convert_loaded_vehicles(vs: &VehicleServices) -> Conversion {
             if ship.rotation() == s.direction() {
                 continue;
             }
-            crate::witness::hit(crate::witness::SHIP_ROTATION_RELOAD);
             /* In case we are rotating on gameload, set the rotation position to
              * the current position, otherwise the applied workaround offset would
              * be with respect to 0,0.

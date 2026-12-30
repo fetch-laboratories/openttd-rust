@@ -290,7 +290,6 @@ impl DepotSearch {
 /// `FindClosestShipDepot`.
 #[allow(unsafe_code)]
 fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> Option<DepotRef> {
-    crate::witness::hit(crate::witness::SHIP_DEPOT_SEARCH);
     let world = t.world();
     let map = world.dimensions;
     // `int max_region_distance = (max_distance / WATER_REGION_EDGE_LENGTH) + 1`, in `uint`.
@@ -393,7 +392,6 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
         }
         return;
     };
-    crate::witness::hit(crate::witness::SHIP_AUTO_SERVICE);
 
     crate::orders::current_order(v.v).make_go_to_depot(
         DestinationID::from_base(depot.index().base()),
@@ -452,7 +450,6 @@ pub(crate) fn scheduler_tick(v: VehicleRef, vs: &VehicleServices, shared: &Servi
 pub(crate) fn on_new_economy_day(v: VehicleRef, vs: &VehicleServices, shared: &Services) {
     let t = Tables::new(vs, shared);
     let v = Ship::of(v);
-    crate::witness::hit(crate::witness::SHIP_ECONOMY_DAY);
     maintenance::economy_age_vehicle(v.v, t.vs);
 
     v.v.set_day_counter(v.v.day_counter().wrapping_add(1));
@@ -586,7 +583,6 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     if check_reverse_ship(t, v, None) {
         v.v.set_direction(reverse_dir(v.v.direction()));
     }
-    crate::witness::hit(crate::witness::SHIP_DEPOT_LEAVE);
 
     v.set_state(axis_to_track_bits(world.get_ship_depot_axis(v.v.tile())));
     v.set_rotation(v.v.direction());
@@ -692,7 +688,6 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
     } else {
         /* Attempt to follow cached path. */
         if !v.path_empty() {
-            crate::witness::hit(crate::witness::SHIP_PATH_CACHE);
             track = trackdir_to_track(v.path_back());
 
             if crate::bitmath_func::has_bit(tracks.to_underlying(), track.to_underlying()) {
@@ -828,11 +823,6 @@ fn ship_move_up_down_on_lock(t: &Tables<'_>, v: Ship) -> bool {
     if dz == 0 {
         return false;
     }
-    if dz > 0 {
-        crate::witness::hit(crate::witness::SHIP_LOCK_UP);
-    } else {
-        crate::witness::hit(crate::witness::SHIP_LOCK_DOWN);
-    }
 
     if v.v.cur_speed() != 0 {
         v.v.set_cur_speed(0);
@@ -910,7 +900,6 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
         D::INVALID_DIR,
         D::INVALID_DIR,
     ];
-    crate::witness::hit(crate::witness::SHIP_REVERSE);
 
     v.v.set_direction(TRACKDIR_TO_DIRECTION[usize::from(trackdir.to_underlying())]);
     native_assert!(t.world().assertions() => v.v.direction() != Direction::INVALID_DIR);
@@ -934,7 +923,6 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
     reason = "the int16_t rotation_x_pos and rotation_y_pos of the int positions"
 )]
 fn reverse_ship(t: &Tables<'_>, v: Ship) {
-    crate::witness::hit(crate::witness::SHIP_REVERSE);
     v.v.set_direction(reverse_dir(v.v.direction()));
 
     /* Remember our current location to avoid movement glitch */
@@ -989,7 +977,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
 
     /* Rotating on spot */
     if v.v.direction() != v.rotation() {
-        crate::witness::hit(crate::witness::SHIP_ROTATE);
         if (v.v.tick_counter() & 7) == 0 {
             let diff = dir_difference(v.v.direction(), v.rotation());
             v.set_rotation(change_dir(
@@ -1050,7 +1037,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         {
                             /* We got within 3 tiles of our target buoy, so let's skip to our
                              * next order */
-                            crate::witness::hit(crate::witness::SHIP_BUOY);
                             crate::orders::update_vehicle_timetable(v.v, true);
                             crate::orders::increment_real_order_index(v.v);
                             crate::orders::make_dummy(v.v);
@@ -1059,7 +1045,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         {
                             /* Depot orders really need to reach the tile */
                             if (gp.x & 0xF) == 8 && (gp.y & 0xF) == 8 {
-                                crate::witness::hit(crate::witness::SHIP_DEPOT_ENTER);
                                 crate::vehicle::visits::enter_depot(v.v, t.vs.visits());
                                 return;
                             }
@@ -1081,7 +1066,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                                 v.v.set_last_station_visited(index);
                                 if base_station_base::facilities(st).test(StationFacility::Dock) {
                                     // ugly, ugly workaround for problem with ships able to drop off cargo at wrong stations
-                                    crate::witness::hit(crate::witness::SHIP_LOADING);
                                     ship_arrives_at(t, v.v, st);
                                     crate::vehicle::visits::begin_loading(v.v, t.vs.visits());
                                 } else {
@@ -1137,7 +1121,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                     if get_effective_water_class(t.world(), gp.old_tile)
                         != get_effective_water_class(t.world(), gp.new_tile)
                     {
-                        crate::witness::hit(crate::witness::SHIP_WATER_CHANGE);
                         update_cache(t, v);
                     }
                 }
@@ -1163,7 +1146,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
             }
         } else {
             /* On a bridge */
-            crate::witness::hit(crate::witness::SHIP_AQUEDUCT);
             if !t
                 .world()
                 .is_tile_type(gp.new_tile, TileType::MP_TUNNELBRIDGE)
@@ -1260,7 +1242,6 @@ pub(crate) unsafe fn cmd_build_ship(
         let v = Ship::of((refit.common.vehicles.new_vehicle)(VehicleType::VEH_SHIP));
         built = Some(v.v);
         let tables = Tables::new(refit.common.vehicles, base.shared);
-        crate::witness::hit(crate::witness::SHIP_BUILD);
 
         let company = current_company();
         v.v.set_owner(company);

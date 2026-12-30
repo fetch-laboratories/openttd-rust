@@ -657,7 +657,6 @@ fn extend_train_reservation(
             if g.has_pbs_signal_on_trackdir(tile, rev_td)
                 && g.get_signal_state_by_trackdir(tile, rev_td) == SignalState::SIGNAL_STATE_GREEN
             {
-                crate::witness::hit(crate::witness::TRAIN_EXTENSION_OPPOSING_RED);
                 signals_set_to_red.push((tile, rev_td));
                 g.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
                 g.mark_tile_dirty_by_tile(tile);
@@ -678,7 +677,6 @@ fn extend_train_reservation(
         if g.has_pbs_signal_on_trackdir(tile, rev_td)
             && g.get_signal_state_by_trackdir(tile, rev_td) == SignalState::SIGNAL_STATE_GREEN
         {
-            crate::witness::hit(crate::witness::TRAIN_EXTENSION_OPPOSING_RED);
             signals_set_to_red.push((tile, rev_td));
             g.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
             g.mark_tile_dirty_by_tile(tile);
@@ -723,7 +721,6 @@ fn extend_train_reservation(
 
     /* Re-instate green signals we turned to red. */
     for (sig_tile, td) in signals_set_to_red {
-        crate::witness::hit(crate::witness::TRAIN_EXTENSION_RESTORE);
         g.set_signal_state_by_trackdir(sig_tile, td, SignalState::SIGNAL_STATE_GREEN);
     }
 

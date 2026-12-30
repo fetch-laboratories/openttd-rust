@@ -580,7 +580,6 @@ impl<'a> Ctx<'a> {
     }
     /// The context of a command's procedure, over the process's tables.
     fn of_tables() -> Self {
-        w::hit(w::RAIL_CMD_ENTRIES);
         // SAFETY: The tables live for the process.
         unsafe { Self::new(crate::command_post::tile_owners().rail) }
     }
@@ -630,13 +629,9 @@ impl<'a> Ctx<'a> {
         out: Cost<'_>,
         tile: TileIndex,
         flags: DoCommandFlags,
-        mut body: impl FnMut(DoCommandFlags),
+        body: impl FnMut(DoCommandFlags),
     ) {
-        crate::command::command_do(self.command, out, tile, flags, |flags| {
-            // Each run of a nested body is a command entry, as the native dispatch's was.
-            w::hit(w::RAIL_CMD_ENTRIES);
-            body(flags);
-        });
+        crate::command::command_do(self.command, out, tile, flags, body);
     }
     /// `Command<CMD_BUILD_SINGLE_RAIL>::Do(flags, ...)` into `out`.
     fn build_single_rail_command(
@@ -1135,7 +1130,6 @@ impl<'a> Ctx<'a> {
                 self.world
                     .make_rail_normal(tile, current_company(), trackbit, railtype);
                 if water_ground {
-                    w::hit(w::RAIL_CMD_BUILD_HALF_WATER);
                     self.world
                         .set_rail_ground_type(tile, RailGroundType::HalfTileWater);
                     // SAFETY: borrowed process-lifetime services; no owner borrow spans docking.
@@ -1336,7 +1330,6 @@ impl<'a> Ctx<'a> {
                         if self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater
                             && is_slope_with_one_corner_raised(tileh)
                         {
-                            w::hit(w::RAIL_CMD_REMOVE_SHORE);
                             let docking = self.world.is_docking_tile(tile);
                             self.world.make_shore(tile);
                             self.world.set_docking_tile(tile, docking);
@@ -2466,7 +2459,6 @@ impl<'a> Ctx<'a> {
                             .tile_add_by_diag_dir(tile, trackdir_to_exitdir(td));
                         let tracks = trackdir_bits_to_track_bits(trackdir_reaches_trackdirs(td));
                         if self.pbs.has_reserved_tracks(next, tracks) {
-                            w::hit(w::RAIL_CMD_SIGNAL_REMOVE_PATH_END);
                             v = self.pbs.get_train_for_reservation(
                                 next,
                                 track_bits_to_track(self.pbs.get_reserved_trackbits(next) & tracks),
@@ -2999,7 +2991,6 @@ impl<'a> Ctx<'a> {
 
                     /* The track was removed, and left a coast tile. Now also clear the water. */
                     if flags.test(DoCommandFlag::Execute) {
-                        w::hit(w::RAIL_CMD_CLEAR_WATER);
                         crate::ground::do_clear_square(tile, self.shared);
                     }
                     cost.add_cost(crate::company::price(Price::PR_CLEAR_WATER));
@@ -3342,7 +3333,6 @@ pub(crate) unsafe fn clear_tile_track(
     flags: DoCommandFlags,
 ) {
     let x = unsafe { Ctx::new(s) };
-    w::hit(w::RAIL_CMD_ENTRIES);
     x.clear_tile_track(x.c(cost), x.c(ret), tile, flags);
 }
 /// `ChangeTileOwner_Track`; `ret` receives the discarded clear result.
@@ -3356,7 +3346,6 @@ pub(crate) unsafe fn change_tile_owner_track(
     new_owner: Owner,
 ) {
     let x = unsafe { Ctx::new(s) };
-    w::hit(w::RAIL_CMD_ENTRIES);
     x.change_tile_owner_track(x.c(ret), tile, old_owner, new_owner);
 }
 /// `TerraformTile_Track`.
@@ -3371,7 +3360,6 @@ pub(crate) unsafe fn terraform_tile_track(
     tileh_new: Slope,
 ) {
     let x = unsafe { Ctx::new(s) };
-    w::hit(w::RAIL_CMD_ENTRIES);
     x.terraform_tile_track(x.c(cost), tile, flags, z_new, tileh_new);
 }
 /// `CheckBuildAbove_Track`.
@@ -3384,7 +3372,6 @@ pub(crate) unsafe fn check_build_above_track(
     flags: DoCommandFlags,
 ) {
     let x = unsafe { Ctx::new(s) };
-    w::hit(w::RAIL_CMD_ENTRIES);
     x.check_build_above_track(x.c(cost), tile, flags);
 }
 

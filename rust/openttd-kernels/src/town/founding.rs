@@ -38,13 +38,6 @@ use crate::witness as w;
 use std::cell::OnceCell;
 use std::ffi::c_void;
 
-macro_rules! observed {
-    ($call:expr) => {
-        crate::witness::counted!(TOWN_SERVICES, TOWN_BYTES, $call)
-    };
-}
-pub(super) use observed;
-
 use crate::error::{WarningLevel, show_error_message};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
@@ -196,13 +189,13 @@ impl<'a> Founding<'a> {
             return Some(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
         }
         // Check distance to all other towns.
-        if observed!(super::spatial::is_close_to_town(self.shared, tile, 20)) {
+        if super::spatial::is_close_to_town(self.shared, tile, 20) {
             return Some(STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN);
         }
         // Can only build on clear flat areas, possibly with trees.
         let tile_type = world.kind(tile);
         if (tile_type != TileType::MP_CLEAR && tile_type != TileType::MP_TREES)
-            || !observed!(world.tile_flat(tile))
+            || !world.tile_flat(tile)
         {
             return Some(STR_ERROR_SITE_UNSUITABLE);
         }
@@ -269,11 +262,11 @@ impl<'a> Founding<'a> {
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
                     if world.is_tile_type(tile, TileType::MP_CLEAR)
-                        && observed!(world.tile_flat(tile))
+                        && world.tile_flat(tile)
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
                     {
-                        let dist = observed!(world.get_closest_water_distance(tile, true));
+                        let dist = world.get_closest_water_distance(tile, true);
                         if dist > max_dist {
                             furthest = tile;
                             max_dist = dist;
@@ -417,13 +410,13 @@ impl<'a> Founding<'a> {
                 break;
             }
         }
-        observed!(update_town_virt_coord(self.shared, town));
-        observed!(invalidate_window_data(
+        update_town_virt_coord(self.shared, town);
+        invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
             WindowNumber::from_base(0),
             TownDirectoryInvalidateWindowData::TDIWD_FORCE_REBUILD.to_underlying(),
             false,
-        ));
+        );
         engine.set_num_houses(engine.num_houses().wrapping_sub(x as u32));
         // SAFETY: The live town under construction; no reference to it is held.
         unsafe {
@@ -519,7 +512,6 @@ impl<'a> Founding<'a> {
                 if unsafe { super::population(town) } > 0 {
                     return Some(town);
                 }
-                w::hit(w::TOWN_ZERO_GROWTH);
                 let cur_company = current_company();
                 set_current_company(CompanyID::OWNER_TOWN);
                 self.delete_random_town(super::index(town), &world);
@@ -541,14 +533,14 @@ impl<'a> Founding<'a> {
     /// Calculate the map-size-scaled town density, or return the custom newgame count.
     fn get_default_towns_for_map_size(&self) -> u32 {
         const NUM_INITIAL_TOWNS: [u32; 4] = [5, 11, 23, 46]; // Very low, low, normal, high.
-        let number_towns = observed!(settings_game().difficulty.number_towns.get());
+        let number_towns = settings_game().difficulty.number_towns.get();
         if u32::from(number_towns) == super::CUSTOM_TOWN_NUMBER_DIFFICULTY {
             return u32::from(settings_newgame().game_creation.custom_town_number.get());
         }
         // SAFETY: The setting's domain is the array's; the original indexes it unchecked.
         let value = unsafe { *NUM_INITIAL_TOWNS.get_unchecked(usize::from(number_towns)) };
         let size_y = crate::map_func::World::new(self.shared).size_y();
-        observed!(self.map().scale_by_size(size_y, value))
+        self.map().scale_by_size(size_y, value)
     }
     unsafe fn generate_town_name(
         scratch: *mut crate::townname_type::TownNames,
@@ -667,16 +659,13 @@ pub(crate) unsafe fn cmd_found_town(
     let execute = flags.test(DoCommandFlag::Execute);
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
-    w::hit(w::TOWN_ENTRIES);
     // SAFETY: The game-state mutex serializes the `NewGRF` town-name list.
     let par = unsafe {
         crate::townname_type::TownNameParams::new(settings_game().game_creation.town_name.get())
     };
-    observed!(crate::command_func::cmd_error(crate::services::Cost(
-        result, f.cost
-    )));
+    let out = crate::services::Cost(result, f.cost);
+    crate::command_func::cmd_error(out);
     if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
-        w::hit(w::TOWN_INVALID);
         return (0, TownID::Invalid);
     }
     let editor = crate::session::game_mode() == GameMode::GM_EDITOR;
@@ -708,7 +697,7 @@ pub(crate) unsafe fn cmd_found_town(
         if !unsafe { names::verify_town_name(townnameparts, &raw const par, std::ptr::null_mut()) }
         {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
     } else {
@@ -719,18 +708,18 @@ pub(crate) unsafe fn cmd_found_town(
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return (0, TownID::Invalid);
         }
     }
     // Allocate town struct.
     if !TOWN_POOL.can_allocate(1) {
-        observed!((f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.base()));
+        out.error(STR_ERROR_TOO_MANY_TOWNS);
         return (0, TownID::Invalid);
     }
     if !random_location {
         if let Some(error) = f.town_can_be_placed_here(tile, false) {
-            observed!((f.cost.error)(result, error.base()));
+            out.error(error);
             return (0, TownID::Invalid);
         }
     }
@@ -739,24 +728,15 @@ pub(crate) unsafe fn cmd_found_town(
         &mut cost,
         price_mult[usize::from(city)][usize::from(size.to_underlying())],
     );
-    observed!((f.cost.expense_money)(
-        result,
-        ExpensesType::EXPENSES_OTHER.to_underlying(),
-        cost
-    ));
+    out.expense_money(ExpensesType::EXPENSES_OTHER, cost);
     // Create the town.
     if execute {
-        if observed!((f.cost.money)(result)) > {
+        if out.get_cost() > {
             let command = unsafe { &*f.s.command };
             crate::company::get_available_money_for_command(command.finance)
         } {
-            w::hit(w::TOWN_MONEY);
-            let extra_money = observed!((f.cost.money)(result));
-            observed!((f.cost.expense_money)(
-                result,
-                ExpensesType::EXPENSES_OTHER.to_underlying(),
-                0
-            ));
+            let extra_money = out.get_cost();
+            out.expense_money(ExpensesType::EXPENSES_OTHER, 0);
             return (extra_money, TownID::Invalid);
         }
         let previous = crate::genworld::generating();
@@ -788,7 +768,7 @@ pub(crate) unsafe fn cmd_found_town(
         }
         crate::genworld::set_generating(previous);
         let Some(town) = town else {
-            observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base()));
+            out.error(STR_ERROR_NO_SPACE_FOR_TOWN);
             return (0, TownID::Invalid);
         };
         let new_town = super::index(town);
@@ -797,7 +777,7 @@ pub(crate) unsafe fn cmd_found_town(
             unsafe {
                 names::set_town_name(town, text);
             }
-            observed!(update_town_virt_coord(f.shared, town));
+            update_town_virt_coord(f.shared, town);
         }
         if crate::session::game_mode() != GameMode::GM_EDITOR {
             // 't' can't be nullptr since 'random' is false outside scenedit
@@ -814,7 +794,7 @@ pub(crate) unsafe fn cmd_found_town(
 /// `CmdFoundTown`'s news item and script events for `town`, founded at `tile` by `current`.
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     if current == CompanyID::OWNER_DEITY {
-        observed!(add_tile_news_item(
+        add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_NEW_TOWN_UNSPONSORED,
                 &[Integer(u64::from(town.base()))],
@@ -822,13 +802,10 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
             NewsType::IndustryOpen,
             tile,
             StationID::Invalid,
-        ));
+        );
     } else {
-        let company_name = observed!(get_string(
-            STR_COMPANY_NAME,
-            [Integer(u64::from(current.base()))],
-        ));
-        observed!(add_tile_news_item(
+        let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(current.base()))]);
+        add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_NEW_TOWN,
                 &[
@@ -839,13 +816,10 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
             NewsType::IndustryOpen,
             tile,
             StationID::Invalid,
-        ));
+        );
     }
-    observed!(crate::ai::broadcast_new_event(
-        &ScriptEvent::town_founded(town),
-        CompanyID::Invalid,
-    ));
-    observed!(crate::game::new_event(&ScriptEvent::town_founded(town)));
+    crate::ai::broadcast_new_event(&ScriptEvent::town_founded(town), CompanyID::Invalid);
+    crate::game::new_event(&ScriptEvent::town_founded(town));
 }
 /// # Safety
 /// As `generate_towns`; `result` is writable.
@@ -880,7 +854,7 @@ pub(crate) unsafe fn generate_towns(
     let mut current_number = 0_u32;
     let mut total = if let Some(number) = number {
         number
-    } else if u32::from(observed!(settings_game().difficulty.number_towns.get()))
+    } else if u32::from(settings_game().difficulty.number_towns.get())
         == super::CUSTOM_TOWN_NUMBER_DIFFICULTY
     {
         f.get_default_towns_for_map_size()
@@ -888,14 +862,12 @@ pub(crate) unsafe fn generate_towns(
         let towns = f
             .get_default_towns_for_map_size()
             .wrapping_add(random_func::random() & 7);
-        observed!(crate::map_func::World::new(f.shared).scale_by_land_proportion(towns))
+        crate::map_func::World::new(f.shared).scale_by_land_proportion(towns)
     };
     total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
-    w::hit(w::TOWN_ENTRIES);
-    if !observed!((f.s.set_progress)(frame.cast(), total)) {
-        w::hit(w::TOWN_CANCELLED);
+    if !(f.s.set_progress)(frame.cast(), total) {
         return false;
     }
     // Pre-populate the name list with the names of towns already on the map.
@@ -919,8 +891,7 @@ pub(crate) unsafe fn generate_towns(
         let larger_towns = settings_game().economy.larger_towns.get();
         let city = larger_towns != 0
             && city_random_offset.wrapping_add(current_number) % u32::from(larger_towns) == 0;
-        if !observed!((f.s.increase_progress)(frame.cast())) {
-            w::hit(w::TOWN_CANCELLED);
+        if !(f.s.increase_progress)(frame.cast()) {
             return false;
         }
         // Get a unique name for the town.
@@ -942,14 +913,13 @@ pub(crate) unsafe fn generate_towns(
     }
     town_names.clear();
     // Build the town k-d tree again to make sure it's well balanced
-    observed!(crate::town::spatial::rebuild_town_kdtree(f.shared));
+    crate::town::spatial::rebuild_town_kdtree(f.shared);
     if current_number != 0 {
         *result = true;
         return true;
     }
     // If current_number is still zero at this point, it means that not a single town has been created.
     // So give it a last try, but now more aggressive
-    w::hit(w::TOWN_FALLBACK);
     // SAFETY: The local result lives for the call; no scratch set is given.
     let success = unsafe { Founding::generate_town_name(std::ptr::null_mut(), &raw mut townnameparts) }
         // SAFETY: The entry's live tables and road context.
@@ -1016,12 +986,10 @@ pub(crate) unsafe fn cmd_rename_town(
     let CmdRenameTown { town_id, text } = cmd;
     let execute = flags.test(DoCommandFlag::Execute);
     let f = unsafe { Founding::new(s) };
-    w::hit(w::TOWN_ENTRIES);
     w::hit(w::TOWN_RENAME);
     let town = TOWN_POOL.get_if_valid(town_id);
-    observed!(crate::command_func::cmd_error(crate::services::Cost(
-        result, f.cost
-    )));
+    let out = crate::services::Cost(result, f.cost);
+    crate::command_func::cmd_error(out);
     let Some(town) = town else {
         return;
     };
@@ -1032,7 +1000,7 @@ pub(crate) unsafe fn cmd_rename_town(
         // SAFETY: The caller's text lives for the call.
         if !unsafe { names::is_unique_town_name(text) } {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
+            out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
             return;
         }
     }
@@ -1042,20 +1010,18 @@ pub(crate) unsafe fn cmd_rename_town(
             (*town).cached_name.clear();
             names::set_town_name(town, text);
         }
-        observed!(update_town_virt_coord(f.shared, town));
-        observed!(invalidate_window_data(
+        update_town_virt_coord(f.shared, town);
+        invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
             WindowNumber::from_base(0),
             TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.to_underlying(),
-            false
-        ));
-        observed!(crate::base_station_base::clear_all_station_cached_names(
-            f.shared
-        ));
-        observed!(crate::industry::clear_all_industry_cached_names());
-        observed!(update_all_station_virt_coords(f.shared));
+            false,
+        );
+        crate::base_station_base::clear_all_station_cached_names(f.shared);
+        crate::industry::clear_all_industry_cached_names();
+        update_all_station_virt_coords(f.shared);
     }
-    observed!((f.cost.zero)(result));
+    out.zero();
 }
 
 #[cfg(test)]

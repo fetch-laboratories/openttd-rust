@@ -7,7 +7,6 @@
 
 //! Town names (`townname.cpp`): generation, validation and retry policy. `strings.rs`
 //! formats the built-in names.
-use super::founding::observed;
 use super::{TOWN_POOL, Town};
 use crate::industrytype::NativeVec;
 use crate::services::ByteSpan;
@@ -100,11 +99,11 @@ fn append_town_name(
     townnameparts: u32,
 ) -> Result<(), OutOfRange> {
     if par.grfid == 0 {
-        return observed!(append_string(
+        return append_string(
             builder,
             StringID::from_base(u32::from(par.r#type)),
-            [Integer(u64::from(townnameparts))]
-        ));
+            [Integer(u64::from(townnameparts))],
+        );
     }
 
     // SAFETY: The caller holds the game-state mutex, which serializes the town-name list.
@@ -242,9 +241,7 @@ pub(crate) unsafe fn generate_town_name(
             }
             return true;
         }
-        w::hit(w::TOWN_NAME_RETRY);
     }
-    w::hit(w::TOWN_NAME_EXHAUSTED);
     false
 }
 

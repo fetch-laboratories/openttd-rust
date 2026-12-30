@@ -123,12 +123,11 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
 }
 
 /// Landscape branch witnesses, also hit by the water and station loops.
-#[repr(usize)]
+#[derive(Clone, Copy)]
 pub(crate) enum Witness {
     SnowStart,
     SnowChange,
     SnowClear,
-    Desert,
     FieldFence,
     FieldCycle,
     FieldOrphan,
@@ -137,24 +136,32 @@ pub(crate) enum Witness {
     RoadWorkStart,
     RoadWorkEnd,
     RoadRemove,
-    TunnelGround,
-    FloodSuccess,
-    FloodFail,
     DryCoast,
     DryRail,
     DryTree,
-    Wakeup,
     HalfRailRemove,
     HalfRail,
-    BridgeStart,
-    BridgeEnd,
-    AirportMember,
-    VehicleCrash,
-    CrashedSkip,
 }
 #[inline]
 pub(crate) fn hit(branch: Witness) {
-    crate::witness::hit(crate::witness::LANDSCAPE + branch as usize);
+    crate::witness::hit(match branch {
+        Witness::SnowStart => crate::witness::LANDSCAPE,
+        Witness::SnowChange => crate::witness::LANDSCAPE_SNOW_CHANGE,
+        Witness::SnowClear => crate::witness::LANDSCAPE_SNOW_CLEAR,
+        Witness::FieldFence => crate::witness::LANDSCAPE_FIELD_FENCE,
+        Witness::FieldCycle => crate::witness::LANDSCAPE_FIELD_CYCLE,
+        Witness::FieldOrphan => crate::witness::LANDSCAPE_FIELD_ORPHAN,
+        Witness::RailGround => crate::witness::LANDSCAPE_RAIL_GROUND,
+        Witness::Roadside => crate::witness::LANDSCAPE_ROADSIDE,
+        Witness::RoadWorkStart => crate::witness::LANDSCAPE_ROAD_WORK_START,
+        Witness::RoadWorkEnd => crate::witness::LANDSCAPE_ROAD_WORK_END,
+        Witness::RoadRemove => crate::witness::LANDSCAPE_ROAD_REMOVE,
+        Witness::DryCoast => crate::witness::LANDSCAPE_DRY_COAST,
+        Witness::DryRail => crate::witness::LANDSCAPE_DRY_RAIL,
+        Witness::DryTree => crate::witness::LANDSCAPE_DRY_TREE,
+        Witness::HalfRailRemove => crate::witness::LANDSCAPE_HALF_RAIL_REMOVE,
+        Witness::HalfRail => crate::witness::LANDSCAPE_HALF_RAIL,
+    });
 }
 
 /// The tile loop batch's inputs for the ground tile types, built once per batch by
@@ -364,7 +371,6 @@ fn tile_loop_clear_desert(c: &TileLoop<'_>, clear: ClearTile<'_>) {
     }
 
     c.mark_tile_dirty_by_tile(tile);
-    hit(Witness::Desert);
 }
 
 /// `TileLoop_Clear`. `AMBIENT` is `c.settings.ambient_callback` as the batch's constant, so a
@@ -643,7 +649,6 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
             };
             if snow_or_desert != (z > i32::from(crate::snow_line::get_snow_line())) {
                 w.set_tunnel_bridge_snow_or_desert(tile, !snow_or_desert);
-                hit(Witness::TunnelGround);
                 c.mark_tile_dirty_by_tile(tile);
             }
         }
@@ -652,7 +657,6 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
             if c.get_tropic_zone(tile) == TropicZone::TROPICZONE_DESERT && !snow_or_desert =>
         {
             w.set_tunnel_bridge_snow_or_desert(tile, true);
-            hit(Witness::TunnelGround);
             c.mark_tile_dirty_by_tile(tile);
         }
 

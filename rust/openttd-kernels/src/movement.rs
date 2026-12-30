@@ -213,7 +213,6 @@ impl MovementServices {
 impl Context<'_> {
     /// `_tile_type_procs[GetTileType(tile)]->get_foundation_proc(tile, tileh)`.
     fn get_foundation(&self, tile: TileIndex, tileh: Slope) -> Foundation {
-        w::hit(w::MOVE_FOUNDATION);
         let kind = self.world.kind(tile);
         match kind {
             // `GetFoundation_Track`.
@@ -414,7 +413,6 @@ impl MovementServices {
         x: i32,
         y: i32,
     ) -> i32 {
-        w::hit(w::MOVE_OUTSIDE_Z);
         let inside = is_inside_bs(
             x as usize,
             0,
@@ -758,7 +756,6 @@ impl Context<'_> {
             && self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater
             && is_slope_with_one_corner_raised(self.world.tile_slope(tile))
         {
-            w::hit(w::MOVE_HALF_WATER);
             let tb = match self.world.get_track_bits(tile) {
                 TrackBits::TRACK_BIT_UPPER => TrackBits::TRACK_BIT_LOWER,
                 TrackBits::TRACK_BIT_LOWER => TrackBits::TRACK_BIT_UPPER,
@@ -784,7 +781,6 @@ impl Context<'_> {
 
             RailTileType::Signals => {
                 trackbits = self.world.get_track_bits(tile);
-                w::hit(w::MOVE_SIGNAL_DIRECTIONS);
                 let a = self.world.get_present_signals(tile);
                 let mut b = self.world.get_signal_states(tile);
 
@@ -849,7 +845,6 @@ impl Context<'_> {
         sub_mode: u32,
         side: DiagDirection,
     ) -> TrackStatus {
-        w::hit(w::MOVE_TRACK_ROAD);
         let mut trackdirbits = TrackdirBits::TRACKDIR_BIT_NONE;
         let mut red_signals = TrackdirBits::TRACKDIR_BIT_NONE; // crossing barred
         match mode {
@@ -886,9 +881,7 @@ impl Context<'_> {
                             self.world.get_disallowed_road_directions(tile)
                         };
                         let multiplier = DRD_TO_MULTIPLIER[usize::from(drd.to_underlying())];
-                        if self.world.has_road_works(tile) {
-                            w::hit(w::MOVE_ROAD_WORKS);
-                        } else {
+                        if !self.world.has_road_works(tile) {
                             trackdirbits = TrackdirBits::from_underlying(
                                 u16::from(
                                     ROAD_TRACKBITS[usize::from(bits.to_underlying())]
@@ -908,7 +901,6 @@ impl Context<'_> {
 
                         trackdirbits = track_bits_to_trackdir_bits(axis_to_track_bits(axis));
                         if self.world.is_crossing_barred(tile) {
-                            w::hit(w::MOVE_CROSSING_BARRED);
                             red_signals = trackdirbits;
                             if crate::train::train_on_crossing(self.train(), self.shared(), tile) {
                                 return combine_track_status(trackdirbits, red_signals);
@@ -921,7 +913,6 @@ impl Context<'_> {
                                     if self.world.is_level_crossing_tile(t)
                                         && self.world.is_crossing_barred(t)
                                     {
-                                        w::hit(w::MOVE_CROSSING_ESCAPE);
                                         *red_signals &= mask;
                                     }
                                 };
@@ -971,7 +962,6 @@ impl Context<'_> {
         sub_mode: u32,
         side: DiagDirection,
     ) -> TrackStatus {
-        w::hit(w::MOVE_TRACK_STATION);
         let mut trackbits = TrackBits::TRACK_BIT_NONE;
 
         match mode {
@@ -990,14 +980,12 @@ impl Context<'_> {
                     let map = self.world.dimensions;
                     /* remove tracks that connect NE map edge */
                     if map.tile_x(tile) == 0 {
-                        w::hit(w::MOVE_WATER_EDGE);
                         trackbits &= !(TrackBits::TRACK_BIT_X
                             | TrackBits::TRACK_BIT_UPPER
                             | TrackBits::TRACK_BIT_RIGHT);
                     }
                     /* remove tracks that connect NW map edge */
                     if map.tile_y(tile) == 0 {
-                        w::hit(w::MOVE_WATER_EDGE);
                         trackbits &= !(TrackBits::TRACK_BIT_Y
                             | TrackBits::TRACK_BIT_LEFT
                             | TrackBits::TRACK_BIT_UPPER);
@@ -1061,7 +1049,6 @@ impl Context<'_> {
             TrackBits::TRACK_BIT_NONE,
         ];
 
-        w::hit(w::MOVE_TRACK_WATER);
         if mode != TransportType::TRANSPORT_WATER {
             return 0;
         }
@@ -1090,13 +1077,11 @@ impl Context<'_> {
         };
         let map = self.world.dimensions;
         if map.tile_x(tile) == 0 {
-            w::hit(w::MOVE_WATER_EDGE);
             /* NE border: remove tracks that connects NE tile edge */
             ts &=
                 !(TrackBits::TRACK_BIT_X | TrackBits::TRACK_BIT_UPPER | TrackBits::TRACK_BIT_RIGHT);
         }
         if map.tile_y(tile) == 0 {
-            w::hit(w::MOVE_WATER_EDGE);
             /* NW border: remove tracks that connects NW tile edge */
             ts &=
                 !(TrackBits::TRACK_BIT_Y | TrackBits::TRACK_BIT_LEFT | TrackBits::TRACK_BIT_UPPER);
@@ -1116,7 +1101,6 @@ impl Context<'_> {
         sub_mode: u32,
         side: DiagDirection,
     ) -> TrackStatus {
-        w::hit(w::MOVE_TRACK_WORMHOLE);
         let transport_type = self.world.get_tunnel_bridge_transport_type(tile);
         if transport_type != mode
             || (transport_type == TransportType::TRANSPORT_ROAD
@@ -1218,7 +1202,10 @@ impl MovementServices {
 
             if fract_coord_leave == fract_coord {
                 /* Leave the depot. */
-                w::hit(w::MOVE_TRAIN_DEPOT_LEAVE_0 + usize::from(dir.to_underlying()));
+                // A depot facing north-west has no counter.
+                if dir < DiagDirection::DIAGDIR_NW {
+                    w::hit(w::MOVE_TRAIN_DEPOT_LEAVE_0 + usize::from(dir.to_underlying()));
+                }
                 if let Some(next) = v.next() {
                     next.set_hidden(false);
                     let track = if diag_dir_to_axis(dir) == Axis::AXIS_X {
@@ -1231,7 +1218,10 @@ impl MovementServices {
             }
         } else if FRACTCOORDS_ENTER[usize::from(dir.to_underlying())] == fract_coord {
             /* Entering depot. */
-            w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
+            // As above: no counter for north-west.
+            if dir < DiagDirection::DIAGDIR_NW {
+                w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
+            }
             native_assert!(diag_dir_to_dir(reverse_diag_dir(dir)) == direction);
             train.set_track(TrackBits::TRACK_BIT_DEPOT);
             v.set_hidden(true);
@@ -1505,7 +1495,6 @@ impl MovementServices {
                     && dir == vdir
                 {
                     if frame == visibility_frame {
-                        w::hit(w::MOVE_ROAD_TUNNEL_ENTER);
                         /* Frame should be equal to the next frame number in the RV's movement */
                         native_assert!(
                             i32::from(frame) == i32::from(unsafe { crate::road::frame(rv) }) + 1
@@ -1535,7 +1524,6 @@ impl MovementServices {
                         crate::road::set_state(rv, diag_dir_to_diag_trackdir(vdir).to_underlying());
                         crate::road::set_frame(rv, frame);
                     }
-                    w::hit(w::MOVE_ROAD_TUNNEL_EXIT);
                     v.set_hidden(false);
                     return VehicleEnterTileStates::from_element(
                         VehicleEnterTileState::EnteredWormhole,
@@ -1549,9 +1537,6 @@ impl MovementServices {
                 let mut spd = crate::bridge::get_bridge_spec(world.get_bridge_type(tile)).speed();
 
                 if v.r#type() == VehicleType::VEH_ROAD {
-                    if spd > u16::MAX / 2 {
-                        w::hit(w::MOVE_BRIDGE_SPEED_NARROW);
-                    }
                     spd = spd.wrapping_mul(2);
                 }
                 let first = v.first();
@@ -1565,7 +1550,6 @@ impl MovementServices {
                 }
                 match v.r#type() {
                     VehicleType::VEH_TRAIN => {
-                        w::hit(w::MOVE_TRAIN_BRIDGE_ENTER);
                         crate::train::Handle::from_vehicle(v)
                             .set_track(TrackBits::TRACK_BIT_WORMHOLE);
                         Self::prepare_to_enter_bridge(v);
@@ -1585,7 +1569,6 @@ impl MovementServices {
                     }
 
                     VehicleType::VEH_SHIP => {
-                        w::hit(w::MOVE_SHIP_BRIDGE_ENTER);
                         crate::ship_control::Ship::from_vehicle(v)
                             .set_state(TrackBits::TRACK_BIT_WORMHOLE);
                     }
@@ -1602,7 +1585,6 @@ impl MovementServices {
                         let t = crate::train::Handle::from_vehicle(v);
                         if t.track() == TrackBits::TRACK_BIT_WORMHOLE {
                             t.set_track(diag_dir_to_diag_track_bits(vdir));
-                            w::hit(w::MOVE_TRAIN_BRIDGE_EXIT);
                             return VehicleEnterTileStates::from_element(
                                 VehicleEnterTileState::EnteredWormhole,
                             );
@@ -1634,7 +1616,6 @@ impl MovementServices {
                         let ship = crate::ship_control::Ship::from_vehicle(v);
                         if ship.state() == TrackBits::TRACK_BIT_WORMHOLE {
                             ship.set_state(diag_dir_to_diag_track_bits(vdir));
-                            w::hit(w::MOVE_SHIP_BRIDGE_EXIT);
                             return VehicleEnterTileStates::from_element(
                                 VehicleEnterTileState::EnteredWormhole,
                             );
@@ -1683,7 +1664,6 @@ impl MovementServices {
     /// `TicksToLeaveDepot`: compute number of ticks when next wagon will leave a
     /// depot. Negative means next wagon should have left depot n ticks before.
     pub(crate) fn ticks_to_leave_depot(&self, v: crate::train::Handle) -> i32 {
-        w::hit(w::MOVE_DEPOT_TICKS);
         let dir = World::new(self.shared()).get_rail_depot_direction(v.vehicle().tile());
         let length = v.calc_next_vehicle_offset();
         let enter = FRACTCOORDS_ENTER[usize::from(dir.to_underlying())];

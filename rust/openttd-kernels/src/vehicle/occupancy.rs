@@ -211,7 +211,6 @@ impl OnTile {
     /// Advance the internal state until it reaches a vehicle on the correct tile or the end.
     fn skip_false_matches(&mut self) {
         while !self.current.is_null() && VehicleRef::of(self.current).tile() != self.tile {
-            crate::witness::hit(crate::witness::OCCUPANCY_ALIAS);
             self.increment();
         }
     }

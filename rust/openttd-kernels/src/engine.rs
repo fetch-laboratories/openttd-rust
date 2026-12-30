@@ -86,11 +86,7 @@ use crate::window_func::{
     set_window_classes_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::witness::{
-    ENGINE_ACCEPT, ENGINE_CONTROL, ENGINE_CUTOFF, ENGINE_ENTRIES, ENGINE_JOIN, ENGINE_NEVER_EXPIRE,
-    ENGINE_OFFER, ENGINE_PENALTY, ENGINE_RENAME, ENGINE_RETIRE, ENGINE_SYNC, ENGINE_VISIBILITY,
-    hit,
-};
+use crate::witness::{ENGINE_CUTOFF, ENGINE_NEVER_EXPIRE, ENGINE_RETIRE, ENGINE_SYNC, hit};
 
 /// `_engine_counts`: number of engines of each vehicle type in original engine data.
 #[expect(
@@ -203,7 +199,6 @@ impl Default for Lifecycle {
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_new() -> *mut Lifecycle {
-    hit(ENGINE_ENTRIES);
     Box::into_raw(Box::new(Lifecycle::default()))
 }
 /// The shell's release of its record.
@@ -213,7 +208,6 @@ pub extern "C" fn openttd_rust_engine_new() -> *mut Lifecycle {
 #[allow(unsafe_code, reason = "the exported symbol and the shell's allocation")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_destroy(state: *mut Lifecycle) {
-    hit(ENGINE_ENTRIES);
     // SAFETY: The shell transfers its sole live allocation at destruction.
     drop(unsafe { Box::from_raw(state) });
 }
@@ -723,11 +717,6 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
 /// `AcceptEnginePreview`: company `company` accepts engine `eid` for preview;
 /// `recursion_depth` avoids an infinite loop (the original's default is 0).
 fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recursion_depth: i32) {
-    hit(if recursion_depth == 0 {
-        ENGINE_ACCEPT
-    } else {
-        ENGINE_JOIN
-    });
     let e = get(s.capabilities, eid);
 
     e.set_preview_company(CompanyID::Invalid);
@@ -829,7 +818,6 @@ fn is_vehicle_type_disabled(r#type: VehicleType, ai: bool) -> bool {
 /// `_calendar_engines_daily`'s callback: daily check to offer an exclusive engine preview to
 /// the companies.
 pub(crate) fn calendar_engines_daily(s: &Services) {
-    hit(ENGINE_ENTRIES);
     companies(s, |c| {
         c.set_avail_railtypes(add_date_introduced_rail_types(
             c.avail_railtypes(),
@@ -865,7 +853,6 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
 
                 e.set_preview_asked(*e.preview_asked().set(e.preview_company()));
                 e.set_preview_wait(20);
-                hit(ENGINE_OFFER);
                 /* AIs are intentionally not skipped for preview even if they cannot build a certain
                  * vehicle type. This is done to not give poor performing human companies an "unfair"
                  * boost that they wouldn't have gotten against other human companies. The check on
@@ -903,7 +890,6 @@ command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, h
 
 impl PostedCommand for CmdSetVehicleVisibility {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        hit(ENGINE_ENTRIES);
         cmd_set_vehicle_visibility(crate::command_post::engines(), out, flags, *self);
     }
 }
@@ -928,7 +914,6 @@ fn cmd_set_vehicle_visibility(
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        hit(ENGINE_VISIBILITY);
         e.set_company_hidden(*e.company_hidden().set_to(current_company, hide));
         (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
     }
@@ -945,7 +930,6 @@ command_args!(CMD_WANT_ENGINE_PREVIEW: CmdWantEnginePreview { engine_id });
 
 impl PostedCommand for CmdWantEnginePreview {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        hit(ENGINE_ENTRIES);
         cmd_want_engine_preview(crate::command_post::engines(), out, flags, *self);
     }
 }
@@ -987,7 +971,6 @@ command_args!(CMD_ENGINE_CTRL: CmdEngineCtrl { engine_id, company_id, allow });
 
 impl PostedCommand for CmdEngineCtrl {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        hit(ENGINE_ENTRIES);
         cmd_engine_ctrl(crate::command_post::engines(), out, flags, *self);
     }
 }
@@ -1010,7 +993,6 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        hit(ENGINE_CONTROL);
         if allow {
             enable_engine_for_company(s, engine_id, company_id);
         } else {
@@ -1046,7 +1028,6 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
             ) == 0
             {
                 /* The company did not build this engine during preview. */
-                hit(ENGINE_PENALTY);
                 write_field!(c.finances(), block_preview, 20);
             }
         });
@@ -1134,7 +1115,6 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
 /// `CalendarEnginesMonthlyLoop`: monthly update of the availability, reliability, and preview
 /// offers of the engines.
 pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
-    hit(ENGINE_ENTRIES);
     if calendar_year() < year_engine_aging_stops() {
         let mut refresh = false;
         for e in iterate(s.capabilities) {
@@ -1221,7 +1201,6 @@ command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text }
 
 impl PostedCommand for CmdRenameEngine<'_> {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        hit(ENGINE_ENTRIES);
         cmd_rename_engine(crate::command_post::engines(), out, flags, *self);
     }
 }
@@ -1245,7 +1224,6 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        hit(ENGINE_RENAME);
         if reset {
             e.set_name(Vec::new());
         } else {
@@ -1383,7 +1361,6 @@ pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
     e: *const Lifecycle,
     c: u8,
 ) -> u8 {
-    hit(ENGINE_ENTRIES);
     u8::from(is_variant_hidden(
         s,
         EngineRef::of(e),
@@ -1417,7 +1394,6 @@ pub extern "C" fn openttd_rust_engine_reliability(
     e: *const Lifecycle,
     new_month: bool,
 ) {
-    hit(ENGINE_ENTRIES);
     calc_engine_reliability(s, EngineRef::of(e), new_month);
 }
 
@@ -1425,7 +1401,6 @@ pub extern "C" fn openttd_rust_engine_reliability(
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_aging_stops(s: &Services) {
-    hit(ENGINE_ENTRIES);
     set_year_engine_aging_stops(s);
 }
 
@@ -1438,7 +1413,6 @@ pub extern "C" fn openttd_rust_engine_start_one(
     aging_ymd: CalendarYmd,
     seed: u32,
 ) {
-    hit(ENGINE_ENTRIES);
     let aging_ymd = YearMonthDay {
         year: CalendarYear::from_base(aging_ymd.year),
         month: aging_ymd.month,
@@ -1451,7 +1425,6 @@ pub extern "C" fn openttd_rust_engine_start_one(
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_start_all(s: &Services) {
-    hit(ENGINE_ENTRIES);
     startup_engines(s);
 }
 
@@ -1471,7 +1444,6 @@ pub extern "C" fn openttd_rust_engine_buildable_abi(
     r#type: VehicleType,
     company: u8,
 ) -> u8 {
-    hit(ENGINE_ENTRIES);
     u8::from(is_engine_buildable(
         s,
         EngineID::from_base(engine),

@@ -929,7 +929,7 @@ fn merge_age_invalidation_and_pool_failure_fallback() {
             &next,
             TileIndex::from_base(5),
         );
-        VehicleCargoList::age_cargo::<false>(vehicle(veh));
+        VehicleCargoList::age_cargo(vehicle(veh));
         assert_eq!(fields(veh).cargo_periods_in_transit, 51);
         CargoPacket::invalidate_all_from_source(Source::industry(
             crate::industry_type::IndustryID::from_base(9),

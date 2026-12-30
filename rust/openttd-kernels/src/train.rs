@@ -1277,7 +1277,6 @@ impl Game<'_> {
 
         /* Call the proper EnterTile function unless we are in a wormhole. */
         if v.track() == TrackBits::TRACK_BIT_WORMHOLE {
-            crate::witness::hit(crate::witness::TRAIN_WORMHOLE_SWAP);
             /* VehicleEnter_TunnelBridge() sets TRACK_BIT_WORMHOLE when the vehicle
              * is on the last bit of the bridge head (frame == TILE_SIZE - 1).
              * If we were swapped with such a vehicle, we have set TRACK_BIT_WORMHOLE,
@@ -1584,7 +1583,6 @@ impl Game<'_> {
             /* do not update images now
              * negative differential will be handled in AdvanceWagonsAfterSwap() */
             for _ in 0..differential {
-                crate::witness::hit(crate::witness::TRAIN_UNEQUAL_BEFORE);
                 self.train_controller(first, last.next(), true);
             }
 
@@ -1655,7 +1653,6 @@ impl Game<'_> {
 
             /* do not update images now */
             for _ in 0..differential {
-                crate::witness::hit(crate::witness::TRAIN_UNEQUAL_AFTER);
                 self.train_controller(first, if nomove { last.next() } else { Handle::NONE }, true);
             }
 
@@ -2230,7 +2227,6 @@ impl Game<'_> {
         {
             /* Service when depot has no reservation. */
             if !self.has_depot_reservation(v.vehicle().tile()) {
-                crate::witness::hit(crate::witness::TRAIN_DEPOT_REENTRY);
                 self.vs.enter_depot(v.vehicle());
             }
             return true;
@@ -2672,9 +2668,6 @@ impl Game<'_> {
             /* For every vehicle after and including the given vehicle */
             while v != nomove {
                 'part: {
-                    if v.is_articulated_part() {
-                        crate::witness::hit(crate::witness::TRAIN_ARTICULATED_MOVE);
-                    }
                     let mut enterdir = DiagDirection::DIAGDIR_BEGIN;
                     let mut update_signals_crossing = false; // will we update signals or crossing state?
 
@@ -2794,7 +2787,6 @@ impl Game<'_> {
                                     {
                                         /* However, we do not want to be stopped by PBS signals
                                          * entered via the back. */
-                                        crate::witness::hit(crate::witness::TRAIN_FORCE_SIGNAL);
                                         v.set_force_proceed(
                                             if v.force_proceed() == TrainForceProceeding::TFP_SIGNAL
                                             {
@@ -2841,7 +2833,6 @@ impl Game<'_> {
                                         v.vehicle().set_cur_speed(0);
                                         v.vehicle().set_subspeed(0);
                                         v.vehicle().set_progress(255); // make sure that every bit of acceleration will hit the signal again, so speed stays 0.
-                                        crate::witness::hit(crate::witness::TRAIN_RED_TWOWAY);
                                         if !settings_game().pf.reverse_at_signals.get() || {
                                             v.set_wait_counter(v.wait_counter().wrapping_add(1));
                                             i32::from(v.wait_counter())
@@ -3930,7 +3921,6 @@ impl Game<'_> {
             /* Delete flooded standalone wagon chain */
             this.set_crash_anim_pos(this.crash_anim_pos().wrapping_add(1));
             if this.crash_anim_pos() >= 4400 {
-                crate::witness::hit(crate::witness::TRAIN_FREE_WAGON_DELETE);
                 crate::vehicle::lifecycle::delete_vehicle(this.vehicle(), self.vs);
                 return false;
             }
@@ -3948,7 +3938,6 @@ impl Game<'_> {
             return;
         }
         if self.is_chain_in_depot(v) {
-            crate::witness::hit(crate::witness::TRAIN_DEPOT_SERVICE);
             maintenance::vehicle_service_in_depot(v.vehicle(), self.vs);
             return;
         }

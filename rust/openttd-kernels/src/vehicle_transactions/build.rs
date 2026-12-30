@@ -393,7 +393,6 @@ pub(crate) unsafe fn cmd_build_vehicle(
     }
     /* Only restore if we actually did some refitting */
     if flags != subflags {
-        crate::witness::hit(crate::witness::VT_RESTORE);
         random_func::restore_random_seeds(&seeds);
     }
     result

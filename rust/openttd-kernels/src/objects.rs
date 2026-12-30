@@ -1157,7 +1157,6 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
 
     cost.add_cost(get_build_cost(c, spec).saturating_mul(i64::from(build_object_size)));
-    crate::witness::hit(crate::witness::OBJECT_BUILD_COMMAND);
 }
 
 /// `Command<CMD_BUILD_OBJECT>::Do(flags, tile, type, view)`, into `costs.out`.
@@ -1314,7 +1313,6 @@ fn really_clear_object_tile(c: Ctx<'_>, o: ObjectRef) {
         crate::water::make_water_keeping_class(c.shared, water, tile_cur, map.owner(tile_cur));
     }
     o.delete();
-    crate::witness::hit(crate::witness::OBJECT_REMOVE);
 }
 
 /// `ClearTile_Object`, into `cost`; `ret` is the result of `CheckTileOwnership`.
@@ -1566,7 +1564,6 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
     }
 
     if !is_object_type(&map, tile, ObjectType::OBJECT_HQ) {
-        crate::witness::hit(crate::witness::OBJECT_LOOP);
         return;
     }
 
@@ -1639,7 +1636,6 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         move_goods_to_station(mail, amt);
         crate::witness::hit(crate::witness::OBJECT_HQ_MAIL);
     }
-    crate::witness::hit(crate::witness::OBJECT_LOOP);
 }
 
 /// `TileLoop_Object`, for the native tile-loop facade.

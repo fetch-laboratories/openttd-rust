@@ -267,7 +267,6 @@ impl<'v> CYapfShip<'v> {
     }
     /// `SetIntermediateDestination`.
     fn set_intermediate_destination(&mut self, water_region_patch: WaterRegionPatchDesc) {
-        crate::witness::hit(crate::witness::SHIP_YAPF_INTERMEDIATE);
         self.has_intermediate_dest = true;
         self.intermediate_dest_tile =
             get_water_region_center_tile(self.v().world.dimensions, water_region_patch.into());
@@ -657,12 +656,6 @@ pub(crate) fn choose_ship_track(
         }
         let mut node = node.expect("a found path has its destination node");
         let items = &pf.base.nodes.items;
-        if pf.dest_station != StationID::Invalid
-            && !is_intermediate_destination
-            && items[node].key.tile != pf.dest_tile
-        {
-            crate::witness::hit(crate::witness::SHIP_YAPF_ALTERNATE_DOCKING);
-        }
 
         /* Return only the path within the current water region if an intermediate destination was returned. If not, cache the entire path
          * to the final destination tile. The low-level pathfinder might actually prefer a different docking tile in a nearby region. Without
@@ -684,7 +677,6 @@ pub(crate) fn choose_ship_track(
             {
                 path_cache.0.push(items[node].key.td);
             } else {
-                crate::witness::hit(crate::witness::SHIP_YAPF_CACHE_TRUNCATIONS);
                 path_cache.0.clear();
             }
             node = parent;
@@ -696,7 +688,6 @@ pub(crate) fn choose_ship_track(
         if (trackdir_to_trackdir_bits(*best_origin_dir) & forward_dirs)
             == TrackdirBits::TRACKDIR_BIT_NONE
         {
-            crate::witness::hit(crate::witness::SHIP_YAPF_REVERSE_ORIGINS);
             path_cache.0.clear();
             return Trackdir::INVALID_TRACKDIR;
         }
@@ -713,7 +704,6 @@ pub(crate) fn choose_ship_track(
 
         /* Clear path cache when in final water region patch. This is to allow ships to spread over different docking tiles dynamically. */
         if start_water_patch == end_water_patch {
-            crate::witness::hit(crate::witness::SHIP_YAPF_FINAL_REGION_CLEARS);
             path_cache.0.clear();
         }
 
@@ -732,7 +722,6 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
     let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
 
     let Some(trackdir) = trackdir else {
-        crate::witness::hit(crate::witness::SHIP_YAPF_REVERSE_CALLS);
         /* The normal case, typically called when ships leave a dock. */
         let reverse_dir = reverse_trackdir(v.trackdir);
         let forward_dirs = trackdir_to_trackdir_bits(v.trackdir);
@@ -746,14 +735,9 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
             &mut dummy_cache,
             &mut best_origin_dir,
         );
-        let reverse = path_found && best_origin_dir == reverse_dir;
-        if reverse {
-            crate::witness::hit(crate::witness::SHIP_YAPF_REVERSE_CHOSEN);
-        }
-        return reverse;
+        return path_found && best_origin_dir == reverse_dir;
     };
 
-    crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_CALLS);
     /* This gets called when a ship suddenly can't move forward, e.g. due to terraforming. */
     let entry = reverse_diag_dir(vehicle_exit_dir(
         Direction::from_underlying(v.input.direction),
@@ -781,7 +765,6 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
     *trackdir = if path_found && best_origin_dir != Trackdir::INVALID_TRACKDIR {
         best_origin_dir
     } else {
-        crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_FALLBACKS);
         get_random_trackdir(reverse_dirs)
     };
     true
@@ -795,7 +778,6 @@ pub(crate) fn yapf_ship_choose_track(
     path_found: &mut bool,
     path_cache: &mut ShipPathCache,
 ) -> Track {
-    crate::witness::hit(crate::witness::SHIP_YAPF_CHOOSE_CALLS);
     let v = search_vehicle(s, v);
     let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
     let origin_dirs = trackdir_to_trackdir_bits(v.trackdir);

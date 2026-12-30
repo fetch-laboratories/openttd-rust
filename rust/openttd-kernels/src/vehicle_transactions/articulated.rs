@@ -53,7 +53,6 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         if !crate::vehicle_base::can_allocate_item(c.base.shared, 1) {
             return;
         }
-        crate::witness::hit(crate::witness::VT_ARTICULATED);
         let gcache = v.get_ground_vehicle_cache();
         gcache.set_first_engine(v.engine_type()); // Needs to be set before first callback
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);

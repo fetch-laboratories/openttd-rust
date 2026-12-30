@@ -97,9 +97,7 @@ const W_STAGE: usize = witness::HOUSE;
 const W_COMPLETE: usize = witness::HOUSE_COMPLETE;
 const W_LIFT_START: usize = witness::HOUSE_LIFT_START;
 const W_LIFT_STOP: usize = witness::HOUSE_LIFT_STOP;
-const W_ORIGINAL: usize = witness::HOUSE_ORIGINAL;
 const W_BINOMIAL: usize = witness::HOUSE_BINOMIAL;
-const W_RECESSION: usize = witness::HOUSE_RECESSION;
 const W_REBUILD: usize = witness::HOUSE_REBUILD;
 const W_REPLACE: usize = witness::HOUSE_REPLACE;
 const W_CLEAR_AUTO: usize = witness::HOUSE_CLEAR_AUTO;
@@ -108,7 +106,6 @@ const W_CLEAR_EXECUTE: usize = witness::HOUSE_CLEAR_EXECUTE;
 const W_AUTOSLOPE: usize = witness::HOUSE_AUTOSLOPE;
 const W_PLACE: usize = witness::HOUSE_PLACE;
 const W_PLACE_ERROR: usize = witness::HOUSE_PLACE_ERROR;
-const W_STATION_REMOVED: usize = witness::HOUSE_STATION_REMOVED;
 const W_PROTECTED: usize = witness::HOUSE_PROTECTED;
 
 crate::abi::service_table! {
@@ -361,7 +358,6 @@ impl<'a> House<'a> {
                 }
                 if covers_area && !crate::station::catchment_covers_town(st, super::index(town), &c)
                 {
-                    witness::hit(W_STATION_REMOVED);
                     (*list).erase(near.id);
                 }
             });
@@ -650,7 +646,6 @@ impl<'a> House<'a> {
         }
         // All production is halved during a recession (except for NewGRF-supplied town cargo).
         if affected_by_recession && economy_is_in_recession() {
-            witness::hit(W_RECESSION);
             amount = (amount + 1) >> 1;
         }
         // Scale by cargo scale setting.
@@ -709,7 +704,6 @@ impl<'a> House<'a> {
             at += 1;
             let r = random_func::random();
             if gb(r, 0, 8) < u32::from(rate) {
-                witness::hit(W_ORIGINAL);
                 let cargo_type = cs.index();
                 let amt = (gb(r, 0, 8) * u32::from(cs.town_production_multiplier())
                     / TOWN_PRODUCTION_DIVISOR)

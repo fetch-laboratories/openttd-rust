@@ -3277,7 +3277,6 @@ pub(crate) fn get_running_cost(vs: &VehicleServices, v: VehicleRef) -> i64 {
 /// # Safety
 /// `leaves` is the live immutable table and `v` a live aircraft.
 pub(crate) unsafe fn update_aircraft_cache(leaves: *const Leaves, v: Vehicle, update_range: bool) {
-    crate::witness::hit(crate::witness::AIRCRAFT_CACHE_ENTRIES);
     crate::witness::hit(crate::witness::AIRCRAFT_ENTRIES);
     with_world!(leaves, |w| {
         w.update_aircraft_cache(v, update_range);

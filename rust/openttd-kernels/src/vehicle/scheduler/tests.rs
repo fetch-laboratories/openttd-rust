@@ -94,7 +94,7 @@ mod post_tick {
                 engine,
                 v.r#type(),
             );
-            after_tick::<false>(vs, v);
+            after_tick(vs, v);
         }
     }
     impl Drop for Pair {
@@ -1265,7 +1265,7 @@ mod pool {
         road_part(3 + 3 * stride, EngineID::from_base(225), 33); // Its day counter is no multiple of 32.
         let scheduler = day_scheduler(callback_vehicles());
         ANSWER.set(0);
-        run_economy_vehicle_day_proc::<false>(&scheduler);
+        run_economy_vehicle_day_proc(&scheduler);
         assert_eq!(
             take_days(),
             [
@@ -1273,11 +1273,11 @@ mod pool {
                 Day::Callback(EngineID::from_base(151))
             ]
         );
-        run_vehicle_calendar_day_proc::<false>(&scheduler);
+        run_vehicle_calendar_day_proc(&scheduler);
         assert_eq!(take_days(), Vec::<Day>::new());
         session::set_game_mode(GameMode::GM_EDITOR);
-        run_economy_vehicle_day_proc::<false>(&scheduler);
-        run_vehicle_calendar_day_proc::<false>(&scheduler);
+        run_economy_vehicle_day_proc(&scheduler);
+        run_vehicle_calendar_day_proc(&scheduler);
         assert_eq!(take_days(), Vec::<Day>::new());
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
@@ -1343,7 +1343,7 @@ mod pool {
             (CALLBACK_FAILED, vec![Day::Callback(EngineID::from_base(7))]),
         ] {
             ANSWER.set(answer);
-            run_economy_vehicle_day_proc::<false>(&scheduler);
+            run_economy_vehicle_day_proc(&scheduler);
             assert_eq!(take_days(), expected, "callback result {answer}");
         }
         assert_eq!(crate::services_assert::failure_count(), 0);
@@ -1366,8 +1366,8 @@ mod pool {
         VehicleRef::of(record(3 * stride))
             .set_subtype(crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying());
         let scheduler = day_scheduler(VEHICLE);
-        run_vehicle_calendar_day_proc::<false>(&scheduler);
-        run_economy_vehicle_day_proc::<false>(&scheduler);
+        run_vehicle_calendar_day_proc(&scheduler);
+        run_economy_vehicle_day_proc(&scheduler);
         assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
@@ -1390,9 +1390,9 @@ mod pool {
         if calendar {
             crate::window_func::testing::take();
             crate::window_func::testing::observe(Some(age_window));
-            run_vehicle_calendar_day_proc::<false>(&scheduler);
+            run_vehicle_calendar_day_proc(&scheduler);
         } else {
-            run_economy_vehicle_day_proc::<false>(&scheduler);
+            run_economy_vehicle_day_proc(&scheduler);
         }
     }
     #[cfg(test)] // tools/test-kernel-state.py reads this file without its parent.
