@@ -40,7 +40,7 @@
 - Put C++ function/address tables that Rust reads in `src/rust/*_table.h` (or a dedicated generated record group) included only by C++ that fills or calls them; wide headers keep forward declarations only (enforced by `tools/table-headers.py`).
 - Access map and shared-layout fields via field-sized raw load/store at the observation point. For unmoved C++ records, resolve the owner once per entry and use shared typed field accessors.
 - Internal signatures use original wrapper types. FFI exports, `repr(C)` records, service tables and generated declarations pass C++ class types (`PoolID`, `StrongType`) as base integers (MSVC returns class types via a hidden pointer).
-- C++ declares each by-value parameter of a Rust export or a callback whose type is a scoped enum (`enum class X : uint8_t`) as its base integer and converts at the call (`to_underlying`). GCC does not extend a scoped enum to 32 bits as it does an integer, and Rust reads all 32 (enforced by `tools/ffi-bool-returns.py`).
+- C++ declares each by-value parameter of a Rust export or a callback whose type is a scoped enum narrower than 32 bits (`enum class X : uint8_t`) as its base integer and converts at the call (`to_underlying`). GCC does not extend a scoped enum to 32 bits as it does an integer, and Rust reads all 32 (enforced by `tools/ffi-bool-returns.py`).
 - Rust `extern "C"` functions and callbacks return `0`/`1` `u8`, never `bool` (enforced by `tools/ffi-bool-returns.py`); C++ compares `!= 0`.
 
 ### Where `unsafe` sits
