@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import cast
 
 from . import console_commands, core, files, ini_files
+from .configuration import under_memcheck
 from .newgrf_loading import grf, info
 
 NAME = "startup-and-exit"
@@ -85,6 +86,18 @@ class Tree:
 
 
 STREAMS = ("stdout", "stderr")
+# The signals that a dedicated server ignores, and those it catches: the six of the crash log,
+# of which it takes SIGQUIT over, and the two that end it.
+IGNORED = ("SIGPIPE",)
+CAUGHT = (
+    *("SIGSEGV", "SIGABRT", "SIGFPE", "SIGBUS", "SIGILL", "SIGQUIT"),
+    *("SIGINT", "SIGTERM"),
+)
+# By name, as Windows imports this module and lacks some.
+HANDLED = tuple(
+    sum(1 << (getattr(signal, name, 1) - 1) for name in names)
+    for names in (IGNORED, CAUGHT)
+)
 
 
 def wait_until(tree: Tree, done: Callable[[], bool]) -> None:
@@ -117,6 +130,25 @@ def terminated(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
     )
     game.send_signal(signal.SIGTERM)
     return (game.wait(tree.timeout),)
+
+
+def handled(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
+    """End a server as `terminated` does, once it told which signals it ignores and which it
+    catches: two masks, whose bit 0 is signal 1. The C library's own signals start at 32."""
+    wait_until(
+        tree, lambda: game.poll() is not None or holds(output(tree, "stdout"), SERVING)
+    )
+    if under_memcheck():
+        # The process is Valgrind's, which catches signals of its own.
+        return (*terminated(tree, game), *HANDLED)
+    status = Path(f"/proc/{game.pid}/status").read_text()
+    masks = [
+        int(line.split()[1], 16) & 0x7FFFFFFF
+        for name in ("SigIgn", "SigCgt")
+        for line in status.splitlines()
+        if line.startswith(f"{name}:")
+    ]
+    return (*terminated(tree, game), *masks)
 
 
 def autosaved(tree: Tree, game: "subprocess.Popen[str]") -> tuple[int, ...]:
@@ -300,6 +332,12 @@ CASES = (
     ),
     fails("unknown-blitter", "-b", "nosuch", prints="requested blitter 'nosuch'"),
     fails("unknown-video-driver", "-v", "nosuch", prints="No such video driver"),
+    # The control character becomes a question mark, and the byte that is no UTF-8 goes.
+    fails(
+        "invalid-utf-8",
+        *("-v", "no\x07such\udcffdriver"),
+        prints="No such video driver: no?suchdriver",
+    ),
     fails("unknown-sound-driver", VIDEO, "-s", "nosuch", prints="No such sound driver"),
     fails(
         "unknown-music-driver",
@@ -339,6 +377,7 @@ CASES = (
         prints_together=True,
     ),
     Case("terminated-server", SERVE, writes=False, ends=terminated),
+    Case("server-signals", SERVE, exits=(0, *HANDLED), writes=False, ends=handled),
     Case(
         "terminated-server-without-save",
         SERVE,
