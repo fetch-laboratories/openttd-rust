@@ -12,7 +12,7 @@ Agent: <agent path> | Model: <exact model> | Reasoning effort: <effort>
 
 ## Stays in C++
 
-<!-- Name the remaining facade and callbacks. Explain why each is needed. -->
+<!-- Name the remaining facade and callbacks. Explain why each is needed. An item that names the issue or phase removing it needs a link to that issue's comment, here or under Residue; ci.py enqueue refuses one without. -->
 
 ## Residue
 
