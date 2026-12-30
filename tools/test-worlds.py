@@ -159,6 +159,9 @@ class CommunityInputTests(unittest.TestCase):
             community_ai.named(["Bot"])
 
 
+SAVES = simulate.ROOT / "migration/saves"
+
+
 class LedgerTests(unittest.TestCase):
     """The owner's save of 2000 holds income, deliveries, moving vehicles and a won
     subsidy; the one of 2006 continues the same game."""
@@ -191,6 +194,76 @@ class LedgerTests(unittest.TestCase):
             self.assertGreater(happened[event], 0, event)
         self.assertGreater(happened["days"], 5 * 365)
 
+    def test_a_moved_tram_is_told_from_a_moved_road_vehicle(self) -> None:
+        """Between the two saves a van and an articulated truck go round a road, one tram
+        round a tram track, and another tram round a ring that has both on every tile."""
+        saves = [
+            SAVES / f"road-and-tram-{month}.sav" for month in ("february", "march")
+        ]
+        happened = ledger.ledger(saves, [], [])
+        self.assertEqual(happened["moved/0/roadveh"], 4)
+        self.assertEqual(happened["moved/road/ROAD"], 2)
+        self.assertEqual(happened["moved/tram/ELRL"], 1)
+        self.assertEqual(happened["moved/articulated_roadveh"], 3)
+        self.assertEqual(happened["moved/articulated_road"], 1)
+        self.assertEqual(happened["moved/articulated_tram"], 1)
+        # A tile without road has no road type, whatever its bits say.
+        state = ledger.State(saves[1])
+        self.assertEqual(state.map["MAPT"][0] >> 4, 7)  # MP_VOID
+        self.assertIsNone(state.roadtype(0))
+
+    def test_a_custom_station_counts_once_it_is_built(self) -> None:
+        saves = [
+            SAVES / f"road-and-tram-{month}.sav" for month in ("february", "march")
+        ]
+        happened = ledger.ledger(saves, [], [])
+        # Industrial Stations Renewal, as its documents write the ID.
+        self.assertEqual(happened["custom_station/4A430002"], 1)
+        self.assertEqual(happened["station_built"], 1)
+        # The six road stations have the default look, and no save before March has more.
+        self.assertEqual(ledger.custom_stations(ledger.State(saves[0]).stations), set())
+
+    def test_new_waterways_and_tunnels_are_counted_by_tile(self) -> None:
+        for before, after, built in (
+            ("padhattan-ridge-1996", "padhattan-ridge-2000", {"ship_depot": 6}),
+            (
+                "padhattan-ridge-2000",
+                "padhattan-ridge-2006",
+                {"canal": 1, "lock": 6, "rail_tunnel": 4},
+            ),
+            (
+                "water-ferry",
+                "water-structures",
+                {"aqueduct": 2, "canal": 25, "lock": 3, "ship_depot": 2},
+            ),
+        ):
+            with self.subTest(after=after):
+                happened = ledger.ledger(
+                    [SAVES / f"{before}.sav", SAVES / f"{after}.sav"], [], []
+                )
+                self.assertEqual(
+                    {k: n for k, n in happened.items() if k.startswith("built/")},
+                    {f"built/{name}": tiles for name, tiles in built.items()},
+                )
+        # Only the grown worlds have road tunnels: this one has one, and nine for rail.
+        grown = ledger.State(SAVES / "world-busy-grown.sav").structures
+        self.assertEqual(
+            {name: len(tiles) for name, tiles in grown.items()},
+            {"road_tunnel": 2, "rail_tunnel": 18},
+        )
+
+    def test_a_town_grows_when_houses_cover_more_of_it(self) -> None:
+        happened = ledger.ledger(self.SAVES, [], [])
+        self.assertEqual(happened["town_grown"], 6)
+        towns, houses = (
+            getattr(ledger.State(self.SAVES[1]), name) for name in ("towns", "houses")
+        )
+        self.assertLessEqual(houses.keys(), towns.keys())
+
+    def test_the_moment_of_a_save_needs_only_its_date(self) -> None:
+        for path in (*self.SAVES, SAVES / "road-and-tram-march.sav"):
+            self.assertEqual(ledger.moment(path), simulate.save_moment(path))
+
     def test_ledger_delta_accounting(self) -> None:
         def make_state(**overrides: object) -> ledger.State:
             base: dict[str, object] = {
@@ -205,11 +278,13 @@ class LedgerTests(unittest.TestCase):
                 "day": 730485,
                 "quarter": (2000, 0),
                 "railtypes": ["RAIL"],
-                "tile_types": {"raw": bytes(16)},
+                "structures": {},
+                "houses": ledger.Counter(),
                 "scripts": {},
             }
             state = SimpleNamespace(**(base | overrides))
             state.railtype = lambda _tile: "RAIL"
+            state.roadtype = lambda _tile: None
             return cast(ledger.State, state)
 
         def truck(x: int, bd: int, serviced: int) -> dict[str, int]:
@@ -434,6 +509,16 @@ class WorldTests(unittest.TestCase):
 
     SAVE = worlds.grown_save("busy-grown")
 
+    def test_the_last_save_is_the_latest_in_the_game_not_in_the_list(self) -> None:
+        saves = [SAVES / f"padhattan-ridge-{year}.sav" for year in (2006, 2016, 2000)]
+        self.assertEqual(worlds.last_save(saves), saves[1])
+        # A game of 2013 without add-ons, listed before one of 1987 with ten.
+        run = cast(
+            Any,
+            {"log": [], "snapshots": [self.SAVE, worlds.grown_save("modern-grown")]},
+        )
+        self.assertEqual(worlds.newgrf_problems(worlds.WORLDS["busy-grown"], run), [])
+
     def test_every_month_up_to_the_exit_save_needs_its_save(self) -> None:
         date = worlds.calendar(simulate.save_moment(self.SAVE)[0])
         start = datetime.date(date.year - 1, 12, 31)
@@ -442,6 +527,8 @@ class WorldTests(unittest.TestCase):
             exit_save = Path(directory) / "exit.sav"
             shutil.copy(self.SAVE, exit_save)
             saves = [Path(directory) / name for name in names]
+            for save in saves:
+                shutil.copy(self.SAVE, save)
             self.assertEqual(worlds.unsaved(start, [*saves, exit_save]), [])
             self.assertEqual(
                 worlds.unsaved(start, [*saves[:-1], exit_save]),
@@ -490,8 +577,8 @@ class WorldTests(unittest.TestCase):
                 ]
                 exit_save = run_dir / "exit.sav"
                 with patch.object(
-                    simulate,
-                    "save_moment",
+                    worlds,
+                    "moment",
                     return_value=(end.toordinal() + 365, 0, 0),
                 ):
                     self.assertEqual(worlds.unsaved(start, [*saves, exit_save]), [])

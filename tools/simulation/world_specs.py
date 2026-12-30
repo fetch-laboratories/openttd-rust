@@ -92,6 +92,15 @@ EVERYTHING = {
     "station": {"never_expire_airports": "true"},
 }
 FAVOURS = {f"work/town-action-{action}": 1 for action in range(8)}
+# Road vehicles and trams, one of each articulated, and towns that grow by themselves: only
+# four or five do when `town_growth_rate` is off and the director alone expands them.
+STREETS = {
+    "moved/road/ROAD": 2,
+    "moved/tram/ELRL": 1,
+    "moved/articulated_road": 1,
+    "moved/articulated_tram": 1,
+    "town_grown": 7,
+}
 AIRPORTS = {f"called/airport_{kind}": 1 for kind in range(9)}
 
 # The settings differ on purpose: each value a game can have should be played somewhere.
@@ -235,9 +244,9 @@ WORLDS: dict[str, World] = {
         settings=EVERYTHING,
         promises=FAVOURS
         | AIRPORTS
+        | STREETS
         | {f"moved/rail/{kind}": 1 for kind in ("RAIL", "ELRL", "MONO", "MGLV")}
         | {
-            "moved/articulated_roadveh": 1,
             "moved/helicopter": 2,
             "subsidy_won": 1,
             "transferred": 1,
@@ -279,10 +288,12 @@ WORLDS: dict[str, World] = {
         },
         promises=FAVOURS
         | AIRPORTS
+        | STREETS
         | {
             "moved/rail/MTRO": 1,
             "moved/articulated_train": 3,
             "moved/helicopter": 2,
+            "subsidy_won": 1,
             "transferred": 1,
             "work/industries": 3,
             "work/crossing": 1,
