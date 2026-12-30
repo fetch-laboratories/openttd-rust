@@ -3,9 +3,9 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/network_protocol-console.cpp": 18
+      "tools/simulation/network_protocol-console.cpp": 24
     },
-    "reason": "In network-protocol-loopback two clients build at once in a running game. The server must stop inside two live ticks, and a client must report when its commands are in the socket and in which frames it compares its random state, and draw a random number to lose its sync. Only code inside the game can do these. The construction body and the read of a release FIFO are shared with the uses that existed.",
+    "reason": "In network-protocol-loopback two clients build at once in a running game. The server must stop inside two live ticks, and a client must report when its commands are in the socket and in which frames it compares its random state, and draw a random number in the frame of its command to lose its sync. Only code inside the game can do these. The construction body and the read of a release FIFO are shared with the uses that existed.",
     "existing_alternatives": "The hold-map and hold-save FIFOs stop a joining client and a save thread, not the server's main loop. Console commands reach a client only between its loops and say nothing of its socket.",
     "retirement_condition": "When the console adapters of the network scenarios are written in Rust, with the last C++ of the network and command calls they name.",
     "retiring_owner": "#730"
