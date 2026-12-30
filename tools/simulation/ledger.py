@@ -128,8 +128,16 @@ SIGNALS = re.compile(rb"[\x10-\x1f]")
 # SignalType (`signal_type.h`).
 SIGNAL_TYPES = ("block", "entry", "exit", "combo", "path", "one_way_path")
 MADE_LATELY = re.compile(r"produced\[\d+\]/history\[[01]\]/production")
+# What says that a vehicle is between the ends of a tunnel or a bridge, and its value then:
+# `TRACK_BIT_WORMHOLE` and `RVSB_WORMHOLE`.
+WORMHOLE = {
+    "train": ("train[0]/track", 0x40),
+    "roadveh": ("roadveh[0]/state", 0xFF),
+    "ship": ("ship[0]/state", 0x40),
+}
 HOUSES = re.compile(rb"[\x30-\x3f]")
 WATER_OR_TUNNELBRIDGE = re.compile(rb"[\x60-\x6f\x90-\x9f]")
+MAY_BE_ON_CANAL = re.compile(rb"[\x50-\x6f\x80-\x8f\xa0-\xaf]")
 WATER_TILES = {2: "lock", 3: "ship_depot"}  # WaterTileType
 # Whether it is a bridge, and its TransportType. Other bridges are no event yet.
 TUNNELBRIDGES = {
@@ -257,6 +265,12 @@ class State:
         }
         self.structures = structures(chunks)
         self.signals = signals(chunks)
+        # Every canal, those under a depot, a dock or the end of a lock included.
+        self.canals = {
+            match.start()
+            for match in MAY_BE_ON_CANAL.finditer(chunks["MAPT"]["raw"])
+            if self.on_canal(match.start())
+        }
         self.houses = houses(chunks)
         self.scripts = {
             f"{name}{number}": bytes(body)
@@ -310,6 +324,12 @@ def vehicle(row: Mapping[str, Any]) -> tuple[str, str]:
 def place(row: Mapping[str, Any]) -> tuple[str, int, int]:
     kind, prefix = vehicle(row)
     return kind, row[prefix + "x_pos"], row[prefix + "y_pos"]
+
+
+def inside(kind: str, row: Mapping[str, Any]) -> bool:
+    """Whether a vehicle is between the ends of a tunnel or a bridge."""
+    field, wormhole = WORMHOLE.get(kind, ("", 0))
+    return row.get(field) == wormhole
 
 
 def heads(state: State) -> dict[int, tuple[str, Mapping[str, Any], str]]:
@@ -411,8 +431,8 @@ def step(
         now, then = (state.structures.get(name, set()) for state in (new, old))
         fresh, gone = now - then, then - now
         if name == "canal":
-            fresh = {tile for tile in fresh if not old.on_canal(tile)}
-            gone = {tile for tile in gone if not new.on_canal(tile)}
+            fresh -= old.canals
+            gone = old.canals - new.canals
         seen["rebuilt/" + name] |= fresh & seen["removed/" + name]
         seen["built/" + name] |= fresh
         seen["removed/" + name] |= gone
@@ -456,9 +476,12 @@ def travel(seen: dict[str, set[Any]], old: State, new: State) -> None:
         ):
             for name in moves(kind, row, was, prefix, new):
                 seen[name].add(number)
-            # In a tunnel or on a bridge a vehicle keeps the tile where it went in.
             for name, tiles in new.structures.items():
-                if row[prefix + "tile"] in tiles:
+                # In a tunnel or on a bridge a vehicle keeps the tile where it went in, and
+                # one that only stands at the end has not gone in.
+                if row[prefix + "tile"] in tiles and (
+                    name not in TUNNELBRIDGES.values() or inside(kind, row)
+                ):
                     seen["used/" + name].add(number)
     places = {number: place(row) for number, row in old.vehicles}
     for number, row in new.vehicles:

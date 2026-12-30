@@ -240,26 +240,28 @@ class Rings extends AIController {
 
 </details>
 
-## A line with pre-signals, and a waterway (#1644)
+## A line with pre-signals, a waterway, a road tunnel and a new steel mill (#1644)
 
-`rail-and-water-january.sav`, `rail-and-water-february.sav` and `rail-and-water-march.sav` are
-one game of the unchanged original (64x64, temperate, 2045), recompressed and otherwise as it
-wrote them: before the script starts, on 1 February and on 1 March. `tools/test-worlds.py`
-reads what `ledger.py` counts between them, which no other save here has: entry, exit and combo
-signals that trains pass, beside a tunnel, and a waterway that loses a lock, a canal and a ship
-depot in February. No scenario loads them, and they name no add-on.
+`rail-and-water-january.sav`, `rail-and-water-april.sav` and `rail-and-water-may.sav` are one
+game of the unchanged original (64x64, temperate, 2045), recompressed and otherwise as it wrote
+them: before the script starts, on 1 April and on 1 May. `tools/test-worlds.py` reads what
+`ledger.py` counts between them, which no other save here has: entry, exit and combo signals
+that change, a waterway that loses a lock, a canal and a ship depot in April, a bus inside a
+tunnel, and a mill that makes its first steel in April. No scenario loads them, and they name
+no add-on.
 
 SHA-256: `ae9565ff75af2f24cebefec59f391a4174bf606fbf8adef30b4b5fd18eeeb7bc` (January),
-`bdc1fe62335910ce88e7f88ec3c10090e5bf5e17be4c8c3c2b2d7eee62b360e7` (February),
-`84dacec787eb1b321a38e289e54374bedbdac8b04099756e88a1378281f724e2` (March).
+`40bab437daa4188e43e0283d463943610094f193b34e605f86b2ed17f68306a8` (April),
+`0c96ad1613db1111b7d9267a1ed319d9998d730d78dff47c2058885e0ad1d2a1` (May).
 
-They are the saves `dmp_cmds_00000000_00000000` and of months 2 and 3 of this `World`, played by
-`worlds.alone`: `climate="temperate"`, `start=2045`, `seed=10`, `months=3`, `map_log2=6`,
+They are the saves `dmp_cmds_00000000_00000000` and of months 4 and 5 of this `World`, played by
+`worlds.alone`: `climate="temperate"`, `start=2045`, `seed=2`, `months=5`, `map_log2=6`,
 `ai={"WorldTycoon": "landscape=1"}` and the settings `EVERYTHING` with `max_loan` 100000000,
-`number_towns` 1 and `industry_density` 0. The script is `WorldTycoon` as the
-second pull request of #1644 left it, with this `Start`:
+`number_towns` 1, `industry_density` 0 and `construction.raw_industry_construction` 1. The script
+is `WorldTycoon` as the second pull request of #1644 left it, with a member `mine = -1` and these
+functions in place of `Start`:
 
-<details><summary>The function (GPLv2)</summary>
+<details><summary>The functions (GPLv2)</summary>
 
 ```squirrel
 	function Start() {
@@ -278,10 +280,23 @@ second pull request of #1644 left it, with this `Start`:
 		this.Work("yard", this.Yard);
 		this.Work("waterway", this.Waterway);
 		this.Work("ship", this.Ship);
-		while (AIDate.GetMonth(AIDate.GetCurrentDate()) < 2) this.Sleep(1);
-		this.Sleep(74);
+		this.road_route = { type = AIRoadTypeList(AIRoad.ROADTRAMTYPES_ROAD).Begin() };
+		this.Sleep(74 * 3);
+		this.Work("road-tunnel", this.RoadTunnel);
+		this.Work("mine", this.Mine);
+		while (AIDate.GetMonth(AIDate.GetCurrentDate()) < 3) this.Sleep(1);
+		this.Sleep(74 * 2);
+		this.Work("freight", function() { this.Freight(AIIndustryType.GetProducedCargo(this.mine).Begin()); });
+		while (AIDate.GetMonth(AIDate.GetCurrentDate()) < 4) this.Sleep(1);
 		this.Work("close-waterway", this.CloseWaterway);
 		while (true) this.Sleep(1000);
+	}
+
+	/* Fund an iron ore mine with room beside it. */
+	function Mine() {
+		foreach (type, unused in AIIndustryTypeList()) if (AIIndustryType.GetName(type) == "Iron Ore Mine") this.mine = type;
+		for (local tile = 0; tile < AIMap.GetMapSize(); tile++) if (AITile.IsBuildableRectangle(tile, 23, 10) && AIIndustryType.BuildIndustry(this.mine, tile)) return;
+		throw "no place";
 	}
 ```
 

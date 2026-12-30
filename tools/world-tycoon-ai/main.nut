@@ -341,14 +341,19 @@ class WorldTycoon extends AIController {
 			if (!AIRoad.AreRoadTilesConnected(depot, this.At(29, 0))) this.Must("depot road", AIRoad.BuildRoad(depot, this.At(29, 0)));
 			this.tram_route = { depot = depot, type = kind, stop_a = stop_a, stop_b = stop_b, front_a = this.At(-1, mid + 3), front_b = this.At(29, mid - 2) };
 		}
+		/* Keep road/tram fleet lean under uncached desync=3 YAPF while keeping both normal and transfer vehicles. */
+		this.Drive(tram ? this.tram_route : this.road_route, this.BusEngine(kind), this.passengers, tram ? 1 : 2);
+	}
+
+	/* The fastest bus or tram for this road type, an articulated one only if there is no other. */
+	function BusEngine(kind) {
 		local cargo = this.passengers;
 		local engine = this.Best(AIVehicle.VT_ROAD,
 				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo) && !AIEngine.IsArticulated(e); }, function(e) { return AIEngine.GetMaxSpeed(e); });
 		if (engine == -1) engine = this.Best(AIVehicle.VT_ROAD,
 				function(e) : (cargo, kind) { return AIEngine.HasPowerOnRoad(e, kind) && AIEngine.CanRefitCargo(e, cargo); }, function(e) { return AIEngine.GetMaxSpeed(e); });
 		this.Must("engine", engine != -1);
-		/* Keep road/tram fleet lean under uncached desync=3 YAPF while keeping both normal and transfer vehicles. */
-		this.Drive(tram ? this.tram_route : this.road_route, engine, cargo, tram ? 1 : 2);
+		return engine;
 	}
 
 	function Drive(route, engine, cargo, count) {
@@ -523,8 +528,8 @@ class WorldTycoon extends AIController {
 		local depot = this.InYard(3, y + 1), front = this.InYard(3, y);
 		this.Must("depot", AIRoad.BuildRoadDepot(depot, front));
 		if (!AIRoad.AreRoadTilesConnected(depot, front)) this.Must("depot road", AIRoad.BuildRoad(depot, front));
-		local bus = AIVehicle.CloneVehicle(depot, this.road[0], false);
-		this.Must("bus", AIVehicle.IsValidVehicle(bus) && AIOrder.UnshareOrders(bus));
+		local bus = AIVehicle.BuildVehicleWithRefit(depot, this.BusEngine(this.road_route.type), this.passengers);
+		this.Must("bus", AIVehicle.IsValidVehicle(bus));
 		this.Must("orders", AIOrder.AppendOrder(bus, this.InYard(18, y), AIOrder.OF_NONE) && AIOrder.AppendOrder(bus, this.InYard(2, y), AIOrder.OF_NONE));
 		this.Must("start", AIVehicle.StartStopVehicle(bus));
 	}
@@ -573,15 +578,16 @@ class WorldTycoon extends AIController {
 		throw "no pair of industries";
 	}
 
-	/* Land by the mine where the industry could be funded, after funding it; or -1. */
+	/* Land by the mine where the industry could be funded, after funding it; or -1. Some may not
+	 * stand within 14 tiles of the mine, which this distance just allows. */
 	function FreightLand(mine, kind) {
 		local reached = AITileList_IndustryProducing(mine, AIStation.GetCoverageRadius(AIStation.STATION_TRUCK_STOP));
 		reached.Sort(AIList.SORT_BY_ITEM, true);
 		foreach (stop, unused in reached) {
 			local land = stop - AIMap.GetTileIndex(1, 0);
-			if (!AIMap.IsValidTile(land) || !AITile.IsBuildableRectangle(land, 17, 9) || AITile.GetMinHeight(land) < 1) continue;
-			if (!this.Level(land, 17, 9)) continue;
-			if (AIIndustryType.BuildIndustry(kind, land + AIMap.GetTileIndex(9, 1))) return land;
+			if (!AIMap.IsValidTile(land) || !AITile.IsBuildableRectangle(land, 18, 9) || AITile.GetMinHeight(land) < 1) continue;
+			if (!this.Level(land, 18, 9)) continue;
+			if (AIIndustryType.BuildIndustry(kind, land + AIMap.GetTileIndex(10, 1))) return land;
 		}
 		return -1;
 	}
