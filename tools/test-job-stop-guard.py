@@ -45,6 +45,17 @@ class CloseTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("residue_holders.py owed 1400", err)
 
+    def test_an_owed_here_document_covers_only_its_own_close(self) -> None:
+        owed = "gh issue close 1400 --comment \"$(cat <<'EOF'\nDone.\nOwed: nothing\nEOF\n)\""
+        self.assertEqual(run(bash(owed))[0], 0)
+        for after in (" && gh issue close 5", "\nfind / -name x"):
+            with self.subTest(after=after):
+                self.assertEqual(run(bash(owed + after))[0], 2)
+
+    def test_a_literal_backslash_n_in_double_quotes_is_no_line(self) -> None:
+        self.assertEqual(run(bash('gh issue close 1 -c "Done.\\nOwed: x"'))[0], 2)
+        self.assertEqual(run(bash('gh issue close 1 --comment="Owed: x"'))[0], 0)
+
     def test_an_owed_line_or_another_gh_command_passes(self) -> None:
         for command in (
             "gh issue close 1400 --comment $'Finished.\\nOwed: #736 row on #1523.'",

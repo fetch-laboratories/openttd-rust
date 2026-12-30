@@ -36,8 +36,9 @@ a `( ... ) &` group is not read as one command, so its sleeps count;
 so do `time.sleep` in Python and sleeps in the scripts a command runs.
 
 The fourth closes an issue by hand (`gh issue close N`) when no line of its
-comment starts with `Owed:`, whether the line comes in a word, after a `\\n`
-of `$'...'` or in a here-document. An issue's closer reads only its own
+comment starts with `Owed:`: in one of its words (a `--comment=` value, a
+`$'...'` word with `\\n`) or in the body of a here-document that a
+substitution in that same command reads. An issue's closer reads only its own
 comments, so work that other PRs, issues, records or code still give it was
 lost when it closed (#1441: #1400 and #1624). The refusal names
 `residue_holders.py owed N`, which lists that work; the `Owed:` line says where
@@ -98,7 +99,7 @@ CLOSE_REASON = (
     "nothing>'`; see docs/planning.md#issue-placement-and-deferral."
 )
 # A line of the closing comment, as a word or a here-document gives it.
-OWED_LINE = re.compile(r"(?m)(?:^|\\n)[ \t]*Owed:")
+OWED_LINE = re.compile(r"(?m)^[ \t]*Owed:")
 # Sleeps of at most this many seconds in all, outside a loop, pass.
 WAIT_ALLOWED = 5.0
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -165,6 +166,8 @@ class Command:
     substitutions: list[list[Command]] = field(default_factory=list)
     after: str = ""
     detached: bool = False  # ends with `&`: the shell does not wait for it
+    # The text of its here-documents' bodies, which `cat` turns into a word.
+    bodies: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -358,9 +361,11 @@ class Scanner:
     def here_body(self, document: HereDocument) -> None:
         """Pass over a here-document's body to its delimiter line. An unquoted
         body's substitutions run, so they join its command; quotes are text."""
-        line_start = True
+        line_start, start = True, self.i
         while self.i < len(self.text):
+            end = self.i
             if line_start and self.delimiter_line(document):
+                document.command.bodies.append(self.text[start:end])
                 return
             line_start = self.peek() == "\n"
             if document.quoted or line_start:
@@ -739,18 +744,30 @@ def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | Non
         starts = SEARCHES.get(invocation.name, lambda _: [])(invocation.args)
         if any(is_root(start) for start in starts):
             return SEARCH_REASON
-        if (closed := closes_unowed(invocation)) is not None:
+        if (closed := closes_unowed(command, invocation)) is not None:
             return CLOSE_REASON.format(issue=closed)
         names, by_name = variables_set(commands, n, held)
         held = held | names if by_name else held - names
     return None
 
 
-def closes_unowed(invocation: Invocation) -> str | None:
-    """The issue a `gh issue close` closes with no `Owed:` among its words."""
+def comment_texts(command: Command, args: list[str]) -> Iterator[str]:
+    """The texts a closing comment can take: each word (a `--comment=` value
+    without its option, a `$'...'` word with its `\\n` read as newlines) and
+    the here-document bodies of the substitutions in the command."""
+    for word in args:
+        text = word.split("=", 1)[1] if word.startswith("--comment=") else word
+        yield text.replace("\\n", "\n") if text.startswith("$") else text
+    for inner in command.substitutions:
+        for nested in inner:
+            yield from nested.bodies
+
+
+def closes_unowed(command: Command, invocation: Invocation) -> str | None:
+    """The issue a `gh issue close` closes with no comment line `Owed:`."""
     if invocation.name != "gh" or invocation.args[:2] != ["issue", "close"]:
         return None
-    if any(OWED_LINE.search(word) for word in invocation.args):
+    if any(OWED_LINE.search(t) for t in comment_texts(command, invocation.args)):
         return None
     args, operands = iter(invocation.args[2:]), []
     for arg in args:
@@ -836,9 +853,6 @@ def check(command: str, background: bool = False) -> str | None:
     except Unreadable:
         return None
     reason = refusal(commands)
-    if reason is not None and reason.startswith("Refused: closing #"):
-        # A comment from `$(cat <<'EOF' ...)` is no word the scanner keeps.
-        reason = None if OWED_LINE.search(command) else reason
     if reason is not None or background:
         return reason
     seconds, in_loop = waits(commands)
