@@ -24,6 +24,7 @@ pub use crate::cargotype::{CargoSpecRef, cargo_spec_get, get_largest_cargo_icon_
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
 pub use crate::company::{CompanyRef, SCORE_INFO, score_part};
+pub use crate::company_base::is_valid_company;
 pub use crate::company_func::{
     company_service_interval, company_service_interval_is_percent, get_company_palette,
     local_company,
@@ -91,10 +92,7 @@ pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
 pub use crate::highscore::show_highscore_table;
-pub use crate::history::{HistoryElement, fill_from_history};
-pub use crate::history_type::{
-    HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryData, HistoryRange, ValidHistoryMask,
-};
+pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::house::show_build_house_picker;
 pub use crate::industry::record::IndustryRef;
@@ -102,7 +100,7 @@ pub use crate::integer::parse_integer_clamped;
 pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
-pub use crate::math::{ceil_div, clamp, clamp_to_i32, to_percent16};
+pub use crate::math::{ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, to_percent16};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;

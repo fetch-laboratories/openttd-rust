@@ -24,7 +24,7 @@ crate::abi::layouts! {
 /// `SumHistory<T>`: sum history data elements.
 /// The summation should prevent overflowing, and perform transformations relevant to the type
 /// of data.
-pub trait HistoryElement: Copy + Default {
+pub(crate) trait HistoryElement: Copy + Default {
     /// `SumHistory<T>(history)`: the sum of `history`'s elements.
     fn sum_history(history: &[Self]) -> Self;
 }
@@ -224,33 +224,28 @@ pub(crate) unsafe fn get_history<T: HistoryElement>(
     None
 }
 
-/// `FillFromHistory`: fill some data with historical data, over the last `N` ages. `fill` gets the
-/// place, from 0 for the oldest age, and the data there: none where the history is not valid.
+/// `FillFromHistory`: the historical data of the last `N` ages, from the oldest: none where the
+/// history is not valid.
 ///
 /// `history` is none for data that was never created. Then every valid age is zero.
-pub fn fill_from_history<const N: u32, T: HistoryElement>(
+pub(crate) fn fill_from_history<const N: usize, T: HistoryElement>(
     history: Option<&HistoryData<T>>,
     valid_history: ValidHistoryMask,
     hr: &HistoryRange,
-    mut fill: impl FnMut(u32, Option<T>),
-) {
-    let Some(history) = history else {
-        // History isn't present, fill zero or invalid instead.
-        for i in 0..N {
-            let is_valid = is_valid_history(valid_history, hr, N - i - 1);
-            fill(i, is_valid.then(T::default));
-        }
-        return;
-    };
-
-    for i in 0..N {
-        let mut result = T::default();
-        let is_valid = history_at(history, valid_history, hr, N - i - 1, &mut result);
-        fill(i, is_valid.then_some(result));
+) -> [Option<T>; N] {
+    let mut filled = [None; N];
+    // The oldest age is the first.
+    for (age, value) in (0..).zip(filled.iter_mut().rev()) {
+        *value = match history {
+            Some(history) => history_at(history, valid_history, hr, age),
+            // History isn't present, fill zero or invalid instead.
+            None => is_valid_history(valid_history, hr, age).then(T::default),
+        };
     }
+    filled
 }
 
-/// [`get_history`] into a result apart from the history. An age past the range takes the native
+/// [`get_history`], or none if the data is not valid. An age past the range takes the native
 /// `NOT_REACHED()`.
 #[expect(unsafe_code, reason = "queries a borrowed history")]
 fn history_at<T: HistoryElement>(
@@ -258,11 +253,14 @@ fn history_at<T: HistoryElement>(
     valid_history: ValidHistoryMask,
     hr: &HistoryRange,
     age: u32,
-    result: &mut T,
-) -> bool {
-    // SAFETY: Both are borrowed, so the history is initialized and the result writable.
-    let is_valid = unsafe { get_history(history.as_ptr(), valid_history, hr, age, result) };
-    is_valid.unwrap_or_else(|| crate::services_assert::not_reached())
+) -> Option<T> {
+    let mut result = T::default();
+    // SAFETY: The history is borrowed and so initialized, and the result is apart from it. Only
+    // this crate makes ranges, and `HISTORY_RECORDS` is the end of the last of the three it makes.
+    let is_valid =
+        unsafe { get_history(history.as_ptr(), valid_history, hr, age, &raw mut result) };
+    let is_valid = is_valid.unwrap_or_else(|| crate::services_assert::not_reached());
+    is_valid.then_some(result)
 }
 
 #[cfg(test)]
@@ -526,7 +524,8 @@ mod comparison_tests {
     ) -> String {
         let mut events = Vec::new();
         let history = present.then_some(filled);
-        super::fill_from_history::<6, _>(history, mask, quarter, |i, value| {
+        let values = super::fill_from_history::<6, _>(history, mask, quarter);
+        for (i, value) in values.into_iter().enumerate() {
             let event = match value {
                 Some(result) if present => format!("F:{result}"),
                 Some(result) => {
@@ -537,7 +536,7 @@ mod comparison_tests {
             };
             events.push(format!("1:{i}:{event}"));
             events.push(format!("2:{i}:{event}"));
-        });
+        }
         events.join(" ")
     }
 
@@ -641,7 +640,7 @@ mod comparison_tests {
         crate::services_assert::isolate_test!(isolate_test_not_reached, 0);
         let history = [ProducedHistory::default(); RECORDS];
         let range = &crate::history_type::HISTORY_MONTH;
-        super::fill_from_history::<25, _>(Some(&history), u64::MAX, range, |_, _| {});
+        let _ = super::fill_from_history::<25, _>(Some(&history), u64::MAX, range);
         unreachable!("NOT_REACHED ends the child");
     }
 }

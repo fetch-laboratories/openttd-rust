@@ -17,7 +17,7 @@
 
 use openttd_core::bitmath_func::{find_last_bit, has_bit64, toggle_bit64};
 use openttd_core::strings_type::TextDirection;
-use openttd_kernels::cargo_type::{CargoType, CargoTypes, get_sum_i64, is_valid_cargo_type};
+use openttd_kernels::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use openttd_kernels::cargotype::SetCargoBitIterator;
 use openttd_kernels::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use openttd_kernels::economy_type::{SCORE_MAX, ScoreID};
@@ -26,21 +26,21 @@ use openttd_kernels::gfx_type::{
 };
 use openttd_kernels::gui_api::{
     CargoSpecRef, ColourShade, CompanyButtonRows, CompanyRef, DAY_TICKS, Dimension, EconomyYear,
-    FrameFlag, FrameFlags, GameState, HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryData,
-    HistoryElement, HistoryRange, IndustryRef, IntervalTimer, NWidContainerFlag,
-    NWidContainerFlags, NWidgetPart, PC_BLACK, PC_WHITE, Point, Rect, RectPadding,
-    ResizeWidgetValues, RustWindowDesc, SCORE_INFO, SPR_COMPANY_ICON, TIMER_BLINK_INTERVAL,
-    TextStyle, TownRef, ValidHistoryMask, WidgetDimensions, WidgetID, WidgetRef, WidgetSize,
-    WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, allocate_window_desc_front, cargo_spec_get, centre_bounds, clamp,
-    draw_company_icon, draw_frame_rect, draw_string, draw_string_multi_line_with_clipping,
-    economy_month, economy_year, fill_from_history, get_colour_gradient, get_currency, get_height,
-    get_param_max_value, get_sprite_size, get_string, get_string_bounding_box,
-    get_transported_goods_income, gfx_draw_line, gfx_fill_rect, grey_scale, gui_zoom,
-    invalidate_window_data, iterate_sorted_cargo_specs, iterate_sorted_standard_cargo_specs,
-    make_background, make_company_button_rows, make_vertical, maxdim, new_window, scale_gui_trad,
-    score_part, set_window_dirty, settings_client, snd_click_beep, standard_cargo_mask,
-    using_wallclock_units, widget_dimensions,
+    FrameFlag, FrameFlags, GameState, HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange,
+    IndustryRef, IntervalTimer, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK,
+    PC_WHITE, Point, Rect, RectPadding, ResizeWidgetValues, RustWindowDesc, SCORE_INFO,
+    SPR_COMPANY_ICON, TIMER_BLINK_INTERVAL, TextStyle, TownRef, WidgetDimensions, WidgetID,
+    WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
+    WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front, cargo_spec_get,
+    centre_bounds, clamp, clamp_to_u32, draw_company_icon, draw_frame_rect, draw_string,
+    draw_string_multi_line_with_clipping, economy_month, economy_year, get_colour_gradient,
+    get_currency, get_height, get_param_max_value, get_sprite_size, get_string,
+    get_string_bounding_box, get_transported_goods_income, gfx_draw_line, gfx_fill_rect,
+    grey_scale, gui_zoom, invalidate_window_data, is_inside_mm, is_valid_company,
+    iterate_sorted_cargo_specs, iterate_sorted_standard_cargo_specs, make_background,
+    make_company_button_rows, make_vertical, maxdim, new_window, scale_gui_trad, score_part,
+    set_window_dirty, settings_client, snd_click_beep, standard_cargo_mask, using_wallclock_units,
+    widget_dimensions,
 };
 use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::language::current_text_dir;
@@ -104,6 +104,12 @@ const INVALID_DATAPOINT_POS: i32 = -1;
 /// The biggest double that when cast to `int64_t` still fits in a `int64_t`.
 const INT64_MAX_IN_DOUBLE: f64 = to_double(i64::MAX - 512);
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<int64_t>(INT64_MAX_IN_DOUBLE) (graph_gui.cpp)"
+)]
+const _: () = assert!((INT64_MAX_IN_DOUBLE as i64) < i64::MAX);
+
 /// `(double)value`, of an `int64_t`.
 #[expect(
     clippy::cast_precision_loss,
@@ -165,11 +171,10 @@ fn all_companies() -> impl Iterator<Item = CompanyID> {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "(CompanyID)(widget - WID_GL_FIRST_COMPANY) and (ScoreID)(widget - WID_PRD_SCORE_FIRST) (graph_gui.cpp)"
+    reason = "IsInsideMM takes the int widget as size_t (core/math_func.hpp); (CompanyID)(widget - WID_GL_FIRST_COMPANY) and (ScoreID)(widget - WID_PRD_SCORE_FIRST) (graph_gui.cpp)"
 )]
 fn place_among(widget: WidgetID, first: WidgetID, last: WidgetID) -> Option<u8> {
-    (first..=last)
-        .contains(&widget)
+    is_inside_mm(widget as usize, first as usize, (last + 1) as usize)
         .then(|| (widget - first) as u8)
 }
 
@@ -211,7 +216,7 @@ impl WindowHandler for GraphLegendWindow {
         };
         let cid = CompanyID::from_base(cid);
 
-        if CompanyRef::from_valid_id(cid).is_none() {
+        if !is_valid_company(cid) {
             return;
         }
 
@@ -259,7 +264,7 @@ impl WindowHandler for GraphLegendWindow {
             WindowClass::WC_PERFORMANCE_HISTORY,
             WindowClass::WC_COMPANY_VALUE,
         ] {
-            invalidate_window_data(class, WindowNumber::from_base(0), 0, true);
+            invalidate_window_data(class, WindowNumber::from_base(0), 0, false);
         }
 
         snd_click_beep();
@@ -276,7 +281,7 @@ impl WindowHandler for GraphLegendWindow {
             return;
         }
         let company = CompanyID::from_base(data as u8);
-        if CompanyRef::from_valid_id(company).is_some() {
+        if is_valid_company(company) {
             return;
         }
 
@@ -410,7 +415,7 @@ impl GraphScale {
     ) -> Self {
         Self {
             label,
-            month_increment: history_range.total_division,
+            month_increment: history_range.total_division(),
             x_values_increment,
             history_range,
         }
@@ -771,6 +776,8 @@ impl BaseGraphWindow {
             return;
         }
 
+        native_assert!(self.num_on_x_axis.get() > 0);
+
         self.draw_y_labels(&field, interval, num_hori_lines, y_sep, label_width);
 
         let mut x = if rtl { r.right } else { r.left };
@@ -1106,7 +1113,7 @@ impl BaseGraphWindow {
         size: &mut WidgetSize,
         labels: impl ExactSizeIterator<Item = StringID>,
     ) {
-        let rows = labels.len() as u32;
+        let rows = labels.len();
         size.size = Dimension::default();
         for str in labels {
             size.size = maxdim(size.size, bounding_box_of(str, FontSize::FS_SMALL));
@@ -1117,12 +1124,12 @@ impl BaseGraphWindow {
         size.size.height += framerect.vertical();
 
         // Set fixed height for number of ranges.
-        size.size.height *= rows;
+        size.size.height *= rows as u32;
 
         size.resize = Dimension::default();
         let dimension = Dimension {
             width: 1,
-            height: rows,
+            height: clamp_to_u32(rows as u64),
         };
         w.core_widget(widget).set_matrix_dimension(dimension);
     }
@@ -1426,7 +1433,7 @@ impl CompanyGraphWindow {
 
         // Exclude the companies which aren't valid
         for c in all_companies() {
-            if CompanyRef::from_valid_id(c).is_none() {
+            if !is_valid_company(c) {
                 excluded_companies.set(c);
             }
         }
@@ -1626,7 +1633,7 @@ pub(crate) static DELIVERED_CARGO_GRAPH_DESC: RustWindowDesc = RustWindowDesc::n
 /// `ShowDeliveredCargoGraph`.
 pub(crate) fn show_delivered_cargo_graph() {
     CompanyGraphWindow::show(&DELIVERED_CARGO_GRAPH_DESC, STR_JUST_COMMA, |c, j| {
-        get_sum_i64(&c.old_economy(j).delivered_cargo())
+        c.old_economy(j).delivered_cargo_sum()
     });
 }
 
@@ -1811,12 +1818,15 @@ impl<T: CargoGraph> CargoGraphWindow<T> {
         w.set_dirty();
     }
 
-    /// The cargo in the row at a height of the list.
-    fn cargo_at(&self, w: WindowRef, y: i32) -> Option<CargoType> {
+    /// `GetScrolledRowFromWidget` of the list at a height, or none if no row is there.
+    fn row_at(w: WindowRef, y: i32) -> Option<usize> {
         let vscroll = w.scrollbar(WID_GRAPH_MATRIX_SCROLLBAR);
-        let count = vscroll.count().cast_unsigned() as usize;
-        let row = vscroll.scrolled_item(count, y, w, WID_GRAPH_MATRIX, 0, -1)?;
+        let row = vscroll.get_scrolled_row_from_widget(y, w, WID_GRAPH_MATRIX, 0, -1);
+        (row < vscroll.count()).then_some(row.cast_unsigned() as usize)
+    }
 
+    /// The cargo in a row of the list.
+    fn cargo_in(&self, row: usize) -> Option<CargoType> {
         let cargo_types = self.cargo_types.get();
         iterate_sorted_cargo_specs()
             .map(CargoSpecRef::index)
@@ -1953,11 +1963,15 @@ impl<T: CargoGraph> WindowHandler for CargoGraphWindow<T> {
             }
 
             WID_GRAPH_MATRIX => {
-                let Some(cargo) = self.cargo_at(w, pt.y) else {
+                let Some(row) = Self::row_at(w, pt.y) else {
                     return;
                 };
 
                 snd_click_beep();
+
+                let Some(cargo) = self.cargo_in(row) else {
+                    return;
+                };
 
                 let mut excluded_cargo_types = get_excluded_cargo_types::<T>();
                 excluded_cargo_types.toggle_bit(cargo);
@@ -1969,7 +1983,10 @@ impl<T: CargoGraph> WindowHandler for CargoGraphWindow<T> {
     }
 
     fn on_mouse_over(&self, w: WindowRef, pt: Point, widget: WidgetID) {
-        let get_dataset_index = |y| self.cargo_at(w, y).map(CargoType::base);
+        let get_dataset_index = |y| {
+            let cargo = self.cargo_in(Self::row_at(w, y)?)?;
+            Some(cargo.base())
+        };
         self.base.on_mouse_over(w, pt, widget, get_dataset_index);
     }
 
@@ -2440,13 +2457,13 @@ impl WindowHandler for PerformanceRatingDetailWindow {
         }
         // Disable the companies who are not active
         for i in all_companies() {
-            let disabled = CompanyRef::from_valid_id(i).is_none();
+            let disabled = !is_valid_company(i);
             w.set_widget_disabled_state(company_button(WID_PRD_COMPANY_FIRST, i), disabled);
         }
 
         // Check if the currently selected company is still active.
         let company = Self::company();
-        if company != CompanyID::Invalid && CompanyRef::from_valid_id(company).is_none() {
+        if company != CompanyID::Invalid && !is_valid_company(company) {
             // Raise the widget for the previous selection.
             w.raise_widget(Self::company_widget());
             Self::set_company(CompanyID::Invalid);
@@ -2506,29 +2523,25 @@ impl BaseGraphWindow {
         true
     }
 
-    /// Add the two data sets of a cargo, with the values that `project` takes from its history.
-    fn push_history<H: HistoryElement>(
-        &self,
-        data: &mut Vec<DataSet>,
-        mut pair: [DataSet; 2],
-        history: Option<&HistoryData<H>>,
-        valid_history: ValidHistoryMask,
-        project: impl Fn(H) -> [i64; 2],
-    ) {
-        let scale = &self.scales.get()[usize::from(self.selected_scale.get())];
-        fill_from_history::<{ GRAPH_NUM_MONTHS as u32 }, _>(
-            history,
-            valid_history,
-            scale.history_range,
-            |i, value| {
-                let values = value.map_or([INVALID_DATAPOINT; 2], &project);
-                for (dataset, value) in pair.iter_mut().zip(values) {
-                    dataset.values[i as usize] = value;
-                }
-            },
-        );
-        data.extend(pair);
+    /// `*scales[selected_scale].history_range`.
+    fn history_range(&self) -> &'static HistoryRange {
+        self.scales.get()[usize::from(self.selected_scale.get())].history_range
     }
+}
+
+/// Fill the two data sets of a cargo from its history: `project` gives the value of each.
+fn fill_pair<H>(
+    mut pair: [DataSet; 2],
+    history: [Option<H>; GRAPH_NUM_MONTHS as usize],
+    project: impl Fn(H) -> [i64; 2],
+) -> [DataSet; 2] {
+    for (i, data) in history.into_iter().enumerate() {
+        let values = data.map_or([INVALID_DATAPOINT; 2], &project);
+        for (dataset, value) in pair.iter_mut().zip(values) {
+            dataset.values[i] = value;
+        }
+    }
+    pair
 }
 
 // INDUSTRY PRODUCTION HISTORY
@@ -2595,18 +2608,14 @@ impl CargoGraph for IndustryProductionGraph {
     fn get_cargo_types(window_number: WindowNumber) -> CargoTypes {
         let mut cargo_types = CargoTypes::default();
         let i = Self::industry(window_number);
-        i.with_accepted(|accepted| {
-            for a in accepted {
-                if is_valid_cargo_type(a.cargo) {
-                    cargo_types.set_bit(a.cargo);
-                }
+        i.for_each_cargo_accepted(|cargo| {
+            if is_valid_cargo_type(cargo) {
+                cargo_types.set_bit(cargo);
             }
         });
-        i.with_produced(|produced| {
-            for p in produced {
-                if is_valid_cargo_type(p.cargo) {
-                    cargo_types.set_bit(p.cargo);
-                }
+        i.for_each_cargo_produced(|cargo| {
+            if is_valid_cargo_type(cargo) {
+                cargo_types.set_bit(cargo);
             }
         });
         cargo_types
@@ -2619,32 +2628,34 @@ impl CargoGraph for IndustryProductionGraph {
         }
 
         let i = Self::industry(w.window_number());
-        let valid_history = i.valid_history();
+        let range = base.history_range();
 
         base.data.with_mut(|data| {
             data.clear();
-            i.with_produced(|produced| {
-                for p in produced {
-                    if !is_valid_cargo_type(p.cargo) {
-                        continue;
-                    }
-                    let pair = data_set_pair(p.cargo, [(0, 0), (1, 2)]);
-                    base.push_history(data, pair, Some(&p.history), valid_history, |h| {
-                        [h.production.into(), h.transported.into()]
-                    });
+            let mut slot = 0..;
+            i.for_each_cargo_produced(|cargo| {
+                let slot = slot.next().expect("a range without an end");
+                if !is_valid_cargo_type(cargo) {
+                    return;
                 }
+                let pair = data_set_pair(cargo, [(0, 0), (1, 2)]);
+                let history = i.produced_history(slot, range);
+                data.extend(fill_pair(pair, history, |h| {
+                    [h.production.into(), h.transported.into()]
+                }));
             });
 
-            i.with_accepted(|accepted| {
-                for a in accepted {
-                    if !is_valid_cargo_type(a.cargo) {
-                        continue;
-                    }
-                    let pair = data_set_pair(a.cargo, [(2, 1), (3, 4)]);
-                    base.push_history(data, pair, a.history(), valid_history, |h| {
-                        [h.accepted.into(), h.waiting.into()]
-                    });
+            let mut slot = 0..;
+            i.for_each_cargo_accepted(|cargo| {
+                let slot = slot.next().expect("a range without an end");
+                if !is_valid_cargo_type(cargo) {
+                    return;
                 }
+                let pair = data_set_pair(cargo, [(2, 1), (3, 4)]);
+                let history = i.accepted_history(slot, range);
+                data.extend(fill_pair(pair, history, |h| {
+                    [h.accepted.into(), h.waiting.into()]
+                }));
             });
         });
 
@@ -2756,11 +2767,9 @@ impl CargoGraph for TownCargoGraph {
 
     fn get_cargo_types(window_number: WindowNumber) -> CargoTypes {
         let mut cargo_types = CargoTypes::default();
-        Self::town(window_number).with_supplied(|supplied| {
-            for s in supplied {
-                if is_valid_cargo_type(s.cargo) {
-                    cargo_types.set_bit(s.cargo);
-                }
+        Self::town(window_number).for_each_cargo_supplied(|cargo| {
+            if is_valid_cargo_type(cargo) {
+                cargo_types.set_bit(cargo);
             }
         });
         cargo_types
@@ -2773,20 +2782,21 @@ impl CargoGraph for TownCargoGraph {
         }
 
         let t = Self::town(w.window_number());
-        let valid_history = t.valid_history();
+        let range = base.history_range();
 
         base.data.with_mut(|data| {
             data.clear();
-            t.with_supplied(|supplied| {
-                for s in supplied {
-                    if !is_valid_cargo_type(s.cargo) {
-                        continue;
-                    }
-                    let pair = data_set_pair(s.cargo, [(0, 0), (1, 2)]);
-                    base.push_history(data, pair, Some(&s.history), valid_history, |h| {
-                        [h.production.into(), h.transported.into()]
-                    });
+            let mut slot = 0..;
+            t.for_each_cargo_supplied(|cargo| {
+                let slot = slot.next().expect("a range without an end");
+                if !is_valid_cargo_type(cargo) {
+                    return;
                 }
+                let pair = data_set_pair(cargo, [(0, 0), (1, 2)]);
+                let history = t.supplied_history(slot, range);
+                data.extend(fill_pair(pair, history, |h| {
+                    [h.production.into(), h.transported.into()]
+                }));
             });
         });
 

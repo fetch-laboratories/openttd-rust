@@ -22,7 +22,8 @@ pub(crate) fn power_of_ten(power: i32) -> u64 {
 
 /// `IsInsideMM`: checks if a value is in an interval. Returns true if a value is in the
 /// interval of `[min, max)`.
-pub(crate) const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
+#[must_use]
+pub const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
     x.wrapping_sub(min) < max.wrapping_sub(min)
 }
 
@@ -174,7 +175,8 @@ pub fn clamp_to_i32(a: i64) -> i32 {
     clippy::cast_possible_truncation,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]
-pub(crate) fn clamp_to_u32(a: u64) -> u32 {
+#[must_use]
+pub fn clamp_to_u32(a: u64) -> u32 {
     a.min(u64::from(u32::MAX)) as u32
 }
 

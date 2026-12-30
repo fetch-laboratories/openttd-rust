@@ -374,12 +374,30 @@ impl CompanyEconomyEntryRef {
         @public get income: i64;
         /// The amount of expenses.
         @public get expenses: i64;
-        /// The amount of delivered cargo.
-        @public get delivered_cargo: crate::cargo_type::CargoArray;
         /// Company score (scale 0-1000).
         @public get performance_history: i32;
         /// The value of the company.
         @public get company_value: i64;
+    }
+
+    /// `delivered_cargo.GetSum<OverflowSafeInt64>()`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows a member of the live record")]
+    pub fn delivered_cargo_sum(self) -> i64 {
+        // SAFETY: A live company's entry; the sum calls nothing.
+        get_sum_i64(unsafe { &(*self.0).delivered_cargo })
+    }
+}
+
+/// `&f->old_economy[quarter]` of the finances of a live company, for a quarter below
+/// `MAX_HISTORY_QUARTERS`.
+#[expect(unsafe_code, reason = "the address of a live record's member")]
+pub(crate) fn old_economy(f: *mut Finances, quarter: usize) -> *mut CompanyEconomyEntry {
+    // SAFETY: As stated; no reference is made.
+    unsafe {
+        (&raw mut (*f).old_economy)
+            .cast::<CompanyEconomyEntry>()
+            .add(quarter)
     }
 }
 
@@ -401,8 +419,7 @@ impl CompanyRef {
     /// `MAX_HISTORY_QUARTERS` quarters.
     #[must_use]
     pub fn old_economy(self, quarter: usize) -> CompanyEconomyEntryRef {
-        // SAFETY: As `finances`; an index past the end stops the program.
-        CompanyEconomyEntryRef(unsafe { &raw mut (*self.finances()).old_economy[quarter] })
+        CompanyEconomyEntryRef(old_economy(self.finances(), quarter))
     }
     /// `&c->infrastructure`.
     pub(crate) fn infrastructure(self) -> *mut crate::company_base::CompanyInfrastructure {

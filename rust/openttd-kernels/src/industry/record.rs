@@ -20,12 +20,14 @@ use crate::base_station_base::BaseStation;
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::gfx_type::Colours;
-use crate::history_type::{HISTORY_RECORDS, HistoryData, ValidHistoryMask};
+use crate::history::fill_from_history;
+use crate::history_type::{HISTORY_RECORDS, HistoryData, HistoryRange, ValidHistoryMask};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::NativeVec;
 use crate::map_func::TileTypeAccess;
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::strings_type::StringParameterData::Integer;
@@ -171,15 +173,6 @@ impl AcceptedCargo {
             last_accepted: EconomyDate::from_base(0),
             history: ptr::null_mut(),
         }
-    }
-
-    /// `history.get()`: the slot's history, if it has one yet.
-    #[must_use]
-    #[expect(unsafe_code, reason = "borrows the slot's own history")]
-    pub fn history(&self) -> Option<&HistoryData<AcceptedHistory>> {
-        // SAFETY: The slot's own allocation or null, and nothing changes it while the slot is
-        // borrowed.
-        unsafe { self.history.as_ref() }
     }
 
     /// `AcceptedCargo::GetOrCreateHistory`: get history data, creating it if necessary.
@@ -382,26 +375,47 @@ impl IndustryRef {
         super::is_cargo_produced(self.0)
     }
 
-    /// `valid_history`: mask of valid history records.
+    /// The cargo of each slot of `accepted`, in order.
+    pub fn for_each_cargo_accepted(self, visit: impl FnMut(CargoType)) {
+        super::for_each_cargo_accepted(self.0, visit);
+    }
+
+    /// The cargo of each slot of `produced`, in order.
+    pub fn for_each_cargo_produced(self, visit: impl FnMut(CargoType)) {
+        super::for_each_cargo_produced(self.0, visit);
+    }
+
+    /// `FillFromHistory` over the history of a slot of `accepted`, which may have none.
     #[must_use]
-    #[expect(unsafe_code, reason = "a load of the live industry")]
-    pub fn valid_history(self) -> ValidHistoryMask {
-        // SAFETY: A live industry; one field-sized read.
-        unsafe { (*self.0).valid_history }
+    #[expect(unsafe_code, reason = "borrows the history of a live slot")]
+    pub fn accepted_history<const N: usize>(
+        self,
+        slot: usize,
+        hr: &HistoryRange,
+    ) -> [Option<AcceptedHistory>; N] {
+        // SAFETY: A live slot of a live industry, and its own allocation or null. The filling
+        // calls nothing that could change them.
+        let history = unsafe { (*super::accepted(self.0, slot)).history.as_ref() };
+        fill_from_history(history, self.valid_history(), hr)
     }
 
-    /// Lend `accepted`, the accepted cargo slots, to a closure that changes no industry.
-    #[expect(unsafe_code, reason = "borrows a vector of the live industry")]
-    pub fn with_accepted<R>(self, read: impl FnOnce(&[AcceptedCargo]) -> R) -> R {
-        // SAFETY: A live industry, whose slots nothing changes while the closure runs.
-        read(unsafe { &(*self.0).accepted })
+    /// `FillFromHistory` over the history of a slot of `produced`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the history of a live slot")]
+    pub fn produced_history<const N: usize>(
+        self,
+        slot: usize,
+        hr: &HistoryRange,
+    ) -> [Option<ProducedHistory>; N] {
+        // SAFETY: As `accepted_history`.
+        let history = unsafe { &(*super::produced(self.0, slot)).history };
+        fill_from_history(Some(history), self.valid_history(), hr)
     }
 
-    /// Lend `produced`, the produced cargo slots, to a closure that changes no industry.
-    #[expect(unsafe_code, reason = "borrows a vector of the live industry")]
-    pub fn with_produced<R>(self, read: impl FnOnce(&[ProducedCargo]) -> R) -> R {
-        // SAFETY: As `with_accepted`.
-        read(unsafe { &(*self.0).produced })
+    record_accessors! {
+        self => self.0;
+        /// Mask of valid history records.
+        @private get valid_history: ValidHistoryMask;
     }
 }
 

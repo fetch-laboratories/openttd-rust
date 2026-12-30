@@ -335,6 +335,12 @@ pub(crate) fn is_valid_id(s: &(impl CompanyPoolSource + ?Sized), index: CompanyI
     unsafe { s.company_pool().is_valid_id(index) }
 }
 
+/// `Company::IsValidID(index)`, for the windows, which have no table.
+#[must_use]
+pub fn is_valid_company(index: CompanyID) -> bool {
+    is_valid_id(crate::services_assert::shared(), index)
+}
+
 /// `Company::IsValidAiID(index)`: is this company a valid company, controlled by the computer
 /// (a `NoAI` program)?
 #[expect(unsafe_code, reason = "a field-sized load of the live record")]
