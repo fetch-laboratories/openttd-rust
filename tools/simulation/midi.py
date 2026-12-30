@@ -211,6 +211,20 @@ REFUSED = tuple(
         ),
         ("an end with data", smf(chunk(events((0, note(1)), (0, meta(0x2F, b"\0")))))),
         ("a real-time message", smf(track((0, note(1)), (0, b"\xf8")))),
+        ("a delta without an event", smf(chunk(events((0, note(1))) + b"\x05"))),
+        *(
+            (name, smf(chunk(events((0, note(1)), (0, cut)))))
+            for name, cut in (
+                ("a program without its number", b"\xc0"),
+                ("a meta event without its kind", b"\xff"),
+                ("a meta event without its length", b"\xff\x01"),
+                ("half a tempo", b"\xff\x51\x03\x07"),
+                ("a system exclusive message without its length", b"\xf0"),
+                ("half a system exclusive message", b"\xf0\x05\x43\x12"),
+                ("an escape without its length", b"\xf7"),
+                ("half an escape", b"\xf7\x05\x90\x01"),
+            )
+        ),
         ("half a message", smf(chunk(events((0, note(1)), (0, b"\x90\x01"))))),
         ("half a delta", smf(chunk(events((0, note(1))) + b"\x81"))),
         ("an empty text at the end", smf(chunk(events((0, meta(1, b"")))))),

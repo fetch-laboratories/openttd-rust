@@ -230,20 +230,23 @@ static void Places()
 	vp = saved;
 }
 
-/** Each song of the music set as the reader gives it, and written by `dumpsmf`, which exists since the first MidiFile. */
+/** Each song of the two music sets as the reader gives it, and written by `dumpsmf`, which exists since the first MidiFile. */
 static void Midi()
 {
 	IConsoleCmdExec("dumpsmf early.mid");
 	uint index = 0;
-	for (const MusicSongInfo &song : BaseMusic::GetUsedSet()->songinfo) {
-		if (song.songname.empty()) continue;
-		MidiFile file;
-		bool loaded = file.LoadSong(song);
-		fmt::print(stderr, "SOUND midi {} {} {}\n", index, loaded, file.tickdiv);
-		for (const auto &tempo : file.tempos) fmt::print(stderr, "SOUND midi tempo {} {}\n", tempo.ticktime, tempo.tempo);
-		for (const auto &block : file.blocks) fmt::print(stderr, "SOUND midi block {} {} {}\n", block.ticktime, block.realtime, FormatArrayAsHex(block.data));
-		if (loaded) IConsoleCmdExec(fmt::format("dumpsmf {}.mid", index));
-		index++;
+	for (const char *set : {"MIDI songs", "MIDI refusals"}) {
+		BaseMusic::SetSetByName(set);
+		for (const MusicSongInfo &song : BaseMusic::GetUsedSet()->songinfo) {
+			if (song.songname.empty()) continue;
+			MidiFile file;
+			bool loaded = file.LoadSong(song);
+			fmt::print(stderr, "SOUND midi {} {} {}\n", index, loaded, file.tickdiv);
+			for (const auto &tempo : file.tempos) fmt::print(stderr, "SOUND midi tempo {} {}\n", tempo.ticktime, tempo.tempo);
+			for (const auto &block : file.blocks) fmt::print(stderr, "SOUND midi block {} {} {}\n", block.ticktime, block.realtime, FormatArrayAsHex(block.data));
+			if (loaded) IConsoleCmdExec(fmt::format("dumpsmf {}.mid", index));
+			index++;
+		}
 	}
 	for (std::string_view command : {"dumpsmf", "dumpsmf late.mid", "dumpsmf two names.mid", "help dumpsmf"}) IConsoleCmdExec(command);
 }

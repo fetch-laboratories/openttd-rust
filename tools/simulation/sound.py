@@ -6,7 +6,7 @@ NewGRFs, asks the mixer for its output as a driver would, and prints a checksum 
 values of it. Every file here is generated, the Opus streams included: any payload decodes, so
 they need no encoder.
 
-It also loads each song of a made-up music set as the drivers of Windows would, which no driver
+It also loads each song of two made-up music sets as the drivers of Windows would, which no driver
 of Linux does, prints the tempos and blocks, and has the console command `dumpsmf` write them.
 
 The Opus sounds load only in games built with the opusfile library. Both games must have it or
@@ -65,8 +65,8 @@ REQUIRED = {
 LOGGED = re.compile(
     r"(SoundLoader_\w+: .*|LoadSound \[.*|LoadNewGRFSound \[.*|Incorrect number of sounds.*)"
 )
-MUSIC_SET = "MIDI songs"
-SONGS = (*midi.LOADED, *midi.REFUSED)
+# In the order of the two music sets.
+SONGS = (*midi.LOADED, midi.Song("a DOS song", midi.DOS_SONG), *midi.REFUSED)
 LOADS = re.compile(r"midi \d+ (true|false) ")
 CONSOLE_LOG = "midi-console.log"
 # What the console says of `dumpsmf` before the first song, after a song, and after the last.
@@ -339,20 +339,22 @@ def sound_set(name: str, shortname: str, samples: bytes, file: str) -> bytes:
 
 
 def write_songs(folder: Path) -> None:
-    """The music set, which has every song it can have: the standard files, then one of the
-    DOS format."""
-    files = [f"song-{index}.mid" for index in range(len(SONGS))]
-    for file, song in zip(files, SONGS, strict=True):
-        (folder / file).write_bytes(song.data)
+    """A music set of the songs that load, the one of the DOS format last, and one of the
+    others."""
     (folder / "dos.cat").write_bytes(cat((b"DOS song", midi.DOS_SONG)))
-    names = "".join(f"{file} = A song\n" for file in files)
-    text = music(
-        MUSIC_SET,
-        "MIDI",
-        dict(zip(MUSIC_ENTRIES, (*files, "dos.cat"), strict=True)),
-        f"[catindex]\n{MUSIC_ENTRIES[-1]} = 0\n[names]\n{names}",
-    )
-    (folder / "midi.obm").write_bytes(text)
+    for name, songs, last in (
+        ("songs", midi.LOADED, ("dos.cat",)),
+        ("refusals", midi.REFUSED, ()),
+    ):
+        files = [f"{name}-{index}.mid" for index in range(len(songs))]
+        for file, song in zip(files, songs, strict=True):
+            (folder / file).write_bytes(song.data)
+        entries = dict(zip(MUSIC_ENTRIES, (*files, *last), strict=False))
+        assert len(entries) == len(files) + len(last), "a set has too many songs"
+        names = "".join(f"{file} = A song\n" for file in files)
+        more = f"[names]\n{names}[catindex]\n{MUSIC_ENTRIES[len(files)]} = 0\n"
+        text = music(f"MIDI {name}", name.upper()[:4], entries, more)
+        (folder / f"{name}.obm").write_bytes(text)
 
 
 def write_files(folder: Path) -> None:
@@ -440,14 +442,13 @@ def midi_blind_spots(
     lines: list[str], console: list[str], written: Mapping[str, bytes]
 ) -> list[str]:
     """Where the original did not load, refuse or write a song as its case says."""
-    songs = [*SONGS, midi.Song("a DOS song", midi.DOS_SONG)]
     results = [found[1] for line in lines if (found := LOADS.match(line))]
-    expected = [str(song.loads).lower() for song in songs]
+    expected = [str(song.loads).lower() for song in SONGS]
     if results != expected:
         return [f"songs loaded: {core.first_difference(expected, results)}"]
     missing = []
     said = [UNKNOWN]
-    for index, song in enumerate(songs):
+    for index, song in enumerate(SONGS):
         if song.loads:
             said.append(f"Dumping MIDI to '<RUN>/screenshot/{index}.mid'.")
             said += [DUMPED] if song.writes else NOT_DUMPED
@@ -474,7 +475,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                 "sound_scenario",
             ],
             "settings": {
-                "misc": {"soundsset": "Old bank", "musicset": MUSIC_SET},
+                "misc": {"soundsset": "Old bank", "musicset": "MIDI songs"},
                 "newgrf": dict.fromkeys(GRFS, ""),
             },
         },
