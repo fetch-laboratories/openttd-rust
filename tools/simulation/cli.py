@@ -2,7 +2,6 @@
 
 import argparse
 import concurrent.futures
-import json
 import os
 import shutil
 import sys
@@ -23,7 +22,7 @@ from . import (
     memcheck,
     reference_stops,
 )
-from .game import EXIT_STATUS, copy_runtime, link_or_copy
+from .game import HANG_STOP, copy_runtime, link_or_copy
 from .instructions import Profiling, digest
 from .models import ROOT, Result, Scenario
 from .registry import (
@@ -183,14 +182,6 @@ def game_seconds(args: argparse.Namespace, sanitize: bool) -> int:
         or args.benchmark
     )
     return args.timeout or (SLOW_GAME_SECONDS if slow else GAME_SECONDS)
-
-
-def timed_out(folder: Path) -> bool:
-    """Whether a game launched under a scenario's folder ran into its limit."""
-    return any(
-        json.loads(path.read_text())["exit"] == "timeout"
-        for path in folder.rglob(EXIT_STATUS)
-    )
 
 
 def check_instructions(
@@ -611,7 +602,10 @@ def run_simulation(
     check_anchors(args, scenarios, out, (binaries, builds, env))
 
     started = time.monotonic()
-    runner = scenario_runner(args)
+    # A local run holds a build slot, so it starts no game after its first hung one;
+    # CI's shards and deep's continued runs go on.
+    HANG_STOP.reset(run is None and args.frozen_runtimes is None)
+    runner = unless_hung(scenario_runner(args))
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         futures = {
             pool.submit(
@@ -628,7 +622,7 @@ def run_simulation(
             ): s
             for s in scenarios
         }
-        results, unrun = collect(futures, args, out, run)
+        results, unrun = collect(futures, args, run)
     if run:
         run.close()
         results = run.load()
@@ -651,44 +645,45 @@ def run_simulation(
         "seconds": round(time.monotonic() - started, 1),
         "results": results,
         "not_run": sorted(unrun),
-        "passed": not unrun and all(r["passed"] for r in results),
+        "passed": not HANG_STOP.hung and all(r["passed"] for r in results),
     }
     if run and run.record:
         report["calls"] = run.record["calls"]
     return report
 
 
+def unless_hung(runner: Callable[..., Result]) -> Callable[..., Result | None]:
+    """`runner`, or None for a scenario that would start after a hung game."""
+
+    def start(*job: object) -> Result | None:
+        return None if HANG_STOP.hung else runner(*job)
+
+    return start
+
+
 def collect(
-    futures: Mapping[concurrent.futures.Future[Result], Scenario],
+    futures: Mapping[concurrent.futures.Future[Result | None], Scenario],
     args: argparse.Namespace,
-    out: Path,
     run: continuation.RunDirectory | None,
 ) -> tuple[list[Result], list[str]]:
-    """Print and return each result as it ends, and the scenarios that never ran.
-    A local run holds a build slot, so it ends at its first hung game; CI's shards
-    and deep's continued runs go on."""
-    ends_early = run is None and args.frozen_runtimes is None
+    """Print and return each result as it ends, and the scenarios that never ran."""
     results: list[Result] = []
     unrun: list[str] = []
     for future in concurrent.futures.as_completed(futures):
-        if future.cancelled():
+        result = future.result()
+        if result is None:
             unrun.append(futures[future]["name"])
             continue
-        result = future.result()
         results.append(result)
         if run:
             run.save(result)
         print_result(result, args)
-        if ends_early and timed_out(out / result["scenario"]):
-            print(
-                f"     a game of {result['scenario']} ran into its limit of "
-                f"{args.timeout} s; no further scenario starts",
-                flush=True,
-            )
-            for other in futures:
-                other.cancel()
-    if unrun:
-        print(f"Not run after the timeout: {', '.join(sorted(unrun))}", flush=True)
+    if HANG_STOP.hung:
+        print(
+            f"{HANG_STOP.hung} ran into its limit of {args.timeout} s; scenarios not "
+            f"run after it: {', '.join(sorted(unrun)) or 'none'}",
+            flush=True,
+        )
     return results, unrun
 
 

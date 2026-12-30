@@ -646,10 +646,38 @@ def prepare_game(
     return plan
 
 
+class GamesStopped(RuntimeError):
+    """A game not started because an earlier one ran into its limit."""
+
+
+class HangStop:
+    """Whether this process starts no game after one that ran into its limit, as a
+    local run does (#1604), and that game's folder once there is one."""
+
+    def __init__(self) -> None:
+        self.enabled = False
+        self.hung: Path | None = None
+
+    def reset(self, enabled: bool) -> None:
+        self.enabled, self.hung = enabled, None
+
+    def record(self, folder: Path) -> None:
+        if self.enabled and self.hung is None:
+            self.hung = folder
+
+    def check(self) -> None:
+        if self.hung is not None:
+            raise GamesStopped(f"no game starts after {self.hung} ran into its limit")
+
+
+HANG_STOP = HangStop()
+
+
 def execute_game(plan: Plan) -> Executed:
     """Execute an already prepared game; leave output decoding to read_game.
     A sanitized one gets its options here, and one under `--memcheck` its Valgrind,
     since a module may build its own plan."""
+    HANG_STOP.check()
     run_dir = plan["dir"]
     command = memcheck_command(plan["command"], run_dir)
     # How this folder's game ended, and for which role's build: a reference
@@ -688,6 +716,7 @@ def execute_game(plan: Plan) -> Executed:
             ).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
+            HANG_STOP.record(run_dir)
         seconds = round(time.monotonic() - started, 3)
     status["exit"] = code
     (run_dir / EXIT_STATUS).write_text(json.dumps(status))
