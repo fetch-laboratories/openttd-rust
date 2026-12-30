@@ -115,18 +115,17 @@ mod curl {
 use curl::{CURLcode, CURLoption, Handle};
 
 /// `curl_version_info`: the versions of the installed library and, if it has one, of its library
-/// for TLS.
-#[expect(unsafe_code, reason = "reads a constant record of the library")]
-pub(crate) fn version() -> (&'static CStr, Option<&'static CStr>) {
-    // SAFETY: The call only reads its argument, if at all; the record and its texts are the
-    // library's constants, and a text that is not there is null.
+/// for TLS. They are copies, as another call may write the library's record and texts again.
+#[expect(unsafe_code, reason = "reads the library's record")]
+pub(crate) fn version() -> (Vec<u8>, Option<Vec<u8>>) {
+    // SAFETY: The call reads its argument at most. Its record and texts live for the process, and
+    // each is read before anything else runs; a text that is not there is null.
     unsafe {
-        let curl_v = &*curl::curl_version_info(0);
-        let ssl_version = curl_v.ssl_version;
-        (
-            CStr::from_ptr(curl_v.version),
-            (!ssl_version.is_null()).then(|| CStr::from_ptr(ssl_version)),
-        )
+        let curl_v = curl::curl_version_info(0);
+        let copy = |text: *const c_char| CStr::from_ptr(text).to_bytes().to_vec();
+        let version = copy((&raw const (*curl_v).version).read());
+        let ssl_version = (&raw const (*curl_v).ssl_version).read();
+        (version, (!ssl_version.is_null()).then(|| copy(ssl_version)))
     }
 }
 

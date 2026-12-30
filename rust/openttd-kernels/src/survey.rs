@@ -138,8 +138,7 @@ pub(crate) fn survey_libraries(survey: &mut Value) {
         feature = "harfbuzz-library",
         feature = "liblzma",
         feature = "lzo",
-        feature = "zlib",
-        all(unix, feature = "curl")
+        feature = "zlib"
     ))]
     let text = |text: &std::ffi::CStr| Value::String(text.to_bytes().to_vec());
 
@@ -157,7 +156,7 @@ pub(crate) fn survey_libraries(survey: &mut Value) {
     survey.set("freetype", dotted(crate::freetype::version()));
 
     #[cfg(feature = "harfbuzz-library")]
-    survey.set("harfbuzz", text(harfbuzz_version()));
+    survey.set("harfbuzz", text(crate::harfbuzz::version()));
 
     #[cfg(feature = "icu-i18n")]
     survey.set("icu_i18n", Value::String(crate::icu::version()));
@@ -177,8 +176,9 @@ pub(crate) fn survey_libraries(survey: &mut Value) {
     #[cfg(all(unix, feature = "curl"))]
     {
         let (version, ssl_version) = crate::http_curl::version();
-        survey.set("curl", text(version));
-        survey.set("curl_ssl", text(ssl_version.unwrap_or(c"none")));
+        survey.set("curl", Value::String(version));
+        let ssl_version = ssl_version.unwrap_or_else(|| b"none".to_vec());
+        survey.set("curl_ssl", Value::String(ssl_version));
     }
 }
 
@@ -186,18 +186,6 @@ pub(crate) fn survey_libraries(survey: &mut Value) {
 #[cfg(any(feature = "fontconfig", feature = "freetype", feature = "sdl2"))]
 fn dotted<T: std::fmt::Display>([major, minor, patch]: [T; 3]) -> Value {
     format!("{major}.{minor}.{patch}").into()
-}
-
-/// `hb_version_string`: the version of the installed `HarfBuzz`. `harfbuzz.rs` binds what lays
-/// text out, which also needs `FreeType` and ICU; the original names the library without them too.
-#[cfg(feature = "harfbuzz-library")]
-#[expect(unsafe_code, reason = "a call of the library without arguments")]
-fn harfbuzz_version() -> &'static std::ffi::CStr {
-    unsafe extern "C" {
-        fn hb_version_string() -> *const std::ffi::c_char;
-    }
-    // SAFETY: The call has no precondition, and gives a constant of the library.
-    unsafe { std::ffi::CStr::from_ptr(hb_version_string()) }
 }
 
 /// `SurveyFont`: convert font information to JSON.

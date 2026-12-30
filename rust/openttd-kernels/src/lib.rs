@@ -161,7 +161,7 @@ pub mod group;
 pub mod group_cmd;
 pub mod group_type;
 pub mod gui_api;
-#[cfg(feature = "harfbuzz")]
+#[cfg(feature = "harfbuzz-library")]
 mod harfbuzz;
 mod heightmap;
 mod highscore;
