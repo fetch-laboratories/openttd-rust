@@ -88,16 +88,26 @@ const _: () = assert!(
         && size_of::<CrashContext>() == 1616
 );
 
-/// The library's one function that the game calls.
+/// `MDGUID`, which only the library reads.
+#[repr(C)]
+struct Guid([u32; 4]);
+
+/// The library's functions that the game calls.
 macro_rules! breakpad_functions {
     ($($functions:tt)*) => {
-        #[expect(unsafe_code, reason = "Breakpad's C++ function, by its symbol")]
+        #[expect(unsafe_code, reason = "Breakpad's C++ functions, by their symbols")]
         unsafe extern "C" {
             $($functions)*
         }
     };
 }
 breakpad_functions! {
+    /// `bool CreateGUID(GUID *)`.
+    #[link_name = "_Z10CreateGUIDP6MDGUID"]
+    fn create_guid(guid: *mut Guid) -> u8;
+    /// `bool GUIDToString(const GUID *, char *, int)`.
+    #[link_name = "_Z12GUIDToStringPK6MDGUIDPci"]
+    fn guid_to_string(guid: *const Guid, buf: *mut c_char, buf_len: c_int) -> u8;
     /// `bool google_breakpad::WriteMinidump(const char *, pid_t, const void *, size_t, bool,
     /// uintptr_t, bool)`. Its name holds the types of its arguments, so a library that declares
     /// others fails at the link. A C++ `bool` is a byte of 0 or 1.
@@ -166,50 +176,23 @@ extern "C" fn thread_entry(argument: *mut c_void) -> c_int {
     }
 }
 
-/// `CreateGUID` (`common/linux/guid_creator.cc`): random bytes of the system or, without any, of
-/// the C library. The first draw of the latter seeds it.
-#[expect(unsafe_code, reason = "system calls over a local buffer")]
-fn create_guid() -> [u8; 16] {
-    const LENGTH: usize = 16;
-    let mut guid = [0_u8; LENGTH];
-    // SAFETY: The module's contract.
+/// The name of a new dump, from the library's own functions. The original makes a first one when
+/// it makes its handler, and never uses it: without random bytes of the system, the names are
+/// draws of one sequence, whose place this keeps.
+#[expect(unsafe_code, reason = "calls of the library over local buffers")]
+fn next_guid() -> String {
+    /// `kGUIDStringLength`.
+    const LENGTH: usize = 36;
+    let mut guid = Guid([0; 4]);
+    let mut text = [0_u8; LENGTH + 1];
+    let size = c_int::try_from(text.len()).unwrap_or(0);
+    // SAFETY: The module's contract; the library writes the text and a NUL into the buffer.
     unsafe {
-        let buf = guid.as_mut_ptr().cast::<c_void>();
-        let mut read_bytes = libc::getrandom(buf, LENGTH, libc::GRND_NONBLOCK);
-        if read_bytes.cast_unsigned() != LENGTH {
-            let fd = libc::open(c"/dev/urandom".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC);
-            read_bytes = -1;
-            if fd != -1 {
-                read_bytes = handle_eintr(|| libc::read(fd, buf, LENGTH));
-                libc::close(fd);
-            }
-        }
-        if read_bytes.cast_unsigned() != LENGTH {
-            let time = libc::time(null_mut()).to_le_bytes();
-            libc::srand(u32::from_le_bytes([time[0], time[1], time[2], time[3]]));
-            guid = guid.map(|_| libc::rand().to_le_bytes()[0]);
-        }
+        create_guid(&raw mut guid);
+        create_guid(&raw mut guid);
+        guid_to_string(&raw const guid, text.as_mut_ptr().cast(), size);
     }
-
-    // Put in the version according to RFC 4122.
-    guid[7] = guid[7] & 0x0F | 0x40;
-    // Put in the variant according to RFC 4122.
-    guid[8] = guid[8] & 0x3F | 0x80;
-    guid
-}
-
-/// `GUIDToString`, whose groups are those of Breakpad and not the usual ones.
-fn guid_to_string(guid: [u8; 16]) -> String {
-    let [a, b, c, d, e, f, g, h, i @ ..] = guid;
-    let [i, j, k, l, m, n, o, p] = i;
-    format!(
-        "{:08x}-{:04x}-{:04x}-{:08x}-{:08x}",
-        u32::from_le_bytes([a, b, c, d]),
-        u16::from_le_bytes([e, f]),
-        u16::from_le_bytes([g, h]),
-        u32::from_le_bytes([i, j, k, l]),
-        u32::from_le_bytes([m, n, o, p]),
-    )
+    String::from_utf8_lossy(&text[..LENGTH]).into_owned()
 }
 
 /// `logger::write` of a message, the text of the last error and a line end. It takes no lock.
@@ -231,7 +214,7 @@ fn log_error(msg: &CStr) {
 /// `ExceptionHandler::WriteMinidump`: write a dump of this process to a new file in the directory
 /// `dump_path`. Returns the file's name, and whether Breakpad wrote it.
 pub(super) fn write_minidump(dump_path: &[u8]) -> (Vec<u8>, bool) {
-    let guid = guid_to_string(create_guid());
+    let guid = next_guid();
     let path = [dump_path, b"/", guid.as_bytes(), b".dmp"].concat();
     let written = write_minidump_to(&path);
     (path, written)
