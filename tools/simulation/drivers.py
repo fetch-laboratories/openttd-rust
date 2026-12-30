@@ -210,6 +210,8 @@ APPLAUDED, ENDED = (f"{CONVERTED}/mytunescat/{index}.mid" for index in (0, 1))
 OTHER_APPLAUDED = f"{CONVERTED}/gmcat/0.mid"
 
 
+# Both the main thread and one for the game would print, in either order.
+ONE_THREAD = "-vsdl:no_threads"
 EXTMIDI = "Successfully loaded music driver 'extmidi'"
 
 
@@ -224,7 +226,7 @@ def playing(
     player without a name is `timidity`, here one of the working folder."""
     return Case(
         name,
-        ("-vsdl", "-snull", *driver, *GAME),
+        (ONE_THREAD, "-snull", *driver, *GAME),
         (EXTMIDI,),
         env={**DUMMY_VIDEO, "PATH": ".:/usr/bin:/bin"},
         misc=b"musicset = Tunes",
@@ -289,7 +291,7 @@ MUSIC_CASES = (
                 "work/scripts/leave.scr": f"script {LOG}\npart\n".encode(),
             },
         ),
-        options=("-vsdl", "-snull", "-mextmidi", *GAME[:4], "-g", "month-end.sav"),
+        options=(ONE_THREAD, "-snull", "-mextmidi", *GAME[:4], "-g", "month-end.sav"),
         # Only a game that was loaded comes to the end of its month.
         logs="Console log output started to",
     ),
