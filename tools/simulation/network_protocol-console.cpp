@@ -14,6 +14,7 @@
 #include "network/network_func.h"
 #include "network/network_internal.h"
 #include "network/network_server.h"
+#include "querystring_gui.h"
 #include "road_cmd.h"
 #include "settings_type.h"
 #include "signs_cmd.h"
@@ -27,6 +28,7 @@
 #include "viewport_func.h"
 #include "window_func.h"
 #include "window_gui.h"
+#include "widgets/misc_widget.h"
 #include "table/strings.h"
 #include "resolver-order.hpp"
 #include <atomic>
@@ -170,6 +172,15 @@ static void PostConstruction(std::istringstream args)
 	posted = true;
 }
 
+/** Answer the dialog that asks for the server's password: its text, and a click on its button. */
+static void GivePassword(std::string_view password)
+{
+	Window *w = FindWindowByClass(WC_QUERY_STRING);
+	if (w == nullptr) std::abort();
+	w->querystrings[WID_QS_TEXT]->text.Assign(password);
+	w->OnClick({}, WID_QS_OK, 1);
+}
+
 static void RunControl()
 {
 	if (!armed) return;
@@ -189,6 +200,8 @@ static void RunControl()
 		for (uint i = 0; i < 24; i++) Command<CMD_RENAME_PRESIDENT>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, fmt::format("Protocol574_{}", i));
 	} else if (action.starts_with("build ")) {
 		PostConstruction(std::istringstream(action.substr(6)));
+	} else if (action.starts_with("password ")) {
+		GivePassword(std::string_view(action).substr(9));
 	} else if (action == "draw") {
 		Command<CMD_PLACE_SIGN>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, TileXY(1, 1), "Draw574");
 	} else {
