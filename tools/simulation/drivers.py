@@ -15,7 +15,9 @@ ending after the last song of the case, it asks the game to end and waits to be 
 case depends on how long anything takes.
 """
 
+import os
 import re
+import signal
 import subprocess
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -135,14 +137,16 @@ TUNES, OTHERS = "work/baseset/tunes", "work/gm/others"
 CONVERTED = "work/content_download/baseset"
 
 
-# A player goes on until it is stopped, or until the game is gone.
-GO_ON = "exec tail --pid=$PPID -f /dev/null"
+# A player goes on until it is stopped, also when the game has ended without stopping it.
+GO_ON = "exec sleep 10000"
+PLAYER_PID = "work/player.pid"
 
 
 def player(songs: int, first: str = ":") -> bytes:
     """A player that asks the game to end at the case's last song, and then goes on. It runs
     the command `first` before anything else. The game must not show what it prints."""
     return f"""#!/bin/sh
+echo $$ > player.pid
 {first}
 echo "the player's own error" >&2
 {{ printf '[%s]' "$@"; echo; }} >> played.log
@@ -425,6 +429,8 @@ class Observation:
     # What the player was asked to play, and the songs that the game converted.
     played: list[str]
     converted: dict[str, bytes]
+    # Whether a player goes on after the game.
+    player_left: bool
 
 
 def month_end(target: Path) -> bytes:
@@ -436,6 +442,19 @@ def month_end(target: Path) -> bytes:
     fields = {**last, **{f"economy_{name}": value for name, value in last.items()}}
     core.patch(source, target, {"DATE": {0: fields}})
     return target.read_bytes()
+
+
+def end_player(run: Path) -> bool:
+    """End the case's last player, and tell whether the game had left it."""
+    try:
+        pid = int((run / PLAYER_PID).read_text())
+        # A process that has ended has no folder, and one with a reused number another.
+        if not Path(f"/proc/{pid}/cwd").samefile(run / "work"):
+            return False
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        return False
+    return True
 
 
 def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
@@ -473,6 +492,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
     except subprocess.TimeoutExpired as error:
         # What the game did until then says more than that it did not end.
         code, stderr = TIMED_OUT, error.stderr or b""
+    player_left = end_player(run)
     text = stderr.decode(errors="surrogateescape")
     # The time in front of a debug line, and the game's own folder.
     text = re.sub(r"(?m)^\[[-0-9: ]+\] ", "", text).replace(str(run), "<RUN>")
@@ -493,6 +513,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
             str(path.relative_to(run / CONVERTED)): path.read_bytes()
             for path in sorted((run / CONVERTED).rglob("*.mid"))
         },
+        player_left,
     )
 
 
@@ -538,6 +559,11 @@ def run_case(case: Case, folder: Path, job: core.Job) -> tuple[int, list[str]]:
         ]
     if reference.exit != candidate.exit:
         problems.append(f"{case.name}: exits {reference.exit} and {candidate.exit}")
+    problems += [
+        f"{case.name}: the {role} left its player running"
+        for role, game in zip(core.ROLES, (reference, candidate), strict=True)
+        if game.player_left
+    ]
     pairs = (
         ("stderr", reference.lines, candidate.lines),
         ("tree", reference.tree, candidate.tree),
