@@ -8,7 +8,7 @@ from pathlib import Path
 from types import ModuleType
 
 from . import core
-from .game import link_or_copy
+from .game import copy_runtime_unlocked, link_or_copy
 
 
 def strip_debug(source: Path, destination: Path | None = None) -> None:
@@ -35,7 +35,7 @@ def export(destination: Path, migration: ModuleType) -> None:
         with lock:
             source = build / ("openttd" if role == "reference" else "openttd-rust")
             runtime = destination / f"{role}-runtime"
-            binary = core._copy_runtime(build, source, runtime)
+            binary = copy_runtime_unlocked(build, source, runtime)
 
             def build_adapter(
                 module: ModuleType, build: Path = build, runtime: Path = runtime

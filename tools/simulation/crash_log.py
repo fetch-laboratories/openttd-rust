@@ -310,30 +310,35 @@ Settings = dict[str, dict[str, int | bool | str]]
 
 
 def game(name: str, console: list[str], settings: Settings) -> core.Scenario:
-    """A game of this scenario. `companies` installs the AI in its run folder."""
-    return cast(
-        core.Scenario,
-        {
-            "name": f"{NAME}-{name}",
-            "kind": "save",
-            "ticks": 1,
-            "companies": "crash-log",
-            "company_setup": True,
-            "scenario_ai": str(core.ROOT / "tools" / companies.AI_FOLDER),
-            "console": console,
-            "settings": {
-                "gui": {"threaded_saves": "false"},
-                "newgrf": {GRF_NAME: " ".join(map(str, PARAMETERS))},
-                "game_scripts": {"AdminProtocolEcho": ""},
-                **settings,
-            },
+    """A game of this scenario; `add_inputs` installs its AI, Game Script and NewGRF."""
+    return {
+        "name": f"{NAME}-{name}",
+        "kind": "save",
+        "ticks": 1,
+        "console": console,
+        "settings": {
+            "gui": {"threaded_saves": "false"},
+            "newgrf": {GRF_NAME: " ".join(map(str, PARAMETERS))},
+            "game_scripts": {"AdminProtocolEcho": ""},
+            **settings,
         },
-    )
+    }
 
 
 # Not `install`, which the scenario runner calls as a hook.
 def add_inputs(run_dir: Path) -> None:
-    """The Game Script and the NewGRF, which a run folder does not have by itself."""
+    """The company AI, Game Script and NewGRF, which a run folder does not have by itself."""
+    companies.install(
+        cast(
+            companies.Scenario,
+            {
+                "companies": "crash-log",
+                "company_setup": True,
+                "scenario_ai": str(core.ROOT / "tools" / companies.AI_FOLDER),
+            },
+        ),
+        run_dir,
+    )
     shutil.copytree(admin_protocol.GAME, run_dir / "game/admin-protocol-game")
     (run_dir / "newgrf").mkdir()
     (run_dir / "newgrf" / GRF_NAME).write_bytes(grf([info(GRF_ID)], 2))

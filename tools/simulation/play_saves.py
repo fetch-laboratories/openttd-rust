@@ -50,7 +50,7 @@ def counted_road_save(scenario: core.Scenario) -> bool:
     )
 
 
-def check(
+def check_road_witnesses(
     scenario: core.Scenario,
     run: core.Run,
     mode: core.Mode,
@@ -81,3 +81,16 @@ def check(
         and density > 13
     ):
         raise RuntimeError(f"road boundary exceeds 13 crossings/tick: {density:.3f}")
+
+
+def check(
+    scenario: core.Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
+) -> None:
+    check_road_witnesses(scenario, run, mode, role, result)
+    from . import aircraft
+
+    aircraft.check_boundary(scenario, run, mode, role, result)

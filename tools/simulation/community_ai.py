@@ -13,7 +13,8 @@ import argparse
 import functools
 import gzip
 import json
-from collections.abc import Iterable
+import shutil
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from .game import link_or_copy
 
 INPUTS = core.ROOT / "migration/community-ai"
 CACHE = core.ROOT / ".local/community-ai"
+# This project's own scripts: their folder under tools/, named for the kind of script.
+OWN_SCRIPTS = {"WorldTycoon": "world-tycoon-ai", "WorldDirector": "world-director-game"}
 # Where both builds look for the personal files of a run, whose HOME is its folder.
 PERSONAL_FOLDERS = (
     ".openttd",
@@ -124,6 +127,20 @@ def install(names: Iterable[str], run_dir: Path) -> None:
         for folder in folders:
             (run_dir / folder).mkdir(parents=True, exist_ok=True)
             link_or_copy(paths[package], run_dir / folder / package.tar)
+
+
+def install_content(content: Sequence[str], run_dir: Path) -> None:
+    """The scripts and add-ons of these names, where a run's game searches them."""
+    install([name for name in content if name not in OWN_SCRIPTS], run_dir)
+    for name in OWN_SCRIPTS.keys() & set(content):
+        folder = OWN_SCRIPTS[name]
+        shutil.copytree(
+            core.ROOT / "tools" / folder, run_dir / folder.rsplit("-", 1)[1] / folder
+        )
+
+
+def grown_save(name: str) -> Path:
+    return core.ROOT / f"migration/saves/world-{name}.sav"
 
 
 def main() -> None:

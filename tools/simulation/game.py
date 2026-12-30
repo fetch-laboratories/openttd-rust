@@ -854,17 +854,18 @@ def copy_runtime(
             shared=True,
             label="candidate capture",
         ):
-            return _copy_runtime(build, binary, destination, hardlink=hardlink)
-    return _copy_runtime(build, binary, destination, hardlink=hardlink)
+            return copy_runtime_unlocked(build, binary, destination, hardlink=hardlink)
+    return copy_runtime_unlocked(build, binary, destination, hardlink=hardlink)
 
 
-def _copy_runtime(
+def copy_runtime_unlocked(
     build: Path, binary: Path, destination: Path, *, hardlink: bool = False
 ) -> Path:
     """Freeze the executable and its data, including symlink targets, for one run.
 
-    When ``hardlink`` is true (immutable sources only, such as a frozen runtime
-    bundle), files are hardlinked with a ``shutil.copy2`` fallback.
+    Callers must already hold any required build lock. When ``hardlink`` is true
+    (immutable sources only, such as a frozen runtime bundle), files are
+    hardlinked with a ``shutil.copy2`` fallback.
     """
 
     def missing_links(directory: str, names: list[str]) -> list[str]:
