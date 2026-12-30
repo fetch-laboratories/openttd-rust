@@ -2,6 +2,7 @@
 """Exercise bounded validation, lock coordination, and runtime capture."""
 
 import contextlib
+import datetime
 import inspect
 import io
 import itertools
@@ -511,6 +512,18 @@ class BuildSlotTests(unittest.TestCase):
         while not lines[-1].startswith("held "):  # any number of waiting lines
             lines.append(self.line(third, deadline))
         self.assertTrue(any("third run: got build-slot-" in line for line in lines))
+        # The wait is kept beside the slots, and the uncontended runs log none.
+        log = self.slots / validation_execution.WAITS
+        (entry,) = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(entry["label"], "third run")
+        self.assertRegex(entry["slot"], r"^build-slot-[12]$")
+        with log.open("a") as broken:
+            broken.write('{"at": "2026-12-2\n[]\n')
+        day = datetime.timedelta(days=1)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        since = validation_execution.waits_since
+        self.assertEqual(since(self.slots, now - day), [entry["seconds"]])
+        self.assertEqual(since(self.slots, now + day), [])
 
     def waiting(self, count: int) -> list[str]:
         """The labels of the live waiters in order, once there are COUNT."""

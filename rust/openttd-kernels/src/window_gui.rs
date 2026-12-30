@@ -257,6 +257,8 @@ impl WidgetDimensions {
 
     /// `ASPECT_LOCATION`: aspect ratio of a button that scrolls to a location.
     pub const ASPECT_LOCATION: f32 = 12.0 / 14.0;
+    /// `ASPECT_UP_DOWN_BUTTON`.
+    pub const ASPECT_UP_DOWN_BUTTON: f32 = 11.0 / 12.0;
 }
 
 /// `WidgetDimensions::scaled`: widget dimensions scaled for current zoom level. C++ reads it in
@@ -1096,7 +1098,8 @@ impl WindowRef {
 
     /// `w->nested_focus`: the nested widget that has the focus in this window, if one has.
     #[expect(unsafe_code, reason = "a field-sized load of the live record")]
-    pub(crate) fn nested_focus(self) -> Option<WidgetRef> {
+    #[must_use]
+    pub fn nested_focus(self) -> Option<WidgetRef> {
         WidgetRef::from_ptr(read_field!(self.as_ptr(), nested_focus).cast_mut())
     }
 

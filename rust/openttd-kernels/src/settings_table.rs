@@ -104,9 +104,9 @@ crate::abi::service_table! {
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The network lifecycle's table.
         pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
-        /// `PickerLoadConfig(ini)`, for every picker.
+        /// `PickerLoadConfig(ini)`, for the pickers of stations and road stops.
         pub picker_load_config: extern "C" fn(*const IniLoadFile),
-        /// `PickerSaveConfig(ini)`, for every picker.
+        /// `PickerSaveConfig(ini)`, for the pickers of stations and road stops.
         pub picker_save_config: extern "C" fn(*mut IniLoadFile),
         /// `ResetSignalVariant()`.
         pub reset_signal_variant: extern "C" fn(),

@@ -120,6 +120,14 @@ pub fn get_badge_maximal_dimension(
 }
 
 impl GUIBadgeClasses {
+    /// `GUIBadgeClasses()`: no classes.
+    pub const EMPTY: Self = Self {
+        feature: GrfSpecFeature::from_underlying(0),
+        classes: NativeVec::new(),
+        gui_classes: NativeVec::new(),
+        column_widths: NativeVec::new(),
+    };
+
     /// Construct of list of badge classes and column groups to display.
     #[expect(
         clippy::cast_possible_truncation,
@@ -202,6 +210,15 @@ impl GUIBadgeClasses {
 }
 
 impl BadgeFilters {
+    /// `BadgeFilters()`: no row, and no choice.
+    pub const EMPTY: Self = Self {
+        first: 0,
+        last: 0,
+        feature: GrfSpecFeature::from_underlying(0),
+        classes: NativeVec::new(),
+        choices: NativeVec::new(),
+    };
+
     /// A row of filters for these classes, whose first widget is `first`, without a choice.
     ///
     /// # Panics

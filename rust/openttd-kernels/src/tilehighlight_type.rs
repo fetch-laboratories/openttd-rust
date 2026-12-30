@@ -65,7 +65,8 @@ impl HighLightStyle {
     }
 
     /// These flags and those of `flags`.
-    pub(crate) const fn with(self, flags: Self) -> Self {
+    #[must_use]
+    pub const fn with(self, flags: Self) -> Self {
         Self(self.0 | flags.0)
     }
 
@@ -117,7 +118,8 @@ impl ViewportPlaceMethod {
     }
 
     /// This method and the flags of `flags`.
-    pub(crate) const fn with(self, flags: Self) -> Self {
+    #[must_use]
+    pub const fn with(self, flags: Self) -> Self {
         Self(self.0 | flags.0)
     }
 
@@ -128,11 +130,15 @@ impl ViewportPlaceMethod {
 }
 
 /// `ViewportDragDropSelectionProcess`: drag and drop selection process, or, what to do with an
-/// area of land when you've selected it. Only C++ names its values.
+/// area of land when you've selected it. Only C++ names the other values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportDragDropSelectionProcess(u8);
 crate::enum_type::impl_underlying!(ViewportDragDropSelectionProcess, u8; to_underlying, from_underlying);
+impl ViewportDragDropSelectionProcess {
+    /// Build an object.
+    pub const DDSP_BUILD_OBJECT: Self = Self(10);
+}
 
 crate::abi::shared_records! {
     fn abi_record;

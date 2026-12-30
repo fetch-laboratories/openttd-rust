@@ -1029,9 +1029,25 @@ class RunTests(unittest.TestCase):
     def test_a_step_that_failed_before_the_rust_checks_keeps_its_failure(
         self,
     ) -> None:
-        failing = [*preflight.SHELL, 'touch "$1"; exit 23', "sh"]
+        failing = [*preflight.SHELL, "exit 23", "sh"]
         with tempfile.TemporaryDirectory(prefix="pre flight ") as directory:
-            verdicts, _, saved, lines = self.stopping_run(Path(directory), failing, 2)
+            marker = Path(directory) / "sibling started"
+            timed = preflight.timed
+
+            def marked(
+                step: preflight.Step, env: dict[str, str], log: Path, gate: bool
+            ) -> preflight.Outcome:
+                # The Rust checks fail only once Sibling's failure is collected:
+                # a marker from the step itself can beat its exit (#1604).
+                outcome = timed(step, env, log, gate)
+                if step.name == "Sibling":
+                    marker.touch()
+                return outcome
+
+            with patch.object(preflight, "timed", marked):
+                verdicts, _, saved, lines = self.stopping_run(
+                    Path(directory), failing, 2
+                )
         # Sibling's worker takes Queued before the Rust checks fail.
         self.assertEqual(verdicts.failed, ["Sibling", preflight.RUST_CHECKS])
         self.assertNotIn("Sibling", verdicts.stopped)

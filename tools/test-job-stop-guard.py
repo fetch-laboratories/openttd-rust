@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the PreToolUse hook that refuses stopping processes by name,
-searching from the root folders and waiting in the foreground."""
+searching from the root folders, waiting in the foreground and closing an
+issue by hand without an `Owed:` line."""
 
 import importlib.util
 import io
@@ -29,6 +30,42 @@ def run(event: object) -> tuple[int, str]:
 
 def bash(command: str) -> dict[str, object]:
     return {"tool_name": "Bash", "tool_input": {"command": command}}
+
+
+class CloseTests(unittest.TestCase):
+    def test_closing_an_issue_without_owed_is_refused_with_the_listing(self) -> None:
+        for command in (
+            "gh issue close 1400",
+            "gh issue close -c 'Finished with #1602.' 1400",
+            "cd x && gh issue close https://github.com/o/r/issues/1400 -r completed",
+            "gh issue close 1400 -c 'The Owed: line comes later.'",
+        ):
+            with self.subTest(command=command):
+                code, err = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("residue_holders.py owed 1400", err)
+
+    def test_an_owed_here_document_covers_only_its_own_close(self) -> None:
+        owed = "gh issue close 1400 --comment \"$(cat <<'EOF'\nDone.\nOwed: nothing\nEOF\n)\""
+        self.assertEqual(run(bash(owed))[0], 0)
+        for after in (" && gh issue close 5", "\nfind / -name x"):
+            with self.subTest(after=after):
+                self.assertEqual(run(bash(owed + after))[0], 2)
+
+    def test_a_literal_backslash_n_in_double_quotes_is_no_line(self) -> None:
+        self.assertEqual(run(bash('gh issue close 1 -c "Done.\\nOwed: x"'))[0], 2)
+        self.assertEqual(run(bash('gh issue close 1 --comment="Owed: x"'))[0], 0)
+
+    def test_an_owed_line_or_another_gh_command_passes(self) -> None:
+        for command in (
+            "gh issue close 1400 --comment $'Finished.\\nOwed: #736 row on #1523.'",
+            "gh issue close 1400 --comment \"$(cat <<'EOF'\nDone.\nOwed: nothing\nEOF\n)\"",
+            "gh issue view 1400",
+            "gh issue comment 1400 --body 'gh issue close'",
+            "echo gh issue close 1400",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command))[0], 0)
 
 
 class JobStopGuardTests(unittest.TestCase):
@@ -276,6 +313,13 @@ class JobStopGuardTests(unittest.TestCase):
             "bash --norc -c 'sleep 6'",
             "bash --rcfile x -c 'sleep 6'",
             "sleep 9 & sleep 6",
+            "read -t 240 < <(tail -f out)",
+            "read -rt6 line",
+            'read -t "$N"',
+            "for i in 1 2; do read -t 1; done",
+            "sleep 3; read -t 3",
+            "tail --pid=123 -f /dev/null",
+            "timeout 500 tail -f --pid 123 out; cat out",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))
@@ -298,6 +342,12 @@ class JobStopGuardTests(unittest.TestCase):
             "grep -rn 'sleep 60' docs",
             'git commit -m "x; sleep 60"',
             "echo sleep 600",
+            "read -t 5 line",
+            "while read -r line; do echo $line; done < f",
+            "read -p '-t 60' line",
+            "tail -n 3 out",
+            "tail --pid=123 -f /dev/null &",
+            "grep -- --pid f",
             "python3 -c 'import time; time.sleep(30)'",
             "python3 - <<'E2'\nimport time\nwhile True:\n    time.sleep(60)\nE2",
             "cat <<EOF\nfor i in 1 2; do sleep 9; done\nEOF",

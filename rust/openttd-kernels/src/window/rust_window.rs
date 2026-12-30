@@ -191,6 +191,19 @@
 //! the original, the timer still runs after the window is closed, until the window is freed: it ends
 //! with the data that holds it. So never keep one outside its window's data.
 //!
+//! An `IntervalTimer<TimerGameCalendar>` of the original's class is a
+//! [`WindowCalendarTimer<Self>`](crate::timer_game_common::WindowCalendarTimer), made in the same
+//! place. It fires at each transition of its period, as at the start of a year, and its callback may
+//! run on the thread of the game loop:
+//!
+//! ```ignore
+//! yearly_interval: WindowCalendarTimer::new(
+//!     w,
+//!     TPeriod { trigger: Trigger::YEAR, priority: Priority::NONE },
+//!     |_, w| w.set_dirty(),
+//! ),
+//! ```
+//!
 //! # Closing
 //!
 //! `w.close(0)` marks the window closed, and frees nothing until the next `InputLoop`, which no

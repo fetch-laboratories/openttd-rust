@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: refuse three kinds of Bash call (#1183, #1231, #1575).
+"""Claude Code PreToolUse hook: refuse four kinds of Bash call (#1183, #1231, #1575, #1441).
 
 The first stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
 `killall`, `kill $(pgrep ...)`) stops other agents' jobs as well as one's own
@@ -26,7 +26,9 @@ substitution in its target still belongs to the command. Input it cannot read
 passes, so the hook never blocks Bash on its own failure.
 
 The third waits in the foreground: a `sleep` in a loop, or sleeps of more
-than five seconds in all, in a call that does not run in the background. Such
+than five seconds in all, in a call that does not run in the background. A
+`read -t SECONDS` counts as a sleep of that length, and `tail --pid` as one
+without end: agents waited with both once `sleep` was refused (#1604). Such
 a call holds the turn while the agent only waits, so the implementer counts as
 active (ADR 0049) and reads the result late; a background job's notification
 wakes the agent the moment it exits (#1575). The scan reaches into
@@ -34,6 +36,16 @@ substitutions and `bash -c` or `sh -c` scripts. A `sleep` sent to the
 background with `&`, and every sleep in a `run_in_background` call, passes;
 a `( ... ) &` group is not read as one command, so its sleeps count;
 so do `time.sleep` in Python and sleeps in the scripts a command runs.
+
+The fourth closes an issue by hand (`gh issue close N`) when no line of its
+comment starts with `Owed:`: in one of its words (a `--comment=` value, a
+`$'...'` word with `\\n`) or in the body of a here-document that a
+substitution in that same command reads. An issue's closer reads only its own
+comments, so work that other PRs, issues, records or code still give it was
+lost when it closed (#1441: #1400 and #1624). The refusal names
+`residue_holders.py owed N`, which lists that work; the `Owed:` line says where
+each item went, or that nothing was left. A PR's `Closes #N` is not seen here:
+`ci.py enqueue` prints the same list for it.
 
 Known limits: a start folder from a variable or substitution, `cd / && find .`,
 a path piped to `xargs`, a command inside `bash -c '...'` or `eval`, and
@@ -69,8 +81,8 @@ SEARCH_REASON = (
     "~/storage; see AGENTS.md."
 )
 WAIT_REASON = (
-    "Refused: this call sleeps in the foreground (in a loop, or more than 5 s "
-    "in all), which holds your turn open while you only wait: an implementer "
+    "Refused: this call waits in the foreground (`sleep` or `read -t` in a loop "
+    "or for more than 5 s in all, or `tail --pid`), which holds your turn open while you only wait: an implementer "
     "then counts as active (ADR 0049) and reads the result late. To wait on a "
     "background job, pass its task ID to t3_background_wait and end your turn; "
     "its notification wakes you the moment it exits, a failure included, so "
@@ -79,6 +91,17 @@ WAIT_REASON = (
     "foreground with `timeout: 600000` instead. A sleep inside a "
     "run_in_background call passes; see docs/team.md#background-jobs."
 )
+CLOSE_REASON = (
+    "Refused: closing #{issue} by hand needs a comment line starting `Owed:`. "
+    "Run `python3 tools/residue_holders.py owed {issue}`: it lists what other "
+    "PRs, issues, records and code still give #{issue}, which its own comments "
+    "do not show. Put each item the issue leaves undone in a comment on the open "
+    "issue that will do it (or fix the record or row), then close with "
+    "`gh issue close {issue} --comment '...\nOwed: <where each went, or "
+    "nothing>'`; see docs/planning.md#issue-placement-and-deferral."
+)
+# A line of the closing comment, as a word or a here-document gives it.
+OWED_LINE = re.compile(r"(?m)^[ \t]*Owed:")
 # Sleeps of at most this many seconds in all, outside a loop, pass.
 WAIT_ALLOWED = 5.0
 SLEEP_UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -145,6 +168,8 @@ class Command:
     substitutions: list[list[Command]] = field(default_factory=list)
     after: str = ""
     detached: bool = False  # ends with `&`: the shell does not wait for it
+    # The text of its here-documents' bodies, which `cat` turns into a word.
+    bodies: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -338,9 +363,11 @@ class Scanner:
     def here_body(self, document: HereDocument) -> None:
         """Pass over a here-document's body to its delimiter line. An unquoted
         body's substitutions run, so they join its command; quotes are text."""
-        line_start = True
+        line_start, start = True, self.i
         while self.i < len(self.text):
+            end = self.i
             if line_start and self.delimiter_line(document):
+                document.command.bodies.append(self.text[start:end])
                 return
             line_start = self.peek() == "\n"
             if document.quoted or line_start:
@@ -719,9 +746,38 @@ def refusal(commands: list[Command], outer: Set[str] = frozenset()) -> str | Non
         starts = SEARCHES.get(invocation.name, lambda _: [])(invocation.args)
         if any(is_root(start) for start in starts):
             return SEARCH_REASON
+        if (closed := closes_unowed(command, invocation)) is not None:
+            return CLOSE_REASON.format(issue=closed)
         names, by_name = variables_set(commands, n, held)
         held = held | names if by_name else held - names
     return None
+
+
+def comment_texts(command: Command, args: list[str]) -> Iterator[str]:
+    """The texts a closing comment can take: each word (a `--comment=` value
+    without its option, a `$'...'` word with its `\\n` read as newlines) and
+    the here-document bodies of the substitutions in the command."""
+    for word in args:
+        text = word.split("=", 1)[1] if word.startswith("--comment=") else word
+        yield text.replace("\\n", "\n") if text.startswith("$") else text
+    for inner in command.substitutions:
+        for nested in inner:
+            yield from nested.bodies
+
+
+def closes_unowed(command: Command, invocation: Invocation) -> str | None:
+    """The issue a `gh issue close` closes with no comment line `Owed:`."""
+    if invocation.name != "gh" or invocation.args[:2] != ["issue", "close"]:
+        return None
+    if any(OWED_LINE.search(t) for t in comment_texts(command, invocation.args)):
+        return None
+    args, operands = iter(invocation.args[2:]), []
+    for arg in args:
+        if arg in ("-c", "--comment", "-r", "--reason", "-R", "--repo"):
+            next(args, None)
+        elif not arg.startswith("-"):
+            operands.append(arg)
+    return operands[0].rsplit("/", 1)[-1].lstrip("#") if operands else "N"
 
 
 def sleep_seconds(args: list[str]) -> float:
@@ -735,6 +791,24 @@ def sleep_seconds(args: list[str]) -> float:
             return float("inf")
         total += float(match.group(1)) * SLEEP_UNITS[match.group(2)]
     return total
+
+
+# `read`'s options that take a value.
+READ = Grammar("adinNptu", frozenset())
+
+
+def wait_seconds(invocation: Invocation) -> float | None:
+    """How long a command only waits: `sleep`, `read -t` and `tail --pid`, which
+    ends with a process. None for any other command."""
+    name, args, _ = invocation
+    if name == "sleep":
+        return sleep_seconds(args)
+    if name == "read":
+        limits = [value for option, value in parse(args, READ)[0] if option == "-t"]
+        return sleep_seconds(limits[-1:]) if limits else None
+    if name == "tail" and any(arg.split("=")[0] == "--pid" for arg in args):
+        return float("inf")
+    return None
 
 
 def shell_script(invocation: Invocation) -> str | None:
@@ -762,7 +836,7 @@ def shell_script(invocation: Invocation) -> str | None:
 
 
 def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
-    """Seconds the commands sleep outside loops, and whether one sleeps in a loop.
+    """Seconds the commands wait outside loops, and whether one waits in a loop.
     Sleeps in different branches of an `if` add up: the limit is cautious."""
     total, in_loop, depth = 0.0, False, 0
     for command in commands:
@@ -783,11 +857,11 @@ def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
         for inner in nested:
             seconds, loop = waits(inner, inside)
             total, in_loop = total + seconds, in_loop or loop
-        if invocation.name == "sleep":
+        if (seconds := wait_seconds(invocation)) is not None:
             if inside:
                 in_loop = True
             else:
-                total += sleep_seconds(invocation.args)
+                total += seconds
     return total, in_loop
 
 
@@ -798,7 +872,8 @@ def check(command: str, background: bool = False) -> str | None:
         commands = Scanner(command).commands()
     except Unreadable:
         return None
-    if (reason := refusal(commands)) is not None or background:
+    reason = refusal(commands)
+    if reason is not None or background:
         return reason
     seconds, in_loop = waits(commands)
     return WAIT_REASON if in_loop or seconds > WAIT_ALLOWED else None

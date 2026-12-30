@@ -1533,6 +1533,14 @@ impl ClassSpec for RoadStopSpec {
         // SAFETY: The caller's contract.
         unsafe { (*spec).class_index }
     }
+    fn index(spec: *const Self) -> u16 {
+        crate::raw_field::record_accessors! {
+            spec: RoadStopSpec => spec;
+            /// `index`.
+            @private get index: u16;
+        }
+        index(spec)
+    }
     #[expect(unsafe_code, reason = "a field access of a live spec")]
     fn set_index(spec: *mut Self, index: u16) {
         // SAFETY: The caller's contract.

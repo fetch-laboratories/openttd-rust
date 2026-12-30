@@ -1,8 +1,0 @@
-[
-  {
-    "kind": "carry",
-    "tool": "rust",
-    "from": "rust/openttd-kernels/src/vehicle/maintenance.rs | fn needs_servicing_impl | allow clippy::too_many_lines",
-    "to": "rust/openttd-kernels/src/vehicle/maintenance.rs | fn needs_servicing | allow clippy::too_many_lines"
-  }
-]

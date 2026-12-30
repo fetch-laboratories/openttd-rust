@@ -20,6 +20,12 @@ crate::abi::shared_records! {
     }
 }
 impl BadgeSpan {
+    /// No badges.
+    pub const EMPTY: Self = Self {
+        data: std::ptr::null(),
+        len: 0,
+    };
+
     /// `GetBadgeVariableResult(grffile, badges, parameter)`.
     pub(crate) fn get_badge_variable_result(
         self,
