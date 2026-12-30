@@ -87,8 +87,8 @@ pub(crate) unsafe fn str_make_valid_in_place<'a>(
         let length = std::ffi::CStr::from_ptr(str).to_bytes().len();
         std::slice::from_raw_parts_mut(str.cast::<u8>(), length)
     };
-    let written = make_valid_in_place(bytes, settings)
-        .expect("a decision writes no more bytes than it reads");
+    let written = make_valid_in_place(bytes, settings);
+    let written = written.unwrap_or_else(|| crate::services_assert::not_reached());
     /* Add NUL terminator, if we ended up with less bytes than before */
     if let Some(end) = bytes.get_mut(written) {
         *end = 0;
