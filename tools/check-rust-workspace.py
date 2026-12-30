@@ -58,12 +58,25 @@ MOD_DECLARATION = re.compile(
     r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;"
 )
 PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
-# A gated item without a body, whose gate can hold nothing else: a module's gate
-# reaches its files as theirs, and a gated `use` meets other gates only in items.
-GATED_DECLARATION = re.compile(
+# A gated `mod name;`, whose gate reaches the module's files as theirs (#1661).
+GATED_MODULE = re.compile(
     r"#\[\s*cfg\s*\([^]]*\)\s*\](?:\s*#\[[^]]*\])*"
-    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:mod\s+\w+\s*;|use\s[^;]*;|extern\s+crate\s[^;]*;)"
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+\w+\s*;"
 )
+# A build script's reads of features that only name libraries to link: `cargo
+# check` links nothing, so they change no check (#1661).
+LINK_LINE = re.compile(r'println!\(\s*"cargo:rustc-link-(?:lib|search)=[^"]*"\s*\)\s*;')
+CFG_READ = re.compile(r'env::var(?:_os)?\(\s*"CARGO_CFG_\w+"\s*\)')
+FEATURE_READ = re.compile(r'env::var_os\(\s*"(CARGO_FEATURE_\w+)"\s*\)\s*\.is_some\(\)')
+CONDITION_GLUE = re.compile(
+    r'\.is_some\(\)|\.is_none\(\)|\.as_deref\(\)|Ok\(\s*"[^"]*"\s*\)|[!=&|()\s]'
+)
+LINK_LOOP = re.compile(r"for\s*\(\s*(\w+)\s*,\s*\w+\s*\)\s*in\s*\[([^\]]*)\]\s*\{")
+DYNAMIC_READ = re.compile(r"env::var(?:_os)?\(\s*&?([^\s\")]+)")
+NAME_CONSTANT = re.compile(
+    r'\bconst\s+(\w+)\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]*)"'
+)
+LOOP_ARRAY = re.compile(r"for\s*\(?\s*(\w+)[^\[{;]*\bin\s*\[([^\]]*)\]")
 MACRO_DEFINITION = re.compile(r"macro_rules!\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*([{(\[])")
 CRATE_ROOT_DIRS = ("tests", "benches", "examples", "src/bin")
 PREFLIGHT_BASE_ENV = "OPENTTD_PREFLIGHT_BASE"
@@ -345,14 +358,17 @@ def crate_roots(crate_dir: Path) -> list[Path]:
 
 
 def crate_texts(crate_dir: Path) -> dict[Path, str]:
-    """Each Rust file of the crate, outside build output, with its comments masked."""
-    return {
-        path: without_comments(
-            path.read_text(encoding="utf-8", errors="replace"), str(path)
+    """Each Rust file of the crate outside build output. The comments of those that
+    name a feature are masked; elsewhere a comment can only add pairs."""
+    texts: dict[Path, str] = {}
+    for path in sorted(crate_dir.rglob("*.rs")):
+        if "target" in path.relative_to(crate_dir).parts:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        texts[path] = (
+            without_comments(text, str(path)) if "feature" in text.lower() else text
         )
-        for path in sorted(crate_dir.rglob("*.rs"))
-        if "target" not in path.relative_to(crate_dir).parts
-    }
+    return texts
 
 
 def macro_features(texts: Mapping[Path, str], known: set[str]) -> dict[str, set[str]]:
@@ -369,8 +385,19 @@ def macro_features(texts: Mapping[Path, str], known: set[str]) -> dict[str, set[
 def module_files(path: Path, text: str, is_root: bool) -> list[tuple[str, list[Path]]]:
     """Each `mod name;` in a file: its attributes and the files it may load."""
     folder = path.parent if is_root or path.name == "mod.rs" else path.with_suffix("")
+    # `text` has its comments masked already: mask strings and braces in chars.
+    structure = re.sub(
+        r'"(?:\\.|[^"\\])*"|\'[{}]\'', lambda m: " " * len(m.group(0)), text
+    )
     found: list[tuple[str, list[Path]]] = []
-    for match in MOD_DECLARATION.finditer(text):
+    depth, scanned = 0, 0
+    for match in MOD_DECLARATION.finditer(structure):
+        part = structure[scanned : match.start()]
+        depth, scanned = depth + part.count("{") - part.count("}"), match.start()
+        match = MOD_DECLARATION.match(text, match.start()) or match
+        if depth:
+            # Inside an inline module: its file is left to the unreached files.
+            continue
         attributes, name = match.groups()
         own_path = PATH_ATTRIBUTE.search(attributes)
         if own_path:
@@ -410,21 +437,100 @@ def module_gates(
     return outer, build_files
 
 
+def block_end(text: str, opening: int) -> int:
+    """The index after the brace that closes the one at `opening`."""
+    depth, end = 1, opening + 1
+    while depth and end < len(text):
+        depth += {"{": 1, "}": -1}.get(text[end], 0)
+        end += 1
+    return end
+
+
+def only_links(body: str) -> bool:
+    """Whether a block does nothing but name libraries to link, maybe per target."""
+    rest = LINK_LINE.sub(" ", body)
+    while True:
+        inner = re.search(
+            r"\bif\s([^{};]*)\{([^{}]*)\}(?:\s*else\s*\{([^{}]*)\})?", rest
+        )
+        if inner is None:
+            return not rest.strip()
+        condition, *bodies = inner.groups()
+        if CONDITION_GLUE.sub("", CFG_READ.sub("", condition)) or any(
+            (part or "").strip() for part in bodies
+        ):
+            return False
+        rest = rest[: inner.start()] + rest[inner.end() :]
+
+
+def link_only_reads(text: str) -> str:
+    """`text` without the feature reads that only name libraries to link."""
+    for match in reversed(list(LINK_LOOP.finditer(text))):
+        end = block_end(text, match.end() - 1)
+        body = re.sub(
+            rf"env::var_os\(\s*{match.group(1)}\s*\)",
+            'env::var_os("CARGO_FEATURE_LOOP")',
+            text[match.end() : end - 1],
+        )
+        if (
+            re.fullmatch(r"[^\[\]]*", match.group(2))
+            and link_only_reads(body).strip() == ""
+        ):
+            text = text[: match.start()] + " " + text[end:]
+    for match in reversed(list(re.finditer(r"\bif\s([^{};]*)\{", text))):
+        condition = match.group(1)
+        reads = FEATURE_READ.findall(condition)
+        rest = CONDITION_GLUE.sub("", CFG_READ.sub("", FEATURE_READ.sub("", condition)))
+        end = block_end(text, match.end() - 1)
+        if len(reads) == 1 and not rest and only_links(text[match.end() : end - 1]):
+            text = text[: match.start()] + " " + text[end:]
+    return text
+
+
 def build_script_pairs(text: str, known: set[str]) -> set[tuple[str, str]]:
-    """The pairs of features that one expression of a build script reads together."""
-    if "CARGO_CFG_FEATURE" in text:
-        return set(combinations(sorted(known), 2))
+    """The pairs of features that a build script may read together for a check.
+
+    Reads that only name libraries to link are left out. All others meet, and
+    one whose feature the script computes meets every feature."""
+    rest = link_only_reads(text)
     env_names = {
         "CARGO_FEATURE_" + name.upper().replace("-", "_"): name for name in known
     }
+    named = re.findall(r"CARGO_FEATURE_\w*", rest)
+    if (
+        "CARGO_CFG_FEATURE" in rest
+        or "env::vars" in rest
+        or any(name not in env_names for name in named)
+        or any(not plain_read(key, rest) for key in DYNAMIC_READ.findall(rest))
+    ):
+        return set(combinations(sorted(known), 2))
+    return set(combinations(sorted({env_names[name] for name in named}), 2))
+
+
+def plain_read(key: str, text: str) -> bool:
+    """Whether an `env::var` of `key`, a name the script computes, reads no feature:
+    a constant, or a loop's name over an array, that names no feature."""
+    constants = dict(NAME_CONSTANT.findall(text))
+    if key in constants:
+        return not constants[key].startswith("CARGO_FEATURE")
+    arrays = [array for name, array in LOOP_ARRAY.findall(text) if name == key]
+    return bool(arrays) and not any("CARGO_FEATURE" in array for array in arrays)
+
+
+def same_module_pairs(text: str, known: set[str]) -> set[tuple[str, str]]:
+    """The gates of the `mod name;` items of one file that declare the same name."""
+    gates: dict[str, set[str]] = {}
+    count: dict[str, int] = {}
+    for match in MOD_DECLARATION.finditer(text):
+        attributes, name = match.groups()
+        gates.setdefault(name, set()).update(
+            set(FEATURE_NAME.findall(attributes)) & known
+        )
+        count[name] = count.get(name, 0) + 1
     pairs: set[tuple[str, str]] = set()
-    for part in re.split(r"[;,{}]", text):
-        together = {
-            env_names[name]
-            for name in re.findall(r"CARGO_FEATURE_\w+", part)
-            if name in env_names
-        }
-        pairs.update(combinations(sorted(together), 2))
+    for name, names in gates.items():
+        if count[name] > 1:
+            pairs.update(combinations(sorted(names), 2))
     return pairs
 
 
@@ -433,17 +539,17 @@ def gated_feature_pairs(
 ) -> set[tuple[str, str]]:
     """Pairs of features that the crate's sources gate together, in sorted order.
 
-    Two features meet in a file that names both outside bodiless gated items
-    (`GATED_DECLARATION`), whether in one gate or in nested ones, in a file under a
-    module gated on one that names the other, or in a macro that such a file calls.
-    A build script's features meet in one expression (between `;`, `,` and braces),
-    and the features in code it writes meet those of each file that includes it. A
-    Rust file that no module path reaches, from `#[path]` or an inline module,
-    meets every feature."""
+    Two features meet in a file that names both outside gated `mod name;` items,
+    whether in one gate, nested ones or gated `use`s, in two gated `mod` items of
+    one name, in a file under a module gated on one that names the other, or in a
+    macro that such a file calls. A build script's features meet as
+    `build_script_pairs` says, and the features in code it writes meet those of
+    each file that includes it. A Rust file that no module path reaches, as under
+    an inline module, meets every feature if it names or expands any."""
     known = {name for name in features if name not in UNPAIRED}
     texts = crate_texts(crate_dir)
     named = {
-        path: set(FEATURE_NAME.findall(GATED_DECLARATION.sub(" ", text))) & known
+        path: set(FEATURE_NAME.findall(GATED_MODULE.sub(" ", text))) & known
         for path, text in texts.items()
     }
     macros = macro_features(texts, known)
@@ -454,16 +560,16 @@ def gated_feature_pairs(
         if path in build_files:
             pairs |= build_script_pairs(text, known)
             continue
-        if path not in outer:
-            meeting = known if named[path] else set()
-        else:
-            meeting = named[path] | outer[path]
+        meeting = named[path] | outer.get(path, set())
         for name, gates in macros.items():
             if re.search(rf"\b{name}\s*!", text):
                 meeting |= gates
         if "OUT_DIR" in text and "include!" in text:
             meeting |= generated
+        if path not in outer and meeting:
+            meeting = known
         pairs.update(combinations(sorted(meeting), 2))
+        pairs |= same_module_pairs(texts[path], known)
     return pairs
 
 
