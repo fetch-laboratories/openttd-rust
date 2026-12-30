@@ -24,7 +24,7 @@ static size_t PrintErrorMessagesOf(std::string_view prefix, Tcall &&call)
 	size_t count = 0;
 	std::ifstream file(path);
 	for (std::string line; std::getline(file, line); ) {
-		if (line.starts_with("Console log output ")) continue;
+		if (line.starts_with("Console log ")) continue;
 		fmt::print(stderr, "{} {}\n", prefix, line);
 		++count;
 	}
