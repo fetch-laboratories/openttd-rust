@@ -22,8 +22,11 @@ COMMON_OPTIONS = "detect_leaks=0"
 
 UBSAN_REPORT = re.compile(r"^(?P<path>.+?):\d+:\d+: runtime error: (?P<message>.*)$")
 UBSAN_SUMMARY = "SUMMARY: UndefinedBehaviorSanitizer:"
-# Stack frames, `note:` lines and the shadow-byte or caret lines of vptr reports.
-CONTINUATION = re.compile(r"^(\s+#\d+ |.*: note: |\s+[0-9a-f]{2}( |$)|\s+[\^~ ]+$)")
+# Stack frames, `note:` lines and the byte, caret and label lines of vptr reports.
+CONTINUATION = re.compile(
+    r"^(\s+#\d+ |.*: note: |\s+[0-9a-f]{2}( |$)|\s+[\^~ ]+$"
+    r"|\s+(invalid vptr|vptr for '.*)$)"
+)
 FRAME = re.compile(r"^\s+#\d+ 0x[0-9a-f]+ in (?P<function>.+?)(?: (?P<location>\S+))?$")
 ASAN_REPORT = re.compile(r"ERROR: AddressSanitizer: (?P<kind>\S+)")
 NUMBER = re.compile(r"\b(0x[0-9a-f]+|-?\d+)\b")

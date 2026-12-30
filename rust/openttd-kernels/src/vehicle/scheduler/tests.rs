@@ -435,7 +435,7 @@ mod pool {
                 .cast::<crate::vehicle_base::VehicleRecord>();
             PoolCore::retire_record(pool(), index);
             if !KEEPS_RECORDS.get() {
-                VehicleRecord::delete(record);
+                crate::vehicle::occupancy::fixture::free_vehicle(record);
             }
             PoolCore::free_item(pool(), SIZE, index);
         }
@@ -524,7 +524,6 @@ mod pool {
         reason = "invokes the pool destroy callback on a live shell"
     )]
     fn delete_vehicle(index: usize) {
-        crate::vehicle::viewport::remove_from_viewport_hash(VehicleRef::of(record(index)));
         // SAFETY: A live shell of this pool.
         unsafe { destroy(null_mut(), slot(index).shell) };
     }

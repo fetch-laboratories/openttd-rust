@@ -278,6 +278,7 @@ class CandidateAloneTests(unittest.TestCase):
         self.prepare_error: Exception | None = None
         # The pair's result.
         self.original: list[str] = []
+        self.reference_only: list[str] = []
         self.pair_problems: list[str] = []
         self.pair_differences: list[dict[str, Any]] = []
         for name, value in (
@@ -342,7 +343,10 @@ class CandidateAloneTests(unittest.TestCase):
             "scenario": "one",
             "differences": list(self.pair_differences),
             "problems": list(self.pair_problems),
-            "sanitizer": {"original": self.original},
+            "sanitizer": {
+                "original": self.original,
+                "reference_only": self.reference_only,
+            },
         }
 
     def run_one(
@@ -409,6 +413,13 @@ class CandidateAloneTests(unittest.TestCase):
         self.assertTrue(result["passed"], result)
         self.assertEqual(result["candidate_alone"]["reports"], [OVERFLOW_KEY])
         self.assertFalse(cli.clean_alone(result))
+
+    def test_a_report_only_the_pairs_original_makes_is_not_a_fault(self) -> None:
+        """`script-host-reload`: in the pair only the original plays the preparation."""
+        self.prepared_stderr, self.reference_only = OVERFLOW, [OVERFLOW_KEY]
+        result = self.run_one()
+        self.assertEqual(len(self.pairs), 1)
+        self.assertTrue(result["passed"], result)
 
     def test_a_report_of_the_candidate_fails_though_the_pair_passes(self) -> None:
         """The pair may not repeat it: it reads no preparation game's reports."""
@@ -722,6 +733,28 @@ class ReportTests(unittest.TestCase):
                 + ["              ^~~~~~~", frame, "dbg: z"],
                 ["dbg: z"],
                 ["UBSan src/b.cpp in Foo(int): member call on address N"],
+            ),
+            # The label line of a vptr report belongs to it, and so does the stack below.
+            (
+                [
+                    "{}/src/base_station_base.h:250:10: runtime error: downcast of"
+                    " address 0x5120000fcdc0 which does not point to an object of"
+                    " type 'Station'",
+                    "0x5120000fcdc0: note: object is of type 'Waypoint'",
+                    " 00 00 00 00  60 94 60 bb 22 65 00 00  11 00 be be 32 3c 00 00",
+                    "              ^~~~~~~~~~~~~~~~~~~~~~~",
+                    "              vptr for 'Waypoint'",
+                    "    #0 0x6522b8bafdd7 in Station* SpecializedStation<Station, false>"
+                    "::Get<WindowNumber>(WindowNumber) {}/src/base_station_base.h:250",
+                    "",
+                    "dbg: v",
+                ],
+                ["dbg: v"],
+                [
+                    "UBSan src/base_station_base.h in Station* SpecializedStation"
+                    "<Station, false>::Get<WindowNumber>(WindowNumber): downcast of"
+                    " address N which does not point to an object of type 'Station'"
+                ],
             ),
             # The summary line is dropped and no report means an unchanged log.
             (
