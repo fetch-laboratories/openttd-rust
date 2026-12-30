@@ -403,18 +403,25 @@ class ThreadedTests(unittest.TestCase):
                 {job["join_date"] for job in jobs.values()}, {date + threaded.JOIN_DAYS}
             )
             self.assertEqual(core.rows(state, "PATS")[0]["linkgraph.recalc_time"], 9000)
-            run = cast(threaded.Run, {"dir": root, "log": []})
+            # The input stands for the title game too, whose jobs start workers first.
+            workers = [threaded.WORKER] * 2 * loaded
+            run = cast(threaded.Run, {"dir": root, "log": workers})
             # An exit save with one job more than its input: the run started a worker.
             scenario = cast(threaded.Scenario, {"link_graph_jobs": loaded - 1})
-            threaded.check_workers(scenario, run)
+            threaded.check_workers(scenario, run, source)
             for count, log in (
-                (loaded, []),
-                (0, []),
-                (loaded - 1, [f"dbg: [misc:1] {threaded.NO_WORKER}: x"]),
+                (loaded, workers),
+                (0, workers),
+                # A job that was scheduled, or loaded, without the start of its worker.
+                (loaded - 1, workers[1:]),
+                (loaded - 1, []),
             ):
                 scenario["link_graph_jobs"], run["log"] = count, log
-                with self.subTest(count=count), self.assertRaises(RuntimeError):
-                    threaded.check_workers(scenario, run)
+                with (
+                    self.subTest(count=count, workers=len(log)),
+                    self.assertRaises(RuntimeError),
+                ):
+                    threaded.check_workers(scenario, run, source)
 
 
 if __name__ == "__main__":

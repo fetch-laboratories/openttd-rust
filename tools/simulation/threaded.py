@@ -10,7 +10,7 @@ import sys
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -49,8 +49,9 @@ INPUTS = (
 
 # Days until a link graph job of the input or of the run is due.
 JOIN_DAYS = 4500
-# `StartNewThread` at `-d misc=1`; the game then runs the job on its own thread.
-NO_WORKER = "Can't create thread 'ottd:linkgraph'"
+# What the adapter logs of each thread, from the thread itself.
+STARTED = "THREAD506 started "
+WORKER = STARTED + "ottd:linkgraph"
 
 
 def without_joins(source: Path, target: Path) -> int:
@@ -72,14 +73,21 @@ def without_joins(source: Path, target: Path) -> int:
     return len(jobs)
 
 
-def check_workers(scenario: Scenario, run: Run) -> None:
-    """The loaded jobs and at least one of the run got workers, and none was joined."""
-    if any(NO_WORKER in line for line in run["log"]):
-        raise RuntimeError("a link graph job got no worker thread")
+@cache
+def title_jobs(title: Path) -> int:
+    """The link graph jobs of the title game, which loads before the input."""
+    return len(core.rows(core.read_save(title), "LGRJ"))
+
+
+def check_workers(scenario: Scenario, run: Run, title: Path) -> None:
+    """Every loaded job and each one of the run started a worker, and none was joined."""
+    workers = run["log"].count(WORKER) - title_jobs(title)
     jobs = core.rows(core.read_save(run["dir"] / "save/autosave/exit.sav"), "LGRJ")
     loaded = scenario["link_graph_jobs"]
-    if not 0 < loaded < len(jobs):
-        raise RuntimeError(f"{len(jobs)} link graph jobs at exit after {loaded} loaded")
+    if not 0 < loaded < len(jobs) or workers != len(jobs):
+        raise RuntimeError(
+            f"{workers} link graph workers for {len(jobs)} jobs at exit, {loaded} loaded"
+        )
 
 
 def check(scenario: Scenario, run: Run) -> None:
@@ -147,7 +155,7 @@ def prepare(
         "-r",
         "640x480",
         "-d",
-        "driver=1,script=2,misc=1" + (",desync=3" if desync else ""),
+        "driver=1,script=2" + (",desync=3" if desync else ""),
     ]
     env = env | {
         "HOME": str(run),
@@ -218,9 +226,9 @@ def run_game(
         for key, text in found.reports.items():
             reports[build.name.removesuffix("-runtime")].add(key, text)
     check(scenario, run)
-    check_workers(scenario, run)
-    # `misc=1` is for that check alone: its lines hold each game's own folder.
-    run["log"] = [line for line in run["log"] if "[misc:1]" not in line]
+    check_workers(scenario, run, build / "baseset/opntitle.dat")
+    # Threads start in no fixed order beside the lines of the others.
+    run["log"] = [line for line in run["log"] if not line.startswith(STARTED)]
     run["stdout"] = (run_dir / "console.log").read_bytes()
     return run
 
@@ -277,6 +285,7 @@ def main() -> int:
                 migration.environment(),
                 Path(__file__).with_name("threaded-console.cpp"),
                 "threaded",
+                wraps=("pthread_setname_np",),
             )
             executable.unlink()
             builds[role] = build
