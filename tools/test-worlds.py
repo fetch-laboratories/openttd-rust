@@ -220,9 +220,84 @@ class LedgerTests(unittest.TestCase):
         happened = ledger.ledger(saves, [], [])
         # Industrial Stations Renewal, as its documents write the ID.
         self.assertEqual(happened["custom_station/4A430002"], 1)
+        self.assertEqual(happened["custom_station_kind/4A430002"], 1)
         self.assertEqual(happened["station_built"], 1)
+        # Station 6 of the game has station 3 of the set.
+        self.assertEqual(
+            ledger.custom_stations(ledger.State(saves[1]).stations),
+            {(6, "4A430002", 3)},
+        )
+        # A second station like it is another station, but no other kind.
+        old, new = (ledger.State(save) for save in saves)
+        new.stations[7] = new.stations[6]
+        seen = ledger.defaultdict(set)
+        ledger.step(ledger.Counter(), seen, old, new)
+        self.assertEqual(len(seen["custom_station/4A430002"]), 2)
+        self.assertEqual(seen["custom_station_kind/4A430002"], {3})
         # One that the first save already holds is no event.
         self.assertEqual(ledger.ledger([saves[1]] * 2, [], []), {})
+
+    # What the original logged around the load of `own-scripts-march.sav`, shortened.
+    TRACE = (
+        "cmd: 000b65d6; 1f; 00; 00000078; 00000000; 3200000000 (CmdStartStopVehicle)",
+        "save: 000b65e4; 49; autosave/dmp_cmds_month_003.sav",
+        "load: dmp_cmds_month_003.sav",
+        "cmd: 000b65e4; 49; ff; 00000047; 00000000; 0100 (CmdPause)",
+        "cmd: 000b65e5; 02; 12; 00000039; 00000000; 0180F0FA0200000000 (CmdSetCompanyMaxLoan)",
+        "cmd: 000b65e6; 00; 00; 0000000f; 00000000; 2D140000C91500000100 (CmdConvertRail)",
+    )
+    LOG = (
+        "dbg: [script:2] [0] [P] WORLD event-19 ok",
+        "dbg: [script:2] [0] [P] WORLD loaded ok",
+        "dbg: [script:2] [18] [P] WORLD loaded ok",
+        "dbg: [script:2] [18] [P] WORLD page ok",
+        "dbg: [script:2] [0] [P] WORLD convert ok",
+    )
+
+    def test_what_comes_after_the_load_of_a_save_is_told_apart(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            saves = [
+                Path(directory) / f"dmp_cmds_month_{month}.sav"
+                for month in ("003", "004")
+            ]
+            for save, month in zip(saves, ("march", "april"), strict=True):
+                shutil.copy(SAVES / f"own-scripts-{month}.sav", save)
+            happened = ledger.ledger(saves, self.TRACE, self.LOG)
+            unloaded = ledger.ledger(saves, self.TRACE[:2], self.LOG)
+        self.assertEqual(
+            {
+                name: count
+                for name, count in happened.items()
+                if name.startswith("after_load/")
+            },
+            {
+                "after_load/action_command/0/ConvertRail": 1,
+                "after_load/action_command/18/SetCompanyMaxLoan": 1,
+                "after_load/command/0/ConvertRail": 1,
+                "after_load/command/18/SetCompanyMaxLoan": 1,
+                "after_load/command/255/Pause": 1,
+                "after_load/interrupted_turn/ai0": 5,
+                "after_load/turns/ai0": 3,
+                "after_load/turns/game0": 2,
+                "after_load/work/convert": 1,
+                "after_load/work/loaded": 2,
+                "after_load/work/page": 1,
+            },
+        )
+        self.assertEqual(happened["work/event-19"], 1)
+        self.assertFalse([n for n in unloaded if n.startswith("after_load/")])
+
+    def test_a_script_that_begins_again_or_dies_does_not_go_on(self) -> None:
+        def turns(*later: dict[str, int]) -> dict[str, int]:
+            loaded = ("dmp_cmds_month_003.sav", {"ai0": 5})
+            saves = [(f"{number}.sav", found) for number, found in enumerate(later)]
+            return ledger.after_load(self.TRACE[2:3], (), [loaded, *saves], {})
+
+        self.assertEqual(turns({"ai0": 5}, {"ai0": 8}), {"after_load/turns/ai0": 3})
+        # It may have caught up by the end, and a script that died saves nothing.
+        for later in ([{"ai0": 2}, {"ai0": 99}], [{"ai0": 8}, {}], []):
+            with self.subTest(later=later):
+                self.assertEqual(turns(*later), {})
 
     def test_new_waterways_and_tunnels_are_counted_by_tile(self) -> None:
         for before, after, built in (
@@ -425,6 +500,7 @@ class LedgerTests(unittest.TestCase):
                 "canals": set(),
                 "houses": ledger.Counter(),
                 "scripts": {},
+                "turns": {},
             }
             state = SimpleNamespace(**(base | overrides))
             state.railtype = lambda _tile: "RAIL"
@@ -730,9 +806,20 @@ class WorldTests(unittest.TestCase):
                 self.assertIn(
                     "console.log", (run_dir / "scripts/autoexec.scr").read_text()
                 )
-                self.assertIn(
-                    "exec month-001.scr",
-                    (run_dir / "scripts/game_start.scr").read_text(),
+                # What the game plays after each load must not start a world again.
+                started = (run_dir / "scripts/game_start.scr").read_text()
+                if world.load_month:
+                    self.assertEqual(started, "on-start\n")
+                    started = (run_dir / "new-game.scr").read_text()
+                self.assertIn("exec month-001.scr", started)
+                loading = [
+                    path.name
+                    for path in sorted(run_dir.glob("month-*.scr"))
+                    if "\nload " in path.read_text()
+                ]
+                self.assertEqual(
+                    loading,
+                    [f"month-{world.load_month:03}.scr"] if world.load_month else [],
                 )
                 scripts = {p.name for p in run_dir.glob("month-*.scr")}
                 for month in range(1, months + 2):
@@ -1000,6 +1087,8 @@ class WorldTests(unittest.TestCase):
             turned = dict(reversed(getattr(world, ordered).items()))
             other = dataclasses.replace(world, **{ordered: turned})
             self.assertNotEqual(worlds.ingredients("modern-grown", other), same)
+        loaded = dataclasses.replace(world, load_month=3)
+        self.assertNotEqual(worlds.ingredients("modern-grown", loaded), same)
         longer = dataclasses.replace(world, months=world.months + 1)
         self.assertEqual(worlds.ingredients("modern-grown", longer), same)
         changed_pkgs = tuple(

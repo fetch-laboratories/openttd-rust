@@ -165,16 +165,15 @@ original (64x64, temperate, 1 February and 1 March 2045), recompressed and other
 wrote them. `tools/test-worlds.py` reads what `ledger.py` counts between the two, which no
 other save here has: a van and an articulated truck on a road, an articulated tram on a tram
 track, another tram on tiles that have both, and, in March only, a rail station drawn by
-Industrial Stations Renewal. No scenario loads them. They name two add-ons (Road Hog as in
-[`packages.json`](../community-ai/packages.json), and Industrial Stations Renewal 1.0.2, MD5
-`93eac5f5396584b92d4c5f0aaaf3f6c5`) and hold no data of either.
+Industrial Stations Renewal. No scenario loads them. They name two add-ons (Road Hog and
+Industrial Stations Renewal, as in [`packages.json`](../community-ai/packages.json)) and hold no
+data of either.
 
 SHA-256: `b8a50f01fa3cab51659f7cab5c4d4e59eecf36954efe7eea6fdad930337e338e` (February),
 `d8830bbe791a40af7aba17ed33e9d77e4c12e97cdadbddbb9a50c5f18ff166e4` (March).
 
 They are the saves of months 2 and 3 of this `World`, played by `worlds.alone`, with the
-station set added to `community_ai.packages()` and the script below under the name of
-`WorldTycoon`: `climate="temperate"`, `start=2045`, `seed=2`, `months=3`, `map_log2=6`, Road Hog
+script below under the name of `WorldTycoon`: `climate="temperate"`, `start=2045`, `seed=2`, `months=3`, `map_log2=6`, Road Hog
 before the station set, and the settings `difficulty` (`terrain_type` 0, `quantity_sea_lakes` 0,
 `max_loan` 2000000, `town_council_tolerance` 3, `number_towns` 1, `industry_density` 0) and
 `vehicle.never_expire_vehicles`.
@@ -301,3 +300,18 @@ functions in place of `Start`:
 ```
 
 </details>
+
+## A game that loaded its own save (#1644)
+
+`own-scripts-march.sav` and `own-scripts-april.sav` are one game of the unchanged original
+(128x128, temperate, 1 March and 1 April 2045), recompressed and otherwise as it wrote them.
+The game loaded the first of them as soon as it had written it. `tools/test-worlds.py` reads
+from them the numbers of turns and months that `WorldTycoon` and `WorldDirector` save, which no
+other save here has. No scenario loads them, and they name no add-on.
+
+SHA-256: `edac95c1d5036a6bfc03c1be46c0c8f3dd748af9bb33450ca7a6b8e838d31c6d` (March),
+`4baa0c6a8ade6354301e6fd9cf2f303b525817164cdc8d82d4307e22efdceb9f` (April).
+
+They are the saves of months 3 and 4 of the world `everything`, played by `worlds.alone` with the
+scripts as the third pull request of #1644 left them and with `seed=3`, `months=4`, `map_log2=7`,
+no add-ons, `number_towns` 1 and `industry_density` 0.

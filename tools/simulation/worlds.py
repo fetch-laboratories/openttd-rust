@@ -50,6 +50,7 @@ class Scenario(core.Scenario):
     world: str
     content: NotRequired[list[str]]
     start_scripts: NotRequired[list[str]]
+    load_month: NotRequired[int]
 
 
 def month_ticks(months: int) -> int:
@@ -74,7 +75,7 @@ def scenario(name: str, world: World, months: int | None = None) -> Scenario:
             f'"{script}"': parameters for script, parameters in world.game.items()
         }
     played = world.months if months is None else months
-    return Scenario(
+    result = Scenario(
         name=f"world-{name}",
         kind="generate",
         world=name,
@@ -93,6 +94,9 @@ def scenario(name: str, world: World, months: int | None = None) -> Scenario:
         ],
         settings=settings,
     )
+    if world.load_month:
+        result["load_month"] = world.load_month
+    return result
 
 
 def reload_scenario(name: str, world: World, months: int | None = None) -> Scenario:
@@ -139,17 +143,31 @@ def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
     scripts_dir = run_dir / "scripts"
     scripts_dir.mkdir(exist_ok=True)
     console_path = str(run_dir / "console.log").replace('"', r"\"")
-    (scripts_dir / "autoexec.scr").write_text(f'script "{console_path}"\n')
-    if start_scripts := scenario.get("start_scripts"):
-        (scripts_dir / "game_start.scr").write_text(
-            "".join(f"{line}\n" for line in start_scripts)
-        )
+    startup = [f'script "{console_path}"']
+    start_scripts = scenario.get("start_scripts", [])
+    load_month = scenario.get("load_month")
+    if load_month:
+        # The game plays game_start.scr after a load too, where it would start the scripts
+        # and the months again. So that only calls an alias, which changes with the load.
+        write_script(run_dir / "new-game.scr", start_scripts)
+        startup.append('alias on-start "exec new-game.scr"')
+        start_scripts = ["on-start"]
+    write_script(scripts_dir / "autoexec.scr", startup)
+    if start_scripts:
+        write_script(scripts_dir / "game_start.scr", start_scripts)
     # The harness compares every save of this name, so a plain game has checkpoints too.
     for month in range(1, monthly_script_count(scenario["ticks"]) + 1):
-        (run_dir / f"month-{month:03}.scr").write_text(
-            (f"save autosave/dmp_cmds_month_{month:03}\n" if month > 1 else "")
-            + f"schedule on-next-calendar-month month-{month + 1:03}.scr\n"
-        )
+        save = f"dmp_cmds_month_{month:03}"
+        lines = [f"save autosave/{save}"] if month > 1 else []
+        lines.append(f"schedule on-next-calendar-month month-{month + 1:03}.scr")
+        if month == load_month:
+            # The schedule is no part of a game and outlives the load.
+            lines += ['alias on-start "echo loaded"', "cd autosave", f"load {save}.sav"]
+        write_script(run_dir / f"month-{month:03}.scr", lines)
+
+
+def write_script(path: Path, lines: Sequence[str]) -> None:
+    path.write_text("".join(f"{line}\n" for line in lines))
 
 
 def game_args(scenario: Mapping[str, Any]) -> list[str]:
