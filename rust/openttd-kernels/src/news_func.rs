@@ -487,7 +487,10 @@ pub(crate) mod testing {
         }
     }
     /// `ShowErrorMessage`, for the windows of a test.
-    pub(crate) fn show_error_message(wl: crate::error::WarningLevel, data: ErrorMessageData) {
+    pub(crate) fn show_error_message(
+        wl: crate::error::WarningLevel,
+        data: crate::error::ErrorMessageData,
+    ) {
         if let Some(observe) = ON_ERROR_MESSAGE.get() {
             observe();
         }

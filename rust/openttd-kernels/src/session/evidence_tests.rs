@@ -3,8 +3,11 @@
 //! access, native callback reentry and load partial effects remain in that C++ fixture.
 
 use super::{PauseMode, Services};
-use crate::services::ByteSpan;
+use crate::strings_type::EncodedString;
+use crate::textbuf_gui::QueryCallbackProc;
+use crate::window::installed::{RustWindows, install};
 use crate::window_func::testing::Effect;
+use crate::window_gui::WindowRef;
 use crate::window_type::WindowClass;
 use std::sync::Mutex;
 
@@ -24,16 +27,18 @@ static OBSERVATIONS: Mutex<Observations> = Mutex::new(Observations {
 extern "C" fn networking() -> bool {
     OBSERVATIONS.lock().unwrap().networking
 }
-/// A copy of the bytes `span` borrows for the call.
-#[allow(unsafe_code, reason = "the borrowed span of the call")]
-fn bytes(span: ByteSpan) -> Vec<u8> {
-    // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
-    unsafe { span.bytes() }.to_vec()
-}
-extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
+/// `ShowQuery`, which gets the main window as the parent and no focus.
+fn query(
+    caption: EncodedString,
+    message: EncodedString,
+    parent: Option<WindowRef>,
+    _: Option<QueryCallbackProc>,
+    focus: bool,
+) {
+    assert!(parent.is_none() && !focus);
     let mut observations = OBSERVATIONS.lock().unwrap();
     observations.events.push_str("query,");
-    observations.query = (bytes(caption), bytes(message));
+    observations.query = (caption.as_bytes().to_vec(), message.as_bytes().to_vec());
 }
 /// The window calls of `CmdPause`, in the stream with the query.
 fn window(effect: &Effect) {
@@ -82,10 +87,14 @@ const COMPANY: crate::company::Services = crate::company::Services {
     finance: &FINANCE,
     ..crate::test_tables::COMPANY
 };
+static WINDOWS: RustWindows = RustWindows {
+    show_query: query,
+    ..crate::news_func::testing::WINDOWS
+};
 fn services() -> Services {
+    install(&WINDOWS);
     Services {
         company: &COMPANY,
-        pause_query: query,
         ..crate::test_tables::SESSION
     }
 }
@@ -105,6 +114,7 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
 fn pause_input_matrix_matches_original_and_callback_order() {
     // The text of a pause change formats in a language of empty strings.
     crate::language::testing::install_empty_strings();
+    install(&WINDOWS);
     crate::news_func::testing::take();
     crate::command_post::bind(crate::test_kit::leak(crate::command_post::Services {
         command,

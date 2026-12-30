@@ -50,6 +50,7 @@ extern "C" fn revision() -> *const RevisionVariables {
         revision: TEXT,
         revision_hash: TEXT,
         revision_modified: 0,
+        revision_year: crate::services::ByteSpan::EMPTY,
         revision_tagged: 1,
     }
 }

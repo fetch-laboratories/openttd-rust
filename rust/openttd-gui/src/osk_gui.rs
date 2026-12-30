@@ -609,5 +609,5 @@ pub extern "C" fn openttd_rust_update_osk_original_text(
     update_osk_original_text(WindowRef::new(parent.cast_mut()), button);
 }
 
-#[cfg(any())]
+#[cfg(test)]
 mod tests;

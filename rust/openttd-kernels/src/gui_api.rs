@@ -182,7 +182,8 @@ pub use crate::stringfilter_type::StringFilter;
 pub use crate::strings::{append_get_string, append_list_separator, get_param_max_value};
 pub use crate::strings_func::{get_encoded_string, get_string, pack_velocity};
 pub use crate::textbuf_gui::{
-    OSK_KEYBOARD_ENTRIES, QueryCallbackProc, QueryStringFlag, QueryStringFlags, keyboard_opt,
+    OSK_KEYBOARD_ENTRIES, QueryCallback, QueryCallbackProc, QueryStringFlag, QueryStringFlags,
+    keyboard_opt, show_query,
 };
 pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 pub use crate::tile_cmd::{TileDesc, accepted_cargo_of_tile, get_tile_desc};
@@ -297,12 +298,15 @@ pub use crate::{
     dropdown_type::{
         DropDownListItemRecord, Services as DropDownItemServices, openttd_rust_drop_down_item_bind,
     },
+    spritecache::testing::install_missing_sprite,
+    viewport::placing::forget_red_error_square,
     window::list::delete_closed_windows,
     window::rust_window::testing::install_windows,
 };
 #[cfg(any(test, feature = "test-kit"))]
 pub use crate::{
     engine_capabilities::fixture::{Train, install_trains},
+    language::testing::install_empty_strings,
     services_assert::bind_test_services,
     session::{fixture::install_pausing, set_game_mode},
     signs_base::fixture::TestSigns,

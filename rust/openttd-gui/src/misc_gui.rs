@@ -633,13 +633,24 @@ impl AboutWindow {
 
     /// Scroll the text by as many pixels as intervals passed.
     fn scroll(&self, w: WindowRef, count: u32) {
-        let mut text_position = self.text_position.get().wrapping_sub_unsigned(count);
-        // If the last text has scrolled start a new from the start
-        if text_position < scrolling_text(w).pos_y() - NUM_CREDITS * self.line_height.get() {
-            text_position = credits_start(w);
-        }
-        self.text_position.set(text_position);
+        let top = scrolling_text(w).pos_y();
+        let position = self.text_position.get();
+        let line_height = self.line_height.get();
+        let position = scrolled_credits(position, count, line_height, top, credits_start(w));
+        self.text_position.set(position);
         w.set_widget_dirty(WID_A_SCROLLING_TEXT);
+    }
+}
+
+/// Where the credits are when they were at `position` and `count` intervals passed. Their widget is at
+/// `top`, and they start at `start`.
+fn scrolled_credits(position: i32, count: u32, line_height: i32, top: i32, start: i32) -> i32 {
+    let position = position.wrapping_sub_unsigned(count);
+    // If the last text has scrolled start a new from the start
+    if position < top - NUM_CREDITS * line_height {
+        start
+    } else {
+        position
     }
 }
 
@@ -1393,5 +1404,5 @@ pub unsafe extern "C" fn openttd_rust_show_query(
     );
 }
 
-#[cfg(any())]
+#[cfg(test)]
 mod tests;

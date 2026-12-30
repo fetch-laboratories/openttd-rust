@@ -22,6 +22,7 @@
 #include "abi-record-gfx_text.h"
 #include "abi-record-window_preferences.h"
 #include "rust/byte_span_ffi.h"
+#include "rust/string_services.h"
 #include "rust/window_func_ffi.h"
 
 /**

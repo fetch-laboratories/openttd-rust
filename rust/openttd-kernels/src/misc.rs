@@ -261,8 +261,6 @@ pub(crate) mod testing {
                 initialize_rail_gui: noop0,
                 initialize_road_gui: noop0,
                 initialize_script_gui: noop0,
-                show_first_error: noop0,
-                unshow_critical_error: noop0,
                 ..Openers::TEST_TABLE
             }));
         }

@@ -23,7 +23,6 @@ use crate::object_type::ObjectType;
 use crate::rail_type::RailType;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{RoadBits, RoadType};
-use crate::services::ByteSpan;
 use crate::services_assert::isolate_test;
 use crate::settings_type::settings_game;
 use crate::signal_type::SignalType;
