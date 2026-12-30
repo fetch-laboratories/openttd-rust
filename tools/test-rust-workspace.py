@@ -363,6 +363,20 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 MODULE.gated_feature_pairs(crate, ["a", "b", "c", "d"]),
                 {("a", "b"), ("a", "c"), ("b", "c")},
             )
+            # A cfg it sets that gates a module reaches the module's files
+            # (#1664 closure check).
+            write_tree(
+                crate,
+                {
+                    "src/lib.rs": "mod uses;\nmod plain;\n#[cfg(not(fallback))]\nmod backend;\n",
+                    "src/backend.rs": "mod inner;\n",
+                    "src/backend/inner.rs": '#[cfg(feature = "d")]\nfn d() {}\n',
+                },
+            )
+            self.assertEqual(
+                MODULE.gated_feature_pairs(crate, ["a", "b", "c", "d"]),
+                {("a", "b"), ("a", "c"), ("b", "c"), ("a", "d")},
+            )
             self.assertIsNone(
                 MODULE.build_script_outputs('println!("cargo:rustc-cfg={x}");')
             )

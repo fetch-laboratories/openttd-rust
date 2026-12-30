@@ -79,6 +79,8 @@ NAME_CONSTANT = re.compile(
 LOOP_ARRAY = re.compile(r"for\s*\(?\s*(\w+)[^\[{;]*\bin\s*\[([^\]]*)\]")
 MACRO_DEFINITION = re.compile(r"macro_rules!\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*([{(\[])")
 CRATE_ROOT_DIRS = ("tests", "benches", "examples", "src/bin")
+# Marks the files under a module that a cfg the build script sets gates.
+BUILD_OUTPUT = "\0build-output"
 PREFLIGHT_BASE_ENV = "OPENTTD_PREFLIGHT_BASE"
 DEPENDENCY_SECTIONS = ("dependencies", "build-dependencies", "dev-dependencies")
 INHERITED_PACKAGE_FIELDS = ("edition", "rust-version", "license")
@@ -410,10 +412,14 @@ def module_files(path: Path, text: str, is_root: bool) -> list[tuple[str, list[P
 
 
 def module_gates(
-    crate_dir: Path, texts: Mapping[Path, str], known: set[str]
+    crate_dir: Path,
+    texts: Mapping[Path, str],
+    known: set[str],
+    set_names: frozenset[str] = frozenset(),
 ) -> tuple[dict[Path, set[str]], set[Path]]:
     """Each reached file's module gates, gathered down every module path to it, and
-    the files of the build script."""
+    the files of the build script. A gate that names a cfg the build script sets
+    (`set_names`) adds `BUILD_OUTPUT`."""
     by_real = {path.resolve(): path for path in texts}
     roots = crate_roots(crate_dir)
     build_files = {crate_dir / "build.rs"}
@@ -429,6 +435,8 @@ def module_gates(
             if child is None:
                 continue
             gates = outer[path] | (set(FEATURE_NAME.findall(attributes)) & known)
+            if any(re.search(rf"\b{name}\b", attributes) for name in set_names):
+                gates.add(BUILD_OUTPUT)
             if path in build_files:
                 build_files.add(child)
             if child not in outer or not gates <= outer[child]:
@@ -588,13 +596,15 @@ def gated_feature_pairs(
     builds = [texts[path] for path in sorted(build_files) if path in texts]
     reads = set().union(*(build_script_reads(text, known) for text in builds))
     outputs = [build_script_outputs(text) for text in builds]
-    set_names = set().union(*(names for names in outputs if names is not None))
+    set_names = frozenset().union(*(names for names in outputs if names is not None))
+    # Again, now following the cfgs that the build script sets into modules.
+    outer, _ = module_gates(crate_dir, texts, known, set_names)
     consumed: set[str] = set()
     pairs: set[tuple[str, str]] = set()
     for path, text in texts.items():
         if path in build_files:
             continue
-        meeting = named[path] | outer.get(path, set())
+        meeting = named[path] | (outer.get(path, set()) - {BUILD_OUTPUT})
         for name, gates in macros.items():
             if re.search(rf"\b{name}\s*!", text):
                 meeting |= gates
@@ -607,6 +617,7 @@ def gated_feature_pairs(
         if (
             None in outputs
             or "OUT_DIR" in text
+            or BUILD_OUTPUT in outer.get(path, set())
             or any(re.search(rf"\b{name}\b", text) for name in set_names)
         ):
             consumed |= meeting
