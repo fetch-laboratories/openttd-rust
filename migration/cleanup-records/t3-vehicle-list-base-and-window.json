@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window_openers::Openers.show_build_vehicle_window": 1,
+      "rust/expanded.rs | window_openers::Openers.show_company_group": 1,
+      "rust/expanded.rs | window_openers::Openers.show_company_group_for_vehicle": 1,
+      "rust/expanded.rs | window_openers::Openers.show_orders_window": 1,
+      "rust/expanded.rs | window_openers::Openers.show_replace_group_vehicle_window": 1
+    },
+    "reason": "The functions of C++ windows that the Rust list of vehicles opens: the purchase window, the group window twice, the orders and the replacement of vehicles. The rows show_vehicle_list_window and vehicle_clicked, and the slot initialize_gui of the startup table, go in the same change.",
+    "existing_alternatives": "None: the five windows are C++ until their own ports, and docs/window-ports.md places their openers in this table.",
+    "retirement_condition": "Each with the port of its window.",
+    "retiring_owner": "#1511 PR 2b (show_company_group, show_company_group_for_vehicle); #1512 PRs 2, 3 and 5 (show_replace_group_vehicle_window, show_build_vehicle_window, show_orders_window)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_show_vehicle_list_window_depot": 1,
+      "rust/expanded.rs | openttd_rust_show_vehicle_list_window_shared_orders": 1,
+      "rust/expanded.rs | openttd_rust_show_vehicle_list_window_station": 1,
+      "rust/expanded.rs | openttd_rust_vehicle_clicked": 1,
+      "rust/expanded.rs | openttd_rust_vehicle_list_grouping": 1,
+      "rust/expanded.rs | openttd_rust_vehicle_list_sorting": 1,
+      "rust/expanded.rs | openttd_rust_vehicle_name_sorter": 1,
+      "rust/expanded.rs | openttd_rust_vehicle_name_sorter_reset": 1
+    },
+    "reason": "Faces for the windows that are still C++: opening the list by shared orders, station or depot, and the click on a vehicle. Four more let the C++ base of the group window share the last grouping, the last sort orders and the cache of names, which live once.",
+    "existing_alternatives": "A second copy of the shared state, which would show another order in the group window than in the list; or the group window in the same PR, which would pass 7,000 lines.",
+    "retirement_condition": "Each with its last C++ caller.",
+    "retiring_owner": "#1511 PR 2b (vehicle_list_grouping, vehicle_list_sorting, vehicle_name_sorter, vehicle_name_sorter_reset); #1511 PR 4 (vehicle_clicked, show_vehicle_list_window_depot); the later of #1512 PR 5 and #1511 PR 2b (show_vehicle_list_window_shared_orders); the later of #1513 and #1516 (show_vehicle_list_window_station)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-sortlist.h": 5,
+      "abi-table-window_openers.h": 3
+    },
+    "reason": "Listing, which the C++ lists and the Rust statics share, declared once in Rust in place of the handwritten struct; and the five opener rows less the two that go.",
+    "existing_alternatives": "The handwritten struct kept beside a Rust one, with nothing that compares their layout.",
+    "retirement_condition": "Listing with the last C++ list that is sorted; the rows with their windows.",
+    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1518; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-sortlist.inc": 1,
+      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 3
+    },
+    "reason": "The generated check of the layout of Listing, and the visits of the opener rows.",
+    "existing_alternatives": "None: the generator writes them from the declarations in sortlist_type.rs and window_openers.rs.",
+    "retirement_condition": "With the record and the rows.",
+    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1518; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
+  }
+]
