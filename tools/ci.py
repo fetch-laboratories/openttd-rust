@@ -2206,16 +2206,24 @@ COUNTED = re.compile(r"^Counted at merge \d+ \(`([0-9a-f]{7,40})`", re.M)
 
 
 def red_pushes(repository: str, since: str) -> list[ci_log.Run]:
-    """The completed push runs of Quick on PROTECTED_REF since `since` that did not
-    pass at their latest attempt, newest first. A later push that passes hides
-    none (#1604), and a job that ran out of time leaves its run `cancelled`."""
+    """The push runs of Quick on PROTECTED_REF since `since` that did not pass at
+    their latest completed attempt, newest first. A later push that passes hides
+    none (#1604), nor does a rerun before it passes, and a job that ran out of
+    time leaves its run `cancelled`."""
     runs = listed_runs(
         repository,
-        f"actions/workflows/{QUICK_WORKFLOW}/runs?event=push"
-        f"&branch={PROTECTED_REF}&status=completed",
+        f"actions/workflows/{QUICK_WORKFLOW}/runs?event=push&branch={PROTECTED_REF}",
         since,
     )
-    red = [run for run in runs if run["conclusion"] not in ("success", "skipped")]
+    ended = []
+    for run in runs:
+        attempt = run.get("run_attempt", 1)
+        if run["status"] == "completed":
+            ended.append(run)
+        elif attempt > 1:  # A rerun under way: the attempt before it stands.
+            path = f"actions/runs/{run['id']}/attempts/{attempt - 1}"
+            ended.append(cast(ci_log.Run, api(repository, path)))
+    red = [run for run in ended if run["conclusion"] not in ("success", "skipped")]
     return sorted(red, key=lambda run: (run["created_at"], run["id"]), reverse=True)
 
 

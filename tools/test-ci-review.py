@@ -721,6 +721,8 @@ class CadenceTests(unittest.TestCase):
                 return json.dumps(
                     {"workflow_runs": runs[(number - 1) * size : number * size]}
                 )
+            if path.endswith("/runs/30/attempts/1"):
+                return json.dumps(cadence_run(30, 1, head_sha="5fde69e39b"))
             if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
                 return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
             raise AssertionError(path)
@@ -787,9 +789,19 @@ class CadenceTests(unittest.TestCase):
                 line,
             )
         (path,) = [path for path in read.paths if "ci-quick.yml" in path]
-        self.assertIn("event=push&branch=rust-migration&status=completed", path)
+        self.assertIn("event=push&branch=rust-migration&created=", path)
         self.assertIn("&created=2026-12-08T19%3A24%3A17Z..", path)
-        for label, quick in (("it passed", [PUSH_QUICK]), ("no push run yet", [])):
+        # A rerun hides the failure only once it has passed; a first run, never.
+        rerun = cadence_run(30, 2, status="in_progress", conclusion=None)
+        read = self.read(passed, {}, quick=[rerun])
+        self.assertEqual(read.code, 1)
+        self.assertIn("runs/30 at 5fde69e39b. A red base", read.out)
+        first = cadence_run(32, 1, status="in_progress", conclusion=None)
+        for label, quick in (
+            ("it passed", [PUSH_QUICK]),
+            ("no push run yet", []),
+            ("still running", [first]),
+        ):
             with self.subTest(label):
                 read = self.read(passed, {}, quick=quick)
                 self.assertEqual((read.code, len(read.out.splitlines())), (0, 2))
