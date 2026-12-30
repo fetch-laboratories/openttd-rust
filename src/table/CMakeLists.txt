@@ -6,7 +6,6 @@ add_files(
     object_land.h
     signal_data.h
     sprites.h
-    track_data.h
     tree_land.h
 )
 

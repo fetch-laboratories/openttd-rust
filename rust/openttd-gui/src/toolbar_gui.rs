@@ -19,7 +19,7 @@ use crate::console_gui::iconsole_switch;
 use crate::dropdown::show_drop_down_list;
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
-use crate::rail_gui::get_rail_type_drop_down_list;
+use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
 use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
 use crate::signs_gui::show_sign_list;
 use crate::viewport_gui::{
@@ -65,9 +65,9 @@ use openttd_kernels::gui_api::{
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_about_window, show_ai_config_window, show_build_air_toolbar,
     show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_industry_window,
-    show_build_rail_toolbar, show_build_road_scen_toolbar, show_build_road_toolbar,
-    show_build_trees_toolbar, show_cargo_payment_rates, show_cheat_window, show_client_list,
-    show_company, show_company_finances, show_company_stations, show_company_value_graph,
+    show_build_road_scen_toolbar, show_build_road_toolbar, show_build_trees_toolbar,
+    show_cargo_payment_rates, show_cheat_window, show_client_list, show_company,
+    show_company_finances, show_company_stations, show_company_value_graph,
     show_delivered_cargo_graph, show_editor_terraform_toolbar, show_found_town_window,
     show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
     show_help_window, show_highscore_table, show_income_graph, show_industry_cargoes_window,
@@ -162,11 +162,6 @@ use openttd_kernels::widgets::{
 };
 
 /// `_last_built_railtype`.
-#[expect(
-    unsafe_code,
-    reason = "a static that the C++ rail toolbar reaches by its symbol"
-)]
-#[unsafe(export_name = "_last_built_railtype")]
 static LAST_BUILT_RAILTYPE: GameState<RailType> = GameState::new(RailType::RAILTYPE_RAIL);
 /// `_last_built_roadtype`.
 #[expect(
@@ -1292,6 +1287,16 @@ fn toolbar_zoom_out_click(w: WindowRef) -> CallBackFunction {
 }
 
 // --- Rail button menu ---
+
+/// `_last_built_railtype`: the rail type that was last chosen.
+pub(crate) fn last_built_railtype() -> RailType {
+    load(&LAST_BUILT_RAILTYPE)
+}
+
+/// Store `_last_built_railtype`.
+pub(crate) fn set_last_built_railtype(railtype: RailType) {
+    store(&LAST_BUILT_RAILTYPE, railtype);
+}
 
 /// `ToolbarBuildRailClick`.
 fn toolbar_build_rail_click(w: WindowRef) -> CallBackFunction {
@@ -2809,7 +2814,7 @@ pub(crate) static TOOLB_SCEN_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `AllocateToolbar`: allocate the toolbar.
 fn allocate_toolbar() {
-    // Clean old GUI values; railtype is (re)set by rail_gui.cpp
+    // Clean old GUI values; railtype is (re)set by rail_gui.rs
     store(&LAST_BUILT_ROADTYPE, RoadType::ROADTYPE_ROAD);
     store(&LAST_BUILT_TRAMTYPE, RoadType::ROADTYPE_TRAM);
 

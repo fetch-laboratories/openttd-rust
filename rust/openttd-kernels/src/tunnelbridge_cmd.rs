@@ -139,8 +139,8 @@ impl PostedCommand for CmdBuildBridge {
 }
 
 /// `CmdBuildTunnel`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildTunnel {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildTunnel {
     /// Start tile of tunnel.
     pub start_tile: TileIndex,
     /// Transport type.

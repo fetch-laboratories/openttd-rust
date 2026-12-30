@@ -119,3 +119,17 @@ pub fn show_select_station_if_needed<C: StationPickerCmd>(ta: TileArea, proc: C)
     let show = openers().show_select_station_if_needed;
     show(ta.tile, ta.w, ta.h, &raw const captures, call_captured::<C>);
 }
+
+/// `CheckRedrawRailWaypointCoverage`: check whether we need to redraw the waypoint coverage of the
+/// toolbar `w`.
+pub fn check_redraw_rail_waypoint_coverage(w: WindowRef) {
+    (openers().check_redraw_rail_waypoint_coverage)(w.as_ptr());
+}
+
+/// `ShowSelectRailWaypointIfNeeded`: show the rail waypoint selection window when needed. If not,
+/// build the waypoint. The arguments are those of [`show_select_station_if_needed`].
+pub fn show_select_rail_waypoint_if_needed<C: StationPickerCmd>(ta: TileArea, proc: C) {
+    let captures = StationPickerCaptures::of(proc);
+    let show = openers().show_select_rail_waypoint_if_needed;
+    show(ta.tile, ta.w, ta.h, &raw const captures, call_captured::<C>);
+}

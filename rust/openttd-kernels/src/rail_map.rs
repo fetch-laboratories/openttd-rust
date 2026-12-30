@@ -126,7 +126,8 @@ impl World<'_> {
 
     /// `IsPlainRailTile`: checks whether the tile is a rail tile or rail tile with signals.
     #[inline]
-    pub(crate) fn is_plain_rail_tile(&self, t: TileIndex) -> bool {
+    #[must_use]
+    pub fn is_plain_rail_tile(&self, t: TileIndex) -> bool {
         self.is_tile_type(t, TileType::MP_RAILWAY) && self.is_plain_rail(t)
     }
 
@@ -150,7 +151,8 @@ impl World<'_> {
 
     /// `GetRailType`: gets the rail type of the given tile.
     #[inline]
-    pub(crate) fn get_rail_type(&self, t: TileIndex) -> RailType {
+    #[must_use]
+    pub fn get_rail_type(&self, t: TileIndex) -> RailType {
         RailType::from_underlying(gb(u32::from(Self::word(self.types.m8(t))), 0, 6) as u8)
     }
 
@@ -255,7 +257,8 @@ impl World<'_> {
 
     /// `GetSignalType`: get the signal type for a track on a tile.
     #[inline]
-    pub(crate) fn get_signal_type(&self, t: TileIndex, track: Track) -> SignalType {
+    #[must_use]
+    pub fn get_signal_type(&self, t: TileIndex, track: Track) -> SignalType {
         native_assert!(self.assertions() => self.get_rail_tile_type(t) == RailTileType::Signals);
         let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
             4
@@ -315,7 +318,8 @@ impl World<'_> {
     /// `HasSignalOnTrack`: checks for the presence of signals (either way) on the given
     /// track on the given rail tile.
     #[inline]
-    pub(crate) fn has_signal_on_track(&self, tile: TileIndex, track: Track) -> bool {
+    #[must_use]
+    pub fn has_signal_on_track(&self, tile: TileIndex, track: Track) -> bool {
         native_assert!(is_valid_track(track));
         self.get_rail_tile_type(tile) == RailTileType::Signals
             && (self.get_present_signals(tile) & u32::from(signal_on_track(track))) != 0

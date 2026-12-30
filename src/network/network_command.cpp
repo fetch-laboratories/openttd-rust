@@ -58,8 +58,12 @@
 
 #include "../safeguards.h"
 
-/** Only a name for #GetNetworkCallbackIndex: the callback is `cc_build_wagon` in `train_gui.rs`. */
+/* Only names for #GetNetworkCallbackIndex: the callbacks are `cc_build_wagon` in `train_gui.rs`, and those of the same names in `rail_gui.rs`. */
 void CcBuildWagon(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID) { NOT_REACHED(); }
+void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+void CcRailDepot(Commands, const CommandCost &, TileIndex, RailType, DiagDirection) { NOT_REACHED(); }
+void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(

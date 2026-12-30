@@ -1108,19 +1108,6 @@ impl Context<'_> {
         )
     }
 }
-/// # Safety
-/// Native tables and map stay live and serialized for the call. No map reference
-/// survives the already-owned train traversal, which is invoked directly.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_track_status(
-    s: *const MovementServices,
-    tile: u32,
-    mode: TransportType,
-    sub_mode: u32,
-    side: DiagDirection,
-) -> u32 {
-    unsafe { &*s }.get_tile_track_status(TileIndex::from_base(tile), mode, sub_mode, side)
-}
 
 /// `_fractcoords_behind`.
 const FRACTCOORDS_BEHIND: [u8; 4] = [0x8F, 0x8, 0x80, 0xF8];
@@ -1694,7 +1681,8 @@ pub(crate) fn table(shared: &Services) -> &MovementServices {
 // Forward literal transport/side arguments through this registry facade too.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-pub(crate) fn get_tile_track_status(
+#[must_use]
+pub fn get_tile_track_status(
     shared: &Services,
     tile: TileIndex,
     mode: TransportType,

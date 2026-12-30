@@ -295,6 +295,11 @@ impl CompanyRef {
     pub fn get_num_items() -> usize {
         crate::company_base::get_num_items(crate::services_assert::shared())
     }
+    /// `Company::IsValidID(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn is_valid_id(index: CompanyID) -> bool {
+        Self::get_if_valid(crate::services_assert::shared(), index).is_some()
+    }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(
         s: &(impl CompanyPoolSource + ?Sized),

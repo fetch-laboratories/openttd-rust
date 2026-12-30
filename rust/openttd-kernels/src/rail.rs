@@ -100,7 +100,7 @@ crate::abi::shared_records! {
         pub signals: [[[SpriteID; 2]; 2]; SIGTYPE_END] => "SpriteID[SIGTYPE_END][2][2]",
     }
     /// `RailTypeInfo::cursor`: cursors associated with the rail type.
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq)]
     "OpenTTDRailTypeCursors" ["rail_type_info"] => pub struct RailTypeCursors {
         /// Cursor for building rail in N-S direction
         pub rail_ns: CursorID,
@@ -293,6 +293,9 @@ impl RailTypeInfoRef {
         @public get name: StringID;
         /// `RailTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
         @public get menu_text: StringID;
+        /// `RailTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
+        /// rail type.
+        @public get toolbar_caption: StringID;
         /// `RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
         @public get replace_text: StringID;
         /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
@@ -301,8 +304,49 @@ impl RailTypeInfoRef {
     }
     record_accessors! {
         self => self.0, gui_sprites;
+        /// `RailTypeInfo::gui_sprites.build_ns_rail`: button for building single rail in N-S
+        /// direction.
+        @public get build_ns_rail: SpriteID;
         /// `RailTypeInfo::gui_sprites.build_x_rail`: button for building single rail in X direction.
         @public get build_x_rail: SpriteID;
+        /// `RailTypeInfo::gui_sprites.build_ew_rail`: button for building single rail in E-W
+        /// direction.
+        @public get build_ew_rail: SpriteID;
+        /// `RailTypeInfo::gui_sprites.build_y_rail`: button for building single rail in Y direction.
+        @public get build_y_rail: SpriteID;
+        /// `RailTypeInfo::gui_sprites.auto_rail`: button for the autorail construction.
+        @public get auto_rail: SpriteID;
+        /// `RailTypeInfo::gui_sprites.build_depot`: button for building depots.
+        @public get build_depot: SpriteID;
+        /// `RailTypeInfo::gui_sprites.build_tunnel`: button for building a tunnel.
+        @public get build_tunnel: SpriteID;
+        /// `RailTypeInfo::gui_sprites.convert_rail`: button for converting rail.
+        @public get convert_rail: SpriteID;
+    }
+
+    /// `RailTypeInfo::cursor`, copied: the cursors associated with the rail type.
+    #[expect(unsafe_code, reason = "copies a member of the live record")]
+    #[must_use]
+    pub fn cursor(self) -> RailTypeCursors {
+        // SAFETY: The type's contract; no reference is formed.
+        unsafe { (&raw const (*self.0).cursor).read() }
+    }
+
+    /// `RailTypeInfo::gui_sprites.signals[type][variant][state]`: signal GUI sprite.
+    #[expect(unsafe_code, reason = "one load from the live record")]
+    #[must_use]
+    pub fn signal_sprite(
+        self,
+        r#type: SignalType,
+        variant: SignalVariant,
+        state: bool,
+    ) -> SpriteID {
+        let r#type = usize::from(r#type.to_underlying());
+        let variant = usize::from(variant.to_underlying());
+        // SAFETY: The type's contract; the indices are checked, and no reference outlives the load.
+        unsafe {
+            (&raw const (*self.0).gui_sprites.signals[r#type][variant][usize::from(state)]).read()
+        }
     }
     record_accessors! {
         self => self.0;
@@ -936,7 +980,8 @@ impl World<'_> {
 }
 
 /// `HasRailTypeAvail`: finds out if a company has a certain buildable rail type available.
-pub(crate) fn has_rail_type_avail(s: &Services, company: CompanyID, railtype: RailType) -> bool {
+#[must_use]
+pub fn has_rail_type_avail(s: &Services, company: CompanyID, railtype: RailType) -> bool {
     !railtypes_hidden_mask().test(railtype)
         && crate::company::CompanyRef::get(s.identity(), company)
             .avail_railtypes()
@@ -951,7 +996,8 @@ pub(crate) fn has_any_rail_types_avail(s: &Services, company: CompanyID) -> bool
 }
 
 /// `ValParamRailType`: validate functions for rail building.
-pub(crate) fn val_param_rail_type(shared: &Shared, rail: RailType) -> bool {
+#[must_use]
+pub fn val_param_rail_type(shared: &Shared, rail: RailType) -> bool {
     rail < RailType::RAILTYPE_END && has_rail_type_avail(services(shared), current_company(), rail)
 }
 
@@ -1065,21 +1111,6 @@ pub fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
 }
 
 /* Shims for `src/rail.cpp`'s facades. */
-
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_has_rail_type(s: &Services, company: u8, rt: u8) -> u8 {
-    u8::from(has_rail_type_avail(
-        s,
-        CompanyID::from_base(company),
-        RailType::from_underlying(rt),
-    ))
-}
-#[allow(unsafe_code)]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_val_rail_type(shared: &Shared, rt: u8) -> u8 {
-    u8::from(val_param_rail_type(shared, RailType::from_underlying(rt)))
-}
 
 /// `RailMaintenanceCost`: calculates the maintenance cost of a number of track bits of
 /// `railtype`, with `total_num` track bits of all rail types.

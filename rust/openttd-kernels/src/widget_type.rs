@@ -1022,6 +1022,8 @@ impl WidgetRef {
         self => self.0.as_ptr(), widget_data;
         /// `SetString`: set string of the nested widget.
         @public set string, set_string: StringID;
+        /// `SetSprite`: set sprite of the nested widget.
+        @public set sprite, set_sprite: SpriteID;
     }
 
     record_accessors! {

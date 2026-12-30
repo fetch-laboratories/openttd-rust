@@ -385,7 +385,7 @@ callbacks! {
     CcBuildDocks: (native tile);
     CcFoundTown: (native tile);
     CcBuildRoadTunnel: (native tile);
-    CcBuildRailTunnel: (native tile);
+    CcBuildRailTunnel: (tile => crate::rail_gui::cc_build_rail_tunnel);
     CcBuildWagon: ((
         VehicleID, u32, u16, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID
     ) => |reply, values| {
@@ -393,12 +393,12 @@ callbacks! {
         crate::train_gui::cc_build_wagon(reply.result, new_veh_id, tile);
     });
     CcRoadDepot: (native(TileIndex, RoadType, DiagDirection));
-    CcRailDepot: (native(TileIndex, RailType, DiagDirection));
+    CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
     CcPlaceSign: (native(SignID));
     CcPlaySound_EXPLOSION: (native tile);
     CcPlaySound_CONSTRUCTION_OTHER: (native tile);
-    CcPlaySound_CONSTRUCTION_RAIL: (native tile);
-    CcStation: (native tile);
+    CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
+    CcStation: (tile => crate::rail_gui::cc_station);
     CcTerraform: (native(i64, TileIndex));
     CcAI: (native data);
     CcCloneVehicle: (native(VehicleID));

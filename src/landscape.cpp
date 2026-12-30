@@ -153,22 +153,6 @@ int GetSlopeZInCorner(Slope tileh, Corner corner)
 	return ((tileh & SlopeWithOneCornerRaised(corner)) != 0 ? 1 : 0) + (tileh == SteepSlope(corner) ? 1 : 0);
 }
 
-/**
- * Returns information about trackdirs and signal states.
- * If there is any trackbit at 'side', return all trackdirbits.
- * For TRANSPORT_ROAD, return no trackbits if there is no roadbit (of given subtype) at given side.
- * @param tile tile to get info about
- * @param mode transport type
- * @param sub_mode for TRANSPORT_ROAD, roadtypes to check
- * @param side side we are entering from, INVALID_DIAGDIR to return all trackbits
- * @return trackdirbits and other info depending on 'mode'
- */
-TrackStatus GetTileTrackStatus(TileIndex tile, TransportType mode, uint sub_mode, DiagDirection side)
-{
-	static const OpenTTDMovementServices * const movement = &GetRustMovementServices();
-	return openttd_rust_movement_track_status(movement, tile.base(), mode, sub_mode, side);
-}
-
 const OpenTTDTileOwnerServices &GetRustTileOwnerServices() noexcept
 {
 	static const OpenTTDTileOwnerServices services{

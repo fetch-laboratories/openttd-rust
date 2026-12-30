@@ -1117,7 +1117,7 @@ fn depot_relocation(rti: RailTypeInfoRef, depot_sprite: SpriteID) -> i32 {
 }
 
 /// `DrawTrainDepotSprite`: draw a train depot in a window.
-fn draw_train_depot_sprite(x: i32, y: i32, dir: DiagDirection, railtype: RailType) {
+pub fn draw_train_depot_sprite(x: i32, y: i32, dir: DiagDirection, railtype: RailType) {
     let dts = &DEPOT_GFX_TABLE[usize::from(dir.to_underlying())];
     let rti = get_rail_type_info(railtype);
     let mut image = if rti.uses_overlay() {
@@ -1153,18 +1153,6 @@ fn draw_train_depot_sprite(x: i32, y: i32, dir: DiagDirection, railtype: RailTyp
     let offset = depot_relocation(rti, depot_sprite);
 
     draw_rail_tile_seq_in_gui(x, y, dts.seq, offset, 0, palette);
-}
-
-/// `DrawTrainDepotSprite`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_train_depot_sprite(
-    x: i32,
-    y: i32,
-    dir: DiagDirection,
-    railtype: RailType,
-) {
-    draw_train_depot_sprite(x, y, dir, railtype);
 }
 
 #[cfg(test)]

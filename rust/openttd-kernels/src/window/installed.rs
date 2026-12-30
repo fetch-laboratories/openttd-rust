@@ -47,6 +47,14 @@ pub struct RustWindows {
     pub iconsole_resize: fn(WindowRef),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
+    /// `InitializeRailGui`.
+    pub initialize_rail_gui: fn(),
+    /// `ReinitGuiAfterToggleElrail`.
+    pub reinit_gui_after_toggle_elrail: fn(bool),
+    /// `InitializeRailGUI`.
+    pub reset_rail_gui: fn(),
+    /// `ResetSignalVariant`.
+    pub reset_signal_variant: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
 }
@@ -115,6 +123,29 @@ pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
 }
 
+/// `InitializeRailGui`: initialize rail building GUI settings.
+pub(crate) fn initialize_rail_gui() {
+    (rust_windows().initialize_rail_gui)();
+}
+
+/// `ReinitGuiAfterToggleElrail` (`rail_gui.h`): re-initialize rail-build toolbar after toggling
+/// support for electric trains.
+pub(crate) fn reinit_gui_after_toggle_elrail(disable: bool) {
+    (rust_windows().reinit_gui_after_toggle_elrail)(disable);
+}
+
+/// `InitializeRailGUI` (`rail_gui.h`): resets the rail GUI - sets default railtype to build and
+/// resets the signal GUI.
+pub(crate) fn reset_rail_gui() {
+    (rust_windows().reset_rail_gui)();
+}
+
+/// `ResetSignalVariant` (`rail_gui.h`): updates the current signal variant used in the signal GUI
+/// to the one adequate to current year.
+pub(crate) fn reset_signal_variant() {
+    (rust_windows().reset_signal_variant)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -134,5 +165,9 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
     initialize_object_gui: || {},
+    initialize_rail_gui: || {},
+    reinit_gui_after_toggle_elrail: |_| {},
+    reset_rail_gui: || {},
+    reset_signal_variant: || {},
     show_engine_preview_window: |_| {},
 };

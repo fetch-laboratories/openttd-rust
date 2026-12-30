@@ -80,7 +80,8 @@ impl World<'_> {
     /// write. Any other tile takes `IsTileType` and the asserting `IsBridge` out of line, so
     /// the native handler sees every assertion the original makes there, in its order.
     #[inline]
-    pub(crate) fn is_bridge_tile(&self, t: TileIndex) -> bool {
+    #[must_use]
+    pub fn is_bridge_tile(&self, t: TileIndex) -> bool {
         if t < self.types.count()
             && let Some(fields) = self.types.require_range(t)
         {

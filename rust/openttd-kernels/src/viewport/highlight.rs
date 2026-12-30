@@ -55,15 +55,15 @@ static STORAGE: GameState<TileHighlightData> = GameState::new(TileHighlightData:
 /// `_thd`, whose members are loaded and stored one at a time: no reference to it is ever formed,
 /// as C++ and the callbacks of windows change it too.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Thd(());
+pub struct Thd(());
 /// `_thd`.
-pub(crate) const THD: Thd = Thd(());
+pub const THD: Thd = Thd(());
 
 impl Thd {
     record_accessors! {
         self => STORAGE.get();
         /// Location, in tile "units", of the northern tile of the selected area.
-        both pos, set_pos: Point;
+        @public both pos, set_pos: Point;
         /// Size, in tile "units", of the white/red selection area.
         both size, set_size: Point;
         /// Offset, in tile "units", for the blue coverage area from the selected area's northern
@@ -84,13 +84,13 @@ impl Thd {
         both new_outersize, set_new_outersize: Point;
         set dirty, set_dirty: u8;
         /// The location where the dragging started.
-        both selstart, set_selstart: Point;
+        @public both selstart, set_selstart: Point;
         /// The location where the drag currently ends.
-        both selend, set_selend: Point;
+        @public both selend, set_selend: Point;
         /// Whether the selection is limited in length, and what the maximum length is.
         both sizelimit, set_sizelimit: u8;
         /// Lower bits 0-3 are reserved for detailed highlight information.
-        both drawstyle, set_drawstyle: HighLightStyle;
+        @public both drawstyle, set_drawstyle: HighLightStyle;
         /// Queued, but not yet drawn style.
         both next_drawstyle, set_next_drawstyle: HighLightStyle;
         /// Method which is used to place the selection.
