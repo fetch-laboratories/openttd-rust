@@ -14,7 +14,6 @@
 #include "../news_func.h"
 #include "../newgrf.h"
 #include "../newgrf_config.h"
-#include "../picker_func.h"
 #include "../script/script_gui.h"
 #include "../settings_type.h"
 #include "../signs_func.h"
@@ -64,7 +63,6 @@ const OpenTTDAfterLoadServices &GetRustAfterLoadServices() noexcept
 {
 	static const OpenTTDAfterLoadServices services{
 		.delete_invalid_engine_news = []() noexcept { DeleteInvalidEngineNews(); },
-		.invalidate_all_picker_windows = []() noexcept { InvalidateAllPickerWindows(); },
 		.road = &GetRustRoadCommandServices(),
 		.session = &GetRustSessionServices(),
 		.show_script_debug_window_if_script_error = []() noexcept { ShowScriptDebugWindowIfScriptError(); },

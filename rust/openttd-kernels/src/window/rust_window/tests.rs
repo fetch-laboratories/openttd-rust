@@ -11,7 +11,14 @@
 use super::{Services, WindowCell, new_window, openttd_rust_rust_window_bind};
 use crate::company_type::CompanyID;
 use crate::geometry_type::{Point, Rect};
+use crate::openttd::GameMode;
 use crate::services_assert::{failure_count, isolate_test};
+use crate::session::set_game_mode;
+use crate::settings_type::settings_game;
+use crate::timer_game_calendar::{self, CalendarTime, CalendarYear, convert_ymd_to_date, set_date};
+use crate::timer_game_common::testing::calendar_periods;
+use crate::timer_game_common::{Priority, TPeriod, Trigger, WindowCalendarTimer};
+use crate::timer_game_tick::DAY_TICKS;
 use crate::timer_window::{IntervalTimer, elapsed};
 use crate::viewport::placing::reset_object_to_place;
 use crate::window::desc::{RustWindowDesc, WindowDefaultFlags, WindowDesc, WindowPosition};
@@ -275,5 +282,57 @@ fn a_timer_ends_with_the_data_of_its_window() {
     assert_eq!(periods(w), None);
     // A timer that was left over would look for the data, and find none.
     elapsed(2);
+    assert_eq!(failure_count(), 0);
+}
+
+/// A window that counts the years of its calendar timer.
+struct CalendarWindow {
+    years: Cell<u32>,
+    _yearly_interval: WindowCalendarTimer<Self>,
+}
+impl WindowHandler for CalendarWindow {}
+
+/// A calendar timer of a window fires at the start of a year and at no other day, and is out of the
+/// clock's set once the window is freed.
+#[test]
+#[expect(unsafe_code, reason = "binds a table that lives for the process")]
+fn a_calendar_timer_ends_with_the_data_of_its_window() {
+    isolate_test!(isolate_test_record);
+    // SAFETY: It is a static.
+    unsafe { openttd_rust_rust_window_bind(&raw const SERVICES) };
+    set_game_mode(GameMode::GM_NORMAL);
+    settings_game()
+        .economy
+        .minutes_per_calendar_year
+        .set(CalendarTime::DEF_MINUTES_PER_YEAR.try_into().unwrap());
+    // The last tick of a day of a year.
+    let end_day = |year, month, day| {
+        let date = convert_ymd_to_date(CalendarYear::from_base(year), month, day);
+        set_date(date, u16::try_from(DAY_TICKS - 1).unwrap());
+        assert!(timer_game_calendar::elapsed(1, std::ptr::null_mut()));
+    };
+    let state = |w| CalendarWindow {
+        years: Cell::new(0),
+        _yearly_interval: WindowCalendarTimer::new(
+            w,
+            TPeriod {
+                trigger: Trigger::YEAR,
+                priority: Priority::NONE,
+            },
+            |this: &CalendarWindow, _| this.years.set(this.years.get() + 1),
+        ),
+    };
+    let years = |w: WindowRef| w.with_state(|this: &CalendarWindow| this.years.get());
+    let w = new_window(&DESC, state, |_, _| ());
+    end_day(1990, 11, 30);
+    assert_eq!(years(w), Some(0));
+    end_day(1990, 11, 31);
+    assert_eq!(years(w), Some(1));
+
+    w.close(0);
+    delete_closed_windows();
+    // A timer that was left over would look for the data, and find none.
+    end_day(1991, 11, 31);
+    assert_eq!(calendar_periods().len(), 0);
     assert_eq!(failure_count(), 0);
 }

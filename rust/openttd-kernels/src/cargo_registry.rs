@@ -443,17 +443,23 @@ pub extern "C" fn openttd_rust_cargo_is_default_abi(cargo: u8) -> u8 {
 /// `CargoSpec::town_production_cargoes[tpe]`: the cargo specs of one town production effect.
 /// Each call reads the list again, so no borrow of the registry lasts across a caller's
 /// random draw or callback.
-#[derive(Clone, Copy)]
-pub(crate) struct TownProductionCargoes {
+#[derive(Clone, Copy, Debug)]
+pub struct TownProductionCargoes {
     tpe: TownProductionEffect,
 }
 
 /// `CargoSpec::town_production_cargoes[tpe]`.
-pub(crate) fn town_production_cargoes(tpe: TownProductionEffect) -> TownProductionCargoes {
+#[must_use]
+pub fn town_production_cargoes(tpe: TownProductionEffect) -> TownProductionCargoes {
     TownProductionCargoes { tpe }
 }
 
 impl TownProductionCargoes {
+    /// The cargo specs of the list, each read when it is reached.
+    pub fn iter(self) -> impl Iterator<Item = CargoSpecRef> {
+        (0..self.len()).map(move |index| self.get(index))
+    }
+
     /// `size()`.
     pub(crate) fn len(self) -> usize {
         list_parts(town_production_list(self.tpe)).1
@@ -635,10 +641,12 @@ pub(crate) fn get_cargo_translation_table(grffile: GRFFileRef<'_>) -> Labels {
 }
 
 /// `GetCargoTranslation`: translate a GRF-local cargo slot/bitnum into a `CargoType`.
+///
 /// `usebit` defines the meaning of `cargo` for GRF version < 7: if true, then `cargo` is a
 /// bitnum; if false, then `cargo` is a cargoslot. For GRF version >= 7 `cargo` is always a
 /// translated cargo bit. Returns `CargoType` or `INVALID_CARGO` if the cargo is not available.
-pub(crate) fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: bool) -> CargoType {
+#[must_use]
+pub fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: bool) -> CargoType {
     // We can't use GetCargoTranslationTable here as the usebit flag changes behaviour.
     // Pre-version 7 uses the bitnum lookup from (standard in v8) instead of climate dependent in some places..
     let cargo_list = if grffile.grf_version() < 7 && !usebit && !grffile.cargo_list_is_fallback() {

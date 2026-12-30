@@ -47,6 +47,8 @@ pub struct RustWindows {
     pub iconsole_resize: fn(WindowRef),
     /// `InitializeGraphGui`.
     pub initialize_graph_gui: fn(),
+    /// `InitializeObjectGui`.
+    pub initialize_object_gui: fn(),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
 }
@@ -116,6 +118,11 @@ pub(crate) fn initialize_graph_gui() {
     (rust_windows().initialize_graph_gui)();
 }
 
+/// `InitializeObjectGui`: reset all data of the object GUI.
+pub(crate) fn initialize_object_gui() {
+    (rust_windows().initialize_object_gui)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -135,5 +142,6 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
     initialize_graph_gui: || {},
+    initialize_object_gui: || {},
     show_engine_preview_window: |_| {},
 };

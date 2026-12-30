@@ -534,10 +534,11 @@ pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
 }
 
 /// `BuildCargoAcceptanceString`: build comma-separated cargo acceptance string.
-/// @param acceptance `CargoArray` filled with accepted cargo.
-/// @param label Label to prefix cargo acceptance list.
-/// @return String of accepted cargo, or `None` if no cargo is accepted.
-fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Option<Vec<u8>> {
+///
+/// `acceptance` is filled with accepted cargo, and `label` prefixes the list. Returns the string of
+/// accepted cargo, or `None` if no cargo is accepted.
+#[must_use]
+pub fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Option<Vec<u8>> {
     let mut line = Vec::new();
 
     let mut found = false;

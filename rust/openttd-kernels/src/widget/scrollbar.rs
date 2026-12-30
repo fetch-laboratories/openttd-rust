@@ -333,7 +333,7 @@ impl ScrollbarRef {
     /// `ScrollTowards`: scroll towards the given position; if the item is visible nothing happens,
     /// otherwise it will be shown either at the bottom or top of the window depending on where in
     /// the list it was.
-    pub(crate) fn scroll_towards(self, position: i32) {
+    pub fn scroll_towards(self, position: i32) {
         if position < self.pos() {
             // scroll up to the item
             self.set_position(position);

@@ -131,12 +131,7 @@ TownActions GetMaskOfTownActions(CompanyID cid, const Town *t);
 uint GetDefaultTownsForMapSize();
 bool GenerateTowns(TownLayout layout, std::optional<uint> number = std::nullopt);
 const CargoSpec *FindFirstCargoWithTownAcceptanceEffect(TownAcceptanceEffect effect);
-CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs);
 
 uint8_t GetTownActionCost(TownAction action);
-
-extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_house_in_gui(int32_t x, int32_t y, HouseID house_id, int32_t view);
-/** The face of `town/draw.rs`, which describes it. */
-inline void DrawHouseInGUI(int x, int y, HouseID house_id, int view) { openttd_rust_draw_house_in_gui(x, y, house_id, view); }
 
 #endif /* TOWN_H */

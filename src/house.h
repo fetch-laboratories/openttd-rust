@@ -138,7 +138,6 @@ inline HouseID GetTranslatedHouseID(HouseID hid)
 	return hs->grf_prop.override_id == INVALID_HOUSE_ID ? hid : hs->grf_prop.override_id;
 }
 
-void ShowBuildHousePicker(struct Window *);
 HouseZones GetClimateMaskForLandscape();
 
 #endif /* HOUSE_H */
