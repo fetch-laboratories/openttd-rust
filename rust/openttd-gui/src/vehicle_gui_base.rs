@@ -148,6 +148,8 @@ fn grouping_entry(r#type: VehicleListType, vtype: VehicleType) -> *mut GroupBy {
 /// The entry of `_sorting` for a grouping and a vehicle type.
 #[expect(unsafe_code, reason = "addresses an element of the module's static")]
 fn sorting_entry(grouping: GroupBy, vtype: VehicleType) -> *mut Listing {
+    // Set up sorting. Make the window-specific sorting point to the correct global SORTING entry so
+    // we are freed from having conditionals during window operation
     let vehicle = usize::from(vtype.to_underlying());
     if vehicle >= TYPES {
         not_reached();
@@ -749,8 +751,6 @@ impl BaseVehicleListWindow {
     /// `UpdateSortingFromGrouping`.
     #[expect(unsafe_code, reason = "loads the module's static")]
     fn update_sorting_from_grouping(&self) {
-        // Set up sorting. Take the order from the correct entry of the global SORTING, so we are
-        // freed from having conditionals during window operation
         // SAFETY: The module's contract.
         let listing = unsafe { sorting_entry(self.grouping.get(), self.vli.get().vtype).read() };
         self.vehicles.with_mut(|list| {
