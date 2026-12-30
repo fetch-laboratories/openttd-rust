@@ -1,6 +1,7 @@
 """Industry production, history, funding, resolver and definition evidence."""
 
 import struct
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NotRequired
 
@@ -21,6 +22,20 @@ class Scenario(core.Scenario):
     industry: NotRequired[str]
     industry_soak: NotRequired[bool]
     industry_definition_dir: NotRequired[str]
+
+
+def lumber_harvested(industries: Iterable[core.Row]) -> bool:
+    """Whether a tropic lumber mill records production, all of it from cut trees."""
+    return any(
+        row["type"] == 25
+        and row.get("produced[0]/rate") == 0
+        and any(
+            value > 0
+            for key, value in row.items()
+            if key.startswith("produced[0]/history[") and key.endswith("/production")
+        )
+        for row in industries
+    )
 
 
 def uses_ai(scenario: Scenario) -> bool:
@@ -62,7 +77,8 @@ def scenarios(soak: bool) -> list[Scenario]:
             "land_generator": 1,
             "industry": "lumber",
             "industry_soak": soak,
-            "ticks": (6 if soak else 2) * 365 * TICKS_PER_DAY,
+            # Three months of harvest; only a soak lasts into the yearly history.
+            "ticks": 6 * 365 * TICKS_PER_DAY if soak else 3 * SNAPSHOT_TICKS,
             "console": ["setting difficulty.disasters 0"],
             "settings": {
                 "game_creation": {"landscape": "tropic"},
@@ -142,7 +158,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
     if mode == "lumber":
         setup: Scenario = {
             **scenario,
-            "ticks": 3 * SNAPSHOT_TICKS,
+            # Long enough to build the mill, too short for it to harvest.
+            "ticks": 500,
             "console": [*scenario["console"], "start_ai MigrationIndustries"],
         }
         run = job.reference(setup, job.out / scenario["name"] / "input" / "reference")
@@ -151,6 +168,8 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         ):
             raise RuntimeError("reference setup AI did not build the lumber mill")
         source = run["snapshots"][-1]
+        if lumber_harvested(core.rows(read_save(source), "INDY").values()):
+            raise RuntimeError("the lumber input save already holds a harvest")
         target = job.out / scenario["name"] / "input" / "lumber.sav"
         core.findings(result)["industry_input"] = core.patch(source, target, {})
         return {**scenario, "kind": "save", "save": str(target)}
@@ -261,17 +280,7 @@ def check(
         ),
     }
     facts["year_history"] = bool(facts["valid_history"] & (1 << 42))
-    facts["lumber_harvest"] = any(
-        row["type"] == 25
-        and row.get("produced[0]/rate") == 0
-        and any(
-            value > 0
-            for key, value in row.items()
-            if key.startswith("produced[0]/history[") and key.endswith("/production")
-        )
-        for sample in rows
-        for row in sample.values()
-    )
+    facts["lumber_harvest"] = any(lumber_harvested(sample.values()) for sample in rows)
     if not facts["lumber_harvest"]:
         result["problems"].append(f"{mode}/{role}: no actual lumber harvest")
     core.findings(result)[f"{mode}_{role}_industry"] = facts

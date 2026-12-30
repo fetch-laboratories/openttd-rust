@@ -138,7 +138,10 @@ def build_native_probes(
             command = [
                 probe.compiler(),
                 "-std=c++20",
-                "-O2",
+                # The probes observe subscription and exception semantics and each
+                # policy's assertions, none of which needs optimized code, and
+                # they compile much faster without it.
+                "-O0",
                 *probe.target_flags(),
                 *defines,
                 # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
