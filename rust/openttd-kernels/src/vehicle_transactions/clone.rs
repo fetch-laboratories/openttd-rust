@@ -273,7 +273,6 @@ unsafe fn cmd_clone_vehicle(
             if !(b.cost.success)(part) {
                 /* Can't build a part, then sell the stuff we already made; clear up the mess */
                 if let Some(w_front) = w_front {
-                    crate::witness::hit(crate::witness::VT_CLONE_BUILD_SELL);
                     unsafe { sell(s, temporary, flags, w_front) };
                 }
                 total.take(Cost(part, b.cost));

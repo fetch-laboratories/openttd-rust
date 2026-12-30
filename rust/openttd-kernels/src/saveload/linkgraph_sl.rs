@@ -33,7 +33,6 @@ use crate::pool::PoolId;
 use crate::settings_type::{GameSettings, settings_game};
 use crate::station_type::StationID;
 use crate::table::settings::LINKGRAPH_SETTINGS;
-use crate::witness;
 use std::ffi::c_void;
 use std::mem::offset_of;
 
@@ -617,7 +616,6 @@ impl RustChunkHandler for Lgrs {
             return Ok(());
         }
         sl_object(services, linkgraph_schedule::instance().cast(), &slt)?;
-        witness::hit(witness::SCHEDULE_IMPORT);
         if !version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) && iterate_array()? != -1 {
             return Err(corrupt("Too many LGRS entries"));
         }
@@ -630,7 +628,6 @@ impl RustChunkHandler for Lgrs {
             linkgraph_schedule::instance().cast(),
             &SCHEDULE_DESC,
         )?;
-        witness::hit(witness::SCHEDULE_IMPORT);
         Ok(())
     }
 }

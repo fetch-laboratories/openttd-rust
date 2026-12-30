@@ -1066,28 +1066,6 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             self.set_segment(ci, segment);
         }
     }
-    /// The witnesses of a finished `FindPath`, whose result is
-    /// `destination_found`.
-    fn witness_search(&self, destination_found: bool) {
-        if witness::enabled() {
-            witness::hit(if self.disable_cache {
-                witness::RAIL_UNCACHED
-            } else {
-                witness::RAIL_CACHED
-            });
-            witness::add(
-                witness::RAIL_PARTIAL_PATHS,
-                u64::from(!destination_found && self.base.best_intermediate_node.is_some()),
-            );
-            witness::add(witness::RAIL_BOUNDED_DEPOT, u64::from(self.max_cost != 0));
-            witness::add(witness::RAIL_FOUND, u64::from(destination_found));
-            witness::hit(if T::ALLOW_90DEG_TURNS {
-                witness::RAIL_ALLOW90
-            } else {
-                witness::RAIL_FORBID90
-            });
-        }
-    }
     /// `DisableCache`.
     fn disable_cache(&mut self, disable: bool) {
         self.disable_cache = disable;
@@ -1305,13 +1283,11 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             target.okay = false;
         }
 
-        witness::hit(witness::RAIL_RESERVE_ATTEMPTS);
         /* Don't bother if the target is reserved. */
         if !self
             .pbs
             .is_waiting_position_free(self.v, self.res_dest_tile, self.res_dest_td, false)
         {
-            witness::hit(witness::RAIL_TARGET_BUSY);
             return false;
         }
 
@@ -1350,7 +1326,6 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     witness::hit(witness::RAIL_SIGNALS_RESTORED);
                 }
 
-                witness::hit(witness::RAIL_ROLLBACK);
                 return false;
             }
             node = parent;
@@ -1364,7 +1339,6 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
         }
 
-        witness::hit(witness::RAIL_RESERVE_SUCCESS);
         true
     }
     /// `CYapfRailNode::IterateTiles`, with the reservation's member function.
@@ -2159,8 +2133,6 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
 
         /* find the best path */
         *path_found = self.find_path();
-        self.witness_search(*path_found);
-        witness::hit(witness::RAIL_CHOOSE);
 
         /* if path not found - return INVALID_TRACKDIR */
         let mut next_trackdir = Trackdir::INVALID_TRACKDIR;
@@ -2255,8 +2227,6 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
 
         /* find the best path */
         let found = self.find_path();
-        self.witness_search(found);
-        witness::hit(witness::RAIL_REVERSE);
         if !found {
             return false;
         }
@@ -2348,8 +2318,6 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnyDepotRailT>> CYapfRailT<'a,
 
         /* find the best path */
         let found = self.find_path();
-        self.witness_search(found);
-        witness::hit(witness::RAIL_DEPOT);
         if !found {
             return FindDepotData::default();
         }
@@ -2431,8 +2399,6 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         CYapfDestinationAnySafeTileRailT::set_destination(self, override_railtype);
 
         let found = self.find_path();
-        self.witness_search(found);
-        witness::hit(witness::RAIL_SAFE);
         if !found {
             return false;
         }
@@ -2574,7 +2540,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         reverse_penalty = 1;
     }
 
-    let reverse = if settings_game().pf.forbid_90_deg.get() {
+    if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfRailNo90>::st_check_reverse_train(
             s,
             v,
@@ -2594,12 +2560,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
             td_rev,
             reverse_penalty,
         )
-    };
-
-    if reverse {
-        witness::hit(witness::RAIL_REVERSE_CHOSEN);
     }
-    reverse
 }
 
 /// `TileVirtXY(v->x_pos, v->y_pos)`.
@@ -2633,7 +2594,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
         t2: last_tile,
         td2: td_rev,
     };
-    let result = if settings_game().pf.forbid_90_deg.get() {
+    if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfAnyDepotRailNo90>::st_find_nearest_depot_two_way(
             s,
             v,
@@ -2649,11 +2610,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
             max_penalty,
             YAPF_INFINITE_PENALTY,
         )
-    };
-    if result.tile != TileIndex::INVALID_TILE {
-        witness::hit(witness::RAIL_DEPOT_FOUND);
     }
-    result
 }
 
 /// `YapfTrainFindNearestSafeTile`: try to extend the reserved path of a train
@@ -2665,7 +2622,7 @@ pub(crate) fn yapf_train_find_nearest_safe_tile(
     td: Trackdir,
     override_railtype: bool,
 ) -> bool {
-    let found = if settings_game().pf.forbid_90_deg.get() {
+    if settings_game().pf.forbid_90_deg.get() {
         CYapfRailT::<CYapfAnySafeTileRailNo90>::st_find_nearest_safe_tile(
             s,
             v,
@@ -2681,11 +2638,7 @@ pub(crate) fn yapf_train_find_nearest_safe_tile(
             td,
             override_railtype,
         )
-    };
-    if found {
-        witness::hit(witness::RAIL_SAFE_FOUND);
     }
-    found
 }
 
 /// `YapfNotifyTrackLayoutChange`: use this function to notify YAPF that track
@@ -2697,7 +2650,6 @@ pub(crate) fn yapf_notify_track_layout_change(_tile: TileIndex, _track: Track) {
         let counter = S_RAIL_CHANGE_COUNTER.get();
         *counter = (*counter).wrapping_add(1);
     }
-    witness::hit(witness::RAIL_INVALIDATIONS);
 }
 
 #[cfg(test)]

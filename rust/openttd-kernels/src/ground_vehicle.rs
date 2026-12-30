@@ -455,7 +455,6 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        hit(witness::GROUND_FULL_WEIGHT);
         let mut weight = cargo_spec_get(v.cargo_type())
             .weight_of_n_units_in_train(s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
@@ -650,7 +649,6 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        hit(witness::GROUND_FULL_WEIGHT);
         let mut weight =
             cargo_spec_get(v.cargo_type()).weight_of_n_units(s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
@@ -811,11 +809,9 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
     fn power_changed(s: &Services, v: VehicleRef, o: Owner) {
         native_assert!(s.assertions() => v.first() == v);
         let w = World::new(s.shared());
-        hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
-            witness::GROUND_RAIL_POWER
-        } else {
-            witness::GROUND_ROAD_POWER
-        });
+        if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
+            hit(witness::GROUND_RAIL_POWER);
+        }
 
         let mut total_power = 0_u32;
         let mut max_te = 0_u32;
@@ -917,11 +913,9 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
     )]
     fn cargo_changed(s: &Services, v: VehicleRef, o: Owner) {
         native_assert!(s.assertions() => v.first() == v);
-        hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
-            witness::GROUND_RAIL_WEIGHT
-        } else {
-            witness::GROUND_ROAD_WEIGHT
-        });
+        if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
+            hit(witness::GROUND_RAIL_WEIGHT);
+        }
         let mut weight = 0_u32;
 
         let mut part = Some(v);
@@ -1092,10 +1086,8 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         while let Some(u) = part {
             let o = if u == v { first } else { Owner::of(u) };
             if has_bit(o.gv_flags(), GroundVehicleFlags::GVF_GOINGUP_BIT.0) {
-                hit(witness::GROUND_UPHILL);
                 incl += i64::from(read_field!(o.state, cache.cached_slope_resistance));
             } else if has_bit(o.gv_flags(), GroundVehicleFlags::GVF_GOINGDOWN_BIT.0) {
-                hit(witness::GROUND_DOWNHILL);
                 incl -= i64::from(read_field!(o.state, cache.cached_slope_resistance));
             }
             part = u.next();
@@ -1331,11 +1323,9 @@ pub(crate) fn crash(s: &Services, v: VehicleRef, flooded: bool) -> u32 {
         o.set_gv_flags(flags);
         part = u.next();
     }
-    hit(if flooded {
-        witness::GROUND_FLOOD
-    } else {
-        witness::GROUND_CRASH
-    });
+    if !flooded {
+        hit(witness::GROUND_CRASH);
+    }
     crate::vehicle::lifecycle::crash(v, s.vehicle)
 }
 

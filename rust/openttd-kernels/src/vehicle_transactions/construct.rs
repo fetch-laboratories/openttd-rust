@@ -66,7 +66,6 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
-    crate::witness::hit(crate::witness::VT_ROAD);
     let company = current_company();
     let v = (r.common.vehicles.new_vehicle)(VehicleType::VEH_ROAD);
     let world = crate::map_func::World::new(b.shared);
@@ -198,7 +197,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
     if !flags.test(DoCommandFlag::Execute) {
         return None;
     }
-    crate::witness::hit(crate::witness::VT_AIRCRAFT);
     let company = current_company();
     let v = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // aircraft
     let u = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT); // shadow
@@ -302,7 +300,6 @@ pub(crate) unsafe fn cmd_build_aircraft(
     a.position(u);
     /* Aircraft with 3 vehicles (chopper)? */
     if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
-        crate::witness::hit(crate::witness::VT_ROTOR);
         let w = (c.vehicles.new_vehicle)(VehicleType::VEH_AIRCRAFT);
         w.set_engine_type(v.engine_type());
         w.set_direction(crate::direction_type::Direction::DIR_N);

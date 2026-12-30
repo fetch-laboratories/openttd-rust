@@ -21,7 +21,7 @@
 //!
 //! `STATE` is accessed only through `access(...)` under the game-state mutex. Occupancy queries
 //! and tile dirtying callbacks can reenter signal updates, so every work-set borrow ends before
-//! any callback, debug log, or `witness::SIGNAL_*_OVERFLOW` hit.
+//! any callback or debug log.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::collapsible_if)]
 use crate::bitmath_func::{find_first_bit, has_at_most_one_bit};
 use crate::company_type::Owner;
@@ -98,19 +98,16 @@ struct SmallSet<Tdir, const ITEMS: usize> {
     n: usize,           // actual number of units
     overflowed: bool,   // did we try to overflow the set?
     name: &'static str, // name, used for debugging purposes...
-    /// Branch witness hit when an add to the process-wide set fails.
-    full_witness: usize,
     data: [SSdata<Tdir>; ITEMS],
 }
 
 impl<Tdir: SetDir, const ITEMS: usize> SmallSet<Tdir, ITEMS> {
     /// Constructor - just set default values and 'name'. `dir` fills the unused elements.
-    const fn new(name: &'static str, full_witness: usize, dir: Tdir) -> Self {
+    const fn new(name: &'static str, dir: Tdir) -> Self {
         Self {
             n: 0,
             overflowed: false,
             name,
-            full_witness,
             data: [SSdata {
                 tile: TileIndex::from_base(0),
                 dir,
@@ -219,21 +216,9 @@ struct State {
     last_owner: Owner,
 }
 static STATE: GameState<State> = GameState::new(State {
-    tbuset: SmallSet::new(
-        "_tbuset",
-        crate::witness::SIGNAL_TBU_OVERFLOW,
-        Trackdir::INVALID_TRACKDIR,
-    ),
-    tbdset: SmallSet::new(
-        "_tbdset",
-        crate::witness::SIGNAL_TBD_OVERFLOW,
-        DiagDirection::INVALID_DIAGDIR,
-    ),
-    globset: SmallSet::new(
-        "_globset",
-        crate::witness::SIGNAL_GLOBAL_OVERFLOW,
-        DiagDirection::INVALID_DIAGDIR,
-    ),
+    tbuset: SmallSet::new("_tbuset", Trackdir::INVALID_TRACKDIR),
+    tbdset: SmallSet::new("_tbdset", DiagDirection::INVALID_DIAGDIR),
+    globset: SmallSet::new("_globset", DiagDirection::INVALID_DIAGDIR),
     last_owner: Owner::INVALID_OWNER,
 });
 fn access<T>(f: impl FnOnce(&mut State) -> T) -> T {
@@ -246,13 +231,12 @@ fn add_to_set<Tdir: SetDir, const ITEMS: usize>(
     tile: TileIndex,
     dir: Tdir,
 ) -> bool {
-    let (added, name, full_witness) = access(|s| {
+    let (added, name) = access(|s| {
         let set = set(s);
-        (set.add(tile, dir), set.name, set.full_witness)
+        (set.add(tile, dir), set.name)
     });
     if !added {
         SmallSet::<Tdir, ITEMS>::debug_full(name);
-        crate::witness::hit(full_witness);
     }
     added
 }
@@ -405,7 +389,6 @@ impl<'a> Signals<'a> {
             match map.kind(tile) {
                 TileType::MP_RAILWAY => {
                     if map.owner(tile) != owner {
-                        crate::witness::hit(crate::witness::SIGNAL_OWNER_BARRIER);
                         continue; // do not propagate signals on others' tiles (remove for tracksharing)
                     }
 
@@ -508,7 +491,6 @@ impl<'a> Signals<'a> {
                                     // found presignal exit
                                     if flags.test(SigFlag::Exit) {
                                         flags.set(SigFlag::MultiExit); // found two (or more) exits
-                                        crate::witness::hit(crate::witness::SIGNAL_MULTI_EXIT);
                                     }
                                     flags.set(SigFlag::Exit); // found at least one exit - allow for compiler optimizations
                                     crate::witness::hit(crate::witness::SIGNAL_EXIT);
@@ -518,7 +500,6 @@ impl<'a> Signals<'a> {
                                         // found green presignal exit
                                         if flags.test(SigFlag::Green) {
                                             flags.set(SigFlag::MultiGreen);
-                                            crate::witness::hit(crate::witness::SIGNAL_MULTI_GREEN);
                                         }
                                         flags.set(SigFlag::Green);
                                         crate::witness::hit(crate::witness::SIGNAL_GREEN_EXIT);
@@ -670,7 +651,6 @@ impl<'a> Signals<'a> {
                             && map.get_signal_state_by_trackdir(tile, reverse_trackdir(trackdir)) == SignalState::SIGNAL_STATE_GREEN))
                 {
                     newstate = SignalState::SIGNAL_STATE_RED;
-                    crate::witness::hit(crate::witness::SIGNAL_COMBO_RED);
                 }
             } else if map.is_presignal_entry(tile, trackdir_to_track(trackdir))
                 && flags.test(SigFlag::Exit)
@@ -763,7 +743,6 @@ impl<'a> Signals<'a> {
                 dir = reverse_diag_dir(dir);
                 if !self.has_incidating_track(tile, dir) {
                     // happens when removing a rail that wasn't connected at one or both sides
-                    crate::witness::hit(crate::witness::SIGNAL_NEIGHBOUR_CONTINUE);
                     continue; // continue the while() loop
                 }
                 add_to_set(|s| &mut s.tbdset, tile, dir);
@@ -790,7 +769,6 @@ impl<'a> Signals<'a> {
             // do not do anything when some buffer was full
             if flags.test(SigFlag::Full) {
                 reset_sets(); // free all sets
-                crate::witness::hit(crate::witness::SIGNAL_RESET);
                 break;
             }
 
@@ -845,7 +823,6 @@ impl<'a> Signals<'a> {
 
         if access(|s| s.globset.items() >= SIG_GLOB_UPDATE) {
             // too many items, force update
-            crate::witness::hit(crate::witness::SIGNAL_FORCED_FLUSH);
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
             access(|s| s.last_owner = Owner::INVALID_OWNER);
         }
@@ -867,7 +844,6 @@ impl<'a> Signals<'a> {
 
         if access(|s| s.globset.items() >= SIG_GLOB_UPDATE) {
             // too many items, force update
-            crate::witness::hit(crate::witness::SIGNAL_FORCED_FLUSH);
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
             access(|s| s.last_owner = Owner::INVALID_OWNER);
         }
@@ -1118,7 +1094,7 @@ mod tests {
     fn work_sets_keep_duplicates_and_a_sticky_overflow() {
         fn check<Tdir: SetDir + std::fmt::Debug, const N: usize>(dir: fn(u8) -> Tdir) {
             let tile = TileIndex::from_base;
-            let mut set = SmallSet::<Tdir, N>::new("set", 0, dir(0));
+            let mut set = SmallSet::<Tdir, N>::new("set", dir(0));
             for (t, d) in [(1, 0), (2, 255), (1, 0), (1, 2)] {
                 assert!(set.add(tile(t), dir(d)));
             }

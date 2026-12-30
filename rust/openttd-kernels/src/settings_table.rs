@@ -679,7 +679,6 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
             }
             /* Check if there is a ship on the northern border. */
             if map.tile_x(v.tile()) == 0 || map.tile_y(v.tile()) == 0 {
-                hit(witness::SETTINGS_EDGES_OCCUPIED);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_EMPTY);
                 return false;
             }
@@ -690,7 +689,6 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
                 && (map.tile_x(base_station_base::xy(st)) == 0
                     || map.tile_y(base_station_base::xy(st)) == 0)
             {
-                hit(witness::SETTINGS_EDGES_OCCUPIED);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_EMPTY);
                 return false;
             }
@@ -701,7 +699,6 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
         let max_y = Map::max_y(w.size_y());
         for i in 0..map.max_x() {
             if tile_height_in(&w, map.tile_xy(i, 1)) != 0 {
-                hit(witness::SETTINGS_EDGES_NOT_WATER);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
@@ -710,14 +707,12 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
             if !w.is_tile_type(map.tile_xy(i, max_y - 1), TileType::MP_WATER)
                 || tile_height_in(&w, map.tile_xy(1, max_y)) != 0
             {
-                hit(witness::SETTINGS_EDGES_NOT_WATER);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
         }
         for i in 0..max_y {
             if tile_height_in(&w, map.tile_xy(1, i)) != 0 {
-                hit(witness::SETTINGS_EDGES_NOT_WATER);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }
@@ -726,7 +721,6 @@ pub(crate) fn check_freeform_edges(new_value: &mut i32) -> bool {
             if !w.is_tile_type(map.tile_xy(map.max_x() - 1, i), TileType::MP_WATER)
                 || tile_height_in(&w, map.tile_xy(map.max_x(), i)) != 0
             {
-                hit(witness::SETTINGS_EDGES_NOT_WATER);
                 show_setting_error(STR_CONFIG_SETTING_EDGES_NOT_WATER);
                 return false;
             }

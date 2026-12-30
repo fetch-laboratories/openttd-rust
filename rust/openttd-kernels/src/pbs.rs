@@ -344,7 +344,6 @@ impl<'a> Pbs<'a> {
          * are on the same tile. The reservation on the next tile
          * is not ours in this case, so exit. */
         if !self.has_reserved_tracks(tile, track_to_track_bits(trackdir_to_track(trackdir))) {
-            crate::witness::hit(crate::witness::PBS_START_UNRESERVED);
             return PBSTileInfo {
                 tile,
                 trackdir,
@@ -372,7 +371,6 @@ impl<'a> Pbs<'a> {
                         if w.has_station_reservation(ft.new_tile) {
                             tile = ft.new_tile;
                             trackdir = diag_dir_to_diag_trackdir(ft.exitdir);
-                            crate::witness::hit(crate::witness::PBS_PLATFORM_INTERIOR);
                             break;
                         }
                     }
@@ -386,7 +384,6 @@ impl<'a> Pbs<'a> {
             /* One-way signal against us. The reservation can't be ours as it is not
              * a safe position from our direction and we can never pass the signal. */
             if !ignore_oneway && w.has_oneway_signal_blocking_trackdir(ft.new_tile, new_trackdir) {
-                crate::witness::hit(crate::witness::PBS_ONEWAY_STOP);
                 break;
             }
 
@@ -403,7 +400,6 @@ impl<'a> Pbs<'a> {
                 first_loop = false;
             } else if tile == start_tile && trackdir == start_trackdir {
                 /* Loop encountered? */
-                crate::witness::hit(crate::witness::PBS_LOOP);
                 break;
             }
             /* Depot tile? Can't continue. */
@@ -416,7 +412,6 @@ impl<'a> Pbs<'a> {
             }
         }
 
-        crate::witness::hit(crate::witness::PBS_FOLLOW);
         PBSTileInfo {
             tile,
             trackdir,
@@ -444,9 +439,6 @@ impl<'a> Pbs<'a> {
 
                 /* ALWAYS return the lowest ID (anti-desync!) */
                 if info.best.record.is_null() || t.vehicle().index() < info.best.vehicle().index() {
-                    if !info.best.record.is_null() {
-                        crate::witness::hit(crate::witness::PBS_LOWER_ID);
-                    }
                     info.best = t;
                 }
             }
@@ -530,7 +522,6 @@ impl<'a> Pbs<'a> {
                 self.check_trains_on_track(&mut ftoti, w.get_other_tunnel_bridge_end(res_tile));
                 if !ftoti.best.record.is_null() {
                     train_on_res.write(ftoti.best.first());
-                    crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);
                 }
             }
         }
@@ -557,14 +548,12 @@ impl<'a> Pbs<'a> {
             // which also runs after the `continue` below.
             if i == 1 {
                 trackdir = reverse_trackdir(trackdir);
-                crate::witness::hit(crate::witness::PBS_SECOND_DIRECTION);
             }
             /* If the tile has a one-way block signal in the current trackdir, skip the
              * search in this direction as the reservation can't come from this side.*/
             if w.has_oneway_signal_blocking_trackdir(tile, reverse_trackdir(trackdir))
                 && !w.has_pbs_signal_on_trackdir(tile, trackdir)
             {
-                crate::witness::hit(crate::witness::PBS_SEARCH_ONEWAY_SKIP);
                 continue;
             }
 
@@ -590,7 +579,6 @@ impl<'a> Pbs<'a> {
                 while w.is_compatible_train_station_tile(st_tile, res_tile) {
                     self.check_trains_on_track(&mut ftoti, st_tile);
                     if !ftoti.best.record.is_null() {
-                        crate::witness::hit(crate::witness::PBS_PLATFORM_TRAIN);
                         return ftoti.best;
                     }
                     st_tile += diff;
@@ -601,13 +589,11 @@ impl<'a> Pbs<'a> {
             if is_tile_type(s, res_tile, TileType::MP_TUNNELBRIDGE) {
                 self.check_trains_on_track(&mut ftoti, w.get_other_tunnel_bridge_end(res_tile));
                 if !ftoti.best.record.is_null() {
-                    crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);
                     return ftoti.best;
                 }
             }
         }
 
-        crate::witness::hit(crate::witness::PBS_STRAY);
         Handle::NONE
     }
 
@@ -660,7 +646,6 @@ impl<'a> Pbs<'a> {
         if !ft.follow(s, tile, trackdir) {
             /* Last tile of a terminus station is a safe position. */
             if include_line_end {
-                crate::witness::hit(crate::witness::PBS_SAFE_LINE_END);
                 return true;
             }
         }
@@ -678,7 +663,6 @@ impl<'a> Pbs<'a> {
             let td = find_first_trackdir(ft.new_td_bits);
             /* PBS signal on next trackdir? Safe position. */
             if w.has_pbs_signal_on_trackdir(ft.new_tile, td) {
-                crate::witness::hit(crate::witness::PBS_SAFE_PBS);
                 return true;
             }
             /* One-way PBS signal against us? Safe if end-of-line is allowed. */
@@ -687,7 +671,6 @@ impl<'a> Pbs<'a> {
                 && w.get_signal_type(ft.new_tile, trackdir_to_track(td))
                     == SignalType::SIGTYPE_PBS_ONEWAY
             {
-                crate::witness::hit(crate::witness::PBS_SAFE_OPPOSING_PBS);
                 return include_line_end;
             }
         }
@@ -710,7 +693,6 @@ impl<'a> Pbs<'a> {
 
         /* Tile reserved? Can never be a free waiting position. */
         if track_overlaps_tracks(reserved, track) {
-            crate::witness::hit(crate::witness::PBS_OVERLAP);
             return false;
         }
 

@@ -64,22 +64,6 @@ crate::abi::service_table! {
     }
 }
 
-/// One C call of this file: a `crossings` hit and its result's size in `bytes`.
-macro_rules! svc {
-    ($counted:ident, $function:expr $(, $arg:expr)*) => {
-        crate::witness::counted!(
-            VEHICLE_MAINT_CROSSINGS, VEHICLE_MAINT_BYTES if $counted, ($function)($($arg),*)
-        )
-    };
-}
-macro_rules! branch {
-    ($counted:ident, $name:ident) => {
-        if $counted {
-            crate::witness::hit(crate::witness::$name);
-        }
-    };
-}
-
 #[allow(
     unsafe_code,
     reason = "the table pointers name immutable process-lifetime tables, and the group \
@@ -121,7 +105,7 @@ fn set_vehicle_window_dirty(cls: WindowClass, v: VehicleRef) {
 /// `Vehicle::NeedsAutorenewing`: function to tell if a vehicle needs to be autorenewed. `c` is the
 /// vehicle owner; `use_renew_setting` says whether the company renew setting should be considered.
 /// Returns true if the vehicle is old enough for replacement.
-fn needs_autorenewing<const C: bool>(
+pub(crate) fn needs_autorenewing(
     v: VehicleRef,
     companies: &crate::company_identity::Services,
     c: CompanyRef,
@@ -132,7 +116,6 @@ fn needs_autorenewing<const C: bool>(
     // when this function is called then it's faster to pass the pointer as an
     // argument rather than finding it again.
     native_assert!(c == CompanyRef::get(companies, v.owner()));
-    branch!(C, VEHICLE_MAINT_RENEW);
 
     if use_renew_setting && !c.engine_renew() {
         return false;
@@ -151,7 +134,7 @@ fn needs_autorenewing<const C: bool>(
 
 /// `VehicleServiceInDepot`: service a vehicle and all subsequent vehicles in the consist; `v` is
 /// the vehicle or vehicle chain being serviced.
-fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &VehicleServices) {
+pub(crate) fn vehicle_service_in_depot(mut v: VehicleRef, base: &VehicleServices) {
     // The original's `assert(v != nullptr)` holds for every `VehicleRef`.
     // Ensure that last service date and reliability are updated.
     set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
@@ -168,9 +151,7 @@ fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &Vehicl
         if settings_game().difficulty.vehicle_breakdowns.get() == 1 {
             // On reduced breakdown.
             v.set_breakdown_chance(0);
-            branch!(C, VEHICLE_MAINT_RESET_REDUCED);
         }
-        branch!(C, VEHICLE_MAINT_RESET);
         match v.next() {
             Some(next) if next.has_engine_type() => v = next,
             _ => break,
@@ -185,7 +166,7 @@ fn vehicle_service_in_depot_impl<const C: bool>(mut v: VehicleRef, base: &Vehicl
     clippy::too_many_lines,
     reason = "the original body, with its comments"
 )]
-fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
+pub(crate) fn needs_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
     // Stopped or crashed vehicles will not move, as such making unmovable
     // vehicles to go for service is lame.
     if v.vehstatus().any(
@@ -198,12 +179,10 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
     let m = Services::of(base);
     let companies = m.company();
     let c = CompanyRef::get(companies, v.owner());
-    branch!(C, VEHICLE_MAINT_SERVICE);
 
     // Service intervals can be measured in different units, which we handle individually.
     if v.service_interval_is_percent() {
         // Service interval is in percents.
-        branch!(C, VEHICLE_MAINT_PERCENT);
         let reliability = i32::from(v.reliability());
         let engine = v.get_engine(base);
         let interval = i32::from(v.get_service_interval());
@@ -212,7 +191,6 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         }
     } else if crate::timer_game_economy::using_wallclock_units(false) {
         // Service interval is in minutes.
-        branch!(C, VEHICLE_MAINT_MINUTES);
         let interval = i32::from(v.get_service_interval());
         if v.date_of_last_service() + interval * EconomyTime::DAYS_IN_ECONOMY_MONTH
             >= economy_date()
@@ -221,7 +199,6 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         }
     } else {
         // Service interval is in days.
-        branch!(C, VEHICLE_MAINT_DAYS);
         let interval = i32::from(v.get_service_interval());
         if v.date_of_last_service() + interval >= economy_date() {
             return false;
@@ -268,7 +245,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 break 'check;
             }
             // Is the vehicle old if we are not always replacing?
-            if replace_when_old && !needs_autorenewing::<C>(v, companies, c, false) {
+            if replace_when_old && !needs_autorenewing(v, companies, c, false) {
                 break 'check;
             }
 
@@ -320,7 +297,6 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             let mut doubled = cost;
             crate::overflowsafe_type::mul_i64(&mut doubled, 2);
             crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
-            branch!(C, VEHICLE_MAINT_REPLACE);
             if needed_money > get_available_money(m.commands().finance, c.index()) {
                 return false;
             }
@@ -338,7 +314,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
 /// `Vehicle::NeedsAutomaticServicing`: checks if the current order should be interrupted for a
 /// service-in-depot order. See
 /// `needs_servicing`. Returns true if the current order should be interrupted.
-fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
+pub(crate) fn needs_automatic_servicing(v: VehicleRef, base: &VehicleServices) -> bool {
     if crate::orders::has_depot_order(v) {
         return false;
     }
@@ -353,15 +329,14 @@ fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleSe
     {
         return false;
     }
-    needs_servicing_impl::<C>(v, base)
+    needs_servicing(v, base)
 }
 
 /// `DecreaseVehicleValue`: decrease the value of a vehicle; `v` is the vehicle to devaluate.
-fn decrease_vehicle_value_impl<const C: bool>(v: VehicleRef) {
+pub(crate) fn decrease_vehicle_value(v: VehicleRef) {
     let value = v.value();
     v.set_value(value.saturating_sub(value >> 8));
     set_vehicle_window_dirty(WindowClass::WC_VEHICLE_DETAILS, v);
-    branch!(C, VEHICLE_MAINT_VALUE);
 }
 
 const BREAKDOWN_CHANCE: [u8; 64] = [
@@ -381,9 +356,8 @@ const BREAKDOWN_CHANCE: [u8; 64] = [
     clippy::cast_sign_loss,
     reason = "the original's int-to-uint8_t and int-to-uint16_t stores of in-range values"
 )]
-fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef) {
+pub(crate) fn check_vehicle_breakdown(v: VehicleRef) {
     let settings = settings_game();
-    branch!(C, VEHICLE_MAINT_CHECK);
 
     // Decrease reliability.
     if !settings.order.no_servicing_if_no_breakdowns.get()
@@ -432,7 +406,6 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef) {
         v.set_breakdown_ctr(gb(random, 16, 6) as u8 + 0x3F);
         v.set_breakdown_delay(gb(random, 24, 7) as u8 + 0x80);
         v.set_breakdown_chance(0);
-        branch!(C, VEHICLE_MAINT_TRIGGER);
     }
 }
 
@@ -441,7 +414,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef) {
 /// is stopped because of a breakdown; this function always returns false for aircraft, since these
 /// never stop for breakdowns.
 #[allow(clippy::too_many_lines)] // The complete `Vehicle::HandleBreakdown` body.
-fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -> bool {
+pub(crate) fn handle_breakdown(v: VehicleRef, base: &VehicleServices) -> bool {
     // Possible states for Vehicle::breakdown_ctr
     // 0  - vehicle is running normally
     // 1  - vehicle is currently broken down
@@ -457,12 +430,10 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
             if breakdowns != 255 {
                 v.set_breakdowns_since_last_service(breakdowns + 1);
             }
-            branch!(C, VEHICLE_MAINT_STARTED);
 
             if v.r#type() == VehicleType::VEH_AIRCRAFT {
                 // Aircraft just need this flag, the rest is handled elsewhere.
                 v.set_vehstatus(v.vehstatus().set(VehState::AircraftBroken));
-                branch!(C, VEHICLE_MAINT_AIRCRAFT);
             } else {
                 v.set_cur_speed(0);
 
@@ -501,7 +472,6 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                     if let Some(u) = u {
                         let delay = v.breakdown_delay();
                         u.set_animation_state(u16::from(delay) * 2);
-                        branch!(C, VEHICLE_MAINT_SMOKE);
                     }
                 }
             }
@@ -516,10 +486,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
 
         counter => {
             if v.current_order().is_type(OrderType::OT_LOADING) {
-                branch!(C, VEHICLE_MAINT_LOADING);
             } else {
                 v.set_breakdown_ctr(counter - 1);
-                branch!(C, VEHICLE_MAINT_COUNTDOWN);
             }
             return false;
         }
@@ -542,19 +510,17 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
     {
         let delay = v.breakdown_delay().wrapping_sub(1);
         v.set_breakdown_delay(delay);
-        branch!(C, VEHICLE_MAINT_DELAY);
         if delay == 0 {
             v.set_breakdown_ctr(0);
             crate::vehicle_base::mark_dirty(v, base.scheduler());
             set_vehicle_window_dirty(WindowClass::WC_VEHICLE_VIEW, v);
-            branch!(C, VEHICLE_MAINT_ENDED);
         }
     }
     true
 }
 
 /// `EconomyAgeVehicle`: update economy age of a vehicle; `v` is the vehicle to update.
-fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
+pub(crate) fn economy_age_vehicle(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let economy_age = v.economy_age();
     if economy_age < EconomyTime::MAX_DATE {
@@ -562,22 +528,19 @@ fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices
         v.set_economy_age(economy_age);
         if v.is_primary_vehicle() && economy_age == VEHICLE_PROFIT_MIN_AGE + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
-            branch!(C, VEHICLE_MAINT_PROFIT_AGE);
         }
     } else {
-        branch!(C, VEHICLE_MAINT_MAX_AGE);
     }
 }
 
 /// `AgeVehicle`: update age of a vehicle; `v` is the vehicle to update.
-fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
+pub(crate) fn age_vehicle(v: VehicleRef, base: &VehicleServices) {
     let m = Services::of(base);
     let mut calendar_age = v.age();
     if calendar_age < CalendarTime::MAX_DATE {
         calendar_age = calendar_age + 1;
         v.set_age(calendar_age);
     } else {
-        branch!(C, VEHICLE_MAINT_MAX_AGE);
     }
 
     if !v.is_primary_vehicle()
@@ -591,14 +554,12 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         if age == date_at_start_of_year(CalendarYear::from_base(i)) {
             let decay = v.reliability_spd_dec();
             v.set_reliability_spd_dec(decay.wrapping_shl(1));
-            branch!(C, VEHICLE_MAINT_DECAY);
             break;
         }
     }
 
     let index = v.index();
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
-    branch!(C, VEHICLE_MAINT_AGE);
 
     // Don't warn if warnings are disabled.
     let shared = m.shared();
@@ -609,7 +570,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     // Don't warn about vehicles which are non-primary (e.g., part of an articulated vehicle),
     // don't belong to us, are crashed, or are stopped.
     if v.previous().is_some()
-        || v.owner() != CompanyID::from_base(svc!(C, shared.local_company))
+        || v.owner() != CompanyID::from_base((shared.local_company)())
         || v.vehstatus().any(
             VehStates::from_element(VehState::Crashed)
                 .with(VehStates::from_element(VehState::Stopped)),
@@ -647,96 +608,6 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         &get_encoded_string(str, &[Integer(u64::from(index.base()))]),
         index,
     );
-    branch!(C, VEHICLE_MAINT_OLD_NEWS);
-}
-
-/// One entry per original function: it selects the witness once and runs the body.
-macro_rules! entry {
-    ($(#[$doc:meta])* $direct:ident, $body:ident $(-> $ret:ty)?) => {
-        $(#[$doc])*
-        pub(crate) fn $direct(v: VehicleRef, base: &VehicleServices) $(-> $ret)? {
-            if crate::witness::enabled() {
-                crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
-                $body::<true>(v, base)
-            } else {
-                $body::<false>(v, base)
-            }
-        }
-    };
-}
-entry!(
-    /// `AgeVehicle`.
-    age_vehicle,
-    age_vehicle_impl
-);
-/// `CheckVehicleBreakdown`.
-pub(crate) fn check_vehicle_breakdown(v: VehicleRef) {
-    if crate::witness::enabled() {
-        crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
-        check_vehicle_breakdown_impl::<true>(v);
-    } else {
-        check_vehicle_breakdown_impl::<false>(v);
-    }
-}
-/// `DecreaseVehicleValue`.
-pub(crate) fn decrease_vehicle_value(v: VehicleRef) {
-    if crate::witness::enabled() {
-        crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
-        decrease_vehicle_value_impl::<true>(v);
-    } else {
-        decrease_vehicle_value_impl::<false>(v);
-    }
-}
-entry!(
-    /// `EconomyAgeVehicle`.
-    economy_age_vehicle,
-    economy_age_vehicle_impl
-);
-entry!(
-    /// `Vehicle::NeedsAutomaticServicing`.
-    needs_automatic_servicing,
-    needs_automatic_servicing_impl -> bool
-);
-entry!(
-    /// `Vehicle::NeedsServicing`.
-    needs_servicing,
-    needs_servicing_impl -> bool
-);
-entry!(
-    /// `VehicleServiceInDepot`.
-    vehicle_service_in_depot,
-    vehicle_service_in_depot_impl
-);
-
-entry!(
-    /// `Vehicle::HandleBreakdown`.
-    handle_breakdown,
-    handle_breakdown_impl -> bool
-);
-
-/// `Vehicle::NeedsAutorenewing`, resolving the vehicle's resolver table.
-fn needs_autorenewing_entry<const C: bool>(
-    v: VehicleRef,
-    base: &VehicleServices,
-    c: CompanyRef,
-    use_renew_setting: bool,
-) -> bool {
-    needs_autorenewing::<C>(v, Services::of(base).company(), c, use_renew_setting)
-}
-/// `Vehicle::NeedsAutorenewing`, with the maintenance witnesses of its entry; `company` is
-/// the vehicle owner the caller passes.
-pub(crate) fn needs_autorenewing_counted(
-    v: VehicleRef,
-    base: &VehicleServices,
-    company: CompanyRef,
-    use_renew_setting: bool,
-) -> bool {
-    if crate::witness::enabled() {
-        crate::witness::hit(crate::witness::VEHICLE_MAINT_ENTRIES);
-        needs_autorenewing_entry::<true>(v, base, company, use_renew_setting)
-    } else {
-        needs_autorenewing_entry::<false>(v, base, company, use_renew_setting)
-    }
 }
 
 /// The maintenance bodies over recording services: the fixture's record holds the `Native` members,
@@ -1348,21 +1219,21 @@ mod tests {
         owner(|o| o.months = -4);
         let failed = || crate::services_assert::failure_count();
         // The renew setting off refuses when asked to consider it.
-        assert!(needs_autorenewing_entry::<false>(
+        assert!(needs_autorenewing(
             f.v(),
-            f.base,
+            Services::of(f.base).company(),
             company(),
             false
         ));
-        assert!(!needs_autorenewing_entry::<false>(
+        assert!(!needs_autorenewing(
             f.v(),
-            f.base,
+            Services::of(f.base).company(),
             company(),
             true
         ));
         assert_eq!(failed(), 0);
         let other = OTHER.with(|o| *o);
-        let _ = needs_autorenewing_entry::<false>(f.v(), f.base, other, false);
+        let _ = needs_autorenewing(f.v(), Services::of(f.base).company(), other, false);
         assert_eq!(failed(), 1);
     }
 

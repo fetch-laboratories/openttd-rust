@@ -448,7 +448,6 @@ impl<'a> Commands<'a> {
                     WindowNumber::from(super::index(t)),
                 );
             }
-            w::hit(w::TOWN_COMMAND_BRIBE_FAILED);
         } else {
             // SAFETY: The town owner is live; the rating owner keeps its scratch and cheat semantics.
             unsafe {
@@ -475,9 +474,7 @@ impl<'a> Commands<'a> {
                     (*t).exclusivity = CompanyID::Invalid;
                     (*t).exclusive_counter = 0;
                 }
-                w::hit(w::TOWN_COMMAND_RIGHTS_CANCEL);
             }
-            w::hit(w::TOWN_COMMAND_BRIBE_SUCCESS);
         }
     }
     /// Check if a town 'owns' a bridge (`TestTownOwnsBridge`).
@@ -722,7 +719,6 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
             0,
             false,
         );
-        w::hit(w::TOWN_COMMAND_GOAL);
     }
     (c.cost.zero)(out);
 }
@@ -782,7 +778,6 @@ pub(crate) unsafe fn cmd_town_set_text(
             0,
             false,
         );
-        w::hit(w::TOWN_COMMAND_TEXT);
     }
     (c.cost.zero)(out);
 }
@@ -831,7 +826,6 @@ pub(crate) unsafe fn cmd_town_growth_rate(
             0,
             false,
         );
-        w::hit(w::TOWN_COMMAND_RATE);
     }
     (c.cost.zero)(out);
 }
@@ -892,7 +886,6 @@ pub(crate) unsafe fn cmd_town_rating(
             0,
             false,
         );
-        w::hit(w::TOWN_COMMAND_RATING);
     }
     (c.cost.zero)(out);
 }
@@ -959,7 +952,6 @@ pub(crate) unsafe fn cmd_expand_town(
         let mut e = c.growth(t);
         e.road = road;
         e.expand_town(town_id, amount, modes);
-        w::hit(w::TOWN_COMMAND_EXPAND);
     }
     (c.cost.zero)(out);
 }

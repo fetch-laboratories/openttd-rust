@@ -1280,20 +1280,16 @@ impl VehicleCargoList {
                 == self.0.fields.count
         });
     }
-    /// `VehicleCargoList::AgeCargo`: ages the all cargo in this list. `COUNTED` adds each
-    /// packet lookup to the scheduler's witness counters.
+    /// `VehicleCargoList::AgeCargo`: ages the all cargo in this list.
     ///
     /// # Safety
     /// The module's contract.
     #[expect(unsafe_code, reason = "writes the caller's live list and its packets")]
-    pub(crate) unsafe fn age_cargo<const COUNTED: bool>(this: *mut Self) {
+    pub(crate) unsafe fn age_cargo(this: *mut Self) {
         // SAFETY: The module's contract; each reference ends before the next call.
         let mut it = unsafe { (*this).0.front() };
         while let Some(current) = it {
             it = unsafe { (*this).0.after(current.token) };
-            if COUNTED {
-                crate::witness::hit(crate::witness::VEHICLE_PACKET_LOOKUPS);
-            }
             let cp = unsafe { &mut *current.cp };
             // If we're at the maximum, then we can't increase no more.
             if cp.periods_in_transit == u16::MAX {

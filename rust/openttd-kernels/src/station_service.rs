@@ -1134,7 +1134,6 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             .last_update()
                             == date
                         {
-                            crate::witness::hit(crate::witness::STATION_STALE_REFRESH);
                             updated = true;
                             break;
                         }
@@ -1152,7 +1151,6 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 }
                 if !updated {
                     /* If it's still considered dead remove it. */
-                    crate::witness::hit(crate::witness::STATION_STALE_REMOVE);
                     to_remove.push(goods_node(to, cargo));
                     let to_index = base_station_base::index(to);
                     let flows = GoodsEntry::flows(goods(from, cargo));
@@ -1184,7 +1182,6 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     let restricted = unsafe { &*lg }.nodes[usize::from(node.base())].edges[index]
                         .last_restricted_update;
                     if restricted != EconomyTime::INVALID_DATE && date - restricted > timeout {
-                        crate::witness::hit(crate::witness::STATION_STALE_RELEASE);
                         // SAFETY: The live graph `station_graph` returned; the borrow ends in this statement.
                         unsafe { &mut *lg }.nodes[usize::from(node.base())].edges[index].release();
                     }
@@ -1877,9 +1874,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     } else {
         order.is_full_load()
     } {
-        if order.is_full_load() {
-            crate::witness::hit(crate::witness::STATION_FULL_LOAD_RESERVE);
-        }
         reserve_consist(
             st,
             front,
@@ -1940,9 +1934,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         {
             let cargo_count = v_cargo.unload_count();
             let mut amount_unloaded = if settings.order.gradual_loading.get() {
-                if cargo_count > 0 {
-                    crate::witness::hit(crate::witness::STATION_GRADUAL_UNLOAD);
-                }
                 cargo_count.min(get_load_amount(v, l, vehicle_grf, unsafe { &*w.shared }))
             } else {
                 cargo_count
@@ -1950,7 +1941,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if !GoodsEntry::status(ge).test(GoodsState::Acceptance)
                 && v_cargo.action_count(MoveToAction::MTA_DELIVER) > 0
             {
-                crate::witness::hit(crate::witness::STATION_REJECTED_DELIVERY);
                 /* The station does not accept our goods anymore. */
                 if order.unload_type() == OrderUnloadType::Transfer
                     || order.unload_type() == OrderUnloadType::Unload
@@ -2007,7 +1997,6 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     set_goods_status(ge, status);
                 }
             }
-            crate::witness::hit(crate::witness::STATION_UNLOAD_CARGO);
             if map.types.assertions() {
                 native_check!(!payment.is_null());
             }

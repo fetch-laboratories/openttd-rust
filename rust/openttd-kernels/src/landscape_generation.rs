@@ -1123,7 +1123,6 @@ impl World<'_> {
                 let random_tile = map.random_tile_seed(size_y, random_func::random());
                 for t in crate::spiral::spiral_tile_sequence(&view, random_tile, 8) {
                     if self.find_spring(t) {
-                        w::hit(w::GENERATION_SPRING);
                         done = self
                             .flow_river(
                                 t,
@@ -1154,7 +1153,6 @@ impl World<'_> {
                 let random_tile = map.random_tile_seed(size_y, random_func::random());
                 for t in crate::spiral::spiral_tile_sequence(&view, random_tile, 8) {
                     if self.find_spring(t) {
-                        w::hit(w::GENERATION_SPRING);
                         done = self
                             .flow_river(
                                 t,
@@ -1696,7 +1694,6 @@ impl World<'_> {
             w::hit(w::GENERATION_LOAD_FAILURE);
             return false;
         };
-        w::hit(w::GENERATION_HEIGHTMAP);
         w::hit(
             if settings_game().game_creation.heightmap_rotation.get()
                 == HeightmapRotation::HM_COUNTER_CLOCKWISE

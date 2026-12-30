@@ -453,7 +453,12 @@ fn get_new_engine_type(
         Some(&mut replace_when_old),
     );
     let needs_autorenewing = |use_renew_setting| {
-        crate::vehicle::maintenance::needs_autorenewing_counted(v, w.vehicles, c, use_renew_setting)
+        crate::vehicle::maintenance::needs_autorenewing(
+            v,
+            crate::vehicle::maintenance::Services::of(w.vehicles).company(),
+            c,
+            use_renew_setting,
+        )
     };
     if !always_replace && replace_when_old && !needs_autorenewing(false) {
         e = EngineID::Invalid;
