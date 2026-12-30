@@ -248,6 +248,18 @@ ASSERTION_STOP = (
 )
 
 
+# The end of the log of `town-data-import` in each game: the original's ID was a town's.
+TOWN_LOG = (
+    "TOWN data missing.json 0 0 1 4124395101 4171005426 12345 12345\n"
+    "TOWN data-error 1 Could not find valid location to found 1 town.\n"
+    "TOWN data empty-spiral.json 0 0 1 4124395101 4171005426 12345 12345\n"
+)
+TOWN_RAN_ON = (
+    "TOWN data missing.json 0 0 1 4124395101 4171005426 12345 12345\n"
+    "TOWN data empty-spiral.json 0 0 0 123852756 2901388326 12345 12345\n"
+)
+
+
 # No scenario's recorded stop is an ASan report now, so the tests record this one.
 ASAN_RECORD = sanitizers.ReferenceStop(
     site="PlaceTreeGroupAroundTile (src/tree_cmd.cpp)",
@@ -289,6 +301,8 @@ class ReferenceStopTests(unittest.TestCase):
         # which proof and status, and the faults of the other games.
         self.stop: str | None = "final"
         self.proof = "asan"
+        # The games' stderr.log, and whether the scenario's check refuses the reference's.
+        self.logs: dict[str, str] = {}
         # None gives each stop's own exit.
         self.proof_status: int | str | None = None
         self.candidate_fault: str | None = None
@@ -332,6 +346,9 @@ class ReferenceStopTests(unittest.TestCase):
             result: simulate.Result,
         ) -> None:
             game_module.branch_witnesses(scenario, run, role, "stop", ["branch"])
+            if self.logs and "reference-stops" not in run["dir"].parts:
+                if (run["dir"] / "stderr.log").read_text() != TOWN_LOG:
+                    raise RuntimeError("town data empty-spiral.json")
 
         module = SimpleNamespace(prepare=prepare, check=check)
         return [module] if hasattr(module, hook) else []
@@ -345,6 +362,9 @@ class ReferenceStopTests(unittest.TestCase):
         env = cast(dict[str, str], options["env"])
         role = Path(command[2]).name
         stage = "preparation" if "input" in folder.parts else "final"
+        cast(io.BufferedWriter, options["stderr"]).write(
+            self.logs.get(role, "").encode()
+        )
         if simulate_models.CANDIDATE_BOTH in env:
             code = self.second_game(folder, stage)
         elif role == "reference":
@@ -465,8 +485,41 @@ class ReferenceStopTests(unittest.TestCase):
                 self.assertFalse((self.out / "runs" / name).exists())
                 self.assertFalse((self.out / "runs/reference-stops" / name).exists())
 
-    def failed(self, *contains: str) -> None:
-        result = self.run_stop()
+    def test_a_reference_that_its_error_let_run_on_needs_its_own_proof(self) -> None:
+        """The other outcome of `LoadTownData`'s read, copied from #1657's kept logs."""
+        self.stop, name = None, "town-data-import"
+        self.logs = {"reference": TOWN_RAN_ON, "candidate": TOWN_LOG}
+        result = self.run_stop(name)
+        self.assertTrue(result["passed"], result["problems"])
+        self.assertIn("reference_stop", result)
+        same_state = TOWN_RAN_ON.replace(
+            "123852756 2901388326", "4124395101 4171005426"
+        )
+        for log, shown in (
+            # The town grew without a random number, another count, or no such line.
+            (same_state, "not proven"),
+            (
+                TOWN_RAN_ON.replace("spiral.json 0 0 0", "spiral.json 1 0 0"),
+                "not proven",
+            ),
+            ("TOWN data missing.json 0 0 1 1 2 12345 12345\n", "not proven"),
+            ("TOWN data x.json\n" + TOWN_RAN_ON, "the candidate differ before"),
+            # The random state after the last input that the error does not touch.
+            (
+                TOWN_RAN_ON.replace("4124395101", "4124395102"),
+                "candidate differ before",
+            ),
+            # The reference behaves as the candidate does.
+            (TOWN_LOG, "the record is stale"),
+        ):
+            with self.subTest(log=log):
+                self.logs["reference"] = log
+                self.failed(shown, name=name)
+        self.logs["reference"], self.reference_fails_final = TOWN_RAN_ON, True
+        self.failed("nor its other outcome with exit 0", name=name)
+
+    def failed(self, *contains: str, name: str = "asan-stop") -> None:
+        result = self.run_stop(name)
         self.assertFalse(result["passed"])
         self.assertNotIn("reference_stop", result)
         shown = "\n".join(result["problems"])

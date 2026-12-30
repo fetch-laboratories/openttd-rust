@@ -10,7 +10,7 @@ import sys
 import time
 from dataclasses import asdict
 from datetime import datetime, timezone
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import TypedDict, cast
 
@@ -25,6 +25,8 @@ from simulation.console_adapter import console_adapter  # noqa: E402
 class Scenario(core.Scenario):
     moment: tuple[int, int, int]
     tile: int
+    # Link graph jobs of the input: the load starts a worker for each.
+    link_graph_jobs: int
 
 
 Run = core.Run
@@ -43,6 +45,49 @@ INPUTS = (
     ("opus-55-167-002", (727960, 0, 84677), 10814),
     ("padhattan-ridge-2000", (730851, 0, 298611), 14790),
 )
+
+
+# Days until a link graph job of the input or of the run is due.
+JOIN_DAYS = 4500
+# What the adapter logs of each thread, from the thread itself.
+STARTED = "THREAD506 started "
+WORKER = STARTED + "ottd:linkgraph"
+
+
+def without_joins(source: Path, target: Path) -> int:
+    """Copy the input with no link graph job due in the run, and count its jobs. The original
+    pauses at a due join only while the job's worker still runs, so whether it does is a race
+    (#1657). The workers of the loaded jobs start all the same, as do those of the run."""
+    save = core.read_save(source)
+    due = core.rows(save, "DATE")[0]["economy_date"] + JOIN_DAYS
+    jobs = core.rows(save, "LGRJ")
+    core.patch(
+        source,
+        target,
+        {
+            # In seconds, two for each day.
+            "PATS": {0: {"linkgraph.recalc_time": 2 * JOIN_DAYS}},
+            "LGRJ": {index: {"join_date": due} for index in jobs},
+        },
+    )
+    return len(jobs)
+
+
+@cache
+def title_jobs(title: Path) -> int:
+    """The link graph jobs of the title game, which loads before the input."""
+    return len(core.rows(core.read_save(title), "LGRJ"))
+
+
+def check_workers(scenario: Scenario, run: Run, title: Path) -> None:
+    """Every loaded job and each one of the run started a worker, and none was joined."""
+    workers = run["log"].count(WORKER) - title_jobs(title)
+    jobs = core.rows(core.read_save(run["dir"] / "save/autosave/exit.sav"), "LGRJ")
+    loaded = scenario["link_graph_jobs"]
+    if not 0 < loaded < len(jobs) or workers != len(jobs):
+        raise RuntimeError(
+            f"{workers} link graph workers for {len(jobs)} jobs at exit, {loaded} loaded"
+        )
 
 
 def check(scenario: Scenario, run: Run) -> None:
@@ -181,6 +226,9 @@ def run_game(
         for key, text in found.reports.items():
             reports[build.name.removesuffix("-runtime")].add(key, text)
     check(scenario, run)
+    check_workers(scenario, run, build / "baseset/opntitle.dat")
+    # Threads start in no fixed order beside the lines of the others.
+    run["log"] = [line for line in run["log"] if not line.startswith(STARTED)]
     run["stdout"] = (run_dir / "console.log").read_bytes()
     return run
 
@@ -237,6 +285,7 @@ def main() -> int:
                 migration.environment(),
                 Path(__file__).with_name("threaded-console.cpp"),
                 "threaded",
+                wraps=("pthread_setname_np",),
             )
             executable.unlink()
             builds[role] = build
@@ -247,10 +296,12 @@ def main() -> int:
         source, _ = core.normalize(
             core.ROOT / f"migration/saves/{name}.sav", out / "inputs" / name
         )
+        prepared = source.with_name("no-join.sav")
         scenario: Scenario = {
             "name": f"threaded-{name}",
             "kind": "save",
-            "save": str(source),
+            "link_graph_jobs": without_joins(source, prepared),
+            "save": str(prepared),
             "ticks": 0,
             "snapshot_minimum": 1,
             "moment": moment,

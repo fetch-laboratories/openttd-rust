@@ -53,6 +53,14 @@ def report(root: Path, other: str = "Pause", global_name: str = "_pause_mode") -
     )
 
 
+# What the adapter logs of threads, copied from a run of `simulate --threaded`.
+STARTED_THREADS = [
+    "THREAD506 started ottd:http",
+    "THREAD506 started ottd:game",
+    "THREAD506 started ottd:linkgraph",
+]
+
+
 class ThreadedTests(unittest.TestCase):
     def test_reports_keep_actual_roles_in_same_build_pairs(self) -> None:
         reference, candidate = sanitizers.Findings(), sanitizers.Findings()
@@ -344,6 +352,7 @@ class ThreadedTests(unittest.TestCase):
                 "snapshot_minimum": 0,
                 "moment": moment,
                 "tile": 10814,
+                "link_graph_jobs": 5,
             }
             log = [
                 "THREAD506 credits true",
@@ -382,6 +391,50 @@ class ThreadedTests(unittest.TestCase):
                 save.unlink()
                 with self.assertRaises(RuntimeError):
                     threaded.check(scenario, run)
+
+    def test_the_prepared_input_leaves_no_join_due_and_the_run_starts_workers(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, _ = core.normalize(
+                core.ROOT / "migration/saves/opus-55-167-002.sav", root / "input"
+            )
+            save = root / "save/autosave/exit.sav"
+            save.parent.mkdir(parents=True)
+            loaded = threaded.without_joins(source, save)
+            state = core.read_save(save)
+            jobs = core.rows(state, "LGRJ")
+            date = core.rows(state, "DATE")[0]["economy_date"]
+            self.assertEqual(loaded, len(jobs))
+            self.assertEqual(
+                {job["join_date"] for job in jobs.values()}, {date + threaded.JOIN_DAYS}
+            )
+            self.assertEqual(core.rows(state, "PATS")[0]["linkgraph.recalc_time"], 9000)
+            # The input stands for the title game too, whose jobs start workers first.
+            workers = [
+                line for line in STARTED_THREADS if line.endswith("ottd:linkgraph")
+            ] * (2 * loaded)
+            self.assertEqual(len(workers), 2 * loaded)
+            run = cast(
+                threaded.Run, {"dir": root, "log": STARTED_THREADS[:2] + workers}
+            )
+            # An exit save with one job more than its input: the run started a worker.
+            scenario = cast(threaded.Scenario, {"link_graph_jobs": loaded - 1})
+            threaded.check_workers(scenario, run, source)
+            for count, log in (
+                (loaded, workers),
+                (0, workers),
+                # A job that was scheduled, or loaded, without the start of its worker.
+                (loaded - 1, workers[1:]),
+                (loaded - 1, []),
+            ):
+                scenario["link_graph_jobs"], run["log"] = count, log
+                with (
+                    self.subTest(count=count, workers=len(log)),
+                    self.assertRaises(RuntimeError),
+                ):
+                    threaded.check_workers(scenario, run, source)
 
 
 if __name__ == "__main__":

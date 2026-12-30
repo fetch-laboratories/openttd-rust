@@ -17,7 +17,14 @@ from typing import cast
 
 from . import memcheck, sanitizers
 from .configuration import configuration
-from .game import Job, cache_warnings, log_lines, prepare_scenario, run_game
+from .game import (
+    EXIT_STATUS,
+    Job,
+    cache_warnings,
+    log_lines,
+    prepare_scenario,
+    run_game,
+)
 from .models import (
     CANDIDATE_BOTH,
     ROLES,
@@ -52,7 +59,8 @@ def reports(folder: Path) -> sanitizers.Findings:
                 found.add(f"Rust {line.strip()}", line)
     for reported in sorted(folder.rglob(sanitizers.REPORTS)):
         sanitizers.file_findings(reported.parent, roots, found, builds)
-    for key, text in memcheck.reports(folder):
+    launched = folder.rglob(EXIT_STATUS) if config.memcheck else ()
+    for key, text in memcheck.reports(folder, [path.parent for path in launched]):
         found.add(key, text)
     return found
 
@@ -83,8 +91,10 @@ def play(scenario: Scenario, job: Job, result: Result) -> tuple[list[str], list[
         if desync and not scenario.get("gameless", False) and not run["trace"]:
             problems.append(f"{mode}: candidate has no command log")
         elif found := cache_warnings(run["trace"]):
-            # The pair that then runs tells whether the original warns too.
-            warnings.append(f"{mode}: candidate logged {found[0]!r}")
+            # The pair that then runs, or a record, tells whether the original warns too.
+            warnings += [
+                f"{mode}: candidate logged {row!r}" for row in dict.fromkeys(found)
+            ]
         exit_path = (
             run["snapshots"][-1]
             if run["snapshots"] and run["snapshots"][-1].name == "exit.sav"
@@ -103,7 +113,8 @@ def run(
     *options: object,
 ) -> Result:
     """The candidate's own result when it is clean or there is no pair, or else
-    `pair`'s, which runs both games. `options` are the pair's own from its limit on: the limit, the
+    `pair`'s, which runs both games. Without a pair, what `memcheck.ORIGINAL` records is a
+    note. `options` are the pair's own from its limit on: the limit, the
     timeout, the environment and the rest."""
     timeout, env = cast(int, options[1]), cast(dict[str, str], options[2])
     started = time.monotonic()
@@ -137,6 +148,9 @@ def run(
     except Exception as error:  # The pair says whether the original fails too.
         unprepared = [f"{type(error).__name__}: {error}"]
     found = reports(folder)
+    stale: list[str] = []
+    if pair is None:
+        stale = settle_recorded(result, warnings, found)
     record = AloneRecord(
         failures=failures,
         warnings=warnings,
@@ -146,9 +160,15 @@ def run(
     clean = not failures and not warnings and not unprepared and not found.reports
     if clean or pair is None:
         result["candidate_alone"] = record
-        result["problems"] = [*failures, *warnings, *unprepared, *record["reports"]]
-        result["passed"] = clean
-        if clean:
+        result["problems"] = [
+            *failures,
+            *warnings,
+            *unprepared,
+            *record["reports"],
+            *stale,
+        ]
+        result["passed"] = not result["problems"]
+        if result["passed"]:
             shutil.rmtree(folder, ignore_errors=True)
         result["seconds"] = round(time.monotonic() - started, 3)
         return result
@@ -160,6 +180,22 @@ def run(
         shutil.rmtree(folder, ignore_errors=True)
     paired["seconds"] = round(time.monotonic() - started, 3)
     return paired
+
+
+def settle_recorded(
+    result: Result, warnings: list[str], found: sanitizers.Findings
+) -> list[str]:
+    """Turn the warnings and reports that `memcheck.ORIGINAL` has for the scenario into
+    notes; a problem for each record that nothing matched, which is stale."""
+    stale = []
+    for text, reason in memcheck.ORIGINAL.get(result["scenario"], {}).items():
+        if text in warnings:
+            warnings.remove(text)
+        elif found.reports.pop(text, None) is None:
+            stale.append(f"did not occur, so its record is stale: {text}")
+            continue
+        result["notes"].append(f"the original does so too: {text}: {reason}")
+    return stale
 
 
 def unexplained(record: AloneRecord, paired: Result) -> Sequence[str]:

@@ -144,6 +144,10 @@ class ReferenceStop:
     line: str = ""
     # The exit status the stop gives the game, and no other.
     exit: int = 1
+    # What the game logs instead when the same memory error lets it run on, with exit 0: a
+    # pattern for whole lines of its stderr.log, without their timestamps (#1657). Its group
+    # `error` is what the error changed: both games log the same before it.
+    ran_on: str = ""
 
     def proven(self, folder: Path) -> bool:
         if self.kind:
@@ -184,6 +188,10 @@ TOWN_DATA = ReferenceStop(
     # `FatalErrorI` aborts; the crash handler writes its log, then `_exit(2)`
     # (`HandleCrash` in the original's src/os/unix/crashlog_unix.cpp).
     exit=2,
+    # The ID that it finds is a town's: that town grows, which draws random numbers, and no
+    # error counts the failed one. A correct game logs `0 0 1` and the state of the line before.
+    ran_on=r"TOWN data missing\.json 0 0 1 (\d+ \d+) 12345 12345\n"
+    r"(?P<error>TOWN data empty-spiral\.json 0 0 0 (?!\1 )\d+ \d+ 12345 12345)",
 )
 # The original's own stops, by scenario; each sanitized run proves them again.
 REFERENCE_STOPS = {"town-data-import": TOWN_DATA}

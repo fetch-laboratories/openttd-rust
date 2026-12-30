@@ -628,8 +628,6 @@ def prepare_game(
         env.update(WITNESS_ENVIRONMENT)
     for module in hook_modules(scenario, "game_environment"):
         env.update(cast(GameEnvironment, module.game_environment)(scenario))
-    if configuration().memcheck:
-        command = [*memcheck.command(run_dir), *command]
     plan = Plan(
         dir=run_dir,
         command=command,
@@ -647,8 +645,10 @@ def prepare_game(
 
 def execute_game(plan: Plan) -> Executed:
     """Execute an already prepared game; leave output decoding to read_game.
-    A sanitized one gets its options here, since a module may build its own plan."""
-    run_dir, command = plan["dir"], plan["command"]
+    A sanitized one gets its options here, and one under `--memcheck` its Valgrind,
+    since a module may build its own plan."""
+    run_dir = plan["dir"]
+    command = memcheck_command(plan["command"], run_dir)
     # How this folder's game ended, and for which role's build: a reference
     # stop is proven from the folders of every game a scenario ran (#1241).
     # The record exists from before the launch, so a launch that raises

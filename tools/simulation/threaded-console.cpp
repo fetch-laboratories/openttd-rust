@@ -69,6 +69,14 @@ static bool ThreadedStop(std::span<std::string_view>)
 	return true;
 }
 
+/* Each thread names itself first: the one sign of a link graph worker that both games give. */
+extern "C" int __real_pthread_setname_np(pthread_t, const char *);
+extern "C" int __wrap_pthread_setname_np(pthread_t thread, const char *name)
+{
+	fmt::print(stderr, "THREAD506 started {}\n", name);
+	return __real_pthread_setname_np(thread, name);
+}
+
 extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
