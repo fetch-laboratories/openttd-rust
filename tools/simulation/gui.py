@@ -1486,11 +1486,17 @@ giant_screenshot = SHIFT+X
             ),
             move("station picker: over the ground", *tile_at(5, -2)),
             click("main view: build a station of that size", *tile_at(5, -2)),
-            click("rail toolbar: remove", 607, 49),
-            move("station picker: one tile, to remove", *tile_at(4, -1)),
+            together(
+                "rail toolbar: remove, which selects one tile",
+                click("", 607, 49),
+                move("", *tile_at(4, -1)),
+            ),
             click("rail toolbar: build again", 607, 49),
             click("station picker: the first direction", 326, 208),
             click("main view: build another", *tile_at(8, 1)),
+            at_tile(
+                click("main view: fail to build on a road", *tile_at(8, 0)), 45, 17
+            ),
         ),
         ("CmdBuildRailStation",),
         save=LATER_SAVE,
@@ -1623,6 +1629,7 @@ giant_screenshot = SHIFT+X
             click("join window: that waypoint", 90, 56),
             with_ctrl(click("main view: ask what to join again", *tile_at(5, 3))),
             click("waypoint picker: the other one, which ends it", 538, 132),
+            click("waypoint picker: make it a favourite", 538, 132, ctrl=True),
             with_ctrl(click("main view: ask with the other one", *tile_at(5, 3))),
             # The selection is read when the window answers.
             click("waypoint picker: show the used, without the chosen", 499, 98),
@@ -1635,7 +1642,7 @@ giant_screenshot = SHIFT+X
         pickers="all",
         changes={"PATS": {0: {"construction.command_pause_level": 3}}},
         settings={"gui": {"newgrf_developer_tools": "true"}},
-        files=CLEAR_CONSOLE,
+        files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
     ),
     # The signal window and what is built with and without it, until a new year gives it the other
     # kind of signal.
