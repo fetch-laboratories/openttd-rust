@@ -38,25 +38,31 @@ unsafe fn str_make_valid_in_place<'a>(str: *mut c_char) -> &'a [u8] {
 /// and what follows from it. Returns the exit status.
 ///
 /// # Safety
-/// `argv` holds `argc` strings, one or more, as the system passes them to `main`, and `frame` is
+/// `arguments` holds `count` strings, one or more, as the system passes them to `main`, and `frame` is
 /// the caller's live one.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export over the arguments of `main`")]
 #[expect(
-    clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "SetRandomSeed(time(nullptr)) takes a uint32_t"
+)]
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::cast_possible_truncation,
+        reason = "SetRandomSeed(time(nullptr)) takes a uint32_t"
+    )
 )]
 unsafe extern "C" fn openttd_rust_unix_main(
     services: &'static Services,
     frame: *mut Frame,
-    argc: i32,
-    argv: *const *mut c_char,
+    count: i32,
+    arguments: *const *mut c_char,
 ) -> i32 {
     /* Make sure our arguments contain only valid UTF-8 characters. */
-    let params: Vec<&[u8]> = (0..usize::try_from(argc).unwrap_or(0))
+    let params: Vec<&[u8]> = (0..usize::try_from(count).unwrap_or(0))
         // SAFETY: This function's contract.
-        .map(|i| unsafe { str_make_valid_in_place(*argv.add(i)) })
+        .map(|i| unsafe { str_make_valid_in_place(*arguments.add(i)) })
         .collect();
 
     crate::crashlog::initialise_crash_log();

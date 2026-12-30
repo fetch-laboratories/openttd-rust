@@ -26,13 +26,13 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, STATUS_NONCONTINUABLE_EXCEPTION,
 };
 use windows_sys::Win32::Storage::FileSystem::{CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL};
+use windows_sys::Win32::System::Diagnostics::Debug;
 use windows_sys::Win32::System::Diagnostics::Debug::{
-    CONTEXT, CancelCallback, EXCEPTION_POINTERS, EXCEPTION_RECORD, IncludeModuleCallback,
-    IncludeThreadCallback, MINIDUMP_CALLBACK_INFORMATION, MINIDUMP_CALLBACK_INPUT,
-    MINIDUMP_CALLBACK_OUTPUT, MINIDUMP_CALLBACK_OUTPUT_0, MINIDUMP_CALLBACK_OUTPUT_0_0,
-    MINIDUMP_CALLBACK_OUTPUT_0_1, MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE,
-    MINIDUMP_USER_STREAM, MINIDUMP_USER_STREAM_INFORMATION, MemoryCallback, MiniDumpNormal,
-    ModuleCallback, RtlCaptureContext, ThreadCallback,
+    CONTEXT, EXCEPTION_POINTERS, EXCEPTION_RECORD, MINIDUMP_CALLBACK_INFORMATION,
+    MINIDUMP_CALLBACK_INPUT, MINIDUMP_CALLBACK_OUTPUT, MINIDUMP_CALLBACK_OUTPUT_0,
+    MINIDUMP_CALLBACK_OUTPUT_0_0, MINIDUMP_CALLBACK_OUTPUT_0_1, MINIDUMP_EXCEPTION_INFORMATION,
+    MINIDUMP_TYPE, MINIDUMP_USER_STREAM, MINIDUMP_USER_STREAM_INFORMATION, MiniDumpNormal,
+    RtlCaptureContext,
 };
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, VirtualQueryEx};
 use windows_sys::Win32::System::Threading::{
@@ -249,11 +249,7 @@ fn instruction_memory(process: HANDLE, instruction_pointer: u64) -> Option<AppMe
 }
 
 /// `ExceptionHandler::MinidumpWriteDumpCallback`. `context` is the memory still to include.
-#[expect(
-    unsafe_code,
-    non_upper_case_globals,
-    reason = "a callback of the system, which names its reasons"
-)]
+#[expect(unsafe_code, reason = "a callback of the system over its records")]
 unsafe extern "system" fn minidump_write_dump_callback(
     context: *mut c_void,
     callback_input: *const MINIDUMP_CALLBACK_INPUT,
@@ -263,7 +259,7 @@ unsafe extern "system" fn minidump_write_dump_callback(
     // alignment, and the context of `write_minidump_with_exception`.
     unsafe {
         match (*callback_input).CallbackType.cast_signed() {
-            MemoryCallback => {
+            Debug::MemoryCallback => {
                 let Some(memory) = (*context.cast::<Option<AppMemory>>()).take() else {
                     return FALSE;
                 };
@@ -277,9 +273,12 @@ unsafe extern "system" fn minidump_write_dump_callback(
                 TRUE
             }
             // Include all modules and all threads.
-            IncludeModuleCallback | ModuleCallback | IncludeThreadCallback | ThreadCallback => TRUE,
+            Debug::IncludeModuleCallback
+            | Debug::ModuleCallback
+            | Debug::IncludeThreadCallback
+            | Debug::ThreadCallback => TRUE,
             // Stop receiving cancel callbacks.
-            CancelCallback => {
+            Debug::CancelCallback => {
                 (*callback_output).Anonymous = MINIDUMP_CALLBACK_OUTPUT_0 {
                     Anonymous2: MINIDUMP_CALLBACK_OUTPUT_0_1 {
                         CheckCancel: FALSE,

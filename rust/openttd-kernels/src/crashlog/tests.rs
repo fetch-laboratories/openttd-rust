@@ -222,6 +222,9 @@ fn a_crash_by_abort_leaves_the_whole_log() {
         || abort(),
     );
     assert_eq!(end.code, Some(2));
+    // The system writes the dump on Windows, and no test is built with Breakpad.
+    let dumps = files(&end.folder, "dmp");
+    assert_eq!(dumps.len(), usize::from(cfg!(windows)));
     let log = end.log.expect("a log");
     assert_eq!(crashed_sections(&log), [""; 0]);
     assert_eq!(
