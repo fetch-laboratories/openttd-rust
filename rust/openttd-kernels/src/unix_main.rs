@@ -10,29 +10,8 @@
 use crate::openttd::startup::openttd_main;
 use crate::random_func::set_random_seed;
 use crate::session::{Frame, Services};
-use crate::string_validation::{DEFAULT_SETTINGS, make_valid_in_place};
-use std::ffi::{CStr, c_char};
-
-/// `StrMakeValidInPlace(char *)`: scans the string for invalid characters and replaces them with a
-/// question mark. Returns what is left of it.
-///
-/// # Safety
-/// `str` is a terminated string that nothing else uses during the life of the result.
-#[expect(unsafe_code, reason = "borrows the caller's string")]
-unsafe fn str_make_valid_in_place<'a>(str: *mut c_char) -> &'a [u8] {
-    // SAFETY: This function's contract.
-    let bytes = unsafe {
-        let length = CStr::from_ptr(str).to_bytes().len();
-        std::slice::from_raw_parts_mut(str.cast::<u8>(), length)
-    };
-    let written = make_valid_in_place(bytes, DEFAULT_SETTINGS)
-        .expect("a decision writes no more bytes than it reads");
-    /* Add NUL terminator, if we ended up with less bytes than before */
-    if let Some(end) = bytes.get_mut(written) {
-        *end = 0;
-    }
-    &bytes[..written]
-}
+use crate::string_validation::{DEFAULT_SETTINGS, str_make_valid_in_place};
+use std::ffi::c_char;
 
 /// `main`, but for what stays in C++: the frame, which holds an exception that a script raises,
 /// and what follows from it. Returns the exit status.
@@ -62,7 +41,7 @@ unsafe extern "C" fn openttd_rust_unix_main(
     /* Make sure our arguments contain only valid UTF-8 characters. */
     let params: Vec<&[u8]> = (0..usize::try_from(count).unwrap_or(0))
         // SAFETY: This function's contract.
-        .map(|i| unsafe { str_make_valid_in_place(*arguments.add(i)) })
+        .map(|i| unsafe { str_make_valid_in_place(*arguments.add(i), DEFAULT_SETTINGS) })
         .collect();
 
     crate::crashlog::initialise_crash_log();

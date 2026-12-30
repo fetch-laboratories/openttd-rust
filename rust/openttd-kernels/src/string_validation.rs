@@ -71,6 +71,31 @@ pub fn make_valid_in_place(str: &mut [u8], settings: StringValidationSettings) -
     Some(written)
 }
 
+/// `StrMakeValidInPlace(char *)`: as [`make_valid_in_place`], of a terminated string, which stays
+/// one. Returns what is left of it.
+///
+/// # Safety
+/// `str` is a terminated string that nothing else uses during the life of the result.
+#[cfg(any(unix, test))]
+#[expect(unsafe_code, reason = "borrows the caller's string")]
+pub(crate) unsafe fn str_make_valid_in_place<'a>(
+    str: *mut std::ffi::c_char,
+    settings: StringValidationSettings,
+) -> &'a [u8] {
+    // SAFETY: This function's contract.
+    let bytes = unsafe {
+        let length = std::ffi::CStr::from_ptr(str).to_bytes().len();
+        std::slice::from_raw_parts_mut(str.cast::<u8>(), length)
+    };
+    let written = make_valid_in_place(bytes, settings)
+        .expect("a decision writes no more bytes than it reads");
+    /* Add NUL terminator, if we ended up with less bytes than before */
+    if let Some(end) = bytes.get_mut(written) {
+        *end = 0;
+    }
+    &bytes[..written]
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDValidationStep" ["probe"] => Step {
@@ -145,7 +170,7 @@ pub unsafe extern "C" fn openttd_rust_inplace_write(
 /// observations, frozen from the unchanged original (`utf8/comparison-oracle.txt`).
 #[cfg(test)]
 mod tests {
-    use super::{make_valid, make_valid_in_place, valid};
+    use super::{make_valid, make_valid_in_place, str_make_valid_in_place, valid};
     use crate::oracle;
     use crate::utf8::tests::{ORACLE, original_encoding};
     use std::fmt::Write as _;
@@ -250,6 +275,7 @@ mod tests {
     }
 
     /// One validation row: the `string_view`, in-place `std::string` and in-place `char *` results.
+    #[expect(unsafe_code, reason = "passes a local terminated string")]
     fn validation_case(input: &[u8], settings: u8) -> String {
         let settings = crate::string_type::StringValidationSettings::from_base(settings);
         // StrMakeValid(std::string_view): the same loop appending to a string.
@@ -261,11 +287,8 @@ mod tests {
         // StrMakeValidInPlace(char *): strlen span, then a NUL if bytes remain.
         let mut cstring = input.to_vec();
         cstring.extend_from_slice(b"\0T!");
-        let span = cstring.iter().position(|&byte| byte == 0).unwrap();
-        let written = make_valid_in_place(&mut cstring[..span], settings).unwrap();
-        if written < span {
-            cstring[written] = 0;
-        }
+        // SAFETY: The buffer holds a NUL, and nothing uses it until the call returns.
+        unsafe { str_make_valid_in_place(cstring.as_mut_ptr().cast(), settings) };
         format!("{}/{}/{}/", hex(&output), hex(&inplace), hex(&cstring))
     }
 
