@@ -193,7 +193,7 @@ jobs:
     # The simulations build no game with Breakpad, whose writer crashlog/breakpad.rs calls.
     - name: Dump of a crashed server
       if: ${{ !inputs.cache-only && contains(inputs.extra-cmake-parameters, 'OPTION_DEDICATED=ON') }}
-      run: python3 tools/check-crash-dump.py build/openttd
+      run: python3 tools/check-crash-dump.py --baseset "$HOME/.local/share/openttd/baseset" build/openttd
 
     - name: Trim compiler cache
       if: github.event_name == 'push' && github.ref == 'refs/heads/rust-migration'

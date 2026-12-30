@@ -8,6 +8,7 @@ build that has it: it starts a server, crashes it and reads its `crash*.dmp`.
 
 import argparse
 import os
+import shutil
 import signal
 import struct
 import tempfile
@@ -72,7 +73,9 @@ class Dump:
         return thread, code
 
 
-def crash(binary: Path, folder: Path) -> tuple[int, int, list[str]]:
+def crash(
+    binary: Path, baseset: Path | None, folder: Path
+) -> tuple[int, int, list[str]]:
     """The main thread, the exit code and the output of a server that crashes at rest."""
     settings: crash_log.Settings = {
         "network": {"participate_survey": "no", "server_game_type": "local"},
@@ -83,6 +86,9 @@ def crash(binary: Path, folder: Path) -> tuple[int, int, list[str]]:
     core.prepare_run_dir(
         crash_log.game("dump", ["pause"], settings), binary.parent, folder
     )
+    if baseset is not None:
+        # The server has a home of its own, so it sees no set that is installed in another.
+        shutil.copytree(baseset, folder / "baseset", dirs_exist_ok=True)
     host = crash_log.Host(port, TIMEOUT, dict(os.environ), Path())
     given = crash_log.Server(binary, SAVE, folder, host)
     server = crash_log.launch_on_terminal(given, host.env)
@@ -96,9 +102,9 @@ def crash(binary: Path, folder: Path) -> tuple[int, int, list[str]]:
     return server.process.pid, code, server.lines
 
 
-def problems(binary: Path, folder: Path) -> list[str]:
+def problems(binary: Path, baseset: Path | None, folder: Path) -> list[str]:
     """What is wrong with the dump, without a path or a value of this machine."""
-    pid, code, lines = crash(binary, folder)
+    pid, code, lines = crash(binary, baseset, folder)
     written = any(line.startswith("Crash dump written to ") for line in lines)
     dumps = [path.name for path in folder.glob("*.dmp")]
     if code != 2 or not written or len(dumps) != 1 or not dumps[0].startswith("crash"):
@@ -124,9 +130,15 @@ def problems(binary: Path, folder: Path) -> list[str]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="a game that was built with Breakpad")
-    binary = parser.parse_args().binary.resolve()
+    parser.add_argument(
+        "--baseset",
+        type=Path,
+        help="a folder with a graphics set, for a build that has none beside its game",
+    )
+    arguments = parser.parse_args()
+    binary = arguments.binary.resolve()
     with tempfile.TemporaryDirectory() as folder:
-        if found := problems(binary, Path(folder) / "server"):
+        if found := problems(binary, arguments.baseset, Path(folder) / "server"):
             raise SystemExit("crash dump: " + "; ".join(found))
     print("crash dump: read")
 
