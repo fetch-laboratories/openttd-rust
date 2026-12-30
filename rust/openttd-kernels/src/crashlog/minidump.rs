@@ -5,6 +5,36 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
+// What is ported from Breakpad is under this license:
+//
+// Copyright 2006 Google LLC
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//     * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//     * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//     * Neither the name of Google LLC nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 //! `CrashLog::WriteCrashDump` on Windows, where Breakpad had the system write the dump.
 //!
 //! This is `google_breakpad::ExceptionHandler::WriteMinidump`
@@ -55,7 +85,7 @@ const TRUE: BOOL = 1;
 const FALSE: BOOL = 0;
 
 /// `MD_BREAKPAD_INFO_STREAM`: the type of the stream that holds a [`BreakpadInfo`].
-pub(super) const BREAKPAD_INFO_STREAM: u32 = 0x4767_0001;
+const BREAKPAD_INFO_STREAM: u32 = 0x4767_0001;
 
 /// `MDRawBreakpadInfo`: which threads wrote the dump and asked for it, for those who read it.
 #[repr(C)]
@@ -290,5 +320,40 @@ unsafe extern "system" fn minidump_write_dump_callback(
             // Ignore other callback types.
             _ => FALSE,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Newer libraries put the same bytes into a dump by themselves, so no dump shows this.
+    #[test]
+    #[expect(unsafe_code, reason = "calls the callback as the system does")]
+    fn the_callback_gives_the_memory_around_the_instruction_once() {
+        // Well inside the code of this program.
+        let instruction = write_minidump as *const () as u64;
+        // SAFETY: A call without a precondition.
+        let mut memory = instruction_memory(unsafe { GetCurrentProcess() }, instruction);
+        let input = MINIDUMP_CALLBACK_INPUT {
+            CallbackType: 5, // MemoryCallback
+            ..Default::default()
+        };
+        let mut ask = || {
+            let mut output = MINIDUMP_CALLBACK_OUTPUT::default();
+            // SAFETY: The records are live, and the member read is the one of this type.
+            unsafe {
+                let answer = minidump_write_dump_callback(
+                    (&raw mut memory).cast(),
+                    &raw const input,
+                    &raw mut output,
+                );
+                let region = output.Anonymous.Anonymous1;
+                (answer, region.MemoryBase, region.MemorySize)
+            }
+        };
+        assert!(ask() == (1, instruction - 128, 256));
+        assert_eq!(ask().0, 0);
+        assert!(instruction_memory(std::ptr::null_mut(), instruction).is_none());
     }
 }

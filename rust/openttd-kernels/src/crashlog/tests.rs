@@ -412,6 +412,12 @@ fn number(dump: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(dump[at..at + 4].try_into().expect("four bytes"))
 }
 
+/// The little-endian address at `at`.
+#[cfg(windows)]
+fn address(dump: &[u8], at: usize) -> u64 {
+    u64::from(number(dump, at)) | u64::from(number(dump, at + 4)) << 32
+}
+
 /// Where the stream of a type is in a minidump.
 #[cfg(windows)]
 fn stream(dump: &[u8], kind: u32) -> usize {
@@ -439,6 +445,8 @@ fn a_crash_leaves_a_dump_beside_the_log() {
     const THREADS: u32 = 3;
     /// `ModuleListStream`.
     const MODULES: u32 = 4;
+    /// `MemoryListStream`.
+    const MEMORY: u32 = 5;
     /// `ExceptionStream`.
     const EXCEPTION: u32 = 6;
     /// `SystemInfoStream`.
@@ -464,7 +472,17 @@ fn a_crash_leaves_a_dump_beside_the_log() {
     assert_eq!(number(&dump, exception), thread);
     // STATUS_NONCONTINUABLE_EXCEPTION.
     assert_eq!(number(&dump, exception + 8), 0xC000_0025);
-    let info = stream(&dump, minidump::BREAKPAD_INFO_STREAM);
+    // The instruction pointer of the context that the exception names, and memory that holds it.
+    let context = number(&dump, exception + 164) as usize;
+    let instruction = address(&dump, context + 0xF8);
+    let memory = stream(&dump, MEMORY);
+    let mut ranges = (0..number(&dump, memory) as usize).map(|i| memory + 4 + 16 * i);
+    assert!(ranges.any(|at| {
+        let start = address(&dump, at);
+        (start..start + u64::from(number(&dump, at + 8))).contains(&instruction)
+    }));
+    // MD_BREAKPAD_INFO_STREAM.
+    let info = stream(&dump, 0x4767_0001);
     assert_eq!(number(&dump, info), 3);
     assert_ne!(number(&dump, info + 4), thread);
     assert_eq!(number(&dump, info + 8), thread);
