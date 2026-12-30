@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_crash_log_bind": 1,
+      "rust/expanded.rs | openttd_rust_survey_compiler": 1,
+      "rust/expanded.rs | openttd_rust_survey_libraries": 1,
+      "rust/expanded.rs | openttd_rust_unix_main": 1
+    },
+    "reason": "main and WinMain each make one call into Rust, which holds their bodies, in place of openttd_rust_main. The crash log's table is bound before main, so that Rust starts the crash log itself, in place of openttd_rust_crash_log_initialise. The survey of the network, which is C++, asks Rust for the compiler and the libraries. Three callback slots and Breakpad's C++ go.",
+    "existing_alternatives": "None: main in the archive clashes with that of the C++ test program and of cargo test, and the survey's other parts each have such an export.",
+    "retirement_condition": "unix_main and win32_main go when Rust has main itself, crash_log_bind with the last C++ body the crash log calls, and the two survey exports when the network survey is Rust.",
+    "retiring_owner": "#1578 (unix_main, win32_main), #1522 (crash_log_bind, after #1510 and #1519), #1519 (survey_compiler, survey_libraries)"
+  }
+]
