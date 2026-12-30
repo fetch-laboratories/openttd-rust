@@ -352,9 +352,10 @@ class LedgerTests(unittest.TestCase):
         bus["roadveh[0]/state"] = 8
         self.assertEqual(used(), {"used/ship_depot": 1})
         # The ship on the aqueduct, and on the slope before it.
-        ((_, ship, prefix),) = (
+        ((_, row, prefix),) = (
             head for head in ledger.heads(new).values() if head[0] == "ship"
         )
+        ship = cast(dict[str, Any], row)
         ship[prefix + "tile"] = min(new.structures["aqueduct"])
         self.assertEqual(used(), {})
         ship["ship[0]/state"] = 0x40
