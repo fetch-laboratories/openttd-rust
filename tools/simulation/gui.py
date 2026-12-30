@@ -2380,8 +2380,8 @@ industry_list = CTRL+SHIFT+J
         ("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
         files={"hotkeys.cfg": "[signlist]\nfocus_filter_box = F,GLOBAL+K\n"},
     ),
-    # The widgets in a language written from right to left. Without NewGRFs only the house
-    # picker shows a matrix, and it opens only once a game setting allows it.
+    # The widgets and the graphs in a language written from right to left. Without NewGRFs only
+    # the house picker shows a matrix, and it opens only once a game setting allows it.
     "gui-right-to-left": Script(
         "32bpp-anim",
         (
@@ -2442,12 +2442,34 @@ industry_list = CTRL+SHIFT+J
             quick_sign("Beta", 320, 380),
             click("main toolbar: open the map menu", 546, 11, 4),
             click("map menu: open the sign list", 520, 58),
+            key("close the sign list and the toolbar", "delete"),
+            # Thick lines from right to left, in graphs wider than the screen.
+            choose("graphs menu: the operating profit", (367, 11), 28),
+            click("operating profit: open the key", 65, 30),
+            drag("key: move it down", (515, 30), (515, 365)),
+            drag("operating profit: move it to see the start", (300, 30), (53, 30)),
+            click("key: hide the company", 515, 371),
+            click("key: show the company", 515, 371),
+            key("close the graph and the key", "delete"),
+            choose("graphs menu: the payment rates", (367, 11), 78),
+            click("payment rates: hide livestock", 119, 116),
+            move("payment rates: valuables blink under the mouse", 119, 124, 60),
+            drag("payment rates: make them larger", (82, 220), (20, 400)),
+            key("close the payment rates", "delete"),
+            shown_graph("factory", at_tile(click("", 320, 240), 71, 72), (456, 207)),
+            click("factory: hide what was transported", 40, 119),
+            click("factory: show quarters", 40, 291),
+            drag("factory: move the graph to see the start", (500, 44), (147, 44)),
+            key("close the factory with its graph", "delete"),
+            choose("graphs menu: the performance", (367, 11), 58),
+            click("performance: open the details", 115, 30),
         ),
         ("CmdChangeSetting",),
         settings={
             "misc": {"language": "hebrew.lng"},
-            "gui": {"settings_restriction_mode": 2},
+            "gui": {"settings_restriction_mode": 2, "graph_line_thickness": 5},
         },
+        files=CLEAR_CONSOLE,
     ),
     # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
     # the screen, a box for numbers, and what a new interface size does to a text. The caret may
