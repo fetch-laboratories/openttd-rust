@@ -21,12 +21,17 @@
 //! that an `Elapsed` dispatches names timers whose objects live through that dispatch, as the
 //! original's copy of its `std::set` does: a callback may unregister a copied timer, which is
 //! still called, as the original calls it, while its object lives. The context of a C++ timer's
-//! callback is what its registration names; that of a Rust [`IntervalTimer`] is null.
+//! callback is what its registration names; that of a Rust [`IntervalTimer`] is null, and that of
+//! a [`WindowCalendarTimer`] the timer, which its window's data keeps at one address until it
+//! unregisters. The game frees windows only between dispatches.
 
 use crate::game_state::GameState;
 use crate::services_assert::native_assert;
 use crate::timer_manager::{Period, Timers};
+use crate::timer_window::WindowState;
+use crate::window_gui::WindowRef;
 use std::ffi::c_void;
+use std::rc::{Rc, Weak};
 
 /// `TimerGame<T>::Month`: note, 0 based, i.e. 0 = January, 11 = December.
 pub type Month = u8;
@@ -690,6 +695,78 @@ impl IntervalTimer {
             &raw const self.period,
             &raw const self.binding,
         );
+    }
+}
+
+/// The members of a [`WindowCalendarTimer`], at the address by which it registers.
+struct WindowTimer<T: WindowState> {
+    /// `period`.
+    period: TPeriod,
+    /// What the set calls: [`WindowTimer::elapsed`] with the address of this record.
+    binding: Binding,
+    /// The window.
+    w: WindowRef,
+    /// `callback`.
+    callback: fn(&T, WindowRef),
+}
+
+impl<T: WindowState> WindowTimer<T> {
+    /// `this->callback(1)`, with the state of the window.
+    #[expect(unsafe_code, reason = "borrows the timer that registered itself")]
+    extern "C" fn elapsed(timer: *const c_void, _: *mut ConsoleException) -> u8 {
+        // SAFETY: The module's contract: the context of this callback is a live timer of type `T`,
+        // which nothing changes.
+        let timer = unsafe { &*timer.cast::<Self>() };
+        T::with_state(timer.w, |this| (timer.callback)(this, timer.w));
+        1
+    }
+}
+
+/// `IntervalTimer<TimerGameCalendar>` of a Rust window: a timer that fires whenever its transition
+/// occurs, until it is dropped, with the state of the window that holds it.
+pub struct WindowCalendarTimer<T: WindowState>(Rc<WindowTimer<T>>);
+
+impl<T: WindowState> std::fmt::Debug for WindowCalendarTimer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut f = f.debug_struct("WindowCalendarTimer");
+        f.field("period", &self.0.period).finish_non_exhaustive()
+    }
+}
+
+impl<T: WindowState> WindowCalendarTimer<T> {
+    /// Create a new interval timer of a window. The callback may run on the thread of the game loop,
+    /// as the original's does.
+    #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+    pub fn new(w: WindowRef, interval: TPeriod, callback: fn(&T, WindowRef)) -> Self {
+        let timer = Rc::new_cyclic(|this: &Weak<WindowTimer<T>>| WindowTimer {
+            period: interval,
+            binding: Binding {
+                callback: Callback {
+                    invoke: WindowTimer::<T>::elapsed,
+                    context: this.as_ptr().cast(),
+                },
+                fired: std::ptr::null_mut(),
+            },
+            w,
+            callback,
+        });
+        register_timer(
+            // SAFETY: The module's contract: the timer set is serialised.
+            unsafe { &mut *CALENDAR.get() },
+            Rc::as_ptr(&timer).cast(),
+            &raw const timer.period,
+            &raw const timer.binding,
+        );
+        Self(timer)
+    }
+}
+
+impl<T: WindowState> Drop for WindowCalendarTimer<T> {
+    #[expect(unsafe_code, reason = "borrows the serialised timer set for the call")]
+    fn drop(&mut self) {
+        // SAFETY: The module's contract: the timer set is serialised.
+        let timers = unsafe { &mut *CALENDAR.get() };
+        timers.erase(Rc::as_ptr(&self.0).addr(), self.0.period);
     }
 }
 
