@@ -12,7 +12,6 @@ import time
 import zlib
 from dataclasses import dataclass, field
 from functools import partial
-from itertools import pairwise
 from pathlib import Path
 from typing import TypedDict, cast
 
