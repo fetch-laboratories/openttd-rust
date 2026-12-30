@@ -417,7 +417,7 @@ fn draw_rail_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) 
         draw_foundation(world, ti, Foundation::FOUNDATION_LEVELED);
     }
 
-    let mut processor = None; // owns heap, borrowed by the layout below
+    let mut processor = None; // owns heap, borrowed by `tmp_layout` and `t`
     let mut relocation = 0;
     let mut ground_relocation = 0;
     if let Some(CustomStation { statspec, st, .. }) = station {
