@@ -340,8 +340,9 @@ pub(crate) fn clear_error_messages() {
 /// `ShowFirstError`: show the first error of the queue.
 pub(crate) fn show_first_error() {
     set_window_system_initialized(true);
-    if let Some(data) = with_error_list(VecDeque::pop_front) {
+    if let Some(data) = with_error_list(|list| list.front().cloned()) {
         ErrmsgWindow::open(data);
+        with_error_list(VecDeque::pop_front);
     }
 }
 
