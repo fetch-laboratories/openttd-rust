@@ -107,7 +107,7 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement), #1637 (test-suite reset recovery; active, porting paused during #1637), #1631 (retire the witness counters that no scenario reads; after #1637). Give a port its evidence in [porting's order](porting.md#evidence).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1521, #1522 and #1523 PR 2 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1438, #1441, #1442, #1572, #1573, #1574, #1575), #939 (rules-to-checks candidates).
@@ -118,15 +118,15 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Porting dispatches are paused during active test-suite reset recovery (#1637); the table below records the pre-pause Phase 5 state after merge 444.
+The test-suite reset recovery is complete (#1637, #1631 and Wave 2's silos 3A to 5: #1643, #1644, #1649, #1653, #1654, #1656, #1657 and #1659), and the porting pause that waited for it is lifted. Nothing has been dispatched since: the next steering comes first. The porting rows below still record phase 5 after merge 444.
 
 | Item | State | Next action |
 | --- | --- | --- |
-| Open PRs, drafts, merge queue | Active recovery work under #1637; Phase 5 porting dispatches paused during #1637 | Complete #1637 (Wave 1 and decoupling), then reassess |
+| Open PRs, drafts, merge queue | None open | Steer, then dispatch |
 | First dispatches, in root's order | Planned and reviewed; none started | #1508 PR 2; #1513 PR 1b; #1515 PR 1; #1447 PR 5; #1447 PR 6b; #1199 and #668. Then #1521 PR 2a and #1523 PR 3 |
 | Tools batch | [#1604](https://github.com/fetch-laboratories/openttd-rust/issues/1604) collects; its items with a measured cost: a simulation run that held a build slot for two hours, a preflight test that depends on timing, a failed push run that nobody was told of, and stacked PRs that GitHub drops from the merge queue | Dispatch beside the first ports |
 | Plans to write | #730 PR 4c, #1509 PR 2, #1511 PRs 2 to 4, #1512 PRs 2 to 5, #1513 PRs 2 to 4, #1514, #1522 (its comment says how OpenGL can be compared) | Planners as slots come near |
-| CI of the tip | `Quick validation` of 9907515583 ([52171164144](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52171164144)) and of c2aa17eff1 (52171234010) still ran at the pause; the merge queue's Full run of #1620 passed | Read both first; a failure stops merges |
+| CI of the tip | `Quick validation` of the last merge, c27484351a ([52812319161](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52812319161)), passed | None |
 | Cadences | Platform passed at merge 435; stocktake at 442; housekeeping at the pause | Platform and housekeeping at 445, stocktake at 454 |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
