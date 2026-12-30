@@ -96,15 +96,10 @@ static OpenTTDCommandPostServices fixture_post;
 static OpenTTDCommandServices fixture_command;
 static OpenTTDNetworkCommandServices fixture_network_command;
 static OpenTTDNetworkFrameServices fixture_network_frame;
-/** The client's TCP socket, which queues what the client sends. */
-static NetworkTCPSocketHandler &FixtureNetworkTcp()
-{
-	static NetworkTCPSocketHandler tcp;
-	return tcp;
-}
+/** Make a new client's socket, without a connection, which queues what the client sends (native_test_support.rs). */
+extern "C" void openttd_test_network_client() noexcept;
 /** Observe each packet that a TCP socket queues (native_test_support.rs). */
 extern "C" void openttd_test_observe_queued_packets(void (*)(const OpenTTDPacketState *) noexcept) noexcept;
-static OpenTTDNetworkGameSocket fixture_network_socket;
 static OpenTTDCompanyServices fixture_network_company;
 static OpenTTDCompanyIdentityServices fixture_identity;
 static bool FixtureNetworking() noexcept { return fixture_networking; }
@@ -145,9 +140,7 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_command.company = &fixture_network_company;
 	fixture_network_frame = GetRustNetworkFrameServices();
 	fixture_network_frame.command = &fixture_network_command;
-	fixture_network_frame.client_game = []() noexcept { return &fixture_network_socket; };
-	fixture_network_socket.base = &FixtureNetworkTcp().handler;
-	fixture_network_socket.tcp = &FixtureNetworkTcp();
+	openttd_test_network_client();
 	/* Each sent packet holds its header (size and type), the company, the command and the
 	 * error message, then the arguments' two-byte length and bytes: CmdCompanyCtrl's
 	 * company_id follows its action. */

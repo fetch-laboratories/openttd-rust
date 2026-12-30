@@ -300,12 +300,6 @@ protected:
 
 	std::chrono::steady_clock::duration GetGameInterval()
 	{
-#ifdef DEBUG_DUMP_COMMANDS
-		/* When replaying, run as fast as we can. */
-		extern bool _ddc_fastforward;
-		if (_ddc_fastforward) return std::chrono::microseconds(0);
-#endif /* DEBUG_DUMP_COMMANDS */
-
 		TicToc::Tick("GameTick");
 
 		/* If we are paused, run on normal speed. */

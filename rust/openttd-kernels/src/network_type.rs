@@ -86,17 +86,6 @@ pub unsafe extern "C" fn openttd_rust_authorized_keys_remove(
     u8::from(remove_authorized_key(keys, unsafe { key.bytes() }))
 }
 
-/// `list.emplace_back(item)`.
-///
-/// # Safety
-/// As [`openttd_rust_authorized_keys_add`].
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_string_list_append(list: &mut StringList, item: ByteSpan) {
-    // SAFETY: The caller's contract.
-    list.push(unsafe { crate::owned_bytes::copy(item) });
-}
-
 /// `list.erase(list.begin() + index)`, where `index` is below the length of the list.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]

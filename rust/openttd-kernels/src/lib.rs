@@ -236,6 +236,7 @@ mod network_game_info;
 mod network_gamelist;
 pub mod network_internal;
 mod network_lifecycle;
+mod network_query;
 mod network_server;
 mod network_socket;
 mod network_tcp;

@@ -5,73 +5,38 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_server.h Server part of the network protocol. */
+/** @file network_server.h The server's sockets of clients, which are Rust's (network_server.rs), for the admins and the Game Coordinator. */
 
 #ifndef NETWORK_SERVER_H
 #define NETWORK_SERVER_H
 
+#include "network_base.h"
 #include "network_internal.h"
+#include "../rust/network_server_ffi.h"
 
-class ServerNetworkGameSocketHandler;
 /** Make the code look slightly nicer/simpler. */
-typedef ServerNetworkGameSocketHandler NetworkClientSocket;
-/** Pool with all client sockets. */
-using NetworkClientSocketPool = Pool<NetworkClientSocket, ClientPoolID, 8, PoolType::NetworkClient>;
-extern NetworkClientSocketPool _networkclientsocket_pool;
+using NetworkClientSocket = ServerNetworkGameSocketHandler;
 
-/** Class for handling the server side of the game connection. */
-class ServerNetworkGameSocketHandler : public NetworkClientSocketPool::PoolItem<&_networkclientsocket_pool>, public NetworkGameSocketHandler {
-protected:
-	friend const OpenTTDNetworkDispatchServices &GetRustNetworkDispatchServices() noexcept;
-	friend const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexcept;
-	std::unique_ptr<class NetworkAuthenticationServerHandler> authentication_handler = nullptr; ///< The handler for the authentication.
-	std::string peer_public_key{}; ///< The public key of our client.
+/** Pool with all client sockets: Rust's, read in place. */
+inline const RustPoolView<NetworkClientSocket, ClientPoolID> _networkclientsocket_pool{openttd_rust_network_client_socket_pool()};
 
+/**
+ * Return the client state given it's client-identifier
+ * @param client_id the ClientID to search for
+ * @return return a pointer to the corresponding NetworkClientSocket struct or nullptr when not found
+ */
+inline NetworkClientSocket *GetNetworkClientSocket(ClientID client_id) { return openttd_rust_network_client_socket_by_id(client_id); }
 
+/**
+ * Get the name used by the listener.
+ * @return the name to show in debug logs and the like.
+ */
+inline std::string_view GetNetworkClientSocketName() { return "server"; }
 
-public:
-	/** Status of a client */
-	enum ClientStatus : uint8_t {
-		STATUS_INACTIVE,      ///< The client is not connected nor active.
-		STATUS_AUTH_GAME,     ///< The client is authorizing with game (server) password.
-		STATUS_IDENTIFY,      ///< The client is identifying itself.
-		STATUS_NEWGRFS_CHECK, ///< The client is checking NewGRFs.
-		STATUS_AUTHORIZED,    ///< The client is authorized.
-		STATUS_MAP_WAIT,      ///< The client is waiting as someone else is downloading the map.
-		STATUS_MAP,           ///< The client is downloading the map.
-		STATUS_DONE_MAP,      ///< The client has downloaded the map.
-		STATUS_PRE_ACTIVE,    ///< The client is catching up the delayed frames.
-		STATUS_ACTIVE,        ///< The client is active within in the game.
-		STATUS_END,           ///< Must ALWAYS be on the end of this list!! (period).
-	};
+/** Whether the client may join; if not, it is told why and its socket is closed. */
+inline bool ValidateNetworkClient(SOCKET s, NetworkAddress &address) { return openttd_rust_network_server_validate_client(s, &address) != 0; }
 
-	CommandQueue outgoing_queue{}; ///< The command-queue awaiting delivery; conceptually more a bucket to gather commands in, after which the whole bucket is sent to the client.
-
-	NetworkAddress client_address{}; ///< IP-address of the client (so they can be banned)
-
-	ServerNetworkGameSocketHandler(SOCKET s, uint32_t client_id);
-	~ServerNetworkGameSocketHandler();
-
-	NetworkRecvStatus CloseConnection(NetworkRecvStatus status) override;
-
-	NetworkRecvStatus SendError(NetworkErrorCode error, std::string_view reason = {});
-
-	static void AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id);
-	static bool ValidateClient(SOCKET s, NetworkAddress &address);
-
-	/**
-	 * Get the name used by the listener.
-	 * @return the name to show in debug logs and the like.
-	 */
-	static std::string_view GetName()
-	{
-		return "server";
-	}
-
-	std::string_view GetClientIP();
-	std::string_view GetPeerPublicKey() const { return this->peer_public_key; }
-
-	static ServerNetworkGameSocketHandler *GetByClientID(ClientID client_id);
-};
+/** Handle the accepting of a connection to the server. */
+inline void AcceptNetworkClient(SOCKET s, const NetworkAddress &address) { openttd_rust_network_server_accept_connection(s, &address); }
 
 #endif /* NETWORK_SERVER_H */

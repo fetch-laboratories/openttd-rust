@@ -1103,6 +1103,13 @@ def finish_server(server: Peer) -> None:
         )
 
 
+def free_port(host: str) -> int:
+    """A port of the host that nothing listens on."""
+    with socket.socket() as probe:
+        probe.bind((host, 0))
+        return probe.getsockname()[1]
+
+
 def session(
     binaries: dict[str, Path],
     source: Path,
@@ -1113,9 +1120,7 @@ def session(
 ) -> tuple[Path, Summary]:
     peers: list[Peer] = []
     host = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
-    with socket.socket() as probe:
-        probe.bind((host, 0))
-        port = probe.getsockname()[1]
+    port = free_port(host)
     client_role = "candidate" if server_role == "reference" else "reference"
     try:
         with core.game_slot():

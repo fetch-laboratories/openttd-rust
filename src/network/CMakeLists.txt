@@ -7,8 +7,6 @@ add_files(
     network_admin.h
     network_base.h
     network_chat_gui.cpp
-    network_client.cpp
-    network_client.h
     network_command.cpp
     network_content.cpp
     network_content.h
@@ -24,9 +22,6 @@ add_files(
     network_gui.cpp
     network_gui.h
     network_internal.h
-    network_query.cpp
-    network_query.h
-    network_server.cpp
     network_server.h
     network_stun.cpp
     network_stun.h

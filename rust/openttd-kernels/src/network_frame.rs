@@ -15,7 +15,6 @@ use crate::game_state::GameState;
 use crate::gfx_type::MILLISECONDS_PER_TICK;
 use crate::misc::steady_clock_nanoseconds;
 use crate::network_client::ServerStatus;
-use crate::network_command::next_client;
 use crate::network_core;
 use crate::network_internal::show_network_error;
 use crate::network_server::{self as server, ClientStatus};
@@ -31,7 +30,6 @@ use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_tick::DAY_TICKS;
-use std::ffi::c_void;
 
 const NANOSECONDS_PER_MILLISECOND: i64 = 1_000_000;
 
@@ -76,39 +74,16 @@ crate::abi::service_table! {
         pub admins_receive: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
         /// `ServerNetworkAdminSocketHandler::Send()`; false when it threw.
         pub admins_send: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
-        /// The Rust handler of a native authentication handler.
-        pub auth_owner: extern "C" fn(*const crate::network_crypto::NetworkAuthenticationHandler) -> *mut crate::auth::OpenTTDAuthHandler,
         /// The client table.
         pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
-        /// `my_client` as a `NetworkGameSocketHandler *`.
-        pub client_game: extern "C" fn() -> *mut socket::GameSocket,
         /// The network command table.
         pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
         /// The server connection table.
         pub connection: &'static crate::network_connection::Services = &crate::test_tables::NETWORK_CONNECTION,
-        /// The packet dispatch table.
-        pub dispatch: &'static crate::network_dispatch::Services = &crate::test_tables::NETWORK_DISPATCH,
+        /// The content client's table.
+        pub content: &'static crate::network_content::Services = &crate::network_content::Services::TEST_TABLE,
         /// The network start and stop table.
         pub lifecycle: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
-        /// `CloseConnection(status)`, returning the receive status.
-        pub query_close: extern "C" fn(*mut c_void, u8) -> u8,
-        /// The developer-only `DEBUG_DUMP_COMMANDS` replay.
-        pub replay_commands: extern "C" fn(),
-        /// `ServerNetworkGameSocketHandler::AcceptConnection(s, address)`, for the client that gets
-        /// the given ID.
-        pub server_accept: extern "C" fn(isize, *const crate::address::NetworkAddress, u32),
-        /// Delete a native socket handler.
-        pub socket_delete: extern "C" fn(*mut c_void),
-    }
-}
-
-impl Services {
-    /// `handler->GetRustHandler()`.
-    pub(crate) fn auth_owner(
-        &self,
-        handler: *const crate::network_crypto::NetworkAuthenticationHandler,
-    ) -> *mut crate::auth::Handler {
-        (self.auth_owner)(handler).cast()
     }
 }
 
@@ -239,12 +214,12 @@ pub(crate) unsafe fn send_frame(
 }
 
 /// `ServerNetworkGameSocketHandler::SendSync`: request the client to sync.
-pub(crate) fn send_sync(s: &Services, game: *mut socket::GameSocket) -> NetworkRecvStatus {
+pub(crate) fn send_sync(game: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendSync(), frame_counter={}, sync_seed_1={}",
-        (s.dispatch.client_id)(game),
+        socket::client_id(game).to_underlying(),
         frame_counter(),
         state!(sync_seed_1)
     );
@@ -277,7 +252,7 @@ pub(crate) unsafe fn receive_ack(
         net,
         9,
         "client[{}] Receive_CLIENT_ACK(): frame={}",
-        (s.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         frame
     );
 
@@ -293,7 +268,7 @@ pub(crate) unsafe fn receive_ack(
             net,
             9,
             "client[{}] status = ACTIVE",
-            (s.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
         server::set_status(socket, ClientStatus::STATUS_ACTIVE);
         write_field!(sync, last_token_frame, frame_counter());
@@ -335,13 +310,13 @@ pub(crate) unsafe fn receive_ack(
 }
 
 /// `ClientNetworkGameSocketHandler::SendAck`: send an acknowledgement from the server's ticks.
-fn send_ack(s: &Services) -> NetworkRecvStatus {
+fn send_ack() -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendAck()");
-    let game = (s.client_game)();
+    let game = crate::network_client::my_client();
     let mut p = packet_new(game, PacketGameType::PACKET_CLIENT_ACK);
 
     p.send_uint32(frame_counter());
-    let sync = socket::sync((s.client_game)());
+    let sync = socket::sync(crate::network_client::my_client());
     p.send_uint8(read_field!(sync, token));
     packet_send(game, p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -352,7 +327,6 @@ fn send_ack(s: &Services) -> NetworkRecvStatus {
 /// # Safety
 /// `sync` is the live client socket's record and `p` the packet being handled.
 pub(crate) unsafe fn receive_frame(
-    s: &Services,
     status: ServerStatus,
     sync: *mut SocketSync,
     p: *mut PacketState,
@@ -373,7 +347,7 @@ pub(crate) unsafe fn receive_frame(
     if !state!(network_first_time) && state!(last_ack_frame) < frame_counter() {
         state!(last_ack_frame = frame_counter().wrapping_add(DAY_TICKS as u32));
         debug!(net, 7, "Sent ACK at {}", frame_counter());
-        send_ack(s);
+        send_ack();
     }
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -460,9 +434,8 @@ fn client_game_loop(
                 );
                 debug!(net, 0, "Sync error detected");
                 crate::network_client::client_error(
-                    s.client,
                     s,
-                    (s.client_game)(),
+                    crate::network_client::my_client(),
                     NetworkRecvStatus::NETWORK_RECV_STATUS_DESYNC,
                 );
                 return Ok(false);
@@ -473,7 +446,7 @@ fn client_game_loop(
              *   frame as it is.. so we can start playing! */
             if state!(network_first_time) {
                 state!(network_first_time = false);
-                send_ack(s);
+                send_ack();
             }
 
             state!(sync_frame = 0);
@@ -525,9 +498,8 @@ fn server_tick(s: &Services, send_frame: bool) {
 
     /* Now we are done with the frame, inform the clients that they can
      *  do their frame! */
-    let mut cursor = 0;
-    while let Some(client) = next_client(s.command, &mut cursor) {
-        let socket = client.socket;
+    for client in server::iterate() {
+        let socket = client;
         let game = socket;
         let sync = socket::sync(socket);
         let last_packet = socket::last_packet(socket);
@@ -549,7 +521,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                 > steady_clock_nanoseconds()
         };
         // SAFETY: The socket is live, and its address does not change.
-        let client_ip = || Bytes(unsafe { crate::network_connection::get_client_ip(s, socket) });
+        let client_ip = || Bytes(unsafe { crate::network_server::get_client_ip(socket) });
         match status {
             ClientStatus::STATUS_ACTIVE => {
                 if lag > u32::from(settings_client().network.max_lag_time.get()) {
@@ -560,7 +532,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                         iconsole_print!(
                             CC_WARNING,
                             "Client #{} (IP: {}) is dropped because the client's game state is more than {} ticks behind.",
-                            (s.dispatch.client_id)(socket),
+                            socket::client_id(socket).to_underlying(),
                             client_ip(),
                             lag
                         );
@@ -569,7 +541,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                         iconsole_print!(
                             CC_WARNING,
                             "Client #{} (IP: {}) is dropped because the client did not respond for more than {} ticks.",
-                            (s.dispatch.client_id)(socket),
+                            socket::client_id(socket).to_underlying(),
                             client_ip(),
                             lag
                         );
@@ -588,7 +560,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                         CC_WARNING,
                         "[{}] Client #{} is slow, try increasing [network.]frame_freq to a higher value!",
                         frame_counter(),
-                        (s.dispatch.client_id)(socket)
+                        socket::client_id(socket).to_underlying()
                     );
                     write_field!(sync, lag_test, 1);
                 }
@@ -600,7 +572,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it fails to send valid acks.",
-                        (s.dispatch.client_id)(socket),
+                        socket::client_id(socket).to_underlying(),
                         client_ip()
                     );
                     send_error(s, socket, NetworkErrorCode::NETWORK_ERROR_TIMEOUT_COMPUTER);
@@ -618,7 +590,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to start the joining process.",
-                        (s.dispatch.client_id)(socket),
+                        socket::client_id(socket).to_underlying(),
                         client_ip(),
                         settings_client().network.max_init_time.get()
                     );
@@ -632,7 +604,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                  * it knows the server is still there; just someone else is
                  * still receiving the map. */
                 if steady_clock_nanoseconds() > last_packet + 2000 * NANOSECONDS_PER_MILLISECOND {
-                    crate::network_connection::send_wait(s, socket);
+                    crate::network_connection::send_wait(socket);
                     /* We need to reset the timer, as otherwise we will be
                      * spamming the client. Strictly speaking this variable
                      * tracks when we last received a packet from the client,
@@ -648,7 +620,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to download the map.",
-                        (s.dispatch.client_id)(socket),
+                        socket::client_id(socket).to_underlying(),
                         client_ip(),
                         settings_client().network.max_download_time.get()
                     );
@@ -663,7 +635,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to join.",
-                        (s.dispatch.client_id)(socket),
+                        socket::client_id(socket).to_underlying(),
                         client_ip(),
                         settings_client().network.max_join_time.get()
                     );
@@ -678,7 +650,7 @@ fn server_tick(s: &Services, send_frame: bool) {
                     iconsole_print!(
                         CC_WARNING,
                         "Client #{} (IP: {}) is dropped because it took longer than {} ticks to enter the password.",
-                        (s.dispatch.client_id)(socket),
+                        socket::client_id(socket).to_underlying(),
                         client_ip(),
                         settings_client().network.max_password_time.get()
                     );
@@ -700,11 +672,7 @@ fn server_tick(s: &Services, send_frame: bool) {
             /* Check if we can send command, and if we have anything in the queue */
             // SAFETY: The live socket and its own queue.
             unsafe {
-                crate::network_command::handle_command_queue(
-                    s.command,
-                    socket,
-                    socket::outgoing(client.socket),
-                );
+                crate::network_command::handle_command_queue(socket, server::outgoing(client));
             }
 
             /* Send an updated _frame_counter_max to the client */
@@ -715,7 +683,7 @@ fn server_tick(s: &Services, send_frame: bool) {
 
             /* Send a sync-check packet */
             if send_sync {
-                self::send_sync(s, game);
+                self::send_sync(game);
             }
         }
     }
@@ -767,13 +735,12 @@ pub(crate) fn game_loop(
     if (s.command.company.network_server)() {
         /* Log the sync state to check for in-syncedness of replays. */
         network_sync_log();
-        (s.replay_commands)();
 
         if frame_counter() >= frame_counter_max() {
             /* Only check for active clients just before we're going to send out
              * the commands so we don't send multiple pause/unpause commands when
              * the frame_freq is more than 1 tick. Same with distributing commands. */
-            crate::network_connection::check_pause_on_join(session, s);
+            crate::network_connection::check_pause_on_join(session);
             crate::network_connection::check_min_active_clients(session, s);
             crate::network_command::distribute_commands(s.command);
         }

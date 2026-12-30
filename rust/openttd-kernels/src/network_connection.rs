@@ -8,15 +8,12 @@
 //! `network_base.rs`'s records, and what the server says to them is `network_server.rs`'s.
 //!
 //! `Services` (`OpenTTDNetworkConnectionServices`, declared by `crate::abi::service_table!`) wraps
-//! the admin protocol's answers, native socket encryption installation (`enable_encryption`) and
-//! the counter `clients_connected`. Authentication handler state and encryption stream creation
-//! live in Rust (`crate::auth`, invoked from `crate::network_auth`); native C++ retains the socket
-//! pool. The map is saved into `network_server::PacketWriter`, in the middle of `send_map`; a
-//! save reaches the scripts, so no borrow of game state spans `send_map` or a close.
+//! what the admins hear of the clients. The map is saved into `network_server::PacketWriter`, in
+//! the middle of `send_map`; a save reaches the scripts, so no borrow of game state spans
+//! `send_map` or a close.
 //!
-//! Calls are serialized by the game-state mutex. A borrowed `ByteSpan` view (`get_client_ip`,
-//! `peer_public_key`) is valid only until the socket's address or key changes or it is deleted,
-//! and no borrow survives a leaf call.
+//! Calls are serialized by the game-state mutex. The contract of `network_socket.rs` covers every
+//! pointer to a socket.
 #![allow(unsafe_code, missing_docs)]
 use crate::command::PostedCommand;
 use crate::company_type::CompanyID;
@@ -24,7 +21,6 @@ use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, SignedHex, debug};
 use crate::error_func::user_error;
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
-use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
 use crate::network_frame::{packet_new, packet_recv_text, packet_send, packet_send_string};
 use crate::network_game_info;
@@ -48,7 +44,6 @@ use crate::tcp_game::PacketGameType;
 use crate::timer_game_common::{economy_date, economy_date_fract};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -59,47 +54,16 @@ crate::abi::service_table! {
         pub admin_chat: extern "C" fn(u8, u8, u32, crate::services::ByteSpan, i64, bool),
         /// `NetworkAdminClientUpdate(ci)`.
         pub admin_client_update: extern "C" fn(*const NetworkClientInfo),
-        /// Tell the admins the error of a server socket's client.
-        pub admin_error: extern "C" fn(*mut c_void, u8),
+        /// Tell the admins the error of the client with this ID.
+        pub admin_error: extern "C" fn(u32, u8),
         /// Tell the admins that a server socket's client joined.
-        pub admin_joined: extern "C" fn(*mut c_void),
-        /// Tell the admins that a server socket's client quit.
-        pub admin_quit: extern "C" fn(*mut c_void),
+        pub admin_joined: extern "C" fn(*const server::ServerNetworkGameSocketHandler),
+        /// Tell the admins that the client with this ID quit.
+        pub admin_quit: extern "C" fn(u32),
         /// `NetworkAdminUpdate(freq)` of an `AdminUpdateFrequency`.
         pub admin_update: extern "C" fn(u8),
-        /// The socket's `authentication_handler`.
-        pub auth:
-            extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
-        /// Create the `authentication_handler` for the game password and the authorized keys.
-        pub auth_create: extern "C" fn(*mut c_void),
-        /// `&_network_clients_connected`.
-        pub clients_connected: *mut u8,
-        /// Keep the peer's public key, and drop the authentication, whose encryption the socket
-        /// now has.
-        pub enable_encryption: extern "C" fn(*mut c_void, *const u8),
-        /// `ServerNetworkGameSocketHandler::GetClientIP`, borrowed until the socket's address
-        /// changes.
-        pub get_client_ip: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-        /// `ServerNetworkGameSocketHandler::GetPeerPublicKey`, borrowed until the socket's key
-        /// changes.
-        pub peer_public_key: extern "C" fn(*mut c_void) -> crate::services::ByteSpan,
-        /// `ServerNetworkGameSocketHandler::CanAllocateItem()`, which also arms the assertion of
-        /// the allocation that follows.
-        pub server_can_allocate: extern "C" fn() -> u8,
     }
 }
-
-/// `ServerNetworkGameSocketHandler::GetClientIP`: get the IP address/hostname of the
-/// connected client.
-///
-/// # Safety
-/// `cs` is a live server socket whose address does not change while the returned bytes are
-/// borrowed.
-pub(crate) unsafe fn get_client_ip<'a>(f: &FrameServices, cs: *mut socket::GameSocket) -> &'a [u8] {
-    unsafe { (f.connection.get_client_ip)(socket::server(cs)).bytes() }
-}
-
-// Native sockets and their fields remain live until their original deferred-deletion point.
 
 /// Reset 'lag' counters: `last_frame = last_frame_server = _frame_counter`.
 pub(crate) fn reset_lag(socket: *mut socket::GameSocket) {
@@ -138,12 +102,11 @@ fn check_pause_helper(pause: bool, pm: PauseMode) {
 fn network_count_active_clients(f: &FrameServices) -> u32 {
     let mut count = 0_u32;
 
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) != ClientStatus::STATUS_ACTIVE {
+    for client in server::iterate() {
+        if server::status(client) != ClientStatus::STATUS_ACTIVE {
             continue;
         }
-        let ci = client_info(client.socket);
+        let ci = client_info(client);
         if !crate::company_base::is_valid_id(f.command.company.shared, ci.client_playas()) {
             continue;
         }
@@ -172,11 +135,10 @@ pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &F
 }
 
 /// `NetworkHasJoiningClient`: whether one client is joining (but not authorizing).
-fn network_has_joining_client(f: &FrameServices) -> bool {
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
-            && server::status(client.socket) < ClientStatus::STATUS_ACTIVE
+fn network_has_joining_client() -> bool {
+    for client in server::iterate() {
+        if server::status(client) >= ClientStatus::STATUS_AUTHORIZED
+            && server::status(client) < ClientStatus::STATUS_ACTIVE
         {
             return true;
         }
@@ -186,7 +148,7 @@ fn network_has_joining_client(f: &FrameServices) -> bool {
 }
 
 /// `CheckPauseOnJoin`: check whether we should pause on join.
-pub(crate) fn check_pause_on_join(_session: &crate::session::Services, f: &FrameServices) {
+pub(crate) fn check_pause_on_join(_session: &crate::session::Services) {
     let settings = settings_client();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
@@ -194,7 +156,7 @@ pub(crate) fn check_pause_on_join(_session: &crate::session::Services, f: &Frame
     {
         return;
     }
-    check_pause_helper(network_has_joining_client(f), PauseMode::Join);
+    check_pause_helper(network_has_joining_client(), PauseMode::Join);
 }
 
 /// `ServerNetworkGameSocketHandler::SendWelcome`: send the client a welcome message with some
@@ -208,7 +170,7 @@ pub(crate) fn send_welcome(
         net,
         9,
         "client[{}] SendWelcome()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Invalid packet when status is anything but STATUS_NEWGRFS_CHECK. */
@@ -225,7 +187,7 @@ pub(crate) fn send_welcome(
         net,
         9,
         "client[{}] status = AUTHORIZED",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
     server::set_status(socket, ClientStatus::STATUS_AUTHORIZED);
 
@@ -235,44 +197,41 @@ pub(crate) fn send_welcome(
     network_game_info::set_clients_on(network_game_info::clients_on().wrapping_add(1));
 
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_WELCOME);
-    p.send_uint32((f.dispatch.client_id)(socket));
+    p.send_uint32(socket::client_id(socket).to_underlying());
     packet_send(socket, p);
 
     /* Transmit info about all the active clients */
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if client.socket != socket
-            && server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
-        {
-            server::send_client_info(f, socket, client_info(client.socket));
+    for client in server::iterate() {
+        if client != socket && server::status(client) >= ClientStatus::STATUS_AUTHORIZED {
+            server::send_client_info(socket, client_info(client));
         }
     }
     /* Also send the info of the server */
     let ci = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER)
         .expect("a running server is one of its own clients");
-    server::send_client_info(f, socket, ci)
+    server::send_client_info(socket, ci)
 }
 
 /// `ServerNetworkGameSocketHandler::SendWait`: tell the client that its put in a waiting queue.
-pub(crate) fn send_wait(f: &FrameServices, socket: *mut socket::GameSocket) -> NetworkRecvStatus {
+pub(crate) fn send_wait(socket: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendWait()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     let mut waiting = 1_u32; // current player getting the map counts as 1
 
     /* Count how many clients are waiting in the queue, in front of you! */
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) != ClientStatus::STATUS_MAP_WAIT {
+    for client in server::iterate() {
+        if server::status(client) != ClientStatus::STATUS_MAP_WAIT {
             continue;
         }
-        if client_info(client.socket).join_date() < client_info(socket).join_date()
-            || (client_info(client.socket).join_date() == client_info(socket).join_date()
-                && (f.dispatch.client_id)(client.socket) < (f.dispatch.client_id)(socket))
+        if client_info(client).join_date() < client_info(socket).join_date()
+            || (client_info(client).join_date() == client_info(socket).join_date()
+                && socket::client_id(client).to_underlying()
+                    < socket::client_id(socket).to_underlying())
         {
             waiting += 1;
         }
@@ -296,24 +255,24 @@ pub(crate) fn check_next_client_to_send_map(
         net,
         9,
         "client[{}] CheckNextClientToSendMap()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Find the best candidate for joining, i.e. the first joiner. */
     let mut best: *mut socket::GameSocket = std::ptr::null_mut();
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if ignore_cs == client.socket {
+    for client in server::iterate() {
+        if ignore_cs == client {
             continue;
         }
 
-        if server::status(client.socket) == ClientStatus::STATUS_MAP_WAIT
+        if server::status(client) == ClientStatus::STATUS_MAP_WAIT
             && (best.is_null()
-                || client_info(best).join_date() > client_info(client.socket).join_date()
-                || (client_info(best).join_date() == client_info(client.socket).join_date()
-                    && (f.dispatch.client_id)(best) > (f.dispatch.client_id)(client.socket)))
+                || client_info(best).join_date() > client_info(client).join_date()
+                || (client_info(best).join_date() == client_info(client).join_date()
+                    && socket::client_id(best).to_underlying()
+                        > socket::client_id(client).to_underlying()))
         {
-            best = client.socket;
+            best = client;
         }
     }
 
@@ -324,10 +283,9 @@ pub(crate) fn check_next_client_to_send_map(
         send_map(s, f, best);
 
         /* And update the rest. */
-        let mut cursor = 0;
-        while let Some(client) = next_client(f.command, &mut cursor) {
-            if server::status(client.socket) == ClientStatus::STATUS_MAP_WAIT {
-                send_wait(f, client.socket);
+        for client in server::iterate() {
+            if server::status(client) == ClientStatus::STATUS_MAP_WAIT {
+                send_wait(client);
             }
         }
     }
@@ -355,7 +313,7 @@ pub(crate) fn send_map(
             net,
             9,
             "client[{}] SendMap(): first_packet",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
 
         // The game thread is never the save thread.
@@ -368,13 +326,13 @@ pub(crate) fn send_map(
         packet_send(socket, p);
 
         unsafe {
-            crate::network_command::sync_command_queue(socket::outgoing(socket));
+            crate::network_command::sync_command_queue(server::outgoing(socket));
         };
         debug!(
             net,
             9,
             "client[{}] status = MAP",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
         server::set_status(socket, ClientStatus::STATUS_MAP);
         /* Mark the start of download */
@@ -393,7 +351,7 @@ pub(crate) fn send_map(
             net,
             9,
             "client[{}] SendMap(): last_packet",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
 
         /* Done reading, make sure saving is done as well */
@@ -405,7 +363,7 @@ pub(crate) fn send_map(
             net,
             9,
             "client[{}] status = DONE_MAP",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
         server::set_status(socket, ClientStatus::STATUS_DONE_MAP);
 
@@ -438,22 +396,21 @@ pub(crate) fn receive_getmap(
         net,
         9,
         "client[{}] Receive_CLIENT_GETMAP()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Check if someone else is receiving the map */
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) == ClientStatus::STATUS_MAP {
+    for client in server::iterate() {
+        if server::status(client) == ClientStatus::STATUS_MAP {
             /* Tell the new client to wait */
             debug!(
                 net,
                 9,
                 "client[{}] status = MAP_WAIT",
-                (f.dispatch.client_id)(socket)
+                socket::client_id(socket).to_underlying()
             );
             server::set_status(socket, ClientStatus::STATUS_MAP_WAIT);
-            return send_wait(f, socket);
+            return send_wait(socket);
         }
     }
 
@@ -475,10 +432,10 @@ pub(crate) fn receive_map_ok(
             net,
             9,
             "client[{}] Receive_CLIENT_MAP_OK()",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
 
-        let client_name = server::get_client_name(f, socket);
+        let client_name = server::get_client_name(socket);
 
         network_text_message(
             NetworkAction::NETWORK_ACTION_JOIN,
@@ -486,7 +443,7 @@ pub(crate) fn receive_map_ok(
             false,
             MessageName::Text(&client_name),
             b"",
-            StringParameterData::Integer(u64::from((f.dispatch.client_id)(socket))),
+            StringParameterData::Integer(u64::from(socket::client_id(socket).to_underlying())),
         );
         invalidate_window_data(
             WindowClass::WC_CLIENT_LIST,
@@ -500,8 +457,8 @@ pub(crate) fn receive_map_ok(
             3,
             "[{}] Client #{} ({}) joined as {}",
             server::get_name(),
-            (f.dispatch.client_id)(socket),
-            Bytes(unsafe { get_client_ip(f, socket) }),
+            socket::client_id(socket).to_underlying(),
+            Bytes(unsafe { server::get_client_ip(socket) }),
             Bytes(&client_name)
         );
 
@@ -511,39 +468,30 @@ pub(crate) fn receive_map_ok(
             net,
             9,
             "client[{}] status = PRE_ACTIVE",
-            (f.dispatch.client_id)(socket)
+            socket::client_id(socket).to_underlying()
         );
         server::set_status(socket, ClientStatus::STATUS_PRE_ACTIVE);
         unsafe {
-            crate::network_command::handle_command_queue(
-                f.command,
-                socket,
-                socket::outgoing(socket),
-            );
+            crate::network_command::handle_command_queue(socket, server::outgoing(socket));
         };
         unsafe { crate::network_frame::send_frame(socket, socket::sync(socket)) };
-        crate::network_frame::send_sync(f, socket);
+        crate::network_frame::send_sync(socket);
 
         /* This is the frame the client receives
          *  we need it later on to make sure the client is not too slow */
         reset_lag(socket);
 
-        let mut cursor = 0;
-        while let Some(client) = next_client(f.command, &mut cursor) {
-            if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED {
-                server::send_client_info(f, client.socket, client_info(socket));
-                send_join(
-                    f,
-                    client.socket,
-                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
-                );
+        for client in server::iterate() {
+            if server::status(client) >= ClientStatus::STATUS_AUTHORIZED {
+                server::send_client_info(client, client_info(socket));
+                send_join(client, socket::client_id(socket));
             }
         }
 
-        (s.admin_joined)(socket::server(socket));
+        (s.admin_joined)(socket.cast());
 
         /* also update the new client with our max values */
-        return server::send_config_update(f, socket);
+        return server::send_config_update(socket);
     }
 
     /* Wrong status for this packet, give a warning to client, and close connection */
@@ -566,7 +514,7 @@ pub(crate) fn send_newgrf_check(
         net,
         9,
         "client[{}] SendNewGRFCheck()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Invalid packet when status is anything but STATUS_IDENTIFY. */
@@ -583,7 +531,7 @@ pub(crate) fn send_newgrf_check(
         net,
         9,
         "client[{}] status = NEWGRFS_CHECK",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
     server::set_status(socket, ClientStatus::STATUS_NEWGRFS_CHECK);
 
@@ -650,7 +598,7 @@ pub(crate) fn receive_newgrfs_checked(
         net,
         9,
         "client[{}] Receive_CLIENT_NEWGRFS_CHECKED()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     send_welcome(s, f, socket)
@@ -665,7 +613,7 @@ pub(crate) fn receive_game_info(
         net,
         9,
         "client[{}] Receive_CLIENT_GAME_INFO()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
     send_game_info(f, socket)
 }
@@ -677,7 +625,7 @@ fn send_game_info(f: &FrameServices, socket: *mut socket::GameSocket) -> Network
         net,
         9,
         "client[{}] SendGameInfo()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     // SAFETY: The entry's socket is live, and its base outlives the packet.
@@ -717,11 +665,6 @@ pub(crate) fn next_client_id() -> ClientID {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_next_client_id() -> u32 {
-    next_client_id().to_underlying()
-}
-
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_JOIN`.
 pub(crate) fn receive_join(
     s: &Services,
@@ -759,7 +702,7 @@ pub(crate) fn receive_join(
         net,
         9,
         "client[{}] Receive_CLIENT_JOIN(): client_revision={}, newgrf_version={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         Bytes(&client_revision),
         newgrf_version
     );
@@ -802,7 +745,7 @@ pub(crate) fn receive_identify(
         net,
         9,
         "client[{}] Receive_CLIENT_IDENTIFY()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     // SAFETY: The packet being handled is live.
@@ -845,7 +788,7 @@ pub(crate) fn receive_identify(
 
             let c = crate::company::CompanyRef::get(f.command.company.shared, playas);
             // SAFETY: The socket's live key, which nothing changes before the check returns.
-            if !c.allow_list_contains(unsafe { server::peer_public_key(f, socket) }) {
+            if !c.allow_list_contains(unsafe { server::peer_public_key(socket) }) {
                 /* When we're not authorized, just bump us to a spectator. */
                 playas = CompanyID::COMPANY_SPECTATOR;
             }
@@ -878,14 +821,14 @@ pub(crate) fn receive_identify(
     }
 
     native_assert!(ClientInfoRef::can_allocate_item());
-    let client_id = ClientID::from_underlying((f.dispatch.client_id)(socket));
+    let client_id = socket::client_id(socket);
     let ci = ClientInfoRef::allocate(client_id);
     socket::set_info(socket, ci);
     ci.set_join_date(economy_date());
     ci.set_client_name(client_name);
     ci.set_client_playas(playas);
     // SAFETY: The socket's live key, copied at once.
-    ci.set_public_key(unsafe { server::peer_public_key(f, socket) }.to_vec());
+    ci.set_public_key(unsafe { server::peer_public_key(socket) }.to_vec());
     debug!(
         desync,
         1,
@@ -918,7 +861,7 @@ pub(crate) fn send_error(
         net,
         9,
         "client[{}] SendError(): error={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         error.to_underlying()
     );
 
@@ -934,7 +877,7 @@ pub(crate) fn send_error(
 
     /* Only send when the current client was in game */
     if server::status(socket) >= ClientStatus::STATUS_AUTHORIZED {
-        let client_name = server::get_client_name(f, socket);
+        let client_name = server::get_client_name(socket);
 
         debug!(
             net,
@@ -965,11 +908,8 @@ pub(crate) fn send_error(
             );
         }
 
-        let mut cursor = 0;
-        while let Some(client) = next_client(f.command, &mut cursor) {
-            if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
-                && client.socket != socket
-            {
+        for client in server::iterate() {
+            if server::status(client) >= ClientStatus::STATUS_AUTHORIZED && client != socket {
                 /* Some errors we filter to a more general error. Clients don't have to know the real
                  *  reason a joining failed. */
                 if matches!(
@@ -980,22 +920,20 @@ pub(crate) fn send_error(
                 ) {
                     error = NetworkErrorCode::NETWORK_ERROR_ILLEGAL_PACKET;
                 }
-                send_error_quit(
-                    f,
-                    client.socket,
-                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
-                    error,
-                );
+                send_error_quit(client, socket::client_id(socket), error);
             }
         }
 
-        (s.admin_error)(socket::server(socket), error.to_underlying());
+        (s.admin_error)(
+            socket::client_id(socket).to_underlying(),
+            error.to_underlying(),
+        );
     } else {
         debug!(
             net,
             1,
             "Client {} made an error and has been disconnected: {}",
-            (f.dispatch.client_id)(socket),
+            socket::client_id(socket).to_underlying(),
             Bytes(&get_string(strid, []))
         );
     }
@@ -1009,29 +947,9 @@ pub(crate) fn send_error(
     )
 }
 
-/// `ServerNetworkGameSocketHandler::SendError` for the native socket handler.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_send_error(
-    s: &Services,
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-    error: u8,
-    reason: crate::services::ByteSpan,
-) -> u8 {
-    send_error(
-        s,
-        f,
-        socket,
-        NetworkErrorCode::from_underlying(error),
-        reason,
-    )
-    .to_underlying()
-}
-
 /// `ServerNetworkGameSocketHandler::SendErrorQuit`: tell the client another client quit with an
 /// error. `client_id` is the client that quit and `errorno` the reason the client quit.
 pub(crate) fn send_error_quit(
-    f: &FrameServices,
     socket: *mut socket::GameSocket,
     client_id: ClientID,
     errorno: NetworkErrorCode,
@@ -1040,7 +958,7 @@ pub(crate) fn send_error_quit(
         net,
         9,
         "client[{}] SendErrorQuit(): client_id={}, errorno={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         client_id.to_underlying(),
         errorno.to_underlying()
     );
@@ -1056,16 +974,12 @@ pub(crate) fn send_error_quit(
 
 /// `ServerNetworkGameSocketHandler::SendQuit`: tell the client another client quit.
 /// `client_id` is the client that quit.
-pub(crate) fn send_quit(
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-    client_id: ClientID,
-) -> NetworkRecvStatus {
+pub(crate) fn send_quit(socket: *mut socket::GameSocket, client_id: ClientID) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendQuit(): client_id={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         client_id.to_underlying()
     );
 
@@ -1079,16 +993,12 @@ pub(crate) fn send_quit(
 
 /// `ServerNetworkGameSocketHandler::SendJoin`: tell that a client joined.
 /// `client_id` is the client that joined.
-pub(crate) fn send_join(
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-    client_id: ClientID,
-) -> NetworkRecvStatus {
+pub(crate) fn send_join(socket: *mut socket::GameSocket, client_id: ClientID) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendJoin(): client_id={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         client_id.to_underlying()
     );
 
@@ -1101,15 +1011,12 @@ pub(crate) fn send_join(
 }
 
 /// `ServerNetworkGameSocketHandler::SendShutdown`: tell the client we're shutting down.
-pub(crate) fn send_shutdown(
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-) -> NetworkRecvStatus {
+pub(crate) fn send_shutdown(socket: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendShutdown()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     let p = packet_new(socket, PacketGameType::PACKET_SERVER_SHUTDOWN);
@@ -1118,15 +1025,12 @@ pub(crate) fn send_shutdown(
 }
 
 /// `ServerNetworkGameSocketHandler::SendNewGame`: tell the client we're starting a new game.
-pub(crate) fn send_new_game(
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-) -> NetworkRecvStatus {
+pub(crate) fn send_new_game(socket: *mut socket::GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendNewGame()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     let p = packet_new(socket, PacketGameType::PACKET_SERVER_NEWGAME);
@@ -1149,7 +1053,7 @@ pub(crate) fn receive_error(
         net,
         9,
         "client[{}] Receive_CLIENT_ERROR(): errorno={}",
-        (f.dispatch.client_id)(socket),
+        socket::client_id(socket).to_underlying(),
         errorno.to_underlying()
     );
 
@@ -1165,7 +1069,7 @@ pub(crate) fn receive_error(
         );
     }
 
-    let client_name = server::get_client_name(f, socket);
+    let client_name = server::get_client_name(socket);
     let strid = get_network_error_msg(errorno);
 
     debug!(
@@ -1185,19 +1089,16 @@ pub(crate) fn receive_error(
         StringParameterData::Integer(u64::from(strid.base())),
     );
 
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED {
-            send_error_quit(
-                f,
-                client.socket,
-                ClientID::from_underlying((f.dispatch.client_id)(socket)),
-                errorno,
-            );
+    for client in server::iterate() {
+        if server::status(client) >= ClientStatus::STATUS_AUTHORIZED {
+            send_error_quit(client, socket::client_id(socket), errorno);
         }
     }
 
-    (s.admin_error)(socket::server(socket), errorno.to_underlying());
+    (s.admin_error)(
+        socket::client_id(socket).to_underlying(),
+        errorno.to_underlying(),
+    );
 
     close_connection(
         s,
@@ -1229,11 +1130,11 @@ pub(crate) fn receive_quit(
         net,
         9,
         "client[{}] Receive_CLIENT_QUIT()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* The client wants to leave. Display this and report it to the other clients. */
-    let client_name = server::get_client_name(f, socket);
+    let client_name = server::get_client_name(socket);
     network_text_message(
         NetworkAction::NETWORK_ACTION_LEAVE,
         CC_DEFAULT,
@@ -1243,20 +1144,13 @@ pub(crate) fn receive_quit(
         StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
     );
 
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
-            && client.socket != socket
-        {
-            send_quit(
-                f,
-                client.socket,
-                ClientID::from_underlying((f.dispatch.client_id)(socket)),
-            );
+    for client in server::iterate() {
+        if server::status(client) >= ClientStatus::STATUS_AUTHORIZED && client != socket {
+            send_quit(client, socket::client_id(socket));
         }
     }
 
-    (s.admin_quit)(socket::server(socket));
+    (s.admin_quit)(socket::client_id(socket).to_underlying());
 
     close_connection(
         s,
@@ -1291,7 +1185,7 @@ pub(crate) fn close_connection(
         && server::status(socket) >= ClientStatus::STATUS_AUTHORIZED
     {
         /* We did not receive a leave message from this client... */
-        let client_name = server::get_client_name(f, socket);
+        let client_name = server::get_client_name(socket);
 
         network_text_message(
             NetworkAction::NETWORK_ACTION_LEAVE,
@@ -1305,15 +1199,11 @@ pub(crate) fn close_connection(
         );
 
         /* Inform other clients of this... strange leaving ;) */
-        let mut cursor = 0;
-        while let Some(client) = next_client(f.command, &mut cursor) {
-            if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
-                && socket != client.socket
-            {
+        for client in server::iterate() {
+            if server::status(client) >= ClientStatus::STATUS_AUTHORIZED && socket != client {
                 send_error_quit(
-                    f,
-                    client.socket,
-                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
+                    client,
+                    socket::client_id(socket),
                     NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST,
                 );
             }
@@ -1330,7 +1220,7 @@ pub(crate) fn close_connection(
     }
 
     (s.admin_error)(
-        socket::server(socket),
+        socket::client_id(socket).to_underlying(),
         NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying(),
     );
     debug!(
@@ -1338,18 +1228,14 @@ pub(crate) fn close_connection(
         3,
         "[{}] Client #{} closed connection",
         server::get_name(),
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* We just lost one client :( */
     if server::status(socket) >= ClientStatus::STATUS_AUTHORIZED {
         network_game_info::set_clients_on(network_game_info::clients_on().wrapping_sub(1));
     }
-    // SAFETY: The counter that C++ shares, which the game-state mutex serializes.
-    unsafe {
-        s.clients_connected
-            .write(s.clients_connected.read().wrapping_sub(1));
-    };
+    server::set_network_clients_connected(server::network_clients_connected().wrapping_sub(1));
 
     socket::send_closing(socket);
 
@@ -1358,52 +1244,25 @@ pub(crate) fn close_connection(
     status
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_close(
-    s: &Services,
-    f: &FrameServices,
-    socket: *mut socket::GameSocket,
-    result: u8,
-) -> u8 {
-    let status = NetworkRecvStatus::from_underlying(result);
-    close_connection(s, f, socket, status).to_underlying()
-}
-
 #[cfg(test)]
 mod client_name_tests {
     use crate::company_type::CompanyID;
     use crate::network_base::testing;
-    use crate::network_socket::GameSocket;
 
     /// A named client's name, else `Client #<socket client_id>` for an empty name or a null
     /// info.
     #[test]
     fn get_client_name_falls_back_to_the_socket_client_id() {
-        extern "C" fn client_id(socket: *mut GameSocket) -> u32 {
-            u32::from(crate::network_socket::status(socket)) + 40
-        }
-        const DISPATCH: crate::network_dispatch::Services = crate::network_dispatch::Services {
-            client_id,
-            ..crate::test_tables::NETWORK_DISPATCH
-        };
-        let f = crate::network_frame::Services {
-            dispatch: &DISPATCH,
-            ..crate::test_tables::NETWORK_FRAME
-        };
-        let name = |tag: u8, info: Option<&[u8]>| {
-            let mut socket = GameSocket {
-                status: tag,
-                ..crate::network_socket::test_socket()
-            };
-            let socket = &raw mut socket;
+        let name = |client_id: u32, info: Option<&[u8]>| {
+            let socket = crate::network_server::testing::client(client_id);
             if let Some(name) = info {
-                let ci = testing::client(u32::from(tag), name, CompanyID::COMPANY_SPECTATOR);
+                let ci = testing::client(client_id, name, CompanyID::COMPANY_SPECTATOR);
                 crate::network_socket::set_info(socket, ci);
             }
-            crate::network_server::get_client_name(&f, socket)
+            crate::network_server::get_client_name(socket)
         };
-        assert_eq!(name(1, Some(b"n\xE4me")), b"n\xE4me");
-        assert_eq!(name(2, Some(b"")), b"Client #42");
-        assert_eq!(name(3, None), b"Client #43");
+        assert_eq!(name(41, Some(b"n\xE4me")), b"n\xE4me");
+        assert_eq!(name(42, Some(b"")), b"Client #42");
+        assert_eq!(name(43, None), b"Client #43");
     }
 }

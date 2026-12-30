@@ -8,7 +8,6 @@ struct NetworkGameInfo;
 struct OpenTTDPacketState;
 extern "C" {
 NetworkGame *openttd_rust_network_add_server(OpenTTDByteSpan connection_string, bool manually, bool never_expire) noexcept;
-void openttd_rust_network_background_udp_loop() noexcept;
 void openttd_rust_network_check_game_compatibility(NetworkGameInfo *) noexcept;
 /** With \a newgrf_lookup_table, the NewGRFs may be indices in the table that openttd_rust_network_newgrf_lookup_read fills. */
 void openttd_rust_network_game_info_deserialize(OpenTTDPacketState *, NetworkGameInfo *, bool newgrf_lookup_table) noexcept;

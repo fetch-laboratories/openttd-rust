@@ -1,58 +1,101 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Canonical game-socket protocol fields. Native shells install stable identity and resource
-//! links at construction. They live until deferred destruction; raw field access ends before
-//! callbacks or deletion. The game-state mutex serializes visits and pool mutation.
+//! `network/core/tcp_game.cpp`: the socket of a game connection, and what every role of it shares.
+//!
+//! [`GameSocket`] is the first field of the record of each role: the server's
+//! ([`crate::network_server::ServerNetworkGameSocketHandler`]), the client's
+//! ([`crate::network_client::ClientNetworkGameSocketHandler`]) and the query's
+//! ([`crate::network_query::QueryNetworkGameSocketHandler`]).
+//!
+//! Safety contract: a `*mut GameSocket` was made from the whole record of the socket's role, so a
+//! module casts it back once it knows the role. The record is live and does not move until its
+//! deletion: a server's and a client's by [`process_deferred`] or at exit, a query's where its
+//! loop ends it. The game-state mutex serializes every access. A field is read and written alone,
+//! and no reference to one lasts over a callback or a deletion.
 #![allow(unsafe_code, missing_docs)]
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
+use crate::network_client::my_client;
 use crate::network_command::CommandQueue;
 use crate::network_core::NetworkSocketHandler;
 use crate::network_frame::SocketSync;
 use crate::network_tcp::{self, CloseConnection, NetworkTCPSocketHandler, SendPacketsState};
+use crate::os_abstraction::Socket;
 use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::STR_NETWORK_ERROR_LOSTCONNECTION;
-use std::ffi::c_void;
 crate::abi::shared_records! {
     fn abi_record;
-    "OpenTTDNetworkGameSocket" ["probe"] => pub struct GameSocket {
-        pub base: *mut NetworkSocketHandler,
-        pub game: *mut c_void,
-        pub incoming: *mut CommandQueue,
+    /// `NetworkGameSocketHandler`: base socket handler for all TCP sockets of the game.
+    ///
+    /// The destructor of a role releases its own fields and the incoming queue first; then the
+    /// TCP record closes the connection.
+    "OpenTTDNetworkGameSocket" ["network_server"] => pub struct GameSocket {
+        /// The base `NetworkTCPSocketHandler`.
+        pub tcp: NetworkTCPSocketHandler => "OpenTTDNetworkTCPSocketHandler",
+        /// The frames, the lag and the token of the connection.
+        pub sync: SocketSync => "OpenTTDNetworkSocketSync",
+        /// The command-queue awaiting handling, which only Rust reads.
+        pub incoming: CommandQueue => "std::array<uintptr_t, 3>",
+        /// Client identifier
+        pub client_id: ClientID => "ClientID",
         /// Client info related to this socket, which its destruction deletes.
-        pub info: *mut NetworkClientInfo,
+        pub info: *mut NetworkClientInfo => "NetworkClientInfo *",
+        /// `last_packet`: time we received the last frame, in nanoseconds of the steady clock.
         pub last_packet_ns: i64,
-        pub outgoing: *mut CommandQueue,
+        /// `is_pending_deletion`: whether this socket is pending deletion.
         pub pending: bool,
+        /// Which class of socket this is, for the original's virtual calls.
         pub role: u8,
-        /// Server: the reference to the writer used to write the savegame, or null.
-        pub savegame: *const crate::network_server::PacketWriter => "const void *",
-        pub server: *mut c_void,
+        /// The status, whose meaning depends on the role.
         pub status: u8,
-        pub sync: *mut SocketSync,
-        pub tcp: *mut NetworkTCPSocketHandler,
     }
 }
-pub(crate) fn shell(socket: *mut GameSocket) -> *mut c_void {
-    read_field!(socket, game)
+impl GameSocket {
+    /// Create a new socket for the game connection. `s` is the socket to connect with.
+    pub(crate) fn new(s: Socket, role: u8) -> Self {
+        let frame = crate::network_frame::frame_counter();
+        Self {
+            tcp: NetworkTCPSocketHandler::new(s),
+            sync: SocketSync {
+                receive_limit: 0,
+                last_frame: frame,
+                last_frame_server: frame,
+                last_token_frame: 0,
+                lag_test: 0,
+                last_token: 0,
+                token: 0,
+            },
+            incoming: CommandQueue::new(),
+            client_id: ClientID::INVALID_CLIENT_ID,
+            info: std::ptr::null_mut(),
+            last_packet_ns: crate::misc::steady_clock_nanoseconds(),
+            pending: false,
+            role,
+            status: 0,
+        }
+    }
 }
-pub(crate) fn server(socket: *mut GameSocket) -> *mut c_void {
-    read_field!(socket, server)
+/// The address of a field of the live record.
+macro_rules! address {
+    ($socket:expr, $($field:ident).+) => {
+        // SAFETY: The module's contract; no reference is formed.
+        unsafe { &raw mut (*$socket).$($field).+ }
+    };
 }
 pub(crate) fn base(socket: *mut GameSocket) -> *mut NetworkSocketHandler {
-    read_field!(socket, base)
+    network_tcp::handler(tcp(socket))
 }
 pub(crate) fn tcp(socket: *mut GameSocket) -> *mut NetworkTCPSocketHandler {
-    read_field!(socket, tcp)
+    address!(socket, tcp)
 }
 pub(crate) fn sync(socket: *mut GameSocket) -> *mut SocketSync {
-    read_field!(socket, sync)
+    address!(socket, sync)
 }
 pub(crate) fn incoming(socket: *mut GameSocket) -> *mut CommandQueue {
-    read_field!(socket, incoming)
+    address!(socket, incoming)
 }
 /// `GetInfo()`: the client info of this socket handler.
 pub(crate) fn info(socket: *mut GameSocket) -> Option<ClientInfoRef> {
@@ -65,24 +108,11 @@ pub(crate) fn set_info(socket: *mut GameSocket, info: ClientInfoRef) {
 }
 crate::raw_field::record_accessors! {
     socket: GameSocket => socket;
-    /// `savegame`: the reference to the writer used to write the savegame, or null.
-    both savegame, set_savegame: *const crate::network_server::PacketWriter;
-}
-pub(crate) fn outgoing(socket: *mut GameSocket) -> *mut CommandQueue {
-    read_field!(socket, outgoing)
-}
-/// The status byte, whose meaning depends on the role: `network_client::status` and
-/// `network_server::status` are its typed forms.
-pub(crate) fn status(socket: *mut GameSocket) -> u8 {
-    read_field!(socket, status)
-}
-/// Stores the status byte; `network_client::set_status` and `network_server::set_status` are
-/// its typed forms.
-pub(crate) fn set_status(socket: *mut GameSocket, value: u8) {
-    write_field!(socket, status, value);
-}
-pub(crate) fn pending(socket: *mut GameSocket) -> bool {
-    read_field!(socket, pending)
+    /// `client_id`: client identifier.
+    get client_id: ClientID;
+    /// The status byte: `network_client::status` and `network_server::status` are its typed forms.
+    both status, set_status: u8;
+    get pending: bool;
 }
 pub(crate) fn last_packet(socket: *mut GameSocket) -> i64 {
     read_field!(socket, last_packet_ns)
@@ -93,9 +123,9 @@ pub(crate) fn set_last_packet(socket: *mut GameSocket, time: i64) {
 
 use crate::game_state::GameState;
 use crate::network_frame::Services;
-use crate::network_type::NetworkRecvStatus;
+use crate::network_type::{ClientID, NetworkRecvStatus};
 
-/// The `role` byte: which `NetworkGameSocketHandler` subclass the native shell is, standing for
+/// The `role` byte: which `NetworkGameSocketHandler` subclass the record is, standing for
 /// the original's virtual `CloseConnection(NetworkRecvStatus)` and receive handlers.
 pub(crate) mod role {
     /// `ClientNetworkGameSocketHandler`.
@@ -115,45 +145,36 @@ pub(crate) fn defer(socket: *mut GameSocket) {
     write_field!(socket, pending, true);
 }
 
-/// The native deleter may reenter Rust; no vector borrow crosses it. `clear` retains capacity.
-fn delete_deferred(delete: extern "C" fn(*mut c_void)) {
+/// `NetworkGameSocketHandler::ProcessDeferredDeletions`. A deletion may reach a window, so no
+/// vector borrow crosses it. `clear` retains capacity.
+pub(crate) fn process_deferred() {
     /* Calls deleter on all items */
     let count = unsafe { (*DEFERRED.get()).len() };
     for index in 0..count {
         let socket = unsafe { *(*DEFERRED.get()).as_ptr().add(index) };
-        delete(shell(socket));
+        // A query is erased by its own loop, and never deferred.
+        if read_field!(socket, role) == role::SERVER {
+            crate::network_server::delete(socket);
+        } else {
+            crate::network_client::delete(socket);
+        }
     }
     unsafe { (*DEFERRED.get()).clear() };
 }
 
-/// `NetworkGameSocketHandler::ProcessDeferredDeletions`.
-pub(crate) fn process_deferred(s: &Services) {
-    delete_deferred(s.socket_delete);
-}
-
-/// The destruction of `_deferred_deletions` at exit: delete the remaining sockets, then release
-/// the vector's capacity.
-fn deferred_shutdown(delete: extern "C" fn(*mut c_void)) {
-    delete_deferred(delete);
-    unsafe { *DEFERRED.get() = Vec::new() };
-}
-
 /// The virtual `NetworkGameSocketHandler::CloseConnection(NetworkRecvStatus)`, dispatched on
-/// the socket's role; the query socket's override stays native.
+/// the socket's role.
 pub(crate) fn specialized_close(
     s: &Services,
     socket: *mut GameSocket,
     status: NetworkRecvStatus,
 ) -> NetworkRecvStatus {
     match read_field!(socket, role) {
-        role::CLIENT => crate::network_client::close_connection(s.client, s, socket, status),
+        role::CLIENT => crate::network_client::close_connection(socket, status),
         role::SERVER => {
             crate::network_connection::close_connection(s.connection, s, socket, status)
         }
-        _ => NetworkRecvStatus::from_underlying((s.query_close)(
-            shell(socket),
-            status.to_underlying(),
-        )),
+        _ => crate::network_query::close_connection(socket, status),
     }
 }
 
@@ -203,24 +224,6 @@ pub(crate) fn send_closing(socket: *mut GameSocket) {
     let _ = network_tcp::send_packets(tcp(socket), true);
 }
 
-/// # Safety
-/// `socket` is live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_game_close(
-    s: &Services,
-    socket: *mut GameSocket,
-) -> u8 {
-    close_connection(s, socket).to_underlying()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_process_deferred(s: &Services) {
-    process_deferred(s);
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_deferred_shutdown(delete: extern "C" fn(*mut c_void)) {
-    deferred_shutdown(delete);
-}
-
 /// `NetworkSend`: this sends all buffered commands (used by the server) or packets. `Err` is a
 /// recorded exception.
 pub(crate) fn send_all(s: &Services, frame: *mut crate::session::Frame) -> Result<(), ()> {
@@ -230,27 +233,26 @@ pub(crate) fn send_all(s: &Services, frame: *mut crate::session::Frame) -> Resul
         }
         send_clients(s);
     } else {
-        send(s, (s.client_game)());
-        let client = (s.client_game)();
+        send(s, my_client());
+        let client = my_client();
         if !client.is_null() {
             crate::network_client::check_connection(s, client);
         }
     }
-    process_deferred(s);
+    process_deferred();
     Ok(())
 }
 
 /// `ServerNetworkGameSocketHandler::Send`: send the packets for the server sockets.
 fn send_clients(s: &Services) {
-    let mut cursor = 0;
-    while let Some(client) = crate::network_command::next_client(s.command, &mut cursor) {
-        if network_tcp::writable(tcp(client.socket))
-            && send(s, client.socket) != SendPacketsState::SPS_CLOSED
-            && crate::network_server::status(client.socket)
+    for client in crate::network_server::iterate() {
+        if network_tcp::writable(tcp(client))
+            && send(s, client) != SendPacketsState::SPS_CLOSED
+            && crate::network_server::status(client)
                 == crate::network_server::ClientStatus::STATUS_MAP
         {
             /* This client is in the middle of a map-send, call the function for that */
-            crate::network_connection::send_map(s.connection, s, client.socket);
+            crate::network_connection::send_map(s.connection, s, client);
         }
     }
 }
@@ -270,7 +272,7 @@ pub(crate) fn receive_all(
     } else {
         receive_client(session, s, frame)?
     };
-    process_deferred(s);
+    process_deferred();
     Ok(result)
 }
 
@@ -281,7 +283,7 @@ fn receive_clients(
     s: &Services,
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
-    let handler = crate::network_server::ServerNetworkGameSocketHandler(s);
+    let handler = crate::network_server::ClientListener;
     let okay = crate::tcp_listen::receive(&handler, |client| {
         crate::network_dispatch::receive_packets(session, s, client, frame).map(drop)
     })?;
@@ -296,38 +298,25 @@ fn receive_client(
     s: &Services,
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
-    let game = (s.client_game)();
+    let game = my_client();
     if network_tcp::can_send_receive(tcp(game)) {
         let res = crate::network_dispatch::receive_packets(session, s, game, frame)?;
         if res != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY {
             /* The client made an error of which we can not recover.
              * Close the connection and drop back to the main menu. */
-            crate::network_client::client_error(s.client, s, (s.client_game)(), res);
+            crate::network_client::client_error(s, my_client(), res);
             return Ok(false);
         }
     }
     Ok((s.command.company.finance.networking)())
 }
 
-/// The fields of a socket with no shell, for a test to set its own.
-#[cfg(test)]
-pub(crate) fn test_socket() -> GameSocket {
-    let tcp = crate::test_kit::leak_mut(NetworkTCPSocketHandler::new(
-        crate::os_abstraction::Socket::INVALID_SOCKET,
-    ));
-    GameSocket {
-        base: network_tcp::handler(tcp),
-        game: std::ptr::null_mut(),
-        incoming: std::ptr::null_mut(),
-        info: std::ptr::null_mut(),
-        last_packet_ns: 0,
-        outgoing: std::ptr::null_mut(),
-        pending: false,
-        role: 0,
-        savegame: std::ptr::null(),
-        server: std::ptr::null_mut(),
-        status: 0,
-        sync: std::ptr::null_mut(),
-        tcp,
-    }
+/// The destruction of the original's statics at exit, as no static of Rust is dropped: the
+/// connecters, the sockets that still wait for their deletion, and the queries that still wait
+/// for an answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_sockets_shutdown() {
+    crate::tcp_connect::kill_all();
+    process_deferred();
+    crate::network_query::shutdown();
 }

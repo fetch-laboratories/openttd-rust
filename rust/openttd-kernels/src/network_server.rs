@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The server's clients (`network_server.cpp`, `network_server.h`): `ClientStatus`, what the
-//! server sends and receives of client info, names, moves, chat, the remote console and its
+//! The server's clients (`network_server.cpp`, `network_server.h`): their sockets and the pool of
+//! these, `ClientStatus`, what the server sends and receives of client info, names, moves, chat, the remote console and its
 //! configuration, the writer of the map for a client, the statistics and cleaning of companies,
 //! and the server's timers.
 //!
@@ -27,26 +27,29 @@ use crate::debug::{Bytes, SignedHex, debug, format};
 use crate::fileio_type::AbstractFileType;
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
-use crate::network_base::ClientInfoRef;
-use crate::network_command::{CommandCallback, next_client};
+use crate::industrytype::NativeVec;
+use crate::network_base::{ClientInfoRef, NetworkClientInfo};
+use crate::network_command::{CommandCallback, CommandQueue};
 use crate::network_config::{
     COMPAT_MTU, NETWORK_CHAT_LENGTH, NETWORK_CLIENT_NAME_LENGTH, NETWORK_PASSWORD_LENGTH,
     NETWORK_RCONCOMMAND_LENGTH, TCP_MTU,
 };
-use crate::network_connection::{EMPTY_TEXT, get_client_ip, send_error};
+use crate::network_connection::{EMPTY_TEXT, send_error};
 use crate::network_frame::{
     Services as FrameServices, packet_new, packet_recv_text, packet_send, packet_send_string,
 };
-use crate::network_internal::{MessageName, network_text_message};
+use crate::network_internal::{MessageName, NETWORK_BAN_LIST, network_text_message};
 use crate::network_socket::{self as socket, GameSocket};
 use crate::network_tcp::NetworkTCPSocketHandler;
 use crate::network_type::{
-    ClientID, DestType, MAX_CLIENTS, NetworkAction, NetworkErrorCode, NetworkRecvStatus,
-    NetworkVehicleType, authorized_keys_contain,
+    ClientID, ClientPoolID, DestType, MAX_CLIENTS, NetworkAction, NetworkErrorCode,
+    NetworkRecvStatus, NetworkVehicleType, authorized_keys_contain,
 };
 use crate::openttd::SwitchMode;
 use crate::os_abstraction::Socket;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet::{self, PacketType, State as PacketState};
+use crate::pool::{PoolCore, PoolRecord as _, RecordPool};
 use crate::saveload::control::wait_till_saved;
 use crate::saveload::saveload_filter::{SaveFilter, SaveLoadError};
 use crate::services::ByteSpan;
@@ -73,6 +76,114 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+
+crate::pool::pool_record!(
+    @same_id ServerNetworkGameSocketHandler, ClientPoolID(u16), "NetworkClientSocket", 8
+);
+
+/// `_networkclientsocket_pool`: the pool with clients.
+static NETWORK_CLIENT_SOCKET_POOL: RecordPool<ServerNetworkGameSocketHandler> = RecordPool::new();
+
+/* Make very sure the preconditions given in network_type.h are actually followed */
+const _: () = assert!(ServerNetworkGameSocketHandler::MAX_SIZE > MAX_CLIENTS as usize);
+/* We can't go over the MAX_CLIENTS limit in `allow_connection`. However, the pool must have place
+ * for all clients and ourself. */
+const _: () = assert!(ServerNetworkGameSocketHandler::MAX_SIZE == MAX_CLIENTS as usize + 1);
+/* The Socket and Info pools need to be the same in size. After all, each Socket will be
+ * associated with at most one Info object. As such if the Socket was allocated the Info object
+ * can as well. */
+const _: () = assert!(ServerNetworkGameSocketHandler::MAX_SIZE == NetworkClientInfo::MAX_SIZE);
+
+/// `_networkclientsocket_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
+#[expect(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_client_socket_pool() -> *mut PoolCore {
+    NETWORK_CLIENT_SOCKET_POOL.core()
+}
+
+/// `NetworkClientSocket::Iterate()`: the socket of every client in ascending index order. A body
+/// may close the one it visits, which only defers its deletion.
+pub(crate) fn iterate() -> impl Iterator<Item = *mut GameSocket> {
+    NETWORK_CLIENT_SOCKET_POOL.iter().map(<*mut _>::cast)
+}
+
+/// The whole record of a server's socket.
+fn whole(cs: *mut GameSocket) -> *mut ServerNetworkGameSocketHandler {
+    cs.cast()
+}
+
+/// `delete cs`: the record is dead afterwards.
+#[expect(unsafe_code, reason = "deletes a pool item")]
+pub(crate) fn delete(cs: *mut GameSocket) {
+    // SAFETY: The module's contract: a live item of the pool, not read after.
+    unsafe { NETWORK_CLIENT_SOCKET_POOL.delete(whole(cs)) };
+}
+
+/// `cs->outgoing_queue`.
+#[expect(unsafe_code, reason = "the address of a field of the live record")]
+pub(crate) fn outgoing(cs: *mut GameSocket) -> *mut CommandQueue {
+    // SAFETY: The module's contract; no reference is formed.
+    unsafe { &raw mut (*whole(cs)).outgoing }
+}
+
+/// `cs->authentication_handler`, or null while the client has none.
+#[expect(unsafe_code, reason = "borrows the live record's handler")]
+pub(crate) fn authentication_handler(cs: *mut GameSocket) -> *mut crate::auth::Handler {
+    // SAFETY: The module's contract; the borrow ends here, and the handler stays in its box.
+    unsafe { (*whole(cs)).authentication_handler.as_deref_mut() }
+        .map_or(std::ptr::null_mut(), |handler| &raw mut *handler)
+}
+
+/// `cs->authentication_handler = handler`.
+#[expect(unsafe_code, reason = "stores a field of the live record")]
+pub(crate) fn set_authentication_handler(
+    cs: *mut GameSocket,
+    handler: Option<Box<crate::auth::Handler>>,
+) {
+    // SAFETY: The module's contract; the old handler's drop only wipes its keys.
+    unsafe { (*whole(cs)).authentication_handler = handler };
+}
+
+/// `cs->peer_public_key = key`.
+#[expect(unsafe_code, reason = "stores a field of the live record")]
+pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
+    // SAFETY: The module's contract: no borrow of the old key is read after this.
+    unsafe { (*whole(cs)).peer_public_key = NativeVec::from_vec(key) };
+}
+
+/// `cs->savegame`, the writer of the map that the client downloads.
+#[expect(unsafe_code, reason = "borrows the live record's writer")]
+fn savegame<'a>(cs: *mut GameSocket) -> Option<&'a PacketWriter> {
+    // SAFETY: The module's contract: the socket's reference keeps the writer until `set_savegame`,
+    // and each caller's borrow ends before it calls that.
+    unsafe { (*whole(cs)).savegame.as_deref() }
+}
+
+/// `cs->savegame = savegame`.
+#[expect(unsafe_code, reason = "stores a field of the live record")]
+fn set_savegame(cs: *mut GameSocket, savegame: Option<Arc<PacketWriter>>) {
+    // SAFETY: The module's contract; the borrow ends with the exchange.
+    let old = unsafe { std::mem::replace(&mut (*whole(cs)).savegame, savegame) };
+    // Its last reference waits for the end of the save.
+    drop(old);
+}
+
+/// `_network_clients_connected`: the amount of clients connected.
+static NETWORK_CLIENTS_CONNECTED: GameState<u8> = GameState::new(0);
+
+/// `_network_clients_connected`.
+#[expect(unsafe_code, reason = "a load of the serialized static")]
+pub(crate) fn network_clients_connected() -> u8 {
+    // SAFETY: The game-state mutex serializes the static; one load.
+    unsafe { NETWORK_CLIENTS_CONNECTED.get().read() }
+}
+
+/// `_network_clients_connected = value`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn set_network_clients_connected(value: u8) {
+    // SAFETY: As for the load; one store.
+    unsafe { NETWORK_CLIENTS_CONNECTED.get().write(value) };
+}
 
 /// Status of a client, retaining every underlying byte.
 #[repr(transparent)]
@@ -122,20 +233,8 @@ pub(crate) const fn get_name() -> &'static str {
 
 /// `ServerNetworkGameSocketHandler::GetByClientID`: return the client socket given its
 /// client-identifier, or `None` when not found.
-pub(crate) fn get_by_client_id(f: &FrameServices, client_id: ClientID) -> Option<*mut GameSocket> {
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if socket_client_id(f, client.socket) == client_id {
-            return Some(client.socket);
-        }
-    }
-
-    None
-}
-
-/// `cs->client_id`.
-fn socket_client_id(f: &FrameServices, cs: *mut GameSocket) -> ClientID {
-    ClientID::from_underlying((f.dispatch.client_id)(cs))
+pub(crate) fn get_by_client_id(client_id: ClientID) -> Option<*mut GameSocket> {
+    iterate().find(|&cs| socket::client_id(cs) == client_id)
 }
 
 /// `Company::IsValidID(company)`.
@@ -165,16 +264,12 @@ pub(crate) fn invalidate_client_list() {
 
 /// `ServerNetworkGameSocketHandler::SendClientInfo`: send the client information about a client.
 /// `ci` is the client to send information about.
-pub(crate) fn send_client_info(
-    f: &FrameServices,
-    cs: *mut GameSocket,
-    ci: ClientInfoRef,
-) -> NetworkRecvStatus {
+pub(crate) fn send_client_info(cs: *mut GameSocket, ci: ClientInfoRef) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendClientInfo(): client_id={}",
-        socket_client_id(f, cs).to_underlying(),
+        socket::client_id(cs).to_underlying(),
         ci.client_id().to_underlying()
     );
 
@@ -197,7 +292,6 @@ pub(crate) fn send_client_info(
 /// - `msg`: the actual message.
 /// - `data`: arbitrary extra data.
 pub(crate) fn send_chat(
-    f: &FrameServices,
     cs: *mut GameSocket,
     action: NetworkAction,
     client_id: ClientID,
@@ -209,7 +303,7 @@ pub(crate) fn send_chat(
         net,
         9,
         "client[{}] SendChat(): action={}, client_id={}, self_send={}",
-        socket_client_id(f, cs).to_underlying(),
+        socket::client_id(cs).to_underlying(),
         action.to_underlying(),
         client_id.to_underlying(),
         self_send
@@ -237,7 +331,6 @@ pub(crate) fn send_chat(
 /// - `user`: name of the user who sent the message.
 /// - `msg`: the actual message.
 fn send_external_chat(
-    f: &FrameServices,
     cs: *mut GameSocket,
     source: &[u8],
     colour: TextColour,
@@ -248,7 +341,7 @@ fn send_external_chat(
         net,
         9,
         "client[{}] SendExternalChat(): source={}",
-        socket_client_id(f, cs).to_underlying(),
+        socket::client_id(cs).to_underlying(),
         Bytes(source)
     );
 
@@ -269,17 +362,12 @@ fn send_external_chat(
 
 /// `ServerNetworkGameSocketHandler::SendRConResult`: send the result of a console action.
 /// `colour` is the colour of the result and `command` the command that was executed.
-fn send_rcon_result(
-    f: &FrameServices,
-    cs: *mut GameSocket,
-    colour: TextColour,
-    command: &[u8],
-) -> NetworkRecvStatus {
+fn send_rcon_result(cs: *mut GameSocket, colour: TextColour, command: &[u8]) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendRConResult()",
-        socket_client_id(f, cs).to_underlying()
+        socket::client_id(cs).to_underlying()
     );
 
     let mut p = packet_new(cs, PacketGameType::PACKET_SERVER_RCON);
@@ -292,17 +380,12 @@ fn send_rcon_result(
 
 /// `ServerNetworkGameSocketHandler::SendMove`: tell that a client moved to another company.
 /// `client_id` is the client that moved and `company_id` the company the client moved to.
-fn send_move(
-    f: &FrameServices,
-    cs: *mut GameSocket,
-    client_id: ClientID,
-    company_id: CompanyID,
-) -> NetworkRecvStatus {
+fn send_move(cs: *mut GameSocket, client_id: ClientID, company_id: CompanyID) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendMove(): client_id={}",
-        socket_client_id(f, cs).to_underlying(),
+        socket::client_id(cs).to_underlying(),
         client_id.to_underlying()
     );
 
@@ -316,12 +399,12 @@ fn send_move(
 
 /// `ServerNetworkGameSocketHandler::SendConfigUpdate`: send an update about the max
 /// company/spectator counts.
-pub(crate) fn send_config_update(f: &FrameServices, cs: *mut GameSocket) -> NetworkRecvStatus {
+pub(crate) fn send_config_update(cs: *mut GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
         9,
         "client[{}] SendConfigUpdate()",
-        socket_client_id(f, cs).to_underlying()
+        socket::client_id(cs).to_underlying()
     );
 
     let network = &settings_client().network;
@@ -347,26 +430,17 @@ struct Chat<'a> {
 impl Chat<'_> {
     /// `cs->SendChat(action, client_id, self_send, msg, data)`.
     fn send(&self, cs: *mut GameSocket, client_id: ClientID, self_send: bool) {
-        send_chat(
-            self.f,
-            cs,
-            self.action,
-            client_id,
-            self_send,
-            self.msg,
-            self.data,
-        );
+        send_chat(cs, self.action, client_id, self_send, self.msg, self.data);
     }
 
     /// `SendChat` to the sockets with this ID that are authorized: to the first alone where
     /// `once` is set.
     fn send_to(&self, receiver: ClientID, client_id: ClientID, self_send: bool, once: bool) {
-        let mut cursor = 0;
-        while let Some(client) = next_client(self.f.command, &mut cursor) {
-            if socket_client_id(self.f, client.socket) == receiver
-                && status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
+        for client in iterate() {
+            if socket::client_id(client) == receiver
+                && status(client) >= ClientStatus::STATUS_AUTHORIZED
             {
-                self.send(client.socket, client_id, self_send);
+                self.send(client, client_id, self_send);
                 if once {
                     break;
                 }
@@ -442,15 +516,14 @@ impl Chat<'_> {
         let mut show_local = true;
         /* Find all clients that belong to this company */
         let mut ci_to = None;
-        let mut cursor = 0;
-        while let Some(client) = next_client(f.command, &mut cursor) {
-            let cs = client.socket;
+        for client in iterate() {
+            let cs = client;
             if let Some(ci) = socket::info(cs)
                 && ci.client_playas() == company
                 && status(cs) >= ClientStatus::STATUS_AUTHORIZED
             {
                 self.send(cs, self.from_id, false);
-                if socket_client_id(f, cs) == self.from_id {
+                if socket::client_id(cs) == self.from_id {
                     show_local = false;
                 }
                 ci_to = Some(ci); // Remember a client that is in the company for company-name
@@ -501,10 +574,9 @@ impl Chat<'_> {
 
     /// The case `DESTTYPE_BROADCAST`.
     fn to_all(&self) {
-        let mut cursor = 0;
-        while let Some(client) = next_client(self.f.command, &mut cursor) {
-            if status(client.socket) >= ClientStatus::STATUS_AUTHORIZED {
-                self.send(client.socket, self.from_id, false);
+        for client in iterate() {
+            if status(client) >= ClientStatus::STATUS_AUTHORIZED {
+                self.send(client, self.from_id, false);
             }
         }
 
@@ -579,11 +651,9 @@ pub(crate) fn network_server_send_chat(
 /// - `user`: name of the user who sent the message.
 /// - `msg`: the actual message.
 fn network_server_send_external_chat(source: &[u8], colour: TextColour, user: &[u8], msg: &[u8]) {
-    let f = crate::command_post::network_frame();
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if status(client.socket) >= ClientStatus::STATUS_AUTHORIZED {
-            send_external_chat(f, client.socket, source, colour, user, msg);
+    for client in iterate() {
+        if status(client) >= ClientStatus::STATUS_AUTHORIZED {
+            send_external_chat(client, source, colour, user, msg);
         }
     }
     network_text_message(
@@ -808,35 +878,32 @@ impl SaveFilter for Arc<PacketWriter> {
 /// `this->savegame = std::make_shared<PacketWriter>(this)`. The returned reference is the save's.
 pub(crate) fn create_savegame(cs: *mut GameSocket) -> Arc<PacketWriter> {
     let savegame = Arc::new(PacketWriter::new(cs));
-    socket::set_savegame(cs, Arc::into_raw(Arc::clone(&savegame)));
+    set_savegame(cs, Some(Arc::clone(&savegame)));
     savegame
 }
 
 /// `this->savegame->TransferToNetworkQueue()`.
-#[expect(unsafe_code, reason = "borrows the socket's writer")]
 pub(crate) fn transfer_to_network_queue(cs: *mut GameSocket) -> bool {
-    // SAFETY: A socket whose map is being sent holds its reference, which ends in
-    // `destroy_savegame` alone; the transfer only appends to the socket's send queue.
-    let savegame = unsafe { &*socket::savegame(cs) };
-    savegame.transfer_to_network_queue(cs)
+    savegame(cs)
+        .expect("a socket whose map is being sent has its writer")
+        .transfer_to_network_queue(cs)
 }
 
 /// `this->savegame->Destroy()`, then `this->savegame = nullptr`.
-#[expect(unsafe_code, reason = "takes the socket's reference back")]
 pub(crate) fn destroy_savegame(cs: *mut GameSocket) {
-    // SAFETY: The reference that `create_savegame` gave the socket, which takes no other back.
-    let savegame = unsafe { Arc::from_raw(socket::savegame(cs)) };
-    // The socket keeps its reference until the save has ended.
-    savegame.destroy();
-    socket::set_savegame(cs, std::ptr::null());
+    savegame(cs)
+        .expect("a socket whose map is being sent has its writer")
+        .destroy();
+    // The socket has kept its reference until the save has ended.
+    set_savegame(cs, None);
 }
 
 /// `TCPListenHandler<ServerNetworkGameSocketHandler, PACKET_SERVER_FULL, PACKET_SERVER_BANNED>`:
 /// the listener for the clients of the game.
 #[derive(Debug)]
-pub(crate) struct ServerNetworkGameSocketHandler<'a>(pub(crate) &'a FrameServices);
+pub(crate) struct ClientListener;
 
-impl TCPListenHandler for ServerNetworkGameSocketHandler<'_> {
+impl TCPListenHandler for ClientListener {
     type Client = *mut GameSocket;
     const FULL_PACKET: PacketType = PacketGameType::PACKET_SERVER_FULL.to_underlying();
     const BAN_PACKET: PacketType = PacketGameType::PACKET_SERVER_BANNED.to_underlying();
@@ -851,30 +918,104 @@ impl TCPListenHandler for ServerNetworkGameSocketHandler<'_> {
     }
 
     /// `AllowConnection`: whether an connection is allowed or not at this moment.
-    #[expect(unsafe_code, reason = "reads the counter that C++ shares")]
     fn allow_connection(&self) -> bool {
-        let connection = self.0.connection;
-        // SAFETY: The process-lifetime counter, which the game-state mutex serializes.
-        let accept = u32::from(unsafe { connection.clients_connected.read() }) < MAX_CLIENTS;
+        let accept = u32::from(network_clients_connected()) < MAX_CLIENTS;
 
         /* We can't go over the MAX_CLIENTS limit here. However, the
          * pool must have place for all clients and ourself. */
-        native_assert!(!accept || (connection.server_can_allocate)() != 0);
+        native_assert!(!accept || NETWORK_CLIENT_SOCKET_POOL.can_allocate(1));
         accept
     }
 
     fn accept_connection(&self, s: Socket, address: &NetworkAddress) {
-        let client_id = crate::network_connection::next_client_id();
-        (self.0.server_accept)(s.to_service(), address, client_id.to_underlying());
+        accept_connection(s, address);
     }
 
-    fn next(&self, cursor: &mut usize) -> Option<*mut GameSocket> {
-        next_client(self.0.command, cursor).map(|client| client.socket)
+    fn iterate(&self) -> impl Iterator<Item = *mut GameSocket> {
+        iterate()
     }
 
     fn tcp(client: *mut GameSocket) -> *mut NetworkTCPSocketHandler {
         socket::tcp(client)
     }
+}
+
+/// `ServerNetworkGameSocketHandler::AcceptConnection`: handle the accepting of a connection to the
+/// server. `s` is the socket of the new connection and `address` the address of the peer.
+#[expect(unsafe_code, reason = "stores a field of the new record")]
+fn accept_connection(s: Socket, address: &NetworkAddress) {
+    /* Register the login */
+    set_network_clients_connected(network_clients_connected().wrapping_add(1));
+
+    let cs = create(s);
+    // Save the IP of the client
+    // SAFETY: The module's contract; the new record's address is empty.
+    unsafe { (*whole(cs)).client_address = address.clone() };
+
+    invalidate_client_list();
+}
+
+/// `new ServerNetworkGameSocketHandler(s)`: create a new socket for the server side of the game
+/// connection. `s` is the socket to connect with.
+fn create(s: Socket) -> *mut GameSocket {
+    let cs = NETWORK_CLIENT_SOCKET_POOL.allocate(|index| {
+        let mut game = GameSocket::new(s, socket::role::SERVER);
+        game.client_id = crate::network_connection::next_client_id();
+        game.sync.receive_limit =
+            usize::from(settings_client().network.bytes_per_frame_burst.get());
+        ServerNetworkGameSocketHandler {
+            game,
+            index,
+            authentication_handler: None,
+            peer_public_key: NativeVec::new(),
+            outgoing: CommandQueue::new(),
+            savegame: None,
+            client_address: NetworkAddress::new(b"", 0, AF_UNSPEC),
+        }
+    });
+    let cs = cs.cast();
+
+    debug!(
+        net,
+        9,
+        "client[{}] status = INACTIVE",
+        socket::client_id(cs).to_underlying()
+    );
+    cs
+}
+
+impl Drop for ServerNetworkGameSocketHandler {
+    /// Clear everything related to this client. The pool still lists the socket.
+    fn drop(&mut self) {
+        let cs = (&raw mut *self).cast();
+        clear_client(cs);
+
+        // The members, the last one first, and then those of the base class.
+        self.client_address = NetworkAddress::new(b"", 0, AF_UNSPEC);
+        self.outgoing = CommandQueue::new();
+        self.peer_public_key = NativeVec::new();
+        self.authentication_handler = None;
+        self.game.incoming = CommandQueue::new();
+    }
+}
+
+/// The body of `~ServerNetworkGameSocketHandler`.
+fn clear_client(cs: *mut GameSocket) {
+    if let Some(info) = socket::info(cs) {
+        info.delete();
+    }
+
+    let client_id = socket::client_id(cs);
+    if console::redirect_console_to_client() == client_id {
+        console::set_redirect_console_to_client(ClientID::INVALID_CLIENT_ID);
+    }
+    crate::orders::order_backup_reset_user(client_id.to_underlying());
+
+    if savegame(cs).is_some() {
+        destroy_savegame(cs);
+    }
+
+    invalidate_client_list();
 }
 
 /// `ServerNetworkGameSocketHandler::ValidateClient` for C++: whether the client may join. If not,
@@ -885,38 +1026,30 @@ impl TCPListenHandler for ServerNetworkGameSocketHandler<'_> {
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_network_server_validate_client(
-    f: &FrameServices,
     s: Socket,
     address: *mut NetworkAddress,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    let address = unsafe { &mut *address };
-    let handler = ServerNetworkGameSocketHandler(f);
-    crate::tcp_listen::validate_client(&handler, s, address).into()
+    crate::tcp_listen::validate_client(&ClientListener, s, unsafe { &mut *address }).into()
 }
 
-/// `~ServerNetworkGameSocketHandler`: clear everything related to this client.
-fn clear_client(cs: *mut GameSocket, client_id: ClientID) {
-    if let Some(info) = socket::info(cs) {
-        info.delete();
-    }
-
-    if console::redirect_console_to_client() == client_id {
-        console::set_redirect_console_to_client(ClientID::INVALID_CLIENT_ID);
-    }
-    crate::orders::order_backup_reset_user(client_id.to_underlying());
-
-    if !socket::savegame(cs).is_null() {
-        destroy_savegame(cs);
-    }
-
-    invalidate_client_list();
-}
-/// [`clear_client`] for `~ServerNetworkGameSocketHandler`.
+/// `ServerNetworkGameSocketHandler::AcceptConnection` for C++.
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_socket_clear(cs: *mut GameSocket, client_id: u32) {
-    clear_client(cs, ClientID::from_underlying(client_id));
+pub extern "C" fn openttd_rust_network_server_accept_connection(
+    s: Socket,
+    address: &NetworkAddress,
+) {
+    accept_connection(s, address);
+}
+
+/// `ServerNetworkGameSocketHandler::GetByClientID` for C++, null when not found.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_client_socket_by_id(
+    client_id: u32,
+) -> *mut ServerNetworkGameSocketHandler {
+    get_by_client_id(ClientID::from_underlying(client_id)).map_or(std::ptr::null_mut(), whole)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.
@@ -947,7 +1080,7 @@ pub(crate) unsafe fn receive_client_chat(
         net,
         9,
         "client[{}] Receive_CLIENT_CHAT(): action={}, desttype={}, dest={}",
-        socket_client_id(f, cs).to_underlying(),
+        socket::client_id(cs).to_underlying(),
         action.to_underlying(),
         desttype.to_underlying(),
         dest
@@ -967,7 +1100,7 @@ pub(crate) unsafe fn receive_client_chat(
                 desttype,
                 dest,
                 &msg,
-                socket_client_id(f, cs),
+                socket::client_id(cs),
                 data,
                 false,
             );
@@ -979,7 +1112,7 @@ pub(crate) unsafe fn receive_client_chat(
                 "Kicking client #{} (IP: {}) due to unknown chact action.",
                 ci.client_id().to_underlying(),
                 // SAFETY: The socket is live, and its address does not change.
-                Bytes(unsafe { get_client_ip(f, cs) })
+                Bytes(unsafe { get_client_ip(cs) })
             );
             return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
         }
@@ -1011,7 +1144,7 @@ pub(crate) unsafe fn receive_client_set_name(
         net,
         9,
         "client[{}] Receive_CLIENT_SET_NAME()",
-        socket_client_id(f, cs).to_underlying()
+        socket::client_id(cs).to_underlying()
     );
 
     // SAFETY: This function's contract.
@@ -1072,7 +1205,7 @@ pub(crate) unsafe fn receive_client_rcon(
         return refuse(f, cs, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
-    let client_id = socket_client_id(f, cs);
+    let client_id = socket::client_id(cs);
     debug!(
         net,
         9,
@@ -1088,10 +1221,7 @@ pub(crate) unsafe fn receive_client_rcon(
     let network = &settings_client().network;
     // SAFETY: The live settings and the socket's live key, which nothing changes in the search.
     let allowed = unsafe {
-        authorized_keys_contain(
-            &*network.rcon_authorized_keys.as_ptr(),
-            peer_public_key(f, cs),
-        )
+        authorized_keys_contain(&*network.rcon_authorized_keys.as_ptr(), peer_public_key(cs))
     };
     // SAFETY: The live setting, which nothing changes before the comparisons end.
     let rcon_password = unsafe { crate::owned_bytes::span(&network.rcon_password).bytes() };
@@ -1125,14 +1255,25 @@ pub(crate) unsafe fn receive_client_rcon(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `this->peer_public_key`.
+/// `GetPeerPublicKey`.
 ///
 /// # Safety
 /// `cs` is a live server socket whose key does not change while the bytes are borrowed.
 #[expect(unsafe_code, reason = "borrows the live socket's key")]
-pub(crate) unsafe fn peer_public_key<'a>(f: &FrameServices, cs: *mut GameSocket) -> &'a [u8] {
+pub(crate) unsafe fn peer_public_key<'a>(cs: *mut GameSocket) -> &'a [u8] {
     // SAFETY: The caller's contract.
-    unsafe { (f.connection.peer_public_key)(socket::server(cs)).bytes() }
+    unsafe { &(*whole(cs)).peer_public_key }
+}
+
+/// `GetClientIP`: get the IP address/hostname of the connected client.
+///
+/// # Safety
+/// `cs` is a live server socket whose address does not change while the returned bytes are
+/// borrowed.
+#[expect(unsafe_code, reason = "borrows the live socket's address")]
+pub(crate) unsafe fn get_client_ip<'a>(cs: *mut GameSocket) -> &'a [u8] {
+    // SAFETY: The caller's contract.
+    unsafe { (*whole(cs)).client_address.get_hostname() }
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE`.
@@ -1154,7 +1295,7 @@ pub(crate) unsafe fn receive_client_move(
 
     // SAFETY: This function's contract.
     let company_id = CompanyID::from_base(unsafe { packet::recv_uint8(p) });
-    let client_id = socket_client_id(f, cs);
+    let client_id = socket::client_id(cs);
 
     debug!(
         net,
@@ -1173,7 +1314,7 @@ pub(crate) unsafe fn receive_client_move(
     }
 
     // SAFETY: The socket's live key, which nothing changes in the search.
-    let key = unsafe { peer_public_key(f, cs) };
+    let key = unsafe { peer_public_key(cs) };
     if company_id != CompanyID::COMPANY_SPECTATOR
         && !CompanyRef::get(shared, company_id).allow_list_contains(key)
     {
@@ -1194,6 +1335,24 @@ pub(crate) unsafe fn receive_client_move(
 
 crate::abi::shared_records! {
     fn abi_record;
+    /// `ServerNetworkGameSocketHandler`: class for handling the server side of the game connection.
+    "ServerNetworkGameSocketHandler" ["network_server"] => pub struct ServerNetworkGameSocketHandler {
+        /// The base `NetworkGameSocketHandler`, which comes first.
+        pub game: GameSocket => "OpenTTDNetworkGameSocket",
+        /// `PoolItem::index`: the socket's slot.
+        pub index: ClientPoolID => "ClientPoolID",
+        /// The handler for the authentication, which only Rust reads.
+        pub authentication_handler: Option<Box<crate::auth::Handler>> => "const void *",
+        /// The public key of our client.
+        pub peer_public_key: NativeVec<u8> => "RustVector<uint8_t>",
+        /// The command-queue awaiting delivery; conceptually more a bucket to gather commands in,
+        /// after which the whole bucket is sent to the client. Only Rust reads it.
+        pub outgoing: CommandQueue => "std::array<uintptr_t, 3>",
+        /// Writer used to write the savegame, which only Rust reads.
+        pub savegame: Option<Arc<PacketWriter>> => "const void *",
+        /// IP-address of the client (so they can be banned)
+        pub client_address: NetworkAddress => "OpenTTDNetworkAddress",
+    }
     /// Simple calculated statistics of a company
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     "NetworkCompanyStats" ["network_type"] => pub struct NetworkCompanyStats {
@@ -1298,10 +1457,9 @@ pub(crate) fn network_update_client_info(client_id: ClientID) {
     );
 
     let f = crate::command_post::network_frame();
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if status(client.socket) >= ClientStatus::STATUS_AUTHORIZED {
-            send_client_info(f, client.socket, ci);
+    for client in iterate() {
+        if status(client) >= ClientStatus::STATUS_AUTHORIZED {
+            send_client_info(client, ci);
         }
     }
 
@@ -1641,9 +1799,8 @@ fn network_server_show_status_to_console() {
     ];
 
     let f = crate::command_post::network_frame();
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        let cs = client.socket;
+    for client in iterate() {
+        let cs = client;
         let Some(ci) = socket::info(cs) else {
             continue;
         };
@@ -1657,13 +1814,13 @@ fn network_server_show_status_to_console() {
         iconsole_print!(
             CC_INFO,
             "Client #{}  name: '{}'  status: '{}'  frame-lag: {}  company: {}  IP: {}",
-            socket_client_id(f, cs).to_underlying(),
+            socket::client_id(cs).to_underlying(),
             Bytes(&ci.copy_name()),
             status,
             lag,
             company_number(f, ci),
             // SAFETY: The socket is live, and its address does not change.
-            Bytes(unsafe { get_client_ip(f, cs) })
+            Bytes(unsafe { get_client_ip(cs) })
         );
     }
 }
@@ -1676,11 +1833,9 @@ fn company_number(f: &FrameServices, ci: ClientInfoRef) -> i32 {
 
 /// `NetworkServerSendConfigUpdate`: send Config Update.
 pub(crate) fn network_server_send_config_update() {
-    let f = crate::command_post::network_frame();
-    let mut cursor = 0;
-    while let Some(client) = next_client(f.command, &mut cursor) {
-        if status(client.socket) >= ClientStatus::STATUS_PRE_ACTIVE {
-            send_config_update(f, client.socket);
+    for client in iterate() {
+        if status(client) >= ClientStatus::STATUS_PRE_ACTIVE {
+            send_config_update(client);
         }
     }
 }
@@ -1713,12 +1868,12 @@ pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
     if client_id == ClientID::CLIENT_ID_SERVER {
         crate::company::set_local_company(f.command.company, company_id);
     } else {
-        let cs = get_by_client_id(f, client_id).expect("a remote client has its socket");
+        let cs = get_by_client_id(client_id).expect("a remote client has its socket");
         /* When the company isn't authorized we can't move them yet. */
         if status(cs) < ClientStatus::STATUS_AUTHORIZED {
             return;
         }
-        send_move(f, cs, client_id, company_id);
+        send_move(cs, client_id, company_id);
     }
 
     /* Announce the client's move. */
@@ -1747,6 +1902,80 @@ pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
     invalidate_client_list();
 }
 
+/// `NetworkServerKickClient`: kick a single client.
+/// - `client_id`: the client to kick.
+/// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
+fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
+    if client_id == ClientID::CLIENT_ID_SERVER {
+        return;
+    }
+    let f = crate::command_post::network_frame();
+    let cs = get_by_client_id(client_id).expect("the callers kick a client that they know");
+    send_error(
+        f.connection,
+        f,
+        cs,
+        NetworkErrorCode::NETWORK_ERROR_KICKED,
+        ByteSpan::of(reason),
+    );
+}
+
+/// `NetworkServerKickOrBanIP`: ban, or kick, everyone joined from the given client's IP.
+/// - `client_id`: the client to check for.
+/// - `ban`: whether to ban or kick.
+/// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
+#[expect(unsafe_code, reason = "copies a live socket's address")]
+fn network_server_kick_or_ban_client_ip(client_id: ClientID, ban: bool, reason: &[u8]) -> u32 {
+    let cs = get_by_client_id(client_id).expect("the callers ban a client that they know");
+    // The walk asks this same address for its hostname.
+    // SAFETY: The live socket's address, copied at once.
+    let ip = unsafe { get_client_ip(cs) }.to_vec();
+    network_server_kick_or_ban_ip(&ip, ban, reason)
+}
+
+/// `NetworkServerKickOrBanIP`: kick or ban someone based on an IP address.
+/// - `ip`: the IP address/range to ban/kick.
+/// - `ban`: whether to ban or just kick.
+/// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
+#[expect(
+    unsafe_code,
+    reason = "edits the ban list and asks a live socket's address"
+)]
+fn network_server_kick_or_ban_ip(ip: &[u8], ban: bool, reason: &[u8]) -> u32 {
+    /* Add address to ban-list */
+    if ban {
+        // SAFETY: The game-state mutex serializes the list, which nothing else borrows here.
+        let ban_list = unsafe { &mut *NETWORK_BAN_LIST.get() };
+        if !ban_list.iter().any(|iter| **iter == *ip) {
+            ban_list.push(NativeVec::from_vec(ip.to_vec()));
+        }
+    }
+
+    let mut n = 0;
+
+    /* There can be multiple clients with the same IP, kick them all but don't kill the server,
+     * or the client doing the rcon. The latter can't be kicked because kicking frees closes
+     * and subsequently free the connection related instances, which we would be reading from
+     * and writing to after returning. So we would read or write data from freed memory up till
+     * the segfault triggers. */
+    for cs in iterate() {
+        let client_id = socket::client_id(cs);
+        if client_id == ClientID::CLIENT_ID_SERVER {
+            continue;
+        }
+        if client_id == console::redirect_console_to_client() {
+            continue;
+        }
+        // SAFETY: The module's contract; the borrow ends with the call.
+        if unsafe { (*whole(cs)).client_address.is_in_netmask(ip) } {
+            network_server_kick_client(client_id, reason);
+            n += 1;
+        }
+    }
+
+    n
+}
+
 /// `NetworkServerSendRcon`: send an rcon reply to the client.
 /// - `client_id`: the identifier of the client.
 /// - `colour_code`: the colour of the text.
@@ -1756,10 +1985,9 @@ pub(crate) fn network_server_send_rcon(
     colour_code: TextColour,
     string: &[u8],
 ) {
-    let f = crate::command_post::network_frame();
-    let cs = get_by_client_id(f, client_id)
+    let cs = get_by_client_id(client_id)
         .expect("the redirection ends with the client's socket at the latest");
-    send_rcon_result(f, cs, colour_code, string);
+    send_rcon_result(cs, colour_code, string);
 }
 
 /// `NetworkCompanyHasClients`: check whether a particular company has clients. Returns whether at
@@ -1778,9 +2006,9 @@ fn network_print_clients() {
             let ip = if client_id == ClientID::CLIENT_ID_SERVER {
                 b"server"
             } else {
-                let cs = get_by_client_id(f, client_id).expect("a remote client has its socket");
+                let cs = get_by_client_id(client_id).expect("a remote client has its socket");
                 // SAFETY: The socket is live, and its address does not change.
-                unsafe { get_client_ip(f, cs) }
+                unsafe { get_client_ip(cs) }
             };
             iconsole_print!(
                 CC_INFO,
@@ -1804,7 +2032,7 @@ fn network_print_clients() {
 
 /// `ServerNetworkGameSocketHandler::GetClientName`: get the name of the client, if the user
 /// did not send it yet, Client ID is used.
-pub(crate) fn get_client_name(f: &FrameServices, cs: *mut GameSocket) -> Vec<u8> {
+pub(crate) fn get_client_name(cs: *mut GameSocket) -> Vec<u8> {
     if let Some(ci) = socket::info(cs) {
         let name = ci.copy_name();
         if !name.is_empty() {
@@ -1812,7 +2040,7 @@ pub(crate) fn get_client_name(f: &FrameServices, cs: *mut GameSocket) -> Vec<u8>
         }
     }
 
-    std::format!("Client #{}", (f.dispatch.client_id)(cs)).into_bytes()
+    std::format!("Client #{}", socket::client_id(cs).to_underlying()).into_bytes()
 }
 
 /// `NetworkServerNewCompany`: perform all the server specific administration of a new
@@ -1960,6 +2188,77 @@ pub extern "C" fn openttd_rust_network_company_has_clients(company: CompanyID) -
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_company_stats(stats: &mut NetworkCompanyStatsArray) {
     *stats = network_get_company_stats();
+}
+
+/// `NetworkServerKickClient` for C++.
+///
+/// # Safety
+/// `reason` is readable for the call.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_server_kick_client(client_id: u32, reason: ByteSpan) {
+    // SAFETY: The caller's contract.
+    let reason = unsafe { reason.bytes() };
+    network_server_kick_client(ClientID::from_underlying(client_id), reason);
+}
+
+/// `NetworkServerKickOrBanIP` of a client's address for C++.
+///
+/// # Safety
+/// `reason` is readable for the call.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_client_ip(
+    client_id: u32,
+    ban: bool,
+    reason: ByteSpan,
+) -> u32 {
+    // SAFETY: The caller's contract.
+    let reason = unsafe { reason.bytes() };
+    network_server_kick_or_ban_client_ip(ClientID::from_underlying(client_id), ban, reason)
+}
+
+/// `NetworkServerKickOrBanIP` of an address for C++.
+///
+/// # Safety
+/// `ip` and `reason` are readable for the call, and neither lies in the ban list.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_ip(
+    ip: ByteSpan,
+    ban: bool,
+    reason: ByteSpan,
+) -> u32 {
+    // SAFETY: The caller's contract.
+    let (ip, reason) = unsafe { (ip.bytes(), reason.bytes()) };
+    network_server_kick_or_ban_ip(ip, ban, reason)
+}
+
+/// `NetworkGetPublicKeyOfClient` for C++: a view of the public key, which is empty when the client
+/// does not exist. It lasts until the client's socket is deleted.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_public_key_of_client(client_id: u32) -> ByteSpan {
+    // SAFETY: The live socket's key, which is set once, before the client has a name.
+    get_by_client_id(ClientID::from_underlying(client_id)).map_or(ByteSpan::EMPTY, |cs| {
+        ByteSpan::of(unsafe { peer_public_key(cs) })
+    })
+}
+
+/// Sockets of the pool for the tests, and for the fixtures in C++.
+#[cfg(any(test, feature = "native-test-support"))]
+pub(crate) mod testing {
+    use super::{ClientID, GameSocket, NETWORK_CLIENT_SOCKET_POOL, Socket};
+
+    /// The socket of this client, without a connection.
+    #[expect(unsafe_code, reason = "a field-sized store to the new socket")]
+    pub(crate) fn client(client_id: u32) -> *mut GameSocket {
+        assert!(NETWORK_CLIENT_SOCKET_POOL.can_allocate(1));
+        let cs = super::create(Socket::INVALID_SOCKET);
+        let client_id = ClientID::from_underlying(client_id);
+        crate::raw_field::write_field!(cs, client_id, client_id);
+        cs
+    }
 }
 
 #[cfg(test)]

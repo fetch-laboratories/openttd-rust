@@ -1,29 +1,33 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Game authentication transitions call the integrated authentication and packet owners.
-//! Native shells keep provider/password lifetimes; the socket's record owns the streams.
-//! Handler metadata is resolved once per entry; no borrow crosses a provider/UI callback.
+//! The authentication of a game connection (`network_server.cpp`, `network_client.cpp`): the
+//! records of the sockets own the handlers and, once the connection is encrypted, the streams.
+//! A handler is resolved once per entry, and no borrow of it crosses the window that asks for a
+//! password. The contract of `network_socket.rs` covers every pointer to a socket.
 #![allow(unsafe_code, missing_docs)]
 use crate::auth;
 use crate::debug::debug;
-use crate::network_client::ServerStatus;
+use crate::network_client::{self as client, ServerStatus};
 use crate::network_core;
-use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
+use crate::network_crypto::{
+    NetworkAuthenticationMethod, NetworkAuthenticationMethodMask, RequestResult, ResponseResult,
+    ensure_valid_secret_key_and_update_public_key,
+};
 use crate::network_frame::{Services, packet_new, packet_send};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket::{self as socket, GameSocket};
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
 use crate::packet::State;
+use crate::random_func::random_bytes_with_fallback;
+use crate::settings_type::settings_client;
 use crate::tcp_game::PacketGameType;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
 pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> NetworkRecvStatus {
-    let s = f.connection;
-    let native = socket::server(socket);
     debug!(
         net,
         9,
         "client[{}] SendAuthRequest()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Invalid packet when status is anything but STATUS_INACTIVE or STATUS_AUTH_GAME. */
@@ -42,18 +46,28 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
         net,
         9,
         "client[{}] status = AUTH_GAME",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
     server::set_status(socket, ClientStatus::STATUS_AUTH_GAME);
 
     /* Reset 'lag' counters */
     crate::network_connection::reset_lag(socket);
 
-    if (s.auth)(native).is_null() {
-        (s.auth_create)(native);
+    if server::authentication_handler(socket).is_null() {
+        let network = &settings_client().network;
+        // SAFETY: The settings live for the process.
+        let handler = unsafe {
+            auth::server_new(
+                random_bytes_with_fallback,
+                network.server_password.as_ptr(),
+                network.server_authorized_keys.as_ptr(),
+                NetworkAuthenticationMethodMask::ALL,
+            )
+        };
+        server::set_authentication_handler(socket, Some(handler));
     }
 
-    let owner = f.auth_owner((s.auth)(native));
+    let owner = server::authentication_handler(socket);
     let mut p = packet_new(socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
     unsafe {
         auth::send_request(owner, &raw mut p);
@@ -63,20 +77,30 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
-/// `ClientNetworkGameSocketHandler::SendAuthResponse`.
-pub(crate) fn send_auth_response(f: &Services) -> NetworkRecvStatus {
-    let s = f.client;
+/// `ClientNetworkGameSocketHandler::SendAuthResponse`: only the password method uses `password`,
+/// the game password as requested.
+pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
     debug!(net, 9, "Client::SendAuthResponse()");
 
-    let my_client = (f.client_game)();
-    let owner = f.auth_owner((s.auth)(socket::shell(my_client)));
+    let my_client = client::my_client();
+    let owner = client::authentication_handler(my_client);
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_AUTH_RESPONSE);
     unsafe {
-        auth::send_response(owner, &raw mut p);
+        auth::send_response(owner, &raw mut p, password);
     }
     packet_send(my_client, p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
+}
+
+/// `ClientGamePasswordRequestHandler::AskUserForPassword`.
+fn ask_user_for_password(f: &Services) {
+    let server_password = client::join_server_password();
+    if server_password.is_empty() {
+        (f.client.show_need_password)();
+    } else {
+        send_auth_response(&server_password);
+    }
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_AUTH_REQUEST`.
@@ -85,27 +109,31 @@ pub(crate) fn receive_server_auth_request(
     game: *mut GameSocket,
     p: *mut State,
 ) -> NetworkRecvStatus {
-    let s = f.client;
     if !matches!(
-        crate::network_client::status(game),
+        client::status(game),
         ServerStatus::STATUS_JOIN | ServerStatus::STATUS_AUTH_GAME
     ) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
     debug!(net, 9, "Client::status = AUTH_GAME");
-    crate::network_client::set_status(game, ServerStatus::STATUS_AUTH_GAME);
+    client::set_status(game, ServerStatus::STATUS_AUTH_GAME);
 
     debug!(net, 9, "Client::Receive_SERVER_AUTH_REQUEST()");
 
-    let native = socket::shell(game);
-    if (s.auth)(native).is_null() {
-        (s.auth_create)(native);
+    if client::authentication_handler(game).is_null() {
+        let secret = ensure_valid_secret_key_and_update_public_key();
+        let handler = auth::client_new(random_bytes_with_fallback, &secret);
+        client::set_authentication_handler(game, Some(handler));
     }
-    let owner = f.auth_owner((s.auth)(native));
+    let owner = client::authentication_handler(game);
     match unsafe { auth::receive_request(owner, p) } {
-        RequestResult::ReadyForResponse => send_auth_response(f),
+        RequestResult::ReadyForResponse => send_auth_response(b""),
 
-        RequestResult::AwaitUserInput => NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY,
+        RequestResult::AwaitUserInput => {
+            // The original's handler asks where it reads the request, just before it answers this.
+            ask_user_for_password(f);
+            NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
+        }
 
         _ => NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET,
     }
@@ -113,20 +141,16 @@ pub(crate) fn receive_server_auth_request(
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_ENABLE_ENCRYPTION`.
 pub(crate) fn receive_server_enable_encryption(
-    f: &Services,
     game: *mut GameSocket,
     p: *mut State,
 ) -> NetworkRecvStatus {
-    let s = f.client;
-    if crate::network_client::status(game) != ServerStatus::STATUS_AUTH_GAME {
+    if client::status(game) != ServerStatus::STATUS_AUTH_GAME {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    let native = socket::shell(game);
-    let handler = (s.auth)(native);
-    if handler.is_null() {
+    let owner = client::authentication_handler(game);
+    if owner.is_null() {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    let owner = f.auth_owner(handler);
 
     debug!(net, 9, "Client::Receive_SERVER_ENABLE_ENCRYPTION()");
 
@@ -137,12 +161,12 @@ pub(crate) fn receive_server_enable_encryption(
     let receive = auth::create_server_to_client_encryption_handler(owner);
     let send = auth::create_client_to_server_encryption_handler(owner);
     network_core::enable_encryption(socket::base(game), receive, send);
-    (s.enable_encryption)(native);
+    client::set_authentication_handler(game, None);
 
     debug!(net, 9, "Client::status = ENCRYPTED");
-    crate::network_client::set_status(game, ServerStatus::STATUS_ENCRYPTED);
+    client::set_status(game, ServerStatus::STATUS_ENCRYPTED);
 
-    crate::network_client::send_identify(s, f)
+    client::send_identify()
 }
 
 /// `GetErrorForAuthenticationMethod` (`network_server.cpp`).
@@ -168,7 +192,7 @@ fn send_enable_encryption(
         net,
         9,
         "client[{}] SendEnableEncryption()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
     /* Invalid packet when status is anything but STATUS_AUTH_GAME. */
@@ -205,15 +229,14 @@ pub(crate) fn receive_client_auth_response(
         );
     }
 
-    let native = socket::server(socket);
     debug!(
         net,
         9,
         "client[{}] Receive_CLIENT_AUTH_RESPONSE()",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
 
-    let owner = f.auth_owner((s.auth)(native));
+    let owner = server::authentication_handler(socket);
     let authentication_method = unsafe { (*owner).method() };
     match unsafe { auth::receive_response(owner, p) } {
         ResponseResult::Authenticated => (),
@@ -236,17 +259,18 @@ pub(crate) fn receive_client_auth_response(
         return status;
     }
 
-    let peer = unsafe { (*owner).peer() };
+    let peer_public_key = unsafe { (*owner).peer_public_key() };
     let receive = auth::create_client_to_server_encryption_handler(owner);
     let send = auth::create_server_to_client_encryption_handler(owner);
     network_core::enable_encryption(socket::base(socket), receive, send);
-    (s.enable_encryption)(native, peer);
+    server::set_peer_public_key(socket, peer_public_key);
+    server::set_authentication_handler(socket, None);
 
     debug!(
         net,
         9,
         "client[{}] status = IDENTIFY",
-        (f.dispatch.client_id)(socket)
+        socket::client_id(socket).to_underlying()
     );
     server::set_status(socket, ClientStatus::STATUS_IDENTIFY);
 
@@ -254,9 +278,4 @@ pub(crate) fn receive_client_auth_response(
     crate::network_connection::reset_lag(socket);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_auth_send_response(f: &Services) -> u8 {
-    send_auth_response(f).to_underlying()
 }

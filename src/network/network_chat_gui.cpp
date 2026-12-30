@@ -22,7 +22,7 @@
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "network.h"
-#include "network_client.h"
+#include "network_internal.h"
 #include "network_base.h"
 
 #include "../widgets/network_chat_widget.h"

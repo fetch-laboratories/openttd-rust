@@ -34,9 +34,10 @@
 /** The pool with sockets/clients. */
 NetworkAdminSocketPool _networkadminsocket_pool("NetworkAdminSocket");
 INSTANTIATE_POOL_METHODS(NetworkAdminSocket)
+/* The place in PoolBase's registration, for PoolBase::Clean, of the clients' sockets: behind the admins. */
+static RustRecordPoolBase _networkclientsocket_pool_base(PoolType::NetworkClient, openttd_rust_network_client_socket_pool());
 
-static NetworkAuthenticationDefaultPasswordProvider _admin_password_provider(_settings_client.network.admin_password); ///< Provides the password validation for the game's password.
-static NetworkAuthenticationDefaultAuthorizedKeyHandler _admin_authorized_key_handler(_settings_client.network.admin_authorized_keys); ///< Provides the authorized key handling for the game authentication.
+
 
 /** The timeout for authorisation of the client. */
 static const std::chrono::seconds ADMIN_AUTHORISATION_TIMEOUT(10);
@@ -239,7 +240,7 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::SendClientInfo(const NetworkC
 	auto p = std::make_unique<Packet>(this, ADMIN_PACKET_SERVER_CLIENT_INFO);
 
 	p->Send_uint32(ci->client_id);
-	p->Send_string(cs == nullptr ? "" : const_cast<NetworkAddress &>(cs->client_address).GetHostname());
+	p->Send_string(cs == nullptr ? "" : NetworkAddress(cs->client_address).GetHostname());
 	p->Send_string(ci->client_name);
 	p->Send_uint8 (0); // Used to be language
 	p->Send_uint32(ci->join_date.base());
@@ -692,15 +693,15 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::Receive_ADMIN_POLL(Packet &p)
 			/* The admin is requesting client info. */
 			if (d1 == UINT32_MAX) {
 				this->SendClientInfo(nullptr, GetNetworkClientInfo(CLIENT_ID_SERVER));
-				for (const NetworkClientSocket *cs : NetworkClientSocket::Iterate()) {
-					this->SendClientInfo(cs, cs->GetInfo());
+				for (const NetworkClientSocket *cs : _networkclientsocket_pool.Iterate()) {
+					this->SendClientInfo(cs, cs->game.info);
 				}
 			} else {
 				if (d1 == CLIENT_ID_SERVER) {
 					this->SendClientInfo(nullptr, GetNetworkClientInfo(CLIENT_ID_SERVER));
 				} else {
-					const NetworkClientSocket *cs = NetworkClientSocket::GetByClientID((ClientID)d1);
-					if (cs != nullptr) this->SendClientInfo(cs, cs->GetInfo());
+					const NetworkClientSocket *cs = GetNetworkClientSocket((ClientID)d1);
+					if (cs != nullptr) this->SendClientInfo(cs, cs->game.info);
 				}
 			}
 			break;
@@ -806,7 +807,7 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::Receive_ADMIN_JOIN_SECURE(Pac
 		return this->SendError(NETWORK_ERROR_ILLEGAL_PACKET);
 	}
 
-	auto handler = NetworkAuthenticationServerHandler::Create(&_admin_password_provider, &_admin_authorized_key_handler, method_mask);
+	auto handler = NetworkAuthenticationServerHandler::Create(&_settings_client.network.admin_password, &_settings_client.network.admin_authorized_keys, method_mask);
 	if (!handler->CanBeUsed()) return this->SendError(NETWORK_ERROR_NO_AUTHENTICATION_METHOD_AVAILABLE);
 
 	this->authentication_handler = std::move(handler);
@@ -878,9 +879,9 @@ void NetworkAdminClientInfo(const NetworkClientSocket *cs, bool new_client)
 {
 	for (ServerNetworkAdminSocketHandler *as : ServerNetworkAdminSocketHandler::IterateActive()) {
 		if (as->update_frequency[ADMIN_UPDATE_CLIENT_INFO].Test(AdminUpdateFrequency::Automatic)) {
-			as->SendClientInfo(cs, cs->GetInfo());
+			as->SendClientInfo(cs, cs->game.info);
 			if (new_client) {
-				as->SendClientJoin(cs->client_id);
+				as->SendClientJoin(cs->game.client_id);
 			}
 		}
 	}
@@ -1027,13 +1028,11 @@ void NetworkAdminGameScript(std::string_view json)
 
 /**
  * Distribute CommandPacket details over the admin network for logging purposes.
- * @param owner The owner of the CommandPacket (who sent us the CommandPacket).
+ * @param client_id The owner of the CommandPacket (who sent us the CommandPacket).
  * @param cp    The CommandPacket to be distributed.
  */
-void NetworkAdminCmdLogging(const NetworkClientSocket *owner, const OpenTTDCommandPacket &cp)
+void NetworkAdminCmdLogging(ClientID client_id, const OpenTTDCommandPacket &cp)
 {
-	ClientID client_id = owner == nullptr ? _network_own_client_id : owner->client_id;
-
 	for (ServerNetworkAdminSocketHandler *as : ServerNetworkAdminSocketHandler::IterateActive()) {
 		if (as->update_frequency[ADMIN_UPDATE_CMD_LOGGING].Test(AdminUpdateFrequency::Automatic)) {
 			as->SendCmdLogging(client_id, cp);

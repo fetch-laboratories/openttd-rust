@@ -80,5 +80,3 @@ pub(crate) fn exchange(
 
 #[cfg(test)]
 mod tests;
-
-mod ffi;

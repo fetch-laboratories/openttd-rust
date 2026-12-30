@@ -15,7 +15,7 @@
 #include "network/network_func.h"
 #include "network/network_base.h"
 #include "network/network_admin.h"
-#include "network/network_client.h"
+#include "network/network_internal.h"
 #include "command_func.h"
 #include "company_func.h"
 #include "company_base.h"

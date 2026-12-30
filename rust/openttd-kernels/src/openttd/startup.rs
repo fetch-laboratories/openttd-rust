@@ -148,11 +148,10 @@ impl AfterNewGrfScan {
             set_switch_mode(SwitchMode::SM_NONE);
 
             let network = session.services().network();
-            crate::network_lifecycle::connect_in_frame(
+            crate::network_lifecycle::connect_game(
                 network.lifecycle,
                 network,
-                session.frame(),
-                ByteSpan::of(&self.connection_string),
+                &self.connection_string,
                 CompanyID::COMPANY_NEW_COMPANY,
                 &self.join_server_password,
             );

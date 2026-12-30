@@ -353,10 +353,6 @@ pub(crate) const SETTINGS: crate::settings_table::Services =
 pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
     crate::timer_game_common::ClockServices::TEST_TABLE;
 
-/// `crate::network_dispatch::Services` with every callback unreachable.
-pub(crate) const NETWORK_DISPATCH: crate::network_dispatch::Services =
-    crate::network_dispatch::Services::TEST_TABLE;
-
 /// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services =
     crate::command_post::Services::TEST_TABLE;

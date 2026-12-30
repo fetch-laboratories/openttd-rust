@@ -35,117 +35,20 @@
 
 #include "network_type.h"
 #include "../rust/auth_ffi.h"
+#include "../rust/network_client_ffi.h"
+#include "../rust/string_services.h"
 #include "../rust/owned_bytes.h"
 
-std::string FormatNetworkPublicKey(const uint8_t *key);
-
 /**
- * Callback interface for requests for passwords in the context of network authentication.
+ * A request for a password in the context of network authentication, of the client's connection to its server.
  */
 class NetworkAuthenticationPasswordRequest {
 public:
-	virtual ~NetworkAuthenticationPasswordRequest() = default;
-
 	/**
 	 * Reply to the request with the given password.
 	 */
-	virtual void Reply(const std::string &password) = 0;
+	void Reply(std::string_view password) { openttd_rust_network_client_reply_password(RustByteSpan(password)); }
 };
-
-/**
- * Callback interface for client implementations to provide the handling of the password requests.
- */
-class NetworkAuthenticationPasswordRequestHandler : public NetworkAuthenticationPasswordRequest {
-protected:
-	friend const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
-
-	std::string password; ///< The entered password.
-public:
-
-	virtual void Reply(const std::string &password) override;
-
-	/**
-	 * Callback to trigger sending the response for the password request.
-	 */
-	virtual void SendResponse() = 0;
-
-	/**
-	 * Callback to trigger asking the user for the password.
-	 * @param request The request to the user, to which it can reply with the password.
-	 */
-	virtual void AskUserForPassword(std::shared_ptr<NetworkAuthenticationPasswordRequest> request) = 0;
-};
-
-
-/**
- * Callback interface for server implementations to provide the current password.
- */
-class NetworkAuthenticationPasswordProvider {
-public:
-	virtual ~NetworkAuthenticationPasswordProvider() = default;
-
-	/**
-	 * Callback to return the password where to validate against.
-	 * @return \c std::string_view of the current password; an empty view means no password check will be performed.
-	 */
-	virtual std::string_view GetPassword() const = 0;
-};
-
-/**
- * Default implementation of the password provider.
- */
-class NetworkAuthenticationDefaultPasswordProvider : public NetworkAuthenticationPasswordProvider {
-private:
-	const RustVector<uint8_t> *password; ///< The password to check against.
-public:
-	/**
-	 * Create the provider with the pointer to the password that is to be used. A pointer, so this can handle
-	 * situations where the password gets changed over time.
-	 * @param password The reference to the configured password.
-	 */
-	NetworkAuthenticationDefaultPasswordProvider(const RustVector<uint8_t> &password) : password(&password) {}
-
-	std::string_view GetPassword() const override { return RustBytesView(*this->password); };
-};
-
-/**
- * Callback interface for server implementations to provide the authorized key validation.
- */
-class NetworkAuthenticationAuthorizedKeyHandler {
-public:
-	virtual ~NetworkAuthenticationAuthorizedKeyHandler() = default;
-
-	/**
-	 * Check whether the key handler can be used, i.e. whether there are authorized keys to check against.
-	 * @return \c true when it can be used, otherwise \c false.
-	 */
-	virtual bool CanBeUsed() const = 0;
-
-	/**
-	 * Check whether the given public key of the peer is allowed in.
-	 * @param peer_public_key The public key of the peer to check against.
-	 * @return \c true when the key is allowed, otherwise \c false.
-	 */
-	virtual bool IsAllowed(std::string_view peer_public_key) const = 0;
-};
-
-/**
- * Default implementation for the authorized key handler.
- */
-class NetworkAuthenticationDefaultAuthorizedKeyHandler : public NetworkAuthenticationAuthorizedKeyHandler {
-private:
-	const NetworkAuthorizedKeys *authorized_keys; ///< The authorized keys to check against.
-public:
-	/**
-	 * Create the handler that uses the given authorized keys to check against.
-	 * @param authorized_keys The reference to the authorized keys to check against.
-	 */
-	NetworkAuthenticationDefaultAuthorizedKeyHandler(const NetworkAuthorizedKeys &authorized_keys) : authorized_keys(&authorized_keys) {}
-
-	bool CanBeUsed() const override { return !this->authorized_keys->empty(); }
-	bool IsAllowed(std::string_view peer_public_key) const override { return authorized_keys->Contains(peer_public_key); }
-};
-
 
 /** The authentication method that can be used. */
 enum class NetworkAuthenticationMethod : uint8_t {
@@ -162,8 +65,10 @@ using NetworkAuthenticationMethodMask = EnumBitSet<NetworkAuthenticationMethod, 
  * Base class for cryptographic authentication handlers.
  */
 class NetworkAuthenticationHandler {
-public:
+protected:
 	virtual OpenTTDAuthHandler *GetRustHandler() const noexcept = 0;
+
+public:
 	virtual ~NetworkAuthenticationHandler() = default;
 
 	/**
@@ -183,42 +88,6 @@ public:
 	 * @return The stream for the server to client encryption, for NetworkSocketHandler::EnableEncryption.
 	 */
 	OpenTTDAuthStream *CreateServerToClientEncryptionHandler() const;
-};
-
-/**
- * Base class for client side cryptographic authentication handlers.
- */
-class NetworkAuthenticationClientHandler : public NetworkAuthenticationHandler {
-public:
-	/** The processing result of receiving a request. */
-	enum class RequestResult : uint8_t {
-		AwaitUserInput, ///< We have requested some user input, but must wait on that.
-		ReadyForResponse, ///< We do not have to wait for user input, and can immediately respond to the server.
-		Invalid, ///< We have received an invalid request.
-	};
-
-	/**
-	 * Read a request from the server.
-	 * @param p The packet to read the request from.
-	 * @return True when valid, otherwise false.
-	 */
-	virtual RequestResult ReceiveRequest(struct Packet &p) = 0;
-
-	/**
-	 * Create the response to send to the server.
-	 * @param p The packet to write the response from.
-	 * @return True when a valid packet was made, otherwise false.
-	 */
-	virtual bool SendResponse(struct Packet &p) = 0;
-
-	/**
-	 * Read the request to enable encryption from the server.
-	 * @param p The request from the server.
-	 */
-	virtual bool ReceiveEnableEncryption(struct Packet &p) = 0;
-
-	static void EnsureValidSecretKeyAndUpdatePublicKey(std::string &secret_key, std::string &public_key);
-	static std::unique_ptr<NetworkAuthenticationClientHandler> Create(std::shared_ptr<NetworkAuthenticationPasswordRequestHandler> password_handler, std::string &secret_key, std::string &public_key);
 };
 
 /**
@@ -260,12 +129,13 @@ public:
 	virtual bool CanBeUsed() const = 0;
 
 	/**
-	 * Get the public key the peer provided during the authentication.
-	 * @return The hexadecimal string representation of the peer's public key.
+	 * Create the handler for the methods that are configured and that the client supports.
+	 * @param password The setting with the password; an empty one means no password check will be performed.
+	 * @param authorized_keys The setting with the authorized keys.
+	 * @param client_supported_method_mask Bitmask of the methods that are supported by the client.
+	 * @return The new handler, which reads both settings anew at each use.
 	 */
-	virtual std::string GetPeerPublicKey() const = 0;
-
-	static std::unique_ptr<NetworkAuthenticationServerHandler> Create(const NetworkAuthenticationPasswordProvider *password_provider, const NetworkAuthenticationAuthorizedKeyHandler *authorized_key_handler, NetworkAuthenticationMethodMask client_supported_method_mask = {NetworkAuthenticationMethod::X25519_KeyExchangeOnly, NetworkAuthenticationMethod::X25519_PAKE, NetworkAuthenticationMethod::X25519_AuthorizedKey});
+	static std::unique_ptr<NetworkAuthenticationServerHandler> Create(const RustVector<uint8_t> *password, const NetworkAuthorizedKeys *authorized_keys, NetworkAuthenticationMethodMask client_supported_method_mask = {NetworkAuthenticationMethod::X25519_KeyExchangeOnly, NetworkAuthenticationMethod::X25519_PAKE, NetworkAuthenticationMethod::X25519_AuthorizedKey});
 };
 
 #endif /* NETWORK_CRYPTO_H */

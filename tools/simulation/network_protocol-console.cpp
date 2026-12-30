@@ -10,10 +10,12 @@
 #include "core/string_consumer.hpp"
 #include "map_func.h"
 #include "network/network.h"
-#include "network/network_client.h"
 #include "network/network_func.h"
 #include "network/network_internal.h"
+#ifndef WITH_RUST
+#include "network/network_client.h"
 #include "network/network_server.h"
+#endif
 #include "querystring_gui.h"
 #include "road_cmd.h"
 #include "settings_type.h"
@@ -71,8 +73,10 @@ static void ObservePacket(uint32_t client_id, std::span<const uint8_t> payload)
 #ifdef WITH_RUST
 /** Observe each packet before its handler runs (native_test_support.rs). */
 extern "C" void openttd_test_observe_game_packets(void (*)(uint32_t client_id, const uint8_t *data, size_t size) noexcept) noexcept;
+extern "C" void openttd_test_observe_background_loops(void (*)() noexcept) noexcept;
 static void ObserveGamePackets()
 {
+	openttd_test_observe_background_loops([]() noexcept { LoopEnded(); });
 	openttd_test_observe_game_packets([](uint32_t client_id, const uint8_t *data, size_t size) noexcept { ObservePacket(client_id, {data, size}); });
 }
 #else

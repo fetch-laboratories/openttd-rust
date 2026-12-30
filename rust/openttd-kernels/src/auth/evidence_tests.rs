@@ -9,22 +9,22 @@
 //!
 //! This test regenerates the driver's commands and replays each case in the same three pairings
 //! (candidate client, candidate server, both candidates). A candidate endpoint is the probe's
-//! command interpreter over the production `openttd_rust_auth_*` entries, with fixture-owned
-//! provider, password-request, entropy and debug functions in place of the program's globals. It
-//! calls the constructors `client_new` and `server_new` themselves, which take the entropy;
-//! `network-protocol-loopback` observes their two exports, which pass the system's. The
-//! driver always receives the original's recorded result, so every candidate is fed the original
+//! command interpreter over the production handlers, with fixture-owned settings, password
+//! request, entropy and debug functions in place of the program's globals. It calls the
+//! constructors `client_new` and `server_new` themselves, which take the entropy;
+//! `network-protocol-loopback` observes them with the system's. The driver always receives the original's recorded result, so every candidate is fed the original
 //! peer's recorded output, never another candidate's, and each candidate result is compared with
 //! the original's.
 //!
-//! Not observed here: the C++ adapter classes in `src/network/network_crypto.cpp` and the native
+//! The original's `state` also counts the calls of its password and key providers. The candidate
+//! reads settings instead, so [`without_provider_calls`] takes these counts out of both.
+//!
+//! Not observed here: the C++ adapter class in `src/network/network_crypto.cpp` and the native
 //! `Packet` facade, which the probe's candidate calls and this test does not.
 //!
 //! Each candidate endpoint is a boxed [`Endpoint`] the test owns and drops. The production
-//! entries receive its tables, handlers and stream, and its callbacks receive the endpoint
-//! itself as their provider, key handler or client shell, live for the call; `ACTIVE` names
-//! the endpoint whose command runs. No reference into an endpoint is held across a production
-//! call.
+//! entries receive its settings, handlers and stream; `ACTIVE` names the endpoint whose command
+//! runs. No reference into an endpoint is held across a production call.
 #![deny(unsafe_code)]
 use super::*;
 use crate::network_config::COMPAT_MTU;
@@ -263,19 +263,15 @@ struct Endpoint {
     logs: usize,
     asks: usize,
     replies: usize,
-    password_reads: usize,
-    authorized_checks: usize,
-    allowed_checks: usize,
     last_log: Vec<u8>,
-    server_password: Vec<u8>,
-    authorized_key: Vec<u8>,
+    server_password: NativeVec<u8>,
+    authorized_keys: NetworkAuthorizedKeys,
     reentrant_response: String,
     reenter: bool,
     /// The probe's `PasswordRequest::reply`.
     reply: Vec<u8>,
     /// `NetworkAuthenticationPasswordRequestHandler::password`, set by `Reply`.
     password: Vec<u8>,
-    services: Services,
     client: *mut Handler,
     server: *mut Handler,
     stream: *mut Stream,
@@ -302,93 +298,25 @@ fn random_bytes(data: &mut [u8]) {
         (*endpoint).random_sizes.push(data.len());
     }
 }
-/// `PasswordProvider::GetPassword`.
-#[allow(
-    unsafe_code,
-    reason = "reads the provider's endpoint and writes the size slot"
-)]
-extern "C" fn server_password(
-    provider: *const NetworkAuthenticationPasswordProvider,
-    size: *mut usize,
-) -> *const u8 {
-    let endpoint = provider.cast::<Endpoint>().cast_mut();
-    // SAFETY: The module's contract: the provider is the live endpoint; `size` is the caller's
-    // slot.
-    unsafe {
-        (*endpoint).password_reads += 1;
-        size.write((*endpoint).server_password.len());
-        (*endpoint).server_password.as_ptr()
-    }
-}
-/// `AuthorizedKeys::CanBeUsed`.
-#[allow(unsafe_code, reason = "reads the key handler's endpoint")]
-extern "C" fn authorized_available(
-    handler: *const NetworkAuthenticationAuthorizedKeyHandler,
-) -> u8 {
-    let endpoint = handler.cast::<Endpoint>().cast_mut();
-    // SAFETY: The module's contract: the handler is the live endpoint.
-    unsafe {
-        (*endpoint).authorized_checks += 1;
-        u8::from(!(*endpoint).authorized_key.is_empty())
-    }
-}
-/// `AuthorizedKeys::IsAllowed`.
-#[allow(
-    unsafe_code,
-    reason = "reads the key handler's endpoint and the peer key"
-)]
-extern "C" fn allowed(
-    handler: *const NetworkAuthenticationAuthorizedKeyHandler,
-    peer: *const u8,
-    size: usize,
-) -> u8 {
-    let endpoint = handler.cast::<Endpoint>().cast_mut();
-    // SAFETY: The module's contract: the handler is the live endpoint, and `peer` holds `size`
-    // bytes.
-    unsafe {
-        (*endpoint).allowed_checks += 1;
-        u8::from(bytes(peer, size) == (*endpoint).authorized_key.as_slice())
-    }
-}
 /// `PasswordRequest::AskUserForPassword`, `Reply` and the reentrant `SendResponse`.
-#[allow(
-    unsafe_code,
-    reason = "replies through the client shell's endpoint and its handler"
-)]
-extern "C" fn ask_password(shell: *mut RustAuthenticationClientHandler) {
-    let endpoint = shell.cast::<Endpoint>();
-    // SAFETY: The module's contract: the shell is the live endpoint, whose client handler is live.
+#[allow(unsafe_code, reason = "replies through the endpoint and its handler")]
+fn ask_password(endpoint: *mut Endpoint) {
+    // SAFETY: The module's contract: a live endpoint, whose client handler is live.
     unsafe {
         (*endpoint).asks += 1;
         (*endpoint).password.clone_from(&(*endpoint).reply);
         (*endpoint).replies += 1;
         if (*endpoint).reenter {
             let mut packet = outgoing();
+            let password = (*endpoint).password.clone();
             assert!(
-                openttd_rust_auth_handler_send_response((*endpoint).client, &raw mut packet) != 0,
+                send_response((*endpoint).client, &raw mut packet, &password),
                 "reentrant response"
             );
             (*endpoint).reentrant_response = send(&mut packet);
         }
     }
 }
-/// `NetworkAuthenticationPasswordRequestHandler::password`, read by the client handler.
-#[allow(
-    unsafe_code,
-    reason = "reads the client shell's endpoint and writes the size slot"
-)]
-extern "C" fn client_password(
-    shell: *const RustAuthenticationClientHandler,
-    size: *mut usize,
-) -> *const u8 {
-    let endpoint = shell.cast::<Endpoint>();
-    // SAFETY: The module's contract: the shell is the live endpoint; `size` is the caller's slot.
-    unsafe {
-        size.write((*endpoint).password.len());
-        (*endpoint).password.as_ptr()
-    }
-}
-
 /// `Packet(&socket_handler, PacketType{})`.
 #[allow(unsafe_code, reason = "builds a packet over the test packet table")]
 fn outgoing() -> packet::State {
@@ -405,7 +333,7 @@ fn send(packet: &mut packet::State) -> String {
         let _ = packet::transfer_out_with_limit(
             packet,
             |data, amount| {
-                out = bytes(data, amount).to_vec();
+                out = std::slice::from_raw_parts(data, amount).to_vec();
                 Ok::<_, std::convert::Infallible>(amount.cast_signed())
             },
             usize::MAX,
@@ -439,23 +367,13 @@ impl Endpoint {
             logs: 0,
             asks: 0,
             replies: 0,
-            password_reads: 0,
-            authorized_checks: 0,
-            allowed_checks: 0,
             last_log: Vec::new(),
-            server_password: Vec::new(),
-            authorized_key: Vec::new(),
+            server_password: NativeVec::new(),
+            authorized_keys: NativeVec::new(),
             reentrant_response: String::new(),
             reenter: false,
             reply: Vec::new(),
             password: Vec::new(),
-            services: Services {
-                allowed,
-                ask_password,
-                authorized_available,
-                client_password,
-                server_password,
-            },
             client: null_mut(),
             server: null_mut(),
             stream: null_mut(),
@@ -473,7 +391,7 @@ impl Endpoint {
                 openttd_rust_auth_handler_destroy(self.server);
             }
             if !self.client.is_null() {
-                openttd_rust_auth_handler_destroy(self.client);
+                destroy_handler(self.client);
             }
         }
         (self.stream, self.server, self.client) = (null_mut(), null_mut(), null_mut());
@@ -524,43 +442,36 @@ impl Endpoint {
             (*this).logs = 0;
             (*this).asks = 0;
             (*this).replies = 0;
-            (*this).password_reads = 0;
-            (*this).authorized_checks = 0;
-            (*this).allowed_checks = 0;
             (*this).last_log.clear();
             (*this).reentrant_response.clear();
-            let services = &raw const (*this).services;
             if server {
-                (*this).server_password = if a == "none" { Vec::new() } else { unhex(a) };
-                (*this).authorized_key = if b == "none" || b == "-" {
-                    Vec::new()
+                let password = if a == "none" { Vec::new() } else { unhex(a) };
+                (*this).server_password = NativeVec::from_vec(password);
+                (*this).authorized_keys = if b == "none" || b == "-" {
+                    NativeVec::new()
                 } else {
-                    b.as_bytes().to_vec()
+                    NativeVec::from_vec(vec![NativeVec::from_vec(b.as_bytes().to_vec())])
                 };
                 (*this).random_seed = u8::try_from(number(d)).unwrap();
-                let provider = if a == "none" {
+                let password = if a == "none" {
                     null()
                 } else {
-                    this.cast_const().cast()
+                    &raw const (*this).server_password
                 };
                 let authorized = if b == "none" {
                     null()
                 } else {
-                    this.cast_const().cast()
+                    &raw const (*this).authorized_keys
                 };
-                (*this).server = server_new(
-                    services,
-                    random_bytes,
-                    provider,
-                    authorized,
-                    NetworkAuthenticationMethodMask::from_base(number(c)),
-                );
+                let mask = NetworkAuthenticationMethodMask::from_base(number(c));
+                (*this).server =
+                    Box::into_raw(server_new(random_bytes, password, authorized, mask));
             } else {
                 (*this).random_seed = u8::try_from(number(c)).unwrap();
                 (*this).reenter = d == "1";
                 (*this).reply = unhex(b);
                 let secret: X25519SecretKey = unhex(a).try_into().unwrap();
-                (*this).client = client_new(services, random_bytes, &secret, this.cast());
+                (*this).client = Box::into_raw(client_new(random_bytes, &secret));
             }
         }
         "ok".into()
@@ -625,10 +536,8 @@ impl Endpoint {
                             openttd_rust_auth_handler_send_request((*this).server, &raw mut packet);
                         }
                         "response" => {
-                            ok = openttd_rust_auth_handler_send_response(
-                                (*this).client,
-                                &raw mut packet,
-                            ) != 0;
+                            let password = (*this).password.clone();
+                            ok = send_response((*this).client, &raw mut packet, &password);
                         }
                         _ => openttd_rust_auth_handler_send_enable((*this).server, &raw mut packet),
                     }
@@ -637,25 +546,26 @@ impl Endpoint {
                 "recv-request" | "recv-response" | "recv-nonce" => {
                     let mut packet = receive(a);
                     let result = match command {
-                        "recv-request" => openttd_rust_auth_handler_receive_request(
-                            (*this).client,
-                            &raw mut packet,
-                        ),
+                        "recv-request" => {
+                            let result = receive_request((*this).client, &raw mut packet);
+                            if result == RequestResult::AwaitUserInput {
+                                ask_password(this);
+                            }
+                            result.to_underlying()
+                        }
                         "recv-response" => openttd_rust_auth_handler_receive_response(
                             (*this).server,
                             &raw mut packet,
                         ),
-                        _ => openttd_rust_auth_handler_receive_enable(
-                            (*this).client,
-                            &raw mut packet,
-                        ),
+                        _ => u8::from(receive_enable((*this).client, &raw mut packet)),
                     };
                     format!("{result} {}", packet.remaining())
                 }
                 "state" => {
                     let handler = (*this).handler();
                     let mut size = 0;
-                    let name = bytes(openttd_rust_auth_handler_name(handler, &raw mut size), size);
+                    let name = openttd_rust_auth_handler_name(handler, &raw mut size);
+                    let name = std::slice::from_raw_parts(name, size);
                     let sizes: String =
                         (*this)
                             .random_sizes
@@ -665,23 +575,17 @@ impl Endpoint {
                                 text
                             });
                     format!(
-                        "{} {} {} {} {} {} {} {} {} {sizes}",
+                        "{} {} {} {} {} {} {sizes}",
                         std::str::from_utf8(name).unwrap(),
                         (*handler).method().to_underlying(),
                         (*this).logs,
                         (*this).asks,
                         (*this).replies,
-                        (*this).password_reads,
-                        (*this).authorized_checks,
-                        (*this).allowed_checks,
                         hex(&(*this).last_log),
                     )
                 }
                 "usable" => openttd_rust_auth_handler_can_be_used((*this).server).to_string(),
-                "peer" => format_hex(bytes(
-                    openttd_rust_auth_handler_peer((*this).server),
-                    X25519_KEY_SIZE,
-                )),
+                "peer" => String::from_utf8((*(*this).server).peer_public_key()).unwrap(),
                 "reentrant" => {
                     let response = &(*this).reentrant_response;
                     if response.is_empty() {
@@ -735,6 +639,25 @@ const PAIRINGS: [Pairing; 3] = [
         client: true,
     },
 ];
+
+/// The oracle without the counts of provider calls, which only a `state` has after its name, its
+/// method, and its logs, requests and replies: the reads of the password, the checks for any
+/// authorized key and the checks of a key.
+fn without_provider_calls(oracle: &str) -> String {
+    let state = |line: &str| line.starts_with("X25519-") || line.starts_with("Unknown ");
+    let mut text = String::new();
+    for line in oracle.lines() {
+        let words: Vec<_> = line.split(' ').collect();
+        let kept = if state(line) {
+            [&words[..5], &words[8..]].concat().join(" ")
+        } else {
+            line.to_owned()
+        };
+        text += &kept;
+        text.push('\n');
+    }
+    text
+}
 
 /// One pairing's run of one case: the recorded results and each call as compared.
 struct Run<'a> {
@@ -914,7 +837,8 @@ fn encrypted(run: &mut Run<'_>, case: &Case, public: &str) {
 fn endpoints_match_original_transcripts() {
     crate::services_assert::isolate_test!(isolate_test_check, check);
     crate::debug::tests::take();
-    let oracle = crate::oracle::parse(include_str!("endpoints-oracle.txt"));
+    let oracle = without_provider_calls(include_str!("endpoints-oracle.txt"));
+    let oracle = crate::oracle::parse(&oracle);
     let mut records = 0;
     for case in &CASES {
         for pairing in PAIRINGS {
