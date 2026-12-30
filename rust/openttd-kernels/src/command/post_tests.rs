@@ -97,7 +97,7 @@ fn log_texts() {
 }
 /// `ShowErrorMessage` of the error with the caller's message, of an estimate of no
 /// cost, or of a command without a message that the pause refuses.
-fn show_error_message(wl: WarningLevel, data: ErrorMessageData) {
+fn show_error_message(wl: WarningLevel, data: &ErrorMessageData) {
     assert_eq!(wl, WarningLevel::WL_INFO);
     let Point { x, y } = data.position;
     let cost = crate::strings_type::StringParameterData::Integer(0);
@@ -113,7 +113,7 @@ fn show_error_message(wl: WarningLevel, data: ErrorMessageData) {
     log(format!("error {x} {y}"));
 }
 static WINDOWS: RustWindows = RustWindows {
-    show_error_message,
+    show_error_message: |wl, data| show_error_message(wl, &data),
     ..NO_WINDOWS
 };
 extern "C" fn native_callback(

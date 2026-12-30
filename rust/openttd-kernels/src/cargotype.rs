@@ -525,6 +525,7 @@ pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
 }
 
 /// `BuildCargoAcceptanceString`: build comma-separated cargo acceptance string.
+///
 /// @param acceptance `CargoArray` filled with accepted cargo.
 /// @param label Label to prefix cargo acceptance list.
 /// @return String of accepted cargo, or `None` if no cargo is accepted.

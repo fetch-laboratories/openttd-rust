@@ -245,6 +245,7 @@ impl QueryStringRef {
     }
 
     /// `std::string{text.GetText()}`: a copy of the text, for a command.
+    #[must_use]
     pub fn text(self) -> Vec<u8> {
         self.with_text(|text| text.text().to_vec())
     }
@@ -447,16 +448,15 @@ impl WindowRef {
     /// `querystrings[widget] = parent->querystrings.find(button)->second`: let the edit box of a
     /// widget show and change the text of the edit box `button` of the parent window, as the
     /// keyboard on the screen does. The parent closes its children before it is freed itself, so the
-    /// text outlives this window's use of it. Returns the text.
+    /// text outlives this window's use of it.
     ///
     /// # Panics
     /// The window has no parent, or the parent no such edit box.
-    pub fn set_query_string_of_parent(self, widget: WidgetID, button: WidgetID) -> QueryStringRef {
+    pub fn set_query_string_of_parent(self, widget: WidgetID, button: WidgetID) {
         let parent = self.parent().expect("the window has a parent");
         let query = parent.query_string(button);
         let query = query.expect("the parent has the edit box");
         self.put_query_string(widget, query);
-        query
     }
 
     /// `GetQueryString`: return the query string associated to an edit box.

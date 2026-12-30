@@ -3122,6 +3122,7 @@ industry_list = CTRL+SHIFT+J
             key("unsafe unpause: Escape, for no", "escape"),
             click("main toolbar: ask again", 10, 11),
             key("unsafe unpause: Return, for yes", "return"),
+            move("main view: leave the button, whose tip goes", 320, 240),
             key("open the sandbox options", "ctrl+alt+c"),
             click("sandbox options: play as the second company", 20, 62),
             key("close the sandbox options", "delete"),

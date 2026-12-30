@@ -95,7 +95,7 @@ fn encoded(id: crate::strings_type::StringID) -> Vec<u8> {
     crate::news_func::testing::encoded(id.base(), &[])
 }
 /// `ScheduleErrorMessage`.
-fn schedule(data: ErrorMessageData) {
+fn schedule(data: &ErrorMessageData) {
     let is_critical = data.is_critical;
     let (summary, detailed) = (data.summary_msg.as_bytes(), data.detailed_msg.as_bytes());
     assert_eq!(summary, encoded(STR_VIDEO_DRIVER_ERROR));
@@ -139,7 +139,7 @@ fn hardware_acceleration_ends_with_a_critical_message() {
         ..Services::TEST_TABLE
     }));
     install(leak(RustWindows {
-        schedule_error_message: schedule,
+        schedule_error_message: |data| schedule(&data),
         ..NO_WINDOWS
     }));
     for (factory, name, priority) in [(ACCELERATED, "fast", 9), (PLAIN, "plain", 8)] {

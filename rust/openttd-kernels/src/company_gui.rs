@@ -36,6 +36,7 @@ pub extern "C" fn openttd_rust_draw_company_icon(c: u8, x: i32, y: i32) {
 }
 
 /// `DrawCompanyManagerFace` (`company_manager_face.h`): draws the face of a company manager's face.
+///
 /// `cmf` is the company manager's face, `colour` the (background) colour of the gradient, and `r` the
 /// rectangle to draw it in. It goes with #1515.
 pub fn draw_company_manager_face(cmf: &CompanyManagerFace, colour: Colours, r: Rect) {

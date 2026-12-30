@@ -352,6 +352,7 @@ pub fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
 }
 
 /// `GetStringMultiLineBoundingBox`: calculate string bounding box for multi-line strings.
+///
 /// `suggestion` is the suggested bounding box. Returns the bounding box that fits the string in the
 /// width of the suggestion.
 #[must_use]

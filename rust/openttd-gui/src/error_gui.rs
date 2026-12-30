@@ -157,6 +157,9 @@ impl ErrmsgWindow {
     }
 }
 
+/// `distance_to_cursor`: how far a message about a place is above or below the cursor.
+const DISTANCE_TO_CURSOR: i32 = 200;
+
 /// The height of a message in a width, or 0 for an empty one.
 fn message_height(message: &EncodedString, width: u32) -> i32 {
     if message.is_empty() {
@@ -220,8 +223,6 @@ impl WindowHandler for ErrmsgWindow {
                 y: (screen_height - sm_height) >> 1,
             };
         }
-
-        const DISTANCE_TO_CURSOR: i32 = 200;
 
         // Position the error window just above the cursor. This makes the
         // error window clearly visible, without being in the way of what

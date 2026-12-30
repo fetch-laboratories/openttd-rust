@@ -4,10 +4,8 @@
 
 use super::{PauseMode, Services};
 use crate::strings_type::EncodedString;
-use crate::textbuf_gui::QueryCallbackProc;
 use crate::window::installed::{RustWindows, install};
 use crate::window_func::testing::Effect;
-use crate::window_gui::WindowRef;
 use crate::window_type::WindowClass;
 use std::sync::Mutex;
 
@@ -28,14 +26,7 @@ extern "C" fn networking() -> bool {
     OBSERVATIONS.lock().unwrap().networking
 }
 /// `ShowQuery`, which gets the main window as the parent and no focus.
-fn query(
-    caption: EncodedString,
-    message: EncodedString,
-    parent: Option<WindowRef>,
-    _: Option<QueryCallbackProc>,
-    focus: bool,
-) {
-    assert!(parent.is_none() && !focus);
+fn query(caption: &EncodedString, message: &EncodedString) {
     let mut observations = OBSERVATIONS.lock().unwrap();
     observations.events.push_str("query,");
     observations.query = (caption.as_bytes().to_vec(), message.as_bytes().to_vec());
@@ -88,7 +79,10 @@ const COMPANY: crate::company::Services = crate::company::Services {
     ..crate::test_tables::COMPANY
 };
 static WINDOWS: RustWindows = RustWindows {
-    show_query: query,
+    show_query: |caption, message, parent, _, focus| {
+        assert!(parent.is_none() && !focus);
+        query(&caption, &message);
+    },
     ..crate::news_func::testing::WINDOWS
 };
 fn services() -> Services {

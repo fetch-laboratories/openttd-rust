@@ -488,7 +488,7 @@ pub(crate) mod testing {
     /// `ShowErrorMessage`, for the windows of a test.
     pub(crate) fn show_error_message(
         wl: crate::error::WarningLevel,
-        data: crate::error::ErrorMessageData,
+        data: &crate::error::ErrorMessageData,
     ) {
         if let Some(observe) = ON_ERROR_MESSAGE.get() {
             observe();
@@ -514,7 +514,7 @@ pub(crate) mod testing {
     pub(crate) static WINDOWS: crate::window::installed::RustWindows =
         crate::window::installed::RustWindows {
             iconsole_gui_print,
-            show_error_message,
+            show_error_message: |wl, data| show_error_message(wl, &data),
             ..crate::window::installed::NO_WINDOWS
         };
     extern "C" fn admin_console(

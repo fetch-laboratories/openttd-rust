@@ -175,9 +175,10 @@ pub fn get_grf_spec_feature_of_tile(tile: TileIndex) -> GrfSpecFeature {
     }
 }
 
-/// `IsNewGRFInspectable`: can we inspect the data given a certain feature and index. The index is
-/// normally an in-game location/identifier, such as a `TileIndex` or an `IndustryID`, passed as its
-/// base. It goes with #1518.
+/// `IsNewGRFInspectable`: can we inspect the data given a certain feature and index.
+///
+/// The index is normally an in-game location/identifier, such as a `TileIndex` or an `IndustryID`,
+/// passed as its base. It goes with #1518.
 #[must_use]
 pub fn is_newgrf_inspectable(feature: GrfSpecFeature, index: u32) -> bool {
     (openers().is_newgrf_inspectable)(feature.to_underlying(), index) != 0

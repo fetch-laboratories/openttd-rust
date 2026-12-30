@@ -135,8 +135,8 @@ fn shared() -> &'static crate::services::Services {
 /// plain rail with the west and east corners at height 3 too, whose foundation is level
 /// at that height.
 fn install_map() {
-    install_windows(&WINDOWS);
     use crate::tile_type::TileType;
+    install_windows(&WINDOWS);
     crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
         for tile in base.iter_mut() {
             tile.height = 2;

@@ -157,6 +157,7 @@ pub(crate) fn refresh_company_windows() {
 }
 
 /// `GetParamsForOwnedBy` (`company_cmd.cpp`): get the right parameters for `STR_ERROR_OWNED_BY`.
+///
 /// `owner` is the owner to get the name of, and `tile` optional, to get the right town; if `tile`
 /// is 0 then the owner can't be `OWNER_TOWN`.
 #[must_use]

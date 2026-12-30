@@ -36,7 +36,7 @@ extern "C" fn session() -> &'static crate::session::Services {
 extern "C" fn read(_: *const IniLoadFile) {}
 extern "C" fn write(_: *mut IniLoadFile) {}
 /// `ScheduleErrorMessage` and `ShowFirstError` join the calls that `gfxinit::testing` records.
-fn schedule(data: ErrorMessageData) {
+fn schedule(data: &ErrorMessageData) {
     assert!(!data.is_critical);
     record(format!("schedule {}", text_of(data.detailed_msg.span())));
 }
@@ -48,7 +48,7 @@ fn show_first_error() {
 #[expect(unsafe_code, reason = "names the files of the test's process")]
 fn install(dir: &TestDir) {
     crate::window::installed::install(leak(RustWindows {
-        schedule_error_message: schedule,
+        schedule_error_message: |data| schedule(&data),
         show_first_error,
         ..crate::news_func::testing::WINDOWS
     }));

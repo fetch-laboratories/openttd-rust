@@ -183,7 +183,7 @@ impl OskWindow {
 }
 
 // One character for each key.
-const _: () = assert!(WID_OSK_ZXCVB_LAST - WID_OSK_LETTERS + 1 == OSK_KEYBOARD_ENTRIES as WidgetID);
+const _: [(); OSK_KEYBOARD_ENTRIES] = [(); (WID_OSK_ZXCVB_LAST - WID_OSK_LETTERS + 1) as usize];
 
 impl WindowHandler for OskWindow {
     fn get_widget_string(&self, _w: WindowRef, widget: WidgetID, stringid: StringID) -> Vec<u8> {

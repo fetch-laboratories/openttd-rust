@@ -44,8 +44,8 @@ fn install() {
 fn shown() -> Option<EncodedString> {
     error_window()?.with_state(|this: &ErrmsgWindow| this.data.summary_msg.clone())
 }
-fn text(text: &str) -> Option<EncodedString> {
-    Some(EncodedString::from_native(text.as_bytes()))
+fn text(text: &str) -> EncodedString {
+    EncodedString::from_native(text.as_bytes())
 }
 fn queued() -> Vec<EncodedString> {
     with_error_list(|list| list.iter().map(|data| data.summary_msg.clone()).collect())
@@ -58,21 +58,24 @@ fn critical_errors_wait_for_each_other() {
     install();
     schedule_error_message(message("first", true));
     show_first_error();
-    assert_eq!((shown(), queued()), (text("first"), vec![]));
+    assert_eq!((shown(), queued()), (Some(text("first")), vec![]));
     let second = message("second", true);
     with_error_list(|list| list.push_back(second));
     show_error_message(WarningLevel::WL_INFO, message("dropped", false));
-    let second = text("second").unwrap();
-    assert_eq!((shown(), queued()), (text("first"), vec![second.clone()]));
+    let second = text("second");
+    assert_eq!(
+        (shown(), queued()),
+        (Some(text("first")), vec![second.clone()])
+    );
 
     unshow_critical_error();
-    let first = text("first").unwrap();
+    let first = text("first");
     assert_eq!((shown(), queued()), (None, vec![first, second]));
 
     show_first_error();
-    assert_eq!(shown(), text("first"));
+    assert_eq!(shown(), Some(text("first")));
     error_window().expect("the first error").close(0);
-    assert_eq!((shown(), queued()), (text("second"), vec![]));
+    assert_eq!((shown(), queued()), (Some(text("second")), vec![]));
     clear_error_messages();
     assert_eq!((shown(), queued()), (None, vec![]));
 }
@@ -128,7 +131,7 @@ fn the_next_error_opens_before_the_window_closes() {
         },
     );
     first.close(0);
-    let second = text("second").unwrap();
+    let second = text("second");
     assert!(AT_CLOSE.lock().unwrap().contains(&second));
     assert_eq!(open_messages(), [second]);
 }

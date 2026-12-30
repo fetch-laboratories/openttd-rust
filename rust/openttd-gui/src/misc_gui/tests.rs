@@ -111,8 +111,11 @@ fn a_click_answers_after_the_question_has_closed() {
     assert_eq!(answers(&CLOSES, click_yes), [(true, false)]);
 }
 
+/// A line of the credits, with its place.
+type Line = (i32, &'static str);
+
 /// The first and the last line of the credits that are drawn, and how many.
-fn seen(position: i32) -> Option<((i32, &'static str), (i32, &'static str), usize)> {
+fn seen(position: i32) -> Option<(Line, Line, usize)> {
     // 19 lines of 10 pixels.
     let r = Rect {
         left: 0,

@@ -62,6 +62,7 @@ use openttd_kernels::table::strings::{
     STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS, STR_TOWN_NAME,
 };
 use openttd_kernels::tile_type::TileIndex;
+use openttd_kernels::town_type::TownID;
 use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_id, set_aspect, set_fill,
     set_minimal_size, set_padding, set_padding_rect, set_pip, set_sprite_tip, set_string_tip,
@@ -429,7 +430,7 @@ impl WindowHandler for LandInfoWindow {
         // Cost to clear/revenue when cleared
         landinfo_data.push(self.cost_to_clear());
 
-        self.describe_place(&mut landinfo_data, town.map(|town| town.base()));
+        self.describe_place(&mut landinfo_data, town.map(TownID::base));
         describe_contents(&mut landinfo_data, &td);
 
         // Cargo acceptance is displayed in a extra multiline
@@ -589,8 +590,8 @@ struct AboutWindow {
     line_height: Cell<i32>,
     /// Scroll the text in the about window slow.
     ///
-    /// The interval of 2100ms is chosen to maintain parity: 2100 / GetCharacterHeight(FS_NORMAL) =
-    /// 150ms.
+    /// The interval of 2100ms is chosen to maintain parity:
+    /// `2100 / GetCharacterHeight(FS_NORMAL)` = 150ms.
     _scroll_interval: IntervalTimer<Self>,
 }
 
@@ -1100,6 +1101,10 @@ pub(crate) static QUERY_STRING_DESC: RustWindowDesc = RustWindowDesc::new(
 /// `str` is the text shown in the textbox, `caption` the text shown in the caption of the window,
 /// `maxsize` the maximum size in bytes or characters (including terminating '\0') depending on the
 /// flags, and `afilter` filters out unwanted character input.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's MAX_CHAR_LENGTH is an int"
+)]
 pub(crate) fn show_query_string(
     str: &[u8],
     caption: StringID,
@@ -1248,14 +1253,12 @@ impl WindowHandler for QueryWindow {
 const UNSCALED: WidgetDimensions = WidgetDimensions::UNSCALED;
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "SetPIP takes uint8_t"
+    reason = "the original's SetPIP takes uint8_t"
 )]
 const VSEP_WIDE: u8 = UNSCALED.vsep_wide as u8;
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "SetPIP takes uint8_t"
+    reason = "the original's SetPIP takes uint8_t"
 )]
 const HSEP_INDENT: u8 = UNSCALED.hsep_indent as u8;
 
