@@ -3,11 +3,11 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/sound-console.cpp": 17
+      "tools/simulation/sound-console.cpp": 20
     },
-    "reason": "On Linux no driver calls the reader of standard MIDI files, and dumpsmf writes a song only while a MidiFile lives. One function of the adapter loads each song of the music set, prints its tempos and blocks and calls dumpsmf, so that the C++ and its port in #1521 PR 2a read the same songs.",
+    "reason": "On Linux no driver calls the reader of standard MIDI files, and dumpsmf writes a song only while a MidiFile lives. One function of the adapter loads each song of two music sets, prints its tempos and blocks and calls dumpsmf, so that the C++ and its port in #1521 PR 2a read the same songs.",
     "existing_alternatives": "The external player of driver-selection needs no C++, but reaches only the songs of the DOS format and never the reader or a dumpsmf that writes.",
-    "retirement_condition": "When the reader is Rust and the last C++ driver that calls LoadSong has gone, with the adapter.",
-    "retiring_owner": "#736, after #1521 PR 2b"
+    "retirement_condition": "When PR 2b of #1521 ports the last C++ drivers that call LoadSong. The adapter itself goes with #736.",
+    "retiring_owner": "#1521 PR 2b"
   }
 ]
