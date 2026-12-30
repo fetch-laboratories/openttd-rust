@@ -38,6 +38,7 @@ if __name__ == "__main__":
 
 from . import (
     core,
+    drawn_stations,
     files,
     newgrf_badges,
     newgrf_drawing,
@@ -376,6 +377,8 @@ class Script:
     newgrf_trams: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
+    # Whether the save has that of `drawn_stations.py`.
+    drawn_stations: bool = False
     # The groups of `favs.cfg`, in the order in which the original must write them.
     favourites: tuple[str, ...] = ()
     # Fields of the save's chunks to change, as `core.patch` takes them.
@@ -656,6 +659,22 @@ def quick_sign(name: str, x: int, y: int) -> Step:
             if name
             else (key("", "escape", 4),)
         ),
+    )
+
+
+def stop_views(kind: str) -> tuple[Step, ...]:
+    """The picker of a road toolbar's bus or lorry station: the types of a class at every view but
+    the first, which it opens with."""
+    views = {
+        "southeast": (382, 388),
+        "southwest": (314, 388),
+        "northeast": (382, 336),
+        "the X axis": (450, 336),
+        "the Y axis": (450, 388),
+    }
+    return (
+        drag(f"{kind} picker: make it larger", (633, 317), (633, 460)),
+        *(click(f"{kind} picker: {view}", x, y) for view, (x, y) in views.items()),
     )
 
 
@@ -3551,6 +3570,66 @@ industry_list = CTRL+SHIFT+J
             "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,CTRL+J,GLOBAL+J\n",
         },
     ),
+    # The pictures of the station and waypoint pickers.
+    "gui-station-pickers": Script(
+        "32bpp-optimized",
+        (
+            menu("railways"),
+            click("railways menu: open the rail toolbar", 500, 33),
+            click("rail toolbar: choose the station", 488, 49),
+            click("station picker: choose the file's class", 321, 116),
+            drag("station picker: make it larger", (550, 340), (630, 460)),
+            click("station picker: along the Y axis", 362, 306),
+            click("station picker: larger pictures", 619, 98),
+            click("rail toolbar: choose the waypoint", 446, 49),
+            drag("waypoint picker: make it larger", (400, 167), (600, 420)),
+            unseen(key("close the rail toolbar", "delete", 4)),
+            menu("railways"),
+            click("railways menu: open the monorail toolbar", 500, 73),
+            click("monorail toolbar: choose the station", 488, 49),
+            drag("station picker: make it larger again", (550, 340), (630, 460)),
+            click("station picker: choose the default class", 321, 102),
+            click("monorail toolbar: choose the waypoint", 446, 49),
+            unseen(key("close the monorail toolbar", "delete", 4)),
+            menu("roads"),
+            click("roads menu: open the road toolbar", 500, 33),
+            click("road toolbar: choose the bus station", 466, 49),
+            click("bus picker: choose the file's class", 375, 116),
+            *stop_views("bus"),
+            click("road toolbar: choose the lorry station", 488, 49),
+            *stop_views("lorry"),
+            click("road toolbar: choose the waypoint", 444, 49),
+            drag(
+                "waypoint picker: show every type on the road", (454, 167), (454, 330)
+            ),
+            unseen(key("close the road toolbar", "delete", 4)),
+            menu("roads"),
+            click("roads menu: open that of the type without sprites", 500, 53),
+            click("road toolbar: choose the bus station of it", 466, 49),
+            click("bus picker: choose the default class", 375, 102),
+            unseen(key("close the second road toolbar", "delete", 4)),
+            menu("trams"),
+            click("trams menu: open the tram toolbar", 500, 33),
+            click("tram toolbar: choose the passenger station", 488, 49),
+            click("tram picker: choose the file's class", 392, 116),
+            drag("tram picker: make it larger", (625, 264), (625, 450)),
+            click("tram toolbar: choose the waypoint", 466, 49),
+            drag(
+                "waypoint picker: show every type on the track", (476, 167), (476, 330)
+            ),
+            unseen(key("close the tram toolbar", "delete", 4)),
+            menu("trams"),
+            click("trams menu: open that of the type without sprites", 500, 53),
+            click("tram toolbar: choose the freight station of it", 510, 49),
+            drag("freight tram picker: make it larger", (633, 264), (633, 450)),
+            click("freight tram picker: choose the default class", 400, 102),
+            click("tram toolbar: choose the waypoint of it", 466, 49),
+            drag("waypoint picker: show every type on it", (500, 167), (500, 330)),
+            unseen(key("close the second tram toolbar", "delete", 4)),
+        ),
+        save=newgrf_drawing.SAVE,
+        drawn_stations=True,
+    ),
     # The house picker, with the houses of the first-party file: their names, years and cargo, a
     # protected one, one of each size placed, one replaced, the modes, favourites and the filter
     # by badge. `gui-house-picker` is for the pictures. The groups of `favs.cfg` that are there
@@ -3686,6 +3765,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = newgrf_badges.badge_save(save, save.parent)
     if script.newgrf_trams:
         save = newgrf_trams.tram_save(save, save.parent)
+    if script.drawn_stations:
+        save = drawn_stations.picker_save(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -3789,6 +3870,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_badges.install_badges(run_dir)
     if script.newgrf_trams:
         newgrf_trams.install_trams(run_dir)
+    if script.drawn_stations:
+        drawn_stations.install_pickers(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
     for file, contents in script.files.items():
@@ -3801,6 +3884,7 @@ def game_args(scenario: Scenario) -> list[str]:
     has_newgrf = (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
     )
@@ -4196,6 +4280,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     if (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
     ):

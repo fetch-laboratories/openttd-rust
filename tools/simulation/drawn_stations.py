@@ -44,11 +44,15 @@ from .newgrf_drawing import (
     CONSTANT,
     FAILED,
     FIRST_COLOUR,
+    COAL_LORRY,
     MUL,
     RESULT,
+    ROADTYPES,
+    ROADVEHICLES,
     SECOND_COLOUR,
     STATIONS,
     STORE,
+    TRAMTYPES,
     File,
     adjusts,
     choice,
@@ -59,12 +63,14 @@ from .newgrf_drawing import (
 from .newgrf_loading import (
     Real,
     Sprite,
+    dword,
     grf,
     grf_property,
     info,
     sprite_binding,
     word,
 )
+from .newgrf_trams import INTRODUCTION
 from .tile_rules import (
     BLOCKED,
     CANAL,
@@ -801,6 +807,14 @@ def by_variable_10(flags: int) -> Kind:
     )
 
 
+def tracks_as_ground(sprites: Sequence[int]) -> Kind:
+    made = (
+        station_layout(Image(sprite, custom=False), at_set(WALLS + i % 6))
+        for i, sprite in enumerate(sprites)
+    )
+    return Kind({0x1A: layouts(*made)}, root=PICTURE, shown=range(len(sprites)))
+
+
 def rail_kinds() -> dict[str, Kind]:
     r = FIRST
     plain = layouts(*plain_layouts())
@@ -849,18 +863,9 @@ def rail_kinds() -> dict[str, Kind]:
             root=PICTURE,
             shown=range(2),
         ),
-        "track as ground": Kind(
-            {
-                0x1A: layouts(
-                    *(
-                        station_layout(original_track(sprite), at_set(WALLS + i % 6))
-                        for i, sprite in enumerate(TRACK_GROUNDS)
-                    )
-                )
-            },
-            root=PICTURE,
-            shown=range(len(TRACK_GROUNDS)),
-        ),
+        # The pickers show the third layout and the fourth.
+        "track as ground": tracks_as_ground(TRACK_GROUNDS),
+        "snowy track as ground": tracks_as_ground(TRACK_GROUNDS[6:8] * 2),
         "callback failed": answered(None),
         "callback": answered(3),
         "callback beyond the end": answered(40),
@@ -1044,6 +1049,16 @@ def stop_kinds() -> dict[str, Kind]:
             {0x13: bytes((6, *(6 * (1,)))), 0x14: bytes((6, 1, 2, 4, 8, 0x0F, 0xF0))},
             (picture,),
         ),
+        # Without a type in their class the toolbar opens no picker for road waypoints.
+        "waypoint": tile_choice(ROAD_STOPS, STOP_VARIABLES)._replace(
+            properties={0x0C: bytes((DRAW_WAYPOINT_GROUND,))}
+        ),
+        "waypoint on the road alone": mode(both),
+        "waypoint with ground": mode(both | DRAW_WAYPOINT_GROUND),
+        "waypoint without a ground sprite": Kind(
+            {0x0C: bytes((DRAW_WAYPOINT_GROUND,))},
+            (tile_layout(ROAD_STOPS, ground=Image(0, custom=False)),),
+        ),
     }
 
 
@@ -1100,10 +1115,29 @@ def define(file: File, feature: int, local: int, kind: Kind) -> None:
         file.add(sprite_binding(feature, [local], [], kind.root))
 
 
-def newgrf() -> bytes:
+def plain_road_types(file: File) -> None:
+    """A road and a tram type without sprites, so without overlays, which come with those of
+    `track_types` and stand behind them in the menus."""
+    for feature, own, label in (
+        (ROADTYPES, b"ROAD", b"PLRD"),
+        (TRAMTYPES, b"ELRL", b"PLTR"),
+    ):
+        file.add(
+            grf_property(feature, 0, 0x08, own),
+            grf_property(feature, 1, 0x08, label),
+            grf_property(feature, 0, 0x19, b"\1" + label),  # Introduces.
+            grf_property(feature, 1, 0x17, dword(INTRODUCTION)),
+            *(grf_property(feature, i, 0x1A, bytes((i,))) for i in (0, 1)),
+        )
+
+
+def newgrf(with_tram: bool = False) -> bytes:
     """Tracks, roads and canal features of `newgrf_drawing`, whose overlays replace the ground of
-    a station, and the types of the three features."""
+    a station, and the types of the three features. A tram makes the game offer tram tracks."""
     file = File([info(GRFID)])
+    if with_tram:
+        file.add(grf_property(ROADVEHICLES, COAL_LORRY, 0x1C, b"\1"))
+        plain_road_types(file)
     newgrf_drawing.track_types(file)
     newgrf_drawing.canals(file)
     file.add(texts(0xD000, b"Drawn stations", b"Drawn waypoints", b"Drawn type"))
@@ -1119,11 +1153,12 @@ def newgrf() -> bytes:
             file.add(grf_property(STATIONS, local, 0x1D, word(0xD000)))
         define(file, STATIONS, local, kind)
     tile_sets(file, ROAD_STOPS)
-    for local, kind in enumerate(STOP_TYPES.values()):
+    for local, (name, kind) in enumerate(STOP_TYPES.items()):
+        waypoint = is_waypoint(name)
         for prop, value in (
-            (0x08, b"DS47"),
+            (0x08, b"WAYP" if waypoint else b"DS47"),
             (0x0A, word(0xD002)),
-            (0x0B, word(0xD000)),
+            (0x0B, word(0xD001 if waypoint else 0xD000)),
         ):
             file.add(grf_property(ROAD_STOPS, local, prop, value))
         define(file, ROAD_STOPS, local, kind)
@@ -1160,22 +1195,21 @@ def rail_looks(tracks: Sequence[int]) -> Iterator[Look]:
 
 
 def stop_looks() -> Iterator[Look]:
-    """The original's on these roads, and each type of the file."""
-    looks: list[int | None] = [None, *range(len(STOP_TYPES))]
-    for local in looks:
+    """The original's on these roads, and each type of the file, of which only those in the class
+    of waypoints make one."""
+    names: tuple[str | None, ...] = (None, *STOP_TYPES)
+    for name in names:
         turns = itertools.cycle(ROADS)
-        for kind, view in itertools.product((BUS, TRUCK, ROAD_WAYPOINT), range(6)):
+        local = None if name is None else LOCALS[BUS][name]
+        kinds = ROAD_KINDS
+        if name:
+            kinds = (ROAD_WAYPOINT,) if is_waypoint(name) else (BUS, TRUCK)
+        for kind, view in itertools.product(kinds, range(6)):
+            look = Look(kind, view, local=local, frame=view)
             if view in DRIVE_THROUGH:
-                yield Look(
-                    kind,
-                    view,
-                    roads=next(turns),
-                    local=local,
-                    frame=view,
-                    side=view % 3,
-                )
+                yield look._replace(roads=next(turns), side=view % 3)
             elif kind == (BUS, TRUCK)[view % 2]:
-                yield Look(kind, view, local=local, frame=view * 3)
+                yield look
 
 
 def airport_looks() -> Iterator[Look]:
@@ -1205,7 +1239,7 @@ SLOPED_OF_FILE = (
     of_file(AIRPORT, "foundation failed"),
     of_file(AIRPORT, "no foundation"),
     of_file(AIRPORT, "foundation"),
-    of_file(ROAD_WAYPOINT, "draws all", 4, roads="both"),
+    of_file(ROAD_WAYPOINT, "waypoint with ground", 4, roads="both"),
 )
 BRIDGED_OF_FILE = (
     *(of_file(TRAIN, "pillars", gfx) for gfx in range(4)),
@@ -1379,6 +1413,19 @@ def scene_save(source: Path, folder: Path, sight: Sight) -> Path:
     target = folder / "scene.sav"
     target.write_bytes(data)
     return target
+
+
+def picker_save(save: Path, folder: Path) -> Path:
+    """The save as if it had been played with the file."""
+    contents = newgrf(with_tram=True)
+    row = savegame.NewGRFRow(FILENAME, GRFID, newgrf_drawing.md5sum(contents))
+    target = folder / "stations.sav"
+    target.write_bytes(savegame.set_newgrfs(save.read_bytes(), [row]))
+    return target
+
+
+def install_pickers(run_dir: Path) -> None:
+    newgrf_drawing.install_file(run_dir, FILENAME, newgrf(with_tram=True))
 
 
 def scenarios(soak: bool) -> list[Scenario]:
