@@ -751,6 +751,13 @@ pub struct World<'a> {
     /// The dimensions of the map.
     pub dimensions: Map,
 }
+impl std::fmt::Debug for World<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("World")
+            .field("log_x", &self.dimensions.log_x)
+            .finish_non_exhaustive()
+    }
+}
 impl<'a> World<'a> {
     /// Load the canonical descriptor and `Map::LogX()` at entry, without a call.
     #[allow(clippy::inline_always)]

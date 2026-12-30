@@ -1658,18 +1658,17 @@ pub(crate) unsafe fn terraform_tile_town(
 
 /// `AddAcceptedCargoOfHouse`: determine accepted cargo for a house.
 /// # Safety
-/// Live immutable tables; `hs` is the spec of the house `id`, and `town` a live town or null for a
-/// prototype.
+/// Live immutable tables; `town` is a live town or null for a prototype.
 pub(crate) unsafe fn add_accepted_cargo_of_house(
     leaves: *const Leaves,
     services: *const Services,
     tile: TileIndex,
     id: HouseID,
-    hs: *const HouseSpec,
     town: *mut Town,
     acceptance: &mut CargoArray,
     always: &mut CargoTypes,
 ) {
+    let hs = HouseSpec::get(id);
     house(leaves, services).add_accepted_cargo_of_house(tile, id, hs, town, acceptance, always);
 }
 /// `AddProducedCargo_Town`.

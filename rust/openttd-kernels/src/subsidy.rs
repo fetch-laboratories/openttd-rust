@@ -349,13 +349,11 @@ impl Services {
             unsafe {
                 if accepted {
                     let mut always = CargoTypes::from_base(0);
-                    let house = world.get_house_type(tile);
                     town::house::add_accepted_cargo_of_house(
                         self.town,
                         self.shared,
                         tile,
-                        house,
-                        crate::house::HouseSpec::get(house),
+                        world.get_house_type(tile),
                         town::record::get_by_tile(&world, tile),
                         &mut *scratch.data.cast::<CargoArray>(),
                         &mut always,
