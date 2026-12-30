@@ -653,35 +653,53 @@ def sync_error(peer: Peer) -> str | None:
         return next((line for line in peer.lines if SYNC_ERROR.search(line)), None)
 
 
+def compared(client: Peer) -> list[int]:
+    """The live frames that ended with a comparison of the client's state."""
+    with client.condition:
+        return [
+            int(line.split()[2])
+            for line in client.lines
+            if line.startswith("NET574 compares ")
+        ]
+
+
 def await_sync(client: Peer, frames: range, count: int) -> None:
     """Wait until the client has compared its state in so many of these live frames. States that
     differ stay so: a comparison in any later frame shows it."""
-
-    def compared() -> int:
-        with client.condition:
-            return sum(
-                int(line.split()[2]) in frames
-                for line in client.lines
-                if line.startswith("NET574 compares ")
-            )
-
     network_map.until(
         client,
         f"{count} sync checks from frame {frames.start} on",
-        lambda: sync_error(client) is not None or compared() >= count,
+        lambda: (
+            sync_error(client) is not None
+            or sum(frame in frames for frame in compared(client)) >= count
+        ),
     )
     if error := sync_error(client):
         raise RuntimeError(f"{client.folder.name}: {error}")
 
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
-    """The comparisons are real: none failed so far, and the first one after the client drew a
-    random number of its own does. It tells the server, which closes the connection, and ends."""
+    """The comparisons are real, those of a command's frame too: none failed so far, and the
+    first one after the client drew a random number of its own, in the frame of its command,
+    does. The client tells the server, which closes the connection, and ends."""
     for peer in peers:
         if error := sync_error(peer):
             raise RuntimeError(f"{peer.folder.name}: {error}")
     client.trigger("draw")
+    client.wait("NET574 drew ")
     client.wait("Sync error detected")
+    with client.condition:
+        drew = next(
+            int(line.split()[2])
+            for line in client.lines
+            if line.startswith("NET574 drew ")
+        )
+    after = [frame for frame in compared(client) if frame >= drew]
+    if len(after) != 1:
+        raise RuntimeError(
+            f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
+            f"in frames {after} until it noticed"
+        )
     peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
     client.finish()
 
