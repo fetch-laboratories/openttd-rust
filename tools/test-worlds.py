@@ -25,6 +25,7 @@ from simulation import (
     ledger,
     newgrf_drawing,
     newgrf_loading,
+    savegame,
     world_specs,
     worlds,
 )
@@ -525,6 +526,24 @@ class WorldTests(unittest.TestCase):
             {"log": [], "snapshots": [self.SAVE, worlds.grown_save("modern-grown")]},
         )
         self.assertEqual(worlds.newgrf_problems(worlds.WORLDS["busy-grown"], run), [])
+
+    def test_grow_keeps_the_latest_save_wherever_the_list_has_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            saves = [Path(directory) / f"{year}.sav" for year in (2016, 2000)]
+            for save in saves:  # The game writes them uncompressed.
+                packed = SAVES / f"padhattan-ridge-{save.name}"
+                save.write_bytes(savegame.uncompressed(packed.read_bytes()))
+            run = {"exit": 0, "log": [], "seconds": 1, "snapshots": saves}
+            grown = Path(directory) / "world-busy-grown.sav"
+            with (
+                patch.object(worlds, "twice", return_value=(run, {})),
+                patch.object(worlds, "unsaved", return_value=[]),
+                patch.object(worlds, "broken", return_value=[]),
+                patch.object(worlds, "grown_save", return_value=grown),
+                patch("builtins.print"),
+            ):
+                worlds.grow("busy-grown")
+            self.assertEqual(ledger.moment(grown), ledger.moment(saves[0]))
 
     def test_every_month_up_to_the_exit_save_needs_its_save(self) -> None:
         date = worlds.calendar(simulate.save_moment(self.SAVE)[0])
