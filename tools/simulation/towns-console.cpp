@@ -30,7 +30,7 @@
 #include "tile_cmd.h"
 #include "genworld.h"
 #include "strings_func.h"
-#include "error.h"
+#include "error-messages-fixture.hpp"
 #include "table/strings.h"
 #include "saveload/saveload.h"
 #include "command_func.h"
@@ -85,18 +85,6 @@ static void LevelCorners(uint x0, uint x1, uint y0, uint y1, uint height, const 
 			if (cost.Failed()) { Cost(label, cost); std::abort(); }
 		}
 	}
-}
-/* Observe the real presentation request, then forward it unchanged. The null
- * driver cannot establish rendered errors. */
-static int town_data_errors = -1;
-extern "C" void __real__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&, EncodedString &&, WarningLevel, int, int, EncodedString &&, CompanyID);
-extern "C" void __wrap__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&summary, EncodedString &&detail, WarningLevel level, int x, int y, EncodedString &&extra, CompanyID company)
-{
-	if (town_data_errors >= 0) {
-		++town_data_errors;
-		fmt::print(stderr, "TOWN data-error {} {} / {}\n", level, summary.GetDecodedString(), detail.empty() ? std::string{} : detail.GetDecodedString());
-	}
-	__real__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(std::move(summary), std::move(detail), level, x, y, std::move(extra), company);
 }
 static TileIndex Site()
 {
@@ -545,14 +533,13 @@ static bool TownDataScenario()
 		_file_to_saveload.name = home + "/town-data/" + name;
 		uint towns = Towns().GetNumItems(), signs = FixtureSignCount();
 		std::vector<TownID> before; for (const Town *t : Towns().Iterate()) before.push_back(t->index);
-		town_data_errors = 0;
-		LoadTownData();
-		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Towns().GetNumItems() - towns, FixtureSignCount() - signs, town_data_errors, _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
+		std::vector<std::string> errors = ErrorMessagesOf(LoadTownData);
+		for (const std::string &error : errors) fmt::print(stderr, "TOWN data-error {}\n", error);
+		fmt::print(stderr, "TOWN data {} {} {} {} {} {} {} {}\n", name, Towns().GetNumItems() - towns, FixtureSignCount() - signs, errors.size(), _random.state[0], _random.state[1], _interactive_random.state[0], _interactive_random.state[1]);
 		for (const Town *t : Towns().Iterate()) {
 			if (std::ranges::find(before, t->index) != before.end()) continue;
 			fmt::print(stderr, "TOWN data-town {} {} {} {} {} {}\n", name, GetTownCachedName(t), t->xy.base(), t->larger_town, t->cache.num_houses, t->cache.population);
 		}
-		town_data_errors = -1;
 	}
 	mode.Restore(); owner.Restore(); rotation.Restore();
 	return true;

@@ -92,7 +92,6 @@ static WINDOWS: RustWindows = RustWindows {
     ..crate::news_func::testing::WINDOWS
 };
 fn services() -> Services {
-    install(&WINDOWS);
     Services {
         company: &COMPANY,
         ..crate::test_tables::SESSION
@@ -167,6 +166,7 @@ fn pause_input_matrix_matches_original_and_callback_order() {
 #[test]
 fn unsafe_unpause_query_passes_the_two_warning_strings() {
     use crate::table::strings::{STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE};
+    install(&WINDOWS);
     crate::window_func::testing::take();
     let saved_pause = super::pause_mode();
     let services = services();

@@ -23,7 +23,7 @@ use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
-use crate::table::strings::STR_MESSAGE_ESTIMATED_COST;
+use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_NULL};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
 use crate::test_tables::const_true0;
 use crate::tile_type::TileIndex;
@@ -95,13 +95,18 @@ fn log_texts() {
         log(format!("text {:?} {:?}", text.position, text.msg));
     }
 }
-/// `ShowErrorMessage` of the error with the caller's message, or of an estimate of no cost.
+/// `ShowErrorMessage` of the error with the caller's message, of an estimate of no
+/// cost, or of a command without a message that the pause refuses.
 fn show_error_message(wl: WarningLevel, data: ErrorMessageData) {
     assert_eq!(wl, WarningLevel::WL_INFO);
     let Point { x, y } = data.position;
     let cost = crate::strings_type::StringParameterData::Integer(0);
     if data.summary_msg == get_encoded_string(STR_MESSAGE_ESTIMATED_COST, &[cost]) {
         log(format!("estimate {x} {y} 0"));
+        return;
+    }
+    if data.summary_msg == get_encoded_string(STR_NULL, &[]) {
+        log(format!("refused {x} {y}"));
         return;
     }
     assert_eq!(data.summary_msg, get_encoded_string(MESSAGE, &[]));
@@ -500,7 +505,7 @@ fn a_bought_wagon_joins_only_a_single_train() {
         .set(CommandPauseLevel::NoActions);
     crate::session::set_pause_mode(PauseModes::from_element(PauseMode::Normal));
     let bought = || {
-        crate::news_func::testing::take();
+        LOG.take();
         take();
         let result = FakeCost::new();
         crate::train_gui::cc_build_wagon(result.cost(), VehicleID::from_base(7), TILE);
@@ -508,13 +513,13 @@ fn a_bought_wagon_joins_only_a_single_train() {
             .into_iter()
             .filter(|effect| matches!(effect, Effect::InvalidateWindowClassesData(..)))
             .collect();
-        (crate::news_func::testing::take().len(), told)
+        (LOG.take(), told)
     };
 
-    assert_eq!(bought(), (0, vec![]));
+    assert_eq!(bought(), (vec![], vec![]));
     update_position(stopped_train(), map);
     let lists = Effect::InvalidateWindowClassesData(WindowClass::WC_TRAINS_LIST, 0, false);
-    assert_eq!(bought(), (1, vec![lists]));
+    assert_eq!(bought(), (vec!["refused 48 80".to_owned()], vec![lists]));
     update_position(stopped_train(), map);
-    assert_eq!(bought(), (0, vec![]));
+    assert_eq!(bought(), (vec![], vec![]));
 }

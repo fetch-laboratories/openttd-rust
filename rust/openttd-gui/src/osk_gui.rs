@@ -335,7 +335,12 @@ impl Row {
     /// text or image if it has one. `num_half` is the number of 1/2 key widths that this key has.
     ///
     /// Note: Key width is measured in 1/2 keys to allow for 1/2 key shifting between rows.
-    fn add_key(mut self, num_half: i16, widget: NWidgetPart, data: Option<NWidgetPart>) -> Self {
+    fn add_key(
+        mut self,
+        num_half: i16,
+        widget: NWidgetPart,
+        data: impl IntoIterator<Item = NWidgetPart>,
+    ) -> Self {
         let key_width =
             HALF_KEY_WIDTH + (i16::from(INTER_KEY_SPACE) + HALF_KEY_WIDTH) * (num_half - 1);
 
@@ -350,13 +355,13 @@ impl Row {
     /// An invisible key.
     fn add_spacer(self, num_half: i16) -> Self {
         let spacer = nwidget(WidgetType::NWID_SPACER, Colours::INVALID_COLOUR);
-        self.add_key(num_half, spacer, None)
+        self.add_key(num_half, spacer, [])
     }
 
     /// The keys of the characters `first` to `last`.
     fn add_letters(self, first: WidgetID, last: WidgetID) -> Self {
         (first..=last).fold(self, |row, widnum| {
-            row.add_key(2, key(WidgetType::WWT_PUSHBTN, widnum), None)
+            row.add_key(2, key(WidgetType::WWT_PUSHBTN, widnum), [])
         })
     }
 
@@ -372,24 +377,6 @@ const fn key(widtype: WidgetType, widnum: WidgetID) -> NWidgetPart {
     nwidget_id(widtype, Colours::COLOUR_GREY, widnum)
 }
 
-/// The image of a key.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the argument of `Row::add_key`, which a key without image leaves out"
-)]
-const fn sprite(sprite: u32) -> Option<NWidgetPart> {
-    Some(set_sprite_tip(sprite, STR_NULL))
-}
-
-/// The text of a key.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the argument of `Row::add_key`, which a key without text leaves out"
-)]
-const fn string(string: StringID) -> Option<NWidgetPart> {
-    Some(set_string_tip(string, STR_NULL))
-}
-
 /// `MakeTopKeys`: construct the top row keys (cancel, ok, backspace).
 fn make_top_keys() -> Option<WidgetRef> {
     use WidgetType as T;
@@ -397,17 +384,17 @@ fn make_top_keys() -> Option<WidgetRef> {
         .add_key(
             6 * 2,
             key(T::WWT_TEXTBTN, WID_OSK_CANCEL),
-            string(STR_BUTTON_CANCEL),
+            [set_string_tip(STR_BUTTON_CANCEL, STR_NULL)],
         )
         .add_key(
             6 * 2,
             key(T::WWT_TEXTBTN, WID_OSK_OK),
-            string(STR_BUTTON_OK),
+            [set_string_tip(STR_BUTTON_OK, STR_NULL)],
         )
         .add_key(
             2 * 2,
             key(T::WWT_PUSHIMGBTN, WID_OSK_BACKSPACE),
-            sprite(SPR_OSK_BACKSPACE),
+            [set_sprite_tip(SPR_OSK_BACKSPACE, STR_NULL)],
         )
         .make()
 }
@@ -423,7 +410,7 @@ fn make_number_keys() -> Option<WidgetRef> {
 fn make_qwerty_keys() -> Option<WidgetRef> {
     let special = key(WidgetType::WWT_PUSHIMGBTN, WID_OSK_SPECIAL);
     Row::new(WidgetType::NWID_HORIZONTAL_LTR, KEY_PADDING)
-        .add_key(3, special, sprite(SPR_OSK_SPECIAL))
+        .add_key(3, special, [set_sprite_tip(SPR_OSK_SPECIAL, STR_NULL)])
         .add_letters(WID_OSK_QWERTY_FIRST, WID_OSK_QWERTY_LAST)
         .add_spacer(1)
         .make()
@@ -433,7 +420,7 @@ fn make_qwerty_keys() -> Option<WidgetRef> {
 fn make_asdfg_keys() -> Option<WidgetRef> {
     let caps = key(WidgetType::WWT_IMGBTN, WID_OSK_CAPS);
     Row::new(WidgetType::NWID_HORIZONTAL_LTR, KEY_PADDING)
-        .add_key(4, caps, sprite(SPR_OSK_CAPS))
+        .add_key(4, caps, [set_sprite_tip(SPR_OSK_CAPS, STR_NULL)])
         .add_letters(WID_OSK_ASDFG_FIRST, WID_OSK_ASDFG_LAST)
         .make()
 }
@@ -442,7 +429,7 @@ fn make_asdfg_keys() -> Option<WidgetRef> {
 fn make_zxcvb_keys() -> Option<WidgetRef> {
     let shift = key(WidgetType::WWT_IMGBTN, WID_OSK_SHIFT);
     Row::new(WidgetType::NWID_HORIZONTAL_LTR, KEY_PADDING)
-        .add_key(3, shift, sprite(SPR_OSK_SHIFT))
+        .add_key(3, shift, [set_sprite_tip(SPR_OSK_SHIFT, STR_NULL)])
         .add_letters(WID_OSK_ZXCVB_FIRST, WID_OSK_ZXCVB_LAST)
         .add_spacer(1)
         .make()
@@ -453,17 +440,21 @@ fn make_spacebar_keys() -> Option<WidgetRef> {
     use WidgetType as T;
     Row::new(T::NWID_HORIZONTAL, KEY_PADDING)
         .add_spacer(8)
-        .add_key(13, key(T::WWT_PUSHTXTBTN, WID_OSK_SPACE), string(STR_EMPTY))
+        .add_key(
+            13,
+            key(T::WWT_PUSHTXTBTN, WID_OSK_SPACE),
+            [set_string_tip(STR_EMPTY, STR_NULL)],
+        )
         .add_spacer(3)
         .add_key(
             2,
             key(T::WWT_PUSHIMGBTN, WID_OSK_LEFT),
-            sprite(SPR_OSK_LEFT),
+            [set_sprite_tip(SPR_OSK_LEFT, STR_NULL)],
         )
         .add_key(
             2,
             key(T::WWT_PUSHIMGBTN, WID_OSK_RIGHT),
-            sprite(SPR_OSK_RIGHT),
+            [set_sprite_tip(SPR_OSK_RIGHT, STR_NULL)],
         )
         .make()
 }

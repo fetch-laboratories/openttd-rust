@@ -10,7 +10,7 @@ use crate::road_type::RoadTypes;
 use crate::script_event::ScriptEventType;
 use crate::settings_type::GameSettings;
 use crate::test_kit::TestVehicles;
-use crate::window::installed::{NO_WINDOWS, RustWindows, install};
+use crate::window::installed::{RustWindows, install};
 use crate::window_func::testing::Effect as Window;
 use std::cell::{Cell, RefCell};
 use std::ptr;
@@ -82,8 +82,7 @@ fn show_preview(engine: EngineID) {
 const CATEGORY: StringID = StringID::from_base(0x1234);
 static WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: show_preview,
-    iconsole_gui_print: crate::news_func::testing::iconsole_gui_print,
-    ..NO_WINDOWS
+    ..crate::news_func::testing::WINDOWS
 };
 /// `shared`'s vehicle table, over the fixture's engines.
 extern "C" fn vehicle_table() -> *const crate::vehicle::VehicleServices {

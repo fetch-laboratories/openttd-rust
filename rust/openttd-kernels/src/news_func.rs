@@ -10,8 +10,7 @@
 //! The inline wrappers of `news_func.h` are ported here; they call the native `AddNewsItem`
 //! (`news_gui.cpp`), which owns the news list until the GUI is ported. The native table is
 //! bound once for the process, as `console.rs` binds its table; it also carries
-//! `ShowErrorMessage` of `error.rs`, the chat box of `network_internal.rs`'s
-//! `NetworkTextMessage` and the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
+//! the chat box of `network_internal.rs`'s `NetworkTextMessage` and the `CompanyNewsInformation` services of `news_type.rs`. Every service is a synchronous
 //! `noexcept` call that holds no Rust borrow.
 
 use crate::industry_type::IndustryID;

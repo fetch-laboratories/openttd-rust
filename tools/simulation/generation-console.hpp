@@ -5,7 +5,7 @@
 #include "openttd.h"
 #include "fios.h"
 #include "core/random_func.hpp"
-#include "error.h"
+#include "error-messages-fixture.hpp"
 #include "strings_func.h"
 #include <fstream>
 extern "C" void __real__Z26SetGeneratingWorldProgress16GenWorldProgressj(GenWorldProgress, uint);
@@ -222,14 +222,13 @@ static void GenerationSnapshot(std::string_view name)
 	for (TileIndex tile : Map::Iterate()) for (uint32_t value : GenerationTile(Tile{tile})) map = (map ^ value) * 1099511628211ULL;
 	fmt::print(stderr, "GENERATION map {} {} {} {} {} {} {} {}\n", name, map, _random.state[0], _random.state[1], _settings_game.construction.freeform_edges, _settings_game.game_creation.snow_line_height, _interactive_random.state[0], _interactive_random.state[1]);
 }
-/* Observe each heightmap error; -vnull shows no window. */
-static int generation_errors = 0;
-extern "C" void __real__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&, EncodedString &&, WarningLevel, int, int, EncodedString &&, CompanyID);
-extern "C" void __wrap__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(EncodedString &&summary, EncodedString &&detail, WarningLevel level, int x, int y, EncodedString &&extra, CompanyID company)
+/** The number of errors that a call shows, each of which it prints. */
+template <typename Tcall>
+static size_t GenerationErrors(Tcall &&call)
 {
-	++generation_errors;
-	fmt::print(stderr, "GENERATION error {} {} / {}\n", level, summary.GetDecodedString(), detail.empty() ? std::string{} : detail.GetDecodedString());
-	__real__Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE(std::move(summary), std::move(detail), level, x, y, std::move(extra), company);
+	std::vector<std::string> errors = ErrorMessagesOf(call);
+	for (const std::string &error : errors) fmt::print(stderr, "GENERATION error {}\n", error);
+	return errors.size();
 }
 /* Real PNG and BMP inputs listed by landscape.py: dimensions, then a full load, alternating rotation. */
 static void GenerationInputs()
@@ -242,11 +241,10 @@ static void GenerationInputs()
 		std::string path = home + "/heightmap-inputs/" + name;
 		_settings_game.game_creation.heightmap_rotation = rotate;
 		uint x = UINT_MAX, y = UINT_MAX;
-		generation_errors = 0;
-		bool dimensions = GetHeightmapDimensions(type, path, &x, &y);
-		int dimension_errors = std::exchange(generation_errors, 0);
-		bool loaded = GenerationLoadHeightmap(type, path);
-		fmt::print(stderr, "GENERATION input {} {} {} {} {} {} {}\n", name, dimensions, x, y, dimension_errors, loaded, generation_errors);
+		bool dimensions, loaded;
+		size_t dimension_errors = GenerationErrors([&] { dimensions = GetHeightmapDimensions(type, path, &x, &y); });
+		size_t load_errors = GenerationErrors([&] { loaded = GenerationLoadHeightmap(type, path); });
+		fmt::print(stderr, "GENERATION input {} {} {} {} {} {} {}\n", name, dimensions, x, y, dimension_errors, loaded, load_errors);
 		GenerationSnapshot("input");
 	}
 }
@@ -272,7 +270,8 @@ static bool GenerationScenario(std::span<std::string_view> args)
 		fmt::print(stderr, "GENERATION heightmap {} {} {} {}\n", aspect, rotate, edges, loaded);
 		GenerationSnapshot("heightmap");
 	}
-	bool loaded = GenerationLoadHeightmap(DFT_HEIGHTMAP_BMP, "generation-missing.bmp");
+	bool loaded;
+	GenerationErrors([&] { loaded = GenerationLoadHeightmap(DFT_HEIGHTMAP_BMP, "generation-missing.bmp"); });
 	GenerationInputs();
 	fmt::print(stderr, "GENERATION missing {}\n", loaded);
 	for (TileIndex index : Map::Iterate()) {

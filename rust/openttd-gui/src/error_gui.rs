@@ -173,7 +173,7 @@ fn draw_message(r: Rect, message: &EncodedString, colour: TextColour) {
         align: StringAlignment::SA_CENTER,
         ..TextStyle::DEFAULT
     };
-    draw_string_multi_line_with_clipping(r, &message.get_decoded_string(), style);
+    let _ = draw_string_multi_line_with_clipping(r, &message.get_decoded_string(), style);
 }
 
 impl WindowHandler for ErrmsgWindow {

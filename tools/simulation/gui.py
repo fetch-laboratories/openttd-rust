@@ -839,6 +839,13 @@ EXTREMES = {
 }
 
 
+def error_pause(save: Path) -> Path:
+    """The save in the pause of an error, as after a load without its NewGRFs, and of a player."""
+    target = save.with_name("error-pause.sav")
+    core.patch(save, target, {"DATE": {0: {"pause_mode": 1 << 3 | 1}}})
+    return target
+
+
 def last_day(save: Path) -> Path:
     """The save, paused, on the last day of the quarter, at whose end the second company is
     deleted after ten months in debt."""
@@ -3105,11 +3112,16 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
     ),
     # The window that asks yes or no (`misc_gui.cpp`): every way to answer it, two that stand
-    # side by side, one asked twice, and its place beside the edge. The second company has
+    # side by side, one asked twice, and its place beside the edge. The first is asked by the
+    # core, before the pause of an error ends (`AskUnsafeUnpauseCallback`). The second company has
     # vehicles that stand in depots.
     "gui-questions": Script(
         "32bpp-optimized",
         (
+            click("main toolbar: ask whether to end the pause of an error", 10, 11),
+            key("unsafe unpause: Escape, for no", "escape"),
+            click("main toolbar: ask again", 10, 11),
+            key("unsafe unpause: Return, for yes", "return"),
             key("open the sandbox options", "ctrl+alt+c"),
             click("sandbox options: play as the second company", 20, 62),
             key("close the sandbox options", "delete"),
@@ -3138,10 +3150,11 @@ industry_list = CTRL+SHIFT+J
             key("ask whether to exit, which leaves that question open", "ctrl+q"),
             unseen(key("exiting: Return, which ends the game", "return")),
         ),
-        ("CmdDepotSellAllVehicles",),
+        ("CmdDepotSellAllVehicles", "CmdPause"),
         settings={"gui": {"autosave_on_exit": "false"}},
         save=COMPANIES_SAVE,
         additions=Additions(),
+        changed_by=error_pause,
         files=CLEAR_CONSOLE,
         closes=False,
         saveless=True,

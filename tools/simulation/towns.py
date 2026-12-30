@@ -609,9 +609,6 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         local,
         "towns",
-        wraps=(
-            "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
-        ),
         native_test_support=True,
     )
 
