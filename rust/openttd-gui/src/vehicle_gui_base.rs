@@ -45,6 +45,7 @@ use openttd_kernels::gui_api::{
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{OrderType, VehicleOrderID};
 use openttd_kernels::services_assert::{native_assert, not_reached};
+use openttd_kernels::station_type::StationID;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::table::strings::{
     STR_CARGO_TYPE_FILTER_ALL, STR_CARGO_TYPE_FILTER_FREIGHT, STR_CARGO_TYPE_FILTER_NONE,
@@ -748,7 +749,8 @@ impl BaseVehicleListWindow {
     /// `UpdateSortingFromGrouping`.
     #[expect(unsafe_code, reason = "loads the module's static")]
     fn update_sorting_from_grouping(&self) {
-        // Set up sorting, by the entry for the vehicle type.
+        // Set up sorting. Take the order from the correct entry of the global SORTING, so we are
+        // freed from having conditionals during window operation
         // SAFETY: The module's contract.
         let listing = unsafe { sorting_entry(self.grouping.get(), self.vli.get().vtype).read() };
         self.vehicles.with_mut(|list| {
@@ -1077,8 +1079,8 @@ fn small(colour: TextColour) -> TextStyle {
 }
 
 /// The name of a station in a small order list.
-fn draw_station_name(station: u16, left: i32, right: i32, y: i32) {
-    let name = get_string(STR_STATION_NAME, [integer(station)]);
+fn draw_station_name(station: StationID, left: i32, right: i32, y: i32) {
+    let name = get_string(STR_STATION_NAME, [integer(station.base())]);
     draw_string(left, right, y, &name, small(TextColour::TC_BLACK));
 }
 
@@ -1121,7 +1123,12 @@ fn draw_small_order_list(
 
         let order = orders.order(oid.base().into()).view();
         if order.is_type(OrderType::OT_GOTO_STATION) {
-            draw_station_name(order.get_destination().base(), name_left, name_right, y);
+            draw_station_name(
+                order.get_destination().to_station_id(),
+                name_left,
+                name_right,
+                y,
+            );
 
             y += get_height(FontSize::FS_SMALL);
             i += 1;
@@ -1155,7 +1162,7 @@ fn draw_small_shared_order_list(
     for place in 0..orderlist.len() {
         let order = orderlist.order(place).view();
         if order.is_type(OrderType::OT_GOTO_STATION) {
-            draw_station_name(order.get_destination().base(), left, right, y);
+            draw_station_name(order.get_destination().to_station_id(), left, right, y);
 
             y += get_height(FontSize::FS_SMALL);
             i += 1;
