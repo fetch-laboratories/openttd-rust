@@ -222,6 +222,11 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(happened["custom_station/4A430002"], 1)
         self.assertEqual(happened["custom_station_kind/4A430002"], 1)
         self.assertEqual(happened["station_built"], 1)
+        # Station 6 of the game has station 3 of the set.
+        self.assertEqual(
+            ledger.custom_stations(ledger.State(saves[1]).stations),
+            {(6, "4A430002", 3)},
+        )
         # One that the first save already holds is no event.
         self.assertEqual(ledger.ledger([saves[1]] * 2, [], []), {})
 
@@ -264,6 +269,7 @@ class LedgerTests(unittest.TestCase):
                 "after_load/command/0/ConvertRail": 1,
                 "after_load/command/18/SetCompanyMaxLoan": 1,
                 "after_load/command/255/Pause": 1,
+                "after_load/interrupted_turn/ai0": 5,
                 "after_load/turns/ai0": 3,
                 "after_load/turns/game0": 2,
                 "after_load/work/convert": 1,
@@ -278,7 +284,7 @@ class LedgerTests(unittest.TestCase):
         def turns(*later: dict[str, int]) -> dict[str, int]:
             loaded = ("dmp_cmds_month_003.sav", {"ai0": 5})
             saves = [(f"{number}.sav", found) for number, found in enumerate(later)]
-            return ledger.after_load(self.TRACE[2:3], (), [loaded, *saves])
+            return ledger.after_load(self.TRACE[2:3], (), [loaded, *saves], {})
 
         self.assertEqual(turns({"ai0": 5}, {"ai0": 8}), {"after_load/turns/ai0": 3})
         # It may have caught up by the end, and a script that died saves nothing.

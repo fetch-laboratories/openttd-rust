@@ -134,6 +134,8 @@ SCRIPT_LOADED = "WORLD loaded ok"
 # turns, `WorldDirector` of its months. `ScriptInstance::SaveObject` writes the name as a
 # string (1, its length) with its end, and the number as an integer (0, eight bytes).
 TURNS = re.compile(rb"\x01[\x05\x06](?:turn|month)\0\0(.{8})", re.DOTALL)
+# `WorldTycoon` also saves whether it was in the middle of that turn: a boolean (4), true.
+IN_TURN = re.compile(rb"\x01\x08playing\0\x04\x01")
 MADE_LATELY = re.compile(r"produced\[\d+\]/history\[[01]\]/production")
 # What says that a vehicle is between the ends of a tunnel or a bridge, and its value then:
 # `TRACK_BIT_WORMHOLE` and `RVSB_WORMHOLE`.
@@ -296,6 +298,11 @@ class State:
             script: int.from_bytes(match[1], "big")
             for script, body in self.scripts.items()
             if (match := TURNS.search(body))
+        }
+        self.interrupted = {
+            script: turn
+            for script, turn in self.turns.items()
+            if IN_TURN.search(self.scripts[script])
         }
 
     def railtype(self, tile: int) -> str:
@@ -584,9 +591,11 @@ def after_load(
     trace: Sequence[str],
     log: Sequence[str],
     turns: Sequence[tuple[str, dict[str, int]]],
+    interrupted: Mapping[str, Mapping[str, int]],
 ) -> dict[str, int]:
     """What came from after the load of a save that the game had made itself, by name. A
-    script's turns count only if no later save has fewer: one that begins again has."""
+    script's turns count only if no later save has fewer: one that begins again has.
+    `interrupted` has the number of each turn that a save of this name cut short."""
     loads = [
         (i, match[1]) for i, row in enumerate(trace) if (match := LOADED.match(row))
     ]
@@ -602,6 +611,8 @@ def after_load(
         later = [found.get(script, -1) for _, found in turns[first + 1 :]]
         if later and min(later) >= had:
             events["turns/" + script] = later[-1] - had
+    for script, turn in interrupted.get(name, {}).items():
+        events["interrupted_turn/" + script] = turn
     return {f"after_load/{event}": count for event, count in events.items()}
 
 
@@ -622,9 +633,11 @@ def ledger(
     old: State | None = None
     first_day: int | None = None
     turns: list[tuple[str, dict[str, int]]] = []
+    interrupted: dict[str, dict[str, int]] = {}
     for path in ordered:
         new = State(path)
         turns.append((path.name, new.turns))
+        interrupted[path.name] = new.interrupted
         if first_day is None:
             first_day = new.day
         if old is not None:
@@ -633,5 +646,5 @@ def ledger(
     if old is not None and first_day is not None:
         events["days"] = old.day - first_day
     events.update({name: len(members) for name, members in seen.items()})
-    events.update(after_load(trace, log, turns))
+    events.update(after_load(trace, log, turns, interrupted))
     return {name: count for name, count in sorted(events.items()) if count}

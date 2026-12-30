@@ -120,7 +120,9 @@ TUNNELS = {"built/rail_tunnel": 2, "built/road_tunnel": 2, "used/road_tunnel": 1
 PRE_SIGNALS = {f"built/signal_{kind}": 1 for kind in ("entry", "exit", "combo")}
 # What both scripts do once a save is loaded: each goes on from the number it had saved and does
 # the work that the save interrupted (`convert`) or that needs what they knew (the others).
+# Turn 5 is `convert`: an earlier load interrupts less, and after a later one it does not come.
 GOES_ON = {
+    "after_load/interrupted_turn/ai0": 5,
     "after_load/turns/ai0": 1,
     "after_load/turns/game0": 1,
     "after_load/action_command/0/ConvertRail": 1,
