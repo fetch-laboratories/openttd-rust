@@ -10,7 +10,7 @@
 
 use super::sprites::{FoundationPart, ViewportDrawer};
 use super::{mark_tile_dirty_in, with_drawer};
-use crate::base_station_base::{self, BaseStation};
+use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::company_func::current_company;
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
@@ -33,6 +33,7 @@ use crate::sprites::{
     SPR_HALFTILE_SELECTION_FLAT, SPR_HALFTILE_SELECTION_UP, SPR_SELECT_TILE,
 };
 use crate::station::{catchment_is_empty, for_each_catchment_tile, tile_is_in_catchment};
+use crate::station_type::StationID;
 use crate::table::autorail::{AUTORAIL_PIECE, AUTORAIL_TILEH_SPRITE};
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{TILE_HEIGHT, TILE_UNIT_MASK, TileIndex, TileType};
@@ -700,6 +701,20 @@ fn set_viewport_catchment_town(t: *mut Town, sel: bool) {
 pub(crate) fn reset_tile_highlight() {
     THD.set_pos(Point { x: 0, y: 0 });
     THD.set_new_pos(Point { x: 0, y: 0 });
+}
+
+/// `SetViewportCatchmentStation`: select or deselect station for coverage area highlight, or clear
+/// the highlight for no station. Selecting a station will deselect a town.
+pub fn set_viewport_catchment_station(st: Option<StationID>, sel: bool) {
+    let st = st.map_or(std::ptr::null_mut(), |st| Station::get(shared(), st));
+    set_viewport_station(&HIGHLIGHT_STATION, WindowClass::WC_STATION_VIEW, st, sel);
+}
+
+/// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight, or clear
+/// the highlight for no waypoint. Selecting a waypoint will deselect a town.
+pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
+    let wp = wp.map_or(std::ptr::null_mut(), |wp| Waypoint::get(shared(), wp));
+    set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
 }
 
 /// Export the setter of one of the highlights of a station or waypoint.

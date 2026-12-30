@@ -1426,7 +1426,7 @@ fn toolbar_forest_click(w: WindowRef) -> CallBackFunction {
 /// `MenuClickForest`: handle click on the entry in the landscaping menu.
 fn menu_click_forest(index: i32) -> CallBackFunction {
     match index {
-        0 => show_terraform_toolbar(),
+        0 => show_terraform_toolbar(None),
         1 => show_build_trees_toolbar(),
         2 => return select_sign_tool(),
         _ => {}
@@ -1976,7 +1976,7 @@ impl WindowHandler for MainToolbarWindow {
                     show_cheat_window();
                 }
             }
-            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(None),
             Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }

@@ -2006,11 +2006,18 @@ pub(crate) fn terraform_tile_tunnel_bridge(
     x.terraform_tile_tunnel_bridge(x.c(cost), x.c(res), tile, flags, z_new, tileh_new);
 }
 
-/// `_build_tunnel_endtile`, for the GUI.
+/// `GetBuildTunnelEndTile`: the end of a tunnel; as hidden return from the tunnel build command for
+/// GUI purposes.
+#[must_use]
+pub fn get_build_tunnel_end_tile() -> TileIndex {
+    TileIndex::from_base(BUILD_TUNNEL_ENDTILE.load(Ordering::Relaxed))
+}
+
+/// `GetBuildTunnelEndTile`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_tunnel_endtile() -> u32 {
-    BUILD_TUNNEL_ENDTILE.load(Ordering::Relaxed)
+    get_build_tunnel_end_tile().base()
 }
 
 /// `CheckBridgeAvailability`.

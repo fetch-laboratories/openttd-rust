@@ -144,15 +144,6 @@ bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_t
 	return true;
 }
 
-/**
- * Start a drag for demolishing an area.
- * @param tile Position of one corner.
- */
-void PlaceProc_DemolishArea(TileIndex tile)
-{
-	VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_DEMOLISH_AREA);
-}
-
 /** Terra form toolbar managing class. */
 struct TerraformToolbarWindow : Window {
 	WidgetID last_user_action = INVALID_WIDGET; ///< Last started user action.

@@ -216,7 +216,8 @@ pub(crate) fn get_toolbar_aligned_window_position(window_width: i32) -> Point {
 ///
 /// If the terraform toolbar is open place them to the right/left of it, otherwise use default
 /// toolbar aligned position.
-pub(crate) fn align_initial_construction_toolbar(window_width: i32) -> Point {
+#[must_use]
+pub fn align_initial_construction_toolbar(window_width: i32) -> Point {
     let mut pt = get_toolbar_aligned_window_position(window_width);
     if let Some(w) = find_window_by_class(WindowClass::WC_SCEN_LAND_GEN)
         && w.top() == pt.y
