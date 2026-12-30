@@ -245,7 +245,11 @@ class LedgerTests(unittest.TestCase):
                     [SAVES / f"{before}.sav", SAVES / f"{after}.sav"], [], []
                 )
                 self.assertEqual(
-                    {k: n for k, n in happened.items() if k.startswith("built/")},
+                    {
+                        k: n
+                        for k, n in happened.items()
+                        if k.startswith("built/") and "/signal_" not in k
+                    },
                     {f"built/{name}": tiles for name, tiles in built.items()},
                 )
 
@@ -262,6 +266,133 @@ class LedgerTests(unittest.TestCase):
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
         ledger.step(ledger.Counter(), seen, old, new)
         self.assertEqual(seen["built/canal"], {48800})
+        # The other way round: what is built on a canal does not take it away.
+        ledger.step(ledger.Counter(), seen, new, old)
+        self.assertEqual(seen["removed/canal"], set())
+
+    def test_signals_are_told_by_type_and_a_change_of_their_state(self) -> None:
+        january, april, may = (
+            SAVES / f"rail-and-water-{month}.sav"
+            for month in ("january", "april", "may")
+        )
+
+        def of_signals(*saves: Path) -> dict[str, int]:
+            happened = ledger.ledger(saves, [], [])
+            return {name: n for name, n in happened.items() if "/signal_" in name}
+
+        self.assertEqual(
+            of_signals(january, april),
+            {
+                "built/signal_combo": 1,
+                "built/signal_entry": 1,
+                "built/signal_exit": 1,
+                "built/signal_one_way_path": 4,
+            },
+        )
+        # Only a train changes a signal; none is built.
+        self.assertEqual(
+            of_signals(april, may),
+            {f"changed/signal_{kind}": 1 for kind in ("combo", "entry", "exit")},
+        )
+        grown = of_signals(SAVES / "water-ferry.sav", SAVES / "world-busy-grown.sav")
+        self.assertEqual(
+            grown,
+            {
+                "built/signal_block": 7,
+                "built/signal_path": 17,
+                "built/signal_one_way_path": 54,
+            },
+        )
+
+    def test_a_waterway_is_taken_away_and_built_again(self) -> None:
+        january, april, may = (
+            SAVES / f"rail-and-water-{month}.sav"
+            for month in ("january", "april", "may")
+        )
+        happened = ledger.ledger([april, may], [], [])
+        gone = {"canal": 1, "lock": 3, "ship_depot": 2}
+        for name, tiles in gone.items():
+            self.assertEqual(happened[f"removed/{name}"], tiles)
+            self.assertNotIn(f"built/{name}", happened)
+            self.assertNotIn(f"rebuilt/{name}", happened)
+        # What stands for the first time is not built once more.
+        built = ledger.ledger([january, april], [], [])
+        self.assertEqual(built["built/lock"], 6)
+        self.assertEqual([name for name in built if name.startswith("rebuilt/")], [])
+        # May, then April again: what April has back was built once more.
+        before, old, new = map(ledger.State, (january, april, may))
+        seen: dict[str, set[Any]] = ledger.defaultdict(set)
+        ledger.step(ledger.Counter(), seen, old, new)
+        ledger.step(ledger.Counter(), seen, new, old)
+        for name, tiles in gone.items():
+            self.assertEqual(len(seen[f"rebuilt/{name}"]), tiles)
+        # Drained to the last tile: the 7 canals that show, and those under two depots,
+        # two docks and the ends of two locks.
+        seen.clear()
+        ledger.step(ledger.Counter(), seen, old, before)
+        self.assertEqual(len(seen["removed/canal"]), 7 + 4 + 2 + 4)
+        # The same where no canal shows in either save.
+        old.canals -= old.structures.pop("canal")
+        seen.clear()
+        ledger.step(ledger.Counter(), seen, old, before)
+        self.assertEqual(len(seen["removed/canal"]), 4 + 2 + 4)
+
+    def test_only_what_is_inside_uses_a_tunnel_or_an_aqueduct(self) -> None:
+        saves = [SAVES / f"rail-and-water-{month}.sav" for month in ("april", "may")]
+        old, new = map(ledger.State, saves)
+
+        def used() -> dict[str, int]:
+            seen: dict[str, set[Any]] = ledger.defaultdict(set)
+            ledger.travel(seen, old, new)
+            return {k: len(v) for k, v in seen.items() if k.startswith("used/")}
+
+        self.assertEqual(used(), {"used/road_tunnel": 1, "used/ship_depot": 1})
+        # The bus on the same tile, still on the road before the portal.
+        (bus,) = (
+            row
+            for _, row in new.vehicles
+            if row.get("roadveh[0]/state") == 0xFF
+            and row["roadveh[0]/common[0]/tile"] in new.structures["road_tunnel"]
+        )
+        bus["roadveh[0]/state"] = 8
+        self.assertEqual(used(), {"used/ship_depot": 1})
+        # The ship on the aqueduct, and on the slope before it.
+        ((_, row, prefix),) = (
+            head for head in ledger.heads(new).values() if head[0] == "ship"
+        )
+        ship = cast(dict[str, Any], row)
+        ship[prefix + "tile"] = min(new.structures["aqueduct"])
+        self.assertEqual(used(), {})
+        ship["ship[0]/state"] = 0x40
+        self.assertEqual(used(), {"used/aqueduct": 1})
+        # A ship in a lock, and one that only stands there.
+        ferry = [SAVES / f"water-{name}.sav" for name in ("ferry", "structures")]
+        self.assertEqual(ledger.ledger(ferry, [], [])["used/lock"], 1)
+        self.assertEqual(ledger.ledger([ferry[1]] * 2, [], []), {})
+
+    def test_an_industry_that_takes_cargo_need_not_make_anything_of_it(self) -> None:
+        happened = ledger.ledger(self.SAVES, [], [])
+        # The takers of 3 and 8 had their last cargo long before the second save, which
+        # holds no output of theirs in its last two months.
+        self.assertEqual(
+            {name: n for name, n in happened.items() if name.startswith("processed/")},
+            {"processed/4": 1, "processed/6": 1, "processed/7": 1},
+        )
+        for cargo in (3, 4, 6, 7, 8):
+            self.assertEqual(happened[f"fed/{cargo}"], 1)
+
+        def of_ore(*months: str) -> dict[str, int]:
+            saves = [SAVES / f"rail-and-water-{month}.sav" for month in months]
+            happened = ledger.ledger(saves, [], [])
+            return {k: n for k, n in happened.items() if k.endswith("/8")}
+
+        # A mill that has its first ore, and a month later its first steel, which the month
+        # before the last does not know yet.
+        ore = of_ore("january", "april")
+        self.assertEqual(ore["fed/8"], 1)
+        self.assertNotIn("processed/8", ore)
+        steel = of_ore("april", "may")
+        self.assertEqual((steel["fed/8"], steel["processed/8"]), (1, 1))
 
     def test_a_town_grows_when_houses_cover_more_of_it(self) -> None:
         happened = ledger.ledger(self.SAVES, [], [])
@@ -290,6 +421,8 @@ class LedgerTests(unittest.TestCase):
                 "quarter": (2000, 0),
                 "railtypes": ["RAIL"],
                 "structures": {},
+                "signals": {},
+                "canals": set(),
                 "houses": ledger.Counter(),
                 "scripts": {},
             }
