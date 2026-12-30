@@ -85,7 +85,6 @@ static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
 }
 
-static_assert(WL_INFO == 0 && WL_WARNING == 1 && WL_ERROR == 2 && WL_CRITICAL == 3);
 static_assert(std::is_same_v<std::underlying_type_t<TextColour>, uint16_t> && TC_SILVER == 0x01 && TC_LIGHT_BLUE == 0x0D);
 static_assert(CC_DEFAULT == TC_SILVER && CC_WARNING == TC_LIGHT_BLUE);
 static_assert(std::is_same_v<std::underlying_type_t<NetworkAction>, uint8_t> && NETWORK_ACTION_JOIN == 0 && NETWORK_ACTION_LEAVE == 1 && NETWORK_ACTION_SERVER_MESSAGE == 2 && NETWORK_ACTION_COMPANY_NEW == 10 && NETWORK_ACTION_KICKED == 11);
@@ -102,9 +101,6 @@ static const OpenTTDNewsServices _rust_news_services{
 	.delete_station_news = [](uint16_t station) noexcept { DeleteStationNews(StationID{station}); },
 	.delete_vehicle_news = [](uint32_t vehicle, uint8_t advice_type) noexcept { DeleteVehicleNews(VehicleID{vehicle}, static_cast<AdviceType>(advice_type)); },
 	.network_add_chat_message = [](uint16_t colour, uint32_t duration, OpenTTDByteSpan message) noexcept { NetworkAddChatMessage(static_cast<TextColour>(colour), duration, RustByteSpanView(message)); },
-	.show_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company) noexcept {
-		ShowErrorMessage(RustEncodedString(summary_msg), RustEncodedString(detailed_msg), static_cast<WarningLevel>(wl), x, y, RustEncodedString(extra_msg), CompanyID{company});
-	},
 };
 [[maybe_unused]] static const bool _rust_news_bound = (openttd_rust_news_bind(&_rust_news_services), true);
 #include "abi-visit-OpenTTDNewsServices.hpp"

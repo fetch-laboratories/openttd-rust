@@ -415,17 +415,6 @@ impl PauseModes {
     }
 }
 
-/// `ShowInfoI`: show some information on the console or, on Windows without one, in a window.
-///
-/// # Safety
-/// `str` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
-    // SAFETY: This function's contract.
-    crate::os::show_info(unsafe { str.bytes() });
-}
-
 /// `AskExitToGameMenu` (`openttd.h`): ask whether to leave the game for the title screen. It goes
 /// with #1509.
 pub fn ask_exit_to_game_menu() {

@@ -29,7 +29,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept;
 EncodedString RustEncodedString(std::string_view bytes);
 EncodedString RustEncodedString(OpenTTDByteSpan bytes);
 std::string_view RustEncodedBytes(const EncodedString &string) noexcept;
-void RustAskUnsafeUnpause(OpenTTDByteSpan caption, OpenTTDByteSpan message) noexcept;
 OpenTTDWorldFrame *RustWorldFrameBegin(OpenTTDWorldFrameStorage *) noexcept;
 bool RustWorldFrameEnd(OpenTTDSessionFrame *, OpenTTDWorldFrame *, uint8_t) noexcept;
 OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *refit = nullptr, OpenTTDCommandCost *temporary = nullptr, OpenTTDRoadCommandSlot *road_slot = nullptr) noexcept;

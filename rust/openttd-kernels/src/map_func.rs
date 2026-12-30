@@ -738,10 +738,86 @@ impl TileTypeAccess {
         }
     }
     // Named, field-sized loads. No Rust reference or record value is formed.
-    map_fields! { base: BaseTileLayout => r#type: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
+    map_fields! { base: BaseTileLayout => r#type: u8, height: u8, m1: u8, m2: u16, m3: u8, m4: u8, m5: u8 }
     map_fields! { extended: ExtendedTileLayout => m6: u8, m7: u8, m8: u16 }
     map_stores! { base: BaseTileLayout => set_kind.r#type: u8, set_height.height: u8, set_m1.m1: u8, set_m2.m2: u16, set_m4.m4: u8, set_m5.m5: u8 }
     map_stores! { extended: ExtendedTileLayout => set_m6.m6: u8, set_m7.m7: u8 }
+}
+
+/// `Tile`, for the windows: the map data of a single tile. Each accessor is one load.
+pub struct Tile {
+    world: World<'static>,
+    tile: TileIndex,
+}
+
+impl std::fmt::Debug for Tile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Tile").field(&self.tile).finish()
+    }
+}
+
+/// The accessors of [`Tile`] over those of [`TileTypeAccess`].
+macro_rules! tile_accessors {
+    ($($(#[$doc:meta])* $field:ident: $scalar:ty;)+) => {$(
+        $(#[$doc])*
+        ///
+        /// # Panics
+        /// There is no map.
+        #[must_use]
+        pub fn $field(&self) -> $scalar {
+            self.world.types.$field(self.tile).expect("live map scalar")
+        }
+    )+};
+}
+
+impl Tile {
+    /// `Tile(tile)`.
+    #[must_use]
+    pub fn new(tile: TileIndex) -> Self {
+        let world = World::new(crate::services_assert::shared());
+        Self { world, tile }
+    }
+
+    /// `TileX`: get the X component of the tile.
+    #[must_use]
+    pub fn x(&self) -> u32 {
+        self.world.dimensions.tile_x(self.tile)
+    }
+
+    /// `TileY`: get the Y component of the tile.
+    #[must_use]
+    pub fn y(&self) -> u32 {
+        self.world.dimensions.tile_y(self.tile)
+    }
+
+    /// `GetTileZ`: get bottom height of the tile.
+    #[must_use]
+    pub fn z(&self) -> i32 {
+        self.world.tile_z(self.tile)
+    }
+
+    tile_accessors! {
+        /// `Tile::type`: the type (bits 4..7), bridges (2..3), rainforest/desert (0..1).
+        r#type: u8;
+        /// `Tile::height`: the height of the northern corner.
+        height: u8;
+        /// `Tile::m1`: primarily used for ownership information.
+        m1: u8;
+        /// `Tile::m2`: primarily used for indices to towns, industries and stations.
+        m2: u16;
+        /// `Tile::m3`: general purpose.
+        m3: u8;
+        /// `Tile::m4`: general purpose.
+        m4: u8;
+        /// `Tile::m5`: general purpose.
+        m5: u8;
+        /// `Tile::m6`: general purpose.
+        m6: u8;
+        /// `Tile::m7`: primarily used for newgrf support.
+        m7: u8;
+        /// `Tile::m8`: general purpose.
+        m8: u16;
+    }
 }
 
 /// Entry-local canonical map descriptor. Reads and writes remain field-sized and end before calls.

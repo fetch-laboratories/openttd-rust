@@ -29,6 +29,12 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
     /// Network content download status.
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
+    /// Query popup confirm.
+    pub const WN_CONFIRM_POPUP_QUERY: Self = Self(0);
+    /// Query string.
+    pub const WN_QUERY_STRING: Self = Self(0);
+    /// About window.
+    pub const WN_GAME_OPTIONS_ABOUT: Self = Self(2);
     /// `NewGRF` settings.
     pub const WN_GAME_OPTIONS_NEWGRF_STATE: Self = Self(3);
     /// Game options.
@@ -89,6 +95,8 @@ impl WindowClass {
     pub const WC_GOAL_QUESTION: Self = Self(13);
     /// Saveload window.
     pub const WC_SAVELOAD: Self = Self(14);
+    /// Land info window.
+    pub const WC_LAND_INFO: Self = Self(15);
     /// Drop down menu.
     pub const WC_DROPDOWN_MENU: Self = Self(16);
     /// On Screen Keyboard.

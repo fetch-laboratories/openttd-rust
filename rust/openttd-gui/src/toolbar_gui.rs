@@ -18,6 +18,7 @@ mod arrangement;
 use crate::console_gui::iconsole_switch;
 use crate::dropdown::show_drop_down_list;
 use crate::league_gui::show_first_league_table;
+use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
 use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
 use crate::signs_gui::show_sign_list;
@@ -62,24 +63,23 @@ use openttd_kernels::gui_api::{
     num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
-    settings_game, show_about_window, show_ai_config_window, show_build_air_toolbar,
-    show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_house_picker,
-    show_build_industry_window, show_build_rail_toolbar, show_build_road_scen_toolbar,
-    show_build_road_toolbar, show_build_trees_toolbar, show_cargo_payment_rates, show_cheat_window,
-    show_client_list, show_company, show_company_finances, show_company_stations,
-    show_company_value_graph, show_delivered_cargo_graph, show_editor_terraform_toolbar,
-    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_highscore_table, show_income_graph,
-    show_industry_cargoes_window, show_industry_directory, show_land_info, show_last_news_message,
-    show_link_graph_legend, show_message_history, show_music_window, show_newgrf_settings,
-    show_operating_profit_graph, show_performance_history_graph, show_performance_league_table,
-    show_performance_rating_detail, show_query_string, show_save_load_dialog,
-    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
-    show_sprite_aligner_window, show_story_book, show_subsidies_list, show_terraform_toolbar,
-    show_town_directory, show_transparency_toolbar, show_vehicle_list_window, snd_click_beep,
-    snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
-    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
-    type_availability, user_is_allowed_to_change_newgrfs,
+    settings_game, show_ai_config_window, show_build_air_toolbar, show_build_docks_scen_toolbar,
+    show_build_docks_toolbar, show_build_house_picker, show_build_industry_window,
+    show_build_rail_toolbar, show_build_road_scen_toolbar, show_build_road_toolbar,
+    show_build_trees_toolbar, show_cargo_payment_rates, show_cheat_window, show_client_list,
+    show_company, show_company_finances, show_company_stations, show_company_value_graph,
+    show_delivered_cargo_graph, show_editor_terraform_toolbar, show_found_town_window,
+    show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
+    show_help_window, show_highscore_table, show_income_graph, show_industry_cargoes_window,
+    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_newgrf_settings, show_operating_profit_graph,
+    show_performance_history_graph, show_performance_league_table, show_performance_rating_detail,
+    show_save_load_dialog, show_screenshot_window, show_script_debug_window,
+    show_script_league_table, show_small_map, show_sprite_aligner_window, show_story_book,
+    show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
+    show_vehicle_list_window, snd_click_beep, snd_confirm_beep, sprite_exists,
+    toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
+    toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};

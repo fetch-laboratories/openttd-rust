@@ -14,10 +14,11 @@
 #include "company_type.h"
 #include "command_type.h"
 #include "core/geometry_type.hpp"
+#include "rust/call_ffi.h"
+#include "rust/command_cost_services.h"
+#include "rust/string_services.h"
 
 #include <chrono>
-
-struct GRFFile;
 
 /** Message severity/type */
 enum WarningLevel : uint8_t {
@@ -27,35 +28,20 @@ enum WarningLevel : uint8_t {
 	WL_CRITICAL, ///< Critical errors, the MessageBox is shown in all cases
 };
 
-/** The data of the error message. */
-class ErrorMessageData {
-protected:
-	bool is_critical;               ///< Whether the error message is critical.
-	EncodedString summary_msg; ///< General error message showed in first line. Must be valid.
-	EncodedString detailed_msg; ///< Detailed error message showed in second line. Can be #INVALID_STRING_ID.
-	EncodedString extra_msg; ///< Extra error message shown in third line. Can be #INVALID_STRING_ID.
-	Point position;                 ///< Position of the error message window.
-	CompanyID company; ///< Company belonging to the face being shown. #CompanyID::Invalid() if no face present.
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_clear_error_messages();
+uint8_t OPENTTD_RUST_CALL openttd_rust_hide_active_error_message();
+void OPENTTD_RUST_CALL openttd_rust_show_command_error(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, OpenTTDCommandCost *cc);
+void OPENTTD_RUST_CALL openttd_rust_show_error_message(OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company);
+}
 
-public:
-	ErrorMessageData(EncodedString &&summary_msg, EncodedString &&detailed_msg, bool is_critical = false, int x = 0, int y = 0, EncodedString &&extra_msg = {}, CompanyID company = CompanyID::Invalid());
-
-	/** Check whether error window shall display a company manager face */
-	bool HasFace() const { return company != CompanyID::Invalid(); }
-};
-
-/** Define a queue with errors. */
-typedef std::list<ErrorMessageData> ErrorList;
-
-void ScheduleErrorMessage(ErrorList &datas);
-void ScheduleErrorMessage(const ErrorMessageData &data);
-
-void ShowErrorMessage(EncodedString &&summary_msg, int x, int y, CommandCost &cc);
-void ShowErrorMessage(EncodedString &&summary_msg, EncodedString &&detailed_msg, WarningLevel wl, int x = 0, int y = 0, EncodedString &&extra_msg = {}, CompanyID company = CompanyID::Invalid());
-bool HideActiveErrorMessage();
-
-void ClearErrorMessages();
-void ShowFirstError();
-void UnshowCriticalError();
+/* The faces of `error.rs` and `error_gui.rs`. */
+inline void ShowErrorMessage(EncodedString &&summary_msg, int x, int y, CommandCost &cc) { openttd_rust_show_command_error(RustByteSpan(RustEncodedBytes(summary_msg)), x, y, RustCommandCost(&cc)); }
+inline void ShowErrorMessage(EncodedString &&summary_msg, EncodedString &&detailed_msg, WarningLevel wl, int x = 0, int y = 0, EncodedString &&extra_msg = {}, CompanyID company = CompanyID::Invalid())
+{
+	openttd_rust_show_error_message(RustByteSpan(RustEncodedBytes(summary_msg)), RustByteSpan(RustEncodedBytes(detailed_msg)), wl, x, y, RustByteSpan(RustEncodedBytes(extra_msg)), company.base());
+}
+inline bool HideActiveErrorMessage() { return openttd_rust_hide_active_error_message() != 0; }
+inline void ClearErrorMessages() { openttd_rust_clear_error_messages(); }
 
 #endif /* ERROR_H */

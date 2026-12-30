@@ -18,8 +18,11 @@ mod console_gui;
 mod desc_text;
 mod dropdown;
 mod engine_gui;
+mod error_gui;
 mod league_gui;
+mod misc_gui;
 mod newgrf_badge_gui;
+mod osk_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
@@ -39,6 +42,14 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
+    ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
+    ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
+    ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
+    ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
+    ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
+    ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
@@ -59,8 +70,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 /// What the core gets of this crate.
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
+    clear_error_messages: error_gui::clear_error_messages,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
+    gui_show_tooltips: misc_gui::gui_show_tooltips,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
     iconsole_clear_buffer: console_gui::iconsole_clear_buffer,
     iconsole_close: console_gui::iconsole_close,
@@ -68,7 +81,14 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    is_osk_opened_for: osk_gui::is_osk_opened_for,
+    schedule_error_message: error_gui::schedule_error_message,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
+    show_error_message: error_gui::show_error_message,
+    show_first_error: error_gui::show_first_error,
+    show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
+    show_query: misc_gui::show_query,
+    unshow_critical_error: error_gui::unshow_critical_error,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

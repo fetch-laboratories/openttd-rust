@@ -44,7 +44,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.picker_save_config = [](OpenTTDIniLoadFile *ini) noexcept { PickerSaveConfig(static_cast<IniFile &>(*ini)); },
 		.reset_signal_variant = []() noexcept { ResetSignalVariant(); },
 		.schedule = &LinkGraphSchedule::services,
-		.schedule_error_message = [](OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, bool is_critical) noexcept { ScheduleErrorMessage(ErrorMessageData{RustEncodedString(summary_msg), RustEncodedString(detailed_msg), is_critical}); },
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),
 		.transactions = &GetRustVehicleTransactionServices(),

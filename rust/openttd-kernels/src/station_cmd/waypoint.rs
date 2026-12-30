@@ -13,7 +13,7 @@ use super::{
 };
 use crate::base_station_base::{self, StationRectMode, Waypoint, is_in_use};
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
 use crate::company_type::CompanyID;
@@ -46,8 +46,10 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::make_default_name;
 use crate::track_type::TrackBits;
+use crate::viewport::highlight::set_viewport_catchment_waypoint;
 use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::viewport::placing::reset_object_to_place;
 use crate::waypoint_base::WaypointRef;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -111,12 +113,12 @@ impl PostedCommand for CmdRenameWaypoint<&[u8]> {
 }
 
 /// `CmdMoveWaypointName`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdMoveWaypointName {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdMoveWaypointName {
     /// Id of waypoint.
-    pub(crate) waypoint_id: StationID,
+    pub waypoint_id: StationID,
     /// Tile to move the waypoint name to.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
 }
 
 command_args!(CMD_MOVE_WAYPOINT_NAME: CmdMoveWaypointName { waypoint_id, tile } -> (StationID,));
@@ -133,6 +135,17 @@ impl PostedCommand for CmdMoveWaypointName {
             *self,
         ),)
     }
+}
+
+/// `CcMoveWaypointName`: callback function that is called after a name is moved. `result` is the
+/// result of the operation, and `waypoint_id` the ID of the changed waypoint.
+pub(crate) fn cc_move_waypoint_name(_: Commands, result: Cost<'_>, waypoint_id: StationID) {
+    if result.failed() {
+        return;
+    }
+
+    reset_object_to_place();
+    set_viewport_catchment_waypoint(waypoint_id, false);
 }
 
 /// `CmdBuildRailWaypoint`'s arguments.

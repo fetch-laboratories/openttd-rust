@@ -8,9 +8,11 @@
 //! GUI Functions related to companies (`company_gui.h`).
 
 use crate::company_func::get_company_palette;
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, CompanyManagerFace};
+use crate::geometry_type::Rect;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::draw_sprite;
+use crate::gfx_type::Colours;
 use crate::sprites::SPR_COMPANY_ICON;
 use crate::window_openers::openers;
 
@@ -31,6 +33,13 @@ pub fn draw_company_icon(c: CompanyID, x: i32, y: i32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_draw_company_icon(c: u8, x: i32, y: i32) {
     draw_company_icon(CompanyID::from_base(c), x, y);
+}
+
+/// `DrawCompanyManagerFace` (`company_manager_face.h`): draws the face of a company manager's face.
+/// `cmf` is the company manager's face, `colour` the (background) colour of the gradient, and `r` the
+/// rectangle to draw it in. It goes with #1515.
+pub fn draw_company_manager_face(cmf: &CompanyManagerFace, colour: Colours, r: Rect) {
+    (openers().draw_company_manager_face)(cmf, colour, &raw const r);
 }
 
 /// `ShowCompanyFinances` (`company_gui.h`): open the finances window of a company. It goes with

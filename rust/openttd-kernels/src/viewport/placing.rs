@@ -753,7 +753,7 @@ pub(crate) fn forget_red_error_square() {
 }
 
 /// `SetRedErrorSquare`: set a tile to display a red error square, or none for `INVALID_TILE`.
-fn set_red_error_square(tile: TileIndex) {
+pub fn set_red_error_square(tile: TileIndex) {
     let old = THD.redsq();
     THD.set_redsq(tile);
 

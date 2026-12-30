@@ -351,6 +351,18 @@ pub fn get_string_height(str: &[u8], maxw: i32, fontsize: FontSize) -> i32 {
     height.cast_signed()
 }
 
+/// `GetStringMultiLineBoundingBox`: calculate string bounding box for multi-line strings.
+/// `suggestion` is the suggested bounding box. Returns the bounding box that fits the string in the
+/// width of the suggestion.
+#[must_use]
+pub fn get_string_multi_line_bounding_box(str: &[u8], suggestion: Dimension) -> Dimension {
+    let height = get_string_height(str, suggestion.width.cast_signed(), FontSize::FS_NORMAL);
+    Dimension {
+        width: suggestion.width,
+        height: height.cast_unsigned(),
+    }
+}
+
 /// `GetStringLineCount`: calculates number of lines of string. The string is changed to a
 /// multiline string if needed. `max_w` is the maximum string width.
 #[expect(
@@ -425,7 +437,11 @@ pub fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i32 {
 /// Note: With clipping, it is not possible to determine how tall the rendered text will be, as
 /// it's not layouted. Regular [`draw_string_multi_line`] must be used if the height needs to be
 /// known.
-pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: TextStyle) -> bool {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
+pub fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: TextStyle) -> bool {
     // The string may contain control chars to change the font, just use the biggest font for
     // clipping.
     let max_height = max_character_height();

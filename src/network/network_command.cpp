@@ -60,6 +60,10 @@
 
 /** Only a name for #GetNetworkCallbackIndex: the callback is `cc_build_wagon` in `train_gui.rs`. */
 void CcBuildWagon(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID) { NOT_REACHED(); }
+/** As above: `cc_move_station_name` in `station_cmd.rs`. */
+void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
+/** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
+void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(

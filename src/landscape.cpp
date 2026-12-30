@@ -36,7 +36,6 @@
 #include "landscape_cmd.h"
 #include "terraform_cmd.h"
 #include "station_func.h"
-#include "pathfinder/water_regions.h"
 
 #include "table/strings.h"
 #include "table/sprites.h"

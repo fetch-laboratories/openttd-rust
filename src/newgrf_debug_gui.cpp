@@ -750,32 +750,6 @@ bool IsNewGRFInspectable(GrfSpecFeature feature, uint index)
 }
 
 /**
- * Get the GrfSpecFeature associated with the tile.
- * @param tile The tile to get the feature from.
- * @return the GrfSpecFeature.
- */
-GrfSpecFeature GetGrfSpecFeature(TileIndex tile)
-{
-	switch (GetTileType(tile)) {
-		default:              return GSF_INVALID;
-		case MP_RAILWAY:      return GSF_RAILTYPES;
-		case MP_ROAD:         return IsLevelCrossing(tile) ? GSF_RAILTYPES : GSF_ROADTYPES;
-		case MP_HOUSE:        return GSF_HOUSES;
-		case MP_INDUSTRY:     return GSF_INDUSTRYTILES;
-		case MP_OBJECT:       return GSF_OBJECTS;
-
-		case MP_STATION:
-			switch (GetStationType(tile)) {
-				case StationType::Rail:    return GSF_STATIONS;
-				case StationType::Airport: return GSF_AIRPORTTILES;
-				case StationType::Bus:     return GSF_ROADSTOPS;
-				case StationType::Truck:   return GSF_ROADSTOPS;
-				default:              return GSF_INVALID;
-			}
-	}
-}
-
-/**
  * Get the GrfSpecFeature associated with the vehicle.
  * @param type The vehicle type to get the feature from.
  * @return the GrfSpecFeature.

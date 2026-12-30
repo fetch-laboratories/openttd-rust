@@ -36,15 +36,6 @@ extern "C" PaletteID OPENTTD_RUST_CALL openttd_rust_get_company_palette(uint8_t 
 /** The face of `company_func.rs`. */
 inline PaletteID GetCompanyPalette(CompanyID company) { return openttd_rust_get_company_palette(company.base()); }
 
-extern "C" uint32_t OPENTTD_RUST_CALL openttd_rust_get_params_for_owned_by(uint8_t owner, uint32_t tile, uint64_t *values);
-/** The face of `company_func.rs`, for the land information window. */
-inline std::array<StringParameter, 2> GetParamsForOwnedBy(Owner owner, TileIndex tile)
-{
-	uint64_t values[2];
-	if (openttd_rust_get_params_for_owned_by(owner.base(), tile.base(), values) == 1) return {values[0], std::monostate{}};
-	return {values[0], values[1]};
-}
-
 /**
  * Is the current company the local company?
  * @return \c true of the current company is the local company, \c false otherwise.

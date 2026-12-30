@@ -38,8 +38,8 @@ use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
 use crate::widget::get_scaled_sprite_size;
 use crate::widget_type::{WidgetRef, WidgetType};
 use crate::window::handler::WindowHandler;
+use crate::window::installed::{is_osk_opened_for, show_on_screen_keyboard};
 use crate::window_gui::{FrameFlag, FrameFlags, WindowRef, draw_frame_rect, widget_dimensions};
-use crate::window_openers::{is_osk_opened_for, show_on_screen_keyboard};
 use crate::window_type::{WidgetID, WindowClass};
 use openttd_core::strings_type::TextDirection;
 use std::ops::Deref;
@@ -234,7 +234,7 @@ impl QueryStringRef {
     /// Use the text in place. `use_text` enters no window and reads no clipboard: either could
     /// change the same text or close its window.
     #[expect(unsafe_code, reason = "borrows the text of the live record")]
-    pub(crate) fn with_text<R>(self, use_text: impl FnOnce(&mut Textbuf) -> R) -> R {
+    pub fn with_text<R>(self, use_text: impl FnOnce(&mut Textbuf) -> R) -> R {
         // SAFETY: The module's contract: the record lives, and `use_text` holds the only borrow.
         use_text(unsafe { &mut (*self.0.as_ptr()).text })
     }
@@ -257,6 +257,27 @@ impl QueryStringRef {
     /// `text.DeleteAll()`: delete the text.
     pub fn delete_all(self) {
         self.with_text(Textbuf::delete_all);
+    }
+
+    /// `orig = text.GetText()`: keep the text as the original one, which the query window does not
+    /// send.
+    #[expect(unsafe_code, reason = "changes two members of the live record")]
+    pub fn keep_original(self) {
+        let text = self.text();
+        // SAFETY: The module's contract: the record lives, and the borrows end with their statements.
+        unsafe {
+            NativeVec::assign(&raw mut (*self.0.as_ptr()).orig, text.as_ptr(), text.len());
+            (*self.0.as_ptr()).has_orig = true;
+        }
+    }
+
+    /// `!has_orig || text.GetText() != orig`: whether there is something to send.
+    #[expect(unsafe_code, reason = "reads two members of the live record")]
+    #[must_use]
+    pub fn is_changed(self) -> bool {
+        // SAFETY: The module's contract; the borrow ends with the comparison.
+        let query = unsafe { self.0.as_ref() };
+        !query.has_orig || query.text.text() != &*query.orig
     }
 
     /// `text.GetText().empty()`.
@@ -427,12 +448,10 @@ impl WindowRef {
     /// widget show and change the text of the edit box `button` of the parent window, as the
     /// keyboard on the screen does. The parent closes its children before it is freed itself, so the
     /// text outlives this window's use of it. Returns the text.
-    #[expect(dead_code, reason = "#1508: the keyboard on the screen (osk_gui.cpp)")]
-    pub(crate) fn set_query_string_of_parent(
-        self,
-        widget: WidgetID,
-        button: WidgetID,
-    ) -> QueryStringRef {
+    ///
+    /// # Panics
+    /// The window has no parent, or the parent no such edit box.
+    pub fn set_query_string_of_parent(self, widget: WidgetID, button: WidgetID) -> QueryStringRef {
         let parent = self.parent().expect("the window has a parent");
         let query = parent.query_string(button);
         let query = query.expect("the parent has the edit box");
@@ -441,7 +460,8 @@ impl WindowRef {
     }
 
     /// `GetQueryString`: return the query string associated to an edit box.
-    pub(crate) fn query_string(self, widget: WidgetID) -> Option<QueryStringRef> {
+    #[must_use]
+    pub fn query_string(self, widget: WidgetID) -> Option<QueryStringRef> {
         (0..)
             .map_while(|position| self.query_string_at(position))
             .find(|entry| entry.first == widget)

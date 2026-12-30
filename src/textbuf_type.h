@@ -20,9 +20,6 @@
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_textbuf_assign(OpenTTDTextbuf *textbuf, OpenTTDByteSpan text);
 void OPENTTD_RUST_CALL openttd_rust_textbuf_delete_all(OpenTTDTextbuf *textbuf);
-uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_delete_char(OpenTTDTextbuf *textbuf, uint16_t keycode);
-uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_insert_char(OpenTTDTextbuf *textbuf, char32_t key);
-uint8_t OPENTTD_RUST_CALL openttd_rust_textbuf_move_pos(OpenTTDTextbuf *textbuf, uint16_t keycode);
 }
 
 /** Helper/buffer for input fields, which is a member of a QueryString. */
@@ -30,11 +27,6 @@ struct Textbuf : OpenTTDTextbuf {
 	void Assign(std::string_view text) { openttd_rust_textbuf_assign(this, RustByteSpan(text)); }
 	void DeleteAll() { openttd_rust_textbuf_delete_all(this); }
 	std::string_view GetText() const { return this->buf; }
-
-	/* For the keyboard on the screen. */
-	bool InsertChar(char32_t key) { return openttd_rust_textbuf_insert_char(this, key) != 0; }
-	bool DeleteChar(uint16_t keycode) { return openttd_rust_textbuf_delete_char(this, keycode) != 0; }
-	bool MovePos(uint16_t keycode) { return openttd_rust_textbuf_move_pos(this, keycode) != 0; }
 };
 static_assert(sizeof(Textbuf) == sizeof(OpenTTDTextbuf));
 

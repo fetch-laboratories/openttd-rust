@@ -32,7 +32,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.network_background = []() noexcept { NetworkBackgroundLoop(); },
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.news = []() noexcept { NewsLoop(); },
-		.pause_query = RustAskUnsafeUnpause,
 		.rail_gui = []() noexcept { InitializeRailGUI(); },
 		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },

@@ -123,7 +123,6 @@ const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
 			RustBytesAssign(_settings_client.network.client_public_key, public_key);
 		},
-		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
 		.enable_encryption = [](void *game) noexcept { ClientFromGame(game)->authentication_handler = nullptr; },
 		.join_bytes = &_network_join_bytes,
 		.join_bytes_total = &_network_join_bytes_total,

@@ -35,7 +35,6 @@
 #include "station_func.h"
 #include "object_cmd.h"
 #include "landscape_cmd.h"
-#include "pathfinder/water_regions.h"
 
 #include "table/strings.h"
 #include "table/object_land.h"

@@ -28,6 +28,7 @@ use crate::viewport::highlight::reset_tile_highlight;
 use crate::widget::{invalidate_dimension_caches, make_window_nwidget_tree};
 use crate::widget_type::stacked_zero_size_planes::SZSP_HORIZONTAL;
 use crate::widget_type::{SizingType, WidgetType};
+use crate::window::installed::{show_first_error, unshow_critical_error};
 use crate::window_func::find_window_by_id;
 #[cfg(test)]
 use crate::window_func::testing::{Effect, note};
@@ -271,12 +272,12 @@ pub(crate) fn init_window_system() {
 
     setup_dimensions();
 
-    (openers().show_first_error)();
+    show_first_error();
 }
 
 /// `UnInitWindowSystem`: close down the windowing system.
 pub(crate) fn uninit_window_system() {
-    (openers().unshow_critical_error)();
+    unshow_critical_error();
 
     for w in windows_from_back() {
         w.close(0);

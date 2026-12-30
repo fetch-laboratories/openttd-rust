@@ -44,7 +44,8 @@ pub(crate) static COMPANY_MANAGER_FACE: GameState<NativeVec<u8>> = GameState::ne
 
 /// `_current_company`, read at the original's observation point.
 #[expect(unsafe_code, reason = "a field-sized load of the process-wide static")]
-pub(crate) fn current_company() -> CompanyID {
+#[must_use]
+pub fn current_company() -> CompanyID {
     // SAFETY: The module's contract.
     unsafe { CURRENT_COMPANY.get().read() }
 }
@@ -158,7 +159,8 @@ pub(crate) fn refresh_company_windows() {
 /// `GetParamsForOwnedBy` (`company_cmd.cpp`): get the right parameters for `STR_ERROR_OWNED_BY`.
 /// `owner` is the owner to get the name of, and `tile` optional, to get the right town; if `tile`
 /// is 0 then the owner can't be `OWNER_TOWN`.
-pub(crate) fn get_params_for_owned_by(
+#[must_use]
+pub fn get_params_for_owned_by(
     s: &Services,
     owner: Owner,
     tile: TileIndex,
@@ -180,30 +182,6 @@ pub(crate) fn get_params_for_owned_by(
         Integer(STR_COMPANY_NAME.base().into()),
         Integer(owner.base().into()),
     ]
-}
-
-/// `GetParamsForOwnedBy`, for the land information window: the values of the numbers among the two
-/// parameters, and how many of them are numbers.
-///
-/// # Safety
-/// `values` has room for two numbers.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's array")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_params_for_owned_by(
-    owner: Owner,
-    tile: TileIndex,
-    values: *mut u64,
-) -> u32 {
-    let params = get_params_for_owned_by(shared(), owner, tile);
-    let mut count = 0;
-    for param in params {
-        if let Integer(value) = param {
-            // SAFETY: The caller's array of two.
-            unsafe { values.add(count).write(value) };
-            count += 1;
-        }
-    }
-    if count == params.len() { 2 } else { 1 }
 }
 
 /// `_company_manager_face = value`.

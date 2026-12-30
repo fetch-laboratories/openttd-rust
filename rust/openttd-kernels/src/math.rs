@@ -266,6 +266,17 @@ pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) ->
     }
 }
 
+/// [`soft_clamp`] of `int`s.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the low 32 bits are the int that SoftClamp returns"
+)]
+#[must_use]
+pub fn soft_clamp_int(value: i32, min: i32, max: i32) -> i32 {
+    let bits = |value: i32| value.cast_unsigned().into();
+    (soft_clamp(bits(value), bits(min), bits(max), 32, true) as u32).cast_signed()
+}
+
 /// `IntSqrt` for C++.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "an export")]

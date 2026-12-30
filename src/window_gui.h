@@ -1097,7 +1097,6 @@ public:
 };
 
 inline Window *BringWindowToFrontById(WindowClass cls, WindowNumber number) { return openttd_rust_bring_window_to_front_by_id(cls, number); }
-inline Window *FindWindowFromPt(int x, int y) { return openttd_rust_find_window_from_pt(x, y); }
 
 /**
  * Open a new window.
@@ -1137,10 +1136,11 @@ inline void RelocateAllWindows(int neww, int newh) { openttd_rust_relocate_all_w
  */
 inline void ResizeWindow(Window *w, int delta_x, int delta_y, bool clamp_to_screen = true, bool schedule_resize = true) { openttd_rust_resize_window(w, delta_x, delta_y, clamp_to_screen, schedule_resize); }
 
-void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_gui_show_tooltips(OpenTTDWindow *parent, OpenTTDByteSpan text, uint8_t close_tooltip);
+/** The face of `misc_gui.rs`. */
+inline void GuiShowTooltips(Window *parent, EncodedString &&text, TooltipCloseCondition close_tooltip) { openttd_rust_gui_show_tooltips(parent, RustByteSpan(RustEncodedBytes(text)), close_tooltip); }
 
 extern "C" bool _scrolling_viewport; ///< A viewport is being scrolled with the mouse.
-extern "C" bool _mouse_hovering;     ///< The mouse is hovering over the same point.
 
 /** Mouse modes. */
 enum SpecialMouseMode : uint8_t {
@@ -1176,20 +1176,6 @@ inline Rect ScrollRect(Rect r, const Scrollbar &sb, int resize_step = 1)
 inline void ViewportData::CancelFollow(const Window &viewport_window) { openttd_rust_viewport_cancel_follow(this, viewport_window.window_class); }
 
 inline void ZoomInOrOutToCursorWindow(bool in, Window *w) { openttd_rust_zoom_in_or_out_to_cursor_window(in, w); }
-
-/**
- * Is a xy position inside the viewport of the window?
- * @param w Window to examine its viewport
- * @param x X coordinate of the xy position
- * @param y Y coordinate of the xy position
- * @return Pointer to the viewport if the xy position is in the viewport of the window,
- *         otherwise \c nullptr is returned.
- */
-inline Viewport *IsPtInWindowViewport(const Window *w, int x, int y)
-{
-	Viewport *vp = w->viewport;
-	return vp != nullptr && openttd_rust_is_pt_in_viewport(vp, x, y) != 0 ? vp : nullptr;
-}
 
 inline bool ScrollWindowTo(int x, int y, int z, Window *w, bool instant = false) { return openttd_rust_scroll_window_to(x, y, z, w, instant) != 0; }
 inline bool ScrollWindowToTile(TileIndex tile, Window *w, bool instant = false) { return openttd_rust_scroll_window_to_tile(tile.base(), w, instant) != 0; }

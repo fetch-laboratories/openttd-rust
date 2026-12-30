@@ -218,6 +218,11 @@ impl EncodedString {
             string: string.into(),
         }
     }
+    /// A copy of the bytes of an `EncodedString` that C++ passes.
+    #[must_use]
+    pub fn from_native(string: &[u8]) -> Self {
+        Self::from_encoded(string.to_vec())
+    }
     /// The encoded bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
         self.string.as_slice()
@@ -226,8 +231,14 @@ impl EncodedString {
     pub(crate) fn as_encoded_str(&self) -> EncodedStr<'_> {
         EncodedStr(self.as_bytes())
     }
+    /// `EncodedString::empty`.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.as_bytes().is_empty()
+    }
     /// `EncodedString::GetDecodedString` (`strings.cpp`): decode the encoded string.
-    pub(crate) fn get_decoded_string(&self) -> Vec<u8> {
+    #[must_use]
+    pub fn get_decoded_string(&self) -> Vec<u8> {
         self.as_encoded_str().get_decoded_string()
     }
     /// The encoded bytes, borrowed as a span for a synchronous native call.

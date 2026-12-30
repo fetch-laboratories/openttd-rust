@@ -833,6 +833,13 @@ pub(crate) type Station = SpecializedStation<false>;
 /// `Waypoint`'s statics.
 pub(crate) type Waypoint = SpecializedStation<true>;
 
+/// `Station::IsExpected(Station::Get(index))`: whether the base station of a window is a station,
+/// and no waypoint.
+#[must_use]
+pub fn is_station(index: StationID) -> bool {
+    Station::is_expected(Station::get(crate::services_assert::shared(), index))
+}
+
 impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     /// `IsExpected`: whether the given station is of this type.
     pub(crate) fn is_expected(st: *const BaseStation) -> bool {

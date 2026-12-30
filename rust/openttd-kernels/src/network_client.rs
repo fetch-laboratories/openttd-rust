@@ -51,6 +51,7 @@ use crate::table::strings::{
     STR_NETWORK_MESSAGE_SERVER_REBOOT, STR_NETWORK_MESSAGE_SERVER_SHUTDOWN,
 };
 use crate::tcp_game::PacketGameType;
+use crate::window::installed::clear_error_messages;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
@@ -63,8 +64,6 @@ crate::abi::service_table! {
         pub auth: extern "C" fn(*mut c_void) -> *const crate::network_crypto::NetworkAuthenticationHandler,
         /// Create the `authentication_handler` for a game password.
         pub auth_create: extern "C" fn(*mut c_void),
-        /// `ClearErrorMessages()`.
-        pub clear_error_messages: extern "C" fn(),
         /// Drop the `authentication_handler`, whose encryption the socket now has.
         pub enable_encryption: extern "C" fn(*mut c_void),
         /// `_network_join_bytes`.
@@ -762,7 +761,7 @@ pub(crate) fn receive_server_map_done(
     // SAFETY: The live `savegame`, which nothing else borrows; the borrow ends with the take.
     let map = unsafe { std::mem::take(&mut *map_buffer(s, game)) };
 
-    (s.clear_error_messages)();
+    clear_error_messages();
 
     /* Set the abstract filetype. This is read during savegame load. */
     file_to_saveload(|file| {

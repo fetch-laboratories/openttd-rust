@@ -14,8 +14,8 @@
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
 //! live native object for the call. Each `SAFETY` line below cites this contract.
-use crate::company_type::Owner;
-use crate::strings_type::StringID;
+use crate::company_type::{CompanyID, Owner};
+use crate::strings_type::{EncodedString, StringID};
 use crate::tile_type::TileIndex;
 
 /// Shared scalar result of `TimerGameCalendar::ConvertDateToYMD`.
@@ -42,40 +42,6 @@ pub struct CommandCost {
 pub struct CommandCostStorage {
     /// Uninterpreted, uninitialized capacity lent to native lifetime operations.
     pub storage: [std::mem::MaybeUninit<u8>; 128],
-}
-/// Ordinary direct commands.
-///
-/// Native result storage retains complete errors and parameters; owner accesses must end
-/// before a command can reenter Rust. Pointer callbacks require live caller-owned costs
-/// and, when nonnull, a live native train. They neither retain nor free those pointers.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CommandServices {
-    /// `GetCommandFlags(cmd)`, as its base integer.
-    pub command_flags: extern "C" fn(u8) -> u16,
-    /// `GetCommandName`: the command's name in the native traits table.
-    pub command_name: extern "C" fn(u8) -> ByteSpan,
-    /// `GetCommandType(cmd)`.
-    pub command_type: extern "C" fn(u8) -> u8,
-    /// `IsValidCommand(cmd)`.
-    pub command_valid: extern "C" fn(u8) -> bool,
-    /// `GetRustCompanyServices`: the company table.
-    pub company: extern "C" fn() -> *const crate::company::Services,
-    /// `GetRustCommandCostServices()`: the `CommandCost` table.
-    pub cost: &'static CommandCostServices,
-    /// `ShowErrorMessage(summary_msg, x, y, cc)` for a failed result at pixel coordinates,
-    /// with the encoded summary.
-    pub error_message: extern "C" fn(ByteSpan, i32, i32, *const CommandCost),
-    /// `ShowEstimatedCostOrIncome`.
-    pub estimate: extern "C" fn(i64, i32, i32),
-    /// `GetRustCompanyFinanceServices()`: the company finance table.
-    pub finance: &'static crate::company::FinanceServices,
-    /// `DirtyCompanyInfrastructureWindows(company)`.
-    pub infrastructure_dirty: extern "C" fn(u8),
-    /// `GetRustLandscapeCommandServices`: the landscape command table.
-    pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
-    /// `GetRustSharedServices()`: the shared table.
-    pub shared: &'static Services,
 }
 
 impl CommandServices {
@@ -175,6 +141,8 @@ crate::abi::service_table! {
         pub construct: unsafe extern "C" fn(*mut CommandCostStorage) -> *mut CommandCost,
         /// `std::destroy_at` of the `CommandCost` `construct` began.
         pub destroy: unsafe extern "C" fn(*mut CommandCost),
+        /// The bytes of `GetEncodedMessage()`, until the result changes.
+        pub encoded_message: extern "C" fn(*const CommandCost) -> ByteSpan,
         /// `CommandCost(msg)`, including `INVALID_STRING_ID`.
         pub error: extern "C" fn(*mut CommandCost, u32),
         /// `CommandCost(msg, extra_msg)`.
@@ -189,6 +157,10 @@ crate::abi::service_table! {
         pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
         /// `CommandCost(ex_t, cst)`, with `Money`'s saturation.
         pub expense_money: extern "C" fn(*mut CommandCost, u8, i64),
+        /// `GetExtraErrorMessage()`.
+        pub extra_error_message: extern "C" fn(*const CommandCost) -> u32,
+        /// `GetErrorOwner()`.
+        pub get_error_owner: extern "C" fn(*const CommandCost) -> CompanyID,
         /// `MakeError(message)`.
         pub make_error: extern "C" fn(*mut CommandCost, u32),
         /// `GetCost()`.
@@ -202,6 +174,34 @@ crate::abi::service_table! {
         pub success: extern "C" fn(*const CommandCost) -> bool,
         /// `CommandCost()`: a successful result of no cost.
         pub zero: extern "C" fn(*mut CommandCost),
+    }
+    /// Ordinary direct commands.
+    ///
+    /// Native result storage retains complete errors and parameters; owner accesses must end
+    /// before a command can reenter Rust. Pointer callbacks require live caller-owned costs
+    /// and, when nonnull, a live native train. They neither retain nor free those pointers.
+    #[derive(Clone, Copy)]
+    "OpenTTDCommandServices" ["command_services"] => pub struct CommandServices {
+        /// `GetCommandFlags(cmd)`, as its base integer.
+        pub command_flags: extern "C" fn(u8) -> u16,
+        /// `GetCommandName`: the command's name in the native traits table.
+        pub command_name: extern "C" fn(u8) -> ByteSpan = crate::test_tables::command_name,
+        /// `GetCommandType(cmd)`.
+        pub command_type: extern "C" fn(u8) -> u8,
+        /// `IsValidCommand(cmd)`.
+        pub command_valid: extern "C" fn(u8) -> bool,
+        /// `GetRustCompanyServices`: the company table.
+        pub company: extern "C" fn() -> *const crate::company::Services,
+        /// `GetRustCommandCostServices()`: the `CommandCost` table.
+        pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
+        /// `GetRustCompanyFinanceServices()`: the company finance table.
+        pub finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
+        /// `DirtyCompanyInfrastructureWindows(company)`.
+        pub infrastructure_dirty: extern "C" fn(u8),
+        /// `GetRustLandscapeCommandServices`: the landscape command table.
+        pub landscape_commands: extern "C" fn() -> *const crate::landscape_cmd::LandscapeServices,
+        /// `GetRustSharedServices()`: the shared table.
+        pub shared: &'static Services = &crate::test_tables::SHARED,
     }
     /// Immutable call table supplied by the game (or isolated test world).
     ///
@@ -319,20 +319,6 @@ crate::abi::layouts! {
         z,
         slope,
     };
-    "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
-        command_flags,
-        command_name,
-        command_type,
-        command_valid,
-        company,
-        cost,
-        error_message,
-        estimate,
-        finance,
-        infrastructure_dirty,
-        landscape_commands,
-        shared,
-    };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,
         size,
@@ -383,8 +369,16 @@ impl Cost<'_> {
     pub(crate) fn error_extra(self, msg: StringID, extra_msg: StringID) {
         (self.1.error_extra)(self.0, msg.base(), extra_msg.base());
     }
+    /// `std::move(GetEncodedMessage())`: the encoded message, which the result no longer has.
+    #[expect(unsafe_code, reason = "borrows the bytes of the live result")]
+    pub(crate) fn take_encoded_message(self) -> EncodedString {
+        // SAFETY: The result lives, and the borrow ends with the copy.
+        let message = unsafe { (self.1.encoded_message)(self.0).bytes() }.to_vec();
+        self.set_encoded_message(&EncodedString::default());
+        EncodedString::from_encoded(message)
+    }
     /// `SetEncodedMessage(message)`.
-    pub(crate) fn set_encoded_message(self, message: &crate::strings_type::EncodedString) {
+    pub(crate) fn set_encoded_message(self, message: &EncodedString) {
         (self.1.set_encoded_message)(self.0, message.span());
     }
     /// `CommandCost(EXPENSES_CONSTRUCTION, cost)`.
@@ -416,7 +410,8 @@ impl Cost<'_> {
         (self.1.make_error)(self.0, message.base());
     }
     /// `Succeeded()`.
-    pub(crate) fn succeeded(self) -> bool {
+    #[must_use]
+    pub fn succeeded(self) -> bool {
         (self.1.success)(self.0)
     }
     /// `Failed()`.
@@ -427,8 +422,17 @@ impl Cost<'_> {
     pub(crate) fn get_error_message(self) -> StringID {
         StringID::from_base((self.1.error_message)(self.0))
     }
+    /// `GetExtraErrorMessage()`.
+    pub(crate) fn get_extra_error_message(self) -> StringID {
+        StringID::from_base((self.1.extra_error_message)(self.0))
+    }
+    /// `GetErrorOwner()`.
+    pub(crate) fn get_error_owner(self) -> CompanyID {
+        (self.1.get_error_owner)(self.0)
+    }
     /// `GetCost()`.
-    pub(crate) fn get_cost(self) -> i64 {
+    #[must_use]
+    pub fn get_cost(self) -> i64 {
         (self.1.money)(self.0)
     }
 }

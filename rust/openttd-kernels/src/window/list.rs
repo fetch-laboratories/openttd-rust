@@ -97,7 +97,7 @@ fn window_behind(w: Option<WindowRef>) -> Option<WindowRef> {
 
 /// `Window::Iterate()`: all windows from the back to the front. The next one is looked up after
 /// the loop is done with one, as by the original's iterator.
-pub(crate) fn windows_from_back() -> impl Iterator<Item = WindowRef> {
+pub fn windows_from_back() -> impl Iterator<Item = WindowRef> {
     let mut previous = None;
     std::iter::from_fn(move || {
         previous = window_in_front_of(previous);

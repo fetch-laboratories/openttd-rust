@@ -49,10 +49,9 @@ use crate::widget_type::{
     lookup_widgets,
 };
 use crate::window::desc::{WindowDesc, WindowDescRef};
-use crate::window::installed::get_toolbar_maximal_image_size;
+use crate::window::installed::{get_toolbar_maximal_image_size, rust_windows};
 use crate::window::list;
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_openers::openers;
 use crate::window_type::{EventState, INVALID_WIDGET, WidgetID, WindowClass, WindowNumber};
 use crate::zoom_func::scale_gui_trad;
 use openttd_core::impl_enum_bitset;
@@ -901,8 +900,7 @@ pub fn gui_show_tooltips(
     text: &EncodedString,
     close_tooltip: TooltipCloseCondition,
 ) {
-    let parent = parent.map_or(std::ptr::null_mut(), WindowRef::as_ptr);
-    (openers().gui_show_tooltips)(parent, text.span(), close_tooltip.to_underlying());
+    (rust_windows().gui_show_tooltips)(parent, text, close_tooltip);
 }
 
 pub(crate) static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
@@ -1005,7 +1003,7 @@ impl WindowRef {
         /// Window number within the window class
         @public both window_number, set_window_number: WindowNumber;
         /// Window class
-        both window_class, set_window_class: WindowClass;
+        @public both window_class, set_window_class: WindowClass;
         /// Window flags
         @public both flags, set_flags: WindowFlags;
         /// Set if window has been resized.
@@ -1116,12 +1114,8 @@ impl WindowRef {
 
     /// `w->parent = parent`.
     #[expect(unsafe_code, reason = "a field-sized store to the live record")]
-    pub fn set_parent(self, parent: Self) {
-        write_field!(
-            self.as_ptr(),
-            parent,
-            NativeWindow::from_window(Some(parent))
-        );
+    pub fn set_parent(self, parent: Option<Self>) {
+        write_field!(self.as_ptr(), parent, NativeWindow::from_window(parent));
     }
 
     /// `w->window_desc`: window description.
@@ -1375,8 +1369,16 @@ impl WindowRef {
     }
 
     /// `OnEditboxChanged`: the text in an editbox has been edited.
-    pub(crate) fn on_editbox_changed(self, widget: WidgetID) {
+    pub fn on_editbox_changed(self, widget: WidgetID) {
         (self.callbacks().on_editbox_changed)(self.as_ptr(), widget);
+    }
+
+    /// `OnQueryTextFinished`: the query window opened from this window has closed. `str` is the new
+    /// value of the string, or none if the window was cancelled.
+    pub fn on_query_text_finished(self, str: Option<&[u8]>) {
+        let str = str.map(ByteSpan::of);
+        let str = str.as_ref().map_or(std::ptr::null(), std::ptr::from_ref);
+        (self.callbacks().on_query_text_finished)(self.as_ptr(), str);
     }
 
     /// `OnDropdownClose`: a dropdown window associated to this window has been closed. `pt` is the

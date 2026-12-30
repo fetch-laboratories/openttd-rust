@@ -55,9 +55,6 @@ crate::abi::service_table! {
         /// `NetworkAddChatMessage(colour, duration, message)`, with the message's bytes borrowed
         /// for the call.
         pub network_add_chat_message: extern "C" fn(u16, u32, ByteSpan),
-        /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with the
-        /// encoded strings' bytes borrowed for the call.
-        pub show_error_message: extern "C" fn(ByteSpan, ByteSpan, u8, i32, i32, ByteSpan, u8),
     }
 }
 
@@ -138,17 +135,6 @@ extern "C" fn unbound_delete_vehicle_news(_: u32, _: u8) {
 extern "C" fn unbound_network_add_chat_message(_: u16, _: u32, _: ByteSpan) {
     std::process::abort()
 }
-extern "C" fn unbound_show_error_message(
-    _: ByteSpan,
-    _: ByteSpan,
-    _: u8,
-    _: i32,
-    _: i32,
-    _: ByteSpan,
-    _: u8,
-) {
-    std::process::abort()
-}
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
     add_news_item: unbound_add_news_item,
@@ -159,7 +145,6 @@ static UNBOUND: Services = Services {
     delete_station_news: unbound_delete_id,
     delete_vehicle_news: unbound_delete_vehicle_news,
     network_add_chat_message: unbound_network_add_chat_message,
-    show_error_message: unbound_show_error_message,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
@@ -501,26 +486,19 @@ pub(crate) mod testing {
             copied(span.data, span.size)
         }
     }
-    extern "C" fn show_error_message(
-        summary_msg: crate::services::ByteSpan,
-        detailed_msg: crate::services::ByteSpan,
-        wl: u8,
-        x: i32,
-        y: i32,
-        extra_msg: crate::services::ByteSpan,
-        company: u8,
-    ) {
+    /// `ShowErrorMessage`, for the windows of a test.
+    pub(crate) fn show_error_message(wl: crate::error::WarningLevel, data: ErrorMessageData) {
         if let Some(observe) = ON_ERROR_MESSAGE.get() {
             observe();
         }
         push(Effect::ShowErrorMessage {
-            summary_msg: bytes(summary_msg),
-            detailed_msg: bytes(detailed_msg),
-            wl,
-            x,
-            y,
-            extra_msg: bytes(extra_msg),
-            company,
+            summary_msg: data.summary_msg.as_bytes().to_vec(),
+            detailed_msg: data.detailed_msg.as_bytes().to_vec(),
+            wl: wl.to_underlying(),
+            x: data.position.x,
+            y: data.position.y,
+            extra_msg: data.extra_msg.as_bytes().to_vec(),
+            company: data.company.base(),
         });
     }
     /// `IConsoleGUIPrint`, for the windows of a test.
@@ -530,10 +508,11 @@ pub(crate) mod testing {
             string.to_vec(),
         ));
     }
-    /// No windows but the recorded console.
+    /// No windows but the recorded console and errors.
     pub(crate) static WINDOWS: crate::window::installed::RustWindows =
         crate::window::installed::RustWindows {
             iconsole_gui_print,
+            show_error_message,
             ..crate::window::installed::NO_WINDOWS
         };
     extern "C" fn admin_console(
@@ -587,7 +566,6 @@ pub(crate) mod testing {
         delete_station_news,
         delete_vehicle_news,
         network_add_chat_message,
-        show_error_message,
     };
     /// The event without its borrowed text, and the text's bytes while they live.
     fn text_event(event: *const ScriptEvent) -> (ScriptEvent, Option<Vec<u8>>) {

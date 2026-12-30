@@ -41,11 +41,6 @@ Window *ShowBuildAirToolbar();
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();
 
-/* misc_gui.cpp */
-void ShowLandInfo(TileIndex tile);
-void ShowAboutWindow();
-void ShowEstimatedCostOrIncome(Money cost, int x, int y);
-
 /* tree_gui.cpp */
 void ShowBuildTreesToolbar();
 

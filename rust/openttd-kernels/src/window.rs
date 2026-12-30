@@ -21,7 +21,7 @@ pub(crate) mod handler;
 mod input;
 pub(crate) mod installed;
 pub(crate) mod list;
-mod mouse;
+pub(crate) mod mouse;
 pub(crate) mod opening;
 pub(crate) mod placing;
 pub(crate) mod rust_window;
@@ -81,7 +81,7 @@ fn is_edit_box(widget: Option<WidgetRef>) -> bool {
 }
 
 /// `SetFocusedWindow`: set the window that has the focus.
-pub(crate) fn set_focused_window(w: Option<WindowRef>) {
+pub fn set_focused_window(w: Option<WindowRef>) {
     assert_none_borrowed();
     let old_focused = focused_window();
     if old_focused == w {
@@ -591,7 +591,8 @@ pub(crate) fn draw_overlapped_window_for_all(area: Rect) {
 /// `FindWindowFromPt`: do a search for a window at specific coordinates. For this we start at the
 /// topmost window, obviously and work our way down to the bottom.
 #[expect(clippy::cast_sign_loss, reason = "IsInsideBS compares `size_t`s")]
-pub(crate) fn find_window_from_pt(x: i32, y: i32) -> Option<WindowRef> {
+#[must_use]
+pub fn find_window_from_pt(x: i32, y: i32) -> Option<WindowRef> {
     windows_from_front().find(|&w| {
         may_be_shown(w)
             && is_inside_bs(x as usize, w.left() as usize, w.width() as usize)

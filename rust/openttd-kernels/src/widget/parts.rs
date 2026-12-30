@@ -327,6 +327,15 @@ fn fill_widget_tree(mut parts: &[NWidgetPart], parent: WidgetRef) -> &[NWidgetPa
     after_end_container(parts)
 }
 
+/// The widget that the first of the parts describes, with all below it, for a function that a part
+/// of a description calls. The caller owns it.
+#[must_use]
+pub fn make_nwidget_tree(parts: &[NWidgetPart]) -> Option<WidgetRef> {
+    let (widget, rest) = make_filled_nwidget(parts);
+    native_assert!(rest.is_empty());
+    widget
+}
+
 /// `MakeNWidgets`: construct a nested widget tree from an array of parts.
 ///
 /// `container` is the container to add the nested widgets to. In case there is none a vertical

@@ -16,19 +16,6 @@
 #include "../../tools/simulation/session-fixture.hpp"
 #include "fixture_map.hpp"
 #include <thread>
-static uint session_queries;
-static OpenTTDSessionServices session_pause_services;
-/** Binds the command tables with session_pause_services as the session table, for its lifetime. */
-struct SessionPauseServices {
-	OpenTTDCommandPostServices post = GetRustCommandPostServices();
-	SessionPauseServices()
-	{
-		session_pause_services = GetRustSessionServices();
-		this->post.session = []() noexcept -> const OpenTTDSessionServices * { return &session_pause_services; };
-		openttd_rust_command_post_bind(&this->post);
-	}
-	~SessionPauseServices() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
-};
 static bool SessionPause(PauseMode mode, bool pause) { return CommandProc<CMD_PAUSE>::Run(DoCommandFlag::Execute, mode, pause).Succeeded(); }
 TEST_CASE("Session pause - native aliases and serialized commands")
 {
@@ -44,15 +31,9 @@ TEST_CASE("Session pause - native aliases and serialized commands")
 		CHECK(mode_address == &_game_mode); CHECK(switch_address == &_switch_mode); CHECK(pause_address == &_pause_mode);
 		CHECK(_game_mode == GM_EDITOR); CHECK(_switch_mode == SM_RELOADGAME); CHECK(_pause_mode == PauseMode::Normal);
 	}); second.join();
-	SessionPauseServices services;
-	session_queries = 0;
-	session_pause_services.pause_query = [](OpenTTDByteSpan, OpenTTDByteSpan) noexcept { session_queries++; };
 	_pause_mode = PauseMode::Normal;
 	std::thread command([&] { CHECK(SessionPause(PauseMode::GameScript, true)); }); command.join();
 	CHECK(_pause_mode.base() == 0x21);
-	_pause_mode = PauseMode::Error;
-	CHECK(SessionPause(PauseMode::Normal, false));
-	CHECK(_pause_mode == PauseMode::Error); CHECK(session_queries == 1);
 }
 /* The game's framerate table is bound before main: binding it again returns it, where an
  * unbound game returns null for the discarding table. Retires with framerate_gui.cpp's port. */

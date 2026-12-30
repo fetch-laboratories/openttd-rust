@@ -116,7 +116,7 @@ pub(crate) mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
-pub use parts::{is_container_widget_type, make_nwidgets};
+pub use parts::{is_container_widget_type, make_nwidget_tree, make_nwidgets};
 mod scrollbar;
 #[cfg(test)]
 mod tests;
