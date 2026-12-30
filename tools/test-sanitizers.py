@@ -648,15 +648,42 @@ class CandidateAloneTests(unittest.TestCase):
             self.run_one(pair=False)["problems"], ["RuntimeError: no console"]
         )
 
-    def test_a_report_of_a_crashs_save_has_a_text_of_its_own(self) -> None:
-        self.memcheck = MEMCHECK_XML.replace(
-            "<fn>__strlen_avx2</fn></frame>",
-            f"<fn>__strlen_avx2</fn></frame><frame><fn>{memcheck.CRASH_SAVE}</fn></frame>",
-        )
-        self.assertEqual(
-            self.run_one(pair=False)["problems"][0],
-            "Memcheck InvalidRead in __strlen_avx2, saving a crashed game",
-        )
+    def test_a_report_of_a_crashs_save_names_all_that_tells_it_from_another(
+        self,
+    ) -> None:
+        """A record of the original's bad read must hide no other one (#1656)."""
+
+        def error(address: str, size: int, chunk: str) -> str:
+            calls = (
+                "save_load_ref",
+                f"&lt;x::{chunk} as y&gt;::save",
+                memcheck.CRASH_SAVE,
+            )
+            frames = "".join(f"<frame><fn>{call}</fn></frame>" for call in calls)
+            return (
+                f"<error><kind>InvalidRead</kind><what>Invalid read of size {size}</what>"
+                f"<stack>{frames}</stack><auxwhat>Address {address}</auxwhat></error>"
+            )
+
+        def text(address: str, size: int, chunk: str) -> str:
+            return (
+                f"Memcheck InvalidRead in save_load_ref, saving {chunk} of crashed "
+                f"one/plain/candidate: Invalid read of size {size}, Address {address}"
+            )
+
+        known = ("0x31", 4, "VehsChunkHandler")
+        others = [
+            ("0x31", 2, "VehsChunkHandler"),
+            ("0x31", 4, "StnnChunkHandler"),
+            ("0x41", 4, "VehsChunkHandler"),
+        ]
+        self.memcheck = "".join(error(*read) for read in (known, *others))
+        records = {"one": {text(*known): "its site"}}
+        with patch.object(memcheck, "ORIGINAL", records):
+            self.assertEqual(
+                self.run_one(pair=False)["problems"],
+                sorted(text(*read) for read in others),
+            )
 
     def test_a_game_that_left_no_valgrind_report_is_not_clean(self) -> None:
         def game(scenario: core.Scenario, *arguments: object) -> dict[str, Any]:

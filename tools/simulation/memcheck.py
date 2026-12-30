@@ -33,10 +33,13 @@ ORIGINAL: dict[str, dict[str, str]] = {
         " (src/station_cmd.cpp) leaves the old owner its count of airports",
     },
     "saveload-load-errors": {
-        "Memcheck InvalidRead in openttd_kernels::saveload::save_load_ref,"
-        " saving a crashed game": "CrashLog::WriteSavegame (src/crashlog.cpp) saves a"
-        " world whose load crashed, and ReferenceToInt (src/saveload/saveload.cpp)"
-        " follows a reference that is still an index",
+        "Memcheck InvalidRead in openttd_kernels::saveload::save_load_ref, saving"
+        f" VehsChunkHandler of crashed saveload-load-errors/input/{role}/"
+        "table-without-header/load: Invalid read of size 4, Address 0x31 is not"
+        " stack'd, malloc'd or (recently) free'd": "CrashLog::WriteSavegame"
+        " (src/crashlog.cpp) saves a world whose load crashed, and ReferenceToInt"
+        " (src/saveload/saveload.cpp) follows a reference that is still an index"
+        for role in ("reference", "candidate")
     },
     "water-commands": {
         WARNING.format("infrastructure", "company 1"): "the scenario lays canals and"
@@ -49,6 +52,7 @@ ORIGINAL: dict[str, dict[str, str]] = {
     },
 }
 CRASH_SAVE = "openttd_kernels::crashlog::write_savegame"
+CHUNK = re.compile(r"\w+ChunkHandler")
 RUST_HASH = re.compile(r"::h[0-9a-f]{16}$")
 
 
@@ -84,6 +88,16 @@ def site(error: str, game: str) -> str:
     return f"{place} ({field(frame, 'file')}:{line})" if line else place
 
 
+def crash_save(error: str) -> str:
+    """The chunk that a crash's emergency save wrote at the error, or "" for any other
+    error. Such a save meets a half-loaded world."""
+    calls = [field(frame, "fn") for frame in FRAME.findall(error)]
+    if CRASH_SAVE not in calls:
+        return ""
+    found = (CHUNK.search(call) for call in calls[: calls.index(CRASH_SAVE)])
+    return next((chunk[0] for chunk in found if chunk), "no chunk")
+
+
 def reports(folder: Path, launched: Iterable[Path] = ()) -> Iterator[tuple[str, str]]:
     """Each report under `folder`: its kind and site, and its text. A game that
     was stopped leaves its file open, so this reads whole errors, not a tree. A
@@ -109,7 +123,10 @@ def reports(folder: Path, launched: Iterable[Path] = ()) -> Iterator[tuple[str, 
             if kind.startswith("Leak_"):
                 continue
             place = site(error, game)
-            # A crash's save meets a half-loaded world: no fault of an ordinary save (#1656).
-            if CRASH_SAVE in (field(frame, "fn") for frame in FRAME.findall(error)):
-                place += ", saving a crashed game"
+            # `ORIGINAL` may hold a report of this kind, so it names all that tells it from
+            # another: the game, the chunk, and the size and address of the access (#1656).
+            if crash := crash_save(error):
+                where = path.parents[1].relative_to(folder)
+                place += f", saving {crash} of crashed {where}: "
+                place += f"{field(error, 'what')}, {field(error, 'auxwhat')}"
             yield f"Memcheck {kind} in {place}", error
