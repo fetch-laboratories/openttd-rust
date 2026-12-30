@@ -16,6 +16,9 @@ native-debug = []
 native-assert = []
 # Native `WITH_ICU_I18N` (CMake `ICU_i18n_FOUND`): `icu.rs` calls the installed ICU library.
 icu-i18n = []
+# Native `WITH_UNOFFICIAL_BREAKPAD` (CMake `unofficial-breakpad_FOUND`): `crashlog/breakpad.rs` calls the installed
+# library on Linux x86-64.
+breakpad = []
 # Native `WITH_ALLEGRO` (CMake `Allegro_FOUND`): `allegro_s.rs` calls the installed Allegro library.
 allegro = []
 # Native `WITH_SDL2` (CMake `SDL2_FOUND`): `sdl2_s.rs` calls the installed SDL2 library.

@@ -186,6 +186,10 @@ if(ZLIB_FOUND)
     list(APPEND RUST_FEATURES "zlib")
     add_compile_definitions(OPENTTD_RUST_ZLIB)
 endif()
+# And whether it has Breakpad, which crashlog/breakpad.rs calls on Linux x86-64.
+if(unofficial-breakpad_FOUND AND RUST_HOST STREQUAL "x86_64-unknown-linux-gnu")
+    list(APPEND RUST_FEATURES "breakpad")
+endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
 set(RUST_SHARED_TEST_ARCHIVE OFF)
@@ -351,6 +355,10 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND ZLIB_FOUND)
     # Likewise.
     target_link_libraries(openttd_rust INTERFACE ZLIB::ZLIB)
+endif()
+if(unofficial-breakpad_FOUND AND RUST_HOST STREQUAL "x86_64-unknown-linux-gnu")
+    # vcpkg's library, which is on no search path. It needs the C++ runtime, as every program here does.
+    target_link_libraries(openttd_rust INTERFACE unofficial::breakpad::libbreakpad_client)
 endif()
 target_compile_definitions(openttd_rust INTERFACE WITH_RUST)
 

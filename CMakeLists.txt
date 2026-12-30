@@ -126,6 +126,10 @@ if(NOT OPTION_TOOLS_ONLY)
     find_package(LZO)
     find_package(ZLIB)
 endif()
+# And Breakpad's, for the dump of a crash. On Windows the system writes it.
+if(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
+    find_package(unofficial-breakpad NO_MODULE)
+endif()
 
 include(Rust)
 
@@ -141,8 +145,6 @@ endif()
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
 find_package(Threads REQUIRED)
-
-find_package(unofficial-breakpad NO_MODULE)
 
 if(NOT OPTION_DEDICATED AND NOT WIN32)
     find_package(Fluidsynth)
@@ -270,8 +272,6 @@ if(NOT WIN32)
     link_package(CURL ENCOURAGED)
     target_link_libraries(openttd_lib ${CMAKE_DL_LIBS})
 endif()
-
-link_package(unofficial-breakpad TARGET unofficial::breakpad::libbreakpad_client)
 
 if(NOT OPTION_DEDICATED)
     link_package(Fluidsynth)

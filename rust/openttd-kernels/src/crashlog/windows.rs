@@ -117,6 +117,9 @@ const EXCEPTION_CODE_TO_NAME: [(NTSTATUS, &str); 23] = [
     (STATUS_UNWIND_CONSOLIDATE, "STATUS_UNWIND_CONSOLIDATE"),
 ];
 
+/// The writer of a dump.
+pub(super) const WRITE_MINIDUMP: Option<fn(&[u8]) -> bool> = None;
+
 /// Information about the encountered exception, which lives until its handler returns.
 pub(super) type Cause = *const EXCEPTION_POINTERS;
 

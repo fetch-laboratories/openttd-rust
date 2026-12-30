@@ -20,22 +20,12 @@
 
 #include "core/format.hpp"
 
-#include "rust/owned_bytes.h"
 #include "rust/services_ffi.h"
 #include "rust/string_services.h"
 
 #include "abi-table-crash_log.h"
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCrashLogServices.hpp"
-
-#ifdef WITH_UNOFFICIAL_BREAKPAD
-#	ifdef _WIN32
-#		include <client/windows/handler/exception_handler.h>
-#	else
-#		include <client/linux/handler/exception_handler.h>
-#	endif
-#	include "fileio_func.h"
-#endif
 
 #include "safeguards.h"
 
@@ -70,34 +60,6 @@ static JsonRef SurveyValue(void *survey)
 	return JsonRef{static_cast<OpenTTDRustJson *>(survey)};
 }
 
-#ifdef WITH_UNOFFICIAL_BREAKPAD
-/** Give the dump that Breakpad wrote its final name, which is the context. */
-#	ifdef _WIN32
-static bool MinidumpCallback(const wchar_t *dump_dir, const wchar_t *minidump_id, void *context, EXCEPTION_POINTERS *, MDRawAssertionInfo *, bool succeeded)
-{
-	std::rename(fmt::format("{}/{}.dmp", FS2OTTD(dump_dir), FS2OTTD(minidump_id)).c_str(), static_cast<const std::string *>(context)->c_str());
-	return succeeded;
-}
-#	else
-static bool MinidumpCallback(const google_breakpad::MinidumpDescriptor &descriptor, void *context, bool succeeded)
-{
-	std::rename(descriptor.path(), static_cast<const std::string *>(context)->c_str());
-	return succeeded;
-}
-#	endif
-
-/** Write the dump of the crash under its final name. */
-static uint8_t WriteCrashDump(OpenTTDByteSpan filename) noexcept
-{
-	std::string name{RustByteSpanView(filename)};
-#	ifdef _WIN32
-	return google_breakpad::ExceptionHandler::WriteMinidump(OTTD2FS(RustBytesView(_personal_dir)), MinidumpCallback, &name);
-#	else
-	return google_breakpad::ExceptionHandler::WriteMinidump(std::string{RustBytesView(_personal_dir)}, MinidumpCallback, &name);
-#	endif
-}
-#endif /* WITH_UNOFFICIAL_BREAKPAD */
-
 static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.shared = &GetRustSharedServices(),
 	.survey_compiler = [](void *survey) noexcept { SurveyCompiler(SurveyValue(survey)); },
@@ -105,11 +67,6 @@ static const OpenTTDCrashLogServices _rust_crash_log_services{
 	.survey_libraries = [](void *survey) noexcept { SurveyLibraries(SurveyValue(survey)); },
 	.survey_recent_news = [](void *survey) noexcept { SurveyRecentNews(SurveyValue(survey)); },
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true); },
-#ifdef WITH_UNOFFICIAL_BREAKPAD
-	.write_crash_dump = WriteCrashDump,
-#else
-	.write_crash_dump = nullptr,
-#endif
 };
 bool CheckAbi_crash_log() { return AbiServicesComplete(_rust_crash_log_services); }
 
