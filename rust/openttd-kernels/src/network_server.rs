@@ -107,31 +107,30 @@ pub(crate) fn iterate() -> impl Iterator<Item = *mut GameSocket> {
     NETWORK_CLIENT_SOCKET_POOL.iter().map(<*mut _>::cast)
 }
 
-/// The whole record of a server's socket.
-fn whole_raw(cs: *mut GameSocket) -> *mut ServerNetworkGameSocketHandler {
-    cs.cast()
-}
-
 /// `delete cs`: the record is dead afterwards.
 #[expect(unsafe_code, reason = "deletes a pool item")]
 pub(crate) fn delete(cs: *mut GameSocket) {
     // SAFETY: The module's contract: a live item of the pool, not read after.
-    unsafe { NETWORK_CLIENT_SOCKET_POOL.delete(whole_raw(cs)) };
+    unsafe { NETWORK_CLIENT_SOCKET_POOL.delete(cs.cast::<ServerNetworkGameSocketHandler>()) };
 }
 
 /// `cs->outgoing_queue`.
 #[expect(unsafe_code, reason = "the address of a field of the live record")]
 pub(crate) fn outgoing(cs: *mut GameSocket) -> *mut CommandQueue {
     // SAFETY: The module's contract; no reference is formed.
-    unsafe { &raw mut (*whole_raw(cs)).outgoing }
+    unsafe { &raw mut (*cs.cast::<ServerNetworkGameSocketHandler>()).outgoing }
 }
 
 /// `cs->authentication_handler`, or null while the client has none.
 #[expect(unsafe_code, reason = "borrows the live record's handler")]
 pub(crate) fn authentication_handler(cs: *mut GameSocket) -> *mut crate::auth::Handler {
     // SAFETY: The module's contract; the borrow ends here, and the handler stays in its box.
-    unsafe { (*whole_raw(cs)).authentication_handler.as_deref_mut() }
-        .map_or(std::ptr::null_mut(), |handler| &raw mut *handler)
+    unsafe {
+        (*cs.cast::<ServerNetworkGameSocketHandler>())
+            .authentication_handler
+            .as_deref_mut()
+    }
+    .map_or(std::ptr::null_mut(), |handler| &raw mut *handler)
 }
 
 /// `cs->authentication_handler = handler`.
@@ -141,14 +140,16 @@ pub(crate) fn set_authentication_handler(
     handler: Option<Box<crate::auth::Handler>>,
 ) {
     // SAFETY: The module's contract; the old handler's drop only wipes its keys.
-    unsafe { (*whole_raw(cs)).authentication_handler = handler };
+    unsafe { (*cs.cast::<ServerNetworkGameSocketHandler>()).authentication_handler = handler };
 }
 
 /// `cs->peer_public_key = key`.
 #[expect(unsafe_code, reason = "stores a field of the live record")]
 pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
     // SAFETY: The module's contract: no borrow of the old key is read after this.
-    unsafe { (*whole_raw(cs)).peer_public_key = NativeVec::from_vec(key) };
+    unsafe {
+        (*cs.cast::<ServerNetworkGameSocketHandler>()).peer_public_key = NativeVec::from_vec(key);
+    };
 }
 
 /// `cs->savegame`, the writer of the map that the client downloads.
@@ -156,14 +157,23 @@ pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
 fn savegame<'a>(cs: *mut GameSocket) -> Option<&'a PacketWriter> {
     // SAFETY: The module's contract: the socket's reference keeps the writer until `set_savegame`,
     // and each caller's borrow ends before it calls that.
-    unsafe { (*whole_raw(cs)).savegame.as_deref() }
+    unsafe {
+        (*cs.cast::<ServerNetworkGameSocketHandler>())
+            .savegame
+            .as_deref()
+    }
 }
 
 /// `cs->savegame = savegame`.
 #[expect(unsafe_code, reason = "stores a field of the live record")]
 fn set_savegame(cs: *mut GameSocket, savegame: Option<Arc<PacketWriter>>) {
     // SAFETY: The module's contract; the borrow ends with the exchange.
-    let old = unsafe { std::mem::replace(&mut (*whole_raw(cs)).savegame, savegame) };
+    let old = unsafe {
+        std::mem::replace(
+            &mut (*cs.cast::<ServerNetworkGameSocketHandler>()).savegame,
+            savegame,
+        )
+    };
     // Its last reference waits for the end of the save.
     drop(old);
 }
@@ -950,7 +960,7 @@ fn accept_connection(s: Socket, address: &NetworkAddress) {
     let cs = create(s);
     // Save the IP of the client
     // SAFETY: The module's contract; the new record's address is empty.
-    unsafe { (*whole_raw(cs)).client_address = address.clone() };
+    unsafe { (*cs.cast::<ServerNetworkGameSocketHandler>()).client_address = address.clone() };
 
     invalidate_client_list();
 }
@@ -1049,7 +1059,8 @@ pub extern "C" fn openttd_rust_network_server_accept_connection(
 pub extern "C" fn openttd_rust_network_client_socket_by_id(
     client_id: u32,
 ) -> *mut ServerNetworkGameSocketHandler {
-    get_by_client_id(ClientID::from_underlying(client_id)).map_or(std::ptr::null_mut(), whole_raw)
+    get_by_client_id(ClientID::from_underlying(client_id))
+        .map_or(std::ptr::null_mut(), <*mut GameSocket>::cast)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.
@@ -1262,7 +1273,7 @@ pub(crate) unsafe fn receive_client_rcon(
 #[expect(unsafe_code, reason = "borrows the live socket's key")]
 pub(crate) unsafe fn peer_public_key<'a>(cs: *mut GameSocket) -> &'a [u8] {
     // SAFETY: The caller's contract.
-    unsafe { &(*whole_raw(cs)).peer_public_key }
+    unsafe { &(*cs.cast::<ServerNetworkGameSocketHandler>()).peer_public_key }
 }
 
 /// `GetClientIP`: get the IP address/hostname of the connected client.
@@ -1273,7 +1284,11 @@ pub(crate) unsafe fn peer_public_key<'a>(cs: *mut GameSocket) -> &'a [u8] {
 #[expect(unsafe_code, reason = "borrows the live socket's address")]
 pub(crate) unsafe fn get_client_ip<'a>(cs: *mut GameSocket) -> &'a [u8] {
     // SAFETY: The caller's contract.
-    unsafe { (*whole_raw(cs)).client_address.get_hostname() }
+    unsafe {
+        (*cs.cast::<ServerNetworkGameSocketHandler>())
+            .client_address
+            .get_hostname()
+    }
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MOVE`.
@@ -1967,7 +1982,11 @@ fn network_server_kick_or_ban_ip(ip: &[u8], ban: bool, reason: &[u8]) -> u32 {
             continue;
         }
         // SAFETY: The module's contract; the borrow ends with the call.
-        if unsafe { (*whole_raw(cs)).client_address.is_in_netmask(ip) } {
+        if unsafe {
+            (*cs.cast::<ServerNetworkGameSocketHandler>())
+                .client_address
+                .is_in_netmask(ip)
+        } {
             network_server_kick_client(client_id, reason);
             n += 1;
         }
