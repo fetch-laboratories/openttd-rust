@@ -372,7 +372,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                 } else {
                     default_var10
                 };
-                set_bit64(&mut var10_values, var10.into());
+                set_bit64(&mut var10_values, var10);
             }
 
             // Record var10 value for the palette
@@ -384,7 +384,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                 } else {
                     default_var10
                 };
-                set_bit64(&mut var10_values, var10.into());
+                set_bit64(&mut var10_values, var10);
             }
         }
         SetBitIterator::new(var10_values)
