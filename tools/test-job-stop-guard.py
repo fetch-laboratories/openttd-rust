@@ -313,6 +313,13 @@ class JobStopGuardTests(unittest.TestCase):
             "bash --norc -c 'sleep 6'",
             "bash --rcfile x -c 'sleep 6'",
             "sleep 9 & sleep 6",
+            "read -t 240 < <(tail -f out)",
+            "read -rt6 line",
+            'read -t "$N"',
+            "for i in 1 2; do read -t 1; done",
+            "sleep 3; read -t 3",
+            "tail --pid=123 -f /dev/null",
+            "timeout 500 tail -f --pid 123 out; cat out",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))
@@ -335,6 +342,12 @@ class JobStopGuardTests(unittest.TestCase):
             "grep -rn 'sleep 60' docs",
             'git commit -m "x; sleep 60"',
             "echo sleep 600",
+            "read -t 5 line",
+            "while read -r line; do echo $line; done < f",
+            "read -p '-t 60' line",
+            "tail -n 3 out",
+            "tail --pid=123 -f /dev/null &",
+            "grep -- --pid f",
             "python3 -c 'import time; time.sleep(30)'",
             "python3 - <<'E2'\nimport time\nwhile True:\n    time.sleep(60)\nE2",
             "cat <<EOF\nfor i in 1 2; do sleep 9; done\nEOF",

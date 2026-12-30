@@ -22,7 +22,7 @@ from . import (
     memcheck,
     reference_stops,
 )
-from .game import copy_runtime, link_or_copy
+from .game import HANG_STOP, copy_runtime, link_or_copy
 from .instructions import Profiling, digest
 from .models import ROOT, Result, Scenario
 from .registry import (
@@ -92,7 +92,10 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         "--limit", type=int, default=20, help="differences reported per snapshot"
     )
     parser.add_argument(
-        "--timeout", type=int, default=1200, help="seconds per game run"
+        "--timeout",
+        type=int,
+        help=f"seconds per game run (default {GAME_SECONDS}; {SLOW_GAME_SECONDS} for "
+        "sanitized, profiled, benchmarked, memcheck and --soak runs)",
     )
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--frozen-runtimes", type=Path, help="CI runtime bundle")
@@ -160,6 +163,25 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         ),
     )
     return parser
+
+
+# No game of an ordinary run came near this on a busy host; a hung one held a build
+# slot for two hours at the slow limit (#1604).
+GAME_SECONDS = 600
+SLOW_GAME_SECONDS = 1200
+
+
+def game_seconds(args: argparse.Namespace, sanitize: bool) -> int:
+    """The limit of one game run: --timeout, or the default of its kind of run."""
+    slow = (
+        sanitize
+        or args.soak
+        or args.memcheck
+        or args.instructions
+        or args.pass_count
+        or args.benchmark
+    )
+    return args.timeout or (SLOW_GAME_SECONDS if slow else GAME_SECONDS)
 
 
 def check_instructions(
@@ -253,6 +275,7 @@ def main(driver: ModuleType | None = None) -> int:
         )
     )
 
+    args.timeout = game_seconds(args, migration.SANITIZE)
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     if args.benchmark is not None and args.benchmark < 1:
@@ -579,8 +602,10 @@ def run_simulation(
     check_anchors(args, scenarios, out, (binaries, builds, env))
 
     started = time.monotonic()
-    results = []
-    runner = scenario_runner(args)
+    # A local run holds a build slot, so it starts no game after its first hung one;
+    # CI's shards and deep's continued runs go on.
+    HANG_STOP.reset(run is None and args.frozen_runtimes is None)
+    runner = unless_hung(scenario_runner(args))
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         futures = {
             pool.submit(
@@ -597,12 +622,7 @@ def run_simulation(
             ): s
             for s in scenarios
         }
-        for future in concurrent.futures.as_completed(futures):
-            result = future.result()
-            results.append(result)
-            if run:
-                run.save(result)
-            print_result(result, args)
+        results, unrun = collect(futures, args, run)
     if run:
         run.close()
         results = run.load()
@@ -624,11 +644,47 @@ def run_simulation(
         },
         "seconds": round(time.monotonic() - started, 1),
         "results": results,
-        "passed": all(r["passed"] for r in results),
+        "not_run": sorted(unrun),
+        "passed": not HANG_STOP.hung and all(r["passed"] for r in results),
     }
     if run and run.record:
         report["calls"] = run.record["calls"]
     return report
+
+
+def unless_hung(runner: Callable[..., Result]) -> Callable[..., Result | None]:
+    """`runner`, or None for a scenario that would start after a hung game."""
+
+    def start(*job: object) -> Result | None:
+        return None if HANG_STOP.hung else runner(*job)
+
+    return start
+
+
+def collect(
+    futures: Mapping[concurrent.futures.Future[Result | None], Scenario],
+    args: argparse.Namespace,
+    run: continuation.RunDirectory | None,
+) -> tuple[list[Result], list[str]]:
+    """Print and return each result as it ends, and the scenarios that never ran."""
+    results: list[Result] = []
+    unrun: list[str] = []
+    for future in concurrent.futures.as_completed(futures):
+        result = future.result()
+        if result is None:
+            unrun.append(futures[future]["name"])
+            continue
+        results.append(result)
+        if run:
+            run.save(result)
+        print_result(result, args)
+    if HANG_STOP.hung:
+        print(
+            f"{HANG_STOP.hung} ran into its limit of {args.timeout} s; scenarios not "
+            f"run after it: {', '.join(sorted(unrun)) or 'none'}",
+            flush=True,
+        )
+    return results, unrun
 
 
 def scenario_runner(args: argparse.Namespace) -> Callable[..., Result]:

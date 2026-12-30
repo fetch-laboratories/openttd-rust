@@ -25,11 +25,13 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
+import validation_execution
 from simulation import (
     aircraft,
     configuration,
     console_settings,
     engines,
+    load_errors,
     newgrf_loading,
     reference_stops,
     registry,
@@ -1250,6 +1252,110 @@ class ContinuedRunTests(unittest.TestCase):
         ):
             code = simulate.main(self.driver)
         return code, output.getvalue()
+
+    def one_run(
+        self, *arguments: str, load_check: bool = False
+    ) -> tuple[int, str, list[str]]:
+        """A run in its own new directory where every game is a real child that
+        hangs, with `load_check` in load_errors' own launch; its exit code, output
+        and the folders of the games that ended. Game slots are exclusive, as
+        Windows has them."""
+        launched: list[str] = []
+        sleeper = self.root / "sleeper"
+        sleeper.write_text("#!/bin/sh\nexec sleep 60\n")
+        sleeper.chmod(0o755)
+
+        def hang(
+            scenario: simulate.Scenario,
+            _binary: Path,
+            build: Path,
+            run_dir: Path,
+            *_: object,
+            **__: object,
+        ) -> simulate.Run:
+            if load_check:
+                own = load_errors.Game(sleeper, build, cast(int, 0.2), {})
+                try:
+                    load_errors.load_check(own, self.root / "a.sav", run_dir)
+                except subprocess.TimeoutExpired:
+                    launched.append(run_dir.relative_to(self.root).as_posix())
+                    raise
+            run_dir.mkdir(parents=True)
+            plan = {
+                "command": [],
+                "dir": run_dir,
+                "build": build,
+                "env": dict(os.environ),
+                "timeout": 0.2,
+                "isolate": True,
+                "native_threads": True,
+                "instructions": None,
+            }
+            done = game_module.execute_game(cast(simulate.Plan, plan))
+            launched.append(run_dir.relative_to(self.root).as_posix())
+            return cast(simulate.Run, {**done, "snapshots": [], "trace": [], "log": []})
+
+        # Two runs of one process in one second would share a directory.
+        shutil.rmtree(self.root / ".local/simulation", ignore_errors=True)
+
+        def exclusive(
+            path: Path, *, shared: bool, label: str
+        ) -> contextlib.AbstractContextManager[None]:
+            alone = path.name == "game.lock"
+            return validation_execution.file_lock(
+                path, shared=shared and not alone, label=label
+            )
+
+        def sleeping(command: list[str], _folder: Path) -> list[str]:
+            return command or [str(sleeper)]
+
+        output = io.StringIO()
+        scenarios = [{"name": name, "ticks": 1} for name in "abc"]
+        with (
+            patch.object(simulation_cli, "ROOT", self.root),
+            patch.object(simulation_cli, "scenario_list", return_value=scenarios),
+            patch.object(scenario_runner, "run_game", hang),
+            patch.object(simulation_cli.candidate_alone, "run_game", hang),
+            patch.object(simulation_cli.memcheck, "installed", return_value=True),
+            patch.object(game_module, "memcheck_command", sleeping),
+            patch.object(game_module, "GAME_LOCK", self.root / "game.lock"),
+            patch.object(game_module, "file_lock", exclusive),
+            patch.object(simulate, "write_config"),
+            patch.object(sys, "argv", ["simulate.py", *arguments]),
+            patch.object(configuration, "_current", configuration.configuration()),
+            contextlib.redirect_stdout(output),
+        ):
+            code = simulate.main(self.driver)
+        return code, output.getvalue(), launched
+
+    def test_a_local_run_starts_no_game_after_a_hung_one(self) -> None:
+        """Ten hung scenarios held a build slot for two hours (#1612, #1604)."""
+        self.addCleanup(game_module.HANG_STOP.reset, False)
+        one = ["--jobs", "1"]
+        for arguments, load_check, seconds in (
+            (one, False, 600),
+            (one, True, 600),
+            ([*one, "--memcheck"], False, 1200),
+            # The second worker waits for the slot while the first game hangs.
+            (["--jobs", "2"], False, 600),
+        ):
+            with self.subTest(arguments=arguments, load_check=load_check):
+                code, output, launched = self.one_run(*arguments, load_check=load_check)
+                self.assertEqual((code, len(launched)), (1, 1), output)
+                self.assertIn(f"ran into its limit of {seconds} s", output)
+                left = "b, c" if arguments[1] == "1" else "c"
+                self.assertIn(f"scenarios not run after it: {left}\n", output)
+
+    def test_the_limit_of_a_game_follows_the_kind_of_run(self) -> None:
+        for arguments, sanitize, seconds in (
+            ([], False, 600),
+            ([], True, 1200),
+            (["--soak"], False, 1200),
+            (["--soak", "--timeout", "7200"], False, 7200),
+        ):
+            with self.subTest(arguments=arguments, sanitize=sanitize):
+                args = simulation_cli.argument_parser().parse_args(arguments)
+                self.assertEqual(simulation_cli.game_seconds(args, sanitize), seconds)
 
     def cut_after_two(self) -> dict[str, bytes]:
         self.cut_at = 3
