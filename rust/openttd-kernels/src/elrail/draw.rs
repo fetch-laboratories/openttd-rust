@@ -711,7 +711,7 @@ fn draw_pylons(
             && (!world.is_rail_station_tile(ti.tile) || world.can_station_tile_have_pylons(ti.tile))
             && let Some(place) = find_pylon_place(i, tlg, allowed, &neighbour)
         {
-            // We already have drawn a pylon, bail out: no other place is looked for.
+            // This place ends the search: we already have drawn a pylon, bail out.
             add_pylon(pylon_base, ti, i, place, elevation);
         }
     }

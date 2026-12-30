@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Drawing custom stations (`newgrf_station.cpp`, `waypoint.cpp`): the sprites of a layout with
-//! registers, and the pictures of stations and waypoints in the windows that place them.
+//! Drawing custom stations (`newgrf_station.cpp`): the sprites of a layout with
+//! registers, and the pictures of stations in the windows that place them.
 
 use super::{
     StationClass, StationClassID, StationResolverObject, StationSpec, StationSpecFlag,
@@ -23,13 +23,12 @@ use crate::newgrf_commons::{SpriteLayoutProcessor, needs_preprocessing};
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods, result_sprite};
 use crate::rail::get_rail_type_info;
 use crate::rail_type::RailType;
-use crate::road_type::RoadType;
 use crate::services_assert::shared;
 use crate::sprite::draw_rail_tile_seq_in_gui;
 use crate::sprites::{SPR_RAIL_PLATFORM_Y_FRONT, SPRITE_MODIFIER_CUSTOM_SPRITE};
 use crate::station_cmd::draw::{
     draw_split_ground_in_gui, get_station_tile_layout, preprocess, relocated_rail_ground,
-    station_picker_draw_sprite, station_spec,
+    with_station_spec,
 };
 use crate::station_type::StationType;
 use crate::tile_type::TileIndex;
@@ -66,7 +65,7 @@ pub(crate) fn process_custom_station_relocation(
 /// `DrawStationTile`: draw representation of a station tile for GUI purposes. `x` and `y` are the
 /// position of the image, `sclass` the type of station and `spec_index` its ID within the class.
 /// Returns true if the tile was drawn (allows for fallback to default graphic).
-fn draw_station_tile(
+pub(crate) fn draw_station_tile(
     x: i32,
     y: i32,
     railtype: RailType,
@@ -74,14 +73,22 @@ fn draw_station_tile(
     sclass: StationClassID,
     spec_index: u32,
 ) -> bool {
+    let statspec = StationClass::get(sclass).get_spec(spec_index);
+    with_station_spec(statspec, |statspec| {
+        let Some(statspec) = statspec else {
+            return false;
+        };
+        draw_station_tile_of(x, y, railtype, axis, statspec);
+        true
+    })
+}
+
+/// [`draw_station_tile`] with its spec.
+fn draw_station_tile_of(x: i32, y: i32, railtype: RailType, axis: Axis, statspec: &StationSpec) {
     let rti = get_rail_type_info(railtype);
     let palette = get_company_palette(local_company(shared()));
     let axis = u32::from(axis.to_underlying());
     let mut tile = 2;
-
-    let Some(statspec) = station_spec(StationClass::get(sclass).get_spec(spec_index)) else {
-        return false;
-    };
 
     let st = ptr::null_mut();
     if statspec
@@ -118,6 +125,7 @@ fn draw_station_tile(
         process_custom_station_relocation(processor, statspec, st, TileIndex::INVALID_TILE);
         total_offset = 0;
     }
+    // The processor owns heap, borrowed by the sequence.
     let (ground, seq) = match (&processor, layout) {
         (Some(processor), _) => processor.get_layout(),
         // The layout is drawn as it is.
@@ -146,16 +154,15 @@ fn draw_station_tile(
 
     let total_offset = total_offset.cast_signed();
     draw_rail_tile_seq_in_gui(x, y, seq, total_offset, relocation, palette);
-
-    true
 }
 
-/// The `uint8_t gfx` of `GetStationTileLayout(StationType::Rail, tile + axis)`.
+/// The `uint8_t gfx` of `GetStationTileLayout(StationType::Rail, tile + axis)`, and the `StationGfx`
+/// of `DrawCustomStationFoundations`.
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "the original passes the uint of a callback as a uint8_t"
+    reason = "the original passes the uint of a layout as a uint8_t"
 )]
-const fn layout_gfx(layout: u32) -> u8 {
+pub(crate) const fn layout_gfx(layout: u32) -> u8 {
     layout as u8
 }
 
@@ -171,39 +178,4 @@ pub extern "C" fn openttd_rust_draw_station_tile(
     spec_index: u32,
 ) -> u8 {
     draw_station_tile(x, y, railtype, axis, sclass, spec_index).into()
-}
-
-/// `DrawWaypointSprite`: draw a waypoint. `x` and `y` are its coordinates, `station_class` the station
-/// class, `spec_index` the station type within the class and `railtype` the `RailType` to use.
-fn draw_waypoint_sprite(
-    x: i32,
-    y: i32,
-    station_class: StationClassID,
-    spec_index: u16,
-    railtype: RailType,
-) {
-    let axis = Axis::AXIS_X;
-    if !draw_station_tile(x, y, railtype, axis, station_class, spec_index.into()) {
-        station_picker_draw_sprite(
-            x,
-            y,
-            StationType::RailWaypoint,
-            railtype,
-            RoadType::INVALID_ROADTYPE,
-            axis.to_underlying(),
-        );
-    }
-}
-
-/// `DrawWaypointSprite`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_waypoint_sprite(
-    x: i32,
-    y: i32,
-    station_class: StationClassID,
-    spec_index: u16,
-    railtype: RailType,
-) {
-    draw_waypoint_sprite(x, y, station_class, spec_index, railtype);
 }

@@ -136,6 +136,32 @@ pub(crate) struct DrawTileSprites {
     pub(crate) seq: &'static [DrawTileSeqStruct],
 }
 
+/// The macro `TILE_SEQ_LINE_PAL`: an image with a palette in a sequence, from its offset, its size,
+/// the sprite to draw and the palette sprite.
+pub(crate) const fn tile_seq_line_pal(
+    origin: [i8; 3],
+    extent: [u8; 3],
+    img: SpriteID,
+    pal: PaletteID,
+) -> DrawTileSeqStruct {
+    let bounds = SpriteBounds::new(origin, extent);
+    DrawTileSeqStruct {
+        origin: bounds.origin,
+        extent: bounds.extent,
+        offset: bounds.offset,
+        image: PalSpriteID::new(img, pal),
+    }
+}
+
+/// The macro `TILE_SEQ_LINE`: an image without a palette in a sequence.
+pub(crate) const fn tile_seq_line(
+    origin: [i8; 3],
+    extent: [u8; 3],
+    img: SpriteID,
+) -> DrawTileSeqStruct {
+    tile_seq_line_pal(origin, extent, img, PAL_NONE)
+}
+
 impl DrawTileSprites {
     /// `{ {sprite, PAL_NONE}, seq }`: a ground sprite without palette, and the sequence of its child
     /// sprites.

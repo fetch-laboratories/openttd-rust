@@ -22,7 +22,7 @@
 use super::get_station_bridgeable_tile_info;
 use crate::airport::{INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET};
 use crate::base_station_base::BaseStation;
-use crate::bitmath_func::{SetBitIterator, has_bit};
+use crate::bitmath_func::{SetBitIterator, clr_bit8, has_bit, set_bit};
 use crate::bridge_type::{BridgePillarFlags, BridgeableTileInfo};
 use crate::clear_cmd::draw_clear_land_tile;
 use crate::company_base::is_valid_id;
@@ -54,9 +54,11 @@ use crate::newgrf_roadstop::{
 };
 use crate::newgrf_roadtype::get_custom_road_sprite;
 use crate::newgrf_spritegroup::RegisterSpan;
-use crate::newgrf_station::draw::process_custom_station_relocation;
+use crate::newgrf_station::draw::{
+    draw_station_tile, layout_gfx, process_custom_station_relocation,
+};
 use crate::newgrf_station::{
-    StationSpec, StationSpecFlag, get_custom_station_foundation_relocation,
+    StationClassID, StationSpec, StationSpecFlag, get_custom_station_foundation_relocation,
     get_custom_station_relocation, get_station_callback, station_spec_of,
 };
 use crate::rail::{RailTrackOffset, RailTypeInfoRef, RailTypeSpriteGroup, get_rail_type_info};
@@ -202,6 +204,8 @@ fn draw_custom_station_foundations(
     else {
         return false;
     };
+    // The parameter `StationGfx gfx`, which is narrower than the caller's layout.
+    let gfx = layout_gfx(tile_layout);
     if !statspec.flags.test(StationSpecFlag::CustomFoundations) {
         return false;
     }
@@ -214,10 +218,16 @@ fn draw_custom_station_foundations(
         !has_foundation_nw(world, ti.tile, slope, z),
         !has_foundation_ne(world, ti.tile, slope, z),
     ];
-    let edge_info = u32::from(continues[0]) | u32::from(continues[1]) << 1;
+    let mut edge_info = 0;
+    if continues[0] {
+        set_bit(&mut edge_info, 0);
+    }
+    if continues[1] {
+        set_bit(&mut edge_info, 1);
+    }
 
     let image =
-        get_custom_station_foundation_relocation(statspec, st, ti.tile, tile_layout, edge_info);
+        get_custom_station_foundation_relocation(statspec, st, ti.tile, gfx.into(), edge_info);
     if image == 0 {
         return false;
     }
@@ -256,10 +266,10 @@ fn draw_custom_station_foundations(
 
         // If foundations continue beyond the tile's upper sides then mask out the last two pieces.
         if continues[0] {
-            parts &= !(1 << 6);
+            clr_bit8(&mut parts, 6);
         }
         if continues[1] {
-            parts &= !(1 << 7);
+            clr_bit8(&mut parts, 7);
         }
 
         // We always have to draw at least one sprite, so if we have no parts to draw fall back to default foundation.
@@ -340,17 +350,14 @@ pub(crate) fn draw_tile_station(world: &World<'_>, ti: &mut TileInfo) {
     }
 }
 
-/// The `NewGRF` station of a rail tile, with the layout that its callback chooses, if the tile has
-/// one.
-fn custom_station<'a>(world: &World<'_>, tile: TileIndex) -> Option<CustomStation<'a>> {
-    // look for customization
-    let mut st = std::ptr::null_mut();
-    let statspec = station_spec_of(world, tile, || {
-        st = BaseStation::get_by_tile(world, tile);
-        st
-    });
-    let statspec = station_spec(statspec)?;
-
+/// The `NewGRF` station `statspec` of a rail tile, with the layout that its callback chooses. `st` is
+/// the station of the tile.
+fn custom_station<'a>(
+    world: &World<'_>,
+    tile: TileIndex,
+    statspec: &'a StationSpec,
+    st: *mut BaseStation,
+) -> CustomStation<'a> {
     let mut tile_layout = u32::from(world.get_station_gfx(tile).base());
     if statspec
         .callback_mask
@@ -362,11 +369,11 @@ fn custom_station<'a>(world: &World<'_>, tile: TileIndex) -> Option<CustomStatio
             tile_layout = u32::from(callback & !1) + axis_offset(world.get_rail_station_axis(tile));
         }
     }
-    Some(CustomStation {
+    CustomStation {
         statspec,
         st,
         tile_layout,
-    })
+    }
 }
 
 /// An axis as the offset of a layout.
@@ -374,27 +381,51 @@ fn axis_offset(axis: Axis) -> u32 {
     axis.to_underlying().into()
 }
 
-/// The spec of a rail station, or `None` for null.
+/// Run `draw` with the spec of a rail station, or `None` for null. The borrow ends with the draw.
 #[expect(unsafe_code, reason = "borrows a live spec, which no draw changes")]
-pub(crate) fn station_spec<'a>(statspec: *const StationSpec) -> Option<&'a StationSpec> {
+pub(crate) fn with_station_spec<R>(
+    statspec: *const StationSpec,
+    draw: impl FnOnce(Option<&StationSpec>) -> R,
+) -> R {
     // SAFETY: The module's contract: a non-null spec is live, and nothing that a draw reaches
     // changes it.
-    unsafe { statspec.as_ref() }
+    draw(unsafe { statspec.as_ref() })
 }
 
-/// The spec of a road stop, or `None` for null.
+/// Run `draw` with the spec of a road stop, or `None` for null. The borrow ends with the draw.
 #[expect(unsafe_code, reason = "borrows a live spec, which no draw changes")]
-pub(crate) fn road_stop_spec<'a>(stopspec: *const RoadStopSpec) -> Option<&'a RoadStopSpec> {
-    // SAFETY: As `station_spec`.
-    unsafe { stopspec.as_ref() }
+pub(crate) fn with_road_stop_spec<R>(
+    stopspec: *const RoadStopSpec,
+    draw: impl FnOnce(Option<&RoadStopSpec>) -> R,
+) -> R {
+    // SAFETY: As `with_station_spec`.
+    draw(unsafe { stopspec.as_ref() })
 }
 
 /// Draw a rail station or a rail waypoint.
 fn draw_rail_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) {
+    // look for customization
+    let mut st = std::ptr::null_mut();
+    let statspec = station_spec_of(world, ti.tile, || {
+        st = BaseStation::get_by_tile(world, ti.tile);
+        st
+    });
+    with_station_spec(statspec, |statspec| {
+        let station = statspec.map(|statspec| custom_station(world, ti.tile, statspec, st));
+        draw_rail_station_of(world, ti, r#type, station);
+    });
+}
+
+/// [`draw_rail_station`] with the `NewGRF` station of the tile, if it has one.
+fn draw_rail_station_of(
+    world: &World<'_>,
+    ti: &mut TileInfo,
+    r#type: StationType,
+    station: Option<CustomStation<'_>>,
+) {
     let rail_type = world.get_rail_type(ti.tile);
     let rti = get_rail_type_info(rail_type);
     let mut total_offset = rti.get_railtype_sprite_offset();
-    let station = custom_station(world, ti.tile);
 
     // Ensure the chosen tile layout is valid for this custom station
     let layout = station.and_then(|station| {
@@ -417,7 +448,7 @@ fn draw_rail_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) 
         draw_foundation(world, ti, Foundation::FOUNDATION_LEVELED);
     }
 
-    let mut processor = None; // owns heap, borrowed by `tmp_layout` and `t`
+    let mut processor = None;
     let mut relocation = 0;
     let mut ground_relocation = 0;
     if let Some(CustomStation { statspec, st, .. }) = station {
@@ -438,6 +469,7 @@ fn draw_rail_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) 
             ground_relocation = ground_relocation.wrapping_add(rti.fallback_railtype().into());
         }
     }
+    // The processor owns heap, borrowed by the sequence.
     let (ground, seq) = match (&processor, layout) {
         (Some(processor), _) => processor.get_layout(),
         // The layout is drawn as it is.
@@ -649,7 +681,7 @@ fn draw_water_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType)
         } else {
             native_assert!(is_dock);
             let direction = world.get_dock_direction(ti.tile);
-            let water_tile = world.dimensions.tile_add_by_diag_dir(ti.tile, direction);
+            let water_tile = ti.tile + world.dimensions.tile_offs_by_diag_dir(direction);
             let wc = if world.has_tile_water_class(water_tile) {
                 world.get_water_class(water_tile)
             } else {
@@ -679,6 +711,24 @@ fn draw_water_station(world: &World<'_>, ti: &mut TileInfo, r#type: StationType)
 
 /// Draw a bus stop, a truck stop or a road waypoint.
 fn draw_road_stop(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) {
+    let mut st = std::ptr::null_mut();
+    let stopspec = road_stop_spec_of(world, ti.tile, || {
+        st = BaseStation::get_by_tile(world, ti.tile);
+        st
+    });
+    with_road_stop_spec(stopspec, |stopspec| {
+        draw_road_stop_of(world, ti, r#type, stopspec, st);
+    });
+}
+
+/// [`draw_road_stop`] with the spec of the tile, if it has one, and then its station `st`.
+fn draw_road_stop_of(
+    world: &World<'_>,
+    ti: &mut TileInfo,
+    r#type: StationType,
+    stopspec: Option<&RoadStopSpec>,
+    st: *mut BaseStation,
+) {
     let is_waypoint = r#type == StationType::RoadWaypoint;
     let view = world.get_station_gfx(ti.tile).base();
     let palette = station_palette(world, ti.tile);
@@ -693,13 +743,11 @@ fn draw_road_stop(world: &World<'_>, ti: &mut TileInfo, r#type: StationType) {
     }
     let mut draw_ground = !is_waypoint;
 
-    let stopspec = road_stop_spec(road_stop_spec_of(world, ti.tile));
     let mut stop_draw_mode = RoadStopDrawModes::from_base(0);
     let mut object = None;
     let mut processor = None;
     if let Some(stopspec) = stopspec {
         stop_draw_mode = stopspec.draw_mode;
-        let st = BaseStation::get_by_tile(world, ti.tile);
         let object = object.insert(RoadStopResolverObject::new(
             RoadStopScopeResolver::new(
                 st,
@@ -931,4 +979,39 @@ pub extern "C" fn openttd_rust_station_picker_draw_sprite(
     image: u8,
 ) {
     station_picker_draw_sprite(x, y, st, railtype, roadtype, image);
+}
+
+/// `DrawWaypointSprite`: draw a waypoint. `x` and `y` are its coordinates, `station_class` the station
+/// class, `spec_index` the station type within the class and `railtype` the `RailType` to use.
+fn draw_waypoint_sprite(
+    x: i32,
+    y: i32,
+    station_class: StationClassID,
+    spec_index: u16,
+    railtype: RailType,
+) {
+    let axis = Axis::AXIS_X;
+    if !draw_station_tile(x, y, railtype, axis, station_class, spec_index.into()) {
+        station_picker_draw_sprite(
+            x,
+            y,
+            StationType::RailWaypoint,
+            railtype,
+            RoadType::INVALID_ROADTYPE,
+            axis.to_underlying(),
+        );
+    }
+}
+
+/// `DrawWaypointSprite`, for the C++ window.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_draw_waypoint_sprite(
+    x: i32,
+    y: i32,
+    station_class: StationClassID,
+    spec_index: u16,
+    railtype: RailType,
+) {
+    draw_waypoint_sprite(x, y, station_class, spec_index, railtype);
 }

@@ -8,9 +8,9 @@
 //! `table/station_land.h`: sprites to use and how to display them for station tiles.
 
 use crate::bridge_type::{BridgePillarFlag, BridgePillarFlags, BridgeableTileInfo};
-use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
+use crate::gfx_type::{PaletteID, SpriteID};
 use crate::slope_type::Slope;
-use crate::sprite::{DrawTileSeqStruct, DrawTileSprites, SpriteBounds};
+use crate::sprite::{DrawTileSeqStruct, DrawTileSprites, tile_seq_line, tile_seq_line_pal};
 use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, PALETTE_TO_TRANSPARENT,
     SPR_AIRFIELD_APRON_A, SPR_AIRFIELD_APRON_B, SPR_AIRFIELD_APRON_C, SPR_AIRFIELD_APRON_D,
@@ -65,28 +65,6 @@ type F = BridgePillarFlag;
 const COLOUR: SpriteID = 1 << PALETTE_MODIFIER_COLOUR;
 /// `1U << PALETTE_MODIFIER_TRANSPARENT`.
 const TRANSPARENT: SpriteID = 1 << PALETTE_MODIFIER_TRANSPARENT;
-
-/// The macro `TILE_SEQ_LINE_PAL`: an image with a palette in a sequence, from its offset, its size,
-/// the sprite to draw and the palette sprite.
-const fn tile_seq_line_pal(
-    origin: [i8; 3],
-    extent: [u8; 3],
-    img: SpriteID,
-    pal: PaletteID,
-) -> DrawTileSeqStruct {
-    let bounds = SpriteBounds::new(origin, extent);
-    DrawTileSeqStruct {
-        origin: bounds.origin,
-        extent: bounds.extent,
-        offset: bounds.offset,
-        image: PalSpriteID::new(img, pal),
-    }
-}
-
-/// The macro `TILE_SEQ_LINE`: an image without a palette in a sequence.
-const fn tile_seq_line(origin: [i8; 3], extent: [u8; 3], img: SpriteID) -> DrawTileSeqStruct {
-    tile_seq_line_pal(origin, extent, img, PAL_NONE)
-}
 
 /// The macro `TILE_SEQ_CHILD`: an image without bounding box, from its screen offset from the
 /// parent sprite.

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared `newgrf_commons.h` vocabulary: tile layout flags, sprite layouts and their processor,
 //! cargo sprite-group keys and the fixed-property helpers.
-use crate::bitmath_func::{SetBitIterator, gb, has_bit};
+use crate::bitmath_func::{SetBitIterator, gb, has_bit, set_bit64};
 use crate::cargo_type::CargoType;
 use crate::company::is_local_company;
 use crate::debug::{Bytes, debug};
@@ -372,7 +372,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                 } else {
                     default_var10
                 };
-                var10_values |= 1 << var10;
+                set_bit64(&mut var10_values, var10.into());
             }
 
             // Record var10 value for the palette
@@ -384,7 +384,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                 } else {
                     default_var10
                 };
-                var10_values |= 1 << var10;
+                set_bit64(&mut var10_values, var10.into());
             }
         }
         SetBitIterator::new(var10_values)

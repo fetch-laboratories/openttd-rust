@@ -1288,16 +1288,22 @@ pub extern "C" fn openttd_rust_roadstop_randomise(
 
 /// `GetRoadStopSpec`: the road stop spec of the tile `t`, or null where it has none.
 pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadStopSpec {
-    road_stop_spec_of(&World::new(services().shared()), t)
+    let world = &World::new(services().shared());
+    road_stop_spec_of(world, t, || BaseStation::get_by_tile(world, t))
 }
 
-/// [`get_road_stop_spec`] over an entry's `World`.
-pub(crate) fn road_stop_spec_of(world: &World<'_>, t: TileIndex) -> *const RoadStopSpec {
+/// [`get_road_stop_spec`] over an entry's `World`, with the station of the tile, which the original
+/// looks up only for a custom spec.
+pub(crate) fn road_stop_spec_of(
+    world: &World<'_>,
+    t: TileIndex,
+    station: impl FnOnce() -> *mut BaseStation,
+) -> *const RoadStopSpec {
     if !world.is_custom_road_stop_spec_index(t) {
         return ptr::null();
     }
 
-    let st = BaseStation::get_by_tile(world, t);
+    let st = station();
     let specindex = world.get_custom_road_stop_spec_index(t) as usize;
     if specindex < roadstop_speclist(st).size() {
         roadstop_speclist(st).get(specindex).spec

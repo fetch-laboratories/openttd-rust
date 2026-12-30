@@ -24,7 +24,7 @@ use crate::services_assert::{native_assert, shared};
 use crate::sprite::{draw_newgrf_tile_seq_in_gui, newgrf_ground_sprite};
 use crate::sprites::{PAL_NONE, SPR_ROAD_PAVED_STRAIGHT_X};
 use crate::station_cmd::draw::{
-    draw_bay_road_in_gui, draw_drive_through_road_in_gui, road_stop_spec,
+    draw_bay_road_in_gui, draw_drive_through_road_in_gui, with_road_stop_spec,
 };
 use crate::station_type::StationType;
 use crate::tile_type::TileIndex;
@@ -63,8 +63,21 @@ fn draw_road_stop_tile(
 ) {
     native_assert!(roadtype != RoadType::INVALID_ROADTYPE);
     native_assert!(!spec.is_null());
-    let spec = road_stop_spec(spec).expect("a road stop to draw");
+    with_road_stop_spec(spec, |spec| {
+        let spec = spec.expect("a road stop to draw");
+        draw_road_stop_tile_of(x, y, roadtype, spec, r#type, view);
+    });
+}
 
+/// [`draw_road_stop_tile`] with its spec.
+fn draw_road_stop_tile_of(
+    x: i32,
+    y: i32,
+    roadtype: RoadType,
+    spec: &RoadStopSpec,
+    r#type: StationType,
+    view: u8,
+) {
     let st = ptr::null_mut();
     let scope =
         RoadStopScopeResolver::new(st, spec, TileIndex::INVALID_TILE, roadtype, r#type, view);
