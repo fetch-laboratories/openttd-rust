@@ -243,9 +243,13 @@ class State:
         return self.railtypes[self.map["MAP8"][2 * tile + 1] & 0x3F]
 
     def on_canal(self, tile: int) -> bool:
-        """Whether this tile is a canal or stands on one, which it leaves when it goes."""
+        """Whether this tile is a canal or stands on one, which it leaves when it goes. The
+        middle of a lock has a canal's class even on land, and `RemoveLock` clears it."""
+        kind, m5 = self.map["MAPT"][tile] >> 4, self.map["MAP5"][tile]
+        if kind == WATER and WATER_TILES.get(m5 >> 4) == "lock" and m5 >> 2 & 3 == 0:
+            return False
         return (
-            self.map["MAPT"][tile] >> 4 in (WATER, STATION, INDUSTRY, OBJECT)
+            kind in (WATER, STATION, INDUSTRY, OBJECT)
             and self.map["MAPO"][tile] >> 5 & 3 == 1
         )
 

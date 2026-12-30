@@ -249,16 +249,19 @@ class LedgerTests(unittest.TestCase):
                     {f"built/{name}": tiles for name, tiles in built.items()},
                 )
 
-    def test_a_canal_that_a_ship_depot_leaves_is_not_built(self) -> None:
-        """`RemoveShipDepot` keeps the water class: a depot on a canal leaves a canal."""
+    def test_a_canal_that_a_structure_leaves_is_not_built(self) -> None:
+        """`RemoveShipDepot` keeps the water class: a depot on a canal leaves a canal, and so
+        do the ends of a lock. `RemoveLock` clears its middle: a canal there is built."""
         old, new = (ledger.State(SAVES / "water-structures.sav") for _ in range(2))
         depot = {48794, 48795}  # The save's other ship depot is on the sea.
         self.assertLess(depot, new.structures["ship_depot"])
         new.structures["ship_depot"] -= depot
-        new.structures["canal"] |= depot
+        lock = {48799, 48800, 48801}
+        self.assertEqual(new.structures.pop("lock"), lock)
+        new.structures["canal"] |= depot | lock
         seen: dict[str, set[Any]] = ledger.defaultdict(set)
         ledger.step(ledger.Counter(), seen, old, new)
-        self.assertEqual(seen["built/canal"], set())
+        self.assertEqual(seen["built/canal"], {48800})
 
     def test_a_town_grows_when_houses_cover_more_of_it(self) -> None:
         happened = ledger.ledger(self.SAVES, [], [])
