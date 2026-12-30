@@ -17,23 +17,24 @@ use openttd_kernels::gfx_type::{
 use openttd_kernels::gui_api::{
     AspectFlag, AspectFlags, CalendarTime, CmdLandscapeClear, CmdMoveStationName,
     CmdMoveWaypointName, CommandCallback, Dimension, EventState, HighLightStyle, INVALID_WIDGET,
-    IntervalTimer, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK, PC_LIGHT_YELLOW,
-    Point, PostedCommand, QueryCallbackProc, QueryString, QueryStringFlag, QueryStringFlags, Rect,
-    RustWindowDesc, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SZSP_NONE, TextStyle, Tile, TileDesc,
-    TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID, WidgetRef, WidgetSize,
-    WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
-    WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition, WindowRecord, WindowRef,
-    accepted_cargo_of_tile, build_cargo_acceptance_string, close_window_by_class,
-    close_window_by_id, closest_town_id_from_tile, ctrl_pressed, current_company, cursor, debug,
-    draw_string, draw_string_multi_line, find_window_from_pt, get_grf_spec_feature_of_tile,
-    get_height, get_main_view_bottom, get_main_view_top, get_main_window, get_params_for_owned_by,
-    get_string, get_string_bounding_box, get_string_height, get_string_multi_line_bounding_box,
-    get_tile_desc, gfx_fill_rect, handle_place_push_button, is_newgrf_inspectable,
-    is_pt_in_viewport, is_station, is_valid_company, local_company, maxdim, mouse_hovering,
-    new_window, openttd_revision_year, pack_velocity, print_water_region_debug_info,
-    right_button_down, scale_gui_trad, screen_size, scroll_main_window_to_tile, set_focused_window,
-    set_viewport_station_rect, set_viewport_waypoint_rect, settings_game,
-    show_newgrf_inspect_window, soft_clamp_int, widget_dimensions, windows_from_back,
+    IntervalTimer, NATIVE_DEBUG, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PC_BLACK,
+    PC_LIGHT_YELLOW, Point, PostedCommand, QueryCallbackProc, QueryString, QueryStringFlag,
+    QueryStringFlags, Rect, RustWindowDesc, SPR_CURSOR_SIGN, SPR_GOTO_LOCATION, SZSP_NONE,
+    TextStyle, Tile, TileDesc, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID,
+    WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlag,
+    WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowNumberEnum, WindowPosition,
+    WindowRecord, WindowRef, accepted_cargo_of_tile, build_cargo_acceptance_string,
+    close_window_by_class, close_window_by_id, closest_town_id_from_tile, ctrl_pressed,
+    current_company, cursor, debug, draw_string, draw_string_multi_line, find_window_from_pt,
+    get_grf_spec_feature_of_tile, get_height, get_main_view_bottom, get_main_view_top,
+    get_main_window, get_params_for_owned_by, get_string, get_string_bounding_box,
+    get_string_height, get_string_multi_line_bounding_box, get_tile_desc, gfx_fill_rect,
+    handle_place_push_button, is_newgrf_inspectable, is_pt_in_viewport, is_station,
+    is_valid_company, local_company, maxdim, mouse_hovering, new_window, openttd_revision_year,
+    pack_velocity, print_water_region_debug_info, right_button_down, scale_gui_trad, screen_size,
+    scroll_main_window_to_tile, set_focused_window, set_viewport_station_rect,
+    set_viewport_waypoint_rect, settings_game, show_newgrf_inspect_window, soft_clamp_int,
+    widget_dimensions, windows_from_back,
 };
 use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -154,7 +155,7 @@ impl LandInfoWindow {
             |_, w| {
                 w.init_nested(WindowNumber::from_base(0));
 
-                let landinfod_level = i32::from(!cfg!(debug_assertions));
+                let landinfod_level = i32::from(!NATIVE_DEBUG);
                 let t = Tile::new(tile);
                 let index = tile.base();
                 debug!(

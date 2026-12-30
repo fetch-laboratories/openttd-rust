@@ -103,7 +103,7 @@ pub use crate::landscape_cmd::CmdLandscapeClear;
 pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
-pub use crate::map_func::Tile;
+pub use crate::map_func::{NATIVE_DEBUG, Tile};
 pub use crate::math::{ceil_div, clamp_to_i32, soft_clamp_int, to_percent16};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;

@@ -29,6 +29,8 @@ pub struct Map {
 // Release map contexts contain only the width.
 #[cfg(not(any(feature = "native-debug", test)))]
 const _: () = assert!(std::mem::size_of::<Map>() == std::mem::size_of::<u32>());
+/// Whether C++ is built with `_DEBUG`, for the windows.
+pub const NATIVE_DEBUG: bool = cfg!(feature = "native-debug");
 /// Native `_DEBUG`, a build-time choice: CMake enables `native-debug` exactly
 /// for the configurations that define `_DEBUG` (checked in `services_ffi.h`).
 #[cfg(all(feature = "native-debug", not(test)))]
