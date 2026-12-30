@@ -83,10 +83,11 @@ def load_bundle(folder: Path) -> Bundle:
     return value
 
 
-def scenarios(output: Path) -> list[Scenario]:
+def scenarios(output: Path, *, console_checked: bool = False) -> list[Scenario]:
     available = {s["name"]: s for s in core.scenario_list(False)}
     cases = [cast(Scenario, dict(available[name])) for name in NAMES]
     for case in cases:
+        case["console_checked"] = console_checked
         case["settings"] = {
             "gui": {"threaded_saves": "false"},
             "linkgraph": {"recalc_time": 9000},
@@ -174,7 +175,8 @@ def main(arguments: list[str]) -> int:
             bundle / "opengfx", runtime / "baseset/opengfx", dirs_exist_ok=True
         )
     results = []
-    cases = scenarios(output)
+    # The Linux half has checked the console of this commit's scenarios.
+    cases = scenarios(output, console_checked=not original)
     hashes = {
         case["name"]: hashlib.sha256(Path(case["save"]).read_bytes()).hexdigest()
         for case in cases
@@ -185,8 +187,6 @@ def main(arguments: list[str]) -> int:
     metadata["input_hashes"] = hashes
     for case in cases:
         name = case["name"]
-        # The Linux half has checked the console of this commit's scenarios.
-        case["console_checked"] = not original
         if original:
             for mode, desync in MODES:
                 run = core.run_game(

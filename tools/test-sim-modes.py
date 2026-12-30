@@ -205,7 +205,8 @@ class PlatformSubsetTests(unittest.TestCase):
             bundle = {**platform_subset.identity(), "captures": {}, "input_hashes": {}}
             for target, name, value in (
                 (platform_subset, "load_bundle", lambda folder: bundle),
-                (platform_subset, "scenarios", lambda output: [case]),
+                (platform_subset, "NAMES", ("play",)),
+                (platform_subset.core, "scenario_list", lambda soak: [case]),
                 (platform_subset, "with_console", lambda executable: executable),
                 (platform_subset, "check_no_join", lambda case, run: None),
                 (platform_subset.core, "copy_runtime", copy_runtime),
