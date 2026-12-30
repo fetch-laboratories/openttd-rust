@@ -9,8 +9,8 @@ Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (docs
 - M-STATIC-VERIFICATION (unused deps): every crate dependency is referenced by its sources.
 - M-NO-GLOB-REEXPORTS: no `pub use ...::*` glob re-exports in non-test Rust sources.
 - M-FEATURES-ADDITIVE (`--feature-powerset`): each member crate's bounded additive feature set
-  (`--no-default-features`, each single feature, pairwise combinations when there are more than
-  two features, and `--all-features`) compiles cleanly under `cargo check --locked`. Under local
+  (`--no-default-features`, each single feature, the pairs of features that its sources gate
+  together, and `--all-features`) compiles cleanly under `cargo check --locked`. Under local
   preflight (`OPENTTD_PREFLIGHT_BASE` / `--base-ref` outside CI), crates with no manifest,
   dependency, or feature-gated source changes skip the redundant local Cargo invocations while
   CI always runs the full additive matrix.
@@ -48,8 +48,24 @@ FEATURE_GATED_MOD = re.compile(
 )
 WORKSPACE_FEATURE_FILES = frozenset({"Cargo.toml", "Cargo.lock", "rust-toolchain.toml"})
 # Features that open only helpers for tests, which no other feature changes: each is
-# checked alone and with all, and not in pairs, whose number grows with the square.
+# checked alone and with all, and not in pairs.
 UNPAIRED = frozenset({"test-kit"})
+# A feature named in a gate, an expression or in code that a build script writes.
+FEATURE_NAME = re.compile(r'\bfeature\s*=\s*\\?"([^"\\]+)\\?"')
+# A `mod name;` item with the attributes before it.
+MOD_DECLARATION = re.compile(
+    r"((?:#\[[^]]*\]\s*)*)"
+    r"(?:pub(?:\s*\([^)]*\))?\s+)?mod\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;"
+)
+PATH_ATTRIBUTE = re.compile(r'#\[\s*path\s*=\s*"([^"]+)"\s*\]')
+# A gated item without a body, whose gate can hold nothing else: a module's gate
+# reaches its files as theirs, and a gated `use` meets other gates only in items.
+GATED_DECLARATION = re.compile(
+    r"#\[\s*cfg\s*\([^]]*\)\s*\](?:\s*#\[[^]]*\])*"
+    r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?(?:mod\s+\w+\s*;|use\s[^;]*;|extern\s+crate\s[^;]*;)"
+)
+MACRO_DEFINITION = re.compile(r"macro_rules!\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*([{(\[])")
+CRATE_ROOT_DIRS = ("tests", "benches", "examples", "src/bin")
 PREFLIGHT_BASE_ENV = "OPENTTD_PREFLIGHT_BASE"
 DEPENDENCY_SECTIONS = ("dependencies", "build-dependencies", "dev-dependencies")
 INHERITED_PACKAGE_FIELDS = ("edition", "rust-version", "license")
@@ -248,17 +264,175 @@ def check_glob_reexports(root: Path, crate: CrateInfo) -> list[str]:
     return errors
 
 
-def additive_feature_sets(features: Sequence[str]) -> list[tuple[str, ...]]:
-    """Bounded O(N^2) additive feature checks: none, single, pairwise, and all."""
+def additive_feature_sets(
+    features: Sequence[str], pairs: set[tuple[str, str]] | None = None
+) -> list[tuple[str, ...]]:
+    """Additive feature checks: none, each single feature, the given pairs, and all.
+
+    With none, each one alone and all, each two features already meet in all four
+    ways, on and off. A pair alone adds only items that need both, so `pairs` (all
+    by default) names the pairs whose gates meet (`gated_feature_pairs`, #1661)."""
     ordered = sorted(features)
     if not ordered:
         return []
     combos: list[tuple[str, ...]] = [(), *((name,) for name in ordered)]
     if len(ordered) > 2:
-        combos.extend(combinations((n for n in ordered if n not in UNPAIRED), 2))
+        combos.extend(
+            pair
+            for pair in combinations((n for n in ordered if n not in UNPAIRED), 2)
+            if pairs is None or pair in pairs
+        )
     if len(ordered) >= 2:
         combos.append(tuple(ordered))
     return combos
+
+
+def enabled_features(combo: Sequence[str], table: Mapping[str, Any]) -> frozenset[str]:
+    """The features that Cargo turns on for `combo`, with those they enable."""
+    enabled: set[str] = set()
+    pending = list(combo)
+    while pending:
+        name = pending.pop()
+        if name in enabled:
+            continue
+        enabled.add(name)
+        implied = table.get(name, [])
+        if isinstance(implied, list):
+            pending.extend(n for n in implied if isinstance(n, str) and n in table)
+    return frozenset(enabled)
+
+
+def distinct_feature_sets(
+    combos: Sequence[tuple[str, ...]], table: Mapping[str, Any]
+) -> list[tuple[str, ...]]:
+    """Drop each combination that turns on the same features as one before it."""
+    seen: set[frozenset[str]] = set()
+    kept: list[tuple[str, ...]] = []
+    for combo in combos:
+        enabled = enabled_features(combo, table)
+        if enabled not in seen:
+            seen.add(enabled)
+            kept.append(combo)
+    return kept
+
+
+def macro_bodies(text: str) -> dict[str, str]:
+    """The body of each `macro_rules!` in `text`, by name."""
+    bodies: dict[str, str] = {}
+    for match in MACRO_DEFINITION.finditer(text):
+        opening = match.group(2)
+        closing = {"{": "}", "(": ")", "[": "]"}[opening]
+        depth, end = 1, match.end()
+        while depth and end < len(text):
+            depth += {opening: 1, closing: -1}.get(text[end], 0)
+            end += 1
+        bodies[match.group(1)] = (
+            bodies.get(match.group(1), "") + text[match.end() : end]
+        )
+    return bodies
+
+
+def crate_roots(crate_dir: Path) -> list[Path]:
+    roots = [
+        crate_dir / "src/lib.rs",
+        crate_dir / "src/main.rs",
+        crate_dir / "build.rs",
+    ]
+    for name in CRATE_ROOT_DIRS:
+        roots.extend(sorted((crate_dir / name).glob("*.rs")))
+        roots.extend(sorted((crate_dir / name).glob("*/main.rs")))
+    return [path for path in roots if path.is_file()]
+
+
+def gated_feature_pairs(
+    crate_dir: Path, features: Sequence[str]
+) -> set[tuple[str, str]]:
+    """Pairs of features that the crate's sources gate together, in sorted order.
+
+    Two features meet in a file that names both outside bodiless gated items
+    (`GATED_DECLARATION`), whether in one gate or in nested ones, in a file under a
+    module gated on one that names the other, or in a macro that such a file calls.
+    A build script's features meet in one expression (between `;`, `,` and braces),
+    and the features in code it writes
+    meet those of each file that includes it. A Rust file that no module path
+    reaches, from `#[path]` or an inline module, meets every feature."""
+    known = {name for name in features if name not in UNPAIRED}
+    env_names = {
+        "CARGO_FEATURE_" + name.upper().replace("-", "_"): name for name in known
+    }
+    texts = {
+        path: without_comments(
+            path.read_text(encoding="utf-8", errors="replace"), str(path)
+        )
+        for path in sorted(crate_dir.rglob("*.rs"))
+        if "target" not in path.relative_to(crate_dir).parts
+    }
+    named = {
+        path: set(FEATURE_NAME.findall(GATED_DECLARATION.sub(" ", text))) & known
+        for path, text in texts.items()
+    }
+    macros: dict[str, set[str]] = {}
+    for text in texts.values():
+        for name, body in macro_bodies(text).items():
+            gates = set(FEATURE_NAME.findall(body)) & known
+            if gates:
+                macros.setdefault(name, set()).update(gates)
+    # Each file's module gates, gathered down every module path that reaches it.
+    roots = crate_roots(crate_dir)
+    build_files = {crate_dir / "build.rs"}
+    outer: dict[Path, set[str]] = {root: set() for root in roots}
+    pending = list(roots)
+    while pending:
+        path = pending.pop()
+        if path not in texts:
+            continue
+        if path in roots or path.name == "mod.rs":
+            folder = path.parent
+        else:
+            folder = path.with_suffix("")
+        for match in MOD_DECLARATION.finditer(texts[path]):
+            attributes, name = match.groups()
+            own_path = PATH_ATTRIBUTE.search(attributes)
+            if own_path:
+                children = [path.parent / own_path.group(1)]
+            else:
+                children = [folder / f"{name}.rs", folder / name / "mod.rs"]
+            child = next((c.resolve() for c in children if c.is_file()), None)
+            if child is None:
+                continue
+            child = next((p for p in texts if p.resolve() == child), child)
+            gates = outer[path] | (set(FEATURE_NAME.findall(attributes)) & known)
+            if path in build_files:
+                build_files.add(child)
+            if child not in outer or not gates <= outer[child]:
+                outer[child] = outer.get(child, set()) | gates
+                pending.append(child)
+    generated = set().union(*(named[path] for path in build_files if path in named))
+    pairs: set[tuple[str, str]] = set()
+    for path, text in texts.items():
+        if path in build_files:
+            for part in re.split(r"[;,{}]", text):
+                together = {
+                    env_names[name]
+                    for name in re.findall(r"CARGO_FEATURE_\w+", part)
+                    if name in env_names
+                }
+                pairs.update(combinations(sorted(together), 2))
+            if "CARGO_CFG_FEATURE" in text:
+                pairs.update(combinations(sorted(known), 2))
+            continue
+        meeting = set(named[path])
+        if path not in outer:
+            meeting = known if meeting else set()
+        else:
+            meeting |= outer[path]
+        for name, gates in macros.items():
+            if re.search(rf"\b{name}\s*!", text):
+                meeting |= gates
+        if "OUT_DIR" in text and "include!" in text:
+            meeting |= generated
+        pairs.update(combinations(sorted(meeting), 2))
+    return pairs
 
 
 def running_in_ci(environ: Mapping[str, str] | None = None) -> bool:
@@ -515,7 +689,13 @@ def check_feature_powerset(
         else migration.environment()
     )
     for crate in crates:
-        combos = additive_feature_sets(list(crate.manifest.get("features", {}).keys()))
+        table = crate.manifest.get("features", {})
+        combos = distinct_feature_sets(
+            additive_feature_sets(
+                list(table), gated_feature_pairs(root / crate.rel_dir, list(table))
+            ),
+            table,
+        )
         if not combos:
             continue
         if (

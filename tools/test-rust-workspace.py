@@ -200,6 +200,109 @@ class CheckRustWorkspaceTests(unittest.TestCase):
         self.assertIn(("test-kit",), kit)
         self.assertIn(("a", "b", "c", "d", "test-kit"), kit)
 
+    def test_additive_feature_sets_keep_only_the_given_pairs(self) -> None:
+        self.assertEqual(
+            MODULE.additive_feature_sets(["c", "a", "b"], {("a", "c")}),
+            [(), ("a",), ("b",), ("c",), ("a", "c"), ("a", "b", "c")],
+        )
+        self.assertEqual(
+            MODULE.additive_feature_sets(["c", "a", "b"], set()),
+            [(), ("a",), ("b",), ("c",), ("a", "b", "c")],
+        )
+
+    def test_distinct_feature_sets_drop_what_cargo_turns_on_already(self) -> None:
+        table = {"a": [], "b": ["a"], "c": ["b", "dep:foo"]}
+        combos = [(), ("a",), ("b",), ("c",), ("a", "b"), ("a", "c"), ("a", "b", "c")]
+        self.assertEqual(
+            MODULE.distinct_feature_sets(combos, table),
+            [(), ("a",), ("b",), ("c",)],
+        )
+
+    def test_gated_feature_pairs_follow_gates_modules_macros_and_build_code(
+        self,
+    ) -> None:
+        features = [*"abcdefghij", "test-kit"]
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp) / "demo"
+            write_tree(
+                crate,
+                {
+                    # Bodiless gated items meet nothing in the file that holds them.
+                    "src/lib.rs": (
+                        '#[cfg(feature = "a")]\nmod a_mod;\n'
+                        '#[cfg(feature = "b")]\npub mod b_mod;\n'
+                        '#[cfg(feature = "c")]\nuse std::fmt::{Debug, Display};\n'
+                        '#[cfg(feature = "d")]\n#[path = "elsewhere/p.rs"]\nmod p;\n'
+                        "mod plain;\nmod generated;\n"
+                        "macro_rules! m {\n"
+                        '    () => { #[cfg(feature = "e")] fn e() {} };\n'
+                        "}\n"
+                        '// feature = "j" in a comment is no gate\n'
+                    ),
+                    # A module's gate meets the gates in its files.
+                    "src/a_mod.rs": (
+                        '#[cfg(feature = "c")]\nfn f() {}\n'
+                        '#[cfg(feature = "test-kit")]\nfn kit() {}\n'
+                    ),
+                    "src/b_mod.rs": "mod inner;\n",
+                    # One gate meets itself, and nested modules meet theirs.
+                    "src/b_mod/inner.rs": (
+                        '#[cfg(any(feature = "f", feature = "g"))]\nfn f() {}\n'
+                    ),
+                    "src/elsewhere/p.rs": '#[cfg(feature = "g")]\nfn g() {}\n',
+                    # A macro's gates meet those of the files that call it.
+                    "src/plain.rs": 'm!();\n#[cfg(feature = "h")]\nfn h() {}\n',
+                    # Code that the build script writes meets the file including it.
+                    "src/generated.rs": (
+                        'include!(concat!(env!("OUT_DIR"), "/gen.rs"));\n'
+                        'pub fn j() -> bool { cfg!(feature = "j") }\n'
+                    ),
+                    "build.rs": (
+                        '#[path = "build/gen.rs"]\nmod gen;\n'
+                        "fn main() {\n"
+                        '    let both = std::env::var_os("CARGO_FEATURE_A").is_some()\n'
+                        '        && std::env::var_os("CARGO_FEATURE_B").is_some();\n'
+                        '    let one = std::env::var_os("CARGO_FEATURE_C").is_some();\n'
+                        '    let _ = (both, one, std::env::var_os("CARGO_FEATURE_D"));\n'
+                        "}\n"
+                    ),
+                    "build/gen.rs": (
+                        'pub const GATE: &str = "#[cfg(feature = \\"i\\")]";\n'
+                    ),
+                },
+            )
+            self.assertEqual(
+                MODULE.gated_feature_pairs(crate, features),
+                {
+                    ("a", "c"),
+                    ("b", "f"),
+                    ("b", "g"),
+                    ("f", "g"),
+                    ("d", "g"),
+                    ("e", "h"),
+                    ("i", "j"),
+                    ("a", "b"),
+                },
+            )
+
+    def test_gated_feature_pairs_pair_a_file_no_module_reaches_with_all(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            crate = Path(tmp) / "demo"
+            write_tree(
+                crate,
+                {
+                    "src/lib.rs": "mod shown { mod hidden; }\n",
+                    "src/shown/hidden.rs": '#[cfg(feature = "a")]\nfn a() {}\n',
+                    "src/quiet.rs": "fn nothing() {}\n",
+                },
+            )
+            self.assertEqual(
+                MODULE.gated_feature_pairs(crate, ["a", "b", "c", "test-kit"]),
+                {("a", "b"), ("a", "c"), ("b", "c")},
+            )
+
     def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
         self.assertIsNone(MODULE.effective_base_ref(None, {}))
         self.assertEqual(
@@ -278,14 +381,12 @@ class CheckRustWorkspaceTests(unittest.TestCase):
         member_with_features = (
             BASE_MEMBER + "\n[features]\nalpha = []\nbeta = []\ngamma = []\n"
         )
+        # No source gates two features together, so CI checks no pair alone.
         expected_combos = [
             (),
             ("alpha",),
             ("beta",),
             ("gamma",),
-            ("alpha", "beta"),
-            ("alpha", "gamma"),
-            ("beta", "gamma"),
             ("alpha", "beta", "gamma"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
