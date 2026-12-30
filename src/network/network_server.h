@@ -31,7 +31,7 @@ inline NetworkClientSocket *GetNetworkClientSocket(ClientID client_id) { return 
  * Get the name used by the listener.
  * @return the name to show in debug logs and the like.
  */
-inline std::string_view GetNetworkClientSocketName() { return "server"; }
+inline std::string_view GetNetworkClientSocketName() { return RustByteSpanView(openttd_rust_network_client_socket_name()); }
 
 /** Whether the client may join; if not, it is told why and its socket is closed. */
 inline bool ValidateNetworkClient(SOCKET s, NetworkAddress &address) { return openttd_rust_network_server_validate_client(s, &address) != 0; }

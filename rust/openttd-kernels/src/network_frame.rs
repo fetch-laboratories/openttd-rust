@@ -485,6 +485,7 @@ fn send_error(
     clippy::too_many_lines,
     reason = "one original body, NetworkServer_Tick's switch"
 )]
+#[expect(unsafe_code, reason = "reads the process-wide frame state")]
 fn server_tick(s: &Services, send_frame: bool) {
     let mut send_sync = false;
 

@@ -88,6 +88,7 @@ static MY_CLIENT: GameState<*mut ClientNetworkGameSocketHandler> =
     GameState::new(std::ptr::null_mut());
 
 /// `my_client`, or null while there is no connection.
+#[expect(unsafe_code, reason = "loads the process-wide socket")]
 pub(crate) fn my_client() -> *mut socket::GameSocket {
     // SAFETY: The game-state mutex serializes the static; one load.
     unsafe { MY_CLIENT.get().read() }.cast()
@@ -95,6 +96,7 @@ pub(crate) fn my_client() -> *mut socket::GameSocket {
 
 /// `new ClientNetworkGameSocketHandler(s, connection_string)`: create a new socket for the client
 /// side of the game connection. `s` is the socket to connect with.
+#[expect(unsafe_code, reason = "stores the process-wide socket")]
 pub(crate) fn create(s: Socket, connection_string: &[u8]) {
     let client = Box::new(ClientNetworkGameSocketHandler {
         game: socket::GameSocket::new(s, socket::role::CLIENT),
@@ -108,6 +110,7 @@ pub(crate) fn create(s: Socket, connection_string: &[u8]) {
 }
 
 /// `delete game` of the client's socket.
+#[expect(unsafe_code, reason = "frees the record that `create` made")]
 pub(crate) fn delete(game: *mut socket::GameSocket) {
     // SAFETY: The module's contract: `create` made the record, and nothing reads it any more.
     drop(unsafe { Box::from_raw(game.cast::<ClientNetworkGameSocketHandler>()) });
@@ -115,6 +118,7 @@ pub(crate) fn delete(game: *mut socket::GameSocket) {
 
 impl Drop for ClientNetworkGameSocketHandler {
     /// Clear whatever we assigned.
+    #[expect(unsafe_code, reason = "clears the process-wide socket")]
     fn drop(&mut self) {
         let game = &raw mut self.game;
         native_assert!(my_client() == game);
@@ -133,6 +137,7 @@ impl Drop for ClientNetworkGameSocketHandler {
 }
 
 /// `authentication_handler`, or null while the client has none.
+#[expect(unsafe_code, reason = "borrows a field of the live record")]
 pub(crate) fn authentication_handler(game: *mut socket::GameSocket) -> *mut crate::auth::Handler {
     // SAFETY: The module's contract; the borrow ends here, and the handler stays in its box.
     unsafe {
@@ -144,6 +149,7 @@ pub(crate) fn authentication_handler(game: *mut socket::GameSocket) -> *mut crat
 }
 
 /// `authentication_handler = handler`.
+#[expect(unsafe_code, reason = "stores a field of the live record")]
 pub(crate) fn set_authentication_handler(
     game: *mut socket::GameSocket,
     handler: Option<Box<crate::auth::Handler>>,
@@ -152,10 +158,47 @@ pub(crate) fn set_authentication_handler(
     unsafe { (*game.cast::<ClientNetworkGameSocketHandler>()).authentication_handler = handler };
 }
 
-/// `savegame`: the bytes of the savegame that the server sends.
-fn savegame<'a>(game: *mut socket::GameSocket) -> &'a mut Option<Vec<u8>> {
-    // SAFETY: The module's contract; each caller's borrow ends with its statement.
-    unsafe { &mut (*game.cast::<ClientNetworkGameSocketHandler>()).savegame }
+/// `savegame != nullptr`: whether the server is sending a savegame.
+#[expect(unsafe_code, reason = "reads a field of the live record")]
+fn has_savegame(game: *mut socket::GameSocket) -> bool {
+    // SAFETY: The module's contract; the borrow ends with the statement.
+    unsafe {
+        (*game.cast::<ClientNetworkGameSocketHandler>())
+            .savegame
+            .is_some()
+    }
+}
+
+/// `savegame = value`, which returns the bytes that were there.
+#[expect(unsafe_code, reason = "stores a field of the live record")]
+fn replace_savegame(game: *mut socket::GameSocket, value: Option<Vec<u8>>) -> Option<Vec<u8>> {
+    let game = game.cast::<ClientNetworkGameSocketHandler>();
+    // SAFETY: The module's contract; the borrow ends with the exchange.
+    unsafe { std::mem::replace(&mut (*game).savegame, value) }
+}
+
+/// `savegame->AddPacket(p)`, which returns the size of what has arrived.
+///
+/// # Safety
+/// `p` is the packet being handled.
+#[expect(
+    unsafe_code,
+    reason = "appends the packet's unread bytes to the live record"
+)]
+unsafe fn add_to_savegame(game: *mut socket::GameSocket, p: *mut PacketState) -> usize {
+    let game = game.cast::<ClientNetworkGameSocketHandler>();
+    // SAFETY: The module's contract, and the packet's unread bytes, which the savegame does not
+    // hold. Both borrows end with the copy.
+    unsafe {
+        let data = crate::game_state::ffi_slice(
+            (*p).data.add(usize::from((*p).position)),
+            (*p).remaining(),
+        );
+        (*game).savegame.as_mut().map_or(0, |savegame| {
+            savegame.extend_from_slice(data);
+            savegame.len()
+        })
+    }
 }
 
 /// `NetworkJoinInfo`: information required to join a server.
@@ -176,6 +219,7 @@ static NETWORK_JOIN: GameState<NetworkJoinInfo> = GameState::new(NetworkJoinInfo
 });
 
 /// Fill `_network_join`.
+#[expect(unsafe_code, reason = "stores the process-wide join information")]
 pub(crate) fn set_join_info(
     connection_string: Vec<u8>,
     company: CompanyID,
@@ -191,12 +235,14 @@ pub(crate) fn set_join_info(
 }
 
 /// A copy of `_network_join.connection_string`.
+#[expect(unsafe_code, reason = "copies from the process-wide join information")]
 pub(crate) fn join_connection_string() -> Vec<u8> {
     // SAFETY: As above; the borrow ends with the copy.
     unsafe { (&*NETWORK_JOIN.get()).connection_string.clone() }
 }
 
 /// A copy of `_network_join.server_password`.
+#[expect(unsafe_code, reason = "copies from the process-wide join information")]
 pub(crate) fn join_server_password() -> Vec<u8> {
     // SAFETY: As above.
     unsafe { (&*NETWORK_JOIN.get()).server_password.clone() }
@@ -206,12 +252,14 @@ pub(crate) fn join_server_password() -> Vec<u8> {
 static NETWORK_RECONNECT: GameState<u8> = GameState::new(0);
 
 /// `_network_reconnect`.
+#[expect(unsafe_code, reason = "loads a process-wide counter")]
 pub(crate) fn network_reconnect() -> u8 {
     // SAFETY: The game-state mutex serializes the static; one load.
     unsafe { NETWORK_RECONNECT.get().read() }
 }
 
 /// `_network_reconnect = value`.
+#[expect(unsafe_code, reason = "stores a process-wide counter")]
 pub(crate) fn set_network_reconnect(value: u8) {
     // SAFETY: As above; one store.
     unsafe { NETWORK_RECONNECT.get().write(value) };
@@ -295,11 +343,16 @@ pub(crate) fn set_status(game: *mut socket::GameSocket, status: ServerStatus) {
 }
 
 /// `_network_join.company`.
+#[expect(unsafe_code, reason = "copies from the process-wide join information")]
 fn join_company() -> CompanyID {
     // SAFETY: As for `set_join_info`; one load.
     unsafe { (*NETWORK_JOIN.get()).company }
 }
 /// `_network_join_status = value`.
+#[expect(
+    unsafe_code,
+    reason = "stores a status that the join window reads in place"
+)]
 pub(crate) fn set_join_status(value: NetworkJoinStatus) {
     // SAFETY: The game-state mutex serializes the static; one store.
     unsafe { NETWORK_JOIN_STATUS.get().write(value) };
@@ -689,6 +742,10 @@ pub(crate) fn receive_server_welcome(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_WAIT`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet, and stores what the join window reads in place"
+)]
 pub(crate) fn receive_server_wait(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -703,6 +760,7 @@ pub(crate) fn receive_server_wait(
     /* But... only now we set the join status to waiting, instead of requesting. */
     debug!(net, 9, "Client::join_status = WAITING");
     set_join_status(NetworkJoinStatus::NETWORK_JOIN_STATUS_WAITING);
+    // SAFETY: The packet being handled, and one store to the join's static.
     unsafe { NETWORK_JOIN_WAITING.get().write(packet::recv_uint8(p)) };
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
@@ -749,6 +807,10 @@ impl LoadFilter for MapReader {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_BEGIN`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet, and stores what the join window reads in place"
+)]
 pub(crate) fn receive_server_map_begin(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -759,11 +821,11 @@ pub(crate) fn receive_server_map_begin(
     debug!(net, 9, "Client::status = MAP");
     set_status(game, ServerStatus::STATUS_MAP);
 
-    if savegame(game).is_some() {
+    if has_savegame(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    *savegame(game) = Some(Vec::new());
+    replace_savegame(game, Some(Vec::new()));
 
     crate::network_frame::map_begin(unsafe { packet::recv_uint32(p) });
 
@@ -790,6 +852,10 @@ pub(crate) fn receive_server_map_begin(
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_MAP_SIZE`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet, and stores what the join window reads in place"
+)]
 pub(crate) fn receive_server_map_size(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
@@ -797,10 +863,11 @@ pub(crate) fn receive_server_map_size(
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if savegame(game).is_none() {
+    if !has_savegame(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
+    // SAFETY: The packet being handled, and one store to the join's static.
     unsafe { NETWORK_JOIN_BYTES_TOTAL.get().write(packet::recv_uint32(p)) };
     set_window_dirty(
         WindowClass::WC_NETWORK_STATUS_WINDOW,
@@ -811,6 +878,7 @@ pub(crate) fn receive_server_map_size(
         net,
         9,
         "Client::Receive_SERVER_MAP_SIZE(): bytes_total={}",
+        // SAFETY: One load of the join's static.
         unsafe { NETWORK_JOIN_BYTES_TOTAL.get().read() }
     );
 
@@ -830,20 +898,15 @@ pub(crate) fn receive_server_map_data(
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if savegame(game).is_none() {
+    if !has_savegame(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
     /* We are still receiving data, put it to the file */
-    let size = unsafe { (*p).remaining() };
-    let data = unsafe { (*p).data.add(usize::from((*p).position)) };
-    // SAFETY: The unread bytes of the live packet, which the `savegame` does not hold.
-    let data = unsafe { crate::game_state::ffi_slice(data, size) };
-    let total = savegame(game).as_mut().map_or(0, |savegame| {
-        savegame.extend_from_slice(data);
-        savegame.len()
-    });
+    // SAFETY: The packet being handled, and one store to the join's static.
     unsafe {
+        let size = (*p).remaining();
+        let total = add_to_savegame(game, p);
         (*p).transfer_commit(size as isize);
         NETWORK_JOIN_BYTES.get().write(total as u32);
     }
@@ -865,7 +928,7 @@ pub(crate) fn receive_server_map_done(
     if status(game) != ServerStatus::STATUS_MAP {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
-    if savegame(game).is_none() {
+    if !has_savegame(game) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
@@ -880,10 +943,7 @@ pub(crate) fn receive_server_map_done(
 
     /* The map is done downloading, load it */
     // The load owns the bytes, because it can close this client.
-    let map = savegame(game)
-        .as_mut()
-        .map(std::mem::take)
-        .unwrap_or_default();
+    let map = replace_savegame(game, Some(Vec::new())).unwrap_or_default();
 
     (f.client.clear_error_messages)();
 
@@ -899,7 +959,7 @@ pub(crate) fn receive_server_map_done(
         // The frame holds what the load threw, which the caller's caller rethrows.
         return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
     };
-    *savegame(game) = None;
+    replace_savegame(game, None);
 
     /* Long savegame loads shouldn't affect the lag calculation! */
     socket::set_last_packet(game, crate::misc::steady_clock_nanoseconds());
@@ -1895,6 +1955,7 @@ static LAST_LAG: crate::game_state::GameState<i64> = crate::game_state::GameStat
 
 /// `ClientNetworkGameSocketHandler::IsConnected` for C++.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_network_client_is_connected() -> u8 {
     u8::from(is_connected())
 }
@@ -1904,6 +1965,7 @@ pub extern "C" fn openttd_rust_network_client_is_connected() -> u8 {
 /// # Safety
 /// `password` is readable for the call.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub unsafe extern "C" fn openttd_rust_network_client_reply_password(password: ByteSpan) {
     // SAFETY: The caller's contract.
     crate::network_auth::send_auth_response(unsafe { password.bytes() });
@@ -2224,12 +2286,14 @@ pub(crate) mod testing {
 
     /// `_network_join_waiting = value`.
     #[cfg(test)]
+    #[expect(unsafe_code, reason = "stores a process-wide counter")]
     pub(crate) fn set_join_waiting(value: u8) {
         // SAFETY: The test's own process.
         unsafe { NETWORK_JOIN_WAITING.get().write(value) };
     }
     /// `_network_join_waiting`.
     #[cfg(test)]
+    #[expect(unsafe_code, reason = "loads a process-wide counter")]
     pub(crate) fn join_waiting() -> u8 {
         // SAFETY: As above.
         unsafe { NETWORK_JOIN_WAITING.get().read() }

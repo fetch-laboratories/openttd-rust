@@ -403,6 +403,7 @@ static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::new());
 
 /// The packets of `_local_wait_queue`.
 #[cfg(test)]
+#[expect(unsafe_code, reason = "copies the process-wide queue")]
 pub(crate) fn queued_for_test() -> Vec<CommandPacket> {
     // SAFETY: The queue is live and cloning calls no leaf.
     unsafe { (*WAIT.get()).clone() }
@@ -434,6 +435,7 @@ pub extern "C" fn openttd_rust_network_send_command(
 /// `cmd` is the command to execute (a CMD_* value), `err_message` the message prefix to show on
 /// error, `callback` a callback function to call after the command is finished, `company` the
 /// company that wants to send the command and `cmd_data` the command proc arguments.
+#[expect(unsafe_code, reason = "borrows the process-wide queue")]
 pub(crate) fn send_command(
     s: &Services,
     cmd: Commands,
@@ -462,6 +464,7 @@ pub(crate) fn send_command(
         c.frame = crate::network_frame::frame_counter_max().wrapping_add(1);
         c.my_cmd = true;
 
+        // SAFETY: The game-state mutex serializes the queue; the borrow ends with the statement.
         unsafe { (*WAIT.get()).push(c) };
         return;
     }
@@ -543,6 +546,7 @@ pub(crate) fn free_local_command_queue() {
 
 /// `DistributeCommandPacket`: "Send" a particular `CommandPacket` to all clients.
 /// `cp` is the command that has to be distributed and `owner` the client that owns the command.
+#[expect(unsafe_code, reason = "reads the packet and its owner")]
 unsafe fn distribute_command_packet(cp: *mut CommandPacket, owner: *const socket::GameSocket) {
     unsafe {
         let callback = (*cp).callback;
@@ -619,12 +623,14 @@ unsafe fn distribute_queue(
 }
 
 /// `NetworkDistributeCommands`: distribute the commands of ourself and the clients.
+#[expect(unsafe_code, reason = "borrows each live socket's queue")]
 pub(crate) fn distribute_commands(s: &Services) {
     /* First send the server's commands. */
     unsafe { distribute_queue(s, WAIT.get(), std::ptr::null()) };
 
     /* Then send the queues of the others. */
     for client in server::iterate() {
+        // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
         unsafe { distribute_queue(s, socket::incoming(client), client) };
     }
 }
@@ -843,6 +849,7 @@ fn is_allow_list_key_joined(data: &[u8]) -> bool {
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_COMMAND`: the client has done a command and
 /// wants us to handle it.
 #[allow(clippy::too_many_lines)] // The original ordered command admission/error precedence.
+#[expect(unsafe_code, reason = "grows the live socket's queue")]
 pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
@@ -868,6 +875,7 @@ pub(crate) fn receive_client(
     }
 
     let s = f.command;
+    // SAFETY: The live socket's queue; one read.
     if unsafe { (*socket::incoming(game)).len() }
         >= usize::from(settings_client().network.max_commands_in_queue.get())
     {
@@ -895,6 +903,7 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Dropping client #{} (IP: {}) due to {}.",
             ci.client_id().to_underlying(),
+            // SAFETY: The live socket; the text is used before anything changes its address.
             Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             err
         );
@@ -910,6 +919,7 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
             ci.client_id().to_underlying(),
+            // SAFETY: The live socket; the text is used before anything changes its address.
             Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             cp.cmd.to_underlying()
         );
@@ -925,6 +935,7 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
             ci.client_id().to_underlying(),
+            // SAFETY: The live socket; the text is used before anything changes its address.
             Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             cp.cmd.to_underlying()
         );
@@ -952,6 +963,7 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a command as another company {}.",
             i32::from(ci.client_playas().base()) + 1,
+            // SAFETY: The live socket; the text is used before anything changes its address.
             Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             i32::from(cp.company.base()) + 1
         );
@@ -1015,6 +1027,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// Take the commands that a server queued for its own execution, with their arguments.
+    #[expect(unsafe_code, reason = "empties the process-wide queue")]
     pub(crate) fn take_local_commands() -> Vec<(Commands, Vec<u8>)> {
         // SAFETY: The test's own process, in which nothing else uses the queue.
         let queue = unsafe { std::mem::take(&mut *WAIT.get()) };
@@ -1101,6 +1114,7 @@ pub(crate) mod tests {
     /// that ends at the buffer's end has no NUL; command data that ends before the key reads
     /// the empty key; a shorter or longer key is another key.
     #[test]
+    #[expect(unsafe_code, reason = "reads the test's own records")]
     fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
         let f = allow_list_services();
         // Whether the command with these argument bytes is queued.

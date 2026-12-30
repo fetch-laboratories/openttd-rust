@@ -22,6 +22,10 @@ use crate::settings_type::settings_client;
 use crate::tcp_game::PacketGameType;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
+#[expect(
+    unsafe_code,
+    reason = "hands the settings to the handler, and writes the packet"
+)]
 pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> NetworkRecvStatus {
     debug!(
         net,
@@ -61,7 +65,11 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
                 random_bytes_with_fallback,
                 network.server_password.as_ptr(),
                 network.server_authorized_keys.as_ptr(),
-                NetworkAuthenticationMethodMask::ALL,
+                NetworkAuthenticationMethodMask::from_element(
+                    NetworkAuthenticationMethod::X25519_KeyExchangeOnly,
+                )
+                .set(NetworkAuthenticationMethod::X25519_PAKE)
+                .set(NetworkAuthenticationMethod::X25519_AuthorizedKey),
             )
         };
         server::set_authentication_handler(socket, Some(handler));
@@ -213,6 +221,10 @@ fn send_enable_encryption(
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_AUTH_RESPONSE`.
+#[expect(
+    unsafe_code,
+    reason = "reads the packet being handled with the live handler"
+)]
 pub(crate) fn receive_client_auth_response(
     f: &Services,
     socket: *mut GameSocket,
@@ -259,6 +271,7 @@ pub(crate) fn receive_client_auth_response(
         return status;
     }
 
+    // SAFETY: The module's contract: the socket's handler is live; the key is a copy.
     let peer_public_key = unsafe { (*owner).peer_public_key() };
     let receive = auth::create_client_to_server_encryption_handler(owner);
     let send = auth::create_server_to_client_encryption_handler(owner);

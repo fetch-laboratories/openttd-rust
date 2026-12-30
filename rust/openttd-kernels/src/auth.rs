@@ -191,6 +191,7 @@ impl Handler {
         }
     }
     /// `GetPeerPublicKey`: the hexadecimal string representation of the peer's public key.
+    #[expect(unsafe_code, reason = "reads the live session")]
     pub(crate) fn peer_public_key(&self) -> Vec<u8> {
         // SAFETY: The module's lifetime contract; the borrow ends with the copy.
         array_as_hex(unsafe { &self.single().session.peer })
@@ -275,6 +276,7 @@ unsafe fn can_be_used(owner: *const Handler) -> bool {
 /// Read server key-exchange data. On `AwaitUserInput` the caller asks for the password.
 /// # Safety
 /// The handler and the packet are live.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_request(
     owner: *mut Handler,
     packet: *mut packet::State,
@@ -309,6 +311,7 @@ pub(crate) unsafe fn receive_request(
         (*packet).recv_bytes(&mut single.session.peer);
         (*packet).recv_bytes(&mut single.session.exchange_nonce);
     }
+    // SAFETY: The caller's contract: a live handler and packet.
     if unsafe { single_mut(owner) }.class == Class::Pake {
         RequestResult::AwaitUserInput
     } else {
@@ -320,6 +323,7 @@ pub(crate) unsafe fn receive_request(
 /// method uses `password`, the one that the user entered.
 /// # Safety
 /// The handler and the packet are live.
+#[expect(unsafe_code, reason = "writes to the live packet")]
 pub(crate) unsafe fn send_response(
     owner: *mut Handler,
     packet: *mut packet::State,
@@ -329,6 +333,7 @@ pub(crate) unsafe fn send_response(
         debug!(net, 9, "Sending {} authentication response", unsafe {
             (*owner).name()
         });
+        // SAFETY: The caller's contract: a live handler and packet.
         return unsafe { send_response(Handler::active(owner), packet, password) };
     }
     let password = if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
@@ -374,6 +379,7 @@ pub(crate) unsafe fn send_response(
 /// Read client key-exchange data and check authentication.
 /// # Safety
 /// The handler, its settings and the packet are live.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_response(
     owner: *mut Handler,
     packet: *mut packet::State,
@@ -385,6 +391,7 @@ pub(crate) unsafe fn receive_response(
             "Receiving {} authentication response",
             combined.current().map_or("Unknown", Handler::name)
         );
+        // SAFETY: The caller's contract: a live handler and packet.
         let result = unsafe { receive_response(combined.active(), packet) };
         if result != ResponseResult::NotAuthenticated {
             return result;
@@ -397,7 +404,9 @@ pub(crate) unsafe fn receive_response(
         };
     }
     let password: &[u8] =
+        // SAFETY: The caller's contract: a live handler and packet.
         if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
+            // SAFETY: The setting outlives the handler, and nothing stores it before the borrow ends.
             unsafe { &*single_mut(owner).server_password }
         } else {
             &[]
@@ -449,8 +458,10 @@ pub(crate) unsafe fn receive_response(
         return ResponseResult::NotAuthenticated;
     }
     if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_AuthorizedKey {
+        // SAFETY: The caller's contract: a live handler and packet.
         let single = unsafe { single_mut(owner) };
         let peer = array_as_hex(&single.session.peer);
+        // SAFETY: The setting outlives the handler, and nothing stores it before the borrow ends.
         if !authorized_keys_contain(unsafe { &*single.authorized }, &peer) {
             return ResponseResult::NotAuthenticated;
         }
@@ -559,12 +570,14 @@ pub(crate) unsafe fn server_new(
 
 /// [`server_new`] with the system's entropy.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
     password: *const NativeVec<u8>,
     authorized: *const NetworkAuthorizedKeys,
     mask: u16,
 ) -> *mut Handler {
     let mask = NetworkAuthenticationMethodMask::from_base(mask);
+    // SAFETY: The caller's contract: both settings outlive the handler.
     Box::into_raw(unsafe { server_new(random_bytes_with_fallback, password, authorized, mask) })
 }
 /// Release the original handler owner and its destruction-time wipes.
@@ -739,6 +752,7 @@ mod tests {
 
     /// The server's request and the client's response with this password, until the server's
     /// answer. `between` runs before the server reads the response.
+    #[expect(unsafe_code, reason = "drives the test's own handlers")]
     fn exchange(
         server: &mut Handler,
         client: &mut Handler,
@@ -790,6 +804,7 @@ mod tests {
 
     /// The handler reads its settings when the response arrives, not when it was created.
     #[test]
+    #[expect(unsafe_code, reason = "changes the test's own settings")]
     fn a_setting_that_changes_after_the_request_counts() {
         crate::services_assert::isolate_test!(isolate_test_check, check);
         let mask = NetworkAuthenticationMethodMask::from_base(7);

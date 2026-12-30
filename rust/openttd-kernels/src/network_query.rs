@@ -71,16 +71,12 @@ fn erase(index: usize) {
     }
 }
 
-/// `connection_string`.
-#[expect(unsafe_code, reason = "borrows a field of the live record")]
-fn connection_string<'a>(game: *mut GameSocket) -> &'a [u8] {
-    // SAFETY: The module's contract: the string never changes, and the query outlives each use.
-    unsafe { &(*game.cast::<QueryNetworkGameSocketHandler>()).connection_string }
-}
-
 /// `NetworkGameListAddItem(this->connection_string)`.
+#[expect(unsafe_code, reason = "borrows a field of the live record")]
 fn game_list_item(game: *mut GameSocket) -> *mut NetworkGame {
-    network_game_list_add_item(connection_string(game))
+    let query = game.cast::<QueryNetworkGameSocketHandler>();
+    // SAFETY: The module's contract; the borrow ends with the call, which ends no query.
+    network_game_list_add_item(unsafe { &(*query).connection_string })
 }
 
 /// `QueryServer`: start to query a server based on an open socket.
@@ -119,6 +115,7 @@ pub(crate) fn close_connection(
 }
 
 /// `CheckConnection`: check the connection's state, i.e. is the connection still up?
+#[expect(unsafe_code, reason = "borrows a field of the live record")]
 fn check_connection(game: *mut GameSocket) -> bool {
     /// `std::chrono::seconds(5)` in `steady_clock` nanoseconds.
     const FIVE_SECONDS: i64 = 5_000_000_000;
@@ -127,11 +124,13 @@ fn check_connection(game: *mut GameSocket) -> bool {
 
     /* If there was no response in 5 seconds, terminate the query. */
     if lag > FIVE_SECONDS {
+        let query = game.cast::<QueryNetworkGameSocketHandler>();
         debug!(
             net,
             0,
             "Timeout while waiting for response from {}",
-            Bytes(connection_string(game))
+            // SAFETY: The module's contract; the borrow ends with the line.
+            Bytes(unsafe { &(*query).connection_string })
         );
         close_connection(game, NetworkRecvStatus::NETWORK_RECV_STATUS_CONNECTION_LOST);
         return false;

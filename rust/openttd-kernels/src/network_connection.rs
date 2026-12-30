@@ -420,6 +420,7 @@ pub(crate) fn receive_getmap(
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_MAP_OK`.
+#[expect(unsafe_code, reason = "reads the live socket and tells the admins")]
 pub(crate) fn receive_map_ok(
     s: &Services,
     f: &FrameServices,
@@ -459,6 +460,7 @@ pub(crate) fn receive_map_ok(
             "[{}] Client #{} ({}) joined as {}",
             server::get_name(),
             socket::client_id(socket).to_underlying(),
+            // SAFETY: The live socket; the text is used before anything changes its address.
             Bytes(unsafe { server::get_client_ip(socket) }),
             Bytes(&client_name)
         );
@@ -726,6 +728,7 @@ pub(crate) fn receive_join(
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_IDENTIFY`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_identify(
     s: &Services,
     f: &FrameServices,

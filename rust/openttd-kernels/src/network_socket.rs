@@ -88,12 +88,15 @@ macro_rules! address {
 pub(crate) fn base(socket: *mut GameSocket) -> *mut NetworkSocketHandler {
     network_tcp::handler(tcp(socket))
 }
+#[expect(unsafe_code, reason = "names a field of the live record")]
 pub(crate) fn tcp(socket: *mut GameSocket) -> *mut NetworkTCPSocketHandler {
     address!(socket, tcp)
 }
+#[expect(unsafe_code, reason = "names a field of the live record")]
 pub(crate) fn sync(socket: *mut GameSocket) -> *mut SocketSync {
     address!(socket, sync)
 }
+#[expect(unsafe_code, reason = "names a field of the live record")]
 pub(crate) fn incoming(socket: *mut GameSocket) -> *mut CommandQueue {
     address!(socket, incoming)
 }
@@ -147,6 +150,7 @@ pub(crate) fn defer(socket: *mut GameSocket) {
 
 /// `NetworkGameSocketHandler::ProcessDeferredDeletions`. A deletion may reach a window, so no
 /// vector borrow crosses it. `clear` retains capacity.
+#[expect(unsafe_code, reason = "walks the process-wide list")]
 pub(crate) fn process_deferred() {
     /* Calls deleter on all items */
     // SAFETY: The module's contract; the borrow ends with the statement.
@@ -318,6 +322,7 @@ fn receive_client(
 /// connecters, the sockets that still wait for their deletion, and the queries that still wait
 /// for an answer.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_network_sockets_shutdown() {
     crate::tcp_connect::kill_all();
     process_deferred();

@@ -299,7 +299,7 @@ fn random_bytes(data: &mut [u8]) {
     }
 }
 /// `PasswordRequest::AskUserForPassword`, `Reply` and the reentrant `SendResponse`.
-#[allow(unsafe_code, reason = "replies through the endpoint and its handler")]
+#[expect(unsafe_code, reason = "replies through the endpoint and its handler")]
 fn ask_password(endpoint: *mut Endpoint) {
     // SAFETY: The module's contract: a live endpoint, whose client handler is live.
     unsafe {

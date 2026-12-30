@@ -18,7 +18,7 @@
     "before": 0,
     "after": 1,
     "operation": "network_connection::Services",
-    "source_contract": "The six slots call NetworkAdminChat, NetworkAdminClientUpdate, NetworkAdminClientError, NetworkAdminClientInfo with NetworkAdminClientJoin, NetworkAdminClientQuit and NetworkAdminUpdate (src/network/network_admin.cpp).",
+    "source_contract": "The six slots call NetworkAdminChat, NetworkAdminClientUpdate, NetworkAdminClientError, NetworkAdminClientInfo with ServerNetworkAdminSocketHandler::SendClientJoin, NetworkAdminClientQuit and NetworkAdminUpdate (src/network/network_admin.cpp).",
     "existing_alternatives": "Renaming the six slots, which renames what stays for one more port in C++, its tables and its tests.",
     "reason": "The slots of the game sockets went, so that every one left is a call of the admins and starts with their name.",
     "retiring_owner": "#1199",

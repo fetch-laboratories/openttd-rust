@@ -152,15 +152,14 @@ pub(crate) fn set_peer_public_key(cs: *mut GameSocket, key: Vec<u8>) {
     };
 }
 
-/// `cs->savegame`, the writer of the map that the client downloads.
-#[expect(unsafe_code, reason = "borrows the live record's writer")]
-fn savegame<'a>(cs: *mut GameSocket) -> Option<&'a PacketWriter> {
-    // SAFETY: The module's contract: the socket's reference keeps the writer until `set_savegame`,
-    // and each caller's borrow ends before it calls that.
+/// `cs->savegame != nullptr`: whether the client downloads a map.
+#[expect(unsafe_code, reason = "reads a field of the live record")]
+fn has_savegame(cs: *mut GameSocket) -> bool {
+    // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe {
         (*cs.cast::<ServerNetworkGameSocketHandler>())
             .savegame
-            .as_deref()
+            .is_some()
     }
 }
 
@@ -893,15 +892,23 @@ pub(crate) fn create_savegame(cs: *mut GameSocket) -> Arc<PacketWriter> {
 }
 
 /// `this->savegame->TransferToNetworkQueue()`.
+#[expect(unsafe_code, reason = "borrows the live record's writer")]
 pub(crate) fn transfer_to_network_queue(cs: *mut GameSocket) -> bool {
-    savegame(cs)
+    let whole = cs.cast::<ServerNetworkGameSocketHandler>();
+    // SAFETY: The module's contract: the transfer fills the socket's send queue alone, and the
+    // borrow of the writer ends with it.
+    unsafe { (*whole).savegame.as_deref() }
         .expect("a socket whose map is being sent has its writer")
         .transfer_to_network_queue(cs)
 }
 
 /// `this->savegame->Destroy()`, then `this->savegame = nullptr`.
+#[expect(unsafe_code, reason = "borrows the live record's writer")]
 pub(crate) fn destroy_savegame(cs: *mut GameSocket) {
-    savegame(cs)
+    let whole = cs.cast::<ServerNetworkGameSocketHandler>();
+    // SAFETY: The module's contract: waiting for the save reaches no socket, and the borrow of the
+    // writer ends before `set_savegame`.
+    unsafe { (*whole).savegame.as_deref() }
         .expect("a socket whose map is being sent has its writer")
         .destroy();
     // The socket has kept its reference until the save has ended.
@@ -1021,11 +1028,18 @@ fn clear_client(cs: *mut GameSocket) {
     }
     crate::orders::order_backup_reset_user(client_id.to_underlying());
 
-    if savegame(cs).is_some() {
+    if has_savegame(cs) {
         destroy_savegame(cs);
     }
 
     invalidate_client_list();
+}
+
+/// `ServerNetworkGameSocketHandler::GetName` for C++.
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_network_client_socket_name() -> ByteSpan {
+    ByteSpan::of(get_name().as_bytes())
 }
 
 /// `ServerNetworkGameSocketHandler::ValidateClient` for C++: whether the client may join. If not,

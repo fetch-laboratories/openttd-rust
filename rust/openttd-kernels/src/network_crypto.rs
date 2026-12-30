@@ -38,16 +38,9 @@ impl NetworkAuthenticationMethod {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NetworkAuthenticationMethodMask(u16);
 crate::strong_typedef_type::impl_base!(NetworkAuthenticationMethodMask, u16; from_base);
-
-impl NetworkAuthenticationMethodMask {
-    /// Every method, the original's default argument.
-    pub(crate) const ALL: Self = Self(0b111);
-
-    /// `EnumBitSet::Test` for an authentication method.
-    pub(crate) fn test(self, method: NetworkAuthenticationMethod) -> bool {
-        crate::bitmath_func::has_bit(self.0, method.0)
-    }
-}
+openttd_core::impl_enum_bitset!(
+    NetworkAuthenticationMethodMask, NetworkAuthenticationMethod, u16; from_element, set, test
+);
 
 /// `NetworkAuthenticationClientHandler::RequestResult`, retaining every underlying byte.
 #[repr(transparent)]

@@ -240,7 +240,7 @@ NetworkRecvStatus ServerNetworkAdminSocketHandler::SendClientInfo(const NetworkC
 	auto p = std::make_unique<Packet>(this, ADMIN_PACKET_SERVER_CLIENT_INFO);
 
 	p->Send_uint32(ci->client_id);
-	p->Send_string(cs == nullptr ? "" : NetworkAddress(cs->client_address).GetHostname());
+	p->Send_string(cs == nullptr ? "" : GetNetworkHostname(const_cast<OpenTTDNetworkAddress &>(cs->client_address)));
 	p->Send_string(ci->client_name);
 	p->Send_uint8 (0); // Used to be language
 	p->Send_uint32(ci->join_date.base());

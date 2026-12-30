@@ -635,7 +635,7 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
         assert_eq!(opened(receive), expected);
         assert!(!transfer_to_network_queue(cs));
         destroy_savegame(cs);
-        assert!(savegame(cs).is_none());
+        assert!(!has_savegame(cs));
     }
 }
 
@@ -745,7 +745,7 @@ fn begin(_: &'static str) {
 /// On the game thread, when it has started a save thread: the first map is done at once.
 fn started(name: &'static str, thread: &std::thread::JoinHandle<()>) {
     assert_eq!(name, "ottd:savegame");
-    assert!(savegame(nth(0)).is_none(), "the first save is over");
+    assert!(!has_savegame(nth(0)), "the first save is over");
     assert_eq!(counters(), (4, 4), "no connection has closed");
     let saves = EVENTS.with_borrow_mut(|events| {
         events.push(("save", 0));

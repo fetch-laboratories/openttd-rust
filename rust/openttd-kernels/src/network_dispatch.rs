@@ -28,6 +28,7 @@ fn receive_invalid_packet(game: *mut GameSocket, packet_type: PacketGameType) ->
 /// `NetworkGameSocketHandler::HandlePacket`: handle the given packet, i.e. pass it to the
 /// right parser receive command, dispatched on the socket's role.
 #[allow(clippy::too_many_lines)] // The fixed game protocol dispatch table.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 fn handle_packet(
     session: &Session,
     s: &Network,
