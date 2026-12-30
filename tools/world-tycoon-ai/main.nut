@@ -22,6 +22,7 @@ class WorldTycoon extends AIController {
 	road_route = null;
 	tram_route = null;
 	depoted = -1;
+	restarted = false; // Whether `Restart` ever restarted one.
 	converted = false;
 	has_jppo = false;
 	start_year = 0;
@@ -795,7 +796,9 @@ class WorldTycoon extends AIController {
 				restarted++;
 			}
 		}
-		this.Must("restarted", restarted > 0);
+		/* In ten years one can be late for its depot. The next turn restarts it. */
+		this.restarted = this.restarted || restarted > 0;
+		this.Must("restarted", this.restarted);
 	}
 
 	/* Reverse a live running train, avoiding trains currently stopped in depot or loading. */

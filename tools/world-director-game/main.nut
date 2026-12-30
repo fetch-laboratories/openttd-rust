@@ -186,12 +186,17 @@ class WorldDirector extends GSController {
 
 	function Town() {
 		local name = "Directorville " + this.month;
-		foreach (town, unused in GSTownList()) if (GSTown.GetName(town) == name) return; // The save came after it.
+		local founded = false;
+		foreach (town, unused in GSTownList()) {
+			if (GSTown.GetName(town) == name) return; // The save came after it.
+			founded = founded || GSTown.GetName(town).find("Directorville ") == 0;
+		}
 		for (local tile = GSMap.GetMapSizeX() * 9 + 9; tile < GSMap.GetMapSize(); tile += 1009) {
 			if (!GSMap.IsValidTile(tile) || !GSTile.IsBuildable(tile)) continue;
 			if (GSTown.FoundTown(tile, GSTown.TOWN_SIZE_SMALL, false, GSTown.ROAD_LAYOUT_2x2, name)) return;
 		}
-		throw "no place";
+		/* Ten years of towns fill the map; a world that never took one is a fault. */
+		this.Must("no place", founded);
 	}
 
 	function Engines() {
