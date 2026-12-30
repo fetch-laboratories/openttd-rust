@@ -10,16 +10,23 @@
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
-use crate::newgrf_callbacks::ObjectCallbackMasks;
+use crate::newgrf_callbacks::{CallbackID, ObjectCallbackMasks};
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::StandardProps;
+use crate::newgrf_specs::BadgeSpan;
+use crate::newgrf_spritegroup::RegisterSpan;
 use crate::object_type::{ObjectAnimationTriggers, ObjectType};
-use crate::services_assert::native_assert;
+use crate::objects::ObjectResolverArgs;
+use crate::picker_gui::class_index_of;
+use crate::services_assert::{native_assert, shared};
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_OBJECT_CLASS_LTHS, STR_OBJECT_CLASS_TRNS};
+use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
+use std::ptr::NonNull;
 
 /// Native `ObjectFlag`: various object behaviours, retaining every underlying `u8`
 /// value.
@@ -82,6 +89,8 @@ crate::enum_type::impl_underlying!(ObjectClassID, u16);
 impl ObjectClassID {
     /// Maximum number of classes.
     pub const OBJECT_CLASS_MAX: Self = Self(u16::MAX);
+    /// The first class.
+    pub const OBJECT_CLASS_BEGIN: Self = Self(0);
     /// Class for the less fortunate.
     pub const INVALID_OBJECT_CLASS: Self = Self(u16::MAX);
 }
@@ -99,6 +108,11 @@ impl ClassSpec for ObjectSpec {
     fn class_index(spec: *const Self) -> ObjectClassID {
         // SAFETY: The class module's contract: a live spec.
         unsafe { (*spec).class_index }
+    }
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
+    fn index(spec: *const Self) -> u16 {
+        // SAFETY: The class module's contract: a live spec.
+        unsafe { (*spec).index }
     }
     #[expect(unsafe_code, reason = "a field-sized store to a live spec")]
     fn set_index(spec: *mut Self, index: u16) {
@@ -255,6 +269,130 @@ impl ObjectSpec {
             (*storage).specs.as_ptr().add(usize::from(index.base()))
         }
     }
+}
+
+/// A live object spec, read in place. It is valid until the next `ResetObjects` or growth of the
+/// specs, which only the loading of `NewGRF`s brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectSpecRef(NonNull<ObjectSpec>);
+
+impl ObjectSpecRef {
+    /// `ObjectSpec::Get`.
+    #[must_use]
+    pub(crate) fn get(index: ObjectType) -> Self {
+        let spec = Self::from_ptr(ObjectSpec::get(index));
+        spec.expect("an index past the specs gives the empty one")
+    }
+
+    /// `ObjectClass::Get(cls_id)->GetSpec(id)`, which is none past the specs of the class.
+    #[must_use]
+    pub fn of_class(cls_id: i32, id: i32) -> Option<Self> {
+        let class = ObjectClass::get(class_index_of::<ObjectSpec>(cls_id));
+        Self::from_ptr(class.get_spec(id.cast_unsigned()))
+    }
+
+    /// The spec at an address, unless that is null.
+    const fn from_ptr(spec: *const ObjectSpec) -> Option<Self> {
+        match NonNull::new(spec.cast_mut()) {
+            Some(spec) => Some(Self(spec)),
+            None => None,
+        }
+    }
+
+    /// The address of the spec.
+    pub(crate) const fn as_ptr(self) -> *const ObjectSpec {
+        self.0.as_ptr()
+    }
+
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr();
+        /// Class index of this spec.
+        @public get class_index: ObjectClassID;
+        /// Bitmask of requested/allowed callbacks.
+        @public get callback_mask: ObjectCallbackMasks;
+        /// The name for this object.
+        @public get name: StringID;
+        /// The size of this object; low nibble for X, high nibble for Y.
+        @public get size: u8;
+        /// The number of views.
+        @public get views: u8;
+    }
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr(), grf_prop;
+        /// The number of the object in its file, or among the originals.
+        @public get local_id: u16;
+        /// The ID of its file, or 0.
+        @public get grfid: u32;
+        get grffile: *const std::ffi::c_void;
+    }
+
+    /// `spec->Index()`: the index of this spec.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the commands take the uint index as an ObjectType, a uint16_t"
+    )]
+    #[expect(unsafe_code, reason = "the distance of two specs of one vector")]
+    #[must_use]
+    pub fn index(self) -> ObjectType {
+        // SAFETY: The module's contract: a spec that a class holds is in the vector.
+        let index = unsafe {
+            let specs = (*ObjectSpec::storage()).specs.as_ptr();
+            self.as_ptr().offset_from_unsigned(specs)
+        };
+        ObjectType::from_base(index as u16)
+    }
+
+    /// `spec->badges`.
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
+        crate::objects::object_spec_badges(self.as_ptr())
+    }
+
+    /// `spec->grf_prop.HasGrfFile()`: test if this object was introduced by a `NewGRF`.
+    #[must_use]
+    pub fn has_grf_file(self) -> bool {
+        !self.grffile().is_null()
+    }
+
+    /// `spec->grf_prop.grffile`, of an object that a `NewGRF` introduced.
+    #[expect(unsafe_code, reason = "names the live file of the spec")]
+    #[must_use]
+    pub fn grf_file(self) -> GRFFileRef<'static> {
+        // SAFETY: The file of a spec lives until the specs are reset.
+        unsafe { GRFFileRef::of(shared(), self.grffile().cast()) }
+    }
+
+    /// `spec->IsEverAvailable()`: check whether the object might be available at some point in this
+    /// game with the current game mode.
+    #[must_use]
+    pub fn is_ever_available(self) -> bool {
+        crate::objects::is_ever_available(self.as_ptr())
+    }
+
+    /// `spec->IsAvailable()`: check whether the object is available at this time.
+    #[must_use]
+    pub fn is_available(self) -> bool {
+        crate::objects::is_available(self.as_ptr())
+    }
+
+    /// `GetObjectCallback(callback, 0, 0, spec, nullptr, INVALID_TILE, regs100, view)`: ask an object
+    /// that stands nowhere.
+    #[must_use]
+    pub fn callback_in_gui(self, callback: CallbackID, view: u8, regs100: &mut [i32]) -> u16 {
+        let args = ObjectResolverArgs {
+            view,
+            callback,
+            ..ObjectResolverArgs::new(self.as_ptr(), std::ptr::null_mut(), TileIndex::INVALID_TILE)
+        };
+        crate::objects::get_object_callback(&args, RegisterSpan::from(regs100))
+    }
+}
+
+/// `ObjectClass::Get(cls_id)->name`, or none if the class has nothing for the user.
+#[must_use]
+pub fn object_class_name(cls_id: i32) -> Option<StringID> {
+    let class = ObjectClass::get(class_index_of::<ObjectSpec>(cls_id));
+    (class.get_ui_spec_count() != 0).then(|| class.name())
 }
 
 /// `ObjectSpec::IsEnabled`: test if the object `spec` is enabled.

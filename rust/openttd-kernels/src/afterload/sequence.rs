@@ -112,8 +112,6 @@ crate::abi::service_table! {
     "OpenTTDAfterLoadServices" ["afterload"] => pub struct Services {
         /// `DeleteInvalidEngineNews()`.
         pub delete_invalid_engine_news: extern "C" fn(),
-        /// `InvalidateAllPickerWindows()`.
-        pub invalidate_all_picker_windows: extern "C" fn(),
         /// The road command table, for `UpdateNearestTownForRoadTiles`.
         pub road: *const RoadCommandServices,
         /// The session's table, which names the shared, company, town, station, link graph and
@@ -1968,7 +1966,7 @@ pub(crate) fn reload_newgrf_data(a: &Services) -> Result<(), &'static CStr> {
     /* Update company infrastructure counts. */
     invalidate_window_classes_data(WindowClass::WC_COMPANY_INFRASTRUCTURE, 0, false);
     invalidate_window_classes_data(WindowClass::WC_BUILD_TOOLBAR, 0, false);
-    (a.invalidate_all_picker_windows)();
+    crate::picker_gui::invalidate_all_picker_windows();
     /* redraw the whole screen */
     mark_whole_screen_dirty();
     crate::train::check_trains_lengths(vs);

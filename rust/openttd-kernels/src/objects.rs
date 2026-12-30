@@ -37,7 +37,7 @@ use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, ObjectCallbackMask, ObjectCallbackMasks,
 };
-use crate::newgrf_object::{ObjectFlag, ObjectFlags, ObjectSpec};
+use crate::newgrf_object::{ObjectFlag, ObjectFlags, ObjectSpec, ObjectSpecRef};
 use crate::newgrf_spritegroup::{
     NativeResolverObject, NativeScopeResolver, RegisterSpan, ResolverClass, ResolverObject,
     ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
@@ -50,9 +50,11 @@ use crate::openttd::GameMode;
 use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::{native_assert, native_check, shared};
 use crate::settings_type::settings_game;
 use crate::slope_type::{Foundation, Slope};
+use crate::sprite::{DrawTileSprites, draw_orig_tile_seq_in_gui};
+use crate::sprites::PAL_NONE;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILD_OBJECT_LIMIT_REACHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -84,7 +86,7 @@ fn load<T: Copy>(member: *const T) -> T {
 
 /// `spec->badges`, borrowed for one synchronous read.
 #[expect(unsafe_code, reason = "a borrow of a live spec's badge vector alone")]
-fn object_spec_badges(spec: *const ObjectSpec) -> crate::newgrf_specs::BadgeSpan {
+pub(crate) fn object_spec_badges(spec: *const ObjectSpec) -> crate::newgrf_specs::BadgeSpan {
     // SAFETY: The module contract: a spec address is live until the next reset or growth of
     // the specs, which no object body makes, and nothing writes a spec while one reads it;
     // the borrow covers the vector field alone and ends with the view's construction.
@@ -747,29 +749,29 @@ pub unsafe extern "C" fn openttd_rust_object_colours(
 }
 
 /// Arguments of `CmdBuildObject`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildObject {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildObject {
     /// tile where the object will be located
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// the object type to build
-    pub(crate) r#type: ObjectType,
+    pub r#type: ObjectType,
     /// the view for the object
-    pub(crate) view: u8,
+    pub view: u8,
 }
 
 /// Arguments of `CmdBuildObjectArea`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildObjectArea {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildObjectArea {
     /// end tile of area dragging
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// start tile of area dragging
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// the object type to build
-    pub(crate) r#type: ObjectType,
+    pub r#type: ObjectType,
     /// the view for the object
-    pub(crate) view: u8,
+    pub view: u8,
     /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
 }
 
 crate::abi::shared_records! {
@@ -2965,6 +2967,34 @@ pub unsafe extern "C" fn openttd_rust_object_callback(
     let regs100 = unsafe { RegisterSpan::from_raw(registers, count) };
     // SAFETY: The caller's contract.
     get_object_callback(unsafe { &*args }, regs100)
+}
+
+/// Draw an object that does not exist, one tile of it: what the window for building objects writes
+/// out twice. `x` and `y` are the position of the image, and `view` the object's view.
+#[expect(unsafe_code, reason = "reads an entry of the native table")]
+pub fn draw_object_in_gui(x: i32, y: i32, spec: ObjectSpecRef, view: u8) {
+    let services = crate::viewport::services();
+    if spec.has_grf_file() {
+        (services.draw_new_object_tile_in_gui)(x, y, spec.as_ptr(), view);
+        return;
+    }
+    // SAFETY: The table is constant and has an entry for each original object that a class holds.
+    let dts = unsafe { &*services.objects.add(usize::from(spec.local_id())) };
+    let dts = DrawTileSprites {
+        ground: dts.ground,
+        // SAFETY: As above.
+        seq: unsafe { dts.get_sequence() },
+    };
+    draw_orig_tile_seq_in_gui(x, y, &dts, PAL_NONE);
+}
+
+/// The items of the objects that the current company owns: `ObjectPickerCallbacks::FillUsedItems`
+/// adds these to its set.
+pub fn iterate_own_object_specs() -> impl Iterator<Item = ObjectSpecRef> {
+    let world = World::new(shared());
+    iterate_objects()
+        .filter(move |o| world.is_tile_owner(o.location_tile(), current_company()))
+        .map(|o| ObjectSpecRef::get(o.r#type()))
 }
 
 /// Helper class for animation control.

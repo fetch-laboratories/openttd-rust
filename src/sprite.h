@@ -109,14 +109,6 @@ inline void DrawRailTileSeqInGUI(int x, int y, const DrawTileSprites *dts, int32
 }
 
 /**
- * Draw TTD sprite sequence in GUI.
- */
-inline void DrawOrigTileSeqInGUI(int x, int y, const DrawTileSprites *dts, PaletteID default_palette)
-{
-	DrawCommonTileSeqInGUI(x, y, dts, 0, 0, default_palette, false);
-}
-
-/**
  * Draw NewGRF industrytile or house sprite layout
  * @param stage Sprite inside the Action1 spritesets to use, i.e. construction stage.
  */

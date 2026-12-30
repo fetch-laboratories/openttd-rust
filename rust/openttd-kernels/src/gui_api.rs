@@ -96,7 +96,9 @@ pub use crate::math::{ceil_div, clamp_to_i32, to_percent16};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
-pub use crate::newgrf_badge::{BadgeRef, badges, get_badge_sprite, used_badge_classes};
+pub use crate::newgrf_badge::{
+    BadgeRef, BadgeTextFilter, badges, get_badge_sprite, used_badge_classes,
+};
 pub use crate::newgrf_badge_config::{
     get_badge_class_config_item, move_badge_class_after, move_badge_class_before,
     reset_badge_class_configuration, toggle_badge_class_filter, toggle_badge_class_icon,
@@ -112,11 +114,18 @@ pub use crate::newgrf_specs::BadgeSpan;
 pub use crate::newgrf_spritegroup::RegisterSpan;
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
+pub use crate::objects::{
+    CmdBuildObject, CmdBuildObjectArea, draw_object_in_gui, iterate_own_object_specs,
+};
 pub use crate::openttd::ask_exit_to_game_menu;
 pub use crate::openttd::shutdown::handle_exit_game_request;
 pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::palette::get_colour_gradient;
 pub use crate::palette_func::{ColourShade, PC_BLACK, PC_DARK_RED, PC_VERY_DARK_RED};
+pub use crate::picker_gui::{
+    NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker, PickerFilterMode,
+    PickerFilterModes, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems,
+};
 pub use crate::querystring_gui::QueryString;
 pub use crate::rail::{
     get_company_rail_types, get_rail_type_info, get_rail_types, rail_build_cost,
@@ -141,10 +150,11 @@ pub use crate::sortlist_type::GUIList;
 pub use crate::sound::{snd_click_beep, snd_confirm_beep};
 pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
-    PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_CIRCLE_FOLDED,
-    SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_EMPTY,
-    SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT,
-    SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD,
+    PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, PALETTE_TO_GREEN, PALETTE_TO_YELLOW,
+    SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
+    SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_CURSOR_TRANSMITTER, SPR_EMPTY,
+    SPR_EXTRA_MENU, SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST,
+    SPR_IMG_AIRPORT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD,
     SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL,
     SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL,
     SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING, SPR_IMG_MESSAGES, SPR_IMG_MUSIC,
@@ -162,7 +172,9 @@ pub use crate::strings::{append_get_string, append_list_separator, get_param_max
 pub use crate::strings_func::{get_encoded_string, get_string, pack_velocity};
 pub use crate::textbuf_gui::{QueryStringFlag, QueryStringFlags, show_query_string};
 pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
-pub use crate::tilehighlight_type::HighLightStyle;
+pub use crate::tilehighlight_type::{
+    HighLightStyle, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
+};
 pub use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, CalendarYear, convert_date_to_ymd, convert_ymd_to_date,
     date_to_year,
@@ -191,11 +203,13 @@ pub use crate::vehicle_gui::{
 pub use crate::vehicle_transactions::CmdChangeServiceInt;
 pub use crate::vehicle_type::{AccelerationModel, EngineImageType, VehicleID, VehicleType};
 pub use crate::viewport::ViewportFocus;
+pub use crate::viewport::drag::vp_select_tiles_with_method;
 pub use crate::viewport::movement::{
     get_tile_below_cursor, handle_zoom_message, scroll_main_window_to_tile,
 };
 pub use crate::viewport::placing::{
-    handle_place_push_button, reset_object_to_place, set_object_to_place, tile_virt_xy,
+    handle_place_push_button, reset_object_to_place, set_object_to_place, set_object_to_place_wnd,
+    set_tile_select_size, tile_virt_xy, vp_start_place_sizing,
 };
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
@@ -204,7 +218,7 @@ pub use crate::widget::{
     get_scaled_sprite_size, get_square_scaled_sprite_size, get_vertical_dimension, make_leaf,
     make_nwidgets, make_spacer, setting_button_size,
 };
-pub use crate::widget_type::stacked_zero_size_planes::SZSP_NONE;
+pub use crate::widget_type::stacked_zero_size_planes::{SZSP_HORIZONTAL, SZSP_NONE, SZSP_VERTICAL};
 pub use crate::widget_type::{
     ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags,
     NWidgetClass, NWidgetDisplayFlag, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
@@ -219,7 +233,9 @@ pub use crate::window::placing::{
     get_main_view_bottom, get_main_view_top, position_main_toolbar, resize_window,
 };
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
-pub use crate::window::{edit_box_gained_focus, edit_box_lost_focus, focused_window};
+pub use crate::window::{
+    edit_box_gained_focus, edit_box_lost_focus, focused_window, set_focused_window,
+};
 pub use crate::window_func::{
     close_window_by_class, close_window_by_id, delete_all_messages, find_window_by_id,
     get_main_window, invalidate_window_classes_data, set_window_dirty,

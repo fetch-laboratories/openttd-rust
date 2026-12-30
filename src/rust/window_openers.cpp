@@ -54,7 +54,6 @@ void InitializeAirportGui();
 void InitializeDockGui();
 void InitializeGraphGui();
 void InitializeMusic();
-void InitializeObjectGui();
 void InitializeRailGui();
 void InitializeRoadGui();
 
@@ -71,7 +70,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
 	.initialize_graph_gui = []() noexcept { InitializeGraphGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
-	.initialize_object_gui = []() noexcept { InitializeObjectGui(); },
 	.initialize_rail_gui = []() noexcept { InitializeRailGui(); },
 	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },

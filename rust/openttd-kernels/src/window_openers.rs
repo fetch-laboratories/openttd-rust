@@ -59,8 +59,6 @@ crate::abi::service_table! {
         pub initialize_graph_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
-        /// `InitializeObjectGui()`.
-        pub initialize_object_gui: extern "C" fn(),
         /// `InitializeRailGui()`.
         pub initialize_rail_gui: extern "C" fn(),
         /// `InitializeRoadGui()`.

@@ -1399,3 +1399,9 @@ pub const SPR_CURSOR_QUERY: CursorID = 719;
 pub const PALETTE_CHURCH_RED: PaletteID = 1438;
 /// Recolour sprite for white churches (`PALETTE_CHURCH_CREAM`), used only by the church.
 pub const PALETTE_CHURCH_CREAM: PaletteID = 1439;
+/// Coloured circle, used for server compatibility and installed content (`SPR_BLOT`).
+pub const SPR_BLOT: SpriteID = SPR_OPENTTD_BASE + 39;
+/// `SPR_EXTRA_MENU`.
+pub const SPR_EXTRA_MENU: SpriteID = SPR_OPENTTD_BASE + 191;
+/// `SPR_CURSOR_TRANSMITTER`.
+pub const SPR_CURSOR_TRANSMITTER: CursorID = 4089;

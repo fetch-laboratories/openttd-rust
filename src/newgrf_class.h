@@ -27,7 +27,7 @@ private:
 public:
 	using spec_type = Tspec;
 	using index_type = Tindex;
-	std::span<Tspec * const> Specs() const { return {Ops::specs(this->Index()), this->GetSpecCount()}; }
+	std::span<Tspec * const> Specs() const requires requires { Ops::specs; } { return {Ops::specs(this->Index()), this->GetSpecCount()}; }
 	static std::span<NewGRFClass const> Classes() { return {static_cast<const NewGRFClass *>(Ops::classes()), Ops::count()}; }
 	Tindex Index() const { return static_cast<Tindex>(this->index); }
 	uint GetSpecCount() const { return Ops::spec_count(this->Index()); }

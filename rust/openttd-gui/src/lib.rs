@@ -20,6 +20,8 @@ mod dropdown;
 mod engine_gui;
 mod league_gui;
 mod newgrf_badge_gui;
+mod object_gui;
+mod picker_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
@@ -39,6 +41,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
+    ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
@@ -68,6 +71,7 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    initialize_object_gui: object_gui::initialize_object_gui,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 

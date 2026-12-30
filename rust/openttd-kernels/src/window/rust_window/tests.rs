@@ -333,6 +333,6 @@ fn a_calendar_timer_ends_with_the_data_of_its_window() {
     delete_closed_windows();
     // A timer that was left over would look for the data, and find none.
     end_day(1991, 11, 31);
-    assert!(calendar_periods().is_empty());
+    assert_eq!(calendar_periods().len(), 0);
     assert_eq!(failure_count(), 0);
 }
