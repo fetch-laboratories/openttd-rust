@@ -5,7 +5,7 @@ A dry run prints each candidate with its size and reason; `--apply` removes exac
 `remove` lines unless a live output handle appears before deletion. Worktrees go through `git worktree remove` without `--force`, so a dirty
 or locked one is kept. Live output handles are checked again before removal. Output in a
 live worktree's own `.local` stays with that worktree, but a removed worktree's newest
-profile of a base tip moves to the main `.local/simulation` first (#1728). A detached
+profile of a base tip moves to the main `.local/tip-profiles` first (#1728). A detached
 checkout goes, wherever it lies, under the rules of a T3 task's.
 
 A worktree that is kept still gives up its git-ignored `build-rust` (#824) once its work is
@@ -34,12 +34,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import vcs
-from preflight_stamp import inert
 
 PROC_ROOT = Path("/proc")
 BASE = "origin/rust-migration"
 # Per-run output folders; every other `.local` entry is kept unless listed below.
-OUTPUT = ("simulation", "verification", "coverage", "deep")
+# Stocktake profiles moved out of removed worktrees, beyond the simulator's pruning (#1728).
+TIP_PROFILES = "tip-profiles"
+OUTPUT = ("simulation", "verification", "coverage", "deep", TIP_PROFILES)
 KEPT = {
     "reference": "pinned reference checkout",
     "compiler-cache": "cache",
@@ -96,7 +97,7 @@ class Item:
     checkout: str | None = None  # the branch checked out when planned
     owner: Path | None = None  # kept worktree whose build-rust this item reclaims
     idle_seconds: float | None = None  # idle reclaim rechecks activity at removal
-    profiles: tuple[Path, ...] = ()  # runs moved to the main .local/simulation first
+    profiles: tuple[Path, ...] = ()  # runs moved to the main .local/tip-profiles first
     identity: tuple[int, int] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
@@ -325,39 +326,21 @@ def _classify_unmerged(
         return "no PR; head pushed to origin", branch, False
     if task and not fresh and published_copies(ctx.main, tree.head):
         # A planner started from root's local docs commits, rebased before push.
-        return "no PR; every commit is on the base as a copy", tree.branch, False
+        return (
+            "no PR; every commit is on the base as the same patch",
+            tree.branch,
+            False,
+        )
     reason = "no PR; branch at a base commit" if fresh else "no PR; unmerged"
     return reason, tree.branch, True
 
 
 def published_copies(main: Path, head: str) -> bool:
-    """Whether every commit HEAD holds beyond the base is on the base as a copy:
-    the same patch, or for a docs-only commit the same author and author time,
-    which a rebase or amend that changed its text keeps (#1728)."""
+    """Whether every commit HEAD holds beyond the base has the same patch on it,
+    as a rebase that applied cleanly leaves it (#1728). An amended copy is no
+    proof: its author time may match an unrelated commit's."""
     lines = git(main, "cherry", BASE, head).splitlines()
-    pending = [line[2:] for line in lines if line.startswith("+ ")]
-    if not pending:
-        return bool(lines)
-    since = git(main, "merge-base", BASE, head).strip()
-    published = set(
-        git(main, "log", "--format=%ae %at", f"{since}..{BASE}").split("\n")
-    )
-    for commit in pending:
-        files = git(
-            main,
-            "diff-tree",
-            "--no-commit-id",
-            "--name-only",
-            "--no-renames",
-            "-r",
-            "-z",
-            commit,
-        ).split("\0")
-        files = [name for name in files if name]
-        author = git(main, "log", "-1", "--format=%ae %at", commit).strip()
-        if not files or not all(map(inert, files)) or author not in published:
-            return False
-    return True
+    return bool(lines) and all(line.startswith("- ") for line in lines)
 
 
 def task_kind(tree: Worktree) -> str:
@@ -394,7 +377,7 @@ def _finish_worktree_item(
         else newer_profiles(ctx.main, tree.path, ctx.plan_cache().first_parent)
     )
     if profiles:
-        reason += f"; moves {len(profiles)} profile run(s) to .local/simulation"
+        reason += f"; moves {len(profiles)} profile run(s) to .local/{TIP_PROFILES}"
     return Item(
         tree.path,
         not refusal,
@@ -975,45 +958,65 @@ def retained_runs(local: Path) -> dict[Path, str]:
             keep.setdefault(local / folder / name, reference)
     for run in current_profiles(local / "simulation").values():
         keep.setdefault(run, "current candidate profile")
+    for run in current_profiles(local / TIP_PROFILES, finished_report).values():
+        keep.setdefault(run, "current tip profile")
     return keep
 
 
-def current_profiles(simulation: Path) -> dict[Path, Path]:
-    """The newest run folder holding each scenario's candidate profile."""
+def current_profiles(
+    simulation: Path, eligible: Callable[[Path], bool] | None = None
+) -> dict[Path, Path]:
+    """The newest run folder holding each scenario's candidate profile, among
+    the ELIGIBLE runs: an interrupted retry must not hide a finished one."""
     profiles: dict[Path, Path] = {}
     for out in sorted(simulation.glob("*/**/candidate/callgrind.out")):
         relative = out.relative_to(simulation)
-        profiles[Path(*relative.parts[1:])] = simulation / relative.parts[0]
+        run = simulation / relative.parts[0]
+        if eligible is None or eligible(run):
+            profiles[Path(*relative.parts[1:])] = run
     return profiles
 
 
+def report_commit(run: Path) -> str | None:
+    try:
+        report = json.loads((run / "report.json").read_text())
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    commit = report.get("candidate_commit") if isinstance(report, dict) else None
+    return commit if isinstance(commit, str) and commit else None
+
+
+def finished_report(run: Path) -> bool:
+    return not run.is_symlink() and report_commit(run) is not None
+
+
 def newer_profiles(main: Path, tree: Path, tips: set[str]) -> tuple[Path, ...]:
-    """TREE's runs that profiled a base tip and are newer, for some scenario,
-    than the main checkout's: speed.md keeps the last stocktake's profile there
-    until the next, so removing a stocktake's tree must not take it (#1728)."""
-    kept = current_profiles(main / ".local/simulation")
-    runs = set()
-    for scenario, run in current_profiles(tree / ".local/simulation").items():
-        if run.is_symlink() or run.name <= kept.get(scenario, Path()).name:
-            continue
-        try:
-            report = json.loads((run / "report.json").read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(report, dict) and report.get("candidate_commit") in tips:
-            runs.add(run)
+    """TREE's finished runs that profiled a base tip and are newer, for some
+    scenario, than the kept tip profile: speed.md attributes against the last
+    stocktake's profile, so removing a stocktake's tree must not take it (#1728)."""
+    kept = current_profiles(main / ".local" / TIP_PROFILES, finished_report)
+    candidates = current_profiles(
+        tree / ".local/simulation",
+        lambda run: finished_report(run) and report_commit(run) in tips,
+    )
+    runs = {
+        run
+        for scenario, run in candidates.items()
+        if run.name > kept.get(scenario, Path()).name
+    }
     return tuple(sorted(runs))
 
 
 def move_profiles(main: Path, item: Item) -> str | None:
-    """Move ITEM's planned profile runs into the main checkout's simulation output."""
-    simulation = main / ".local/simulation"
+    """Move ITEM's planned profile runs into .local/tip-profiles, out of the
+    reach of the simulator's own pruning of .local/simulation."""
+    profiles = main / ".local" / TIP_PROFILES
     for run in item.profiles:
-        if (simulation / run.name).exists():
-            return f"profile run {run.name} already in {simulation}"
-    simulation.mkdir(parents=True, exist_ok=True)
+        if (profiles / run.name).exists():
+            return f"profile run {run.name} already in {profiles}"
+    profiles.mkdir(parents=True, exist_ok=True)
     for run in item.profiles:
-        shutil.move(run, simulation / run.name)
+        shutil.move(run, profiles / run.name)
     return None
 
 
