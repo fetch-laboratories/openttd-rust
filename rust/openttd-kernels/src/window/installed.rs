@@ -61,6 +61,14 @@ pub struct RustWindows {
     pub initialize_object_gui: fn(),
     /// `IsOSKOpenedFor`.
     pub is_osk_opened_for: fn(WindowRef, WidgetID) -> bool,
+    /// `InitializeRailGui`.
+    pub initialize_rail_gui: fn(),
+    /// `ReinitGuiAfterToggleElrail`.
+    pub reinit_gui_after_toggle_elrail: fn(bool),
+    /// `InitializeRailGUI`.
+    pub reset_rail_gui: fn(),
+    /// `ResetSignalVariant`.
+    pub reset_signal_variant: fn(),
     /// `ScheduleErrorMessage`.
     pub schedule_error_message: fn(ErrorMessageData),
     /// `ShowEnginePreviewWindow`.
@@ -164,6 +172,29 @@ pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
     (rust_windows().is_osk_opened_for)(w, button)
 }
 
+/// `InitializeRailGui`: initialize rail building GUI settings.
+pub(crate) fn initialize_rail_gui() {
+    (rust_windows().initialize_rail_gui)();
+}
+
+/// `ReinitGuiAfterToggleElrail` (`rail_gui.h`): re-initialize rail-build toolbar after toggling
+/// support for electric trains.
+pub(crate) fn reinit_gui_after_toggle_elrail(disable: bool) {
+    (rust_windows().reinit_gui_after_toggle_elrail)(disable);
+}
+
+/// `InitializeRailGUI` (`rail_gui.h`): resets the rail GUI - sets default railtype to build and
+/// resets the signal GUI.
+pub(crate) fn reset_rail_gui() {
+    (rust_windows().reset_rail_gui)();
+}
+
+/// `ResetSignalVariant` (`rail_gui.h`): updates the current signal variant used in the signal GUI
+/// to the one adequate to current year.
+pub(crate) fn reset_signal_variant() {
+    (rust_windows().reset_signal_variant)();
+}
+
 /// `ShowFirstError` (`error.h`): show the first error of the queue.
 pub(crate) fn show_first_error() {
     (rust_windows().show_first_error)();
@@ -206,6 +237,10 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     initialize_gui: || {},
     initialize_object_gui: || {},
     is_osk_opened_for: |_, _| false,
+    initialize_rail_gui: || {},
+    reinit_gui_after_toggle_elrail: |_| {},
+    reset_rail_gui: || {},
+    reset_signal_variant: || {},
     schedule_error_message: |_| {},
     show_engine_preview_window: |_| {},
     show_error_message: |_, _| {},

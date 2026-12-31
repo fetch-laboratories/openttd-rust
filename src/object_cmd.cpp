@@ -17,7 +17,6 @@
 #include "town.h"
 #include "bridge_map.h"
 #include "genworld.h"
-#include "clear_func.h"
 #include "water.h"
 #include "window_func.h"
 #include "company_gui.h"
@@ -37,7 +36,6 @@
 #include "landscape_cmd.h"
 
 #include "table/strings.h"
-#include "table/object_land.h"
 
 #include "rust/command_services.h"
 #include "rust/landscape_loop_ffi.h"
@@ -90,17 +88,6 @@ void BuildObject(ObjectType type, TileIndex tile, CompanyID owner, Town *town, u
 
 
 /**
- * Get the size of the HQ.
- * @param tile The (northern) tile of the company HQ.
- * @return HQ size.
- */
-static uint8_t GetCompanyHQSize(TileIndex tile)
-{
-	/* We encode the company HQ size in the animation state. */
-	return GetAnimationFrame(tile);
-}
-
-/**
  * Update the CompanyHQ to the state associated with the given score
  * @param tile  The (northern) tile of the company HQ, or INVALID_TILE.
  * @param score The current (performance) score of the company.
@@ -118,61 +105,6 @@ void UpdateObjectColours(const Company *c)
 {
 	openttd_rust_object_colours(&GetRustObjectServices(), c->record);
 }
-
-static Foundation GetFoundation_Object(TileIndex tile, Slope tileh)
-{
-	return openttd_rust_movement_foundation(&GetRustMovementServices(), tile.base(), tileh);
-}
-
-static void DrawTile_Object(TileInfo *ti)
-{
-	ObjectType type = GetObjectType(ti->tile);
-	const ObjectSpec *spec = GetObjectSpec(type);
-
-	/* Fall back for when the object doesn't exist anymore. */
-	if (!IsObjectSpecEnabled(spec)) type = OBJECT_TRANSMITTER;
-
-	DrawFoundation(ti, GetFoundation_Object(ti->tile, ti->tileh));
-
-	if (type < NEW_OBJECT_OFFSET) {
-		const DrawTileSprites *dts = nullptr;
-		Owner to = GetTileOwner(ti->tile);
-		PaletteID palette = to == OWNER_NONE ? PAL_NONE : GetCompanyPalette(to);
-
-		if (type == OBJECT_HQ) {
-			TileIndex diff = ti->tile - GetObjectByTile(ti->tile)->location.tile;
-			dts = &_object_hq[GetCompanyHQSize(ti->tile) << 2 | TileY(diff) << 1 | TileX(diff)];
-		} else {
-			dts = &_objects[type];
-		}
-
-		if (spec->flags.Test(ObjectFlag::HasNoFoundation)) {
-			/* If an object has no foundation, but tries to draw a (flat) ground
-			 * type... we have to be nice and convert that for them. */
-			switch (dts->ground.sprite) {
-				case SPR_FLAT_BARE_LAND:          DrawClearLandTile(ti, 0); break;
-				case SPR_FLAT_1_THIRD_GRASS_TILE: DrawClearLandTile(ti, 1); break;
-				case SPR_FLAT_2_THIRD_GRASS_TILE: DrawClearLandTile(ti, 2); break;
-				case SPR_FLAT_GRASS_TILE:         DrawClearLandTile(ti, 3); break;
-				default: DrawGroundSprite(dts->ground.sprite, palette);     break;
-			}
-		} else {
-			DrawGroundSprite(dts->ground.sprite, palette);
-		}
-
-		if (!IsInvisibilitySet(TO_STRUCTURES)) {
-			for (const DrawTileSeqStruct &dtss : dts->GetSequence()) {
-				AddSortableSpriteToDraw(dtss.image.sprite, palette, *ti, dtss, IsTransparencySet(TO_STRUCTURES));
-			}
-		}
-	} else {
-		DrawNewObjectTile(ti, spec);
-	}
-
-	DrawBridgeMiddle(ti, {});
-}
-
-
 
 [[maybe_unused]] static void TileLoop_Object(uint32_t tile_index) noexcept
 {
@@ -205,8 +137,6 @@ static void DrawTile_Object(TileInfo *ti)
 	openttd_rust_object_build_above(&GetRustObjectServices(), RustCommandCost(&out), tile.base(), flags.base(), height);
 	return out;
 }
-
-extern const TileTypeProcs _tile_type_object_procs = { DrawTile_Object };
 
 const OpenTTDObjectServices &GetRustObjectServices() noexcept
 {

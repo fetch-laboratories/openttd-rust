@@ -29,29 +29,6 @@ enum class VehicleEnterTileState : uint8_t {
 
 using VehicleEnterTileStates = EnumBitSet<VehicleEnterTileState, uint8_t>;
 
-/** Tile information, used while rendering the tile */
-struct TileInfo : Coord3D<int> {
-	Slope tileh;    ///< Slope of the tile
-	TileIndex tile; ///< Tile index
-};
-
-/**
- * Tile callback function signature for drawing a tile and its contents to the screen
- * @param ti Information about the tile to draw
- */
-typedef void DrawTileProc(TileInfo *ti);
-
-/**
- * Set of callback functions for performing tile operations of a given tile type.
- * @see TileType
- */
-struct TileTypeProcs {
-	DrawTileProc *draw_tile_proc; ///< Called to render the tile and its contents to the screen
-};
-
-extern const TileTypeProcs * const _tile_type_procs[16];
-
-TrackStatus GetTileTrackStatus(TileIndex tile, TransportType mode, uint sub_mode, DiagDirection side = INVALID_DIAGDIR);
 VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y);
 void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
 

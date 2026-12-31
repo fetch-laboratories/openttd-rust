@@ -24,15 +24,16 @@
 #include "../news_func.h"
 #include "../news_gui.h"
 #include "../openttd.h"
-#include "../rail_gui.h"
 #include "../road_gui.h"
 #include "../screenshot_gui.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
 #include "../station_func.h"
+#include "../station_gui.h"
 #include "../strings_type.h"
 #include "../terraform_gui.h"
 #include "../textbuf_gui.h"
+#include "../tilehighlight_func.h"
 #include "../town.h"
 #include "../transparency_gui.h"
 #include "../vehicle_base.h"
@@ -52,20 +53,31 @@ void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 void InitializeAirportGui();
 void InitializeDockGui();
 void InitializeMusic();
-void InitializeRailGui();
 void InitializeRoadGui();
+
+/** Call a command of `station_gui.rs`, whose captures are given. */
+using RustStationPickerCall = uint8_t(const StationPickerCaptures *captures, bool test, uint16_t to_join) noexcept;
+
+/** The function that a window of Rust passes, with its captures by value, as a lambda has them. */
+static StationPickerCmdProc RustStationPickerCmdProc(const StationPickerCaptures &captures, RustStationPickerCall *call)
+{
+	return [captures, call](bool test, StationID to_join) -> bool { return call(&captures, test, to_join.base()) != 0; };
+}
 
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.ask_exit_to_game_menu = []() noexcept { AskExitToGameMenu(); },
+	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
+	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.do_zoom_in_out_window = [](uint8_t how, OpenTTDWindow *w) noexcept -> uint8_t { return DoZoomInOutWindow(static_cast<ZoomStateChange>(how), static_cast<Window *>(w)); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
+	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
 	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
+	.gui_place_proc_drag_xy = [](uint8_t proc, uint32_t start_tile, uint32_t end_tile) noexcept { GUIPlaceProcDragXY(static_cast<ViewportDragDropSelectionProcess>(proc), TileIndex{start_tile}, TileIndex{end_tile}); },
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
-	.initialize_rail_gui = []() noexcept { InitializeRailGui(); },
 	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
@@ -74,10 +86,10 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_build_air_toolbar = []() noexcept { ShowBuildAirToolbar(); },
+	.show_build_bridge_window = [](uint32_t start, uint32_t end, uint8_t transport_type, uint8_t bridge_type) noexcept { ShowBuildBridgeWindow(TileIndex{start}, TileIndex{end}, static_cast<TransportType>(transport_type), bridge_type); },
 	.show_build_docks_scen_toolbar = []() noexcept { ShowBuildDocksScenToolbar(); },
 	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_rail_toolbar = [](uint8_t railtype) noexcept { ShowBuildRailToolbar(static_cast<RailType>(railtype)); },
 	.show_build_road_scen_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadScenToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_road_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
@@ -113,12 +125,18 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
 	.show_script_league_table = [](uint8_t table) noexcept { ShowScriptLeagueTable(LeagueTableID{table}); },
+	.show_select_rail_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
+		ShowSelectRailWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
+	},
+	.show_select_station_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
+		ShowSelectStationIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
+	},
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
 	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_story_book = [](uint8_t company, uint16_t page_id, bool centered) noexcept { ShowStoryBook(CompanyID{company}, StoryPageID{page_id}, centered); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_terraform_toolbar = []() noexcept { ShowTerraformToolbar(); },
+	.show_terraform_toolbar = [](OpenTTDWindow *link) noexcept { ShowTerraformToolbar(static_cast<Window *>(link)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_transparency_toolbar = []() noexcept { ShowTransparencyToolbar(); },

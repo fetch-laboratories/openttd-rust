@@ -51,13 +51,6 @@ pub(crate) fn draw_clear_land_tile(tileh: Slope, set: u8) {
     );
 }
 
-/// `DrawClearLandTile`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_clear_land_tile(tileh: Slope, set: u8) {
-    draw_clear_land_tile(tileh, set);
-}
-
 /// `TileHash(ti->x, ti->y)`.
 fn hash(ti: &TileInfo) -> u32 {
     tile_hash(ti.x.cast_unsigned(), ti.y.cast_unsigned())

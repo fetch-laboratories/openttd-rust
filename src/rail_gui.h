@@ -13,10 +13,9 @@
 #include "rail_type.h"
 #include "dropdown_type.h"
 
-struct Window *ShowBuildRailToolbar(RailType railtype);
-void ReinitGuiAfterToggleElrail(bool disable);
-void ResetSignalVariant(int32_t = 0);
-void InitializeRailGUI();
+extern "C" void OPENTTD_RUST_CALL openttd_rust_reset_signal_variant();
+/** Updates the current signal variant used in the signal GUI to the one adequate to current year (openttd-gui, rail_gui.rs). */
+inline void ResetSignalVariant() { openttd_rust_reset_signal_variant(); }
 
 extern "C" void OPENTTD_RUST_CALL openttd_rust_show_rail_type_drop_down_list(OpenTTDWindow *w, bool for_replacement, int32_t selected, int32_t button, uint32_t width, uint8_t options);
 /**

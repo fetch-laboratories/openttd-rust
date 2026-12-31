@@ -62,7 +62,7 @@
 //! the statics it knows by name under the same mutex.
 //!
 //! The tile procedures and the vehicles are called while a view is drawn, and call back to add
-//! sprites. So no borrow of the drawer lasts over a slot; the tile they draw ([`CUR_TI`]) and the
+//! sprites. So no borrow of the drawer lasts over one of them; the tile they draw ([`CUR_TI`]) and the
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
 pub(crate) mod drag;
@@ -84,18 +84,18 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::{Point, Rect};
 use crate::gfx_func::screen::{add_dirty_block, cur_dpi, cur_dpi_address, dirty_block_colour};
 use crate::gfx_func::shapes::draw_box;
-use crate::gfx_type::{DrawPixelInfo, SubSprite};
+use crate::gfx_type::DrawPixelInfo;
+use crate::industry::draw::draw_tile_industry;
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
-use crate::newgrf_object::ObjectSpec;
+use crate::objects::draw::draw_tile_object;
 use crate::rail_cmd::draw::draw_tile_track;
 use crate::raw_field::{read_field, write_field};
 use crate::road_cmd::draw::draw_tile_road;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
-use crate::sprite::{Coord3D, DrawTileSpriteSpan, SpriteBounds};
 use crate::station_cmd::draw::draw_tile_station;
 use crate::table::string_colours::STRING_COLOURMAP;
 use crate::tile_cmd::TileInfo;
@@ -122,15 +122,9 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The original bodies that a viewport or a window calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
-        /// `DrawNewObjectTileInGUI(x, y, spec, view)`.
-        pub draw_new_object_tile_in_gui: extern "C" fn(i32, i32, *const ObjectSpec, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
-        /// `_tile_type_procs[tile_type]->draw_tile_proc(ti)`.
-        pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
-        /// The table `_objects` (`table/object_land.h`).
-        pub objects: *const DrawTileSpriteSpan,
         /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
         pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
     }
@@ -354,8 +348,12 @@ fn get_viewport_y(world: &World<'_>, tile: Point) -> i32 {
 
 /// `_tile_type_procs[tile_type]->draw_tile_proc(&_cur_ti)`: draw the tile and its contents.
 ///
-/// A Rust procedure gets a copy of `_cur_ti`, which [`sprites::draw_ground_sprite`] reads while
-/// the procedure runs.
+/// A procedure gets a copy of `_cur_ti`, which [`sprites::draw_ground_sprite`] reads while the
+/// procedure runs.
+#[expect(
+    unsafe_code,
+    reason = "the unchecked index of the original's table of procedures"
+)]
 fn draw_tile(world: &World<'_>, tile_type: TileType) {
     match tile_type {
         TileType::MP_CLEAR => draw_tile_clear(world, &cur_ti()),
@@ -366,9 +364,12 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
         TileType::MP_STATION => draw_tile_station(world, &mut cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),
+        TileType::MP_INDUSTRY => draw_tile_industry(world, &mut cur_ti()),
         TileType::MP_TUNNELBRIDGE => draw_tile_tunnel_bridge(world, &mut cur_ti()),
-        // Each other type gets an arm when its procedure is Rust.
-        _ => (services().draw_tile)(tile_type, CUR_TI.get()),
+        TileType::MP_OBJECT => draw_tile_object(world, &mut cur_ti()),
+        // SAFETY: `_tile_type_procs[tile_type]` indexes its 16 entries without a check, and only the
+        // original tile types above are ever stored.
+        _ => unsafe { std::hint::unreachable_unchecked() },
     }
 }
 
@@ -910,64 +911,8 @@ fn mark_tile_dirty_in(world: &World<'_>, tile: TileIndex) {
 }
 
 /// `MarkTileDirtyByTile(tile)`: mark a tile given by its index dirty for repaint.
-pub(crate) fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
+pub fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
     mark_tile_dirty_with_bridge(shared, tile, 0);
-}
-
-/// `AddChildSpriteScreen(image, pal, x, y, transparent)`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_add_child_sprite(
-    image: u32,
-    pal: u32,
-    x: i32,
-    y: i32,
-    transparent: bool,
-) {
-    sprites::add_child_sprite_screen(image, pal, x, y, transparent);
-}
-
-/// `AddSortableSpriteToDraw`.
-///
-/// # Safety
-/// `world` and `bounds` are readable, and `sub` is null or lives for the process.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_sortable_sprite(
-    image: u32,
-    pal: u32,
-    world: *const Coord3D<i32>,
-    bounds: *const SpriteBounds,
-    transparent: bool,
-    sub: *const SubSprite,
-) {
-    // SAFETY: This function's contract. The position may be that of the tile in `CUR_TI`, which
-    // no reference reaches.
-    let (world, bounds, sub) = unsafe { (world.read(), &*bounds, sub.as_ref()) };
-    sprites::add_sortable_sprite_to_draw(image, pal, world, bounds, transparent, sub);
-}
-
-/// `DrawGroundSpriteAt`.
-///
-/// # Safety
-/// `offset` is readable, and `sub` is null or lives for the process.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_ground_sprite_at(
-    image: u32,
-    pal: u32,
-    offset: *const Coord3D<i32>,
-    sub: *const SubSprite,
-    extra_offs_x: i32,
-    extra_offs_y: i32,
-) {
-    // SAFETY: This function's contract.
-    let (offset, sub) = unsafe { (offset.read(), sub.as_ref()) };
-    let extra_offs = Point {
-        x: extra_offs_x,
-        y: extra_offs_y,
-    };
-    sprites::draw_ground_sprite_at(image, pal, offset, sub, extra_offs);
 }
 
 /// `InitializeWindowViewport`: initialize viewport of the window for use.

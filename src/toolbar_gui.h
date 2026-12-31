@@ -10,7 +10,6 @@
 #ifndef TOOLBAR_GUI_H
 #define TOOLBAR_GUI_H
 
-#include "rail_type.h"
 #include "road_type.h"
 #include "rust/call_ffi.h"
 
@@ -20,7 +19,6 @@ void OPENTTD_RUST_CALL openttd_rust_toggle_bounding_boxes();
 void OPENTTD_RUST_CALL openttd_rust_toggle_dirty_blocks();
 void OPENTTD_RUST_CALL openttd_rust_toggle_widget_outlines();
 
-extern RailType _last_built_railtype;
 extern RoadType _last_built_roadtype;
 extern RoadType _last_built_tramtype;
 extern uint _toolbar_width;

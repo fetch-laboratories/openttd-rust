@@ -21,6 +21,7 @@ pub fn is_valid_direction(d: Direction) -> bool {
     d < Direction::DIR_END
 }
 /// `IsValidAxis`: checks if an integer value is a valid `Axis`.
+#[must_use]
 pub fn is_valid_axis(d: Axis) -> bool {
     d < Axis::AXIS_END
 }

@@ -58,11 +58,6 @@ impl TileInfo {
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "TileInfo" ["sprite"] => TileInfo { x, y, z, tileh, tile };
-}
-
 /// `TileDesc`: tile description for the 'land area information' tool.
 #[derive(Debug)]
 pub struct TileDesc {

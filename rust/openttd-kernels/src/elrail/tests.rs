@@ -10,6 +10,7 @@ use crate::engine_type::EngineID;
 use crate::test_kit::{TestCompanies, TestEngines, TestVehicles, leak};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
+use crate::window::installed::{NO_WINDOWS, RustWindows, install};
 
 const RAIL: RailTypes = RailTypes::from_element(RailType::RAILTYPE_RAIL);
 const ELECTRIC: RailTypes = RailTypes::from_element(RailType::RAILTYPE_ELECTRIC);
@@ -21,9 +22,10 @@ thread_local! {
     static REINITIALIZED: Cell<Option<bool>> = const { Cell::new(None) };
     static TRAINS: RefCell<TestVehicles> = RefCell::new(TestVehicles::new());
 }
-extern "C" fn reinit(disable: bool) {
-    REINITIALIZED.set(Some(disable));
-}
+static WINDOWS: RustWindows = RustWindows {
+    reinit_gui_after_toggle_elrail: |disable| REINITIALIZED.set(Some(disable)),
+    ..NO_WINDOWS
+};
 extern "C" fn availability() -> *const crate::type_availability::Services {
     leak(crate::test_tables::TYPE_AVAILABILITY)
 }
@@ -49,6 +51,7 @@ fn train(index: u32, types: RailTypes) -> Handle {
 /// electric trains rail trains for good: enabling it again leaves them so.
 #[test]
 fn the_setting_moves_electric_engines_and_trains_to_rail() {
+    install(&WINDOWS);
     let mut engines = TestEngines::new();
     let engines_of = [(ELECTRIC, 0), (RAIL.with(ELECTRIC), 1), (MONO, 2)].map(|(intended, id)| {
         let mut record = crate::engine::Lifecycle::default();
@@ -70,7 +73,6 @@ fn the_setting_moves_electric_engines_and_trains_to_rail() {
     );
     let session = Services {
         engines: leak(loading),
-        reinit_gui_after_toggle_elrail: reinit,
         shared: leak(crate::services::Services {
             company_identity: crate::test_kit::company_identity,
             type_availability: availability,

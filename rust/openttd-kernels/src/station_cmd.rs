@@ -1486,26 +1486,26 @@ impl SignSearch {
 }
 
 /// `CmdBuildRailStation`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildRailStation {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildRailStation {
     /// Northern most position of station dragging/placement.
-    pub(crate) tile_org: TileIndex,
+    pub tile_org: TileIndex,
     /// Railtype.
-    pub(crate) rt: RailType,
+    pub rt: RailType,
     /// Orientation (Axis).
-    pub(crate) axis: Axis,
+    pub axis: Axis,
     /// Number of tracks.
-    pub(crate) numtracks: u8,
+    pub numtracks: u8,
     /// Platform length.
-    pub(crate) plat_len: u8,
+    pub plat_len: u8,
     /// Custom station class.
-    pub(crate) spec_class: StationClassID,
+    pub spec_class: StationClassID,
     /// Custom station id.
-    pub(crate) spec_index: u16,
+    pub spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    pub(crate) station_to_join: StationID,
+    pub station_to_join: StationID,
     /// Allow stations directly adjacent to other stations.
-    pub(crate) adjacent: bool,
+    pub adjacent: bool,
 }
 
 command_args!(CMD_BUILD_RAIL_STATION: CmdBuildRailStation {
@@ -4662,14 +4662,14 @@ impl PostedCommand for CmdBuildDock {
 }
 
 /// `CmdRemoveFromRailWaypoint`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveFromRailWaypoint {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveFromRailWaypoint {
     /// Tile of waypoint piece to remove.
-    pub(crate) start: TileIndex,
+    pub start: TileIndex,
     /// Other edge of the rect to remove.
-    pub(crate) end: TileIndex,
+    pub end: TileIndex,
     /// If set keep the rail.
-    pub(crate) keep_rail: bool,
+    pub keep_rail: bool,
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_WAYPOINT: CmdRemoveFromRailWaypoint { start, end, keep_rail });
@@ -4690,14 +4690,14 @@ impl PostedCommand for CmdRemoveFromRailWaypoint {
 }
 
 /// `CmdRemoveFromRailStation`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveFromRailStation {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveFromRailStation {
     /// Tile of station piece to remove.
-    pub(crate) start: TileIndex,
+    pub start: TileIndex,
     /// Other edge of the rect to remove.
-    pub(crate) end: TileIndex,
+    pub end: TileIndex,
     /// If set keep the rail.
-    pub(crate) keep_rail: bool,
+    pub keep_rail: bool,
 }
 
 command_args!(CMD_REMOVE_FROM_RAIL_STATION: CmdRemoveFromRailStation { start, end, keep_rail });

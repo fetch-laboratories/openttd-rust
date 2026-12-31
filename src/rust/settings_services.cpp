@@ -9,7 +9,6 @@
 #include "../network/network_func.h"
 #include "../order_func.h"
 #include "../picker_func.h"
-#include "../rail_gui.h"
 #include "../smallmap_gui.h"
 #include "../timer/timer_game_calendar.h"
 #include "../train.h"
@@ -42,7 +41,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.network = &GetRustNetworkLifecycleServices(),
 		.picker_load_config = [](const OpenTTDIniLoadFile *ini) noexcept { PickerLoadConfig(static_cast<const IniFile &>(*ini)); },
 		.picker_save_config = [](OpenTTDIniLoadFile *ini) noexcept { PickerSaveConfig(static_cast<IniFile &>(*ini)); },
-		.reset_signal_variant = []() noexcept { ResetSignalVariant(); },
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),

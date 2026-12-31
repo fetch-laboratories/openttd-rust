@@ -228,12 +228,13 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 	fmt::print(stderr, "NET574 saved {} {} {}\n", TimerGameTick::counter, _random.state[0], _random.state[1]);
 });
 
-/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits.
+/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits,
+ * and none in the menu, where both counters stand still once its connection has closed.
  * The server stops inside two live ticks, unpaused: its next loop receives what the clients sent meanwhile before it distributes. */
 static IntervalTimer<TimerGameTick> live_timer({TimerGameTick::NONE, 1}, [](auto) {
 	static uint holds = 0;
 	if (!armed || hold_tick == 0) return;
-	if (!_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
+	if (_networking && !_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
 	if (!_network_server || holds == 2 || TimerGameTick::counter != hold_tick + 4 * holds) return;
 	fmt::print(stderr, "NET574 held {} {}\n", TimerGameTick::counter, _frame_counter);
 	AwaitRelease(fmt::format("tick-{}-release", ++holds));

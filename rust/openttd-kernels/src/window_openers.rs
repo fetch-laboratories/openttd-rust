@@ -22,12 +22,14 @@ use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
-use crate::rail_type::RailType;
 use crate::road_type::RoadType;
+use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
 use crate::tile_type::TileIndex;
+use crate::tilehighlight_type::ViewportDragDropSelectionProcess;
 use crate::town_type::TownID;
+use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
@@ -40,12 +42,20 @@ crate::abi::service_table! {
     "OpenTTDWindowOpeners" ["window_openers"] => pub struct Openers {
         /// `AskExitToGameMenu()`.
         pub ask_exit_to_game_menu: extern "C" fn(),
+        /// `CheckRedrawRailWaypointCoverage(w)`.
+        pub check_redraw_rail_waypoint_coverage: extern "C" fn(*const WindowRecord),
+        /// `CheckRedrawStationCoverage(w)`.
+        pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
         /// `DrawCompanyManagerFace(cmf, colour, r)`.
         pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
+        /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
+        pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
+        /// `GUIPlaceProcDragXY(proc, start_tile, end_tile)`.
+        pub gui_place_proc_drag_xy: extern "C" fn(ViewportDragDropSelectionProcess, TileIndex, TileIndex),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -56,8 +66,6 @@ crate::abi::service_table! {
         pub initialize_dock_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
-        /// `InitializeRailGui()`.
-        pub initialize_rail_gui: extern "C" fn(),
         /// `InitializeRoadGui()`.
         pub initialize_road_gui: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -74,14 +82,14 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowBuildAirToolbar()`.
         pub show_build_air_toolbar: extern "C" fn(),
+        /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
+        pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
         /// `ShowBuildDocksScenToolbar()`.
         pub show_build_docks_scen_toolbar: extern "C" fn(),
         /// `ShowBuildDocksToolbar()`.
         pub show_build_docks_toolbar: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildRailToolbar(railtype)`.
-        pub show_build_rail_toolbar: extern "C" fn(RailType),
         /// `ShowBuildRoadScenToolbar(roadtype)`.
         pub show_build_road_scen_toolbar: extern "C" fn(RoadType),
         /// `ShowBuildRoadToolbar(roadtype)`.
@@ -152,6 +160,11 @@ crate::abi::service_table! {
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
         /// `ShowScriptLeagueTable(table)`.
         pub show_script_league_table: extern "C" fn(LeagueTableID),
+        /// `ShowSelectRailWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
+        pub show_select_rail_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
+        /// `ShowSelectStationIfNeeded(TileArea(tile, w, h), proc)`, where `proc` holds the captures by
+        /// value and calls the last argument with them.
+        pub show_select_station_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
         /// `ShowSmallMap()`.
         pub show_small_map: extern "C" fn(),
         /// `ShowSpriteAlignerWindow()`.
@@ -162,8 +175,8 @@ crate::abi::service_table! {
         pub show_story_book: extern "C" fn(CompanyID, StoryPageID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTerraformToolbar()`.
-        pub show_terraform_toolbar: extern "C" fn(),
+        /// `ShowTerraformToolbar(link)`.
+        pub show_terraform_toolbar: extern "C" fn(*mut WindowRecord),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
@@ -258,6 +271,20 @@ pub fn show_ai_config_window() {
 /// `ShowBuildAirToolbar` (`gui.h`): open the build airport toolbar window. It goes with #1513.
 pub fn show_build_air_toolbar() {
     (openers().show_build_air_toolbar)();
+}
+
+/// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
+/// build a bridge under the given conditions show an error message. It goes with #1514.
+///
+/// `start` and `end` are the start and end tile of the bridge, `transport_type` the transport type,
+/// and `road_rail_type` the road/rail type.
+pub fn show_build_bridge_window(
+    start: TileIndex,
+    end: TileIndex,
+    transport_type: TransportType,
+    road_rail_type: u8,
+) {
+    (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
 }
 
 /// `ShowBuildDocksScenToolbar` (`gui.h`): open the build water toolbar for the scenario editor. It
@@ -434,12 +461,6 @@ pub fn show_story_book(company: CompanyID, page_id: StoryPageID, centered: bool)
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
-}
-
-/// `ShowTerraformToolbar` (`terraform_gui.h`): open the toolbar for terraforming the land. It goes
-/// with #1514.
-pub fn show_terraform_toolbar() {
-    (openers().show_terraform_toolbar)();
 }
 
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.

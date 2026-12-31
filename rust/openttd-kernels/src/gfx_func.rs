@@ -86,7 +86,8 @@ pub fn get_character_width(size: FontSize, key: u32) -> u8 {
 }
 
 /// `GetDigitWidth`: return the maximum width of single digit.
-fn get_digit_width(size: FontSize) -> u8 {
+#[must_use]
+pub fn get_digit_width(size: FontSize) -> u8 {
     (b'0'..=b'9').fold(0, |width, c| {
         width.max(get_character_width(size, u32::from(c)))
     })

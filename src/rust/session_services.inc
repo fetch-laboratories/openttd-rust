@@ -31,8 +31,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.network = &GetRustNetworkFrameServices(),
 		.newgrfs_scanned = [](OpenTTDSessionFrame *f, NewGRFScanCallback *callback) noexcept { return SessionException(f, [=] { callback->OnNewGRFsScanned(); }); },
 		.news = []() noexcept { NewsLoop(); },
-		.rail_gui = []() noexcept { InitializeRailGUI(); },
-		.reinit_gui_after_toggle_elrail = [](bool disable) noexcept { ReinitGuiAfterToggleElrail(disable); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
 		.road_gui = []() noexcept { InitializeRoadGUI(); },

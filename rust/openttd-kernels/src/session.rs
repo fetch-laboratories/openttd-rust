@@ -162,10 +162,6 @@ crate::abi::service_table! {
         pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
         /// `NewsLoop()`.
         pub news: extern "C" fn(),
-        /// `InitializeRailGUI()`.
-        pub rail_gui: extern "C" fn(),
-        /// `ReinitGuiAfterToggleElrail(disable)`.
-        pub reinit_gui_after_toggle_elrail: extern "C" fn(bool),
         /// The road command context of `OnTick_Town`, built in the frame.
         pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
         /// Release the frame's road command context.
@@ -825,7 +821,7 @@ impl<'a> Session<'a> {
 
         self.on_start_game(false)?;
 
-        (s.rail_gui)();
+        crate::window::installed::reset_rail_gui();
         (s.road_gui)();
 
         if settings.gui.pause_on_newgame.get() {

@@ -28,7 +28,8 @@ impl crate::map_func::World<'_> {
     /// `IsTileType`: whether `GetTileType` of the tile is `kind`, through this entry's
     /// descriptor.
     #[inline]
-    pub(crate) fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
+    #[must_use]
+    pub fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.kind(tile) == kind
     }
 }

@@ -15,7 +15,6 @@
 #include "window_func.h"
 #include "rust/viewport_ffi.h"
 
-void PlaceProc_DemolishArea(TileIndex tile);
 bool GUIPlaceProcDragXY(ViewportDragDropSelectionProcess proc, TileIndex start_tile, TileIndex end_tile);
 
 inline void SetObjectToPlace(CursorID icon, PaletteID pal, HighLightStyle mode, WindowClass window_class, WindowNumber window_num) { openttd_rust_set_object_to_place(icon, pal, mode, window_class, window_num); }
@@ -24,6 +23,8 @@ inline void ResetObjectToPlace() { openttd_rust_reset_object_to_place(); }
 inline void VpSelectTilesWithMethod(int x, int y, ViewportPlaceMethod method) { openttd_rust_vp_select_tiles_with_method(x, y, method); }
 inline void VpStartDragging(ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_dragging(process); }
 inline void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_place_sizing(tile.base(), method, process); }
+/** Start a drag for demolishing an area, one corner of which is `tile` (viewport/placing.rs). */
+inline void PlaceProc_DemolishArea(TileIndex tile) { openttd_rust_place_proc_demolish_area(tile.base()); }
 inline void VpSetPresizeRange(TileIndex from, TileIndex to) { openttd_rust_vp_set_presize_range(from.base(), to.base()); }
 inline void VpSetPlaceSizingLimit(int limit) { openttd_rust_vp_set_place_sizing_limit(limit); }
 

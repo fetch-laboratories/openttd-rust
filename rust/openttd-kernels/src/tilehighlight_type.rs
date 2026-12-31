@@ -130,14 +130,64 @@ impl ViewportPlaceMethod {
 }
 
 /// `ViewportDragDropSelectionProcess`: drag and drop selection process, or, what to do with an
-/// area of land when you've selected it. Only C++ names the other values.
+/// area of land when you've selected it.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ViewportDragDropSelectionProcess(u8);
 crate::enum_type::impl_underlying!(ViewportDragDropSelectionProcess, u8; to_underlying, from_underlying);
 impl ViewportDragDropSelectionProcess {
+    /// Clear area.
+    pub const DDSP_DEMOLISH_AREA: Self = Self(0);
+    /// Raise / level area.
+    pub const DDSP_RAISE_AND_LEVEL_AREA: Self = Self(1);
+    /// Lower / level area.
+    pub const DDSP_LOWER_AND_LEVEL_AREA: Self = Self(2);
+    /// Level area.
+    pub const DDSP_LEVEL_AREA: Self = Self(3);
+    /// Fill area with desert.
+    pub const DDSP_CREATE_DESERT: Self = Self(4);
+    /// Fill area with rocks.
+    pub const DDSP_CREATE_ROCKS: Self = Self(5);
+    /// Create a canal.
+    pub const DDSP_CREATE_WATER: Self = Self(6);
+    /// Create rivers.
+    pub const DDSP_CREATE_RIVER: Self = Self(7);
+    /// Plant trees.
+    pub const DDSP_PLANT_TREES: Self = Self(8);
+    /// Bridge placement.
+    pub const DDSP_BUILD_BRIDGE: Self = Self(9);
     /// Build an object.
     pub const DDSP_BUILD_OBJECT: Self = Self(10);
+    /// Rail placement.
+    pub const DDSP_PLACE_RAIL: Self = Self(11);
+    /// Signal placement.
+    pub const DDSP_BUILD_SIGNALS: Self = Self(12);
+    /// Station placement.
+    pub const DDSP_BUILD_STATION: Self = Self(13);
+    /// Station removal.
+    pub const DDSP_REMOVE_STATION: Self = Self(14);
+    /// Rail conversion.
+    pub const DDSP_CONVERT_RAIL: Self = Self(15);
+    /// Road placement (X axis).
+    pub const DDSP_PLACE_ROAD_X_DIR: Self = Self(16);
+    /// Road placement (Y axis).
+    pub const DDSP_PLACE_ROAD_Y_DIR: Self = Self(17);
+    /// Road placement (auto).
+    pub const DDSP_PLACE_AUTOROAD: Self = Self(18);
+    /// Road stop placement (waypoint).
+    pub const DDSP_BUILD_ROAD_WAYPOINT: Self = Self(19);
+    /// Road stop placement (buses).
+    pub const DDSP_BUILD_BUSSTOP: Self = Self(20);
+    /// Road stop placement (trucks).
+    pub const DDSP_BUILD_TRUCKSTOP: Self = Self(21);
+    /// Road stop removal (waypoint).
+    pub const DDSP_REMOVE_ROAD_WAYPOINT: Self = Self(22);
+    /// Road stop removal (buses).
+    pub const DDSP_REMOVE_BUSSTOP: Self = Self(23);
+    /// Road stop removal (trucks).
+    pub const DDSP_REMOVE_TRUCKSTOP: Self = Self(24);
+    /// Road conversion.
+    pub const DDSP_CONVERT_ROAD: Self = Self(25);
 }
 
 crate::abi::shared_records! {

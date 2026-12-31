@@ -770,6 +770,16 @@ pub trait PostedCommand: PackCommand {
         }
     }
 
+    /// `Do(CommandFlagsToDCFlags(GetCommandFlags<cmd>()), args...).Succeeded()`: whether the command
+    /// would succeed, by its test run alone.
+    fn would_succeed(&self) -> bool {
+        let s = (crate::command_post::services().command)();
+        let cmd_flags = CommandFlags::from_base((s.command_flags)(Self::CMD.to_underlying()));
+        self.run(command_flags_to_dc_flags(cmd_flags), |cost, _| {
+            cost.succeeded()
+        })
+    }
+
     /// `SendNet(err_message, company, args...)`: prepare a command to be send over the
     /// network. `err_message`: message prefix to show on error; `company`: the company that
     /// wants to send the command.

@@ -66,6 +66,10 @@ impl WindowClass {
     pub const WC_NONE: Self = Self(0);
     /// Build signal toolbar.
     pub const WC_BUILD_SIGNAL: Self = Self(7);
+    /// Build bridge.
+    pub const WC_BUILD_BRIDGE: Self = Self(55);
+    /// Build depot.
+    pub const WC_BUILD_DEPOT: Self = Self(59);
     /// Build station.
     pub const WC_BUILD_STATION: Self = Self(56);
     /// Found a town.
@@ -256,6 +260,9 @@ impl WindowClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowNumber(i32);
 crate::strong_typedef_type::impl_base!(WindowNumber, i32);
+
+/// `WN_GAME_OPTIONS_GAME_SETTINGS`: game settings.
+pub const WN_GAME_OPTIONS_GAME_SETTINGS: WindowNumber = WindowNumber(5);
 
 /// `WN_QUERY_STRING_SIGN`: query string for signs.
 pub const WN_QUERY_STRING_SIGN: WindowNumber = WindowNumber(1);

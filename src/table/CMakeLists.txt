@@ -1,12 +1,9 @@
 add_files(
     control_codes.h
     heightmap_colours.h
-    industry_land.h
     newgrf_debug_data.h
-    object_land.h
     signal_data.h
     sprites.h
-    track_data.h
     tree_land.h
 )
 

@@ -1024,6 +1024,8 @@ impl WidgetRef {
         self => self.0.as_ptr(), widget_data;
         /// `NWidgetCore::GetString`: the string of the nested widget.
         @public both string, set_string: StringID;
+        /// `SetSprite`: set sprite of the nested widget.
+        @public set sprite, set_sprite: SpriteID;
         /// `SetMatrixDimension`: set the matrix dimension, the number of columns and that of rows,
         /// each 0 for autoscaling.
         @public set matrix, set_matrix_dimension: Dimension;

@@ -42,6 +42,7 @@ use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
 };
+use crate::window_openers::openers;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 
@@ -56,7 +57,8 @@ static TILE_FRACT_COORDS: GameState<Point> = GameState::new(Point { x: 0, y: 0 }
 
 /// `_tile_fract_coords`.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-pub(super) fn tile_fract_coords() -> Point {
+#[must_use]
+pub fn tile_fract_coords() -> Point {
     // SAFETY: The contract of `viewport`; the load takes no reference.
     unsafe { TILE_FRACT_COORDS.get().read() }
 }
@@ -783,16 +785,21 @@ pub extern "C" fn openttd_rust_set_red_error_square(tile: u32) {
     set_red_error_square(TileIndex::from_base(tile));
 }
 
-/// `SetSelectionRed`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_selection_red(red: bool) {
+/// `SetSelectionRed`: sets or clears the 'red' colour of the selected tiles, as when removing.
+pub fn set_selection_red(red: bool) {
     THD.set_make_square_red(red);
     set_selection_tiles_dirty();
 }
 
+/// `SetSelectionRed`.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_set_selection_red(red: bool) {
+    set_selection_red(red);
+}
+
 /// `SetTileSelectBigSize`: highlight also the area around the selected one, in tiles.
-fn set_tile_select_big_size(offs: Point, size: Point) {
+pub fn set_tile_select_big_size(offs: Point, size: Point) {
     let in_units = |tiles: Point| Point {
         x: tiles.x.wrapping_mul(SIZE),
         y: tiles.y.wrapping_mul(SIZE),
@@ -822,16 +829,52 @@ pub extern "C" fn openttd_rust_update_tile_selection() {
     update_tile_selection();
 }
 
-/// `VpSetPlaceSizingLimit`: the callers' -1, for no limit, becomes 255.
+/// `VpSetPlaceSizingLimit`: limit the selection of an area to `limit` tiles each way. The callers'
+/// -1, for no limit, becomes 255.
 #[expect(
-    unsafe_code,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "a C ABI export; `_thd.sizelimit` is a `uint8_t`"
+    reason = "`_thd.sizelimit` is a `uint8_t`"
 )]
+pub fn vp_set_place_sizing_limit(limit: i32) {
+    THD.set_sizelimit(limit as u8);
+}
+
+/// `VpSetPlaceSizingLimit`.
+#[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_vp_set_place_sizing_limit(limit: i32) {
-    THD.set_sizelimit(limit as u8);
+    vp_set_place_sizing_limit(limit);
+}
+
+/// `PlaceProc_DemolishArea` (`terraform_gui.cpp`): start a drag for demolishing an area. `tile` is
+/// the position of one corner.
+pub fn place_proc_demolish_area(tile: TileIndex) {
+    vp_start_place_sizing(
+        tile,
+        Method::VPM_X_AND_Y,
+        ViewportDragDropSelectionProcess::DDSP_DEMOLISH_AREA,
+    );
+}
+
+/// `PlaceProc_DemolishArea`, for the C++ toolbars.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_place_proc_demolish_area(tile: u32) {
+    place_proc_demolish_area(TileIndex::from_base(tile));
+}
+
+/// `GUIPlaceProcDragXY` (`terraform_gui.cpp`): a central place to handle all `X_AND_Y` dragged GUI
+/// functions. It goes with #1514.
+///
+/// `proc` is the procedure related to the dragging, `start_tile` the begin of the
+/// dragging and `end_tile` its end.
+pub fn gui_place_proc_drag_xy(
+    proc: ViewportDragDropSelectionProcess,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+) {
+    (openers().gui_place_proc_drag_xy)(proc, start_tile, end_tile);
 }
 
 /// `VpStartDragging`.

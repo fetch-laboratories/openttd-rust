@@ -25,7 +25,7 @@ use crate::graph_gui::{
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
 use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
-use crate::rail_gui::get_rail_type_drop_down_list;
+use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
 use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
 use crate::signs_gui::show_sign_list;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
@@ -71,14 +71,13 @@ use openttd_kernels::gui_api::{
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_ai_config_window, show_build_air_toolbar, show_build_docks_scen_toolbar,
-    show_build_docks_toolbar, show_build_industry_window, show_build_rail_toolbar,
-    show_build_road_scen_toolbar, show_build_road_toolbar, show_build_trees_toolbar,
-    show_cheat_window, show_client_list, show_company, show_company_finances,
-    show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
-    show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
-    show_help_window, show_highscore_table, show_industry_cargoes_window, show_industry_directory,
-    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
-    show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
+    show_build_docks_toolbar, show_build_industry_window, show_build_road_scen_toolbar,
+    show_build_road_toolbar, show_build_trees_toolbar, show_cheat_window, show_client_list,
+    show_company, show_company_finances, show_company_stations, show_editor_terraform_toolbar,
+    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
+    show_gs_config_window, show_help_window, show_highscore_table, show_industry_cargoes_window,
+    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
     show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
     show_sprite_aligner_window, show_story_book, show_subsidies_list, show_terraform_toolbar,
     show_town_directory, show_transparency_toolbar, snd_click_beep, snd_confirm_beep,
@@ -167,11 +166,6 @@ use openttd_kernels::widgets::{
 };
 
 /// `_last_built_railtype`.
-#[expect(
-    unsafe_code,
-    reason = "a static that the C++ rail toolbar reaches by its symbol"
-)]
-#[unsafe(export_name = "_last_built_railtype")]
 static LAST_BUILT_RAILTYPE: GameState<RailType> = GameState::new(RailType::RAILTYPE_RAIL);
 /// `_last_built_roadtype`.
 #[expect(
@@ -1298,6 +1292,16 @@ fn toolbar_zoom_out_click(w: WindowRef) -> CallBackFunction {
 
 // --- Rail button menu ---
 
+/// `_last_built_railtype`: the rail type that was last chosen.
+pub(crate) fn last_built_railtype() -> RailType {
+    load(&LAST_BUILT_RAILTYPE)
+}
+
+/// Store `_last_built_railtype`.
+pub(crate) fn set_last_built_railtype(railtype: RailType) {
+    store(&LAST_BUILT_RAILTYPE, railtype);
+}
+
 /// `ToolbarBuildRailClick`.
 fn toolbar_build_rail_click(w: WindowRef) -> CallBackFunction {
     let list = get_rail_type_drop_down_list(false, false);
@@ -1431,7 +1435,7 @@ fn toolbar_forest_click(w: WindowRef) -> CallBackFunction {
 /// `MenuClickForest`: handle click on the entry in the landscaping menu.
 fn menu_click_forest(index: i32) -> CallBackFunction {
     match index {
-        0 => show_terraform_toolbar(),
+        0 => show_terraform_toolbar(None),
         1 => show_build_trees_toolbar(),
         2 => return select_sign_tool(),
         _ => {}
@@ -1981,7 +1985,7 @@ impl WindowHandler for MainToolbarWindow {
                     show_cheat_window();
                 }
             }
-            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(None),
             Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }
@@ -2814,7 +2818,7 @@ pub(crate) static TOOLB_SCEN_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `AllocateToolbar`: allocate the toolbar.
 fn allocate_toolbar() {
-    // Clean old GUI values; railtype is (re)set by rail_gui.cpp
+    // Clean old GUI values; railtype is (re)set by rail_gui.rs
     store(&LAST_BUILT_ROADTYPE, RoadType::ROADTYPE_ROAD);
     store(&LAST_BUILT_TRAMTYPE, RoadType::ROADTYPE_TRAM);
 

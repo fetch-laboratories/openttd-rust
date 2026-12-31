@@ -67,25 +67,6 @@ enum TileLayoutFlags : uint8_t {
 DECLARE_ENUM_AS_BIT_SET(TileLayoutFlags)
 
 /**
- * Determines which sprite to use from a spriteset for a specific construction stage.
- * @param construction_stage Construction stage 0 - 3.
- * @param num_sprites Number of available sprites to select stage from.
- * @return Sprite to use
- */
-inline uint GetConstructionStageOffset(uint construction_stage, uint num_sprites)
-{
-	assert(num_sprites > 0);
-	if (num_sprites > 4) num_sprites = 4;
-	switch (construction_stage) {
-		case 0: return 0;
-		case 1: return num_sprites > 2 ? 1 : 0;
-		case 2: return num_sprites > 2 ? num_sprites - 2 : 0;
-		case 3: return num_sprites - 1;
-		default: NOT_REACHED();
-	}
-}
-
-/**
  * Additional modifiers for items in sprite layouts.
  */
 struct TileLayoutRegisters {
@@ -105,56 +86,10 @@ struct TileLayoutRegisters {
 
 /*
  * NewGRFSpriteLayout, the NewGRF supplied spritelayout, is defined in Rust (newgrf_commons.rs): an
- * allocated layout on the heap, which frees its data on destruction. It has no virtual table; a
- * reader that draws it as a DrawTileSprites builds a DrawTileSpriteSpan of its ground and seq.
+ * allocated layout on the heap, which frees its data on destruction.
  */
 #include "rust/rust_vector.h"
 #include "abi-record-newgrf_sprite_layout.h"
-
-/**
- * Tests whether this spritelayout needs preprocessing by SpriteLayoutProcessor,
- * or whether it can be used directly.
- * @param layout The layout to test.
- * @return true if preprocessing is needed
- */
-inline bool NeedsPreprocessing(const NewGRFSpriteLayout &layout)
-{
-	return !layout.registers.empty();
-}
-
-/**
- * Add dynamic register values to a sprite layout.
- */
-class SpriteLayoutProcessor {
-	const NewGRFSpriteLayout *raw_layout = nullptr;
-	std::vector<DrawTileSeqStruct> result_seq;
-	bool separate_ground = false;
-public:
-	SpriteLayoutProcessor() = default;
-
-	/** Constructor for spritelayout, which do not need preprocessing. */
-	SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layout) : raw_layout(&raw_layout) {}
-
-	SpriteLayoutProcessor(const NewGRFSpriteLayout &raw_layout, uint32_t orig_offset, uint32_t newgrf_ground_offset, uint32_t newgrf_offset, uint constr_stage, bool separate_ground);
-
-	void ProcessRegisters(const struct ResolverObject &object, uint8_t resolved_var10, uint32_t resolved_sprite);
-
-	/**
-	 * Returns the result spritelayout after preprocessing.
-	 * @return result ground sprite and spritelayout
-	 */
-	DrawTileSpriteSpan GetLayout() const
-	{
-		assert(this->raw_layout != nullptr);
-		if (this->result_seq.empty()) {
-			/* Simple layout without preprocessing. */
-			return {this->raw_layout->ground, this->raw_layout->seq};
-		} else {
-			/* Dynamic layout with preprocessing. */
-			return {this->result_seq[0].image, {++this->result_seq.begin(), this->result_seq.end()}};
-		}
-	}
-};
 
 /* EntityIDMapping, OverrideManagerBase and the six managers are defined in Rust (override_manager.rs) and read in place. */
 #include "abi-record-override_manager.h"
@@ -179,7 +114,6 @@ inline OverrideManagerBase &_object_mngr = *openttd_rust_object_mngr();
 uint32_t GetTerrainType(TileIndex tile, TileContext context = TCX_NORMAL);
 
 void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res);
-bool ConvertBooleanCallback(const struct GRFFile *grffile, uint16_t cbid, uint16_t cb_res);
 bool Convert8bitBooleanCallback(const struct GRFFile *grffile, uint16_t cbid, uint16_t cb_res);
 
 /**
