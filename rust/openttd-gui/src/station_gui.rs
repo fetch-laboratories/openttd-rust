@@ -1299,19 +1299,23 @@ impl StationViewWindow {
         entry
     }
 
-    /// `BuildFlowList`: build up the cargo view for PLANNED mode and a specific cargo. `show` takes
-    /// each amount.
+    /// `BuildFlowList`: build up the cargo view for PLANNED mode and a specific cargo, in
+    /// `data`.
     #[expect(
         unsafe_code,
         reason = "borrows the flows of a live station for arithmetic"
     )]
     fn build_flow_list(
+        &self,
         st: StationRef,
         cargo: CargoType,
         source_dest: &CargoDataEntry,
-        mut show: impl FnMut(CargoAmount),
+        expanded_rows: &CargoDataEntry,
+        data: &mut CargoDataEntry,
     ) {
-        // SAFETY: `show`, which adds to the rows of the caller, changes no flow: it builds entries, and reads the flows of other stations.
+        let here = st.index();
+        let mut show = |amount| self.show_cargo(here, expanded_rows, data, amount);
+        // SAFETY: The closure changes no flow: `show_cargo` only adds rows to `data`.
         unsafe {
             st.with_flows(cargo, |flows| {
                 for (from, flow) in flows.into_iter().flat_map(FlowStatMap::iter) {
@@ -1333,19 +1337,23 @@ impl StationViewWindow {
         }
     }
 
-    /// `BuildCargoList`: build up the cargo view for WAITING mode and a specific cargo. `show` takes
-    /// each amount.
+    /// `BuildCargoList`: build up the cargo view for WAITING mode and a specific cargo, in
+    /// `data`.
     #[expect(
         unsafe_code,
         reason = "visits the packets of a live station for arithmetic"
     )]
     fn build_waiting_list(
+        &self,
         st: StationRef,
         cargo: CargoType,
         source_dest: &CargoDataEntry,
-        mut show: impl FnMut(CargoAmount),
+        expanded_rows: &CargoDataEntry,
+        data: &mut CargoDataEntry,
     ) {
-        // SAFETY: `show`, which adds to the rows of the caller, changes no packet.
+        let here = st.index();
+        let mut show = |amount| self.show_cargo(here, expanded_rows, data, amount);
+        // SAFETY: The closure changes no packet: `show_cargo` only adds rows to `data`.
         unsafe {
             st.for_each_packet(cargo, |next, source, packet_count| {
                 let packet_count = u32::from(packet_count);
@@ -1396,7 +1404,6 @@ impl StationViewWindow {
     /// `BuildCargoList`: build up the cargo view for all cargoes, calculated from the station.
     fn build_cargo_list(&self, st: StationRef) -> CargoDataEntry {
         let mut data = CargoDataEntry::root();
-        let here = st.index();
         for cargo in all_cargoes() {
             let id = EntryID::from(cargo);
             self.cached_destinations.with_mut(|cache| {
@@ -1414,11 +1421,10 @@ impl StationViewWindow {
                     let Some(source_dest) = cache.retrieve(id) else {
                         return;
                     };
-                    let show = |amount| self.show_cargo(here, expanded_rows, &mut data, amount);
                     if self.current_mode.get() == Mode::MODE_WAITING {
-                        Self::build_waiting_list(st, cargo, source_dest, show);
+                        self.build_waiting_list(st, cargo, source_dest, expanded_rows, &mut data);
                     } else {
-                        Self::build_flow_list(st, cargo, source_dest, show);
+                        self.build_flow_list(st, cargo, source_dest, expanded_rows, &mut data);
                     }
                 });
             });
