@@ -39,4 +39,3 @@ TEST_CASE("Network ack - console exception stops before token consumption")
 	CHECK(last_frame_server == 456);
 	CHECK_THROWS_AS(frame.Rethrow(), int);
 }
-
