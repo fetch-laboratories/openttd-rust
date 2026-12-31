@@ -12,6 +12,7 @@
 //! windows goes the other way through [`WINDOWS`].
 
 mod aircraft_gui;
+mod autoreplace_gui;
 mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
@@ -45,6 +46,21 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    (
+        "autoreplace_gui.cpp",
+        0,
+        &autoreplace_gui::REPLACE_RAIL_VEHICLE_DESC,
+    ),
+    (
+        "autoreplace_gui.cpp",
+        1,
+        &autoreplace_gui::REPLACE_ROAD_VEHICLE_DESC,
+    ),
+    (
+        "autoreplace_gui.cpp",
+        2,
+        &autoreplace_gui::REPLACE_VEHICLE_DESC,
+    ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),

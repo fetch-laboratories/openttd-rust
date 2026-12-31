@@ -16,12 +16,10 @@
 /* The tables of the Rust autoreplace bodies and the native bodies they call that are not
  * ported. Every callback is noexcept and holds no Rust state across its call. */
 static void FleetTransaction_change_vehicle_news(uint32_t from_index, uint32_t to_index) noexcept { ChangeVehicleNews(VehicleID(from_index), VehicleID(to_index)); }
-static void FleetTransaction_invalidate_autoreplace_window(uint16_t e, uint16_t id_g) noexcept { InvalidateAutoreplaceWindow(EngineID(e), GroupID(id_g)); }
 static const OpenTTDFleetTransactionServices _fleet_transaction_services{
 	.build = []() noexcept { return &GetRustVehicleBuildServices(); },
 	.capabilities = &GetRustEngineCapabilitiesServices(),
 	.change_vehicle_news = FleetTransaction_change_vehicle_news,
 	.commands = &GetRustCommandServices(),
-	.invalidate_autoreplace_window = FleetTransaction_invalidate_autoreplace_window,
 	.vehicles = &GetRustVehicleServices(),
 };

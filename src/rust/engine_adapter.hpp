@@ -31,7 +31,6 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 const OpenTTDEngineServices &EngineServices() noexcept
 {
 	static const OpenTTDEngineServices services{
-		.add_remove_engine_from_autoreplace_and_build_windows = [](uint8_t type) noexcept { AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType(type)); },
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.company = &GetRustCompanyServices(),
 		.shared = &GetRustSharedServices(),

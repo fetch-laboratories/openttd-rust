@@ -19,6 +19,7 @@ use super::{
     EngineRenewRule, add_engine_replacement, add_profit_last_year, cmd_add_vehicle_group,
     remove_engine_replacement, update_autoreplace,
 };
+use crate::autoreplace_gui::invalidate_autoreplace_window;
 use crate::bitmath_func::{has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command::PostedCommand;
@@ -75,8 +76,6 @@ crate::abi::service_table! {
         pub(crate) change_vehicle_news: extern "C" fn(u32, u32),
         /// The command table.
         pub(crate) commands: *const CommandServices,
-        /// `InvalidateAutoreplaceWindow(e, id_g)` (`autoreplace_gui.cpp`).
-        pub(crate) invalidate_autoreplace_window: extern "C" fn(u16, u16),
         /// The base vehicle table.
         pub(crate) vehicles: &'static crate::vehicle::VehicleServices = &crate::test_tables::VEHICLE,
     }
@@ -192,7 +191,8 @@ fn engines_have_cargo_in_common(w: &Services, engine_a: EngineID, engine_b: Engi
 
 /// `CheckAutoreplaceValidity`: checks some basic properties whether autoreplace is allowed
 /// from engine `from` to engine `to` for `company`.
-pub(crate) fn check_autoreplace_validity(
+#[must_use]
+pub fn check_autoreplace_validity(
     w: &Services,
     from: EngineID,
     to: EngineID,
@@ -1479,15 +1479,15 @@ pub(crate) fn cmd_autoreplace_vehicle(
 
 /// `CmdSetAutoReplace`'s arguments.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdSetAutoReplace {
+pub struct CmdSetAutoReplace {
     /// Engine group.
-    pub(crate) id_g: GroupID,
+    pub id_g: GroupID,
     /// Old engine type.
-    pub(crate) old_engine_type: EngineID,
+    pub old_engine_type: EngineID,
     /// New engine type.
-    pub(crate) new_engine_type: EngineID,
+    pub new_engine_type: EngineID,
     /// Replace when engine gets old?
-    pub(crate) when_old: bool,
+    pub when_old: bool,
 }
 
 command_args!(CMD_SET_AUTOREPLACE: CmdSetAutoReplace {
@@ -1592,28 +1592,8 @@ pub(crate) fn cmd_set_auto_replace(
         );
     }
     if flags.test(DoCommandFlag::Execute) && w.is_local_company() {
-        (w.invalidate_autoreplace_window)(old_engine_type.base(), id_g.base());
+        invalidate_autoreplace_window(groups, old_engine_type, id_g);
     }
-}
-
-/// [`check_autoreplace_validity`], for `CheckAutoreplaceValidity`'s C++ callers.
-/// # Safety
-/// `w` is the live transaction table.
-#[allow(unsafe_code, reason = "the C++ facade's entry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
-    w: *const Services,
-    from: u16,
-    to: u16,
-    company: u8,
-) -> u8 {
-    u8::from(check_autoreplace_validity(
-        // SAFETY: The caller's live transaction table.
-        unsafe { &*w },
-        EngineID::from_base(from),
-        EngineID::from_base(to),
-        CompanyID::from_base(company),
-    ))
 }
 
 #[cfg(test)]

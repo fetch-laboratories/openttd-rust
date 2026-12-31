@@ -78,7 +78,8 @@ impl EngineRef {
     }
 
     /// `VehInfo<RoadVehicleInfo>()`, as `RoadVehInfo` reads it.
-    pub(crate) fn road_veh_info(self) -> RoadVehicleInfoRef {
+    #[must_use]
+    pub fn road_veh_info(self) -> RoadVehicleInfoRef {
         // SAFETY: The record is live (the type's contract).
         RoadVehicleInfoRef(unsafe { Lifecycle::road(self.0.as_ptr()) })
     }
@@ -398,7 +399,7 @@ impl RailVehicleInfoRef {
 /// `VehInfo<RoadVehicleInfo>()` of a live road vehicle engine, under [`EngineRef`]'s
 /// contract: information about a road vehicle.
 #[derive(Clone, Copy)]
-pub(crate) struct RoadVehicleInfoRef(*const RoadVehicleInfo);
+pub struct RoadVehicleInfoRef(*const RoadVehicleInfo);
 impl RoadVehicleInfoRef {
     record_accessors! {
         self => self.0.cast_mut();
@@ -424,7 +425,7 @@ impl RoadVehicleInfoRef {
         /// `shorten_factor`.
         both shorten_factor, set_shorten_factor: u8;
         /// `RoadVehicleInfo::roadtype`: road type.
-        both roadtype, set_roadtype: RoadType as underlying;
+        @public both roadtype, set_roadtype: RoadType as underlying;
     }
 }
 

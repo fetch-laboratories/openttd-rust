@@ -31,7 +31,6 @@
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
-#include "autoreplace_func.h"
 #include "company_gui.h"
 #include "signs_base.h"
 #include "subsidy_base.h"

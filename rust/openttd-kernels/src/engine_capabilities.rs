@@ -96,6 +96,11 @@ impl EngineRef {
         get(crate::services_assert::shared().vehicles(), index)
     }
 
+    /// `Engine::IterateType(vt)`: each engine of vehicle type `vt`, for the windows.
+    pub fn iterate_type(vt: VehicleType) -> impl Iterator<Item = Self> {
+        iterate_type(crate::services_assert::shared().vehicles(), vt)
+    }
+
     /// `Engine::GetGRF()->traininfo_vehicle_pitch`: vertical offset for drawing train images in
     /// depot GUI and vehicle details, or `None` for an engine without a `NewGRF`.
     #[must_use]

@@ -44,8 +44,6 @@ add_files(
     autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
-    autoreplace_func.h
-    autoreplace_gui.cpp
     autoreplace_gui.h
     autoreplace_type.h
     base_consist.h

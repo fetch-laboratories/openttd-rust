@@ -8,16 +8,15 @@
 //! GUI for building roads (`road_gui.cpp`): the lists of road and tram types. The rest is still
 //! C++.
 
-use crate::dropdown::show_drop_down_list;
 use crate::newgrf_badge_gui::{
     BadgedType, make_drop_down_list_badge_icon_item, make_drop_down_list_badge_item,
 };
 use openttd_kernels::gui_api::{
-    CompanyRef, Dimension, DropDownList, DropDownListItem, DropDownOptions, GUIBadgeClasses,
-    WidgetID, WindowRecord, WindowRef, add_date_introduced_road_types, calendar_date,
-    get_company_road_types, get_mask_for_road_tram_type, get_road_type_info, get_road_types,
-    get_sprite_size, get_string, gui_zoom, local_company, make_drop_down_list_string_item, maxdim,
-    road_build_cost, type_availability,
+    CompanyRef, Dimension, DropDownList, DropDownListItem, GUIBadgeClasses,
+    add_date_introduced_road_types, calendar_date, get_company_road_types,
+    get_mask_for_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string,
+    gui_zoom, local_company, make_drop_down_list_string_item, maxdim, road_build_cost,
+    type_availability,
 };
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::road_type::{RoadTramType, RoadTramTypes, RoadType, RoadTypes};
@@ -177,24 +176,4 @@ pub(crate) fn get_scen_road_type_drop_down_list(rtts: RoadTramTypes) -> DropDown
     }
 
     list
-}
-
-/// `ShowDropDownList(w, GetRoadTypeDropDownList(rtts, for_replacement, for_replacement), ...)`, for
-/// the C++ windows: the replacement window alone offers all types.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_road_type_drop_down_list(
-    w: *mut WindowRecord,
-    rtts: RoadTramTypes,
-    for_replacement: bool,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    let list = get_road_type_drop_down_list(rtts, for_replacement, for_replacement);
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
 }

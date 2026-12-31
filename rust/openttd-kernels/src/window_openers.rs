@@ -19,7 +19,6 @@ use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
-use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
 use crate::road_type::RoadType;
@@ -150,8 +149,6 @@ crate::abi::service_table! {
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
-        /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
-        pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
@@ -341,12 +338,6 @@ pub fn show_company_group_for_vehicle(v: VehicleRef) {
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
 pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
-}
-
-/// `ShowReplaceGroupVehicleWindow` (`autoreplace_gui.h`): show the autoreplace configuration window
-/// for a particular group. It goes with #1512.
-pub fn show_replace_group_vehicle_window(group: GroupID, vehicle_type: VehicleType) {
-    (openers().show_replace_group_vehicle_window)(group, vehicle_type);
 }
 
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.

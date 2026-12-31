@@ -35,6 +35,7 @@ mod auth;
 mod autocompletion;
 mod autoreplace_base;
 mod autoreplace_func;
+mod autoreplace_gui;
 mod autoslope;
 mod backup_type;
 pub mod base_bitset_type;

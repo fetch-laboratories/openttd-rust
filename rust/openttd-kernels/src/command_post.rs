@@ -167,6 +167,12 @@ pub fn groups() -> &'static crate::fleet::GroupServices {
     vehicles().base.groups
 }
 
+/// The table of the autoreplace rules.
+#[must_use]
+pub fn fleet_transactions() -> &'static crate::fleet::transactions::Services {
+    vehicles().transactions
+}
+
 /// The network frame table, which names the other network tables.
 pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
     ((services().network)().network)()

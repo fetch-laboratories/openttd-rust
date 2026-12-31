@@ -32,7 +32,6 @@
 #include "engine_gui.h"
 #include "cargotype.h"
 #include "core/geometry_func.hpp"
-#include "autoreplace_func.h"
 #include "engine_cmd.h"
 #include "train_cmd.h"
 #include "vehicle_cmd.h"
