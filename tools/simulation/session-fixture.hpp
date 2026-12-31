@@ -23,6 +23,7 @@
 #include "../../src/company_func.h"
 #include "../../src/progress.h"
 #include "../../src/debug.h"
+#include "../../src/network/network.h"
 #include "../../src/newgrf_storage.h"
 #include "../../src/settings_type.h"
 #include "../../src/timer/timer_game_tick.h"
@@ -43,6 +44,8 @@ struct SessionFixture {
 	const LinkGraphSettings saved_linkgraph = _settings_game.linkgraph;
 	/* The same for the client settings. */
 	const uint8_t saved_max_companies = _settings_client.network.max_companies;
+	const bool saved_networking = _networking;
+	const bool saved_network_server = _network_server;
 	const bool saved_ambient = _settings_client.sound.ambient;
 	const bool saved_modal = std::exchange(_in_modal_progress, false); ///< The real game may be scanning NewGRFs.
 	OpenTTDSharedServices shared{};
@@ -163,8 +166,8 @@ struct SessionFixture {
 		schedule.shared = &shared;
 		services.schedule = &schedule;
 		services.world = []() noexcept -> const OpenTTDWorldServices * { return &active->world; };
-		finance.networking = []() noexcept { return true; };
-		companies.network_server = []() noexcept { return false; };
+		_networking = true;
+		_network_server = false;
 		services.state_frame_begin = [](OpenTTDSessionFrameStorage *p) noexcept { return reinterpret_cast<OpenTTDSessionFrame *>(p); };
 		services.state_frame_end = [](OpenTTDSessionFrame *, OpenTTDSessionFrame *) noexcept { return true; };
 		services.vehicle_calendar_tables = []() noexcept { return active->tables; }; services.vehicle_tick_begin = [](OpenTTDSessionFrame *) noexcept { return active->tables; };
@@ -213,6 +216,8 @@ struct SessionFixture {
 		_settings_game.economy = saved_economy;
 		_settings_game.linkgraph = saved_linkgraph;
 		_settings_client.network.max_companies = saved_max_companies;
+		_networking = saved_networking;
+		_network_server = saved_network_server;
 		_settings_client.sound.ambient = saved_ambient;
 		_in_modal_progress = saved_modal;
 		_current_company = outer_company;

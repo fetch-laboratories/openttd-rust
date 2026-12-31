@@ -24,6 +24,7 @@ use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::library_loader::{close_library, get_symbol, open_library};
 use crate::map_func::World;
+use crate::network::networking;
 use crate::openttd::GameMode;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services as Shared;
@@ -539,12 +540,8 @@ pub(crate) fn event_joining_multiplayer() {
     }
 }
 
-/// `UpdateSocialIntegration` (`openttd.cpp`). `networking` is `_networking`.
-pub(crate) fn update_social_integration(
-    shared: &Shared,
-    networking: extern "C" fn() -> bool,
-    game_mode: GameMode,
-) {
+/// `UpdateSocialIntegration` (`openttd.cpp`).
+pub(crate) fn update_social_integration(shared: &Shared, game_mode: GameMode) {
     match game_mode {
         GameMode::GM_BOOTSTRAP | GameMode::GM_MENU => event_enter_main_menu(),
 

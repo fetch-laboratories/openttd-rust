@@ -244,7 +244,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.pool = pool.slot();
     let s = leak(s);
     IDENTITY.set(s);
-    crate::test_tables::bind_no_server();
     s
 }
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.

@@ -22,9 +22,9 @@ use super::{
     version_before,
 };
 use crate::game_state::GameState;
+use crate::network::{network_server, networking};
 use crate::settings::{get_save_load_setting_table, get_setting_from_name};
 use crate::settings_internal::{SettingDesc, SettingFlag};
-use crate::settings_table::{network_server, networking};
 use crate::settings_type::{GameSettings, settings_game, settings_newgame};
 use crate::table::settings::{OLD_DIFF_SETTINGS, OLD_GAMEOPT_SETTINGS};
 use std::ffi::c_void;

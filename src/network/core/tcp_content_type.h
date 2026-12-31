@@ -12,8 +12,10 @@
 #ifndef NETWORK_CORE_TCP_CONTENT_TYPE_H
 #define NETWORK_CORE_TCP_CONTENT_TYPE_H
 
+#include "../../fileio_type.h"
 #include "../../md5_type.h"
-
+#include "../../rust/byte_span_ffi.h"
+#include "../../rust/owned_bytes.h"
 #include "../../string_type.h"
 #include "../../textfile_type.h"
 
@@ -53,29 +55,38 @@ enum class ContentInfoState : uint8_t {
 #include "abi-record-content.h"
 
 extern "C" {
+void openttd_rust_content_info_delete(OpenTTDContentInfo *info) noexcept;
+OpenTTDContentInfo *openttd_rust_content_info_new() noexcept;
 uint8_t openttd_rust_content_is_selected(const OpenTTDContentInfo *info) noexcept;
 uint8_t openttd_rust_content_is_valid(const OpenTTDContentInfo *info) noexcept;
+OpenTTDByteSpan openttd_rust_content_main_file(const OpenTTDContentInfo *info) noexcept;
+Subdirectory openttd_rust_content_sub_dir(uint8_t type) noexcept;
 }
 
-/** Container for all important information about a piece of content; Rust owns the scalars in its base record. */
+/** Container for all important information about a piece of content; Rust makes, frees and declares the record. */
 struct ContentInfo : OpenTTDContentInfo {
 	using State = ContentInfoState;
 
-	std::string filename;                    ///< Filename (for the .tar.gz; only valid on download)
-	std::string name;                        ///< Name of the content
-	std::string version;                     ///< Version of the content
-	std::string url;                         ///< URL related to the content
-	std::string description;                 ///< Description of the content
-	std::vector<ContentID> dependencies;     ///< The dependencies (unique server side ids)
-	StringList tags;                         ///< Tags associated with the content
-
-	ContentInfo() : OpenTTDContentInfo{.type = INVALID_CONTENT_TYPE, .id = INVALID_CONTENT_ID, .filesize = 0, .unique_id = 0, .md5sum = {}, .state = State::Unselected, .upgrade = false} {}
+	ContentInfo() = delete; ///< See MakeContentInfo.
 
 	bool IsSelected() const { return openttd_rust_content_is_selected(this) != 0; }
 	bool IsValid() const { return openttd_rust_content_is_valid(this) != 0; }
 	std::optional<std::string> GetTextfile(TextfileType type) const;
 };
 
-Subdirectory GetContentInfoSubDir(ContentType type);
+static_assert(sizeof(ContentInfo) == sizeof(OpenTTDContentInfo));
+
+/** Frees a content info Rust made. */
+struct ContentInfoDeleter {
+	void operator()(ContentInfo *ci) const noexcept { openttd_rust_content_info_delete(ci); }
+};
+/** An owned content info. */
+using ContentInfoPtr = std::unique_ptr<ContentInfo, ContentInfoDeleter>;
+
+/** std::make_unique<ContentInfo>(). */
+inline ContentInfoPtr MakeContentInfo() { return ContentInfoPtr(static_cast<ContentInfo *>(openttd_rust_content_info_new())); }
+
+/** Helper to get the subdirectory a #ContentInfo is located in. */
+inline Subdirectory GetContentInfoSubDir(ContentType type) { return openttd_rust_content_sub_dir(type); }
 
 #endif /* NETWORK_CORE_TCP_CONTENT_TYPE_H */

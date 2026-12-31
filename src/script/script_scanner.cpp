@@ -16,7 +16,6 @@
 #include "script_info.hpp"
 #include "script_fatalerror.hpp"
 
-#include "../network/network_content.h"
 #include "../ai/ai_scanner.hpp"
 #include "../game/game_scanner.hpp"
 #include "../fileio_func.h"
@@ -136,10 +135,3 @@ const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 }
 
 bool CheckAbi_script_scanner() { return AbiServicesComplete(GetRustScriptScannerServices()); }
-
-std::optional<std::string_view> ScriptScanner::FindMainScript(const ContentInfo &ci, bool md5sum)
-{
-	const OpenTTDScriptInfo *info = openttd_rust_script_scanner_find_main_script(this->registry.get(), &ci, md5sum);
-	if (info == nullptr) return std::nullopt;
-	return RustBytesView(info->main_script);
-}

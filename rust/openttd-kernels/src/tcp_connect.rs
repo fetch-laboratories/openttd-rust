@@ -38,7 +38,6 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::network_config::{
     NETWORK_CONTENT_SERVER_PORT, NETWORK_DEFAULT_PORT, network_content_server_connection_string,
 };
-use crate::network_content::NetworkContentConnecter;
 use crate::network_gamelist::{self, NetworkGameStatus, network_game_list_add_item};
 use crate::network_internal::{
     normalize_connection_string, parse_connection_string, show_network_error,
@@ -265,7 +264,7 @@ enum Kind {
         connection_string: Vec<u8>,
     },
     /// `NetworkContentConnecter`: connect to the content server.
-    Content(NetworkContentConnecter),
+    Content,
     /// A connecter whose callbacks are C++.
     Native(NativeConnecter),
 }
@@ -293,7 +292,7 @@ impl Kind {
                 );
                 crate::network_query::query_server(s, connection_string);
             }
-            Self::Content(content) => content.on_connect(s),
+            Self::Content => crate::network_content::connecter_on_connect(s),
             Self::Native(native) => (services().on_connect)(native.0, s.to_service()),
         }
         Ok(())
@@ -325,7 +324,7 @@ impl Kind {
 
                 update_network_game_window();
             }
-            Self::Content(content) => content.on_failure(),
+            Self::Content => crate::network_content::connecter_on_failure(),
             Self::Native(native) => (services().on_failure)(native.0),
         }
     }
@@ -827,13 +826,13 @@ pub(crate) fn create_query(connection_string: &[u8]) {
 }
 
 /// `TCPConnecter::Create<NetworkContentConnecter>(NetworkContentServerConnectionString())`.
-pub(crate) fn create_content(content: NetworkContentConnecter) {
+pub(crate) fn create_content() {
     create(Rc::new(Connecter::new(
         normalize_connection_string(
             &network_content_server_connection_string(),
             NETWORK_CONTENT_SERVER_PORT,
         ),
-        Kind::Content(content),
+        Kind::Content,
     )));
 }
 

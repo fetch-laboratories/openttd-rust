@@ -53,11 +53,9 @@ extern "C" fn company() -> *const crate::company::Services {
     });
     leak(crate::company::Services {
         finance: leak(crate::company::FinanceServices {
-            networking: tt::const_true0,
             pool: identity.pool,
         }),
         identity,
-        network_server: tt::const_true0,
         shared,
         ..tt::COMPANY
     })
@@ -157,6 +155,8 @@ extern "C" fn command_type(_: u8) -> u8 {
 fn server(ids: &[u8]) -> &'static mut TestCompanies {
     crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
     let companies = valid_companies(ids);
+    crate::network::set_networking(true);
+    crate::network::set_network_server(true);
     installed();
     take();
     crate::command_post::bind(leak(crate::command_post::Services {
@@ -262,21 +262,6 @@ fn companies_without_clients_are_cleaned() {
 #[test]
 fn the_clocks_run_the_registered_timers() {
     use crate::timer_game_economy::{EconomyYear, convert_ymd_to_date, elapsed, set_date};
-    #[expect(unsafe_code, reason = "borrows the test's leaked table")]
-    extern "C" fn is_client() -> *const crate::company::Services {
-        // SAFETY: Leaked by `company`.
-        let table = unsafe { &*company() };
-        leak(crate::company::Services {
-            network_server: tt::const_false0,
-            ..*table
-        })
-    }
-    extern "C" fn client_command() -> &'static crate::services::CommandServices {
-        leak(crate::services::CommandServices {
-            company: is_client,
-            ..*command()
-        })
-    }
     let companies = server(&[0]);
     let company = CompanyRef::get(companies.identity(&tt::COMPANY_IDENTITY), COMPANY(0));
     client(1, b"server", CompanyID::COMPANY_SPECTATOR);
@@ -325,11 +310,7 @@ fn the_clocks_run_the_registered_timers() {
     );
     assert_eq!(weeks.iter().filter(|day| **day == (vec![1], 0)).count(), 6);
 
-    crate::command_post::bind(leak(crate::command_post::Services {
-        command: client_command,
-        network: network_command,
-        ..tt::COMMAND_POST
-    }));
+    crate::network::set_network_server(false);
     assert_eq!(started(1950, 0, 1), (Vec::new(), 0));
 }
 

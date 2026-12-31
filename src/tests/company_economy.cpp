@@ -8,8 +8,6 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../3rdparty/fmt/format.h"
-#include "../../tools/simulation/session-fixture.hpp"
-#include "../rust/clock_ffi.h"
 #include "../company_func.h"
 #include "../autoreplace_base.h"
 #include "../company_base.h"
@@ -17,7 +15,6 @@
 #include "../economy_type.h"
 #include "abi_layout.hpp"
 #include "../rust/company_adapter.h"
-#include "../rust/company_table.h"
 #include "../rust/company_identity_ffi.h"
 #include "../rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDCompanyIdentityServices.hpp"
@@ -25,25 +22,15 @@
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
 #include "../rust/command_cost_table.h"
-#include "../rust/command_post_table.h"
-#include "../rust/fleet_table.h"
-#include "../rust/network_command_table.h"
-#include "../rust/network_frame_table.h"
-#include "../network/core/tcp.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
 #include "../road.h"
 #include "../settings_type.h"
-#include "../timer/timer_game_economy.h"
 #include "../tile_map.h"
 #include "../openttd.h"
 #include "../script/api/script_object.hpp"
-#include "../rust/movement_ffi.h"
-#include "../rust/objectives_ffi.h"
-#include "../rust/shared_services_table.h"
 #include "../window_func.h"
-#include "../network/network_type.h"
 #include "../safeguards.h"
 TEST_CASE("Company economy - canonical owner layouts")
 {
@@ -83,70 +70,6 @@ TEST_CASE("Company identity - process-wide colour alias")
 	CHECK(openttd_rust_company_colours()[0] == COLOUR_RED);
 }
 
-/* Semantic saves cannot witness a server-posted deletion. These fixtures copy the
- * game's service table and replace only the world services the checked paths
- * use; they are not an oracle for ordinary financial calculations. */
-static std::array<Company *, 3> fixture_companies;
-static bool fixture_networking, fixture_server;
-static std::vector<std::string> fixture_trace;
-static OpenTTDCompanyFinanceServices fixture_finance;
-static OpenTTDCompanyServices fixture_services;
-static OpenTTDSharedServices fixture_shared;
-static OpenTTDCommandPostServices fixture_post;
-static OpenTTDCommandServices fixture_command;
-static OpenTTDNetworkCommandServices fixture_network_command;
-static OpenTTDNetworkFrameServices fixture_network_frame;
-/** Make a new client's socket, without a connection, which queues what the client sends (native_test_support.rs). */
-extern "C" void openttd_test_network_client() noexcept;
-/** Observe each packet that a TCP socket queues (native_test_support.rs). */
-extern "C" void openttd_test_observe_queued_packets(void (*)(const OpenTTDPacketState *) noexcept) noexcept;
-static OpenTTDCompanyServices fixture_network_company;
-static OpenTTDCompanyIdentityServices fixture_identity;
-static bool FixtureNetworking() noexcept { return fixture_networking; }
-static bool FixtureServer() noexcept { return fixture_server; }
-static uint8_t FixtureLocal() noexcept { return 0; }
-/** Binds the game's own command tables again when a test ends. */
-struct FixtureCommandPost {
-	~FixtureCommandPost() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
-};
-static void FixtureReset(bool networking, bool server)
-{
-	fixture_networking = networking; fixture_server = server; fixture_trace.clear();
-	fixture_finance = GetRustCompanyFinanceServices();
-	fixture_finance.networking = FixtureNetworking;
-	fixture_services = GetRustCompanyServices();
-	fixture_services.finance = &fixture_finance;
-	fixture_services.network_server = FixtureServer;
-	fixture_shared = GetRustSharedServices(); fixture_shared.local_company = FixtureLocal;
-	fixture_services.shared = &fixture_shared;
-	fixture_post = GetRustCommandPostServices();
-	openttd_rust_command_post_bind(&fixture_post);
-	fixture_command = GetRustCommandServices();
-	fixture_command.finance = &fixture_finance;
-	fixture_command.shared = &fixture_shared;
-	fixture_command.company = []() noexcept -> const OpenTTDCompanyServices * { return &fixture_services; };
-	fixture_post.command = []() noexcept -> const OpenTTDCommandServices * { return &fixture_command; };
-	/* Observe the production send decision at the queue of a socket that is not connected. */
-	fixture_network_company = fixture_services;
-	fixture_network_company.network_server = []() noexcept { return false; };
-	fixture_network_command = GetRustNetworkCommandServices();
-	fixture_network_command.company = &fixture_network_company;
-	fixture_network_frame = GetRustNetworkFrameServices();
-	fixture_network_frame.command = &fixture_network_command;
-	openttd_test_network_client();
-	/* Each sent packet holds its header (size and type), the company, the command and the
-	 * error message, then the arguments' two-byte length and bytes: CmdCompanyCtrl's
-	 * company_id follows its action. */
-	openttd_test_observe_queued_packets([](const OpenTTDPacketState *packet) noexcept {
-		if (packet->size <= 11 || (packet->data[8] | packet->data[9] << 8) < 2) { FAIL_CHECK("the packet or its arguments are too short to hold the target company"); return; }
-		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
-		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
-	});
-	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
-	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };
-	fixture_identity = GetRustCompanyIdentityServices();
-	fixture_services.identity = &fixture_identity;
-}
 /* The cash error CheckCompanyHasMoney makes on a native CommandCost, through the cost
  * table's MakeError and SetEncodedMessage; the local-company decision, the money short
  * circuits and subtraction are Rust tests (company::tests, command::money_tests). Retires
@@ -163,37 +86,6 @@ TEST_CASE("Commands - local cash error encoding")
 	CHECK(result.Failed());
 	CHECK(result.GetErrorMessage() == STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
 	CHECK(result.GetEncodedMessage() == expected);
-}
-
-/* A server's bankrupt deletions post through the native command and network service tables
- * and execute nothing. The offline mode, whose deletion executes, is the Rust test
- * company::tests::evidence_tests::offline_bankrupt_deletion_executes_in_id_order; the
- * network client's mode is
- * company::tests::bankruptcy_tests::network_client_never_deletes_bankrupt_companies (#736 F).
- * Retires with the native command-post and network glue. */
-TEST_CASE("Company economy - server bankrupt deletion posts")
-{
-	FixtureCommandPost restore;
-	FixtureReset(true, true);
-	AutoRestoreBackup<CompanyID> current(_current_company, OWNER_DEITY);
-	auto *economy = new (openttd_rust_economy_state()) Economy{}; economy->max_loan = 300000; economy->fluct = 100;
-	REQUIRE(Company::GetNumItems() == 0);
-	for (uint8_t i = 0; i < fixture_companies.size(); i++) fixture_companies[i] = new (CompanyID(i)) Company();
-	fixture_companies[0]->Finances().money = 1000000;
-	for (uint32_t i : {1U, 2U}) {
-		fixture_companies[i]->Finances().money = -500000;
-		fixture_companies[i]->Finances().current_loan = 100000;
-		fixture_companies[i]->Finances().months_of_bankruptcy = 9;
-	}
-	AutoRestoreBackup<TimerGameEconomy::Month> month(TimerGameEconomy::month, 1);
-	AutoRestoreBackup<bool> infinite_money(_settings_game.difficulty.infinite_money, false);
-	AutoRestoreBackup<bool> maintenance(_settings_game.economy.infrastructure_maintenance, false);
-	AutoRestoreBackup<bool> fluctuating(_settings_game.difficulty.economy, false);
-	openttd_rust_clock_economy_month(fixture_services);
-	CHECK(_current_company == OWNER_DEITY);
-	CHECK(fixture_trace == std::vector<std::string>{"post 1", "post 2"});
-	for (uint32_t i : {1U, 2U}) CHECK(fixture_companies[i] != nullptr);
-	for (auto &p : fixture_companies) delete std::exchange(p, nullptr);
 }
 
 extern "C" uint8_t openttd_test_command_stack_probe(const OpenTTDCommandCostServices *);

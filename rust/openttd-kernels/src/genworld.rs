@@ -23,6 +23,7 @@ use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::FontSizes;
 use crate::industry::OpenTTDIndustryGenerationContext;
 use crate::landscape_generation::{self, OpenTTDGenerationFrame};
+use crate::network::network_dedicated;
 use crate::openttd::{GameMode, SwitchMode};
 use crate::random_func;
 use crate::script_instance::ScriptUnwind;
@@ -233,8 +234,6 @@ crate::abi::service_table! {
     "OpenTTDWorldServices" ["genworld"] => pub struct WorldServices {
         /// The native `GWDoneProc` or `GWAbortProc` `proc()`, in the frame.
         pub callback: extern "C" fn(*mut OpenTTDWorldFrame, extern "C-unwind" fn()) -> bool,
-        /// `_network_dedicated`.
-        pub dedicated: extern "C" fn() -> bool,
         /// `StartupEngines`' table.
         pub engines: *const crate::engine::Services,
         /// The frame's exception: 0 for none, 1 for `AbortGenerateWorldSignal`, 2 for any other.
@@ -429,7 +428,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
     let result = (|| -> Result<(), Failure> {
         set_generating(true);
-        if (s.dedicated)() {
+        if network_dedicated() {
             debug!(net, 3, "Generating map, please wait...");
         }
         /* Set the Random() seed to generation_seed so we produce the same map with the same seed */
@@ -631,7 +630,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
 
         (s.show_grf_error)();
 
-        if (s.dedicated)() {
+        if network_dedicated() {
             debug!(net, 3, "Map generated, starting game");
         }
         debug!(
@@ -660,7 +659,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 cur_company.restore();
             }
 
-            if (s.dedicated)() {
+            if network_dedicated() {
                 /* Exit the game to prevent a return to main menu.  */
                 debug!(net, 0, "Generating map failed; closing server");
                 crate::openttd::set_exit_game(true);

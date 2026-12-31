@@ -1515,7 +1515,7 @@ void ShowMissingContentWindow(const GRFConfigList &list)
 	for (const auto &c : list) {
 		if (c->status != GCS_NOT_FOUND && !c->flags.Test(GRFConfigFlag::Compatible)) continue;
 
-		auto ci = std::make_unique<ContentInfo>();
+		auto ci = MakeContentInfo();
 		ci->type = CONTENT_TYPE_NEWGRF;
 		ci->state = ContentInfo::State::DoesNotExist;
 		ci->name = GetName(*c);

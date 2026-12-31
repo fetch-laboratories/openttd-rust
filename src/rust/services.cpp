@@ -7,6 +7,7 @@
 
 /** @file services.cpp Direct shared-world leaves for Rust game owners. */
 #include "../stdafx.h"
+#include "../console_internal.h"
 #include "cargo_registry_ffi.h"
 #include "environment_services.h"
 #include "services_ffi.h"
@@ -211,3 +212,6 @@ const OpenTTDLiveGraphServices &GetRustLiveGraphServices() noexcept
 	};
 	return services;
 }
+
+/** The commands are Rust's (console_cmds.rs). The harness wraps this to add its own, which takes a call from another object. */
+void IConsoleStdLibRegister() {}

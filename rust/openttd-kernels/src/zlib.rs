@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! The installed zlib: the calls of `zlib.h` that the game's formats make, over two streams that
-//! each end with their value.
+//! each end with their value, and the reader of a `.gz` file.
 //!
 //! The feature `zlib` builds this module, and `CMake` sets it where it finds the library. A
 //! stream takes its input and output as slices for one call, so the library keeps no pointer to
@@ -338,4 +338,65 @@ pub(crate) fn version() -> &'static CStr {
     }
     // SAFETY: The call has no precondition, and gives a constant of the library.
     unsafe { CStr::from_ptr(zlibVersion()) }
+}
+/// A `gzFile` for reading, which closes its file with its value.
+pub(crate) struct GzFile(NonNull<c_void>);
+
+impl GzFile {
+    /// `gzdopen(dup(fileno(file)), "rb")`: read what `file` holds through a descriptor of its own.
+    #[expect(unsafe_code, reason = "calls of the C runtime and the library")]
+    pub(crate) fn duplicate(file: &crate::stdio::FileHandle) -> Option<Self> {
+        unsafe extern "C" {
+            #[cfg_attr(windows, link_name = "_fileno")]
+            fn fileno(file: *mut c_void) -> c_int;
+            #[cfg_attr(windows, link_name = "_dup")]
+            fn dup(descriptor: c_int) -> c_int;
+            #[cfg_attr(windows, link_name = "_close")]
+            fn close(descriptor: c_int) -> c_int;
+            fn gzdopen(descriptor: c_int, mode: *const c_char) -> *mut c_void;
+        }
+        // SAFETY: The handle's open file.
+        let descriptor = unsafe { dup(fileno(file.as_ptr())) };
+        // SAFETY: The mode is terminated; the library refuses a descriptor of -1.
+        let fin = NonNull::new(unsafe { gzdopen(descriptor, c"rb".as_ptr()) });
+        if fin.is_none() && descriptor != -1 {
+            /* Failing gzdopen does not close the passed file descriptor. */
+            // SAFETY: The duplicate, which nothing else uses.
+            unsafe { close(descriptor) };
+        }
+        fin.map(Self)
+    }
+
+    /// `gzread`: the number of bytes read, 0 at the end or after an error, or -1.
+    #[expect(unsafe_code, reason = "a call of the library")]
+    pub(crate) fn read(&mut self, buffer: &mut [u8]) -> c_int {
+        unsafe extern "C" {
+            fn gzread(file: *mut c_void, buffer: *mut u8, length: c_uint) -> c_int;
+        }
+        // SAFETY: The live file, and a buffer that is writable for its length.
+        unsafe { gzread(self.0.as_ptr(), buffer.as_mut_ptr(), bounded(buffer.len())) }
+    }
+
+    /// `gzerror`: the last error.
+    #[expect(unsafe_code, reason = "a call of the library")]
+    pub(crate) fn error(&mut self) -> Status {
+        unsafe extern "C" {
+            fn gzerror(file: *mut c_void, number: *mut c_int) -> *const c_char;
+        }
+        let mut number = 0;
+        // SAFETY: The live file, and a number to write to.
+        unsafe { gzerror(self.0.as_ptr(), &raw mut number) };
+        Status(number)
+    }
+}
+
+impl Drop for GzFile {
+    #[expect(unsafe_code, reason = "closes the file the value owns")]
+    fn drop(&mut self) {
+        unsafe extern "C" {
+            fn gzclose(file: *mut c_void) -> c_int;
+        }
+        // SAFETY: The value gives its open file up, which is closed once.
+        unsafe { gzclose(self.0.as_ptr()) };
+    }
 }

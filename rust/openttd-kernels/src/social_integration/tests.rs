@@ -278,25 +278,21 @@ fn a_plugin_has_the_state_of_the_step_that_failed() {
     assert_eq!(states(), []);
 }
 
-extern "C" fn networking() -> bool {
-    true
-}
-extern "C" fn no_networking() -> bool {
-    false
-}
-
 /// A plugin that gives no functions is skipped. One that asks to be unloaded is not shut down.
 #[test]
 fn events_reach_the_running_plugins_until_one_asks_to_be_unloaded() {
     load(&["0", "4", "5"]);
     calls();
     let map = TestMap::new(7, 6);
-    let update = |networking, mode| update_social_integration(map.shared(), networking, mode);
+    let update = |networking, mode| {
+        crate::network::set_networking(networking);
+        update_social_integration(map.shared(), mode);
+    };
     event_joining_multiplayer();
-    update(no_networking, GameMode::GM_BOOTSTRAP);
-    update(no_networking, GameMode::GM_EDITOR);
-    update(no_networking, GameMode::GM_NORMAL);
-    update(networking, GameMode::GM_NORMAL);
+    update(false, GameMode::GM_BOOTSTRAP);
+    update(false, GameMode::GM_EDITOR);
+    update(false, GameMode::GM_NORMAL);
+    update(true, GameMode::GM_NORMAL);
     assert_eq!(
         calls(),
         [
@@ -323,7 +319,7 @@ fn events_reach_the_running_plugins_until_one_asks_to_be_unloaded() {
     assert_eq!(loaded, [&b"silent"[..], b"steam"]);
 
     run_callbacks();
-    update(no_networking, GameMode::GM_MENU);
+    update(false, GameMode::GM_MENU);
     shutdown();
     assert_eq!(
         calls(),

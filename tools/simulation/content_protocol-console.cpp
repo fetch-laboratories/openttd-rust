@@ -38,7 +38,7 @@ static std::string Dump(const ContentInfo &ci)
 {
 	std::string deps, tags;
 	for (ContentID d : ci.dependencies) deps += fmt::format("{},", d);
-	for (const std::string &tag : ci.tags) tags += Hex(tag) + ",";
+	for (std::string_view tag : ci.tags) tags += Hex(tag) + ",";
 	std::string md5;
 	for (uint8_t b : ci.md5sum) md5 += fmt::format("{:02x}", b);
 	return fmt::format("{} type={} state={} upgrade={} size={} uid={:08x} md5={} name={} version={} url={} desc={} file={} deps={} tags={}",
@@ -125,9 +125,13 @@ static const ContentInfo *Find(ContentID id)
 }
 
 /** Parse "type:uid:md5hex" stubs for the external-ID requests. */
-static std::unique_ptr<ContentInfo> Stub(std::string_view text)
+static auto Stub(std::string_view text)
 {
+#ifdef WITH_RUST
+	auto ci = MakeContentInfo();
+#else
 	auto ci = std::make_unique<ContentInfo>();
+#endif
 	auto first = text.find(':'), second = text.rfind(':');
 	ci->type = static_cast<ContentType>(ParseInteger<uint>(text.substr(0, first)).value_or(0));
 	ci->unique_id = ParseInteger<uint32_t>(text.substr(first + 1, second - first - 1), 16).value_or(0);

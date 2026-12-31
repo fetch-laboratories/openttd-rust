@@ -2,7 +2,7 @@
 //! `ShowNewGrfVehicleError` (`vehicle.cpp`), and what the tests of its callers see of it.
 
 use crate::command_post::Services as Post;
-use crate::company::{FinanceServices, Services as Company};
+use crate::company::Services as Company;
 use crate::newgrf_commons::callback_tests::with_config;
 use crate::newgrf_config::{GRFBug, GRFBugs};
 use crate::news_func::testing::{Effect, take};
@@ -17,8 +17,6 @@ use std::cell::Cell;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    /// `_networking`.
-    static NETWORKING: Cell<bool> = const { Cell::new(false) };
     /// The tables of the pause command.
     static COMMANDS: Cell<Option<&'static CommandServices>> = const { Cell::new(None) };
     /// The resolver table.
@@ -26,18 +24,12 @@ thread_local! {
         const { Cell::new(None) };
 }
 
-extern "C" fn networking() -> bool {
-    NETWORKING.get()
-}
 extern "C" fn command() -> &'static CommandServices {
     COMMANDS.get().expect("the test's table")
 }
 extern "C" fn company() -> *const Company {
     leak(Company {
-        finance: leak(FinanceServices {
-            networking,
-            ..crate::test_tables::FINANCE
-        }),
+        finance: &crate::test_tables::FINANCE,
         ..crate::test_tables::COMPANY
     })
 }
@@ -67,10 +59,7 @@ pub(crate) fn bind_game() -> &'static Services {
     COMMANDS.set(Some(leak(CommandServices {
         company,
         cost: &crate::test_kit::FAKE_COMMAND_COSTS,
-        finance: leak(FinanceServices {
-            networking,
-            ..crate::test_tables::FINANCE
-        }),
+        finance: &crate::test_tables::FINANCE,
         shared,
         ..crate::test_tables::COMMANDS
     })));
@@ -166,7 +155,7 @@ fn the_error_shows_once_and_logs_each_time() {
             show(engine, GRFBug::VehPoweredWagon, false),
             (vec![shown.clone()], logged.clone(), mode(PauseMode::Normal))
         );
-        NETWORKING.set(true);
+        crate::network::set_networking(true);
         assert_eq!(
             show(engine, GRFBug::VehRefit, true),
             (vec![shown.clone()], logged.clone(), PauseModes::default())

@@ -219,8 +219,7 @@ fn info(md5sum: MD5Hash) -> ContentInfo {
         filesize: 0,
         unique_id: u32::from_le_bytes(*b"SETS"),
         md5sum,
-        state: 0,
-        upgrade: false,
+        ..ContentInfo::default()
     }
 }
 
@@ -262,8 +261,7 @@ fn the_content_check_finds_duplicates_and_skips_missing_files() {
     assert!(has(false, GOOD) && has(true, GOOD) && has(true, BAD));
     assert!(!has(true, "11111111111111111111111111111111"));
 
-    let file = openttd_rust_base_media_try_get_file(BaseSetKind::SOUNDS, &info([0; 16]));
-    assert!(file.data.is_null());
+    assert!(try_get_file(BaseSetKind::SOUNDS, &info([0; 16])).is_none());
 }
 
 /// Replace a graphics set by its next version, the old one's extra config having `version` and

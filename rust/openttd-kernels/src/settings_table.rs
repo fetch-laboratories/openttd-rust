@@ -30,6 +30,7 @@ use crate::game_state::ServiceSlot;
 use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
 use crate::ini_type::IniLoadFile;
 use crate::map_func::{Map, World};
+use crate::network::{network_dedicated, network_server, networking};
 use crate::openttd::GameMode;
 use crate::order_func::get_service_interval_clamped;
 use crate::order_func::{
@@ -139,18 +140,6 @@ pub(crate) fn services() -> &'static Services {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_settings_bind(table: *const Services) {
     SERVICES.exchange(table);
-}
-
-/// `_networking`.
-#[must_use]
-pub fn networking() -> bool {
-    (services().company.finance.networking)()
-}
-
-/// `_network_server`.
-#[must_use]
-pub fn network_server() -> bool {
-    (services().company.network_server)()
 }
 
 /// `Vehicle::Iterate()`: each live vehicle in pool order. Each step ends before the loop body
@@ -860,7 +849,7 @@ pub(crate) fn network_server_update_game_info() {
     if network_server() {
         crate::network_game_info::fill_static_network_server_game_info(
             services().shared,
-            crate::console::services().network_dedicated(),
+            network_dedicated(),
         );
     }
 }

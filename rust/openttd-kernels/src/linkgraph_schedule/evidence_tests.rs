@@ -66,7 +66,6 @@ struct Fixture {
     command: *const CommandServices,
     session: *const crate::session::Services,
     world: *const crate::genworld::WorldServices,
-    networking: bool,
 }
 /// Process-wide, as the probe's globals are.
 static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
@@ -79,7 +78,6 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     command: std::ptr::null(),
     session: std::ptr::null(),
     world: std::ptr::null(),
-    networking: false,
 });
 /// No production entry is called while the fixture is borrowed.
 #[allow(
@@ -275,9 +273,6 @@ fn new_thread(name: &'static str) {
     assert_eq!(name, "ottd:linkgraph");
 }
 
-extern "C" fn networking() -> bool {
-    with(|f| f.networking)
-}
 extern "C" fn world() -> *const crate::genworld::WorldServices {
     with(|f| f.world)
 }
@@ -421,12 +416,10 @@ fn queue(graph: *mut GraphShell) {
 fn tick(date: i32, fract: u16, client: bool) {
     set_economy_date(EconomyDate::from_base(date));
     set_economy_date_fract(fract);
-    with(|f| f.networking = client);
-    // SAFETY: Installed by the test for its whole run.
-    let company = unsafe { &*session().company };
-    on_tick_link_graph(services(), company);
+    crate::network::set_networking(client);
+    on_tick_link_graph(services());
     observe_jobs();
-    with(|f| f.networking = false);
+    crate::network::set_networking(false);
 }
 /// The session's state loop on day 1, fraction 19, in a modal editor frame under the pause
 /// `modes`: the frame runs the scheduler's pause control and returns for the modal window.
@@ -532,7 +525,6 @@ fn install_with(not_reached: crate::services_assert::NotReached) -> InstallGuard
 /// desync log, a success cost, and a pause change that is observed.
 fn install_session(shared: &'static crate::services::Services, schedule: &'static Services) {
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-        networking,
         pool: crate::test_kit::no_company_pool(),
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
@@ -553,7 +545,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         })));
     let company: &'static _ = Box::leak(Box::new(crate::company::Services {
         finance,
-        network_server: no,
         ..crate::test_tables::COMPANY
     }));
     crate::window_func::testing::observe(Some(status_bar));

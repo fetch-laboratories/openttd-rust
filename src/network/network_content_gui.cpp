@@ -35,6 +35,18 @@
 #include "../safeguards.h"
 
 
+/**
+ * Search a textfile file next to this file in the content list.
+ * @param type The type of the textfile to search for.
+ * @return The filename for the textfile.
+ */
+std::optional<std::string> ContentInfo::GetTextfile(TextfileType type) const
+{
+	OpenTTDByteSpan file = openttd_rust_content_main_file(this);
+	if (file.data == nullptr) return std::nullopt;
+	return ::GetTextfile(type, GetContentInfoSubDir(this->type), RustByteSpanView(file));
+}
+
 /** Whether the user accepted to enter external websites during this session. */
 static bool _accepted_external_search = false;
 
@@ -848,7 +860,7 @@ public:
 
 			case WID_NCL_OPEN_URL:
 				if (this->selected != nullptr) {
-					OpenBrowser(this->selected->url);
+					OpenBrowser(std::string{this->selected->url});
 				}
 				break;
 

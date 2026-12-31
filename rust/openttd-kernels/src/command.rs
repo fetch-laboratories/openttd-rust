@@ -27,6 +27,7 @@ use crate::endian_buffer::{
 };
 use crate::game_state::GameState;
 use crate::gfx_func::screen::shift_pressed;
+use crate::network::networking;
 use crate::network_command::{CommandCallback, Reply};
 use crate::network_type::ClientID;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
@@ -335,12 +336,12 @@ fn internal_execute_validate_test_and_prep_exec(
     {
         return (
             true,
-            !(s.finance.networking)() || crate::genworld::generating() || network_command,
+            !networking() || crate::genworld::generating() || network_command,
             false,
         );
     }
 
-    let send_net = (s.finance.networking)() && !crate::genworld::generating() && !network_command;
+    let send_net = networking() && !crate::genworld::generating() && !network_command;
 
     if !send_net {
         /* Prepare for command execution. */
@@ -492,7 +493,7 @@ fn internal_post_before(
 
     /* We're only sending the command, so don't do
      * fancy things for 'success'. */
-    let only_sending = (s.finance.networking)() && !network_command;
+    let only_sending = networking() && !network_command;
 
     if crate::session::pause_mode().any()
         && !is_command_allowed_while_paused(s, cmd)
@@ -787,7 +788,6 @@ pub trait PostedCommand: PackCommand {
         Self: Sized,
     {
         crate::network_command::send_command(
-            (crate::command_post::services().network)(),
             Self::CMD,
             err_message,
             CommandCallback::NONE,
@@ -1131,7 +1131,6 @@ fn execute(
      * send it to the command-queue and abort execution. */
     if send_net {
         crate::network_command::send_command(
-            (tables.network)(),
             cmd,
             err_message,
             post.callback,

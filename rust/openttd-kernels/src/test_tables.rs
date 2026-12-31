@@ -123,12 +123,6 @@ pub(crate) extern "C" fn const_false0() -> bool {
     false
 }
 
-/// Constant `true` stub for 0-argument predicate callbacks.
-#[cfg(test)]
-pub(crate) extern "C" fn const_true0() -> bool {
-    true
-}
-
 /// Constant `true` stub for 1-argument predicate callbacks.
 pub(crate) extern "C" fn const_true1<A>(_: A) -> bool {
     true
@@ -352,30 +346,6 @@ pub(crate) const CLOCK: crate::timer_game_common::ClockServices =
 /// `crate::command_post::Services` with every callback unreachable.
 pub(crate) const COMMAND_POST: crate::command_post::Services =
     crate::command_post::Services::TEST_TABLE;
-
-/// Bind the tables of a game that is no server for the process, unless a test has bound its own.
-#[cfg(test)]
-pub(crate) fn bind_no_server() {
-    extern "C" fn company() -> *const crate::company::Services {
-        const NO_SERVER: crate::company::Services = crate::company::Services {
-            network_server: const_false0,
-            ..COMPANY
-        };
-        &NO_SERVER
-    }
-    extern "C" fn command() -> &'static crate::services::CommandServices {
-        const NO_SERVER: crate::services::CommandServices = crate::services::CommandServices {
-            company,
-            ..COMMANDS
-        };
-        &NO_SERVER
-    }
-    const NO_SERVER: crate::command_post::Services = crate::command_post::Services {
-        command,
-        ..COMMAND_POST
-    };
-    crate::command_post::bind_if_unbound(&NO_SERVER);
-}
 
 /// `crate::network_command::Services` with every callback unreachable.
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =

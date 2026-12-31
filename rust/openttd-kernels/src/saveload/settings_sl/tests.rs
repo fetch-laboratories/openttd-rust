@@ -5,13 +5,6 @@ use super::*;
 use crate::saveload::test_codec::{TestCodec, riff};
 use crate::test_kit::leak;
 
-extern "C" fn yes() -> bool {
-    true
-}
-extern "C" fn no() -> bool {
-    false
-}
-
 /// `OPTS` of version 100 holds a currency between two other settings. A network client skips its
 /// byte and keeps its own currency, as `NoNetworkSync` asks; a server loads it.
 #[test]
@@ -21,14 +14,12 @@ fn a_network_client_keeps_its_own_unsynchronised_settings() {
     let chunk = riff(&[&[0; 36][..], &[3, 9, 0, 4, 2, 0xEE, 0]].concat());
     let codec = TestCodec::new(SaveLoadVersion(100));
     let game = settings_game();
-    for (network_server, currency) in [(no as extern "C" fn() -> bool, 5), (yes, 9)] {
+    crate::network::set_networking(true);
+    for (network_server, currency) in [(false, 5), (true, 9)] {
+        crate::network::set_network_server(network_server);
         let services = leak(crate::settings_table::Services {
             company: leak(crate::company::Services {
-                finance: leak(crate::company::FinanceServices {
-                    networking: yes,
-                    ..crate::test_tables::FINANCE
-                }),
-                network_server,
+                finance: &crate::test_tables::FINANCE,
                 ..crate::test_tables::COMPANY
             }),
             ..crate::test_tables::SETTINGS

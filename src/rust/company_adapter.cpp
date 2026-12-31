@@ -54,7 +54,6 @@ static_assert(sizeof(Owner) == sizeof(uint8_t));
 const OpenTTDCompanyFinanceServices &GetRustCompanyFinanceServices() noexcept
 {
 	static const OpenTTDCompanyFinanceServices services{
-		.networking = RustNetworking,
 		.pool = &_company_pool.descriptor,
 	};
 	return services;
@@ -78,7 +77,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.engines = []() noexcept { return &EngineServices(); },
 		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
-		.network_server = RustNetworkServer,
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),
 		.show_buy_company_dialog = [](uint8_t company, bool hostile_takeover) noexcept { ShowBuyCompanyDialog(CompanyID(company), hostile_takeover); },

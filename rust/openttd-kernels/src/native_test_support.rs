@@ -142,30 +142,6 @@ pub(crate) fn background_loop_ended() {
     }
 }
 
-/// What [`queued_packet`] calls with the packet.
-static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const crate::packet::State)> =
-    OnceLock::new();
-
-/// Have every packet that a TCP socket queues passed to `observer`, for `company_economy.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_queued_packets(
-    observer: extern "C" fn(*const crate::packet::State),
-) {
-    QUEUED_PACKET_OBSERVER.get_or_init(|| observer);
-    crate::network_tcp::testing::observe(queued_packet);
-}
-fn queued_packet(
-    _: *mut crate::network_tcp::NetworkTCPSocketHandler,
-    event: &crate::network_tcp::testing::Event<'_>,
-) {
-    if let (Some(observer), crate::network_tcp::testing::Event::Queued(packet)) =
-        (QUEUED_PACKET_OBSERVER.get(), event)
-    {
-        observer(*packet);
-    }
-}
-
 /// Have a client of the server, which is catching up, receive these bytes, for
 /// `network_connection.cpp`. `fields` gets the result, the client's status, whether it has quit, and
 /// the last frames of its token, itself and the server. The client is deleted.
@@ -204,13 +180,6 @@ pub unsafe extern "C" fn openttd_test_client_catches_up(
         read_field!(sync, last_frame_server),
     ];
     server::delete(cs);
-}
-
-/// Make a new client's socket, without a connection, for `company_economy.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_network_client() {
-    crate::network_client::testing::client(crate::network_client::ServerStatus::STATUS_INACTIVE);
 }
 
 /// Whether the whole screen was marked for repaint since the last call.

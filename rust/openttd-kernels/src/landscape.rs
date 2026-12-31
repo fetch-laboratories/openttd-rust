@@ -536,7 +536,7 @@ pub(crate) fn call_landscape_tick(
     while crate::company::on_tick_companies(s.company(), &mut companies) {
         session.post_ai()?;
     }
-    crate::linkgraph_schedule::on_tick_link_graph(s.schedule(), s.company());
+    crate::linkgraph_schedule::on_tick_link_graph(s.schedule());
     Ok(())
 }
 

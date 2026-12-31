@@ -1,8 +1,14 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `ContentType`, `PacketContentType` and the `ContentInfo` scalars from
-//! `network/core/tcp_content_type.h`. The scalars are the base record of the native
-//! `ContentInfo`, whose text and list fields stay native; both languages access them in place.
-//! An export's `info` is a live native `ContentInfo`.
+//! `ContentType`, `PacketContentType` and `ContentInfo` from `network/core/tcp_content_type.h`,
+//! and `tcp_content.cpp`: where a content's files are. Rust makes and frees each `ContentInfo`,
+//! and both languages access its fields in place. An export's `info` is a live record.
+
+use crate::base_media_base::BaseSetKind;
+use crate::fileio_type::Subdirectory;
+use crate::industrytype::NativeVec;
+use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
+use crate::script_info::ScriptInfoKind;
+use crate::services::ByteSpan;
 
 /// `ContentInfo::State`, retaining every underlying byte.
 #[repr(transparent)]
@@ -26,15 +32,58 @@ impl ContentInfoState {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// Base record of the native `ContentInfo`; native text and list fields follow it.
+    /// `ContentInfo`: container for all important information about a piece of content.
+    #[derive(Debug)]
     "OpenTTDContentInfo" ["content"] => pub struct ContentInfo {
+        /// Type of content
         pub r#type: u8 => "ContentType",
+        /// Unique (server side) ID for the content
         pub id: u32 => "ContentID",
+        /// Size of the file
         pub filesize: u32,
+        /// Filename (for the .tar.gz; only valid on download)
+        pub filename: NativeVec<u8> => "RustText",
+        /// Name of the content
+        pub name: NativeVec<u8> => "RustText",
+        /// Version of the content
+        pub version: NativeVec<u8> => "RustText",
+        /// URL related to the content
+        pub url: NativeVec<u8> => "RustText",
+        /// Description of the content
+        pub description: NativeVec<u8> => "RustText",
+        /// Unique ID; either GRF ID or shortname
         pub unique_id: u32,
+        /// The MD5 checksum
         pub md5sum: [u8; 16] => "MD5Hash",
+        /// The dependencies (unique server side ids)
+        pub dependencies: NativeVec<u32> => "RustVector<ContentID>",
+        /// Tags associated with the content
+        pub tags: NativeVec<NativeVec<u8>> => "RustVector<RustText>",
+        /// Whether the content info is selected (for download)
         pub state: u8 => "ContentInfoState",
+        /// This item is an upgrade
         pub upgrade: bool,
+    }
+}
+
+impl Default for ContentInfo {
+    fn default() -> Self {
+        Self {
+            r#type: ContentType::INVALID_CONTENT_TYPE.0,
+            id: ContentID::INVALID_CONTENT_ID.0,
+            filesize: 0,
+            filename: NativeVec::new(),
+            name: NativeVec::new(),
+            version: NativeVec::new(),
+            url: NativeVec::new(),
+            description: NativeVec::new(),
+            unique_id: 0,
+            md5sum: [0; 16],
+            dependencies: NativeVec::new(),
+            tags: NativeVec::new(),
+            state: ContentInfoState::Unselected.0,
+            upgrade: false,
+        }
     }
 }
 
@@ -71,6 +120,91 @@ impl ContentInfo {
             && self.r#type() >= ContentType::CONTENT_TYPE_BEGIN
             && self.r#type() < ContentType::CONTENT_TYPE_END
     }
+
+    /// `ContentInfo::GetTextfile`'s search: the file next to which the text files of this content
+    /// lie, whose name stays until the next scan for content of its type.
+    #[expect(unsafe_code, reason = "borrows the name of a live config")]
+    fn find_main_file(&self) -> Option<ByteSpan> {
+        if self.state() == ContentInfoState::Invalid {
+            return None;
+        }
+        let script = |kind| crate::script_scanner::find_main_script(kind, self, true);
+        let base_set = |kind| crate::base_media_func::try_get_file(kind, self);
+        match self.r#type() {
+            ContentType::CONTENT_TYPE_AI => script(ScriptInfoKind::AI_INFO),
+            ContentType::CONTENT_TYPE_AI_LIBRARY => script(ScriptInfoKind::AI_LIBRARY),
+            ContentType::CONTENT_TYPE_GAME => script(ScriptInfoKind::GAME_INFO),
+            ContentType::CONTENT_TYPE_GAME_LIBRARY => script(ScriptInfoKind::GAME_LIBRARY),
+            ContentType::CONTENT_TYPE_NEWGRF => {
+                let gc = find_grf_config(
+                    self.unique_id.swap_bytes(),
+                    FindGRFConfigMode::FGCM_EXACT,
+                    Some(&self.md5sum),
+                    0,
+                );
+                // SAFETY: The config is null or in the list of all configs, which a scan replaces.
+                unsafe { gc.as_ref() }.map(|gc| ByteSpan::of(&gc.filename))
+            }
+            ContentType::CONTENT_TYPE_BASE_GRAPHICS => base_set(BaseSetKind::GRAPHICS),
+            ContentType::CONTENT_TYPE_BASE_SOUNDS => base_set(BaseSetKind::SOUNDS),
+            ContentType::CONTENT_TYPE_BASE_MUSIC => base_set(BaseSetKind::MUSIC),
+            ContentType::CONTENT_TYPE_SCENARIO | ContentType::CONTENT_TYPE_HEIGHTMAP => {
+                crate::fios::find_scenario(self, true)
+            }
+            _ => crate::services_assert::not_reached(),
+        }
+    }
+}
+
+/// `GetContentInfoSubDir`: helper to get the subdirectory a [`ContentInfo`] is located in.
+pub(crate) fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
+    match r#type {
+        ContentType::CONTENT_TYPE_AI => Subdirectory::AI_DIR,
+        ContentType::CONTENT_TYPE_AI_LIBRARY => Subdirectory::AI_LIBRARY_DIR,
+        ContentType::CONTENT_TYPE_GAME => Subdirectory::GAME_DIR,
+        ContentType::CONTENT_TYPE_GAME_LIBRARY => Subdirectory::GAME_LIBRARY_DIR,
+        ContentType::CONTENT_TYPE_NEWGRF => Subdirectory::NEWGRF_DIR,
+
+        ContentType::CONTENT_TYPE_BASE_GRAPHICS
+        | ContentType::CONTENT_TYPE_BASE_SOUNDS
+        | ContentType::CONTENT_TYPE_BASE_MUSIC => Subdirectory::BASESET_DIR,
+
+        ContentType::CONTENT_TYPE_SCENARIO => Subdirectory::SCENARIO_DIR,
+        ContentType::CONTENT_TYPE_HEIGHTMAP => Subdirectory::HEIGHTMAP_DIR,
+        _ => Subdirectory::NO_DIRECTORY,
+    }
+}
+
+/// `GetContentInfoSubDir` for the windows.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_content_sub_dir(r#type: u8) -> Subdirectory {
+    get_content_info_sub_dir(ContentType(r#type))
+}
+
+/// The file next to which a content's text files lie, or a null span where it has none.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_content_main_file(info: &ContentInfo) -> ByteSpan {
+    info.find_main_file().unwrap_or(ByteSpan::EMPTY)
+}
+
+/// `std::make_unique<ContentInfo>()`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_content_info_new() -> *mut ContentInfo {
+    Box::into_raw(Box::default())
+}
+
+/// `delete info`.
+///
+/// # Safety
+/// `info` came from [`openttd_rust_content_info_new`], and its owner gives it up.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub unsafe extern "C" fn openttd_rust_content_info_delete(info: *mut ContentInfo) {
+    // SAFETY: This function's contract.
+    drop(unsafe { Box::from_raw(info) });
 }
 
 /// `ContentInfo::IsSelected` for the native method.
@@ -82,7 +216,7 @@ impl ContentInfo {
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentInfo) -> u8 {
-    // SAFETY: the module contract: `info` is a live native `ContentInfo`.
+    // SAFETY: the module contract: `info` is a live record.
     u8::from(unsafe { &*info }.is_selected())
 }
 
@@ -95,7 +229,7 @@ pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentIn
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_content_is_valid(info: *const ContentInfo) -> u8 {
-    // SAFETY: the module contract: `info` is a live native `ContentInfo`.
+    // SAFETY: the module contract: `info` is a live record.
     u8::from(unsafe { &*info }.is_valid())
 }
 
@@ -179,11 +313,7 @@ mod tests {
         let mut info = ContentInfo {
             r#type: ContentType::CONTENT_TYPE_AI.0,
             id: 1,
-            filesize: 0,
-            unique_id: 0,
-            md5sum: [0; 16],
-            state: 0,
-            upgrade: false,
+            ..ContentInfo::default()
         };
         let selected = [false, true, true, true, false, false];
         for (value, expected) in selected.into_iter().enumerate() {

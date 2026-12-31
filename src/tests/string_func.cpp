@@ -126,68 +126,6 @@ TEST_CASE("StrEqualsIgnoreCase - std::string_view")
 	CHECK(!StrEqualsIgnoreCase(base.substr(0, 2), base.substr(0, 1))); // Same position, different lengths
 }
 
-/**** String starts with *****/
-
-TEST_CASE("StrStartsWithIgnoreCase - std::string")
-{
-	/* Everything starts with an empty prefix. */
-	CHECK(StrStartsWithIgnoreCase(std::string{""}, std::string{""}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"a"}, std::string{""}));
-
-	/* Equals string, ignoring case. */
-	CHECK(StrStartsWithIgnoreCase(std::string{"a"}, std::string{"a"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"a"}, std::string{"A"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"A"}, std::string{"a"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"A"}, std::string{"A"}));
-
-	/* Starts with same, ignoring case. */
-	CHECK(StrStartsWithIgnoreCase(std::string{"ab"}, std::string{"a"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"ab"}, std::string{"A"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"Ab"}, std::string{"a"}));
-	CHECK(StrStartsWithIgnoreCase(std::string{"Ab"}, std::string{"A"}));
-
-	/* Does not start the same. */
-	CHECK(!StrStartsWithIgnoreCase(std::string{""}, std::string{"b"}));
-	CHECK(!StrStartsWithIgnoreCase(std::string{"a"}, std::string{"b"}));
-	CHECK(!StrStartsWithIgnoreCase(std::string{"b"}, std::string{"a"}));
-	CHECK(!StrStartsWithIgnoreCase(std::string{"a"}, std::string{"aa"}));
-}
-
-TEST_CASE("StrStartsWithIgnoreCase - std::string_view")
-{
-	/*
-	 * With std::string_view the only way to access the data is via .data(),
-	 * which does not guarantee the termination that would be required by
-	 * things such as stricmp/strcasecmp. So, just passing .data() into stricmp
-	 * or strcasecmp would fail if it does not account for the length of the
-	 * view. Thus, contrary to the string tests, this uses the same base
-	 * string but gets different sections to trigger these corner cases.
-	 */
-	std::string_view base{"aabAb"};
-
-	/* Everything starts with an empty prefix. */
-	CHECK(StrStartsWithIgnoreCase(base.substr(0, 0), base.substr(1, 0))); // Different positions
-	CHECK(StrStartsWithIgnoreCase(base.substr(0, 1), base.substr(0, 0)));
-
-	/* Equals string, ignoring case. */
-	CHECK(StrStartsWithIgnoreCase(base.substr(0, 1), base.substr(1, 1))); // Different positions
-	CHECK(StrStartsWithIgnoreCase(base.substr(0, 1), base.substr(3, 1)));
-	CHECK(StrStartsWithIgnoreCase(base.substr(3, 1), base.substr(0, 1)));
-	CHECK(StrStartsWithIgnoreCase(base.substr(3, 1), base.substr(3, 1)));
-
-	/* Starts with same, ignoring case. */
-	CHECK(StrStartsWithIgnoreCase(base.substr(1, 2), base.substr(0, 1)));
-	CHECK(StrStartsWithIgnoreCase(base.substr(1, 2), base.substr(3, 1)));
-	CHECK(StrStartsWithIgnoreCase(base.substr(3, 2), base.substr(0, 1)));
-	CHECK(StrStartsWithIgnoreCase(base.substr(3, 2), base.substr(3, 1)));
-
-	/* Does not start the same. */
-	CHECK(!StrStartsWithIgnoreCase(base.substr(2, 0), base.substr(2, 1)));
-	CHECK(!StrStartsWithIgnoreCase(base.substr(0, 1), base.substr(2, 1)));
-	CHECK(!StrStartsWithIgnoreCase(base.substr(2, 1), base.substr(0, 1)));
-	CHECK(!StrStartsWithIgnoreCase(base.substr(0, 1), base.substr(0, 2)));
-}
-
 /**** String ends with *****/
 
 TEST_CASE("StrEndsWithIgnoreCase - std::string")

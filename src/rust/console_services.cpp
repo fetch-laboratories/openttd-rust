@@ -72,7 +72,6 @@ static void RaiseCorrupt(OpenTTDByteSpan message, void *exception) noexcept
 
 static const OpenTTDConsoleServices _rust_console_services{
 	.cmd_exec = [](OpenTTDByteSpan command_string) noexcept { IConsoleCmdExec(ConsoleView(command_string)); },
-	.network_dedicated = &_network_dedicated,
 	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,
 	.shared = &_rust_shared_services,

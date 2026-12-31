@@ -33,6 +33,7 @@ use crate::gfx_type::DrawPixelInfo;
 use crate::landscape::remap_coords;
 use crate::map_func::Map;
 use crate::math::is_inside_mm;
+use crate::network::network_dedicated;
 use crate::sprite::Coord3D;
 use crate::sprites::{PAL_NONE, PALETTE_CRASH};
 use crate::tile_type::{MAX_VEHICLE_PIXEL_X, MAX_VEHICLE_PIXEL_Y};
@@ -305,7 +306,7 @@ pub(crate) fn update_viewport(
     let mut sprite_has_changed = false;
 
     /* Skip updating sprites on dedicated servers without screen */
-    if crate::console::services().network_dedicated() {
+    if network_dedicated() {
         return;
     }
 

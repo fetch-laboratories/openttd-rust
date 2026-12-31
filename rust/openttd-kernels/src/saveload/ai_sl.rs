@@ -214,7 +214,7 @@ fn debug_no_longer_available() {
 
 /// `_networking && !_network_server`.
 fn is_client() -> bool {
-    crate::ai::is_client(crate::command_post::company())
+    crate::ai::is_client()
 }
 
 /// `Company::IsValidAiID(index)`.

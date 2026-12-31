@@ -145,29 +145,6 @@ void AppendPathSeparator(std::string &buf)
 }
 
 /**
- * Add a single file to the scanned files of a tar, circumventing the scanning code.
- * @param sd       The sub directory the file is in.
- * @param filename The name of the file to add.
- * @return True if the additions went correctly.
- */
-/* static */ bool TarScanner::AddFile(Subdirectory sd, const std::string &filename)
-{
-	return openttd_rust_tar_scanner_add_file(sd, RustByteSpan(filename)) != 0;
-}
-
-/**
- * Extract the tar with the given filename in the directory
- * where the tar resides.
- * @param tar_filename the name of the tar to extract.
- * @param subdir The sub directory the tar is in.
- * @return false on failure.
- */
-bool ExtractTar(const std::string &tar_filename, Subdirectory subdir)
-{
-	return openttd_rust_extract_tar(RustByteSpan(tar_filename), subdir) != 0;
-}
-
-/**
  * Load a file into memory.
  * @param filename Name of the file to load.
  * @param[out] lenp Length of loaded data.

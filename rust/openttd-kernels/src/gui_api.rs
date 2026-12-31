@@ -106,6 +106,7 @@ pub use crate::league_base::{
 };
 pub use crate::map_func::{Map, World};
 pub use crate::math::{ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, to_percent16};
+pub use crate::network::{network_server, networking};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
@@ -156,7 +157,6 @@ pub use crate::road::{get_road_type_info, road_build_cost};
 pub use crate::screenshot::{ScreenshotType, make_screenshot_with_confirm};
 pub use crate::session::{CmdPause, game_mode, pause_mode};
 pub use crate::settings_gui::{UpDownButtons, draw_up_down_buttons};
-pub use crate::settings_table::{network_server, networking};
 pub use crate::settings_type::{
     PlaceHouses, ScrollWheelScrollingSetting, settings_client, settings_game,
     user_is_allowed_to_change_newgrfs,

@@ -131,10 +131,6 @@ enum NetworkErrorCode : uint8_t {
  * The authorized keys are hexadecimal representations of their binary form.
  * The authorized keys are case insensitive.
  */
-struct NetworkAuthorizedKeys : RustVector<RustVector<uint8_t>> {
-	bool Contains(std::string_view key) const;
-	bool Add(std::string_view key);
-	bool Remove(std::string_view key);
-};
+struct NetworkAuthorizedKeys : RustVector<RustVector<uint8_t>> {};
 
 #endif /* NETWORK_TYPE_H */

@@ -35,6 +35,7 @@
 #include "table/strings.h"
 #include "../rust/network_lifecycle_table.h"
 #include "abi-table-network_client.h"
+#include "abi-table-network_content.h"
 #include "abi-table-tcp_connect.h"
 #include "../rust/owned_bytes.h"
 
@@ -44,46 +45,6 @@
 static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, openttd_rust_network_client_info_pool());
 static RustRecordPoolBase _networkadminsocket_pool_base(PoolType::NetworkAdmin, openttd_rust_network_admin_socket_pool());
 static RustRecordPoolBase _networkclientsocket_pool_base(PoolType::NetworkClient, openttd_rust_network_client_socket_pool());
-
-bool _networking;         ///< are we in networking mode?
-bool _network_server;     ///< network-server is active
-bool _network_dedicated;  ///< are we a dedicated server?
-bool _is_network_server;  ///< Does this client wants to be a network-server?
-/* Rust owns the keys: it adds and removes them, and frees them (network_type.rs). */
-extern "C" {
-uint8_t openttd_rust_authorized_keys_add(NetworkAuthorizedKeys *, OpenTTDByteSpan);
-uint8_t openttd_rust_authorized_keys_remove(NetworkAuthorizedKeys *, OpenTTDByteSpan);
-}
-
-/**
- * Check whether the given key is contains in these authorized keys.
- * @param key The key to look for.
- * @return \c true when the key has been found, otherwise \c false.
- */
-bool NetworkAuthorizedKeys::Contains(std::string_view key) const
-{
-	return std::ranges::any_of(*this, [key](const auto &value) { return StrEqualsIgnoreCase(RustBytesView(value), key); });
-}
-
-/**
- * Add the given key to the authorized keys, when it is not already contained.
- * @param key The key to add.
- * @return \c true when the key was added, \c false when the key already existed or the key was empty.
- */
-bool NetworkAuthorizedKeys::Add(std::string_view key)
-{
-	return openttd_rust_authorized_keys_add(this, RustByteSpan(key)) != 0;
-}
-
-/**
- * Remove the given key from the authorized keys, when it is exists.
- * @param key The key to remove.
- * @return \c true when the key was removed, \c false when the key did not exist.
- */
-bool NetworkAuthorizedKeys::Remove(std::string_view key)
-{
-	return openttd_rust_authorized_keys_remove(this, RustByteSpan(key)) != 0;
-}
 
 /**
  * We want to disconnect from the host/clients.
@@ -143,7 +104,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 	static const OpenTTDNetworkFrameServices services{
 		.client = &GetRustNetworkClientServices(),
 		.command = &GetRustNetworkCommandServices(),
-		.content = &GetRustContentServices(),
 		.lifecycle = &GetRustNetworkLifecycleServices(),
 	};
 	return services;
@@ -167,8 +127,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
 		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
 		.coordinator_send_receive = []() noexcept { _network_coordinator_client.SendReceive(); },
-		.set_network_server = RustSetNetworkServer,
-		.set_networking = RustSetNetworking,
 	};
 	return services;
 }
@@ -183,6 +141,18 @@ const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
 	};
 	return services;
 }
+
+const OpenTTDContentServices &GetRustContentServices() noexcept
+{
+	static const OpenTTDContentServices services{
+		.callback_complete = [](ContentCallback *cb, ContentID cid) noexcept { cb->OnDownloadComplete(cid); },
+		.callback_connect = [](ContentCallback *cb, bool success) noexcept { cb->OnConnect(success); },
+		.callback_disconnect = [](ContentCallback *cb) noexcept { cb->OnDisconnect(); },
+		.callback_progress = [](ContentCallback *cb, const OpenTTDContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(static_cast<const ContentInfo &>(*ci), bytes); },
+		.callback_receive = [](ContentCallback *cb, const OpenTTDContentInfo *ci) noexcept { cb->OnReceiveContentInfo(static_cast<const ContentInfo &>(*ci)); },
+	};
+	return services;
+}
 /** Ends, at exit, what the original's statics own: Rust drops no static. */
 static struct NetworkSocketsAtExit {
 	~NetworkSocketsAtExit() { openttd_rust_network_sockets_shutdown(); }
@@ -190,8 +160,11 @@ static struct NetworkSocketsAtExit {
 /* The timers register while the statics are made, as those of C++ do. */
 [[maybe_unused]] static const bool _rust_network_timers_registered = (openttd_rust_network_register_timers(), true);
 [[maybe_unused]] static const bool _rust_tcp_connecter_bound = (openttd_rust_tcp_connecter_bind(&GetRustTcpConnecterServices()), true);
+[[maybe_unused]] static const bool _rust_content_bound = (openttd_rust_content_bind(&GetRustContentServices()), true);
 
+#include "abi-visit-OpenTTDContentServices.hpp"
 #include "abi-visit-OpenTTDNetworkLifecycleServices.hpp"
 #include "abi-visit-OpenTTDTcpConnecterServices.hpp"
+bool CheckAbi_network_content() { return AbiServicesComplete(GetRustContentServices()); }
 bool CheckAbi_network_lifecycle() { return AbiServicesComplete(GetRustNetworkLifecycleServices()); }
 bool CheckAbi_tcp_connect() { return AbiServicesComplete(GetRustTcpConnecterServices()); }
