@@ -9,8 +9,10 @@
 //!
 //! # Contract
 //!
-//! One thread at a time reaches the driver's state ([`crate::music_driver`]). No borrow of it is
-//! held while the driver waits for the player to end: a crash meanwhile stops the driver too.
+//! The main thread starts the driver, and the game's side plays its songs, one call at a time. A
+//! crash stops it on the thread that crashed, whatever another thread or the same one does here
+//! meanwhile. So [`MusicDriver::stop`] neither waits for a lock nor frees memory, and no lock is
+//! held while the driver waits for the player to end.
 
 use crate::base_media_music::MusicSongInfo;
 use crate::debug::debug;
@@ -23,6 +25,7 @@ use crate::stdio::c_string;
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 /// `EXTERNAL_PLAYER`: the default external midi player.
@@ -31,9 +34,14 @@ const EXTERNAL_PLAYER: &[u8] = b"timidity";
 /// The command of the player and its arguments. There is always one, if an empty one.
 static COMMAND_TOKENS: GameState<Vec<CString>> = GameState::new(Vec::new());
 /// The file that is to be played next, or empty.
-static SONG: GameState<Vec<u8>> = GameState::new(Vec::new());
+static SONG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// The process of the player, or -1.
 static PID: AtomicI32 = AtomicI32::new(0);
+
+/// The lock of [`SONG`]. A panic aborts, so it is never poisoned.
+fn lock_song() -> MutexGuard<'static, Vec<u8>> {
+    SONG.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// `MusicDriver_ExtMidi`.
 struct MusicDriverExtMidi;
@@ -56,25 +64,28 @@ impl MusicDriver for MusicDriverExtMidi {
         let command = command.unwrap_or(EXTERNAL_PLAYER);
         COMMAND_TOKENS.put(command.split(|&c| c == b' ').map(c_string).collect());
 
-        SONG.put(Vec::new());
+        lock_song().clear();
         PID.store(-1, Ordering::Relaxed);
         Ok(())
     }
 
     fn stop(&self) {
-        SONG.put(Vec::new());
+        // A thread that holds the lock crashed or lost the race to a crash: no song follows.
+        if let Ok(mut song) = SONG.try_lock() {
+            song.clear();
+        }
         do_stop();
     }
 
     fn play_song(&self, song: &MusicSongInfo) {
         if let Some(filename) = get_smf_file(song) {
-            SONG.put(filename);
+            *lock_song() = filename;
             do_stop();
         }
     }
 
     fn stop_song(&self) {
-        SONG.put(Vec::new());
+        lock_song().clear();
         do_stop();
     }
 
@@ -84,7 +95,7 @@ impl MusicDriver for MusicDriverExtMidi {
             PID.store(-1, Ordering::Relaxed);
         }
         if PID.load(Ordering::Relaxed) == -1 {
-            let song = SONG.take();
+            let song = std::mem::take(&mut *lock_song());
             if !song.is_empty() {
                 do_play(&song);
             }
@@ -108,7 +119,7 @@ fn has_ended(pid: c_int) -> bool {
 #[expect(unsafe_code, reason = "forks and reads the driver's state")]
 fn do_play(song: &[u8]) {
     let song = c_string(song);
-    // SAFETY: The module's contract; nothing below changes the tokens.
+    // SAFETY: The module's contract: only the start of the driver changes the tokens.
     let command_tokens = unsafe { &*COMMAND_TOKENS.get() };
     /* The original lists the parameters in the child. The game has other threads, one of which may
      * hold the allocator's lock at the fork, so here the child gets the list ready. */
