@@ -78,7 +78,7 @@ void OPENTTD_RUST_CALL openttd_rust_vp_select_tiles_with_method(int32_t x, int32
 void OPENTTD_RUST_CALL openttd_rust_vp_set_place_sizing_limit(int32_t limit);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_presize_range(uint32_t from, uint32_t to);
 void OPENTTD_RUST_CALL openttd_rust_vp_start_dragging(uint8_t process);
-void OPENTTD_RUST_CALL openttd_rust_place_proc_demolish_area(TileIndex tile);
+void OPENTTD_RUST_CALL openttd_rust_place_proc_demolish_area(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_vp_start_place_sizing(uint32_t tile, uint8_t method, uint8_t process);
 /** Zoom the viewport of a window in or out, and keep what is below the mouse in its place. */
 void OPENTTD_RUST_CALL openttd_rust_zoom_in_or_out_to_cursor_window(bool in, OpenTTDWindow *w);
