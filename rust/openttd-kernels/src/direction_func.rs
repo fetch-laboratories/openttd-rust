@@ -141,6 +141,7 @@ pub fn other_axis(a: Axis) -> Axis {
 /// This function returns the axis which belongs to the given
 /// `DiagDirection`. The axis X belongs to the `DiagDirection`
 /// north-east and south-west.
+#[must_use]
 pub fn diag_dir_to_axis(d: DiagDirection) -> Axis {
     native_assert!(is_valid_diag_direction(d));
     Axis::from_underlying(d.to_underlying() & 1)
