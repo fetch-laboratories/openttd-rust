@@ -94,6 +94,12 @@ fn sprite(index: usize) -> Option<CursorSprite> {
     unsafe { &*cursor().sprites.get() }.get(index).copied()
 }
 
+/// `_cursor.sprites`, each copied as the caller comes to it.
+#[cfg(any(feature = "opengl", test))]
+pub(crate) fn cursor_sprites() -> impl Iterator<Item = CursorSprite> {
+    (0..).map_while(sprite)
+}
+
 /// Change `_cursor.sprites`. `change` makes no call that leaves this module.
 #[expect(unsafe_code, reason = "the one mutable borrow of the record's vector")]
 fn with_sprites(change: impl FnOnce(&mut NativeVec<CursorSprite>)) {

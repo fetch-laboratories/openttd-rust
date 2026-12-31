@@ -2928,7 +2928,7 @@ giant_screenshot = SHIFT+X
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
     ),
-    # What the back-end of `opengl.cpp` draws, by each of its three programs. This one has a
+    # What the back-end of `opengl.rs` draws, by each of its three programs. This one has a
     # buffer of its own for the colours that the palette animates, and both stay mapped. The
     # window that grows shows its lowest left part, and black where it had no pixels before.
     "gui-opengl": Script(

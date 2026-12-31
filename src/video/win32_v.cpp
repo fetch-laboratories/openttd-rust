@@ -33,9 +33,6 @@
 #endif
 
 #ifdef WITH_OPENGL
-#include <GL/gl.h>
-#include "../3rdparty/opengl/glext.h"
-#include "../3rdparty/opengl/wglext.h"
 #include "opengl.h"
 #endif /* WITH_OPENGL */
 
@@ -1295,6 +1292,17 @@ void VideoDriver_Win32GDI::Paint()
 #ifndef PFD_SUPPORT_COMPOSITION
 #	define PFD_SUPPORT_COMPOSITION 0x00008000
 #endif
+
+/* What wglext.h of the OpenGL registry declares and this file uses. */
+using PFNWGLCREATECONTEXTATTRIBSARBPROC = HGLRC (WINAPI *)(HDC hDC, HGLRC hShareContext, const int *attribList);
+using PFNWGLGETEXTENSIONSSTRINGARBPROC = const char *(WINAPI *)(HDC hdc);
+using PFNWGLSWAPINTERVALEXTPROC = BOOL (WINAPI *)(int interval);
+static constexpr int WGL_CONTEXT_DEBUG_BIT_ARB = 0x0001;
+static constexpr int WGL_CONTEXT_CORE_PROFILE_BIT_ARB = 0x0001;
+static constexpr int WGL_CONTEXT_MAJOR_VERSION_ARB = 0x2091;
+static constexpr int WGL_CONTEXT_MINOR_VERSION_ARB = 0x2092;
+static constexpr int WGL_CONTEXT_FLAGS_ARB = 0x2094;
+static constexpr int WGL_CONTEXT_PROFILE_MASK_ARB = 0x9126;
 
 static PFNWGLCREATECONTEXTATTRIBSARBPROC _wglCreateContextAttribsARB = nullptr;
 static PFNWGLSWAPINTERVALEXTPROC _wglSwapIntervalEXT = nullptr;

@@ -14,11 +14,13 @@
 //! buttons and the mouse's members of `_cursor`; there the windows, viewports and screenshots
 //! write `_cur_dpi` and `_cursor`, and a screenshot replaces `_screen` for a while.
 //!
-//! Three uses are outside the mutex, as in the original. The game thread reads `_game_speed`
+//! Four uses are outside the mutex, as in the original. The game thread reads `_game_speed`
 //! between two loops. The main thread stores `_screen.dst_ptr` when it locks and unlocks the video
 //! buffer, and reads `_screen` while it animates the palette ([`crate::blitter`]) and paints. So
 //! what the game thread can reach loads only the size of `_screen`, field by field; only the main
-//! thread copies the record or loads its `dst_ptr`.
+//! thread copies the record or loads its `dst_ptr`. The main thread also points `_cur_dpi` at
+//! `_screen` before `OpenGL` draws the cursor. Only what draws uses `_cur_dpi`, and the game thread
+//! draws nothing.
 //!
 //! No reference to a variable lasts over a call that leaves its module: a window may mark blocks,
 //! set the cursor or point `_cur_dpi` elsewhere while it paints.

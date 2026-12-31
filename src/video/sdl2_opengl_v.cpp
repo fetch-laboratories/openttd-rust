@@ -26,8 +26,6 @@
 #include <SDL.h>
 #include <mutex>
 #include <condition_variable>
-#include <GL/gl.h>
-#include "../3rdparty/opengl/glext.h"
 #include "opengl.h"
 
 #include "../safeguards.h"

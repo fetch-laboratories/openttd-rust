@@ -37,17 +37,6 @@ inline int UnScaleByZoom(int value, ZoomLevel zoom)
 }
 
 /**
- * Scale by zoom level, usually shift right (when zoom > ZoomLevel::Min)
- * @param value value to shift
- * @param zoom  zoom level to shift to
- * @return shifted value
- */
-inline int UnScaleByZoomLower(int value, ZoomLevel zoom)
-{
-	return value >> to_underlying(zoom);
-}
-
-/**
  * Short-hand to apply GUI zoom level.
  * @param value Pixel amount at #ZoomLevel::Min (full zoom in).
  * @return Pixel amount at current interface size.

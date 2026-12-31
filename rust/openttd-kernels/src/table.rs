@@ -23,6 +23,8 @@ pub(crate) mod engines;
 pub(crate) mod industry_land;
 pub(crate) mod landscape_sprite;
 pub(crate) mod object_land;
+#[cfg(any(feature = "opengl", test))]
+pub(crate) mod opengl_shader;
 pub(crate) mod palette_convert;
 pub(crate) mod palettes;
 pub(crate) mod pricebase;

@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_opengl_clear_cursor_cache": 1,
+      "rust/expanded.rs | openttd_rust_opengl_create": 1,
+      "rust/expanded.rs | openttd_rust_opengl_destroy": 1,
+      "rust/expanded.rs | openttd_rust_opengl_draw_mouse_cursor": 1,
+      "rust/expanded.rs | openttd_rust_opengl_get_anim_buffer": 1,
+      "rust/expanded.rs | openttd_rust_opengl_get_driver_name": 1,
+      "rust/expanded.rs | openttd_rust_opengl_get_video_buffer": 1,
+      "rust/expanded.rs | openttd_rust_opengl_has_string_in_extension_list": 1,
+      "rust/expanded.rs | openttd_rust_opengl_paint": 1,
+      "rust/expanded.rs | openttd_rust_opengl_populate_cursor_cache": 1,
+      "rust/expanded.rs | openttd_rust_opengl_release_anim_buffer": 1,
+      "rust/expanded.rs | openttd_rust_opengl_release_video_buffer": 1,
+      "rust/expanded.rs | openttd_rust_opengl_resize": 1,
+      "rust/expanded.rs | openttd_rust_opengl_update_palette": 1
+    },
+    "reason": "The video drivers that draw through OpenGL (VideoDriver_SDL_OpenGL in sdl2_opengl_v.cpp and VideoDriver_Win32OpenGL in win32_v.cpp) are still C++. Each export is one method of the original's OpenGLBackend that they call, or HasStringInExtensionList, which the Windows driver calls for the list of its own extensions.",
+    "existing_alternatives": "None: no other export draws through OpenGL. opengl.h gives the methods their original names, so the drivers' bodies do not change.",
+    "retirement_condition": "The SDL driver's port (PR 2) takes its calls, and the Windows driver's port (PR 3) the rest with opengl.h and opengl_ffi.h.",
+    "retiring_owner": "#1522"
+  }
+]

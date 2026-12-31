@@ -1160,6 +1160,26 @@ ORIGINAL_STATICS = (
         "src/vehicle_gui.cpp: subtypes",
     ),
     OriginalStatic(
+        f"{RUST}/opengl.rs",
+        "SHADER_LOG_BUF",
+        "src/video/opengl.cpp: log_buf of VerifyShader",
+    ),
+    OriginalStatic(
+        f"{RUST}/opengl.rs",
+        "PROGRAM_LOG_BUF",
+        "src/video/opengl.cpp: log_buf of VerifyProgram",
+    ),
+    OriginalStatic(
+        f"{RUST}/opengl.rs",
+        "BUF_RGBA",
+        "src/video/opengl.cpp: buf_rgba",
+    ),
+    OriginalStatic(
+        f"{RUST}/opengl.rs",
+        "BUF_PAL",
+        "src/video/opengl.cpp: buf_pal",
+    ),
+    OriginalStatic(
         "rust/openttd-gui/src/train_gui.rs",
         "OVERLAYS",
         "src/train_gui.cpp: overlays",
