@@ -6,7 +6,7 @@
  */
 
 //! `WhoCanServiceIndustry` over vehicles with stored orders, `IsTileForestIndustry` and
-//! `IndustrySpec::GetRemovalCost`.
+//! the costs of `IndustrySpec`.
 #![deny(unsafe_code)]
 
 use super::{Servicing, is_tile_forest_industry, removal_cost, servicing};
@@ -235,5 +235,20 @@ fn the_removal_cost_saturates_before_its_shift() {
         crate::economy_func::tests::set_price(Price::PR_CLEAR_INDUSTRY, price);
         let multipliers = [0, 1, 0x7FFF_FFFF, 0x8000_0000, u32::MAX];
         assert_eq!(multipliers.map(removal_cost), costs, "{price}");
+    }
+}
+
+#[test]
+fn construction_cost_keeps_the_width_of_a_price_and_saturates() {
+    for price in [i64::MIN, -12345, 0, 12345, i64::MAX] {
+        crate::economy_func::tests::set_price(Price::PR_BUILD_INDUSTRY_RAW, price);
+        for multiplier in [0, 1, 255] {
+            // `OverflowSafeInt64` stops at the ends of its range.
+            let product = i128::from(price) * i128::from(multiplier);
+            let product = product.clamp(i64::MIN.into(), i64::MAX.into());
+            let raw = IndustryLifeTypes::from_element(IndustryLifeType::Organic);
+            let cost = super::get_construction_cost(multiplier, raw, 1);
+            assert_eq!(i128::from(cost), product >> 8, "{price} {multiplier}");
+        }
     }
 }

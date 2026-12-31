@@ -33,9 +33,8 @@
 
 #include "rust/services_ffi.h"
 
-/* GetTerrainType and ErrorUnknownCallbackResult are defined in Rust (newgrf_commons.rs). */
+/* GetTerrainType is defined in Rust (newgrf_commons.rs). */
 extern "C" uint32_t openttd_rust_terrain_type(const OpenTTDSharedServices *, uint32_t, uint8_t);
-extern "C" void openttd_rust_error_unknown_callback_result(uint32_t, uint16_t, uint16_t);
 
 #include "safeguards.h"
 
@@ -51,16 +50,3 @@ uint32_t GetTerrainType(TileIndex tile, TileContext context)
 {
 	return openttd_rust_terrain_type(&GetRustSharedServices(), tile.base(), context);
 }
-
-/**
- * Record that a NewGRF returned an unknown/invalid callback result.
- * Also show an error to the user.
- * @param grfid ID of the NewGRF causing the problem.
- * @param cbid Callback causing the problem.
- * @param cb_res Invalid result returned by the callback.
- */
-void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res)
-{
-	openttd_rust_error_unknown_callback_result(grfid, cbid, cb_res);
-}
-

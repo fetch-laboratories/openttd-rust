@@ -121,13 +121,6 @@ fn cargo_scale(town: bool) -> u16 {
     }
 }
 
-/// `ScaleByInverseCargoScale` for its native caller, `ScaleByCargoScale` (`economy_func.h`).
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub extern "C" fn openttd_rust_economy_scale_by_inverse_cargo_scale(num: u32, town: bool) -> u32 {
-    scale_by_inverse_cargo_scale(num, town)
-}
-
 /// Scale a number by the inverse of the cargo scale setting, e.g. a scale of 25% multiplies
 /// the number by 4. `town` says whether town or industry production is scaled. Returns the
 /// number scaled by the inverse of the cargo scale setting, minimum of 1.

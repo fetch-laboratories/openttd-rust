@@ -676,7 +676,8 @@ pub(crate) fn place_mode() -> Style {
 }
 
 /// `_thd.GetCallbackWnd()`: the window that started the current highlighting, if it is available.
-pub(crate) fn callback_window() -> Option<WindowRef> {
+#[must_use]
+pub fn callback_window() -> Option<WindowRef> {
     THD.get_callback_wnd()
 }
 

@@ -11,17 +11,6 @@
 #define RANDOM_FUNC_HPP
 
 /**
- * Scale a uint32_t number to be within the range [0,\a limit).
- * @param value The value to scale.
- * @param limit The limit to scale to.
- * @return The scaled value.
- */
-static constexpr uint32_t ScaleToLimit(uint32_t value, uint32_t limit)
-{
-	return ((uint64_t)value * (uint64_t)limit) >> 32;
-}
-
-/**
  * Structure to encapsulate the pseudo random number generators.
  */
 struct Randomizer {
@@ -39,14 +28,6 @@ struct Randomizer {
 		this->state[0] = seed;
 		this->state[1] = seed;
 	}
-
-	/**
-	 * Generate the next pseudo random number scaled to \a limit, excluding \a limit
-	 * itself.
-	 * @param limit Limit of the range to be generated from.
-	 * @return Random number in [0,\a limit)
-	 */
-	inline uint32_t Next(uint32_t limit) { return ScaleToLimit(this->Next(), limit); }
 };
 
 extern "C" {
@@ -103,47 +84,6 @@ inline uint32_t Random()
 inline uint32_t InteractiveRandom()
 {
 	return _interactive_random.Next();
-}
-
-inline uint32_t InteractiveRandomRange(uint32_t limit)
-{
-	return _interactive_random.Next(limit);
-}
-
-/**
- * Checks if a given randomize-number is below a given probability.
- *
- * This function is used to check if the given probability by the fraction of (a/b)
- * is greater than low 16 bits of the given randomize-number r.
- *
- * Do not use this function twice on the same random 16 bits as it will yield
- * the same result. One can use a random number for two calls to Chance16I,
- * where one call sends the low 16 bits and the other the high 16 bits.
- *
- * @param a The numerator of the fraction
- * @param b The denominator of the fraction, must of course not be null
- * @param r The given randomize-number
- * @return True if the probability given by r is less or equal to (a/b)
- */
-inline bool Chance16I(const uint32_t a, const uint32_t b, const uint32_t r)
-{
-	assert(b != 0);
-	return (((uint16_t)r * b + b / 2) >> 16) < a;
-}
-
-/**
- * Flips a coin with given probability.
- *
- * This function returns true with (a/b) probability.
- *
- * @see Chance16I()
- * @param a The nominator of the fraction
- * @param b The denominator of the fraction
- * @return True with (a/b) probability
- */
-inline bool Chance16(const uint32_t a, const uint32_t b)
-{
-	return Chance16I(a, b, Random());
 }
 
 #endif /* RANDOM_FUNC_HPP */

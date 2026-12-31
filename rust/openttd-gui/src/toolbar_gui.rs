@@ -30,6 +30,8 @@ use crate::graph_gui::show_performance_history_graph;
 use crate::graph_gui::show_performance_rating_detail;
 use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
+use crate::industry_gui::show_build_industry_window;
+use crate::industry_gui::show_industry_directory;
 use crate::league_gui::show_first_league_table;
 use crate::league_gui::show_performance_league_table;
 use crate::league_gui::show_script_league_table;
@@ -212,7 +214,6 @@ use openttd_kernels::gui_api::set_starting_year;
 use openttd_kernels::gui_api::settings_client;
 use openttd_kernels::gui_api::settings_game;
 use openttd_kernels::gui_api::show_ai_config_window;
-use openttd_kernels::gui_api::show_build_industry_window;
 use openttd_kernels::gui_api::show_cheat_window;
 use openttd_kernels::gui_api::show_client_list;
 use openttd_kernels::gui_api::show_company;
@@ -224,7 +225,6 @@ use openttd_kernels::gui_api::show_game_options;
 use openttd_kernels::gui_api::show_gs_config_window;
 use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_industry_cargoes_window;
-use openttd_kernels::gui_api::show_industry_directory;
 use openttd_kernels::gui_api::show_last_news_message;
 use openttd_kernels::gui_api::show_link_graph_legend;
 use openttd_kernels::gui_api::show_message_history;
@@ -249,6 +249,7 @@ use openttd_kernels::gui_api::toggle_widget_outlines;
 use openttd_kernels::gui_api::toolbar_width;
 use openttd_kernels::gui_api::type_availability;
 use openttd_kernels::gui_api::user_is_allowed_to_change_newgrfs;
+use openttd_kernels::industry_type::IndustryType;
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::DisplayOptions;
 use openttd_kernels::openttd::GameMode;
@@ -1453,7 +1454,7 @@ fn toolbar_industry_click(w: WindowRef) -> CallBackFunction {
 fn menu_click_industry(index: i32) -> CallBackFunction {
     match index {
         0 => show_industry_directory(),
-        1 => show_industry_cargoes_window(),
+        1 => show_industry_cargoes_window(IndustryType::NUM_INDUSTRYTYPES),
         2 => show_build_industry_window(),
         _ => {}
     }

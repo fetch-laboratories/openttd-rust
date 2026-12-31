@@ -50,6 +50,12 @@ pub(crate) fn no_jetcrash() -> bool {
     value(offset_of!(Cheats, no_jetcrash.value))
 }
 
+/// `_cheats.setup_prod.value`.
+#[must_use]
+pub fn setup_prod() -> bool {
+    value(offset_of!(Cheats, setup_prod.value))
+}
+
 /// `_cheats.station_rating.value`.
 pub(crate) fn station_rating() -> bool {
     value(offset_of!(Cheats, station_rating.value))

@@ -2704,7 +2704,7 @@ pub(crate) static INDUSTRY_PRODUCTION_DESC: RustWindowDesc = RustWindowDesc::new
 );
 
 /// `ShowIndustryProductionGraph`.
-fn show_industry_production_graph(window_number: WindowNumber) {
+pub(crate) fn show_industry_production_graph(window_number: WindowNumber) {
     allocate_window_desc_front(
         &INDUSTRY_PRODUCTION_DESC,
         window_number,
@@ -2938,13 +2938,6 @@ pub(crate) fn initialize_graph_gui() {
     LEGEND_EXCLUDED_COMPANIES.put(CompanyMask::EMPTY);
     PAYMENT_RATES_EXCLUDED.put(CargoTypes::default());
     INDUSTRY_EXCLUDED.put(CargoTypes::default());
-}
-
-/// `ShowIndustryProductionGraph`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_industry_production_graph(window_number: i32) {
-    show_industry_production_graph(WindowNumber::from_base(window_number));
 }
 
 /// `ShowTownCargoGraph`.

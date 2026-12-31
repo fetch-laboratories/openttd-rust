@@ -79,7 +79,4 @@ inline const SpriteGroup *GetSpriteGroup(const OpenTTDBadgeGRFProps &props, GrfS
 
 PalSpriteID GetBadgeSprite(const Badge &badge, GrfSpecFeature feature, std::optional<TimerGameCalendar::Date> introduction_date, PaletteID remap);
 
-/** A list of badges for one call into Rust. */
-inline OpenTTDBadgeSpan RustBadgeSpan(std::span<const BadgeID> badges) { return {badges.data(), badges.size()}; }
-
 #endif /* NEWGRF_BADGE_H */

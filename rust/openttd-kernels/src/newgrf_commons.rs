@@ -866,14 +866,6 @@ pub fn error_unknown_callback_result(grfid: u32, cbid: CallbackID, cb_res: u16) 
     );
 }
 
-/// `ErrorUnknownCallbackResult`, for the C++ facade the windows, `town_cmd.cpp` and
-/// `newgrf_airport.cpp` call.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_error_unknown_callback_result(grfid: u32, cbid: u16, cb_res: u16) {
-    error_unknown_callback_result(grfid, CallbackID::from_underlying(cbid), cb_res);
-}
-
 /// `GetTerrainType`, for the C++ facade the rail type, road type and canal resolvers call.
 ///
 /// # Safety

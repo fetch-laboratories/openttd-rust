@@ -163,16 +163,6 @@ bool IsTileForestIndustry(TileIndex tile)
 
 
 /**
- * This function will create random industries during game creation.
- * It will scale the amount of industries by mapsize and difficulty level.
- */
-void GenerateIndustries()
-{
-	OpenTTDIndustryGenerationContext context;
-	if (!openttd_rust_industry_generate(&context, &GetIndustryRustServices(), &GetIndustryGenerationServices())) std::rethrow_exception(context.cancellation);
-}
-
-/**
  * Protects an industry from closure if the appropriate flags and conditions are met
  * CanCloseLastInstance must be set (which, by default, it is not) and the
  * count of industries of this type must one (or lower) in order to be protected
@@ -191,33 +181,6 @@ void GenerateIndustries()
  */
 
 
-
-/**
- * Is an industry with the spec a raw industry?
- * @return true if it should be handled as a raw industry
- */
-bool IsRawIndustry(const IndustrySpec *spec)
-{
-	return openttd_rust_industry_spec_raw(spec);
-}
-
-/**
- * Get the cost for constructing this industry
- * @return the cost (inflation corrected etc)
- */
-Money GetConstructionCost(const IndustrySpec *spec)
-{
-	return openttd_rust_industry_construction_cost(spec);
-}
-
-/**
- * Determines whether this industrytype uses standard/newgrf production changes.
- * @return true if original economy is used.
- */
-bool UsesOriginalEconomy(const IndustrySpec *spec)
-{
-	return openttd_rust_industry_original_economy(spec);
-}
 
 /** Industry world services with immediate effects. Script event services only enqueue
 	* events; construction, landscape clearing and industry destruction can reenter Rust.

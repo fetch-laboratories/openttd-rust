@@ -22,7 +22,7 @@ use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
-use crate::industry_type::IndustryID;
+use crate::industry_type::IndustryType;
 use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
 use crate::station_gui::StationPickerCaptures;
@@ -74,8 +74,6 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildIndustryWindow()`.
-        pub show_build_industry_window: extern "C" fn(),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
         /// `ShowClientList()`.
@@ -100,12 +98,8 @@ crate::abi::service_table! {
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
         pub show_highscore_table: extern "C" fn(),
-        /// `ShowIndustryCargoesWindow()`.
-        pub show_industry_cargoes_window: extern "C" fn(),
-        /// `ShowIndustryDirectory()`.
-        pub show_industry_directory: extern "C" fn(),
-        /// `ShowIndustryViewWindow(industry)`.
-        pub show_industry_view_window: extern "C" fn(IndustryID),
+        /// `ShowIndustryCargoesWindow(id)`.
+        pub show_industry_cargoes_window: extern "C" fn(IndustryType),
         /// `ShowLastNewsMessage()`.
         pub show_last_news_message: extern "C" fn(),
         /// `ShowLinkGraphLegend()`.
@@ -233,11 +227,6 @@ pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
     (openers().show_depot_window)(tile, r#type);
 }
 
-/// `ShowIndustryViewWindow` (`industry.h`): opens the window of an industry. It goes with #1514.
-pub(crate) fn show_industry_view_window(industry: IndustryID) {
-    (openers().show_industry_view_window)(industry);
-}
-
 /// `ShowCompany` (`company_gui.h`): shows the window with the overview of the company. It goes with
 /// #1515.
 pub fn show_company(company: CompanyID) {
@@ -247,11 +236,6 @@ pub fn show_company(company: CompanyID) {
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1518.
 pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
-}
-
-/// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
-pub fn show_build_industry_window() {
-    (openers().show_build_industry_window)();
 }
 
 /// `ShowCompanyLiveryWindow` (`company_gui.h`): open the window with the colours of a company, with a
@@ -297,15 +281,10 @@ pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
 }
 
-/// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains. It goes with
-/// #1514.
-pub fn show_industry_cargoes_window() {
-    (openers().show_industry_cargoes_window)();
-}
-
-/// `ShowIndustryDirectory` (`gui.h`): open the industry directory. It goes with #1514.
-pub fn show_industry_directory() {
-    (openers().show_industry_directory)();
+/// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains, with the chain of a
+/// type, or for `NUM_INDUSTRYTYPES` with the one it chooses itself. It goes with #1514.
+pub fn show_industry_cargoes_window(id: IndustryType) {
+    (openers().show_industry_cargoes_window)(id);
 }
 
 /// `ShowLastNewsMessage` (`news_gui.h`): show the previous news message. It goes with #1510.

@@ -125,6 +125,7 @@ mod scrollbar;
 mod tests;
 
 pub(crate) use parts::make_window_nwidget_tree;
+pub(crate) use scrollbar::get_horizontal_dimension;
 pub(crate) use scrollbar::scrollbar_click_handler;
 pub use scrollbar::{get_vertical_dimension, setting_button_size};
 

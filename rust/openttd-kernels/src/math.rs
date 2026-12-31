@@ -29,7 +29,8 @@ pub const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
 
 /// `IsInsideBS`: checks if a value is between a window started at some base point.
 /// Returns true if `x` is in the interval of `[base, base + size)`.
-pub(crate) const fn is_inside_bs(x: usize, base: usize, size: usize) -> bool {
+#[must_use]
+pub const fn is_inside_bs(x: usize, base: usize, size: usize) -> bool {
     x.wrapping_sub(base) < size
 }
 
@@ -41,15 +42,15 @@ pub(crate) fn delta<T: Copy + PartialOrd + std::ops::Sub<Output = T>>(a: T, b: T
 }
 
 /// `RoundDivSU`: computes round(a / b) for signed a and unsigned b; the quotient, rounded to
-/// nearest.
+/// nearest. The sum wraps, as in the original's build, where a player can type a number so large.
 #[must_use]
 pub const fn round_div_su(a: i32, b: u32) -> i32 {
     if a > 0 {
         /* 0.5 is rounded to 1 */
-        (a + b.cast_signed() / 2) / b.cast_signed()
+        a.wrapping_add(b.cast_signed() / 2) / b.cast_signed()
     } else {
         /* -0.5 is rounded to 0 */
-        (a - (b.cast_signed() - 1) / 2) / b.cast_signed()
+        a.wrapping_sub((b.cast_signed() - 1) / 2) / b.cast_signed()
     }
 }
 
@@ -87,7 +88,8 @@ pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
 
 /// `ToPercent8`: converts a "fract" value 0..255 to "percent" value 0..100. `i` is the value
 /// to convert, range 0..255; returns a value in range 0..100.
-pub(crate) fn to_percent8(i: u32) -> u32 {
+#[must_use]
+pub fn to_percent8(i: u32) -> u32 {
     native_assert!(i < 256);
     (i * 101) >> 8
 }
@@ -128,7 +130,8 @@ pub fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {
 
 /// `ClampU`: clamp an unsigned integer between an interval. Returns `min` when the value
 /// is at or below it, `max` when at or above it, otherwise the value.
-pub(crate) fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
+#[must_use]
+pub fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
     native_check!(min <= max);
     if a <= min {
         return min;

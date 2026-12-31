@@ -200,6 +200,15 @@ pub(crate) fn set_generating(value: bool) {
     unsafe { GENERATING_WORLD.get().write(value) }
 }
 
+/// Run `body` while `_generating_world` is true.
+pub(crate) fn while_generating<T>(body: impl FnOnce() -> T) -> T {
+    let old_generating_world = generating();
+    set_generating(true);
+    let result = body();
+    set_generating(old_generating_world);
+    result
+}
+
 /// The native frame of one `_GenerateWorld`: its `Backup<CompanyID>`, its exception and the
 /// native storage of each phase.
 #[repr(C)]

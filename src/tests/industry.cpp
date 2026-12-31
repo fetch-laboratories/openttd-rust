@@ -65,17 +65,3 @@ TEST_CASE("NewGRF sprite group records", "[industry]")
 #include "abi-layout-storage.inc"
 #include "abi-layout-spritegroup.inc"
 }
-
-TEST_CASE("Industry - specification price widths and saturation")
-{
-	IndustrySpec spec{};
-	spec.life_type = {IndustryLifeType::Organic};
-	Backup<uint8_t> setting(_settings_game.construction.raw_industry_construction, 1);
-	for (Money price : {Money(INT64_MIN), Money(-12345), Money(0), Money(12345), Money(INT64_MAX)}) {
-		Backup<Money> raw(_price[PR_BUILD_INDUSTRY_RAW], price);
-		for (uint8_t multiplier : {uint8_t(0), uint8_t(1), uint8_t(255)}) {
-			spec.cost_multiplier = multiplier;
-			CHECK(GetConstructionCost(&spec) == ((price * multiplier) >> 8));
-		}
-	}
-}

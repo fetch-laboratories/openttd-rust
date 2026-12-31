@@ -113,8 +113,6 @@ inline OverrideManagerBase &_object_mngr = *openttd_rust_object_mngr();
 
 uint32_t GetTerrainType(TileIndex tile, TileContext context = TCX_NORMAL);
 
-void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res);
-
 /**
  * Base data related to the handling of grf files.
  */

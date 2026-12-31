@@ -20,7 +20,7 @@ use std::marker::PhantomData;
 /// Contract: the descriptor's tag is 0, 1 or 2, and with tag 2 its bytes are live, readable and
 /// unchanged for `'t`.
 #[repr(transparent)]
-pub(crate) struct StringParameter<'t> {
+pub struct StringParameter<'t> {
     descriptor: Descriptor,
     text: PhantomData<&'t [u8]>,
 }

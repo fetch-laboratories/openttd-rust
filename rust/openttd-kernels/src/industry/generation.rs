@@ -188,16 +188,6 @@ fn place_initial_industry(
     set_current_company(cur_company);
     true
 }
-/// # Safety
-/// As `generate_industries`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_generate_abi(
-    context: *mut OpenTTDIndustryGenerationContext,
-    s: *const Services,
-    g: *const GenerationServices,
-) -> u8 {
-    u8::from(unsafe { generate_industries(context, &*s, &*g) })
-}
 /// Original `GenerateIndustries`: this function will create random industries during game
 /// creation. It will scale the amount of industries by mapsize and difficulty level.
 ///

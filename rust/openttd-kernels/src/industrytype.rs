@@ -4,17 +4,21 @@
 //! declarations. Every access holds the game-state mutex; no reference into the storage
 //! survives a native callback.
 #![allow(unsafe_code)]
+use crate::cargo_type::CargoType;
 use crate::game_state::GameState;
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
     INDUSTRY_ORIGINAL_NUM_OUTPUTS, IndustryGfx, IndustryType,
 };
-use crate::newgrf::{CargoLabelChoice, GRFFile};
+use crate::newgrf::{CargoLabelChoice, GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_callbacks::IndustryCallbackMasks;
 use crate::newgrf_commons::StandardProps;
-use crate::services_assert::native_check;
+use crate::raw_field::{read_field, record_accessors};
+use crate::services_assert::{native_check, shared};
 use crate::settings_type::settings_game;
+use crate::strings_type::StringID;
 use crate::table::build_industry::{
     ORIGIN_INDUSTRY_SPECS, ORIGIN_INDUSTRY_TILE_SPECS, OriginIndustrySpec, OriginIndustryTileSpec,
 };
@@ -576,6 +580,121 @@ pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
         u16::from(IndustryType::NUM_INDUSTRYTYPES.base()),
     )
 }
+
+/// An `IndustrySpec *` of `GetIndustrySpec`, for the windows.
+///
+/// It is an element of the static array, which lives for the process. What a
+/// member holds is read again at each call.
+#[derive(Clone, Copy, Debug)]
+pub struct IndustrySpecRef(*mut IndustrySpec);
+
+#[expect(
+    unsafe_code,
+    reason = "borrows of a live spec's lists that end with the call, and of its live file"
+)]
+impl IndustrySpecRef {
+    record_accessors! {
+        self => self.0;
+        /// 16 accepted cargoes.
+        @private get accepts_cargo: [u8; INDUSTRY_NUM_INPUTS];
+        /// 16 produced cargoes.
+        @private get produced_cargo: [u8; INDUSTRY_NUM_OUTPUTS];
+        /// Base construction cost multiplier.
+        @private get cost_multiplier: u8;
+        /// How this industry will behave, and how others entities can use it
+        @public get behaviour: IndustryBehaviours as base;
+        /// Bitmask of industry callbacks that have to be called
+        @public get callback_mask: IndustryCallbackMasks as base;
+        /// entity still available (by default true).newgrf can disable it, though
+        @public get enabled: bool;
+        /// This is also known as Industry production flag, in newgrf specs
+        @private get life_type: IndustryLifeTypes as base;
+        /// colour used for the small map
+        @public get map_colour: u8;
+        /// Displayed name of the industry
+        @public get name: StringID as base;
+        /// Production rate of each cargo.
+        @public get production_rate: [u8; INDUSTRY_NUM_OUTPUTS];
+    }
+
+    /// `badges`.
+    #[must_use]
+    pub fn badges(self) -> crate::newgrf_specs::BadgeSpan {
+        // SAFETY: A live spec, whose list only the loading of files changes.
+        unsafe { &(*self.0).badges }.badge_view()
+    }
+
+    /// `layouts.size()`.
+    #[must_use]
+    pub fn layout_count(self) -> usize {
+        // SAFETY: As `badges`; the borrow ends here.
+        unsafe { (*self.0).layouts.len() }
+    }
+
+    /// `grf_prop.HasGrfFile()`.
+    #[must_use]
+    pub fn has_grf_file(self) -> bool {
+        // SAFETY: As `badges`; the borrow ends here.
+        unsafe { (*self.0).grf_prop.has_grf_file() }
+    }
+
+    /// `grf_prop.grfid`.
+    pub(crate) fn grfid(self) -> u32 {
+        read_field!(self.0, grf_prop.props.grfid)
+    }
+
+    /// `*grf_prop.grffile`, for a spec with a callback, which only a file sets.
+    pub(crate) fn grffile(self) -> GRFFileRef<'static> {
+        let grffile = read_field!(self.0, grf_prop.props.grffile);
+        // SAFETY: A spec's file is live until the loader's next reset.
+        unsafe { GRFFileRef::of(shared(), grffile.cast()) }
+    }
+}
+
+impl IndustrySpecRef {
+    /// `GetIndustrySpec(thistype)`: accessor for array `_industry_specs`.
+    #[must_use]
+    pub fn get(thistype: IndustryType) -> Self {
+        Self(get_industry_spec(thistype))
+    }
+
+    /// `accepts_cargo`, as cargo types.
+    #[must_use]
+    pub fn accepted_cargoes(self) -> [CargoType; INDUSTRY_NUM_INPUTS] {
+        self.accepts_cargo().map(CargoType::from_base)
+    }
+
+    /// `produced_cargo`, as cargo types.
+    #[must_use]
+    pub fn produced_cargoes(self) -> [CargoType; INDUSTRY_NUM_OUTPUTS] {
+        self.produced_cargo().map(CargoType::from_base)
+    }
+
+    /// `IsRawIndustry()`: is an industry with the spec a raw industry?
+    #[must_use]
+    pub fn is_raw_industry(self) -> bool {
+        crate::industry::is_raw_industry(self.life_type())
+    }
+
+    /// `UsesOriginalEconomy()`: determines whether this industrytype uses standard/newgrf
+    /// production changes.
+    #[must_use]
+    pub fn uses_original_economy(self) -> bool {
+        let economy_type = settings_game().economy.r#type.get();
+        crate::industry::uses_original_economy(self.callback_mask(), economy_type)
+    }
+
+    /// `GetConstructionCost()`: get the cost for constructing this industry.
+    #[must_use]
+    pub fn get_construction_cost(self) -> i64 {
+        crate::industry::get_construction_cost(
+            self.cost_multiplier(),
+            self.life_type(),
+            settings_game().construction.raw_industry_construction.get(),
+        )
+    }
+}
+
 /// `GetIndustryTileSpec`: accessor for array `_industry_tile_specs`, including its native
 /// assertion policy.
 pub(crate) fn get_industry_tile_spec(gfx: IndustryGfx) -> *mut IndustryTileSpec {
@@ -717,36 +836,6 @@ pub(crate) unsafe fn add_badge_to_specs(file: *const GRFFile, tiles: bool, badge
         }
     }
     any
-}
-/// `IndustrySpec::IsRawIndustry`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_spec_raw_abi(spec: *const IndustrySpec) -> u8 {
-    u8::from(crate::industry::is_raw_industry(IndustryLifeTypes(
-        unsafe { (*spec).life_type },
-    )))
-}
-/// `IndustrySpec::UsesOriginalEconomy` under the economy type setting.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_original_economy_abi(
-    spec: *const IndustrySpec,
-) -> u8 {
-    let economy = settings_game().economy.r#type.get();
-    u8::from(crate::industry::uses_original_economy(
-        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe { (*spec).callback_mask }),
-        economy,
-    ))
-}
-/// `IndustrySpec::GetConstructionCost` under the raw-industry construction setting.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_construction_cost(spec: *const IndustrySpec) -> i64 {
-    let raw_setting = settings_game().construction.raw_industry_construction.get();
-    // SAFETY: The caller's live specification.
-    let (cost_multiplier, life_type) = unsafe { ((*spec).cost_multiplier, (*spec).life_type) };
-    crate::industry::get_construction_cost(
-        cost_multiplier,
-        IndustryLifeTypes(life_type),
-        raw_setting,
-    )
 }
 
 crate::abi::layouts! {

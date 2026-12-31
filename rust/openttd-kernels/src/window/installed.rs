@@ -20,6 +20,7 @@ use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::goal_type::GoalQuestionType;
 use crate::group_type::GroupID;
+use crate::industry_type::IndustryID;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::station_type::StationID;
@@ -98,6 +99,8 @@ pub struct RustWindows {
     pub show_first_error: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
+    /// `ShowIndustryViewWindow`.
+    pub show_industry_view_window: fn(IndustryID),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
@@ -268,6 +271,11 @@ pub(crate) fn show_goal_question(
     (rust_windows().show_goal_question)(id, r#type, button_mask, question);
 }
 
+/// `ShowIndustryViewWindow` (`industry.h`): open the window of an industry.
+pub(crate) fn show_industry_view_window(industry: IndustryID) {
+    (rust_windows().show_industry_view_window)(industry);
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
@@ -330,6 +338,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_error_message: |_, _| {},
     show_first_error: || {},
     show_goal_question: |_, _, _, _| {},
+    show_industry_view_window: |_| {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},

@@ -21,15 +21,19 @@ use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::gfx_type::Colours;
 use crate::history::fill_from_history;
-use crate::history_type::{HISTORY_RECORDS, HistoryData, HistoryRange, ValidHistoryMask};
+use crate::history_type::{
+    HISTORY_RECORDS, HistoryData, HistoryRange, LAST_MONTH, ValidHistoryMask,
+};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::NativeVec;
-use crate::map_func::TileTypeAccess;
+use crate::map_func::{TileTypeAccess, World};
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
-use crate::raw_field::record_accessors;
+use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
+use crate::services_assert::{native_assert, shared};
 use crate::station::StationList;
+use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::Integer;
 use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
@@ -291,7 +295,7 @@ pub(crate) fn industry_services() -> &'static Services {
     unsafe { &*crate::animated_tile::services().industries }
 }
 
-/// `delete industry`, for the scenario editor's remove-all button.
+/// `delete industry`, for `tools/simulation/industry-pool-fixture.hpp`.
 ///
 /// # Safety
 /// As [`delete_industry`].
@@ -319,17 +323,6 @@ pub(crate) unsafe fn get_cached_name(industry: *mut Industry) -> ByteSpan {
     }
 }
 
-/// [`get_cached_name`], for C++.
-///
-/// # Safety
-/// As [`get_cached_name`].
-#[expect(unsafe_code, reason = "an export over the live record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_cached_name(industry: *mut Industry) -> ByteSpan {
-    // SAFETY: The caller's contract.
-    unsafe { get_cached_name(industry) }
-}
-
 /// `Industry::FillCachedName`. Formatting `STR_INDUSTRY_NAME` reads the cached name again while
 /// it is still empty, which fills it with the full name first; this result replaces that one.
 ///
@@ -346,6 +339,26 @@ unsafe fn fill_cached_name(industry: *mut Industry) {
         );
         (*industry).cached_name = NativeVec::from_vec(name);
     }
+}
+
+/// What the windows show of a slot of `Industry::produced`.
+#[derive(Clone, Copy, Debug)]
+pub struct ProducedSlot {
+    /// Cargo type
+    pub cargo: CargoType,
+    /// Production rate
+    pub rate: u8,
+    /// `history[LAST_MONTH]`
+    pub last_month: ProducedHistory,
+}
+
+/// What the windows show of a slot of `Industry::accepted`.
+#[derive(Clone, Copy, Debug)]
+pub struct AcceptedSlot {
+    /// Cargo type
+    pub cargo: CargoType,
+    /// Amount of cargo waiting to processed
+    pub waiting: u16,
 }
 
 /// A live industry, for the windows.
@@ -371,6 +384,99 @@ impl IndustryRef {
     #[must_use]
     pub fn location_tile(self) -> TileIndex {
         super::tile(self.0)
+    }
+
+    /// The record, for the callbacks of a `NewGRF`.
+    pub(crate) const fn as_ptr(self) -> *mut Industry {
+        self.0
+    }
+
+    /// `location.GetCenterTile()`: the center tile of the industry.
+    #[must_use]
+    pub fn location_center_tile(self) -> TileIndex {
+        self.location()
+            .get_center_tile(World::new(shared()).dimensions)
+    }
+
+    /// `GetCachedName()`: run `f` on the industry's name, which is resolved and cached while the
+    /// cache is empty. `f` formats no name of an industry and clears none.
+    #[expect(unsafe_code, reason = "borrows the live record's cache")]
+    pub fn with_cached_name<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
+        // SAFETY: A live item of the pool; the view ends with `f`, which changes no name.
+        f(unsafe { get_cached_name(self.0).bytes() })
+    }
+
+    /// `GetCargoProduced(cargo)`: the first slot of `produced` with a cargo, which no invalid one
+    /// has.
+    #[must_use]
+    #[expect(unsafe_code, reason = "reads the slots of a live industry")]
+    pub fn get_cargo_produced(self, cargo: CargoType) -> Option<ProducedSlot> {
+        // SAFETY: A live item of the pool.
+        let slot = unsafe { super::get_cargo_produced(self.0, cargo) };
+        slot.map(|slot| self.produced_slot(slot))
+    }
+
+    /// `text`: general text with additional information.
+    #[must_use]
+    #[expect(unsafe_code, reason = "copies the live record's text")]
+    pub fn text(self) -> EncodedString {
+        // SAFETY: A live item of the pool; the borrow ends with the copy.
+        EncodedString::from_native(unsafe { &(*self.0).text })
+    }
+
+    /// What the windows show of each slot of `produced`, in order.
+    pub fn produced_slots(self) -> impl Iterator<Item = ProducedSlot> {
+        (0..super::produced_count(self.0)).map(move |slot| self.produced_slot(slot))
+    }
+
+    /// What the windows show of `produced[slot]`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "field-sized loads of a live slot")]
+    pub fn produced_slot(self, slot: usize) -> ProducedSlot {
+        let p = super::produced(self.0, slot);
+        ProducedSlot {
+            cargo: read_field!(p, cargo),
+            rate: read_field!(p, rate),
+            last_month: read_field!(p, history[usize::from(LAST_MONTH)]),
+        }
+    }
+
+    /// What the windows show of each slot of `accepted`, in order.
+    #[expect(unsafe_code, reason = "field-sized accesses of a live slot")]
+    pub fn accepted_slots(self) -> impl Iterator<Item = AcceptedSlot> {
+        (0..super::accepted_count(self.0)).map(move |slot| {
+            let a = super::accepted(self.0, slot);
+            AcceptedSlot {
+                cargo: read_field!(a, cargo),
+                waiting: read_field!(a, waiting),
+            }
+        })
+    }
+
+    /// Store `produced[slot].rate`.
+    #[expect(unsafe_code, reason = "field-sized accesses of a live slot")]
+    pub fn set_produced_rate(self, slot: usize, rate: u8) {
+        write_field!(super::produced(self.0, slot), rate, rate);
+    }
+
+    /// Store `produced[slot].history[LAST_MONTH].production`.
+    #[expect(unsafe_code, reason = "field-sized accesses of a live slot")]
+    pub(crate) fn set_last_month_production(self, slot: usize, production: u16) {
+        let p = super::produced(self.0, slot);
+        write_field!(p, history[usize::from(LAST_MONTH)].production, production);
+    }
+
+    /// `IndustryTemporarilyRefusesCargo(ind, cargo_type)`: check whether an industry temporarily
+    /// refuses to accept a certain cargo, which it accepts otherwise.
+    #[must_use]
+    #[expect(unsafe_code, reason = "the refusal callback of a live industry")]
+    pub fn temporarily_refuses_cargo(self, cargo_type: CargoType) -> bool {
+        // SAFETY: A live industry, to which no reference is held.
+        unsafe {
+            native_assert!(super::get_cargo_accepted(self.0, cargo_type).is_some());
+            let resolver = industry_services().resolver();
+            super::resolver::industry_temporarily_refuses_cargo(self.0, cargo_type, resolver)
+        }
     }
 
     /// `IsCargoAccepted()`: whether the industry accepts any cargo.
@@ -426,7 +532,26 @@ impl IndustryRef {
         self => self.0;
         /// Mask of valid history records.
         @private get valid_history: ValidHistoryMask;
+        /// Location of the industry
+        @private get location: TileArea;
+        /// `PoolItem::index`: the industry's slot.
+        @public get index: IndustryID;
+        /// general production level
+        @public both prod_level, set_prod_level: u8;
+        /// type of industry.
+        @public get r#type: IndustryType;
     }
+}
+
+/// `Industry::Iterate()`: the live industries in the order of their indices.
+pub fn iterate_industries() -> impl Iterator<Item = IndustryRef> {
+    INDUSTRY_POOL.iter().map(IndustryRef)
+}
+
+/// `Industry::GetNumItems()`: the number of live industries.
+#[must_use]
+pub fn industry_count() -> usize {
+    INDUSTRY_POOL.num_items()
 }
 
 /// `ClearAllIndustryCachedNames`.
@@ -672,10 +797,10 @@ mod tests {
         use crate::control_codes::{SCC_INDUSTRY_NAME, SCC_NUM};
         use crate::language::testing::{code, install_strings};
         use crate::table::strings::{STR_FORMAT_INDUSTRY_NAME, STR_INDUSTRY_NAME};
-        #[expect(unsafe_code, reason = "calls the export on a live industry")]
+        #[expect(unsafe_code, reason = "reads the cache of a live industry")]
         fn name(i: *mut Industry) -> Vec<u8> {
             // SAFETY: The test's live industry.
-            news::bytes(unsafe { openttd_rust_industry_cached_name(i) })
+            news::bytes(unsafe { get_cached_name(i) })
         }
         /// `STR_INDUSTRY_NAME` is the industry's name in brackets, and `STR_FORMAT_INDUSTRY_NAME`
         /// is `prefix` with the town's number.

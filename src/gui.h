@@ -17,6 +17,7 @@
 #include "transport_type.h"
 #include "story_type.h"
 #include "company_type.h"
+#include "industry_type.h"
 #include "rust/viewport_ffi.h"
 
 struct Window;
@@ -38,9 +39,7 @@ void ShowTownDirectory();
 void ShowFoundTownWindow();
 
 /* industry_gui.cpp */
-void ShowIndustryDirectory();
-void ShowIndustryCargoesWindow();
-void ShowBuildIndustryWindow();
+void ShowIndustryCargoesWindow(IndustryType id);
 
 /* subsidy_gui.cpp */
 void ShowSubsidiesList();
