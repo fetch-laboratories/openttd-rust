@@ -758,14 +758,15 @@ def lose_sync(peers: list[Peer], client: Peer) -> None:
     else:
         raise RuntimeError(f"{client.folder.name}: no sync check in {draws}")
     client.wait("Sync error detected")
+    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
+    client.finish()
+    # The whole log, up to the client's exit: no comparison after the error either (#1685).
     after = [frame for frame in compared(client) if frame >= int(drew)]
     if after != [int(drew)]:
         raise RuntimeError(
             f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
-            f"in frames {after} until it noticed"
+            f"in frames {after} until it ended"
         )
-    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
-    client.finish()
 
 
 def run_live(
