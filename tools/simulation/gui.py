@@ -624,6 +624,11 @@ def at_tile(step: Step, x: int, y: int) -> Step:
     )
 
 
+def tile_at(along_x: int, along_y: int) -> tuple[int, int]:
+    """Where a flat tile shows after `at_tile`, by its distance from that tile."""
+    return 320 + 32 * (along_y - along_x), 240 + 16 * (along_x + along_y)
+
+
 def by_console(label: str, command: str) -> Step:
     """Open the console, run a command and close the console by its key."""
     return together(
@@ -889,6 +894,40 @@ def last_day(save: Path) -> Path:
     }
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
+    return target
+
+
+# The signals of either kind in the signal window, with the middle of each button.
+SIGNALS = {
+    **{"normal": 296, "entry": 318, "exit": 340, "combined": 362},
+    **{"path": 388, "one-way path": 410},
+}
+
+
+def not_allowed(corrected_by: str, *steps: Step) -> tuple[Step, Step]:
+    """Give the original's station one track and a length of five, which a station of the
+    first-party file does not allow, and choose that one in a way that corrects both."""
+    size = click("", 67, 64), click("", 29, 214), click("", 89, 239)
+    return (
+        together("station picker: one track of length five", *size),
+        together(f"station picker: a size corrected by {corrected_by}", *steps),
+    )
+
+
+def electrified(save: Path) -> Path:
+    """The save with all its plain track electrified, so that the rail type most in use is
+    neither the first nor the last one."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = dict(savegame.iter_chunks(data))
+    types, extra = (bytes(chunks[name]["raw"]) for name in ("MAPT", "MAP8"))
+    changed = bytearray(extra)
+    for tile, kind in enumerate(types):
+        if kind >> 4 == 1:  # MP_RAILWAY.
+            changed[2 * tile + 1] = (
+                extra[2 * tile + 1] & ~0x3F | 1
+            )  # RAILTYPE_ELECTRIC.
+    target = save.with_name("electrified.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAP8": bytes(changed)}))
     return target
 
 
@@ -1423,23 +1462,319 @@ giant_screenshot = SHIFT+X
         ),
         ("CmdRenameTown",),
     ),
+    # The station picker, first by its key without a toolbar, with the stations of the first-party
+    # file: their sizes, corrected in each way there is, names that need a larger window, filters,
+    # favourites and modes, and one placed at a fixed size.
     "gui-rail-station": Script(
         "32bpp-optimized",
         (
-            click("main toolbar: end the pause", 10, 11),
-            menu("railways"),
-            click("railways menu: open the rail toolbar", 500, 33),
-            click("rail toolbar: open the station picker", 488, 49),
-            click("station picker: the other direction", 392, 116),
-            click("station picker: show the coverage", 390, 222),
-            drag("main view: build a station", (210, 395), (170, 415)),
-            click("station picker: a fixed size", 360, 197),
-            click("main view: fail to build on a road", 480, 395),
-            click("error message: close it", 348, 139),
-            click("rail toolbar: remove", 607, 49),
-            drag("main view: remove a part of the station", (210, 395), (190, 405)),
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the station picker by its global key", "j"), 77, 36),
+            click("station picker: choose the class of the file", 67, 78),
+            click("station picker: two tracks, which corrects the length", 44, 214),
+            *not_allowed("a class", click("", 67, 78)),
+            *not_allowed(
+                "a length",
+                click("", 74, 252),
+                click("", 67, 78),
+                click("", 59, 239),
+            ),
+            *not_allowed(
+                "the drag button",
+                click("", 74, 252),
+                click("", 67, 78),
+                click("", 74, 252),
+            ),
+            click("station picker: a station without any length", 253, 94),
+            click("station picker: one whose badges need more room", 185, 146),
+            unseen(click("station picker: one that is not available", 253, 146)),
+            click("station picker: the other direction", 109, 170),
+            click("station picker: show the coverage", 105, 276),
+            click("station picker: hide the coverage", 45, 276),
+            click("station picker: make one a favourite", 253, 94, ctrl=True),
+            click("station picker: the first is one no more", 185, 94, ctrl=True),
+            click("station picker: show the used", 216, 60),
+            click("station picker: and the saved", 260, 60),
+            click("station picker: only the saved", 216, 60),
+            click("station picker: no longer the saved", 260, 60),
+            click("station picker: choose the class, which ends showing all", 67, 78),
+            unseen(key("station picker: enter the filter of stations", "ctrl+j", 4)),
+            text("station picker: filter by the name of a badge", "fancy"),
+            unseen(key("station picker: enter the filter of classes", "ctrl+j", 4)),
+            text("station picker: filter the classes", "defa"),
+            click("station picker: clear the filter of classes", 143, 46),
+            click("station picker: clear the filter of stations", 281, 46),
+            click("station picker: close it", 6, 29),
+            together(
+                "open the picker from the toolbar",
+                key("", "a"),
+                key("", "9"),
+            ),
+            move("station picker: over the ground", *tile_at(5, -2)),
+            click("main view: build a station of that size", *tile_at(5, -2)),
+            together(
+                "rail toolbar: remove, which selects one tile",
+                click("", 607, 49),
+                move("", *tile_at(4, -1)),
+            ),
+            click("rail toolbar: build again", 607, 49),
+            click("station picker: the first direction", 326, 208),
+            click("main view: build another", *tile_at(8, 1)),
+            at_tile(
+                click("main view: fail to build on a road", *tile_at(8, 0)), 45, 17
+            ),
         ),
-        ("CmdBuildRailStation", "CmdRemoveFromRailStation"),
+        ("CmdBuildRailStation",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="all",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"default_rail_type": 1}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("stations", "504B3133|0", "504b3133|3"),
+            "hotkeys.cfg": "[buildrailstation]\nfocus_filter_box = F,CTRL+J,GLOBAL+J\n",
+        },
+    ),
+    # Each tool of the rail toolbar, by its button or its key, and each way to remove. The toolbar is
+    # linked to the one for landscaping, and opens on the type most in use until electrified rail
+    # goes away under it.
+    "gui-rail-toolbar": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(
+                key("open the toolbar of the most used type by autorail's key", "a"),
+                *(77, 36),
+            ),
+            drag("autorail: along the X axis", tile_at(0, 0), tile_at(5, 0)),
+            together(
+                "rail along the Y axis, by its key",
+                key("", "4"),
+                drag("", tile_at(2, 2), tile_at(2, 8)),
+            ),
+            click("rail toolbar: choose the vertical rail", 138, 49),
+            drag("vertical rail: build it", (512, 220), (512, 290)),
+            together(
+                "horizontal rail, by its key",
+                key("", "3"),
+                drag("", (480, 180), (580, 180)),
+            ),
+            together(
+                "demolish the vertical rail, by its key",
+                key("", "6"),
+                drag("", (512, 230), (512, 260)),
+            ),
+            key("rail toolbar: choose the depot", "7"),
+            click("main view: a depot at the end of a line", *tile_at(6, 0)),
+            click("rail depot: to the north-east", 231, 102),
+            click("main view: turn it to the line", *tile_at(6, 0)),
+            click("main view: a depot beside the other line", *tile_at(3, 5)),
+            click("rail depot: to the south-west", 163, 154),
+            click("main view: a depot opposite it", *tile_at(1, 5)),
+            key("rail toolbar: choose the waypoint", "8"),
+            click("main view: build a waypoint", *tile_at(2, 7)),
+            click("rail toolbar: end the waypoint, with Ctrl", 296, 49, ctrl=True),
+            click("rail toolbar: waypoints, to remove", 296, 49, ctrl=True),
+            drag("main view: remove the waypoint", tile_at(2, 7), tile_at(2, 8)),
+            key("rail toolbar: choose the station", "9"),
+            drag("main view: build a station", tile_at(4, 6), tile_at(5, 8)),
+            key("rail toolbar: end the station", "9"),
+            click("rail toolbar: stations, to remove", 328, 49, ctrl=True),
+            drag("main view: remove part of it", tile_at(4, 6), tile_at(4, 7)),
+            key("rail toolbar: choose the rail along the X axis", "2"),
+            click("rail toolbar: remove", 449, 49),
+            drag("rail along X: remove a part", tile_at(1, 0), tile_at(2, 0)),
+            key("rail toolbar: choose autorail", "5"),
+            click("autorail: remove one with Ctrl", *tile_at(4, 0), ctrl=True),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("main view: drag a bridge", tile_at(0, 3), tile_at(0, 7)),
+            click("bridges: choose the second", 500, 383),
+            click("main view: replace it from its end", *tile_at(0, 7)),
+            click("bridges: choose the first", 500, 359),
+            together(
+                "convert to monorail, by its key",
+                tool("", "railways", 73),
+                key("", "c"),
+                drag("", tile_at(3, 0), tile_at(5, 0)),
+            ),
+            with_ctrl(
+                drag("convert a diagonal", tile_at(1, 4), tile_at(3, 4)),
+            ),
+            tool("railways menu: electrified rail", "railways", 53),
+            by_console("no more electrified rail", "setting disable_elrails 1"),
+            key("rail toolbar: choose the tunnel", "t"),
+            at_tile(click("main view: build a tunnel", 320, 240), 78, 87),
+        ),
+        (
+            *("CmdBuildRailroadTrack", "CmdClearArea", "CmdBuildTrainDepot"),
+            *("CmdBuildSingleRail", "CmdRemoveSingleRail", "CmdRemoveRailroadTrack"),
+            *("CmdBuildRailWaypoint", "CmdRemoveFromRailWaypoint"),
+            *("CmdBuildRailStation", "CmdRemoveFromRailStation"),
+            *("CmdBuildBridge", "CmdBuildTunnel", "CmdConvertRail"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        changed_by=electrified,
+        settings={"gui": {"default_rail_type": 2, "link_terraform_toolbar": "true"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Stations and waypoints joined to another one or kept apart, in the window that asks.
+    "gui-rail-joining": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 77, 36),
+            drag("autorail: a line", tile_at(8, 3), tile_at(2, 3)),
+            key("rail toolbar: choose the station", "9"),
+            together(
+                "station picker: a station of the file",
+                click("", 352, 116),
+                click("", 470, 184),
+            ),
+            drag("main view: build a station", tile_at(3, -2), tile_at(3, -4)),
+            with_ctrl(
+                drag("main view: ask what to join", tile_at(5, -2), tile_at(5, -3))
+            ),
+            click("join window: that station", 90, 56),
+            with_ctrl(drag("main view: ask once more", tile_at(7, -2), tile_at(7, -3))),
+            click("join window: build it apart", 90, 42),
+            with_ctrl(
+                drag("main view: ask a third time", tile_at(8, -1), tile_at(8, -1))
+            ),
+            click("station picker: the other direction, which ends it", 394, 208),
+            key("rail toolbar: choose the waypoint", "8"),
+            click("waypoint picker: choose the class of the file", 352, 116),
+            click("main view: build a waypoint", *tile_at(8, 3)),
+            with_ctrl(click("main view: ask what to join", *tile_at(6, 3))),
+            click("join window: that waypoint", 90, 56),
+            with_ctrl(click("main view: ask what to join again", *tile_at(5, 3))),
+            click("waypoint picker: the other one, which ends it", 538, 132),
+            click("waypoint picker: make it a favourite", 538, 132, ctrl=True),
+            with_ctrl(click("main view: ask with the other one", *tile_at(5, 3))),
+            # The selection is read when the window answers.
+            click("waypoint picker: show the used, without the chosen", 499, 98),
+            by_console("choose one that is there", "reload_newgrfs"),
+            click("join window: build it apart, with the other one", 90, 42),
+        ),
+        ("CmdBuildRailStation", "CmdBuildRailWaypoint"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="all",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
+    ),
+    # The signal window and what is built with and without it, until a new year gives it the other
+    # kind of signal.
+    "gui-rail-signals": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 77, 36),
+            together(
+                "autorail: a line along each axis",
+                drag("", tile_at(0, 0), tile_at(6, 0)),
+                drag("", tile_at(2, 2), tile_at(2, 8)),
+            ),
+            together(
+                "horizontal rail: both in one tile",
+                key("", "3"),
+                click("", 320, 360),
+                click("", 320, 376),
+            ),
+            click("rail toolbar: choose the signals", 516, 49),
+            *(
+                together(
+                    f"signal window: a {kind} signal, {name}",
+                    click("", x, y),
+                    click("", *tile),
+                )
+                for kind, y, tiles in (
+                    ("semaphore", 87, [tile_at(place, 0) for place in range(6)]),
+                    ("light", 113, [tile_at(2, 2 + place) for place in range(6)]),
+                )
+                for (name, x), tile in zip(SIGNALS.items(), tiles, strict=True)
+            ),
+            with_ctrl(click("main view: the next block signal", *tile_at(3, 0))),
+            with_ctrl(click("main view: the next path signal", *tile_at(5, 0))),
+            by_console("cycle through all signals", "setting cycle_signal_types 1"),
+            with_ctrl(click("main view: the next after the last", *tile_at(5, 0))),
+            together(
+                "main view: a signal on each rail of a tile",
+                click("", 320, 360),
+                click("", 320, 376),
+            ),
+            click("main view: a signal without a rail", 480, 240),
+            drag("main view: a row of signals", tile_at(2, 2), tile_at(2, 8)),
+            with_ctrl(
+                drag("main view: a row, with Ctrl", tile_at(0, 0), tile_at(6, 0))
+            ),
+            together(
+                "signal window: convert one",
+                click("", 296, 87),
+                click("", 432, 87),
+                drag("", tile_at(2, 2), tile_at(2, 4)),
+                click("", 432, 87),
+            ),
+            click("signal window: the least distance", 427, 118),
+            together(
+                "signal window: the largest distance", *(click("", 436, 118, 1),) * 19
+            ),
+            together(
+                "main view: remove a signal",
+                click("", 607, 49),
+                click("", *tile_at(2, 2)),
+            ),
+            drag("main view: remove a row", tile_at(2, 3), tile_at(2, 8)),
+            click("signal window: a signal ends removing", 388, 87),
+            click("rail toolbar: end the signals, with Ctrl", 516, 49, ctrl=True),
+            click("signal window: close it", 291, 67),
+            click("rail toolbar: signals without the window", 516, 49, ctrl=True),
+            click("main view: the usual signal", *tile_at(2, 3)),
+            drag("main view: a row of the usual signals", tile_at(2, 4), tile_at(2, 8)),
+            by_console("path signals alone", "setting signal_gui_mode 0"),
+            together(
+                "rail toolbar: open the window of path signals",
+                click("", 516, 49),
+                click("", 516, 49),
+            ),
+            together(
+                "main toolbar: end the pause until the new year brings light signals",
+                click("", 10, 11),
+                pause("", 540),
+            ),
+            click("main view: a light signal", *tile_at(2, 2)),
+        ),
+        (
+            *("CmdBuildSingleSignal", "CmdBuildSignalTrack"),
+            *("CmdRemoveSingleSignal", "CmdRemoveSignalTrack"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={
+            "gui": {
+                "signal_gui_mode": 1,
+                "drag_signals_density": 2,
+                "semaphore_build_before": 2001,
+                "show_finances": "false",
+            }
+        },
+        files=CLEAR_CONSOLE,
     ),
     "gui-options": Script(
         "32bpp-optimized",

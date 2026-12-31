@@ -1,9 +1,10 @@
-"""The objects and houses of the picker scenarios (`gui.py`, #1513).
+"""The objects, houses, stations and waypoints of the picker scenarios (`gui.py`, #1513).
 
 The first-party file `pickers()` has what the pickers of objects and houses tell apart: classes
 of which one offers nothing, one, two and four views, the four answers of the callback for a text,
-houses of each size, both forms of the callback for a name, cargo by a callback, and badges. It
-draws with sprites of the original.
+houses of each size, both forms of the callback for a name, cargo by a callback, and badges. For
+those of stations it has sizes that a station does not allow, one that a callback makes
+unavailable, and a class of waypoints. It draws with sprites of the original.
 """
 
 from pathlib import Path
@@ -41,17 +42,28 @@ Contents = Literal["all", "one class"]
 GRFID = b"PK13"
 FILENAME = "newgrf-pickers.grf"
 
-HOUSES, OBJECTS, BADGES = 7, 15, 21  # GrfSpecFeature.
+STATIONS, HOUSES, OBJECTS, BADGES = 4, 7, 15, 21  # GrfSpecFeature.
+# Only a station has badges of the classes after the first.
 BADGE_ROWS = (
     (b"style", b"Style"),
     (b"style/plain", b"Plain"),
     (b"style/fancy", b"Fancy"),
+    (b"use", b"Use"),
+    (b"use/post", b"Post"),
+    (b"roof", b"Roof"),
+    (b"roof/glass", b"Glass"),
+    (b"wall", b"Wall"),
+    (b"wall/brick", b"Brick"),
 )
 PLAIN, FANCY = 1, 2
-OBJECT_BADGES, HOUSE_BADGES = 0x19, 0x24  # The properties that list badges.
+MANY_BADGES = (PLAIN, 4, 6, 8)
+# The properties that list badges.
+STATION_BADGES, OBJECT_BADGES, HOUSE_BADGES = 0x1F, 0x19, 0x24
 
 CALLBACK, PARAMETER, VIEW = 0x0C, 0x10, 0x48  # Variables.
-FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E  # CallbackID.
+# CallbackID.
+FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E
+STATION_AVAILABILITY = 0x13
 IS_RESULT = 0x8000
 NO_TEXT, UNKNOWN, IN_REGISTER, CARGO_END = 0x400, 0x401, 0x40F, 0x20FF
 ONLY_IN_EDITOR = 1 << 0  # ObjectFlag::OnlyInScenedit.
@@ -75,6 +87,8 @@ TEXTS = (
     ),
     *(b"Unfinished lodge", b"Unfinished shop"),
     *(b"Filler class", b"Filler"),
+    *(b"Picker halls", b"Narrow hall", b"Endless hall", b"Closed hall", b"Grand hall"),
+    *(b"Picker posts", b"Signpost", b"Lantern"),
 )
 IDS = {text.split(b"\x0d")[0].decode(): place for place, text in enumerate(TEXTS)}
 GROWING = "Grown for \x7b years"
@@ -253,6 +267,42 @@ def houses(file: File) -> None:
     file.add(sprite_binding(HOUSES, [SHOP], [], 4))
 
 
+def sizes(*numbers: int) -> bytes:
+    """The numbers of tracks or lengths, from 1 on, that a station does not allow."""
+    return bytes((sum(1 << number - 1 for number in numbers),))
+
+
+def stations(file: File) -> None:
+    """Four stations beside the original's and two waypoints beside its own, all with the tile
+    layouts of the original."""
+    halls, posts = (b"PKST", "Picker halls"), (b"\xffPKW", "Picker posts")
+    some = {0x0C: sizes(1, 3), 0x0D: sizes(2, 5)}
+    every = {0x0D: sizes(*range(1, 9))}
+    called = {0x0B: b"\x01"}  # StationCallbackMask::Avail.
+    for local, ((label, class_name), name, badges, other) in enumerate(
+        (
+            (halls, "Narrow hall", (PLAIN,), some),
+            (halls, "Endless hall", (FANCY,), every),
+            (halls, "Closed hall", (), called),
+            (halls, "Grand hall", MANY_BADGES, {}),
+            (posts, "Signpost", (PLAIN,), {}),
+            (posts, "Lantern", (FANCY,), {}),
+        )
+    ):
+        for prop, value in (
+            (0x08, label),
+            *other.items(),
+            (0x1C, named(name)),
+            (0x1D, named(class_name)),
+            (STATION_BADGES, badge_list(*badges)),
+        ):
+            file.add(grf_property(STATIONS, local, prop, value))
+    file.add(bytes((1, STATIONS, 1, 1)), Real(0x50, 8, 8), result(STATIONS, 0, 0))
+    file.add(by(STATIONS, 1, CALLBACK, {STATION_AVAILABILITY: IS_RESULT}, 0))
+    file.add(sprite_binding(STATIONS, [0, 1, 3, 4, 5], [], 0))
+    file.add(sprite_binding(STATIONS, [2], [], 1))
+
+
 def badges(file: File) -> None:
     table = b"".join(label + b"\0" for label, _ in BADGE_ROWS)
     file.add(change(GLOBAL, 0, len(BADGE_ROWS), [(0x18, table)]))
@@ -272,6 +322,7 @@ def pickers(contents: Contents) -> bytes:
     objects(file, contents)
     if contents == "all":
         houses(file)
+        stations(file)
     return grf(file.actions, 2)
 
 
