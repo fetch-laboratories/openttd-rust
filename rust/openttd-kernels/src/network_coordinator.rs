@@ -72,6 +72,7 @@ use crate::network_game_info::{
     serialize_current_network_game_info,
 };
 use crate::network_gamelist::{self, NetworkGameStatus, network_game_list_add_item};
+use crate::network_gui::NetworkRelayWindowCloseData;
 use crate::network_internal::update_network_game_window;
 use crate::network_server::ClientListener;
 use crate::network_stun::{self as stun, ClientNetworkStunSocketHandler};
@@ -81,6 +82,7 @@ use crate::network_type::ServerGameType;
 use crate::newgrf_config::clear_grf_config_list;
 use crate::os_abstraction::Socket;
 use crate::os_abstraction::system::{AF_INET, AF_INET6, AF_UNSPEC};
+use crate::owned_bytes;
 use crate::packet::{self, State};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
@@ -94,13 +96,16 @@ use crate::table::strings::{
     STR_NETWORK_ERROR_COORDINATOR_REUSE_OF_INVITE_CODE,
 };
 use crate::tcp_connect::{self, Connecter, TCPConnecter};
-use crate::tcp_coordinator::{self, PacketCoordinatorType};
+use crate::tcp_coordinator::{
+    self, ConnectionType, NetworkCoordinatorErrorType, PacketCoordinatorType,
+};
 use crate::tcp_listen::{TCPListenHandler as _, validate_client};
 use crate::window_func::{close_window_by_class, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::c_int;
+use std::ops::Bound::{Excluded, Unbounded};
 use std::rc::Rc;
 
 /// A second of `steady_clock`, in nanoseconds.
@@ -110,43 +115,6 @@ const SECOND: i64 = 1_000_000_000;
 const NETWORK_COORDINATOR_DELAY_BETWEEN_UPDATES: i64 = 30 * SECOND;
 /// `IDLE_TIMEOUT`: the idle timeout; when to close the connection because it's idle.
 const IDLE_TIMEOUT: i64 = 60 * SECOND;
-
-/// `ConnectionType`: the type of connection the Game Coordinator can detect we have.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConnectionType(u8);
-crate::enum_type::impl_underlying!(ConnectionType, u8);
-
-impl ConnectionType {
-    /// The Game Coordinator hasn't informed us yet what type of connection we have.
-    const CONNECTION_TYPE_UNKNOWN: Self = Self(0);
-    /// The Game Coordinator failed to find a way to connect to your server. Nobody will be able to
-    /// join.
-    const CONNECTION_TYPE_ISOLATED: Self = Self(1);
-    /// The Game Coordinator can directly connect to your server.
-    const CONNECTION_TYPE_DIRECT: Self = Self(2);
-    /// The Game Coordinator can connect to your server via a STUN request.
-    const CONNECTION_TYPE_STUN: Self = Self(3);
-    /// The Game Coordinator needs you to connect to a relay.
-    const CONNECTION_TYPE_TURN: Self = Self(4);
-}
-
-/// `NetworkCoordinatorErrorType`: the type of error from the Game Coordinator.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct NetworkCoordinatorErrorType(u8);
-crate::enum_type::impl_underlying!(NetworkCoordinatorErrorType, u8);
-
-impl NetworkCoordinatorErrorType {
-    /// There was an unknown error.
-    const NETWORK_COORDINATOR_ERROR_UNKNOWN: Self = Self(0);
-    /// Your request for registration failed.
-    const NETWORK_COORDINATOR_ERROR_REGISTRATION_FAILED: Self = Self(1);
-    /// The invite code given is invalid.
-    const NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE: Self = Self(2);
-    /// The invite code is used by another (newer) server.
-    const NETWORK_COORDINATOR_ERROR_REUSE_OF_INVITE_CODE: Self = Self(3);
-}
 
 /// `_network_server_connection_type`: what type of connection the Game Coordinator detected we are
 /// on. C++ reads it in place.
@@ -448,12 +416,12 @@ pub(crate) unsafe fn receive_gc_register_ack(p: *mut State) -> bool {
     // takes the bytes of a local string.
     unsafe {
         let invite_code = packet_recv_text(p, NETWORK_INVITE_CODE_LENGTH);
-        crate::owned_bytes::assign(
+        owned_bytes::assign(
             network.server_invite_code.as_ptr(),
             ByteSpan::of(&invite_code),
         );
         let secret = packet_recv_text(p, NETWORK_INVITE_CODE_SECRET_LENGTH);
-        crate::owned_bytes::assign(
+        owned_bytes::assign(
             network.server_invite_code_secret.as_ptr(),
             ByteSpan::of(&secret),
         );
@@ -461,12 +429,11 @@ pub(crate) unsafe fn receive_gc_register_ack(p: *mut State) -> bool {
     // SAFETY: This function's contract.
     let connection_type = ConnectionType::from_underlying(unsafe { packet::recv_uint8(p) });
     set_network_server_connection_type(connection_type);
-    let invite_code = setting(&network.server_invite_code);
     debug!(
         net,
         9,
         "Coordinator::Receive_GC_REGISTER_ACK({}, {})",
-        Bytes(&invite_code),
+        Bytes(setting(&network.server_invite_code)),
         connection_type.to_underlying()
     );
 
@@ -482,19 +449,20 @@ pub(crate) unsafe fn receive_gc_register_ack(p: *mut State) -> bool {
      * _network_server_invite_code contains the current invite code,
      * and _settings_client.network.server_invite_code contains the one we will
      * attempt to re-use when registering again. */
+    let invite_code = setting(&network.server_invite_code);
     // SAFETY: The module's contract; one store.
-    unsafe { *NETWORK_SERVER_INVITE_CODE.get() = NativeVec::from_vec(invite_code.clone()) };
+    unsafe { *NETWORK_SERVER_INVITE_CODE.get() = NativeVec::from_vec(invite_code.to_vec()) };
 
     set_window_dirty(WindowClass::WC_CLIENT_LIST, WindowNumber::from_base(0));
 
     if crate::console::services().network_dedicated() {
-        log_registration(connection_type, &invite_code);
+        log_registration(connection_type, invite_code);
     } else {
         debug!(
             net,
             3,
             "Game Coordinator registered our server with invite code '{}'",
-            Bytes(&invite_code)
+            Bytes(invite_code)
         );
     }
 
@@ -568,16 +536,17 @@ pub(crate) unsafe fn receive_gc_listing(p: *mut State) -> bool {
         /* Now we know the connection string, we can add it to our list. */
         let item = network_game_list_add_item(&connection_string);
 
-        // SAFETY: The list's item is live, and nothing below reaches it but through this borrow,
-        // which ends before the window hears of the change.
-        let info = unsafe { &mut (*item).info };
-        /* Clear any existing GRFConfig chain. */
-        clear_grf_config_list(&raw mut info.grfconfig);
-        /* Read the NetworkGameInfo from the packet. */
-        // SAFETY: This function's contract.
-        unsafe { deserialize_network_game_info(p, info, Some(&newgrf_lookup_table)) };
-        /* Check for compatibility with the client. */
-        check_game_compatibility(crate::command_post::shared(), info);
+        // SAFETY: The list's item is live; no reference is formed.
+        let info = unsafe { &raw mut (*item).info };
+        // SAFETY: As above, and this function's contract for the packet.
+        unsafe {
+            /* Clear any existing GRFConfig chain. */
+            clear_grf_config_list(&raw mut (*info).grfconfig);
+            /* Read the NetworkGameInfo from the packet. */
+            deserialize_network_game_info(p, info, Some(&newgrf_lookup_table));
+            /* Check for compatibility with the client. */
+            check_game_compatibility(crate::command_post::shared(), info);
+        }
         /* Mark server as online. */
         network_gamelist::set_status(item, NetworkGameStatus::NGLS_ONLINE);
         /* Mark the item as up-to-date. */
@@ -889,16 +858,18 @@ pub(crate) unsafe fn receive_gc_turn_connect(p: *mut State) -> bool {
         return true;
     }
 
-    let Some(invite_code) = with(|c| Some(c.connecter.get(&token)?.0.clone())) else {
+    if !with(|c| c.connecter.contains_key(&token)) {
         /* Make sure we are still interested in connecting to this server. */
         connect_failure(&token, 0);
         return true;
-    };
+    }
 
     match UseRelayService::from_underlying(settings_client().network.use_relay_service.get()) {
         UseRelayService::URS_NEVER => connect_failure(&token, 0),
 
         UseRelayService::URS_ASK => {
+            // A copy, as opening a window can close the last one, whose answer can end the token.
+            let invite_code = with(|c| c.connecter[&token].0.clone());
             crate::window_openers::show_network_ask_relay(&invite_code, &connection_string, &token);
         }
 
@@ -963,11 +934,11 @@ pub(crate) fn close_connection() {
     set_window_dirty(WindowClass::WC_CLIENT_LIST, WindowNumber::from_base(0));
 }
 
-/// The bytes of a setting.
-#[expect(unsafe_code, reason = "borrows a live setting for its copy")]
-fn setting(setting: &Cell<NativeVec<u8>>) -> Vec<u8> {
-    // SAFETY: The live setting, which nothing changes before the copy ends.
-    unsafe { crate::owned_bytes::span(setting).bytes() }.to_vec()
+/// The bytes of a live setting, which no caller holds over a call that can change it.
+#[expect(unsafe_code, reason = "borrows a live setting")]
+fn setting<'a>(setting: &Cell<NativeVec<u8>>) -> &'a [u8] {
+    // SAFETY: The module's contract, and this function's.
+    unsafe { owned_bytes::span(setting).bytes() }
 }
 
 /// `Register`: register our server to receive our invite code.
@@ -1005,15 +976,15 @@ pub(crate) fn register() {
         p.send_string(b"");
         p.send_string(b"");
     } else {
-        p.send_string(&invite_code);
-        p.send_string(&secret);
+        p.send_string(invite_code);
+        p.send_string(secret);
     }
 
     debug!(
         net,
         9,
         "Coordinator::SendRegister({game_type}, {port}, {})",
-        Bytes(&invite_code)
+        Bytes(invite_code)
     );
     tcp::send_packet(socket(), p);
 }
@@ -1265,9 +1236,12 @@ fn close_stun_handler(token: &[u8], family: c_int) {
 
 /// `CloseTurnHandler`: close the TURN handler. `token` is the token used for the TURN handler.
 fn close_turn_handler(token: &[u8]) {
-    /// `NRWCD_HANDLED`: relay request is handled, either by user or by timeout.
-    const NRWCD_HANDLED: i32 = 1;
-    close_window_by_class(WindowClass::WC_NETWORK_ASK_RELAY, NRWCD_HANDLED);
+    close_window_by_class(
+        WindowClass::WC_NETWORK_ASK_RELAY,
+        NetworkRelayWindowCloseData::NRWCD_HANDLED
+            .to_underlying()
+            .into(),
+    );
 
     let Some(turn_handler) = turn_handler(token) else {
         return;
@@ -1299,21 +1273,44 @@ pub(crate) fn close_all_connections() {
     kill_game_connecter();
 
     /* Mark any pending connecters as failed. */
-    for (token, (_, connecter)) in with(|c| std::mem::take(&mut c.connecter)) {
+    let mut last = None;
+    while let Some((token, connecter)) =
+        with(|c| entry_after(&c.connecter, last.as_ref()).map(|(token, it)| (token, it.1)))
+    {
         close_stun_handler(&token, AF_UNSPEC);
         close_turn_handler(&token);
         connecter.set_failure();
 
         /* Inform the Game Coordinator he can stop trying to connect us to the server. */
         connect_failure(&token, 0);
+        last = Some(token);
     }
     drop(with(|c| std::mem::take(&mut c.stun_handlers)));
     drop(with(|c| std::mem::take(&mut c.turn_handlers)));
+    drop(with(|c| std::mem::take(&mut c.connecter)));
 
     /* Also close any pending invite-code requests. */
-    for connecter in with(|c| std::mem::take(&mut c.connecter_pre)).into_values() {
+    let mut last = None;
+    while let Some((invite_code, connecter)) =
+        with(|c| entry_after(&c.connecter_pre, last.as_ref()))
+    {
         connecter.set_failure();
+        last = Some(invite_code);
     }
+    drop(with(|c| std::mem::take(&mut c.connecter_pre)));
+}
+
+/// A copy of the first entry, or of the one after the key `last`: the map stays as it is and is
+/// not borrowed while the entry is handled.
+fn entry_after<T: Clone>(
+    map: &BTreeMap<Vec<u8>, T>,
+    last: Option<&Vec<u8>>,
+) -> Option<(Vec<u8>, T)> {
+    let (key, value) = match last {
+        None => map.first_key_value(),
+        Some(last) => map.range::<Vec<u8>, _>((Excluded(last), Unbounded)).next(),
+    }?;
+    Some((key.clone(), value.clone()))
 }
 
 /// `ReceivePacket`, with this client's virtual `CloseConnection`.
@@ -1380,17 +1377,43 @@ fn reconnect() {
     register();
 }
 
-/// The STUN handler at this place of the order of tokens and families.
-fn stun_handler_at(index: usize) -> Option<*mut ClientNetworkStunSocketHandler> {
+/// The first STUN handler, or the one after `last` in the order of tokens and families.
+fn stun_handler_after(
+    last: Option<*mut ClientNetworkStunSocketHandler>,
+) -> Option<*mut ClientNetworkStunSocketHandler> {
     with(|c| {
-        let mut handlers = c.stun_handlers.values().flat_map(BTreeMap::values);
-        handlers.nth(index).map(OwnedHandler::get)
+        let Some(last) = last else {
+            let mut handlers = c.stun_handlers.values().flat_map(BTreeMap::values);
+            return handlers.next().map(OwnedHandler::get);
+        };
+        let token = stun::token(last);
+        let families = c.stun_handlers.get(token).into_iter();
+        let rest = (Excluded(c_int::from(stun::family(last))), Unbounded);
+        let others = c
+            .stun_handlers
+            .range::<[u8], _>((Excluded(token), Unbounded));
+        families
+            .flat_map(|families| families.range(rest))
+            .chain(others.flat_map(|(_, families)| families))
+            .next()
+            .map(|(_, stun_handler)| stun_handler.get())
     })
 }
 
-/// The TURN handler at this place of the order of tokens.
-fn turn_handler_at(index: usize) -> Option<*mut ClientNetworkTurnSocketHandler> {
-    with(|c| c.turn_handlers.values().nth(index).map(OwnedHandler::get))
+/// The first TURN handler, or the one after `last` in the order of tokens.
+fn turn_handler_after(
+    last: Option<*mut ClientNetworkTurnSocketHandler>,
+) -> Option<*mut ClientNetworkTurnSocketHandler> {
+    with(|c| {
+        let next = match last {
+            None => c.turn_handlers.first_key_value(),
+            Some(last) => {
+                let rest = (Excluded(turn::token(last)), Unbounded);
+                c.turn_handlers.range::<[u8], _>(rest).next()
+            }
+        };
+        next.map(|(_, turn_handler)| turn_handler.get())
+    })
 }
 
 /// `SendReceive`: check whether we received/can send some data from/to the Game Coordinator server
@@ -1439,8 +1462,11 @@ pub(crate) fn send_receive() {
         close_connection();
     }
 
-    for stun_handler in (0..).map_while(stun_handler_at) {
+    // As in the original's walk, no call below removes the handler it is at.
+    let mut last = None;
+    while let Some(stun_handler) = stun_handler_after(last) {
         stun::send_receive(stun_handler);
+        last = Some(stun_handler);
     }
 
     /* Check for handlers that are not connecting nor connected. Destroy those objects. */
@@ -1449,15 +1475,20 @@ pub(crate) fn send_receive() {
             .retain(|_, turn_handler| !turn::has_ended(turn_handler.get()));
     });
 
-    for turn_handler in (0..).map_while(turn_handler_at) {
+    let mut last = None;
+    while let Some(turn_handler) = turn_handler_after(last) {
         turn::send_receive(turn_handler);
+        last = Some(turn_handler);
     }
 }
 
-/// The destruction of `_network_coordinator_client` at exit.
+/// The destruction of `_network_coordinator_client` at exit, and then of
+/// `_network_server_invite_code`.
+#[expect(unsafe_code, reason = "ends the process-wide state")]
 pub(crate) fn shutdown() {
     drop(with(|c| {
         (
+            std::mem::take(&mut c.newgrf_lookup_table),
             c.game_connecter.take(),
             std::mem::take(&mut c.turn_handlers),
             std::mem::take(&mut c.stun_handlers),
@@ -1465,8 +1496,12 @@ pub(crate) fn shutdown() {
             std::mem::take(&mut c.connecter),
         )
     }));
-    tcp::close_connection(socket());
-    tcp::close_socket(socket());
+    let ended = NetworkTCPSocketHandler::new(Socket::INVALID_SOCKET);
+    // SAFETY: The module's contract. The record closes its socket and drops its packets, which
+    // reach nothing by the address of their handler when they end.
+    drop(unsafe { socket().replace(ended) });
+    // SAFETY: The module's contract; nothing borrows the code.
+    drop(unsafe { NETWORK_SERVER_INVITE_CODE.get().replace(NativeVec::new()) });
 }
 
 /// `_network_coordinator_client.GetListing()` for C++.

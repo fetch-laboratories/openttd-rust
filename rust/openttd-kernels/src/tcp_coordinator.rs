@@ -67,6 +67,43 @@ impl PacketCoordinatorType {
     const PACKET_COORDINATOR_GC_TURN_CONNECT: Self = Self(16);
 }
 
+/// `ConnectionType`: the type of connection the Game Coordinator can detect we have.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ConnectionType(u8);
+crate::enum_type::impl_underlying!(ConnectionType, u8);
+
+impl ConnectionType {
+    /// The Game Coordinator hasn't informed us yet what type of connection we have.
+    pub(crate) const CONNECTION_TYPE_UNKNOWN: Self = Self(0);
+    /// The Game Coordinator failed to find a way to connect to your server. Nobody will be able to
+    /// join.
+    pub(crate) const CONNECTION_TYPE_ISOLATED: Self = Self(1);
+    /// The Game Coordinator can directly connect to your server.
+    pub(crate) const CONNECTION_TYPE_DIRECT: Self = Self(2);
+    /// The Game Coordinator can connect to your server via a STUN request.
+    pub(crate) const CONNECTION_TYPE_STUN: Self = Self(3);
+    /// The Game Coordinator needs you to connect to a relay.
+    pub(crate) const CONNECTION_TYPE_TURN: Self = Self(4);
+}
+
+/// `NetworkCoordinatorErrorType`: the type of error from the Game Coordinator.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NetworkCoordinatorErrorType(u8);
+crate::enum_type::impl_underlying!(NetworkCoordinatorErrorType, u8);
+
+impl NetworkCoordinatorErrorType {
+    /// There was an unknown error.
+    pub(crate) const NETWORK_COORDINATOR_ERROR_UNKNOWN: Self = Self(0);
+    /// Your request for registration failed.
+    pub(crate) const NETWORK_COORDINATOR_ERROR_REGISTRATION_FAILED: Self = Self(1);
+    /// The invite code given is invalid.
+    pub(crate) const NETWORK_COORDINATOR_ERROR_INVALID_INVITE_CODE: Self = Self(2);
+    /// The invite code is used by another (newer) server.
+    pub(crate) const NETWORK_COORDINATOR_ERROR_REUSE_OF_INVITE_CODE: Self = Self(3);
+}
+
 /// `HandlePacket`: handle the given packet, i.e. pass it to the right parser receive command.
 /// Returns true iff we should immediately handle further packets.
 ///

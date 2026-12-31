@@ -236,6 +236,7 @@ mod network_dispatch;
 mod network_frame;
 mod network_game_info;
 mod network_gamelist;
+mod network_gui;
 pub mod network_internal;
 mod network_lifecycle;
 mod network_query;

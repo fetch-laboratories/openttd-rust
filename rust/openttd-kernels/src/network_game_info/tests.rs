@@ -65,7 +65,7 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
         ]);
         let mut info = NetworkGameInfo::new();
         // SAFETY: A live packet, whose NewGRFs are indices.
-        unsafe { deserialize_network_game_info(&raw mut p, &mut info, newgrf_lookup_table) };
+        unsafe { deserialize_network_game_info(&raw mut p, &raw mut info, newgrf_lookup_table) };
         (info, p.position)
     };
 

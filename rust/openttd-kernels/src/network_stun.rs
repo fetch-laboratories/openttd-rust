@@ -25,6 +25,7 @@ use crate::network_tcp::{
     self as tcp, CloseConnection, NetworkTCPSocketHandler, OwnedHandler, SendPacketsState,
 };
 use crate::os_abstraction::Socket;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet;
 use crate::raw_field::record_accessors;
 use crate::services_assert::native_assert;
@@ -60,7 +61,8 @@ impl Drop for ClientNetworkStunSocketHandler {
 
 record_accessors! {
     handler: ClientNetworkStunSocketHandler => handler;
-    @private both family, set_family: u8;
+    get family: u8;
+    @private set family, set_family: u8;
     @private both sent_result, set_sent_result: bool;
 }
 
@@ -79,6 +81,14 @@ fn replace_connecter(
 ) -> Option<Rc<Connecter>> {
     // SAFETY: The module's contract; the borrow ends with the exchange.
     unsafe { std::mem::replace(&mut (*handler).connecter, connecter) }
+}
+
+/// The handler's `token`, which stays as `connect` stored it.
+#[expect(unsafe_code, reason = "borrows a field of the live handler")]
+pub(crate) fn token<'a>(handler: *mut ClientNetworkStunSocketHandler) -> &'a [u8] {
+    // SAFETY: The module's contract; nothing changes the token, and no caller keeps the borrow over
+    // a call that can end the handler.
+    unsafe { &(*handler).token }
 }
 
 /// A copy of the handler's `local_addr`.
@@ -158,10 +168,14 @@ fn connect(handler: *mut ClientNetworkStunSocketHandler, token: &[u8], family: u
 /// - `token`: the token as received from the Game Coordinator.
 /// - `family`: what IP family this STUN request is for.
 #[expect(unsafe_code, reason = "makes a packet of the live handler")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores the family in a `uint8_t`"
+)]
 pub(crate) fn stun(token: &[u8], family: u8) -> OwnedHandler<ClientNetworkStunSocketHandler> {
     let stun_handler = OwnedHandler::new(ClientNetworkStunSocketHandler {
         token: Vec::new(),
-        family: 0, // AF_UNSPEC
+        family: AF_UNSPEC as u8,
         sent_result: false,
         connecter: None,
         local_addr: NetworkAddress::default(),
@@ -210,7 +224,6 @@ pub(crate) fn close_connection(handler: *mut ClientNetworkStunSocketHandler) {
 
 /// `SendReceive`: check whether we received/can send some data from/to the STUN server and when
 /// that's the case handle it appropriately.
-#[expect(unsafe_code, reason = "reads a field of the live handler")]
 pub(crate) fn send_receive(handler: *mut ClientNetworkStunSocketHandler) {
     if !tcp::is_connected(tcp(handler)) {
         return;
@@ -237,8 +250,6 @@ pub(crate) fn send_receive(handler: *mut ClientNetworkStunSocketHandler) {
          * to have the result ready by the time our StunResult() packet
          * arrives. */
         set_sent_result(handler, true);
-        // SAFETY: The module's contract; the borrow ends with the copy.
-        let token = unsafe { (*handler).token.clone() };
-        coordinator::stun_result(&token, family(handler), true);
+        coordinator::stun_result(token(handler), family(handler), true);
     }
 }

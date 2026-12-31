@@ -205,16 +205,17 @@ pub(crate) unsafe fn receive_server_game_info(
 
     let item = game_list_item(game);
 
-    // SAFETY: The module's contract; nothing below reaches the item but through this borrow, which
-    // ends before the window hears of the change.
-    let info = unsafe { &mut (*item).info };
-    /* Clear any existing GRFConfig chain. */
-    clear_grf_config_list(&raw mut info.grfconfig);
-    /* Retrieve the NetworkGameInfo from the packet. */
-    // SAFETY: This function's contract.
-    unsafe { deserialize_network_game_info(p, info, None) };
-    /* Check for compatibility with the client. */
-    check_game_compatibility(s.command.company.shared, info);
+    // SAFETY: The module's contract; no reference is formed.
+    let info = unsafe { &raw mut (*item).info };
+    // SAFETY: As above, and this function's contract for the packet.
+    unsafe {
+        /* Clear any existing GRFConfig chain. */
+        clear_grf_config_list(&raw mut (*info).grfconfig);
+        /* Retrieve the NetworkGameInfo from the packet. */
+        deserialize_network_game_info(p, info, None);
+        /* Check for compatibility with the client. */
+        check_game_compatibility(s.command.company.shared, info);
+    }
     /* Ensure we consider the server online. */
     answered(item, NetworkGameStatus::NGLS_ONLINE)
 }

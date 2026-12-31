@@ -84,11 +84,12 @@ pub(crate) fn has_ended(handler: *mut ClientNetworkTurnSocketHandler) -> bool {
     connect_started(handler) && !connecting && !tcp::is_connected(tcp(handler))
 }
 
-/// A copy of the handler's `token`, for a call that can close the handler.
-#[expect(unsafe_code, reason = "reads a field of the live handler")]
-fn token(handler: *mut ClientNetworkTurnSocketHandler) -> Vec<u8> {
-    // SAFETY: The module's contract; the borrow ends with the copy.
-    unsafe { (*handler).token.clone() }
+/// The handler's `token`, which stays as `turn` stored it.
+#[expect(unsafe_code, reason = "borrows a field of the live handler")]
+pub(crate) fn token<'a>(handler: *mut ClientNetworkTurnSocketHandler) -> &'a [u8] {
+    // SAFETY: The module's contract; nothing changes the token, and a call that closes the handler
+    // does not free it.
+    unsafe { &(*handler).token }
 }
 
 /// `NetworkTurnConnecter`: connect to the TURN server.
@@ -150,7 +151,7 @@ pub(crate) unsafe fn receive_turn_connected(
     tcp::set_sock(tcp(handler), Socket::INVALID_SOCKET);
 
     let mut address = NetworkAddress::new(&hostname, NETWORK_DEFAULT_PORT, AF_UNSPEC);
-    coordinator::connect_success(&token(handler), game_sock, &mut address);
+    coordinator::connect_success(token(handler), game_sock, &mut address);
 
     false
 }
@@ -222,7 +223,7 @@ pub(crate) fn turn(
 
 /// `ConnectFailure`.
 fn connect_failure(handler: *mut ClientNetworkTurnSocketHandler) {
-    coordinator::connect_failure(&token(handler), tracking_number(handler));
+    coordinator::connect_failure(token(handler), tracking_number(handler));
 }
 
 /// `CloseConnection`.
