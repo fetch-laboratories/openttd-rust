@@ -12,6 +12,10 @@
 //! Each has the signature and contract of the function it replaces: the game passes the
 //! pointers that function takes, live and writable where it writes. The games draw and poll
 //! on one thread, and the launcher lets them start no other.
+//!
+//! A game that swaps a window's buffers has the window's OpenGL context current on that thread.
+//! Neither game binds a `GL_PIXEL_PACK_BUFFER` or sets a `GL_PACK_*` parameter, so OpenGL writes
+//! the pixels it reads to the memory that the call names, row after row without a gap.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
@@ -22,7 +26,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
-use crate::screen::{Pixels, Rect, Screen, step_start};
+use crate::screen::{Pixels, Rect, Screen, step_start, turned_over};
 use crate::script::{Event, EventBytes, Keyboard, Player};
 
 /// The byte that every random byte is.
@@ -80,6 +84,13 @@ impl Session {
         if let Err(error) = self.record.write_all(&bytes) {
             stop(&format!("the record cannot be written: {error}"));
         }
+    }
+
+    /// Record what an update of the window changes on the screen.
+    fn show(&mut self, pixels: &Pixels<'_>, rects: &[Rect]) {
+        let (round, step) = (self.player.round, self.player.step.unwrap_or(0));
+        let record = self.screen.update(round, step, pixels, rects);
+        self.write(&record);
     }
 
     fn poll(&mut self) -> Option<Event> {
@@ -159,7 +170,11 @@ fn next(name: &CStr) -> *mut c_void {
     found
 }
 
-/// Put a text on SDL's own clipboard, which its dummy driver keeps to itself.
+fn size(value: c_int) -> usize {
+    usize::try_from(value).unwrap_or_else(|_| stop("a negative size"))
+}
+
+/// Put a text on SDL's own clipboard, which its dummy and offscreen drivers keep to themselves.
 #[expect(unsafe_code, reason = "calls SDL's function")]
 fn set_clipboard(text: &str) {
     type SetClipboardText = extern "C" fn(*const c_char) -> c_int;
@@ -373,7 +388,6 @@ extern "C" fn SDL_UpdateWindowSurfaceRects(
     // changes its size, which the game does itself.
     let surface = unsafe { get_surface(window).as_ref() }
         .unwrap_or_else(|| stop("the window has no surface"));
-    let size = |value: c_int| usize::try_from(value).unwrap_or_else(|_| stop("a negative size"));
     let (width, height, pitch) = (
         size(surface.width),
         size(surface.height),
@@ -387,20 +401,75 @@ extern "C" fn SDL_UpdateWindowSurfaceRects(
             std::slice::from_raw_parts(rects, size(count)),
         )
     };
-    let mut session = Session::lock();
-    let (round, step) = (session.player.round, session.player.step.unwrap_or(0));
-    let record = session.screen.update(
-        round,
-        step,
-        &Pixels {
-            width,
-            height,
-            pitch,
-            words,
-        },
-        rects,
-    );
-    session.write(&record);
-    drop(session);
+    let pixels = Pixels {
+        width,
+        height,
+        pitch,
+        words,
+    };
+    Session::lock().show(&pixels, rects);
     update(window, rects.as_ptr(), count)
+}
+
+/// Record the frame that the game drew through OpenGL, then let SDL show it.
+///
+/// SDL's offscreen driver keeps the buffer it made with the window, so a window that grew
+/// has pixels which that buffer lacks; OpenGL leaves those as they are here, black.
+#[expect(
+    unsafe_code,
+    reason = "replaces SDL's function and reads the window's back buffer"
+)]
+#[unsafe(no_mangle)]
+extern "C" fn SDL_GL_SwapWindow(window: *mut c_void) {
+    type GetProcAddress = extern "C" fn(*const c_char) -> *mut c_void;
+    type GetDrawableSize = extern "C" fn(*mut c_void, *mut c_int, *mut c_int);
+    type SwapWindow = extern "C" fn(*mut c_void);
+    type ReadPixels = unsafe extern "C" fn(c_int, c_int, c_int, c_int, c_uint, c_uint, *mut u32);
+    const GL_BGRA: c_uint = 0x80E1;
+    const GL_UNSIGNED_BYTE: c_uint = 0x1401;
+    // SAFETY: SDL 2 declares the three functions with these types.
+    let (get_proc_address, get_drawable_size, swap_window) = unsafe {
+        (
+            std::mem::transmute::<*mut c_void, GetProcAddress>(next(c"SDL_GL_GetProcAddress")),
+            std::mem::transmute::<*mut c_void, GetDrawableSize>(next(c"SDL_GL_GetDrawableSize")),
+            std::mem::transmute::<*mut c_void, SwapWindow>(next(c"SDL_GL_SwapWindow")),
+        )
+    };
+    let read_pixels = get_proc_address(c"glReadPixels".as_ptr());
+    if read_pixels.is_null() {
+        stop("OpenGL has no glReadPixels");
+    }
+    // SAFETY: OpenGL declares the function with this type.
+    let read_pixels = unsafe { std::mem::transmute::<*mut c_void, ReadPixels>(read_pixels) };
+    let (mut columns, mut rows) = (0, 0);
+    get_drawable_size(window, &raw mut columns, &raw mut rows);
+    let (width, height) = (size(columns), size(rows));
+    let mut words = vec![0; width * height];
+    // SAFETY: The module's contract for OpenGL, so this fills exactly the window's pixels, of 4
+    // bytes each.
+    unsafe {
+        read_pixels(
+            0,
+            0,
+            columns,
+            rows,
+            GL_BGRA,
+            GL_UNSIGNED_BYTE,
+            words.as_mut_ptr(),
+        );
+    };
+    let pixels = Pixels {
+        width,
+        height,
+        pitch: width,
+        words: &turned_over(&words, width),
+    };
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        w: columns,
+        h: rows,
+    };
+    Session::lock().show(&pixels, &[whole]);
+    swap_window(window);
 }
