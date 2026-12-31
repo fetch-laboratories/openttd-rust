@@ -6,7 +6,7 @@ For the owners of the windows that are still C++ (#1509 to #1519). How a Rust wi
 
 A window goes in `rust/openttd-gui/src/`, in a file named after the original's. That crate depends on `openttd-kernels`, the core, which holds the window system and all else. The core cannot import a window.
 
-- **What a window needs of the core** it imports from [`gui_api.rs`](../rust/openttd-kernels/src/gui_api.rs), or from the module itself where that is public. If it is missing there, make the item `pub` where it is defined and add its row. Mark a row of `record_accessors!` `@public`. Clippy then asks a public function for `#[must_use]`, `# Panics` or `# Errors`.
+- **What a window needs of the core** it imports from [`gui_api.rs`](../rust/openttd-kernels/src/gui_api.rs), or from the module itself where that is public. If it is missing there, make the item `pub` where it is defined and add its row. There and in the other lists that every port edits (`ROWS` in `tools/row_union.py`) an import names one item (`pub use crate::a::B;`), so that two ports do not conflict over the wrapping; `python3 tools/shared_lists.py` writes them so. Mark a row of `record_accessors!` `@public`. Clippy then asks a public function for `#[must_use]`, `# Panics` or `# Errors`.
 - **What the core calls in a window** is a field of `RustWindows` ([`window/installed.rs`](../rust/openttd-kernels/src/window/installed.rs)), with a function of the original's name beside it for the callers.
 - **What several windows share** (a list, a timer, an edit box, the items of drop-down lists, a service table, a shared record) stays in the core.
 

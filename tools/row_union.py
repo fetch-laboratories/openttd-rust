@@ -178,6 +178,11 @@ def merged_rows(path: str, ours: str, start: str, theirs: str, resolved: str) ->
     return keeps_all(path, left, texts[3].splitlines())
 
 
+def owns_next(line: str) -> bool:
+    """Whether the line is an attribute or a comment, which belongs to the row after it."""
+    return line.lstrip().startswith(("#[", "//"))
+
+
 def union(parts: list[list[str]], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
     """The rows of both sides of a conflict; ValueError if a side removed or changed a row,
     or if both define a name in two ways."""
@@ -199,8 +204,7 @@ def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
     try:
         for before, parts in sections(left):
             end = at + len(before)
-            # An attribute or a comment there belongs to the first row after it.
-            owned = parts and before and before[-1].lstrip().startswith(("#[", "//"))
+            owned = parts and before and owns_next(before[-1])
             if owned or resolved[at:end] != before:
                 return False
             at = end

@@ -5,9 +5,9 @@ migration/harness-inventory.json records active comparison drivers' case lines
 and savegame MASKS. Against --base-ref, MASKS gains no entry (shrinking is
 allowed). Deleting or refactoring scenarios and tests needs no replacement
 contract. A scenario key that no tool reads fails. So does a default scenario
-without a positive finite time in migration/ci-scenario-seconds.json, and an
-inventory whose times add up to more than the budget there
-(docs/porting.md#evidence).
+without a positive finite time under migration/ci-scenario-seconds/, and an
+inventory whose times add up to more than the budget in
+migration/ci-scenario-seconds.json (docs/porting.md#evidence).
 """
 
 import argparse
@@ -20,12 +20,12 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TypedDict
 
+import shared_lists
 import stacked_base
 import vcs
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = "migration/harness-inventory.json"
-TIMINGS = "migration/ci-scenario-seconds.json"
 COUNT = re.compile(r"\b\d+\b")
 
 
@@ -139,18 +139,22 @@ def budget_errors(
 ) -> list[str]:
     """Every default scenario has a positive finite time, none is left over, and all fit."""
     expected = set(names)
-    found = [f"no time for scenario {n} in {TIMINGS}" for n in expected - set(seconds)]
+    found = [
+        f"no time for scenario {n} in {shared_lists.SECONDS}"
+        for n in expected - set(seconds)
+    ]
     found += [
-        f"time for no scenario: {n} in {TIMINGS}" for n in set(seconds) - expected
+        f"time for no scenario: {n} in {shared_lists.SECONDS}"
+        for n in set(seconds) - expected
     ]
     bad_times = [
-        f"invalid time for scenario {n} ({v!r}) in {TIMINGS}"
+        f"invalid time for scenario {n} ({v!r}) in {shared_lists.SECONDS}"
         for n, v in seconds.items()
         if not valid_positive(v)
     ]
     found += bad_times
     if not valid_positive(budget):
-        found.append(f"invalid budget {budget!r} in {TIMINGS}")
+        found.append(f"invalid budget {budget!r} in {shared_lists.BUDGET}")
     elif not bad_times:
         total = sum(seconds.values())
         if total > budget:
@@ -199,11 +203,13 @@ def main() -> int:
     found += [f"scenario key read by no tool: {key}" for key in unread]
     from simulation import core
 
-    timings = json.loads((ROOT / TIMINGS).read_text())
+    budget = json.loads((ROOT / shared_lists.BUDGET).read_text())
+    if "seconds" in budget:
+        found.append(f"scenario times in {shared_lists.BUDGET}; {shared_lists.REMEDY}")
     found += budget_errors(
         [scenario["name"] for scenario in core.scenario_list(False)],
-        timings["seconds"],
-        timings["budget"],
+        shared_lists.scenario_times(ROOT),
+        budget["budget"],
     )
     for line in found:
         print(f"error: {line}")
