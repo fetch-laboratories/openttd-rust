@@ -1487,7 +1487,7 @@ impl BuildRoadDepotWindow {
             &BUILD_ROAD_DEPOT_DESC,
             |_| Self,
             |_, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
                 w.create_nested_tree();
 
                 w.lower_widget(selected_depot_widget());
@@ -1821,7 +1821,7 @@ impl BuildRoadStationWindow {
                 ),
             },
             |this, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
 
                 /* Trams don't have non-drivethrough stations */
                 let is_tram = road_type_is_tram(cur_roadtype());
@@ -2303,7 +2303,7 @@ impl BuildRoadWaypointWindow {
                 _timers: PickerTimers::new(w),
             },
             |this, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
                 this.picker.construct_window::<Self>(w, ROAD_WINDOW);
             },
         )
