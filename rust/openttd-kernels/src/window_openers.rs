@@ -435,10 +435,7 @@ pub fn news_item_headline(ni: &NewsItem) -> &[u8] {
 
 /// `HideActiveNewsMessage` (`news_gui.h`): close active news message window. Returns whether there
 /// was one. It goes with #1510.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "it closes the window in any case"
-)]
+#[must_use]
 pub fn hide_active_news_message() -> bool {
     (openers().hide_active_news_message)() != 0
 }
