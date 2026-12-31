@@ -11,7 +11,6 @@ add_files(
     network_content.h
     network_content_gui.cpp
     network_content_gui.h
-    network_coordinator.cpp
     network_coordinator.h
     network_crypto.h
     network_func.h
@@ -19,12 +18,7 @@ add_files(
     network_gui.cpp
     network_gui.h
     network_internal.h
-    network_server.h
-    network_stun.cpp
-    network_stun.h
     network_survey.cpp
     network_survey.h
-    network_turn.cpp
-    network_turn.h
     network_type.h
 )

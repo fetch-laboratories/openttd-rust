@@ -309,7 +309,7 @@ static bool ConServerInfo(std::span<std::string_view> argv)
 		return true;
 	}
 
-	IConsolePrint(CC_DEFAULT, "Invite code:                {}", _network_server_invite_code);
+	IConsolePrint(CC_DEFAULT, "Invite code:                {}", RustBytesView(_network_server_invite_code));
 	IConsolePrint(CC_DEFAULT, "Current/maximum clients:    {:3d}/{:3d}", _network_game_info.clients_on, _settings_client.network.max_clients);
 	IConsolePrint(CC_DEFAULT, "Current/maximum companies:  {:3d}/{:3d}", Company::GetNumItems(), _settings_client.network.max_companies);
 	IConsolePrint(CC_DEFAULT, "Current spectators:         {:3d}", NetworkSpectatorCount());

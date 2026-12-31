@@ -212,7 +212,7 @@ pub(crate) unsafe fn receive_server_game_info(
     clear_grf_config_list(&raw mut info.grfconfig);
     /* Retrieve the NetworkGameInfo from the packet. */
     // SAFETY: This function's contract.
-    unsafe { deserialize_network_game_info(p, info, false) };
+    unsafe { deserialize_network_game_info(p, info, None) };
     /* Check for compatibility with the client. */
     check_game_compatibility(s.command.company.shared, info);
     /* Ensure we consider the server online. */

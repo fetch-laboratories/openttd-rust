@@ -140,6 +140,8 @@ crate::abi::service_table! {
         pub show_message_history: extern "C" fn(),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
+        /// `ShowNetworkAskRelay(server_connection_string, relay_connection_string, token)`.
+        pub show_network_ask_relay: extern "C" fn(ByteSpan, ByteSpan, ByteSpan),
         /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
         pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
         /// `ShowOnScreenKeyboard(parent, button)`.
@@ -240,6 +242,23 @@ pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
 /// widget number of parent's textbox.
 pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
     (openers().show_on_screen_keyboard)(parent.as_ptr(), button);
+}
+
+/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
+/// / "yes, always" buttons. It goes with #1519.
+/// - `server_connection_string`: the server we want to connect to.
+/// - `relay_connection_string`: the relay server we want to connect to.
+/// - `token`: the token for this connection.
+pub(crate) fn show_network_ask_relay(
+    server_connection_string: &[u8],
+    relay_connection_string: &[u8],
+    token: &[u8],
+) {
+    (openers().show_network_ask_relay)(
+        ByteSpan::of(server_connection_string),
+        ByteSpan::of(relay_connection_string),
+        ByteSpan::of(token),
+    );
 }
 
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.

@@ -251,13 +251,6 @@ pub extern "C" fn openttd_rust_network_spectator_count() -> u8 {
     network_spectator_count()
 }
 
-/// `UpdateNetworkGameWindow` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_update_game_window() {
-    update_network_game_window();
-}
-
 /// `NetworkQueryServer` for C++.
 ///
 /// # Safety

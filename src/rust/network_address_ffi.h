@@ -8,7 +8,6 @@
 struct OpenTTDSocketListEntry;
 extern "C" {
 OpenTTDByteSpan openttd_rust_address_family_as_string(int family) noexcept;
-void openttd_rust_get_peer_address(SOCKET, OpenTTDNetworkAddress *) noexcept;
 void openttd_rust_get_sock_address(SOCKET, OpenTTDNetworkAddress *) noexcept;
 void openttd_rust_network_address_as_string(OpenTTDNetworkAddress *, bool with_family, void *text) noexcept;
 void openttd_rust_network_address_copy(OpenTTDNetworkAddress *, const OpenTTDNetworkAddress *) noexcept;

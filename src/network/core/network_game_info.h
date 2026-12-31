@@ -13,7 +13,6 @@
 #define NETWORK_CORE_GAME_INFO_H
 
 #include "config.h"
-#include "packet.h"
 #include "../../newgrf_config.h"
 #include "../../timer/timer_game_calendar.h"
 #include "../../timer/timer_game_tick.h"
@@ -92,18 +91,5 @@ using NetworkServerGameInfo = NetworkGameInfo;
 extern "C" {
 extern NetworkServerGameInfo _network_game_info; ///< Information about our game; Rust's (network_game_info.rs), read in place.
 }
-
-/** Check if an game entry is compatible with our client. */
-inline void CheckGameCompatibility(NetworkGameInfo &ngi) { openttd_rust_network_check_game_compatibility(&ngi); }
-
-/**
- * Deserializes the NetworkGameInfo struct from the packet.
- * @param p    the packet to read the data from.
- * @param info the NetworkGameInfo to deserialize into.
- * @param newgrf_lookup_table whether the NewGRFs may be indices in the Game Coordinator's lookup table.
- */
-inline void DeserializeNetworkGameInfo(Packet &p, NetworkGameInfo &info, bool newgrf_lookup_table = false) { openttd_rust_network_game_info_deserialize(p.Record(), &info, newgrf_lookup_table); }
-/** Serializes the current NetworkServerGameInfo of this server to the packet. */
-inline void SerializeCurrentNetworkGameInfo(Packet &p, bool send_newgrf_names) { openttd_rust_network_game_info_serialize_current(p.Record(), send_newgrf_names); }
 
 #endif /* NETWORK_CORE_GAME_INFO_H */

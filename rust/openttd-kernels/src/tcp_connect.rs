@@ -6,7 +6,7 @@
  */
 
 //! `network/core/tcp_connect.cpp`: basic functions to create connections without blocking, and
-//! the connecters of `network.cpp` and `network_content.cpp`.
+//! the connecters of `network.cpp`.
 //!
 //! # Threads
 //! A [`Connecter`] belongs to the game: only a thread that holds the game-state mutex touches it.
@@ -14,31 +14,25 @@
 //! string and nothing else.
 //!
 //! # Ownership
-//! [`CONNECTERS`] owns every connecter. C++ and [`check_callbacks`] share that ownership while
-//! they need one connecter. The last owner's drop waits for the resolver, closes the sockets that
-//! nobody was given, and then deletes the C++ object of a [`Kind::Native`]. That is
+//! [`CONNECTERS`] owns every connecter. Whoever waits for one, and [`check_callbacks`], share that
+//! ownership while they need it. The last owner's drop waits for the resolver, closes the sockets
+//! that nobody was given, and then drops the callbacks. That is
 //! - after the walk of [`check_callbacks`] in which the connecter ended,
 //! - in [`kill_all`], when the network closes and when the game exits, or
-//! - where C++ gives up its handle, if that is later.
+//! - where the last other owner gives it up, if that is later.
 //!
 //! # Safety contract
-//! Every export runs with the game-state mutex held, or at exit, when no other thread is left but
-//! resolvers. C++ passes a connecter that one of its handles owns, or, to the two
-//! `openttd_rust_server_connecter_*` exports, one whose result is outstanding. The service table
-//! is bound before `main` and lives for the process. A native connecter is given to one
-//! [`Connecter`], which alone deletes it. No reference into [`CONNECTERS`] and no borrow of a cell
-//! is live in a call to C++. Each `SAFETY` line below cites this contract.
+//! Everything here runs with the game-state mutex held, or at exit, when no other thread is left
+//! but resolvers. No reference into [`CONNECTERS`] and no borrow of a cell is live in a callback.
+//! Each `SAFETY` line below cites this contract.
 
 use crate::address::{
     AddrInfo, AddrInfoEntry, NetworkAddress, ServerAddress, ServerAddressType,
     address_family_as_string, get_peer_address, socket_type_as_string,
 };
 use crate::debug::{Bytes, debug, level, lock};
-use crate::game_state::{GameState, ServiceSlot};
-use crate::network_config::{
-    NETWORK_CONTENT_SERVER_PORT, NETWORK_DEFAULT_PORT, network_content_server_connection_string,
-};
-use crate::network_content::NetworkContentConnecter;
+use crate::game_state::GameState;
+use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_gamelist::{self, NetworkGameStatus, network_game_list_add_item};
 use crate::network_internal::{
     normalize_connection_string, parse_connection_string, show_network_error,
@@ -49,7 +43,6 @@ use crate::os_abstraction::{
     FdSet, NetworkError, Socket, get_socket_error, select_write, set_no_delay, set_non_blocking,
     set_reuse_port,
 };
-use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
 use crate::session::{Frame, Services as Session};
 use crate::stdio::until_nul;
@@ -64,41 +57,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// Native `TCPConnecter`: the callbacks of a connecter that C++ still has.
-#[derive(Debug)]
-pub struct TCPConnecter {
-    _private: [u8; 0],
-}
-
-/// Native `TCPServerConnecter`, a face that C++ never builds: a [`Connecter`].
-#[derive(Debug)]
-pub struct TCPServerConnecter {
-    _private: [u8; 0],
-}
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// What a connecter calls that C++ still has. A socket is `(intptr_t)sock`.
-    "OpenTTDTcpConnecterServices" ["tcp_connect"] => pub struct Services {
-        /// `_network_coordinator_client.ConnectToServer(invite_code, connecter)`.
-        pub connect_to_server: extern "C" fn(ByteSpan, *mut TCPServerConnecter),
-        /// `delete connecter`.
-        pub destroy: extern "C" fn(*mut TCPConnecter),
-        /// `connecter->OnConnect(s)`.
-        pub on_connect: extern "C" fn(*mut TCPConnecter, isize),
-        /// `connecter->OnFailure()`.
-        pub on_failure: extern "C" fn(*mut TCPConnecter),
-    }
-}
-
-/// The table C++ binds before `main`.
-static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
-
-/// The bound table.
-#[expect(unsafe_code, reason = "reads the process-wide slot")]
-fn services() -> &'static Services {
-    // SAFETY: The module's contract.
-    unsafe { SERVICES.table() }
+/// The virtual functions of `TCPConnecter`, in which its subclasses differ.
+pub(crate) trait TCPConnecter: std::fmt::Debug {
+    /// `OnConnect`: callback when the connection succeeded, with the socket that we opened. `Err`
+    /// is a recorded exception of a script.
+    fn on_connect(&self, session: &Session, frame: *mut Frame, s: Socket) -> Result<(), ()>;
+    /// `OnFailure`: callback for when the connection attempt failed.
+    fn on_failure(&self);
 }
 
 /// `TCPConnecter::Status`: the current status of the connecter.
@@ -251,93 +216,67 @@ fn order_addresses(ai: Vec<AddrInfoEntry>, family: c_int) -> Vec<AddrInfoEntry> 
     addresses
 }
 
-/// The subclasses of `TCPConnecter`, which differ in their callbacks.
+/// `TCPClientConnecter`: non blocking connection create to actually connect to servers.
 #[derive(Debug)]
-enum Kind {
-    /// `TCPClientConnecter`: non blocking connection create to actually connect to servers.
-    Client {
-        /// The address as the player gave it.
-        connection_string: Vec<u8>,
-    },
-    /// `TCPQueryConnecter`: non blocking connection to query servers for their game info.
-    Query {
-        /// The address as the game list has it.
-        connection_string: Vec<u8>,
-    },
-    /// `NetworkContentConnecter`: connect to the content server.
-    Content(NetworkContentConnecter),
-    /// A connecter whose callbacks are C++.
-    Native(NativeConnecter),
+struct TCPClientConnecter {
+    /// The address as the player gave it.
+    connection_string: Vec<u8>,
 }
 
-impl Kind {
-    /// `OnConnect`: callback when the connection succeeded, with the socket that we opened. `Err`
-    /// is a recorded exception of a script.
-    fn on_connect(&self, session: &Session, frame: *mut Frame, s: Socket) -> Result<(), ()> {
-        match self {
-            Self::Client { connection_string } => {
-                debug!(
-                    net,
-                    9,
-                    "Client::OnConnect(): connection_string={}",
-                    Bytes(connection_string)
-                );
-                crate::network_lifecycle::client_connected(session, frame, s, connection_string)?;
-            }
-            Self::Query { connection_string } => {
-                debug!(
-                    net,
-                    9,
-                    "Query::OnConnect(): connection_string={}",
-                    Bytes(connection_string)
-                );
-                crate::network_query::query_server(s, connection_string);
-            }
-            Self::Content(content) => content.on_connect(s),
-            Self::Native(native) => (services().on_connect)(native.0, s.to_service()),
-        }
-        Ok(())
-    }
-
-    /// `OnFailure`: callback for when the connection attempt failed.
+impl TCPConnecter for TCPClientConnecter {
     fn on_failure(&self) {
-        match self {
-            Self::Client { connection_string } => {
-                debug!(
-                    net,
-                    9,
-                    "Client::OnFailure(): connection_string={}",
-                    Bytes(connection_string)
-                );
-                show_network_error(STR_NETWORK_ERROR_NOCONNECTION);
-            }
-            Self::Query { connection_string } => {
-                debug!(
-                    net,
-                    9,
-                    "Query::OnFailure(): connection_string={}",
-                    Bytes(connection_string)
-                );
+        debug!(
+            net,
+            9,
+            "Client::OnFailure(): connection_string={}",
+            Bytes(&self.connection_string)
+        );
+        show_network_error(STR_NETWORK_ERROR_NOCONNECTION);
+    }
 
-                let item = network_game_list_add_item(connection_string);
-                network_gamelist::set_status(item, NetworkGameStatus::NGLS_OFFLINE);
-                network_gamelist::set_refreshing(item, false);
-
-                update_network_game_window();
-            }
-            Self::Content(content) => content.on_failure(),
-            Self::Native(native) => (services().on_failure)(native.0),
-        }
+    fn on_connect(&self, session: &Session, frame: *mut Frame, s: Socket) -> Result<(), ()> {
+        debug!(
+            net,
+            9,
+            "Client::OnConnect(): connection_string={}",
+            Bytes(&self.connection_string)
+        );
+        crate::network_lifecycle::client_connected(session, frame, s, &self.connection_string)
     }
 }
 
-/// The C++ object with the callbacks of a connecter, deleted when dropped.
+/// `TCPQueryConnecter`: non blocking connection to query servers for their game info.
 #[derive(Debug)]
-struct NativeConnecter(*mut TCPConnecter);
+struct TCPQueryConnecter {
+    /// The address as the game list has it.
+    connection_string: Vec<u8>,
+}
 
-impl Drop for NativeConnecter {
-    fn drop(&mut self) {
-        (services().destroy)(self.0);
+impl TCPConnecter for TCPQueryConnecter {
+    fn on_failure(&self) {
+        debug!(
+            net,
+            9,
+            "Query::OnFailure(): connection_string={}",
+            Bytes(&self.connection_string)
+        );
+
+        let item = network_game_list_add_item(&self.connection_string);
+        network_gamelist::set_status(item, NetworkGameStatus::NGLS_OFFLINE);
+        network_gamelist::set_refreshing(item, false);
+
+        update_network_game_window();
+    }
+
+    fn on_connect(&self, _: &Session, _: *mut Frame, s: Socket) -> Result<(), ()> {
+        debug!(
+            net,
+            9,
+            "Query::OnConnect(): connection_string={}",
+            Bytes(&self.connection_string)
+        );
+        crate::network_query::query_server(s, &self.connection_string);
+        Ok(())
     }
 }
 
@@ -377,7 +316,7 @@ pub struct Connecter {
     /// The part of a `TCPServerConnecter`.
     server: Option<Server>,
     /// The callbacks. Dropped after `Connecter::drop`, so they outlive the resolver.
-    kind: Kind,
+    callbacks: Box<dyn TCPConnecter>,
 }
 
 /// Starts the resolver of a connecter.
@@ -402,7 +341,7 @@ fn start_resolver(connecter: &Connecter) -> Option<JoinHandle<()>> {
 
 impl Connecter {
     /// `TCPConnecter()`: a connecter to `connection_string`, which names its port.
-    fn new(connection_string: Vec<u8>, kind: Kind) -> Self {
+    fn new(connection_string: Vec<u8>, callbacks: Box<dyn TCPConnecter>) -> Self {
         Self {
             resolve_thread: RefCell::new(None),
             resolution: Arc::new(Resolution {
@@ -418,7 +357,7 @@ impl Connecter {
             bind_address: RefCell::new(NetworkAddress::default()),
             family: AF_UNSPEC,
             server: None,
-            kind,
+            callbacks,
         }
     }
 
@@ -426,13 +365,17 @@ impl Connecter {
     /// server.
     /// - `connection_string`: the address to connect to.
     /// - `default_port`: if not indicated in `connection_string`, what port to use.
-    fn new_server(connection_string: &[u8], default_port: u16, kind: Kind) -> Rc<Self> {
+    fn new_server(
+        connection_string: &[u8],
+        default_port: u16,
+        callbacks: Box<dyn TCPConnecter>,
+    ) -> Rc<Self> {
         let server_address = ServerAddress::parse(connection_string, default_port, None);
         let connection_string = match server_address.r#type {
             ServerAddressType::SERVER_ADDRESS_DIRECT => server_address.connection_string.clone(),
             _ => Vec::new(),
         };
-        let mut connecter = Self::new(connection_string, kind);
+        let mut connecter = Self::new(connection_string, callbacks);
         connecter.server = Some(Server {
             server_address,
             socket: Cell::new(Socket::INVALID_SOCKET),
@@ -443,7 +386,7 @@ impl Connecter {
     }
 
     /// The part of `TCPServerConnecter(connection_string, default_port)` that needs the connecter
-    /// at its final address: the Game Coordinator keeps the pointer, and may answer at once.
+    /// in its shared place: the Game Coordinator keeps it, and may answer at once.
     fn start_server(self: &Rc<Self>) {
         let Some(Server { server_address, .. }) = &self.server else {
             return;
@@ -452,9 +395,9 @@ impl Connecter {
             ServerAddressType::SERVER_ADDRESS_DIRECT => {}
             ServerAddressType::SERVER_ADDRESS_INVITE_CODE => {
                 self.resolution.set_status(Status::CONNECTING);
-                (services().connect_to_server)(
-                    ByteSpan::of(&server_address.connection_string),
-                    Rc::as_ptr(self).cast_mut().cast(),
+                crate::network_coordinator::connect_to_server(
+                    &server_address.connection_string,
+                    Rc::clone(self),
                 );
             }
             _ => not_reached(),
@@ -463,9 +406,25 @@ impl Connecter {
 
     /// `Kill`: kill this connecter. It will abort as soon as it can and not call any of the
     /// callbacks.
-    fn kill(&self) {
+    pub(crate) fn kill(&self) {
         /* Delay the removing of the socket till the next CheckActivity(). */
         self.killed.set(true);
+    }
+
+    /// `TCPServerConnecter::SetConnected`: the connection was successfully established. This socket
+    /// is fully setup and ready to send/recv game protocol packets.
+    pub(crate) fn set_connected(&self, sock: Socket) {
+        native_assert!(sock != Socket::INVALID_SOCKET);
+
+        if let Some(server) = &self.server {
+            server.socket.set(sock);
+        }
+        self.resolution.set_status(Status::CONNECTED);
+    }
+
+    /// `TCPServerConnecter::SetFailure`: the connection couldn't be established.
+    pub(crate) fn set_failure(&self) {
+        self.resolution.set_status(Status::FAILURE);
     }
 
     /// `Connect`: start a connection to the indicated address.
@@ -593,11 +552,12 @@ impl Connecter {
                 /* Check if a result has come in. */
                 match self.resolution.status() {
                     Status::FAILURE => {
-                        self.kind.on_failure();
+                        self.callbacks.on_failure();
                         Ok(true)
                     }
                     Status::CONNECTED => {
-                        self.kind.on_connect(session, frame, server.socket.get())?;
+                        self.callbacks
+                            .on_connect(session, frame, server.socket.get())?;
                         Ok(true)
                     }
                     _ => Ok(false),
@@ -641,7 +601,7 @@ impl Connecter {
             Status::FAILURE => {
                 /* Ensure the OnFailure() is called from the game-thread instead of the
                  * resolve-thread, as otherwise we can get into some threading issues. */
-                self.kind.on_failure();
+                self.callbacks.on_failure();
                 return Ok(true);
             }
 
@@ -652,7 +612,7 @@ impl Connecter {
         if self.sockets.borrow().is_empty() {
             if !self.try_next_address() {
                 /* There were no more addresses to try, so we failed. */
-                self.kind.on_failure();
+                self.callbacks.on_failure();
                 return Ok(true);
             }
             return Ok(false);
@@ -700,7 +660,7 @@ impl Connecter {
 
         self.close_sockets();
 
-        self.kind.on_failure();
+        self.callbacks.on_failure();
         true
     }
 
@@ -754,7 +714,8 @@ impl Connecter {
             debug!(net, 5, "- using {}", Bytes(&name));
         }
 
-        self.kind.on_connect(session, frame, connected_socket)?;
+        self.callbacks
+            .on_connect(session, frame, connected_socket)?;
         self.resolution.set_status(Status::CONNECTED);
         Ok(true)
     }
@@ -809,9 +770,9 @@ pub(crate) fn create_client(connection_string: &[u8]) {
     create(Connecter::new_server(
         connection_string,
         NETWORK_DEFAULT_PORT,
-        Kind::Client {
+        Box::new(TCPClientConnecter {
             connection_string: connection_string.to_vec(),
-        },
+        }),
     ));
 }
 
@@ -820,21 +781,34 @@ pub(crate) fn create_query(connection_string: &[u8]) {
     create(Connecter::new_server(
         connection_string,
         NETWORK_DEFAULT_PORT,
-        Kind::Query {
+        Box::new(TCPQueryConnecter {
             connection_string: connection_string.to_vec(),
-        },
+        }),
     ));
 }
 
-/// `TCPConnecter::Create<NetworkContentConnecter>(NetworkContentServerConnectionString())`.
-pub(crate) fn create_content(content: NetworkContentConnecter) {
-    create(Rc::new(Connecter::new(
-        normalize_connection_string(
-            &network_content_server_connection_string(),
-            NETWORK_CONTENT_SERVER_PORT,
-        ),
-        Kind::Content(content),
-    )));
+/// `TCPConnecter::Create<T>`, whose callbacks are `connecter`. Returns the connecter, which its owner
+/// may [`kill`](Connecter::kill).
+/// - `connection_string`: the address to connect to.
+/// - `default_port`: if not indicated in `connection_string`, what port to use.
+/// - `bind_address`: the local bind address to use, without a port to let the OS find one.
+/// - `family`: the only family to connect with, or [`AF_UNSPEC`].
+pub(crate) fn create_bound(
+    connection_string: &[u8],
+    default_port: u16,
+    bind_address: NetworkAddress,
+    family: c_int,
+    connecter: impl TCPConnecter + 'static,
+) -> Rc<Connecter> {
+    let mut connecter = Connecter::new(
+        normalize_connection_string(connection_string, default_port),
+        Box::new(connecter),
+    );
+    connecter.bind_address = RefCell::new(bind_address);
+    connecter.family = family;
+    let connecter = Rc::new(connecter);
+    create(Rc::clone(&connecter));
+    connecter
 }
 
 /// `TCPConnecter::CheckCallbacks`: check whether we need to call the callback, i.e. whether we
@@ -866,7 +840,7 @@ pub(crate) fn check_callbacks(session: &Session, frame: *mut Frame) -> Result<()
             .extract_if(.., |connecter| connecter.done.get())
             .collect()
     });
-    // Their drop may wait for a resolver and calls C++.
+    // Their drop may wait for a resolver.
     drop(done);
     Ok(())
 }
@@ -879,82 +853,6 @@ pub(crate) fn kill_all() {
     });
     // As above.
     drop(connecters);
-}
-
-/// Bind the C++ table before `main`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_tcp_connecter_bind(services: &'static Services) {
-    SERVICES.exchange(services);
-}
-
-/// `TCPConnecter::Create` for a connecter with C++ callbacks, `native`, which the connecter
-/// deletes. Returns a handle, which `openttd_rust_tcp_connecter_release` gives up.
-/// - `connection_string`: the address to connect to.
-/// - `default_port`: if not indicated in `connection_string`, what port to use.
-/// - `bind_address`: the local bind address to use, without a port to let the OS find one.
-/// - `family`: the only family to connect with, or `AF_UNSPEC`.
-///
-/// # Safety
-/// The module's contract, and `connection_string` is readable.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_tcp_connecter_create(
-    native: *mut TCPConnecter,
-    connection_string: ByteSpan,
-    default_port: u16,
-    bind_address: &NetworkAddress,
-    family: c_int,
-) -> *const Connecter {
-    // SAFETY: The caller's contract.
-    let connection_string = unsafe { connection_string.bytes() };
-    let mut connecter = Connecter::new(
-        normalize_connection_string(connection_string, default_port),
-        Kind::Native(NativeConnecter(native)),
-    );
-    connecter.bind_address = RefCell::new(bind_address.clone());
-    connecter.family = family;
-    let connecter = Rc::new(connecter);
-    create(Rc::clone(&connecter));
-    Rc::into_raw(connecter)
-}
-
-/// `TCPConnecter::Kill` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_tcp_connecter_kill(connecter: &Connecter) {
-    connecter.kill();
-}
-
-/// Give up a handle.
-///
-/// # Safety
-/// `openttd_rust_tcp_connecter_create` returned `connecter`, and nothing uses the handle again.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_tcp_connecter_release(connecter: *const Connecter) {
-    // SAFETY: The caller's contract; every handle comes from `Rc::into_raw`.
-    drop(unsafe { Rc::from_raw(connecter) });
-}
-
-/// `TCPServerConnecter::SetConnected` for C++: the connection was successfully established. This
-/// socket is fully setup and ready to send/recv game protocol packets.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_server_connecter_set_connected(connecter: &Connecter, sock: Socket) {
-    native_assert!(sock != Socket::INVALID_SOCKET);
-
-    if let Some(server) = &connecter.server {
-        server.socket.set(sock);
-    }
-    connecter.resolution.set_status(Status::CONNECTED);
-}
-
-/// `TCPServerConnecter::SetFailure` for C++: the connection couldn't be established.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_server_connecter_set_failure(connecter: &Connecter) {
-    connecter.resolution.set_status(Status::FAILURE);
 }
 
 #[cfg(test)]

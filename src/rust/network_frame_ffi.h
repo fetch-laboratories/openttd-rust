@@ -3,7 +3,6 @@
 #ifndef RUST_NETWORK_FRAME_FFI_H
 #define RUST_NETWORK_FRAME_FFI_H
 #include "service_defaults.hpp"
-#include "packet_ffi.h"
 #include "network_command_ffi.h"
 struct OpenTTDSessionFrame;
 struct OpenTTDNetworkClientServices;

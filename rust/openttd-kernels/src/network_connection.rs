@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Server connection admission, handshake, map-transfer pacing, and teardown
 //! (`src/network/network_server.cpp`, with coordinator hooks in
-//! `src/network/network_coordinator.cpp`).
+//! `network_coordinator.rs`).
 //!
 //! Process-wide `NETWORK_CLIENT_ID: GameState<ClientID>` owns `_network_client_id`, wrapping on
 //! increment without resetting across server restarts. The clients themselves are

@@ -8,14 +8,14 @@ use std::ffi::c_void;
 /// `NetworkCoordinatorConnectionString`: get the connection string for the game coordinator from
 /// the environment variable `OTTD_COORDINATOR_CS`, or when it has not been set a hard coded default
 /// DNS hostname of the production server.
-fn network_coordinator_connection_string() -> Vec<u8> {
+pub(crate) fn network_coordinator_connection_string() -> Vec<u8> {
     get_env("OTTD_COORDINATOR_CS").unwrap_or_else(|| b"coordinator.openttd.org".to_vec())
 }
 
 /// `NetworkStunConnectionString`: get the connection string for the STUN server from the
 /// environment variable `OTTD_STUN_CS`, or when it has not been set a hard coded default DNS
 /// hostname of the production server.
-fn network_stun_connection_string() -> Vec<u8> {
+pub(crate) fn network_stun_connection_string() -> Vec<u8> {
     get_env("OTTD_STUN_CS").unwrap_or_else(|| b"stun.openttd.org".to_vec())
 }
 
@@ -41,28 +41,6 @@ fn network_survey_uri_string() -> Vec<u8> {
         .unwrap_or_else(|| b"https://survey-participate.openttd.org/".to_vec())
 }
 
-/// `NetworkCoordinatorConnectionString` for C++, appended to `text`.
-///
-/// # Safety
-/// `text` is a live `std::string` that nothing else uses for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_coordinator_connection_string(text: *mut c_void) {
-    // SAFETY: The caller's contract.
-    unsafe { crate::string_services::append(text, &network_coordinator_connection_string()) };
-}
-
-/// `NetworkStunConnectionString` for C++, appended to `text`.
-///
-/// # Safety
-/// `text` is a live `std::string` that nothing else uses for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub unsafe extern "C" fn openttd_rust_network_stun_connection_string(text: *mut c_void) {
-    // SAFETY: The caller's contract.
-    unsafe { crate::string_services::append(text, &network_stun_connection_string()) };
-}
-
 /// `NetworkSurveyUriString` for C++, appended to `text`.
 ///
 /// # Safety
@@ -80,6 +58,12 @@ pub unsafe extern "C" fn openttd_rust_network_survey_uri_string(text: *mut c_voi
 /// Raising it also requires considering the uint8 `NetworkGameInfo` GRF count.
 pub const NETWORK_MAX_GRF_COUNT: u32 = 255;
 
+/// The default port of the Game Coordinator server (TCP) (`NETWORK_COORDINATOR_SERVER_PORT`).
+pub const NETWORK_COORDINATOR_SERVER_PORT: u16 = 3976;
+/// The default port of the STUN server (TCP) (`NETWORK_STUN_SERVER_PORT`).
+pub const NETWORK_STUN_SERVER_PORT: u16 = 3975;
+/// The default port of the TURN server (TCP) (`NETWORK_TURN_SERVER_PORT`).
+pub const NETWORK_TURN_SERVER_PORT: u16 = 3974;
 /// The default port of the game server (TCP & UDP) (`NETWORK_DEFAULT_PORT`).
 pub const NETWORK_DEFAULT_PORT: u16 = 3979;
 /// The default port of the content server (TCP) (`NETWORK_CONTENT_SERVER_PORT`).
@@ -93,17 +77,25 @@ pub const NETWORK_GAME_ADMIN_VERSION: u8 = 3;
 pub const NETWORK_NAME_LENGTH: usize = 80;
 /// The maximum length of the host name, in bytes including '\0' (`NETWORK_HOSTNAME_LENGTH`).
 pub const NETWORK_HOSTNAME_LENGTH: usize = 80;
+/// The maximum length of the host name + port, in bytes including '\0'. The extra six is ":" + port
+/// number (with a max of 65536) (`NETWORK_HOSTNAME_PORT_LENGTH`).
+pub const NETWORK_HOSTNAME_PORT_LENGTH: usize = 80 + 6;
 
 /// Revision string capacity, including its NUL.
 pub const NETWORK_REVISION_LENGTH: usize = 33;
 /// The maximum length of the password, in bytes including '\0' (`NETWORK_PASSWORD_LENGTH`).
 pub const NETWORK_PASSWORD_LENGTH: usize = 33;
+/// The maximum length of the error detail, in bytes including '\0'
+/// (`NETWORK_ERROR_DETAIL_LENGTH`).
+pub const NETWORK_ERROR_DETAIL_LENGTH: usize = 100;
 /// The maximum length of the invite code, in bytes including '\0'
 /// (`NETWORK_INVITE_CODE_LENGTH`).
 pub const NETWORK_INVITE_CODE_LENGTH: usize = 64;
 /// The maximum length of the invite code secret, in bytes including '\0'
 /// (`NETWORK_INVITE_CODE_SECRET_LENGTH`).
 pub const NETWORK_INVITE_CODE_SECRET_LENGTH: usize = 80;
+/// The maximum length of a token, in bytes including '\0' (`NETWORK_TOKEN_LENGTH`).
+pub const NETWORK_TOKEN_LENGTH: usize = 64;
 /// The maximum length of the hexadecimal encoded secret keys, in bytes including '\0'
 /// (`NETWORK_SECRET_KEY_LENGTH`).
 pub const NETWORK_SECRET_KEY_LENGTH: usize = 32 * 2 + 1;
@@ -133,6 +125,8 @@ pub const NETWORK_CONTENT_TAG_LENGTH: usize = 32;
 
 /// What version of game-info do we use? (`NETWORK_GAME_INFO_VERSION`)
 pub const NETWORK_GAME_INFO_VERSION: u8 = 7;
+/// What version of game-coordinator-protocol do we use? (`NETWORK_COORDINATOR_VERSION`)
+pub const NETWORK_COORDINATOR_VERSION: u8 = 6;
 /// Maximum length of the name of a GRF, in bytes including '\0' (`NETWORK_GRF_NAME_LENGTH`).
 pub const NETWORK_GRF_NAME_LENGTH: usize = 80;
 

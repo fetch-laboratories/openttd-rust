@@ -10,6 +10,7 @@
 //! the `ContentInfo` base records the native owner allocates and deletes through leaves.
 #![allow(unsafe_code)]
 
+use crate::address::NetworkAddress;
 use crate::base_media_base::BaseSetKind;
 use crate::base_media_func::has_set;
 use crate::company_type::CompanyID;
@@ -23,18 +24,21 @@ use crate::http::{self, HttpCallback};
 use crate::misc::steady_clock_nanoseconds;
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
-    NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
-    TCP_MTU, network_content_mirror_uri_string,
+    NETWORK_CONTENT_SERVER_PORT, NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH,
+    NETWORK_CONTENT_VERSION_LENGTH, TCP_MTU, network_content_mirror_uri_string,
+    network_content_server_connection_string,
 };
 use crate::network_core;
 use crate::network_tcp::{self as tcp, CloseConnection, NetworkTCPSocketHandler};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::os_abstraction::Socket;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, native_check};
+use crate::session::{Frame, Services as Session};
 use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
@@ -43,7 +47,7 @@ use crate::table::strings::{
     STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
     STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
 };
-use crate::tcp_connect;
+use crate::tcp_connect::{self, TCPConnecter};
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
@@ -304,7 +308,13 @@ fn connect(s: &Services) {
     }
     CANCELLED.store(false, Ordering::Relaxed);
     with(|c| c.is_connecting = true);
-    tcp_connect::create_content(NetworkContentConnecter(s));
+    tcp_connect::create_bound(
+        &network_content_server_connection_string(),
+        NETWORK_CONTENT_SERVER_PORT,
+        NetworkAddress::default(),
+        AF_UNSPEC,
+        NetworkContentConnecter(s),
+    );
 }
 
 fn close_connection(s: &Services) {
@@ -1289,7 +1299,7 @@ pub extern "C" fn openttd_rust_content_connect(s: &Services) {
 /// `NetworkContentConnecter`: connect to the content server. It holds the one process-lifetime
 /// table that every export takes.
 #[derive(Debug)]
-pub(crate) struct NetworkContentConnecter(*const Services);
+struct NetworkContentConnecter(*const Services);
 
 impl NetworkContentConnecter {
     #[expect(unsafe_code, reason = "a reference to the process-lifetime table")]
@@ -1297,25 +1307,25 @@ impl NetworkContentConnecter {
         // SAFETY: C++ passes every export the one table, which lives for the process.
         unsafe { &*self.0 }
     }
+}
 
-    /// `OnFailure`.
-    pub(crate) fn on_failure(&self) {
+impl TCPConnecter for NetworkContentConnecter {
+    fn on_failure(&self) {
         with(|c| c.is_connecting = false);
         on_connect(self.services(), false);
     }
 
-    /// `OnConnect`.
-    pub(crate) fn on_connect(&self, sock: Socket) {
-        let s = self.services();
+    fn on_connect(&self, _: &Session, _: *mut Frame, s: Socket) -> Result<(), ()> {
         native_assert!(!tcp::is_connected(socket()));
-        tcp::set_sock(socket(), sock);
+        tcp::set_sock(socket(), s);
         network_core::reopen(tcp::handler(socket()));
         let now = steady_clock_nanoseconds();
         with(|c| {
             c.last_activity = now;
             c.is_connecting = false;
         });
-        on_connect(s, true);
+        on_connect(self.services(), true);
+        Ok(())
     }
 }
 

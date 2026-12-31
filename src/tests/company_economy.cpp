@@ -29,7 +29,6 @@
 #include "../rust/fleet_table.h"
 #include "../rust/network_command_table.h"
 #include "../rust/network_frame_table.h"
-#include "../network/core/tcp.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"
 #include "../table/strings.h"
@@ -99,7 +98,7 @@ static OpenTTDNetworkFrameServices fixture_network_frame;
 /** Make a new client's socket, without a connection, which queues what the client sends (native_test_support.rs). */
 extern "C" void openttd_test_network_client() noexcept;
 /** Observe each packet that a TCP socket queues (native_test_support.rs). */
-extern "C" void openttd_test_observe_queued_packets(void (*)(const OpenTTDPacketState *) noexcept) noexcept;
+extern "C" void openttd_test_observe_queued_packets(void (*)(const uint8_t *data, size_t size) noexcept) noexcept;
 static OpenTTDCompanyServices fixture_network_company;
 static OpenTTDCompanyIdentityServices fixture_identity;
 static bool FixtureNetworking() noexcept { return fixture_networking; }
@@ -137,10 +136,10 @@ static void FixtureReset(bool networking, bool server)
 	/* Each sent packet holds its header (size and type), the company, the command and the
 	 * error message, then the arguments' two-byte length and bytes: CmdCompanyCtrl's
 	 * company_id follows its action. */
-	openttd_test_observe_queued_packets([](const OpenTTDPacketState *packet) noexcept {
-		if (packet->size <= 11 || (packet->data[8] | packet->data[9] << 8) < 2) { FAIL_CHECK("the packet or its arguments are too short to hold the target company"); return; }
-		CHECK((packet->data[4] | packet->data[5] << 8) == CMD_COMPANY_CTRL);
-		fixture_trace.push_back(fmt::format("post {}", packet->data[11]));
+	openttd_test_observe_queued_packets([](const uint8_t *data, size_t size) noexcept {
+		if (size <= 11 || (data[8] | data[9] << 8) < 2) { FAIL_CHECK("the packet or its arguments are too short to hold the target company"); return; }
+		CHECK((data[4] | data[5] << 8) == CMD_COMPANY_CTRL);
+		fixture_trace.push_back(fmt::format("post {}", data[11]));
 	});
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };

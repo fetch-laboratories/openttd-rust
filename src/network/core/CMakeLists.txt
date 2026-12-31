@@ -5,17 +5,7 @@ add_files(
     network_game_info.h
     http.h
     os_abstraction.h
-    packet.cpp
-    packet.h
-    tcp.cpp
-    tcp.h
     tcp_content.cpp
     tcp_content_type.h
-    tcp_coordinator.cpp
-    tcp_coordinator.h
     tcp_game.h
-    tcp_stun.cpp
-    tcp_stun.h
-    tcp_turn.cpp
-    tcp_turn.h
 )

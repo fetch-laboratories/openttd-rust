@@ -110,6 +110,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
+	.show_network_ask_relay = [](OpenTTDByteSpan server, OpenTTDByteSpan relay, OpenTTDByteSpan token) noexcept { ShowNetworkAskRelay(RustByteSpanView(server), std::string{RustByteSpanView(relay)}, std::string{RustByteSpanView(token)}); },
 	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
 	.show_on_screen_keyboard = [](OpenTTDWindow *parent, int32_t button) noexcept { ShowOnScreenKeyboard(static_cast<Window *>(parent), button); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },

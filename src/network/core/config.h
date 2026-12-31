@@ -14,23 +14,7 @@
 
 /* The connection strings that C++ still asks of Rust (network_config.rs), each appended to an empty std::string. */
 extern "C" {
-void openttd_rust_network_coordinator_connection_string(void *text) noexcept;
-void openttd_rust_network_stun_connection_string(void *text) noexcept;
 void openttd_rust_network_survey_uri_string(void *text) noexcept;
-}
-
-inline std::string NetworkCoordinatorConnectionString()
-{
-	std::string text;
-	openttd_rust_network_coordinator_connection_string(&text);
-	return text;
-}
-
-inline std::string NetworkStunConnectionString()
-{
-	std::string text;
-	openttd_rust_network_stun_connection_string(&text);
-	return text;
 }
 
 inline std::string NetworkSurveyUriString()

@@ -124,6 +124,13 @@ pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crat
     }
 }
 
+/// `_network_coordinator_client.connecting`, for `content_protocol-console.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_coordinator_connecting() -> u8 {
+    crate::network_coordinator::connecting().into()
+}
+
 /// What [`background_loop_ended`] calls.
 static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
 
@@ -142,16 +149,13 @@ pub(crate) fn background_loop_ended() {
     }
 }
 
-/// What [`queued_packet`] calls with the packet.
-static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const crate::packet::State)> =
-    OnceLock::new();
+/// What [`queued_packet`] calls with the packet's bytes.
+static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const u8, usize)> = OnceLock::new();
 
 /// Have every packet that a TCP socket queues passed to `observer`, for `company_economy.cpp`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_queued_packets(
-    observer: extern "C" fn(*const crate::packet::State),
-) {
+pub extern "C" fn openttd_test_observe_queued_packets(observer: extern "C" fn(*const u8, usize)) {
     QUEUED_PACKET_OBSERVER.get_or_init(|| observer);
     crate::network_tcp::testing::observe(queued_packet);
 }
@@ -162,7 +166,7 @@ fn queued_packet(
     if let (Some(observer), crate::network_tcp::testing::Event::Queued(packet)) =
         (QUEUED_PACKET_OBSERVER.get(), event)
     {
-        observer(*packet);
+        observer(packet.data, packet.size);
     }
 }
 

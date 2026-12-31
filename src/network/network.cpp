@@ -13,11 +13,9 @@
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
 #include "network_internal.h"
-#include "network_server.h"
 #include "network_content.h"
 #include "network_gamelist.h"
 #include "network_base.h"
-#include "network_coordinator.h"
 #include "network_gui.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
@@ -35,7 +33,6 @@
 #include "table/strings.h"
 #include "../rust/network_lifecycle_table.h"
 #include "abi-table-network_client.h"
-#include "abi-table-tcp_connect.h"
 #include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
@@ -163,35 +160,18 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 {
 	static_assert(SERVER_GAME_TYPE_LOCAL == 0 && CLIENT_ID_SERVER == 1);
 	static const OpenTTDNetworkLifecycleServices services{
-		.coordinator_close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
-		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
-		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
-		.coordinator_send_receive = []() noexcept { _network_coordinator_client.SendReceive(); },
 		.set_network_server = RustSetNetworkServer,
 		.set_networking = RustSetNetworking,
 	};
 	return services;
 }
 
-const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
-{
-	static const OpenTTDTcpConnecterServices services{
-		.connect_to_server = [](OpenTTDByteSpan invite_code, TCPServerConnecter *connecter) noexcept { _network_coordinator_client.ConnectToServer(RustByteSpanView(invite_code), connecter); },
-		.destroy = [](TCPConnecter *connecter) noexcept { delete connecter; },
-		.on_connect = [](TCPConnecter *connecter, intptr_t s) noexcept { connecter->OnConnect(static_cast<SOCKET>(s)); },
-		.on_failure = [](TCPConnecter *connecter) noexcept { connecter->OnFailure(); },
-	};
-	return services;
-}
 /** Ends, at exit, what the original's statics own: Rust drops no static. */
 static struct NetworkSocketsAtExit {
 	~NetworkSocketsAtExit() { openttd_rust_network_sockets_shutdown(); }
 } _network_sockets_at_exit;
 /* The timers register while the statics are made, as those of C++ do. */
 [[maybe_unused]] static const bool _rust_network_timers_registered = (openttd_rust_network_register_timers(), true);
-[[maybe_unused]] static const bool _rust_tcp_connecter_bound = (openttd_rust_tcp_connecter_bind(&GetRustTcpConnecterServices()), true);
 
 #include "abi-visit-OpenTTDNetworkLifecycleServices.hpp"
-#include "abi-visit-OpenTTDTcpConnecterServices.hpp"
 bool CheckAbi_network_lifecycle() { return AbiServicesComplete(GetRustNetworkLifecycleServices()); }
-bool CheckAbi_tcp_connect() { return AbiServicesComplete(GetRustTcpConnecterServices()); }

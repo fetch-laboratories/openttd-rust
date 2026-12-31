@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `network.cpp`: connecting to a server, starting, rebooting and closing one, and the background
-//! loop. The Game Coordinator's protocol remains named native operations. No borrow of state spans a
-//! leaf.
+//! loop. No borrow of state spans a leaf.
 #![allow(unsafe_code, missing_docs)]
 use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
@@ -12,6 +11,7 @@ use crate::industrytype::NativeVec;
 use crate::network_admin::{self, AdminListener};
 use crate::network_base::ClientInfoRef;
 use crate::network_config::NETWORK_DEFAULT_PORT;
+use crate::network_coordinator;
 use crate::network_core;
 use crate::network_frame::Services as FrameServices;
 use crate::network_game_info;
@@ -34,14 +34,6 @@ crate::abi::service_table! {
     /// Native leaves of the session's connection and server lifecycle. A native string is a
     /// `std::string *`.
     "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
-        /// `_network_coordinator_client.CloseAllConnections()`.
-        pub coordinator_close_client: extern "C" fn(),
-        /// `_network_coordinator_client.CloseConnection()`.
-        pub coordinator_close_server: extern "C" fn(),
-        /// `_network_coordinator_client.Register()`.
-        pub coordinator_register: extern "C" fn(),
-        /// `_network_coordinator_client.SendReceive()`.
-        pub coordinator_send_receive: extern "C" fn(),
         /// `_network_server = value`.
         pub set_network_server: extern "C" fn(bool),
         /// `_networking = value`.
@@ -120,7 +112,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
         tcp_listen::close_listeners::<ClientListener>();
         tcp_listen::close_listeners::<AdminListener>();
 
-        (s.coordinator_close_server)();
+        network_coordinator::close_connection();
     } else {
         if !crate::network_client::my_client().is_null() {
             crate::network_client::send_quit();
@@ -130,7 +122,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
             );
         }
 
-        (s.coordinator_close_client)();
+        network_coordinator::close_all_connections();
     }
     socket::process_deferred();
 
@@ -413,11 +405,10 @@ pub(crate) fn network_update_server_game_type() {
         return;
     }
 
-    let s = crate::command_post::network_frame().lifecycle;
     match settings_client().network.server_game_type.get() {
-        ServerGameType::SERVER_GAME_TYPE_LOCAL => (s.coordinator_close_server)(),
+        ServerGameType::SERVER_GAME_TYPE_LOCAL => network_coordinator::close_connection(),
         ServerGameType::SERVER_GAME_TYPE_INVITE_ONLY | ServerGameType::SERVER_GAME_TYPE_PUBLIC => {
-            (s.coordinator_register)();
+            network_coordinator::register();
         }
         _ => crate::services_assert::not_reached(),
     }
@@ -492,7 +483,7 @@ pub(crate) fn server_start(
     server::set_network_clients_connected(0);
     init_game_info(f, session);
     if settings_client().network.server_game_type.get() != ServerGameType::SERVER_GAME_TYPE_LOCAL {
-        (s.coordinator_register)();
+        network_coordinator::register();
     }
     /* execute server initialization script */
     if exec(session, frame, b"exec scripts/on_server.scr 0").is_err() {
@@ -588,7 +579,7 @@ pub(crate) fn network_background_loop(
 ) -> Result<(), ()> {
     let f = session.network();
     crate::network_content::send_receive(f.content);
-    (f.lifecycle.coordinator_send_receive)();
+    network_coordinator::send_receive();
     crate::tcp_connect::check_callbacks(session, frame)?;
     http::http_receive();
     crate::network_query::send_receive(session, f, frame)?;
@@ -689,18 +680,15 @@ mod tests {
         false
     }
     extern "C" fn nothing1<A>(_: A) {}
-    /// The end of the connection, with the names that the server has by then.
-    extern "C" fn coordinator_close_client() {
+    /// The end of the connecter that is pending when the server starts, with the names that the
+    /// server has by then.
+    fn destroy() {
         let network = &settings_client().network;
         let names = [&network.client_name, &network.server_name].map(super::copy);
         event(format!(
-            "coordinator_close_client {}",
+            "kill_connecters {}",
             String::from_utf8_lossy(&names.join(&b", "[..]))
         ));
-    }
-    /// The end of the connecter that is pending when the server starts.
-    extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
-        event(String::from("kill_connecters"));
     }
     /// The debug lines of the UDP stack and of the shutdown join the events.
     fn debug_line(line: &[u8]) {
@@ -791,10 +779,8 @@ mod tests {
             ..crate::test_tables::NETWORK_COMMAND
         }));
         let s = Services {
-            coordinator_close_client,
             set_network_server: nothing1,
             set_networking: nothing1,
-            ..Services::TEST_TABLE
         };
         let f = crate::network_frame::Services {
             command,
@@ -841,8 +827,8 @@ mod tests {
                 .map(|e| String::from(*e))
                 .collect::<Vec<_>>()
         };
-        // Name check and disconnect (`NetworkDisconnect` on a client: the join window, the
-        // client close and `NetworkClose`'s tail), then the UDP reset and the listeners.
+        // Name check and disconnect (`NetworkDisconnect` on a client: the join window and
+        // `NetworkClose`'s tail), then the UDP reset and the listeners.
         let join_window = format!(
             "{:?}",
             crate::window_func::testing::Effect::CloseWindowById(
@@ -854,10 +840,9 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 10] = [
+        let started: [&str; 9] = [
             &join_window,
-            "coordinator_close_client Unnamed Client, Unnamed Server",
-            "kill_connecters",
+            "kill_connecters Unnamed Client, Unnamed Server",
             "udp_close",
             "udp_initialize",
             "udp_close",

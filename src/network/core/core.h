@@ -15,7 +15,6 @@
 #include "../../newgrf_config.h"
 #include "../network_crypto.h"
 #include "config.h"
-#include "../../rust/packet_ffi.h"
 
 /** Status of a network client; reasons why a client has quit */
 enum NetworkRecvStatus : uint8_t {
@@ -30,45 +29,6 @@ enum NetworkRecvStatus : uint8_t {
 	NETWORK_RECV_STATUS_SERVER_BANNED,    ///< The server has banned us.
 	NETWORK_RECV_STATUS_CLOSE_QUERY,      ///< Done querying the server.
 	NETWORK_RECV_STATUS_CONNECTION_LOST,  ///< The connection is lost unexpectedly.
-};
-
-/** Forward declaration due to circular dependencies */
-struct Packet;
-
-/**
- * SocketHandler for all network sockets in OpenTTD, over its Rust record (network_core.rs).
- */
-class NetworkSocketHandler : public OpenTTDNetworkSocketHandler {
-public:
-	/** Create a new unbound socket */
-	NetworkSocketHandler() : OpenTTDNetworkSocketHandler{.has_quit = false, .receive_stream = nullptr, .send_stream = nullptr} {}
-	NetworkSocketHandler(const NetworkSocketHandler &) = delete;
-	NetworkSocketHandler &operator=(const NetworkSocketHandler &) = delete;
-
-	/** Close the socket when destructing the socket handler */
-	virtual ~NetworkSocketHandler() { openttd_rust_network_socket_enable_encryption(this, nullptr, nullptr); }
-
-	/**
-	 * Mark the connection as closed.
-	 *
-	 * This doesn't mean the actual connection is closed, but just that we
-	 * act like it is. This is useful for UDP, which doesn't normally close
-	 * a socket, but its handler might need to pretend it does.
-	 */
-	void MarkClosed() { this->has_quit = true; }
-
-	/**
-	 * Whether the current client connected to the socket has quit.
-	 * In the case of UDP, for example, once a client quits (send bad
-	 * data), the socket in not closed; only the packet is dropped.
-	 * @return true when the current client has quit, false otherwise
-	 */
-	bool HasClientQuit() const { return this->has_quit; }
-
-	/**
-	 * Reopen the socket so we can send/receive stuff again.
-	 */
-	void Reopen() { this->has_quit = false; }
 };
 
 #endif /* NETWORK_CORE_CORE_H */

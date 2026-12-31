@@ -179,12 +179,6 @@ void ClientNetworkContentSocketHandler::ToggleSelectedState(const ContentInfo &c
 void ClientNetworkContentSocketHandler::ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child) const { openttd_rust_content_tree(&S(), &tree, child); }
 void ClientNetworkContentSocketHandler::Clear() { openttd_rust_content_clear(&S()); }
 
-NetworkRecvStatus ClientNetworkContentSocketHandler::CloseConnection(bool)
-{
-	openttd_rust_content_close(&S());
-	return NETWORK_RECV_STATUS_OKAY;
-}
-
 /** Timeout after queueing content for it to try to be requested. */
 static constexpr auto CONTENT_QUEUE_TIMEOUT = std::chrono::milliseconds(100);
 

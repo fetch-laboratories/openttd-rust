@@ -796,6 +796,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         "content_protocol",
         wraps=CLOCK_STEP + RESOLVER_ORDER,
         replace_objects=("generated/rev.cpp.o",),
+        native_test_support=True,
     )
 
 
