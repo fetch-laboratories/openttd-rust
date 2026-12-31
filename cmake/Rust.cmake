@@ -127,6 +127,9 @@ if(Fontconfig_FOUND)
     list(APPEND RUST_FEATURES "fontconfig")
     add_compile_definitions(OPENTTD_RUST_FONTCONFIG)
 endif()
+if(Harfbuzz_FOUND)
+    list(APPEND RUST_FEATURES "harfbuzz-library")
+endif()
 if(Harfbuzz_FOUND AND Freetype_FOUND AND ICU_i18n_FOUND)
     list(APPEND RUST_FEATURES "harfbuzz")
     add_compile_definitions(OPENTTD_RUST_HARFBUZZ)
@@ -165,26 +168,29 @@ endif()
 if(OpusFile_FOUND)
     list(APPEND RUST_FEATURES "opusfile")
 endif()
-# And whether it has libcurl (WITH_CURL), which http_curl.rs calls. services.cpp rejects a game
-# that differs from the feature.
+# And whether it has libcurl, which http_curl.rs calls.
 if(CURL_FOUND)
     list(APPEND RUST_FEATURES "curl")
-    add_compile_definitions(OPENTTD_RUST_CURL)
+elseif(NOT OPTION_TOOLS_ONLY AND NOT WIN32)
+    message(WARNING "CURL not found; compiling OpenTTD without CURL is strongly discouraged")
 endif()
-# And whether it has liblzma and LZO (WITH_LIBLZMA, WITH_LZO), which lzma.rs and lzo.rs call.
-# services.cpp rejects a game that differs.
+# And whether it has liblzma (WITH_LIBLZMA) and LZO, which lzma.rs and lzo.rs call. services.cpp
+# rejects a game that differs in the first.
 if(LIBLZMA_FOUND)
     list(APPEND RUST_FEATURES "liblzma")
     add_compile_definitions(OPENTTD_RUST_LIBLZMA)
 endif()
 if(LZO_FOUND)
     list(APPEND RUST_FEATURES "lzo")
-    add_compile_definitions(OPENTTD_RUST_LZO)
 endif()
 # And whether it has zlib (WITH_ZLIB), which zlib.rs calls. services.cpp rejects a game that differs.
 if(ZLIB_FOUND)
     list(APPEND RUST_FEATURES "zlib")
     add_compile_definitions(OPENTTD_RUST_ZLIB)
+endif()
+# And whether it has Breakpad, which crashlog/breakpad.rs calls on Linux x86-64.
+if(unofficial-breakpad_FOUND AND RUST_HOST STREQUAL "x86_64-unknown-linux-gnu")
+    list(APPEND RUST_FEATURES "breakpad")
 endif()
 # Local builds compile the crate once: the game links the archive that also holds the native
 # oracles, which add code only. CI and instruction builds keep a game archive without them.
@@ -320,6 +326,17 @@ endif()
 add_library(openttd_rust STATIC IMPORTED)
 set_target_properties(openttd_rust PROPERTIES IMPORTED_LOCATION "${RUST_ARCHIVE}")
 add_dependencies(openttd_rust openttd_rust_build)
+# The libraries that only the archive calls, as CMake found them. The archive's own -l options for
+# them go: a library outside the linker's folders would not be found, or another copy would.
+list(REMOVE_ITEM RUST_NATIVE_LIBS -lcurl -llzo2)
+if(LZO_FOUND)
+    # Its find module defines no target. On Windows vcpkg's library is on no search path.
+    target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
+endif()
+if(CURL_FOUND)
+    # A curl that brings its own package may name this target alone.
+    target_link_libraries(openttd_rust INTERFACE CURL::libcurl)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     # rustc includes /defaultlib:libcmt among native dependencies. A slash-prefixed
     # token is a linker option, not an absolute file dependency. Keep the complete
@@ -344,13 +361,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LIBLZMA_FOUND)
     # Likewise.
     target_link_libraries(openttd_rust INTERFACE LibLZMA::LibLZMA)
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND LZO_FOUND)
-    # Likewise; its find module defines no target.
-    target_link_libraries(openttd_rust INTERFACE ${LZO_LIBRARIES})
-endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows" AND ZLIB_FOUND)
     # Likewise.
     target_link_libraries(openttd_rust INTERFACE ZLIB::ZLIB)
+endif()
+if(unofficial-breakpad_FOUND AND RUST_HOST STREQUAL "x86_64-unknown-linux-gnu")
+    # vcpkg's library, which is on no search path. It needs the C++ runtime, as every program here does.
+    target_link_libraries(openttd_rust INTERFACE unofficial::breakpad::libbreakpad_client)
 endif()
 target_compile_definitions(openttd_rust INTERFACE WITH_RUST)
 

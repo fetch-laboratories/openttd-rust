@@ -40,6 +40,10 @@
 //! [`initialise_crash_log`], [`init_thread`] and [`set_error_message`]. The table is bound
 //! before a crash can reach the handler. Each `SAFETY` line below cites this contract.
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64", feature = "breakpad"))]
+mod breakpad;
+#[cfg(windows)]
+mod minidump;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -61,7 +65,7 @@ use crate::openttd::GameMode;
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::save_game;
 use crate::screenshot::{ScreenshotType, full_screenshot_path, make_screenshot};
-use crate::services::{ByteSpan, Services as Shared};
+use crate::services::Services as Shared;
 use crate::{gamelog, stdio, survey};
 use std::ffi::c_void;
 use std::panic::PanicHookInfo;
@@ -75,19 +79,12 @@ crate::abi::service_table! {
     "OpenTTDCrashLogServices" ["crash_log"] => pub struct Services {
         /// The shared table.
         pub shared: &'static Shared = &crate::test_tables::SHARED,
-        /// `SurveyCompiler`.
-        pub survey_compiler: extern "C" fn(*mut c_void),
         /// `SurveyConfiguration`.
         pub survey_configuration: extern "C" fn(*mut c_void),
-        /// `SurveyLibraries`.
-        pub survey_libraries: extern "C" fn(*mut c_void),
         /// `SurveyRecentNews`.
         pub survey_recent_news: extern "C" fn(*mut c_void),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::CRASH, true)`.
         pub transmit_survey: extern "C" fn(),
-        /// Breakpad's `WriteMinidump` to the personal directory, then the dump's renaming to
-        /// the given name. None in a build without Breakpad.
-        pub write_crash_dump: Option<extern "C" fn(ByteSpan) -> u8>,
     }
 }
 
@@ -237,12 +234,8 @@ static STEPS: &[Step] = &[
         (services().survey_configuration)(std::ptr::from_mut(survey).cast());
     }),
     survey("info", "font", survey::survey_font),
-    survey("info", "compiler", |survey| {
-        (services().survey_compiler)(std::ptr::from_mut(survey).cast());
-    }),
-    survey("info", "libraries", |survey| {
-        (services().survey_libraries)(std::ptr::from_mut(survey).cast());
-    }),
+    survey("info", "compiler", survey::survey_compiler),
+    survey("info", "libraries", survey::survey_libraries),
     survey("info", "plugins", survey::survey_plugins),
     Step::Plain(survey_game_companies),
     // The original's slip: it marks "libraries", and what the section filled stays.
@@ -541,15 +534,27 @@ fn dump(survey: &Value) -> Vec<u8> {
         .unwrap_or_else(|error| terminate(&error.to_string()))
 }
 
+/// Writes a dump to a new file in a directory, with a random name that takes nothing from the
+/// game's state. Returns the name, and whether the dump was written.
+type WriteMinidump = fn(&[u8]) -> (Vec<u8>, bool);
+
 /// `CrashLog::WriteCrashDump`: write the (crash) dump to a file. Sets `crashdump_filename` when
 /// there is a successful return. Returns true iff the crashdump was successfully created.
+///
+/// Breakpad makes a new file with a random name in the personal directory, and its callback gives
+/// that the final name. Whether this succeeds is not asked, as in the original: where the name is
+/// taken, Linux replaces the old file and Windows keeps the new one's first name.
+#[expect(unsafe_code, reason = "a C library call over local strings")]
 fn write_crash_dump(log: *mut CrashLog) -> bool {
-    let Some(write) = services().write_crash_dump else {
+    let Some(write_minidump) = system::WRITE_MINIDUMP else {
         print(b"No method to create a crash.dmp available.\n");
         return false;
     };
     let filename = create_file_name(".dmp", true);
-    let written = write(ByteSpan::of(&filename)) != 0;
+    let (path, written) = write_minidump(personal_dir());
+    let (from, to) = (stdio::c_string(&path), stdio::c_string(&filename));
+    // SAFETY: Both strings live for the call.
+    unsafe { libc::rename(from.as_ptr(), to.as_ptr()) };
     with(log, |log| log.crashdump_filename = filename);
     written
 }
@@ -635,8 +640,7 @@ fn hook_panics() {
 
 /// `CrashLog::InitialiseCrashLog`: initialiser for crash logs; do the appropriate things so
 /// crashes are handled by our crash handler instead of returning straight to the OS.
-fn initialise_crash_log(services: &'static Services) {
-    SERVICES.exchange(services);
+pub(crate) fn initialise_crash_log() {
     hook_panics();
     system::initialise_crash_log();
 }
@@ -646,11 +650,11 @@ pub(crate) fn init_thread() {
     system::init_thread();
 }
 
-/// [`initialise_crash_log`], which `main` calls first.
+/// Bind the native table, before `main`.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_crash_log_initialise(services: &'static Services) {
-    initialise_crash_log(services);
+pub extern "C" fn openttd_rust_crash_log_bind(services: &'static Services) {
+    SERVICES.exchange(services);
 }
 
 /// [`init_thread`], for the threads that C++ starts.

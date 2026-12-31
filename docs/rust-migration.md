@@ -29,7 +29,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | `tools` | Native Rust generators. |
 | `simulate` / `coverage` / `deep` | [Sim](#simulation-comparison), [coverage](#original-simulation-coverage), [deep](deep-checks.md). |
 | `exec -- CMD` / `env` | Run command or export driver env. |
-| `slots` | List who holds and who waits for the two build slots, in the order they are served: reviewed runs, then full preflights, then the longest wait. |
+| `slots` | List who holds and who waits for the two build slots, in the order they are served: reviewed runs, then full preflights, then the longest wait; then the last day's waits, from `.local/build-slots/waits.jsonl`. |
 | `fmt` | Format Rust/Python (`--check`, `--fix`); stages nothing. |
 | `tools/run-comparisons.py` | Run all `tools/*-comparison.py`. |
 | `tools/git_hooks.py install` | Install Git hooks. |

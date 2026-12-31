@@ -701,9 +701,11 @@ class CadenceTests(unittest.TestCase):
         jobs: Mapping[str, list[ci_log.Job]],
         *flags: str,
         quick: list[ci_log.Run] | None = None,
+        merges: Mapping[str, int] | None = None,
     ) -> CadenceRead:
-        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`, and `quick`
-        is the newest completed push Quick on rust-migration, a pass by default."""
+        """Run `cadence` with `flags`; `jobs` is keyed `RUN/ATTEMPT`, `quick` is
+        the completed push runs of Quick on rust-migration, a pass by default,
+        and `merges` the merges since each commit, 3 by default."""
         paths: list[str] = []
 
         def gh(*args: str) -> str:
@@ -711,7 +713,7 @@ class CadenceTests(unittest.TestCase):
             paths.append(path)
             if "ci-quick.yml/runs?" in path:
                 return json.dumps(
-                    {"workflow_runs": [PUSH_QUICK] if quick is None else quick}
+                    [{"workflow_runs": [PUSH_QUICK] if quick is None else quick}]
                 )
             if "/runs?event=" in path:
                 number = int(path.rsplit("&page=", 1)[1])
@@ -719,15 +721,25 @@ class CadenceTests(unittest.TestCase):
                 return json.dumps(
                     {"workflow_runs": runs[(number - 1) * size : number * size]}
                 )
+            if path.endswith("/runs/30/attempts/1"):
+                return json.dumps(cadence_run(30, 1, head_sha="5fde69e39b"))
             if match := re.search(r"runs/(\d+)/attempts/(\d+)/jobs", path):
                 return json.dumps([{"jobs": jobs[f"{match[1]}/{match[2]}"]}])
             raise AssertionError(path)
+
+        def git(*args: str, **_: object) -> str:
+            if args[0] == "show":
+                return "# Roadmap\n\nCounted at merge 442 (`ab8175195b`, #1623).\n"
+            if args[0] == "rev-list":
+                return str((merges or {}).get(args[-1].partition("..")[0], 3))
+            return ""
 
         argv = ["ci.py", "cadence", "--repo", "example/fork", *flags]
         out = io.StringIO()
         with (
             patch.object(sys, "argv", argv),
             patch.object(ci, "gh", gh),
+            patch.object(ci.vcs, "git", git),
             contextlib.redirect_stdout(out),
         ):
             try:
@@ -754,28 +766,45 @@ class CadenceTests(unittest.TestCase):
         read = self.read([cadence_run(9, 3)], attempts, "--json")
         self.assertEqual((read.code, json.loads(read.out)[0]["state"]), (0, "red"))
 
-    def test_a_red_base_quick_ends_the_reading(self) -> None:
-        """Root reads `cadence` at every cadence, so it names the newest
-        completed push Quick on rust-migration when it did not pass (run
-        48343039580), and exits 1 as for a red cadence."""
+    def test_each_red_push_since_the_cadence_that_passed_is_named(self) -> None:
+        """Runs 52135433875 and 52047680711, the second out of time, stood
+        unread behind later pushes that passed (#1604); each exits 1 as a red
+        cadence does."""
         passed = [cadence_run(7, 1, conclusion="success")]
         failed = cadence_run(30, 1, head_sha="5fde69e39b")
-        read = self.read(passed, {}, quick=[failed])
+        timeout = cadence_run(31, 1, conclusion="cancelled", head_sha="337485232d")
+        read = self.read(passed, {}, quick=[PUSH_QUICK, failed, timeout])
         self.assertEqual(read.code, 1)
-        self.assertEqual(
-            read.out.splitlines()[1:],
-            [
-                "Quick validation failure on rust-migration: "
-                "https://github.com/example/fork/actions/runs/30 at 5fde69e39b. "
-                "A red base stops merges until root judges it"
-            ],
-        )
+        named = read.out.splitlines()[1:3]
+        for line, conclusion, number, head in (
+            (named[0], "cancelled", 31, "337485232d"),
+            (named[1], "failure", 30, "5fde69e39b"),
+        ):
+            self.assertTrue(
+                line.startswith(
+                    f"Quick validation {conclusion} on rust-migration: "
+                    f"https://github.com/example/fork/actions/runs/{number} at {head}. "
+                    "A red base stops merges until root judges it"
+                ),
+                line,
+            )
         (path,) = [path for path in read.paths if "ci-quick.yml" in path]
-        self.assertIn("event=push&branch=rust-migration&status=completed", path)
-        for label, quick in (("it passed", [PUSH_QUICK]), ("no push run yet", [])):
+        self.assertIn("event=push&branch=rust-migration&created=", path)
+        self.assertIn("&created=2026-12-08T19%3A24%3A17Z..", path)
+        # A rerun hides the failure only once it has passed; a first run, never.
+        rerun = cadence_run(30, 2, status="in_progress", conclusion=None)
+        read = self.read(passed, {}, quick=[rerun])
+        self.assertEqual(read.code, 1)
+        self.assertIn("runs/30 at 5fde69e39b. A red base", read.out)
+        first = cadence_run(32, 1, status="in_progress", conclusion=None)
+        for label, quick in (
+            ("it passed", [PUSH_QUICK]),
+            ("no push run yet", []),
+            ("still running", [first]),
+        ):
             with self.subTest(label):
                 read = self.read(passed, {}, quick=quick)
-                self.assertEqual((read.code, len(read.out.splitlines())), (0, 1))
+                self.assertEqual((read.code, len(read.out.splitlines())), (0, 2))
         read = self.read(passed, {}, "--json", quick=[failed])
         self.assertEqual(read.code, 0)
         self.assertFalse(any("ci-quick.yml" in path for path in read.paths))
@@ -789,11 +818,12 @@ class CadenceTests(unittest.TestCase):
         ]
         read = self.read(later, {"10/2": [self.WINDOWS]})
         self.assertEqual(read.code, 1)
-        states = [line.split(":")[0] for line in read.out.splitlines()]
+        states = [line.split(":")[0] for line in read.out.splitlines()[:-1]]
         self.assertEqual(states, ["running", "red", "passed"])
         self.assertTrue(all("runs/6/" not in path for path in read.paths))
         read = self.read([], {})
-        self.assertEqual((read.code, read.out), (0, "No platform cadence run found\n"))
+        self.assertEqual(read.code, 0)
+        self.assertTrue(read.out.startswith("No platform cadence run found\nStocktake"))
 
     def test_the_listing_is_read_past_its_first_page(self) -> None:
         size = ci.CADENCE_PAGE
@@ -802,9 +832,22 @@ class CadenceTests(unittest.TestCase):
         jobs = {f"{100 + n}/1": [self.WINDOWS] for n in range(size)}
         jobs["50/1"] = [self.WINDOWS]
         read = self.read(runs, jobs)
-        states = [line.split(":")[0] for line in read.out.splitlines()]
+        states = [line.split(":")[0] for line in read.out.splitlines()[:-1]]
         self.assertEqual(states, ["red"] * (size + 1) + ["passed"])
         self.assertEqual(read.code, 1)
+
+    def test_what_is_due_is_counted_in_merges(self) -> None:
+        """The platform cadence stood 24 merges overdue, unseen (#1604)."""
+        passed = [cadence_run(7, 1, conclusion="success", head_sha="d84a628dcc")]
+        read = self.read(passed, {}, merges={"d84a628dcc": 34, "ab8175195b": 12})
+        self.assertEqual(read.code, 0)
+        self.assertEqual(
+            read.out.splitlines()[1:],
+            [
+                "Platform cadence: 34 merges since the last, one every 10: 24 overdue",
+                "Stocktake: 12 merges since the last, one every 12: due now",
+            ],
+        )
 
 
 class ReviewReportTests(unittest.TestCase):
@@ -3251,6 +3294,18 @@ class ReviewerTests(unittest.TestCase):
                 self.addCleanup(review_start.changes_game_rust.cache_clear)
                 self.assertEqual(review_start.first_stage(rust, "abc"), expected)
                 self.assertEqual(run.call_args.args[0][-1], "abc")
+                self.assertIn(review_start.PROTECTED, run.call_args.args[0])
+                # A merged PR is measured from the branch before its merge (#1604).
+                merged: review_start.Pull = {
+                    "html_url": "",
+                    "head": {"sha": "abc"},
+                    "merged_at": "2026-12-27T03:00:00Z",
+                    "merge_commit_sha": "fed",
+                }
+                review_start.first_stage(rust, "abc", review_start.base_of(merged))
+                self.assertIn("fed^1", run.call_args.args[0])
+                merged["merged_at"] = None  # An open PR's is GitHub's test merge.
+                self.assertEqual(review_start.base_of(merged), review_start.PROTECTED)
                 run.reset_mock()
                 self.assertEqual(review_start.first_stage(["src/a.h"], "abc"), both)
                 self.assertEqual(
@@ -3503,13 +3558,21 @@ class ReviewGateTests(unittest.TestCase):
         for lower, refused in ((set(), "commit\\(s\\) after behaviour"), ({HEAD}, "")):
             with (
                 self.subTest(refused=refused),
-                patch.object(ci, "stacked_on", return_value=([169], lower)),
+                # The lower PR merges while enqueue waits; then every check runs anew.
+                patch.object(
+                    ci,
+                    "stacked_on",
+                    side_effect=[([169], lower)] * 2 + [([], lower)] * 2,
+                ),
+                patch.object(ci, "wait_below", side_effect=[True, False]) as waited,
                 self.assertRaisesRegex(ValueError, refused)
                 if refused
                 else contextlib.nullcontext(),
             ):
                 reported, _ = self.enqueue(**stack)
                 self.assertTrue(reported.startswith("queued"))
+                below = [call.args[2] for call in waited.call_args_list]
+                self.assertEqual(below, [[169], []])
         error = ValueError("contains commits of #169")
         for override in (None, "root read it"):
             with (

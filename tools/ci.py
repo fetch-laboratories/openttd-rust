@@ -2157,7 +2157,8 @@ def cadence_state(repository: str, run: ci_log.Run) -> Cadence:
     def cadence(state: str, jobs: list[ci_log.Job]) -> Cadence:
         names = [job["name"] for job in jobs]
         url = f"{run['html_url']}/attempts/{attempt}"
-        return Cadence(state, run["id"], attempt, url, created, names)
+        head = run.get("head_sha", "")
+        return Cadence(state, run["id"], attempt, url, created, names, head)
 
     if run["status"] != "completed":
         return cadence("running", [])
@@ -2197,21 +2198,72 @@ CADENCE_LINES = {
 }
 
 
-def base_quick(repository: str) -> ci_log.Run | None:
-    """The newest completed push run of Quick on PROTECTED_REF; a running one
-    is passed over, so the next push does not hide a red base."""
-    runs = api(
+# How many merges apart docs/root-workflow.md's Cadences puts each of these.
+CADENCE_MERGES = 10
+STOCKTAKE_MERGES = 12
+# The roadmap's line on where the fork stands, which each stocktake rewrites.
+COUNTED = re.compile(r"^Counted at merge \d+ \(`([0-9a-f]{7,40})`", re.M)
+
+
+def red_pushes(repository: str, since: str) -> list[ci_log.Run]:
+    """The push runs of Quick on PROTECTED_REF since `since` that did not pass at
+    their latest completed attempt, newest first. A later push that passes hides
+    none (#1604), nor does a rerun before it passes, and a job that ran out of
+    time leaves its run `cancelled`."""
+    runs = listed_runs(
         repository,
-        f"actions/workflows/{QUICK_WORKFLOW}/runs?event=push"
-        f"&branch={PROTECTED_REF}&status=completed&per_page=1",
-    )["workflow_runs"]
-    return cast(ci_log.Run, runs[0]) if runs else None
+        f"actions/workflows/{QUICK_WORKFLOW}/runs?event=push&branch={PROTECTED_REF}",
+        since,
+    )
+    ended = []
+    for run in runs:
+        attempt = run.get("run_attempt", 1)
+        if run["status"] == "completed":
+            ended.append(run)
+        elif attempt > 1:  # A rerun under way: the attempt before it stands.
+            path = f"actions/runs/{run['id']}/attempts/{attempt - 1}"
+            ended.append(cast(ci_log.Run, api(repository, path)))
+    red = [run for run in ended if run["conclusion"] not in ("success", "skipped")]
+    return sorted(red, key=lambda run: (run["created_at"], run["id"]), reverse=True)
+
+
+def due_line(what: str, every: int, since: str) -> str:
+    """How many merges have landed since the commit `since`, and how far past
+    `every` that is."""
+    merges = int(
+        vcs.git(
+            *("rev-list", "--count", "--first-parent", "--merges"),
+            f"{since}..{BASE_REF}",
+            cwd=CHECKOUT,
+        )
+    )
+    late = merges - every
+    state = f"{late} overdue" if late > 0 else "due now" if late == 0 else "not due"
+    return f"{what}: {merges} merges since the last, one every {every}: {state}"
+
+
+def due_lines(dispatched: str | None) -> list[str]:
+    """What is due of the platform cadence, last dispatched at the commit
+    `dispatched`, and of the stocktake. A count that cannot be read says so."""
+    lines = []
+    try:
+        vcs.git("fetch", "--quiet", "origin", PROTECTED_REF, cwd=CHECKOUT)
+        if dispatched:
+            lines.append(due_line("Platform cadence", CADENCE_MERGES, dispatched))
+        roadmap = vcs.git("show", f"{BASE_REF}:docs/roadmap.md", cwd=CHECKOUT)
+        if counted := COUNTED.search(roadmap):
+            lines.append(due_line("Stocktake", STOCKTAKE_MERGES, counted[1]))
+        else:
+            lines.append("Stocktake: docs/roadmap.md has no `Counted at merge` line")
+    except (OSError, subprocess.CalledProcessError) as error:
+        lines.append(f"Merges since the last cadence or stocktake not counted: {error}")
+    return lines
 
 
 def cadence_command(args: argparse.Namespace) -> None:
-    """Print each cadence back to the newest that passed, then the base's
-    newest completed push Quick when it did not pass; exit 1 when a cadence is
-    red or that Quick failed. --json prints the cadences alone and exits 0."""
+    """Print each cadence back to the newest that passed, then each push Quick of
+    the base since that one that did not pass, then what is due; exit 1 when a
+    cadence or a push is red. --json prints the cadences alone and exits 0."""
     repository = repository_of(args.repo)
     found = cadences(repository)
     if args.json:
@@ -2225,14 +2277,17 @@ def cadence_command(args: argparse.Namespace) -> None:
                 url=cadence.url, jobs=", ".join(cadence.jobs)
             )
         )
-    quick = base_quick(repository)
-    red_base = quick is not None and quick["conclusion"] != "success"
-    if quick and red_base:
+    # The last of `found` is the newest that passed, or the oldest there is.
+    red_base = red_pushes(repository, found[-1].created) if found else []
+    for quick in red_base:
         print(
             f"Quick validation {quick['conclusion']} on {PROTECTED_REF}: "
             f"{quick['html_url']} at {quick.get('head_sha', '')}. A red base "
-            "stops merges until root judges it"
+            "stops merges until root judges it; a passing rerun, or the next "
+            "cadence that passes, clears it"
         )
+    for line in due_lines(found[0].head if found else None):
+        print(line)
     if red_base or any(cadence.state == "red" for cadence in found):
         raise SystemExit(1)
 
@@ -3297,16 +3352,41 @@ def merge_pull(repository: str, pr: int, head: str) -> None:
             gh(*merge, "--match-head-commit", head)
 
 
+def wait_below(repository: str, pr: int, below: Sequence[int]) -> bool:
+    """Wait until the queued PRs `below` this one have merged; whether there were
+    any. GitHub drops a PR queued behind one whose commits it holds within
+    seconds (`invalid_merge_commit`: #1613 and #1620, #1604)."""
+    if not below:
+        return False
+    names = stacked_base.names(below)
+    print(
+        f"PR #{pr} stacks on {names}: waiting for the merge before queueing", flush=True
+    )
+    deadline = time.monotonic() + QUEUE_TIMEOUT
+    suspects: list[int] = []
+    while any(queue_state(repository, number)["state"] != "MERGED" for number in below):
+        # A merging PR reads for a moment as out of the queue, so two reads count.
+        lost = out_of_queue(repository, below)
+        if confirmed := [number for number in lost if number in suspects]:
+            raise ValueError(
+                f"{stacked_base.names(confirmed)}, which PR #{pr} stacks on, left the "
+                "merge queue without merging; run enqueue again once it is queued"
+            )
+        suspects = lost
+        if time.monotonic() >= deadline:
+            raise WaitTimeout(
+                f"{names} has not merged after {QUEUE_TIMEOUT} seconds, so PR #{pr} is "
+                f"not queued; resume with: python3 tools/ci.py enqueue {pr}"
+            )
+        time.sleep(15)
+    return True
+
+
 def enqueue(args: argparse.Namespace) -> str:
-    """Queue a PR whose head has green Quick and requested runs; report the entry."""
+    """Queue a PR whose head has green Quick and requested runs, once the queued
+    PRs it stacks on have merged; report the entry."""
     no_recheck: str | None = args.no_recheck
     override: str | None = getattr(args, "override", None)
-    if no_recheck is not None and override is not None:
-        raise ValueError("pass either --no-recheck or --override, not both")
-    if no_recheck is not None and not no_recheck.strip():
-        raise ValueError("--no-recheck requires a non-empty REASON")
-    if override is not None and not override.strip():
-        raise ValueError("--override requires a non-empty REASON")
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
     head, read, reports, skipped = checked_gate(
@@ -3315,6 +3395,8 @@ def enqueue(args: argparse.Namespace) -> str:
         pull,
         options=GateOptions(no_recheck=no_recheck, override=override),
     )
+    if wait_below(repository, args.pr, stacked_on(repository, args.pr, pull)[0]):
+        return enqueue(args)  # The base has moved: every check reads it anew.
     for line in found_by_lines(read.comparison, reports):
         print(line, flush=True)
     requeue_gate(repository, args.pr, pull["created_at"], head, args.retry)
@@ -3821,7 +3903,8 @@ def cadence_parser(commands: argparse._SubParsersAction) -> None:
     read = commands.add_parser(
         "cadence",
         help="print each platform cadence's latest attempt back to the newest "
-        "that passed: running, passed or red (exit 1)",
+        "that passed: running, passed or red (exit 1); then the push runs since that "
+        "did not pass (exit 1), and the merges since the last cadence and stocktake",
     )
     read.add_argument("--repo")
     read.add_argument(
@@ -3899,7 +3982,9 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
         help="refuse unless the PR's head on GitHub is SHA (or starts with it)",
     )
     entered = commands.add_parser(
-        "enqueue", help="queue a PR whose head has green Quick and requested runs"
+        "enqueue",
+        help="queue a PR whose head has green Quick and requested runs; one that "
+        "stacks on a queued PR waits for that merge first",
     )
     entered.add_argument("pr", type=int)
     entered.add_argument("--repo")
