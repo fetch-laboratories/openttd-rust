@@ -1732,6 +1732,7 @@ impl crate::vehicle::VehicleRef {
         @private get shell: *mut OpenTTDVehicleShell;
         /// `Vehicle::index`: the vehicle's index in the pool.
         @public get index: VehicleID;
+        /// `Vehicle::tile`: current tile index.
         @public both tile, set_tile: TileIndex;
         both dest_tile, set_dest_tile: TileIndex;
         /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
@@ -1750,11 +1751,15 @@ impl crate::vehicle::VehicleRef {
         both hash_viewport_next, set_hash_viewport_next: *mut VehicleRecord;
         /// `hash_viewport_prev`: previous vehicle in the visual location hash.
         both hash_viewport_prev, set_hash_viewport_prev: *mut *mut VehicleRecord;
+        /// `Vehicle::x_pos`: x coordinate.
         @public both x_pos, set_x_pos: i32;
+        /// `Vehicle::y_pos`: y coordinate.
         @public both y_pos, set_y_pos: i32;
+        /// `Vehicle::z_pos`: z coordinate.
         @public both z_pos, set_z_pos: i32;
         /// `engine_type`: the type of engine used for this vehicle.
         @public both engine_type, set_engine_type: EngineID;
+        /// `Vehicle::cur_speed`: current speed.
         @public both cur_speed, set_cur_speed: u16;
         /// `cargo_cap`: total capacity.
         @public both cargo_cap, set_cargo_cap: u16;
@@ -1783,6 +1788,7 @@ impl crate::vehicle::VehicleRef {
         both tick_counter, set_tick_counter: u8;
         both running_ticks, set_running_ticks: u8;
         both day_counter, set_day_counter: u8;
+        /// `Vehicle::breakdown_ctr`: counter for managing breakdown events. @see `Vehicle::HandleBreakdown`
         @public both breakdown_ctr, set_breakdown_ctr: u8;
         /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
         both profit_this_year, set_profit_this_year: i64;

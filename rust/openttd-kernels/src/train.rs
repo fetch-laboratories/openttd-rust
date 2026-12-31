@@ -200,7 +200,9 @@ pub const CCF_SAVELOAD: ConsistChangeFlags =
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Handle {
+    /// The canonical record.
     pub record: *mut crate::vehicle_base::VehicleRecord,
+    /// The train owner.
     pub owner: *mut State,
 }
 impl PartialEq for Handle {

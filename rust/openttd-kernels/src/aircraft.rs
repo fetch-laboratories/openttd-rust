@@ -271,7 +271,9 @@ impl AircraftState {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vehicle {
+    /// The vehicle record.
     pub handle: *mut VehicleRecord,
+    /// The aircraft state.
     pub state: *mut AircraftState,
 }
 

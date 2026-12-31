@@ -29,12 +29,13 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_MOUSE, SZSP_HORIZONTAL, TextStyle, VehicleID, VehicleInvalidateWindowData,
     VehicleRef, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell,
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRef, can_carry_cargo, cargo_spec_get, cargo_type_comparator,
-    centre_bounds, close_window_by_id, ctrl_pressed, current_company, draw_frame_rect, draw_sprite,
-    draw_string, draw_string_multi_line, get_cargo_subtype_text, get_cargo_type_by_label,
-    get_colour_gradient, get_height, get_sprite_size, get_string, get_string_bounding_box,
-    gfx_draw_line, gui_zoom, invalidate_newgrf_cache, iterate_sorted_cargo_specs, local_company,
-    new_window, set_object_to_place_wnd, train, vehicle_set, widget_dimensions,
+    WindowPosition, WindowRecord, WindowRef, can_carry_cargo, cargo_spec_get,
+    cargo_type_comparator, centre_bounds, close_window_by_id, ctrl_pressed, current_company,
+    draw_frame_rect, draw_sprite, draw_string, draw_string_multi_line, get_cargo_subtype_text,
+    get_cargo_type_by_label, get_colour_gradient, get_height, get_sprite_size, get_string,
+    get_string_bounding_box, gfx_draw_line, gui_zoom, invalidate_newgrf_cache,
+    iterate_sorted_cargo_specs, local_company, new_window, set_object_to_place_wnd, train,
+    vehicle_set, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf_callbacks::VehicleCallbackMask;
@@ -1073,8 +1074,9 @@ pub(crate) fn show_vehicle_refit_window(
 pub extern "C" fn openttd_rust_show_vehicle_refit_window(
     v: VehicleRef,
     order: u8,
-    parent: WindowRef,
+    parent: *mut WindowRecord,
     auto_refit: bool,
 ) {
+    let parent = WindowRef::from_ptr(parent).expect("the window of the orders");
     show_vehicle_refit_window(v, VehicleOrderID::from_base(order), parent, auto_refit);
 }

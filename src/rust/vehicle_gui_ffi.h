@@ -9,7 +9,7 @@
 struct Group;
 struct OpenTTDVehicle;
 struct Rect;
-struct Window;
+struct OpenTTDWindow;
 extern "C" {
 /** Fills the empty tree of groups `list` by functions that add a group with its indentation level, read that level at a place, and store the bitmask of where the levels continue there. */
 void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, uint8_t owner, uint8_t veh_type, void (*push)(void *list, const Group *group, uint8_t indent) noexcept, uint8_t (*indent)(const void *list, size_t place) noexcept, void (*set_level_mask)(void *list, size_t place, uint16_t level_mask) noexcept);
@@ -21,7 +21,7 @@ void OPENTTD_RUST_CALL openttd_rust_show_company_group_for_vehicle(const OpenTTD
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_depot(uint8_t company, uint8_t vehicle_type, uint32_t depot_tile);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_shared_orders(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_list_window_station(uint8_t company, uint8_t vehicle_type, uint16_t station);
-void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, Window *parent, bool auto_refit);
+void OPENTTD_RUST_CALL openttd_rust_show_vehicle_refit_window(const OpenTTDVehicle *v, uint8_t order, OpenTTDWindow *parent, bool auto_refit);
 void OPENTTD_RUST_CALL openttd_rust_show_vehicle_view_window(const OpenTTDVehicle *v);
 void OPENTTD_RUST_CALL openttd_rust_start_stop_vehicle(const OpenTTDVehicle *v, bool texteffect);
 uint8_t OPENTTD_RUST_CALL openttd_rust_vehicle_clicked(const OpenTTDVehicle *v);
