@@ -43,12 +43,13 @@ pub trait StationPickerCmd: Copy + 'static {
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// The bytes of a [`StationPickerCmd`], which C++ copies into its `std::function`. The size is
-    /// that of the captures of a road stop, the largest.
+    /// The bytes of a [`StationPickerCmd`], which C++ copies into its `std::function`. Only as bytes
+    /// may it copy the ones that the command leaves unset. The size is that of the captures of a road
+    /// stop, the largest.
     #[derive(Clone, Copy, Debug)]
     "StationPickerCaptures" ["station_gui"] => pub struct StationPickerCaptures {
-        /// The members of the command.
-        pub words: [MaybeUninit<u64>; 4] => "std::array<uint64_t, 4>",
+        /// The members of the command, at no alignment.
+        pub bytes: [MaybeUninit<u8>; 32] => "std::array<std::byte, 32>",
     }
 }
 
@@ -58,15 +59,15 @@ impl StationPickerCaptures {
     fn of<C: StationPickerCmd>(cmd: C) -> Self {
         const {
             assert!(
-                size_of::<C>() <= size_of::<Self>() && align_of::<C>() <= align_of::<Self>(),
+                size_of::<C>() <= size_of::<Self>(),
                 "the captures of the command fit"
             );
         };
         let mut captures = Self {
-            words: [MaybeUninit::uninit(); 4],
+            bytes: [MaybeUninit::uninit(); 32],
         };
-        // SAFETY: The assertion above: the local storage is large enough and aligned.
-        unsafe { (&raw mut captures).cast::<C>().write(cmd) };
+        // SAFETY: The assertion above: the local storage is large enough, and the write needs no alignment.
+        unsafe { (&raw mut captures).cast::<C>().write_unaligned(cmd) };
         captures
     }
 }
@@ -81,8 +82,8 @@ unsafe extern "C" fn call_captured<C: StationPickerCmd>(
     test: bool,
     to_join: StationID,
 ) -> u8 {
-    // SAFETY: The function's contract; a `C` is `Copy` and has no address of its own.
-    let cmd = unsafe { captures.cast::<C>().read() };
+    // SAFETY: The function's contract; a `C` is `Copy`, and the read needs no alignment.
+    let cmd = unsafe { captures.cast::<C>().read_unaligned() };
     cmd.call(test, to_join).into()
 }
 
