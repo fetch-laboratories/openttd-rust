@@ -74,7 +74,7 @@ crate::strong_typedef_type::impl_base!(CargoType, u8);
 
 /// Native `CargoTypes`, retaining every underlying `u64` value.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoTypes(u64);
 crate::strong_typedef_type::impl_base!(CargoTypes, u64);
 
@@ -122,6 +122,11 @@ impl CargoTypes {
     /// `ClrBit(cargoes, cargo)`.
     pub fn clr_bit(&mut self, cargo: CargoType) {
         crate::bitmath_func::clr_bit64(&mut self.0, cargo.0);
+    }
+
+    /// `ToggleBit(cargoes, cargo)`.
+    pub fn toggle_bit(&mut self, cargo: CargoType) {
+        crate::bitmath_func::toggle_bit64(&mut self.0, cargo.0);
     }
 }
 
@@ -216,7 +221,8 @@ pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize])
 /// Correct where the original is not, by the user's decision
 /// (docs/adr/0002-original-game-is-the-specification.md): with libstdc++ two neighbouring amounts
 /// wrap at 32 bits there.
-pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
+#[must_use]
+pub fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
     amounts.iter().copied().map(i64::from).sum()
 }
 

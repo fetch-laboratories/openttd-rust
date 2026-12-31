@@ -45,8 +45,8 @@ pub(crate) trait TCPListenHandler {
     fn allow_connection(&self) -> bool;
     /// `Tsocket::AcceptConnection`: handle the accepting of a connection to the server.
     fn accept_connection(&self, s: Socket, address: &NetworkAddress);
-    /// `Tsocket::Iterate`: the client at `cursor` or the next one, and the place behind it.
-    fn next(&self, cursor: &mut usize) -> Option<Self::Client>;
+    /// `Tsocket::Iterate`: each client, looked up when it is reached.
+    fn iterate(&self) -> impl Iterator<Item = Self::Client>;
     /// The client's socket handler.
     fn tcp(client: Self::Client) -> *mut NetworkTCPSocketHandler;
 }
@@ -169,8 +169,7 @@ pub(crate) fn receive<T: TCPListenHandler, E>(
     let mut read_fd = FdSet::new([]);
     let mut write_fd = FdSet::new([]);
 
-    let mut cursor = 0;
-    while let Some(cs) = handler.next(&mut cursor) {
+    for cs in handler.iterate() {
         let sock = tcp::sock(T::tcp(cs));
         read_fd.insert(sock);
         write_fd.insert(sock);
@@ -194,8 +193,7 @@ pub(crate) fn receive<T: TCPListenHandler, E>(
     }
 
     /* read stuff from clients */
-    let mut cursor = 0;
-    while let Some(cs) = handler.next(&mut cursor) {
+    for cs in handler.iterate() {
         let socket = T::tcp(cs);
         tcp::set_writable(socket, write_fd.contains(tcp::sock(socket)));
         if read_fd.contains(tcp::sock(socket)) {

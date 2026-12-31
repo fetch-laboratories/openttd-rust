@@ -347,7 +347,8 @@ impl ScrollbarRef {
     ///
     /// The parameters are those of [`WindowRef::get_row_from_widget`]. Returns the row number
     /// clicked at. If clicked at a wrong position, [`NPOS`] is returned.
-    pub(crate) fn get_scrolled_row_from_widget(
+    #[must_use]
+    pub fn get_scrolled_row_from_widget(
         self,
         clickpos: i32,
         w: WindowRef,

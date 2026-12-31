@@ -99,9 +99,7 @@ fn apply_nwidget_part_attribute(nwid: &NWidgetPart, dest: WidgetRef) {
             // SAFETY: As above.
             let text_lines = unsafe { nwid.u.text_lines };
             native_assert!(text_lines.size < FontSize::FS_END);
-            dest.set_uz_text_lines(text_lines.lines);
-            dest.set_uz_text_spacing(text_lines.spacing);
-            dest.set_uz_text_size(text_lines.size);
+            dest.set_minimal_text_lines(text_lines.lines, text_lines.spacing, text_lines.size);
         }
 
         WidgetType::WPT_TOOLBARSIZE => {
@@ -136,8 +134,7 @@ fn apply_nwidget_part_attribute(nwid: &NWidgetPart, dest: WidgetRef) {
             );
             // SAFETY: As above.
             let (x, y) = steps(unsafe { nwid.u.xy });
-            dest.set_fill_x(x);
-            dest.set_fill_y(y);
+            dest.set_fill(x, y);
         }
 
         WidgetType::WPT_DATATIP => {
@@ -150,8 +147,7 @@ fn apply_nwidget_part_attribute(nwid: &NWidgetPart, dest: WidgetRef) {
 
         WidgetType::WPT_PADDING => {
             // SAFETY: As above.
-            dest.set_uz_padding(unsafe { nwid.u.padding });
-            dest.adjust_padding_for_zoom();
+            dest.set_unscaled_padding(unsafe { nwid.u.padding });
         }
 
         WidgetType::WPT_PIPSPACE => {
@@ -407,24 +403,25 @@ pub(crate) fn make_window_nwidget_tree(parts: &[NWidgetPart]) -> (WidgetRef, Opt
 
 /// The arguments of `MakeCompanyButtonRows`.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct CompanyButtonRows {
+pub struct CompanyButtonRows {
     /// The first widget index to use.
-    pub(super) widget_first: WidgetID,
+    pub widget_first: WidgetID,
     /// The last widget index to use.
-    pub(super) widget_last: WidgetID,
+    pub widget_last: WidgetID,
     /// The colour in which to draw the button.
-    pub(super) button_colour: Colours,
+    pub button_colour: Colours,
     /// Maximal number of company buttons in one row.
-    pub(super) max_length: i32,
+    pub max_length: i32,
     /// The tooltip-string of every button.
-    pub(super) button_tooltip: StringID,
+    pub button_tooltip: StringID,
     /// Whether the rows are resizable.
-    pub(super) resizable: bool,
+    pub resizable: bool,
 }
 
 /// `MakeCompanyButtonRows`: make a number of rows with button-like graphics, for enabling/disabling
 /// each company. Returns a panel with rows of company buttons, or none if there is no button.
-pub(super) fn make_company_button_rows(rows: CompanyButtonRows) -> Option<WidgetRef> {
+#[must_use]
+pub fn make_company_button_rows(rows: CompanyButtonRows) -> Option<WidgetRef> {
     native_assert!(rows.max_length >= 1);
     let mut vert: Option<WidgetRef> = None; // Storage for all rows.
     let mut hor: Option<WidgetRef> = None; // Storage for buttons in one row.

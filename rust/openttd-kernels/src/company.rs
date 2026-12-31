@@ -290,6 +290,22 @@ impl CompanyRef {
     pub fn iterate_all() -> impl Iterator<Item = Self> {
         Self::iterate(crate::services_assert::shared())
     }
+    /// `Company::GetIfValid(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn from_valid_id(index: CompanyID) -> Option<Self> {
+        Self::get_if_valid(crate::services_assert::shared(), index)
+    }
+    /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
+    /// `MAX_HISTORY_QUARTERS` quarters.
+    #[must_use]
+    pub fn old_economy(self, quarter: usize) -> CompanyEconomyEntryRef {
+        CompanyEconomyEntryRef(old_economy(self.finances(), quarter))
+    }
+    /// `UpdateCompanyRatingAndValue`, for the windows, which have no table.
+    /// The one that calls it ignores the score.
+    pub fn update_rating_and_value(self, update: bool) {
+        update_company_rating_and_value(crate::command_post::company(), self, update);
+    }
     /// `Company::GetNumItems()`, for the windows, which have no table.
     #[must_use]
     pub fn get_num_items() -> usize {
@@ -322,7 +338,8 @@ impl CompanyRef {
         self => self.0;
         /// `Company::index`: index of the company.
         @public get index: CompanyID;
-        both colour, set_colour: crate::gfx_type::Colours;
+        /// `CompanyProperties::colour`: company colour.
+        @public both colour, set_colour: crate::gfx_type::Colours;
         both is_ai, set_is_ai: bool;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
         both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
@@ -352,6 +369,46 @@ impl CompanyRef {
     record_accessors! {
         self => self.0, finances;
         both months_empty, set_months_empty: u8;
+        /// `Finances().num_valid_stat_ent`: number of valid statistical entries in `old_economy`.
+        @public get num_valid_stat_ent: u8;
+    }
+}
+
+/// `CompanyEconomyEntry &`: the statistics of one quarter of a live company.
+#[derive(Clone, Copy, Debug)]
+pub struct CompanyEconomyEntryRef(*mut CompanyEconomyEntry);
+
+impl CompanyEconomyEntryRef {
+    record_accessors! {
+        self => self.0;
+        /// The amount of income.
+        @public get income: i64;
+        /// The amount of expenses.
+        @public get expenses: i64;
+        /// Company score (scale 0-1000).
+        @public get performance_history: i32;
+        /// The value of the company.
+        @public get company_value: i64;
+    }
+
+    /// `delivered_cargo.GetSum<OverflowSafeInt64>()`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows a member of the live record")]
+    pub fn delivered_cargo_sum(self) -> i64 {
+        // SAFETY: A live company's entry; the sum calls nothing.
+        get_sum_i64(unsafe { &(*self.0).delivered_cargo })
+    }
+}
+
+/// `&f->old_economy[quarter]` of the finances of a live company, for a quarter below
+/// `MAX_HISTORY_QUARTERS`.
+#[expect(unsafe_code, reason = "the address of a live record's member")]
+pub(crate) fn old_economy(f: *mut Finances, quarter: usize) -> *mut CompanyEconomyEntry {
+    // SAFETY: As stated; no reference is made.
+    unsafe {
+        (&raw mut (*f).old_economy)
+            .cast::<CompanyEconomyEntry>()
+            .add(quarter)
     }
 }
 
@@ -649,7 +706,8 @@ fn set_score_part(owner: CompanyID, id: ScoreID, value: i64) {
     unsafe_code,
     reason = "reads an element of Rust-owned process-lifetime static mut SCORE_PART, serialized by the game-state mutex"
 )]
-fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
+#[must_use]
+pub fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
     // SAFETY: As `set_score_part`.
     unsafe {
         (&raw const SCORE_PART)
@@ -662,7 +720,7 @@ fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
 }
 
 /// Score info, values used for computing the detailed performance rating (`_score_info`).
-const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.to_underlying() as usize] = [
+pub const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.to_underlying() as usize] = [
     ScoreInfo {
         needed: 120,
         score: 100,
@@ -723,16 +781,6 @@ pub extern "C" fn openttd_rust_economy_state() -> *mut Economy {
 )]
 pub extern "C" fn openttd_rust_economy_prices() -> *mut i64 {
     (&raw mut PRICE).cast()
-}
-
-/// `_score_part`, on which C++ builds its view once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_scores() -> *mut i64 {
-    (&raw mut SCORE_PART).cast()
 }
 
 /// `_cur_company_tick_index`, for the savegame.
@@ -2466,20 +2514,6 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         WindowNumber::from_base(0),
     );
     score
-}
-
-/// `UpdateCompanyRatingAndValue`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_update_rating(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-    update: bool,
-) -> i32 {
-    update_company_rating_and_value(s, CompanyRef(c), update)
 }
 
 /// `ChangeOwnershipOfCompanyItems`: change the ownership of all the items of a company.

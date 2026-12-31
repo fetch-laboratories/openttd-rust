@@ -63,7 +63,8 @@ impl ColourShade {
 }
 
 /// `GREY_SCALE`: return the colour for a particular greyscale level.
-const fn grey_scale(level: u8) -> PixelColour {
+#[must_use]
+pub const fn grey_scale(level: u8) -> PixelColour {
     PixelColour { p: level }
 }
 

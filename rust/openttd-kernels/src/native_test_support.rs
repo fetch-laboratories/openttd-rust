@@ -124,6 +124,24 @@ pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crat
     }
 }
 
+/// What [`background_loop_ended`] calls.
+static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
+
+/// Have `observer` called at the end of every later `NetworkBackgroundLoop`, for
+/// `network_protocol-console.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_background_loops(observer: extern "C" fn()) {
+    BACKGROUND_LOOP_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, that a `NetworkBackgroundLoop` has ended.
+pub(crate) fn background_loop_ended() {
+    if let Some(observer) = BACKGROUND_LOOP_OBSERVER.get() {
+        observer();
+    }
+}
+
 /// What [`queued_packet`] calls with the packet.
 static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const crate::packet::State)> =
     OnceLock::new();
@@ -148,20 +166,51 @@ fn queued_packet(
     }
 }
 
-/// Connect the socket within this machine to a peer that has sent these bytes and stays, for
-/// `network_connection.cpp`.
+/// Have a client of the server, which is catching up, receive these bytes, for
+/// `network_connection.cpp`. `fields` gets the result, the client's status, whether it has quit, and
+/// the last frames of its token, itself and the server. The client is deleted.
 ///
 /// # Safety
-/// `bytes` views live bytes.
+/// `bytes` views live bytes, and `frame` is live for the call.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub unsafe extern "C" fn openttd_test_tcp_receive(
-    socket: *mut crate::network_tcp::NetworkTCPSocketHandler,
+pub unsafe extern "C" fn openttd_test_client_catches_up(
+    session: &crate::session::Services,
+    network: &crate::network_frame::Services,
+    frame: *mut crate::session::Frame,
     bytes: ByteSpan,
+    fields: &mut [u32; 6],
 ) {
+    use crate::network_server::{self as server, ClientStatus};
+    use crate::network_socket as socket;
+    use crate::raw_field::{read_field, write_field};
+    let cs = server::testing::client(574);
+    server::set_status(cs, ClientStatus::STATUS_PRE_ACTIVE);
+    let sync = socket::sync(cs);
+    write_field!(sync, receive_limit, crate::network_config::COMPAT_MTU);
+    write_field!(sync, last_frame, 123);
+    write_field!(sync, last_frame_server, 456);
     // SAFETY: This function's contract.
     let received = crate::network_tcp::testing::received(unsafe { bytes.bytes() });
-    crate::network_tcp::set_sock(socket, received);
+    crate::network_tcp::set_sock(socket::tcp(cs), received);
+
+    let result = crate::network_dispatch::receive_packets(session, network, cs, frame);
+    *fields = [
+        result.map_or(0, |result| u32::from(result.to_underlying())),
+        u32::from(socket::status(cs)),
+        u32::from(crate::network_frame::socket_has_quit(cs)),
+        read_field!(sync, last_token_frame),
+        read_field!(sync, last_frame),
+        read_field!(sync, last_frame_server),
+    ];
+    server::delete(cs);
+}
+
+/// Make a new client's socket, without a connection, for `company_economy.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_network_client() {
+    crate::network_client::testing::client(crate::network_client::ServerStatus::STATUS_INACTIVE);
 }
 
 /// Whether the whole screen was marked for repaint since the last call.

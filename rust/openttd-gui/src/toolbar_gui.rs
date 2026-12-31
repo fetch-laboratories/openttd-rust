@@ -17,6 +17,11 @@ mod arrangement;
 
 use crate::console_gui::iconsole_switch;
 use crate::dropdown::show_drop_down_list;
+use crate::graph_gui::{
+    show_cargo_payment_rates, show_company_value_graph, show_delivered_cargo_graph,
+    show_income_graph, show_operating_profit_graph, show_performance_history_graph,
+    show_performance_rating_detail,
+};
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
 use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
@@ -66,15 +71,13 @@ use openttd_kernels::gui_api::{
     settings_game, show_about_window, show_ai_config_window, show_build_air_toolbar,
     show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_industry_window,
     show_build_road_scen_toolbar, show_build_road_toolbar, show_build_trees_toolbar,
-    show_cargo_payment_rates, show_cheat_window, show_client_list, show_company,
-    show_company_finances, show_company_stations, show_company_value_graph,
-    show_delivered_cargo_graph, show_editor_terraform_toolbar, show_found_town_window,
+    show_cheat_window, show_client_list, show_company, show_company_finances,
+    show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
     show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
-    show_help_window, show_highscore_table, show_income_graph, show_industry_cargoes_window,
-    show_industry_directory, show_land_info, show_last_news_message, show_link_graph_legend,
-    show_message_history, show_music_window, show_newgrf_settings, show_operating_profit_graph,
-    show_performance_history_graph, show_performance_league_table, show_performance_rating_detail,
-    show_query_string, show_save_load_dialog, show_screenshot_window, show_script_debug_window,
+    show_help_window, show_highscore_table, show_industry_cargoes_window, show_industry_directory,
+    show_land_info, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_newgrf_settings, show_performance_league_table, show_query_string,
+    show_save_load_dialog, show_screenshot_window, show_script_debug_window,
     show_script_league_table, show_small_map, show_sprite_aligner_window, show_story_book,
     show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
     show_vehicle_list_window, snd_click_beep, snd_confirm_beep, sprite_exists,

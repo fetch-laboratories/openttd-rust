@@ -157,8 +157,6 @@ crate::abi::service_table! {
         pub music: extern "C" fn(),
         /// The network game loop's table.
         pub network: *const crate::network_frame::Services,
-        /// `NetworkBackgroundLoop()`.
-        pub network_background: extern "C" fn(),
         /// `callback->OnNewGRFsScanned()` in the frame.
         pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
         /// `NewsLoop()`.
@@ -1418,7 +1416,7 @@ impl<'a> Session<'a> {
         if game_mode() == GameMode::GM_BOOTSTRAP {
             /* Check for UDP stuff */
             if crate::network_lifecycle::network_available() {
-                (s.network_background)();
+                crate::network_lifecycle::network_background_loop(s, self.frame)?;
             }
             return Ok(());
         }
@@ -1462,7 +1460,7 @@ impl<'a> Session<'a> {
 
         /* Check for UDP stuff */
         if crate::network_lifecycle::network_available() {
-            (s.network_background)();
+            crate::network_lifecycle::network_background_loop(s, self.frame)?;
         }
 
         crate::debug::debug_send_remote_messages();
@@ -1471,10 +1469,10 @@ impl<'a> Session<'a> {
             /* Multiplayer */
             crate::network_frame::game_loop(s, s.network(), self.frame)?;
         } else {
-            if crate::network_lifecycle::reconnect_due(s.network()) {
+            if crate::network_lifecycle::reconnect_due() {
                 /* This means that we want to reconnect to the last host
                  * We do this here, because it means that the network is really closed */
-                crate::network_lifecycle::reconnect(s.network().lifecycle, s.network(), self.frame);
+                crate::network_lifecycle::reconnect(s.network().lifecycle, s.network());
             }
             /* Singleplayer */
             complete(state_game_loop(s, self.frame))?;

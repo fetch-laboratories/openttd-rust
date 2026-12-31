@@ -18,7 +18,8 @@ use super::commands::CommandServices;
 use super::{NUM_TAE, TownFlags};
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
-use crate::history_type::{HISTORY_RECORDS, HistoryData, ValidHistoryMask};
+use crate::history::fill_from_history;
+use crate::history_type::{HISTORY_RECORDS, HistoryData, HistoryRange, ValidHistoryMask};
 use crate::house::NUM_HOUSE_ZONES;
 use crate::industrytype::NativeVec;
 use crate::map_func::World;
@@ -211,6 +212,47 @@ pool_record!(Town, TownID(u16), "Town", 64);
 
 /// `_town_pool`: the pool of towns.
 pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();
+
+/// A live town, for the windows.
+#[derive(Clone, Copy, Debug)]
+pub struct TownRef(*mut Town);
+
+impl TownRef {
+    /// `Town::Get(index)`.
+    #[must_use]
+    pub fn get(index: TownID) -> Self {
+        Self(TOWN_POOL.get(index))
+    }
+
+    /// The cargo of each row of `supplied`, in order. Each is copied before the visit.
+    #[expect(unsafe_code, reason = "field-sized loads of the live town's rows")]
+    pub fn for_each_cargo_supplied(self, mut visit: impl FnMut(CargoType)) {
+        // SAFETY: A live town, whose rows are live below the length; no borrow lasts over a visit.
+        for row in 0..unsafe { (*self.0).supplied.len() } {
+            // SAFETY: As above.
+            visit(unsafe { (&(*self.0).supplied)[row].cargo });
+        }
+    }
+
+    /// `FillFromHistory` over the history of a row of `supplied`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the history of a live row")]
+    pub fn supplied_history<const N: usize>(
+        self,
+        row: usize,
+        hr: &HistoryRange,
+    ) -> [Option<SuppliedHistory>; N] {
+        // SAFETY: A live row of a live town. The filling calls nothing that could change it.
+        let history = unsafe { &(&(*self.0).supplied)[row].history };
+        fill_from_history(Some(history), self.valid_history(), hr)
+    }
+
+    record_accessors! {
+        self => self.0;
+        /// Mask of valid history records.
+        @private get valid_history: ValidHistoryMask;
+    }
+}
 
 /// `_town_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
 #[expect(unsafe_code, reason = "the exported symbol")]

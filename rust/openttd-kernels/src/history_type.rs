@@ -8,27 +8,34 @@
 //! Shared history indices from `misc/history_type.hpp`.
 
 /// Native immutable `HistoryRange` chain from `misc/history_type.hpp`.
+///
+/// Only this crate makes one, as its indices must lie in a `HistoryData`.
 #[repr(C)]
+#[derive(Debug)]
 pub struct HistoryRange {
     /// Previous subdivision, or null for the initial range.
-    pub hr: Option<&'static Self>,
+    pub(crate) hr: Option<&'static Self>,
     /// Number of periods for this range.
-    pub periods: u8,
+    pub(crate) periods: u8,
     /// Number of records needed for this range.
-    pub records: u8,
+    pub(crate) records: u8,
     /// Index of first element in history data.
-    pub first: u8,
+    pub(crate) first: u8,
     /// Index past the last element in history data.
-    pub last: u8,
+    pub(crate) last: u8,
     /// Number of divisions of the previous history range.
-    pub division: u8,
+    pub(crate) division: u8,
     /// Number of divisions of the initial history range.
-    pub total_division: u8,
+    pub(crate) total_division: u8,
 }
 impl HistoryRange {
-    /// `HistoryRange(periods)`: the initial range.
+    /// `total_division`: number of divisions of the initial history range.
     #[must_use]
-    pub const fn new(periods: u8) -> Self {
+    pub const fn total_division(&self) -> u8 {
+        self.total_division
+    }
+    /// `HistoryRange(periods)`: the initial range.
+    pub(crate) const fn new(periods: u8) -> Self {
         Self {
             hr: None,
             periods,
@@ -41,8 +48,7 @@ impl HistoryRange {
     }
     /// `HistoryRange(hr, division, periods)`: a range subdividing `hr`, including the
     /// original's `uint8_t` narrowing. The range keeps `&hr`, so `hr` must outlive it.
-    #[must_use]
-    pub const fn subdividing(hr: &'static Self, division: u8, periods: u8) -> Self {
+    pub(crate) const fn subdividing(hr: &'static Self, division: u8, periods: u8) -> Self {
         let records = periods.wrapping_sub((hr.periods / division).wrapping_sub(1));
         Self {
             hr: Some(hr),

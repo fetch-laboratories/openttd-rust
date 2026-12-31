@@ -31,6 +31,13 @@ struct NetworkHostname : std::string_view {
 };
 template <> struct fmt::formatter<NetworkHostname> : fmt::formatter<std::string_view> {};
 
+/** NetworkAddress::GetHostname of an address that Rust holds, which keeps the name for the next call. */
+inline NetworkHostname GetNetworkHostname(OpenTTDNetworkAddress &address)
+{
+	openttd_rust_network_address_get_hostname(&address);
+	return NetworkHostname(address.hostname);
+}
+
 /**
  * Wrapper for (un)resolved network addresses; there's no reason to transform
  * a numeric IP to a string and then back again to pass it to functions. It
@@ -72,18 +79,12 @@ public:
 		openttd_rust_network_address_new(this, {reinterpret_cast<const uint8_t *>(hostname.data()), hostname.size()}, port, family);
 	}
 
-	/** Copy an address that Rust holds. */
-	explicit NetworkAddress(const OpenTTDNetworkAddress &other) : OpenTTDNetworkAddress{} { openttd_rust_network_address_copy(this, &other); }
 	NetworkAddress(const NetworkAddress &other) : OpenTTDNetworkAddress{} { openttd_rust_network_address_copy(this, &other); }
 	NetworkAddress(NetworkAddress &&other) noexcept : OpenTTDNetworkAddress(other) { other.hostname = {}; }
 	NetworkAddress &operator=(NetworkAddress other) noexcept { std::swap(static_cast<OpenTTDNetworkAddress &>(*this), static_cast<OpenTTDNetworkAddress &>(other)); return *this; }
 	~NetworkAddress() { openttd_rust_network_address_free(this); }
 
-	NetworkHostname GetHostname()
-	{
-		openttd_rust_network_address_get_hostname(this);
-		return NetworkHostname(this->hostname);
-	}
+	NetworkHostname GetHostname() { return GetNetworkHostname(*this); }
 
 	std::string GetAddressAsString(bool with_family = true)
 	{

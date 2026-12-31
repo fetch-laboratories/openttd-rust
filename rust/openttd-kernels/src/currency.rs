@@ -274,8 +274,8 @@ pub(crate) fn get_newgrf_currency_id_converted(grfcurr_id: u8) -> u8 {
 }
 
 /// `_currency_specs[index]`, a live record.
-#[derive(Clone, Copy)]
-pub(crate) struct CurrencySpecRef(*mut CurrencySpec);
+#[derive(Clone, Copy, Debug)]
+pub struct CurrencySpecRef(*mut CurrencySpec);
 
 /// `_currency_specs[index]`, for an index below `CURRENCY_END`.
 #[expect(unsafe_code, reason = "the address of the static's element")]
@@ -292,7 +292,8 @@ fn current_currency_spec() -> CurrencySpecRef {
 
 /// `GetCurrency`: the currency of `GetGameSettings()`, which in the main menu are the settings for
 /// a new game.
-pub(crate) fn get_currency() -> CurrencySpecRef {
+#[must_use]
+pub fn get_currency() -> CurrencySpecRef {
     if crate::session::game_mode() == crate::openttd::GameMode::GM_MENU {
         currency_spec(usize::from(settings_newgame().locale.currency.get()))
     } else {
@@ -307,7 +308,8 @@ impl CurrencySpecRef {
     }
     record_accessors! {
         self => self.0;
-        both rate, set_rate: u16;
+        /// `CurrencySpec::rate`: the conversion rate compared to the base currency.
+        @public both rate, set_rate: u16;
         both to_euro, set_to_euro: CalendarYear;
         both symbol_pos, set_symbol_pos: u8;
         set name, set_name: StringID;

@@ -298,6 +298,20 @@ GAMES = {
 }
 QUERIED = [name for name in GAMES if name not in ("PEER", "ADDED", "REMOVED")]
 
+# What the servers that give no game info answer a query with: a packet, or nothing. The last
+# keeps the connection, and the one before it closes it.
+SERVER_FULL, SERVER_BANNED, SERVER_ERROR, SERVER_WELCOME = 0, 1, 3, 16
+NOT_EXPECTED, KICKED = 7, 12
+REFUSALS = {
+    "FULL": packet(SERVER_FULL),
+    "BANNED": packet(SERVER_BANNED),
+    "TOO_OLD": packet(SERVER_ERROR, bytes([NOT_EXPECTED])),
+    "ERROR": packet(SERVER_ERROR, bytes([KICKED])),
+    "ILLEGAL": packet(SERVER_WELCOME, bytes(4)),
+    "HANGUP": b"",
+    "SILENT": b"",
+}
+
 LISTS = {
     AI: [
         info(AI, 100, 1000, b"alpha", deps=(101, 102), uid=0x41, tags=(b"x", b"y")),
@@ -669,10 +683,11 @@ STEPS = [
     "wait connect 1",
     "close",
     "wait disconnect 1",
-    # Queries: no server, a full one, and an invite code asked for twice while the Game
-    # Coordinator refuses.
+    # Queries: no server, those that give no game info, and an invite code asked for twice
+    # while the Game Coordinator refuses. The query of the server that hangs up stays until its
+    # 5 seconds have passed, which they have before those of the silent one.
     "query REFUSED 1",
-    "query FULL 1",
+    *[f"query {name} 1" for name in REFUSALS],
     "query CODE 2",
     # The game info of every version, and what each answer leaves in the game list.
     *[step for name in QUERIED for step in (f"query {name} 1", f"game {name}")],
@@ -864,6 +879,15 @@ REQUIRED = (
     "dbg: [net:5] - using 127.0.0.1:<server> (IPv4)",
     "CONTENT queried REFUSED status=0",
     "CONTENT queried FULL status=2",
+    "CONTENT queried BANNED status=3",
+    "CONTENT queried TOO_OLD status=4",
+    "CONTENT queried ERROR status=0",
+    "CONTENT queried ILLEGAL status=0",
+    "CONTENT queried HANGUP status=0",
+    "CONTENT patient SILENT",
+    "CONTENT queried SILENT status=0",
+    "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<HANGUP>",
+    "dbg: [net:0] Timeout while waiting for response from 127.0.0.1:<SILENT>",
     "CONTENT queried CODE status=0",
     "dbg: [net:9] Coordinator::SendConnectToClient(+content574)",
     *[f"CONTENT queried {name} status=1" for name in QUERIED],
@@ -942,46 +966,20 @@ class SecureServer:
             raise RuntimeError("the secure server does not end")
 
 
-class FullServer:
-    """A game server that answers a query with `PACKET_SERVER_FULL`."""
-
-    def __init__(self) -> None:
-        self.log: list[str] = []
-        self.listener = socket.create_server(("127.0.0.1", 0))
-        self.port = self.listener.getsockname()[1]
-        self.thread = threading.Thread(target=self.serve, daemon=True)
-        self.thread.start()
-
-    def serve(self) -> None:
-        try:
-            conn, _ = self.listener.accept()
-        except OSError:
-            return
-        with conn:
-            conn.settimeout(10)
-            self.log.append(f"query {conn.recv(3).hex()}")
-            conn.sendall(packet(0))
-
-    def close(self) -> None:
-        """End the server; its log is complete afterwards."""
-        # Closing alone does not wake a thread that still waits for a client.
-        self.listener.shutdown(socket.SHUT_RDWR)
-        self.thread.join(timeout=30)
-        self.listener.close()
-
-
 class GameServers:
-    """A game server per answer of `GAMES`, and the peer that a search over UDP finds.
+    """A game server per answer of `REFUSALS` and `GAMES`, and the peer that a search over UDP
+    finds.
 
     What waits at two sockets at once has no order that this thread can see, so each socket
     has a log of its own."""
 
     def __init__(self) -> None:
         self.datagrams: list[str] = []
-        self.queries: dict[str, list[str]] = {name: [] for name in GAMES}
+        self.queries: dict[str, list[str]] = {name: [] for name in REFUSALS | GAMES}
         self.selector = selectors.DefaultSelector()
         self.ports: dict[int, str] = {}
-        for name in GAMES:
+        self.silent: list[socket.socket] = []
+        for name in self.queries:
             listener = socket.create_server(("127.0.0.1", 0))
             self.ports[listener.getsockname()[1]] = name
             self.selector.register(listener, selectors.EVENT_READ, name)
@@ -1005,7 +1003,7 @@ class GameServers:
 
     @property
     def log(self) -> list[str]:
-        """The datagrams, then the queries to each server, in the order of `GAMES`."""
+        """The datagrams, then the queries to each server, in one order."""
         return self.datagrams + [line for log in self.queries.values() for line in log]
 
     def serve(self) -> None:
@@ -1026,11 +1024,14 @@ class GameServers:
 
     def answer(self, listener: socket.socket, name: str) -> None:
         conn, _ = listener.accept()
+        conn.settimeout(10)
+        request = conn.recv(3)
+        self.queries[name].append(f"game {name} {request.hex()}")
+        if name == "SILENT":
+            self.silent.append(conn)
+            return
         with conn:
-            conn.settimeout(10)
-            request = conn.recv(3)
-            self.queries[name].append(f"game {name} {request.hex()}")
-            conn.sendall(packet(6, GAMES[name]))
+            conn.sendall(REFUSALS[name] if name in REFUSALS else packet(6, GAMES[name]))
 
     def discover(self) -> None:
         data, sender = self.udp.recvfrom(2048)
@@ -1049,6 +1050,8 @@ class GameServers:
         alive = self.thread.is_alive()
         for key in list(self.selector.get_map().values()):
             cast(socket.socket, key.fileobj).close()
+        for conn in self.silent:
+            conn.close()
         self.waker.close()
         self.selector.close()
         if alive:
@@ -1106,7 +1109,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         closed = socket.socket()
         closed.bind(("127.0.0.1", 0))
         refused = closed.getsockname()[1]
-        full = FullServer()
         games = GameServers()
         run_dir = folder / role / "capture"
         address = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -1137,7 +1139,6 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     "CONTENT_PROBE_CASES": str(CASES),
                     "CONTENT_PROBE_CLOSED": f"http://127.0.0.1:{refused}",
                     "CONTENT_PROBE_CODE": "+content574",
-                    "CONTENT_PROBE_FULL": f"127.0.0.1:{full.port}",
                     "CONTENT_PROBE_HTTP": address,
                     "CONTENT_PROBE_HTTPS": f"https://127.0.0.1:{secure.port}",
                     "CONTENT_PROBE_NAMED": f"localhost:{server.port}",
@@ -1154,15 +1155,12 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
             httpd.server_close()
             server.close()
             secure.close()
-            full.close()
             games.close()
             closed.close()
-        ports = {server.port: "server", refused: "refused", full.port: "full"}
+        ports = {server.port: "server", refused: "refused"}
         ports |= games.ports
         run["log"] += host_list(run_dir)
-        traces[role] = observe(
-            run, server, mirror + secure.log + full.log + games.log, ports
-        )
+        traces[role] = observe(run, server, mirror + secure.log + games.log, ports)
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"

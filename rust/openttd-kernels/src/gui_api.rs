@@ -14,9 +14,10 @@ pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_norma
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
 pub use crate::backup_type::with_cur_dpi;
+pub use crate::cargo_payment::get_transported_goods_income;
 pub use crate::cargo_registry::{
     cargo_mask, get_cargo_translation, get_cargo_type_by_label, iterate_sorted_cargo_specs,
-    town_production_cargoes,
+    iterate_sorted_standard_cargo_specs, standard_cargo_mask, town_production_cargoes,
 };
 pub use crate::cargo_type::{EMPTY_CARGO_ARRAY, cargo_array_get_count, is_valid_cargo_type};
 pub use crate::cargotype::{
@@ -24,7 +25,8 @@ pub use crate::cargotype::{
 };
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
-pub use crate::company::CompanyRef;
+pub use crate::company::{CompanyRef, SCORE_INFO, score_part};
+pub use crate::company_base::is_valid_company;
 pub use crate::company_func::{
     company_service_interval, company_service_interval_is_percent, get_company_palette,
     local_company,
@@ -33,6 +35,7 @@ pub use crate::company_gui::{draw_company_icon, show_company_finances, show_comp
 pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
 pub use crate::console_func::{iconsole_exec_typed, iconsole_print};
 pub use crate::console_type::{CC_COMMAND, CC_WHITE, IConsoleModes};
+pub use crate::currency::get_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{debug, level as debug_level, print as debug_print};
 pub use crate::direction_func::is_valid_axis;
@@ -84,21 +87,23 @@ pub use crate::gfx_func::screen::{
 pub use crate::gfx_func::shapes::{gfx_draw_line, gfx_fill_rect};
 pub use crate::gfx_func::sprites::{draw_sprite, draw_sprite_ignore_padding, get_sprite_size};
 pub use crate::gfx_func::text::{
-    TextStyle, draw_string, draw_string_multi_line, get_string_bounding_box, get_string_height,
-    get_string_list_bounding_box,
+    TextStyle, draw_string, draw_string_multi_line, draw_string_multi_line_with_clipping,
+    get_string_bounding_box, get_string_height, get_string_list_bounding_box,
 };
 pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
 pub use crate::highscore::show_highscore_table;
+pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
+pub use crate::industry::record::IndustryRef;
 pub use crate::integer::parse_integer_clamped;
 pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
 pub use crate::map_func::{Map, World};
-pub use crate::math::{ceil_div, clamp_to_i32, is_inside_mm, to_percent16};
+pub use crate::math::{ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, to_percent16};
 pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
@@ -133,7 +138,9 @@ pub use crate::openttd::ask_exit_to_game_menu;
 pub use crate::openttd::shutdown::handle_exit_game_request;
 pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::palette::get_colour_gradient;
-pub use crate::palette_func::{ColourShade, PC_BLACK, PC_DARK_RED, PC_VERY_DARK_RED};
+pub use crate::palette_func::{
+    ColourShade, PC_BLACK, PC_DARK_RED, PC_VERY_DARK_RED, PC_WHITE, grey_scale,
+};
 pub use crate::picker_gui::{
     HOUSE_PICKER, NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker, PickerFilterMode,
     PickerFilterModes, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems,
@@ -220,9 +227,13 @@ pub use crate::timer_game_calendar::{
 };
 pub use crate::timer_game_common::{
     Priority, TPeriod, Trigger, WindowCalendarTimer, calendar_date, calendar_year, economy_date,
+    economy_month, economy_year,
 };
-pub use crate::timer_game_economy::{EconomyTime, date_at_start_of_year, using_wallclock_units};
-pub use crate::timer_window::IntervalTimer;
+pub use crate::timer_game_economy::{
+    EconomyTime, EconomyYear, date_at_start_of_year, using_wallclock_units,
+};
+pub use crate::timer_game_tick::DAY_TICKS;
+pub use crate::timer_window::{IntervalTimer, TIMER_BLINK_INTERVAL};
 pub use crate::toolbar_gui::{
     set_starting_year, set_toolbar_width, toggle_bounding_boxes, toggle_dirty_blocks,
     toggle_widget_outlines, toolbar_width,
@@ -232,6 +243,7 @@ pub use crate::town::draw::draw_house_in_gui;
 pub use crate::town::house::{
     CmdPlaceHouse, get_accepted_cargo_of_house, get_house_callback_of_prototype, get_house_name,
 };
+pub use crate::town::record::TownRef;
 pub use crate::track_func::{find_first_track, is_valid_track, track_status_to_track_bits};
 pub use crate::train::freight_wagon_mult;
 pub use crate::transparency::{
@@ -267,14 +279,15 @@ pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_w
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
 pub use crate::widget::custom::{CustomWidgetClass, GivenPlace, make_custom_widget};
 pub use crate::widget::{
-    get_scaled_sprite_size, get_square_scaled_sprite_size, get_vertical_dimension, make_leaf,
-    make_nwidgets, make_spacer, setting_button_size,
+    CompanyButtonRows, get_scaled_sprite_size, get_square_scaled_sprite_size,
+    get_vertical_dimension, make_background, make_company_button_rows, make_leaf, make_nwidgets,
+    make_spacer, make_vertical, setting_button_size,
 };
 pub use crate::widget_type::stacked_zero_size_planes::{SZSP_HORIZONTAL, SZSP_NONE, SZSP_VERTICAL};
 pub use crate::widget_type::{
     ArrowWidgetValues, AspectFlag, AspectFlags, NWidContainerFlag, NWidContainerFlags,
-    NWidgetClass, NWidgetDisplayFlag, NWidgetPart, ScrollbarRef, ScrollbarStepping, SizingType,
-    WidgetData, WidgetRef, WidgetType,
+    NWidgetClass, NWidgetDisplayFlag, NWidgetPart, ResizeWidgetValues, ScrollbarRef,
+    ScrollbarStepping, SizingType, WidgetData, WidgetRef, WidgetType,
 };
 pub use crate::window::desc::{
     RustWindowDesc, WindowDefaultFlag, WindowDefaultFlags, WindowDescRef, WindowPosition,
@@ -291,7 +304,7 @@ pub use crate::window::{
 };
 pub use crate::window_func::{
     close_window_by_class, close_window_by_id, delete_all_messages, find_window_by_id,
-    get_main_window, invalidate_window_classes_data, set_window_dirty,
+    get_main_window, invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
 };
 pub use crate::window_gui::{
     FrameFlag, FrameFlags, TooltipCloseCondition, WidgetDimensions, WidgetSize, WindowFlag,
@@ -301,15 +314,13 @@ pub use crate::window_openers::{
     get_vehicle_image_cell_size, show_about_window, show_ai_config_window, show_build_air_toolbar,
     show_build_bridge_window, show_build_docks_scen_toolbar, show_build_docks_toolbar,
     show_build_industry_window, show_build_road_scen_toolbar, show_build_road_toolbar,
-    show_build_trees_toolbar, show_cargo_payment_rates, show_cheat_window, show_client_list,
-    show_company, show_company_value_graph, show_delivered_cargo_graph,
+    show_build_trees_toolbar, show_cheat_window, show_client_list, show_company,
     show_editor_terraform_toolbar, show_found_town_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_income_graph, show_industry_cargoes_window,
-    show_industry_directory, show_land_info, show_last_news_message, show_link_graph_legend,
-    show_message_history, show_music_window, show_operating_profit_graph,
-    show_performance_history_graph, show_performance_league_table, show_performance_rating_detail,
-    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
-    show_story_book, show_subsidies_list, show_town_directory, show_transparency_toolbar,
+    show_gs_config_window, show_help_window, show_industry_cargoes_window, show_industry_directory,
+    show_land_info, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_performance_league_table, show_screenshot_window,
+    show_script_debug_window, show_script_league_table, show_small_map, show_story_book,
+    show_subsidies_list, show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,

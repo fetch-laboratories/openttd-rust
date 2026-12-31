@@ -113,6 +113,11 @@ impl CompanyMask {
         self.0 = crate::base_bitset_type::reset_u16(self.0, company.0);
         self
     }
+    /// `BaseBitSet::Flip`.
+    pub const fn flip(&mut self, company: CompanyID) -> &mut Self {
+        self.0 = crate::base_bitset_type::flip_u16(self.0, company.0);
+        self
+    }
     /// `BaseBitSet::Set()`: every company.
     pub const fn set_all(&mut self) -> &mut Self {
         self.0 = Self::MASK;

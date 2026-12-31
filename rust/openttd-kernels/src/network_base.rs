@@ -198,15 +198,6 @@ impl ClientInfoRef {
     }
 }
 
-/// `delete info` for the C++ client socket, which takes null.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_info_delete(info: *mut NetworkClientInfo) {
-    if let Some(info) = ClientInfoRef::from_ptr(info) {
-        info.delete();
-    }
-}
-
 /// `NetworkClientInfo::GetByClientID` for C++, null when not found.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]

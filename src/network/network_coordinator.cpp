@@ -586,9 +586,9 @@ void ClientNetworkCoordinatorSocketHandler::ConnectSuccess(std::string_view toke
 	this->game_connecter = nullptr;
 
 	if (_network_server) {
-		if (!ServerNetworkGameSocketHandler::ValidateClient(sock, address)) return;
-		Debug(net, 3, "[{}] Client connected from {} on frame {}", ServerNetworkGameSocketHandler::GetName(), address.GetHostname(), _frame_counter);
-		ServerNetworkGameSocketHandler::AcceptConnection(sock, address, openttd_rust_network_next_client_id());
+		if (!ValidateNetworkClient(sock, address)) return;
+		Debug(net, 3, "[{}] Client connected from {} on frame {}", GetNetworkClientSocketName(), address.GetHostname(), _frame_counter);
+		AcceptNetworkClient(sock, address);
 	} else {
 		/* The client informs the Game Coordinator about the success. The server
 		 * doesn't have to, as it is implied by the client telling. */

@@ -45,6 +45,8 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitializeGraphGui`.
+    pub initialize_graph_gui: fn(),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
     /// `InitializeRailGui`.
@@ -118,6 +120,12 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitializeGraphGui` (`graph_gui.cpp`): show every company and cargo in the graphs of a new
+/// game.
+pub(crate) fn initialize_graph_gui() {
+    (rust_windows().initialize_graph_gui)();
+}
+
 /// `InitializeObjectGui`: reset all data of the object GUI.
 pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
@@ -164,6 +172,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    initialize_graph_gui: || {},
     initialize_object_gui: || {},
     initialize_rail_gui: || {},
     reinit_gui_after_toggle_elrail: |_| {},

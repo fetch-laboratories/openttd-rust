@@ -116,7 +116,9 @@ pub(crate) mod draw;
 mod exports;
 pub mod part_functions;
 mod parts;
-pub use parts::{is_container_widget_type, make_nwidgets};
+pub use parts::{
+    CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidgets,
+};
 mod scrollbar;
 #[cfg(test)]
 mod tests;
@@ -564,6 +566,25 @@ pub fn make_leaf(
     WidgetRef::make(WidgetRecord::leaf(tp, colour, index, data, tip))
 }
 
+/// `std::make_unique<NWidgetBackground>(tp, colour, index)`: a background without a child, which the
+/// caller owns.
+#[must_use]
+pub fn make_background(tp: WidgetType, colour: Colours, index: WidgetID) -> WidgetRef {
+    WidgetRef::make(WidgetRecord::background(tp, colour, index))
+}
+
+/// `std::make_unique<NWidgetVertical>(flags)`: a vertical container without children, which the
+/// caller owns.
+#[must_use]
+pub fn make_vertical(flags: NWidContainerFlags) -> WidgetRef {
+    WidgetRef::make(WidgetRecord::pip_container(
+        NWidgetClass::Vertical,
+        WidgetType::NWID_VERTICAL,
+        flags,
+        INVALID_WIDGET,
+    ))
+}
+
 /// `std::make_unique<NWidgetSpacer>(width, height)`: a spacer, which the caller owns.
 #[must_use]
 pub fn make_spacer(width: i32, height: i32) -> WidgetRef {
@@ -657,8 +678,28 @@ impl WidgetRef {
 
 /// The operations of every widget.
 impl WidgetRef {
+    /// `SetPadding`: set additional space (padding) around the widget, unscaled.
+    pub fn set_unscaled_padding(self, padding: RectPadding) {
+        self.set_uz_padding(padding);
+        self.adjust_padding_for_zoom();
+    }
+
+    /// `SetFill`: set the filling of the widget from initial size.
+    pub fn set_fill(self, fill_x: u32, fill_y: u32) {
+        self.set_fill_x(fill_x);
+        self.set_fill_y(fill_y);
+    }
+
+    /// `SetMinimalTextLines`: set minimal text lines for the widget, each of a font size, with
+    /// extra spacing (eg `WidgetDimensions::framerect`) of the widget.
+    pub fn set_minimal_text_lines(self, min_lines: u8, spacing: u8, size: FontSize) {
+        self.set_uz_text_lines(min_lines);
+        self.set_uz_text_spacing(spacing);
+        self.set_uz_text_size(size);
+    }
+
     /// `SetMinimalSize`: set minimal size of the widget.
-    fn set_minimal_size(self, min_x: u32, min_y: u32) {
+    pub fn set_minimal_size(self, min_x: u32, min_y: u32) {
         self.set_uz_min_x(self.uz_min_x().max(min_x));
         self.set_uz_min_y(self.uz_min_y().max(min_y));
     }

@@ -22,8 +22,6 @@
 #include "../rust/network_game_ffi.h"
 #include "../rust/string_services.h"
 
-typedef class ServerNetworkGameSocketHandler NetworkClientSocket;
-
 /** Status of the clients during joining. */
 enum NetworkJoinStatus : uint8_t {
 	NETWORK_JOIN_STATUS_CONNECTING,
@@ -47,18 +45,18 @@ inline uint32_t &_sync_seed_1 = GetRustNetworkFrameState().sync_seed_1; ///< See
 inline uint32_t &_sync_seed_2 = GetRustNetworkFrameState().sync_seed_2; ///< Second part of the seed.
 inline uint32_t &_sync_frame = GetRustNetworkFrameState().sync_frame; ///< The frame to perform the sync check.
 inline bool &_network_first_time = GetRustNetworkFrameState().network_first_time; ///< Whether we have finished joining or not.
-/* Vars needed for the join-GUI */
-extern NetworkJoinStatus _network_join_status;
-extern uint8_t _network_join_waiting;
-extern uint32_t _network_join_bytes;
-extern uint32_t _network_join_bytes_total;
+/* Vars needed for the join-GUI; Rust's (network_client.rs), read in place. */
+extern "C" {
+extern NetworkJoinStatus _network_join_status; ///< The status of joining.
+extern uint8_t _network_join_waiting; ///< The number of clients waiting in front of us.
+extern uint32_t _network_join_bytes; ///< The number of bytes we already downloaded.
+extern uint32_t _network_join_bytes_total; ///< The total number of bytes to download.
+}
 extern ConnectionType _network_server_connection_type;
 extern std::string _network_server_invite_code;
 
 /* Variable available for clients. */
 extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of the server you are on; Rust's (network_client.rs), read in place.
-
-extern uint8_t _network_reconnect;
 
 /** Query a server to fetch the game-info. */
 inline void NetworkQueryServer(std::string_view connection_string) { openttd_rust_network_query_server(RustByteSpan(connection_string)); }

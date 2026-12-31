@@ -12,46 +12,18 @@
 #include "../rust/auth_owner.hpp"
 
 constexpr size_t X25519_KEY_SIZE = 32;
-constexpr size_t X25519_MAC_SIZE = 16;
-
-struct X25519Key : std::array<uint8_t, X25519_KEY_SIZE> { ~X25519Key(); };
-struct X25519PublicKey : X25519Key {};
-struct X25519SecretKey : X25519Key {
-	static X25519SecretKey CreateRandom();
-	X25519PublicKey CreatePublicKey() const;
-};
-
-class RustAuthenticationClientHandler : public NetworkAuthenticationClientHandler {
-	friend const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
-	std::shared_ptr<NetworkAuthenticationPasswordRequestHandler> password_handler;
-protected:
-	RustAuthHandler handler;
-public:
-	RustAuthenticationClientHandler(const X25519SecretKey &secret, std::shared_ptr<NetworkAuthenticationPasswordRequestHandler> password);
-	OpenTTDAuthHandler *GetRustHandler() const noexcept override { return this->handler.get(); }
-	RequestResult ReceiveRequest(Packet &p) override;
-	bool SendResponse(Packet &p) override;
-	std::string_view GetName() const override;
-	bool ReceiveEnableEncryption(Packet &p) override;
-};
 
 class RustAuthenticationServerHandler : public NetworkAuthenticationServerHandler {
 protected:
 	RustAuthHandler handler;
 public:
-	RustAuthenticationServerHandler(const NetworkAuthenticationPasswordProvider *password, const NetworkAuthenticationAuthorizedKeyHandler *authorized, NetworkAuthenticationMethodMask mask);
+	RustAuthenticationServerHandler(const RustVector<uint8_t> *password, const NetworkAuthorizedKeys *authorized_keys, NetworkAuthenticationMethodMask mask);
 	OpenTTDAuthHandler *GetRustHandler() const noexcept override { return this->handler.get(); }
 	void SendRequest(Packet &p) override;
 	ResponseResult ReceiveResponse(Packet &p) override;
 	std::string_view GetName() const override;
 	bool CanBeUsed() const override;
-	std::string GetPeerPublicKey() const override;
 	void SendEnableEncryption(Packet &p) override;
 };
 
-/** Client key helper of the original authorized-key handler; the handlers themselves are Rust owners. */
-class X25519AuthorizedKeyClientHandler {
-public:
-	static X25519SecretKey GetValidSecretKeyAndUpdatePublicKey(std::string &secret_key, std::string &public_key);
-};
 #endif /* NETWORK_CRYPTO_INTERNAL_H */

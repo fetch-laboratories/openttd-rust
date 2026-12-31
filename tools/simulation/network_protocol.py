@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import core, multiplayer, network_map, network_talk
+from . import core, multiplayer, network_leave, network_map, network_talk
 from .configuration import under_memcheck
 from .console_adapter import RESOLVER_ORDER, console_adapter
 
@@ -114,6 +114,7 @@ class Summary(TypedDict):
     command_payloads: list[str]
     callbacks: int
     game_info: list[str]
+    left: network_leave.Left
     live: Live
     map: network_map.Observed
     replayed: int
@@ -910,7 +911,7 @@ def observe(
     welcomes = [struct.unpack_from("<I", data, 1)[0] for data in packets(issuer, 16)]
     if len(welcomes) != 3 or len(set(welcomes)) != 3:
         raise RuntimeError("reconnect did not allocate a fresh client identity")
-    if len(packets(server, 40)) < 5 or rejected != bytes((4, 0, 3, 7)):
+    if len(packets(server, 40)) < 4 or rejected != bytes((4, 0, 3, 7)):
         raise RuntimeError("quit or invalid-admission reason differs")
     check_reconnect_seen(joiner, welcomes)
     saves = [peer.folder / "save/stop.sav" for peer in peers]
@@ -931,8 +932,9 @@ def observe(
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
+        "left": {"packets": {}, "server": []},
         "live": {"commands": [], "seeds": []},
-        "map": network_map.observe(server, (issuer, 3), (joiner, 2)),
+        "map": network_map.observe(server, (issuer, 3), (joiner, 3)),
         "replayed": replayed,
         "refused": refused_lines(issuer),
         "rejected": rejected.hex(),
@@ -1089,8 +1091,8 @@ def observe_ban(server: Peer, host: str, port: int) -> list[str]:
 
 def finish_server(server: Peer) -> None:
     """Let the server see every client quit, and then exit. It logs no quit of the one that
-    left during its download, and the issuer ended with an error."""
-    server.wait("Receive_CLIENT_QUIT()", 4)
+    left during its download, the issuer ended with an error, and the joiner was banned."""
+    server.wait("Receive_CLIENT_QUIT()", 3)
     enter(server, "exit")
     if server.exited("its exit command") != 0:
         raise RuntimeError("server exit failed")
@@ -1099,6 +1101,13 @@ def finish_server(server: Peer) -> None:
             f"server: its log stayed open {server.step} s after exit; "
             f"last line: {server.last()}"
         )
+
+
+def free_port(host: str) -> int:
+    """A port of the host that nothing listens on."""
+    with socket.socket() as probe:
+        probe.bind((host, 0))
+        return probe.getsockname()[1]
 
 
 def session(
@@ -1111,9 +1120,7 @@ def session(
 ) -> tuple[Path, Summary]:
     peers: list[Peer] = []
     host = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
-    with socket.socket() as probe:
-        probe.bind((host, 0))
-        port = probe.getsockname()[1]
+    port = free_port(host)
     client_role = "candidate" if server_role == "reference" else "reference"
     try:
         with core.game_slot():
@@ -1156,6 +1163,11 @@ def session(
             talk.before()
             builders, live = run_live(server, (issuer, joiner), others)
             talk.after()
+            left = network_leave.leave(
+                talk,
+                peers,
+                lambda: launch(binaries[client_role], folder / "guest", mode="leaver"),
+            )
             lose_sync(peers, issuer)
             joiner.finish()
             finish_server(server)
@@ -1163,6 +1175,7 @@ def session(
             summary |= {
                 "banned": banned,
                 "game_info": check_discovery(server, found),
+                "left": left,
                 "live": live,
                 "said": talk.said,
             }
@@ -1243,6 +1256,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         "command_payloads",
         "callbacks",
         "game_info",
+        "left",
         "live",
         "map",
         "refused",

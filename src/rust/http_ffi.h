@@ -9,6 +9,5 @@ struct OpenTTDHttpCallbackServices;
 const OpenTTDHttpCallbackServices &GetRustHttpCallbackServices() noexcept;
 extern "C" {
 void openttd_rust_http_connect(const OpenTTDHttpCallbackServices *, OpenTTDByteSpan uri, HTTPCallback *, OpenTTDByteSpan data) noexcept;
-void openttd_rust_http_receive() noexcept;
 }
 #endif /* RUST_HTTP_FFI_H */

@@ -190,9 +190,10 @@ def closing(server: "Peer", issuer: "Peer", joiner: "Peer") -> list[str]:
             lines.append(found[1])
             if lines[-1].endswith(f"Client #{leaver_id(server)} closed connection"):
                 break
+    # The issuer had joined twice before, and the joiner once, which joins again later.
     first, second = (
-        struct.unpack_from("<I", received(peer, SERVER_WELCOME)[-1], 1)[0]
-        for peer in (issuer, joiner)
+        struct.unpack_from("<I", received(peer, SERVER_WELCOME)[joins], 1)[0]
+        for peer, joins in ((issuer, 2), (joiner, 1))
     )
     places_in_log = [
         lines.index(line) if line in lines else -1
