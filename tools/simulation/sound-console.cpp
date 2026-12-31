@@ -2,11 +2,13 @@
 /** @file sound-console.cpp The sounds of base sets and NewGRFs, and the mixer's output. */
 #include "stdafx.h"
 #include "command_func.h"
+#include "company_base.h"
 #include "company_func.h"
 #include "console_func.h"
 #include "console_internal.h"
 #include "base_media_music.h"
 #include "base_media_sounds.h"
+#include "core/backup_type.hpp"
 #include "core/format.hpp"
 #include "landscape.h"
 #include "map_func.h"
@@ -26,6 +28,7 @@
 #include "window_func.h"
 #include "window_gui.h"
 #include "zoom_func.h"
+#include "table/strings.h"
 #include "sound-pool-fixture.hpp"
 
 static constexpr uint BLOCK = 1024;
@@ -239,12 +242,19 @@ static void Places()
 	vp = saved;
 }
 
+extern Company *DoStartupNewCompany(bool, CompanyID);
+
 /** The sound of each command that builds rails, which its callback plays: not if it is off, nor for a command that fails. */
 static void Construction()
 {
 	Viewport &vp = *GetMainWindow()->viewport;
 	const Viewport saved = vp;
 	const bool confirm = _settings_client.sound.confirm;
+	/* The commands need a company, and the game starts without one. */
+	const Company *company = DoStartupNewCompany(false, CompanyID::Invalid());
+	if (company == nullptr) std::abort();
+	AutoRestoreBackup<CompanyID> local(_local_company, company->index);
+	AutoRestoreBackup<CompanyID> current(_current_company, company->index);
 	/* A flat field of 7 by 3 tiles for each of the two settings. */
 	uint next = 0;
 	auto place = [&next]() {
