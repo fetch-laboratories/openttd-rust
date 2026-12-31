@@ -9,15 +9,15 @@
 //! defines: the drivers' names, the resolution and the emulated right click.
 //!
 //! Rust owns the map of the drivers' factories and the active driver of each type. The sound
-//! drivers are Rust's; the music and video drivers are C++ objects behind [`Services`], until
-//! #1521 PR 2 and #1522 port them.
+//! drivers and most music drivers are Rust's; the video drivers and the music drivers of Windows
+//! are C++ objects behind [`Services`], until #1522 and #1521 PR 2b port them.
 //!
 //! # Contract
 //!
 //! - C++ factories register themselves from their constructors, before `main`, and unregister
 //!   from their destructors, at the end of the process. A factory's address is one that
 //!   registered and has not unregistered; a driver's is one that `create_instance` returned and
-//!   `destroy` has not taken.
+//!   `destroy` has not taken. The text of their names lives for the process.
 //! - [`Services`] is bound before `main`, for the process.
 //! - Drivers are selected, stopped and destroyed on the main thread while no game thread runs.
 //!   The one exception is a crash, whose handler stops the active drivers on the thread that
@@ -27,6 +27,7 @@
 //! - C++ reads and writes the settings in place. The game-state mutex serializes every access,
 //!   and a view of a string ends before the next assignment.
 
+use crate::base_media_music::MusicSongInfo;
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::debug::{Bytes, debug, format};
 use crate::error::schedule_error_message;
@@ -38,6 +39,7 @@ use crate::game_state::{GameState, ServiceSlot};
 use crate::geometry_type::Dimension;
 use crate::industrytype::NativeVec;
 use crate::integer::parse_integer;
+use crate::music_driver::{Instance, MusicDriver};
 use crate::services::{ByteSpan, ffi_slice};
 use crate::sound_driver::SoundDriver;
 use crate::strings_func::get_encoded_string;
@@ -87,11 +89,19 @@ crate::abi::service_table! {
         pub create_instance: extern "C" fn(*const c_void) -> *mut c_void,
         /// `delete driver`.
         pub destroy: extern "C" fn(*mut c_void),
+        /// `NativeMusicDriver::IsSongPlaying()`.
+        pub is_song_playing: extern "C" fn(*mut c_void) -> u8,
+        /// `NativeMusicDriver::PlaySong(song)`.
+        pub play_song: extern "C" fn(*mut c_void, *const MusicSongInfo),
+        /// `NativeMusicDriver::SetVolume(vol)`.
+        pub set_volume: extern "C" fn(*mut c_void, u8),
         /// `driver->Start(parm)` with the parameters at the pointer: whether the driver
         /// started. The sink takes the error message of one that did not.
         pub start: extern "C" fn(*mut c_void, *const ByteSpan, usize, extern "C" fn(*mut c_void, *const u8, usize), *mut c_void) -> u8,
         /// `driver->Stop()`.
         pub stop: extern "C" fn(*mut c_void),
+        /// `NativeMusicDriver::StopSong()`.
+        pub stop_song: extern "C" fn(*mut c_void),
         /// `factory->UsesHardwareAcceleration()`.
         pub uses_hardware_acceleration: extern "C" fn(*const c_void) -> u8,
     }
@@ -101,7 +111,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// The bound table.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-fn services() -> &'static Services {
+pub(crate) fn services() -> &'static Services {
     // SAFETY: The module's contract.
     unsafe { SERVICES.table() }
 }
@@ -133,9 +143,9 @@ pub(crate) struct DriverFactory {
     /// The priority of this factory.
     pub(crate) priority: i32,
     /// The name of the drivers of this factory.
-    pub(crate) name: Cow<'static, [u8]>,
+    pub(crate) name: &'static [u8],
     /// The description of this driver.
-    pub(crate) description: Cow<'static, [u8]>,
+    pub(crate) description: &'static [u8],
     /// The driver, or the C++ object that makes it.
     pub(crate) maker: Maker,
 }
@@ -144,6 +154,8 @@ pub(crate) struct DriverFactory {
 #[derive(Clone, Copy)]
 pub(crate) enum Maker {
     /// The one driver, whose state is in statics.
+    Music(&'static dyn MusicDriver),
+    /// Likewise.
     Sound(&'static dyn SoundDriver),
     /// A C++ `DriverFactoryBase`.
     Native(*const c_void),
@@ -153,6 +165,7 @@ impl DriverFactory {
     /// `CreateInstance`: create an instance of this driver-class.
     fn create_instance(&self) -> Driver {
         match self.maker {
+            Maker::Music(driver) => Driver::Music(driver),
             Maker::Sound(driver) => Driver::Sound(driver),
             Maker::Native(factory) => Driver::Native((services().create_instance)(factory)),
         }
@@ -161,7 +174,7 @@ impl DriverFactory {
     /// `UsesHardwareAcceleration`: does the driver use hardware acceleration (video-drivers only).
     fn uses_hardware_acceleration(&self) -> bool {
         match self.maker {
-            Maker::Sound(_) => false,
+            Maker::Music(_) | Maker::Sound(_) => false,
             Maker::Native(factory) => (services().uses_hardware_acceleration)(factory) != 0,
         }
     }
@@ -171,6 +184,8 @@ impl DriverFactory {
 #[derive(Clone, Copy)]
 enum Driver {
     /// One of Rust's, which lives for the process.
+    Music(&'static dyn MusicDriver),
+    /// Likewise.
     Sound(&'static dyn SoundDriver),
     /// A C++ `Driver`, which its holder destroys.
     Native(*mut c_void),
@@ -186,6 +201,9 @@ impl Driver {
             unsafe { (*message.cast::<Vec<u8>>()).extend_from_slice(ffi_slice(bytes, length)) };
         }
         match self {
+            Self::Music(driver) => driver
+                .start(parm)
+                .map_err(|error| error.as_bytes().to_vec()),
             Self::Sound(driver) => driver.start(parm).map_err(Cow::into_owned),
             Self::Native(driver) => {
                 let parm: Vec<ByteSpan> = parm.iter().map(|parm| ByteSpan::of(parm)).collect();
@@ -203,6 +221,7 @@ impl Driver {
     /// `Stop`: stop this driver.
     fn stop(self) {
         match self {
+            Self::Music(driver) => driver.stop(),
             Self::Sound(driver) => driver.stop(),
             Self::Native(driver) => (services().stop)(driver),
         }
@@ -211,7 +230,7 @@ impl Driver {
     /// `~Driver`. Those of Rust have none.
     fn destroy(self) {
         match self {
-            Self::Sound(_) => {}
+            Self::Music(_) | Self::Sound(_) => {}
             Self::Native(driver) => (services().destroy)(driver),
         }
     }
@@ -231,9 +250,9 @@ fn with_drivers<R>(body: impl FnOnce(&mut Drivers) -> R) -> R {
     // SAFETY: The module's contract; the bodies are of this module and call nothing outside it.
     let drivers = unsafe { &mut *DRIVERS.get() };
     body(drivers.get_or_insert_with(|| {
-        let factories = crate::sound_driver::factories();
-        factories
-            .map(|factory| (typed_name(factory.r#type, &factory.name), Rc::new(factory)))
+        crate::sound_driver::factories()
+            .chain(crate::music_driver::factories())
+            .map(|factory| (typed_name(factory.r#type, factory.name), Rc::new(factory)))
             .collect()
     }))
 }
@@ -263,14 +282,27 @@ pub(crate) fn set_blitter_autodetected(autodetected: bool) {
     BLITTER_AUTODETECTED.store(autodetected, Ordering::Relaxed);
 }
 
+/// An active driver with its name, which is that of its factory.
+#[derive(Clone, Copy)]
+struct Active {
+    driver: Driver,
+    /// `GetName`: the name of this driver.
+    name: &'static [u8],
+}
+
+impl Active {
+    /// A new driver of the factory, which is not active yet.
+    fn new(factory: &DriverFactory) -> Self {
+        Self {
+            driver: factory.create_instance(),
+            name: factory.name,
+        }
+    }
+}
+
 /// `GetActiveDriver`: the active driver of each type.
-static ACTIVE_DRIVERS: GameState<[Option<Driver>; DriverType::ALL.len()]> =
+static ACTIVE_DRIVERS: GameState<[Option<Active>; DriverType::ALL.len()]> =
     GameState::new([None; DriverType::ALL.len()]);
-/// The active music driver where it is a C++ object, which `MusicDriver::GetInstance` reads in
-/// place.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_active_music_driver")]
-static ACTIVE_MUSIC_DRIVER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 /// The active video driver where it is a C++ object, which `VideoDriver::GetInstance` reads in
 /// place, the drawing thread's calls included: every store comes before that thread starts.
 #[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
@@ -279,45 +311,52 @@ static ACTIVE_VIDEO_DRIVER: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 
 /// `GetActiveDriver(type)`: get the active driver for the given type.
 #[expect(unsafe_code, reason = "copies a value of the serialized state")]
-fn active_driver(r#type: DriverType) -> Option<Driver> {
+fn active_driver(r#type: DriverType) -> Option<Active> {
     // SAFETY: The module's contract; no borrow leaves the statement.
     unsafe { (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)] }
 }
 
-/// `std::exchange(GetActiveDriver(type), driver)`.
+/// `std::exchange(GetActiveDriver(type), active)`.
 #[expect(unsafe_code, reason = "exchanges a value of the serialized state")]
-fn exchange_active_driver(r#type: DriverType, driver: Option<Driver>) -> Option<Driver> {
+fn exchange_active_driver(r#type: DriverType, active: Option<Active>) -> Option<Active> {
     // SAFETY: The module's contract; no borrow leaves the statement.
     let old =
-        unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], driver) };
-    let native = match driver {
-        Some(Driver::Native(driver)) => driver,
-        _ => null_mut(),
-    };
-    match r#type {
-        DriverType::DT_MUSIC => ACTIVE_MUSIC_DRIVER.store(native, Ordering::Release),
-        DriverType::DT_VIDEO => ACTIVE_VIDEO_DRIVER.store(native, Ordering::Release),
-        _ => {}
+        unsafe { std::mem::replace(&mut (*ACTIVE_DRIVERS.get())[usize::from(r#type.0)], active) };
+    if r#type == DriverType::DT_VIDEO {
+        let native = match active.map(|active| active.driver) {
+            Some(Driver::Native(driver)) => driver,
+            _ => null_mut(),
+        };
+        ACTIVE_VIDEO_DRIVER.store(native, Ordering::Release);
     }
     old
 }
 
+/// `GetActiveDriver(type)->GetName()`: the name of the active driver, if there is one.
+pub(crate) fn active_driver_name(r#type: DriverType) -> Option<&'static [u8]> {
+    active_driver(r#type).map(|active| active.name)
+}
+
+/// `MusicDriver::GetInstance`: the currently active instance of the music driver.
+pub(crate) fn active_music_driver() -> Option<Instance> {
+    match active_driver(DriverType::DT_MUSIC)?.driver {
+        Driver::Music(driver) => Some(Instance::Rust(driver)),
+        Driver::Native(driver) => Some(Instance::Native(driver)),
+        Driver::Sound(_) => None,
+    }
+}
+
 /// `SoundDriver::GetInstance`: the currently active instance of the sound driver.
 pub(crate) fn active_sound_driver() -> Option<&'static dyn SoundDriver> {
-    match active_driver(DriverType::DT_SOUND) {
-        Some(Driver::Sound(driver)) => Some(driver),
+    match active_driver(DriverType::DT_SOUND)?.driver {
+        Driver::Sound(driver) => Some(driver),
         _ => None,
     }
 }
 
 /// `GetDriverParam`: get a string parameter the list of parameters. `parm` holds the parameters
 /// and `name` is the parameter name we're looking for. Returns the parameter value.
-#[cfg(any(
-    test,
-    feature = "allegro",
-    feature = "sdl2",
-    all(windows, not(openttd_dedicated))
-))]
+#[cfg(any(test, not(openttd_dedicated)))]
 pub(crate) fn get_driver_param<'a>(parm: &[&'a [u8]], name: &[u8]) -> Option<&'a [u8]> {
     parm.iter().find_map(|p| parameter_value(p, name))
 }
@@ -423,7 +462,7 @@ fn probe_driver(r#type: DriverType) {
                         driver,
                         1,
                         "Probing {type_name} driver '{}' skipped due to earlier crash",
-                        Bytes(&d.name)
+                        Bytes(d.name)
                     );
 
                     disable_hardware_acceleration(
@@ -438,18 +477,18 @@ fn probe_driver(r#type: DriverType) {
 
             /* Keep old driver in case we need to switch back, or may still need to process an OS callback. */
             let oldd = exchange_active_driver(r#type, None);
-            let newd = d.create_instance();
+            let newd = Active::new(&d);
 
-            let Err(err) = newd.start(&[]) else {
+            let Err(err) = newd.driver.start(&[]) else {
                 debug!(
                     driver,
                     1,
                     "Successfully probed {type_name} driver '{}'",
-                    Bytes(&d.name)
+                    Bytes(d.name)
                 );
                 exchange_active_driver(r#type, Some(newd));
                 if let Some(oldd) = oldd {
-                    oldd.destroy();
+                    oldd.driver.destroy();
                 }
                 return;
             };
@@ -459,14 +498,14 @@ fn probe_driver(r#type: DriverType) {
                 driver,
                 1,
                 "Probing {type_name} driver '{}' failed with error: {}",
-                Bytes(&d.name),
+                Bytes(d.name),
                 Bytes(&err)
             );
 
             if accelerated && video_hw_accel() {
                 disable_hardware_acceleration(STR_VIDEO_DRIVER_ERROR_NO_HARDWARE_ACCELERATION);
             }
-            newd.destroy();
+            newd.driver.destroy();
         }
     }
     user_error(&format(format_args!(
@@ -492,16 +531,16 @@ fn load_driver(name: &[u8], r#type: DriverType) {
     /* Find this driver */
     for d in factories(r#type) {
         /* Check driver name */
-        if !native_str_equals_ignore_case(dname, &d.name) {
+        if !native_str_equals_ignore_case(dname, d.name) {
             continue;
         }
 
         /* Found our driver, let's try it */
-        let newd = d.create_instance();
-        if let Err(err) = newd.start(&parms) {
+        let newd = Active::new(&d);
+        if let Err(err) = newd.driver.start(&parms) {
             user_error(&format(format_args!(
                 "Unable to load driver '{}'. The error was: {}",
-                Bytes(&d.name),
+                Bytes(d.name),
                 Bytes(&err)
             )));
         }
@@ -510,10 +549,10 @@ fn load_driver(name: &[u8], r#type: DriverType) {
             driver,
             1,
             "Successfully loaded {type_name} driver '{}'",
-            Bytes(&d.name)
+            Bytes(d.name)
         );
         if let Some(oldd) = exchange_active_driver(r#type, Some(newd)) {
-            oldd.destroy();
+            oldd.driver.destroy();
         }
         return;
     }
@@ -539,8 +578,8 @@ pub(crate) fn stop_video_driver() {
 
 /// `ShutdownDrivers`: shuts down all active drivers.
 pub(crate) fn shutdown_drivers() {
-    for driver in DriverType::ALL.into_iter().filter_map(active_driver) {
-        driver.stop();
+    for active in DriverType::ALL.into_iter().filter_map(active_driver) {
+        active.driver.stop();
     }
 }
 
@@ -564,11 +603,11 @@ pub(crate) fn get_drivers_info() -> Vec<u8> {
 
         for priority in (0..=10).rev() {
             for d in factories(r#type).filter(|d| d.priority == priority) {
-                let padding = 18_usize.saturating_sub(compute_width(&d.name));
+                let padding = 18_usize.saturating_sub(compute_width(d.name));
                 output.extend(std::iter::repeat_n(b' ', padding));
-                output.extend_from_slice(&d.name);
+                output.extend_from_slice(d.name);
                 output.extend_from_slice(b": ");
-                output.extend_from_slice(&d.description);
+                output.extend_from_slice(d.description);
                 output.push(b'\n');
             }
         }
@@ -579,7 +618,7 @@ pub(crate) fn get_drivers_info() -> Vec<u8> {
 }
 
 /* Exports for the C++ drivers, their factories and the start and end of the game (driver.h). They
- * retire with their callers: the music part with #1521 PR 2, the rest with #1522 and #1400. */
+ * retire with their callers: #1521 PR 2b and #1522. */
 
 /// Bind the table for the process.
 #[expect(unsafe_code, reason = "exports the binding under its C name")]
@@ -591,7 +630,7 @@ pub extern "C" fn openttd_rust_driver_bind(table: *const Services) {
 /// `DriverFactoryBase::DriverFactoryBase`: whether the map had no driver of the name yet.
 ///
 /// # Safety
-/// `name` and `description` view live bytes, and `type` is a `Driver::Type`.
+/// `name` and `description` view bytes that live for the process, and `type` is a `Driver::Type`.
 #[expect(unsafe_code, reason = "an export over the caller's live bytes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_driver_register(
@@ -606,8 +645,8 @@ pub unsafe extern "C" fn openttd_rust_driver_register(
     let factory = DriverFactory {
         r#type: DriverType(r#type),
         priority,
-        name: name.to_vec().into(),
-        description: description.to_vec().into(),
+        name,
+        description,
         maker: Maker::Native(factory),
     };
     register(factory).into()
@@ -615,7 +654,7 @@ pub unsafe extern "C" fn openttd_rust_driver_register(
 
 /// Add the factory, unless the map has a driver of its type and name: whether it had none.
 fn register(factory: DriverFactory) -> bool {
-    let typed_name = typed_name(factory.r#type, &factory.name);
+    let typed_name = typed_name(factory.r#type, factory.name);
     with_drivers(|drivers| {
         let is_new = !drivers.contains_key(&typed_name);
         // `std::map::insert` keeps the entry it finds.
@@ -646,8 +685,8 @@ pub unsafe extern "C" fn openttd_rust_driver_unregister(r#type: u8, name: ByteSp
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_driver_destroy_active() {
     for r#type in DriverType::ALL.into_iter().rev() {
-        if let Some(driver) = active_driver(r#type) {
-            driver.destroy();
+        if let Some(active) = active_driver(r#type) {
+            active.driver.destroy();
             exchange_active_driver(r#type, None);
         }
     }
@@ -660,13 +699,14 @@ pub extern "C" fn openttd_rust_driver_mark_video_operational() {
     mark_video_driver_operational();
 }
 
-/// The name of the active sound driver, which lives for the process; a null pointer without one.
+/// [`active_driver_name`], which lives for the process; a null pointer without an active driver.
+///
+/// # Safety
+/// `type` is a `Driver::Type`.
 #[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_driver_active_sound_name() -> ByteSpan {
-    active_sound_driver().map_or(ByteSpan::EMPTY, |driver| {
-        ByteSpan::of(driver.get_name().as_bytes())
-    })
+pub unsafe extern "C" fn openttd_rust_driver_active_name(r#type: u8) -> ByteSpan {
+    active_driver_name(DriverType(r#type)).map_or(ByteSpan::EMPTY, ByteSpan::of)
 }
 
 /// [`parameter_value`]: a view into the parameter `p`, or a null pointer if it is not of the name.
@@ -696,7 +736,9 @@ pub unsafe extern "C" fn openttd_rust_driver_param_int(name: ByteSpan, p: ByteSp
 /// What the tests of other modules need of the drivers.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Driver, DriverType, SERVICES, Services, SoundDriver, exchange_active_driver};
+    use super::{
+        Active, Driver, DriverType, SERVICES, Services, SoundDriver, exchange_active_driver,
+    };
 
     /// Make a C++ object that is not there the active video driver of the test's process, whose
     /// stop does nothing.
@@ -706,12 +748,20 @@ pub(crate) mod testing {
             ..Services::TEST_TABLE
         }));
         let driver = std::ptr::NonNull::dangling().as_ptr();
-        exchange_active_driver(DriverType::DT_VIDEO, Some(Driver::Native(driver)));
+        let active = Active {
+            driver: Driver::Native(driver),
+            name: b"absent",
+        };
+        exchange_active_driver(DriverType::DT_VIDEO, Some(active));
     }
 
     /// Make `driver` the active sound driver of the test's process, without starting it.
     pub(crate) fn set_sound_driver(driver: &'static dyn SoundDriver) {
-        exchange_active_driver(DriverType::DT_SOUND, Some(Driver::Sound(driver)));
+        let active = Active {
+            driver: Driver::Sound(driver),
+            name: b"test",
+        };
+        exchange_active_driver(DriverType::DT_SOUND, Some(active));
     }
 }
 

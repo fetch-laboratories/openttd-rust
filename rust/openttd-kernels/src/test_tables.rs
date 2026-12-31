@@ -184,20 +184,8 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves::TEST_TA
 pub(crate) const PBS: crate::pbs::PbsServices = crate::pbs::PbsServices::TEST_TABLE;
 
 /// `crate::services::CommandServices` with every callback unreachable but `command_name`.
-pub(crate) const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
-    command_flags: unreachable1,
-    command_name,
-    command_type: unreachable1,
-    command_valid: unreachable1,
-    finance: &FINANCE,
-    infrastructure_dirty: unreachable1,
-    landscape_commands: unreachable0,
-    company: unreachable0,
-    shared: &SHARED,
-    cost: &COMMAND_COSTS,
-    error_message: unreachable4,
-    estimate: unreachable3,
-};
+pub(crate) const COMMANDS: crate::services::CommandServices =
+    crate::services::CommandServices::TEST_TABLE;
 
 /// `GetCommandName` of every command: a fixed name. The debug table is process-wide, so any
 /// test that reaches `Execute` may write the desync log line, which reads the name.

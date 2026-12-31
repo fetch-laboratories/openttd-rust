@@ -120,6 +120,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 			.revision = {reinterpret_cast<const uint8_t *>(_openttd_revision.data()), _openttd_revision.size()},
 			.revision_hash = {reinterpret_cast<const uint8_t *>(_openttd_revision_hash.data()), _openttd_revision_hash.size()},
 			.revision_modified = _openttd_revision_modified,
+			.revision_year = RustByteSpan(_openttd_revision_year),
 			.revision_tagged = _openttd_revision_tagged,
 		};
 		return &revision;
@@ -162,9 +163,12 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #if defined(WITH_LIBLZMA) != defined(OPENTTD_RUST_LIBLZMA)
 #	error "The Rust archive's liblzma feature must match this game's WITH_LIBLZMA"
 #endif
-/* And the libraries of the sound drivers (cargo features sdl2 and allegro). */
+/* And the libraries of the sound and music drivers (cargo features sdl2, fluidsynth and allegro). */
 #if defined(WITH_SDL2) != defined(OPENTTD_RUST_SDL2)
 #	error "The Rust archive's sdl2 feature must match this game's WITH_SDL2"
+#endif
+#if defined(WITH_FLUIDSYNTH) != defined(OPENTTD_RUST_FLUIDSYNTH)
+#	error "The Rust archive's fluidsynth feature must match this game's WITH_FLUIDSYNTH"
 #endif
 #if defined(WITH_ALLEGRO) != defined(OPENTTD_RUST_ALLEGRO)
 #	error "The Rust archive's allegro feature must match this game's WITH_ALLEGRO"

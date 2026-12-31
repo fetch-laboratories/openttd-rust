@@ -165,7 +165,7 @@ impl DropdownWindow {
             |this, w| {
                 native_assert!(!this.list.with(DropDownList::is_empty));
 
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
 
                 w.create_nested_tree();
 

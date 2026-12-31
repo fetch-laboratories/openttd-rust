@@ -24,6 +24,8 @@ crate::abi::shared_records! {
         /// (compiling from sources without any version control software) and 2 is for modified
         /// revision.
         pub revision_modified: u8,
+        /// `_openttd_revision_year`: the year of the revision, for the copyright.
+        pub revision_year: ByteSpan => "OpenTTDByteSpan",
         /// `_openttd_revision_tagged`: non-zero if this is a tagged version, whose `revision` is the
         /// name of the tag.
         pub revision_tagged: u8,
@@ -45,6 +47,18 @@ pub(crate) fn revision(s: &Services) -> &'static RevisionVariables {
 #[must_use]
 pub fn openttd_revision() -> &'static [u8] {
     revision(crate::services_assert::shared()).revision()
+}
+
+/// `_openttd_revision_year`: the year of the revision, for the copyright.
+#[expect(unsafe_code, reason = "the bytes of a process-lifetime constant")]
+#[must_use]
+pub fn openttd_revision_year() -> &'static [u8] {
+    // SAFETY: The span names a string constant that lives for the process.
+    unsafe {
+        revision(crate::services_assert::shared())
+            .revision_year
+            .bytes()
+    }
 }
 
 impl RevisionVariables {

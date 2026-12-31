@@ -36,8 +36,8 @@ use crate::timer_game_tick::{set_tick_counter, tick_counter};
 use crate::viewport::mark_tile_dirty_by_tile;
 use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport::placing::{reset_object_to_place, set_object_to_place};
+use crate::window::installed::{show_first_error, unshow_critical_error};
 use crate::window::opening::{close_all_non_vital_windows, reset_window_system};
-use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::cell::Cell;
 
@@ -397,7 +397,7 @@ fn cleanup_generation() {
         crate::window_type::WindowClass::WC_MODAL_PROGRESS,
         0,
     );
-    (openers().show_first_error)();
+    show_first_error();
     mark_whole_screen_dirty();
 }
 
@@ -853,7 +853,7 @@ pub(crate) fn generate_world(
     (s.setup_windows)();
     place_cursor();
 
-    (openers().unshow_critical_error)();
+    unshow_critical_error();
     close_all_non_vital_windows();
     crate::window_func::hide_vital_windows();
 

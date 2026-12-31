@@ -155,9 +155,21 @@
 //! base; its methods may not enter a window. `list.sort_naturally(start)` sorts by the texts.
 //! With `DropDownOption::Persist` the list stays open, and `replace_drop_down_list` changes it.
 //!
-//! [`show_query_string`](crate::textbuf_gui::show_query_string) asks for a text, and
-//! `on_query_text_finished` gets it, or `None`. Both open a window, so no closure may call them. The
-//! answer comes in a later callback: keep what it is about in a `Cell`.
+//! `show_query_string` (`openttd-gui/src/misc_gui.rs`) asks for a text, and `on_query_text_finished`
+//! gets it, or `None`. [`show_query`](crate::textbuf_gui::show_query) asks a question. Its answer goes
+//! to a [`QueryCallback`](crate::textbuf_gui::QueryCallback), one `static` for each question, as an
+//! open question with the same parent and callback is closed first:
+//!
+//! ```ignore
+//! static SELL_ALL: QueryCallback = QueryCallback(|w, confirmed| {
+//!     if confirmed { sell_all(w); }
+//! });
+//! show_query(caption, message, Some(w), Some(QueryCallbackProc::Rust(&SELL_ALL)), false);
+//! ```
+//!
+//! Both open a window, so no closure may call them. The answer comes in a later callback: keep what
+//! it is about in a `Cell`. A callback may be called twice, the second time with `false`, if it
+//! closes the question itself.
 //! [`handle_place_push_button`](crate::viewport::placing::handle_place_push_button) presses the
 //! button of a tool; `on_place_object` gets the tile, and `on_place_object_abort` raises the button.
 //!

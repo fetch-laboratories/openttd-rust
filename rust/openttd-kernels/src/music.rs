@@ -17,13 +17,10 @@ use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::ini_type::{IniGroup, IniItem, IniLoadFile};
 use crate::integer::parse_integer;
-use crate::news_func::Sink;
 use crate::random_access_file_type::RandomAccessFile;
-use crate::services::ByteSpan;
 use crate::stdio::SEEK_SET;
 use openttd_core::string_consumer::StringConsumer;
 use openttd_core::string_validation::str_make_valid;
-use std::ffi::c_void;
 
 /// The CAT file with the reader at the table entry `entrynum`, or `None` where there is no such
 /// file or entry.
@@ -58,7 +55,8 @@ fn get_music_cat_entry_name(filename: &[u8], entrynum: usize) -> Option<Vec<u8>>
 
 /// `GetMusicCatEntryData`: read the full data of the music CAT file entry with the index
 /// `entrynum`.
-fn get_music_cat_entry_data(filename: &[u8], entrynum: usize) -> Option<Vec<u8>> {
+#[cfg(any(test, not(openttd_dedicated)))]
+pub(crate) fn get_music_cat_entry_data(filename: &[u8], entrynum: usize) -> Option<Vec<u8>> {
     let mut file = open_cat_entry(filename, entrynum)?;
     let entrypos = file.read_dword() as usize;
     let entrylen = file.read_dword() as usize;
@@ -263,26 +261,6 @@ impl MusicSet {
         }
         true
     }
-}
-
-/// `GetMusicCatEntryData`: give the data to `sink` and return whether the entry could be read.
-///
-/// # Safety
-/// `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_get_music_cat_entry_data(
-    filename: ByteSpan,
-    entrynum: usize,
-    sink: Sink,
-    target: *mut c_void,
-) -> u8 {
-    // SAFETY: This function's contract.
-    let Some(data) = get_music_cat_entry_data(unsafe { filename.bytes() }, entrynum) else {
-        return 0;
-    };
-    sink(target, data.as_ptr(), data.len());
-    1
 }
 
 #[cfg(test)]

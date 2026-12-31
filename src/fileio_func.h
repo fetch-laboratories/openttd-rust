@@ -19,12 +19,9 @@ bool FioCheckFileExists(std::string_view filename, Subdirectory subdir);
 std::string FioFindFullPath(Subdirectory subdir, std::string_view filename);
 std::string FioGetDirectory(Searchpath sp, Subdirectory subdir);
 std::string FioFindDirectory(Subdirectory subdir);
-void FioCreateDirectory(const std::string &name);
 bool FioRemove(const std::string &filename);
 
-std::string_view FiosGetScreenshotDir();
 
-void AppendPathSeparator(std::string &buf);
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize);
 bool FileExists(std::string_view filename);
 

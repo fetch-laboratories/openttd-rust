@@ -17,7 +17,7 @@ from typing import TypedDict, cast
 
 from . import core, multiplayer, network_leave, network_map, network_talk
 from .configuration import under_memcheck
-from .console_adapter import RESOLVER_ORDER, console_adapter
+from .console_adapter import CLOCK_STEP, RESOLVER_ORDER, console_adapter
 
 NAME = "network-protocol-loopback"
 # A rejected or dropped client leaves both processes running; without this the
@@ -192,6 +192,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
                     "_ZNSt6thread4joinEv",
                 )
             ),
+            *CLOCK_STEP,
             *RESOLVER_ORDER,
         ),
         replace_objects=replaced,

@@ -172,7 +172,8 @@ fn set_viewport_position(w: WindowRef, vp: ViewportRef, x: i32, y: i32) {
 
 /// `IsPtInWindowViewport`: whether a place on the screen is inside the viewport.
 #[expect(clippy::cast_sign_loss, reason = "IsInsideMM compares `size_t`s")]
-pub(crate) fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
+#[must_use]
+pub fn is_pt_in_viewport(vp: ViewportRef, x: i32, y: i32) -> bool {
     let inside = |at: i32, start: i32, size: i32| {
         is_inside_mm(
             at as usize,
@@ -628,16 +629,6 @@ pub unsafe extern "C" fn openttd_rust_get_viewport_station_middle(
     // SAFETY: This function's contract; the copy ends the read.
     let vp = unsafe { vp.read() };
     store_place(Some(get_viewport_station_middle(&vp, st)), pt);
-}
-
-/// `IsPtInWindowViewport`, for the viewport of the window.
-///
-/// # Safety
-/// `vp` is a live viewport.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_is_pt_in_viewport(vp: *const Viewport, x: i32, y: i32) -> u8 {
-    is_pt_in_viewport(viewport_ref(vp.cast_mut()), x, y).into()
 }
 
 /// `ScrollMainWindowTo`.

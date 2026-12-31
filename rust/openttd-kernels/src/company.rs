@@ -335,6 +335,8 @@ impl CompanyRef {
         self => self.0;
         /// `Company::index`: index of the company.
         @public get index: CompanyID;
+        /// `CompanyProperties::face`: face description of the president.
+        @public get face: crate::company_type::CompanyManagerFace;
         /// `CompanyProperties::colour`: company colour.
         @public both colour, set_colour: crate::gfx_type::Colours;
         both is_ai, set_is_ai: bool;

@@ -3,6 +3,7 @@
 //! list leaves out.
 
 use super::*;
+use crate::error::ErrorMessageData;
 use crate::fileio_func::fixture::TestSearchPaths;
 use crate::gfxinit::testing::{record, take, text as text_of};
 use crate::newgrf_config::tests::LIVE_CONFIGS;
@@ -12,7 +13,7 @@ use crate::script_info::ScriptInfoKind;
 use crate::settings_table::{SERVICES, Services};
 use crate::stdio::ottd2fs;
 use crate::test_kit::{TestDir, leak};
-use crate::window_openers::{Openers, openttd_rust_window_openers_bind};
+use crate::window::installed::RustWindows;
 use std::sync::atomic::Ordering;
 
 extern "C" fn revision() -> *const RevisionVariables {
@@ -23,6 +24,7 @@ extern "C" fn revision() -> *const RevisionVariables {
         revision: ByteSpan::of(b"a test"),
         revision_hash: ByteSpan::of(b""),
         revision_modified: 0,
+        revision_year: crate::services::ByteSpan::EMPTY,
         revision_tagged: 0,
     }))
 }
@@ -34,34 +36,31 @@ extern "C" fn session() -> &'static crate::session::Services {
 extern "C" fn read(_: *const IniLoadFile) {}
 extern "C" fn write(_: *mut IniLoadFile) {}
 /// `ScheduleErrorMessage` and `ShowFirstError` join the calls that `gfxinit::testing` records.
-extern "C" fn schedule(_: ByteSpan, detailed_msg: ByteSpan, is_critical: bool) {
-    assert!(!is_critical);
-    record(format!("schedule {}", text_of(detailed_msg)));
+fn schedule(data: &ErrorMessageData) {
+    assert!(!data.is_critical);
+    record(format!("schedule {}", text_of(data.detailed_msg.span())));
 }
-extern "C" fn show_first_error() {
+fn show_first_error() {
     record("show the first error");
 }
 
 /// Bind what a load and a save reach, and place the four files in `dir`.
 #[expect(unsafe_code, reason = "names the files of the test's process")]
 fn install(dir: &TestDir) {
+    crate::window::installed::install(leak(RustWindows {
+        schedule_error_message: |data| schedule(&data),
+        show_first_error,
+        ..crate::news_func::testing::WINDOWS
+    }));
     crate::gfxinit::testing::install_default();
     crate::news_func::testing::take();
     crate::window_func::testing::bind();
-    // SAFETY: The table is leaked.
-    unsafe {
-        openttd_rust_window_openers_bind(leak(Openers {
-            show_first_error,
-            ..Openers::TEST_TABLE
-        }));
-    }
     for kind in [ScriptInfoKind::AI_INFO, ScriptInfoKind::GAME_INFO] {
         registry(kind, &[]);
     }
     SERVICES.exchange(leak(Services {
         picker_load_config: read,
         picker_save_config: write,
-        schedule_error_message: schedule,
         session,
         shared: leak(crate::services::Services {
             revision,

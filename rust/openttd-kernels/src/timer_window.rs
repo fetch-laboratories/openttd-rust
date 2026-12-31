@@ -338,20 +338,18 @@ impl<T: WindowState> IntervalTimer<T> {
 
 /// `TimeoutTimer<TimerWindow>` of a Rust window: a timer that will only fire once, unless it is
 /// reset.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1508 to #1519: six windows with a timeout")
-)]
-pub(crate) struct TimeoutTimer<T: WindowState>(Rc<BaseTimer<T>>);
+pub struct TimeoutTimer<T: WindowState>(Rc<BaseTimer<T>>);
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "#1508 to #1519: six windows with a timeout")
-)]
+impl<T: WindowState> std::fmt::Debug for TimeoutTimer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TimeoutTimer").finish_non_exhaustive()
+    }
+}
+
 impl<T: WindowState> TimeoutTimer<T> {
     /// Create a new timeout timer of a window. By default the timeout starts aborted; you will
     /// have to call [`Self::reset`] before it starts, unless `start` is set.
-    pub(crate) fn new(
+    pub fn new(
         w: WindowRef,
         timeout: Milliseconds,
         callback: fn(&T, WindowRef),
@@ -362,24 +360,25 @@ impl<T: WindowState> TimeoutTimer<T> {
     }
 
     /// `Reset()`: reset the timer, so it will fire again after the timeout.
-    pub(crate) fn reset(&self) {
+    pub fn reset(&self) {
         self.0.fired.set(false);
         self.0.elapsed.set(Wrapping(0));
     }
 
     /// `Reset(timeout)`: as [`Self::reset`], with a new timeout for the next trigger.
-    pub(crate) fn reset_to(&self, timeout: Milliseconds) {
+    pub fn reset_to(&self, timeout: Milliseconds) {
         self.0.change_period(timeout);
         self.reset();
     }
 
     /// `Abort`: abort the timer so it doesn't fire if it hasn't yet.
-    pub(crate) fn abort(&self) {
+    pub fn abort(&self) {
         self.0.fired.set(true);
     }
 
     /// `HasFired`: check whether the timeout occurred.
-    pub(crate) fn has_fired(&self) -> bool {
+    #[must_use]
+    pub fn has_fired(&self) -> bool {
         self.0.fired.get()
     }
 }

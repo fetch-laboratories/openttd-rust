@@ -23,21 +23,17 @@ FILE *openttd_rust_file_open(OpenTTDByteSpan filename, OpenTTDByteSpan mode);
 uint32_t openttd_rust_file_scanner_scan(const OpenTTDFileScanner &scanner, OpenTTDByteSpan extension, Subdirectory sd, bool tars, bool recursive);
 uint32_t openttd_rust_file_scanner_scan_directory(const OpenTTDFileScanner &scanner, OpenTTDByteSpan extension, OpenTTDByteSpan directory, bool recursive);
 uint8_t openttd_rust_fio_check_file_exists(OpenTTDByteSpan filename, Subdirectory subdir);
-void openttd_rust_fio_create_directory(OpenTTDByteSpan name);
 void openttd_rust_fio_find_directory(Subdirectory subdir, OpenTTDPathSink sink, void *target);
 void openttd_rust_fio_find_full_path(Subdirectory subdir, OpenTTDByteSpan filename, OpenTTDPathSink sink, void *target);
 FILE *openttd_rust_fio_fopen_file(OpenTTDByteSpan filename, OpenTTDByteSpan mode, Subdirectory subdir, size_t *filesize);
 void openttd_rust_fio_get_directory(Searchpath sp, Subdirectory subdir, OpenTTDPathSink sink, void *target);
 uint8_t openttd_rust_fio_remove(OpenTTDByteSpan filename);
-OpenTTDByteSpan openttd_rust_fios_get_screenshot_dir();
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
 uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }
-
 /** What a scan raised, kept in the frame of the facade that started it, because no exception crosses Rust. */
 struct ScanException {
 	std::exception_ptr exception;
-
 	/** #OpenTTDScanFailed: raise the original's `filesystem_error` in the facade. */
 	static void OPENTTD_RUST_CALL Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept;
 	/** Raise what the scan raised, for its caller to handle. */

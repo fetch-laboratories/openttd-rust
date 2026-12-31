@@ -497,6 +497,20 @@ pub const SPR_CURSOR_TRAMWAY_NWSE: CursorID = SPR_TRAMWAY_BASE + 3;
 pub const SPR_CURSOR_AUTOTRAM: CursorID = SPR_OPENTTD_BASE + 85;
 /// `SPR_CURSOR_MOUSE`.
 pub const SPR_CURSOR_MOUSE: CursorID = 0;
+/// Background gradient behind manager face.
+pub const SPR_GRADIENT: SpriteID = 874;
+/// `SPR_OSK_LEFT`.
+pub const SPR_OSK_LEFT: SpriteID = SPR_OPENTTD_BASE + 138;
+/// `SPR_OSK_RIGHT`.
+pub const SPR_OSK_RIGHT: SpriteID = SPR_OPENTTD_BASE + 139;
+/// `SPR_OSK_CAPS`.
+pub const SPR_OSK_CAPS: SpriteID = SPR_OPENTTD_BASE + 140;
+/// `SPR_OSK_SHIFT`.
+pub const SPR_OSK_SHIFT: SpriteID = SPR_OPENTTD_BASE + 141;
+/// `SPR_OSK_BACKSPACE`.
+pub const SPR_OSK_BACKSPACE: SpriteID = SPR_OPENTTD_BASE + 142;
+/// `SPR_OSK_SPECIAL`.
+pub const SPR_OSK_SPECIAL: SpriteID = SPR_OPENTTD_BASE + 143;
 /// `SPR_CURSOR_SIGN`.
 pub const SPR_CURSOR_SIGN: CursorID = 722;
 /// `SPR_CURSOR_ZZZ`.

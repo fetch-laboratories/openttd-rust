@@ -43,6 +43,7 @@ pub(crate) fn get_env(variable: &str) -> Option<Vec<u8>> {
 
 /// `IsValidChar`: only allow certain keys. You can define the filter to be used. This makes
 /// sure no invalid keys can get into an editbox, like BELL.
+#[must_use]
 pub fn is_valid_char(key: u32, afilter: crate::string_type::CharSetFilter) -> bool {
     use crate::string_type::CharSetFilter;
     match afilter {

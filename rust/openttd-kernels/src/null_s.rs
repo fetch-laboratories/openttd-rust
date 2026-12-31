@@ -26,10 +26,6 @@ impl SoundDriver for SoundDriverNull {
 
     fn stop(&self) {}
 
-    fn get_name(&self) -> &'static str {
-        "null"
-    }
-
     fn has_output(&self) -> bool {
         false
     }

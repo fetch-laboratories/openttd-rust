@@ -62,6 +62,10 @@ void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED()
 void CcRailDepot(Commands, const CommandCost &, TileIndex, RailType, DiagDirection) { NOT_REACHED(); }
 void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_move_station_name` in `station_cmd.rs`. */
+void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
+/** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
+void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(

@@ -23,7 +23,6 @@ use crate::object_type::ObjectType;
 use crate::rail_type::RailType;
 use crate::road_map::{MakeRoadCrossing, MakeRoadNormal};
 use crate::road_type::{RoadBits, RoadType};
-use crate::services::ByteSpan;
 use crate::services_assert::isolate_test;
 use crate::settings_type::settings_game;
 use crate::signal_type::SignalType;
@@ -100,27 +99,10 @@ impl Game {
 
 /// The description of the tile, from the record as the window passes it.
 fn describe() -> TileDesc {
-    const NO: StringID = StringID::from_base(0);
     let mut td = TileDesc {
-        str: NO,
-        dparam: 0,
         owner: [OWN; 4],
-        owner_type: [LABEL, NO, NO, NO],
-        build_date: CalendarDate::from_base(-1),
-        station_class: NO,
-        station_name: NO,
-        airport_class: NO,
-        airport_name: NO,
-        airport_tile_name: NO,
-        grf: ByteSpan::EMPTY,
-        railtype: NO,
-        rail_speed: 0,
-        roadtype: NO,
-        road_speed: 0,
-        tramtype: NO,
-        tram_speed: 0,
-        has_town_can_upgrade: 0,
-        town_can_upgrade: 0,
+        owner_type: [LABEL, text::STR_NULL, text::STR_NULL, text::STR_NULL],
+        ..TileDesc::default()
     };
     get_tile_desc(TILE, &mut td);
     td
@@ -132,13 +114,6 @@ fn owners(td: &TileDesc) -> Vec<(StringID, Owner)> {
     named
         .filter(|(label, _)| *label != text::STR_NULL)
         .collect()
-}
-
-/// The name of the file that a description names.
-#[expect(unsafe_code, reason = "the live config of the description")]
-fn grf(td: &TileDesc) -> Option<&[u8]> {
-    // SAFETY: The test keeps the configs while it looks at a description.
-    (!td.grf.data.is_null()).then(|| unsafe { td.grf.bytes() })
 }
 
 /// A file with this ID, and a config of it called `grf-<id>`.
@@ -616,7 +591,7 @@ fn names_of_custom_stations() {
             assert_eq!((td.station_class, td.station_name), (name(501), name(502)));
             assert_eq!((td.railtype, td.rail_speed), (rail.name(), 123));
             assert_eq!((td.build_date, owners(&td)), (DATE, vec![(LABEL, OTHER)]));
-            assert_eq!(grf(&td), FILE_NAME.filter(|_| with_file));
+            assert_eq!(td.grf.as_deref(), FILE_NAME.filter(|_| with_file));
             assert_eq!(
                 td.str,
                 if waypoint {
@@ -674,7 +649,7 @@ fn names_of_airports() {
             (td.airport_name, td.airport_tile_name, td.airport_class),
             (name(601), name(602), name(603))
         );
-        assert_eq!(grf(&td), expected);
+        assert_eq!(td.grf.as_deref(), expected);
         assert_eq!(td.str, text::STR_LAI_STATION_DESCRIPTION_AIRPORT);
     }
     assert_eq!(crate::services_assert::failure_count(), 0);
@@ -709,7 +684,7 @@ fn names_of_files_of_industries_and_objects() {
     }
     let td = game.describe(|w| w.make_oilrig(TILE, STATION, WaterClass::Sea));
     assert_eq!((td.str, owners(&td)), (name(701), vec![(LABEL, THIRD)]));
-    assert_eq!((td.build_date, grf(&td)), (DATE, FILE_NAME));
+    assert_eq!((td.build_date, td.grf.as_deref()), (DATE, FILE_NAME));
     for completed in [true, false] {
         let td = game.describe(|w| {
             let gfx = IndustryGfx::from_base(0);
@@ -725,7 +700,10 @@ fn names_of_files_of_industries_and_objects() {
             (building, 701)
         };
         assert_eq!((td.str, td.dparam), expected);
-        assert_eq!((owners(&td), grf(&td)), (vec![(LABEL, THIRD)], FILE_NAME));
+        assert_eq!(
+            (owners(&td), td.grf.as_deref()),
+            (vec![(LABEL, THIRD)], FILE_NAME)
+        );
     }
 
     crate::newgrf_object::reset_objects();
@@ -741,7 +719,7 @@ fn names_of_files_of_industries_and_objects() {
         let td = game.describe(|w| w.make_object(TILE, OTHER, o.index(), WaterClass::Invalid, 0));
         assert_eq!(td.str, text::STR_LAI_OBJECT_DESCRIPTION_LIGHTHOUSE);
         assert_eq!((td.build_date, owners(&td)), (DATE, vec![(LABEL, OTHER)]));
-        assert_eq!(grf(&td), FILE_NAME.filter(|_| given.is_some()));
+        assert_eq!(td.grf.as_deref(), FILE_NAME.filter(|_| given.is_some()));
     }
     assert_eq!(crate::services_assert::failure_count(), 0);
 }
@@ -1018,12 +996,9 @@ fn names_of_houses() {
                     };
                     assert_eq!((td.str, td.dparam), expected, "{answer:#x}");
                     assert_eq!(ASKED.take(), [u32::from(completed)], "{answer:#x}");
-                    assert_eq!(
-                        (td.has_town_can_upgrade, td.town_can_upgrade),
-                        (1, u8::from(!protected))
-                    );
+                    assert_eq!(td.town_can_upgrade, Some(!protected));
                     assert_eq!(owners(&td), [(LABEL, Owner::OWNER_TOWN)]);
-                    assert_eq!(grf(&td), with_file.then_some(&b"grf-41424344"[..]));
+                    assert_eq!(td.grf.as_deref(), with_file.then_some(&b"grf-41424344"[..]));
                     let report = (CUSTOM_NAME.to_underlying().into(), answer.into());
                     assert_eq!(reports(), vec![report; usize::from(reported)]);
                 }

@@ -42,7 +42,6 @@ use crate::openttd::autosave::change_autosave_frequency;
 use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode};
 use crate::saveload::SaveOrLoadResult;
 use crate::saveload::control::{self, Operation, file_to_saveload};
-use crate::services::ByteSpan;
 use crate::services::Cost;
 use crate::services_assert::native_assert;
 use crate::settings_type::{
@@ -54,8 +53,10 @@ use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::strings_type::StringID;
 use crate::table::strings::{
-    STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_WARNING_FALLBACK_SOUNDSET,
+    STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE, STR_NULL,
+    STR_WARNING_FALLBACK_SOUNDSET,
 };
+use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
 use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -163,8 +164,6 @@ crate::abi::service_table! {
         pub newgrfs_scanned: extern "C" fn(*mut OpenTTDSessionFrame, *mut NewGRFScanCallback) -> bool,
         /// `NewsLoop()`.
         pub news: extern "C" fn(),
-        /// `ShowQuery(caption, message, nullptr, AskUnsafeUnpauseCallback)`.
-        pub pause_query: extern "C" fn(ByteSpan, ByteSpan),
         /// The road command context of `OnTick_Town`, built in the frame.
         pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
         /// Release the frame's road command context.
@@ -434,23 +433,27 @@ command_args!(CMD_PAUSE: CmdPause { mode, pause });
 
 impl PostedCommand for CmdPause {
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        out.succeed_if(cmd_pause(
-            (crate::command_post::services().session)(),
-            flags,
-            *self,
-        ));
+        out.succeed_if(cmd_pause(flags, *self));
     }
 }
+
+/// `AskUnsafeUnpauseCallback`: in case of an unsafe unpause, we want the user to confirm that it
+/// might crash. The second argument is whether the user confirmed their action.
+static ASK_UNSAFE_UNPAUSE_CALLBACK: QueryCallback = QueryCallback(|_, confirmed| {
+    if confirmed {
+        CmdPause {
+            mode: PauseMode::Error,
+            pause: false,
+        }
+        .post(STR_NULL, CommandCallback::NONE);
+    }
+});
 
 /// `CmdPause`: pause/unpause the game (server-only). Set or unset a bit in the pause mode. If
 /// pause mode is zero the game is unpaused. A bitset is used instead of a boolean
 /// value/counter to have more control over the game when saving/loading, etc. Returns true
 /// where the original returns `CommandCost()` and false where it returns `CMD_ERROR`.
-pub(crate) fn cmd_pause(
-    s: &Services,
-    flags: crate::command_type::DoCommandFlags,
-    args: CmdPause,
-) -> bool {
+pub(crate) fn cmd_pause(flags: crate::command_type::DoCommandFlags, args: CmdPause) -> bool {
     let CmdPause { mode, pause } = args;
     match mode {
         PauseMode::SaveLoad
@@ -471,7 +474,8 @@ pub(crate) fn cmd_pause(
         if mode == PauseMode::Normal && pause_mode().test(PauseMode::Error) {
             let caption = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING_TITLE, &[]);
             let message = get_encoded_string(STR_NEWGRF_UNPAUSE_WARNING, &[]);
-            (s.pause_query)(caption.span(), message.span());
+            let callback = QueryCallbackProc::Rust(&ASK_UNSAFE_UNPAUSE_CALLBACK);
+            show_query(caption, message, None, Some(callback), false);
         } else {
             let prev_mode = pause_mode();
 

@@ -18,7 +18,6 @@
 #include "currency.h"
 #include "language.h"
 
-#include "music/music_driver.hpp"
 #include "video/video_driver.hpp"
 
 #include "base_media_base.h"
@@ -81,10 +80,10 @@ void SurveyConfiguration(JsonRef survey)
 	if (BlitterFactory::GetCurrentBlitter() != nullptr) {
 		survey["blitter"] = BlitterFactory::GetCurrentBlitter()->GetName();
 	}
-	if (MusicDriver::GetInstance() != nullptr) {
-		survey["music_driver"] = MusicDriver::GetInstance()->GetName();
+	if (auto name = GetActiveDriverName(Driver::DT_MUSIC); name.has_value()) {
+		survey["music_driver"] = *name;
 	}
-	if (auto name = GetActiveSoundDriverName(); name.has_value()) {
+	if (auto name = GetActiveDriverName(Driver::DT_SOUND); name.has_value()) {
 		survey["sound_driver"] = *name;
 	}
 	if (VideoDriver::GetInstance() != nullptr) {

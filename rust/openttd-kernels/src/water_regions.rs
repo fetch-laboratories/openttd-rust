@@ -931,12 +931,6 @@ pub(crate) fn visit_water_region_patch_neighbours(
     None
 }
 
-/// `PrintWaterRegionDebugInfo`.
-fn print_water_region_debug_info(regions: &mut Regions, s: &Services, tile: TileIndex) {
-    let world = World::new(s);
-    get_updated_water_region_for_tile(regions, &world, s, tile).print_debug_info(regions, &world);
-}
-
 /// The map's water regions: null before the first `Map::Allocate`.
 static WATER_REGIONS: GameState<*mut Regions> = GameState::new(std::ptr::null_mut());
 
@@ -958,6 +952,18 @@ pub(crate) fn allocate_water_regions(s: &Services) {
     }
 }
 
+/// `PrintWaterRegionDebugInfo`: print the region of a tile and its neighbours, for the land
+/// information window. It updates the region first if that is out of date.
+#[expect(unsafe_code, reason = "borrows the process-wide owner")]
+pub fn print_water_region_debug_info(tile: TileIndex) {
+    let s = crate::services_assert::shared();
+    let world = World::new(s);
+    // SAFETY: The module's contract: a window opens over an allocated map, and nothing else enters
+    // the owner during the call.
+    let regions = unsafe { &mut **WATER_REGIONS.get() };
+    get_updated_water_region_for_tile(regions, &world, s, tile).print_debug_info(regions, &world);
+}
+
 /// The opaque [`Regions`] of C++.
 pub struct OpenTTDWaterRegions {
     _private: [u8; 0],
@@ -970,19 +976,6 @@ pub struct OpenTTDWaterRegions {
 pub extern "C" fn openttd_rust_water_regions() -> *mut OpenTTDWaterRegions {
     // SAFETY: A load of the owner's address, serialized by the game-state mutex.
     unsafe { *WATER_REGIONS.get() }.cast()
-}
-
-/// `PrintWaterRegionDebugInfo`.
-/// # Safety
-/// As the module contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_water_print_debug_info(
-    owner: *mut Regions,
-    shared: *const Services,
-    tile: u32,
-) {
-    let (regions, s) = unsafe { (&mut *owner, &*shared) };
-    print_water_region_debug_info(regions, s, TileIndex::from_base(tile));
 }
 
 #[cfg(test)]

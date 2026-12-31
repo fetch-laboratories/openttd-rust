@@ -73,9 +73,7 @@ use std::time::{Duration, Instant};
 #[expect(unsafe_code, reason = "exports the storage under its C++ name")]
 #[unsafe(export_name = "_scrolling_viewport")]
 static SCROLLING_VIEWPORT: GameState<bool> = GameState::new(false);
-/// `_mouse_hovering`: the mouse is hovering over the same point. C++ only reads it.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_mouse_hovering")]
+/// `_mouse_hovering`: the mouse is hovering over the same point.
 static MOUSE_HOVERING: GameState<bool> = GameState::new(false);
 
 /// `_scrolling_viewport`.
@@ -94,7 +92,8 @@ fn set_scrolling_viewport(scrolling: bool) {
 
 /// `_mouse_hovering`.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-fn mouse_hovering() -> bool {
+#[must_use]
+pub fn mouse_hovering() -> bool {
     // SAFETY: The module's contract.
     unsafe { MOUSE_HOVERING.get().read() }
 }

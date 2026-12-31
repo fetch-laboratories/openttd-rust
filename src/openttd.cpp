@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 
-#include "music/music_driver.hpp"
 #include "video/video_driver.hpp"
 #include "console_internal.h"
 #include "error_func.h"
@@ -147,7 +146,6 @@ static const OpenTTDStartupServices _rust_startup_services{
 	.handle_bootstrap = []() noexcept -> uint8_t { return HandleBootstrap(); },
 	.initialize_language_packs = []() noexcept { InitializeLanguagePacks(); },
 	.main_loop = []() noexcept { VideoDriver::GetInstance()->MainLoop(); },
-	.music_set_volume = [](uint8_t vol) noexcept { MusicDriver::GetInstance()->SetVolume(vol); },
 	.path_setup = &_rust_path_setup,
 	.transmit_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true); },
 	.video_has_gui = [](void *driver) noexcept -> uint8_t { return static_cast<VideoDriver *>(driver)->HasGUI(); },

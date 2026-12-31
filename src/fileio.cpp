@@ -93,16 +93,6 @@ std::optional<FileHandle> FioFOpenFile(std::string_view filename, std::string_vi
 }
 
 /**
- * Create a directory with the given name
- * If the parent directory does not exist, it will try to create that as well.
- * @param name the new name of the directory
- */
-void FioCreateDirectory(const std::string &name)
-{
-	openttd_rust_fio_create_directory(RustByteSpan(name));
-}
-
-/**
  * Remove a file.
  * @param filename Filename to remove.
  * @return true iff the file was removed.
@@ -110,19 +100,6 @@ void FioCreateDirectory(const std::string &name)
 bool FioRemove(const std::string &filename)
 {
 	return openttd_rust_fio_remove(RustByteSpan(filename)) != 0;
-}
-
-/**
- * Appends, if necessary, the path separator character to the end of the string.
- * It does not add the path separator to zero-sized strings.
- * @param buf  string to append the separator to
- * @return true iff the operation succeeded
- */
-void AppendPathSeparator(std::string &buf)
-{
-	if (buf.empty()) return;
-
-	if (buf.back() != PATHSEPCHAR) buf.push_back(PATHSEPCHAR);
 }
 
 /* static */ void OPENTTD_RUST_CALL ScanException::Failed(void *target, uint8_t step, int32_t code, OpenTTDByteSpan path) noexcept

@@ -3,7 +3,8 @@
 //! access, native callback reentry and load partial effects remain in that C++ fixture.
 
 use super::{PauseMode, Services};
-use crate::services::ByteSpan;
+use crate::strings_type::EncodedString;
+use crate::window::installed::{RustWindows, install};
 use crate::window_func::testing::Effect;
 use crate::window_type::WindowClass;
 use std::sync::Mutex;
@@ -19,16 +20,11 @@ static OBSERVATIONS: Mutex<Observations> = Mutex::new(Observations {
 });
 
 // Rust-only service mocks; no caller returns from these callbacks to C++.
-/// A copy of the bytes `span` borrows for the call.
-#[allow(unsafe_code, reason = "the borrowed span of the call")]
-fn bytes(span: ByteSpan) -> Vec<u8> {
-    // SAFETY: `cmd_pause` passes the live bytes of its two encoded strings.
-    unsafe { span.bytes() }.to_vec()
-}
-extern "C" fn query(caption: ByteSpan, message: ByteSpan) {
+/// `ShowQuery`, which gets the main window as the parent and no focus.
+fn query(caption: &EncodedString, message: &EncodedString) {
     let mut observations = OBSERVATIONS.lock().unwrap();
     observations.events.push_str("query,");
-    observations.query = (bytes(caption), bytes(message));
+    observations.query = (caption.as_bytes().to_vec(), message.as_bytes().to_vec());
 }
 /// The window calls of `CmdPause`, in the stream with the query.
 fn window(effect: &Effect) {
@@ -43,7 +39,7 @@ fn window(effect: &Effect) {
     OBSERVATIONS.lock().unwrap().events.push_str(event);
 }
 
-fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) -> String {
+fn observe(mode: PauseMode, paused: bool, execute: bool) -> String {
     OBSERVATIONS.lock().unwrap().events.clear();
     let flags = if execute {
         crate::command_type::DoCommandFlags::from_element(
@@ -53,7 +49,6 @@ fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) ->
         crate::command_type::DoCommandFlags::EMPTY
     };
     let success = u8::from(super::cmd_pause(
-        services,
         flags,
         super::CmdPause {
             mode,
@@ -74,13 +69,13 @@ const COMPANY: crate::company::Services = crate::company::Services {
     finance: &FINANCE,
     ..crate::test_tables::COMPANY
 };
-fn services() -> Services {
-    Services {
-        company: &COMPANY,
-        pause_query: query,
-        ..crate::test_tables::SESSION
-    }
-}
+static WINDOWS: RustWindows = RustWindows {
+    show_query: |caption, message, parent, _, focus| {
+        assert!(parent.is_none() && !focus);
+        query(&caption, &message);
+    },
+    ..crate::news_func::testing::WINDOWS
+};
 
 extern "C" fn command() -> &'static crate::services::CommandServices {
     extern "C" fn company() -> *const crate::company::Services {
@@ -97,6 +92,7 @@ extern "C" fn command() -> &'static crate::services::CommandServices {
 fn pause_input_matrix_matches_original_and_callback_order() {
     // The text of a pause change formats in a language of empty strings.
     crate::language::testing::install_empty_strings();
+    install(&WINDOWS);
     crate::news_func::testing::take();
     crate::command_post::bind(crate::test_kit::leak(crate::command_post::Services {
         command,
@@ -105,7 +101,6 @@ fn pause_input_matrix_matches_original_and_callback_order() {
     crate::window_func::testing::take();
     crate::window_func::testing::observe(Some(window));
     let saved_pause = super::pause_mode();
-    let services = services();
     let oracle = crate::oracle::parse(include_str!("pause-oracle.txt"));
     let mut actual = Vec::new();
     // Retiring fixture order: network, all underlying PauseMode values, execute.
@@ -117,11 +112,11 @@ fn pause_input_matrix_matches_original_and_callback_order() {
                     PauseMode::CommandDuringPause,
                 ));
                 let selected = PauseMode::from_underlying(value);
-                let mut output = observe(&services, selected, true, execute);
+                let mut output = observe(selected, true, execute);
                 let valid = value < 7 && (network || (value != 2 && value != 4));
                 if valid && execute {
                     output.push_str(" | ");
-                    output.push_str(&observe(&services, selected, false, true));
+                    output.push_str(&observe(selected, false, true));
                 }
                 actual.push((
                     format!("network={network},value={value},execute={execute}"),
@@ -132,7 +127,7 @@ fn pause_input_matrix_matches_original_and_callback_order() {
     }
     let compared = crate::oracle::check(&oracle, "pause", actual);
     super::set_pause_mode(crate::openttd::PauseModes::from_element(PauseMode::Error));
-    let query_result = observe(&services, PauseMode::Normal, false, true);
+    let query_result = observe(PauseMode::Normal, false, true);
     super::set_pause_mode(saved_pause);
     crate::window_func::testing::observe(None);
     crate::window_func::testing::take();
@@ -149,12 +144,12 @@ fn pause_input_matrix_matches_original_and_callback_order() {
 #[test]
 fn unsafe_unpause_query_passes_the_two_warning_strings() {
     use crate::table::strings::{STR_NEWGRF_UNPAUSE_WARNING, STR_NEWGRF_UNPAUSE_WARNING_TITLE};
+    install(&WINDOWS);
     crate::window_func::testing::take();
     let saved_pause = super::pause_mode();
-    let services = services();
     super::set_pause_mode(crate::openttd::PauseModes::from_element(PauseMode::Error));
     OBSERVATIONS.lock().unwrap().query = (Vec::new(), Vec::new());
-    observe(&services, PauseMode::Normal, false, true);
+    observe(PauseMode::Normal, false, true);
     super::set_pause_mode(saved_pause);
     crate::window_func::testing::take();
     let encoded = |id: u32| {
@@ -264,9 +259,6 @@ impl crate::sound_driver::SoundDriver for Sound {
         Ok(())
     }
     fn stop(&self) {}
-    fn get_name(&self) -> &'static str {
-        "test"
-    }
     fn has_output(&self) -> bool {
         let mut sound = SOUND.lock().unwrap();
         sound.1 += 1;

@@ -546,19 +546,10 @@ fn internal_post_result(
         /* Only show the error when it's for us. */
         if estimate_only || (is_local_company(s.shared) && err_message.base() != 0 && my_cmd) {
             let summary = crate::strings_func::get_encoded_string(err_message, &[]);
-            let summary = summary.as_bytes();
-            (s.error_message)(
-                ByteSpan {
-                    data: summary.as_ptr(),
-                    size: summary.len(),
-                },
-                x,
-                y,
-                res.0,
-            );
+            crate::error::show_command_error(&summary, x, y, res);
         }
     } else if estimate_only {
-        (s.estimate)(res.get_cost(), x, y);
+        crate::gui::show_estimated_cost_or_income(res.get_cost(), x, y);
     } else if !only_sending
         && tile != 0
         && is_local_company(s.shared)

@@ -35,7 +35,8 @@ extern "C" int __wrap_getaddrinfo(const char *node, const char *service, const a
 	if (std::string_view(name) == "ottd:resolve") {
 		/* Bounded, as a connecter's destructor joins its resolver on the game's thread. */
 		std::unique_lock lock(_loop_mutex);
-		bool ordered = _loop_ended.wait_for(lock, std::chrono::seconds(2), [entered = _loops]() { return _loops > entered; });
+		/* By the system's clock, which clock-step.hpp does not move. */
+		bool ordered = _loop_ended.wait_until(lock, std::chrono::system_clock::now() + std::chrono::seconds(2), [entered = _loops]() { return _loops > entered; });
 		fmt::print(stderr, "RESOLVE {}\n", ordered ? "ordered" : "expired");
 	}
 	/* No name server is asked: a name has no address, except `localhost`, which has two. The game always

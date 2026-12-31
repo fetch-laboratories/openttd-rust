@@ -22,6 +22,7 @@
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
 #include "../rust/command_cost_table.h"
+#include "../rust/command_services_table.h"
 #include "../rust/fleet_table.h"
 #include "../core/backup_type.hpp"
 #include "../strings_func.h"

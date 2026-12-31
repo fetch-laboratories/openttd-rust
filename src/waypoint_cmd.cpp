@@ -14,7 +14,6 @@
 #include "bridge_map.h"
 #include "town.h"
 #include "waypoint_base.h"
-#include "pathfinder/water_regions.h"
 #include "tilehighlight_func.h"
 #include "strings_func.h"
 #include "viewport_func.h"
@@ -64,19 +63,4 @@ Axis GetAxisForNewRailWaypoint(TileIndex tile)
 Axis GetAxisForNewRoadWaypoint(TileIndex tile)
 {
 	return static_cast<Axis>(openttd_rust_waypoint_road_axis(&GetRustStationCommandServices(), tile.base()));
-}
-
-
-/**
- * Callback function that is called after a name is moved
- * @param result of the operation
- * @param waypoint_id ID of the changed waypoint
- */
-void CcMoveWaypointName(Commands, const CommandCost &result, StationID waypoint_id)
-{
-	if (result.Failed()) return;
-
-	ResetObjectToPlace();
-	Waypoint *wp = Waypoint::Get(waypoint_id);
-	SetViewportCatchmentWaypoint(wp, false);
 }
