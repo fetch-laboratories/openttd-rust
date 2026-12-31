@@ -901,7 +901,8 @@ GROUP_ORDERS = (
     *("average profit this year", "average profit last year"),
 )
 GROUPING, CARGO_FILTER, MANAGE = (155, 44), (288, 56), (243, 249)
-# Differences of profits and of values that are multiples of 2**32, and some delays.
+# Differences of profits and of values that are multiples of 2**32, some delays, and a line of
+# lorries with two cargoes.
 VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
     "VEHS": {
         178: vehicle_fields("roadveh", lateness_counter=500),
@@ -910,6 +911,8 @@ VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
             "roadveh", profit_last_year=-(2**48), lateness_counter=-300
         ),
         352: vehicle_fields("roadveh", lateness_counter=100_000),
+        # It shares orders with five that carry wheat, and it is to carry paper.
+        471: vehicle_fields("roadveh", cargo_type=9),
     }
 }
 
@@ -3126,6 +3129,7 @@ industry_list = CTRL+SHIFT+J
             click("trains: open the list of the new three", 200, 343),
             drag("depot: sell the first of them", (35, 45), (337, 92)),
             click("trains: open the list of the two that are left", 200, 343),
+            click("shared orders: open them by the button of the title", 569, 176),
         ),
         (
             *("CmdMassStartStopVehicle", "CmdSendVehicleToDepot", "CmdAddVehicleGroup"),
@@ -3157,6 +3161,11 @@ industry_list = CTRL+SHIFT+J
             key("close the lists", "delete"),
             key("open the aircraft", "shift+f4"),
             click("aircraft: open the menu of actions", 387, 229),
+            group_by_orders("aircraft", 0, (479, 342)),
+            key("close the aircraft", "delete"),
+            at_tile(click("main view: open a hangar", 320, 240), 46, 93),
+            click("hangar: open the list of aircraft that visit it", 354, 147),
+            key("close the windows once more", "delete"),
             key("open the road vehicles, one of them in a group", "shift+f2"),
             key("open the trains", "shift+f1"),
         ),
@@ -3166,6 +3175,7 @@ industry_list = CTRL+SHIFT+J
         },
         save=newgrf_drawing.SAVE,
         commands=("CmdCloneOrder",),
+        files=CLEAR_CONSOLE,
         changes={
             "PATS": {0: {"economy.timekeeping_units": 1}},
             # The third ship is lost.
