@@ -415,6 +415,7 @@ class GuiTests(unittest.TestCase):
         (folder / "exit-status.json").write_text(json.dumps({"exit": 0}))
         loaded = "dbg: [driver:1] Successfully loaded blitter '32bpp-simple'\n"
         (folder / "stderr.log").write_text(loaded)
+        (folder / gui.gui_network.TRAFFIC).write_text("")
         return {"dir": folder, "exit": 0, "log": ["the last words"]}
 
     FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
@@ -508,6 +509,64 @@ class GuiTests(unittest.TestCase):
                 "snapshots: equal in both games: frames, complaints",
             ],
         )
+
+    # What the original did in `gui-server-list`, and at the end of `gui-server-list-sorting`.
+    TRAFFIC = (
+        "34 5 4001 connected",
+        "36 5 4001 030007",
+        "44 5 4001 closed",
+        "650 21 127.0.0.1:4010 refused",
+        "2261 61 192.0.2.255:3979 030000",
+    )
+
+    def networked(self, *sends: str) -> contextlib.AbstractContextManager[Any]:
+        """The test's script with a peer, and with what the original must send besides."""
+        script = gui.SCRIPTS["gui-test"]
+        listen = gui.Step("the peers listen", "listen", (), ("listen 4001 4001",), 1)
+        steps = (gui.unseen(listen), *script.steps)
+        changed = dataclasses.replace(script, steps=steps, networked=True, sends=sends)
+        return patch.dict(gui.SCRIPTS, {"gui-test": changed})
+
+    def write_traffic(self, run: dict[str, Any], lines: Sequence[str]) -> None:
+        path = run["dir"] / gui.gui_network.TRAFFIC
+        path.write_text("".join(f"{line}\n" for line in lines))
+
+    def test_the_packets_of_a_networked_script_are_compared(self) -> None:
+        runs = [self.game(role, self.FRAMES) for role in ("reference", "candidate")]
+        self.write_traffic(runs[0], self.TRAFFIC)
+        self.write_traffic(runs[1], self.TRAFFIC[:1] + self.TRAFFIC[2:])
+        # Without peers there is nothing to compare.
+        self.assertEqual(self.problems(runs[1]), [])
+        with self.networked():
+            self.assertEqual(
+                self.problems(runs[1])[0],
+                "snapshots/packets: line 2: '36 5 4001 030007' -> '44 5 4001 closed'",
+            )
+            self.write_traffic(runs[1], self.TRAFFIC)
+            self.assertEqual(self.problems(runs[1]), [])
+
+    def test_what_the_original_must_send_is_required(self) -> None:
+        run = self.game("reference", self.FRAMES)
+        silent = "the original sent nothing to 4001"
+        search = "192.0.2.255:3979 030000"
+        unlike = f"the original did nothing like {search!r} on the network"
+        with self.networked(search):
+            for left_out, missing in (
+                (set(), set()),
+                ({1}, {silent}),
+                ({4}, {unlike}),
+                ({0, 1, 2, 3, 4}, {silent, unlike}),
+            ):
+                kept = [x for i, x in enumerate(self.TRAFFIC) if i not in left_out]
+                self.write_traffic(run, kept)
+                found = gui.original_problems("gui-test", run["dir"], "plain")
+                network = {
+                    problem for problem in found if problem.startswith("the original")
+                }
+                self.assertEqual(network, missing)
+            (run["dir"] / gui.gui_network.TRAFFIC).unlink()
+            with self.assertRaises(FileNotFoundError):
+                gui.original_problems("gui-test", run["dir"], "plain")
 
     def test_the_mode_without_a_command_log_claims_nothing_about_commands(self) -> None:
         self.game("reference", self.FRAMES)

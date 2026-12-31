@@ -59,11 +59,13 @@ def console_adapter(
     env: dict[str, str],
     source: Path,
     kind: str,
-    wraps: tuple[str, ...] = (),
+    wraps: tuple[str, ...] | None = (),
     replace_objects: tuple[str, ...] = (),
     native_test_support: bool = False,
 ) -> Path:
-    """Relink a component console adapter with the frozen game's built objects."""
+    """Relink a component console adapter with the frozen game's built objects. Without
+    `wraps`, not even an empty one, the source only takes the place of objects, and has no
+    console commands to register."""
     folder.mkdir(parents=True, exist_ok=True)
     commands = json.loads((build / "compile_commands.json").read_text())
     # Any source that both games compile serves, for the options of its command.
@@ -99,7 +101,7 @@ def console_adapter(
     compile_args, compile_env = probe.cached(compile_args, env, directory)
     folder_of = probe.compile_folder(compile_args, directory) if checking else directory
     subprocess.run(compile_args, cwd=folder_of, env=compile_env, check=True)
-    require_wrappers(folder / f"{kind}.o", wraps)
+    require_wrappers(folder / f"{kind}.o", wraps or ())
     target = link_target(build)
     link_args = link_line(build, env)
     binary = folder / f"openttd-{kind}"
@@ -121,8 +123,14 @@ def console_adapter(
         link_args[link_args.index(archive_args[0])] = str(support)
     link_args += [
         str(folder / f"{kind}.o"),
-        "-Wl,--wrap=_Z22IConsoleStdLibRegisterv",
-        *["-Wl,--wrap=" + symbol for symbol in wraps],
+        *(
+            []
+            if wraps is None
+            else [
+                "-Wl,--wrap=" + symbol
+                for symbol in ("_Z22IConsoleStdLibRegisterv", *wraps)
+            ]
+        ),
         *(["-Wl,--strip-debug"] if checking else []),
     ]
     subprocess.run(link_args, cwd=build, env=env, check=True)
@@ -185,7 +193,7 @@ def prepared_console(
     from .runtime import prepared_adapter
 
     executables: dict[str, Path] = {}
-    for role in ("reference", "candidate"):
+    for role in binaries:
         target = folder / role
         executable = prepared_adapter(kind, role, builds, target)
         if executable is None:

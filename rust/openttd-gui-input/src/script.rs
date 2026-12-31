@@ -19,11 +19,18 @@
 //! | `text TEXT` | Typed text of at most 31 bytes |
 //! | `clipboard TEXT` | The clipboard gets this text, in which `\n` is a line break and `\\` a backslash |
 //! | `quit` | The window is closed |
+//! | `listen NAME PORT` | A peer of this name listens for `127.0.0.1:PORT` ([`peer`](crate::peer)) |
+//! | `serve NAME HEX` | It sends these bytes, if any, on the game's last connection to it, on which the game must have sent something since the last such line |
+//! | `serve NAME HEX idle` | The same, whether the game sent something or not |
+//! | `hang up NAME` | It closes that connection |
 //!
-//! A round is one draw tick of the game: its calls for events up to the one that gets none.
+//! A round is one draw tick of the game: its calls for events up to the one that gets none. What a
+//! peer sends in a round, the game finds as soon as it goes on.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
+
+use crate::peer::Order;
 
 /// Rounds a game may run on after the last instruction, which should have ended it.
 const ROUNDS_AFTER_END: u32 = 600;
@@ -119,7 +126,19 @@ enum Instruction {
     Step(u32),
     Round(u32),
     Clipboard(String),
+    Peer(Order),
     Event(Event),
+}
+
+/// The bytes of a text of two digits each.
+fn from_hex(digits: &str) -> Option<Vec<u8>> {
+    let digits: Vec<u8> = digits
+        .chars()
+        .map(|digit| digit.to_digit(16).and_then(|value| value.try_into().ok()))
+        .collect::<Option<_>>()?;
+    let (pairs, rest) = digits.as_chunks();
+    rest.is_empty()
+        .then(|| pairs.iter().map(|[high, low]| high << 4 | low).collect())
 }
 
 /// Read one line.
@@ -165,6 +184,22 @@ fn instruction(line: &str) -> Option<Instruction> {
             modifiers: modifiers.parse().ok()?,
         }),
         ["quit"] => Instruction::Event(Event::Quit),
+        ["listen", name, port] => Instruction::Peer(Order::Listen {
+            name: name.to_owned(),
+            port: port.parse().ok()?,
+        }),
+        ["serve", name, digits, ref rest @ ..] => Instruction::Peer(Order::Serve {
+            name: name.to_owned(),
+            bytes: from_hex(digits)?,
+            idle: match rest {
+                [] => false,
+                ["idle"] => true,
+                _ => return None,
+            },
+        }),
+        ["hang", "up", name] => Instruction::Peer(Order::HangUp {
+            name: name.to_owned(),
+        }),
         _ => return None,
     })
 }
@@ -210,6 +245,8 @@ pub struct Player {
     pub step: Option<u32>,
     /// The text that the clipboard has to get before the event that the last poll gave.
     pub clipboard: Option<String>,
+    /// What the peers have to do before the game goes on from the last poll.
+    pub orders: Vec<Order>,
     after_end: u32,
 }
 
@@ -228,6 +265,7 @@ impl Player {
             round: 0,
             step: None,
             clipboard: None,
+            orders: Vec::new(),
             after_end: 0,
         })
     }
@@ -239,6 +277,7 @@ impl Player {
             match self.script.pop_front() {
                 Some(Instruction::Step(step)) => self.step = Some(step),
                 Some(Instruction::Clipboard(text)) => self.clipboard = Some(text),
+                Some(Instruction::Peer(order)) => self.orders.push(order),
                 Some(Instruction::Event(event)) => return Ok(Some(event)),
                 Some(Instruction::Round(count)) => {
                     if count > 1 {
@@ -309,6 +348,34 @@ mod tests {
     }
 
     #[test]
+    fn the_peers_get_their_orders_before_the_game_goes_on() {
+        let mut player =
+            Player::new("listen gc 3976\nround 1\nserve gc 00fF idle\nserve gc \nhang up gc")
+                .expect("a script");
+        let gc = || "gc".to_owned();
+        assert_eq!(player.poll(), Ok(None));
+        let listen = Order::Listen {
+            name: gc(),
+            port: 3976,
+        };
+        assert_eq!(std::mem::take(&mut player.orders), [listen]);
+        assert_eq!(player.poll(), Ok(None));
+        let serve = |bytes, idle| Order::Serve {
+            name: gc(),
+            bytes,
+            idle,
+        };
+        assert_eq!(
+            player.orders,
+            [
+                serve(vec![0, 255], true),
+                serve(vec![], false),
+                Order::HangUp { name: gc() }
+            ]
+        );
+    }
+
+    #[test]
     fn a_drag_takes_the_motions_of_its_round_alone() {
         let mut player =
             Player::new("motion 1 1\nmotion 2 2\nround 1\nmotion 3 3").expect("a script");
@@ -359,6 +426,12 @@ mod tests {
             "button held 1 2 3",
             "round 0",
             "key down 512 0 0",
+            "listen gc 65536",
+            "serve gc",
+            "serve gc 123",
+            "serve gc 0x",
+            "serve gc 12 later",
+            "hang gc",
         ] {
             assert_eq!(
                 Player::new(&format!("enter\n{line}\nquit"))
