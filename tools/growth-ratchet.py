@@ -19,7 +19,9 @@ own first parent, with that commit's records and the PR it merged, as its
 merge group judged it. Any other event judges base against head once.
 
 A PR stacked on a queued one is compared with that PR's head, and its merge
-group passes only after that PR has merged (stacked_base.py).
+group passes only after that PR has merged (stacked_base.py). In the checks of a
+PR stacked on one that is only open, a growth also matches when it is exactly one
+of the PR's own proposals plus the records accepted on the PRs below it (#1690).
 """
 
 import argparse
@@ -29,7 +31,11 @@ import importlib
 import importlib.util
 import json
 import os
-from functools import cache
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Callable
+from functools import cache, partial
 from pathlib import Path
 from typing import Any
 
@@ -38,9 +44,11 @@ import stacked_base
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
+    Below,
     context,
     default_event,
     pending_fails,
+    records_below,
     review_state,
     run,
 )
@@ -88,20 +96,57 @@ def proposed(growth: dict[str, Any], proposal: dict[str, Any]) -> bool:
     )
 
 
+NONE_BELOW = Below([], [])
+
+
+def above(
+    delta: dict[str, Any], proposals: list[dict[str, Any]], below: Below
+) -> list[dict[str, Any]]:
+    """The change's own proposals that, added to every accepted record below it for
+    the counter, are exactly the delta. The tree also holds the proposals of the PRs
+    below that await their acceptance: those are not the change's own."""
+    lower = [r for r in below.accepted if r["counter"] == delta["counter"]]
+    if not lower:
+        return []
+    counts = sum((Counter(record["added"]) for record in lower), Counter())
+    return [
+        proposal
+        for proposal in proposals
+        if proposal["kind"] == "growth"
+        and proposal["counter"] == delta["counter"]
+        and proposal not in (*below.accepted, *below.pending)
+        and counts + Counter(proposal["added"]) == Counter(delta["added"])
+    ]
+
+
+def read_below(base: str, head: str) -> Below:
+    """The records of the open PRs that `head` holds; none where they cannot be
+    read, so that the gate then asks for a record of the whole growth."""
+    try:
+        return records_below(base, stacked_base.open_below(METRICS.git, base, head))
+    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        print(f"records of the PRs below not read: {error}", file=sys.stderr)
+        return NONE_BELOW
+
+
 def unaccepted(
     growth: list[dict[str, Any]],
     contract: tuple[str, list[dict[str, Any]], list[str], str],
     event: str,
+    below: Callable[[], Below] = lambda: NONE_BELOW,
 ) -> bool:
     """Report each delta; whether any fails on this event.
 
     `contract` is `cleanup_contract.context()`: author, proposals, comments, head.
+    `below` reads the records of the open PRs the change stacks on.
     """
     author, proposals, comments, head = contract
     failed = False
     for delta in growth:
         counter = delta["counter"]
         matching = [proposal for proposal in proposals if proposed(delta, proposal)]
+        if not matching:
+            matching = above(delta, proposals, below())
         state, _ = review_state(matching, comments, author)
         if state == ACCEPTED:
             print(json.dumps({"accepted_at": head, "growth": delta}, sort_keys=True))
@@ -193,7 +238,10 @@ def main() -> int:
             print(f"step {before}..{after}")
         growth = report(inventory(before), inventory(after))
         if growth and unaccepted(
-            growth, context(before, after if push else None), args.event
+            growth,
+            context(before, after if push else None),
+            args.event,
+            cache(partial(read_below, before, after)),
         ):
             failed = True
             if push:

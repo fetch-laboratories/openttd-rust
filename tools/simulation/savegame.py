@@ -591,6 +591,16 @@ def set_ai_slots(data: Buffer, slots: Mapping[int, Buffer]) -> bytes:
     return set_elements(data, "AIPL", header, slots)
 
 
+def set_game_script(data: Buffer, name: bytes) -> bytes:
+    """Name the game script that starts with the save, without data of its own."""
+    header: list[Field] = [
+        {"type": 26, "key": "name"},
+        {"type": 26, "key": "settings"},
+        {"type": 6, "key": "version"},
+    ]
+    return set_elements(data, "GSDT", header, {0: ai_config(name) + b"\0"})
+
+
 @dataclass(frozen=True)
 class NewGRFRow:
     """A NewGRF of a save, without parameters: its file, GRF ID and MD5 sum."""

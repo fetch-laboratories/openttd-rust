@@ -560,6 +560,37 @@ def pull_discussion(head: str) -> tuple[str, list[str], str]:
     return author[1] if author else "", discussion(prefix, number), head
 
 
+class Below(NamedTuple):
+    """The growth records of the open PRs a change stacks on: those accepted in the
+    discussion of a PR that holds them, and those not."""
+
+    accepted: list[dict[str, Any]]
+    pending: list[dict[str, Any]]
+
+
+def records_below(base: str, pulls: Mapping[int, str]) -> Below:
+    """The growth records that the PRs `pulls`, given with their heads, add against
+    `base`."""
+    accepted: list[dict[str, Any]] = []
+    held: list[dict[str, Any]] = []
+    for number, head in pulls.items():
+        # Only CI's checks name PRs below, so a run by hand reads no variable of it.
+        prefix = f"repos/{os.environ['GITHUB_REPOSITORY']}"
+        body = json.loads(gh("api", f"{prefix}/pulls/{number}"))["body"]
+        author = ATTRIBUTION.search(body or "")
+        comments = discussion(prefix, number)
+        for record in records_between(base, head):
+            if record["kind"] != "growth":
+                continue
+            if record not in held:
+                held.append(record)
+            if record not in accepted and reviewed(
+                record, comments, author[1] if author else ""
+            ):
+                accepted.append(record)
+    return Below(accepted, [record for record in held if record not in accepted])
+
+
 def discussion(prefix: str, number: int, run: Callable[..., str] = gh) -> list[str]:
     """Ordinary comments and submitted review bodies of one PR; `run` is the
     caller's gh, such as ci.py's, which retries a read."""
