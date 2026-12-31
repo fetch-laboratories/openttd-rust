@@ -22,6 +22,7 @@ use crate::services::ByteSpan;
 
 /// Opaque native `ScriptInfo`, the shell of a record.
 #[repr(C)]
+#[derive(Debug)]
 pub struct ScriptInfo {
     _private: [u8; 0],
 }
