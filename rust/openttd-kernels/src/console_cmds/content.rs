@@ -9,17 +9,15 @@
 //! registers, and what the console says of the content client's events.
 
 use super::help;
-use crate::byte_strings::{
-    format_array_as_hex, native_str_contains_ignore_case, native_str_equals_ignore_case,
-};
+use crate::byte_strings::{format_array_as_hex, native_str_equals_ignore_case};
 use crate::console::{self, IConsoleCmdProc};
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_COMMAND, CC_DEFAULT, CC_ERROR, CC_INFO, CC_WHITE};
 use crate::debug::{Bytes, format};
 use crate::gfx_type::TextColour;
 use crate::md5::MD5_HASH_BYTES;
-use crate::network_content as client;
-use crate::tcp_content_type::{ContentID, ContentInfo, ContentInfoState, ContentType};
+use crate::network_content::{self as client, InfoState, Listed};
+use crate::tcp_content_type::{ContentID, ContentType};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `StringToContentType`: resolve a string to a content type.
@@ -60,7 +58,7 @@ pub(crate) fn on_download_complete(cid: ContentID) {
 }
 
 /// `OutputContentState`: the content state information that goes to the console, and its colour.
-fn content_state(ci: &ContentInfo) -> (TextColour, Vec<u8>) {
+fn content_state(ci: &InfoState) -> (TextColour, Vec<u8>) {
     const TYPES: [&str;
         (ContentType::CONTENT_TYPE_END.to_underlying()
             - ContentType::CONTENT_TYPE_BEGIN.to_underlying()) as usize] = [
@@ -99,17 +97,13 @@ fn content_state(ci: &ContentInfo) -> (TextColour, Vec<u8>) {
     (STATE_TO_COLOUR[state], line)
 }
 
-/// Print the state of each record that `is_listed` takes, in their order. No record is borrowed
-/// during a print, which can reach the network.
-fn list_content(is_listed: impl Fn(&ContentInfo) -> bool) {
+/// Print the state of each listed record, in their order.
+fn list_content(listed: Listed<'_>) {
     iconsole_print(CC_WHITE, b"id, type, state, name");
-    let mut index = 0;
-    while let Some(state) = client::read_info(index, |ci| is_listed(ci).then(|| content_state(ci)))
-    {
-        index += 1;
-        if let Some((colour, line)) = state {
-            iconsole_print(colour, &line);
-        }
+    let mut place = 0;
+    while let Some(ci) = client::next_listed(&mut place, listed) {
+        let (colour, line) = content_state(&ci);
+        iconsole_print(colour, &line);
     }
 }
 
@@ -187,9 +181,7 @@ fn con_content(argv: &[&[u8]]) -> bool {
     }
 
     if is(b"state") {
-        list_content(|ci| {
-            arg.is_none_or(|filter| native_str_contains_ignore_case(&ci.name, filter))
-        });
+        list_content(arg.map_or(Listed::All, Listed::Named));
         return true;
     }
 
@@ -212,12 +204,7 @@ fn con_content(argv: &[&[u8]]) -> bool {
 fn select(arg: Option<&[u8]>) {
     let Some(arg) = arg else {
         /* List selected content */
-        list_content(|ci| {
-            matches!(
-                ci.state(),
-                ContentInfoState::Selected | ContentInfoState::Autoselected
-            )
-        });
+        list_content(Listed::Selected);
         return;
     };
     if native_str_equals_ignore_case(arg, b"all") {

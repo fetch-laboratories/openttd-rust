@@ -10,8 +10,11 @@
 #ifndef NETWORK_CONTENT_H
 #define NETWORK_CONTENT_H
 
+#include <algorithm>
+#include <array>
 #include <ranges>
 #include <span>
+#include "core/config.h"
 #include "core/tcp_content_type.h"
 #include "../newgrf_config.h"
 #include "../rust/network_content_ffi.h"
@@ -71,11 +74,12 @@ public:
 	{
 		if (cv == nullptr) return;
 
-		std::vector<ContentInfo *> infos;
-		infos.reserve(cv->size());
-		for (const auto &ci : *cv) infos.push_back(ci.get());
-		openttd_rust_content_request_vector(infos.data(), infos.size(), send_md5sum);
-		for (size_t i = 0; i < infos.size(); i++) {
+		/* The missing NewGRFs of a game are the longest list, and Rust asserts that there are fewer than 255. */
+		std::array<ContentInfo *, NETWORK_MAX_GRF_COUNT> infos;
+		const size_t count = std::min(cv->size(), infos.size());
+		for (size_t i = 0; i < count; i++) infos[i] = (*cv)[i].get();
+		openttd_rust_content_request_vector(infos.data(), count, send_md5sum);
+		for (size_t i = 0; i < count; i++) {
 			if (infos[i] == nullptr) static_cast<void>((*cv)[i].release());
 		}
 	}

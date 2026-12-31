@@ -210,11 +210,8 @@ pub unsafe extern "C" fn openttd_rust_content_info_delete(info: *mut ContentInfo
 /// `ContentInfo::IsSelected` for the windows.
 /// # Safety
 /// `info` is a live record.
-#[allow(
-    unsafe_code,
-    reason = "Native export reading the live ContentInfo that a window names"
-)]
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name with a live record")]
 pub unsafe extern "C" fn openttd_rust_content_is_selected(info: *const ContentInfo) -> u8 {
     // SAFETY: the module contract: `info` is a live record.
     u8::from(unsafe { &*info }.is_selected())

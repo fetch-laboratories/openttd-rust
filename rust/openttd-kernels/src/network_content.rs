@@ -11,6 +11,7 @@
 
 use crate::base_media_base::BaseSetKind;
 use crate::base_media_func::has_set;
+use crate::byte_strings::native_str_contains_ignore_case;
 use crate::company_type::CompanyID;
 use crate::console_cmds::content as console;
 use crate::consumer::{self, SeparatorUsage};
@@ -1616,10 +1617,53 @@ pub extern "C" fn openttd_rust_content_clear() {
     clear();
 }
 
-/// What `read` makes of the record at a place of the list, or `None` past the last one. The borrow
-/// ends with `read`, which calls nothing that changes the list.
-pub(crate) fn read_info<R>(index: usize, read: impl FnOnce(&ContentInfo) -> R) -> Option<R> {
-    with(|c| c.infos.get(index).map(|&ci| read(info(ci))))
+/// Which records the console lists.
+#[derive(Clone, Copy)]
+pub(crate) enum Listed<'a> {
+    All,
+    /// Those selected, by a player or as a dependency.
+    Selected,
+    /// Those whose name contains this.
+    Named(&'a [u8]),
+}
+
+/// A copy of what the console says of a record.
+pub(crate) struct InfoState {
+    pub id: u32,
+    pub r#type: u8,
+    pub state: u8,
+    pub name: Vec<u8>,
+    pub unique_id: u32,
+    pub md5sum: [u8; crate::md5::MD5_HASH_BYTES],
+}
+
+/// The next listed record from this place on, which moves behind it.
+pub(crate) fn next_listed(place: &mut usize, listed: Listed<'_>) -> Option<InfoState> {
+    with(|c| {
+        while let Some(&ci) = c.infos.get(*place) {
+            *place += 1;
+            let ci = info(ci);
+            let is_listed = match listed {
+                Listed::All => true,
+                Listed::Selected => matches!(
+                    ci.state(),
+                    ContentInfoState::Selected | ContentInfoState::Autoselected
+                ),
+                Listed::Named(filter) => native_str_contains_ignore_case(&ci.name, filter),
+            };
+            if is_listed {
+                return Some(InfoState {
+                    id: ci.id,
+                    r#type: ci.r#type,
+                    state: ci.state,
+                    name: ci.name.to_vec(),
+                    unique_id: ci.unique_id,
+                    md5sum: ci.md5sum,
+                });
+            }
+        }
+        None
+    })
 }
 
 /// The received records in order, for native iteration until the next mutation.
