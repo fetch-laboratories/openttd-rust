@@ -66,6 +66,10 @@ void CcPlaySound_CONSTRUCTION_OTHER(Commands, const CommandCost &, TileIndex) { 
 void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcRoadStop(Commands, const CommandCost &, TileIndex, uint8_t, uint8_t, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, uint16_t, StationID, bool) { NOT_REACHED(); }
+/** As above: `cc_move_station_name` in `station_cmd.rs`. */
+void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
+/** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
+void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(

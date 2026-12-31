@@ -160,6 +160,7 @@ mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
 pub mod group_type;
+mod gui;
 pub mod gui_api;
 #[cfg(feature = "harfbuzz-library")]
 mod harfbuzz;

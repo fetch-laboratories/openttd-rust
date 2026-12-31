@@ -2,9 +2,11 @@
 //! What the start of a game does not show of the drivers' selection.
 
 use super::*;
+use crate::error::ErrorMessageData;
 use crate::fileio_func::fixture::TestSearchPaths;
 use crate::news_func::Sink;
 use crate::test_kit::{TestDir, leak};
+use crate::window::installed::{NO_WINDOWS, RustWindows, install};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -92,10 +94,10 @@ extern "C" fn uses_hardware_acceleration(factory: *const c_void) -> u8 {
 fn encoded(id: crate::strings_type::StringID) -> Vec<u8> {
     crate::news_func::testing::encoded(id.base(), &[])
 }
-#[expect(unsafe_code, reason = "reads the bytes that the caller lends")]
-extern "C" fn schedule(summary_msg: ByteSpan, detailed_msg: ByteSpan, is_critical: bool) {
-    // SAFETY: Both spans are live for the call.
-    let (summary, detailed) = unsafe { (summary_msg.bytes(), detailed_msg.bytes()) };
+/// `ScheduleErrorMessage`.
+fn schedule(data: &ErrorMessageData) {
+    let is_critical = data.is_critical;
+    let (summary, detailed) = (data.summary_msg.as_bytes(), data.detailed_msg.as_bytes());
     assert_eq!(summary, encoded(STR_VIDEO_DRIVER_ERROR));
     let reason = if detailed == encoded(STR_VIDEO_DRIVER_ERROR_HARDWARE_ACCELERATION_CRASH) {
         "crash"
@@ -136,9 +138,9 @@ fn hardware_acceleration_ends_with_a_critical_message() {
         uses_hardware_acceleration,
         ..Services::TEST_TABLE
     }));
-    crate::settings_table::SERVICES.exchange(leak(crate::settings_table::Services {
-        schedule_error_message: schedule,
-        ..crate::test_tables::SETTINGS
+    install(leak(RustWindows {
+        schedule_error_message: |data| schedule(&data),
+        ..NO_WINDOWS
     }));
     for (factory, name, priority) in [(ACCELERATED, "fast", 9), (PLAIN, "plain", 8)] {
         let factory = || DriverFactory {

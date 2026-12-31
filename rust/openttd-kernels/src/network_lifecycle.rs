@@ -729,6 +729,7 @@ mod tests {
             revision: crate::services::ByteSpan::of(b"15.3"),
             revision_hash: crate::services::ByteSpan::EMPTY,
             revision_modified: 0,
+            revision_year: crate::services::ByteSpan::EMPTY,
             revision_tagged: 1,
         })
     }

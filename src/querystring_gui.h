@@ -18,6 +18,7 @@
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_query_string_drop(OpenTTDQueryString *query);
 void OPENTTD_RUST_CALL openttd_rust_query_string_new(OpenTTDQueryString *query, uint16_t size, uint16_t chars);
+void OPENTTD_RUST_CALL openttd_rust_update_osk_original_text(const OpenTTDWindow *parent, WidgetID button);
 }
 
 /**
@@ -28,8 +29,6 @@ struct QueryString : OpenTTDQueryString {
 	static const int ACTION_NOTHING  = -1; ///< Nothing.
 	static const int ACTION_DESELECT = -2; ///< Deselect editbox.
 	static const int ACTION_CLEAR    = -3; ///< Clear editbox.
-
-	bool handled = false;
 
 	/**
 	 * Initialize string.
@@ -42,8 +41,7 @@ struct QueryString : OpenTTDQueryString {
 	~QueryString() { openttd_rust_query_string_drop(this); }
 };
 
-void ShowOnScreenKeyboard(Window *parent, WidgetID button);
-void UpdateOSKOriginalText(const Window *parent, WidgetID button);
-bool IsOSKOpenedFor(const Window *w, WidgetID button);
+/** The face of `osk_gui.rs`. */
+inline void UpdateOSKOriginalText(const Window *parent, WidgetID button) { openttd_rust_update_osk_original_text(parent, button); }
 
 #endif /* QUERYSTRING_GUI_H */

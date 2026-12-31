@@ -24,6 +24,7 @@ use crate::graph_gui::{
 };
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
+use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
 use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
 use crate::road_gui::{
     get_road_type_drop_down_list, get_scen_road_type_drop_down_list, show_build_road_scen_toolbar,
@@ -72,20 +73,20 @@ use openttd_kernels::gui_api::{
     num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
-    settings_game, show_about_window, show_ai_config_window, show_build_air_toolbar,
-    show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_industry_window,
-    show_build_trees_toolbar, show_cheat_window, show_client_list, show_company,
-    show_company_finances, show_company_stations, show_editor_terraform_toolbar,
-    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_highscore_table, show_industry_cargoes_window,
-    show_industry_directory, show_land_info, show_last_news_message, show_link_graph_legend,
-    show_message_history, show_music_window, show_newgrf_settings, show_performance_league_table,
-    show_query_string, show_save_load_dialog, show_screenshot_window, show_script_debug_window,
-    show_script_league_table, show_small_map, show_sprite_aligner_window, show_story_book,
-    show_subsidies_list, show_terraform_toolbar, show_town_directory, show_transparency_toolbar,
-    snd_click_beep, snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
-    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
-    type_availability, user_is_allowed_to_change_newgrfs,
+    settings_game, show_ai_config_window, show_build_air_toolbar, show_build_docks_scen_toolbar,
+    show_build_docks_toolbar, show_build_industry_window, show_build_trees_toolbar,
+    show_cheat_window, show_client_list, show_company, show_company_finances,
+    show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
+    show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
+    show_help_window, show_highscore_table, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
+    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
+    show_sprite_aligner_window, show_story_book, show_subsidies_list, show_terraform_toolbar,
+    show_town_directory, show_transparency_toolbar, snd_click_beep, snd_confirm_beep,
+    sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt,
+    toggle_transparency, toggle_widget_outlines, toolbar_width, type_availability,
+    user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};

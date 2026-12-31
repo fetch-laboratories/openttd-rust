@@ -117,7 +117,8 @@ mod exports;
 pub mod part_functions;
 mod parts;
 pub use parts::{
-    CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidgets,
+    CompanyButtonRows, is_container_widget_type, make_company_button_rows, make_nwidget_tree,
+    make_nwidgets,
 };
 mod scrollbar;
 #[cfg(test)]

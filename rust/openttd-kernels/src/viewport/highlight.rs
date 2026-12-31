@@ -703,6 +703,30 @@ pub(crate) fn reset_tile_highlight() {
     THD.set_new_pos(Point { x: 0, y: 0 });
 }
 
+/// `SetViewportStationRect`: select or deselect station for rectangle area highlight.
+/// Selecting a station will deselect a town.
+pub fn set_viewport_station_rect(st: StationID, sel: bool) {
+    let st = Station::get(shared(), st);
+    set_viewport_station(
+        &HIGHLIGHT_STATION_RECT,
+        WindowClass::WC_STATION_VIEW,
+        st,
+        sel,
+    );
+}
+
+/// `SetViewportWaypointRect`: select or deselect waypoint for rectangle area highlight.
+/// Selecting a waypoint will deselect a town.
+pub fn set_viewport_waypoint_rect(wp: StationID, sel: bool) {
+    let wp = Waypoint::get(shared(), wp);
+    set_viewport_station(
+        &HIGHLIGHT_WAYPOINT_RECT,
+        WindowClass::WC_WAYPOINT_VIEW,
+        wp,
+        sel,
+    );
+}
+
 /// `SetViewportCatchmentStation`: select or deselect station for coverage area highlight, or clear
 /// the highlight for no station. Selecting a station will deselect a town.
 pub fn set_viewport_catchment_station(st: Option<StationID>, sel: bool) {

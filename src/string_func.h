@@ -81,14 +81,6 @@ inline char32_t Utf16DecodeSurrogate(uint lead, uint trail)
 	return 0x10000 + (((lead - 0xD800) << 10) | (trail - 0xDC00));
 }
 
-inline bool IsPrintable(char32_t c)
-{
-	if (c < 0x20)   return false;
-	if (c < 0xE000) return true;
-	if (c < 0xE200) return false;
-	return true;
-}
-
 /* Needed for NetBSD version (so feature) testing */
 #if defined(__NetBSD__) || defined(__FreeBSD__)
 #include <sys/param.h>

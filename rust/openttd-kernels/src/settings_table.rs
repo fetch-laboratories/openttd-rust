@@ -42,7 +42,7 @@ use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::registry;
-use crate::services::{ByteSpan, Cost};
+use crate::services::Cost;
 use crate::session::game_mode;
 use crate::settings::{get_company_setting_from_name, get_setting_from_name, parse_one_of_many};
 use crate::settings_internal::IntSettingDesc;
@@ -105,9 +105,6 @@ crate::abi::service_table! {
         pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
-        /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg, is_critical})`, the
-        /// messages encoded.
-        pub schedule_error_message: extern "C" fn(ByteSpan, ByteSpan, bool),
         /// The session's table.
         pub session: extern "C" fn() -> &'static crate::session::Services,
         /// The shared table.

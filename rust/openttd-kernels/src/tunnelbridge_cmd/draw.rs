@@ -35,7 +35,7 @@ use crate::road::{RoadTypeInfoRef, RoadTypeSpriteGroup};
 use crate::road_cmd::draw::{RoadAndTram, draw_road_overlays};
 use crate::road_func::has_road_catenary_drawn;
 use crate::road_type::RoadType;
-use crate::services_assert::{native_assert, not_reached, shared};
+use crate::services_assert::{native_assert, not_reached};
 use crate::slope_func::slope_to_sprite_offset;
 use crate::slope_type::Slope;
 use crate::sprite::{Coord3D, SpriteBounds, TILE_HEIGHT_EXTENT, TILE_SIZE_EXTENT};
@@ -1114,17 +1114,4 @@ fn draw_bridge_middle_rail(
     }
 
     end_sprite_combine();
-}
-
-/// `DrawBridgeMiddle`, for the C++ drawing.
-///
-/// # Safety
-/// `ti` is the caller's tile. It may be `_cur_ti`, to which no reference is formed.
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_bridge_middle(ti: *const TileInfo, blocked_pillars: u8) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
-    let blocked_pillars = BridgePillarFlags::from_base(blocked_pillars);
-    draw_bridge_middle(&World::new(shared()), &ti, blocked_pillars);
 }

@@ -236,6 +236,7 @@ pub(crate) mod testing {
         shared: &Shared,
         clean_pools: extern "C" fn(PoolTypes),
     ) -> Services {
+        crate::window::installed::install(&crate::window::installed::NO_WINDOWS);
         let shared: &'static Shared = leak(Shared {
             map: crate::map::storage(),
             station_pool: test_tables::NO_STATIONS,
@@ -258,8 +259,6 @@ pub(crate) mod testing {
                 initialize_dock_gui: noop0,
                 initialize_music: noop0,
                 initialize_script_gui: noop0,
-                show_first_error: noop0,
-                unshow_critical_error: noop0,
                 ..Openers::TEST_TABLE
             }));
         }

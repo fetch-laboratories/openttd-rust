@@ -13,21 +13,18 @@
 //! window state lasts over one. The Rust function of each entry stands in the module of its
 //! original header, or here if that has none yet.
 
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, CompanyManagerFace};
 use crate::engine_gui::VehicleCellSize;
 use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
+use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
-use crate::services::ByteSpan;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
-use crate::string_type::CharSetFilter;
-use crate::strings_type::StringID;
-use crate::textbuf_gui::QueryStringFlags;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::ViewportDragDropSelectionProcess;
 use crate::town_type::TownID;
@@ -35,8 +32,8 @@ use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
-use crate::window_gui::{WindowRecord, WindowRef};
-use crate::window_type::WidgetID;
+use crate::window_gui::WindowRecord;
+use std::ffi::c_void;
 
 crate::abi::service_table! {
     fn abi_service_table;
@@ -52,14 +49,14 @@ crate::abi::service_table! {
         pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
         /// `DoZoomInOutWindow(how, w)`.
         pub do_zoom_in_out_window: extern "C" fn(u8, *mut WindowRecord) -> u8,
+        /// `DrawCompanyManagerFace(cmf, colour, r)`.
+        pub draw_company_manager_face: extern "C" fn(*const CompanyManagerFace, Colours, *const Rect),
         /// `DrawStationCoverageAreaText(r, sct, rad, supplies)`.
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
         /// `GUIPlaceProcDragXY(proc, start_tile, end_tile)`.
         pub gui_place_proc_drag_xy: extern "C" fn(ViewportDragDropSelectionProcess, TileIndex, TileIndex),
-        /// `GuiShowTooltips(parent, EncodedString{text}, close_tooltip)`.
-        pub gui_show_tooltips: extern "C" fn(*mut WindowRecord, ByteSpan, u8),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -72,14 +69,14 @@ crate::abi::service_table! {
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
-        /// `IsOSKOpenedFor(w, button)`.
-        pub is_osk_opened_for: extern "C" fn(*const WindowRecord, WidgetID) -> u8,
+        /// `IsNewGRFInspectable(feature, index)`.
+        pub is_newgrf_inspectable: extern "C" fn(u8, u32) -> u8,
         /// `NetworkInitChatMessage()`.
         pub network_init_chat_message: extern "C" fn(),
         /// `NetworkReInitChatBoxSize()`.
         pub network_reinit_chat_box_size: extern "C" fn(),
-        /// `ShowAboutWindow()`.
-        pub show_about_window: extern "C" fn(),
+        /// `proc(parent, confirmed)` of a `QueryCallbackProc *`, which a C++ window gave a question.
+        pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowBuildAirToolbar()`.
@@ -114,8 +111,6 @@ crate::abi::service_table! {
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowEditorTerraformToolbar()`.
         pub show_editor_terraform_toolbar: extern "C" fn(),
-        /// `ShowFirstError()`.
-        pub show_first_error: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
@@ -134,8 +129,6 @@ crate::abi::service_table! {
         pub show_industry_directory: extern "C" fn(),
         /// `ShowIndustryViewWindow(industry)`.
         pub show_industry_view_window: extern "C" fn(IndustryID),
-        /// `ShowLandInfo(tile)`.
-        pub show_land_info: extern "C" fn(TileIndex),
         /// `ShowLastNewsMessage()`.
         pub show_last_news_message: extern "C" fn(),
         /// `ShowLinkGraphLegend()`.
@@ -144,16 +137,14 @@ crate::abi::service_table! {
         pub show_message_history: extern "C" fn(),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
+        /// `ShowNewGRFInspectWindow(feature, index)`.
+        pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
         pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
-        /// `ShowOnScreenKeyboard(parent, button)`.
-        pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
-        /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
-        pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
         /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
         pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -197,8 +188,6 @@ crate::abi::service_table! {
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
-        /// `UnshowCriticalError()`.
-        pub unshow_critical_error: extern "C" fn(),
     }
 }
 
@@ -240,19 +229,6 @@ pub fn get_vehicle_image_cell_size(
     size
 }
 
-/// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
-/// the editbox `button` of the window `w`.
-pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
-    (openers().is_osk_opened_for)(w.as_ptr(), button) != 0
-}
-
-/// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
-/// given textbox. `parent` is the window where this keyboard originated from, and `button` the
-/// widget number of parent's textbox.
-pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
-    (openers().show_on_screen_keyboard)(parent.as_ptr(), button);
-}
-
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
 pub(crate) fn show_station_view_window(station: StationID) {
     (openers().show_station_view_window)(station);
@@ -282,11 +258,6 @@ pub(crate) fn show_industry_view_window(industry: IndustryID) {
 /// #1515.
 pub fn show_company(company: CompanyID) {
     (openers().show_company)(company);
-}
-
-/// `ShowAboutWindow` (`gui.h`): open the window about the game. It goes with #1508.
-pub fn show_about_window() {
-    (openers().show_about_window)();
 }
 
 /// `ShowAIConfigWindow` (`ai/ai_gui.hpp`): open the AI config window. It goes with #1518.
@@ -415,12 +386,6 @@ pub fn show_industry_cargoes_window() {
 /// `ShowIndustryDirectory` (`gui.h`): open the industry directory. It goes with #1514.
 pub fn show_industry_directory() {
     (openers().show_industry_directory)();
-}
-
-/// `ShowLandInfo` (`gui.h`): open the window with land information about a tile. It goes with
-/// #1508.
-pub fn show_land_info(tile: TileIndex) {
-    (openers().show_land_info)(tile);
 }
 
 /// `ShowLastNewsMessage` (`news_gui.h`): show the previous news message. It goes with #1510.

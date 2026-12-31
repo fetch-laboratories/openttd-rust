@@ -69,7 +69,6 @@ add_files(
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
-    clear_func.h
     clear_map.h
     command.cpp
     command_func.h
@@ -133,7 +132,6 @@ add_files(
     error.h
     error.cpp
     error_func.h
-    error_gui.cpp
     fileio.cpp
     fileio_func.h
     fileio_type.h
@@ -224,6 +222,7 @@ add_files(
     rust/command_cost_services.h
     rust/command_cost_table.h
     rust/command_services_ffi.h
+    rust/command_services_table.h
     rust/object_ffi.h
     rust/object_resolver_ffi.h
     rust/object_resolver_table.h
@@ -248,9 +247,7 @@ add_files(
     map_func.h
     map_type.h
     md5_type.h
-    misc_cmd.cpp
     misc_cmd.h
-    misc_gui.cpp
     mixer.h
     music_gui.cpp
     newgrf.cpp
@@ -338,7 +335,6 @@ add_files(
     order_func.h
     order_gui.cpp
     order_type.h
-    osk_gui.cpp
     palette_func.h
     pbs.cpp
     progress.h
@@ -402,7 +398,6 @@ add_files(
     sound_func.h
     sound_type.h
     source_type.h
-    sprite.cpp
     sprite.h
     spritecache.h
     spritecache_type.h

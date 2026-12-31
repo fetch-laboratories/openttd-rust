@@ -334,6 +334,20 @@ extern "C" fn fake_error_message(ptr: *const CommandCost) -> u32 {
     with_slot(ptr, |s| s.error.base())
 }
 
+/// The encoded message, of which only the length is kept, as so many zeros.
+extern "C" fn fake_encoded_message(ptr: *const CommandCost) -> ByteSpan {
+    let length = with_slot(ptr, |s| s.encoded_message_len).unwrap_or(0);
+    ByteSpan::of(vec![0; length].leak())
+}
+
+extern "C" fn fake_extra_error_message(ptr: *const CommandCost) -> u32 {
+    with_slot(ptr, |s| s.extra_error.base())
+}
+
+extern "C" fn fake_get_error_owner(ptr: *const CommandCost) -> Owner {
+    with_slot(ptr, |s| s.error_owner.unwrap_or(Owner::Invalid))
+}
+
 extern "C" fn fake_money(ptr: *const CommandCost) -> i64 {
     with_slot(ptr, |s| s.cost)
 }
@@ -355,6 +369,7 @@ pub(crate) const FAKE_COMMAND_COSTS: CommandCostServices = CommandCostServices {
     amount: fake_amount,
     construct: fake_construct,
     destroy: fake_destroy,
+    encoded_message: fake_encoded_message,
     error: fake_error,
     error_extra: fake_error_extra,
     error_message: fake_error_message,
@@ -362,6 +377,8 @@ pub(crate) const FAKE_COMMAND_COSTS: CommandCostServices = CommandCostServices {
     error_param: fake_error_param,
     expense: fake_expense,
     expense_money: fake_expense_money,
+    extra_error_message: fake_extra_error_message,
+    get_error_owner: fake_get_error_owner,
     make_error: fake_make_error,
     money: fake_money,
     move_cost: fake_move_cost,

@@ -545,12 +545,12 @@ pub unsafe extern "C" fn openttd_rust_get_current_locale(
 }
 
 /// Test-only: a current language for one test.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-kit"))]
 pub(crate) mod testing {
-    use super::{
-        ByteSpan, CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LANGPACK, LanguageMetadata, NO_HEADER,
-        NativeVec, TAB_SIZE, TextDirection,
-    };
+    use super::{ByteSpan, LANGPACK, NativeVec, TAB_SIZE};
+    #[cfg(test)]
+    use super::{CURRENT_LANGUAGE, CURRENT_TEXT_DIR, LanguageMetadata, NO_HEADER, TextDirection};
+    #[cfg(test)]
     use crate::control_codes::SCC_NUM;
     use crate::strings_type::StringID;
 
@@ -576,7 +576,7 @@ pub(crate) mod testing {
 
     /// Load a pack of empty strings, unless the test has loaded one.
     #[expect(unsafe_code, reason = "a load of the static of the test's own process")]
-    pub(crate) fn install_empty_strings() {
+    pub fn install_empty_strings() {
         // SAFETY: Each test has its own process, and nothing loads a pack now.
         if unsafe { (*LANGPACK.get()).strings.is_empty() } {
             install_strings(&[]);
@@ -584,6 +584,7 @@ pub(crate) mod testing {
     }
 
     /// A text that prints the `count` numbers it takes, as [`formatted`] gives it.
+    #[cfg(test)]
     pub(crate) fn numbers(id: StringID, count: usize) -> (StringID, Vec<u8>) {
         let mut text = formatted(id.base(), &[]);
         for i in 0..count {
@@ -596,6 +597,7 @@ pub(crate) mod testing {
     }
 
     /// Make right-to-left the direction of the current language.
+    #[cfg(test)]
     #[expect(
         unsafe_code,
         reason = "a store to the static of the test's own process"
@@ -606,18 +608,21 @@ pub(crate) mod testing {
     }
 
     /// The bytes of a control code.
+    #[cfg(test)]
     pub(crate) fn code(scc: u32) -> Vec<u8> {
         let encoded = crate::utf8::encode(scc);
         encoded.bytes[..encoded.length].to_vec()
     }
 
     /// What a text of [`numbers`] prints: `S<string>:<params>`.
+    #[cfg(test)]
     pub(crate) fn formatted(string: u32, params: &[u64]) -> Vec<u8> {
         let params: Vec<String> = params.iter().map(u64::to_string).collect();
         format!("S{string}:{}", params.join(",")).into_bytes()
     }
 
     /// Make a language with these numbers of cases and genders the current one.
+    #[cfg(test)]
     pub(crate) fn install(num_cases: u8, num_genders: u8) {
         let mut header = NO_HEADER;
         header.num_cases = num_cases;
@@ -629,6 +634,7 @@ pub(crate) mod testing {
     }
 
     /// Make a language with this Windows language ID the current one.
+    #[cfg(test)]
     #[cfg(windows)]
     pub(crate) fn install_winlangid(winlangid: u16) {
         let mut header = NO_HEADER;
@@ -640,6 +646,7 @@ pub(crate) mod testing {
     }
 
     /// Make the language read from `file` the current one.
+    #[cfg(test)]
     pub(crate) fn install_file(file: &[u8]) {
         install_language(LanguageMetadata {
             header: NO_HEADER,
@@ -648,6 +655,7 @@ pub(crate) mod testing {
     }
 
     /// Make `language` the current one.
+    #[cfg(test)]
     #[expect(
         unsafe_code,
         reason = "a store to the static of the test's own process"

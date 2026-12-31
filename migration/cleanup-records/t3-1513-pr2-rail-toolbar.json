@@ -39,5 +39,16 @@
     "existing_alternatives": "None: the generator writes both for every shared record and service table.",
     "retirement_condition": "With the rows and the record above.",
     "retiring_owner": "#1516 (check_redraw_*, draw_station_coverage_area_text, show_select_*), #1514 PR 4 (gui_place_proc_drag_xy), #1514's PR of the bridge window (show_build_bridge_window)"
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/sound-console.cpp": 50
+    },
+    "reason": "The review of #1678 found that nothing hears the sound a command's callback plays. The fixture posts a rail, a depot, a station and a tunnel with their callbacks, in both games, and mixes the output: heard when built, silent when refused or when sound.confirm is off.",
+    "existing_alternatives": "The gui-* scenarios compare frames, commands and configuration and run with the null sound driver; the rest of sound-playback plays sounds directly, without a command.",
+    "retirement_condition": "With the mixer boundary of sound-console.cpp, once the sound drivers are Rust and the fixture no longer mixes through C++.",
+    "retiring_owner": "#1521 (sound drivers), then #736 (fixtures)"
   }
 ]

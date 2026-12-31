@@ -59,8 +59,8 @@ use crate::table::strings::{
     STR_CONFIG_ERROR_INVALID_VALUE, STR_NEWGRF_ERROR_TOO_MANY_NEWGRFS_LOADED,
 };
 use crate::timer_game_calendar::CalendarTime;
+use crate::window::installed::show_first_error;
 use crate::window_func::find_window_by_id;
-use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 
@@ -783,7 +783,7 @@ pub(crate) fn load_from_config(startup: bool) {
             crate::error::schedule_error_message(&summary_msg, &detailed_msg, false);
         }
         if find_window_by_id(WindowClass::WC_ERRMSG, WindowNumber::from_base(0)).is_none() {
-            (openers().show_first_error)();
+            show_first_error();
         }
     }
 }

@@ -18,11 +18,14 @@ mod console_gui;
 mod desc_text;
 mod dropdown;
 mod engine_gui;
+mod error_gui;
 mod graph_gui;
 mod house_picker_gui;
 mod league_gui;
+mod misc_gui;
 mod newgrf_badge_gui;
 mod object_gui;
+mod osk_gui;
 mod picker_gui;
 mod rail_gui;
 mod road_gui;
@@ -45,6 +48,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
+    ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
+    ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
     ("graph_gui.cpp", 0, &graph_gui::GRAPH_LEGEND_DESC),
     ("graph_gui.cpp", 1, &graph_gui::OPERATING_PROFIT_DESC),
     ("graph_gui.cpp", 2, &graph_gui::INCOME_GRAPH_DESC),
@@ -59,7 +64,13 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         9,
         &graph_gui::PERFORMANCE_RATING_DETAIL_DESC,
     ),
+    ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
+    ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
+    ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
+    ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
+    ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
+    ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
     ("rail_gui.cpp", 1, &rail_gui::STATION_BUILDER_DESC),
     ("rail_gui.cpp", 2, &rail_gui::SIGNAL_BUILDER_DESC),
@@ -98,8 +109,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 /// What the core gets of this crate.
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
+    clear_error_messages: error_gui::clear_error_messages,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
+    gui_show_tooltips: misc_gui::gui_show_tooltips,
     handle_click_on_sign: signs_gui::handle_click_on_sign,
     iconsole_clear_buffer: console_gui::iconsole_clear_buffer,
     iconsole_close: console_gui::iconsole_close,
@@ -110,13 +123,20 @@ static WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
+    is_osk_opened_for: osk_gui::is_osk_opened_for,
     initialize_rail_gui: rail_gui::initialize_rail_gui,
     initialize_road_gui: road_gui::initialize_road_gui,
     reinit_gui_after_toggle_elrail: rail_gui::reinit_gui_after_toggle_elrail,
     reset_rail_gui: rail_gui::reset_rail_gui,
     reset_road_toolbar: road_gui::reset_road_toolbar,
     reset_signal_variant: rail_gui::reset_signal_variant,
+    schedule_error_message: error_gui::schedule_error_message,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
+    show_error_message: error_gui::show_error_message,
+    show_first_error: error_gui::show_first_error,
+    show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
+    show_query: misc_gui::show_query,
+    unshow_critical_error: error_gui::unshow_critical_error,
 };
 
 /// Give the core the windows. `src/rust/rust_window.cpp` calls it before `main`.

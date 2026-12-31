@@ -178,8 +178,8 @@ crate::abi::shared_records! {
     /// this struct is for allocated layouts on the heap; it frees them on destruction.
     ///
     /// The original derives it from `DrawTileSprites`, whose `GetSequence` is virtual; the
-    /// record has no virtual table, and the C++ `SpriteLayoutProcessor` builds a
-    /// `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
+    /// record has no virtual table, and [`SpriteLayoutProcessor::get_layout`] lends `ground`
+    /// and `seq`. Its value-initialised form, all zero
     /// with both vectors empty, is the original's default.
     #[derive(Clone, Debug, Default)]
     "NewGRFSpriteLayout" ["newgrf_sprite_layout"] => pub struct NewGRFSpriteLayout {
@@ -414,6 +414,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                     default_var10
                 };
                 if var10 == resolved_var10 {
+                    // Apply registers
                     regs.apply_to_sprite(result, resolved_sprite);
                 }
             }
@@ -430,6 +431,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                     default_var10
                 };
                 if var10 == resolved_var10 {
+                    // Apply registers
                     regs.apply_to_palette(&mut result.image, resolved_sprite);
                 }
             }
@@ -891,28 +893,6 @@ pub unsafe extern "C" fn openttd_rust_terrain_type(
         TileIndex::from_base(tile),
         TileContext::from_underlying(context),
     )
-}
-
-/// `ConvertBooleanCallback`, for the C++ facade the drawing builders call.
-///
-/// # Safety
-/// `shared` is the shared table and `grffile` a live file.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_convert_boolean_callback(
-    shared: *const crate::services::Services,
-    grffile: *const crate::newgrf::GRFFile,
-    cbid: u16,
-    cb_res: u16,
-) -> u8 {
-    // SAFETY: The facade passes the shared table and the callback's live file, which the
-    // original dereferences untested.
-    let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
-    u8::from(convert_boolean_callback(
-        grffile,
-        CallbackID::from_underlying(cbid),
-        cb_res,
-    ))
 }
 
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.

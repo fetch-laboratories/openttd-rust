@@ -11,18 +11,8 @@ use crate::viewport::testing::{begin_empty_view, current_tile, place_current_til
 
 const TILE: TileIndex = TileIndex::from_base(5 * 64 + 5);
 
-/// Draw a leveled foundation, whose sprite the view clips, on a tile with its west corner raised
-/// that starts at a height.
-#[expect(unsafe_code, reason = "calls the export for a tile of the test")]
-fn level(ti: *mut TileInfo) {
-    begin_empty_view();
-    // SAFETY: The caller's tile is live.
-    unsafe { openttd_rust_draw_foundation(ti, Foundation::FOUNDATION_LEVELED) };
-}
-
-/// `DrawFoundation` changes the tile C++ gives it. That is `_cur_ti` while a tile is drawn, from
-/// which the ground sprites on a clipped foundation take their place, and any other tile leaves
-/// `_cur_ti` alone. A tile procedure in Rust has a copy, and the foundation changes both.
+/// `DrawFoundation` changes the tile that is drawn: the caller's copy, and `_cur_ti`, from which the
+/// ground sprites on a clipped foundation take their place.
 #[test]
 fn a_clipped_foundation_changes_the_tile_that_is_drawn() {
     let map = TestMap::new(6, 6).with_movement();
@@ -31,30 +21,22 @@ fn a_clipped_foundation_changes_the_tile_that_is_drawn() {
     let sprite = SPR_SLOPES_VIRTUAL_BASE + 3 * SpriteID::from(TRKFOUND_BLOCK_SIZE) + 1;
     set_sprite(sprite, SpriteType::Normal, 1, &[0; 8]);
 
-    let sloped = |z| TileInfo {
+    let mut copy = TileInfo {
         x: 80,
         y: 80,
-        z,
+        z: 64,
         tileh: Slope::SLOPE_W,
         tile: TILE,
     };
-    let leveled = |z| TileInfo {
+    let leveled = TileInfo {
+        z: 72,
         tileh: Slope::SLOPE_FLAT,
-        ..sloped(z)
+        ..copy
     };
-
-    level(place_current_tile(sloped(16)));
-    assert_eq!(current_tile(), leveled(24));
-
-    let mut own = sloped(40);
-    level(&raw mut own);
-    assert_eq!((own, current_tile()), (leveled(48), leveled(24)));
-
-    let mut copy = sloped(64);
     place_current_tile(copy);
     begin_empty_view();
     map.with_world(|w| draw_foundation(w, &mut copy, Foundation::FOUNDATION_LEVELED));
-    assert_eq!((copy, current_tile()), (leveled(72), leveled(72)));
+    assert_eq!((copy, current_tile()), (leveled, leveled));
 }
 
 /// Each edge has the heights of its two corners, the one that is nearer to the viewer first. An

@@ -9,17 +9,18 @@
 //! viewport calls, and the viewports it opens. Each test has a process of its own.
 
 use super::kdtree::{ItemID, find_contained};
-use super::{CUR_TI, SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
+use super::{SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
 use crate::geometry_type::Rect;
 use crate::gfx_type::SpriteID;
-use crate::services::ByteSpan;
+use crate::strings_type::EncodedString;
 use crate::test_kit::leak;
 use crate::test_tables::{noop0, noop1};
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleID;
 use crate::viewport_type::Viewport;
-use crate::window_gui::WindowRecord;
+use crate::window::installed::RustWindows;
+use crate::window_gui::{TooltipCloseCondition, WindowRef};
 use crate::window_openers::{Openers, openttd_rust_window_openers_bind};
 use crate::zoom_func::scale_by_zoom;
 use crate::zoom_type::ZoomLevel;
@@ -65,28 +66,25 @@ thread_local! {
     static TIP: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
 
-#[expect(
-    unsafe_code,
-    reason = "copies the text that the code under test passes"
-)]
-extern "C" fn gui_show_tooltips(_: *mut WindowRecord, text: ByteSpan, _: u8) {
-    // SAFETY: The text lives for the call.
-    TIP.set(Some(unsafe { text.bytes() }.to_vec()));
+fn gui_show_tooltips(_: Option<WindowRef>, text: &EncodedString, _: TooltipCloseCondition) {
+    TIP.set(Some(text.as_bytes().to_vec()));
 }
+static WINDOWS: RustWindows = RustWindows {
+    gui_show_tooltips,
+    ..crate::news_func::testing::WINDOWS
+};
 extern "C" fn small_map_center_on_current_pos() {}
 static OPENERS: Openers = Openers {
-    gui_show_tooltips,
     init_depot_window_block_sizes: noop0,
     network_reinit_chat_box_size: noop0,
-    show_first_error: noop0,
     small_map_center_on_current_pos,
-    unshow_critical_error: noop0,
     ..Openers::TEST_TABLE
 };
 
 /// Bind openers that record the tips and do without a small map.
 #[expect(unsafe_code, reason = "binds a table of the process")]
 pub(crate) fn bind_window_openers() {
+    crate::window::installed::install(&WINDOWS);
     // SAFETY: The table is a static.
     unsafe { openttd_rust_window_openers_bind(&raw const OPENERS) };
 }
@@ -159,10 +157,9 @@ pub(crate) fn shown_images() -> (Vec<SpriteID>, Vec<SpriteID>) {
     with_drawer(|vd| vd.images())
 }
 
-/// `_cur_ti = ti`. Returns the address C++ passes to a tile procedure.
-pub(crate) fn place_current_tile(ti: TileInfo) -> *mut TileInfo {
+/// `_cur_ti = ti`.
+pub(crate) fn place_current_tile(ti: TileInfo) {
     store_cur_ti(ti);
-    CUR_TI.get()
 }
 
 /// `_cur_ti`.

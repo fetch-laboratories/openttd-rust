@@ -354,6 +354,16 @@ pub(crate) fn bind(services: &'static Services) {
     SERVICES.exchange(services);
 }
 
+/// Bind the console of a game with a screen, for the tests of `openttd-gui`, each of which has a
+/// process of its own.
+#[cfg(feature = "test-kit")]
+pub fn install_console() {
+    SERVICES.exchange(Box::leak(Box::new(Services {
+        network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
+        ..Services::TEST_TABLE
+    })));
+}
+
 /// The bound table; a call before the native table binds aborts.
 #[expect(unsafe_code, reason = "reads the process-wide slot")]
 pub(crate) fn services() -> &'static Services {

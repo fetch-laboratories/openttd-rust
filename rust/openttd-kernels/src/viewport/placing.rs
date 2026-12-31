@@ -756,7 +756,7 @@ pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
 }
 
 /// `InitializeGame`'s `_thd.redsq = INVALID_TILE`: the map that had the square is gone.
-pub(crate) fn forget_red_error_square() {
+pub fn forget_red_error_square() {
     THD.set_redsq(TileIndex::INVALID_TILE);
 }
 
@@ -843,8 +843,8 @@ pub fn place_proc_demolish_area(tile: TileIndex) {
 /// `PlaceProc_DemolishArea`, for the C++ toolbars.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_place_proc_demolish_area(tile: TileIndex) {
-    place_proc_demolish_area(tile);
+pub extern "C" fn openttd_rust_place_proc_demolish_area(tile: u32) {
+    place_proc_demolish_area(TileIndex::from_base(tile));
 }
 
 /// `GUIPlaceProcDragXY` (`terraform_gui.cpp`): a central place to handle all `X_AND_Y` dragged GUI

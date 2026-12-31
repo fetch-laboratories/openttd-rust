@@ -14,11 +14,15 @@
 
 use super::desc::RustWindowDesc;
 use crate::engine_type::EngineID;
+use crate::error::{ErrorMessageData, WarningLevel};
 use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
-use crate::window_gui::WindowRef;
+use crate::strings_type::EncodedString;
+use crate::textbuf_gui::QueryCallbackProc;
+use crate::window_gui::{TooltipCloseCondition, WindowRef};
+use crate::window_type::WidgetID;
 use std::sync::OnceLock;
 
 /// The windows that are Rust, as the core sees them.
@@ -27,10 +31,14 @@ pub struct RustWindows {
     /// The descriptions, sorted: the original's source file, the number of the description among
     /// those of that file, from 0, and the description.
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
+    /// `ClearErrorMessages`.
+    pub clear_error_messages: fn(),
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
     /// `GetToolbarMaximalImageSize`.
     pub get_toolbar_maximal_image_size: fn() -> Dimension,
+    /// `GuiShowTooltips`.
+    pub gui_show_tooltips: fn(Option<WindowRef>, &EncodedString, TooltipCloseCondition),
     /// `HandleClickOnSign`.
     pub handle_click_on_sign: fn(SignRef),
     /// `IConsoleClearBuffer`.
@@ -51,6 +59,8 @@ pub struct RustWindows {
     pub initialize_gui: fn(),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
+    /// `IsOSKOpenedFor`.
+    pub is_osk_opened_for: fn(WindowRef, WidgetID) -> bool,
     /// `InitializeRailGui`.
     pub initialize_rail_gui: fn(),
     /// `InitializeRoadGui`.
@@ -63,8 +73,21 @@ pub struct RustWindows {
     pub reset_road_toolbar: fn(),
     /// `ResetSignalVariant`.
     pub reset_signal_variant: fn(),
+    /// `ScheduleErrorMessage`.
+    pub schedule_error_message: fn(ErrorMessageData),
     /// `ShowEnginePreviewWindow`.
     pub show_engine_preview_window: fn(EngineID),
+    /// `ShowErrorMessage`.
+    pub show_error_message: fn(WarningLevel, ErrorMessageData),
+    /// `ShowFirstError`.
+    pub show_first_error: fn(),
+    /// `ShowOnScreenKeyboard`.
+    pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
+    /// `ShowQuery`.
+    pub show_query:
+        fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
+    /// `UnshowCriticalError`.
+    pub unshow_critical_error: fn(),
 }
 
 static WINDOWS: OnceLock<&'static RustWindows> = OnceLock::new();
@@ -78,6 +101,11 @@ pub fn install(windows: &'static RustWindows) {
 pub(crate) fn rust_windows() -> &'static RustWindows {
     let windows = WINDOWS.get();
     windows.expect("openttd_rust_gui_bind runs before main")
+}
+
+/// `ClearErrorMessages` (`error.h`): clear all errors from the queue.
+pub(crate) fn clear_error_messages() {
+    (rust_windows().clear_error_messages)();
 }
 
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
@@ -142,6 +170,12 @@ pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
 }
 
+/// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
+/// the editbox `button` of the window `w`.
+pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
+    (rust_windows().is_osk_opened_for)(w, button)
+}
+
 /// `InitializeRailGui`: initialize rail building GUI settings.
 pub(crate) fn initialize_rail_gui() {
     (rust_windows().initialize_rail_gui)();
@@ -175,6 +209,24 @@ pub(crate) fn reset_signal_variant() {
     (rust_windows().reset_signal_variant)();
 }
 
+/// `ShowFirstError` (`error.h`): show the first error of the queue.
+pub(crate) fn show_first_error() {
+    (rust_windows().show_first_error)();
+}
+
+/// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
+/// given textbox. `parent` is the window where this keyboard originated from, and `button` the
+/// widget number of parent's textbox.
+pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
+    (rust_windows().show_on_screen_keyboard)(parent, button);
+}
+
+/// `UnshowCriticalError` (`error.h`): unshow the critical error. This has to happen when a critical
+/// error is shown and we uninitialise the window system, i.e. remove all the windows.
+pub(crate) fn unshow_critical_error() {
+    (rust_windows().unshow_critical_error)();
+}
+
 /// `ShowEnginePreviewWindow`: offer an engine to the local company.
 pub(crate) fn show_engine_preview_window(engine: EngineID) {
     (rust_windows().show_engine_preview_window)(engine);
@@ -184,8 +236,10 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
+    clear_error_messages: || {},
     delete_rename_sign_window: |_| {},
     get_toolbar_maximal_image_size: Dimension::default,
+    gui_show_tooltips: |_, _, _| {},
     handle_click_on_sign: |_| {},
     iconsole_clear_buffer: || {},
     iconsole_close: || {},
@@ -196,11 +250,18 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: || {},
     initialize_gui: || {},
     initialize_object_gui: || {},
+    is_osk_opened_for: |_, _| false,
     initialize_rail_gui: || {},
     initialize_road_gui: || {},
     reinit_gui_after_toggle_elrail: |_| {},
     reset_rail_gui: || {},
     reset_road_toolbar: || {},
     reset_signal_variant: || {},
+    schedule_error_message: |_| {},
     show_engine_preview_window: |_| {},
+    show_error_message: |_, _| {},
+    show_first_error: || {},
+    show_on_screen_keyboard: |_, _| {},
+    show_query: |_, _, _, _, _| {},
+    unshow_critical_error: || {},
 };

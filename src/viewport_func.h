@@ -43,31 +43,6 @@ inline void MaxZoomInOut(ZoomStateChange how, Window *w)
 	while (DoZoomInOutWindow(how, w)) {};
 }
 
-/* The faces of `viewport/sprites.rs`, which describes them. */
-
-inline void DrawGroundSpriteAt(SpriteID image, PaletteID pal, int32_t x, int32_t y, int z, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
-{
-	const Coord3D<int32_t> offset(x, y, z);
-	openttd_rust_draw_ground_sprite_at(image, pal, &offset, sub, extra_offs_x, extra_offs_y);
-}
-
-inline void DrawGroundSprite(SpriteID image, PaletteID pal, const SubSprite *sub = nullptr, int extra_offs_x = 0, int extra_offs_y = 0)
-{
-	DrawGroundSpriteAt(image, pal, 0, 0, 0, sub, extra_offs_x, extra_offs_y);
-}
-
-inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, const Coord3D<int32_t> &world, const SpriteBounds &bounds, bool transparent = false, const SubSprite *sub = nullptr)
-{
-	openttd_rust_add_sortable_sprite(image, pal, &world, &bounds, transparent, sub);
-}
-
-inline void AddSortableSpriteToDraw(SpriteID image, PaletteID pal, int x, int y, int z, const SpriteBounds &bounds, bool transparent = false, const SubSprite *sub = nullptr)
-{
-	AddSortableSpriteToDraw(image, pal, Coord3D<int32_t>(x, y, z), bounds, transparent, sub);
-}
-
-inline void AddChildSpriteScreen(SpriteID image, PaletteID pal, int x, int y, bool transparent = false) { openttd_rust_add_child_sprite(image, pal, x, y, transparent); }
-
 /**
  * Set a tile to display a red error square.
  * @param tile Tile that should show the red error square.

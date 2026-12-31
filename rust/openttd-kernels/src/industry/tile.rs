@@ -74,6 +74,12 @@ impl TileServices {
         // SAFETY: The tables live for the process.
         unsafe { &*self.shared }
     }
+    /// The industry resolver table.
+    #[expect(unsafe_code, reason = "a reference to a process-lifetime table")]
+    fn resolver(&self) -> &super::resolver::ResolverServices {
+        // SAFETY: The tables live for the process.
+        unsafe { &*(self.resolver)() }
+    }
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(
         &self,
@@ -82,11 +88,9 @@ impl TileServices {
         gfx: IndustryGfx,
         callback: CallbackID,
     ) -> u16 {
-        // SAFETY: The tables live for the process.
-        let s = unsafe { &*(self.resolver)() };
         let industry = super::get_by_tile(&world.types, tile);
         super::resolver::get_industry_tile_callback(
-            s,
+            self.resolver(),
             &super::resolver::IndustryTileResolverArgs {
                 callback,
                 ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, industry)
@@ -805,14 +809,49 @@ pub(crate) struct TerraformServices<'a> {
     pub policy: &'a TilePolicyServices,
     pub costs: &'a CommandCostServices,
 }
+/// Whether the leveled foundation is drawn below a `NewGRF` industry tile on a slope: what its
+/// callback says, if it has the callback. `indts` is the spec of its graphics `gfx`, and `context`
+/// gives the resolver table and the industry, which only the callback needs.
+#[expect(unsafe_code, reason = "field-sized loads of a spec, and its live file")]
+pub(super) fn draws_foundation<'a>(
+    world: &World<'_>,
+    indts: *const IndustryTileSpec,
+    gfx: IndustryGfx,
+    tile: TileIndex,
+    context: impl FnOnce() -> (&'a super::resolver::ResolverServices, *mut super::Industry),
+) -> bool {
+    let callback = CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS;
+    let callback_mask = IndustryTileCallbackMasks::from_base(read_field!(indts, callback_mask));
+    if !callback_mask.test(IndustryTileCallbackMask::DrawFoundations) {
+        return true;
+    }
+    // Called to determine the type (if any) of foundation to draw for industry tile
+    let (services, industry) = context();
+    let callback_res = super::resolver::get_industry_tile_callback_in(
+        world,
+        services,
+        &super::resolver::IndustryTileResolverArgs {
+            callback,
+            ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, industry)
+        },
+        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
+    );
+    if callback_res == CALLBACK_FAILED {
+        return true;
+    }
+    let grffile = read_field!(indts, grf_prop.props.grffile).cast();
+    // SAFETY: The file of a tile whose callback answered is live; the original dereferences it
+    // untested.
+    let grffile = unsafe { crate::newgrf::GRFFileRef::of(world.shared, grffile) };
+    crate::newgrf_commons::convert_boolean_callback(grffile, callback, callback_res)
+}
 /// `GetFoundation_Industry`.
 pub(crate) fn get_foundation_industry(
-    shared: &crate::services::Services,
+    world: &World<'_>,
     tile_procs: &TileServices,
     tile: TileIndex,
     tileh: Slope,
 ) -> crate::slope_type::Foundation {
-    let world = World::new(shared);
     let gfx = world.get_industry_gfx(tile);
 
     /* For NewGRF industry tiles we might not be drawing a foundation. We need to
@@ -820,33 +859,12 @@ pub(crate) fn get_foundation_industry(
      * draw the wall of the foundation in this case.
      */
     if gfx >= IndustryGfx::NEW_INDUSTRYTILEOFFSET {
-        let indts: *const IndustryTileSpec = get_industry_tile_spec(gfx);
-        // SAFETY: The Rust-owned tile spec storage holds every valid graphics ID.
-        if unsafe {
-            IndustryTileCallbackMasks::from_base((*indts).callback_mask)
-                .test(IndustryTileCallbackMask::DrawFoundations)
-        } {
-            let callback_res = tile_procs.tile_callback(
-                &world,
-                tile,
-                gfx,
-                CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
-            );
-            if callback_res != CALLBACK_FAILED
-                && !crate::newgrf_commons::convert_boolean_callback(
-                    // SAFETY: As above; the original dereferences the file untested.
-                    unsafe {
-                        crate::newgrf::GRFFileRef::of(
-                            shared,
-                            (*indts).grf_prop.props.grffile.cast(),
-                        )
-                    },
-                    CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS,
-                    callback_res,
-                )
-            {
-                return crate::slope_type::Foundation::FOUNDATION_NONE;
-            }
+        let context = || {
+            let industry = super::get_by_tile(&world.types, tile);
+            (tile_procs.resolver(), industry)
+        };
+        if !draws_foundation(world, get_industry_tile_spec(gfx), gfx, tile, context) {
+            return crate::slope_type::Foundation::FOUNDATION_NONE;
         }
     }
     crate::slope_func::flattening_foundation(tileh)

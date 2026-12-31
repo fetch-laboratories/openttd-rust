@@ -1786,8 +1786,7 @@ pub(crate) fn get_tile_desc_town(world: &World<'_>, tile: TileIndex, td: &mut Ti
     let house_completed = world.is_house_completed(tile);
 
     td.str = read_field!(hs, building_name);
-    td.has_town_can_upgrade = 1;
-    td.town_can_upgrade = u8::from(!world.is_house_protected(tile));
+    td.town_can_upgrade = Some(!world.is_house_protected(tile));
 
     let grfid = read_field!(hs, grf_prop.props.grfid);
     let args = CallbackArgs::custom_name(house, tile, get_by_tile(world, tile), house_completed);

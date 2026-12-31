@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, NotRequired
 
 from . import core
-from .console_adapter import console_adapter
+from .console_adapter import ERROR_MESSAGES, console_adapter
 from .core import ROOT, branch_witnesses
 
 
@@ -37,7 +37,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         wraps=(
             "_Z26SetGeneratingWorldProgress16GenWorldProgressj",
             "_Z31IncreaseGeneratingWorldProgress16GenWorldProgress",
-            "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
+            *ERROR_MESSAGES,
         ),
         replace_objects=("/src/object_cmd.cpp.o",),
         native_test_support=True,

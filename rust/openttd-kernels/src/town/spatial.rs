@@ -139,6 +139,12 @@ fn calc_closest_town_from_tile_in(
 pub(crate) fn closest_town_from_tile(s: &Services, tile: TileIndex, threshold: u32) -> *const Town {
     closest_town_from_tile_in(&crate::map_func::World::new(s), tile, threshold)
 }
+/// `ClosestTownFromTile`, for the windows: the ID of the town.
+#[must_use]
+pub fn closest_town_id_from_tile(tile: TileIndex, threshold: u32) -> Option<TownID> {
+    let town = closest_town_from_tile(crate::services_assert::shared(), tile, threshold);
+    (!town.is_null()).then(|| super::index(town))
+}
 /// [`closest_town_from_tile`] over the entry's map view, for a caller that has one.
 pub(crate) fn closest_town_from_tile_in(
     world: &crate::map_func::World<'_>,

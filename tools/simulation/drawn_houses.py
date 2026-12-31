@@ -293,14 +293,14 @@ def random_group(setid: int, first_bit: int, groups: Sequence[int]) -> bytes:
     return bytes((2, HOUSES, setid, 0x80, 0, first_bit, len(groups))) + chosen
 
 
-def sprite_sets(file: File) -> None:
+def sprite_sets(file: File, feature: int = HOUSES) -> None:
     """Every set by the extended form of Action 1, which gives each a size of its own. The
     colour goes through the fixed part of the palette, and the size has other periods."""
     drawn = itertools.count()
 
     def add(number: int, sprites: Iterable[Real | bytes]) -> None:
         listed = list(sprites)
-        file.add(bytes((1, HOUSES, 0, number, 1, len(listed))), *listed)
+        file.add(bytes((1, feature, 0, number, 1, len(listed))), *listed)
 
     def ground(painted: bool = False) -> Real:
         n = next(drawn)

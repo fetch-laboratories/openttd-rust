@@ -28,6 +28,22 @@ pub(crate) fn set_sprite(sprite: SpriteID, r#type: SpriteType, file_pos: usize, 
     });
 }
 
+/// Load the sprite that stands for every one that is missing, of 10 by 10 pixels.
+#[cfg(feature = "test-kit")]
+pub fn install_missing_sprite() {
+    // A sprite's height, width and offsets, and no pixels.
+    let sprite: Vec<u8> = [10u16, 10, 0, 0]
+        .into_iter()
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    set_sprite(
+        crate::sprites::SPR_IMG_QUERY,
+        SpriteType::Normal,
+        1,
+        &sprite,
+    );
+}
+
 /// Whether the data of `sprite` is loaded.
 #[cfg(test)]
 pub(crate) fn is_loaded(sprite: SpriteID) -> bool {

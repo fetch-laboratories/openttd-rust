@@ -26,7 +26,6 @@
 #include "water.h"
 #include "tilehighlight_func.h"
 #include "strings_func.h"
-#include "clear_func.h"
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
 #include "string_func.h"
@@ -234,21 +233,6 @@ bool HasStationInUse(StationID station, bool include_company, CompanyID company)
 {
 	return openttd_rust_station_in_orders(&GetRustStationCommandServices(), station.base(), include_company, company.base());
 }
-
-
-/**
-* Callback function that is called after a name is moved
-* @param result of the operation
-* @param station_id ID of the changed station
-*/
-void CcMoveStationName(Commands, const CommandCost &result, StationID station_id)
-	{
-		if (result.Failed()) return;
-
-		ResetObjectToPlace();
-		Station *st = Station::Get(station_id);
-		SetViewportStationRect(st, false);
-	}
 
 
 void UpdateStationDockingTiles(Station *st)

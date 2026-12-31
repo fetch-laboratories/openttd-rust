@@ -12,7 +12,6 @@
 
 #include <chrono>
 #include "core/format.hpp"
-#include "rust/os_ffi.h"
 #include "rust/string_services.h"
 
 /* Debugging messages policy:
@@ -125,7 +124,5 @@ struct TicToc {
 	}
 };
 
-inline void ShowInfoI(std::string_view str) { openttd_rust_show_info(RustByteSpan(str)); }
-#define ShowInfo(format_string, ...) ShowInfoI(fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__))
 
 #endif /* DEBUG_H */

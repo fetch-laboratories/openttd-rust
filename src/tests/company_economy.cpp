@@ -25,6 +25,7 @@
 #include "../rust/tile_owner_services.h"
 #include "../rust/command_services.h"
 #include "../rust/command_cost_table.h"
+#include "../rust/command_services_table.h"
 #include "../rust/command_post_table.h"
 #include "../rust/fleet_table.h"
 #include "../rust/network_command_table.h"

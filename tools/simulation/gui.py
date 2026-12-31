@@ -38,6 +38,7 @@ if __name__ == "__main__":
 
 from . import (
     core,
+    drawn_industries,
     drawn_stations,
     files,
     newgrf_badges,
@@ -380,6 +381,8 @@ class Script:
     newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
+    # Whether the save has that of `drawn_industries.py`.
+    drawn_industries: bool = False
     # Whether the save has that of `drawn_stations.py`.
     drawn_stations: bool = False
     # The groups of `favs.cfg`, in the order in which the original must write them.
@@ -883,6 +886,13 @@ EXTREMES = {
 }
 
 
+def error_pause(save: Path) -> Path:
+    """The save in the pause of an error, as after a load without its NewGRFs, and of a player."""
+    target = save.with_name("error-pause.sav")
+    core.patch(save, target, {"DATE": {0: {"pause_mode": 1 << 3 | 1}}})
+    return target
+
+
 def at_months_end(save: Path, days: int, elapsed: int) -> dict[str, Any]:
     """What makes the save, paused, a number of days older, at the first tick of the last day of
     a month, of which this many days have passed."""
@@ -917,6 +927,13 @@ def last_day(save: Path) -> Path:
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
     return target
+
+
+# The window that builds objects, opened by a key and with every object of `drawn_industries.py`.
+PICKER_KEY = {
+    **CLEAR_CONSOLE,
+    "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
+}
 
 
 def vehicle_fields(kind: str, **changes: int) -> dict[str, int]:
@@ -4134,11 +4151,17 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
     ),
     # The window that asks yes or no (`misc_gui.cpp`): every way to answer it, two that stand
-    # side by side, one asked twice, and its place beside the edge. The second company has
+    # side by side, one asked twice, and its place beside the edge. The first is asked by the
+    # core, before the pause of an error ends (`AskUnsafeUnpauseCallback`). The second company has
     # vehicles that stand in depots.
     "gui-questions": Script(
         "32bpp-optimized",
         (
+            click("main toolbar: ask whether to end the pause of an error", 10, 11),
+            key("unsafe unpause: Escape, for no", "escape"),
+            click("main toolbar: ask again", 10, 11),
+            key("unsafe unpause: Return, for yes", "return"),
+            move("main view: leave the button, whose tip goes", 320, 240),
             key("open the sandbox options", "ctrl+alt+c"),
             click("sandbox options: play as the second company", 20, 62),
             key("close the sandbox options", "delete"),
@@ -4167,10 +4190,11 @@ industry_list = CTRL+SHIFT+J
             key("ask whether to exit, which leaves that question open", "ctrl+q"),
             unseen(key("exiting: Return, which ends the game", "return")),
         ),
-        ("CmdDepotSellAllVehicles",),
+        ("CmdDepotSellAllVehicles", "CmdPause"),
         settings={"gui": {"autosave_on_exit": "false"}},
         save=COMPANIES_SAVE,
         additions=Additions(),
+        changed_by=error_pause,
         files=CLEAR_CONSOLE,
         closes=False,
         saveless=True,
@@ -4670,6 +4694,86 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         drawn_stations=True,
     ),
+    # The pictures of the object picker, in a game and in the scenario editor, where no company
+    # gives them its colours.
+    "gui-object-pictures": Script(
+        "32bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            drag("object picker: make it larger", (287, 163), (632, 458)),
+            click("object picker: choose the object with four views", 312, 94),
+            click("object picker: its second view", 101, 73),
+            click("object picker: its third view", 33, 124),
+            click("object picker: its fourth view", 101, 124),
+            click("object picker: choose the object with two views", 244, 94),
+            click("object picker: the first of its two views", 33, 73),
+            click("object picker: choose the object of 2 by 3 tiles", 584, 94),
+            click("object picker: its second view too", 101, 73),
+            click("object picker: choose the object with a purchase group", 176, 146),
+            click("object picker: choose the object in two colours", 380, 94),
+            click("object picker: choose the object with four views again", 312, 94),
+            click("object picker: larger pictures", 628, 60),
+            # A view of the selected object is also that of every other object with as many.
+            click("object picker: the second view, larger", 101, 73),
+            click("object picker: the third view, larger", 33, 124),
+            click("object picker: the fourth view, larger", 101, 124),
+            click("object picker: choose the object with two views, larger", 244, 102),
+            click("object picker: the first of its two views, larger", 33, 73),
+            click("object picker: choose the object of 2 by 3 tiles, larger", 584, 102),
+            click("object picker: its second view, larger", 101, 73),
+            click(
+                "object picker: choose the object with a purchase group, larger",
+                176,
+                170,
+            ),
+            click("object picker: choose the object in two colours, larger", 380, 102),
+        ),
+        save=COMPANIES_SAVE,
+        # A second colour of its own.
+        changes={"PLYR": {0: {"liveries[0]/colour2": 9}}},
+        additions=Additions(),
+        drawn_industries=True,
+        files=PICKER_KEY,
+    ),
+    "gui-object-pictures-editor": Script(
+        "32bpp-optimized",
+        (
+            key("open the object picker by its global key", "j"),
+            click("object picker: choose the file's class", 67, 92),
+            drag("object picker: make it larger", (295, 254), (632, 458)),
+            click("object picker: choose the object with four views", 320, 94),
+            click("object picker: its second view", 108, 361),
+            click("object picker: its third view", 40, 412),
+            click("object picker: its fourth view", 108, 412),
+            click("object picker: choose the object with two views", 252, 94),
+            click("object picker: the first of its two views", 40, 361),
+            click("object picker: choose the object of 2 by 3 tiles", 184, 146),
+            click("object picker: its second view too", 108, 361),
+            click("object picker: choose the object with a purchase group", 252, 146),
+            click("object picker: choose the object in two colours", 388, 94),
+            click("object picker: choose the object with four views again", 320, 94),
+            click("object picker: larger pictures", 568, 60),
+            # A view of the selected object is also that of every other object with as many.
+            click("object picker: the second view, larger", 108, 361),
+            click("object picker: the third view, larger", 40, 412),
+            click("object picker: the fourth view, larger", 108, 412),
+            click("object picker: choose the object with two views, larger", 252, 102),
+            click("object picker: the first of its two views, larger", 40, 361),
+            click("object picker: choose the object of 2 by 3 tiles, larger", 184, 170),
+            click("object picker: its second view, larger", 108, 361),
+            click(
+                "object picker: choose the object with a purchase group, larger",
+                252,
+                170,
+            ),
+            click("object picker: choose the object in two colours, larger", 388, 102),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        drawn_industries=True,
+        editor=True,
+        files=PICKER_KEY,
+    ),
     # The object picker without its list of classes, as only one class offers anything, in a
     # language written from right to left and twice as large.
     "gui-object-picker-one-class": Script(
@@ -4826,16 +4930,16 @@ def scenarios(soak: bool) -> list[Scenario]:
 def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
     """The scenario's save, with everything that its script changes in it."""
     save = comparable_save(scenario, job)
-    if script.newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    if script.newgrf_badges:
-        save = newgrf_badges.badge_save(save, save.parent)
-    if script.newgrf_trams:
-        save = newgrf_trams.tram_save(save, save.parent)
-    if script.newgrf_income:
-        save = newgrf_income.income_save(save, save.parent)
-    if script.drawn_stations:
-        save = drawn_stations.picker_save(save, save.parent)
+    for wanted, change in (
+        (script.newgrf_lookups, newgrf_drawing.lookup_save),
+        (script.newgrf_badges, newgrf_badges.badge_save),
+        (script.newgrf_trams, newgrf_trams.tram_save),
+        (script.drawn_industries, drawn_industries.picker_save),
+        (script.newgrf_income, newgrf_income.income_save),
+        (script.drawn_stations, drawn_stations.picker_save),
+    ):
+        if wanted:
+            save = change(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
@@ -4939,6 +5043,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_badges.install_badges(run_dir)
     if script.newgrf_trams:
         newgrf_trams.install_trams(run_dir)
+    if script.drawn_industries:
+        drawn_industries.install_file(run_dir)
     if script.newgrf_income:
         newgrf_income.install_income(run_dir)
     if script.drawn_stations:
@@ -4955,6 +5061,7 @@ def game_args(scenario: Scenario) -> list[str]:
     has_newgrf = (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_industries
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
@@ -5352,6 +5459,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
     if (
         script.newgrf_lookups
         or script.newgrf_badges
+        or script.drawn_industries
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
