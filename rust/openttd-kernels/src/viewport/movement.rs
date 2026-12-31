@@ -547,14 +547,10 @@ pub fn scroll_main_window_to_tile(tile: TileIndex, instant: bool) -> bool {
 /// `ScrollWindowToTile`: scrolls the viewport in a window to a given location.
 ///
 /// `tile` is the tile to center on, `w` a window with a viewport. With `instant` jump to the location
-/// instead of slowly moving to it. Returns whether the destination of the viewport was changed.
-#[expect(
-    clippy::must_use_candidate,
-    reason = "the original's callers ignore the result"
-)]
-pub fn scroll_window_to_tile(tile: TileIndex, w: WindowRef, instant: bool) -> bool {
+/// instead of slowly moving to it. No window of Rust asks whether the destination was changed.
+pub fn scroll_window_to_tile(tile: TileIndex, w: WindowRef, instant: bool) {
     let corner = corner_of(tile);
-    scroll_window_to(corner.x, corner.y, -1, w, instant)
+    scroll_window_to(corner.x, corner.y, -1, w, instant);
 }
 
 /// `GetViewportStationMiddle`: where on the screen the place of a station's sign is.
@@ -685,7 +681,8 @@ pub unsafe extern "C" fn openttd_rust_scroll_window_to_tile(
     w: *mut WindowRecord,
     instant: bool,
 ) -> u8 {
-    scroll_window_to_tile(TileIndex::from_base(tile), window_ref(w), instant).into()
+    let corner = corner_of(TileIndex::from_base(tile));
+    scroll_window_to(corner.x, corner.y, -1, window_ref(w), instant).into()
 }
 
 /// `UpdateViewportPosition`.

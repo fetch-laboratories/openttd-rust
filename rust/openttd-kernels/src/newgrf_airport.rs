@@ -323,6 +323,9 @@ pub struct AirportSpecRef(NonNull<AirportSpec>);
 
 impl AirportSpecRef {
     /// `AirportSpec::Get`: the spec of an airport type, or the one that overrides it.
+    ///
+    /// # Panics
+    /// Not in the game: each type has a slot of the array.
     #[must_use]
     pub fn get(r#type: u8) -> Self {
         Self::from_ptr(AirportSpec::get(r#type)).expect("a slot of the array has an address")

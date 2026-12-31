@@ -13,6 +13,7 @@ use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, DiagDirections, Di
 use crate::services_assert::native_assert;
 
 /// `IsValidDiagDirection`: checks if an integer value is a valid `DiagDirection`.
+#[must_use]
 pub fn is_valid_diag_direction(d: DiagDirection) -> bool {
     d < DiagDirection::DIAGDIR_END
 }
@@ -67,6 +68,7 @@ pub fn change_dir(d: Direction, delta: DirDiff) -> Direction {
     )
 }
 /// `ReverseDiagDir`: returns the reverse direction of the given `DiagDirection`.
+#[must_use]
 pub fn reverse_diag_dir(d: DiagDirection) -> DiagDirection {
     native_assert!(is_valid_diag_direction(d));
     DiagDirection::from_underlying(2 ^ d.to_underlying())

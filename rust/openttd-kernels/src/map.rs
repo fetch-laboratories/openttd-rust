@@ -250,6 +250,7 @@ impl World<'_> {
 
     /// `DistanceFromEdgeDir`: gets the distance to the edge of the map in given direction.
     /// Returns the distance from the edge in tiles.
+    #[must_use]
     pub fn distance_from_edge_dir(&self, tile: TileIndex, dir: DiagDirection) -> u32 {
         let map = self.dimensions;
         let freeform = || u32::from(settings_game().construction.freeform_edges.get());

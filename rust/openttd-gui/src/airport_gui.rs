@@ -445,7 +445,7 @@ impl BuildAirportWindow {
 
                 let vscroll = w.scrollbar(WID_AP_SCROLLBAR);
                 vscroll.set_capacity(5);
-                vscroll.set_position(0);
+                vscroll.scroll_towards(0);
 
                 w.finish_init_nested(AIR_WINDOW);
 
@@ -622,6 +622,18 @@ impl BuildAirportWindow {
         }
     }
 
+    /// The picture of the selected airport.
+    fn draw_preview(&self, r: Rect) {
+        let sprite = self.preview_sprite.get();
+        if sprite != 0 {
+            let (size, _) = get_sprite_size(sprite, gui_zoom());
+            let palette = get_company_palette(local_company(shared()));
+            let x = centre_bounds(r.left, r.right, size.width.cast_signed());
+            let y = centre_bounds(r.top, r.bottom, size.height.cast_signed());
+            draw_sprite(sprite, palette, x, y, None, gui_zoom());
+        }
+    }
+
     /// The noise, the upkeep, the badges and the coverage of an airport, from the top of `r` on.
     /// Returns the bottom of the texts.
     fn draw_texts(mut r: Rect, r#as: AirportSpecRef) -> i32 {
@@ -751,16 +763,7 @@ impl WindowHandler for BuildAirportWindow {
         match widget {
             WID_AP_AIRPORT_LIST => self.draw_airport_list(w, r),
 
-            WID_AP_AIRPORT_SPRITE => {
-                let sprite = self.preview_sprite.get();
-                if sprite != 0 {
-                    let (d, _) = get_sprite_size(sprite, gui_zoom());
-                    let palette = get_company_palette(local_company(shared()));
-                    let x = centre_bounds(r.left, r.right, d.width.cast_signed());
-                    let y = centre_bounds(r.top, r.bottom, d.height.cast_signed());
-                    draw_sprite(sprite, palette, x, y, None, gui_zoom());
-                }
-            }
+            WID_AP_AIRPORT_SPRITE => self.draw_preview(r),
 
             WID_AP_EXTRA_TEXT => {
                 if let Some(r#as) = selected_airport_spec() {

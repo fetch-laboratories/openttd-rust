@@ -51,6 +51,13 @@ use openttd_kernels::widgets::{
 use openttd_kernels::zoom_func::scale_zoom_gui;
 use openttd_kernels::zoom_type::ZoomLevel;
 
+/// `MAX_LENGTH_STATION_NAME_CHARS`, as the `uint` that `ShowQueryString` takes.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original's conversion of the constant 32"
+)]
+const MAX_NAME_CHARS: u32 = MAX_LENGTH_STATION_NAME_CHARS as u32;
+
 /// `WaypointWindow`: GUI for accessing waypoints and buoys.
 struct WaypointWindow {
     /// Vehicle type using the waypoint.
@@ -215,7 +222,7 @@ impl WindowHandler for WaypointWindow {
             WID_W_RENAME => show_query_string(
                 &self.name_in(STR_WAYPOINT_NAME),
                 STR_WAYPOINT_VIEW_EDIT_WAYPOINT_SIGN,
-                MAX_LENGTH_STATION_NAME_CHARS as u32,
+                MAX_NAME_CHARS,
                 w,
                 CharSetFilter::CS_ALPHANUMERAL,
                 QueryStringFlags::EMPTY
