@@ -8,7 +8,7 @@ place; `check_slopes` counts what lies on hills, whose slopes are random.
 
 `draw-tiles-industries` has the original's industries and objects. `draw-tiles-industries-newgrf`
 has those of the first-party file `newgrf()`, and objects below bridges, which only a NewGRF may
-allow. `drawn_tiles.py` has some of both beside its transparent and its invisible tiles.
+allow. Its houses and stations are transparent, so that a tile drawn as one of them shows. `drawn_tiles.py` has some of both beside its transparent and its invisible tiles.
 `gui-object-pictures` and `gui-object-pictures-editor` (`gui.py`) draw the file's objects in the
 window that builds them.
 """
@@ -697,12 +697,19 @@ class Sight(NamedTuple):
     # One for which every look stands on every slope.
     seed: int
     newgrf: bool = False
+    # The kinds of objects that are transparent, by their bit.
+    transparent: int = 0
 
 
+TO_HOUSES, TO_BUILDINGS = 2, 4  # TransparencyOption.
 SCENES = {
     "draw-tiles-industries": Sight(original, SLOPED, seed=1),
     "draw-tiles-industries-newgrf": Sight(
-        with_newgrf, SLOPED_OF_FILE, seed=1, newgrf=True
+        with_newgrf,
+        SLOPED_OF_FILE,
+        seed=1,
+        newgrf=True,
+        transparent=1 << TO_HOUSES | 1 << TO_BUILDINGS,
     ),
 }
 
@@ -782,7 +789,20 @@ def install_file(run_dir: Path) -> None:
 
 def scenarios(soak: bool) -> list[Scenario]:
     drawn = drawing.scenarios(soak)[0]
-    return [{**drawn, "name": name, "save": str(SAVE)} for name in SCENES]
+    return [
+        {
+            **drawn,
+            "name": name,
+            "save": str(SAVE),
+            "settings": {
+                "misc": {
+                    **drawn["settings"]["misc"],
+                    "transparency_options": sight.transparent,
+                }
+            },
+        }
+        for name, sight in SCENES.items()
+    ]
 
 
 def install(scenario: Scenario, run_dir: Path) -> None:
