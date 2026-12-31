@@ -840,8 +840,8 @@ impl KeyOwner {
     /// `authorized_keys->Add(authorized_key)`.
     fn add(self, key: &[u8]) {
         match self {
-            // SAFETY: As for the search; the key is a copy of the command's own.
             Self::Setting(keys) => {
+                // SAFETY: As for the search; the key is a copy of the command's own.
                 add_authorized_key(unsafe { &mut *keys }, key);
             }
             Self::Company(c) => post_allow_list(c, CompanyAllowListCtrlAction::CALCA_ADD, key),
@@ -851,8 +851,8 @@ impl KeyOwner {
     /// `authorized_keys->Remove(authorized_key)`.
     fn remove(self, key: &[u8]) {
         match self {
-            // SAFETY: As for the addition.
             Self::Setting(keys) => {
+                // SAFETY: As for the addition.
                 remove_authorized_key(unsafe { &mut *keys }, key);
             }
             Self::Company(c) => post_allow_list(c, CompanyAllowListCtrlAction::CALCA_REMOVE, key),
