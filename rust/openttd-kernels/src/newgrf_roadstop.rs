@@ -1786,6 +1786,14 @@ fn get_if_stop_is_for_type(
 #[derive(Clone, Copy)]
 pub struct RoadStopClassRef(ClassRef<RoadStopSpec>);
 
+impl std::fmt::Debug for RoadStopClassRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RoadStopClassRef")
+            .field(&self.0.index())
+            .finish()
+    }
+}
+
 impl RoadStopClassRef {
     /// `RoadStopClass::Get(cls)`.
     #[must_use]
