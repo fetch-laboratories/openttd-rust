@@ -6825,7 +6825,13 @@ def recheck_reference(
     )
     if (
         frames_only
-        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
+        # `compare_roles` leaves out the frames of the title screen, which names the build.
+        and (
+            SCRIPTS[name].title_steps
+            or filecmp.cmp(
+                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
+            )
+        )
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [
