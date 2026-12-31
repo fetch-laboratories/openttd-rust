@@ -33,10 +33,9 @@
 
 #include "rust/services_ffi.h"
 
-/* GetTerrainType, ErrorUnknownCallbackResult and the two boolean converters are defined in Rust (newgrf_commons.rs). */
+/* GetTerrainType and ErrorUnknownCallbackResult are defined in Rust (newgrf_commons.rs). */
 extern "C" uint32_t openttd_rust_terrain_type(const OpenTTDSharedServices *, uint32_t, uint8_t);
 extern "C" void openttd_rust_error_unknown_callback_result(uint32_t, uint16_t, uint16_t);
-extern "C" uint8_t openttd_rust_convert_8bit_boolean_callback(const OpenTTDSharedServices *, const GRFFile *, uint16_t, uint16_t);
 
 #include "safeguards.h"
 
@@ -63,19 +62,5 @@ uint32_t GetTerrainType(TileIndex tile, TileContext context)
 void ErrorUnknownCallbackResult(uint32_t grfid, uint16_t cbid, uint16_t cb_res)
 {
 	openttd_rust_error_unknown_callback_result(grfid, cbid, cb_res);
-}
-
-/**
- * Converts a callback result into a boolean.
- * For grf version < 8 the first 8 bit of the result are checked for zero or non-zero.
- * For grf version >= 8 the callback result must be 0 or 1.
- * @param grffile NewGRF returning the value.
- * @param cbid Callback returning the value.
- * @param cb_res Callback result.
- * @return Boolean value. True if cb_res != 0.
- */
-bool Convert8bitBooleanCallback(const GRFFile *grffile, uint16_t cbid, uint16_t cb_res)
-{
-	return openttd_rust_convert_8bit_boolean_callback(&GetRustSharedServices(), grffile, cbid, cb_res) != 0;
 }
 

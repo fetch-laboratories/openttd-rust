@@ -7,59 +7,51 @@
 
 //! Types related to reading and writing `*.ini` files (`ini_type.h`, `ini_load.cpp`).
 //!
-//! C++ reads the records in place, and changes them through the exports below. A group and an
-//! item keep their address until they are removed, however many are added, as those of the
-//! original's `std::list` do: C++ holds one while it adds others. A record passed to a function
-//! of this module is live, was made by it, and is used by the calling thread alone. The
-//! original's `seq_group_names` serves its build tools, whose reader is their own.
+//! The original's `seq_group_names` serves its build tools, whose reader is their own.
 
 use crate::fileio_func::fio_fopen_file;
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::owned_record::Owned;
-use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::stdio::{position_to_size, read_line, tell_file};
 pub use openttd_core::ini_load::IniGroupType;
 use openttd_core::ini_load::{IniReader, IniRecords};
 use openttd_core::string_validation::str_make_valid;
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `IniItem`: a single "line" in an ini file.
-    #[derive(Debug)]
-    "OpenTTDIniItem" ["ini"] => pub struct IniItem {
-        /// The name of this item.
-        pub name: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The value of this item, empty where it has none.
-        pub value: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The comment associated with this item.
-        pub comment: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Whether the item has a value, which may be empty.
-        pub has_value: bool,
-    }
-    /// `IniGroup`: a group within an ini file.
-    #[derive(Debug)]
-    "OpenTTDIniGroup" ["ini"] => pub struct IniGroup {
-        /// All items in the group, which it owns.
-        pub items: NativeVec<Owned<IniItem>> => "RustVector<OpenTTDIniItem *>",
-        /// Name of group.
-        pub name: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Comment for group.
-        pub comment: NativeVec<u8> => "RustVector<uint8_t>",
-        /// Type of group.
-        pub r#type: IniGroupType => "IniGroupType",
-    }
-    /// `IniLoadFile`: the groups of an ini file.
-    #[derive(Debug, Default)]
-    "OpenTTDIniLoadFile" ["ini"] => pub struct IniLoadFile {
-        /// All groups in the ini, which it owns.
-        pub groups: NativeVec<Owned<IniGroup>> => "RustVector<OpenTTDIniGroup *>",
-        /// Last comment in file.
-        pub comment: NativeVec<u8> => "RustVector<uint8_t>",
-        /// List of group names that are lists.
-        pub list_group_names: NativeVec<NativeVec<u8>> => "RustVector<RustVector<uint8_t>>",
-    }
+/// `IniItem`: a single "line" in an ini file.
+#[derive(Debug)]
+pub struct IniItem {
+    /// The name of this item.
+    pub name: NativeVec<u8>,
+    /// The value of this item, empty where it has none.
+    pub value: NativeVec<u8>,
+    /// The comment associated with this item.
+    pub comment: NativeVec<u8>,
+    /// Whether the item has a value, which may be empty.
+    pub has_value: bool,
+}
+/// `IniGroup`: a group within an ini file.
+#[derive(Debug)]
+pub struct IniGroup {
+    /// All items in the group, which it owns.
+    pub items: NativeVec<Owned<IniItem>>,
+    /// Name of group.
+    pub name: NativeVec<u8>,
+    /// Comment for group.
+    pub comment: NativeVec<u8>,
+    /// Type of group.
+    pub r#type: IniGroupType,
+}
+/// `IniLoadFile`: the groups of an ini file.
+#[derive(Debug, Default)]
+pub struct IniLoadFile {
+    /// All groups in the ini, which it owns.
+    pub groups: NativeVec<Owned<IniGroup>>,
+    /// Last comment in file.
+    pub comment: NativeVec<u8>,
+    /// List of group names that are lists.
+    pub list_group_names: NativeVec<NativeVec<u8>>,
 }
 
 impl IniItem {
@@ -264,87 +256,4 @@ impl IniLoadFile {
         ini.load_from_disk(filename, subdir);
         ini
     }
-}
-
-/// `IniGroup::Clear`: clear all items in the group.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_ini_group_clear(group: &mut IniGroup) {
-    group.items.clear();
-}
-
-/// `IniGroup::CreateItem`.
-///
-/// # Safety
-/// `name` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_group_create_item(
-    group: &mut IniGroup,
-    name: ByteSpan,
-) -> *mut IniItem {
-    // SAFETY: This function's contract.
-    group.create_item(unsafe { name.bytes() })
-}
-
-/// `IniGroup::GetItem`: null where no item has the name.
-///
-/// # Safety
-/// `name` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_group_get_item(
-    group: &IniGroup,
-    name: ByteSpan,
-) -> *mut IniItem {
-    // SAFETY: This function's contract.
-    let item = group.get_item(unsafe { name.bytes() });
-    item.map_or(std::ptr::null_mut(), Owned::as_ptr)
-}
-
-/// `IniGroup::GetOrCreateItem`: get the item with the given name, and if it doesn't exist create
-/// a new item.
-///
-/// # Safety
-/// `name` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_group_get_or_create_item(
-    group: &mut IniGroup,
-    name: ByteSpan,
-) -> *mut IniItem {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    group.get_or_create_item(name)
-}
-
-/// `IniLoadFile::GetGroup`: null where no group has the name.
-///
-/// # Safety
-/// `name` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_get_group(
-    ini: &IniLoadFile,
-    name: ByteSpan,
-) -> *mut IniGroup {
-    // SAFETY: This function's contract.
-    let group = ini.get_group(unsafe { name.bytes() });
-    group.map_or(std::ptr::null_mut(), Owned::as_ptr)
-}
-
-/// `IniLoadFile::GetOrCreateGroup`: get the group with the given name, and if it doesn't exist
-/// create a new group.
-///
-/// # Safety
-/// `name` is readable for its length.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's bytes")]
-pub unsafe extern "C" fn openttd_rust_ini_load_file_get_or_create_group(
-    ini: &mut IniLoadFile,
-    name: ByteSpan,
-) -> *mut IniGroup {
-    // SAFETY: This function's contract.
-    let name = unsafe { name.bytes() };
-    ini.get_or_create_group(name)
 }

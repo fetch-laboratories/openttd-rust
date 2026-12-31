@@ -2063,6 +2063,54 @@ giant_screenshot = SHIFT+X
             "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
         },
     ),
+    # Tools that end once they have built, and take their pickers with them, but stay when they fail:
+    # the depot, the stop, the bridge, which is connected to the roads before its ends, and the tunnel.
+    "gui-road-tools-once": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            together(
+                "autoroad: three roads along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(7, 2), tile_at(5, 2)),
+                drag("", tile_at(6, 7), tile_at(5, 7)),
+            ),
+            key("road toolbar: choose the depot", "5"),
+            click("main view: fail to build it, which keeps the tool", *tile_at(4, 0)),
+            click("main view: a depot, which ends the tool", *tile_at(5, 1)),
+            key("road toolbar: choose the bus station", "6"),
+            click("main view: fail to build that, which keeps it", *tile_at(2, 0)),
+            click("main view: a bus station, which ends the tool", *tile_at(0, 1)),
+            key("road toolbar: choose the bridge", "b"),
+            drag(
+                "main view: a bridge, which ends the tool", tile_at(6, 3), tile_at(6, 6)
+            ),
+            click("bridges: choose the first, between two roads", 420, 384),
+            key("road toolbar: choose the tunnel", "t"),
+            click("main view: fail to build it, which keeps the tool", *tile_at(8, 2)),
+            at_tile(
+                click("main view: a tunnel, which ends the tool", *tile_at(0, 0)),
+                *(78, 87),
+            ),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdBuildRoadDepot", "CmdBuildRoadStop"),
+            *("CmdBuildBridge", "CmdBuildRoad", "CmdBuildTunnel"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"persistent_buildingtools": "false"}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
     # The picker of road stops with those of the first-party file, for buses and lorries: classes,
     # filters, favourites and modes, bays and stops to drive through, and what each connects.
     "gui-road-stations": Script(

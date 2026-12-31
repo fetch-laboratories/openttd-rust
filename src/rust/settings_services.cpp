@@ -3,12 +3,10 @@
 #include "../stdafx.h"
 #include "../error.h"
 #include "../genworld.h"
-#include "../ini_type.h"
 #include "../linkgraph/linkgraphschedule.h"
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../order_func.h"
-#include "../picker_func.h"
 #include "../smallmap_gui.h"
 #include "../timer/timer_game_calendar.h"
 #include "../train.h"
@@ -39,8 +37,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
 		.network = &GetRustNetworkLifecycleServices(),
-		.picker_load_config = [](const OpenTTDIniLoadFile *ini) noexcept { PickerLoadConfig(static_cast<const IniFile &>(*ini)); },
-		.picker_save_config = [](OpenTTDIniLoadFile *ini) noexcept { PickerSaveConfig(static_cast<IniFile &>(*ini)); },
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),

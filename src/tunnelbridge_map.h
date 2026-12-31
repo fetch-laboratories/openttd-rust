@@ -42,16 +42,4 @@ inline TransportType GetTunnelBridgeTransportType(Tile t)
 	return (TransportType)GB(t.m5(), 2, 2);
 }
 
-/**
- * Determines type of the wormhole and returns its other end
- * @param t one end
- * @pre IsTileType(t, MP_TUNNELBRIDGE)
- * @return other end
- */
-inline TileIndex GetOtherTunnelBridgeEnd(Tile t)
-{
-	assert(IsTileType(t, MP_TUNNELBRIDGE));
-	return IsTunnel(t) ? GetOtherTunnelEnd(t) : GetOtherBridgeEnd(t);
-}
-
 #endif /* TUNNELBRIDGE_MAP_H */

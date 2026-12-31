@@ -968,20 +968,6 @@ pub fn station_picker_draw_sprite(
     draw_rail_tile_seq_in_gui(x, y, t.seq, total_offset.cast_signed(), 0, pal);
 }
 
-/// `StationPickerDrawSprite`, for the C++ windows.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_station_picker_draw_sprite(
-    x: i32,
-    y: i32,
-    st: StationType,
-    railtype: RailType,
-    roadtype: RoadType,
-    image: u8,
-) {
-    station_picker_draw_sprite(x, y, st, railtype, roadtype, image);
-}
-
 /// `DrawWaypointSprite`: draw a waypoint. `x` and `y` are its coordinates, `station_class` the station
 /// class, `spec_index` the station type within the class and `railtype` the `RailType` to use.
 pub fn draw_waypoint_sprite(
