@@ -35,11 +35,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/rust-migration' }}
 
 jobs:
-  # Four parallel jobs, which the fifth reports as Quick validation (#1063). Each but the
-  # feature sets keeps the full-history checkout, uv and the pinned compiler: every gate
-  # compares with its base commit, and a gate may start itself under uv or run cargo. Each job's uv cache
-  # has its own key, since the jobs install different tools. Preflight runs the jobs'
-  # steps serially in file order (tools/quick_workflow.py), the Rust job first.
+  # Four parallel jobs, which the fifth reports as Quick validation (#1063). Each keeps uv and
+  # the pinned compiler, since a gate may start itself under uv or run cargo. Each but the
+  # feature sets keeps the full-history checkout, since its gates compare with a base commit.
+  # Each job's uv cache has its own key, since the jobs install different tools. Preflight runs
+  # the jobs' steps serially in file order (tools/quick_workflow.py), the Rust job first.
   rust:
     name: Rust checks
     if: >-
@@ -120,6 +120,15 @@ jobs:
       with:
         ref: ${{ inputs.checkout-ref || github.event.pull_request.head.sha || github.sha }}
         persist-credentials: false
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: "0.12.18"
+        cache-dependency-glob: |-
+          ruff.toml
+          tools/code_lines.py
+          tools/rust_syntax.py
+        cache-suffix: features
+        ignore-nothing-to-cache: true
     - name: Install pinned Rust compiler
       run: |
         channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')

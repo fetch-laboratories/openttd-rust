@@ -79,9 +79,8 @@ jobs:
         rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy --target "$rust_target"
         echo "RUST_TARGET=$rust_target" >> "$GITHUB_ENV"
         echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
-        mkdir -p .local/windows-evidence
-        rustc -vV | tee .local/windows-evidence/rustc.txt
-        rustup target list --installed --toolchain "$channel" | tee .local/windows-evidence/installed-targets.txt
+        rustc -vV
+        rustup target list --installed --toolchain "$channel"
 
     - name: Rust checks for actual selected target
       shell: bash

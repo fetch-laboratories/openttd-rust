@@ -190,12 +190,9 @@ unittest.main()
         for name, body in jobs.items():
             if name != "quick":
                 self.assertNotIn("needs", body, name)
-                # Each job keys its own uv cache on Quick's own pins (#940). Only the
-                # feature sets, which run cargo alone, need no uv (#1661).
-                uv = [s for s in body["steps"] if "setup-uv" in s.get("uses", "")]
-                self.assertEqual(len(uv), name != "features", name)
-                for step in uv:
-                    self.assertEqual(step["with"]["cache-suffix"], name)
+                # Each job keys its own uv cache on Quick's own pins (#940).
+                (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
+                self.assertEqual(uv["with"]["cache-suffix"], name)
 
     def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
         """A skipped required check passes, so the reporting job always runs
