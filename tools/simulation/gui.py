@@ -4868,18 +4868,16 @@ def scenarios(soak: bool) -> list[Scenario]:
 def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
     """The scenario's save, with everything that its script changes in it."""
     save = comparable_save(scenario, job)
-    if script.newgrf_lookups:
-        save = newgrf_drawing.lookup_save(save, save.parent)
-    if script.newgrf_badges:
-        save = newgrf_badges.badge_save(save, save.parent)
-    if script.newgrf_trams:
-        save = newgrf_trams.tram_save(save, save.parent)
-    if script.drawn_industries:
-        save = drawn_industries.picker_save(save, save.parent)
-    if script.newgrf_income:
-        save = newgrf_income.income_save(save, save.parent)
-    if script.drawn_stations:
-        save = drawn_stations.picker_save(save, save.parent)
+    for wanted, change in (
+        (script.newgrf_lookups, newgrf_drawing.lookup_save),
+        (script.newgrf_badges, newgrf_badges.badge_save),
+        (script.newgrf_trams, newgrf_trams.tram_save),
+        (script.drawn_industries, drawn_industries.picker_save),
+        (script.newgrf_income, newgrf_income.income_save),
+        (script.drawn_stations, drawn_stations.picker_save),
+    ):
+        if wanted:
+            save = change(save, save.parent)
     if script.pickers:
         save = newgrf_pickers.picker_save(save, save.parent, script.pickers)
     if script.changes:
