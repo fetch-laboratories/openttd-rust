@@ -1703,6 +1703,10 @@ class HousekeepingTests(unittest.TestCase):
         git(self.main, "worktree", "add", "--quiet", str(other), "elsewhere")
         commit(self.main, "--amend", "-m", "Doc: pushed")
         git(self.main, "push", "--quiet", "origin", "rust-migration")
+        # Reflog expiry can leave a task's own commit as its oldest entry.
+        entries = len(git(visited, "reflog", "--format=%H").splitlines())
+        for index in range(entries - 1, 0, -1):
+            git(visited, "reflog", "delete", f"HEAD@{{{index}}}")
         for tree in (planner, worker, visited, other):
             self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
         for tree in (worker, visited, other):

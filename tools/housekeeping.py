@@ -332,19 +332,25 @@ def _classify_unmerged(
     return reason, tree.branch, True
 
 
-def head_log(tree: Path) -> list[str]:
-    """The commits TREE's HEAD has been at, oldest first."""
+def head_log(tree: Path) -> list[tuple[str, str]]:
+    """The old and new commit of each entry of TREE's HEAD reflog, oldest first."""
     log = Path(git(tree, "rev-parse", "--absolute-git-dir").strip()) / "logs/HEAD"
     lines = log.read_text(errors="replace").splitlines() if log.exists() else []
-    return [line.split(" ", 2)[1] for line in lines if line.count(" ") > 1]
+    entries = [line.split(" ", 2) for line in lines]
+    return [(entry[0], entry[1]) for entry in entries if len(entry) == 3]
 
 
 def started_from_main(main: Path, tree: Worktree) -> bool:
     """Whether TREE is still at the commit it was made at, and the main checkout
     was at it too: the task committed nothing, and the main checkout's reflog
-    keeps the commit. Comparing patches or authors instead took distinct work
-    for published (#1728)."""
-    return head_log(tree.path)[:1] == [tree.head] and tree.head in head_log(main)
+    keeps the commit. Only the creation entry, whose old commit is all zeros,
+    proves the start: once expiry drops it, the oldest entry may be the task's
+    own commit. Comparing patches or authors took distinct work for published
+    (#1728)."""
+    created = ("0" * len(tree.head), tree.head)
+    return head_log(tree.path)[:1] == [created] and any(
+        new == tree.head for _, new in head_log(main)
+    )
 
 
 def task_kind(tree: Worktree) -> str:
