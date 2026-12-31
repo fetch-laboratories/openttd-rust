@@ -13,7 +13,7 @@
 
 use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists, fio_fopen_file};
 use crate::fileio_type::Subdirectory;
-use crate::language::{isocode, langpack};
+use crate::language::get_current_language_iso_code;
 use crate::textfile_type::TextfileType;
 
 /// The files' extensions, in the order in which they are searched.
@@ -51,17 +51,14 @@ pub(crate) fn get_textfile(
     let base_path = &filename[..=slash];
 
     // SAFETY: The module's contract; opening a file loads no language.
-    let language = isocode(unsafe { &langpack().header }).to_bytes();
+    let language = unsafe { get_current_language_iso_code() };
     let first_two = &language[..language.len().min(2)];
 
+    let found = |file_path: Vec<u8>| fio_check_file_exists(&file_path, dir).then_some(file_path);
     EXTENSIONS.iter().find_map(|&extension| {
-        [
-            [base_path, prefix, b"_", language, b".", extension].concat(),
-            [base_path, prefix, b"_", first_two, b".", extension].concat(),
-            [base_path, prefix, b".", extension].concat(),
-        ]
-        .into_iter()
-        .find(|file_path| fio_check_file_exists(file_path, dir))
+        found([base_path, prefix, b"_", language, b".", extension].concat())
+            .or_else(|| found([base_path, prefix, b"_", first_two, b".", extension].concat()))
+            .or_else(|| found([base_path, prefix, b".", extension].concat()))
     })
 }
 

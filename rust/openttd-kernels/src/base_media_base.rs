@@ -139,6 +139,12 @@ impl BaseSet {
         self.files_but(self.valid_files)
     }
 
+    /// `Name`: the name of the base set.
+    #[must_use]
+    pub fn name(&self) -> &[u8] {
+        &self.name
+    }
+
     /// `GetTextfile`: search a textfile file next to this base media. `r#type` is the type of the
     /// textfile to search for. Returns the filename for the textfile.
     #[must_use]

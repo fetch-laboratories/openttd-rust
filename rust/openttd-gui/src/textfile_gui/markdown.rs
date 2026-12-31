@@ -4,37 +4,40 @@
 use std::ops::Range;
 
 /// `HyperlinkType`: types of link we support in markdown files.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum HyperlinkType {
+pub(super) struct HyperlinkType(u8);
+
+impl HyperlinkType {
     /// Internal link, or "anchor" in HTML language.
-    Internal,
+    pub(super) const INTERNAL: Self = Self(0);
     /// Link to an external website.
-    Web,
+    pub(super) const WEB: Self = Self(1);
     /// Link to a local file.
-    File,
+    pub(super) const FILE: Self = Self(2);
     /// Unknown link.
-    Unknown,
+    pub(super) const UNKNOWN: Self = Self(3);
 }
 
 /// `ClassifyHyperlink`: classify the type of hyperlink the destination describes. `trusted` is
 /// whether we trust the content of this file.
 pub(super) fn classify_hyperlink(destination: &[u8], trusted: bool) -> HyperlinkType {
     if destination.starts_with(b"#") {
-        return HyperlinkType::Internal;
+        return HyperlinkType::INTERNAL;
     }
 
     // Only allow external / internal links for sources we trust.
     if !trusted {
-        return HyperlinkType::Unknown;
+        return HyperlinkType::UNKNOWN;
     }
 
     if destination.starts_with(b"http://") || destination.starts_with(b"https://") {
-        return HyperlinkType::Web;
+        return HyperlinkType::WEB;
     }
     if destination.starts_with(b"./") {
-        return HyperlinkType::File;
+        return HyperlinkType::FILE;
     }
-    HyperlinkType::Unknown
+    HyperlinkType::UNKNOWN
 }
 
 /// `MakeAnchorSlug`: create a valid slug for the anchor of a line.
@@ -166,11 +169,11 @@ mod tests {
     #[test]
     fn only_a_trusted_text_links_to_others() {
         for (destination, trusted, untrusted) in [
-            ("#a", HyperlinkType::Internal, HyperlinkType::Internal),
-            ("http://a", HyperlinkType::Web, HyperlinkType::Unknown),
-            ("https://a", HyperlinkType::Web, HyperlinkType::Unknown),
-            ("./a", HyperlinkType::File, HyperlinkType::Unknown),
-            ("../a", HyperlinkType::Unknown, HyperlinkType::Unknown),
+            ("#a", HyperlinkType::INTERNAL, HyperlinkType::INTERNAL),
+            ("http://a", HyperlinkType::WEB, HyperlinkType::UNKNOWN),
+            ("https://a", HyperlinkType::WEB, HyperlinkType::UNKNOWN),
+            ("./a", HyperlinkType::FILE, HyperlinkType::UNKNOWN),
+            ("../a", HyperlinkType::UNKNOWN, HyperlinkType::UNKNOWN),
         ] {
             assert_eq!(classify_hyperlink(destination.as_bytes(), true), trusted);
             assert_eq!(classify_hyperlink(destination.as_bytes(), false), untrusted);

@@ -180,30 +180,31 @@ impl ScriptConfig {
         }
     }
 
-    /// `GetInfo`: get the `ScriptInfo` linked to this `ScriptConfig`, or none.
-    #[expect(unsafe_code, reason = "borrows the record of the script")]
+    /// `GetInfo`: get the `ScriptInfo` linked to this `ScriptConfig`, or null. The scanner owns the
+    /// record, and frees it at the next scan.
     #[must_use]
-    pub fn get_info(&self) -> Option<&Info> {
-        // SAFETY: Null, or a script of the scanner, which resets every config when it forgets one.
-        unsafe { self.info.as_ref() }
+    pub const fn get_info(&self) -> *mut Info {
+        self.info
     }
 
     /// `GetTextfile`: search a textfile file next to this script. `r#type` is the type of the
     /// textfile to search for, and `slot` the company to check status of. Returns the filename for
     /// the textfile.
+    #[expect(unsafe_code, reason = "borrows the record of the script")]
     #[must_use]
     pub fn get_textfile(&self, r#type: TextfileType, slot: CompanyID) -> Option<Vec<u8>> {
         if slot == CompanyID::Invalid {
             return None;
         }
-        let info = self.get_info()?;
+        // SAFETY: Null, or a record of the scanner, which does not scan before this returns.
+        let info = unsafe { self.get_info().as_ref() }?;
 
         let dir = if slot == CompanyID::OWNER_DEITY {
             Subdirectory::GAME_DIR
         } else {
             Subdirectory::AI_DIR
         };
-        get_textfile(r#type, dir, &info.main_script)
+        get_textfile(r#type, dir, info.get_main_script())
     }
 
     /// `ScriptConfig(const ScriptConfig &config)`: create a new Script config that is a

@@ -112,7 +112,7 @@ pub(crate) static TEXTFILE_DESC: RustWindowDesc = RustWindowDesc::new(
 /// How the lines are drawn, in their colour.
 const LINE_STYLE: TextStyle = TextStyle {
     colour: TextColour::TC_WHITE,
-    align: StringAlignment::SA_LEFT, // And `SA_TOP`, which is no bit.
+    align: StringAlignment::SA_TOP.with(StringAlignment::SA_LEFT),
     underline: false,
     fontsize: FontSize::FS_MONO,
 };
@@ -221,11 +221,11 @@ impl Text {
         while let Some(found) = next_link(text, from) {
             let destination = &text[found.destination];
             let link_colour = match classify_hyperlink(destination, trusted) {
-                HyperlinkType::Internal => Some(SCC_GREEN),
-                HyperlinkType::Web => Some(SCC_LTBLUE),
-                HyperlinkType::File => Some(SCC_LTBROWN),
+                HyperlinkType::INTERNAL => Some(SCC_GREEN),
+                HyperlinkType::WEB => Some(SCC_LTBLUE),
+                HyperlinkType::FILE => Some(SCC_LTBROWN),
                 // Don't make other link types fancy as they aren't handled (yet).
-                HyperlinkType::Unknown => None,
+                _ => None,
             };
 
             let mut link = Hyperlink {
@@ -284,14 +284,17 @@ impl Text {
 }
 
 /// `TextfileWindow::ReflowState`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ReflowState {
+struct ReflowState(u8);
+
+impl ReflowState {
     /// Nothing has been reflowed.
-    None,
+    const NONE: Self = Self(0);
     /// Content has been reflowed.
-    Reflowed,
+    const REFLOWED: Self = Self(1);
     /// Visible content has been reflowed.
-    VisibleReflowed,
+    const VISIBLE_REFLOWED: Self = Self(2);
 }
 
 /// `TextfileWindow`: window for displaying a textfile.
@@ -315,7 +318,7 @@ pub(crate) struct TextfileWindow<S: TextfileSource> {
     /// Number of lines of text, taking account of wrapping.
     num_lines: Cell<usize>,
     /// The lines that are still to be reflowed.
-    reflow: WindowCell<AlternatingIterator>,
+    reflow: Cell<AlternatingIterator>,
     /// The first and the last visible line.
     visible: Cell<(usize, usize)>,
     /// The members of the derived class.
@@ -358,7 +361,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
                 trusted: Cell::new(false),
                 max_width: Cell::new(0),
                 num_lines: Cell::new(0),
-                reflow: WindowCell::default(),
+                reflow: Cell::default(),
                 visible: Cell::new((0, 0)),
                 source,
             },
@@ -399,8 +402,8 @@ impl<S: TextfileSource> TextfileWindow<S> {
             }
 
             let middle = text.line_from_position(pos);
-            let lines = AlternatingIterator::new(text.lines.len(), middle);
-            self.reflow.with_mut(|reflow| *reflow = lines);
+            self.reflow
+                .set(AlternatingIterator::new(text.lines.len(), middle));
         });
     }
 
@@ -557,7 +560,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
     /// `OnHyperlinkClick`: handle the clicking on a hyperlink, by its destination.
     fn on_hyperlink_click(&self, w: WindowRef, destination: &[u8]) {
         match classify_hyperlink(destination, self.trusted.get()) {
-            HyperlinkType::Internal => {
+            HyperlinkType::INTERNAL => {
                 if let Some(line) = self.text.with(|text| text.anchor_line(destination)) {
                     let filepath = self.filepath.with(Clone::clone);
                     self.append_history(w, &filepath);
@@ -566,12 +569,12 @@ impl<S: TextfileSource> TextfileWindow<S> {
                 }
             }
 
-            HyperlinkType::Web => open_browser(destination),
+            HyperlinkType::WEB => open_browser(destination),
 
-            HyperlinkType::File => self.navigate_to_file(w, destination),
+            HyperlinkType::FILE => self.navigate_to_file(w, destination),
 
             // Do nothing
-            HyperlinkType::Unknown => {}
+            _ => {}
         }
     }
 
@@ -668,9 +671,9 @@ impl<S: TextfileSource> TextfileWindow<S> {
 
     /// `ContinueReflow`.
     fn continue_reflow(&self, w: WindowRef) -> ReflowState {
-        let mut reflow = self.reflow.with(Clone::clone);
-        if reflow.len() == 0 {
-            return ReflowState::None;
+        let mut reflow = self.reflow.get();
+        if reflow.remaining() == 0 {
+            return ReflowState::NONE;
         }
 
         let window_width = w
@@ -686,11 +689,8 @@ impl<S: TextfileSource> TextfileWindow<S> {
         let (visible_first, visible_last) = self.visible.get();
 
         self.text.with_mut(|text| {
-            loop {
-                let mut after = reflow.clone();
-                let Some(index) = after.next() else {
-                    break;
-                };
+            while reflow.remaining() != 0 {
+                let index = reflow.base();
                 let line = &mut text.lines[index];
 
                 let old_lines = line.num_lines;
@@ -730,19 +730,19 @@ impl<S: TextfileSource> TextfileWindow<S> {
                     // The next tick starts with this line again.
                     break;
                 }
-                reflow = after;
+                reflow.advance();
             }
         });
-        self.reflow.with_mut(|left| *left = reflow);
+        self.reflow.set(reflow);
 
         if vscroll.set_position(pos) {
             dirty = true;
         }
 
         if dirty {
-            ReflowState::VisibleReflowed
+            ReflowState::VISIBLE_REFLOWED
         } else {
-            ReflowState::Reflowed
+            ReflowState::REFLOWED
         }
     }
 
@@ -788,8 +788,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
             text.jumplist.clear();
         });
         // The original's iterators of an unfinished reflow would now point into freed lines.
-        self.reflow
-            .with_mut(|reflow| *reflow = AlternatingIterator::default());
+        self.reflow.set(AlternatingIterator::default());
 
         if w.set_displayed_plane(WID_TF_SEL_JUMPLIST, SZSP_HORIZONTAL) {
             w.re_init(0, 0, false);
@@ -942,7 +941,7 @@ impl<S: TextfileSource> WindowHandler for TextfileWindow<S> {
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
         let dimensions = widget_dimensions();
         let rtl = current_text_dir() == TextDirection::TD_RTL;
-        let remaining = self.reflow.with(ExactSizeIterator::len);
+        let remaining = self.reflow.get().remaining();
         if widget == WID_TF_CAPTION && remaining != 0 {
             // Draw a progress bar in the caption.
             let fr = r
@@ -1048,13 +1047,13 @@ impl<S: TextfileSource> WindowHandler for TextfileWindow<S> {
 
     fn on_realtime_tick(&self, w: WindowRef, _delta_ms: u32) {
         let r = self.continue_reflow(w);
-        if r == ReflowState::None {
+        if r == ReflowState::NONE {
             return;
         }
 
         self.setup_scrollbars(w);
 
-        if r == ReflowState::VisibleReflowed {
+        if r == ReflowState::VISIBLE_REFLOWED {
             w.set_widget_dirty(WID_TF_BACKGROUND);
             self.update_visible_iterators(w);
         }

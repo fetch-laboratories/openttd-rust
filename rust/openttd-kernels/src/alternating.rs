@@ -12,7 +12,7 @@ use crate::services_assert::native_assert;
 
 /// `AlternatingIterator` over the positions of a range: the middle, then the one before it, then
 /// the one after it, and so on, until one side has no more.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct AlternatingIterator {
     /// The number of elements of the range.
     size: usize,
@@ -49,45 +49,56 @@ impl AlternatingIterator {
         }
     }
 
+    /// `Base`: the position that the iterator is at.
+    #[must_use]
+    pub const fn base(self) -> usize {
+        if self.state { self.after } else { self.before }
+    }
+
+    /// `std::distance(*this, end)`: how many positions are left, with the one it is at.
+    #[must_use]
+    pub const fn remaining(self) -> usize {
+        self.size - self.position
+    }
+
+    /// `operator++`.
+    pub fn advance(&mut self) {
+        native_assert!(self.position < self.size);
+        self.position += 1;
+        if self.position < self.size {
+            self.next();
+        }
+    }
+
     /// `Next`: go to the next position, of which there is one.
-    fn go_on(&mut self) {
+    fn next(&mut self) {
         self.state = self.next_state;
         if self.next_state {
+            native_assert!(self.after != self.size);
             self.after += 1;
             self.next_state = self.before == 0;
         } else {
+            native_assert!(self.before != 0);
             self.before -= 1;
             self.next_state = self.after + 1 != self.size;
         }
     }
 }
 
-impl Iterator for AlternatingIterator {
-    type Item = usize;
-
-    fn next(&mut self) -> Option<usize> {
-        if self.position == self.size {
-            return None;
-        }
-        let current = if self.state { self.after } else { self.before };
-        self.position += 1;
-        if self.position < self.size {
-            self.go_on();
-        }
-        Some(current)
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        let left = self.size - self.position;
-        (left, Some(left))
-    }
-}
-
-impl ExactSizeIterator for AlternatingIterator {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every position from the middle on.
+    fn positions(size: usize, middle: usize) -> Vec<usize> {
+        let mut it = AlternatingIterator::new(size, middle);
+        let mut found = Vec::new();
+        while it.remaining() != 0 {
+            found.push(it.base());
+            it.advance();
+        }
+        found
+    }
 
     /// The sequences of the original's test (`src/tests/alternating_iterator.cpp`), by the place
     /// of the middle.
@@ -106,7 +117,7 @@ mod tests {
             [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
         ];
         for (middle, expected) in even.iter().enumerate() {
-            assert!(AlternatingIterator::new(10, middle).eq(expected.iter().copied()));
+            assert_eq!(positions(10, middle), expected);
         }
         let odd = [
             [0, 1, 2, 3, 4],
@@ -116,9 +127,9 @@ mod tests {
             [4, 3, 2, 1, 0],
         ];
         for (middle, expected) in odd.iter().enumerate() {
-            assert!(AlternatingIterator::new(5, middle).eq(expected.iter().copied()));
+            assert_eq!(positions(5, middle), expected);
         }
-        assert_eq!(AlternatingIterator::new(0, 0).next(), None);
-        assert!(AlternatingIterator::new(1, 0).eq([0]));
+        assert_eq!(positions(0, 0), []);
+        assert_eq!(positions(1, 0), [0]);
     }
 }

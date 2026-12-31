@@ -37,6 +37,7 @@ struct ScriptTextfile {
 }
 
 impl TextfileSource for ScriptTextfile {
+    #[expect(unsafe_code, reason = "borrows the record of the script")]
     fn caption(&self, _this: &TextfileWindow<Self>, stringid: StringID) -> Vec<u8> {
         let content_type = if self.slot == CompanyID::OWNER_DEITY {
             STR_CONTENT_TYPE_GAME_SCRIPT
@@ -44,13 +45,15 @@ impl TextfileSource for ScriptTextfile {
             STR_CONTENT_TYPE_AI
         };
         with_config(self.slot, |config| {
-            let info = config.get_info();
+            // SAFETY: Null, or a record of the scanner. A scan that frees it resets the slot's config
+            // before a caption is drawn again.
+            let info = unsafe { config.get_info().as_ref() };
             let info = info.expect("a slot whose text is shown has a script");
             get_string(
                 stringid,
                 [
                     StringParameterData::Integer(content_type.base().into()),
-                    StringParameterData::String(&info.name),
+                    StringParameterData::String(info.get_name()),
                 ],
             )
         })

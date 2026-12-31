@@ -11,7 +11,7 @@
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::gui_api::{
     ContentInfo, ContentType, TextfileType, WindowRecord, WindowRef, get_content_info_sub_dir,
-    get_string, terminate,
+    get_string, terminate_thrown,
 };
 use openttd_kernels::services_assert::not_reached;
 use openttd_kernels::strings_type::{StringID, StringParameterData};
@@ -32,14 +32,16 @@ struct ContentTextfile {
 impl ContentTextfile {
     #[expect(unsafe_code, reason = "borrows the live content")]
     fn content(&self) -> &ContentInfo {
-        // SAFETY: The client frees its contents only after the window that lists them, the parent
-        // of this one, has closed.
+        // SAFETY: Only the constructor and the drawing of the caption read the content.
+        // `ShowNetworkContentListWindow` frees the contents of the client just before it closes the
+        // list, the parent of this window. It asks for the next list between the two, which draws
+        // nothing, and to close this window reads no caption.
         unsafe { &*self.ci }
     }
 
     /// `GetTypeString`.
-    fn get_type_string(&self) -> StringID {
-        match self.content().r#type() {
+    fn get_type_string(ci: &ContentInfo) -> StringID {
+        match ci.r#type() {
             ContentType::CONTENT_TYPE_NEWGRF => STR_CONTENT_TYPE_NEWGRF,
             ContentType::CONTENT_TYPE_BASE_GRAPHICS => STR_CONTENT_TYPE_BASE_GRAPHICS,
             ContentType::CONTENT_TYPE_BASE_SOUNDS => STR_CONTENT_TYPE_BASE_SOUNDS,
@@ -57,8 +59,9 @@ impl ContentTextfile {
 
 impl TextfileSource for ContentTextfile {
     fn caption(&self, _this: &TextfileWindow<Self>, stringid: StringID) -> Vec<u8> {
-        let content_type = StringParameterData::Integer(self.get_type_string().base().into());
-        let name = StringParameterData::String(&self.content().name);
+        let ci = self.content();
+        let content_type = StringParameterData::Integer(Self::get_type_string(ci).base().into());
+        let name = StringParameterData::String(&ci.name);
         get_string(stringid, [content_type, name])
     }
 }
@@ -75,7 +78,7 @@ fn show_content_textfile_window(
     TextfileWindow::open(Some(parent), file_type, source, |this, w| {
         let ci = this.source().content();
         let Some(textfile) = ci.get_textfile(file_type) else {
-            terminate("bad optional access");
+            terminate_thrown("std::bad_optional_access", "bad optional access");
         };
         this.load_textfile(w, &textfile, get_content_info_sub_dir(ci.r#type()));
     });

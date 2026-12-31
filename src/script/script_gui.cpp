@@ -23,7 +23,6 @@
 #include "../company_cmd.h"
 #include "../misc_cmd.h"
 #include "../strings_func.h"
-#include "../textfile_gui.h"
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "../core/string_consumer.hpp"
@@ -593,17 +592,6 @@ void ShowScriptSettingsWindow(CompanyID slot)
 	CloseWindowByClass(WC_SCRIPT_LIST);
 	CloseWindowByClass(WC_SCRIPT_SETTINGS);
 	new ScriptSettingsWindow(_script_settings_desc, slot);
-}
-
-
-/**
- * Open the Script version of the textfile window.
- * @param file_type The type of textfile to display.
- * @param slot The slot the Script is using.
- */
-void ShowScriptTextfileWindow(Window *parent, TextfileType file_type, CompanyID slot)
-{
-	openttd_rust_show_script_textfile_window(parent, file_type, slot.base());
 }
 
 

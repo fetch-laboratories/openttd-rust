@@ -10,7 +10,7 @@
 
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::gui_api::{
-    BaseSet, Subdirectory, TextfileType, WindowRecord, WindowRef, get_string, terminate,
+    BaseSet, Subdirectory, TextfileType, WindowRecord, WindowRef, get_string, terminate_thrown,
 };
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 
@@ -42,10 +42,10 @@ fn show_base_set_textfile_window(
 ) {
     close_textfile_of(parent, file_type);
     let Some(textfile) = baseset.get_textfile(file_type) else {
-        terminate("bad optional access");
+        terminate_thrown("std::bad_optional_access", "bad optional access");
     };
     let source = BaseSetTextfile {
-        name: baseset.name.to_vec(),
+        name: baseset.name().to_vec(),
         content_type,
     };
     TextfileWindow::open(Some(parent), file_type, source, |this, w| {

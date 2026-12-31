@@ -79,7 +79,7 @@ pub use crate::engine_type::{
     VehicleAccelerationModel, apply_water_class_speed_frac, pack_engine_name_d_param,
 };
 pub use crate::error::{ErrorMessageData, WarningLevel};
-pub use crate::error_func::terminate;
+pub use crate::error_func::terminate_thrown;
 pub use crate::fileio_func::{PATHSEPCHAR, fio_check_file_exists, fio_get_directory};
 pub use crate::fileio_type::{AbstractFileType, SaveLoadOperation, Searchpath, Subdirectory};
 pub use crate::fios::show_save_load_dialog;

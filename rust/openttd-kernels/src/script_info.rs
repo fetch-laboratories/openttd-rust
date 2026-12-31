@@ -127,6 +127,17 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 impl Info {
+    /// `GetName`: get the Name of the script.
+    #[must_use]
+    pub fn get_name(&self) -> &[u8] {
+        &self.name
+    }
+
+    /// `GetMainScript`: get the filename of the main.nut script.
+    pub(crate) fn get_main_script(&self) -> &[u8] {
+        &self.main_script
+    }
+
     /// `GetConfigItem`: get the description of a certain Script config option: the first
     /// setting named `name`, or null if there is no such setting.
     pub(crate) fn get_config_item(&self, name: &[u8]) -> *const ScriptConfigItem {

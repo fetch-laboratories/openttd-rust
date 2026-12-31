@@ -65,13 +65,13 @@ unsafe extern "C" fn openttd_rust_fatal_error(message: ByteSpan) -> ! {
 /// End the program as an exception that nothing catches does: write its text, `what`, to the
 /// standard error, and raise the C runtime's `SIGABRT`, for which the crash log has a handler on
 /// every system.
-pub fn terminate(what: &str) -> ! {
+pub(crate) fn terminate(what: &str) -> ! {
     terminate_with("for an uncaught exception", what)
 }
 
 /// [`terminate`] with the line that the C++ runtime of Linux prints for an exception of the type
 /// `thrown`.
-pub(crate) fn terminate_thrown(thrown: &str, what: &str) -> ! {
+pub fn terminate_thrown(thrown: &str, what: &str) -> ! {
     terminate_with(&format!("after throwing an instance of '{thrown}'"), what)
 }
 

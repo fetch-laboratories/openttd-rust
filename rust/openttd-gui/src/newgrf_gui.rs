@@ -10,7 +10,7 @@
 
 use crate::textfile_gui::{TextfileSource, TextfileWindow, close_textfile_of};
 use openttd_kernels::gui_api::{
-    GRFConfig, Subdirectory, TextfileType, WindowRecord, WindowRef, get_string, terminate,
+    GRFConfig, Subdirectory, TextfileType, WindowRecord, WindowRef, get_string, terminate_thrown,
 };
 use openttd_kernels::strings_type::{StringID, StringParameterData};
 use openttd_kernels::table::strings::STR_CONTENT_TYPE_NEWGRF;
@@ -48,7 +48,7 @@ fn show_newgrf_textfile_window(parent: WindowRef, file_type: TextfileType, c: *c
     let source = NewGRFTextfile { grf_config: c };
     TextfileWindow::open(Some(parent), file_type, source, |this, w| {
         let Some(textfile) = this.source().config().get_textfile(file_type) else {
-            terminate("bad optional access");
+            terminate_thrown("std::bad_optional_access", "bad optional access");
         };
         this.load_textfile(w, &textfile, Subdirectory::NEWGRF_DIR);
     });
