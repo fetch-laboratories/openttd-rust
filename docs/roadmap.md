@@ -4,22 +4,22 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-The fork is at merge 520 (`1d31173ce0`, #1723); the table was counted at merge 516 (`09edc19b65`, #1721). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
+The fork is at merge 520 (`1d31173ce0`, #1723). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
-| Metric (`port-metrics.py --whole-fork`, v5) | Merge 516 |
+| Metric (`port-metrics.py --whole-fork`, v5) | Merge 520 |
 | --- | ---: |
-| Original C++ remaining / retired | 86,673 / 197,682 (69.52%) |
-| Fork source glue (incl. generated records) | 18,663 |
-| Tracked `tools/` C++ / ABI non-record C++ | 12,814 / 1,648 |
-| Measured fork C++ series | 119,798 |
+| Original C++ remaining / retired | 83,874 / 200,481 (70.50%) |
+| Fork source glue (incl. generated records) | 18,381 |
+| Tracked `tools/` C++ / ABI non-record C++ | 12,814 / 1,644 |
+| Measured fork C++ series | 116,713 |
 | Candidate-compiled embedded C++ (`COMMAND_SOURCE`) | 639 |
-| Candidate C++ upper bound | 120,437 |
-| Rust `.rs` code / oracle text | 444,515 / 36,877 |
-| Tooling code lines | 146,013 |
-| Exports / callback slots | 1,924 / 404 |
+| Candidate C++ upper bound | 117,352 |
+| Rust `.rs` code / oracle text | 448,506 / 36,877 |
+| Tooling code lines | 147,029 |
+| Exports / callback slots | 1,893 / 402 |
 
-- **Pace, merges 506–516:** 11 merges in 3.7 running hours, four of them ports; about 1,150 original lines an hour (2,500 in merges 494–505, half of them the bundled `opengl` with its back-end).
-- **Closed cleanup inventories (m516; m505 in brackets):** 252 (252) missing comment lines (counted one function at a time, so comments moved into helpers count; the porting reviewer judges each), 61 (61) bare-integer sites outside export shims (one is a false hit: the number of tracks of a MIDI file, `midi.rs`) and 293 (304) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,398 lines / 45,133 words.
+- **Pace, merges 470–520:** 51 merges in 24 running hours (`2.12/h`), retiring +33,957 original lines (+1,415/h; +1,181/h organic excluding bundled `opengl`) and −36,798 fork C++ (−1,533/h).
+- **Closed cleanup inventories (m520; m516 in brackets):** 252 (252) missing comment lines (counted one function at a time, so comments moved into helpers count; the porting reviewer judges each), 60 (61) bare-integer sites outside export shims (one is a false hit: the number of tracks of a MIDI file, `midi.rs`) and 289 (293) in them, 10 (10) export-only >7-param functions. The rule corpus is 3,399 lines / 45,235 words.
 - **Counting commands:** `python3 tools/port-metrics.py --whole-fork`, `python3 tools/code-standards-inventory.py`, and rule-corpus lines/words via `cat AGENTS.md $(git ls-files 'docs/*.md' 'docs/**/*.md' | grep -v -E '^docs/(roadmap.md|history/|workflow-lessons/)') | wc -lw`.
 - **Coverage & deep checks:** new gaps go on #156's sub-issues (#1038, #1039, #1040, #1126, #1041, #1042, #1043); deep checks run only on user request ([deep checks](deep-checks.md#policy)).
 
@@ -40,32 +40,34 @@ Counted at merge 516 (`09edc19b65`), six of six scenarios equal. Since merge 505
 
 ## Phases
 
-Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-phases), [ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Rate history and verdicts live in [navigation log](history/navigation.md).
+Execution order: phase 5, then phase 6 ([goal and phases](planning.md#goal-and-phases)). Rate history and verdicts live in [navigation log](history/navigation.md).
 
-| Area (merge 516) | Original | Remaining | Fork glue | Removed by |
+| Area (merge 520) | Original | Remaining | Fork glue | Removed by |
 | --- | ---: | ---: | ---: | --- |
-| Simulation logic | 47,424 | 1,126 | 1,144 | Phase 5: window facades (#1448) and command facades (#1501) |
-| Simulation storage | 13,724 | 5,160 | 871 | Phase 5: headers and pool shells (#1502), command headers (#1501) |
-| Save/load | 13,388 | 93 | 67 | The faces left by #1406, with their last C++ callers |
-| Script API | 14,908 | 6,877 | 1,488 | GUI in phase 5; class declarations, wrappers and VM shims in phase 6 |
-| Network | 12,713 | 2,054 | 394 | Phase 5 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)) |
-| NewGRF | 10,785 | 678 | 286 | GUI and its resolvers in phase 5 (#1518) |
-| Support | 21,617 | 4,733 | 1,006 | Phase 5 platform and GUI callers |
-| Graphics and viewport | 10,985 | 600 | 341 | Phase 5 drivers (#1522) |
-| Data tables | 17,295 | 1,593 | 47 | #1448 in phase 5 |
-| GUI | 52,179 | 26,089 | 1,369 | Phase 5 (#1508–#1519) |
-| Platform | 11,941 | 4,199 | 202 | Phase 5 (#1521–#1523) |
-| Vendored | 55,148 | 32,323 | 0 | `fmt`, `catch2` and two small ones (23,549) with their last C++ user; Squirrel (8,774) in phase 6 |
-| Upstream tests & fork test glue | 2,248 | 1,148 | 1,162 | With tested code / pools (#736); Catch2 at last C++ test |
-| Boundary layer | 0 | 0 | 10,286 | Each side's owner; final exit |
-| **Source total** | **284,355** | **86,673** | **18,663** | **105,336 compiled (+14,462 tools/ABI + 639 `COMMAND_SOURCE` = 120,437)** |
+| Simulation logic | 47,424 | 1,120 | 1,138 | Phase 5: facades (#1448, #1501), NewGRF debug resolvers (#1518); console callers in phase 6 (#736) |
+| Simulation storage | 13,724 | 5,149 | 868 | Phase 5: headers and pool shells (#1502), command headers (#1501); script-included headers in phase 6 |
+| Save/load | 13,388 | 93 | 66 | Faces left by #1406, with their last C++ callers (#1502, phase 6) |
+| Script API | 14,908 | 6,877 | 1,488 | GUI (#1518) in phase 5; script declarations, `ai/`/`game/` and VM shims (6,001 orig + 1,488 glue) in phase 6 |
+| Network | 12,713 | 2,054 | 392 | Networking is Rust; multiplayer windows (#1519) in phase 5; script-kept headers in phase 6 |
+| NewGRF | 10,785 | 678 | 285 | GUI and its resolvers in phase 5 (#1518) |
+| Support | 21,617 | 4,483 | 981 | Phase 5 platform and GUI callers (#1448, #1519, #1521–#1522); script/console-kept headers in phase 6 |
+| Graphics and viewport | 10,985 | 591 | 336 | Phase 5 drivers (#1522) and window headers (#1448) |
+| Data tables | 17,295 | 1,593 | 47 | Phase 5 (#1448, #1516, #1518, #1522) |
+| GUI | 52,179 | 23,579 | 1,269 | Phase 5 (#1510–#1519); `src/widgets/*.h` (393) and `window_type.h` (156) in phase 6 |
+| Platform | 11,941 | 4,199 | 202 | Phase 5 (#1521–#1522); `main`/`WinMain` exception frame in phase 6 (#1578) |
+| Vendored | 55,148 | 32,323 | 0 | `fmt` (12,020) and `catch2` (11,529) with their last C++ user in phase 6; Squirrel (8,774) in phase 6 ([ADR 0006](adr/0006-bundled-libraries-and-squirrel.md)) |
+| Upstream tests & fork test glue | 2,248 | 1,135 | 1,162 | Phase 6 (#736); Catch2 retires with the last C++ test |
+| Boundary layer | 0 | 0 | 10,147 | Each side's owner in phase 5; final exit in phase 6 |
+| **Source total** | **284,355** | **83,874** | **18,381** | **102,255 compiled (+14,458 tools/ABI + 639 `COMMAND_SOURCE` = 117,352; plus 14,432 build-generated non-ABI C++)** |
 
 | Order | Stage | Remaining scope | Exit criterion | Status |
 | ---: | --- | --- | --- | --- |
-| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / 93 PRs (63 port PRs merged at merge 520, incl. phase 2 & 4 leaves, +18 standalone scenario PRs). Closed: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`. Under way, with their merged PRs: `#1501 PRs 1–2`, `#1448 PR 1`, `#1511 PRs 1–2b`, `#1512 PRs 1–3`, `#1514 PR 4`, `#1515 PRs 1–2`, `#1516 PR 1a`, `#1519 PR 1`, `#1521 PRs 1–2a`, `#1522 PR 1`, `#1523 PRs 1–3` | Per [planning](planning.md#goal-and-phases) | **Current** |
-| 2 | Phase 6: Squirrel & final retirement | Squirrel (~8,774 lines) with ~7,500 lines of script declarations and VM shims; remaining glue and tests | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from the work left on [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578) |
+| 1 | Phase 5: GUI, drawing, networking, platform ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)) | 25 owners / ~93 port PRs (63 port PRs + 18 scenario PRs merged at m520; ~22 unstarted window/driver PRs after #1724/#1725 + 7 cleanup PRs in `#1501`/`#1502`/`#1448`, ~25–35 running hours). Closed: `#1506`, `#1520`, `#1507`, `#1199`, `#1447`, `#730`, `#668`, `#1513`, `#1508`, `#1509`. Finished, ready to close: `#1523` (PRs 1–3 merged). Under way: `#1501 PRs 1–2`, `#1448 PR 1`, `#1511 PRs 1–2b`, `#1512 PRs 1–3`, `#1514 PR 4`, `#1515 PRs 1–2`, `#1516 PR 1a`, `#1519 PR 1`, `#1521 PRs 1–2a`, `#1522 PR 1`; not yet started: `#1510`, `#1517`, `#1518`, `#1502` | Per [planning](planning.md#goal-and-phases) | **Current** |
+| 2 | Phase 6: `#736` evidence, Squirrel & final retirement ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578)) | ~55–65k C++ lines in two tracks: (a) Squirrel-independent `#736` evidence (`12,814` `tools/` C++ + `639` `COMMAND_SOURCE` + `2,297` `src/tests/` + `11,529` `catch2` + `1,644` ABI checks = `28,923`); (b) Squirrel (`8,774`), script/`ai/`/`game/` (`7,489`), `src/widgets/` (`393`), `fmt` (`12,020`), script-kept headers, `main`/`WinMain` and final boundary + `14,432` build-generated C++ | Zero C++; native candidate targets removed ([ADR 0001](adr/0001-full-rust-rewrite.md)) | Plan when phase 5 nears its last wave, from [#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578); user question [#1726](https://github.com/fetch-laboratories/openttd-rust/issues/1726) open for ADR 0006 |
 
-*(Phase 2: storage [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368 and closed in Steering 48; `COMMAND_SOURCE` stays in `stations.py` until phase 5. Phase 4: support [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) exited at merge 430; its exit holds, and phase 5's exit recounts the service tables under `src/rust/`.)*
+**Root's first navigation actions (once resumed):** close `#1523` after checking `residue_holders.py owed 1523`; keep [#1726](https://github.com/fetch-laboratories/openttd-rust/issues/1726) open for the user before phase 5's last wave (and if the phase-6 planning trigger fires before an answer arrives, plan `#736` test/console retirement on `#1578` first).
+
+*(Phase 2 [#716](https://github.com/fetch-laboratories/openttd-rust/issues/716) exited at merge 368; phase 4 [#1393](https://github.com/fetch-laboratories/openttd-rust/issues/1393) exited at merge 430. `COMMAND_SOURCE` (639 lines in `tools/simulation/stations.py`) retires with `#736` in phase 6.)*
 
 ## Ready queue
 
@@ -89,7 +91,7 @@ Each needs its plan (scenarios can be written any time; list builders need not w
 
 Phase plans & standing maintenance:
 - Full phase plans: [#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505) (phase 5). The network itself is Rust; its windows are #1519.
-- **#736 test evidence:** a fixture retires when a Rust test or scenario observes the same behaviour. #736 is done when each C++ file left names the boundary that removes it, whatever the line count.
+- **#736 test evidence:** a fixture retires along the way whenever a Rust test or scenario observes the same behaviour ([delete freely](porting.md#evidence)). All remaining C++ console adapters, `COMMAND_SOURCE`, `src/tests/` and `Catch2` (`28,923` code lines at merge 520) retire in phase 6 ([#1578](https://github.com/fetch-laboratories/openttd-rust/issues/1578#issuecomment-8262160505)) as its Squirrel-independent track.
 
 ## Latest steering actions
 
@@ -106,7 +108,7 @@ Active trackers (details live on each issue):
 - **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
 - **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability), #1719 (next tools batch).
 - **Phase 5's window and driver owners:** #1508, #1509, #1510, #1511, #1512, #1513, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1521, #1522 and #1523 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
-- **Process & maintenance:** #1067 (fathom tracker; open: #1710, #1705, #1661, #1442, #1441), #939 (rules-to-checks candidates).
+- **Process & maintenance:** #1067 (fathom tracker; open: #1710, #1705, #1661, #1442, #1441), #939 (rules-to-checks candidates), #1726 (user question on ADR 0006 Squirrel / ADR 0057 / #1662 before phase 6 planning).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
 - #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83, #1697) is deferred until near-full reproduction, when the first such improvement is accepted.

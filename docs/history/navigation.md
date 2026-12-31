@@ -4,6 +4,110 @@ Archive of the latest macro navigation audit and historical rate table moved out
 
 ---
 
+## Navigation at merge 520 (`1d31173ce0`, 2026-12-31)
+
+Agent: /root/navigation | Model: gemini-4-neon | Reasoning effort: xhigh
+
+Counts are code lines from `python3 tools/port-metrics.py --whole-fork` (metric version 5: comments, blanks and preprocessor lines excluded, minimal diff, `--no-renames` against the pin `14ec60f24854`). Source scope is all `src/` C/C++/ObjC++ sources plus generated ABI record/table headers across all targets (Linux x64 and Windows x64 are active under [ADR 0044](../adr/0044-supported-targets-no-releases.md); macOS/BeOS deleted in `#1547`, Emscripten dropped in `#1346`), plus tracked C++ outside `src/` (`tools/`) and generated non-record ABI checks as evidence, and candidate-compiled `*_SOURCE` Python strings in `candidate_cpp_upper_bound`. Changes compare merge 277 (`860be5a5cd`), recounted today with the same tool: every C++ line figure (`retired`, `remaining`, `glue`, `compiled`, `evidence`, `fork_cpp`, `embedded`, `upper_bound`, `rust_code`, `rust_text`, `tooling`, `callback_slots`) matches to the exact line (`diff = 0`), so zero lines of the C++ delta are an inventory correction. One non-line counter shifted: `abec9ed4bf` (`Fix #1471`, `tools/code_lines.py`) widened `RUST_EXPORT` matching, recounting merge 277 exports at `1,807` against `1,747` recorded on 2026-12-22 (`+60` inventory correction; true export delta since merge 277 is `+86`).
+
+### Position
+
+| Area | Original | Retired (change) | Remaining | Fork glue (change) | Compiled C++ (change) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Simulation logic | 47,424 | 46,304 (+7,444) | 1,120 | 1,138 (−2,135) | 2,258 (−9,579) |
+| Simulation storage | 13,724 | 8,575 (+3,507) | 5,149 | 868 (−502) | 6,017 (−4,009) |
+| Save/load | 13,388 | 13,295 (+7,423) | 93 | 66 (−1,200) | 159 (−8,623) |
+| Script API | 14,908 | 8,031 (+3,568) | 6,877 | 1,488 (+149) | 8,365 (−3,419) |
+| Network | 12,713 | 10,659 (+7,362) | 2,054 | 392 (−623) | 2,446 (−7,985) |
+| NewGRF | 10,785 | 10,107 (+1,013) | 678 | 285 (−65) | 963 (−1,078) |
+| Support | 21,617 | 17,134 (+15,292) | 4,483 | 981 (+362) | 5,464 (−14,930) |
+| Graphics and viewport | 10,985 | 10,394 (+10,349) | 591 | 336 (+305) | 927 (−10,044) |
+| Data tables | 17,295 | 15,702 (+10,670) | 1,593 | 47 (−9) | 1,640 (−10,679) |
+| GUI | 52,179 | 28,600 (+27,837) | 23,579 | 1,269 (+453) | 24,848 (−27,384) |
+| Platform | 11,941 | 7,742 (+7,734) | 4,199 | 202 (+200) | 4,401 (−7,534) |
+| Vendored | 55,148 | 22,825 (+20,508) | 32,323 | 0 (0) | 32,323 (−20,508) |
+| Upstream tests and fork test glue | 2,248 | 1,113 (+1,004) | 1,135 | 1,162 (−2,378) | 2,297 (−3,382) |
+| Boundary layer | 0 | 0 | 0 | 10,147 (−1,618) | 10,147 (−1,618) |
+| **Source total** | **284,355** | **200,481 (70.50%, +123,711)** | **83,874** | **18,381 (−7,061)** | **102,255 (−130,772)** |
+| Tracked `tools/` C++ / ABI non-record C++ | | | | | 12,814 (−2,964) / 1,644 (−1,284) |
+| **Fork C++ census** | | | | | **116,713 (−135,020)** |
+| Embedded candidate C++ (`COMMAND_SOURCE`) | | | | | 639 (−220) |
+| **Candidate C++ upper bound** | | | | | **117,352 (−135,240)** |
+
+- **Omitted tooling/generated C++ (counted separately, all retire in phase 6):** `56` code lines in 4 tracked `.in` templates (`src/rev.cpp.in` 12, `src/script/api/{script_includes,script_window,squirrel_export.sq}.hpp.in` 44) and `14,376` code lines across 228 build-generated non-ABI C++ files under `build-rust/generated/` (`script/api/*` 8,814 across 225 files, `table/strings.h` 4,726, `table/settings.h` 824, `rev.cpp` 12).
+- **Reference-only oracle support (outside census):** `1,880 (+1,270)` code lines across 26 `.patch` recipes in `tools/oracle-recipes/` and `6` original-body extraction sites.
+- **Boundary & Rust:** exports `1,893 (+86 vs recounted 1,807)`, callback slots `402 (−1,023, −71.8%)`. Rust `.rs` `448,506 (+185,615)` (`openttd-kernels` `405,413`, `openttd-gui` `37,490`, `openttd-strgen` `2,044`, `openttd-core` `1,801`, `openttd-gui-input` `1,458`, `openttd-crypto` `300`), oracle `.txt` `36,877 (+10,825)`, tooling `147,029 (+36,312)`. Simulation retired `54,879 / 61,148 (89.75%)`.
+
+### Rate per running hour
+
+Method unchanged: clock hours with a commit on any ref (`git log --all --format=%at`), boundary hours counted in both periods; all endpoints recounted on metric v5. Every slice since merge 75 ran on the [hardware](../rust-migration.md#hardware) of `2026-11-23`; only the whole-history row spans that hardware upgrade.
+
+| Period | Running hours | Original retired (per h) | Fork C++ change (per h) | Merges (per h) |
+| --- | ---: | ---: | ---: | ---: |
+| Merges 278–326 (S47: phase 2 finish + phase 4 start) | 33 | +11,002 (+333) | −17,712 (−537) | 49 (1.48) |
+| Merges 327–368 (to phase 2 exit) | 28 | +34,999 (+1,250) | −38,928 (−1,390) | 42 (1.50) |
+| Merges 369–401 (phase 4 + phase 5 start, to S48) | 22 | +23,584 (+1,072) | −20,289 (−922) | 33 (1.50) |
+| *Merges 327–401 combined (S48; incl. `nlohmann` + macOS/BeOS)* | *49* | *+58,583 (+1,196; ~+813 org.)* | *−59,217 (−1,209)* | *75 (1.53)* |
+| Merges 402–430 (to phase 4 exit) | 19 | +9,913 (+522) | −10,393 (−547) | 29 (1.53) |
+| Merges 431–444 (phase 5 early porting, pre-overhaul) | 8 | +10,249 (+1,281) | −10,560 (−1,320) | 14 (1.75) |
+| *Merges 402–444 combined (S49 porting, pure organic)* | *26* | *+20,162 (+776)* | *−20,953 (−806)* | *43 (1.65)* |
+| Merges 445–469 (S49 Wave 1/2 test-suite overhaul) | 52 | +7 (0) | −340 (−7) | 25 (0.48) |
+| Merges 470–520 (post-S49 phase 5; incl. `opengl` +5,604) | 24 | +33,957 (+1,415; +1,181 org.) | −36,798 (−1,533; −1,300 org.) | 51 (2.12) |
+| **Since last navigation (merges 278–520)** | **180** | **+123,711 (+687)** | **−135,020 (−750)** | **243 (1.35)** |
+| **Whole history (fork start–m520; spans `2026-11-23` hw)** | **~932** | **+200,481 (+215)** | **−167,642 (−180)** | |
+
+- **Organic porting pace jumped 6×–7×** from merge 277's pool ports (`+173` orig/h) to `+1,181` orig/h (`−1,300` fork C++/h, `2.12` merges/h) in merges 470–520, after S47–S49 removed local preflight/build bottlenecks, partners, and platform queue escapes.
+- **29% of hours since merge 277 (`52 / 180 h`) went to the test-suite overhaul (`m444–m469`, 25 merges, `−340` fork C++).** Judged on its own terms (like cleanup), it repaired verification (`207` real-activity default scenarios, `0` widened masks, `0` mock-test ratchets) and porting immediately hit its highest organic rate afterwards.
+- **Merges 470–520 mix (`51` merges):** `25` game-port PRs, `13` standalone `*-s` scenario PRs (`#1676`, `#1680`, `#1688`, `#1692`, `#1700`, `#1698`, `#1702`, `#1706`, `#1711`, `#1714`, `#1712`, `#1722`, `#1723`), and `13` tools/fathom/fix PRs (`4` tools-batch intervals including `#1715`, `6` fathom/race PRs, `3` fixes).
+
+### What phase 5 and phase 6 will retire
+
+Cross-tabulating `port-metrics.py --whole-fork --functions` at merge 520 against every open Phase 5 owner issue (`#1501`, `#1502`, `#1448`, `#1510`–`#1512`, `#1514`–`#1519`, `#1521`–`#1523`) and Phase 6 (`#1578`):
+
+- **Phase 5 remaining (~25–35 running hours at post-S49 organic pace):**
+  - Open window owners (`#1510`–`#1512`, `#1514`–`#1519`): `25,866` original lines across ~24 PRs (~22 unstarted once `#1724` and `#1725` enqueue).
+  - Open driver owners (`#1521` PR 2b `1,371`, `#1522` PRs 2a/2b/3/4 `2,772`): `4,143` original lines across 5 PRs.
+  - `#1523` is done (`96` remaining lines already placed on `#1510`, `#1519`, `#1521`, `#1522`, `#1448`, `#1578`) and only needs closing.
+  - End-of-phase cleanup (`#1501` PR 3 `1,229`, `#1502` `4,507`, `#1448` PRs 2–4): 7 PRs retiring the remaining non-script headers, pool shells and command templates; shared headers still included by `src/script/` or `#736` consoles pass to Phase 6 (`~4,000–8,700` lines per `#1505`).
+- **Phase 6 remaining (~55,000–65,000 C++ lines, plus `14,432` build-generated non-ABI C++, in two tracks):**
+  1. **Squirrel-independent `#736` test/console retirement (`28,923` code lines = `24.6%` of the `117,352` upper bound):** `12,814` tracked `tools/` C++ (`64` files / `11,517` lines in `tools/simulation/*-console*` & fixtures + `24` files / `1,297` lines in `tools/migration/`, 3 `.inc` files unreferenced), `639` `COMMAND_SOURCE` (`tools/simulation/stations.py`), `2,297` `src/tests/` (`1,135` orig + `1,162` glue across 30 files, including `test_window_desc.cpp` which currently blocks deleting `openttd_rust_gui_bind` and C++ `main`), `11,529` `src/3rdparty/catch2`, and `1,644` generated non-record ABI checks. Almost all of it (all except `script-list-comparison.cpp`, `admin-conversion-comparison.cpp`, `test_script_admin.cpp` and the ABI probes) tests already-ported Phases 1–5 code and does not wait on Squirrel.
+  2. **Squirrel & final retirement (`~25,000–35,000` C++ lines, gated by [ADR 0006](../adr/0006-bundled-libraries-and-squirrel.md)):** `src/3rdparty/squirrel` (`8,774`), `src/script/` + `src/ai/` + `src/game/` (`6,001` orig + `1,488` glue), `src/widgets/*.h` (`393`), `src/3rdparty/fmt` (`12,020`, with `core/format.hpp`), script-kept shared headers, `unix_main.cpp`/`win32_main.cpp` exception frames, and the remaining `src/rust/` boundary (`10,147` today).
+
+### Verdict (cited at `f5c694c15b`, before edits)
+
+1. **Goal: holds.** `AGENTS.md:3-4`, `docs/adr/0001-full-rust-rewrite.md`, `docs/planning.md:5-18` and `docs/skills/start-development/SKILL.md:12` agree with the fixed destination. Fulfilled user ADR `docs/adr/0057-networking-moves-to-phase-5.md:7-9` (`#1520`, `#730`, `#1199`, `#668` all merged/closed) is queued for user confirmation to delete in `#1726`; stale citations in mutable `docs/planning.md:13` and `docs/roadmap.md:43,51` are removed.
+2. **Plan: three macro gaps, corrected.**
+   - **Phase 6 scope and ADR 0006 gating:** `docs/roadmap.md:66` understated Phase 6 as `~8,774` Squirrel + `~7,500` script lines (~16k instead of ~55–65k), `docs/roadmap.md:58` still listed phantom `"and two small ones"` beside `fmt` (`12,020`) and `catch2` (`11,529`) = `23,549`, and `docs/roadmap.md:68` still placed `COMMAND_SOURCE` in Phase 5 though no Phase 5 owner removes it. With Phase 5's last wave ~15–20 running hours away, no `question` issue existed to settle [ADR 0006](../adr/0006-bundled-libraries-and-squirrel.md) (or re-examine the user's 2026-12-27 direction on `#1578#issuecomment-8128555297`) before `docs/planning.md:14` fires. Opened `#1726` now and updated `docs/roadmap.md` and `docs/planning.md`.
+   - **`#736` circular handoff (`28,923` C++ lines):** `docs/roadmap.md:92` declared `#736` done once each file named a boundary, while Phase 5 ports actively handed newly orphaned C++ functions/exports (`82` rows in `tools/kept-fixture-exports.txt`, `20` naming `#736`, `2` naming umbrella `#3`) to `#736` with no execution phase retiring the consoles or Catch2. Placed `#736`'s full inventory on `#1578` (`#1578#issuecomment-8262160505`) as Phase 6's Squirrel-independent track and rewrote `docs/planning.md:12,14` and `docs/roadmap.md:66,92`.
+   - **`#1523` finished but still open:** all 3 PRs (`#1547`, `#1556`, `#1598`, `#1669`) have merged and all 96 leftover lines are placed on `#1510`, `#1519`, `#1521`, `#1522`, `#1448`, `#1578`, yet `docs/roadmap.md:65` still listed it as under way. Flagged for root to close on resume after `residue_holders.py owed 1523`.
+3. **Rules: two rules retained C++ or triggered planning too late (corrected); one CI-scope gap handed to steering.**
+   - Removed the `#736` "done by naming a boundary" rule (`docs/roadmap.md:92`) and added pre-wave user-ADR questioning + unblocked-track fallback to `docs/planning.md:14,18`.
+   - `docs/window-ports.md:15` allows standalone `-s` scenario PRs (`18` in Phase 5, `13` in merges 470–520), but `.github/workflows/ci-request.yml:133-168,268-282` runs full `platform` (paid Windows x64 + Linux GCC/Clang/Dedicated + 32-bit Rust) and `Rust checks` (`289 s` powerset) on pure-Python `-s` PRs (`#1722`, `#1723`) that touch zero C++ or Rust. Handed to Steering 50 (lowering paid CI needs no ADR 0008 approval).
+4. **Metrics: hold.** Metric v5 recounted `m237`, `m277`, `m401`, `m469` and `m516` with `diff = 0` on every C++ line figure; `abec9ed4bf` (`+60` exports at m277) is separated above. Prior nav's Rust-growth watch improved sharply (`3.7x` in m237–m277 down to `1.50x` overall / `1.87x` organic in m277–m520; callback slots `−71.8%`). New watches: tooling grew `+36,312` (`110,717 -> 147,029`; `289` default scenarios at `1,889.9 s / 2,300 s = 82.2%` of budget), and tracked `tools/` C++ shrank only `−2,964` (`15,778 -> 12,814`).
+5. **Rate: holds and accelerated 6×–7× during porting.** Organic porting rose from `+173` orig/h (m256–m277) to `+1,181` orig/h (m470–m520); the 52-hour test overhaul (`m444–m469`) paid off on its own verification terms without dragging post-overhaul pace. Speed headroom holds (`5.2%–9.2%` below merge-235 anchors at m516).
+6. **Autonomy: strong during execution; two user-owned items ahead.** Root completed Phases 2, 3 and 4 with zero rollbacks and respected every `may change: user` ADR (`ADR 0002` save scope, `ADR 0008` sub-cent rule, `ADR 0044` browser drop, `ADR 0049` implementer limit, `ADR 0059` review cap). User question `#1726` opens the Phase 6 ADR 0006 / ADR 0057 / `#1662` choices early so Phase 6 will not stall. (Minor note: `docs/roadmap.md:119` still points to `#3`'s status comment, last updated at merge 444; live state is on GitHub PRs and the checkpoint.)
+7. **Steering and fathoms: S45–S49 drove major wins, but two open `#1067` cases crossed/sit near their bars in m470–m520.**
+   - S45–S49 closed `#1440`, `#1438`, `#1572`, `#1573`, `#1574` and `#1575` (plus `#1170`/`#1277` before reopening as `#1572`/`#1574`), cut CI spend `$0.843 -> $0.347/merge`, dropped local compute `63.6% -> 50.0%`, and verified `0.012` reachable divergences per 1k changed lines across 44 audited PRs (`248k` lines).
+   - Open `#1067` cases ranked by cost:
+
+   | Case | Fails at | Measured (m470–m520) | Verdict |
+   | --- | --- | --- | --- |
+   | `#1661` CI waits / powerset | Median `> 240 s` over last 10 PR Quick runs, or `Rust checks` last in most queue runs | **289 s median** (`219..351 s`; **9 of 10 > 240 s**) even after `#1664` & `#1686`; `Rust checks` `483–758 s` | **Failure bar crossed;** hand to Steering 50 to send back |
+   | `#1442` concurrent collisions | `>= 40%` ports with `2+` base merges (`<= 25%` holds) | **11 of 30 (36.7%)** overall; **11 of 25 (44.0%)** before `#1715` (m511), **0 of 5** after `#1715` | **Crossed bar pre-`#1715`;** judge post-`#1715` once `n >= 10` |
+   | `#1441` close-time handoffs | `>= 1` PR-body loss or close-time drop | Round 3 (`#1668`) landed m471; `#1523` still open after PR 3; `kept-fixture-exports.txt` has 2 rows on `#3` | **Recurring (3 rounds);** audit all post-m471 closes in Steering 50 |
+   | `#1705` / `#1710` network harness races | New loopback/network-scenario race | `#1709` landed m507 (`n=13`); `#1721` landed m516 (`n=4`); coordinator timeout `52937948854` unread | **Too new to judge;** track in Steering 50 (recurring post-`#1440`) |
+
+### Handed to Steering 50
+
+1. **`#1661` back to fathom + scenario-only CI path class.** `Check Rust feature powerset` median is `289 s` over the last 10 PR Quick runs (`9/10 > 240 s` failure bar) despite `#1664` and `#1686`. In parallel, `.github/workflows/ci-request.yml:133-168,268-282` runs full paid `platform` and `Rust checks` on pure-Python `*-s` scenario PRs (`13` in m470–m520, e.g. `#1722`, `#1723`). Settling test: check CI job durations/spend on `-s` PRs and add a scenario-only path class skipping `platform` and `Rust checks` (lowers paid CI, no ADR 0008 approval needed).
+2. **`#1442` post-`#1715` settling test.** `11/25 (44.0%)` ports took 2+ base merges before `#1715` (m511) and `0/5` after. Once `n >= 10` concurrent ports have merged post-`#1715` (and `#1719`'s `gui_api.rs` fix lands), re-run the watch command; if `> 25%`, send `#1442` back to fathom.
+3. **`#1441` Round 3 audit + cleanup.** Check every issue closed after `f21713c860` (m471), verify `#1523` close with `owed 1523`, reassign the two `#3` rows in `tools/kept-fixture-exports.txt` (`openttd_rust_list_token`, `openttd_rust_train_reservation_free`), and drop the three unreferenced `tools/migration/windows-abi/{house,house_definition,override_sound}.inc` files in the next tools batch (`#1719`).
+4. **`#1705` and `#1710`.** Judge both on their watch numbers over the next ~20–30 merges and inspect unread coordinator failure `52937948854`.
+5. **Scenario budget watch.** Default scenarios jumped `207 -> 289` (`1,696.2 s -> 1,889.9 s / 2,300 s`, `82.2%`) in 51 merges; track headroom as the remaining ~22 window PRs add `gui-*` scripts (averaging `1.85 s` each).
+6. **Speed cause note.** Root's m516 stocktake deferred finding the cause of the small `+0.16%..+0.95%` Ir drift since m505 to m528; confirm at Steering 50 if it has not been checked.
+
+---
+
 ## Navigation at merge 277 (`860be5a5cd`, 2026-12-22)
 
 Agent: /root/navigation | Model: claude-opus-5-6 | Reasoning effort: not-reported-by-host
