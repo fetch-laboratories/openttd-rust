@@ -19,8 +19,6 @@
 #include "timer/timer_game_calendar.h"
 #include "tile_cmd.h"
 #include "town.h"
-#include "water.h"
-#include "viewport_func.h"
 #include "rust/services_object.h"
 
 #include "table/strings.h"
@@ -127,91 +125,6 @@ uint16_t GetObjectCallback(CallbackID callback, uint32_t param1, uint32_t param2
 	const OpenTTDObjectResolverArgs args{spec, o, tile.base(), view, callback, param1, param2};
 	return openttd_rust_object_callback(&args, regs100.data(), regs100.size());
 }
-
-/**
- * Draw an group of sprites on the map.
- * @param ti    Information about the tile to draw on.
- * @param dts   The sprite layout to draw.
- * @param spec  Object spec to draw.
- */
-static void DrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, const ObjectSpec *spec)
-{
-	PaletteID palette = (spec->flags.Test(ObjectFlag::Uses2CC) ? SPR_2CCMAP_BASE : PALETTE_RECOLOUR_START) + GetObjectByTile(ti->tile)->colour;
-
-	SpriteID image = dts.ground.sprite;
-	PaletteID pal = dts.ground.pal;
-
-	if (GB(image, 0, SPRITE_WIDTH) != 0) {
-		/* If the ground sprite is the default flat water sprite, draw also canal/river borders
-		 * Do not do this if the tile's WaterClass is 'land'. */
-		if ((image == SPR_FLAT_WATER_TILE || spec->flags.Test(ObjectFlag::DrawWater)) && IsTileOnWater(ti->tile)) {
-			DrawWaterClassGround(ti);
-		} else {
-			DrawGroundSprite(image, GroundSpritePaletteTransform(image, pal, palette));
-		}
-	}
-
-	DrawNewGRFTileSeq(ti, &dts, TO_STRUCTURES, 0, palette);
-}
-
-/**
- * Draw an object on the map.
- * @param ti   Information about the tile to draw on.
- * @param spec Object spec to draw.
- */
-void DrawNewObjectTile(TileInfo *ti, const ObjectSpec *spec)
-{
-	Object *o = GetObjectByTile(ti->tile);
-	ObjectResolverObject object(spec, o, ti->tile);
-
-	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) return;
-
-	auto processor = ProcessRegisters(*group, object, nullptr);
-	auto dts = processor.GetLayout();
-	DrawTileLayout(ti, dts, spec);
-}
-
-/**
- * Draw representation of an object (tile) for GUI purposes.
- * @param x    Position x of image.
- * @param y    Position y of image.
- * @param spec Object spec to draw.
- * @param view The object's view.
- */
-void DrawNewObjectTileInGUI(int x, int y, const ObjectSpec *spec, uint8_t view)
-{
-	ObjectResolverObject object(spec, nullptr, INVALID_TILE, view);
-	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) return;
-
-	auto processor = ProcessRegisters(*group, object, nullptr);
-	auto dts = processor.GetLayout();
-
-	PaletteID palette;
-	if (Company::IsValidID(_local_company)) {
-		/* Get the colours of our company! */
-		if (spec->flags.Test(ObjectFlag::Uses2CC)) {
-			const Livery &l = Company::Get(_local_company)->Record().livery[0];
-			palette = SPR_2CCMAP_BASE + l.colour1 + l.colour2 * 16;
-		} else {
-			palette = GetCompanyPalette(_local_company);
-		}
-	} else {
-		/* There's no company, so just take the base palette. */
-		palette = spec->flags.Test(ObjectFlag::Uses2CC) ? SPR_2CCMAP_BASE : PALETTE_RECOLOUR_START;
-	}
-
-	SpriteID image = dts.ground.sprite;
-	PaletteID pal = dts.ground.pal;
-
-	if (GB(image, 0, SPRITE_WIDTH) != 0) {
-		DrawSprite(image, GroundSpritePaletteTransform(image, pal, palette), x, y);
-	}
-
-	DrawNewGRFTileSeqInGUI(x, y, &dts, 0, palette);
-}
-
 
 /**
  * Handle the animation of the object tile.

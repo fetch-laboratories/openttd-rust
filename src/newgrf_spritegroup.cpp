@@ -23,29 +23,3 @@ struct SpriteGroupPool final : PoolBase {
 };
 static SpriteGroupPool _spritegroup_pool;
 
-
-/**
- * Process registers and the construction stage into the sprite layout.
- * The passed construction stage might get reset to zero, if it gets incorporated into the layout
- * during the preprocessing.
- * @param group The layout group.
- * @param object ResolverObject owning the temporary storage.
- * @param[in,out] stage Construction stage (0-3), or nullptr if not applicable.
- * @return sprite layout to draw.
- */
-SpriteLayoutProcessor ProcessRegisters(const TileLayoutSpriteGroup &group, const ResolverObject &object, uint8_t *stage)
-{
-	if (!NeedsPreprocessing(group.dts)) {
-		if (stage != nullptr && group.dts.consistent_max_offset > 0) *stage = GetConstructionStageOffset(*stage, group.dts.consistent_max_offset);
-		return SpriteLayoutProcessor(group.dts);
-	}
-
-	uint8_t actual_stage = stage != nullptr ? *stage : 0;
-	SpriteLayoutProcessor result(group.dts, 0, 0, 0, actual_stage, false);
-	result.ProcessRegisters(object, 0, 0);
-
-	/* Stage has been processed by PrepareLayout(), set it to zero. */
-	if (stage != nullptr) *stage = 0;
-
-	return result;
-}

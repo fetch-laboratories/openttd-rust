@@ -9,7 +9,7 @@
 //! viewport calls, and the viewports it opens. Each test has a process of its own.
 
 use super::kdtree::{ItemID, find_contained};
-use super::{CUR_TI, SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
+use super::{SERVICES, Services, cur_ti, store_cur_ti, with_drawer, with_open_viewports};
 use crate::geometry_type::Rect;
 use crate::gfx_type::SpriteID;
 use crate::services::ByteSpan;
@@ -159,10 +159,9 @@ pub(crate) fn shown_images() -> (Vec<SpriteID>, Vec<SpriteID>) {
     with_drawer(|vd| vd.images())
 }
 
-/// `_cur_ti = ti`. Returns the address C++ passes to a tile procedure.
-pub(crate) fn place_current_tile(ti: TileInfo) -> *mut TileInfo {
+/// `_cur_ti = ti`.
+pub(crate) fn place_current_tile(ti: TileInfo) {
     store_cur_ti(ti);
-    CUR_TI.get()
 }
 
 /// `_cur_ti`.

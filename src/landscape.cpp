@@ -73,29 +73,6 @@
 /* Rust reads the record in place (rust/snow_line_ffi.h). */
 static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
 
-extern const TileTypeProcs
-	_tile_type_industry_procs,
-	_tile_type_object_procs;
-
-/**
- * Tile callback functions for each type of tile that Rust does not draw yet (`viewport.rs`).
- * @ingroup TileCallbackGroup
- * @see TileType
- */
-const TileTypeProcs * const _tile_type_procs[16] = {
-	nullptr,                        ///< MP_CLEAR tiles
-	nullptr,                        ///< MP_RAILWAY tiles
-	nullptr,                        ///< MP_ROAD tiles
-	nullptr,                        ///< MP_HOUSE tiles
-	nullptr,                        ///< MP_TREES tiles
-	nullptr,                        ///< MP_STATION tiles
-	nullptr,                        ///< MP_WATER tiles
-	nullptr,                        ///< MP_VOID tiles
-	&_tile_type_industry_procs,     ///< Callback functions for MP_INDUSTRY tiles
-	nullptr,                        ///< MP_TUNNELBRIDGE tiles
-	&_tile_type_object_procs,       ///< Callback functions for MP_OBJECT tiles
-};
-
 /**
  * Description of the snow line throughout the year.
  *
@@ -310,7 +287,6 @@ bool CheckAbi_landscape()
  * it instead of calling. Its nested getters initialize before main. */
 const OpenTTDMovementServices _rust_movement_services{
 	.industry_tiles = &GetIndustryTileServices(),
-	.objects = &GetRustObjectServices(),
 	.orders = &GetRustOrdersLeaves(),
 	.shared = &GetRustSharedServices(),
 	.town = &GetRustTownServices(),

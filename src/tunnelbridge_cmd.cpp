@@ -21,7 +21,6 @@
 #include "tunnelbridge_map.h"
 #include "strings_func.h"
 #include "timer/timer_game_calendar.h"
-#include "clear_func.h"
 #include "vehicle_func.h"
 #include "sound_func.h"
 #include "tunnelbridge.h"
