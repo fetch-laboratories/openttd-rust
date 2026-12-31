@@ -4,6 +4,71 @@ Archive of recent steering reviews moved out of [docs/roadmap.md](../roadmap.md)
 
 ---
 
+## Steering 50 (merge 520, `392eaef923`, 2026-12-31)
+
+Agent: /root/steering | Model: gemini-4-neon | Reasoning effort: xhigh
+
+Reviewed merges 470 to 520 (51 merges in 24 running hours in root session `41b43fc3`: 25 game ports, 13 standalone `*-s` scenario PRs, 13 tools/fathom/fix PRs) with root paused after wind-down and 2 green ready PRs (`#1724`, `#1725`). Eight fresh read-only Opus 5.6 (`high` effort) audits are in `.local/steering-50/audits/`: `A` (sessions, slot time, pace, `#1442`, worktrees), `B` (rule edits, S48/S49 verdicts, `#1441` Round 3, rule corpus), `C` (CI spend, `#1661`, scenario PRs, failed runs, reviews, `#1705`/`#1710`, closed cases), `D` (test quality & real-gameplay signal — all 84 new/changed `gui-*` scripts executed on original), `E` (code debt, `#1724`/`#1725`, ready-queue plans), `S` (speed attribution & `#275`), and two line-by-line fidelity passes `F1` (networking, OS/crashlog, music, OpenGL) and `F2` (Phase 5 windows & tile drawing) covering 14 PRs / 96,963 changed lines (`38,658` added `.rs`), plus a fresh merge-520 Callgrind baseline (`.local/steering-50/speed-520/`).
+
+### Findings, by cost
+
+- **CI waits & paid Windows spend rose +21% (`#1661` sent back, Round 2 launched).** Paid Blacksmith spend rose `$0.347 → $0.420/merge` (`$21.424` across 196 jobs / 51 merges; queue Windows `$0.133 → $0.170`, plus 6 cadence runs `$1.76`). `Check Rust feature powerset` crossed its `>240 s` watch bar (**`289 s` median**, `9/10 > 240 s`, `Rust checks` last in `24/52` queue runs; 41 checks run even on non-Rust PRs), while **free Windows in `native`** is now the #1 wait (`44/49` runs, **`414` min added**, median `18.3 min` vs `14.7`). Source-list edits to `src/CMakeLists.txt` triggered full Windows build-rule checks (`ci-windows.yml:328`) on 11 PRs (**`+5.1` paid min / `~$0.08` per queue run**, **`+9.7` min / `126` min critical-path wait on `native`**), and 10 pure-Python `*-s` PRs paid **`$1.392`** + `65` min `native` wait + `700` free job-min. Fathom `#1661` Round 2 targets all four and can fold `#1719`'s `elrail` images (`8464a1cb52`).
+- **Concurrent-port collisions, root merge-order parking & `gui_api.rs` conflicts (`#1442` sent back, Round 3 launched).** Real ports hit **`11 of 25 (44.0%)`** taking 2+ base merges (`11/21` pre-`#1715`, `0/4` post-`#1715`), crossing the `>=40%` bar (the old watch command counted 5 non-port tools PRs). Finished ports parked **`515` min (`9.9%` of port slot time)** waiting for root's merge-order lines (`#1671` alone parked `261` min across 6 order-change messages). Of 18 extra base merges, **8 had no conflict at all**, **6** came from `*-s` PRs, **5** conflicted only with PRs `ci.py state` already named, **8** were ordered by root, and only **2** were unnamed drafts (disproving S49's draft-widening hypothesis). All **4** post-`#1715` port merges (`#1717`, `#1718`, `#1724`, `#1725`) still conflicted in `gui_api.rs`.
+- **Build-slot contention doubled to `8.6%` (`935` wait-min across `155` waits; new fathom `#1727` launched).** `migration.py simulate` unconditionally takes a full build slot (`tools/migration.py:931,1087`) even on no-op builds (`*-s` PRs spent **`15.8%`** waiting for a build slot), accounting for **`86` waits / `569.0` min (`60.9%` of all slot wait)**. One stocktake pile-up (m481 Callgrind profile beside 7–8 open ports, `02:50–05:01Z`) drove **`458` min (`49%`)** (`199` vs `21` wait-min/h), after which root held open ports at `~4` for 12 straight hours (`58.4%` pre-pause unused capacity; ready queue thinned to 3 `-s` plans with `9+` unblocked entries unplanned → refill raised `2 → 4` in `docs/team.md`).
+- **Review-round exhaustion & overrides climbed (`22/26 = 85%` ports hit 3 rounds; new fathom `#1729` launched).** Up from `67%` in S49: only `5/81` Stage-1 reviews were clean (`1.25 Majors/1k`: `0.86` porting vs `0.39` behaviour), **`28/77 (36%)`** post-R1 reviews still returned findings, and **`14/26` ports (`54%`, 19 entries on 16 PRs)** needed `enqueue --override` (`10` base merges, `6` late fixes). Mechanical gaps: `code-standards-inventory.py` ignores `openttd-gui`, orphaned `src/rust/*_ffi.h` comments recurred (`4×` S49 + `2×` S50), `rounds()` miscounts root's reports as ADR 0059 breaches, and `#1724`/`#1725` block plain `enqueue` on post-recheck `Debug`/import commits.
+- **Housekeeping & artifact lifecycle failures (`PR_LIST_LIMIT` broken, `44` stuck worktrees, `5` lost stocktake Callgrind baselines; new fathom `#1728` launched).** `PR_LIST_LIMIT = 1000` (`tools/housekeeping.py:73`) broke at `1,075` PRs (dry-run timeouts); `44 of 81` worktrees (`28.5 GiB`) can never be released (`9` detached `19.0 GiB`, `20` `no PR; unmerged`, `12` dirty, `2` nested, `1` locked); `5` consecutive stocktakes (m442, m481, m493, m505, m516) lost raw `callgrind.out` baselines (`docs/root-workflow.md` updated to copy them out); root ran all 12 housekeeping rounds itself instead of the routine agent.
+- **Unread coordinator failure `52937948854` solved & harness/tools items placed on `#1719`.** Local port collision (`EADDRINUSE` on `127.0.0.1:58174` in `coordinator-protocol`, reproduced locally, `accept()` ignoring connect-failure log for 60 s); `enqueue` joined-tree check runs `cargo check` without `ruff` (cost `#1698` + `#1695` = `$0.400`); `ci.py failures` hides failures passed on rerun; `crash_log.py:275` `--self` strips `libpng` on one side only; `memory-check.txt` omits all 76 new `gui-*` scripts; `3` unincluded dead headers (`screenshot.h`, `tile_loop_cursor.h`, `pathfinder_type.h`); `7` new mock-based state tests (`#1671`, `#1689`).
+- **Corrections landed directly:** closed `#1523` (`owed 1523` verified; fixed `docs/design/world-state.md:59`, `#1448`, `#1502`); corrected Navigate's false report on `tools/migration/windows-abi/{house,house_definition,override_sound}.inc` (all 12 `.inc` files are compiled via `tools/generate-abi.py:1641`), `#3` status-comment staleness, and `−0.16%` sign; added `#1518 PR 3` (~1,436 lines) to `#1726`; posted plan corrections on `#1522` (PR 2b `state_frame_end`), `#1515` (PR 3 drop `DrawArrowButtons`), and `#1521` (PR 2b DirectMusic note); cleaned all 16 stale removed scenario citations on `#1038`–`#1042` and marked stray `#3` comments superseded; pruned rule corpus `−748` words (`45,235 → 44,487` W).
+
+### Pace and slot time
+
+Organic porting hit a new high (`+1,181` orig/h, `2.12` merges/h, `0` rollbacks); CI wait dropped `14.5% → 10.2%`, while build-slot wait (`8.6%`) and merge-order parking (`8.4%`) grew.
+
+| Stretch | Merges | Running h | Merges/h | Orig retired (per m / h) | Net fork C++ (per m / h) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 327 to 401 (S48) | 75 | 49 | 1.53 | +781 / +1,196 (~+813 org.) | −791 / −1,211 |
+| 408 to 444 (S49 root porting) | 37 | 21 | 1.76 | +545 / +960 | −566 / −998 |
+| **470 to 520 (S50)** | **51** | **24** | **2.12** | **+666 / +1,415 (+1,181 org.)** | **−722 / −1,533** |
+
+| Share of slot time | S49 merged (30) | **S50 merged (38)** | **S50 ports (25)** | **S50 `*-s` PRs (13)** |
+| --- | ---: | ---: | ---: | ---: |
+| Editing | 19.6% | **21.8%** | 16.6% | 45.4% |
+| Builds and tests (`BUILD+STEP+PFPART`) | 28.8–32.1% | **28.3%** | 29.2% | 24.2% |
+| Simulations (`SIM`) | 4.3–5.5% | **3.4%** | 3.4% | 3.3% |
+| Preflight, active | 7.5% | **10.0%** | 10.3% | 8.5% |
+| Waiting for a build slot | 1.4–5.9% | **8.6%** | 7.1% | **15.8%** |
+| Review, CI and queue waits | 23.8% | **18.5%** | 22.0% | 2.8% |
+| Idle or parked | 5.7% | **8.4%** | **10.3%** | 0.0% |
+
+### Verdicts
+
+- **Closed `#1441`:** Round 3 (`#1668`, `f21713c860`) held across all 14 post-m471 closes (`0` close-time losses; `12/14` had `Owed:`, 2 had nothing owed; `0` overrides skipping Stays refusals; `#1663`'s 3 faces predated `#1668` on its branch; all 20 `#1447` console faces placed on `#736`, two `#3` rows placed on `#1719`, `#736`'s `#1400`/`#1393` rows fixed). Reopen if a non-Claude close or PR containing `f21713c860` loses work.
+- **Sent `#1661` and `#1442` back** (and launched both plus `#1727`, `#1728`, `#1729`).
+- **Kept `#1705` (`0` failures in 13/60 merges) and `#1710` (`0` in 4/60) open.**
+- **Closed cases rechecked:** `#1572` (`probe_cpu_seconds` med `239 s`, `>800 s` `2.2%`, Rust-fail `115 s`), `#1573` (`0` queue removals, `0` `CI platform` runs across 113 merges; `#1703` caught pre-queue; `#1695` fixed AMX dump test), `#1574` (`0` >3-round ADR 0059 breaches, `0` shrink-only records reviews; 3-round exhaustion reopened in `#1729`), `#1575` (`0` foreground waits in 9,212 Bash calls, `0` polling workarounds, `0` `watch_pull_request`), `#1440` (`0` Rust-test queue removals, `0` signal deaths in 528 logs), and `#1168` (`0` host-stopped jobs; Stop-hook refusals `41%` — watch) all held.
+- **Standing corrections & rule edits:** roadmap commit discipline finally held (**7** direct commits in 51 merges vs 50/43 S49 and 91/75 S48; 0 per-merge logs); overdue cadences held (platform at m470/480/491/501/511, stocktakes at m481/493/505/516); all S49 plan fixes, partners deletion, ADR 0002, ADR 0008, ADR 0049 (`>4` active 2.3% on joint wakes, 1 minor over-limit start), and ADR 0059 held; no standing decision silently dropped. Slips fixed: `#736` `#1400` row, `steer/SKILL.md:59` P6 prune, `#1523` open, closed owners in `roadmap.md` tracker list, `elrail` missed on `#1669`.
+- **CI:** **`$0.420/merge`** (`$21.424` / 51 merges; `13.6%` lost to failed/cancelled runs). `52/58` queue runs passed (`8.6%` real fail, `1` root dequeue `#1671`, `0` setup failures; passing median `14.0 min`, p90 `16.4 min`); `50/50` push Quick runs green.
+
+### Fidelity and test quality
+
+- **PR reviews (`gpt-6.2-sol`, 158 reports + 4 root):** `1.25 Majors/1k` across 26 ports (`0.39` behaviour, `0.86` porting); 23 `gpt-6.3-astra` plan reviews raised `3.2` Majors/plan.
+- **Two read-only Opus 5.6 fidelity passes (14 PRs, `96,963` changed lines / `82,895` excl. bundled OpenGL headers / `38,658` added `.rs`; note same model family as implementers):**
+  - `F1` networking, crashlog, music, OpenGL (`#1669`, `#1672`, `#1682`, `#1687`, `#1689`, `#1691`, `#1704`; `54,992` chg / `40,924` excl. OpenGL / `18,610` `.rs`; all 65 GL constants & 10 shaders verified): **0 Major, 0 counted reachable divergences**, **4 Minor** (`0.073/1k`, `0.098/1k` excl. OpenGL: 2 orphaned `*_ffi.h` comments, 1 missing `// SAFETY:`, 1 over-wide `#[expect(unsafe_code)]`; plus 1 uncounted DirectMusic DOS-song millisecond race noted on `#1521` PR 2b).
+  - `F2` Phase 5 windows & tile drawing (`#1670`, `#1671`, `#1681`, `#1696`, `#1716`, `#1717`, `#1718`; `41,971` chg / `20,048` `.rs`; all 21 widget tables, sprite tables & 930 sprite constants verified): **0 Major, 0 reachable divergences**, **3 Minor** (`0.071/1k`: 3 `force = false` closes on non-sticky windows, 1 missing comment `station_gui.rs:1011`, 1 duplicate `pip` helper `intro_gui.rs:488`).
+  - **Combined:** **0 Major (`0.000/1k`)**, **0 counted reachable divergences (`0.000/1k`)**, **7 Minor (`0.072/1k` chg, `0.084/1k` excl. OpenGL headers, `0.181/1k` `.rs`, vs S49 `0.162/1k`)**.
+- **Test quality (Audit D):** played all 84 new/changed `gui-*` scripts on original (`2,679` visible input steps: `0` missed clicks hidden by `unseen(...)` or moving scenes); `289` default scenarios (`1,889.9 s / 2,300 s = 82.2%`, `~2,100 s` projected across remaining ~22 PRs); `0` widened `MASKS`; ADR 0015 & ADR 0002 hold.
+
+### Code health and speed
+
+- Original C++ retired `70.50%` (`200,481 / 284,355`); fork C++ census `116,713` (upper bound `117,352`); exports `1,893`, callback slots `402`; Clippy debt `1,167 / 3,152`, Ruff debt `106 / 2,101`; `0` new `#[allow(unsafe_code)]` across 107 new `.rs` files; all 6 boundary checks pass; `252` missing comment lines (`+26/−7` since S49, `0` real omissions).
+- **Merge-520 Callgrind (`392eaef923`, `7/7` equal, `.local/steering-50/speed-520/20261231T190415Z-2310981/`):** TGP `−5.31%` (`1.102x`), Opus `−9.98%` (`1.017x`), Grok `−9.58%` (`1.016x`), P1996 `−7.95%` (`1.080x`), P2000 `−8.06%` (`1.048x`), P2016 `−9.70%` (`1.034x`) vs merge-235 anchors, plus `draw-padhattan-ridge-1996-giant` `0.965x`. All six dropped below both m516 (`−0.15%..−1.41%`) and m505 (`−0.01%..−0.62%`), proving the m505→m516 rise was 16-CGU compiler layout noise. Raw `callgrind.out` profiles retained.
+
+### Not covered
+
+Fidelity passes `F1`/`F2` ran on Opus 5.6 (same model family as implementers) and did not audit 12 other window/drawing PRs in m470–m520 (`#1663`, `#1674`, `#1678`, `#1679`, `#1683`, `#1693`, `#1694`, `#1701`, `#1703`, `#1708`, `#1720`, plus `#1724`/`#1725` open) line-by-line; Windows/OpenGL paths were read against code, not executed on Windows/GPU; no wall-clock speed pass, soak, sanitizer or Valgrind memcheck run was executed (all Callgrind counts sit `5.3%–10.0%` below anchors); no non-Claude hand close occurred in m470–m520; `/start-development` was not restarted per the user's active pause while the five launched fathoms (`#1661`, `#1442`, `#1727`, `#1728`, `#1729`) run.
+
+---
+
 ## Steering 49 (merge 469, `c27484351a` / `a0b043307c`, 2026-12-30)
 
 Agent: /root/steering | Model: gemini-4-neon | Reasoning effort: xhigh
@@ -74,74 +139,3 @@ Organic porting pace held steady (`960 orig lines/h` in root's stretch 408–444
 ### Not covered
 
 Fidelity passes `F1`/`F2` ran on Opus 5.6 (same model family as implementers) and did not audit earlier 402–444 ports (`#1567`, `#1571`, `#1590`–`#1593`, `#1600`–`#1602`, `#1607`, `#1609`, `#1612`, `#1616`) line-by-line; Windows-only paths (`windows-sys`) were read against code, not executed locally; no wall-clock speed pass or mutation run was executed (all Callgrind counts sit 4.5%–9.2% below anchors); Wave 1 PRs (`#1638`–`#1642`) and the overnight remediation session (`#1633`–`#1636`) were not slot-time labelled; fathom threads for `#1661` and `#1441` were opened/sent back on `#1067` and not launched during handoff; `/start-development` was held per user handoff constraint.
-
----
-
-## Steering 48 (merge 401, `5b354b3bb9`, 2026-12-26)
-
-Agent: /root/steering | Model: gemini-4-neon | Reasoning effort: xhigh
-
-Reviewed merges 327 to 401 (75 merges in one 44 h root session `9cd3e6f3`) with root paused after wind-down. Twelve independent read-only audits are in `.local/steering-48/audits/`: five Gemini Neon (`A`–`D`, `F`) and seven Gemini Helium (`E`, `G`, plus five independent line-by-line Helium-XHigh fidelity passes `H1`–`H5` across 32 PRs / 186,728 changed lines — independent of both the Opus 5.6 implementer and the Gemini Neon PR reviewer).
-
-### Findings, by cost
-
-- **Local builds & tests grew to 40.4% of port slot time (41.7% fresh post-`#1444`), up from 34.6%.** `-g1` cut single-build net runtime (`15.7m → 14.3m` at 7 slots → `11.6m` at 6 slots), but clean builds per port surged +36–44% (`2.53 → 3.45/PR`, fresh `3.57/PR`) from 70 post-merge rebuilds and 28 planted-fault/`base-*` worktree native builds (+185%, causing an 8 h / 850 wait-min pileup up to 75.4 min wait). `#1438` sent back to fathom.
-- **Local preflight regressed past `#1170` and `#1103` bars.** 256 runs took 91.73 CPU-h (29.32 CPU-h wasted on 90 failures; 38.6% fail on 171 full runs) and 10.02 h slot wait: passing median rose to `644.0 s` (`718.0 s` post-`#1449`, `2,511` CPU-s/PR med), Rust-fail median hit `286.0 s` (bar `> 120 s`; `early-rust` `325.0 s`), and `PROBES` surged +61.6% (`529 s → 855 s` CPU; `484.2 s` slowest step; cold probes `62.9%`). New fathom `#1572`.
-- **Concurrent-port collisions shifted from draft stack merges to mid-draft base merges.** `0fca81b3e1` cut non-partner `DRAFT`/`READY` stack merges 88% (`1.79 → 0.21`/port), but all 55 ports took median `3.0` merges (`4.5` on 20 peak-concurrency ports `m357..m379`, unchanged from S47): conflicting base merges tripled (`0.54 → 1.62`/port, 80.2% mid-draft) on hub files (`test_tables.rs` 13×, `newgrf_loading.rs` 9×, `services_process.cpp` 9×). `#1442` sent back to fathom.
-- **Review-round exhaustion and `enqueue --override` surged 3.6× (53.6% of game ports; 43 entries on 34 merges) and `ADR 0059` slipped twice (`#1524` R4, `#1525` R5).** Driven by `tools/cleanup_contract.py:338` refusing post-R3 `enqueue --override` on late JSON records, a `tools/ci.py:3008-3011` (`changed_unsafe_since_review`) bug falsely flagging untouched base-merge `unsafe_code` on 5 PRs, 3 mechanical `growth-ratchet.py` FTRs on unstamped drafts (`#1499`, `#1524`, `#1565`), 0-Major `records` reviews (0/15 across S47+S48), and 23.6% post-`#1452` reviewer tool repetition. New fathom `#1574`.
-- **Windows/Dedicated CI escapes (7 in 48 h; 4 queue removals `$0.784`, 1 cadence `$0.208`) drove 10 unauthorized `--profile platform` runs (`$1.072`, ADR 0008).** `#1507`'s planner authorized paid Windows runs without user approval while `#1537` waited 17+ h on `$0.0005–$0.0008`/run. New fathom `#1573` + user question `#1577`; routine `platform` disallowed in `docs/workflow.md`.
-- **Agents burned >300 min in 467 `sleep` commands / 92 polling loops (86% of implementers + root), opened 36 manual worktrees, and triggered 38 `#1168` Stop hooks (49% of implementers; 0 host kills).** New fathom `#1575`.
-- **171 dead T3 worktrees (102 GB) survived housekeeping:** `git gc --auto` rewrote `.git/worktrees/*/logs/HEAD` `st_mtime` on 166 trees at 16:05 UTC, resetting `tools/housekeeping.py:641`'s 4 h clock; plus 3 other `housekeeping.py` bugs (`open_outputs` systemd `PermissionError` forcing 40–110 s `F_SETLEASE` walks, `ELOOP` crash, `"trial"` substring match). Queued on `#1568` along with `.github/workflows/ci-quick.yml:276-291` (`#1480` skipping commit-checker on direct PR Quick runs).
-- **Verified fidelity defects landed in `#1576`:** active Rust UB on every aircraft reading uninitialized `VehicleSpriteSeq` slots in `#1549` (`vehicle_base.rs:1774`, `src/vehicle_base.h:709-714`), unsound `Send+Sync` without `HttpCallback: Send` and Linux CI skipping `curl` `http::tests` in `#1539`, 32-bit `time_t` ABI mismatch and signed Windows errors in `#1556`, and corrupt-save worker detach in `#1527`. Also solved `gui-highlight`'s original-vs-original flake hypothesis (`src/gfx_layout_icu.cpp:438,463` OpenTTD 15.3 UAF) and caught the `OskWindow` parent-`QueryString` trap on `#1571`.
-
-### Pace, slot time and partners
-
-75 merges in 49 running hours (`1.53/h`, 0 rollbacks). Organic porting (stripping both vendored `+14,904` and platform `+3,866` deletes) doubled to `+813/h` overall (`+956/h` active) vs S47's `+407/h`.
-
-| Stretch | Merges | Running h | Orig retired (per m / h) | Net fork C++ (per m / h) |
-| --- | ---: | ---: | ---: | ---: |
-| 278 to 325 (S47) | 48 | 27 | +229 / +407 | −369 / −656 |
-| **327 to 401 (all S48)** | **75** | **49** | **+781 / +1,196** | **−791 / −1,211** |
-| 346 to 401 (active porting) | 56 | 36 | +949 / +1,476 | −886 / −1,378 |
-
-| Share of slot time | Steering 47 (30) | Merged ports S48 (53 / 56 PRs) | Fresh post-`#1444` (46 / 49 PRs) |
-| --- | ---: | ---: | ---: |
-| Editing | 18.4% | 19.7% | 20.3% |
-| Builds and tests (`BUILD+STEP+PFPART`) | 34.6% | **40.4%** | **41.7%** |
-| Simulations (`SIM`) | 6.7% | 3.8% | 3.9% |
-| Preflight, active | 9.5% | 8.8% | 8.7% |
-| Waiting for a build slot | ≥8.7% | 9.2% | 9.3% |
-| Review, CI and queue waits | 16.0% | 12.4% | 11.5% |
-| Idle or parked | 3.5% | 2.9% | 2.6% |
-
-- **6 vs 7 open ports:** steady-state 6 slots cut build-slot wait mean to `1.9m` (max `24.3m` vs `75.4m` at 7 slots), net build runtime −19% (`14.3m → 11.6m`), with flat throughput (`1.50` vs `1.53` merges/h). Keep at 6.
-- **Partners deleted:** pooled S47+S48 OLS (`n=10` partner vs `n=63` solo, controlling for size, concurrency and cohort) found partners hurt wall time (`+25.5m`, SE 37.0), total slot time (`+55.7m`, SE 37.2; −20% lines/slot-h), and writing time (`+13.9m`, SE 9.3), worsening with PR size (`+20.9m/kloc`). Removed from `team.md`, `planner-brief.md` and `implementer-brief.md`.
-
-### Verdicts
-
-- **Phase 2 closed (`#716`, `#1533`):** Audit E verified all 26 simulation pools and the map are Rust-owned with zero pool/map fields behind native services (`#1436`, `#1437`, `#1527`), and `#1533` passed all checks with 0 candidate memory faults. Obsolete `docs/skills/brief-storage-owner/SKILL.md` deleted.
-- **`#1440` closed:** 0 unrelated Rust-test queue removals across 87 `merge_group` runs / 75 merges after `#1443`, 0 local preflight signal deaths across 2,786 logs, 0 protocol CI flakes across 169 runs.
-- **`#1441` sent back:** 24/25 plans posted receiver comments and 0 direct `#156` comments, but 3 PRs (`#1499`→`#1522`, `#1532`/`#1539`→`#1041`) and 1 doc (`deep-checks.md:54`→`#1447`) lost handoffs post-`7b88e7c440` (placed now), plus Phase 6 has no owner issue.
-- **`#1438` and `#1442` sent back** with exact figures above. Closed cases `#1072`, `#1104` (escapes), `#1138`, `#1168` (0 kills) held; `#1170`/`#1103` regressed (→ `#1572`), `#1277` 3-round max regressed (→ `#1574`).
-- **Rule edits:** no standing decision was silently dropped across 50 non-roadmap edits; ADR 0049 and `#1533` edits matched user words. `docs/roadmap.md` took 91 direct commits in 75 merges (1.21/merge; tightened in `start-development/SKILL.md`). Fork-owned docs grew `+2,987 W` (+11.5%); pruned partners, stale rules and sediment.
-- **CI:** `$0.446/merge` (`$33.472` across 306 paid jobs / 75 merges, down from `$0.482` S47 and `$0.730` S46). 9 of 87 `merge_group` runs did not pass (`10.3%` vs `13.3%`; median queue run cut `17.1 → 12.7 min`).
-
-### Fidelity and Gemini Neon review yield
-
-- **Gemini Neon (`xhigh`) reviews:** 285/285 post-cutover reports ran Neon (0 forgotten switches; `ci.py reviewer` still prints Sol/Astra). First-stage yield across 52 merged game ports (`351,410L`): **0.36 Majors/1k** (Behaviour `0.13/1k`, Porting `0.23/1k`), **0.65% false positives** (1/154 retracted), rework down to `99L/port` (vs S47 Opus `230L`). 42 plan reviews: `2.98` Majors/plan, 0 ran round 2, 1 PR Major caused (`#1498`).
-- **Five independent Helium-XHigh fidelity passes (32 PRs, 186,728 changed lines, 84,537 added `.rs` lines):**
-  - `H1` Phase 2 closure (`#1490`, `#1488`, `#1497`, `#1527`; 25,957 chg): 0 reachable, 3 unreachable, 3 rule (`0.23/1k`).
-  - `H2` Phase 4 core (`#1491`, `#1493`, `#1500`, `#1498`, `#1530`, `#1540`, `#1552`; 44,744 chg): 0 divergences/UB/rule, 3 minor (`0.067/1k`).
-  - `H3` Phase 4 gfx/audio (`#1485`, `#1496`, `#1534`, `#1541`, `#1544`, `#1548`, `#1525`; 44,862 chg): 0 regressions, 1 Major `COVERAGE-GAP` (`#1525` dropped re-reads → `#1038`), 37 total (`0.825/1k`).
-  - `H4` Phase 5 commands/window core (`#1531`, `#1536`, `#1546`, `#1545`, `#1555`, `#1554`, `#1565`, `#1562`; 44,238 chg): 0 unintentional divergences, 0 desync/UB, 8 minor (`0.181/1k`).
-  - `H5` Phase 5 net/SL/GRF/OS (`#1532`, `#1539`, `#1561`, `#1557`, `#1549`, `#1556`; 26,927 chg): 3 Majors (`#1549` UB, `#1539` `Send` soundness & Linux `curl` CI gap) + 2 Minor reachable divergences (`#1556`), 36 total (`1.34/1k`).
-  - **Combined:** **3 unintentional reachable divergences (`0.016/1k` chg, `0.035/1k` `.rs`)** and **4 Majors (`0.021/1k` chg)** across 186.7k lines (overall tagged `0.48/1k` chg vs S46's `0.13–0.48/1k`).
-
-### Code health and speed
-
-- Original C++ retired `51.47%` (`146,355 / 284,355`); fork C++ census `174,804`; exports `2,127`, callback slots `663`; Clippy debt `1,263/3,332`, Ruff debt `170/4,795`; `0` new `#[allow(unsafe_code)]` across 298 new `.rs` files; missing comments `168 → 181` (`+10` `#1559`, `+3` `#1507 PR 3a/3b`).
-- Merge-401 Callgrind (`5b354b3bb9`, 6/6 equal): TGP `−5.04%`, Opus `−7.03%`, Grok `−6.71%`, P1996 `−5.16%`, P2000 `−6.11%`, P2016 `−6.60%` vs merge-235 anchors (max vs m382: `+0.49%` on Opus).
-
-### Not covered
-
-23 smaller/earlier Phase 4 and housekeeping PRs outside the 32 fidelity-audited PRs were not read line-by-line; no wall-clock speed pass ran (all Callgrind counts sit well below bands); `#1570`'s local `InputLoop` +6.5% speed note was not remeasured while the draft is mid-remediation; no mutation test was run; the 7 launched fathoms (`#1438`, `#1441`, `#1442`, `#1572`–`#1575`) are still in progress.

@@ -1,6 +1,6 @@
 # Porting a window
 
-For the owners of the windows that are still C++ (#1509 to #1519). How a Rust window works stands in the `//!` docs of [`window/rust_window.rs`](../rust/openttd-kernels/src/window/rust_window.rs); read them first. The examples are [`viewport_gui.rs`](../rust/openttd-gui/src/viewport_gui.rs), a simple window, and [`signs_gui.rs`](../rust/openttd-gui/src/signs_gui.rs), one with a list, a scrollbar, an edit box, a timer and a hotkey.
+For the window owners on [the roadmap](roadmap.md). How a Rust window works stands in the `//!` docs of [`window/rust_window.rs`](../rust/openttd-kernels/src/window/rust_window.rs); read them first. The examples are [`viewport_gui.rs`](../rust/openttd-gui/src/viewport_gui.rs), a simple window, and [`signs_gui.rs`](../rust/openttd-gui/src/signs_gui.rs), one with a list, a scrollbar, an edit box, a timer and a hotkey.
 
 ## Two crates
 
