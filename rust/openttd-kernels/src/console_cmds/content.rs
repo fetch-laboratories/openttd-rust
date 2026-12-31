@@ -12,6 +12,7 @@ use super::help;
 use crate::byte_strings::{
     format_array_as_hex, native_str_contains_ignore_case, native_str_equals_ignore_case,
 };
+use crate::console::{self, IConsoleCmdProc};
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_COMMAND, CC_DEFAULT, CC_ERROR, CC_INFO, CC_WHITE};
 use crate::debug::{Bytes, format};
@@ -121,8 +122,16 @@ fn parse_content_id(arg: &[u8]) -> Option<ContentID> {
     crate::integer::parse_integer(arg, 10, 32, false).map(|id| ContentID::from_base(id as u32))
 }
 
+/// The part of `IConsoleStdLibRegister` for the content service.
+pub(super) fn register() {
+    /* Content downloading is only available with ZLIB */
+    if cfg!(feature = "zlib") {
+        console::cmd_register(b"content", IConsoleCmdProc::Rust(con_content), None);
+    }
+}
+
 /// `ConContent`.
-pub(super) fn con_content(argv: &[&[u8]]) -> bool {
+fn con_content(argv: &[&[u8]]) -> bool {
     /* The first content command of any form adds the console's callback. */
     static HAS_CALLBACK: AtomicBool = AtomicBool::new(false);
     if !HAS_CALLBACK.swap(true, Ordering::Relaxed) {

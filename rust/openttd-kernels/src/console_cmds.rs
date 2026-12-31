@@ -994,10 +994,7 @@ pub(crate) fn iconsole_std_lib_register() {
     for (name, proc, hook) in COMMANDS {
         console::cmd_register(name, proc, hook);
     }
-    /* Content downloading is only available with ZLIB */
-    if cfg!(feature = "zlib") {
-        console::cmd_register(b"content", Rust(content::con_content), None);
-    }
+    content::register();
     for (name, cmd) in ALIASES {
         console::alias_register(name, cmd);
     }
