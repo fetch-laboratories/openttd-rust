@@ -22,11 +22,8 @@ enum class SortListFlag : uint8_t {
 };
 using SortListFlags = EnumBitSet<SortListFlag, uint8_t>;
 
-/** Data structure describing how to show the list (what sort direction and criteria). */
-struct Listing {
-	bool order;    ///< Ascending/descending
-	uint8_t criteria; ///< Sorting criteria
-};
+#include "abi-record-sortlist.h"
+
 /** Data structure describing what to show in the list (filter criteria). */
 struct Filtering {
 	bool state;    ///< Filter on/off

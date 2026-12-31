@@ -502,7 +502,10 @@ impl WindowRef {
     }
 
     /// `DrawSortButtonState`: draw a sort button's up or down arrow symbol.
-    pub(crate) fn draw_sort_button_state(self, widget: WidgetID, state: SortButtonState) {
+    ///
+    /// # Panics
+    /// The window does not have the widget.
+    pub fn draw_sort_button_state(self, widget: WidgetID, state: SortButtonState) {
         if state == SortButtonState::SBS_OFF {
             return;
         }

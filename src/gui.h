@@ -22,7 +22,6 @@
 struct Window;
 
 /* main_gui.cpp */
-void InitializeGUI();
 
 /* settings_gui.cpp */
 void ShowGameOptions();
