@@ -129,6 +129,7 @@ pub(crate) fn version() -> Vec<u8> {
     /// `U_MAX_VERSION_STRING_LENGTH`.
     const STRING_LENGTH: usize = 20;
     let mut ver = [0; LENGTH];
+    // 4 times 0-255, separated by dots (.) and a trailing '\0'
     let mut buf = [0; STRING_LENGTH];
     // SAFETY: The buffers have the sizes that ICU fills at most, and the text is terminated.
     unsafe {
