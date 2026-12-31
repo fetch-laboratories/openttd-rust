@@ -10,8 +10,8 @@ Specify model and effort from the table on every spawn; effort follows the role,
 | Planning | `claude-opus-5-6`, medium | `gpt-6-astra`, high |
 | Plan review | `gpt-6.3-astra`, high | `gpt-6.3-astra`, high |
 | Independent review | `gpt-6.2-sol`, high | `gpt-6.2-sol`, high |
-| Routine runs, measurements and tracker edits | `claude-sonnet-5-5`, medium | `gpt-6.1-terra`, high |
-| [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-5`, high | `claude-opus-5-5`, high |
+| Routine runs, measurements and tracker edits | `claude-sonnet-5-6`, medium | `gpt-6.1-terra`, high |
+| [Fathom](skills/fathom/SKILL.md) | `claude-opus-5-6`, high | `claude-opus-5-6`, high |
 
 Pre-code plan reviews use the `Plan review` row with [plan review brief](plan-review-brief.md); PR reviews use the `Independent review` row with [review brief](review-brief.md).
 
