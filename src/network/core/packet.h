@@ -104,7 +104,6 @@ public:
 	bool HasPacketSizeData() const;
 	size_t Size() const;
 	[[nodiscard]] bool PrepareToRead();
-	PacketType GetPacketType() const;
 
 	bool   CanReadFromPacket(size_t bytes_to_read, bool close_connection = false);
 	uint8_t  Recv_uint8 ();

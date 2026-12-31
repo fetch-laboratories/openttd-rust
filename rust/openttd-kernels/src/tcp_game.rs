@@ -2,7 +2,7 @@
 //! `PacketGameType` from `network/core/tcp_game.h`.
 
 /// Enum with all types of TCP packets, retaining every underlying byte.
-/// For the exact meaning, look at `NetworkGameSocketHandler`.
+/// For the exact meaning, look at `network_dispatch.rs`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PacketGameType(u8);

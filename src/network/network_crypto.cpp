@@ -9,84 +9,23 @@
 #include "../stdafx.h"
 #include "network_crypto_internal.h"
 #include "core/packet.h"
-#include "../core/random_func.hpp"
-#include "../debug.h"
-#include "../rust/auth_table.h"
-#include "../rust/crypto_ffi.h"
 #include "../string_func.h"
 #include "../safeguards.h"
-
-const OpenTTDAuthHandlerServices &GetAuthHandlerServices()
-{
-	static const OpenTTDAuthHandlerServices services{
-		.allowed = [](const NetworkAuthenticationAuthorizedKeyHandler *handler, const uint8_t *peer, size_t size) noexcept -> uint8_t { return handler->IsAllowed(std::string_view(reinterpret_cast<const char *>(peer), size)); },
-		.ask_password = [](RustAuthenticationClientHandler *shell) noexcept { shell->password_handler->AskUserForPassword(shell->password_handler); },
-		.authorized_available = [](const NetworkAuthenticationAuthorizedKeyHandler *handler) noexcept -> uint8_t { return handler->CanBeUsed(); },
-		.client_password = [](const RustAuthenticationClientHandler *shell, size_t *size) noexcept { const auto &password = shell->password_handler->password; *size = password.size(); return reinterpret_cast<const uint8_t *>(password.data()); },
-		.server_password = [](const NetworkAuthenticationPasswordProvider *provider, size_t *size) noexcept { auto password = provider->GetPassword(); *size = password.size(); return reinterpret_cast<const uint8_t *>(password.data()); },
-	};
-	return services;
-}
-
-X25519Key::~X25519Key() { openttd_rust_crypto_wipe(this->data(), this->size()); }
-X25519SecretKey X25519SecretKey::CreateRandom() { X25519SecretKey secret; RandomBytesWithFallback(secret); return secret; }
-X25519PublicKey X25519SecretKey::CreatePublicKey() const { X25519PublicKey key; openttd_rust_crypto_public_key(key.data(), this->data()); return key; }
-
-std::string FormatNetworkPublicKey(const uint8_t *key)
-{
-	return FormatArrayAsHex(std::span(key, X25519_KEY_SIZE));
-}
 
 OpenTTDAuthStream *NetworkAuthenticationHandler::CreateClientToServerEncryptionHandler() const { return openttd_rust_auth_create_client_to_server_encryption_handler(this->GetRustHandler()); }
 OpenTTDAuthStream *NetworkAuthenticationHandler::CreateServerToClientEncryptionHandler() const { return openttd_rust_auth_create_server_to_client_encryption_handler(this->GetRustHandler()); }
 
-RustAuthenticationClientHandler::RustAuthenticationClientHandler(const X25519SecretKey &secret, std::shared_ptr<NetworkAuthenticationPasswordRequestHandler> password) :
-	password_handler(std::move(password)), handler(openttd_rust_auth_client_new(&GetAuthHandlerServices(), secret.data(), this)) {}
-RustAuthenticationServerHandler::RustAuthenticationServerHandler(const NetworkAuthenticationPasswordProvider *password, const NetworkAuthenticationAuthorizedKeyHandler *authorized, NetworkAuthenticationMethodMask mask) :
-	handler(openttd_rust_auth_server_new(&GetAuthHandlerServices(), password, authorized, mask.base())) {}
+RustAuthenticationServerHandler::RustAuthenticationServerHandler(const RustVector<uint8_t> *password, const NetworkAuthorizedKeys *authorized_keys, NetworkAuthenticationMethodMask mask) :
+	handler(openttd_rust_auth_server_new(password, authorized_keys, mask.base())) {}
 
-NetworkAuthenticationClientHandler::RequestResult RustAuthenticationClientHandler::ReceiveRequest(Packet &p) { return static_cast<RequestResult>(openttd_rust_auth_handler_receive_request(this->handler.get(), p.Record())); }
-bool RustAuthenticationClientHandler::SendResponse(Packet &p) { return openttd_rust_auth_handler_send_response(this->handler.get(), p.Record()) != 0; }
-bool RustAuthenticationClientHandler::ReceiveEnableEncryption(Packet &p) { return openttd_rust_auth_handler_receive_enable(this->handler.get(), p.Record()) != 0; }
 void RustAuthenticationServerHandler::SendRequest(Packet &p) { openttd_rust_auth_handler_send_request(this->handler.get(), p.Record()); }
 NetworkAuthenticationServerHandler::ResponseResult RustAuthenticationServerHandler::ReceiveResponse(Packet &p) { return static_cast<ResponseResult>(openttd_rust_auth_handler_receive_response(this->handler.get(), p.Record())); }
 void RustAuthenticationServerHandler::SendEnableEncryption(Packet &p) { openttd_rust_auth_handler_send_enable(this->handler.get(), p.Record()); }
 bool RustAuthenticationServerHandler::CanBeUsed() const { return openttd_rust_auth_handler_can_be_used(this->handler.get()) != 0; }
-std::string RustAuthenticationServerHandler::GetPeerPublicKey() const { return FormatNetworkPublicKey(openttd_rust_auth_handler_peer(this->handler.get())); }
-
-std::string_view RustAuthenticationClientHandler::GetName() const { size_t size; auto name = openttd_rust_auth_handler_name(this->handler.get(), &size); return {reinterpret_cast<const char *>(name), size}; }
 
 std::string_view RustAuthenticationServerHandler::GetName() const { size_t size; auto name = openttd_rust_auth_handler_name(this->handler.get(), &size); return {reinterpret_cast<const char *>(name), size}; }
 
-/* static */ X25519SecretKey X25519AuthorizedKeyClientHandler::GetValidSecretKeyAndUpdatePublicKey(std::string &secret_key, std::string &public_key)
+std::unique_ptr<NetworkAuthenticationServerHandler> NetworkAuthenticationServerHandler::Create(const RustVector<uint8_t> *password, const NetworkAuthorizedKeys *authorized_keys, NetworkAuthenticationMethodMask mask)
 {
-	X25519SecretKey key{};
-	if (!ConvertHexToBytes(secret_key, key)) {
-		if (secret_key.empty()) {
-			Debug(net, 3, "[crypto] Creating a new random key");
-		} else {
-			Debug(net, 0, "[crypto] Found invalid secret key, creating a new random key");
-		}
-		key = X25519SecretKey::CreateRandom();
-		secret_key = FormatArrayAsHex(key);
-	}
-
-	public_key = FormatArrayAsHex(key.CreatePublicKey());
-	return key;
+	return std::make_unique<RustAuthenticationServerHandler>(password, authorized_keys, mask);
 }
-
-void NetworkAuthenticationPasswordRequestHandler::Reply(const std::string &password) { this->password = password; this->SendResponse(); }
-void NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey(std::string &secret_key, std::string &public_key) { X25519AuthorizedKeyClientHandler::GetValidSecretKeyAndUpdatePublicKey(secret_key, public_key); }
-std::unique_ptr<NetworkAuthenticationClientHandler> NetworkAuthenticationClientHandler::Create(std::shared_ptr<NetworkAuthenticationPasswordRequestHandler> password_handler, std::string &secret_key, std::string &public_key)
-{
-	auto secret = X25519AuthorizedKeyClientHandler::GetValidSecretKeyAndUpdatePublicKey(secret_key, public_key);
-	return std::make_unique<RustAuthenticationClientHandler>(secret, std::move(password_handler));
-}
-std::unique_ptr<NetworkAuthenticationServerHandler> NetworkAuthenticationServerHandler::Create(const NetworkAuthenticationPasswordProvider *password, const NetworkAuthenticationAuthorizedKeyHandler *authorized, NetworkAuthenticationMethodMask mask)
-{
-	return std::make_unique<RustAuthenticationServerHandler>(password, authorized, mask);
-}
-
-#include "../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDAuthHandlerServices.hpp"
-bool CheckAbi_network_crypto() { return AbiServicesComplete(GetAuthHandlerServices()); }

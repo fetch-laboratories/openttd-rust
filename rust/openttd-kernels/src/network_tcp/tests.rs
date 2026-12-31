@@ -229,6 +229,42 @@ fn a_wrong_mac_closes_with_a_message() {
     );
 }
 
+/// The byte of the packet type does not stay the same under encryption, and an encrypted
+/// connection refuses a packet that is not encrypted.
+#[test]
+#[expect(unsafe_code, reason = "encrypts the test's own packets")]
+fn encryption_scrambles_the_type_and_refuses_plain_packets() {
+    take();
+    let [send, receive] = crate::auth::test_streams();
+    let sender = record(Socket::INVALID_SOCKET);
+    let plain = |sender| {
+        // SAFETY: The record that `record` made.
+        let mut p = unsafe { packet::new_outgoing(handler(sender), 9, TCP_MTU) };
+        p.send_bytes(&[0; 32]);
+        // SAFETY: The test's own packet and record.
+        unsafe { packet::prepare_to_send(&raw mut p) };
+        p
+    };
+    let p = plain(sender);
+    assert_eq!(bytes(&p)[2], 9);
+    let socket = record(testing::received(bytes(&p)));
+    network_core::enable_encryption(handler(socket), receive, std::ptr::null_mut());
+    assert_eq!(receive_packet(socket).err(), Some(CloseConnection));
+    assert_eq!(
+        lines(),
+        ["Invalid packet received (too small / decryption error)"]
+    );
+
+    network_core::enable_encryption(handler(sender), std::ptr::null_mut(), send);
+    let types: std::collections::BTreeSet<u8> = (0..10)
+        .map(|_| {
+            let p = plain(sender);
+            bytes(&p)[p.size - 33]
+        })
+        .collect();
+    assert_ne!(types.len(), 1);
+}
+
 /// End a record that nothing reads any more.
 #[expect(unsafe_code, reason = "ends the test's own record")]
 fn drop_record(socket: *mut NetworkTCPSocketHandler) {

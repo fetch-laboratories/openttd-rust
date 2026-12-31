@@ -18,6 +18,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CString, c_int};
 use std::io::Read;
 use std::net::TcpListener;
+use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
@@ -191,11 +192,23 @@ fn resolver_ends_first(connecter: &Connecter) -> Option<JoinHandle<()>> {
 fn a_resolver_that_ends_before_the_games_store_is_never_seen() {
     setup();
     let connecter = native(1, "127.0.0.1:1");
-    assert!(!connecter.check_connection(resolver_ends_first));
+    assert!(
+        !connecter
+            .check_connection(
+                &crate::test_tables::SESSION,
+                null_mut(),
+                resolver_ends_first
+            )
+            .unwrap()
+    );
     assert_eq!(connecter.resolution.status(), Status::RESOLVING);
     assert_eq!(connecter.resolution.addresses.get().map(Vec::len), Some(1));
     for _ in 0..3 {
-        assert!(!connecter.check_activity());
+        assert!(
+            !connecter
+                .check_activity(&crate::test_tables::SESSION, null_mut())
+                .unwrap()
+        );
     }
     assert_eq!(connecter.current_address.get(), 0);
     drop(connecter);
@@ -208,9 +221,17 @@ fn a_connecter_without_a_thread_connects_in_the_same_check() {
     setup();
     let (listener, port) = listener();
     let connecter = native(1, &format!("127.0.0.1:{port}"));
-    assert!(!connecter.check_connection(|_| None));
+    assert!(
+        !connecter
+            .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
+            .unwrap()
+    );
     assert_eq!(connecter.current_address.get(), 1);
-    until(|| connecter.check_connection(|_| None));
+    until(|| {
+        connecter
+            .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
+            .unwrap()
+    });
     listener.accept().expect("the connection");
     socket(CONNECTED.get()).close();
 
@@ -224,7 +245,11 @@ fn a_connecter_without_a_thread_connects_in_the_same_check() {
 fn an_empty_name_is_not_this_machine() {
     setup();
     let nameless = native(1, ":1");
-    assert!(nameless.check_connection(|_| None));
+    assert!(
+        nameless
+            .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
+            .unwrap()
+    );
     assert_eq!(nameless.resolution.status(), Status::FAILURE);
     assert_eq!(events(), ["failure 1"]);
 }
@@ -244,7 +269,7 @@ fn a_walk_skips_new_connecters_and_ends_killed_ones() {
         let victim = VICTIM.take().expect("a connecter to kill");
         openttd_rust_tcp_connecter_kill(&victim);
     });
-    check_callbacks();
+    check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     assert_eq!(
         events(),
         [
@@ -255,7 +280,7 @@ fn a_walk_skips_new_connecters_and_ends_killed_ones() {
             "destroy 3"
         ]
     );
-    check_callbacks();
+    check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     assert_eq!(events(), ["failure 4", "destroy 4"]);
 }
 
@@ -273,7 +298,7 @@ fn a_walk_ends_when_a_callback_empties_the_list() {
             create(failed(n));
         }
     });
-    check_callbacks();
+    check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     // The one in its callback lives until the walk lets it go.
     assert_eq!(
         events(),
@@ -290,7 +315,11 @@ fn addresses_are_tried_250_ms_apart_and_given_up_after_3_s() {
     setup();
     let (_listener, port) = listener();
     let connecter = resolved(1, vec![entry("127.0.0.1", port); 2]);
-    assert!(!connecter.check_connection(|_| None));
+    assert!(
+        !connecter
+            .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
+            .unwrap()
+    );
     let start = connecter.last_attempt.get();
     let after = |ms| start + Duration::from_millis(ms);
     assert!(!connecter.no_socket_updates(after(249)));
@@ -323,7 +352,11 @@ fn the_first_writable_socket_wins() {
     let sockets: Vec<_> = connecter.sockets.borrow().iter().map(|s| s.0).collect();
     let (_first, _) = first.accept().expect("the first");
     let (mut second, _) = second.accept().expect("the second");
-    until(|| connecter.check_activity());
+    until(|| {
+        connecter
+            .check_activity(&crate::test_tables::SESSION, null_mut())
+            .unwrap()
+    });
     assert_eq!(CONNECTED.get(), sockets[0].to_service());
     assert_eq!(second.read(&mut [0]).expect("an end"), 0);
     sockets[0].close();
@@ -353,7 +386,13 @@ fn an_owner_that_goes_away_during_resolving_waits_for_the_resolver() {
     let (open, gate) = channel();
     GATE.replace(Some(gate));
     let connecter = native(1, "127.0.0.1:1");
-    assert!(!connecter.check_connection(|c| Some(resolver_waits(c))));
+    assert!(
+        !connecter
+            .check_connection(&crate::test_tables::SESSION, null_mut(), |c| {
+                Some(resolver_waits(c))
+            })
+            .unwrap()
+    );
     let resolution = std::sync::Arc::clone(&connecter.resolution);
     // C++ kills its handle first, which waits for nothing.
     openttd_rust_tcp_connecter_kill(&connecter);
@@ -378,10 +417,10 @@ fn an_owner_that_goes_away_during_connecting_closes_its_sockets() {
     let (listener, port) = listener();
     let handle = resolved(1, vec![entry("127.0.0.1", port)]);
     create(Rc::clone(&handle));
-    check_callbacks();
+    check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     let (mut peer, _) = listener.accept().expect("the connection");
     openttd_rust_tcp_connecter_kill(&handle);
-    check_callbacks();
+    check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     assert_eq!(events(), Vec::<String>::new());
     peer.set_nonblocking(true).expect("a mode");
     let open = peer.read(&mut [0]).expect_err("the socket is open");
@@ -405,7 +444,7 @@ fn an_owner_that_goes_away_at_success_keeps_the_socket_it_was_given() {
         EVENTS.with_borrow_mut(|events| events.push(String::from("callback ends")));
     });
     until(|| {
-        check_callbacks();
+        check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
         with(|c| c.connecters.is_empty())
     });
     assert_eq!(events(), ["connect 1", "callback ends", "destroy 1"]);
@@ -444,10 +483,22 @@ fn an_invite_code_waits_for_the_game_coordinator() {
         Connecter::new_server(code.as_bytes(), 1, kind)
     };
     let (refused, wanted) = (server(1, "+refused"), server(2, "+wanted"));
-    assert!(refused.check_activity());
-    assert!(!wanted.check_activity());
+    assert!(
+        refused
+            .check_activity(&crate::test_tables::SESSION, null_mut())
+            .unwrap()
+    );
+    assert!(
+        !wanted
+            .check_activity(&crate::test_tables::SESSION, null_mut())
+            .unwrap()
+    );
     openttd_rust_server_connecter_set_connected(&wanted, socket(7));
-    assert!(wanted.check_activity());
+    assert!(
+        wanted
+            .check_activity(&crate::test_tables::SESSION, null_mut())
+            .unwrap()
+    );
     assert_eq!(CONNECTED.get(), 7);
     assert_eq!(events(), ["failure 1", "connect 2"]);
 }

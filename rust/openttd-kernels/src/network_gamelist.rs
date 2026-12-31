@@ -34,6 +34,14 @@ pub struct NetworkGameStatus(u8);
 impl NetworkGameStatus {
     /// Server is offline (or cannot be queried).
     pub(crate) const NGLS_OFFLINE: Self = Self(0);
+    /// Server is online.
+    pub(crate) const NGLS_ONLINE: Self = Self(1);
+    /// Server is full and cannot be queried.
+    pub(crate) const NGLS_FULL: Self = Self(2);
+    /// You are banned from this server.
+    pub(crate) const NGLS_BANNED: Self = Self(3);
+    /// Server is too old to query.
+    pub(crate) const NGLS_TOO_OLD: Self = Self(4);
 }
 
 crate::abi::shared_records! {
@@ -58,7 +66,7 @@ crate::abi::shared_records! {
 record_accessors! {
     item: NetworkGame => item;
     set manually, set_manually: bool;
-    set refreshing, set_refreshing: bool;
+    both refreshing, set_refreshing: bool;
     set status, set_status: NetworkGameStatus;
     set version, set_version: i32;
 }

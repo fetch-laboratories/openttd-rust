@@ -51,6 +51,7 @@ use crate::os_abstraction::{
 };
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, not_reached};
+use crate::session::{Frame, Services as Session};
 use crate::stdio::until_nul;
 use crate::table::strings::STR_NETWORK_ERROR_NOCONNECTION;
 use crate::thread::start_new_thread;
@@ -79,9 +80,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// What a connecter calls that C++ still has. A socket is `(intptr_t)sock`.
     "OpenTTDTcpConnecterServices" ["tcp_connect"] => pub struct Services {
-        /// `TCPClientConnecter::OnConnect` after its debug line: build the client's socket, run
-        /// `on_client.scr` and start the client.
-        pub client_connected: extern "C" fn(isize, ByteSpan),
         /// `_network_coordinator_client.ConnectToServer(invite_code, connecter)`.
         pub connect_to_server: extern "C" fn(ByteSpan, *mut TCPServerConnecter),
         /// `delete connecter`.
@@ -90,8 +88,6 @@ crate::abi::service_table! {
         pub on_connect: extern "C" fn(*mut TCPConnecter, isize),
         /// `connecter->OnFailure()`.
         pub on_failure: extern "C" fn(*mut TCPConnecter),
-        /// `QueryNetworkGameSocketHandler::QueryServer(s, connection_string)`.
-        pub query_connected: extern "C" fn(isize, ByteSpan),
     }
 }
 
@@ -275,8 +271,9 @@ enum Kind {
 }
 
 impl Kind {
-    /// `OnConnect`: callback when the connection succeeded, with the socket that we opened.
-    fn on_connect(&self, s: Socket) {
+    /// `OnConnect`: callback when the connection succeeded, with the socket that we opened. `Err`
+    /// is a recorded exception of a script.
+    fn on_connect(&self, session: &Session, frame: *mut Frame, s: Socket) -> Result<(), ()> {
         match self {
             Self::Client { connection_string } => {
                 debug!(
@@ -285,7 +282,7 @@ impl Kind {
                     "Client::OnConnect(): connection_string={}",
                     Bytes(connection_string)
                 );
-                (services().client_connected)(s.to_service(), ByteSpan::of(connection_string));
+                crate::network_lifecycle::client_connected(session, frame, s, connection_string)?;
             }
             Self::Query { connection_string } => {
                 debug!(
@@ -294,11 +291,12 @@ impl Kind {
                     "Query::OnConnect(): connection_string={}",
                     Bytes(connection_string)
                 );
-                (services().query_connected)(s.to_service(), ByteSpan::of(connection_string));
+                crate::network_query::query_server(s, connection_string);
             }
             Self::Content(content) => content.on_connect(s),
             Self::Native(native) => (services().on_connect)(native.0, s.to_service()),
         }
+        Ok(())
     }
 
     /// `OnFailure`: callback for when the connection attempt failed.
@@ -576,30 +574,33 @@ impl Connecter {
     }
 
     /// `CheckActivity` of the connecter's class: check if there was activity for this connecter.
-    /// Returns true iff the connecter is done and can be cleaned up.
-    fn check_activity(&self) -> bool {
+    /// Returns true iff the connecter is done and can be cleaned up. `Err` is a recorded exception
+    /// of the callback, and the connecter stays as it is.
+    fn check_activity(&self, session: &Session, frame: *mut Frame) -> Result<bool, ()> {
         if self.killed.get() {
-            return true;
+            return Ok(true);
         }
 
         let Some(server) = &self.server else {
-            return self.check_connection(start_resolver);
+            return self.check_connection(session, frame, start_resolver);
         };
         match server.server_address.r#type {
-            ServerAddressType::SERVER_ADDRESS_DIRECT => self.check_connection(start_resolver),
+            ServerAddressType::SERVER_ADDRESS_DIRECT => {
+                self.check_connection(session, frame, start_resolver)
+            }
 
             ServerAddressType::SERVER_ADDRESS_INVITE_CODE => {
                 /* Check if a result has come in. */
                 match self.resolution.status() {
                     Status::FAILURE => {
                         self.kind.on_failure();
-                        true
+                        Ok(true)
                     }
                     Status::CONNECTED => {
-                        self.kind.on_connect(server.socket.get());
-                        true
+                        self.kind.on_connect(session, frame, server.socket.get())?;
+                        Ok(true)
                     }
-                    _ => false,
+                    _ => Ok(false),
                 }
             }
 
@@ -608,7 +609,12 @@ impl Connecter {
     }
 
     /// `TCPConnecter::CheckActivity` for a connecter that is not killed.
-    fn check_connection(&self, start: StartResolver) -> bool {
+    fn check_connection(
+        &self,
+        session: &Session,
+        frame: *mut Frame,
+        start: StartResolver,
+    ) -> Result<bool, ()> {
         match self.resolution.status() {
             Status::INIT => {
                 /* Start the thread delayed, so the vtable is loaded. This allows classes
@@ -618,7 +624,7 @@ impl Connecter {
                     // This hides the status of a resolver that has already ended, and then the
                     // connecter waits for ever, as in the original (#1016).
                     self.resolution.set_status(Status::RESOLVING);
-                    return false;
+                    return Ok(false);
                 }
 
                 /* No threads, do a blocking resolve. */
@@ -630,13 +636,13 @@ impl Connecter {
             }
 
             /* Wait till Resolve() comes back with an answer (in case it runs threaded). */
-            Status::RESOLVING => return false,
+            Status::RESOLVING => return Ok(false),
 
             Status::FAILURE => {
                 /* Ensure the OnFailure() is called from the game-thread instead of the
                  * resolve-thread, as otherwise we can get into some threading issues. */
                 self.kind.on_failure();
-                return true;
+                return Ok(true);
             }
 
             _ => {}
@@ -647,9 +653,9 @@ impl Connecter {
             if !self.try_next_address() {
                 /* There were no more addresses to try, so we failed. */
                 self.kind.on_failure();
-                return true;
+                return Ok(true);
             }
-            return false;
+            return Ok(false);
         }
 
         let mut write_fd = FdSet::new(self.sockets.borrow().iter().map(|&(socket, _)| socket));
@@ -658,11 +664,11 @@ impl Connecter {
             Err(mut error) => {
                 /* select() normally never fails; so hopefully it works next try! */
                 debug!(net, 1, "select() failed: {}", Bytes(error.as_string()));
-                false
+                Ok(false)
             }
             /* No socket updates. */
-            Ok(0) => self.no_socket_updates(Instant::now()),
-            Ok(_) => self.socket_updates(&write_fd),
+            Ok(0) => Ok(self.no_socket_updates(Instant::now())),
+            Ok(_) => self.socket_updates(session, frame, &write_fd),
         }
     }
 
@@ -699,7 +705,12 @@ impl Connecter {
     }
 
     /// The part of `CheckActivity` where some of the pending sockets have news.
-    fn socket_updates(&self, write_fd: &FdSet) -> bool {
+    fn socket_updates(
+        &self,
+        session: &Session,
+        frame: *mut Frame,
+        write_fd: &FdSet,
+    ) -> Result<bool, ()> {
         /* If a socket is writeable, it is either in error-state or connected.
          * Remove all sockets that are in error-state and mark the first that is
          * not in error-state as the socket we will use for our connection. */
@@ -728,7 +739,7 @@ impl Connecter {
 
         /* All the writable sockets were in error state. So nothing is connected yet. */
         let Some(connected_socket) = connected_socket else {
-            return false;
+            return Ok(false);
         };
 
         /* Close all sockets except the one we picked for our connection. */
@@ -743,9 +754,9 @@ impl Connecter {
             debug!(net, 5, "- using {}", Bytes(&name));
         }
 
-        self.kind.on_connect(connected_socket);
+        self.kind.on_connect(session, frame, connected_socket)?;
         self.resolution.set_status(Status::CONNECTED);
-        true
+        Ok(true)
     }
 
     /// Close every pending socket.
@@ -831,8 +842,8 @@ pub(crate) fn create_content(content: NetworkContentConnecter) {
 /// ease on the locking that would otherwise be needed everywhere.
 ///
 /// A callback may create a connecter, which the next call visits first, kill one, or empty the
-/// list, which ends the walk.
-fn check_callbacks() {
+/// list, which ends the walk. `Err` is a recorded exception of one, which leaves the list as it is.
+pub(crate) fn check_callbacks(session: &Session, frame: *mut Frame) -> Result<(), ()> {
     let (count, kills) = with(|c| (c.connecters.len(), c.kills));
     for index in 0..count {
         let connecter = with(|c| {
@@ -842,8 +853,12 @@ fn check_callbacks() {
                 None
             }
         });
-        let Some(connecter) = connecter else { return };
-        connecter.done.set(connecter.check_activity());
+        let Some(connecter) = connecter else {
+            return Ok(());
+        };
+        connecter
+            .done
+            .set(connecter.check_activity(session, frame)?);
     }
 
     let done: Vec<_> = with(|c| {
@@ -853,6 +868,7 @@ fn check_callbacks() {
     });
     // Their drop may wait for a resolver and calls C++.
     drop(done);
+    Ok(())
 }
 
 /// `TCPConnecter::KillAll`: kill all connection attempts.
@@ -870,13 +886,6 @@ pub(crate) fn kill_all() {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_tcp_connecter_bind(services: &'static Services) {
     SERVICES.exchange(services);
-}
-
-/// `TCPConnecter::CheckCallbacks` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_tcp_connecter_check_callbacks() {
-    check_callbacks();
 }
 
 /// `TCPConnecter::Create` for a connecter with C++ callbacks, `native`, which the connecter
@@ -915,13 +924,6 @@ pub unsafe extern "C" fn openttd_rust_tcp_connecter_create(
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_tcp_connecter_kill(connecter: &Connecter) {
     connecter.kill();
-}
-
-/// `TCPConnecter::KillAll` for C++, at exit: the destruction of the original's list.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_tcp_connecter_kill_all() {
-    kill_all();
 }
 
 /// Give up a handle.

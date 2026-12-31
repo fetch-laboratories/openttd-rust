@@ -17,6 +17,7 @@
 extern "C" AdminID _redirect_console_to_admin; ///< Redirection of the (remote) console to the admin; Rust's (console.rs), used in place.
 
 class ServerNetworkAdminSocketHandler;
+struct ServerNetworkGameSocketHandler;
 /** Pool with all admin connections. */
 using NetworkAdminSocketPool = Pool<ServerNetworkAdminSocketHandler, AdminID, 2, PoolType::NetworkAdmin>;
 extern NetworkAdminSocketPool _networkadminsocket_pool;
@@ -57,7 +58,7 @@ public:
 
 	NetworkRecvStatus SendDate();
 	NetworkRecvStatus SendClientJoin(ClientID client_id);
-	NetworkRecvStatus SendClientInfo(const NetworkClientSocket *cs, const NetworkClientInfo *ci);
+	NetworkRecvStatus SendClientInfo(const ServerNetworkGameSocketHandler *cs, const NetworkClientInfo *ci);
 	NetworkRecvStatus SendClientUpdate(const NetworkClientInfo *ci);
 	NetworkRecvStatus SendClientQuit(ClientID client_id);
 	NetworkRecvStatus SendClientError(ClientID client_id, NetworkErrorCode error);
@@ -105,7 +106,7 @@ public:
 	}
 };
 
-void NetworkAdminClientInfo(const NetworkClientSocket *cs, bool new_client = false);
+void NetworkAdminClientInfo(const ServerNetworkGameSocketHandler *cs, bool new_client = false);
 void NetworkAdminClientUpdate(const NetworkClientInfo *ci);
 void NetworkAdminClientQuit(ClientID client_id);
 void NetworkAdminClientError(ClientID client_id, NetworkErrorCode error_code);
@@ -118,6 +119,6 @@ void NetworkAdminUpdate(AdminUpdateFrequency freq);
 void NetworkServerSendAdminRcon(AdminID admin_index, TextColour colour_code, std::string_view string);
 void NetworkAdminConsole(std::string_view origin, std::string_view string);
 void NetworkAdminGameScript(std::string_view json);
-void NetworkAdminCmdLogging(const NetworkClientSocket *owner, const OpenTTDCommandPacket &cp);
+void NetworkAdminCmdLogging(ClientID client_id, const OpenTTDCommandPacket &cp);
 
 #endif /* NETWORK_ADMIN_H */
