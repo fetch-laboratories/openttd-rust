@@ -4,7 +4,7 @@
 //! The feature `lzo` builds this module, and `CMake` sets it where it finds the library. The
 //! library keeps no pointer to a buffer between calls.
 
-use std::ffi::{c_char, c_int, c_long, c_short, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_long, c_short, c_uint, c_void};
 use std::ptr::null_mut;
 
 /// `LZO_VERSION` of the release whose header the declarations here follow. The library reads it
@@ -147,4 +147,14 @@ impl WorkMemory {
     pub(crate) fn new() -> Self {
         Self(vec![0; DICTIONARY_ENTRIES].into_boxed_slice())
     }
+}
+
+/// `lzo_version_string`: the version of the installed library.
+#[expect(unsafe_code, reason = "a call of the library without arguments")]
+pub(crate) fn version() -> &'static CStr {
+    unsafe extern "C" {
+        fn lzo_version_string() -> *const c_char;
+    }
+    // SAFETY: The call has no precondition, and gives a constant of the library.
+    unsafe { CStr::from_ptr(lzo_version_string()) }
 }

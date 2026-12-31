@@ -1,5 +1,4 @@
 add_files(
-    airporttile_ids.h
     control_codes.h
     heightmap_colours.h
     industry_land.h
@@ -7,7 +6,6 @@ add_files(
     object_land.h
     signal_data.h
     sprites.h
-    station_land.h
     track_data.h
     tree_land.h
 )

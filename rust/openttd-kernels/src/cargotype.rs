@@ -15,7 +15,7 @@ use crate::geometry_func::maxdim;
 use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::get_sprite_size;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{PixelColour, SpriteID};
 use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
@@ -349,6 +349,14 @@ impl CargoSpecRef {
     /// `CargoSpec::current_payment`.
     pub(crate) fn current_payment(self) -> i64 {
         read_field!(self.0, current_payment)
+    }
+
+    /// `CargoSpec::legend_colour`.
+    #[must_use]
+    pub fn legend_colour(self) -> PixelColour {
+        PixelColour {
+            p: read_field!(self.0, legend_colour),
+        }
     }
 
     /// Store `CargoSpec::label`.

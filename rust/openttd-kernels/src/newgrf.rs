@@ -59,6 +59,8 @@ impl CanalFeature {
     pub const CF_RIVER_SLOPE: Self = Self(5);
     /// `CF_RIVER_EDGE`.
     pub const CF_RIVER_EDGE: Self = Self(6);
+    /// `CF_BUOY`.
+    pub const CF_BUOY: Self = Self(8);
     /// `CF_END`.
     pub const CF_END: Self = Self(9);
 }

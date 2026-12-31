@@ -34,7 +34,7 @@ use crate::rail_map::{RailGroundType, RailTileType};
 use crate::road_map::RoadTileType;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType};
 use crate::roadveh::{RVC_DEPOT_STOP_FRAME, RoadVehicleStates};
-use crate::services::{FoundationSlope, Services};
+use crate::services::Services;
 use crate::services_assert::native_assert;
 use crate::slope_func::{
     flattening_foundation, get_highest_slope_corner, halftile_foundation,
@@ -485,17 +485,6 @@ pub unsafe extern "C" fn openttd_rust_movement_pixel_z(
 ) -> i32 {
     unsafe { &*s }.get_slope_pixel_z(x, y, ground_vehicle)
 }
-/// # Safety
-/// Immutable table, live tile; callbacks may reenter without a world borrow.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_foundation_slope(
-    s: *const MovementServices,
-    tile: u32,
-) -> FoundationSlope {
-    let (slope, z) = unsafe { &*s }.get_foundation_slope(TileIndex::from_base(tile));
-    FoundationSlope { z, slope }
-}
-
 /// `_valid_tracks_without_foundation`: valid `TrackBits` on a specific (non-steep)
 /// slope without foundation.
 const VALID_TRACKS_WITHOUT_FOUNDATION: [TrackBits; 15] = [

@@ -13,12 +13,6 @@
 /** The crash log, which Rust makes (crashlog.rs). */
 class CrashLog {
 public:
-	/**
-	 * Initialiser for crash logs; do the appropriate things so crashes are
-	 * handled by our crash handler instead of returning straight to the OS.
-	 */
-	static void InitialiseCrashLog();
-
 	/** Prepare crash log handler for a newly started thread. */
 	static void InitThread();
 };

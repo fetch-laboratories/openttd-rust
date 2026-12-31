@@ -96,6 +96,7 @@ use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
 use crate::sprite::{Coord3D, DrawTileSpriteSpan, SpriteBounds};
+use crate::station_cmd::draw::draw_tile_station;
 use crate::table::string_colours::STRING_COLOURMAP;
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{
@@ -362,6 +363,7 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
         TileType::MP_ROAD => draw_tile_road(world, &mut cur_ti()),
         TileType::MP_HOUSE => draw_tile_town(world, &mut cur_ti()),
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
+        TileType::MP_STATION => draw_tile_station(world, &mut cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),
         TileType::MP_TUNNELBRIDGE => draw_tile_tunnel_bridge(world, &mut cur_ti()),
@@ -966,27 +968,6 @@ pub unsafe extern "C" fn openttd_rust_draw_ground_sprite_at(
         y: extra_offs_y,
     };
     sprites::draw_ground_sprite_at(image, pal, offset, sub, extra_offs);
-}
-
-/// `OffsetGroundSprite`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_offset_ground_sprite(x: i32, y: i32) {
-    sprites::offset_ground_sprite(x, y);
-}
-
-/// `StartSpriteCombine`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_start_sprite_combine() {
-    sprites::start_sprite_combine();
-}
-
-/// `EndSpriteCombine`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_end_sprite_combine() {
-    sprites::end_sprite_combine();
 }
 
 /// `InitializeWindowViewport`: initialize viewport of the window for use.

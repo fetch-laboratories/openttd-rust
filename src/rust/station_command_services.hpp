@@ -21,7 +21,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.close_stop_inspect = RustRoadStopCloseInspect,
 		.command = &GetRustCommandServices(),
 		.cost = &GetRustCommandCostServices(),
-		.default_bridge_info = [](uint8_t type) noexcept -> OpenTTDStationBridgeInfo { auto info = GetStationBridgeableTileInfo(static_cast<StationType>(type)); return {info.data(), info.size()}; },
 		.lifecycle = &GetRustStationLifecycleServices(),
 		.links = &_rust_station_links,
 		.new_station = [](uint32_t tile) noexcept -> OpenTTDBaseStation * { return (new Station(TileIndex{tile}))->record; },

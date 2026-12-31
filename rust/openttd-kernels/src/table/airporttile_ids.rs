@@ -11,7 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirportTiles(u8);
-crate::enum_type::impl_underlying!(AirportTiles, u8; to_underlying);
+crate::enum_type::impl_underlying!(AirportTiles, u8);
 impl AirportTiles {
     /// `APT_APRON`.
     pub const APT_APRON: Self = Self(0);

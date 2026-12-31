@@ -7,7 +7,7 @@
 
 //! `openttd_main` of `openttd.cpp` from the end of its options, and `AfterNewGRFScan`.
 
-use super::options::{self, Argument, Options, Parsed};
+use super::options::{self, Options, Parsed};
 use super::{shutdown, startup_services};
 use crate::base_media_base::Set;
 use crate::base_media_func::BaseMedia;
@@ -300,10 +300,20 @@ fn select_audio_set<T: Set>(
 }
 
 /// `openttd_main`: main entry point for this lovely game. `arguments` are the command line
-/// arguments passed to the application. Returns 0 when there is no error; `Err` where a script or a
-/// load raised, or a map save interrupts the shutdown, and the frame's owner goes on.
+/// arguments passed to the application, one or more. Returns 0 when there is no error, and where a
+/// script or a load raised or a map save interrupts the shutdown: the owner of the native `frame`,
+/// which holds the exception, goes on there.
+pub(crate) fn openttd_main(
+    s: &'static crate::session::Services,
+    frame: *mut crate::session::Frame,
+    arguments: &[&[u8]],
+) -> i32 {
+    run(&Session::new(s, frame), arguments).unwrap_or(0)
+}
+
+/// The body of [`openttd_main`].
 #[expect(unsafe_code, reason = "a store to the screen")]
-fn openttd_main(session: &Session<'static>, arguments: &[Argument]) -> Outcome<i32> {
+fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
     let s = session.services();
     let startup = startup_services();
     super::register_simulation_timers(s);
@@ -334,7 +344,7 @@ fn openttd_main(session: &Session<'static>, arguments: &[Argument]) -> Outcome<i
         scanner,
     } = options;
 
-    options::determine_paths(arguments[0].as_ref(), only_local_path);
+    options::determine_paths(arguments[0], only_local_path);
     scan_base_sets();
 
     if dedicated {
@@ -441,22 +451,4 @@ fn openttd_main(session: &Session<'static>, arguments: &[Argument]) -> Outcome<i
 
     shutdown::post_main_loop(session)?;
     Ok(0)
-}
-
-/// [`openttd_main`] in the native `frame` of its C++ face, which rethrows what the frame holds and
-/// goes on where a map save interrupted the shutdown; both leave 0 here.
-///
-/// # Safety
-/// `arguments` names `count` spans of live bytes, one or more, and `frame` is the face's live one.
-#[expect(unsafe_code, reason = "an export over the caller's live arguments")]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn openttd_rust_main(
-    s: &'static crate::session::Services,
-    frame: *mut crate::session::Frame,
-    arguments: *const Argument,
-    count: usize,
-) -> i32 {
-    // SAFETY: This function's contract.
-    let arguments = unsafe { crate::services::ffi_slice(arguments, count) };
-    openttd_main(&Session::new(s, frame), arguments).unwrap_or(0)
 }

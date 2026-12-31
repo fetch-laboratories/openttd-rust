@@ -45,6 +45,8 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitializeGraphGui`.
+    pub initialize_graph_gui: fn(),
     /// `InitializeGUI`.
     pub initialize_gui: fn(),
     /// `InitializeObjectGui`.
@@ -112,6 +114,12 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitializeGraphGui` (`graph_gui.cpp`): show every company and cargo in the graphs of a new
+/// game.
+pub(crate) fn initialize_graph_gui() {
+    (rust_windows().initialize_graph_gui)();
+}
+
 /// `InitializeGUI` (`gui.h`): forget the orders and the grouping of the lists of vehicles.
 pub(crate) fn initialize_gui() {
     (rust_windows().initialize_gui)();
@@ -140,6 +148,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    initialize_graph_gui: || {},
     initialize_gui: || {},
     initialize_object_gui: || {},
     show_engine_preview_window: |_| {},

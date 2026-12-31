@@ -14,6 +14,7 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Literal, NamedTuple, NotRequired, TypedDict, cast
 
@@ -179,6 +180,46 @@ class Request(NamedTuple):
 
 
 FROM_NOW = Request()
+
+
+# One line for each wait for a build slot, beside the slots themselves: a
+# worktree's own logs go with it at housekeeping (#1604).
+WAITS = "waits.jsonl"
+
+
+class Wait(TypedDict):
+    at: str  # when the wait ended, in UTC
+    label: str
+    seconds: int
+    slot: str
+
+
+def record_wait(directory: Path, label: str, seconds: int, slot: str) -> None:
+    """Append one wait. A log that cannot be written never stops a build."""
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = json.dumps(Wait(at=at, label=label, seconds=seconds, slot=slot))
+    try:
+        with open(directory / WAITS, "a", encoding="utf-8") as log:
+            log.write(line + "\n")
+    except OSError as error:
+        print(f"{label}: wait not logged: {error}", flush=True)
+
+
+def waits_since(directory: Path, since: datetime) -> list[int]:
+    """The seconds of each wait logged since then; a broken line is skipped."""
+    try:
+        lines = (directory / WAITS).read_text(errors="replace").splitlines()
+    except OSError:
+        return []
+    found = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            if datetime.fromisoformat(entry["at"]) >= since:
+                found.append(int(entry["seconds"]))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return found
 
 
 def waiting_folder(directory: Path) -> Path:
@@ -755,6 +796,10 @@ def build_slot(
         path, handle = held
         # An uncontended slot cost no wait, however long the lock call took.
         waited_seconds = round(time.monotonic() - started) if waited else None
+        if waited_seconds is not None:
+            # A lane is named apart: it is no build slot.
+            name = LANE if in_lane else path.stem
+            record_wait(directory, label, waited_seconds, name)
         weigh = request.weigh and not in_lane
         # The lane compiles with two jobs beside two builds: at the default weight
         # one compile took 19 to 24 s, at theirs 9 s (#1411).

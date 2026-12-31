@@ -2220,45 +2220,10 @@ fn validation_settings(conv: VarType) -> StringValidationSettings {
     settings
 }
 
-/// The compaction of `StrMakeValidInPlace` with `SlStdString`'s settings for `conv`, over the
-/// `length` bytes at `data`: returns the length of the valid string at its start.
-fn make_valid(
-    services: &OpenTTDSaveLoadServices,
-    data: *mut u8,
-    length: usize,
-    conv: VarType,
-) -> usize {
-    let settings = validation_settings(conv);
-    let mut consumed = 0;
-    let mut written = 0;
-    while consumed < length {
-        // SAFETY: Each decision borrows the unread suffix only until the in-place write.
-        let step = crate::string_validation::step(
-            unsafe { crate::utf8::borrow(data.add(consumed), length - consumed) },
-            settings,
-        );
-        consumed += step.consumed;
-        if step.stopped != 0 {
-            break;
-        }
-        if step.output.length != 0 {
-            let write = crate::string_validation::write_plan(written, consumed, step.output.length);
-            if write.accepted == 0 {
-                not_reached(services);
-            }
-            // SAFETY: The original InPlaceBuilder capacity check accepted the write;
-            // the output array is independent of the string.
-            unsafe {
-                std::ptr::copy_nonoverlapping(
-                    step.output.bytes.as_ptr(),
-                    data.add(written),
-                    step.output.length,
-                );
-            }
-            written = write.position;
-        }
-    }
-    written
+/// `StrMakeValidInPlace` with `SlStdString`'s settings for `conv`: returns the length of the valid
+/// string at the start of `string`.
+fn make_valid(string: &mut [u8], conv: VarType) -> Option<usize> {
+    crate::string_validation::make_valid_in_place(string, validation_settings(conv))
 }
 
 /// `SlCalcStdStringLen` of a string field: the gross length of the string that it
@@ -2331,10 +2296,10 @@ unsafe fn rust_string(
                 }
             }
             // `StrMakeValidInPlace`, which compacts the string in place.
-            // SAFETY: The caller's contract; only the address and length are taken.
-            let (data, len) = unsafe { ((*ptr).as_mut_ptr(), (*ptr).len()) };
-            let written = make_valid(services, data, len, conv);
-            // SAFETY: As above; the borrow starts after the compaction returned.
+            // SAFETY: The caller's contract; the borrow ends with the statement.
+            let written = make_valid(unsafe { &mut *ptr }, conv);
+            let written = written.unwrap_or_else(|| not_reached(services));
+            // SAFETY: As above.
             unsafe { (*ptr).truncate(written) };
         }
         SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => {}

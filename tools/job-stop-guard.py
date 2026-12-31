@@ -26,7 +26,9 @@ substitution in its target still belongs to the command. Input it cannot read
 passes, so the hook never blocks Bash on its own failure.
 
 The third waits in the foreground: a `sleep` in a loop, or sleeps of more
-than five seconds in all, in a call that does not run in the background. Such
+than five seconds in all, in a call that does not run in the background. A
+`read -t SECONDS` counts as a sleep of that length, and `tail --pid` as one
+without end: agents waited with both once `sleep` was refused (#1604). Such
 a call holds the turn while the agent only waits, so the implementer counts as
 active (ADR 0049) and reads the result late; a background job's notification
 wakes the agent the moment it exits (#1575). The scan reaches into
@@ -79,8 +81,8 @@ SEARCH_REASON = (
     "~/storage; see AGENTS.md."
 )
 WAIT_REASON = (
-    "Refused: this call sleeps in the foreground (in a loop, or more than 5 s "
-    "in all), which holds your turn open while you only wait: an implementer "
+    "Refused: this call waits in the foreground (`sleep` or `read -t` in a loop "
+    "or for more than 5 s in all, or `tail --pid`), which holds your turn open while you only wait: an implementer "
     "then counts as active (ADR 0049) and reads the result late. To wait on a "
     "background job, pass its task ID to t3_background_wait and end your turn; "
     "its notification wakes you the moment it exits, a failure included, so "
@@ -791,6 +793,24 @@ def sleep_seconds(args: list[str]) -> float:
     return total
 
 
+# `read`'s options that take a value.
+READ = Grammar("adinNptu", frozenset())
+
+
+def wait_seconds(invocation: Invocation) -> float | None:
+    """How long a command only waits: `sleep`, `read -t` and `tail --pid`, which
+    ends with a process. None for any other command."""
+    name, args, _ = invocation
+    if name == "sleep":
+        return sleep_seconds(args)
+    if name == "read":
+        limits = [value for option, value in parse(args, READ)[0] if option == "-t"]
+        return sleep_seconds(limits[-1:]) if limits else None
+    if name == "tail" and any(arg.split("=")[0] == "--pid" for arg in args):
+        return float("inf")
+    return None
+
+
 def shell_script(invocation: Invocation) -> str | None:
     """The script of `bash -c SCRIPT` or `sh -c SCRIPT`, or None. With `-c`
     the script is the first word that is no option: past `-o NAME`,
@@ -816,7 +836,7 @@ def shell_script(invocation: Invocation) -> str | None:
 
 
 def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
-    """Seconds the commands sleep outside loops, and whether one sleeps in a loop.
+    """Seconds the commands wait outside loops, and whether one waits in a loop.
     Sleeps in different branches of an `if` add up: the limit is cautious."""
     total, in_loop, depth = 0.0, False, 0
     for command in commands:
@@ -837,11 +857,11 @@ def waits(commands: list[Command], looped: bool = False) -> tuple[float, bool]:
         for inner in nested:
             seconds, loop = waits(inner, inside)
             total, in_loop = total + seconds, in_loop or loop
-        if invocation.name == "sleep":
+        if (seconds := wait_seconds(invocation)) is not None:
             if inside:
                 in_loop = True
             else:
-                total += sleep_seconds(invocation.args)
+                total += seconds
     return total, in_loop
 
 

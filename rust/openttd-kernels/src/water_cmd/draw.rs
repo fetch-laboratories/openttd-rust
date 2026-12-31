@@ -14,7 +14,7 @@ use crate::direction_func::diag_dir_to_axis;
 use crate::direction_type::{Axis, Direction};
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::draw_sprite;
-use crate::gfx_type::{PaletteID, SpriteID};
+use crate::gfx_type::{PalSpriteID, PaletteID, SpriteID};
 use crate::map_func::World;
 use crate::newgrf::CanalFeature;
 use crate::newgrf_canal::{
@@ -312,13 +312,6 @@ pub(crate) fn draw_shore_tile(tileh: Slope) {
     draw_tile_ground(SPR_SHORE_BASE + SpriteID::from(offset), PAL_NONE);
 }
 
-/// `DrawShoreTile`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_shore_tile(tileh: Slope) {
-    draw_shore_tile(tileh);
-}
-
 /// `DrawWaterClassGround(ti)`, of which it reads the tile and the slope alone.
 pub(crate) fn draw_water_class_ground(world: &World<'_>, tile: TileIndex, tileh: Slope) {
     match world.get_water_class(tile) {
@@ -326,6 +319,23 @@ pub(crate) fn draw_water_class_ground(world: &World<'_>, tile: TileIndex, tileh:
         WaterClass::Canal => draw_canal_water(world, tile),
         WaterClass::River => draw_river_water(world, tile, tileh),
         _ => not_reached(),
+    }
+}
+
+/// Draw the ground sprite of a `NewGRF` layout on a tile that may stand on water.
+///
+/// If the ground sprite is the default flat water sprite, draw also canal/river borders. Do not do
+/// this if the tile's `WaterClass` is 'land'. `draw_water` does the same for another ground sprite.
+pub(crate) fn draw_newgrf_ground_sprite(
+    world: &World<'_>,
+    ti: &TileInfo,
+    ground: PalSpriteID,
+    draw_water: bool,
+) {
+    if (ground.sprite == SPR_FLAT_WATER_TILE || draw_water) && world.is_tile_on_water(ti.tile) {
+        draw_water_class_ground(world, ti.tile, ti.tileh);
+    } else {
+        draw_tile_ground(ground.sprite, ground.pal);
     }
 }
 

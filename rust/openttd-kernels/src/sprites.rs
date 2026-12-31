@@ -1421,3 +1421,299 @@ pub const SPR_EXTRA_MENU: SpriteID = SPR_OPENTTD_BASE + 191;
 pub const SPR_CURSOR_TOWN: CursorID = 4080;
 /// `SPR_CURSOR_TRANSMITTER`.
 pub const SPR_CURSOR_TRANSMITTER: CursorID = 4089;
+
+// Stations.
+/// `SPR_NEWHELIPAD`.
+pub(crate) const SPR_NEWHELIPAD: SpriteID = SPR_AIRPORTX_BASE + 12;
+/// `SPR_GRASS_RIGHT`.
+pub(crate) const SPR_GRASS_RIGHT: SpriteID = SPR_AIRPORTX_BASE + 13;
+/// `SPR_GRASS_LEFT`.
+pub(crate) const SPR_GRASS_LEFT: SpriteID = SPR_AIRPORTX_BASE + 14;
+/// `SPR_BUS_STOP_DT_Y_W`.
+pub(crate) const SPR_BUS_STOP_DT_Y_W: SpriteID = SPR_ROADSTOP_BASE;
+/// `SPR_BUS_STOP_DT_Y_E`.
+pub(crate) const SPR_BUS_STOP_DT_Y_E: SpriteID = SPR_ROADSTOP_BASE + 1;
+/// `SPR_BUS_STOP_DT_X_W`.
+pub(crate) const SPR_BUS_STOP_DT_X_W: SpriteID = SPR_ROADSTOP_BASE + 2;
+/// `SPR_BUS_STOP_DT_X_E`.
+pub(crate) const SPR_BUS_STOP_DT_X_E: SpriteID = SPR_ROADSTOP_BASE + 3;
+/// `SPR_TRUCK_STOP_DT_Y_W`.
+pub(crate) const SPR_TRUCK_STOP_DT_Y_W: SpriteID = SPR_ROADSTOP_BASE + 4;
+/// `SPR_TRUCK_STOP_DT_Y_E`.
+pub(crate) const SPR_TRUCK_STOP_DT_Y_E: SpriteID = SPR_ROADSTOP_BASE + 5;
+/// `SPR_TRUCK_STOP_DT_X_W`.
+pub(crate) const SPR_TRUCK_STOP_DT_X_W: SpriteID = SPR_ROADSTOP_BASE + 6;
+/// `SPR_TRUCK_STOP_DT_X_E`.
+pub(crate) const SPR_TRUCK_STOP_DT_X_E: SpriteID = SPR_ROADSTOP_BASE + 7;
+/// `SPR_ROAD_WAYPOINT_Y_W`.
+pub(crate) const SPR_ROAD_WAYPOINT_Y_W: SpriteID = SPR_ROAD_WAYPOINTS_BASE;
+/// `SPR_ROAD_WAYPOINT_Y_E`.
+pub(crate) const SPR_ROAD_WAYPOINT_Y_E: SpriteID = SPR_ROAD_WAYPOINTS_BASE + 1;
+/// `SPR_ROAD_WAYPOINT_X_W`.
+pub(crate) const SPR_ROAD_WAYPOINT_X_W: SpriteID = SPR_ROAD_WAYPOINTS_BASE + 2;
+/// `SPR_ROAD_WAYPOINT_X_E`.
+pub(crate) const SPR_ROAD_WAYPOINT_X_E: SpriteID = SPR_ROAD_WAYPOINTS_BASE + 3;
+/// `SPR_TRANSMITTER`.
+pub(crate) const SPR_TRANSMITTER: SpriteID = 2601;
+/// `SPR_RAIL_TRACK_Y_SNOW`.
+pub(crate) const SPR_RAIL_TRACK_Y_SNOW: SpriteID = 1037;
+/// `SPR_RAIL_TRACK_X_SNOW`.
+pub(crate) const SPR_RAIL_TRACK_X_SNOW: SpriteID = 1038;
+/// `SPR_RAIL_PLATFORM_X_REAR`.
+pub(crate) const SPR_RAIL_PLATFORM_X_REAR: SpriteID = 1070;
+/// `SPR_RAIL_PLATFORM_Y_REAR`.
+pub(crate) const SPR_RAIL_PLATFORM_Y_REAR: SpriteID = 1071;
+/// `SPR_RAIL_PLATFORM_X_FRONT`.
+pub(crate) const SPR_RAIL_PLATFORM_X_FRONT: SpriteID = 1072;
+/// `SPR_RAIL_PLATFORM_BUILDING_X`.
+pub(crate) const SPR_RAIL_PLATFORM_BUILDING_X: SpriteID = 1073;
+/// `SPR_RAIL_PLATFORM_BUILDING_Y`.
+pub(crate) const SPR_RAIL_PLATFORM_BUILDING_Y: SpriteID = 1074;
+/// `SPR_RAIL_PLATFORM_PILLARS_Y_FRONT`.
+pub(crate) const SPR_RAIL_PLATFORM_PILLARS_Y_FRONT: SpriteID = 1075;
+/// `SPR_RAIL_PLATFORM_PILLARS_X_REAR`.
+pub(crate) const SPR_RAIL_PLATFORM_PILLARS_X_REAR: SpriteID = 1076;
+/// `SPR_RAIL_PLATFORM_PILLARS_Y_REAR`.
+pub(crate) const SPR_RAIL_PLATFORM_PILLARS_Y_REAR: SpriteID = 1077;
+/// `SPR_RAIL_PLATFORM_PILLARS_X_FRONT`.
+pub(crate) const SPR_RAIL_PLATFORM_PILLARS_X_FRONT: SpriteID = 1078;
+/// `SPR_RAIL_ROOF_STRUCTURE_X_TILE_A`.
+pub(crate) const SPR_RAIL_ROOF_STRUCTURE_X_TILE_A: SpriteID = 1079;
+/// `SPR_RAIL_ROOF_STRUCTURE_Y_TILE_A`.
+pub(crate) const SPR_RAIL_ROOF_STRUCTURE_Y_TILE_A: SpriteID = 1080;
+/// `SPR_RAIL_ROOF_STRUCTURE_X_TILE_B`.
+pub(crate) const SPR_RAIL_ROOF_STRUCTURE_X_TILE_B: SpriteID = 1081;
+/// `SPR_RAIL_ROOF_STRUCTURE_Y_TILE_B`.
+pub(crate) const SPR_RAIL_ROOF_STRUCTURE_Y_TILE_B: SpriteID = 1082;
+/// `SPR_RAIL_ROOF_GLASS_X_TILE_A`.
+pub(crate) const SPR_RAIL_ROOF_GLASS_X_TILE_A: SpriteID = 1083;
+/// `SPR_RAIL_ROOF_GLASS_Y_TILE_A`.
+pub(crate) const SPR_RAIL_ROOF_GLASS_Y_TILE_A: SpriteID = 1084;
+/// `SPR_RAIL_ROOF_GLASS_X_TILE_B`.
+pub(crate) const SPR_RAIL_ROOF_GLASS_X_TILE_B: SpriteID = 1085;
+/// `SPR_RAIL_ROOF_GLASS_Y_TILE_B`.
+pub(crate) const SPR_RAIL_ROOF_GLASS_Y_TILE_B: SpriteID = 1086;
+/// `SPR_MONO_TRACK_X`.
+pub(crate) const SPR_MONO_TRACK_X: SpriteID = 1094;
+/// `SPR_MONO_TRACK_Y_SNOW`.
+pub(crate) const SPR_MONO_TRACK_Y_SNOW: SpriteID = 1119;
+/// `SPR_MONO_TRACK_X_SNOW`.
+pub(crate) const SPR_MONO_TRACK_X_SNOW: SpriteID = 1120;
+/// `SPR_MGLV_TRACK_X`.
+pub(crate) const SPR_MGLV_TRACK_X: SpriteID = 1176;
+/// `SPR_MGLV_TRACK_Y_SNOW`.
+pub(crate) const SPR_MGLV_TRACK_Y_SNOW: SpriteID = 1184;
+/// `SPR_MGLV_TRACK_X_SNOW`.
+pub(crate) const SPR_MGLV_TRACK_X_SNOW: SpriteID = 1185;
+/// `SPR_WAYPOINT_X_1`.
+pub(crate) const SPR_WAYPOINT_X_1: SpriteID = SPR_OPENTTD_BASE + 78;
+/// `SPR_WAYPOINT_X_2`.
+pub(crate) const SPR_WAYPOINT_X_2: SpriteID = SPR_OPENTTD_BASE + 79;
+/// `SPR_WAYPOINT_Y_1`.
+pub(crate) const SPR_WAYPOINT_Y_1: SpriteID = SPR_OPENTTD_BASE + 80;
+/// `SPR_WAYPOINT_Y_2`.
+pub(crate) const SPR_WAYPOINT_Y_2: SpriteID = SPR_OPENTTD_BASE + 81;
+/// `SPR_ROAD_PAVED_STRAIGHT_Y`.
+pub(crate) const SPR_ROAD_PAVED_STRAIGHT_Y: SpriteID = 1313;
+/// `SPR_ROAD_PAVED_STRAIGHT_X`.
+pub(crate) const SPR_ROAD_PAVED_STRAIGHT_X: SpriteID = 1314;
+/// `SPR_HELIPORT`.
+pub(crate) const SPR_HELIPORT: SpriteID = 2633;
+/// `SPR_AIRPORT_APRON`.
+pub(crate) const SPR_AIRPORT_APRON: SpriteID = 2634;
+/// `SPR_AIRPORT_AIRCRAFT_STAND`.
+pub(crate) const SPR_AIRPORT_AIRCRAFT_STAND: SpriteID = 2635;
+/// `SPR_AIRPORT_TAXIWAY_NS_WEST`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_NS_WEST: SpriteID = 2636;
+/// `SPR_AIRPORT_TAXIWAY_EW_SOUTH`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_EW_SOUTH: SpriteID = 2637;
+/// `SPR_AIRPORT_TAXIWAY_XING_SOUTH`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_XING_SOUTH: SpriteID = 2638;
+/// `SPR_AIRPORT_TAXIWAY_XING_WEST`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_XING_WEST: SpriteID = 2639;
+/// `SPR_AIRPORT_TAXIWAY_NS_CTR`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_NS_CTR: SpriteID = 2640;
+/// `SPR_AIRPORT_TAXIWAY_XING_EAST`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_XING_EAST: SpriteID = 2641;
+/// `SPR_AIRPORT_TAXIWAY_NS_EAST`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_NS_EAST: SpriteID = 2642;
+/// `SPR_AIRPORT_TAXIWAY_EW_NORTH`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_EW_NORTH: SpriteID = 2643;
+/// `SPR_AIRPORT_TAXIWAY_EW_CTR`.
+pub(crate) const SPR_AIRPORT_TAXIWAY_EW_CTR: SpriteID = 2644;
+/// `SPR_AIRPORT_RUNWAY_EXIT_A`.
+pub(crate) const SPR_AIRPORT_RUNWAY_EXIT_A: SpriteID = 2645;
+/// `SPR_AIRPORT_RUNWAY_EXIT_B`.
+pub(crate) const SPR_AIRPORT_RUNWAY_EXIT_B: SpriteID = 2646;
+/// `SPR_AIRPORT_RUNWAY_EXIT_C`.
+pub(crate) const SPR_AIRPORT_RUNWAY_EXIT_C: SpriteID = 2647;
+/// `SPR_AIRPORT_RUNWAY_EXIT_D`.
+pub(crate) const SPR_AIRPORT_RUNWAY_EXIT_D: SpriteID = 2648;
+/// `SPR_AIRPORT_RUNWAY_END`.
+pub(crate) const SPR_AIRPORT_RUNWAY_END: SpriteID = 2649;
+/// `SPR_AIRPORT_TERMINAL_A`.
+pub(crate) const SPR_AIRPORT_TERMINAL_A: SpriteID = 2650;
+/// `SPR_AIRPORT_TOWER`.
+pub(crate) const SPR_AIRPORT_TOWER: SpriteID = 2651;
+/// `SPR_AIRPORT_CONCOURSE`.
+pub(crate) const SPR_AIRPORT_CONCOURSE: SpriteID = 2652;
+/// `SPR_AIRPORT_TERMINAL_B`.
+pub(crate) const SPR_AIRPORT_TERMINAL_B: SpriteID = 2653;
+/// `SPR_AIRPORT_TERMINAL_C`.
+pub(crate) const SPR_AIRPORT_TERMINAL_C: SpriteID = 2654;
+/// `SPR_AIRPORT_HANGAR_FRONT`.
+pub(crate) const SPR_AIRPORT_HANGAR_FRONT: SpriteID = 2655;
+/// `SPR_AIRPORT_HANGAR_REAR`.
+pub(crate) const SPR_AIRPORT_HANGAR_REAR: SpriteID = 2656;
+/// `SPR_AIRFIELD_HANGAR_FRONT`.
+pub(crate) const SPR_AIRFIELD_HANGAR_FRONT: SpriteID = 2657;
+/// `SPR_AIRFIELD_HANGAR_REAR`.
+pub(crate) const SPR_AIRFIELD_HANGAR_REAR: SpriteID = 2658;
+/// `SPR_AIRPORT_JETWAY_1`.
+pub(crate) const SPR_AIRPORT_JETWAY_1: SpriteID = 2659;
+/// `SPR_AIRPORT_JETWAY_2`.
+pub(crate) const SPR_AIRPORT_JETWAY_2: SpriteID = 2660;
+/// `SPR_AIRPORT_JETWAY_3`.
+pub(crate) const SPR_AIRPORT_JETWAY_3: SpriteID = 2661;
+/// `SPR_AIRPORT_PASSENGER_TUNNEL`.
+pub(crate) const SPR_AIRPORT_PASSENGER_TUNNEL: SpriteID = 2662;
+/// `SPR_AIRPORT_FENCE_Y`.
+pub(crate) const SPR_AIRPORT_FENCE_Y: SpriteID = 2663;
+/// `SPR_AIRPORT_FENCE_X`.
+pub(crate) const SPR_AIRPORT_FENCE_X: SpriteID = 2664;
+/// `SPR_AIRFIELD_TERM_A`.
+pub(crate) const SPR_AIRFIELD_TERM_A: SpriteID = 2665;
+/// `SPR_AIRFIELD_TERM_B`.
+pub(crate) const SPR_AIRFIELD_TERM_B: SpriteID = 2666;
+/// `SPR_AIRFIELD_TERM_C_GROUND`.
+pub(crate) const SPR_AIRFIELD_TERM_C_GROUND: SpriteID = 2667;
+/// `SPR_AIRFIELD_TERM_C_BUILD`.
+pub(crate) const SPR_AIRFIELD_TERM_C_BUILD: SpriteID = 2668;
+/// `SPR_AIRFIELD_APRON_A`.
+pub(crate) const SPR_AIRFIELD_APRON_A: SpriteID = 2669;
+/// `SPR_AIRFIELD_APRON_B`.
+pub(crate) const SPR_AIRFIELD_APRON_B: SpriteID = 2670;
+/// `SPR_AIRFIELD_APRON_C`.
+pub(crate) const SPR_AIRFIELD_APRON_C: SpriteID = 2671;
+/// `SPR_AIRFIELD_APRON_D`.
+pub(crate) const SPR_AIRFIELD_APRON_D: SpriteID = 2672;
+/// `SPR_AIRFIELD_RUNWAY_NEAR_END`.
+pub(crate) const SPR_AIRFIELD_RUNWAY_NEAR_END: SpriteID = 2673;
+/// `SPR_AIRFIELD_RUNWAY_MIDDLE`.
+pub(crate) const SPR_AIRFIELD_RUNWAY_MIDDLE: SpriteID = 2674;
+/// `SPR_AIRFIELD_RUNWAY_FAR_END`.
+pub(crate) const SPR_AIRFIELD_RUNWAY_FAR_END: SpriteID = 2675;
+/// `SPR_AIRFIELD_WIND_1`.
+pub(crate) const SPR_AIRFIELD_WIND_1: SpriteID = 2676;
+/// `SPR_AIRFIELD_WIND_2`.
+pub(crate) const SPR_AIRFIELD_WIND_2: SpriteID = 2677;
+/// `SPR_AIRFIELD_WIND_3`.
+pub(crate) const SPR_AIRFIELD_WIND_3: SpriteID = 2678;
+/// `SPR_AIRFIELD_WIND_4`.
+pub(crate) const SPR_AIRFIELD_WIND_4: SpriteID = 2679;
+/// `SPR_AIRPORT_RADAR_1`.
+pub(crate) const SPR_AIRPORT_RADAR_1: SpriteID = 2680;
+/// `SPR_AIRPORT_RADAR_2`.
+pub(crate) const SPR_AIRPORT_RADAR_2: SpriteID = 2681;
+/// `SPR_AIRPORT_RADAR_3`.
+pub(crate) const SPR_AIRPORT_RADAR_3: SpriteID = 2682;
+/// `SPR_AIRPORT_RADAR_4`.
+pub(crate) const SPR_AIRPORT_RADAR_4: SpriteID = 2683;
+/// `SPR_AIRPORT_RADAR_5`.
+pub(crate) const SPR_AIRPORT_RADAR_5: SpriteID = 2684;
+/// `SPR_AIRPORT_RADAR_6`.
+pub(crate) const SPR_AIRPORT_RADAR_6: SpriteID = 2685;
+/// `SPR_AIRPORT_RADAR_7`.
+pub(crate) const SPR_AIRPORT_RADAR_7: SpriteID = 2686;
+/// `SPR_AIRPORT_RADAR_8`.
+pub(crate) const SPR_AIRPORT_RADAR_8: SpriteID = 2687;
+/// `SPR_AIRPORT_RADAR_9`.
+pub(crate) const SPR_AIRPORT_RADAR_9: SpriteID = 2688;
+/// `SPR_AIRPORT_RADAR_A`.
+pub(crate) const SPR_AIRPORT_RADAR_A: SpriteID = 2689;
+/// `SPR_AIRPORT_RADAR_B`.
+pub(crate) const SPR_AIRPORT_RADAR_B: SpriteID = 2690;
+/// `SPR_AIRPORT_RADAR_C`.
+pub(crate) const SPR_AIRPORT_RADAR_C: SpriteID = 2691;
+/// `SPR_AIRPORT_HELIPAD`.
+pub(crate) const SPR_AIRPORT_HELIPAD: SpriteID = SPR_OPENTTD_BASE + 86;
+/// `SPR_AIRPORT_HELIDEPOT_OFFICE`.
+pub(crate) const SPR_AIRPORT_HELIDEPOT_OFFICE: SpriteID = 2095;
+/// `SPR_BUS_STOP_NE_GROUND`.
+pub(crate) const SPR_BUS_STOP_NE_GROUND: SpriteID = 2692;
+/// `SPR_BUS_STOP_SE_GROUND`.
+pub(crate) const SPR_BUS_STOP_SE_GROUND: SpriteID = 2693;
+/// `SPR_BUS_STOP_SW_GROUND`.
+pub(crate) const SPR_BUS_STOP_SW_GROUND: SpriteID = 2694;
+/// `SPR_BUS_STOP_NW_GROUND`.
+pub(crate) const SPR_BUS_STOP_NW_GROUND: SpriteID = 2695;
+/// `SPR_BUS_STOP_NE_BUILD_A`.
+pub(crate) const SPR_BUS_STOP_NE_BUILD_A: SpriteID = 2696;
+/// `SPR_BUS_STOP_SE_BUILD_A`.
+pub(crate) const SPR_BUS_STOP_SE_BUILD_A: SpriteID = 2697;
+/// `SPR_BUS_STOP_SW_BUILD_A`.
+pub(crate) const SPR_BUS_STOP_SW_BUILD_A: SpriteID = 2698;
+/// `SPR_BUS_STOP_NW_BUILD_A`.
+pub(crate) const SPR_BUS_STOP_NW_BUILD_A: SpriteID = 2699;
+/// `SPR_BUS_STOP_NE_BUILD_B`.
+pub(crate) const SPR_BUS_STOP_NE_BUILD_B: SpriteID = 2700;
+/// `SPR_BUS_STOP_SE_BUILD_B`.
+pub(crate) const SPR_BUS_STOP_SE_BUILD_B: SpriteID = 2701;
+/// `SPR_BUS_STOP_SW_BUILD_B`.
+pub(crate) const SPR_BUS_STOP_SW_BUILD_B: SpriteID = 2702;
+/// `SPR_BUS_STOP_NW_BUILD_B`.
+pub(crate) const SPR_BUS_STOP_NW_BUILD_B: SpriteID = 2703;
+/// `SPR_BUS_STOP_NE_BUILD_C`.
+pub(crate) const SPR_BUS_STOP_NE_BUILD_C: SpriteID = 2704;
+/// `SPR_BUS_STOP_SE_BUILD_C`.
+pub(crate) const SPR_BUS_STOP_SE_BUILD_C: SpriteID = 2705;
+/// `SPR_BUS_STOP_SW_BUILD_C`.
+pub(crate) const SPR_BUS_STOP_SW_BUILD_C: SpriteID = 2706;
+/// `SPR_BUS_STOP_NW_BUILD_C`.
+pub(crate) const SPR_BUS_STOP_NW_BUILD_C: SpriteID = 2707;
+/// `SPR_TRUCK_STOP_NE_GROUND`.
+pub(crate) const SPR_TRUCK_STOP_NE_GROUND: SpriteID = 2708;
+/// `SPR_TRUCK_STOP_SE_GROUND`.
+pub(crate) const SPR_TRUCK_STOP_SE_GROUND: SpriteID = 2709;
+/// `SPR_TRUCK_STOP_SW_GROUND`.
+pub(crate) const SPR_TRUCK_STOP_SW_GROUND: SpriteID = 2710;
+/// `SPR_TRUCK_STOP_NW_GROUND`.
+pub(crate) const SPR_TRUCK_STOP_NW_GROUND: SpriteID = 2711;
+/// `SPR_TRUCK_STOP_NE_BUILD_A`.
+pub(crate) const SPR_TRUCK_STOP_NE_BUILD_A: SpriteID = 2712;
+/// `SPR_TRUCK_STOP_SE_BUILD_A`.
+pub(crate) const SPR_TRUCK_STOP_SE_BUILD_A: SpriteID = 2713;
+/// `SPR_TRUCK_STOP_SW_BUILD_A`.
+pub(crate) const SPR_TRUCK_STOP_SW_BUILD_A: SpriteID = 2714;
+/// `SPR_TRUCK_STOP_NW_BUILD_A`.
+pub(crate) const SPR_TRUCK_STOP_NW_BUILD_A: SpriteID = 2715;
+/// `SPR_TRUCK_STOP_NE_BUILD_B`.
+pub(crate) const SPR_TRUCK_STOP_NE_BUILD_B: SpriteID = 2716;
+/// `SPR_TRUCK_STOP_SE_BUILD_B`.
+pub(crate) const SPR_TRUCK_STOP_SE_BUILD_B: SpriteID = 2717;
+/// `SPR_TRUCK_STOP_SW_BUILD_B`.
+pub(crate) const SPR_TRUCK_STOP_SW_BUILD_B: SpriteID = 2718;
+/// `SPR_TRUCK_STOP_NW_BUILD_B`.
+pub(crate) const SPR_TRUCK_STOP_NW_BUILD_B: SpriteID = 2719;
+/// `SPR_TRUCK_STOP_NE_BUILD_C`.
+pub(crate) const SPR_TRUCK_STOP_NE_BUILD_C: SpriteID = 2720;
+/// `SPR_TRUCK_STOP_SE_BUILD_C`.
+pub(crate) const SPR_TRUCK_STOP_SE_BUILD_C: SpriteID = 2721;
+/// `SPR_TRUCK_STOP_SW_BUILD_C`.
+pub(crate) const SPR_TRUCK_STOP_SW_BUILD_C: SpriteID = 2722;
+/// `SPR_TRUCK_STOP_NW_BUILD_C`.
+pub(crate) const SPR_TRUCK_STOP_NW_BUILD_C: SpriteID = 2723;
+/// `SPR_DOCK_SLOPE_NE`.
+pub(crate) const SPR_DOCK_SLOPE_NE: SpriteID = 2727;
+/// `SPR_DOCK_SLOPE_SE`.
+pub(crate) const SPR_DOCK_SLOPE_SE: SpriteID = 2728;
+/// `SPR_DOCK_SLOPE_SW`.
+pub(crate) const SPR_DOCK_SLOPE_SW: SpriteID = 2729;
+/// `SPR_DOCK_SLOPE_NW`.
+pub(crate) const SPR_DOCK_SLOPE_NW: SpriteID = 2730;
+/// `SPR_DOCK_FLAT_X`.
+pub(crate) const SPR_DOCK_FLAT_X: SpriteID = 2731;
+/// `SPR_DOCK_FLAT_Y`.
+pub(crate) const SPR_DOCK_FLAT_Y: SpriteID = 2732;
+/// `SPR_IMG_BUOY`.
+pub(crate) const SPR_IMG_BUOY: SpriteID = 693;

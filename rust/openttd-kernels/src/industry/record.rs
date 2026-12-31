@@ -20,12 +20,14 @@ use crate::base_station_base::BaseStation;
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::gfx_type::Colours;
-use crate::history_type::{HISTORY_RECORDS, HistoryData, ValidHistoryMask};
+use crate::history::fill_from_history;
+use crate::history_type::{HISTORY_RECORDS, HistoryData, HistoryRange, ValidHistoryMask};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::NativeVec;
 use crate::map_func::TileTypeAccess;
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
+use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
 use crate::station::StationList;
 use crate::strings_type::StringParameterData::Integer;
@@ -347,6 +349,73 @@ unsafe fn fill_cached_name(industry: *mut Industry) {
             [Integer(u64::from(index.base()))],
         );
         (*industry).cached_name = NativeVec::from_vec(name);
+    }
+}
+
+/// A live industry, for the windows.
+#[derive(Clone, Copy, Debug)]
+pub struct IndustryRef(*mut Industry);
+
+impl IndustryRef {
+    /// `Industry::Get(index)`.
+    #[must_use]
+    pub fn get(index: IndustryID) -> Self {
+        Self(INDUSTRY_POOL.get(index))
+    }
+
+    /// `IsCargoAccepted()`: whether the industry accepts any cargo.
+    #[must_use]
+    pub fn is_cargo_accepted(self) -> bool {
+        super::is_cargo_accepted(self.0)
+    }
+
+    /// `IsCargoProduced()`: whether the industry produces any cargo.
+    #[must_use]
+    pub fn is_cargo_produced(self) -> bool {
+        super::is_cargo_produced(self.0)
+    }
+
+    /// The cargo of each slot of `accepted`, in order.
+    pub fn for_each_cargo_accepted(self, visit: impl FnMut(CargoType)) {
+        super::for_each_cargo_accepted(self.0, visit);
+    }
+
+    /// The cargo of each slot of `produced`, in order.
+    pub fn for_each_cargo_produced(self, visit: impl FnMut(CargoType)) {
+        super::for_each_cargo_produced(self.0, visit);
+    }
+
+    /// `FillFromHistory` over the history of a slot of `accepted`, which may have none.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the history of a live slot")]
+    pub fn accepted_history<const N: usize>(
+        self,
+        slot: usize,
+        hr: &HistoryRange,
+    ) -> [Option<AcceptedHistory>; N] {
+        // SAFETY: A live slot of a live industry, and its own allocation or null. The filling
+        // calls nothing that could change them.
+        let history = unsafe { (*super::accepted(self.0, slot)).history.as_ref() };
+        fill_from_history(history, self.valid_history(), hr)
+    }
+
+    /// `FillFromHistory` over the history of a slot of `produced`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the history of a live slot")]
+    pub fn produced_history<const N: usize>(
+        self,
+        slot: usize,
+        hr: &HistoryRange,
+    ) -> [Option<ProducedHistory>; N] {
+        // SAFETY: As `accepted_history`.
+        let history = unsafe { &(*super::produced(self.0, slot)).history };
+        fill_from_history(Some(history), self.valid_history(), hr)
+    }
+
+    record_accessors! {
+        self => self.0;
+        /// Mask of valid history records.
+        @private get valid_history: ValidHistoryMask;
     }
 }
 
