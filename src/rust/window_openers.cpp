@@ -8,6 +8,7 @@
 #include "../depot_func.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
+#include "../genworld.h"
 #include "../gui.h"
 #include "../group_gui.h"
 #include "../help_gui.h"
