@@ -28,8 +28,6 @@ on:
     - 'docs/obm_format.txt'
     - 'docs/obs_format.txt'
     - 'docs/openttd.6'
-    - 'docs/elrail_tile.png'
-    - 'docs/elrail_track.png'
     - '!.github/PULL_REQUEST_TEMPLATE.md'
     - '!.github/ISSUE_TEMPLATE/**'
     - '!.codex/**'
