@@ -43,7 +43,6 @@ add_files(
     autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
-    autoreplace_gui.h
     autoreplace_type.h
     base_consist.h
     base_media_base.h

@@ -1119,8 +1119,8 @@ impl BaseVehicleListWindow {
 impl BaseVehicleListWindow {
     /// `UpdateWidgetSize` of the button that turns the order round.
     pub(crate) fn sort_button_size(w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
-        let text = get_string(w.core_widget(widget).string(), []);
-        let mut d = get_string_bounding_box(&text, FontSize::FS_NORMAL);
+        let text = w.core_widget(widget).string();
+        let mut d = get_string_id_bounding_box(text, FontSize::FS_NORMAL);
         // Doubled since the string is centred and it also looks better.
         d.width += size.padding.width + sort_button_width() * 2;
         d.height += size.padding.height;

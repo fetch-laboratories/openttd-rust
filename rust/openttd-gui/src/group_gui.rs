@@ -48,13 +48,13 @@ use openttd_kernels::gui_api::{
     draw_string_in, find_window_by_id, get_colour_gradient, get_encoded_string,
     get_group_num_vehicle, get_group_num_vehicle_min_age, get_group_profit_last_year_min_age,
     get_height, get_param_max_digits, get_param_max_value, get_scaled_sprite_size, get_string,
-    get_string_bounding_box, get_window_class_for_vehicle_type, gfx_draw_line, gfx_fill_rect,
-    group_list, group_statistics_get, groups, is_all_group_id, is_default_group_id,
-    is_valid_company, local_company, maxdim, new_window, reset_object_to_place,
-    set_object_to_place_wnd, show_build_vehicle_window, show_company_livery_window,
-    show_orders_window, show_vehicle_view_window, special_mouse_mode, std_sort,
-    str_natural_compare, using_wallclock_units, vehicle_clicked, vehicles_clicked,
-    widget_dimensions,
+    get_string_bounding_box, get_string_id_bounding_box, get_string_list_width,
+    get_window_class_for_vehicle_type, gfx_draw_line, gfx_fill_rect, group_list,
+    group_statistics_get, groups, is_all_group_id, is_default_group_id, is_valid_company,
+    local_company, maxdim, new_window, reset_object_to_place, set_object_to_place_wnd,
+    show_build_vehicle_window, show_company_livery_window, show_orders_window,
+    show_vehicle_view_window, special_mouse_mode, std_sort, str_natural_compare,
+    using_wallclock_units, vehicle_clicked, vehicles_clicked, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
@@ -613,7 +613,6 @@ impl VehicleGroupWindow {
     fn compute_group_info_size(&self) -> u32 {
         let vtype = self.base.vli().vtype;
         let dimensions = widget_dimensions();
-        let text_size = |text: &[u8]| get_string_bounding_box(text, FontSize::FS_NORMAL);
         let mut size = Columns::default();
 
         size[VehicleGroupColumns::VGC_FOLD] = maxdim(
@@ -622,8 +621,11 @@ impl VehicleGroupWindow {
         );
 
         let name = maxdim(
-            text_size(&get_string(for_type(STR_GROUP_DEFAULT_TRAINS, vtype), [])),
-            text_size(&get_string(for_type(STR_GROUP_ALL_TRAINS, vtype), [])),
+            get_string_id_bounding_box(
+                for_type(STR_GROUP_DEFAULT_TRAINS, vtype),
+                FontSize::FS_NORMAL,
+            ),
+            get_string_id_bounding_box(for_type(STR_GROUP_ALL_TRAINS, vtype), FontSize::FS_NORMAL),
         );
         size[VehicleGroupColumns::VGC_NAME] = Dimension {
             width: name.width.max(170) + dimensions.hsep_indent.cast_unsigned(),
@@ -648,8 +650,10 @@ impl VehicleGroupWindow {
         let num_vehicle = self.num_vehicle(GroupID::ALL_GROUP);
         let max_value = get_param_max_value(num_vehicle.into(), 3, FontSize::FS_SMALL);
         let params = [integer(max_value), integer(max_value)];
-        size[VehicleGroupColumns::VGC_NUMBER] =
-            text_size(&get_string(STR_GROUP_COUNT_WITH_SUBGROUP, params));
+        size[VehicleGroupColumns::VGC_NUMBER] = get_string_bounding_box(
+            &get_string(STR_GROUP_COUNT_WITH_SUBGROUP, params),
+            FontSize::FS_NORMAL,
+        );
 
         let height = size.0.iter().map(|d| d.height).max().unwrap_or(0);
         self.tiny_step_height
@@ -1430,15 +1434,14 @@ impl WindowHandler for VehicleGroupWindow {
 
             WID_GL_INFO => {
                 let width = |text: &[u8]| get_string_bounding_box(text, FontSize::FS_NORMAL).width;
-                let left_side = [
+                let labels = [
                     STR_GROUP_PROFIT_THIS_PERIOD,
                     STR_GROUP_PROFIT_THIS_YEAR,
                     STR_GROUP_PROFIT_LAST_PERIOD,
                     STR_GROUP_PROFIT_LAST_YEAR,
                     STR_GROUP_OCCUPANCY,
-                ]
-                .into_iter()
-                .fold(0, |left, label| left.max(width(&get_string(label, []))));
+                ];
+                let left_side = get_string_list_width(&labels, FontSize::FS_NORMAL);
 
                 // Guestimate that 12 digits is reasonable
                 let digits = |count| integer(get_param_max_digits(count, FontSize::FS_NORMAL));
