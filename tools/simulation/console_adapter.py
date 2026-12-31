@@ -12,6 +12,8 @@ from pathlib import Path
 
 # What an adapter that includes resolver-order.hpp wraps.
 RESOLVER_ORDER = ("_Z21NetworkBackgroundLoopv", "connect", "getaddrinfo", "sendto")
+# What an adapter that includes clock-step.hpp wraps.
+CLOCK_STEP = ("_ZNSt6chrono3_V212steady_clock3nowEv", "clock_gettime")
 
 
 def link_target(build: Path) -> str:

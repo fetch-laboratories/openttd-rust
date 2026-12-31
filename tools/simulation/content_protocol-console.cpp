@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file content_protocol-console.cpp Content client steps, callbacks and state against a local server, and the game list. */
+/** @file content_protocol-console.cpp Content client steps, callbacks and state against a local server, the game list, and the Game Coordinator's client. */
 #include "stdafx.h"
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
@@ -20,6 +20,8 @@
 #include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
+#include "window_func.h"
+#include "clock-step.hpp"
 #include "resolver-order.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -186,6 +188,23 @@ static void Query(std::string_view server, int count)
 	while (pending() && std::chrono::steady_clock::now() < end) Pump();
 	if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(5)) fmt::print(stderr, "CONTENT patient {}\n", server);
 	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
+}
+
+/** Run the network until the scenario has seen what it waits for, and names it by a file. It ends the game if
+ * the scenario gives up. */
+static void Await(std::string_view name)
+{
+	const std::filesystem::path folder = Environment("CONTENT_PROBE_SIGNALS");
+	const std::filesystem::path file = folder / fmt::format("reached-{}", name);
+	std::ofstream(folder / fmt::format("awaits-{}", name));
+	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(ParseInteger<int>(Environment("CONTENT_PROBE_LIMIT")).value());
+	while (!std::filesystem::exists(file)) {
+		if (std::filesystem::exists(folder / "given-up") || std::chrono::steady_clock::now() >= end) {
+			fmt::print(stderr, "CONTENT timeout await {}\n", name);
+			std::_Exit(1);
+		}
+		Pump();
+	}
 }
 
 /** The entry of the game list at the address, or \c nullptr. */
@@ -397,6 +416,18 @@ static bool ContentProbe(std::span<std::string_view> args)
 		setenv(std::string(args[2]).c_str(), Environment(fmt::format("CONTENT_PROBE_{}", args[3]).c_str()).c_str(), 1);
 	} else if (op == "query" && args.size() == 4) {
 		Query(args[2], ParseInteger<int>(args[3]).value_or(0));
+	} else if (op == "start" && args.size() == 3) {
+		NetworkQueryServer(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()));
+	} else if (op == "listing") {
+		_network_coordinator_client.GetListing();
+	} else if (op == "relay" && args.size() == 3) {
+		_settings_client.network.use_relay_service = static_cast<UseRelayService>(ParseInteger<uint8_t>(args[2]).value_or(0));
+	} else if (op == "question") {
+		fmt::print(stderr, "CONTENT question open={}\n", FindWindowByClass(WC_NETWORK_ASK_RELAY) != nullptr);
+	} else if (op == "await" && args.size() == 3) {
+		Await(args[2]);
+	} else if (op == "step" && args.size() == 3) {
+		StepClock(ParseInteger<int64_t>(args[2]).value_or(0));
 	} else if (op == "game" && args.size() == 3) {
 		const NetworkGame *item = FindGame(Environment(fmt::format("CONTENT_PROBE_{}", args[2]).c_str()));
 		if (item == nullptr) return false;
