@@ -42,6 +42,7 @@ from . import (
     drawn_stations,
     files,
     newgrf_badges,
+    newgrf_bridges,
     newgrf_cursor,
     newgrf_drawing,
     newgrf_income,
@@ -381,6 +382,8 @@ class Script:
     newgrf_badges: bool = False
     # Whether the save has that of `newgrf_trams.py`.
     newgrf_trams: bool = False
+    # Whether the save has that of `newgrf_bridges.py`, with that of the trams.
+    newgrf_bridges: bool = False
     # Whether the save has that of `newgrf_cursor.py`.
     newgrf_cursor: bool = False
     # Whether the save has that of `newgrf_income.py`.
@@ -1248,12 +1251,27 @@ VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
 }
 
 
-def sort_vehicles(order: str, place: int) -> Step:
-    """Choose an order of a list of vehicles in the corner, and then turn it round."""
+# Groups of lorries within others, some of them protected from replacement, beside which each
+# group keeps its wagon removal.
+GROUP_TREE: dict[str, dict[int, dict[str, Any]]] = {
+    "GRPS": {
+        12: {"parent": 3},
+        14: {"parent": 3, "flags": 3},
+        15: {"parent": 14},
+        49: {"parent": 14, "flags": 3},
+        55: {"parent": 15},
+        56: {"flags": 3},
+    }
+}
+
+
+def sort_vehicles(order: str, place: int, menu: int = 155, turn: int = 36) -> Step:
+    """Choose an order of a list of vehicles in the corner, and then turn it round. The menu of
+    orders and the button beside it have their middles at `menu` and `turn`."""
     return together(
         f"vehicle list: sort by {order}, up and down",
-        choose("", (155, 56), 68 + 10 * place),
-        click("", 36, 56),
+        choose("", (menu, 56), 68 + 10 * place),
+        click("", turn, 56),
     )
 
 
@@ -1278,6 +1296,16 @@ def group_by_orders(
     )
 
 
+def new_group(name: str) -> Step:
+    """Create a group in the corner's window, inside the selected one, and name it."""
+    return together(
+        f"groups: create {name!r}",
+        click("", 11, 245),
+        text("", name),
+        key("", "return"),
+    )
+
+
 def last_of_august(save: Path) -> Path:
     """`SAVE`, paused, on 31 August instead of 7 August."""
     target = save.with_name("last-of-august.sav")
@@ -1290,6 +1318,11 @@ SIGNALS = {
     **{"normal": 296, "entry": 318, "exit": 340, "combined": 362},
     **{"path": 388, "one-way path": 410},
 }
+
+
+def sort_bridges(order: str, place: int) -> Step:
+    """Choose an order of the first list of bridges, by its place in the menu."""
+    return drag(f"bridges: sort by {order}", (502, 197), (502, 209 + 10 * place))
 
 
 def not_allowed(corrected_by: str, *steps: Step) -> tuple[Step, Step]:
@@ -3429,6 +3462,297 @@ giant_screenshot = SHIFT+X
         ),
         settings={"gui": {"smooth_scroll": "false"}},
     ),
+    # The landscaping toolbar (`terraform_gui.cpp`): each tool by its button and by its key, with
+    # Ctrl for a diagonal area, and its place below another toolbar. The save has no free edges,
+    # so an area that is dragged beyond a southern one ends before it.
+    "gui-landscaping": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the landscaping toolbar by its key", "l"), 103, 64),
+            click("landscaping: choose to lower land", 471, 49),
+            click("lower land: one corner", *tile_at(0, 0)),
+            key("landscaping: choose to raise land, by its key", "w"),
+            drag("raise land: an area", tile_at(-2, -4), tile_at(0, -2)),
+            key("landscaping: choose to lower land, by its key", "q"),
+            drag("lower land: an area", tile_at(1, 2), tile_at(3, 4)),
+            click("landscaping: choose to raise land", 493, 49),
+            with_ctrl(drag("raise land: a diagonal", tile_at(4, -4), tile_at(4, 0))),
+            key("landscaping: choose to level land, by its key", "e"),
+            drag("level land: over a slope", tile_at(-2, -4), tile_at(-3, 0)),
+            click("landscaping: raise the button again", 515, 49),
+            click("landscaping: choose to level land", 515, 49),
+            with_ctrl(drag("level land: a diagonal", tile_at(1, 2), tile_at(3, 2))),
+            key("landscaping: choose the demolition, by its key", "d"),
+            drag("demolition: an area", tile_at(4, -4), tile_at(6, -2)),
+            click("landscaping: raise the demolition's button", 541, 49),
+            click("landscaping: choose the demolition", 541, 49),
+            with_ctrl(drag("demolition: a diagonal", tile_at(-2, -6), tile_at(-2, -3))),
+            click("landscaping: choose to buy land", 563, 49),
+            drag("buy land: an area", tile_at(0, 0), tile_at(1, 1)),
+            key("landscaping: end buying land, by its key", "u"),
+            key("landscaping: choose it again", "u"),
+            with_ctrl(drag("buy land: a diagonal", tile_at(5, 1), tile_at(5, 5))),
+            click("landscaping: open the trees", 585, 49),
+            click("tree window: close it", 6, 29),
+            key("landscaping: open the trees, by their key", "i"),
+            click("tree window: close it again", 6, 29),
+            click("landscaping: choose the sign", 607, 49),
+            click("main view: place a sign", *tile_at(-2, 1)),
+            text("sign window: type its name", "Here"),
+            key("sign window: accept", "return"),
+            quick_sign("There", *tile_at(2, 5)),
+            click("landscaping: open the object picker", 629, 49),
+            key("close both windows", "delete"),
+            key("open the landscaping toolbar by the key that raises land", "w"),
+            at_tile(click("raise land: fail below a house", 320, 240, 30), 88, 58),
+            key("landscaping: open the object picker, by its key", "p"),
+            key("close both windows again", "delete"),
+            key("open the toolbar by the key that levels land", "e"),
+            at_tile(
+                drag("level land: beyond the edge", (320, 240), (320, 380)), 251, 251
+            ),
+            key("landscaping: choose to buy land at the edge", "u"),
+            drag("buy land: beyond the edge", (320, 240), (320, 380)),
+            key("open the rail toolbar", "a"),
+            key("open the landscaping toolbar below it", "l"),
+        ),
+        (
+            *("CmdLevelLand", "CmdClearArea", "CmdBuildObjectArea"),
+            *("CmdPlaceSign", "CmdRenameSign"),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="all",
+        settings={"gui": {"link_terraform_toolbar": "false"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # The tree window (`tree_gui.cpp`) of a toyland, which has three trees in a row: one type and any
+    # type, one tile, an area and a diagonal one, and everything that ends the planting.
+    "gui-trees": Script(
+        "32bpp-optimized",
+        (
+            key("pause", "f1"),
+            wheel("main view: zoom in", 450, 200, 1),
+            key("open the tree window by its key", "shift+f11"),
+            click("tree window: choose the first type", 20, 64),
+            click("trees: plant one", 480, 220),
+            click("trees: plant another beside it", 480, 220),
+            drag("trees: plant an area", (300, 100), (300, 200)),
+            click("tree window: choose the type again, which ends it", 20, 64),
+            click("tree window: choose any type", 58, 193),
+            drag("trees: plant any types", (400, 380), (300, 420)),
+            click("tree window: choose any type again, which ends it", 58, 193),
+            click("tree window: choose the last type", 95, 162),
+            with_ctrl(drag("trees: plant a diagonal", (200, 260), (330, 260))),
+            click("tree window: another type instead", 57, 113),
+            key("stop placing", "escape"),
+            click("tree window: choose a type", 95, 64),
+            together(
+                "trees: plant until the tile is full, and fail",
+                *(click("", 480, 220),) * 3,
+            ),
+            key("open the rail toolbar, which leaves the trees", "a"),
+            key("rail toolbar: choose the demolition, which ends the trees", "6"),
+            click("tree window: choose a type, which ends the demolition", 20, 113),
+            key("close both windows", "delete"),
+            key("open the tree window again", "shift+f11"),
+        ),
+        ("CmdPlantTree",),
+        settings={
+            "game_creation": {"landscape": "toyland"},
+            "construction": {"command_pause_level": 3},
+        },
+        seed=1514,
+    ),
+    # The window that shapes the land in the scenario editor, in the tropics. The save was played, so
+    # there is something to remove when the landscape is reset, buoys as well.
+    "gui-editor-landscaping": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the land generation by its key", "f4"), 50, 106),
+            click("land generation: no size below one", 156, 91),
+            click("land generation: choose to lower land", 38, 51),
+            click("lower land: one corner", *tile_at(2, 3)),
+            key("land generation: choose to raise land, by its key", "w"),
+            click("raise land: one corner", *tile_at(4, -1)),
+            click("land generation: a size of two", 156, 78),
+            click("land generation: a size of three", 156, 78),
+            click("raise land: the lowest of an area", *tile_at(-2, 1)),
+            key("land generation: choose to lower land, by its key", "q"),
+            click("lower land: the highest of an area", *tile_at(3, 3)),
+            together(
+                "land generation: the largest size",
+                *(click("", 156, 78),) * 5,
+            ),
+            click("land generation: no larger one", 156, 78),
+            click("land generation: one less", 156, 91),
+            click("land generation: choose the rocks", 104, 51),
+            drag("rocks: an area over the shore", tile_at(-3, -4), tile_at(1, -2)),
+            key("land generation: end the rocks, by their key", "r"),
+            click("land generation: choose the desert", 126, 51),
+            drag("desert: an area", tile_at(-2, 0), tile_at(3, 4)),
+            key("land generation: end the desert, by its key", "t"),
+            key("land generation: choose it again", "t"),
+            with_ctrl(drag("desert: take a part back", tile_at(0, 1), tile_at(1, 2))),
+            click("land generation: choose to level land", 82, 51),
+            drag("level land: an area", tile_at(-4, 3), tile_at(-1, 5)),
+            click("land generation: choose the demolition", 16, 51),
+            drag("demolition: an area", tile_at(4, 1), tile_at(5, 3)),
+            click("land generation: a new scenario", 82, 112),
+            key("close the new scenario's window", "delete"),
+            key("open the land generation again", "f4"),
+            click("land generation: reset the landscape", 82, 125),
+            click("question: refuse", 272, 260),
+            at_tile(click("land generation: reset it, at a station", 82, 125), 70, 95),
+            click("question: confirm", 368, 260),
+        ),
+        ("CmdTerraformLand", "CmdLandscapeClear", "CmdLevelLand", "CmdClearArea"),
+        save=LATER_SAVE,
+        changes={"PATS": {0: {"game_creation.landscape": 2}}},
+        editor=True,
+        files=CLEAR_CONSOLE,
+    ),
+    # The tree window of the editor, with its groups of trees. Only those of a chosen type that needs
+    # a rainforest make one.
+    "gui-editor-trees": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the tree window by its key", "f9"), 50, 106),
+            click("tree window: choose a tree of the rainforest", 20, 64),
+            drag("trees: single ones, along the way", tile_at(0, 5), tile_at(3, 5)),
+            click("tree window: small groups", 75, 206),
+            click("trees: a small group, which makes a rainforest", *tile_at(-1, 6)),
+            click("tree window: any type", 75, 193),
+            click("trees: a small group of any type", *tile_at(2, 0)),
+            click("tree window: large groups", 124, 206),
+            click("trees: a large group of any type", *tile_at(0, 3)),
+            click("tree window: a cactus instead", 131, 113),
+            drag("trees: large groups, along the way", tile_at(-1, 2), tile_at(2, 2)),
+            click("tree window: single trees again", 26, 206),
+            click("trees: a cactus on the island", 512, 80),
+            click("tree window: trees everywhere", 75, 219),
+            click("tree window: trees everywhere again", 75, 219),
+            key("stop placing", "escape"),
+        ),
+        ("CmdPlantTree",),
+        save=LATER_SAVE,
+        changes={"PATS": {0: {"game_creation.landscape": 2}}},
+        editor=True,
+        files=CLEAR_CONSOLE,
+    ),
+    # The list of bridges (`bridge_gui.cpp`): every order both ways, the scrollbar, a larger size, a
+    # choice by a click, by keys and with Ctrl, for rails, roads and trams, and no bridge that fits.
+    "gui-bridges": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar", "a"), 77, 36),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("rail bridge: open the list", tile_at(-2, -4), tile_at(-2, 0)),
+            click("bridges: the slowest first", 415, 197),
+            sort_bridges("cost", 1),
+            click("bridges: the most expensive first", 415, 197),
+            sort_bridges("number", 0),
+            click("bridges: the lowest number first", 415, 197),
+            wheel("bridges: scroll down", 466, 251, -2),
+            drag("bridges: scroll back by the bar", (560, 240), (560, 200)),
+            drag("bridges: make the list longer", (560, 292), (560, 345)),
+            click("bridges: choose the second", 466, 239),
+            click("rail bridge: from its end, in the same order", *tile_at(-2, -4)),
+            key("bridges: choose the third by its digit", "3"),
+            click("rail bridge: from its end again", *tile_at(-2, -4)),
+            key("bridges: choose the fifth by its digit and Shift", "shift+5"),
+            drag("rail bridge: fail at a station", tile_at(-3, 0), tile_at(-7, 0)),
+            drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
+            together(
+                "road toolbar: choose the bridge",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            drag("road bridge: open the list", tile_at(1, -4), tile_at(1, 0)),
+            click("bridges: choose the second for the road", 370, 287),
+            together(
+                "rail toolbar: choose the bridge again",
+                key("", "delete"),
+                key("", "a"),
+                key("", "b"),
+            ),
+            with_ctrl(
+                drag("rail bridge: the last type again", tile_at(3, -4), tile_at(3, 0))
+            ),
+            together(
+                "road toolbar: choose the bridge, after one for rails",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            with_ctrl(
+                drag("road bridge: the last type again", tile_at(5, 1), tile_at(5, 5))
+            ),
+            together(
+                "tram toolbar: choose the bridge",
+                key("", "delete"),
+                key("", "u"),
+                key("", "b"),
+            ),
+            click("tram bridge: over the road's, from its end", *tile_at(1, -4)),
+            click("bridges: choose the third for both", 242, 247),
+            together(
+                "road toolbar: choose the bridge again",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            click("road bridge: over the tram's", *tile_at(1, -4)),
+            click("road toolbar: close it, and the list with it", 336, 30),
+        ),
+        ("CmdBuildBridge",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        newgrf_bridges=True,
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
+    ),
+    # The same windows in a language that is read from right to left, with the rail toolbar on the
+    # other side of the landscaping toolbar.
+    "gui-landscaping-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar, with the other", "a"), 77, 36),
+            key("open the tree window", "shift+f11"),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("rail bridge: open the list", tile_at(0, 3), tile_at(0, 7)),
+            click("bridges: the slowest first", 575, 341),
+            click("bridges: choose the third", 541, 407),
+        ),
+        ("CmdBuildBridge",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        newgrf_bridges=True,
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"link_terraform_toolbar": "true"},
+        },
+        files=CLEAR_CONSOLE,
+    ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
     "gui-windows": Script(
@@ -4776,6 +5100,188 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=played_by(0, {57: "Alpha", 2: "Beta"}),
     ),
+    # The groups in the window of groups: their tree, in the order of their names, and what the
+    # buttons below it do. The window that names a group closes with the group.
+    "gui-groups": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            new_group("Line 10"),
+            new_group("Line 2"),
+            new_group("Twins"),
+            new_group("Twins"),
+            click("trains: select a group", 140, 68),
+            new_group("Alpha"),
+            click("trains: select the group within it", 140, 80),
+            new_group("Deep"),
+            drag("trains: move a group into another", (140, 128), (140, 140)),
+            drag("trains: move it out, to the empty space", (140, 140), (140, 176)),
+            drag("trains: move a group with its own to all", (140, 80), (140, 44)),
+            drag("trains: move it into its own child", (140, 68), (140, 80)),
+            click("trains: close the error", 188, 216),
+            click("trains: protect it and its own", 279, 245, ctrl=True),
+            click("trains: protect it alone no longer", 279, 245),
+            click("trains: select the group with the other trains", 140, 104),
+            click("trains: fold the group around it", 7, 92),
+            click("trains: open the colours, which list folded groups too", 73, 245),
+            click("colours: close them", 6, 264),
+            double_click("trains: unfold it by a double click", 140, 92),
+            click("trains: ask whether to delete it", 33, 245),
+            click("question: answer no", 266, 160),
+            click("trains: select the first of the twins", 140, 140),
+            click("trains: rename that", 55, 245),
+            click("trains: ask whether to delete it meanwhile", 33, 245),
+            click("question: answer yes, which also closes the name", 361, 160),
+            click("trains: select a named group", 140, 116),
+            click("trains: rename it", 55, 245),
+            key("name of the group: cancel", "escape"),
+            click("trains: rename it again", 55, 245),
+            click("name of the group: go back to its number", 233, 255),
+            click("trains: select a group with trains", 140, 92),
+            choose("trains: open the replacement of its vehicles", (529, 249), 262),
+            click("replacement: choose the engine to buy", 381, 96),
+            click("replacement: start it", 60, 345),
+            click("replacement: close it, for the sign beside the group", 19, 44),
+            click("trains: ask whether to delete the group", 33, 245),
+            click("question: answer yes, for the group within it too", 361, 160),
+        ),
+        (
+            *("CmdCreateGroup", "CmdAlterGroup", "CmdDeleteGroup", "CmdSetGroupFlag"),
+            "CmdSetAutoReplace",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        changed_by=played_by(0),
+    ),
+    # The vehicles in the window of groups: trains dragged to groups and to other lines, lines of
+    # trains that share orders, which only a click opens, and the menu of actions for all trains,
+    # those without a group and one group. The tool that clones takes a single train only.
+    "gui-group-vehicles": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            drag("trains: move the first out of its group", (440, 80), (140, 56)),
+            drag("trains: move the third to a group", (440, 152), (140, 80)),
+            drag("trains: move the second to its own group", (440, 116), (140, 80)),
+            with_ctrl(
+                drag("trains: move two that share orders", (440, 224), (140, 56))
+            ),
+            click("trains: select all", 140, 44),
+            drag("trains: move the first to a new group", (440, 80), (140, 150)),
+            text("name of the new group", "Fresh"),
+            key("name of the new group: accept it", "return"),
+            drag("trains: drop the second on another line", (440, 116), (440, 188)),
+            click("trains: fold the first group", 7, 68),
+            click("trains: select the group in it by a train", 440, 116, ctrl=True),
+            click("trains: open the first train of the group", 440, 80),
+            click("trains: select the ungrouped", 140, 56),
+            click("train: go to its group in the open window", 240, 353, ctrl=True),
+            click("train: close it", 6, 264),
+            click("trains: select the ungrouped again", 140, 56),
+            choose("trains: replace the ungrouped", (529, 249), 263),
+            click("replacement: close it", 19, 44),
+            choose("trains: send the ungrouped for servicing", (529, 249), 303),
+            choose("trains: send the ungrouped to depots", (529, 249), 313),
+            choose("trains: make a group of them", (529, 249), 283),
+            key("name of the new group: keep its number", "escape"),
+            click("trains: select the new group with one train", 140, 92),
+            choose("trains: add those that share orders", (529, 249), 283),
+            choose("trains: send the group for servicing", (529, 249), 313),
+            choose("trains: send the group to depots", (529, 249), 323),
+            choose("trains: remove all from the group", (529, 249), 293),
+            click("trains: select all once more", 140, 44),
+            click("trains: stop them all", 596, 249),
+            click("trains: start them all", 608, 249),
+            choose("trains: replace them all", (529, 249), 263),
+            click("replacement: close it again", 19, 44),
+            choose("trains: send them all for servicing", (529, 249), 283),
+            choose("trains: send them all to depots", (529, 249), 293),
+            click("trains: open the available trains", 343, 249),
+            key("close the windows", "delete"),
+            key("open the groups of trains again", "shift+f1"),
+            group_by_orders("trains", 0, (445, 578)),
+            click("trains: open the list of the first line", 440, 80),
+            click("trains of the line: close their list", 19, 44),
+            click("trains: open the orders of the second line", 440, 116, ctrl=True),
+            click("orders: close them", 6, 264),
+            drag("trains: move a line to a group", (440, 152), (140, 92)),
+            drag("trains: drop a line on another", (440, 80), (440, 188)),
+            click("trains: select a group with a line of one train", 140, 80),
+            click("trains: open the only train of a line", 440, 80),
+            key("close the windows once more", "delete"),
+            at_tile(click("main view: open a depot", 320, 240), 53, 36),
+            key("open the groups of trains below it", "shift+f1"),
+            click("depot: take the tool that clones", 230, 161),
+            click("trains: click a line of two, which ends the tool", 440, 226),
+            click("trains of the line: close them", 19, 44),
+            choose("trains: no longer group them", (445, 190), 202),
+            click("depot: take the tool again", 230, 161),
+            click("trains: clone the fifth", 440, 370),
+        ),
+        (
+            *("CmdAddVehicleGroup", "CmdAddSharedVehicleGroup", "CmdCloneVehicle"),
+            *("CmdRemoveAllVehiclesGroup", "CmdMassStartStopVehicle"),
+            "CmdSendVehicleToDepot",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+    ),
+    # The window of groups in a language that is read from right to left, with 500 lorries: a tree
+    # of four levels, every order up and down, both filters, and the groups of a competitor.
+    "gui-groups-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of road vehicles", "shift+f2"),
+            click("groups: open the menu of orders", 195, 56),
+            key("close the groups with the menu open", "delete"),
+            key("open the groups again", "shift+f2"),
+            wheel("groups: scroll the groups by the wheel", 500, 128, -6),
+            drag("groups: scroll them back by the bar", (357, 100), (357, 60)),
+            drag("groups: make the window higher", (6, 249), (6, 420)),
+            wheel("groups: scroll the vehicles by the wheel", 183, 152, -20),
+            drag("groups: scroll them by the bar", (9, 90), (9, 300)),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(VEHICLE_ORDERS)
+                if place > 0
+            ),
+            sort_vehicles("number", 0, 189, 313),
+            click("groups: select one with others in it", 500, 80),
+            choose("groups: only those with coal", (52, 56), 98),
+            click("groups: fold one in the selected", 612, 104),
+            click("groups: fold the one around it", 632, 68),
+            click("groups: unfold that", 632, 68),
+            choose("groups: every cargo again", (52, 56), 68),
+            carry(
+                "groups: carry a vehicle over some groups, and drop it on all",
+                (200, 80),
+                *((500, y, 3) for y in (68, 80, 116, 56, 44)),
+            ),
+            click("groups: select all", 500, 44),
+            choose("groups: only wheat", (52, 56), 128),
+            choose("groups: group by shared orders", (189, 44), 66),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(GROUP_ORDERS)
+            ),
+            drag("groups: make the window lower", (6, 393), (6, 100)),
+            choose("groups: no longer group them", (189, 44), 56),
+            click("groups: open the menu of actions", 123, 213),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open the groups of a competitor", 250, 28),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 2},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={
+            **VEHICLE_EXTREMES,
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            **GROUP_TREE,
+        },
+        changed_by=played_by(1),
+    ),
     "gui-depots": Script(
         "32bpp-optimized",
         (
@@ -6056,6 +6562,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_lookups, newgrf_drawing.lookup_save),
         (script.newgrf_badges, newgrf_badges.badge_save),
         (script.newgrf_trams, newgrf_trams.tram_save),
+        (script.newgrf_bridges, newgrf_bridges.bridge_save),
         (script.drawn_industries, drawn_industries.picker_save),
         (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
@@ -6151,6 +6658,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_lookups, newgrf_drawing.install_lookups),
         (script.newgrf_badges, newgrf_badges.install_badges),
         (script.newgrf_trams, newgrf_trams.install_trams),
+        (script.newgrf_bridges, newgrf_bridges.install_bridges),
         (script.drawn_industries, drawn_industries.install_file),
         (script.newgrf_cursor, newgrf_cursor.install_cursor),
         (script.newgrf_income, newgrf_income.install_income),
@@ -6180,6 +6688,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_bridges
         or script.newgrf_cursor
         or script.newgrf_income
     )
@@ -6591,6 +7100,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_bridges
         or script.newgrf_cursor
         or script.newgrf_income
     ):

@@ -24,6 +24,7 @@ use crate::engine_gui::eng_list_sort;
 use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::road_gui::get_road_type_drop_down_list;
 use crate::vehicle_gui::integer;
+use crate::vehicle_gui_base::for_type;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
@@ -37,7 +38,7 @@ use openttd_kernels::gui_api::{
     TextStyle, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, check_autoreplace_validity, close_window_by_id,
-    ctrl_pressed, draw_string, engine_capabilities, engine_has_replacement_for_company,
+    ctrl_pressed, draw_string_in, engine_capabilities, engine_has_replacement_for_company,
     engine_has_replacement_when_old_for_company, engine_replacement_for_company, flat_set_insert,
     fleet_transactions, get_encoded_string, get_group_num_engines, get_height, get_rail_type_info,
     get_road_type_info, get_string, get_string_bounding_box, get_string_id_bounding_box,
@@ -98,11 +99,6 @@ const RIGHT: usize = 1;
 const SCROLLBARS: [WidgetID; 2] = [WID_RV_LEFT_SCROLLBAR, WID_RV_RIGHT_SCROLLBAR];
 /// The panel with the details of each selected engine.
 const DETAILS: [WidgetID; 2] = [WID_RV_LEFT_DETAILS, WID_RV_RIGHT_DETAILS];
-
-/// One of the four strings for the vehicle types, of which `trains` is the first.
-fn for_type(trains: StringID, vehicle_type: VehicleType) -> StringID {
-    StringID::from_base(trains.base() + u32::from(vehicle_type.to_underlying()))
-}
 
 /// Make a widget large enough for a content of the size `d`, with its padding.
 fn fit(size: &mut WidgetSize, mut d: Dimension) {
@@ -775,7 +771,7 @@ impl WindowHandler for ReplaceVehicleWindow {
                     align: StringAlignment::SA_HOR_CENTER,
                     ..TextStyle::DEFAULT
                 };
-                draw_string(r.left, r.right, r.top, &self.info_text(), style);
+                draw_string_in(r, &self.info_text(), style);
             }
 
             WID_RV_LEFT_MATRIX | WID_RV_RIGHT_MATRIX => {
@@ -1238,14 +1234,4 @@ pub(crate) fn show_replace_group_vehicle_window(id_g: GroupID, vehicletype: Vehi
         _ => &REPLACE_VEHICLE_DESC,
     };
     ReplaceVehicleWindow::open(desc, vehicletype, id_g);
-}
-
-/// `ShowReplaceGroupVehicleWindow`, for the group window, which is C++ until #1511 PR 2b.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_replace_group_vehicle_window(
-    id_g: u16,
-    vehicletype: VehicleType,
-) {
-    show_replace_group_vehicle_window(GroupID::from_base(id_g), vehicletype);
 }

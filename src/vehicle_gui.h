@@ -12,7 +12,13 @@
 
 #include "window_type.h"
 #include "vehicle_type.h"
-#include "vehicle_gui_base.h"
+#include "cargo_type.h"
+#include "timer/timer_game_calendar.h"
+#include "economy_type.h"
+#include "sortlist_type.h"
+#include "vehicle_base.h"
+#include "window_gui.h"
+#include "dropdown_type.h"
 #include "vehiclelist.h"
 #include "order_type.h"
 #include "station_type.h"
@@ -131,8 +137,6 @@ inline bool VehicleClicked(const Vehicle *v)
 	assert(v != nullptr);
 	return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0;
 }
-bool VehicleClicked(VehicleList::const_iterator begin, VehicleList::const_iterator end);
-bool VehicleClicked(const GUIVehicleGroup &vehgroup);
 void StartStopVehicle(const Vehicle *v, bool texteffect);
 
 void StopGlobalFollowVehicle(const Vehicle *v);
@@ -143,6 +147,11 @@ void StopGlobalFollowVehicle(const Vehicle *v);
  * @param image_type Type of vehicle image to use.
  */
 inline void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type) { openttd_rust_set_mouse_cursor_vehicle(RustVehicle(v), image_type); }
+/**
+ * Test if cargo icon overlays should be drawn.
+ * @returns true iff cargo icon overlays should be drawn.
+ */
+inline bool ShowCargoIconOverlay() { return openttd_rust_show_cargo_icon_overlay() != 0; }
 /** Shows the vehicle details window of the given vehicle. */
 inline void ShowVehicleDetailsWindow(const Vehicle *v) { openttd_rust_show_vehicle_details_window(RustVehicle(v)); }
 
