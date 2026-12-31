@@ -12,8 +12,10 @@
 #include "map_func.h"
 #include "mixer.h"
 #include "music/midifile.hpp"
+#include "newgrf_roadstop.h"
 #include "newgrf_station.h"
 #include "rail_cmd.h"
+#include "road_cmd.h"
 #include "settings_type.h"
 #include "sound_func.h"
 #include "station_cmd.h"
@@ -239,13 +241,13 @@ static void Places()
 	vp = saved;
 }
 
-/** The sound of each command that builds rails, which its callback plays: not if it is off, nor for a command that fails. */
+/** The sound of each command that builds rails or roads, which its callback plays: not if it is off, nor for a command that fails. */
 static void Construction()
 {
 	Viewport &vp = *GetMainWindow()->viewport;
 	const Viewport saved = vp;
 	const bool confirm = _settings_client.sound.confirm;
-	/* A flat field of 7 by 3 tiles for each of the two settings. */
+	/* A flat field of 7 by 3 tiles for the rails and one for the roads, with each of the two settings. */
 	uint next = 0;
 	auto place = [&next]() {
 		auto free = [](TileIndex t) { return IsTileType(t, MP_CLEAR) && GetTileSlope(t) == SLOPE_FLAT; };
@@ -262,25 +264,37 @@ static void Construction()
 	};
 	for (bool on : {true, false}) {
 		_settings_client.sound.confirm = on;
-		const TileIndex base = place();
-		if (base == INVALID_TILE) break;
-		const TileIndex tile = TileAddXY(base, 1, 1);
-		auto play = [&](std::string_view name, bool done) {
+		auto play = [on](std::string_view name, bool done) {
 			Output output;
 			output.Drain();
 			fmt::print(stderr, "SOUND build {} {} {} {}\n", name, on ? "on" : "off", done ? "built" : "failed", output.Text());
 		};
-		const Point centre = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, 0);
-		vp.virtual_left = centre.x - vp.virtual_width / 2;
-		vp.virtual_top = centre.y - vp.virtual_height / 2;
-		Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, TileAddXY(tile, 3, 0), SLOPE_SW, true);
-		play("nothing", GetTileSlope(TileAddXY(tile, 3, 0)) == SLOPE_SW);
-		/* The second round is refused, as the first has built there. */
-		for (uint round = 0; round < 2; round++) {
-			play("rail", Command<CMD_BUILD_SINGLE_RAIL>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_RAIL, tile, RAILTYPE_RAIL, TRACK_X, false));
-			play("depot", Command<CMD_BUILD_TRAIN_DEPOT>::Post(STR_NULL, CcRailDepot, TileAddXY(tile, 1, 0), RAILTYPE_RAIL, DIAGDIR_NW));
-			play("station", Command<CMD_BUILD_RAIL_STATION>::Post(STR_NULL, CcStation, TileAddXY(tile, 2, 0), RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, false));
-			play("tunnel", Command<CMD_BUILD_TUNNEL>::Post(STR_NULL, CcBuildRailTunnel, TileAddXY(tile, 3, 0), TRANSPORT_RAIL, RAILTYPE_RAIL));
+		for (bool road : {false, true}) {
+			const TileIndex base = place();
+			if (base == INVALID_TILE) break;
+			const TileIndex tile = TileAddXY(base, 1, 1);
+			const Point centre = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, 0);
+			vp.virtual_left = centre.x - vp.virtual_width / 2;
+			vp.virtual_top = centre.y - vp.virtual_height / 2;
+			const TileIndex depot = TileAddXY(tile, 1, 0);
+			const TileIndex station = TileAddXY(tile, 2, 0);
+			const TileIndex slope = TileAddXY(tile, 3, 0);
+			Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, slope, SLOPE_SW, true);
+			play("nothing", GetTileSlope(slope) == SLOPE_SW);
+			/* The second round is refused, as the first has built there. */
+			for (uint round = 0; round < 2; round++) {
+				if (road) {
+					play("road", Command<CMD_BUILD_ROAD>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
+					play("road-depot", Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcRoadDepot, depot, ROADTYPE_ROAD, DIAGDIR_NW));
+					play("road-stop", Command<CMD_BUILD_ROAD_STOP>::Post(STR_NULL, CcRoadStop, station, 1, 1, RoadStopType::Bus, false, DIAGDIR_NW, ROADTYPE_ROAD, ROADSTOP_CLASS_DFLT, 0, NEW_STATION, false));
+					play("road-tunnel", Command<CMD_BUILD_TUNNEL>::Post(STR_NULL, CcBuildRoadTunnel, slope, TRANSPORT_ROAD, ROADTYPE_ROAD));
+				} else {
+					play("rail", Command<CMD_BUILD_SINGLE_RAIL>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_RAIL, tile, RAILTYPE_RAIL, TRACK_X, false));
+					play("depot", Command<CMD_BUILD_TRAIN_DEPOT>::Post(STR_NULL, CcRailDepot, depot, RAILTYPE_RAIL, DIAGDIR_NW));
+					play("station", Command<CMD_BUILD_RAIL_STATION>::Post(STR_NULL, CcStation, station, RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, false));
+					play("tunnel", Command<CMD_BUILD_TUNNEL>::Post(STR_NULL, CcBuildRailTunnel, slope, TRANSPORT_RAIL, RAILTYPE_RAIL));
+				}
+			}
 		}
 	}
 	_settings_client.sound.confirm = confirm;

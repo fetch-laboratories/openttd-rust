@@ -58,7 +58,7 @@ REQUIRED = {
     "stop ": 4,
     "music ": 3,
     "place ": 100,
-    "build ": 18,
+    "build ": 36,
     "override ": 3,
     "complete": 1,
 }
@@ -425,7 +425,9 @@ def blind_spots(lines: list[str], opus_loads: bool) -> list[str]:
     refusals = [*REFUSALS, *([OPUS_REFUSAL] if opus_loads else [])]
     text = "\n".join(lines)
     missing += [refusal for refusal in refusals if refusal not in text]
-    for name in ("rail", "depot", "station", "tunnel"):
+    rails = ("rail", "depot", "station", "tunnel")
+    roads = ("road", "road-depot", "road-stop", "road-tunnel")
+    for name in (*rails, *roads):
         for sound in ("on", "off"):
             built = [x.split() for x in lines if x.startswith(f"build {name} {sound} ")]
             heard = [fields[3] for fields in built if fields[-2:] != ["0", "0"]]

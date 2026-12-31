@@ -24,6 +24,7 @@ use crate::picker_gui::{
     PickerCallbacks, PickerTimers, PickerWindow, close_select_station_window,
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
+use crate::rail_gui::is_widget_inside;
 use crate::toolbar_gui::{last_built_roadtype, last_built_tramtype};
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
@@ -52,7 +53,7 @@ use openttd_kernels::gui_api::{
     get_build_tunnel_end_tile, get_company_road_types, get_height,
     get_if_class_has_new_stops_by_type, get_mask_for_road_tram_type, get_road_tram_type,
     get_road_type_info, get_road_types, get_sprite_size, get_string, gui_place_proc_drag_xy,
-    gui_zoom, handle_place_push_button, is_for_stop_type, is_inside_mm, is_road_stop_available,
+    gui_zoom, handle_place_push_button, is_for_stop_type, is_road_stop_available,
     is_road_stop_class_for_waypoints, is_road_stop_ever_available, is_valid_axis, local_company,
     make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
     place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
@@ -1472,16 +1473,8 @@ const fn depot_direction_of_widget(widget: WidgetID) -> DiagDirection {
 }
 
 /// Whether a widget is the button of a depot.
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "IsInsideMM takes the int widgets as size_t"
-)]
 const fn is_depot_widget(widget: WidgetID) -> bool {
-    is_inside_mm(
-        widget as usize,
-        WID_BROD_DEPOT_NE as usize,
-        WID_BROD_DEPOT_NW as usize + 1,
-    )
+    is_widget_inside(widget, WID_BROD_DEPOT_NE, WID_BROD_DEPOT_NW + 1)
 }
 
 /// `BuildRoadDepotWindow`.
@@ -1980,7 +1973,7 @@ impl WindowHandler for BuildRoadStationWindow {
     }
 
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
-        if !(WID_BROS_STATION_NE..=WID_BROS_STATION_Y).contains(&widget) {
+        if !is_widget_inside(widget, WID_BROS_STATION_NE, WID_BROS_STATION_Y + 1) {
             return self.picker.draw_widget(w, r, widget);
         }
         let st = Self::get_road_station_type_by_window_class(w.window_class());
