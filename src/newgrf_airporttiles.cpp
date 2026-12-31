@@ -13,11 +13,8 @@
 #include "newgrf_badge.h"
 #include "newgrf_spritegroup.h"
 #include "station_base.h"
-#include "water.h"
-#include "landscape.h"
 #include "company_base.h"
 #include "town.h"
-#include "viewport_func.h"
 #include "rust/airport_resolver_ffi.h"
 #include "rust/services_station.h"
 
@@ -70,54 +67,6 @@ uint32_t AirportTileResolverObject::GetDebugID() const
 {
 	return this->tiles_scope.state.ats->grf_prop.local_id;
 }
-
-static uint16_t GetAirportTileCallback(CallbackID callback, uint32_t param1, uint32_t param2, const AirportTileSpec *ats, Station *st, TileIndex tile, std::span<int32_t> regs100 = {})
-{
-	AirportTileResolverObject object(ats, tile, st, callback, param1, param2);
-	return object.ResolveCallback(regs100);
-}
-
-static void AirportDrawTileLayout(const TileInfo *ti, const DrawTileSpriteSpan &dts, Colours colour)
-{
-	SpriteID image = dts.ground.sprite;
-	SpriteID pal = dts.ground.pal;
-
-	if (GB(image, 0, SPRITE_WIDTH) != 0) {
-		if (image == SPR_FLAT_WATER_TILE && IsTileOnWater(ti->tile)) {
-			DrawWaterClassGround(ti);
-		} else {
-			DrawGroundSprite(image, GroundSpritePaletteTransform(image, pal, GetColourPalette(colour)));
-		}
-	}
-
-	DrawNewGRFTileSeq(ti, &dts, TO_BUILDINGS, 0, GetColourPalette(colour));
-}
-
-bool DrawNewAirportTile(TileInfo *ti, Station *st, const AirportTileSpec *airts)
-{
-	if (ti->tileh != SLOPE_FLAT) {
-		bool draw_old_one = true;
-		if (airts->callback_mask.Test(AirportTileCallbackMask::DrawFoundations)) {
-			/* Called to determine the type (if any) of foundation to draw */
-			uint32_t callback_res = GetAirportTileCallback(CBID_AIRPTILE_DRAW_FOUNDATIONS, 0, 0, airts, st, ti->tile);
-			if (callback_res != CALLBACK_FAILED) draw_old_one = ConvertBooleanCallback(airts->grf_prop.grffile, CBID_AIRPTILE_DRAW_FOUNDATIONS, callback_res);
-		}
-
-		if (draw_old_one) DrawFoundation(ti, FOUNDATION_LEVELED);
-	}
-
-	AirportTileResolverObject object(airts, ti->tile, st);
-	const auto *group = object.Resolve<TileLayoutSpriteGroup>();
-	if (group == nullptr) {
-		return false;
-	}
-
-	auto processor = ProcessRegisters(*group, object, nullptr);
-	auto dts = processor.GetLayout();
-	AirportDrawTileLayout(ti, dts, Company::Get(st->Record().owner)->Record().colour);
-	return true;
-}
-
 
 void AnimateAirportTile(TileIndex tile)
 {

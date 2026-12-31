@@ -72,7 +72,7 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
-	(void)GetRustEconomy(); (void)GetRustPrices(); (void)GetRustCompanyScores();
+	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
 		.allocate_company = Co_allocate_company,
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },

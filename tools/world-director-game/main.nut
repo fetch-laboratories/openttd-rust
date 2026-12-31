@@ -14,8 +14,10 @@ class WorldDirector extends GSController {
 
 	function Work(name, body) {
 		try {
-			body(); // Not `body.call(this)`: a script cannot wait for a command inside a native call.
-			print("WORLD " + name + " ok");
+			/* Not `body.call(this)`: a script cannot wait for a command inside a native call.
+			 * Work that found nothing to do returns "skipped", which keeps no promise. */
+			local done = body();
+			print("WORLD " + name + (done == "skipped" ? " skipped" : " ok"));
 		} catch (error) {
 			print("WORLD " + name + " failed: " + error + " (" + GSError.GetLastErrorString() + ")");
 		}
@@ -186,12 +188,18 @@ class WorldDirector extends GSController {
 
 	function Town() {
 		local name = "Directorville " + this.month;
-		foreach (town, unused in GSTownList()) if (GSTown.GetName(town) == name) return; // The save came after it.
+		local founded = false;
+		foreach (town, unused in GSTownList()) {
+			if (GSTown.GetName(town) == name) return; // The save came after it.
+			founded = founded || GSTown.GetName(town).find("Directorville ") == 0;
+		}
 		for (local tile = GSMap.GetMapSizeX() * 9 + 9; tile < GSMap.GetMapSize(); tile += 1009) {
 			if (!GSMap.IsValidTile(tile) || !GSTile.IsBuildable(tile)) continue;
 			if (GSTown.FoundTown(tile, GSTown.TOWN_SIZE_SMALL, false, GSTown.ROAD_LAYOUT_2x2, name)) return;
 		}
-		throw "no place";
+		/* Ten years of towns fill the map; a world that never took one is a fault. */
+		this.Must("no place", founded);
+		return "skipped";
 	}
 
 	function Engines() {

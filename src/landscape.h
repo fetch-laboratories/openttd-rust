@@ -34,34 +34,12 @@ void ClearSnowLine();
 
 
 int GetSlopeZInCorner(Slope tileh, Corner corner);
-std::tuple<Slope, int> GetFoundationSlope(TileIndex tile);
 
 uint GetPartialPixelZ(int x, int y, Slope corners);
 
-extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_draw_foundation(TileInfo *ti, Foundation f);
-uint8_t OPENTTD_RUST_CALL openttd_rust_has_foundation_ne(uint32_t tile, Slope slope_here, uint32_t z_here);
-uint8_t OPENTTD_RUST_CALL openttd_rust_has_foundation_nw(uint32_t tile, Slope slope_here, uint32_t z_here);
-}
-
-/* The faces of `landscape/foundation.rs`, which describes them. */
-
-inline bool HasFoundationNW(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_nw(tile.base(), slope_here, z_here) != 0; }
-inline bool HasFoundationNE(TileIndex tile, Slope slope_here, uint z_here) { return openttd_rust_has_foundation_ne(tile.base(), slope_here, z_here) != 0; }
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_foundation(TileInfo *ti, Foundation f);
+/** The face of `landscape/foundation.rs`, which describes it. */
 inline void DrawFoundation(TileInfo *ti, Foundation f) { openttd_rust_draw_foundation(ti, f); }
-
-/**
- * Get slope of a tile on top of a (possible) foundation
- * If a tile does not have a foundation, the function returns the same as GetTilePixelSlope.
- *
- * @param tile The tile of interest.
- * @return The slope on top of the foundation and the z of the foundation.
- */
-inline std::tuple<Slope, int> GetFoundationPixelSlope(TileIndex tile)
-{
-	auto [s, z] = GetFoundationSlope(tile);
-	return {s, z * TILE_HEIGHT};
-}
 
 /**
  * Map 3D world or tile coordinate to equivalent 2D coordinate as used in the viewports and smallmap.
@@ -108,20 +86,6 @@ inline Point InverseRemapCoords2(int x, int y)
 	Point pt;
 	openttd_rust_inverse_remap_coords2(x, y, &pt);
 	return pt;
-}
-
-uint ApplyFoundationToSlope(Foundation f, Slope &s);
-/**
- * Applies a foundation to a slope.
- *
- * @pre      Foundation and slope must be valid combined.
- * @param f  The #Foundation.
- * @param s  The #Slope to modify.
- * @return   Increment to the tile Z coordinate.
- */
-inline uint ApplyPixelFoundationToSlope(Foundation f, Slope &s)
-{
-	return ApplyFoundationToSlope(f, s) * TILE_HEIGHT;
 }
 
 

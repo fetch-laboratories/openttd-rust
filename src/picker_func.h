@@ -14,6 +14,5 @@
 
 void PickerLoadConfig(const IniFile &ini);
 void PickerSaveConfig(IniFile &ini);
-void InvalidateAllPickerWindows();
 
 #endif /* PICKER_FUNC_H */

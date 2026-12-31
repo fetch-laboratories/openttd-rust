@@ -35,10 +35,9 @@ use crate::newgrf_railtype::get_custom_rail_sprite;
 use crate::newgrf_roadtype::get_custom_road_sprite;
 use crate::openttd::{DisplayOptions, GameMode};
 use crate::rail::{RailTypeInfoRef, RailTypeSpriteGroup, get_rail_type_info};
-use crate::raw_field::read_field;
 use crate::road::{
-    RoadTypeFlag, RoadTypeInfo, RoadTypeInfoRef, RoadTypeSpriteGroup, get_road_tram_type,
-    get_road_type_info, road_type_is_tram,
+    RoadTypeFlag, RoadTypeInfoRef, RoadTypeSpriteGroup, get_road_tram_type, get_road_type_info,
+    road_type_is_tram,
 };
 use crate::road_func::{
     axis_to_road_bits, diag_dir_to_road_bits, has_road_catenary, has_road_catenary_drawn,
@@ -103,16 +102,6 @@ impl RoadAndTram {
         Self {
             road: info(road_rt),
             tram: info(tram_rt),
-        }
-    }
-
-    /// The types of the C++ drawing, each null or an element of `_roadtypes`.
-    fn from_pointers(road: *const RoadTypeInfo, tram: *const RoadTypeInfo) -> Self {
-        let info =
-            |rti: *const RoadTypeInfo| (!rti.is_null()).then(|| RoadTypeInfoRef(rti.cast_mut()));
-        Self {
-            road: info(road),
-            tram: info(tram),
         }
     }
 
@@ -698,7 +687,14 @@ fn draw_level_crossing(world: &World<'_>, ti: &mut TileInfo) {
 
         if let Some(layout) = crossing_layout(world, ti.tile) {
             let to = TransparencyOption::TO_CATENARY;
-            draw_rail_tile_seq(ti.position(), layout, to, rail.cast_signed(), 0, PAL_NONE);
+            draw_rail_tile_seq(
+                ti.position(),
+                layout.seq,
+                to,
+                rail.cast_signed(),
+                0,
+                PAL_NONE,
+            );
         }
     } else if draw_pbs
         || types.tram.is_some()
@@ -844,7 +840,7 @@ fn draw_depot(world: &World<'_>, ti: &mut TileInfo) {
     }
 
     let to = TransparencyOption::TO_BUILDINGS;
-    draw_rail_tile_seq(ti.position(), dts, to, relocation, 0, palette);
+    draw_rail_tile_seq(ti.position(), dts.seq, to, relocation, 0, palette);
 }
 
 /// `DrawRoadDepotSprite`: draw the road depot sprite at an offset in a window. `dir` is the
@@ -864,7 +860,7 @@ fn draw_road_depot_sprite(x: i32, y: i32, dir: DiagDirection, rt: RoadType) {
         draw_sprite(overlay, PAL_NONE, x, y, None, gui_zoom());
     }
 
-    draw_rail_tile_seq_in_gui(x, y, dts, relocation, 0, palette);
+    draw_rail_tile_seq_in_gui(x, y, dts.seq, relocation, 0, palette);
 }
 
 /// `DrawRoadDepotSprite`, for the C++ window.
@@ -877,57 +873,4 @@ pub extern "C" fn openttd_rust_draw_road_depot_sprite(
     rt: RoadType,
 ) {
     draw_road_depot_sprite(x, y, dir, rt);
-}
-
-/// `DrawRoadCatenary`, for the C++ drawing.
-///
-/// # Safety
-/// `ti` is the caller's tile. It may be `_cur_ti`, to which no reference is formed.
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_road_catenary(ti: *const TileInfo) {
-    // SAFETY: This function's contract.
-    let ti = unsafe { ti.read() };
-    draw_road_catenary(&World::new(shared()), &ti);
-}
-
-/// `DrawRoadOverlays`, for the C++ drawing.
-///
-/// # Safety
-/// As [`openttd_rust_draw_road_catenary`]. `road_rti` and `tram_rti` are each null or an element of
-/// `_roadtypes`, and not both null if `draw_underlay` is set.
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_road_overlays(
-    ti: *const TileInfo,
-    pal: PaletteID,
-    road_rti: *const RoadTypeInfo,
-    tram_rti: *const RoadTypeInfo,
-    road_offset: u32,
-    tram_offset: u32,
-    draw_underlay: bool,
-) {
-    let types = RoadAndTram::from_pointers(road_rti, tram_rti);
-    let offsets = [road_offset, tram_offset];
-    draw_road_overlays(read_field!(ti, tile), pal, types, offsets, draw_underlay);
-}
-
-/// `DrawRoadGroundSprites`, for the C++ drawing.
-///
-/// # Safety
-/// As [`openttd_rust_draw_road_overlays`], with an underlay.
-#[expect(unsafe_code, reason = "a C ABI export that reads the caller's tile")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_road_ground_sprites(
-    ti: *const TileInfo,
-    road: RoadBits,
-    tram: RoadBits,
-    road_rti: *const RoadTypeInfo,
-    tram_rti: *const RoadTypeInfo,
-    roadside: Roadside,
-    snow_or_desert: bool,
-) {
-    let types = RoadAndTram::from_pointers(road_rti, tram_rti);
-    let (tile, tileh) = (read_field!(ti, tile), read_field!(ti, tileh));
-    draw_road_ground_sprites(tile, tileh, [road, tram], types, roadside, snow_or_desert);
 }

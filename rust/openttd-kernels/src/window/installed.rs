@@ -53,6 +53,10 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitializeGraphGui`.
+    pub initialize_graph_gui: fn(),
+    /// `InitializeObjectGui`.
+    pub initialize_object_gui: fn(),
     /// `IsOSKOpenedFor`.
     pub is_osk_opened_for: fn(WindowRef, WidgetID) -> bool,
     /// `ScheduleErrorMessage`.
@@ -136,6 +140,17 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitializeGraphGui` (`graph_gui.cpp`): show every company and cargo in the graphs of a new
+/// game.
+pub(crate) fn initialize_graph_gui() {
+    (rust_windows().initialize_graph_gui)();
+}
+
+/// `InitializeObjectGui`: reset all data of the object GUI.
+pub(crate) fn initialize_object_gui() {
+    (rust_windows().initialize_object_gui)();
+}
+
 /// `IsOSKOpenedFor` (`querystring_gui.h`): check whether the OSK is opened for a specific editbox:
 /// the editbox `button` of the window `w`.
 pub(crate) fn is_osk_opened_for(w: WindowRef, button: WidgetID) -> bool {
@@ -180,6 +195,8 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    initialize_graph_gui: || {},
+    initialize_object_gui: || {},
     is_osk_opened_for: |_, _| false,
     schedule_error_message: |_| {},
     show_engine_preview_window: |_| {},

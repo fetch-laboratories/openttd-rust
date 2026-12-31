@@ -162,7 +162,7 @@ pub mod group_cmd;
 pub mod group_type;
 mod gui;
 pub mod gui_api;
-#[cfg(feature = "harfbuzz")]
+#[cfg(feature = "harfbuzz-library")]
 mod harfbuzz;
 mod heightmap;
 mod highscore;
@@ -237,6 +237,7 @@ mod network_game_info;
 mod network_gamelist;
 pub mod network_internal;
 mod network_lifecycle;
+mod network_query;
 mod network_server;
 mod network_socket;
 mod network_tcp;
@@ -326,6 +327,7 @@ mod palette_func;
 mod pathfinder_func;
 mod pathfinder_type;
 mod pbs;
+mod picker_gui;
 #[cfg(feature = "zlib")]
 mod png;
 pub mod pool;
@@ -557,6 +559,8 @@ pub mod type_registry;
 mod udp;
 #[cfg(unix)]
 mod unix;
+#[cfg(unix)]
+mod unix_main;
 mod utf8;
 mod vehicle;
 mod vehicle_base;
@@ -584,6 +588,8 @@ mod widget_type;
 pub mod widgets;
 #[cfg(windows)]
 mod win32;
+#[cfg(any(windows, test))]
+mod win32_main;
 #[cfg(all(windows, not(openttd_dedicated)))]
 mod win32_s;
 mod window;

@@ -41,10 +41,8 @@ impl TCPListenHandler for Clients {
         let client = (&raw mut *client, String::from_utf8(address).unwrap());
         self.accepted.borrow_mut().push(client);
     }
-    fn next(&self, cursor: &mut usize) -> Option<Self::Client> {
-        let client = self.accepted.borrow().get(*cursor).map(|client| client.0);
-        *cursor += 1;
-        client
+    fn iterate(&self) -> impl Iterator<Item = Self::Client> {
+        (0..).map_while(|index| self.accepted.borrow().get(index).map(|client| client.0))
     }
     fn tcp(client: Self::Client) -> *mut NetworkTCPSocketHandler {
         client

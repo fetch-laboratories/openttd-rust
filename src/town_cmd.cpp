@@ -9,9 +9,7 @@
 
 #include "stdafx.h"
 #include "misc/history_type.hpp"
-#include "misc/history_func.hpp"
 #include "road.h"
-#include "road_internal.h" /* Cleaning up road bits */
 #include "road_cmd.h"
 #include "landscape.h"
 #include "viewport_func.h"
@@ -92,18 +90,6 @@ static RustRecordPoolBase _town_pool_base(PoolType::Normal, openttd_rust_town_po
  * @return The calculated population of the world
  */
 uint32_t GetWorldPopulation() { return openttd_rust_town_world_population(); }
-
-/**
- * Get accepted cargo of a house prototype.
- * @param hs Spec of the house.
- * @return CargoArray filled with cargo accepted by the house.
- */
-CargoArray GetAcceptedCargoOfHouse(const HouseSpec *hs)
-{
-	CargoArray acceptance;
-	openttd_rust_house_accepted_prototype(&GetRustTownServices(), &GetRustSharedServices(), GetHouseIndex(hs), acceptance.data());
-	return acceptance;
-}
 
 /* Constants consumed by the Rust policy retain their original values. */
 static_assert(MAX_BRIDGES == 13);

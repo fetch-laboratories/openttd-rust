@@ -256,27 +256,31 @@ class Image(NamedTuple):
         return place if self.at[2] == CHILD else place + bytes((12, 12, 20))
 
 
-def layout(setid: int, ground: Image, *images: Image) -> bytes:
+def layout(setid: int, ground: Image, *images: Image, feature: int = HOUSES) -> bytes:
     """`TileLayoutSpriteGroup`, with flags only if a sprite has some."""
     flags = any(image.flags for image in (ground, *images))
     body = ground.head(flags) + bytes(ground.registers)
     for image in images:
         body += image.head(flags) + image.box() + bytes(image.registers)
-    return bytes((2, HOUSES, setid, len(images) | flags << 6)) + body
+    return bytes((2, feature, setid, len(images) | flags << 6)) + body
 
 
-def with_registers(setid: int, values: Mapping[int, int], group: int) -> bytes:
+def with_registers(
+    setid: int, values: Mapping[int, int], group: int, feature: int = HOUSES
+) -> bytes:
     """A group behind stores to registers."""
     terms: list[tuple[int, int, int, int]] = []
     for register, value in values.items():
         terms.append((RESULT if terms else ADD, CONSTANT, 0, value & 0xFFFFFFFF))
         terms.append((STORE, CONSTANT, 0, register))
-    return choice(HOUSES, setid, adjusts(*terms), {0: group}, group)
+    return choice(feature, setid, adjusts(*terms), {0: group}, group)
 
 
-def by_callback(setid: int, answers: Mapping[int, int], picture: int) -> bytes:
+def by_callback(
+    setid: int, answers: Mapping[int, int], picture: int, feature: int = HOUSES
+) -> bytes:
     terms = adjusts((ADD, CALLBACK, 0, 0xFFFF))
-    return choice(HOUSES, setid, terms, answers, picture)
+    return choice(feature, setid, terms, answers, picture)
 
 
 def in_parent(group: bytes) -> bytes:

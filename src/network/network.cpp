@@ -13,15 +13,12 @@
 #include "../timer/timer_game_tick.h"
 #include "../timer/timer_game_economy.h"
 #include "network_admin.h"
-#include "network_client.h"
-#include "network_query.h"
+#include "network_internal.h"
 #include "network_server.h"
 #include "network_content.h"
-#include "core/http.h"
 #include "network_gamelist.h"
 #include "network_base.h"
 #include "network_coordinator.h"
-#include "network_crypto.h"
 #include "network_gui.h"
 #include "../console_func.h"
 #include "../core/random_func.hpp"
@@ -31,34 +28,20 @@
 #include "../core/pool_func.hpp"
 #include "../error.h"
 #include "../misc_cmd.h"
-#include "../rust/network_dispatch_ffi.h"
+#include "../rust/network_client_ffi.h"
+#include "../rust/network_connection_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
 #include "../rust/string_services.h"
-#ifdef DEBUG_DUMP_COMMANDS
-#	include "../fileio_func.h"
-#	include "../core/string_consumer.hpp"
-#endif
-#include <charconv>
 
 #include "table/strings.h"
 #include "../rust/network_lifecycle_table.h"
+#include "abi-table-network_client.h"
+#include "abi-table-network_connection.h"
 #include "abi-table-tcp_connect.h"
 #include "../rust/owned_bytes.h"
 
 #include "../safeguards.h"
-
-#ifdef DEBUG_DUMP_COMMANDS
-/** Helper variable to make the dedicated server go fast until the (first) join.
- * Used to load the desync debug logs, i.e. for reproducing a desync.
- * There's basically no need to ever enable this, unless you really know what
- * you are doing, i.e. debugging a desync.
- * See docs/desync.md for details. */
-bool _ddc_fastforward = true;
-#endif /* DEBUG_DUMP_COMMANDS */
-
-/** Make sure both pools have the same size. */
-static_assert(ClientPoolID::End().base() == NetworkClientSocketPool::MAX_SIZE);
 
 /* The place in PoolBase's registration, for PoolBase::Clean, of the clients' pool. */
 static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, openttd_rust_network_client_info_pool());
@@ -67,25 +50,6 @@ bool _networking;         ///< are we in networking mode?
 bool _network_server;     ///< network-server is active
 bool _network_dedicated;  ///< are we a dedicated server?
 bool _is_network_server;  ///< Does this client wants to be a network-server?
-uint8_t _network_reconnect;             ///< Reconnect timeout
-
-/** The amount of clients connected */
-uint8_t _network_clients_connected = 0;
-
-/**
- * Return the client state given it's client-identifier
- * @param client_id the ClientID to search for
- * @return return a pointer to the corresponding NetworkClientSocket struct or nullptr when not found
- */
-/* static */ ServerNetworkGameSocketHandler *ServerNetworkGameSocketHandler::GetByClientID(ClientID client_id)
-{
-	for (NetworkClientSocket *cs : NetworkClientSocket::Iterate()) {
-		if (cs->client_id == client_id) return cs;
-	}
-
-	return nullptr;
-}
-
 /* Rust owns the keys: it adds and removes them, and frees them (network_type.rs). */
 extern "C" {
 uint8_t openttd_rust_authorized_keys_add(NetworkAuthorizedKeys *, OpenTTDByteSpan);
@@ -172,22 +136,6 @@ StringID GetNetworkErrorMsg(NetworkErrorCode err)
 }
 
 /**
- * Handle the accepting of a connection to the server.
- * @param s The socket of the new connection.
- * @param address The address of the peer.
- */
-/* static */ void ServerNetworkGameSocketHandler::AcceptConnection(SOCKET s, const OpenTTDNetworkAddress &address, uint32_t client_id)
-{
-	/* Register the login */
-	_network_clients_connected++;
-
-	ServerNetworkGameSocketHandler *cs = new ServerNetworkGameSocketHandler(s, client_id);
-	cs->client_address = NetworkAddress(address); // Save the IP of the client
-
-	InvalidateWindowData(WC_CLIENT_LIST, 0);
-}
-
-/**
  * Resets the pools used for network clients, and the admin pool if needed.
  * @param close_admins Whether the admin pool has to be cleared as well.
  */
@@ -216,28 +164,6 @@ void GetBindAddresses(NetworkAddressList *addresses, uint16_t port)
 }
 
 /**
- * Join a client to the server at with the given connection string.
- * The default for the passwords is \c nullptr. When the server needs a
- * password and none is given, the user is asked to enter the password in the GUI.
- * This function will return false whenever some information required to join is not
- * correct such as the company number or the client's name, or when there is not
- * networking avalabile at all. If the function returns false the connection with
- * the existing server is not disconnected.
- * It will return true when it starts the actual join process, i.e. when it
- * actually shows the join status window.
- *
- * @param connection_string     The IP address, port and company number to join as.
- * @param default_company       The company number to join as when none is given.
- * @param join_server_password  The password for the server.
- * @return Whether the join has started.
- */
-bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, const std::string &join_server_password)
-{
-	std::string resolved;
-	return openttd_rust_network_connect_game(&GetRustNetworkLifecycleServices(), &GetRustNetworkFrameServices(), {reinterpret_cast<const uint8_t *>(connection_string.data()), connection_string.size()}, default_company.base(), &join_server_password, &resolved) != 0;
-}
-
-/**
  * We want to disconnect from the host/clients.
  * @param close_admins Whether the admin sockets need to be closed as well.
  */
@@ -253,182 +179,77 @@ void NetworkDisconnect(bool close_admins)
  */
 void NetworkBackgroundLoop()
 {
-	_network_content_client.SendReceive();
-	_network_coordinator_client.SendReceive();
-	openttd_rust_tcp_connecter_check_callbacks();
-	NetworkHTTPSocketHandler::HTTPReceive();
-	QueryNetworkGameSocketHandler::SendReceive();
-	NetworkGameSocketHandler::ProcessDeferredDeletions();
-
-	openttd_rust_network_background_udp_loop();
-}
-
-/** Replay commands.log; only with DEBUG_DUMP_COMMANDS. */
-static void NetworkReplayCommands()
-{
-#ifdef DEBUG_DUMP_COMMANDS
-	/* Loading of the debug commands from -ddesync>=1 */
-	static auto f = FioFOpenFile("commands.log", "rb", SAVE_DIR);
-	static TimerGameEconomy::Date next_date(0);
-	static uint32_t next_date_fract;
-	/** A replayed command, injected through NetworkSendCommand. */
-	struct DumpedCommand {
-		CompanyID company = CompanyID::Invalid();
-		Commands cmd{};
-		StringID err_msg{};
-		CommandDataBuffer data{};
-	};
-	static DumpedCommand *cp = nullptr;
-	static bool check_sync_state = false;
-	static uint32_t sync_state[2];
-	if (!f.has_value() && next_date == 0) {
-		Debug(desync, 0, "Cannot open commands.log");
-		next_date = TimerGameEconomy::Date(1);
-	}
-
-	while (f.has_value() && !feof(*f)) {
-		if (TimerGameEconomy::date == next_date && TimerGameEconomy::date_fract == next_date_fract) {
-			if (cp != nullptr) {
-				NetworkSendCommand(cp->cmd, cp->err_msg, nullptr, cp->company, cp->data);
-				Debug(desync, 0, "Injecting: {:08x}; {:02x}; {:02x}; {:08x}; {} ({})", TimerGameEconomy::date, TimerGameEconomy::date_fract, _current_company.base(), cp->cmd, FormatArrayAsHex(cp->data), GetCommandName(cp->cmd));
-				delete cp;
-				cp = nullptr;
-			}
-			if (check_sync_state) {
-				if (sync_state[0] == _random.state[0] && sync_state[1] == _random.state[1]) {
-					Debug(desync, 0, "Sync check: {:08x}; {:02x}; match", TimerGameEconomy::date, TimerGameEconomy::date_fract);
-				} else {
-					Debug(desync, 0, "Sync check: {:08x}; {:02x}; mismatch expected {{{:08x}, {:08x}}}, got {{{:08x}, {:08x}}}",
-								TimerGameEconomy::date, TimerGameEconomy::date_fract, sync_state[0], sync_state[1], _random.state[0], _random.state[1]);
-					NOT_REACHED();
-				}
-				check_sync_state = false;
-			}
-		}
-
-		/* Skip all entries in the command-log till we caught up with the current game again. */
-		if (TimerGameEconomy::date > next_date || (TimerGameEconomy::date == next_date && TimerGameEconomy::date_fract > next_date_fract)) {
-			Debug(desync, 0, "Skipping to next command at {:08x}:{:02x}", next_date, next_date_fract);
-			if (cp != nullptr) {
-				delete cp;
-				cp = nullptr;
-			}
-			check_sync_state = false;
-		}
-
-		if (cp != nullptr || check_sync_state) break;
-
-		char buff[4096];
-		if (fgets(buff, lengthof(buff), *f) == nullptr) break;
-
-		StringConsumer consumer{std::string_view{buff}};
-		/* Ignore the "[date time] " part of the message */
-		if (consumer.ReadCharIf('[')) {
-			consumer.SkipUntilChar(']', StringConsumer::SKIP_ONE_SEPARATOR);
-			consumer.SkipCharIf(' ');
-		}
-
-		if (consumer.ReadIf("cmd: ")
-#ifdef DEBUG_FAILED_DUMP_COMMANDS
-			|| consumer.ReadIf("cmdf: ")
-#endif
-			) {
-			cp = new DumpedCommand();
-			next_date = TimerGameEconomy::Date(consumer.ReadIntegerBase<uint32_t>(16));
-			bool valid = consumer.ReadIf("; ");
-			next_date_fract = consumer.ReadIntegerBase<uint32_t>(16);
-			valid &= consumer.ReadIf("; ");
-			cp->company = static_cast<CompanyID>(consumer.ReadIntegerBase<uint16_t>(16));
-			valid &= consumer.ReadIf("; ");
-			cp->cmd = static_cast<Commands>(consumer.ReadIntegerBase<uint32_t>(16));
-			valid &= consumer.ReadIf("; ");
-			cp->err_msg = consumer.ReadIntegerBase<uint32_t>(16);
-			valid &= consumer.ReadIf("; ");
-			auto args = consumer.ReadUntilChar(' ', StringConsumer::SKIP_ONE_SEPARATOR);
-			assert(valid);
-
-			/* Parse command data. */
-			cp->data.clear();
-			for (size_t i = 0; i + 1 < args.size(); i += 2) {
-				uint8_t e = 0;
-				std::from_chars(args.data() + i, args.data() + i + 2, e, 16);
-				cp->data.push_back(e);
-			}
-		} else if (consumer.ReadIf("join: ")) {
-			/* Manually insert a pause when joining; this way the client can join at the exact right time. */
-			next_date = TimerGameEconomy::Date(consumer.ReadIntegerBase<uint32_t>(16));
-			bool valid = consumer.ReadIf("; ");
-			next_date_fract = consumer.ReadIntegerBase<uint32_t>(16);
-			assert(valid);
-			Debug(desync, 0, "Injecting pause for join at {:08x}:{:02x}; please join when paused", next_date, next_date_fract);
-			cp = new DumpedCommand();
-			cp->company = COMPANY_SPECTATOR;
-			cp->cmd = CMD_PAUSE;
-			cp->data = EndianBufferWriter<>::FromValue(CommandTraits<CMD_PAUSE>::Args{ PauseMode::Normal, true });
-			_ddc_fastforward = false;
-		} else if (consumer.ReadIf("sync: ")) {
-			next_date = TimerGameEconomy::Date(consumer.ReadIntegerBase<uint32_t>(16));
-			bool valid = consumer.ReadIf("; ");
-			next_date_fract = consumer.ReadIntegerBase<uint32_t>(16);
-			valid &= consumer.ReadIf("; ");
-			sync_state[0] = consumer.ReadIntegerBase<uint32_t>(16);
-			valid &= consumer.ReadIf("; ");
-			sync_state[1] = consumer.ReadIntegerBase<uint32_t>(16);
-			assert(valid);
-			check_sync_state = true;
-		} else if (consumer.ReadIf("msg: ") || consumer.ReadIf("client: ") ||
-					consumer.ReadIf("load: ") || consumer.ReadIf("save: ") ||
-					consumer.ReadIf("warning: ")) {
-			/* A message that is not very important to the log playback, but part of the log. */
-#ifndef DEBUG_FAILED_DUMP_COMMANDS
-		} else if (consumer.ReadIf("cmdf: ")) {
-			Debug(desync, 0, "Skipping replay of failed command: {}", consumer.Read(StringConsumer::npos));
-#endif
-		} else {
-			/* Can't parse a line; what's wrong here? */
-			Debug(desync, 0, "Trying to parse: {}", consumer.Read(StringConsumer::npos));
-			NOT_REACHED();
-		}
-	}
-	if (f.has_value() && feof(*f)) {
-		Debug(desync, 0, "End of commands.log");
-		f.reset();
-	}
-#endif /* DEBUG_DUMP_COMMANDS */
+	OpenTTDSessionFrame frame;
+	openttd_rust_network_background_loop(&GetRustSessionServices(), &frame);
+	frame.Rethrow();
 }
 
 static_assert(std::is_same_v<std::chrono::steady_clock::duration, std::chrono::nanoseconds>); // network_frame.rs now
 static_assert(PACKET_SERVER_FRAME == 26 && PACKET_CLIENT_ACK == 27 && PACKET_SERVER_SYNC == 28);
-static_assert(NetworkClientSocket::STATUS_INACTIVE == 0 && NetworkClientSocket::STATUS_AUTH_GAME == 1 && NetworkClientSocket::STATUS_IDENTIFY == 2);
-static_assert(NetworkClientSocket::STATUS_NEWGRFS_CHECK == 3 && NetworkClientSocket::STATUS_AUTHORIZED == 4 && NetworkClientSocket::STATUS_MAP_WAIT == 5);
-static_assert(NetworkClientSocket::STATUS_MAP == 6 && NetworkClientSocket::STATUS_DONE_MAP == 7 && NetworkClientSocket::STATUS_PRE_ACTIVE == 8);
-static_assert(NetworkClientSocket::STATUS_ACTIVE == 9 && NetworkClientSocket::STATUS_END == 10);
 static_assert(NETWORK_ERROR_NOT_AUTHORIZED == 6 && NETWORK_ERROR_TIMEOUT_PASSWORD == 16 && NETWORK_ERROR_TIMEOUT_COMPUTER == 17);
 static_assert(NETWORK_ERROR_TIMEOUT_MAP == 18 && NETWORK_ERROR_TIMEOUT_JOIN == 19);
 static_assert(NETWORK_RECV_STATUS_OKAY == 0 && NETWORK_RECV_STATUS_MALFORMED_PACKET == 5);
+
+static_assert(CLIENT_ID_FIRST == 2 && COMPANY_NEW_COMPANY == CompanyID(254));
+static_assert(NETWORK_REVISION_LENGTH == 33 && NETWORK_CLIENT_NAME_LENGTH == 25);
+static_assert(NETWORK_ERROR_WRONG_REVISION == 8 && NETWORK_ERROR_FULL == 14 && NETWORK_ERROR_COMPANY_MISMATCH == 11);
+static_assert(NETWORK_ERROR_INVALID_CLIENT_NAME == 20 && NETWORK_ERROR_NAME_IN_USE == 9 && NETWORK_ERROR_KICKED == 12 && NETWORK_ERROR_ILLEGAL_PACKET == 4);
+static_assert(NETWORK_RECV_STATUS_CLIENT_QUIT == 4 && NETWORK_RECV_STATUS_SERVER_ERROR == 6);
+static_assert(PACKET_SERVER_ERROR == 3 && PACKET_SERVER_ERROR_QUIT == 43 && PACKET_SERVER_QUIT == 41 && PACKET_SERVER_SHUTDOWN == 9 && PACKET_SERVER_NEWGAME == 8);
+static_assert(PACKET_SERVER_WELCOME == 16 && PACKET_SERVER_WAIT == 19 && PACKET_SERVER_MAP_BEGIN == 20 && PACKET_SERVER_JOIN == 25);
+static_assert(NETWORK_JOIN_STATUS_CONNECTING == 0 && NETWORK_JOIN_STATUS_AUTHORIZING == 1 && NETWORK_JOIN_STATUS_WAITING == 2);
+static_assert(NETWORK_JOIN_STATUS_DOWNLOADING == 3 && NETWORK_JOIN_STATUS_PROCESSING == 4 && NETWORK_JOIN_STATUS_REGISTERING == 5);
+static_assert(NETWORK_CHAT_LENGTH == 900);
+static_assert(PACKET_CLIENT_JOIN == 2 && PACKET_CLIENT_IDENTIFY == 13 && PACKET_CLIENT_NEWGRFS_CHECKED == 15);
+static_assert(PACKET_CLIENT_GETMAP == 18 && PACKET_CLIENT_MAP_OK == 24 && PACKET_CLIENT_ERROR == 42 && PACKET_CLIENT_QUIT == 40);
+static_assert(NETWORK_ERROR_GENERAL == 0 && NETWORK_ERROR_DESYNC == 1 && NETWORK_ERROR_SAVEGAME_FAILED == 2 && NETWORK_ERROR_CONNECTION_LOST == 3 && NETWORK_ERROR_NEWGRF_MISMATCH == 5);
+static_assert(NETWORK_RECV_STATUS_DESYNC == 1 && NETWORK_RECV_STATUS_NEWGRF_MISMATCH == 2 && NETWORK_RECV_STATUS_SAVEGAME == 3);
+static_assert(NETWORK_RECV_STATUS_SERVER_FULL == 7 && NETWORK_RECV_STATUS_SERVER_BANNED == 8 && NETWORK_RECV_STATUS_CLOSE_QUERY == 9);
+
+const OpenTTDNetworkConnectionServices &GetRustNetworkConnectionServices() noexcept
+{
+	static const OpenTTDNetworkConnectionServices services{
+		.admin_chat = [](uint8_t action, uint8_t desttype, uint32_t client_id, OpenTTDByteSpan msg, int64_t data, bool from_admin) noexcept {
+			NetworkAdminChat(static_cast<NetworkAction>(action), static_cast<DestType>(desttype), static_cast<ClientID>(client_id), RustByteSpanView(msg), data, from_admin);
+		},
+		.admin_client_update = [](const NetworkClientInfo *ci) noexcept { NetworkAdminClientUpdate(ci); },
+		.admin_error = [](uint32_t client_id, uint8_t error) noexcept { NetworkAdminClientError(static_cast<ClientID>(client_id), static_cast<NetworkErrorCode>(error)); },
+		.admin_joined = [](const ServerNetworkGameSocketHandler *cs) noexcept { NetworkAdminClientInfo(cs, true); },
+		.admin_quit = [](uint32_t client_id) noexcept { NetworkAdminClientQuit(static_cast<ClientID>(client_id)); },
+		.admin_update = [](uint8_t freq) noexcept { NetworkAdminUpdate(static_cast<AdminUpdateFrequency>(freq)); },
+	};
+	return services;
+}
+
+const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
+{
+	static const OpenTTDNetworkClientServices services{
+		.show_join_window = []() noexcept { ShowJoinStatusWindow(); },
+		.show_need_password = []() noexcept { ShowNetworkNeedPassword(std::make_shared<NetworkAuthenticationPasswordRequest>()); },
+	};
+	return services;
+}
 
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 {
 	static const OpenTTDNetworkFrameServices services{
 		.admins_receive = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { ServerNetworkAdminSocketHandler::Receive(); }); },
 		.admins_send = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { ServerNetworkAdminSocketHandler::Send(); }); },
-		.auth_owner = [](const NetworkAuthenticationHandler *owner) noexcept { return owner->GetRustHandler(); },
 		.client = &GetRustNetworkClientServices(),
-		.client_game = []() noexcept -> OpenTTDNetworkGameSocket * { return ClientNetworkGameSocketHandler::my_client; },
 		.command = &GetRustNetworkCommandServices(),
 		.connection = &GetRustNetworkConnectionServices(),
-		.dispatch = &GetRustNetworkDispatchServices(),
+		.content = &GetRustContentServices(),
 		.lifecycle = &GetRustNetworkLifecycleServices(),
-		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
-		.replay_commands = []() noexcept { NetworkReplayCommands(); },
-		.server_accept = [](intptr_t s, const OpenTTDNetworkAddress *address, uint32_t client_id) noexcept { NetworkClientSocket::AcceptConnection(static_cast<SOCKET>(s), *address, client_id); },
-		.socket_delete = RustDeleteNetworkSocket,
 	};
 	return services;
 }
 
 #include "../rust/service_table_check.hpp"
+#include "abi-visit-OpenTTDNetworkClientServices.hpp"
+#include "abi-visit-OpenTTDNetworkConnectionServices.hpp"
 #include "abi-visit-OpenTTDNetworkFrameServices.hpp"
+bool CheckAbi_network_client() { return AbiServicesComplete(GetRustNetworkClientServices()); }
+bool CheckAbi_network_connection() { return AbiServicesComplete(GetRustNetworkConnectionServices()); }
 bool CheckAbi_network_frame()
 {
 	return AbiServicesComplete(GetRustNetworkFrameServices());
@@ -457,30 +278,13 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 			}
 		},
 		.admins_welcome = []() noexcept { ServerNetworkAdminSocketHandler::WelcomeAll(); },
-		.auth_client_key = []() noexcept {
-			std::string secret_key{RustBytesView(_settings_client.network.client_secret_key)};
-			std::string public_key{RustBytesView(_settings_client.network.client_public_key)};
-			NetworkAuthenticationClientHandler::EnsureValidSecretKeyAndUpdatePublicKey(secret_key, public_key);
-			RustBytesAssign(_settings_client.network.client_secret_key, secret_key);
-			RustBytesAssign(_settings_client.network.client_public_key, public_key);
-		},
 		.close_admin_listeners = []() noexcept { ServerNetworkAdminSocketHandler::CloseListeners(); },
-		.connect_text_begin = [](OpenTTDSessionFrame *f, bool resolved) noexcept -> void * {
-			if (!f->reconnect) f->reconnect.emplace();
-			return resolved ? &f->reconnect->second : &f->reconnect->first;
-		},
-		.connect_text_end = [](OpenTTDSessionFrame *f) noexcept { f->reconnect.reset(); },
 		.coordinator_close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
 		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
 		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
+		.coordinator_send_receive = []() noexcept { _network_coordinator_client.SendReceive(); },
 		.initialize_pools = [](bool close_admins) noexcept { InitializeNetworkPools(close_admins); },
-		.join_connection = []() noexcept -> OpenTTDByteSpan { const auto &connection = _network_join.connection_string; return {reinterpret_cast<const uint8_t *>(connection.data()), connection.size()}; },
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
-		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
-			_network_join.connection_string = std::move(*static_cast<std::string *>(resolved));
-			_network_join.company = CompanyID(company);
-			_network_join.server_password = *static_cast<const std::string *>(password);
-		},
 		.set_network_server = RustSetNetworkServer,
 		.set_networking = RustSetNetworking,
 	};
@@ -490,23 +294,17 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
 {
 	static const OpenTTDTcpConnecterServices services{
-		.client_connected = [](intptr_t s, OpenTTDByteSpan connection_string) noexcept {
-			_networking = true;
-			_network_own_client_id = ClientID{};
-			new ClientNetworkGameSocketHandler(static_cast<SOCKET>(s), std::string{RustByteSpanView(connection_string)});
-			IConsoleCmdExec("exec scripts/on_client.scr 0");
-			NetworkClient_Connected();
-		},
 		.connect_to_server = [](OpenTTDByteSpan invite_code, TCPServerConnecter *connecter) noexcept { _network_coordinator_client.ConnectToServer(RustByteSpanView(invite_code), connecter); },
 		.destroy = [](TCPConnecter *connecter) noexcept { delete connecter; },
 		.on_connect = [](TCPConnecter *connecter, intptr_t s) noexcept { connecter->OnConnect(static_cast<SOCKET>(s)); },
 		.on_failure = [](TCPConnecter *connecter) noexcept { connecter->OnFailure(); },
-		.query_connected = [](intptr_t s, OpenTTDByteSpan connection_string) noexcept {
-			QueryNetworkGameSocketHandler::QueryServer(static_cast<SOCKET>(s), RustByteSpanView(connection_string));
-		},
 	};
 	return services;
 }
+/** Ends, at exit, what the original's statics own: Rust drops no static. */
+static struct NetworkSocketsAtExit {
+	~NetworkSocketsAtExit() { openttd_rust_network_sockets_shutdown(); }
+} _network_sockets_at_exit;
 /* The timers register while the statics are made, as those of C++ do. */
 [[maybe_unused]] static const bool _rust_network_timers_registered = (openttd_rust_network_register_timers(), true);
 [[maybe_unused]] static const bool _rust_tcp_connecter_bound = (openttd_rust_tcp_connecter_bind(&GetRustTcpConnecterServices()), true);

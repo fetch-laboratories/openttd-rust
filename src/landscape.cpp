@@ -73,7 +73,6 @@
 static_assert(std::is_standard_layout_v<SnowLine> && std::is_trivially_copyable_v<SnowLine>);
 
 extern const TileTypeProcs
-	_tile_type_station_procs,
 	_tile_type_industry_procs,
 	_tile_type_object_procs;
 
@@ -88,7 +87,7 @@ const TileTypeProcs * const _tile_type_procs[16] = {
 	nullptr,                        ///< MP_ROAD tiles
 	nullptr,                        ///< MP_HOUSE tiles
 	nullptr,                        ///< MP_TREES tiles
-	&_tile_type_station_procs,      ///< Callback functions for MP_STATION tiles
+	nullptr,                        ///< MP_STATION tiles
 	nullptr,                        ///< MP_WATER tiles
 	nullptr,                        ///< MP_VOID tiles
 	&_tile_type_industry_procs,     ///< Callback functions for MP_INDUSTRY tiles
@@ -108,19 +107,6 @@ const TileTypeProcs * const _tile_type_procs[16] = {
 static struct SnowLineCleanup {
 	~SnowLineCleanup() { ClearSnowLine(); }
 } _snow_line_cleanup;
-
-/**
- * Applies a foundation to a slope.
- *
- * @pre      Foundation and slope must be valid combined.
- * @param f  The #Foundation.
- * @param s  The #Slope to modify.
- * @return   Increment to the tile Z coordinate.
- */
-uint ApplyFoundationToSlope(Foundation f, Slope &s)
-{
-	return openttd_rust_apply_foundation_to_slope(f, &s);
-}
 
 /**
  * Determines height at given coordinate of a slope.
@@ -164,19 +150,6 @@ int GetSlopeZInCorner(Slope tileh, Corner corner)
 {
 	assert(!IsHalftileSlope(tileh));
 	return ((tileh & SlopeWithOneCornerRaised(corner)) != 0 ? 1 : 0) + (tileh == SteepSlope(corner) ? 1 : 0);
-}
-
-/**
- * Get slope of a tile on top of a (possible) foundation
- * If a tile does not have a foundation, the function returns the same as GetTileSlope.
- *
- * @param tile The tile of interest.
- * @return The slope on top of the foundation and the z of the foundation slope.
- */
-std::tuple<Slope, int> GetFoundationSlope(TileIndex tile)
-{
-	auto result = openttd_rust_movement_foundation_slope(&GetRustMovementServices(), tile.base());
-	return {result.slope, result.z};
 }
 
 /**

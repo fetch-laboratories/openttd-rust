@@ -749,7 +749,12 @@ def check_uncalled(base_ref: str, files: dict[str, str], prepared: PreparedScan)
     uncalled_functions, _, held = uncalled_free_functions(
         tracked_sources("src", "tools")
     )
-    found = {name: ", ".join(sorted(holders)) for name, holders in held.items()}
+    # An entry point is called, though nothing in C++ calls it.
+    found = {
+        name: ", ".join(sorted(holders))
+        for name, holders in held.items()
+        if not ENTRY_POINTS & set(holders)
+    }
     function_errors = [
         error.replace("uncalled members", "uncalled free functions").replace(
             "uncalled baseline", "uncalled-function baseline"

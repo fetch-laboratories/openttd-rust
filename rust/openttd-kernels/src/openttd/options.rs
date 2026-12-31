@@ -474,22 +474,10 @@ impl Options {
     }
 }
 
-/// One command line argument, in the caller's memory.
-#[repr(transparent)]
-pub(super) struct Argument(ByteSpan);
-
-impl AsRef<[u8]> for Argument {
-    #[expect(unsafe_code, reason = "a slice over the caller's live argument")]
-    fn as_ref(&self) -> &[u8] {
-        // SAFETY: Only `openttd_rust_main` makes one, whose contract keeps the bytes live.
-        unsafe { self.0.bytes() }
-    }
-}
-
 /// The start of `openttd_main` up to its options' end: parse `arguments`, the first of which names
 /// the program.
-pub(super) fn parse(session: &Session<'_>, arguments: &[Argument]) -> Outcome<Parsed> {
-    let exe = arguments[0].as_ref();
+pub(super) fn parse(session: &Session<'_>, arguments: &[&[u8]]) -> Outcome<Parsed> {
+    let exe = arguments[0];
     let mut parsed = Options::default();
 
     let options = create_options();

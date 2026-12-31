@@ -15,7 +15,7 @@ use crate::geometry_func::maxdim;
 use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::get_sprite_size;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{PixelColour, SpriteID};
 use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
@@ -321,7 +321,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::name`: name of this type of cargo.
-    pub(crate) fn name(self) -> StringID {
+    #[must_use]
+    pub fn name(self) -> StringID {
         read_field!(self.0, name)
     }
 
@@ -348,6 +349,14 @@ impl CargoSpecRef {
     /// `CargoSpec::current_payment`.
     pub(crate) fn current_payment(self) -> i64 {
         read_field!(self.0, current_payment)
+    }
+
+    /// `CargoSpec::legend_colour`.
+    #[must_use]
+    pub fn legend_colour(self) -> PixelColour {
+        PixelColour {
+            p: read_field!(self.0, legend_colour),
+        }
     }
 
     /// Store `CargoSpec::label`.
@@ -526,9 +535,8 @@ pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
 
 /// `BuildCargoAcceptanceString`: build comma-separated cargo acceptance string.
 ///
-/// @param acceptance `CargoArray` filled with accepted cargo.
-/// @param label Label to prefix cargo acceptance list.
-/// @return String of accepted cargo, or `None` if no cargo is accepted.
+/// `acceptance` is filled with accepted cargo, and `label` prefixes the list. Returns the string of
+/// accepted cargo, or `None` if no cargo is accepted.
 #[must_use]
 pub fn build_cargo_acceptance_string(acceptance: &CargoArray, label: StringID) -> Option<Vec<u8>> {
     let mut line = Vec::new();

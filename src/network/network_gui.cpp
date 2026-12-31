@@ -10,13 +10,13 @@
 #include "../stdafx.h"
 #include "../strings_func.h"
 #include "../fios.h"
-#include "network_client.h"
+#include "network_crypto.h"
+#include "network_internal.h"
 #include "network_gui.h"
 #include "network_gamelist.h"
 #include "network.h"
 #include "network_base.h"
 #include "network_content.h"
-#include "network_server.h"
 #include "network_coordinator.h"
 #include "network_survey.h"
 #include "../gui.h"
@@ -1956,11 +1956,6 @@ void ShowClientList()
 {
 	AllocateWindowDescFront<NetworkClientListWindow>(_client_list_desc, 0);
 }
-
-NetworkJoinStatus _network_join_status; ///< The status of joining.
-uint8_t _network_join_waiting;            ///< The number of clients waiting in front of us.
-uint32_t _network_join_bytes;             ///< The number of bytes we already downloaded.
-uint32_t _network_join_bytes_total;       ///< The total number of bytes to download.
 
 struct NetworkJoinStatusWindow : Window {
 	std::shared_ptr<NetworkAuthenticationPasswordRequest> request{};

@@ -15,6 +15,5 @@ struct OpenTTDNetworkCommandServices;
 const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept;
 extern "C" {
 void openttd_rust_network_send_command(const OpenTTDNetworkCommandServices *, uint8_t cmd, uint32_t err_msg, uint8_t callback, uint8_t company, OpenTTDByteSpan data);
-void openttd_rust_command_queue_free(OpenTTDCommandQueue *);
 }
 #endif /* RUST_NETWORK_COMMAND_FFI_H */

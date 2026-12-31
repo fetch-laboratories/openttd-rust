@@ -12,5 +12,5 @@ pub(crate) use openttd_core::bitmath_func::{
     clr_bit64, find_first_bit, gb, gb_u8, gb_u16, gb_u64, gb_usize, has_at_most_one_bit, has_bit,
     has_bit64, has_exactly_one_bit, kill_first_bit, kill_first_bit_u16, kill_first_bit_u32, sb,
     sb_u8, sb_u16, sb_u64, set_bit, set_bit_size, set_bit8, set_bit16, set_bit64, toggle_bit,
-    toggle_bit8, toggle_bit16,
+    toggle_bit8, toggle_bit16, toggle_bit64,
 };

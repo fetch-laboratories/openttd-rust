@@ -29,8 +29,9 @@ fn gui_and_game_threads_share_original_globals() {
         counts.ids.resize(4096, 0);
         counts.classes.resize(16, 0);
     }
-    let ids = openttd_rust_town_global_id_counts();
     // SAFETY: The process runs one test; sized above and not resized until the end.
+    let ids = unsafe { (*BUILDING_COUNTS.get()).ids.as_mut_ptr() };
+    // SAFETY: As above.
     let classes = unsafe { (*BUILDING_COUNTS.get()).classes.as_mut_ptr() };
     let mut owner = Town::default();
     owner.cache.building_counts.id_count.resize(4096, 0);
@@ -60,7 +61,8 @@ fn gui_and_game_threads_share_original_globals() {
         // SAFETY: The parent does not touch its live owner until this join.
         let rating = unsafe { get_rating(owner, CompanyID::from_base(0)) };
         (
-            openttd_rust_town_global_id_counts().data as usize,
+            // SAFETY: The parent does not touch the counts until this join.
+            unsafe { (*BUILDING_COUNTS.get()).ids.as_ptr() } as usize,
             // SAFETY: The parent does not touch the counts until this join.
             unsafe { (*BUILDING_COUNTS.get()).classes.as_ptr() } as usize,
             rating,
@@ -68,18 +70,18 @@ fn gui_and_game_threads_share_original_globals() {
     })
     .join()
     .unwrap();
-    assert_eq!(ids.data as usize, id_pointer);
+    assert_eq!(ids as usize, id_pointer);
     assert_eq!(classes as usize, class_pointer);
     assert_eq!(rating, -99);
     assert_eq!(take_house_candidate(0), (4095, 1));
     assert!(!generating_exchange(false));
     // SAFETY: Child has joined; original pointers remain valid without resize.
     unsafe {
-        assert_eq!(*ids.data.cast::<u32>().add(110), 1);
+        assert_eq!(*ids.add(110), 1);
         assert_eq!(*classes.add(15), 1);
         assert_eq!(get_rating(&raw const owner, CompanyID::from_base(0)), -99);
         decrease_building(&raw mut owner, 110, 15);
-        assert_eq!(*ids.data.cast::<u32>().add(110), 0);
+        assert_eq!(*ids.add(110), 0);
         assert_eq!(*classes.add(15), 0);
     }
     assert_eq!(owner.cache.building_counts.id_count[110], 0);

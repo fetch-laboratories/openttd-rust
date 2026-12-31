@@ -216,7 +216,7 @@ fn set_selection_tiles_dirty() {
 }
 
 /// `SetTileSelectSize`: highlight `w` by `h` tiles at the cursor.
-fn set_tile_select_size(w: i32, h: i32) {
+pub fn set_tile_select_size(w: i32, h: i32) {
     THD.set_new_size(Point {
         x: w.wrapping_mul(SIZE),
         y: h.wrapping_mul(SIZE),
@@ -413,7 +413,7 @@ pub(crate) fn handle_viewport_clicked(vp: ViewportRef, x: i32, y: i32) -> bool {
 }
 
 /// `VpStartPlaceSizing`: highlighting tiles while only going over them with the mouse
-fn vp_start_place_sizing(
+pub fn vp_start_place_sizing(
     tile: TileIndex,
     method: Method,
     process: ViewportDragDropSelectionProcess,
@@ -730,7 +730,12 @@ pub extern "C" fn openttd_rust_set_object_to_place(
     );
 }
 
-/// `SetObjectToPlaceWnd`: as `SetObjectToPlace`, for the window requesting the mode change.
+/// `SetObjectToPlaceWnd`: as [`set_object_to_place`], for the window `w` requesting the mode change.
+pub fn set_object_to_place_wnd(icon: CursorID, pal: PaletteID, mode: Style, w: WindowRef) {
+    set_object_to_place(icon, pal, mode, w.window_class(), w.window_number());
+}
+
+/// `SetObjectToPlaceWnd`.
 ///
 /// # Safety
 /// `w` is a live window.
@@ -743,8 +748,7 @@ pub unsafe extern "C" fn openttd_rust_set_object_to_place_wnd(
     w: *mut WindowRecord,
 ) {
     let w = WindowRef::from_ptr(w).expect("a live window");
-    let mode = Style::from_underlying(mode);
-    set_object_to_place(icon, pal, mode, w.window_class(), w.window_number());
+    set_object_to_place_wnd(icon, pal, Style::from_underlying(mode), w);
 }
 
 /// `InitializeGame`'s `_thd.redsq = INVALID_TILE`: the map that had the square is gone.

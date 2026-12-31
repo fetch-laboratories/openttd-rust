@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_airport.h`, `newgrf_airport.cpp`, `newgrf_airporttiles.h` and
-//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, without the
-//! drawing and GUI functions, which stay C++, and without `AnimateAirportTile` and the airport
+//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, without the GUI
+//! functions, which stay C++, with submodule `draw` for drawing the tiles, and without `AnimateAirportTile` and the airport
 //! animation triggers, which are `animated_tile.rs`'s.
 //!
 //! # The specs
@@ -20,8 +20,7 @@
 //!
 //! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
 //! records that both languages use in place: a Rust caller builds them inside its own
-//! [`AirportTileResolverObject`], and the C++ scope resolvers embed them for the drawing
-//! callers, the build GUI, the debug window and the fixtures that still build a C++ object.
+//! [`AirportTileResolverObject`], and the C++ scope resolvers embed them for the build GUI, the debug window and the fixtures that still build a C++ object.
 //! Only C++ builds an `AirportResolverObject`, so this file holds its bodies and no Rust type.
 //!
 //! # Contract
@@ -78,6 +77,8 @@ use crate::timer_game_calendar::CalendarYear;
 use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
+
+pub(crate) mod draw;
 
 /// `AirportClassID`: list of default airport classes.
 #[repr(transparent)]
@@ -1972,6 +1973,14 @@ impl ClassSpec for AirportSpec {
     fn class_index(spec: *const Self) -> AirportClassID {
         // SAFETY: The caller's contract.
         unsafe { (*spec).class_index }
+    }
+    fn index(spec: *const Self) -> u16 {
+        crate::raw_field::record_accessors! {
+            spec: AirportSpec => spec;
+            /// `index`.
+            @private get index: u16;
+        }
+        index(spec)
     }
     #[expect(unsafe_code, reason = "a field access of a live spec")]
     fn set_index(spec: *mut Self, index: u16) {

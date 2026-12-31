@@ -13,12 +13,16 @@
 #include "tile_type.h"
 #include "company_type.h"
 #include "object_type.h"
+#include "rust/call_ffi.h"
 
 void UpdateCompanyHQ(TileIndex tile, uint score);
 void UpdateObjectColours(const Company *c);
 
 void BuildObject(ObjectType type, TileIndex tile, CompanyID owner = OWNER_NONE, struct Town *town = nullptr, uint8_t view = 0);
 
-Window *ShowBuildObjectPicker();
+/** The window that places objects is Rust (openttd-gui, object_gui.rs). */
+extern "C" void OPENTTD_RUST_CALL openttd_rust_show_build_object_picker();
+/** Show our object picker. */
+inline void ShowBuildObjectPicker() { openttd_rust_show_build_object_picker(); }
 
 #endif /* OBJECT_H */

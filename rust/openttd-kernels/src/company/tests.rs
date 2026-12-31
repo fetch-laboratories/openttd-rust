@@ -1174,10 +1174,6 @@ mod startup_tests {
         }
         trace("face");
     }
-    extern "C" fn client_game() -> *mut crate::network_socket::GameSocket {
-        Box::into_raw(Box::new(crate::network_socket::test_socket()))
-    }
-
     use crate::test_kit::leak;
     fn shared() -> &'static crate::services::Services {
         leak(crate::services::Services {
@@ -1266,8 +1262,10 @@ mod startup_tests {
         });
         NETWORK.set(command);
         crate::network_tcp::testing::observe(queued);
+        crate::network_client::testing::client(
+            crate::network_client::ServerStatus::STATUS_INACTIVE,
+        );
         FRAME.set(leak(crate::network_frame::Services {
-            client_game,
             command,
             ..NETWORK_FRAME
         }));

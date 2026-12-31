@@ -9,6 +9,7 @@ import platform
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 import time
@@ -16,7 +17,7 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol
@@ -33,6 +34,7 @@ from validation_execution import (
     holders,
     run_logged,
     waiters,
+    waits_since,
     workers,
 )
 from validation_execution import build_slot as slot_lock
@@ -142,7 +144,8 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         # Native-test callers (#807, #891) and the calls of the system's libraries compile
         # only with these features. Clippy links nothing, so it needs no library.
         "--features",
-        "openttd-kernels/native-test-support,openttd-kernels/icu-i18n,"
+        "openttd-kernels/native-test-support,openttd-kernels/breakpad,"
+        "openttd-kernels/icu-i18n,"
         "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
         "openttd-kernels/opusfile,openttd-kernels/curl,"
         "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib"
@@ -1225,6 +1228,12 @@ def command_slots(argv: list[str]) -> int:
         notes += "  in its early Rust checks" * waiter.busy
         print(f"  {place}. {_run_line(waiter.label, waiter.since)}{notes}")
     print("Waiters of a worktree without this queue are not listed.")
+    day = datetime.now(timezone.utc) - timedelta(days=1)
+    if waits := waits_since(directory, day):
+        print(
+            f"Waits ended in the last 24 h: {len(waits)}, median "
+            f"{statistics.median(waits) / 60:.0f} min, longest {max(waits) / 60:.0f} min"
+        )
     return 0
 
 

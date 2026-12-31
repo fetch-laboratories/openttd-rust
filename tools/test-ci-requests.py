@@ -1235,6 +1235,7 @@ class RetryTests(unittest.TestCase):
             patch.object(ci, "refuse_clash"),
             patch.object(ci.joined_check, "locked"),
             patch.object(ci, "clone_local"),
+            patch.object(ci, "stacked_on", return_value=([], set())),
             patch.object(ci, "ensure_full_status", return_value=None),
             patch.object(ci.time, "sleep"),
             patch("sys.stderr"),
@@ -1749,6 +1750,33 @@ class QueueWaitTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertFalse(any(f"query={ci.DEQUEUE}" in call for call in calls))
+
+    def wait_below(self, *reads: dict[str, Any]) -> bool:
+        """`enqueue`'s wait for #169, whose successive states are `reads`; the
+        last one stays."""
+        states = itertools.chain(reads, itertools.repeat(reads[-1]))
+        clock = itertools.count(0, ci.QUEUE_TIMEOUT // 4)
+        with (
+            patch.object(ci, "queue_state", side_effect=lambda *_: next(states)),
+            patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
+            patch.object(ci.time, "sleep"),
+            patch("builtins.print"),
+        ):
+            return ci.wait_below("example/fork", 170, [169])
+
+    def test_enqueue_waits_for_a_lower_pr_to_merge(self) -> None:
+        """GitHub dropped #1613 and #1620, each queued behind the PR whose head
+        it held (#1604)."""
+        self.assertFalse(ci.wait_below("example/fork", 170, []))
+        # Two reads a turn; one read out of the queue may be a PR that is merging.
+        self.assertTrue(
+            self.wait_below(self.QUEUED, self.QUEUED, self.REMOVED, self.MERGED)
+        )
+        self.assertTrue(self.wait_below(self.QUEUED, self.REMOVED, self.MERGED))
+        with self.assertRaisesRegex(ValueError, "#169, which PR #170 stacks on, left"):
+            self.wait_below(self.QUEUED, self.REMOVED)
+        with self.assertRaisesRegex(ci.WaitTimeout, r"ci\.py enqueue 170"):
+            self.wait_below(self.QUEUED)
 
     def test_merged_prints_merge_commit(self) -> None:
         code, output, calls = self.run_main([self.QUEUED, self.QUEUED, self.MERGED])
@@ -3061,6 +3089,31 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                 self.assertEqual(ci.latest_quick("example/fork", HEAD), self.QUICK)
         with self.assertRaisesRegex(ValueError, "ci.py ready 170"):
             self.enqueue(quick=skipped)
+
+
+class OwedNoteTests(unittest.TestCase):
+    """Enqueue lists what still names each issue the merge closes (#1441)."""
+
+    def test_an_issue_linked_in_the_sidebar_is_listed(self) -> None:
+        out = io.StringIO()
+        with (
+            patch.object(ci, "closing_issues", return_value={1400}),
+            patch.object(ci, "residue_read", return_value={"number": 1400}),
+            patch.object(ci.residue_holders, "read_owed", return_value=["#736: row"]),
+            contextlib.redirect_stdout(out),
+        ):
+            ci.print_owed("o/r", 7, "Part of #1400.", "abc")
+        self.assertIn("#736: row", out.getvalue())
+
+    def test_a_failed_read_is_a_note(self) -> None:
+        out = io.StringIO()
+        with (
+            patch.object(ci, "closing_issues", side_effect=KeyError("refs")),
+            patch.object(ci, "residue_read", side_effect=ValueError("down")),
+            contextlib.redirect_stdout(out),
+        ):
+            ci.print_owed("o/r", 7, "Closes #1400.", "abc")
+        self.assertIn("Could not list what still names #1400", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -123,12 +123,11 @@ inline bool IsWaypointClass(const StationClass &cls)
 	return openttd_rust_is_waypoint_class(cls.global_id);
 }
 
-SpriteID GetCustomStationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint32_t var10 = 0);
-void GetCustomStationRelocation(SpriteLayoutProcessor &processor, const StationSpec *statspec, BaseStation *st, TileIndex tile);
-SpriteID GetCustomStationFoundationRelocation(const StationSpec *statspec, BaseStation *st, TileIndex tile, uint layout, uint edge_info);
 uint16_t GetStationCallback(CallbackID callback, uint32_t param1, uint32_t param2, const StationSpec *statspec, BaseStation *st, TileIndex tile, std::span<int32_t> regs100 = {});
 
-bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID sclass, uint station);
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_draw_station_tile(int32_t x, int32_t y, RailType railtype, Axis axis, StationClassID sclass, uint32_t station);
+/** The face of `newgrf_station/draw.rs`, which describes it. */
+inline bool DrawStationTile(int x, int y, RailType railtype, Axis axis, StationClassID sclass, uint station) { return openttd_rust_draw_station_tile(x, y, railtype, axis, sclass, station) != 0; }
 
 void TriggerStationRandomisation(BaseStation *st, TileIndex tile, StationRandomTrigger trigger, CargoType cargo_type = INVALID_CARGO);
 

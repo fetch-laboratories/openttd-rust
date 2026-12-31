@@ -1334,7 +1334,9 @@ pub extern "C" fn openttd_rust_content_cancel(s: &Services) {
     cancel(s);
 }
 
-fn send_receive(s: &Services) {
+/// `ClientNetworkContentSocketHandler::SendReceive`: check whether we received/can send some data
+/// from/to the content server and when that's the case handle it appropriately.
+pub(crate) fn send_receive(s: &Services) {
     if !tcp::is_connected(socket()) || with(|c| c.is_connecting) {
         return;
     }
@@ -1354,11 +1356,6 @@ fn send_receive(s: &Services) {
     if tcp::send_packets(socket(), false) == Err(CloseConnection) {
         close_connection(s);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_send_receive(s: &Services) {
-    send_receive(s);
 }
 
 #[unsafe(no_mangle)]

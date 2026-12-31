@@ -15,13 +15,13 @@
 //! `CmdRemoveFromRailWaypoint`, `CmdRemoveFromRailStation`), docking-tile updates
 //! (`update_station_docking_tiles`, `remove_docking_tile`, `check_possible_docking`, `check_for_docking_tile`),
 //! and tile callbacks (`clear_tile_station`, `terraform_tile_station`,
-//! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy, and
-//! `describe` the description and the click of a station tile.
+//! `change_tile_owner_station`). Submodule `waypoint` owns waypoint command policy, `draw` the
+//! drawing of station tiles, and `describe` the description and the click of a station tile.
 //!
 //! `CommandServicesTable` bundles shared, station (`World`), rail (`RailCommandServices`),
 //! cost/command, `Links`, lifecycle, rail-association, and
 //! native station/spec accessors; `Ctx<'_>` wraps one entry's table. Support types include
-//! `StationNaming`, `BridgeSpan`, `SpecIndex` and `AirportTile`, one
+//! `StationNaming`, `SpecIndex` and `AirportTile`, one
 //! entry of an airport layout's tiles. `StationSpec` (`crate::newgrf_station`), `RoadStopSpec`
 //! (`crate::newgrf_roadstop`), `AirportSpec` (`crate::newgrf_airport`) and `GRFFile`
 //! (`crate::newgrf`) records live in Rust and are viewed in place by C++; airport specs are read
@@ -132,6 +132,7 @@ use crate::window_func::{
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 pub(crate) mod describe;
+pub(crate) mod draw;
 pub(crate) mod waypoint;
 use crate::bridge_type::BridgeableTileInfo;
 use crate::map_func::Map;
@@ -156,6 +157,7 @@ use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
 use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
+use crate::table::station_land::STATION_BRIDGEABLE_INFO;
 
 /// The road stop type of a truck stop, or of a bus stop.
 fn stop_type(truck: bool) -> RoadStopType {
@@ -247,23 +249,9 @@ fn tile_flag_count(statspec: *const StationSpec) -> usize {
     unsafe { (*statspec).tileflags.len() }
 }
 
-/// `GetStationBridgeableTileInfo`'s constant span of a station type without a custom spec.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct BridgeSpan {
-    pub data: *const BridgeableTileInfo,
-    pub size: usize,
-}
-impl BridgeSpan {
-    /// The span's entries, which are constant tables of `table/station_land.h`.
-    #[expect(unsafe_code, reason = "views the process-lifetime constant table")]
-    fn as_slice(self) -> &'static [BridgeableTileInfo] {
-        if self.size == 0 {
-            return &[];
-        }
-        // SAFETY: `default_bridge_info` returns a span of a process-lifetime constant table.
-        unsafe { std::slice::from_raw_parts(self.data, self.size) }
-    }
+/// `GetStationBridgeableTileInfo`: get bridgeable tile information for a station type.
+fn get_station_bridgeable_tile_info(r#type: StationType) -> &'static [BridgeableTileInfo] {
+    STATION_BRIDGEABLE_INFO[usize::from(r#type.to_underlying())]
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -288,7 +276,6 @@ crate::abi::service_table! {
         pub close_stop_inspect: extern "C" fn(u32),
         pub command: *const CommandServices,
         pub cost: *const CommandCostServices,
-        pub default_bridge_info: extern "C" fn(u8) -> BridgeSpan,
         pub lifecycle: *const crate::station_lifecycle::Services,
         pub links: *const crate::station_service::Links,
         pub new_station: extern "C" fn(u32) -> *mut BaseStation,
@@ -856,7 +843,7 @@ impl<'a> Ctx<'a> {
         self.is_station_bridge_above_ok(StationBridgeCheck {
             out,
             tile,
-            bridgeable_info: (self.s.default_bridge_info)(station_type.to_underlying()).as_slice(),
+            bridgeable_info: get_station_bridgeable_tile_info(station_type),
             station_type,
             layout,
             bridge_height: world.get_bridge_height(rampsouth),
@@ -1913,7 +1900,7 @@ impl Ctx<'_> {
         }
         let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
-            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice()
+            get_station_bridgeable_tile_info(station_type)
         } else {
             // SAFETY: The module's contract: a non-null spec is live, and its vector does not
             // change while the check reads it.
@@ -2810,7 +2797,7 @@ impl Ctx<'_> {
         }
         let rampsouth = world.get_southern_bridge_end(tile);
         let bridgeable_info = if spec.is_null() {
-            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice()
+            get_station_bridgeable_tile_info(station_type)
         } else {
             // SAFETY: The module's contract: a non-null spec is live.
             unsafe { (*spec).bridgeable_info.as_slice() }
@@ -2828,8 +2815,7 @@ impl Ctx<'_> {
     /// `CheckBuildAbove_Station`.
     fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
         let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
-        let mut bridgeable_info =
-            (self.s.default_bridge_info)(station_type.to_underlying()).as_slice();
+        let mut bridgeable_info = get_station_bridgeable_tile_info(station_type);
         match station_type {
             StationType::Rail | StationType::RailWaypoint => {
                 let spec = crate::newgrf_station::get_station_spec(self.shared, tile);
@@ -5988,10 +5974,6 @@ crate::abi::layouts! {
         tile,
         w,
         h,
-    };
-    "OpenTTDStationBridgeInfo" ["probe"] => BridgeSpan {
-        data,
-        size,
     };
     "OpenTTDStationSpecIndex" ["probe"] => SpecIndex {
         value,

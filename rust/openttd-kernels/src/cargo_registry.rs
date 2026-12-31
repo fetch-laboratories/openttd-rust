@@ -242,6 +242,13 @@ fn set_sorted_standard_cargo_specs(data: *mut *const CargoSpec, len: usize) {
     unsafe { (*lists()).sorted_standard_cargo_specs = NativeSpan::of_mut(data, len) };
 }
 
+/// `_sorted_standard_cargo_specs.size()`.
+#[expect(unsafe_code, reason = "a load of the static's span")]
+fn sorted_standard_cargo_specs_len() -> usize {
+    // SAFETY: The static is live, and nothing changes the span meanwhile.
+    unsafe { (*lists()).sorted_standard_cargo_specs.len }
+}
+
 /// The shared table the last setup or sort installed.
 #[allow(unsafe_code, reason = "the installed process-lifetime table")]
 fn services() -> &'static Services {
@@ -280,7 +287,8 @@ pub fn cargo_mask() -> CargoTypes {
 
 /// `_standard_cargo_mask`: bitmask of real cargo types available. Phony cargoes like
 /// regearing cargoes are excluded. One field-sized load.
-pub(crate) fn standard_cargo_mask() -> CargoTypes {
+#[must_use]
+pub fn standard_cargo_mask() -> CargoTypes {
     global!(standard_cargo_mask: CargoTypes).load()
 }
 
@@ -435,17 +443,23 @@ pub extern "C" fn openttd_rust_cargo_is_default_abi(cargo: u8) -> u8 {
 /// `CargoSpec::town_production_cargoes[tpe]`: the cargo specs of one town production effect.
 /// Each call reads the list again, so no borrow of the registry lasts across a caller's
 /// random draw or callback.
-#[derive(Clone, Copy)]
-pub(crate) struct TownProductionCargoes {
+#[derive(Clone, Copy, Debug)]
+pub struct TownProductionCargoes {
     tpe: TownProductionEffect,
 }
 
 /// `CargoSpec::town_production_cargoes[tpe]`.
-pub(crate) fn town_production_cargoes(tpe: TownProductionEffect) -> TownProductionCargoes {
+#[must_use]
+pub fn town_production_cargoes(tpe: TownProductionEffect) -> TownProductionCargoes {
     TownProductionCargoes { tpe }
 }
 
 impl TownProductionCargoes {
+    /// The cargo specs of the list, each read when it is reached.
+    pub fn iter(self) -> impl Iterator<Item = CargoSpecRef> {
+        (0..self.len()).map(move |index| self.get(index))
+    }
+
     /// `size()`.
     pub(crate) fn len(self) -> usize {
         list_parts(town_production_list(self.tpe)).1
@@ -461,6 +475,12 @@ impl TownProductionCargoes {
 /// `_sorted_cargo_specs`, in order.
 pub fn iterate_sorted_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
     (0..list_parts(sorted_cargo_specs()).1).map(|index| list_at(sorted_cargo_specs(), index))
+}
+
+/// `_sorted_standard_cargo_specs`, in order.
+pub fn iterate_sorted_standard_cargo_specs() -> impl Iterator<Item = CargoSpecRef> {
+    // The span is the first part of `_sorted_cargo_specs`.
+    (0..sorted_standard_cargo_specs_len()).map(|index| list_at(sorted_cargo_specs(), index))
 }
 
 /// `CargoSpecNameSorter`: sort cargo specifications by their name.
@@ -621,10 +641,12 @@ pub(crate) fn get_cargo_translation_table(grffile: GRFFileRef<'_>) -> Labels {
 }
 
 /// `GetCargoTranslation`: translate a GRF-local cargo slot/bitnum into a `CargoType`.
+///
 /// `usebit` defines the meaning of `cargo` for GRF version < 7: if true, then `cargo` is a
 /// bitnum; if false, then `cargo` is a cargoslot. For GRF version >= 7 `cargo` is always a
 /// translated cargo bit. Returns `CargoType` or `INVALID_CARGO` if the cargo is not available.
-pub(crate) fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: bool) -> CargoType {
+#[must_use]
+pub fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: bool) -> CargoType {
     // We can't use GetCargoTranslationTable here as the usebit flag changes behaviour.
     // Pre-version 7 uses the bitnum lookup from (standard in v8) instead of climate dependent in some places..
     let cargo_list = if grffile.grf_version() < 7 && !usebit && !grffile.cargo_list_is_fallback() {

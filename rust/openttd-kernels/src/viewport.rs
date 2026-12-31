@@ -65,7 +65,7 @@
 //! sprites. So no borrow of the drawer lasts over a slot; the tile they draw ([`CUR_TI`]) and the
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
-mod drag;
+pub(crate) mod drag;
 pub(crate) mod highlight;
 pub(crate) mod kdtree;
 pub(crate) mod movement;
@@ -88,13 +88,15 @@ use crate::gfx_type::{DrawPixelInfo, SubSprite};
 use crate::landscape::{inverse_remap_coords, remap_coords};
 use crate::map_func::World;
 use crate::math::{clamp, is_inside_bs};
+use crate::newgrf_object::ObjectSpec;
 use crate::rail_cmd::draw::draw_tile_track;
 use crate::raw_field::{read_field, write_field};
 use crate::road_cmd::draw::draw_tile_road;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::{settings_client, settings_game};
-use crate::sprite::{Coord3D, SpriteBounds};
+use crate::sprite::{Coord3D, DrawTileSpriteSpan, SpriteBounds};
+use crate::station_cmd::draw::draw_tile_station;
 use crate::table::string_colours::STRING_COLOURMAP;
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{
@@ -118,13 +120,17 @@ use std::mem::MaybeUninit;
 
 crate::abi::service_table! {
     fn abi_service_table;
-    /// The original bodies that a viewport calls and that are still C++.
+    /// The original bodies that a viewport or a window calls and that are still C++.
     "OpenTTDViewportServices" ["viewport"] => pub struct Services {
+        /// `DrawNewObjectTileInGUI(x, y, spec, view)`.
+        pub draw_new_object_tile_in_gui: extern "C" fn(i32, i32, *const ObjectSpec, u8),
         /// Draw the viewport's link graph overlay to an area in window coordinates, if it has
         /// one that shows anything.
         pub draw_overlay: extern "C" fn(*const Viewport, *mut DrawPixelInfo),
         /// `_tile_type_procs[tile_type]->draw_tile_proc(ti)`.
         pub draw_tile: extern "C" fn(TileType, *mut TileInfo),
+        /// The table `_objects` (`table/object_land.h`).
+        pub objects: *const DrawTileSpriteSpan,
         /// `RebuildViewportOverlay(w)`: the overlay of the window's viewport changed its place.
         pub rebuild_viewport_overlay: extern "C" fn(*mut WindowRecord),
     }
@@ -357,6 +363,7 @@ fn draw_tile(world: &World<'_>, tile_type: TileType) {
         TileType::MP_ROAD => draw_tile_road(world, &mut cur_ti()),
         TileType::MP_HOUSE => draw_tile_town(world, &mut cur_ti()),
         TileType::MP_TREES => draw_tile_trees(world, &cur_ti()),
+        TileType::MP_STATION => draw_tile_station(world, &mut cur_ti()),
         TileType::MP_WATER => draw_tile_water(world, &cur_ti()),
         TileType::MP_VOID => draw_tile_void(&cur_ti()),
         TileType::MP_TUNNELBRIDGE => draw_tile_tunnel_bridge(world, &mut cur_ti()),
@@ -961,27 +968,6 @@ pub unsafe extern "C" fn openttd_rust_draw_ground_sprite_at(
         y: extra_offs_y,
     };
     sprites::draw_ground_sprite_at(image, pal, offset, sub, extra_offs);
-}
-
-/// `OffsetGroundSprite`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_offset_ground_sprite(x: i32, y: i32) {
-    sprites::offset_ground_sprite(x, y);
-}
-
-/// `StartSpriteCombine`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_start_sprite_combine() {
-    sprites::start_sprite_combine();
-}
-
-/// `EndSpriteCombine`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_end_sprite_combine() {
-    sprites::end_sprite_combine();
 }
 
 /// `InitializeWindowViewport`: initialize viewport of the window for use.

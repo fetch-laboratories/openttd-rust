@@ -264,7 +264,7 @@ impl Price {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScoreID(u8);
-crate::enum_type::impl_underlying!(ScoreID, u8; to_underlying);
+crate::enum_type::impl_underlying!(ScoreID, u8);
 crate::enum_type::impl_increment!(ScoreID, u8; range);
 impl ScoreID {
     /// Native `SCORE_BEGIN`.

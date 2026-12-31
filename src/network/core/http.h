@@ -57,11 +57,6 @@ public:
 	{
 		openttd_rust_http_connect(&GetRustHttpCallbackServices(), {reinterpret_cast<const uint8_t *>(uri.data()), uri.size()}, callback, {reinterpret_cast<const uint8_t *>(data.data()), data.size()});
 	}
-
-	/**
-	 * Do the receiving for all HTTP connections.
-	 */
-	static void HTTPReceive() { openttd_rust_http_receive(); }
 };
 
 #endif /* NETWORK_CORE_HTTP_H */

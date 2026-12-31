@@ -13,6 +13,7 @@
 #include "rail_type.h"
 #include "command_type.h"
 #include "station_type.h"
+#include "rust/call_ffi.h"
 
 enum StationClassID : uint16_t;
 
@@ -20,6 +21,9 @@ enum StationClassID : uint16_t;
 Axis GetAxisForNewRailWaypoint(TileIndex tile);
 Axis GetAxisForNewRoadWaypoint(TileIndex tile);
 void ShowWaypointWindow(const Waypoint *wp);
-void DrawWaypointSprite(int x, int y, StationClassID station_class, uint16_t station_type, RailType railtype);
+
+extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_waypoint_sprite(int32_t x, int32_t y, StationClassID station_class, uint16_t station_type, RailType railtype);
+/** The face of `newgrf_station/draw.rs`, which describes it. */
+inline void DrawWaypointSprite(int x, int y, StationClassID station_class, uint16_t station_type, RailType railtype) { openttd_rust_draw_waypoint_sprite(x, y, station_class, station_type, railtype); }
 
 #endif /* WAYPOINT_FUNC_H */

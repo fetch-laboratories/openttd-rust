@@ -829,16 +829,25 @@ impl Tile<'_> {
 }
 
 /// Entry-local canonical map descriptor. Reads and writes remain field-sized and end before calls.
-pub(crate) struct World<'a> {
-    pub types: TileTypeAccess,
-    pub shared: &'a crate::services::Services,
+pub struct World<'a> {
+    pub(crate) types: TileTypeAccess,
+    pub(crate) shared: &'a crate::services::Services,
+    /// The dimensions of the map.
     pub dimensions: Map,
+}
+impl std::fmt::Debug for World<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("World")
+            .field("log_x", &self.dimensions.log_x)
+            .finish_non_exhaustive()
+    }
 }
 impl<'a> World<'a> {
     /// Load the canonical descriptor and `Map::LogX()` at entry, without a call.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn new(shared: &'a crate::services::Services) -> Self {
+    #[must_use]
+    pub fn new(shared: &'a crate::services::Services) -> Self {
         // SAFETY: Game-loop and command entries exclude map reset/load/mutex yield;
         // the shared table names the map's record.
         let (allocation, dimensions) = unsafe { MapStorage::load(shared.map) };
@@ -884,8 +893,9 @@ impl<'a> World<'a> {
             .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
+    #[must_use]
     #[inline]
-    pub(crate) fn size_y(&self) -> u32 {
+    pub fn size_y(&self) -> u32 {
         self.types.count() / self.dimensions.size_x()
     }
     /// `Map::ScaleByLandProportion`: scales the given value by the number of water tiles.

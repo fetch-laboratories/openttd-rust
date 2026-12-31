@@ -43,7 +43,6 @@ void openttd_rust_change_autosave_frequency(bool reset);
 [[noreturn]]
 void openttd_rust_fatal_error(OpenTTDByteSpan message);
 void openttd_rust_handle_exit_game_request();
-int32_t openttd_rust_main(const OpenTTDSessionServices *, OpenTTDSessionFrame *, const OpenTTDByteSpan *arguments, size_t count);
 void openttd_rust_open_browser(OpenTTDByteSpan url);
 [[noreturn]]
 void openttd_rust_user_error(OpenTTDByteSpan message);

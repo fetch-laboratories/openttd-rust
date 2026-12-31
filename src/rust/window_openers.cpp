@@ -8,7 +8,6 @@
 #include "../depot_func.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
-#include "../graph_gui.h"
 #include "../gui.h"
 #include "../help_gui.h"
 #include "../highscore.h"
@@ -50,9 +49,7 @@ void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 /* The resets of windows by a new game, which have no header. */
 void InitializeAirportGui();
 void InitializeDockGui();
-void InitializeGraphGui();
 void InitializeMusic();
-void InitializeObjectGui();
 void InitializeRailGui();
 void InitializeRoadGui();
 
@@ -65,9 +62,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
-	.initialize_graph_gui = []() noexcept { InitializeGraphGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
-	.initialize_object_gui = []() noexcept { InitializeObjectGui(); },
 	.initialize_rail_gui = []() noexcept { InitializeRailGui(); },
 	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
@@ -79,20 +74,16 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_build_air_toolbar = []() noexcept { ShowBuildAirToolbar(); },
 	.show_build_docks_scen_toolbar = []() noexcept { ShowBuildDocksScenToolbar(); },
 	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
-	.show_build_house_picker = []() noexcept { ShowBuildHousePicker(nullptr); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
 	.show_build_rail_toolbar = [](uint8_t railtype) noexcept { ShowBuildRailToolbar(static_cast<RailType>(railtype)); },
 	.show_build_road_scen_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadScenToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_road_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
-	.show_cargo_payment_rates = []() noexcept { ShowCargoPaymentRates(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_stations = [](uint8_t company) noexcept { ShowCompanyStations(CompanyID{company}); },
-	.show_company_value_graph = []() noexcept { ShowCompanyValueGraph(); },
-	.show_delivered_cargo_graph = []() noexcept { ShowDeliveredCargoGraph(); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
@@ -101,7 +92,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_help_window = []() noexcept { ShowHelpWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
-	.show_income_graph = []() noexcept { ShowIncomeGraph(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
 	.show_industry_directory = []() noexcept { ShowIndustryDirectory(); },
 	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
@@ -111,10 +101,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
 	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
-	.show_operating_profit_graph = []() noexcept { ShowOperatingProfitGraph(); },
-	.show_performance_history_graph = []() noexcept { ShowPerformanceHistoryGraph(); },
 	.show_performance_league_table = []() noexcept { ShowPerformanceLeagueTable(); },
-	.show_performance_rating_detail = []() noexcept { ShowPerformanceRatingDetail(); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },

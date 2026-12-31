@@ -33,6 +33,7 @@ class Cadence:
     url: str
     created: str
     jobs: list[str]
+    head: str = ""
 
 
 @dataclass

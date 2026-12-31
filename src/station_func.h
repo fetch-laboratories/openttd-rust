@@ -10,7 +10,7 @@
 #ifndef STATION_FUNC_H
 #define STATION_FUNC_H
 
-#include "sprite.h"
+#include "rust/call_ffi.h"
 #include "rail_type.h"
 #include "road_type.h"
 #include "vehicle_type.h"
@@ -29,16 +29,15 @@ CargoArray GetAcceptanceAroundTiles(TileIndex tile, int w, int h, int rad, Cargo
 
 CargoTypes GetAcceptanceMask(const Station *st);
 
-const DrawTileSprites *GetStationTileLayout(StationType st, uint8_t gfx);
-void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_station_picker_draw_sprite(int32_t x, int32_t y, StationType st, RailType railtype, RoadType roadtype, uint8_t image);
+/** The face of `station_cmd/draw.rs`, which describes it. */
+inline void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image) { openttd_rust_station_picker_draw_sprite(x, y, st, railtype, roadtype, image); }
 
 bool HasStationInUse(StationID station, bool include_company, CompanyID company);
 
 void UpdateStationDockingTiles(Station *st);
 
 void UpdateAirportsNoise();
-
-bool SplitGroundSpriteForOverlay(const TileInfo *ti, SpriteID *ground, RailTrackOffset *overlay_offset);
 
 /**
  * Calculates the maintenance cost of a number of station tiles.

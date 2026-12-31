@@ -259,14 +259,6 @@ crate::abi::service_table! {
         pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     }
 }
-/// `GetFoundationSlope` result: height and slope after the tile's foundation.
-#[repr(C)]
-pub struct FoundationSlope {
-    /// Height of the foundation.
-    pub z: i32,
-    /// Slope after applying the foundation.
-    pub slope: crate::slope_type::Slope,
-}
 impl Services {
     /// `Map::LogY()`, including before the first allocation.
     #[allow(unsafe_code, reason = "a field-sized load of the map's static")]
@@ -314,10 +306,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCommandCostStorage" ["probe"] => crate::services::CommandCostStorage {
         storage,
-    };
-    "OpenTTDFoundationSlope" ["landscape"] => FoundationSlope {
-        z,
-        slope,
     };
     "OpenTTDByteSpan" ["industry"] => ByteSpan {
         data,

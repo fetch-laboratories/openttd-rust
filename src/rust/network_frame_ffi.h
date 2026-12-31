@@ -6,22 +6,15 @@
 #include "packet_ffi.h"
 #include "network_command_ffi.h"
 struct OpenTTDSessionFrame;
-struct OpenTTDAuthHandler;
-class NetworkAuthenticationHandler;
-struct OpenTTDNetworkDispatchServices;
 struct OpenTTDNetworkConnectionServices;
 struct OpenTTDNetworkClientServices;
 struct OpenTTDNetworkLifecycleServices;
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
-/** Native leaves of the frame protocol: `game` is a NetworkGameSocketHandler, `socket` a NetworkClientSocket, packets are owned until sent. */
+/** What the frame protocol calls of the admins, and the other network tables. */
 struct OpenTTDNetworkFrameServices;
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;
 extern "C" {
-uint8_t openttd_rust_network_game_close(const OpenTTDNetworkFrameServices *, OpenTTDNetworkGameSocket *);
-void openttd_rust_network_process_deferred(const OpenTTDNetworkFrameServices *);
-void RustDeleteNetworkSocket(void *) noexcept;
-void openttd_rust_network_deferred_shutdown(void (*)(void *) noexcept);
 OpenTTDNetworkFrameState *openttd_rust_network_frame_storage();
 }
 /** The Rust frame state. */

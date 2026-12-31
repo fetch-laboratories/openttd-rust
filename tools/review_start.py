@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import cache
 from pathlib import Path
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 import preflight_stamp
 import review_report
@@ -319,6 +319,8 @@ class Pull(TypedDict):
 
     html_url: str
     head: Head
+    merged_at: NotRequired[str | None]
+    merge_commit_sha: NotRequired[str | None]
 
 
 def ledger_path(pr: int) -> Path:
@@ -523,12 +525,13 @@ def pull_files(repository: str, pr: int) -> list[str]:
 
 
 @cache
-def changes_game_rust(head: str) -> bool:
-    """Whether a commit changes more than test code under rust/. One this clone
+def changes_game_rust(head: str, base: str = PROTECTED) -> bool:
+    """Whether a commit changes more than test code under rust/ since its merge
+    base with `base`. One this clone
     lacks, or whose files cannot be read, is taken to. The check runs as its own
     process: its parser dependencies re-execute the importing process under uv."""
     script = vcs.ROOT / "tools/code-standards-inventory.py"
-    command = [sys.executable, str(script), "--game-code", PROTECTED, "--head", head]
+    command = [sys.executable, str(script), "--game-code", base, "--head", head]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode:
         reason = (done.stderr.strip().splitlines() or ["no output"])[-1]
@@ -537,13 +540,22 @@ def changes_game_rust(head: str) -> bool:
     return bool(json.loads(done.stdout))
 
 
-def first_stage(files: list[str], head: str) -> tuple[str, ...]:
+def base_of(facts: Pull) -> str:
+    """What a PR's changes are measured from: a merged one's head is on the
+    protected branch, so the branch as it stood before that merge (#1604)."""
+    merge = facts.get("merge_commit_sha")
+    return f"{merge}^1" if facts.get("merged_at") and merge else PROTECTED
+
+
+def first_stage(files: list[str], head: str, base: str = PROTECTED) -> tuple[str, ...]:
     """Behaviour and porting for a PR that changes game code, behaviour alone
     for one that changes only tools, CI, records or the tests under rust/
     (docs/workflow.md, Review)."""
     if any(name.startswith("src/") for name in files):
         return FIRST_STAGE
-    if any(name.startswith("rust/") for name in files) and changes_game_rust(head):
+    if any(name.startswith("rust/") for name in files) and changes_game_rust(
+        head, base
+    ):
         return FIRST_STAGE
     return ("behaviour",)
 
@@ -569,7 +581,9 @@ def read_reviews(repository: str, pr: int) -> Facts:
     # text under a header is no review.
     posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
     earlier = reviews(pr, found, started(pr), posted)
-    return Facts(head, earlier, first_stage(pull_files(repository, pr), head))
+    return Facts(
+        head, earlier, first_stage(pull_files(repository, pr), head, base_of(facts))
+    )
 
 
 def show(pr: int, facts: Facts) -> None:

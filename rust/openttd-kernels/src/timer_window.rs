@@ -27,7 +27,7 @@ use std::rc::{Rc, Weak};
 
 /// `TimerWindow::TPeriod` and `TimerWindow::TElapsed`: the count of a
 /// `std::chrono::milliseconds`.
-pub(crate) type Milliseconds = i64;
+pub type Milliseconds = i64;
 impl crate::timer_manager::Period for Milliseconds {
     type Key = Self;
     fn key(self) -> Self {
@@ -36,7 +36,7 @@ impl crate::timer_manager::Period for Milliseconds {
 }
 
 /// `TIMER_BLINK_INTERVAL`: interval used by blinking interface elements.
-pub(crate) const TIMER_BLINK_INTERVAL: Milliseconds = 450;
+pub const TIMER_BLINK_INTERVAL: Milliseconds = 450;
 
 /// Where a timer stands among those with its period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

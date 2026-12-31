@@ -89,11 +89,8 @@ uint16_t openttd_rust_object_class_allocate(uint32_t, uint16_t);
 void * openttd_rust_object_class_classes();
 uint32_t openttd_rust_object_class_count();
 uint32_t openttd_rust_object_class_ui_count();
-ObjectSpec * const * openttd_rust_object_class_specs(uint16_t);
 uint32_t openttd_rust_object_class_spec_count(uint16_t);
-uint32_t openttd_rust_object_class_ui_spec_count(uint16_t);
 const ObjectSpec * openttd_rust_object_class_spec(uint16_t, uint32_t);
-const ObjectSpec * openttd_rust_object_class_by_grf(uint32_t, uint16_t);
 }
 template <> struct RustGRFClassOps<ObjectSpec> {
 	static constexpr auto reset = openttd_rust_object_class_reset;
@@ -101,10 +98,7 @@ template <> struct RustGRFClassOps<ObjectSpec> {
 	static constexpr auto classes = openttd_rust_object_class_classes;
 	static constexpr auto count = openttd_rust_object_class_count;
 	static constexpr auto ui_count = openttd_rust_object_class_ui_count;
-	static constexpr auto specs = openttd_rust_object_class_specs;
 	static constexpr auto spec_count = openttd_rust_object_class_spec_count;
-	static constexpr auto ui_spec_count = openttd_rust_object_class_ui_spec_count;
 	static constexpr auto spec = openttd_rust_object_class_spec;
-	static constexpr auto by_grf = openttd_rust_object_class_by_grf;
 };
 #endif

@@ -50,6 +50,16 @@ impl WindowRef {
         root.fill_widget_lookup(self.widget_lookup());
     }
 
+    /// `widget_lookup.clear()` and `nested_root->FillWidgetLookup(widget_lookup)`, after widgets were
+    /// added to the tree or taken from it.
+    #[expect(unsafe_code, reason = "empties the lookup of the live record")]
+    pub fn refill_widget_lookup(self) {
+        let Some(root) = self.root() else { return };
+        // SAFETY: The contract of `window_gui.rs`; the borrow ends with the statement.
+        unsafe { (*self.widget_lookup()).clear() };
+        root.fill_widget_lookup(self.widget_lookup());
+    }
+
     /// `FinishInitNested`: perform the second part of the initialization of a nested widget tree.
     pub fn finish_init_nested(self, window_number: WindowNumber) {
         let Some(root) = self.root() else { return };

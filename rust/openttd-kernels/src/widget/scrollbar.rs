@@ -333,7 +333,7 @@ impl ScrollbarRef {
     /// `ScrollTowards`: scroll towards the given position; if the item is visible nothing happens,
     /// otherwise it will be shown either at the bottom or top of the window depending on where in
     /// the list it was.
-    pub(crate) fn scroll_towards(self, position: i32) {
+    pub fn scroll_towards(self, position: i32) {
         if position < self.pos() {
             // scroll up to the item
             self.set_position(position);
@@ -347,7 +347,8 @@ impl ScrollbarRef {
     ///
     /// The parameters are those of [`WindowRef::get_row_from_widget`]. Returns the row number
     /// clicked at. If clicked at a wrong position, [`NPOS`] is returned.
-    pub(crate) fn get_scrolled_row_from_widget(
+    #[must_use]
+    pub fn get_scrolled_row_from_widget(
         self,
         clickpos: i32,
         w: WindowRef,

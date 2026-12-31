@@ -21,7 +21,7 @@ use crate::newgrf_spritegroup::{
     ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData,
     ScopeResolver, result_num_sprites, result_sprite,
 };
-use crate::rail::{RailTypeInfo, RailTypeInfoRef, RailTypeSpriteGroup};
+use crate::rail::{RailTypeInfoRef, RailTypeSpriteGroup};
 use crate::services_assert::{native_assert, shared};
 use crate::signal_type::{SignalState, SignalType, SignalVariant};
 use crate::tile_type::{TILE_SIZE, TileIndex};
@@ -280,29 +280,6 @@ pub(crate) fn get_custom_signal_sprite(
     }
 
     result_sprite(group)
-}
-
-/// `GetCustomRailSprite`, for the C++ drawing.
-///
-/// # Safety
-/// `rti` is an element of `_railtypes`, and `num_results` null or writable.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_rail_sprite(
-    rti: *const RailTypeInfo,
-    tile: TileIndex,
-    rtsg: u8,
-    context: u8,
-    num_results: *mut u32,
-) -> SpriteID {
-    get_custom_rail_sprite(
-        RailTypeInfoRef(rti.cast_mut()),
-        tile,
-        RailTypeSpriteGroup::from_underlying(rtsg),
-        TileContext::from_underlying(context),
-        // SAFETY: The caller's contract.
-        unsafe { num_results.as_mut() },
-    )
 }
 
 /// `RailTypeScopeResolver::GetVariable` of an object without a rail type, for the `NewGRF`

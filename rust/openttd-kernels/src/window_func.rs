@@ -127,12 +127,7 @@ pub(crate) fn set_window_classes_dirty(cls: WindowClass) {
 /// Finally, note that invalidations triggered from commands or the game loop result in
 /// `OnInvalidateData()` being called twice. Once in command-scope, once in GUI-scope. So make sure
 /// to not process differential-changes twice.
-pub(crate) fn invalidate_window_data(
-    cls: WindowClass,
-    number: WindowNumber,
-    data: i32,
-    gui_scope: bool,
-) {
+pub fn invalidate_window_data(cls: WindowClass, number: WindowNumber, data: i32, gui_scope: bool) {
     #[cfg(test)]
     note(Effect::InvalidateWindowData(cls, number, data, gui_scope));
     assert_none_borrowed();

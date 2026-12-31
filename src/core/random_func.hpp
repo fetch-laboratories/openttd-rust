@@ -55,7 +55,6 @@ extern Randomizer _random; ///< Random used in the game state calculations
 extern Randomizer _interactive_random; ///< Random used everywhere else, where it does not (directly) influence the game state
 uint32_t openttd_rust_randomizer_next(Randomizer *randomizer);
 void openttd_rust_set_random_seed(uint32_t seed);
-void openttd_rust_random_bytes_with_fallback(uint8_t *data, size_t size);
 }
 
 /**
@@ -146,11 +145,5 @@ inline bool Chance16(const uint32_t a, const uint32_t b)
 {
 	return Chance16I(a, b, Random());
 }
-
-/**
- * Fill the given buffer with random bytes, cryptographically strong ones if the system has them.
- * @param buf The buffer to fill with random bytes.
- */
-inline void RandomBytesWithFallback(std::span<uint8_t> buf) { openttd_rust_random_bytes_with_fallback(buf.data(), buf.size()); }
 
 #endif /* RANDOM_FUNC_HPP */

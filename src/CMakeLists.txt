@@ -122,7 +122,6 @@ add_files(
     effectvehicle.cpp
     effectvehicle_base.h
     effectvehicle_func.h
-    elrail_func.h
     engine.cpp
     rust/engine_lifecycle.hpp
     rust/engine_ffi.h
@@ -157,7 +156,6 @@ add_files(
     goal_cmd.h
     goal_gui.cpp
     goal_type.h
-    graph_gui.cpp
     graph_gui.h
     rust/ground_vehicle_services.cpp
     rust/ground_vehicle_ffi.h
@@ -328,7 +326,6 @@ add_files(
     object_base.h
     object_cmd.cpp
     object_cmd.h
-    object_gui.cpp
     object_map.h
     object_type.h
     openttd.cpp
@@ -365,7 +362,6 @@ add_files(
     road_func.h
     road_gui.cpp
     road_gui.h
-    road_internal.h
     road_map.cpp
     road_map.h
     road_type.h

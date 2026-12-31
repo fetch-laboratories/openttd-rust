@@ -142,7 +142,7 @@ pub(crate) fn is_udp_server_started() -> bool {
 
 /// `NetworkBackgroundUDPLoop`: receive the UDP packets.
 #[expect(unsafe_code, reason = "receives on a live handler")]
-fn network_background_udp_loop() {
+pub(crate) fn network_background_udp_loop() {
     if is_udp_server_started() {
         // SAFETY: The module's contract.
         unsafe { udp::receive_packets(handler(&UDP_SERVER)) };
@@ -162,11 +162,4 @@ fn network_background_udp_loop() {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_udp_search_game() {
     network_udp_search_game();
-}
-
-/// `NetworkBackgroundUDPLoop` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_background_udp_loop() {
-    network_background_udp_loop();
 }

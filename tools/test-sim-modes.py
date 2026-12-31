@@ -19,19 +19,20 @@ from unittest.mock import patch
 from simulation import (
     cli as simulation_cli,
 )
-from simulation import core as simulate
 from simulation import (
-    game as game_module,
-)
-from simulation import instructions as ir
-from simulation import models as simulate_models
-from simulation import (
+    console_settings,
     platform_subset,
     reference_stops,
     registry,
     sanitizers,
     scenario_runner,
 )
+from simulation import core as simulate
+from simulation import (
+    game as game_module,
+)
+from simulation import instructions as ir
+from simulation import models as simulate_models
 
 import migration
 
@@ -149,6 +150,97 @@ class PlatformSubsetTests(unittest.TestCase):
             manifest.write_text(json.dumps(value))
             with self.assertRaisesRegex(ValueError, "omitted"):
                 platform_subset.load_bundle(root)
+
+    def test_only_the_linux_half_reads_the_originals_settings_tables(self) -> None:
+        """#1665: the Windows host has no original sources, and the Linux half
+        has checked the same scenarios' console lines."""
+        case = {
+            "name": "play",
+            "kind": "generate",
+            "console": ["setting difficulty.disasters 1"],
+        }
+        started: list[str] = []
+
+        def run_game(
+            scenario: simulate.Scenario,
+            executable: Path,
+            build: Path,
+            run_dir: Path,
+            *arguments: object,
+            **options: object,
+        ) -> object:
+            game_module.prepare_run_dir(scenario, build, run_dir)
+            started.append(run_dir.name)
+            return {"exit": 0, "seconds": 1.0, "command": [], "snapshots": []}
+
+        def run_scenario(
+            scenario: simulate.Scenario,
+            binaries: dict[str, Path],
+            builds: dict[str, Path],
+            out: Path,
+            *arguments: object,
+            game_runner: Callable[..., object],
+            **options: object,
+        ) -> dict[str, object]:
+            game_runner(
+                scenario,
+                binaries["candidate"],
+                builds["candidate"],
+                out / "candidate",
+                1,
+                {},
+                False,
+                isolate=False,
+            )
+            return {"passed": True, "plain_speed": None}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "bundle/opengfx").mkdir(parents=True)
+
+            def copy_runtime(*arguments: object, **options: object) -> Path:
+                (root / "output/runtime/baseset").mkdir(parents=True)
+                return root / "output/runtime/openttd"
+
+            bundle = {**platform_subset.identity(), "captures": {}, "input_hashes": {}}
+            for target, name, value in (
+                (platform_subset, "load_bundle", lambda folder: bundle),
+                (platform_subset, "NAMES", ("play",)),
+                (platform_subset.core, "scenario_list", lambda soak: [case]),
+                (platform_subset, "with_console", lambda executable: executable),
+                (platform_subset, "check_no_join", lambda case, run: None),
+                (platform_subset.core, "copy_runtime", copy_runtime),
+                (platform_subset.core, "run_game", run_game),
+                (platform_subset.core, "run_scenario", run_scenario),
+                (game_module, "hook_modules", lambda scenario, hook: []),
+                (game_module, "write_config", lambda *arguments: None),
+                (
+                    console_settings,
+                    "configuration",
+                    lambda: SimpleNamespace(reference=root / "absent"),
+                ),
+            ):
+                patcher = patch.object(target, name, value)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+            arguments = ["--output", str(root / "output")]
+            self.assertEqual(
+                platform_subset.main(
+                    [
+                        *arguments,
+                        *("--stored-reference", str(root / "bundle")),
+                        *("--candidate", str(root / "openttd.exe")),
+                    ]
+                ),
+                0,
+            )
+            self.assertEqual(started, ["candidate"])
+            with self.assertRaisesRegex(RuntimeError, "no settings tables"):
+                game_module.prepare_run_dir(
+                    cast(simulate.Scenario, {**case, "console_checked": False}),
+                    root,
+                    root / "linux",
+                )
 
 
 class SanitizedLaunchTests(unittest.TestCase):
