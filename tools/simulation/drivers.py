@@ -289,7 +289,7 @@ MUSIC_CASES = (
                 "music-menu",
                 STOPPED_PLAYER,
                 Music(
-                    b"playlist = 4\ncustom_1 = 3" + b",0" * 31,
+                    b"playlist = 4\ncustom_1 = 3" + b",0" * 32,
                     (THEME, THEME),
                     converted=("mytunescat/1.mid",),
                     from_save=True,
