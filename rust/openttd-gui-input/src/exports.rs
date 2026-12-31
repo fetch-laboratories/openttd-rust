@@ -20,12 +20,14 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
 use std::io::Write;
+use std::net::{Ipv4Addr, SocketAddrV4};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::clock::{Clock, SECOND};
+use crate::peer::Peers;
 use crate::screen::{Pixels, Rect, Screen, step_start, turned_over};
 use crate::script::{Event, EventBytes, Keyboard, Player};
 
@@ -34,8 +36,14 @@ const RANDOM: u8 = 0x5A;
 /// The largest record; a scenario this restless needs another view or fewer rounds.
 const RECORD_LIMIT: usize = 512 << 20;
 
+/// The files that a process may have open at once.
+const FILES: usize = 1024;
+
 static CLOCK: Clock = Clock::new();
 static KEYBOARD: Keyboard = Keyboard::new();
+/// The sockets by which the game is connected to a peer. The library's own files pass through its
+/// `send` and `close` as well, some of them while the session is locked; this tells them apart.
+static CONNECTED: [AtomicBool; FILES] = [const { AtomicBool::new(false) }; FILES];
 static SESSION: LazyLock<Mutex<Session>> = LazyLock::new(|| Mutex::new(Session::open()));
 
 /// End the game with a message that the scenario's report quotes from its log.
@@ -50,6 +58,10 @@ struct Session {
     screen: Screen,
     record: File,
     written: usize,
+    peers: Peers,
+    /// What the game did on the network, a line each: the round, the step, the other end, and the
+    /// bytes in hexadecimal or a word.
+    traffic: File,
 }
 
 impl Session {
@@ -60,13 +72,19 @@ impl Session {
             .unwrap_or_else(|error| stop(&format!("no script: {error}")));
         let player =
             Player::new(&script).unwrap_or_else(|line| stop(&format!("script line {line:?}")));
-        let record = File::create(folder.join("gui-record.bin"))
-            .unwrap_or_else(|error| stop(&format!("no record: {error}")));
+        let create = |name| {
+            File::create(folder.join(name))
+                .unwrap_or_else(|error| stop(&format!("no {name}: {error}")))
+        };
+        let record = create("gui-record.bin");
+        let traffic = create("gui-network.txt");
         Self {
             player,
             screen: Screen::default(),
             record,
             written: 0,
+            peers: Peers::default(),
+            traffic,
         }
     }
 
@@ -93,6 +111,19 @@ impl Session {
         self.write(&record);
     }
 
+    /// Where the script is, for a line of the record.
+    fn place(&self) -> String {
+        format!("{} {}", self.player.round, self.player.step.unwrap_or(0))
+    }
+
+    /// Record what the game did on the network.
+    fn note(&mut self, end: &str, what: &str) {
+        let line = format!("{} {end} {what}\n", self.place());
+        if let Err(error) = self.traffic.write_all(line.as_bytes()) {
+            stop(&format!("the traffic cannot be written: {error}"));
+        }
+    }
+
     fn poll(&mut self) -> Option<Event> {
         let before = self.player.step;
         let event = self.player.poll().unwrap_or_else(|message| stop(message));
@@ -102,6 +133,11 @@ impl Session {
         }
         if let Some(text) = self.player.clipboard.take() {
             set_clipboard(&text);
+        }
+        for order in std::mem::take(&mut self.player.orders) {
+            self.peers
+                .carry_out(order)
+                .unwrap_or_else(|message| stop(&format!("{}: {message}", self.place())));
         }
         if let Some(event) = &event {
             KEYBOARD.follow(event);
@@ -313,6 +349,255 @@ extern "C" fn realpath(path: *const c_char, place: *mut c_char) -> *mut c_char {
         strdup(shown.as_ptr())
     }
 }
+
+fn hex(bytes: &[u8]) -> String {
+    let digit = |value| char::from_digit(u32::from(value), 16).unwrap_or_default();
+    bytes
+        .iter()
+        .flat_map(|byte| [digit(byte >> 4), digit(byte & 15)])
+        .collect()
+}
+
+#[expect(unsafe_code, reason = "writes the C library's error number")]
+fn set_errno(value: c_int) {
+    unsafe extern "C" {
+        fn __errno_location() -> *mut c_int;
+    }
+    // SAFETY: The function gives the place of this thread's number, which lives as long as it.
+    unsafe { __errno_location().write(value) };
+}
+
+/// Whether the game is connected to a peer by this file.
+fn connected(file: c_int) -> Option<&'static AtomicBool> {
+    CONNECTED
+        .get(usize::try_from(file).ok()?)
+        .filter(|flag| flag.load(Relaxed))
+}
+
+/// The address and the port of a `struct sockaddr_in`, or `None` for another family.
+#[expect(unsafe_code, reason = "reads the address that the game passes")]
+fn internet_address(address: *const u8) -> Option<SocketAddrV4> {
+    const AF_INET: u16 = 2;
+    // SAFETY: The module's contract; an address begins with its family, and one of this family
+    // has the port and the address after it.
+    unsafe {
+        (address.cast::<u16>().read_unaligned() == AF_INET).then(|| {
+            SocketAddrV4::new(
+                Ipv4Addr::from(address.add(4).cast::<[u8; 4]>().read()),
+                u16::from_be_bytes(address.add(2).cast::<[u8; 2]>().read()),
+            )
+        })
+    }
+}
+
+/// Lead the game to a peer of the script, and refuse it any other address.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn connect(file: c_int, address: *const u8, length: c_uint) -> c_int {
+    type Connect = extern "C" fn(c_int, *const u8, c_uint) -> c_int;
+    const AF_UNIX: u16 = 1;
+    const EINPROGRESS: c_int = 115;
+    const ECONNREFUSED: c_int = 111;
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Connect>(next(c"connect")) };
+    // SAFETY: The module's contract; an address begins with its family.
+    if unsafe { address.cast::<u16>().read_unaligned() } == AF_UNIX {
+        return real(file, address, length);
+    }
+    let wanted = internet_address(address);
+    let mut session = Session::lock();
+    let Some((wanted, place)) =
+        wanted.and_then(|wanted| Some((wanted, session.peers.place(wanted)?)))
+    else {
+        let refused = wanted.map_or_else(|| "IPv6".to_owned(), |wanted| wanted.to_string());
+        session.note(&refused, "refused");
+        set_errno(ECONNREFUSED);
+        return -1;
+    };
+    let mut bytes = [0_u8; 16];
+    bytes[..2].copy_from_slice(&2_u16.to_le_bytes());
+    bytes[2..4].copy_from_slice(&place.port().to_be_bytes());
+    bytes[4..8].copy_from_slice(&place.ip().octets());
+    // The games' sockets do not wait, so the call says that it is still connecting. The game is
+    // told so however fast the kernel was, and finds itself connected when it next looks.
+    if real(file, bytes.as_ptr(), 16) != 0
+        && std::io::Error::last_os_error().raw_os_error() != Some(EINPROGRESS)
+    {
+        stop("the game cannot reach a peer");
+    }
+    let name = match session.peers.accept(file, wanted.port()) {
+        Ok(name) => name.to_owned(),
+        Err(message) => stop(&message),
+    };
+    session.note(&name, "connected");
+    match usize::try_from(file)
+        .ok()
+        .and_then(|file| CONNECTED.get(file))
+    {
+        Some(flag) => flag.store(true, Relaxed),
+        None => stop("the game has too many files open"),
+    }
+    set_errno(EINPROGRESS);
+    -1
+}
+
+/// Record what the game sends to a peer.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn send(file: c_int, bytes: *const c_void, count: usize, flags: c_int) -> isize {
+    type Send = extern "C" fn(c_int, *const c_void, usize, c_int) -> isize;
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Send>(next(c"send")) };
+    let sent = real(file, bytes, count, flags);
+    if connected(file).is_some()
+        && let Ok(sent) = usize::try_from(sent)
+    {
+        let mut session = Session::lock();
+        let (name, bytes) = match session.peers.read(file, sent) {
+            Ok((name, bytes)) => (name.to_owned(), bytes),
+            Err(message) => stop(&message),
+        };
+        session.note(&name, &hex(&bytes));
+    }
+    sent
+}
+
+/// Record a datagram, which goes nowhere.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn sendto(
+    _file: c_int,
+    bytes: *const u8,
+    count: usize,
+    _flags: c_int,
+    address: *const u8,
+    _length: c_uint,
+) -> isize {
+    if address.is_null() {
+        stop("sendto is answered for datagrams only");
+    }
+    // SAFETY: The module's contract; the caller passes this many bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, count) };
+    let end = internet_address(address).map_or_else(|| "IPv6".to_owned(), |end| end.to_string());
+    Session::lock().note(&end, &hex(bytes));
+    count.cast_signed()
+}
+
+/// Record that the game closes its connection to a peer.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn close(file: c_int) -> c_int {
+    type Close = extern "C" fn(c_int) -> c_int;
+    if let Some(flag) = connected(file) {
+        flag.store(false, Relaxed);
+        let mut session = Session::lock();
+        let name = match session.peers.closed(file) {
+            Ok(name) => name.to_owned(),
+            Err(message) => stop(&message),
+        };
+        session.note(&name, "closed");
+    }
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, Close>(next(c"close")) };
+    real(file)
+}
+
+/// A `struct addrinfo`, as far as hints may set it: the rest of theirs is zero.
+#[repr(C)]
+struct AddressHints {
+    flags: c_int,
+    family: c_int,
+    kind: c_int,
+    protocol: c_int,
+    length: c_uint,
+    address: *const c_void,
+    name: *const c_char,
+    next: *const c_void,
+}
+
+/// Read an address as it stands, so that no name is looked up.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn getaddrinfo(
+    host: *const c_char,
+    service: *const c_char,
+    hints: *const AddressHints,
+    found: *mut c_void,
+) -> c_int {
+    type GetAddrInfo =
+        extern "C" fn(*const c_char, *const c_char, *const AddressHints, *mut c_void) -> c_int;
+    const AI_NUMERICHOST: c_int = 4;
+    // SAFETY: The module's contract; the caller passes null or its hints.
+    let given = unsafe { hints.as_ref() };
+    let hints = AddressHints {
+        flags: given.map_or(0, |hints| hints.flags) | AI_NUMERICHOST,
+        family: given.map_or(0, |hints| hints.family),
+        kind: given.map_or(0, |hints| hints.kind),
+        protocol: given.map_or(0, |hints| hints.protocol),
+        length: 0,
+        address: std::ptr::null(),
+        name: std::ptr::null(),
+        next: std::ptr::null(),
+    };
+    // SAFETY: The C library declares the function with this type.
+    let real = unsafe { std::mem::transmute::<*mut c_void, GetAddrInfo>(next(c"getaddrinfo")) };
+    real(host, service, &raw const hints, found)
+}
+
+/// A `struct sockaddr_in`.
+#[repr(C)]
+struct InternetAddress {
+    family: u16,
+    port: u16,
+    address: [u8; 4],
+    zero: [u8; 8],
+}
+
+/// A `struct ifaddrs`.
+#[repr(C)]
+struct Interface {
+    next: *const c_void,
+    name: *const c_char,
+    flags: c_uint,
+    address: *const InternetAddress,
+    mask: *const InternetAddress,
+    broadcast: *const InternetAddress,
+    data: *const c_void,
+}
+
+/// Every machine has one network, of addresses that are kept for examples, so that a search of the
+/// LAN sends the same on each.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn getifaddrs(place: *mut *const Interface) -> c_int {
+    const IFF_UP_AND_BROADCAST: c_uint = 3;
+    const AF_INET: u16 = 2;
+    let of = |address| {
+        std::ptr::from_ref(&*Box::leak(Box::new(InternetAddress {
+            family: AF_INET,
+            port: 0,
+            address,
+            zero: [0; 8],
+        })))
+    };
+    let interface = Interface {
+        next: std::ptr::null(),
+        name: c"lan".as_ptr(),
+        flags: IFF_UP_AND_BROADCAST,
+        address: of([192, 0, 2, 1]),
+        mask: of([255, 255, 255, 0]),
+        broadcast: of([192, 0, 2, 255]),
+        data: std::ptr::null(),
+    };
+    // SAFETY: The module's contract; the caller passes a place for the list.
+    unsafe { place.write(std::ptr::from_ref(&*Box::leak(Box::new(interface)))) };
+    0
+}
+
+/// The list above stays: a game asks for it once.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn freeifaddrs(_list: *const Interface) {}
 
 /// It asks SDL for nothing, so no event of the system arrives.
 #[expect(unsafe_code, reason = "replaces SDL's function")]

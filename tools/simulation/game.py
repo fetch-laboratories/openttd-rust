@@ -638,8 +638,9 @@ def prepare_game(
         game = ["-g", "-G", str(scenario["seed"])]
     for module in hook_modules(scenario, "game_args"):
         game += cast(GameArgs, module.game_args)(scenario)
-    if "resolution" in scenario.get("settings", {}).get("misc", {}) or sets_resolution(
-        game
+    if scenario["kind"] == "save" and (
+        "resolution" in scenario.get("settings", {}).get("misc", {})
+        or sets_resolution(game)
     ):
         # The viewport check above assumed the screen this would change.
         raise RuntimeError(f"{scenario.get('name', 'scenario')} sets a resolution")
