@@ -1695,7 +1695,7 @@ pub fn show_newgrf_settings(
 }
 
 /// `ShowMissingContentWindow` (`network/network_content.h`): show the content list window with all
-/// missing grfs from the given list. It goes with #1519.
+/// missing grfs from the given list. It goes with #1518.
 pub fn show_missing_content_window(list: *const GRFConfigList) {
     (openers().show_missing_content_window)(list.cast());
 }
