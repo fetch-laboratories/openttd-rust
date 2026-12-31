@@ -25,7 +25,7 @@ Via `python3 tools/migration.py <cmd>` unless noted:
 | Command | Use |
 | --- | --- |
 | `rust-checks` | Cargo fmt/check/clippy/test (keeps Clippy ratchet cached). |
-| `build` / `verify` | Both games / + Cargo checks & CTest (`.local/verification/`). |
+| `build` / `verify` | Both games / + Cargo checks & CTest (`.local/verification/`). Games found built under their shared locks take no build slot (#1727). |
 | `tools` | Native Rust generators. |
 | `simulate` / `coverage` / `deep` | [Sim](#simulation-comparison), [coverage](#original-simulation-coverage), [deep](deep-checks.md). |
 | `exec -- CMD` / `env` | Run command or export driver env. |

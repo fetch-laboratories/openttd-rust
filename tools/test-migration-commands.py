@@ -498,7 +498,9 @@ class BuildSlotOrderTests(unittest.TestCase):
                 simulate_args=[],
             ),
         )
+        stale = mock.patch.object(migration, "games_built", return_value=False)
         with (
+            stale,
             mock.patch.object(migration, "build_slot", recorded("slot")),
             mock.patch.object(migration, "reference_lock", recorded("lock", True)),
         ):
@@ -507,21 +509,197 @@ class BuildSlotOrderTests(unittest.TestCase):
         self.assertEqual(events, ["enter slot", "jobs", "enter lock"])
         events.clear()
         with (
+            stale,
             mock.patch.object(migration, "build_slot", recorded("slot")),
-            # With no builds, the body's one call marks where it runs.
-            mock.patch.object(execution, "builds", {}),
+            mock.patch.object(execution, "builds", {"candidate": Path("/c")}),
+            mock.patch.object(migration, "candidate_lock", recorded("candidate")),
             mock.patch.object(
                 migration,
-                "compiler_cache_options",
-                mock.Mock(side_effect=lambda _: events.append("build") or []),
+                "build_game",
+                mock.Mock(side_effect=lambda *_: events.append("build")),
             ),
             mock.patch.object(migration, "profiling_options", return_value=[]),
             mock.patch.object(migration, "simulate_command", return_value=["sim"]),
         ):
             migration.command_simulate(execution)
         self.assertEqual(
-            events, ["enter slot", "jobs", "build", "leave slot", "simulate"]
+            events,
+            [
+                "enter slot",
+                "jobs",
+                "enter candidate",
+                "build",
+                "leave candidate",
+                "leave slot",
+                "simulate",
+            ],
         )
+
+
+class BuiltGamesTests(unittest.TestCase):
+    """Games that are all built take no build slot (#1727)."""
+
+    def setUp(self) -> None:
+        self.events: list[str] = []
+        self.stale: dict[str, str | None] = {"reference": None, "candidate": None}
+
+        def lock(name: str) -> mock.Mock:
+            @contextlib.contextmanager
+            def held(*_: object, shared: bool = False) -> Generator[None, None, None]:
+                self.events.append(f"{name} {'shared' if shared else 'exclusive'}")
+                yield
+
+            return mock.Mock(side_effect=held)
+
+        def reason(name: str) -> mock.Mock:
+            def asked(*_: object) -> str | None:
+                self.events.append(f"ask {name}")
+                return self.stale[name]
+
+            return mock.Mock(side_effect=asked)
+
+        @contextlib.contextmanager
+        def slot(*_: object, **__: object) -> Generator[None, None, None]:
+            self.events.append("slot")
+            yield
+
+        for target, value in (
+            ("reference_lock", lock("reference")),
+            ("candidate_lock", lock("candidate")),
+            ("stale_reference", reason("reference")),
+            ("stale_game", reason("candidate")),
+            ("build_slot", mock.Mock(side_effect=slot)),
+            ("build_reference", mock.Mock()),
+            (
+                "build_game",
+                mock.Mock(side_effect=lambda *_: self.events.append("build")),
+            ),
+        ):
+            patch = mock.patch.object(migration, target, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.args = SimpleNamespace(action="simulate", sanitize=False, tsan=False)
+        self.execution = cast(
+            migration.Execution,
+            SimpleNamespace(
+                args=self.args,
+                builds={"reference": Path("/reference"), "candidate": Path("/c")},
+                report={},
+                cache_executable=None,
+                instruction_mode=False,
+                select_role=mock.Mock(return_value={}),
+                choose_jobs=mock.Mock(side_effect=lambda: self.events.append("jobs")),
+            ),
+        )
+
+    def test_built_games_are_asked_under_shared_locks_and_take_no_slot(self) -> None:
+        migration.build_games(self.execution)
+        self.assertEqual(
+            self.events,
+            [
+                "reference shared",
+                "ask reference",
+                "candidate shared",
+                "ask candidate",
+                "jobs",
+            ],
+        )
+
+    def test_a_game_with_work_left_takes_the_slot(self) -> None:
+        for stale in ("reference", "candidate"):
+            with self.subTest(stale=stale):
+                self.events.clear()
+                self.stale = {"reference": None, "candidate": None, stale: "work"}
+                migration.build_games(self.execution)
+                self.assertIn("slot", self.events)
+                self.assertNotIn(
+                    "ask candidate" if stale == "reference" else "-", self.events
+                )
+
+    def test_an_unreadable_build_takes_the_slot(self) -> None:
+        cast(mock.Mock, migration.stale_game).side_effect = OSError("no cache")
+        migration.build_games(self.execution)
+        self.assertIn("slot", self.events)
+
+    def test_other_trees_and_targets_are_not_asked(self) -> None:
+        for action, sanitize, tsan in (
+            ("tools", False, False),
+            ("coverage", False, False),
+            ("simulate", True, False),
+            ("simulate", False, True),
+        ):
+            with self.subTest(action=action, sanitize=sanitize, tsan=tsan):
+                self.events.clear()
+                self.args.action, self.args.sanitize = action, sanitize
+                self.args.tsan = tsan
+                builds, common = migration.build_options(self.execution)
+                built = migration.games_built(self.execution, builds, common)
+                self.assertEqual((built, self.events), (False, []))
+
+
+class StaleCandidateTests(unittest.TestCase):
+    """stale_game asks of the candidate what build_game would do (#1727)."""
+
+    def test_a_built_candidate_gets_build_games_report_entries(self) -> None:
+        build = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        execution = cast(
+            migration.Execution,
+            SimpleNamespace(
+                args=SimpleNamespace(action="simulate", sanitize=False, tsan=False),
+                instruction_mode=False,
+                cache_executable=None,
+                report={},
+            ),
+        )
+        idle = self.enterContext(
+            mock.patch.object(migration.reference_build, "outdated", return_value=None)
+        )
+        configured = self.enterContext(
+            mock.patch.object(migration, "configured_as", return_value=True)
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "verify_compiler_cache_options", return_value={"c": "cc"}
+            )
+        )
+        self.enterContext(
+            mock.patch.object(
+                migration, "rust_configuration", return_value={"target": "t"}
+            )
+        )
+        self.enterContext(
+            mock.patch("simulation.instructions.build_record", return_value="now")
+        )
+        (build / "CMakeCache.txt").write_text("CMAKE_MAKE_PROGRAM:FILEPATH=/ninja\n")
+        (build / migration.GRAPHICS).mkdir(parents=True)
+
+        def reason() -> str | None:
+            return migration.stale_game(execution, "candidate", build, [], {})
+
+        self.assertIsNone(reason())
+        idle.assert_called_once_with(build, migration.ROOT, "/ninja", [])
+        self.assertEqual(configured.call_args.args[1], migration.ROOT)
+        self.assertEqual(
+            execution.report,
+            {
+                "candidate_compiler_settings": {"c": "cc"},
+                "rust_configuration": {"target": "t"},
+            },
+        )
+        execution.instruction_mode = True
+        record = build / "instruction-build.json"
+        self.assertIsNotNone(reason())
+        record.write_text("then")
+        self.assertIsNotNone(reason())
+        record.write_text(json.dumps({"executable": "digest"}))
+        with mock.patch(
+            "simulation.instructions.build_record", return_value=record.read_text()
+        ):
+            self.assertIsNone(reason())
+        self.assertEqual(execution.report["candidate_executable"], "digest")
+        idle.return_value = "work"
+        self.assertEqual(reason(), "work")
 
 
 class SlotsCommandTests(unittest.TestCase):

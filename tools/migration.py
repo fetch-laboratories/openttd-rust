@@ -878,11 +878,23 @@ def stale_reference(
     execution: Execution, build: Path, common: list[str], env: dict[str, str]
 ) -> str | None:
     """What a build of the reference would still do, or None; writes nothing there."""
+    ensure_reference()
+    return stale_game(execution, "reference", build, common, env)
+
+
+def stale_game(
+    execution: Execution,
+    name: str,
+    build: Path,
+    common: list[str],
+    env: dict[str, str],
+) -> str | None:
+    """What build_game would still do to this game, or None; writes nothing in the
+    build. A game found built gets the report entries build_game gives it."""
     from simulation.instructions import RECORD, build_record
 
-    ensure_reference()
-    source = game_source("reference")
-    configure = configure_command(execution, "reference", build, common)
+    source = game_source(name)
+    configure = configure_command(execution, name, build, common)
     if not configured_as(build, source, configure, env):
         return "not configured as asked"
     if not (build / GRAPHICS).exists():
@@ -890,19 +902,26 @@ def stale_reference(
     ninja = cmake_cache(build)["CMAKE_MAKE_PROGRAM"]
     targets = [
         argument
-        for argument in _build_targets("reference", execution.args)
+        for argument in _build_targets(name, execution.args)
         if argument != "--target"
     ]
     if reason := reference_build.outdated(build, source, ninja, targets):
         return reason
+    record = build / RECORD
     if execution.instruction_mode:
-        record = build / RECORD
-        now = build_record(build, source, "reference", env)
+        now = build_record(build, source, name, env)
         if not record.is_file() or record.read_text() != now:
             return "its instruction record is not of this build"
-    execution.report["reference_compiler_settings"] = verify_compiler_cache_options(
+    report = execution.report
+    report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
         build, execution.cache_executable
     )
+    if name == "candidate":
+        report["rust_configuration"] = rust_configuration(build)
+        if execution.instruction_mode:
+            report["candidate_executable"] = json.loads(record.read_text())[
+                "executable"
+            ]
     return None
 
 
@@ -925,47 +944,93 @@ def build_reference(execution: Execution, build: Path, common: list[str]) -> Non
                 build_game(execution, "reference", build, common, env)
 
 
-def build_games(execution: Execution) -> None:
-    """Configure and build each game under a build slot, taken before the
-    build locks; a caller's games run after the slot is released."""
-    with build_slot(f"migration.py {execution.args.action}"):
-        execution.choose_jobs()
-        args, builds = execution.args, execution.builds
-        cache_executable = execution.cache_executable
+def build_options(execution: Execution) -> tuple[dict[str, Path], list[str]]:
+    """The games this action builds, and the CMake options common to them."""
+    args, builds = execution.args, execution.builds
+    common = [
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+        "-DOPTION_USE_ASSERTS=ON",
+        "-DOPTION_DEDICATED=OFF",
+        "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
+        "-DBUILD_TESTING=ON",
+    ]
+    if args.sanitize or args.tsan:
+        common += [
+            f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
+            for kind in ("C", "CXX", "EXE_LINKER")
+        ]
+    if args.action == "tools":
+        builds = {"candidate": LOCAL / "build-tools-rust"}
         common = [
             "-G",
             "Ninja",
             "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-            "-DOPTION_USE_ASSERTS=ON",
-            "-DOPTION_DEDICATED=OFF",
-            "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
-            "-DBUILD_TESTING=ON",
+            "-DOPTION_USE_ASSERTS=OFF",
         ]
-        if args.sanitize or args.tsan:
-            common += [
-                f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
-                for kind in ("C", "CXX", "EXE_LINKER")
-            ]
-        if args.action == "tools":
-            builds = {"candidate": LOCAL / "build-tools-rust"}
-            common = [
-                "-G",
-                "Ninja",
-                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-                "-DOPTION_USE_ASSERTS=OFF",
-            ]
-        if args.action == "coverage":
-            common += [
-                "-DCMAKE_C_COMPILER=gcc",
-                "-DCMAKE_CXX_COMPILER=g++",
-                "-DCMAKE_C_FLAGS=--coverage",
-                "-DCMAKE_CXX_FLAGS=--coverage",
-                "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-                "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-                "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
-                "-DBUILD_TESTING=OFF",
-            ]
-        common.extend(compiler_cache_options(cache_executable))
+    if args.action == "coverage":
+        common += [
+            "-DCMAKE_C_COMPILER=gcc",
+            "-DCMAKE_CXX_COMPILER=g++",
+            "-DCMAKE_C_FLAGS=--coverage",
+            "-DCMAKE_CXX_FLAGS=--coverage",
+            "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+            "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
+            "-DBUILD_TESTING=OFF",
+        ]
+    common.extend(compiler_cache_options(execution.cache_executable))
+    return builds, common
+
+
+def games_built(
+    execution: Execution, builds: dict[str, Path], common: list[str]
+) -> bool:
+    """Whether every game is built already, asked under each game's lock shared and
+    no build slot (#1727). A simulation after a build, a repeat run and a profile's
+    second half waited up to 23 minutes behind other worktrees' builds for a slot
+    in which their own build did nothing for a second.
+
+    Sanitized, tools and coverage builds are not asked: they build other targets or
+    trees. Holding nothing else while it waits for a lock, this cannot deadlock."""
+    args = execution.args
+    if args.sanitize or args.tsan or args.action in ("tools", "coverage"):
+        return False
+    for name, build in builds.items():
+        lock = (
+            reference_lock(shared=True)
+            if name == "reference"
+            else candidate_lock(build, shared=True)
+        )
+        with lock:
+            env = execution.select_role(name)
+            try:
+                if name == "reference":
+                    reason = stale_reference(execution, build, common, env)
+                else:
+                    reason = stale_game(execution, name, build, common, env)
+            except (OSError, KeyError, ValueError, RuntimeError) as error:
+                reason = f"not readable: {error}"
+        if reason is not None:
+            print(f"{name}-build: needs a build slot: {reason}", flush=True)
+            return False
+    for name, build in builds.items():
+        print(f"{name}-build: nothing to do; reusing {build}", flush=True)
+    return True
+
+
+def build_games(execution: Execution) -> None:
+    """Configure and build each game under a build slot, taken before the
+    build locks; a caller's games run after the slot is released. Games that
+    are all built already take no slot."""
+    builds, common = build_options(execution)
+    if games_built(execution, builds, common):
+        execution.choose_jobs()
+        return
+    with build_slot(f"migration.py {execution.args.action}"):
+        execution.choose_jobs()
+        args = execution.args
         for name, build in builds.items():
             if name == "reference" and args.action != "coverage":
                 build_reference(execution, build, common)
