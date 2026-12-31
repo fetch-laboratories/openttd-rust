@@ -1423,104 +1423,88 @@ pub(crate) fn display_vehicle_sort_drop_down(
     show_drop_down_menu(w, strings, selected, button, 0, hidden_mask, 0);
 }
 
-/// The tree of a list of engines while it is built, in storage that the caller gives.
-struct EngineTree<'a> {
-    /// The storage.
-    dst: &'a mut [GUIEngineListItem],
-    /// How many items it has.
-    len: usize,
+/// The recursive part of `GUIEngineListAddChildren`, for the current tree parent and the current
+/// tree indentation level. `push` is `dst.emplace_back(...)`.
+fn add_children(
+    push: &mut impl FnMut(GUIEngineListItem),
+    src: &[GUIEngineListItem],
+    parent: EngineID,
+    indent: u8,
+) {
+    for item in src {
+        if item.variant_id != parent || item.engine_id == parent {
+            continue;
+        }
+
+        let last_variant = EngineRef::get(item.engine_id).display_last_variant();
+        let mut flags = item.flags;
+        let mut shown = item.engine_id;
+        if last_variant != EngineID::Invalid {
+            flags = flags.reset(EngineDisplayFlag::Shaded);
+            shown = last_variant;
+        }
+        push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
+
+        // Add variants if not folded
+        if item.flags.test(EngineDisplayFlag::HasVariants)
+            && !item.flags.test(EngineDisplayFlag::IsFolded)
+        {
+            let level = indent.wrapping_add(1);
+            // Add this engine again as a child
+            if !item.flags.test(EngineDisplayFlag::Shaded) {
+                push(GUIEngineListItem::new(
+                    item.engine_id,
+                    item.engine_id,
+                    EngineDisplayFlags::EMPTY,
+                    level,
+                ));
+            }
+            add_children(push, src, item.engine_id, level);
+        }
+    }
 }
 
-impl EngineTree<'_> {
-    /// `dst.emplace_back(...)`. An item for which there is no room only counts.
-    fn push(&mut self, item: GUIEngineListItem) {
-        if let Some(place) = self.dst.get_mut(self.len) {
-            *place = item;
-        }
-        self.len += 1;
-    }
-
-    /// The recursive part of `GUIEngineListAddChildren`, for the current tree parent and the
-    /// current tree indentation level.
-    fn add_children(&mut self, src: &[GUIEngineListItem], parent: EngineID, indent: u8) {
-        for item in src {
-            if item.variant_id != parent || item.engine_id == parent {
-                continue;
-            }
-
-            let last_variant = EngineRef::get(item.engine_id).display_last_variant();
-            let mut flags = item.flags;
-            let mut shown = item.engine_id;
-            if last_variant != EngineID::Invalid {
-                flags = flags.reset(EngineDisplayFlag::Shaded);
-                shown = last_variant;
-            }
-            self.push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
-
-            // Add variants if not folded
-            if item.flags.test(EngineDisplayFlag::HasVariants)
-                && !item.flags.test(EngineDisplayFlag::IsFolded)
-            {
-                let level = indent.wrapping_add(1);
-                // Add this engine again as a child
-                if !item.flags.test(EngineDisplayFlag::Shaded) {
-                    self.push(GUIEngineListItem::new(
-                        item.engine_id,
-                        item.engine_id,
-                        EngineDisplayFlags::EMPTY,
-                        level,
-                    ));
-                }
-                self.add_children(src, item.engine_id, level);
-            }
-        }
+/// The end of `GUIEngineListAddChildren`: hierarchy is complete, traverse in reverse to find where
+/// indentation levels continue.
+fn continue_indentation_levels(tree: &mut [GUIEngineListItem]) {
+    let mut level_mask = 0_u16;
+    for index in (1..tree.len()).rev() {
+        let indent = tree[index].indent;
+        let continues = indent <= tree[index - 1].indent;
+        sb_u16(&mut level_mask, indent, 1, continues.into());
+        tree[index - 1].level_mask = level_mask;
     }
 }
 
 /// `GUIEngineListAddChildren`: add children to GUI engine list to build a hierarchical tree of the
-/// source list `src` in `dst`. Returns how many items it has.
-///
-/// If `dst` has no room for all of them, its contents are of no use, and the caller comes again
-/// with more.
-fn gui_engine_list_add_children(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
-    let mut tree = EngineTree { dst, len: 0 };
-    tree.add_children(src, EngineID::Invalid, 0);
-    let len = tree.len;
-
-    if len > dst.len() {
-        return len;
-    }
-
-    // Hierarchy is complete, traverse in reverse to find where indentation levels continue.
-    let mut level_mask = 0_u16;
-    for index in (1..len).rev() {
-        let indent = dst[index].indent;
-        let continues = indent <= dst[index - 1].indent;
-        sb_u16(&mut level_mask, indent, 1, continues.into());
-        dst[index - 1].level_mask = level_mask;
-    }
-    len
-}
-
-/// `GUIEngineListAddChildren`, into the empty list `dst`, which grows only if its storage has no
-/// room for the tree.
-pub(crate) fn gui_engine_list_add_children_to(
+/// source list `src` in `dst`, which is empty.
+pub(crate) fn gui_engine_list_add_children(
     dst: &mut Vec<GUIEngineListItem>,
     src: &[GUIEngineListItem],
 ) {
-    const NONE: GUIEngineListItem = GUIEngineListItem::new(
-        EngineID::Invalid,
-        EngineID::Invalid,
-        EngineDisplayFlags::EMPTY,
-        0,
-    );
-    dst.resize(dst.capacity(), NONE);
-    let length = gui_engine_list_add_children(dst, src);
-    let fits = length <= dst.len();
-    dst.resize(length, NONE);
-    if !fits {
-        gui_engine_list_add_children(dst, src);
+    add_children(&mut |item| dst.push(item), src, EngineID::Invalid, 0);
+    continue_indentation_levels(dst);
+}
+
+/// [`gui_engine_list_add_children`] into the storage of a C++ list. Returns how many items the tree
+/// has.
+///
+/// If `dst` has no room for all of them, its contents are of no use, and the caller comes again
+/// with more.
+fn fill_engine_tree(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
+    let mut len = 0;
+    let mut push = |item| {
+        // An item for which there is no room only counts.
+        if let Some(place) = dst.get_mut(len) {
+            *place = item;
+        }
+        len += 1;
+    };
+    add_children(&mut push, src, EngineID::Invalid, 0);
+    if let Some(tree) = dst.get_mut(..len) {
+        continue_indentation_levels(tree);
     }
+    len
 }
 
 /// `GetEngineListHeight`.
@@ -1615,7 +1599,7 @@ pub unsafe extern "C" fn openttd_rust_gui_engine_list_add_children(
 ) -> usize {
     // SAFETY: This function's contract.
     let (dst, src) = unsafe { (ffi_slice_mut(dst, capacity), ffi_slice(src, count)) };
-    gui_engine_list_add_children(dst, src)
+    fill_engine_tree(dst, src)
 }
 
 /// `DrawEngineList`.

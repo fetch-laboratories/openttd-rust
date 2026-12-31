@@ -16,7 +16,7 @@ use crate::build_vehicle_gui::{
     EngineList, display_vehicle_sort_drop_down, draw_engine_list, draw_vehicle_purchase_info,
     engine_sort_last_criteria, engine_sort_last_order, engine_sort_show_hidden_engines,
     engine_sort_string, fill_default_capacities, get_engine_list_height,
-    gui_engine_list_add_children_to, set_engine_sort_last_criteria, set_engine_sort_last_order,
+    gui_engine_list_add_children, set_engine_sort_last_criteria, set_engine_sort_last_order,
     set_engine_sort_show_hidden_engines, sort_function,
 };
 use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
@@ -40,10 +40,11 @@ use openttd_kernels::gui_api::{
     ctrl_pressed, draw_string, engine_capabilities, engine_has_replacement_for_company,
     engine_has_replacement_when_old_for_company, engine_replacement_for_company, flat_set_insert,
     fleet_transactions, get_encoded_string, get_group_num_engines, get_height, get_rail_type_info,
-    get_road_type_info, get_string, get_string_bounding_box, get_string_list_bounding_box, groups,
-    gui_show_tooltips, invalidate_window_classes_data, invalidate_window_data, is_inside_mm,
-    is_variant_hidden, local_company, make_drop_down_list_string_item, maxdim, new_window,
-    pack_engine_name_d_param, sort_button_width, widget_dimensions,
+    get_road_type_info, get_string, get_string_bounding_box, get_string_id_bounding_box,
+    get_string_list_bounding_box, groups, gui_show_tooltips, invalidate_window_classes_data,
+    invalidate_window_data, is_inside_mm, is_variant_hidden, local_company,
+    make_drop_down_list_string_item, maxdim, new_window, pack_engine_name_d_param,
+    sort_button_width, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
@@ -101,11 +102,6 @@ const DETAILS: [WidgetID; 2] = [WID_RV_LEFT_DETAILS, WID_RV_RIGHT_DETAILS];
 /// One of the four strings for the vehicle types, of which `trains` is the first.
 fn for_type(trains: StringID, vehicle_type: VehicleType) -> StringID {
     StringID::from_base(trains.base() + u32::from(vehicle_type.to_underlying()))
-}
-
-/// The size of one of the strings of a widget.
-fn text_size(string: StringID) -> Dimension {
-    get_string_bounding_box(&get_string(string, []), FontSize::FS_NORMAL)
 }
 
 /// Make a widget large enough for a content of the size `d`, with its padding.
@@ -354,7 +350,7 @@ impl ReplaceVehicleWindow {
             let compare = sort_function(vehicle_type, self.sort_criteria.get());
             eng_list_sort(&mut list, compare, self.descending_sort_order.get());
             self.engines[side].with_mut(|engines| {
-                engines.rebuild_with(|items| gui_engine_list_add_children_to(items, &list));
+                engines.rebuild_with(|items| gui_engine_list_add_children(items, &list));
             });
         }
     }
@@ -644,6 +640,7 @@ impl WindowHandler for ReplaceVehicleWindow {
     }
 
     fn update_widget_size(&self, w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
+        let text_size = |str| get_string_id_bounding_box(str, FontSize::FS_NORMAL);
         match widget {
             WID_RV_SORT_ASCENDING_DESCENDING => {
                 let mut d = text_size(w.core_widget(widget).string());
@@ -1024,10 +1021,11 @@ const EQUAL_SIZE: NWidContainerFlags =
     NWidContainerFlags::from_element(NWidContainerFlag::EqualSize);
 
 /// `WidgetDimensions::unscaled.framerect.Vertical()`.
-const FRAME_HEIGHT: u8 = {
-    let frame = WidgetDimensions::UNSCALED.framerect;
-    frame.top + frame.bottom
-};
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`SetMinimalTextLines` takes the uint as a uint8_t"
+)]
+const FRAME_HEIGHT: u8 = WidgetDimensions::UNSCALED.framerect.vertical() as u8;
 
 /// `_nested_replace_rail_vehicle_widgets`.
 #[rustfmt::skip]
