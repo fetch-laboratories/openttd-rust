@@ -19,7 +19,6 @@ use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
-use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
 use crate::services::ByteSpan;
@@ -138,8 +137,6 @@ crate::abi::service_table! {
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
-        /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
-        pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
@@ -184,12 +181,17 @@ crate::abi::service_table! {
 
 static OPENERS: ServiceSlot<Openers> = ServiceSlot::null();
 
-/// The bound native table.
+/// The bound native table, for a function that enters no window.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn openers() -> &'static Openers {
-    assert_none_borrowed();
+fn table() -> &'static Openers {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { OPENERS.table() }
+}
+
+/// The bound native table, for the functions that may enter a window.
+pub(crate) fn openers() -> &'static Openers {
+    assert_none_borrowed();
+    table()
 }
 
 /// Bind the native table.
@@ -208,15 +210,15 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
-/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes
-/// with #1511.
+/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters
+/// no window, so a list may ask while it draws. It goes with #1511.
 #[must_use]
 pub fn get_vehicle_image_cell_size(
     r#type: VehicleType,
     image_type: EngineImageType,
 ) -> VehicleCellSize {
     let mut size = VehicleCellSize::default();
-    (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
+    (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
 }
 
@@ -313,12 +315,6 @@ pub fn show_company_group_for_vehicle(v: VehicleRef) {
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
 pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
-}
-
-/// `ShowReplaceGroupVehicleWindow` (`autoreplace_gui.h`): show the autoreplace configuration window
-/// for a particular group. It goes with #1512.
-pub fn show_replace_group_vehicle_window(group: GroupID, vehicle_type: VehicleType) {
-    (openers().show_replace_group_vehicle_window)(group, vehicle_type);
 }
 
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.

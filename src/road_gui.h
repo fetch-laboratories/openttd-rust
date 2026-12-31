@@ -18,7 +18,6 @@
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_connect_road_to_structure(uint32_t tile, DiagDirection direction);
-void OPENTTD_RUST_CALL openttd_rust_show_road_type_drop_down_list(OpenTTDWindow *w, uint8_t rtts, bool for_replacement, int32_t selected, int32_t button, uint32_t width, uint8_t options);
 }
 /**
  * If required, connects a new structure to an existing road or tram by building the missing roadbit (openttd-kernels, road_gui.rs).
@@ -26,10 +25,5 @@ void OPENTTD_RUST_CALL openttd_rust_show_road_type_drop_down_list(OpenTTDWindow 
  * @param direction Direction to check.
  */
 inline void ConnectRoadToStructure(TileIndex tile, DiagDirection direction) { openttd_rust_connect_road_to_structure(tile.base(), direction); }
-/**
- * Show a drop down list for the road types of the local company (openttd-gui, road_gui.rs).
- * @param for_replacement Whether this list is for the replacement window, which has an 'all types' item too.
- */
-inline void ShowRoadTypeDropDownList(Window *w, RoadTramTypes rtts, bool for_replacement, int selected, WidgetID button, uint width = 0, DropDownOptions options = {}) { openttd_rust_show_road_type_drop_down_list(w, rtts, for_replacement, selected, button, width, options.base()); }
 
 #endif /* ROAD_GUI_H */

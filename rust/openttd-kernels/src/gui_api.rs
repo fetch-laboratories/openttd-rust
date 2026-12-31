@@ -13,7 +13,10 @@
 pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_normal_aircraft};
 pub use crate::airport::AirportTypes;
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
-pub use crate::autoreplace_func::engine_has_replacement_for_company;
+pub use crate::autoreplace_func::{
+    engine_has_replacement_for_company, engine_has_replacement_when_old_for_company,
+    engine_replacement_for_company,
+};
 pub use crate::backup_type::with_cur_dpi;
 pub use crate::base_consist::VehicleFlag;
 pub use crate::base_station_base::is_station;
@@ -27,7 +30,7 @@ pub use crate::cargotype::{
     CargoSpecRef, build_cargo_acceptance_string, cargo_spec_get, get_largest_cargo_icon_size,
 };
 pub use crate::command::PostedCommand;
-pub use crate::command_post::groups;
+pub use crate::command_post::{fleet_transactions, groups};
 pub use crate::company::{CompanyRef, SCORE_INFO, price, score_part};
 pub use crate::company_base::is_valid_company;
 pub use crate::company_func::{
@@ -59,7 +62,7 @@ pub use crate::dropdown_type::{
     DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
     NativeItems, NativeMenu,
 };
-pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text};
+pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text, is_variant_hidden};
 pub use crate::engine_capabilities::{
     can_carry_cargo, engine_capabilities, get_capacity_of_articulated_parts, get_cost,
     get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
@@ -78,7 +81,8 @@ pub use crate::error::{ErrorMessageData, WarningLevel};
 pub use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 pub use crate::fios::show_save_load_dialog;
 pub use crate::flatset_type::insert as flat_set_insert;
-pub use crate::fleet::{CmdAddVehicleGroup, get_group_num_engines};
+pub use crate::fleet::transactions::{CmdSetAutoReplace, check_autoreplace_validity};
+pub use crate::fleet::{CmdAddVehicleGroup, CmdSetGroupFlag, get_group_num_engines};
 pub use crate::fontcache::get_height;
 pub use crate::framerate_type::show_framerate_window;
 pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
@@ -98,13 +102,14 @@ pub use crate::gfx_func::sprites::{
 };
 pub use crate::gfx_func::text::{
     TextStyle, draw_string, draw_string_multi_line, draw_string_multi_line_with_clipping,
-    get_string_bounding_box, get_string_height, get_string_list_bounding_box,
-    get_string_list_width, get_string_multi_line_bounding_box,
+    get_string_bounding_box, get_string_height, get_string_id_bounding_box,
+    get_string_list_bounding_box, get_string_list_width, get_string_multi_line_bounding_box,
 };
 pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
+pub use crate::group::{GroupFlag, GroupRef};
 pub use crate::highscore::show_highscore_table;
 pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
@@ -204,6 +209,7 @@ pub use crate::road_gui::{
 pub use crate::screenshot::{ScreenshotType, make_screenshot_with_confirm};
 pub use crate::session::{CmdPause, game_mode, pause_mode};
 pub use crate::settings_gui::{UpDownButtons, draw_up_down_buttons};
+pub use crate::settings_table::CmdChangeCompanySetting;
 pub use crate::settings_type::{
     GUISettings, PlaceHouses, ScrollWheelScrollingSetting, settings_client, settings_game,
     user_is_allowed_to_change_newgrfs,
@@ -391,9 +397,9 @@ pub use crate::window_openers::{
     show_game_options, show_goals_list, show_gs_config_window, show_help_window,
     show_industry_cargoes_window, show_industry_directory, show_last_news_message,
     show_link_graph_legend, show_message_history, show_music_window, show_orders_window,
-    show_performance_league_table, show_replace_group_vehicle_window, show_screenshot_window,
-    show_script_debug_window, show_script_league_table, show_small_map, show_story_book,
-    show_subsidies_list, show_town_directory, show_transparency_toolbar,
+    show_performance_league_table, show_screenshot_window, show_script_debug_window,
+    show_script_league_table, show_small_map, show_story_book, show_subsidies_list,
+    show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,

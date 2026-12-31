@@ -14,7 +14,6 @@
 //! The statics of this module are read and written on the thread that holds the game state alone, by
 //! one load or store of a member each.
 
-use crate::dropdown::show_drop_down_list;
 use crate::newgrf_badge_gui::{
     BadgedType, draw_badge_name_list, make_drop_down_list_badge_icon_item,
     make_drop_down_list_badge_item,
@@ -33,8 +32,8 @@ use openttd_kernels::gui_api::{
     ANIMCURSOR_DEMOLISH, BUS_PICKER, BadgeSpan, CmdBuildLongRoad, CmdBuildRoadDepot,
     CmdBuildRoadStop, CmdBuildRoadWaypoint, CmdBuildTunnel, CmdConvertRoad,
     CmdRemoveFromRoadWaypoint, CmdRemoveLongRoad, CmdRemoveRoadStop, CommandCallback, CompanyRef,
-    Dimension, DropDownList, DropDownListItem, DropDownOptions, EventState, GUIBadgeClasses,
-    GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidgetPart, Picker, PickerItem,
+    Dimension, DropDownList, DropDownListItem, EventState, GUIBadgeClasses, GameState,
+    HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidgetPart, Picker, PickerItem,
     PickerItems, Point, PostedCommand, ROAD_WAYPOINT_PICKER, ROADSTOP_CLASS_ITEMS, Rect,
     RoadStopClassID, RoadStopClassRef, RoadStopSpecFlag, RoadStopSpecRef, RoadStopView,
     RustWindowDesc, SPR_CURSOR_BRIDGE, SPR_CURSOR_BUS_STATION, SPR_CURSOR_TRUCK_STATION,
@@ -45,7 +44,7 @@ use openttd_kernels::gui_api::{
     StationCoverageType, StationPickerCmd, THD, TRUCK_PICKER, TileArea, VehicleType,
     ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
-    WindowPosition, WindowRecord, WindowRef, World, add_date_introduced_road_types,
+    WindowPosition, WindowRef, World, add_date_introduced_road_types,
     align_initial_construction_toolbar, allocate_window_desc_front, calendar_date,
     can_build_vehicle_infrastructure, check_redraw_road_waypoint_coverage,
     check_redraw_station_coverage, close_window_by_class, close_window_by_id, ctrl_pressed,
@@ -2544,24 +2543,4 @@ pub(crate) fn get_scen_road_type_drop_down_list(rtts: RoadTramTypes) -> DropDown
     }
 
     list
-}
-
-/// `ShowDropDownList(w, GetRoadTypeDropDownList(rtts, for_replacement, for_replacement), ...)`, for
-/// the C++ windows: the replacement window alone offers all types.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_road_type_drop_down_list(
-    w: *mut WindowRecord,
-    rtts: RoadTramTypes,
-    for_replacement: bool,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    let list = get_road_type_drop_down_list(rtts, for_replacement, for_replacement);
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
 }

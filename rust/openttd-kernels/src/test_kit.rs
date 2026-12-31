@@ -951,3 +951,23 @@ pub(crate) fn observe_info(str: &[u8]) -> bool {
         .inspect(|observer| observer(str))
         .is_some()
 }
+
+/// The table `groups` over the shared table `shared`, with the engines of `capabilities`, for what
+/// counts them.
+#[cfg(test)]
+pub(crate) fn groups_with_engines(
+    groups: &crate::fleet::GroupServices,
+    shared: &'static crate::services::Services,
+    capabilities: &'static crate::engine_capabilities::Services,
+) -> &'static crate::fleet::GroupServices {
+    let newgrf = leak(crate::newgrf_vehicle::TEST_TABLE.with_capabilities(capabilities));
+    let vehicles = leak(crate::vehicle::VehicleServices {
+        newgrf,
+        ..*groups.vehicles
+    });
+    leak(crate::fleet::GroupServices {
+        shared,
+        vehicles,
+        ..*groups
+    })
+}
