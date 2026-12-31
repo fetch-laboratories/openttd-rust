@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | window_openers::Openers.show_company_livery_window": 1
+    },
+    "reason": "The Rust group window opens the C++ window with the colours of a company, for a group. The rows show_company_group and show_company_group_for_vehicle and the slot delete_group_highlight of the vehicle table go in the same change.",
+    "existing_alternatives": "None: the livery window is C++ until its own port, and docs/window-ports.md places its opener in this table.",
+    "retirement_condition": "With the port of the livery window.",
+    "retiring_owner": "#1515 PR 3"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_build_gui_group_list": 1,
+      "rust/expanded.rs | openttd_rust_show_company_group_for_vehicle": 1
+    },
+    "reason": "Faces for the windows that are still C++: the livery window lists the groups as a tree, and the news and the vehicle's own window open the groups of a vehicle. Nine exports go in the same change.",
+    "existing_alternatives": "A second copy of BuildGuiGroupList in C++, with its sort, until the livery window is Rust.",
+    "retirement_condition": "Each with its last C++ caller.",
+    "retiring_owner": "#1515 PR 3 (build_gui_group_list); the later of #1510 and #1511 PR 3 (show_company_group_for_vehicle)"
+  }
+]
