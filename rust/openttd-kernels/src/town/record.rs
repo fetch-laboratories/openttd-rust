@@ -277,8 +277,7 @@ pub extern "C" fn openttd_rust_town_pool() -> *mut PoolCore {
 /// `Town::IsValidID(index)`, over the whole `size_t` a caller holds: no index beyond `TownID` is
 /// narrowed to a live one.
 pub(crate) fn is_valid_id(index: u32) -> bool {
-    u16::try_from(index)
-        .is_ok_and(|index| TOWN_POOL.get_if_valid(TownID::from_base(index)).is_some())
+    TownRef::get_if_valid(index).is_some()
 }
 
 /// `Town::GetByTile`: get the town of the given tile, a house or a road.

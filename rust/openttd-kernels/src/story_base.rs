@@ -47,22 +47,28 @@ impl StoryPageElementType {
     pub const SPET_BUTTON_VEHICLE: Self = Self(5);
 }
 
+/// One of the flags available for buttons, by its bit in [`StoryPageButtonFlags`].
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StoryPageButtonFlag(u8);
+impl StoryPageButtonFlag {
+    /// `SPBF_FLOAT_LEFT`.
+    pub const SPBF_FLOAT_LEFT: Self = Self(0);
+    /// `SPBF_FLOAT_RIGHT`.
+    pub const SPBF_FLOAT_RIGHT: Self = Self(1);
+}
+
 /// Flags available for buttons
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageButtonFlags(u8);
 crate::enum_type::impl_underlying!(StoryPageButtonFlags, u8);
+crate::base_bitset_type::impl_enum_bitset!(StoryPageButtonFlags, StoryPageButtonFlag, u8; from_element, test);
 impl StoryPageButtonFlags {
     /// `SPBF_FLOAT_LEFT`.
-    pub const SPBF_FLOAT_LEFT: Self = Self(1 << 0);
+    pub const SPBF_FLOAT_LEFT: Self = Self::from_element(StoryPageButtonFlag::SPBF_FLOAT_LEFT);
     /// `SPBF_FLOAT_RIGHT`.
-    pub const SPBF_FLOAT_RIGHT: Self = Self(1 << 1);
-
-    /// `flags & flag`, as a condition.
-    #[must_use]
-    pub const fn test(self, flag: Self) -> bool {
-        self.0 & flag.0 != 0
-    }
+    pub const SPBF_FLOAT_RIGHT: Self = Self::from_element(StoryPageButtonFlag::SPBF_FLOAT_RIGHT);
 }
 
 /// Mouse cursors usable by story page buttons.
@@ -594,6 +600,12 @@ impl StoryPageRef {
 
 #[expect(unsafe_code, reason = "field-sized access to a live story page")]
 impl StoryPageRef {
+    /// `title.empty()`.
+    #[must_use]
+    pub fn is_title_empty(self) -> bool {
+        // SAFETY: The module's contract: the record is live; the borrow makes no call.
+        unsafe { &(*self.0).title }.as_slice().is_empty()
+    }
     /// `title.GetDecodedString()`, or none if `title.empty()`.
     #[must_use]
     pub fn title(self) -> Option<Vec<u8>> {

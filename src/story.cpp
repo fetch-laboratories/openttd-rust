@@ -33,5 +33,3 @@
 /* The places in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _story_page_element_pool_base(PoolType::Normal, openttd_rust_story_page_element_pool());
 static RustRecordPoolBase _story_page_pool_base(PoolType::Normal, openttd_rust_story_page_pool());
-
-

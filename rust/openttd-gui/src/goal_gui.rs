@@ -9,6 +9,7 @@
 
 use crate::league_gui::{company_of, go_to_tile};
 use crate::story_gui::show_story_book;
+use openttd_core::bitmath_func::SetBitIterator;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::{CompanyID, Owner};
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
@@ -20,7 +21,7 @@ use openttd_kernels::gui_api::{
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, World, allocate_window_desc_front, draw_string,
     draw_string_multi_line, get_height, get_string, get_string_bounding_box, get_string_height,
-    is_valid_company, iterate_goals, local_company, maxdim, new_window, show_company,
+    is_inside_mm, is_valid_company, iterate_goals, local_company, maxdim, new_window, show_company,
     widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
@@ -49,12 +50,24 @@ use openttd_kernels::widgets::{
 };
 
 /// `GoalColumn`: goal list columns.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum GoalColumn {
+struct GoalColumn(u8);
+
+impl GoalColumn {
     /// Goal text column.
-    Goal,
+    const GC_GOAL: Self = Self(0);
     /// Goal progress column.
-    Progress,
+    const GC_PROGRESS: Self = Self(1);
+}
+
+/// `IsInsideMM(pos, 0, cap)`, for a line of the list.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "IsInsideMM takes the int pos and cap as size_t (core/math_func.hpp)"
+)]
+const fn is_visible(pos: i32, cap: i32) -> bool {
+    is_inside_mm(pos as usize, 0, cap as usize)
 }
 
 /// `GoalListWindow`: window for displaying goals. Its number is the company whose goals it shows.
@@ -179,15 +192,14 @@ impl GoalListWindow {
         };
 
         let vscroll = w.scrollbar(WID_GOAL_SCROLLBAR);
-        let (first, cap) = (vscroll.pos(), vscroll.cap());
-        // `IsInsideMM(pos, 0, cap)`, of a `pos` that begins at `-first`.
-        let is_visible = |row: i32| (first..first.saturating_add(cap)).contains(&row);
+        let mut pos = -vscroll.pos();
+        let cap = vscroll.cap();
 
         let mut num = 0;
         for s in goals_of(w) {
-            if is_visible(num) {
+            if is_visible(pos, cap) {
                 match column {
-                    GoalColumn::Goal => {
+                    GoalColumn::GC_GOAL => {
                         // Display the goal.
                         let width_reduction = if progress_col_width > 0 {
                             progress_col_width + framerect.horizontal()
@@ -199,20 +211,23 @@ impl GoalListWindow {
                         draw(area, &text, StringAlignment::SA_LEFT);
                     }
 
-                    GoalColumn::Progress => {
+                    GoalColumn::GC_PROGRESS => {
                         if let Some(text) = progress_text(s) {
                             let area = r.with_width(progress_col_width.cast_signed(), !rtl);
                             let align = StringAlignment::SA_RIGHT.with(StringAlignment::SA_FORCE);
                             draw(area, &text, align);
                         }
                     }
+
+                    _ => {}
                 }
                 r.top += get_height(FontSize::FS_NORMAL);
             }
+            pos += 1;
             num += 1;
         }
 
-        if num == 0 && column == GoalColumn::Goal && is_visible(num) {
+        if num == 0 && column == GoalColumn::GC_GOAL && is_visible(pos, cap) {
             let none = get_string(STR_GOALS_NONE, []);
             draw(r, &none, StringAlignment::SA_LEFT);
         }
@@ -294,8 +309,8 @@ impl WindowHandler for GoalListWindow {
 
         // Draw goal list.
         let r = wid.get_current_rect();
-        Self::draw_list_column(w, GoalColumn::Progress, r, progress_col_width);
-        Self::draw_list_column(w, GoalColumn::Goal, r, progress_col_width);
+        Self::draw_list_column(w, GoalColumn::GC_PROGRESS, r, progress_col_width);
+        Self::draw_list_column(w, GoalColumn::GC_GOAL, r, progress_col_width);
     }
 
     fn on_resize(&self, w: WindowRef) {
@@ -390,13 +405,19 @@ impl GoalQuestionWindow {
     ) -> WindowRef {
         // Figure out which buttons we have to enable.
         let mut button = [0; 3];
-        let mut buttons = 0;
-        let enabled = (0_u8..).take(GOAL_QUESTION_BUTTON_COUNT as usize);
-        let enabled = enabled.filter(|&bit| button_mask & (1 << bit) != 0);
-        for (place, bit) in button.iter_mut().zip(enabled) {
-            *place = bit;
-            buttons += 1;
+        let mut n = 0;
+        for bit in SetBitIterator::new(button_mask.into()) {
+            if u32::from(bit) >= GOAL_QUESTION_BUTTON_COUNT {
+                break;
+            }
+            button[usize::from(n)] = bit;
+            n += 1;
+            if n == 3 {
+                break;
+            }
         }
+        let buttons: u8 = n;
+        native_assert!(buttons < 4);
 
         new_window(
             desc,

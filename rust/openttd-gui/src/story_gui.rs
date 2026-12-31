@@ -38,7 +38,7 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_TRUCK_STATION, SPR_CURSOR_TUNNEL_ELRAIL, SPR_CURSOR_TUNNEL_MAGLEV,
     SPR_CURSOR_TUNNEL_MONO, SPR_CURSOR_TUNNEL_RAIL, SPR_CURSOR_WAYPOINT, SPR_CURSOR_ZZZ,
     SPR_IMG_GOAL, SPR_IMG_GOAL_BROKEN_REF, SPR_IMG_GOAL_COMPLETED, SPR_IMG_VIEW_LOCATION,
-    StoryPageButtonCursor, StoryPageButtonData, StoryPageButtonFlags, StoryPageElementRef,
+    StoryPageButtonCursor, StoryPageButtonData, StoryPageButtonFlag, StoryPageElementRef,
     StoryPageElementType, StoryPageRef, TextStyle, VehicleID, VehicleRef, VehicleType, WidgetID,
     WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front, draw_clipped_to,
@@ -77,11 +77,17 @@ struct LayoutCacheElement {
 }
 
 /// `StoryBookWindow::ElementFloat`.
+#[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ElementFloat {
-    None,
-    Left,
-    Right,
+struct ElementFloat(u8);
+
+impl ElementFloat {
+    /// `ElementFloat::None`.
+    const None: Self = Self(0);
+    /// `ElementFloat::Left`.
+    const Left: Self = Self(1);
+    /// `ElementFloat::Right`.
+    const Right: Self = Self(2);
 }
 
 /// One of the two columns of floating elements, while the layout is built.
@@ -269,7 +275,7 @@ impl StoryBookWindow {
         // Generate generic title if selected page have no custom title.
         if self
             .get_sel_page()
-            .is_some_and(|page| page.title().is_none())
+            .is_some_and(StoryPageRef::is_title_empty)
         {
             let title = generic_title(self.get_sel_page_num().map_or(0, |num| num + 1));
             self.selected_generic_title.with_mut(|to| *to = title);
@@ -444,9 +450,9 @@ impl StoryBookWindow {
         }
 
         let flags = button_data(pe).get_flags();
-        if flags.test(StoryPageButtonFlags::SPBF_FLOAT_LEFT) {
+        if flags.test(StoryPageButtonFlag::SPBF_FLOAT_LEFT) {
             ElementFloat::Left
-        } else if flags.test(StoryPageButtonFlags::SPBF_FLOAT_RIGHT) {
+        } else if flags.test(StoryPageButtonFlag::SPBF_FLOAT_RIGHT) {
             ElementFloat::Right
         } else {
             ElementFloat::None
@@ -454,8 +460,11 @@ impl StoryBookWindow {
     }
 
     /// `GetPageElementFloatWidth`: get the width a page element would use if it was floating left or
-    /// right. Only buttons can float.
+    /// right.
     fn get_page_element_float_width(pe: StoryPageElementRef) -> i32 {
+        if !Self::is_button(pe) {
+            not_reached(); // only buttons can float
+        }
         Self::get_button_size(pe).width.cast_signed()
     }
 

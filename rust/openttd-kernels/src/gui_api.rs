@@ -262,7 +262,7 @@ pub use crate::station_gui::{
 };
 pub use crate::std_sort::sort as std_sort;
 pub use crate::story_base::{
-    StoryPageButtonCursor, StoryPageButtonData, StoryPageButtonFlags, StoryPageElementRef,
+    StoryPageButtonCursor, StoryPageButtonData, StoryPageButtonFlag, StoryPageElementRef,
     StoryPageElementType, StoryPageRef, iterate_story_page_elements, iterate_story_pages,
     num_story_pages,
 };

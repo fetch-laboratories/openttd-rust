@@ -245,11 +245,7 @@ pub extern "C" fn openttd_rust_industry_pool() -> *mut PoolCore {
 /// `Industry::IsValidID(index)`, over the whole `size_t` a caller holds: no index beyond
 /// `IndustryID` is narrowed to a live one.
 pub(crate) fn is_valid_id(index: u32) -> bool {
-    u16::try_from(index).is_ok_and(|index| {
-        INDUSTRY_POOL
-            .get_if_valid(IndustryID::from_base(index))
-            .is_some()
-    })
+    IndustryRef::get_if_valid(index).is_some()
 }
 
 /// `Industry::GetByTile`: get the industry of the given tile, which is an industry tile.
@@ -373,10 +369,8 @@ impl IndustryRef {
 
     /// `location.tile`: the industry's northern tile.
     #[must_use]
-    #[expect(unsafe_code, reason = "a field-sized load of the live industry")]
     pub fn location_tile(self) -> TileIndex {
-        // SAFETY: A live industry; the load takes no reference.
-        unsafe { (*self.0).location.tile }
+        super::location(self.0).tile
     }
 
     /// `IsCargoAccepted()`: whether the industry accepts any cargo.
