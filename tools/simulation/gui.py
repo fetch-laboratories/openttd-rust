@@ -1078,6 +1078,11 @@ GOALS_AND_TABLES = Records(
 )
 
 
+LONGEST_TITLE = Page(
+    0, "The company's last page, whose longer title makes a book wider still", 6, 729243
+)
+
+
 def floats(page: int, first_order: int) -> list[PageElement]:
     """Buttons on both sides of texts, and then two that leave no room between them."""
     button, left, right = (
@@ -1085,7 +1090,7 @@ def floats(page: int, first_order: int) -> list[PageElement]:
         objective_records.LEFT,
         objective_records.RIGHT,
     )
-    wide = "A button that needs so much of the page that a text has no room"
+    wide = "A button that needs so much of the page that a text has no room beside it"
     contents = (
         (objective_records.PUSH, "Left", button(5, left)),
         (objective_records.PUSH, "Left as well", button(6, left)),
@@ -6345,8 +6350,12 @@ industry_list = CTRL+SHIFT+J
             click("warning: answer with the third", 420, 250),
             go_on("show an error without a button"),
             click("error: close it", 156, 225),
+            go_on("ask two questions of one number"),
+            click("the second question: close it, above the first", 156, 215),
+            click("the first question: close it", 156, 215),
             choose("goals menu: everybody's", (GOALS, 11), 28),
             go_on("add a goal"),
+            click("goals: go to the tile of the new one", 60, 353),
             go_on("complete the goal"),
             go_on("remove the goal"),
             choose("league menu: the script's", (MENUS["league"], 11), 28),
@@ -6437,7 +6446,7 @@ industry_list = CTRL+SHIFT+J
         (
             choose("story book menu: everybody's", (STORY, 11), 28),
             choose("story book: the page without a title", (200, 315), 338),
-            click("story book: next, the floating buttons", 460, 315),
+            click("story book: next, the floating buttons", 514, 315),
             click("story book: previous", 50, 315),
             click("story book: previous, every element", 50, 315),
             click("story book: go to the place", 100, 123),
@@ -6457,7 +6466,7 @@ industry_list = CTRL+SHIFT+J
             ),
             click("main view: a tile without its button", 580, 380),
             click("story book: choose a tile, by the first of all elements", 255, 279),
-            click("story book: turn to the next page, which keeps the tool", 460, 315),
+            click("story book: turn to the next page, which keeps the tool", 514, 315),
             click("main view: a tile without its page", 580, 400),
             key("open the rail toolbar", "shift+f7"),
             click("rail toolbar: choose the demolition", 410, 49),
@@ -6476,16 +6485,20 @@ industry_list = CTRL+SHIFT+J
             ),
             click("story book: choose a train", 255, 238),
             unseen(click("road vehicle's view: click it, which is refused", 118, 380)),
-            click("train's view: click the train", 400, 390),
-            drag("story book: make it larger", (517, 315), (620, 430)),
-            drag("story book: make it as small as it gets", (620, 430), (300, 60)),
-            click("story book: scroll by the arrow", 517, 45),
+            click("train's view: click the train", 454, 390),
+            drag("story book: make it larger", (571, 315), (625, 430)),
+            drag("story book: make it as small as it gets", (625, 430), (300, 60)),
+            click("story book: scroll by the arrow", 571, 45),
             key("close the book", "delete"),
             choose("story book menu: the company's", (STORY, 11), 38),
-            choose("company's book: its own page", (200, 315), 358),
+            choose("company's book: its own page", (200, 315), 368),
         ),
         ("CmdStoryPageButton",),
-        changed_by=with_records(STORY_PAGES),
+        # The title of page 0 counts as that of the selected page, whoever's book it is. A
+        # longer one shows which pages the list has when a book is measured.
+        changed_by=with_records(
+            replace(STORY_PAGES, pages=[*STORY_PAGES.pages, LONGEST_TITLE])
+        ),
     ),
     # The lists of goals and of a script's table, and pages with every element and with floats, from
     # right to left. The league of companies is in `gui-right-to-left`.

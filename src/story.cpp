@@ -33,31 +33,3 @@
 /* The places in PoolBase's registration, for PoolBase::Clean. */
 static RustRecordPoolBase _story_page_element_pool_base(PoolType::Normal, openttd_rust_story_page_element_pool());
 static RustRecordPoolBase _story_page_pool_base(PoolType::Normal, openttd_rust_story_page_pool());
-
-
-/** Get the button background colour. */
-Colours StoryPageButtonData::GetColour() const
-{
-	Colours colour = static_cast<Colours>(GB(this->referenced_id, 0, 8));
-	if (!IsValidColours(colour)) return INVALID_COLOUR;
-	return colour;
-}
-
-StoryPageButtonFlags StoryPageButtonData::GetFlags() const
-{
-	return (StoryPageButtonFlags)GB(this->referenced_id, 24, 8);
-}
-
-/** Get the mouse cursor used while waiting for input for the button. */
-StoryPageButtonCursor StoryPageButtonData::GetCursor() const
-{
-	StoryPageButtonCursor cursor = (StoryPageButtonCursor)GB(this->referenced_id, 8, 8);
-	if (!IsValidStoryPageButtonCursor(cursor)) return INVALID_SPBC;
-	return cursor;
-}
-
-/** Get the type of vehicles that are accepted by the button */
-VehicleType StoryPageButtonData::GetVehicleType() const
-{
-	return (VehicleType)GB(this->referenced_id, 16, 8);
-}

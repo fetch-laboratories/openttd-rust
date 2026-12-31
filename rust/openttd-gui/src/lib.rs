@@ -22,6 +22,7 @@ mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
+mod goal_gui;
 mod graph_gui;
 mod group_gui;
 mod help_gui;
@@ -42,6 +43,7 @@ mod script_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod story_gui;
 mod textfile_gui;
 mod toolbar_gui;
 mod train_gui;
@@ -83,6 +85,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
     ("error_gui.cpp", 1, &error_gui::ERRMSG_FACE_DESC),
+    ("goal_gui.cpp", 0, &goal_gui::GOALS_LIST_DESC),
+    ("goal_gui.cpp", 1, &goal_gui::GOAL_QUESTION_LIST_DESC[0]),
+    ("goal_gui.cpp", 2, &goal_gui::GOAL_QUESTION_LIST_DESC[1]),
+    ("goal_gui.cpp", 3, &goal_gui::GOAL_QUESTION_LIST_DESC[2]),
+    ("goal_gui.cpp", 4, &goal_gui::GOAL_QUESTION_LIST_DESC[3]),
     ("graph_gui.cpp", 0, &graph_gui::GRAPH_LEGEND_DESC),
     ("graph_gui.cpp", 1, &graph_gui::OPERATING_PROFIT_DESC),
     ("graph_gui.cpp", 2, &graph_gui::INCOME_GRAPH_DESC),
@@ -102,6 +109,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
     ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
     ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
+    ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
+    ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
@@ -124,6 +133,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("road_gui.cpp", 7, &road_gui::BUILD_ROAD_WAYPOINT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
+    ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
@@ -178,8 +189,10 @@ static WINDOWS: RustWindows = RustWindows {
     show_engine_preview_window: engine_gui::show_engine_preview_window,
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
+    show_goal_question: goal_gui::show_goal_question,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
+    show_story_book: story_gui::show_story_book,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
 };

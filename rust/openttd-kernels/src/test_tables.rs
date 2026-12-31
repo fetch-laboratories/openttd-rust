@@ -351,7 +351,6 @@ pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Se
     company: &COMPANY,
     scheduler: &crate::vehicle::scheduler::SchedulerServices::TEST_TABLE,
     shared: &SHARED,
-    question_show: unreachable4,
 };
 
 /// `crate::cargo_payment::Services` with every callback unreachable.

@@ -31,7 +31,7 @@ function GuiObjectives::Start()
 
 	this.works = [
 		ChangeElement, AddElement, RemoveElement, ChangeTitle, AddPage, RemovePage,
-		AskQuestion, Inform, Warn, ShowError,
+		AskQuestion, Inform, Warn, ShowError, AskTwice,
 		AddGoal, CompleteGoal, RemoveGoal,
 		RenameCompany, AddRow, RaiseRow, RemoveRow,
 		ShowSecond, AskLast,
@@ -114,9 +114,16 @@ function GuiObjectives::ShowError()
 	GSGoal.Question(4, this.player, "This is an error.", GSGoal.QT_ERROR, 0);
 }
 
+/* Two questions of one number, each in a window of its own. */
+function GuiObjectives::AskTwice()
+{
+	GSGoal.Question(6, this.player, "This question comes first.", GSGoal.QT_QUESTION, GSGoal.BUTTON_NO);
+	GSGoal.Question(6, this.player, "This one has the same number, and lies above it.", GSGoal.QT_WARNING, GSGoal.BUTTON_OK);
+}
+
 function GuiObjectives::AddGoal()
 {
-	this.goal = GSGoal.New(this.everyone, "Carry mail", GSGoal.GT_NONE, 0);
+	this.goal = GSGoal.New(this.everyone, "Carry mail", GSGoal.GT_TILE, GSMap.GetTileIndex(40, 40));
 }
 
 function GuiObjectives::CompleteGoal()
