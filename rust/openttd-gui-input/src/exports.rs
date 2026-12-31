@@ -361,7 +361,7 @@ fn hex(bytes: &[u8]) -> String {
 #[expect(unsafe_code, reason = "writes the C library's error number")]
 fn set_errno(value: c_int) {
     unsafe extern "C" {
-        safe fn __errno_location() -> *mut c_int;
+        fn __errno_location() -> *mut c_int;
     }
     // SAFETY: The function gives the place of this thread's number, which lives as long as it.
     unsafe { __errno_location().write(value) };

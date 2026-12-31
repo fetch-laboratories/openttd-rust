@@ -38,8 +38,8 @@ def relinked(build: Path, folder: Path, env: dict[str, str], kind: str) -> Path:
         env,
         source,
         kind,
+        wraps=None,
         replace_objects=("generated/rev.cpp.o",),
-        console=False,
     )
 
 

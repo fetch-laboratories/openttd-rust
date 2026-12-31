@@ -509,6 +509,21 @@ class GuiTests(unittest.TestCase):
             ],
         )
 
+    def test_the_packets_of_a_networked_script_are_compared(self) -> None:
+        runs = [self.game(role, self.FRAMES) for role in ("reference", "candidate")]
+        for run, sent in zip(runs, ("030007", "030008"), strict=True):
+            lines = f"34 5 server connected\n36 5 server {sent}\n"
+            (run["dir"] / gui.gui_network.TRAFFIC).write_text(lines)
+        # A script without a network has the file too, and no peers to compare.
+        self.assertEqual(self.problems(runs[1]), [])
+        networked = dataclasses.replace(gui.SCRIPTS["gui-test"], networked=True)
+        with patch.dict(gui.SCRIPTS, {"gui-test": networked}):
+            found = self.problems(runs[1])
+            self.assertEqual(
+                found[0],
+                "snapshots/packets: line 2: '36 5 server 030007' -> '36 5 server 030008'",
+            )
+
     def test_the_mode_without_a_command_log_claims_nothing_about_commands(self) -> None:
         self.game("reference", self.FRAMES)
         run = self.game("candidate", self.FRAMES, settings="zoom = 2")
