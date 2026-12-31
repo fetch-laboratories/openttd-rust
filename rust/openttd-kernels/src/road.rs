@@ -266,9 +266,9 @@ impl RoadTypeInfoRef {
     }
     record_accessors! {
         self => self.0, gui_sprites;
-        /// `RoadTypeInfo::gui_sprites.build_x_road`: button for building single rail in X direction.
+        /// `RoadTypeInfo::gui_sprites.build_x_road`: button for building single road in X direction.
         @public get build_x_road: SpriteID;
-        /// `RoadTypeInfo::gui_sprites.build_y_road`: button for building single rail in Y direction.
+        /// `RoadTypeInfo::gui_sprites.build_y_road`: button for building single road in Y direction.
         @public get build_y_road: SpriteID;
         /// `RoadTypeInfo::gui_sprites.auto_road`: button for the autoroad construction.
         @public get auto_road: SpriteID;

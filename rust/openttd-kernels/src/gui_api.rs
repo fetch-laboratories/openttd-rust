@@ -119,9 +119,8 @@ pub use crate::newgrf_debug::show_sprite_aligner_window;
 pub use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
 pub use crate::newgrf_roadstop::draw::draw_road_stop_tile;
 pub use crate::newgrf_roadstop::{
-    RoadStopClassID, RoadStopSpecFlag, RoadStopSpecRef, get_if_class_has_new_stops_by_type,
-    is_for_stop_type, is_road_stop_available, is_road_stop_class_for_waypoints,
-    is_road_stop_ever_available, road_stop_class_index, road_stop_class_name,
+    RoadStopClassID, RoadStopClassRef, RoadStopSpecFlag, RoadStopSpecRef, RoadStopView,
+    is_for_stop_type, is_road_stop_available, is_road_stop_ever_available, road_stop_class_index,
 };
 pub use crate::newgrf_specs::BadgeSpan;
 pub use crate::newgrf_spritegroup::RegisterSpan;

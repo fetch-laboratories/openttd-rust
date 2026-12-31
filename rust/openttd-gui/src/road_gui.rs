@@ -36,32 +36,32 @@ use openttd_kernels::gui_api::{
     Dimension, DropDownList, DropDownListItem, DropDownOptions, EventState, GUIBadgeClasses,
     GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, NWidgetPart, Picker, PickerItem,
     PickerItems, Point, PostedCommand, ROAD_WAYPOINT_PICKER, ROADSTOP_CLASS_ITEMS, Rect,
-    RoadStopClassID, RoadStopSpecFlag, RoadStopSpecRef, RustWindowDesc, SPR_CURSOR_BRIDGE,
-    SPR_CURSOR_BUS_STATION, SPR_CURSOR_TRUCK_STATION, SPR_CURSOR_WAYPOINT, SPR_IMG_AUTOROAD,
-    SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUS_STATION, SPR_IMG_CONVERT_ROAD, SPR_IMG_DYNAMITE,
-    SPR_IMG_REMOVE, SPR_IMG_ROAD_DEPOT, SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL,
-    SPR_IMG_ROAD_X_DIR, SPR_IMG_ROAD_Y_DIR, SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR,
-    SPR_IMG_TRUCK_BAY, SPR_IMG_WAYPOINT, StationCoverageType, StationPickerCmd, THD, TRUCK_PICKER,
-    TileArea, VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions,
-    WidgetID, WidgetSize, WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags,
-    WindowHandler, WindowNumber, WindowPosition, WindowRecord, WindowRef, World,
-    add_date_introduced_road_types, align_initial_construction_toolbar, allocate_window_desc_front,
-    calendar_date, can_build_vehicle_infrastructure, check_redraw_road_waypoint_coverage,
+    RoadStopClassID, RoadStopClassRef, RoadStopSpecFlag, RoadStopSpecRef, RoadStopView,
+    RustWindowDesc, SPR_CURSOR_BRIDGE, SPR_CURSOR_BUS_STATION, SPR_CURSOR_TRUCK_STATION,
+    SPR_CURSOR_WAYPOINT, SPR_IMG_AUTOROAD, SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUS_STATION,
+    SPR_IMG_CONVERT_ROAD, SPR_IMG_DYNAMITE, SPR_IMG_REMOVE, SPR_IMG_ROAD_DEPOT,
+    SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR, SPR_IMG_ROAD_Y_DIR,
+    SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY, SPR_IMG_WAYPOINT,
+    StationCoverageType, StationPickerCmd, THD, TRUCK_PICKER, TileArea, VehicleType,
+    ViewportDragDropSelectionProcess, ViewportPlaceMethod, WidgetDimensions, WidgetID, WidgetSize,
+    WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
+    WindowPosition, WindowRecord, WindowRef, World, add_date_introduced_road_types,
+    align_initial_construction_toolbar, allocate_window_desc_front, calendar_date,
+    can_build_vehicle_infrastructure, check_redraw_road_waypoint_coverage,
     check_redraw_station_coverage, close_window_by_class, close_window_by_id, ctrl_pressed,
     cur_roadtype, diag_dir_to_axis, draw_clipped_to, draw_road_depot_sprite, draw_road_stop_tile,
     draw_station_coverage_area_text, find_window_by_id, game_mode, get_axis_for_new_road_waypoint,
-    get_build_tunnel_end_tile, get_company_road_types, get_height,
-    get_if_class_has_new_stops_by_type, get_mask_for_road_tram_type, get_road_tram_type,
-    get_road_type_info, get_road_types, get_sprite_size, get_string, gui_place_proc_drag_xy,
-    gui_zoom, handle_place_push_button, is_for_stop_type, is_road_stop_available,
-    is_road_stop_class_for_waypoints, is_road_stop_ever_available, is_valid_axis, local_company,
+    get_build_tunnel_end_tile, get_company_road_types, get_height, get_mask_for_road_tram_type,
+    get_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string,
+    gui_place_proc_drag_xy, gui_zoom, handle_place_push_button, is_for_stop_type,
+    is_road_stop_available, is_road_stop_ever_available, is_valid_axis, local_company,
     make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
     place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
-    road_stop_class_name, road_type_is_road, road_type_is_tram, scale_gui_trad, set_cur_roadtype,
-    set_selection_red, set_tile_select_big_size, set_tile_select_size,
-    set_viewport_catchment_station, settings_client, settings_game, show_build_bridge_window,
-    show_select_road_waypoint_if_needed, show_select_station_if_needed, show_terraform_toolbar,
-    snd_click_beep, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
+    road_type_is_road, road_type_is_tram, scale_gui_trad, set_cur_roadtype, set_selection_red,
+    set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
+    settings_client, settings_game, show_build_bridge_window, show_select_road_waypoint_if_needed,
+    show_select_station_if_needed, show_terraform_toolbar, snd_click_beep,
+    station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
     used_road_stop_items, used_road_waypoint_items, val_param_road_type,
     vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,
     vp_start_place_sizing, widget_dimensions,
@@ -678,9 +678,9 @@ impl BuildRoadToolbarWindow {
         start_tile: TileIndex,
         end_tile: TileIndex,
     ) {
-        let class = road_gui().roadstop_gui.class.get().to_underlying().into();
+        let class = road_gui().roadstop_gui.class.get();
         if !w.is_widget_lowered(widget)
-            || !get_if_class_has_new_stops_by_type(class, rs, cur_roadtype())
+            || !RoadStopClassRef::get(class).has_new_stops_by_type(rs, cur_roadtype())
         {
             return;
         }
@@ -1588,6 +1588,11 @@ fn badges_of(spec: Option<RoadStopSpecRef>) -> BadgeSpan {
 /// `RoadStopPickerCallbacks`, which the original has once for each kind of road stop.
 struct RoadStopPickerCallbacks(RoadStopType);
 
+/// `RoadStopClass::Classes()`.
+fn road_stop_classes() -> impl Iterator<Item = RoadStopClassRef> {
+    (0..(ROADSTOP_CLASS_ITEMS.get_class_count)()).map(RoadStopClassRef::of)
+}
+
 /// `_bus_callback_instance`.
 static BUS_CALLBACK_INSTANCE: RoadStopPickerCallbacks = RoadStopPickerCallbacks(RoadStopType::Bus);
 /// `_truck_callback_instance`.
@@ -1596,9 +1601,8 @@ static TRUCK_CALLBACK_INSTANCE: RoadStopPickerCallbacks =
 
 impl RoadStopPickerCallbacks {
     /// `IsClassChoice`.
-    fn is_class_choice(&self, cls_id: i32) -> bool {
-        !is_road_stop_class_for_waypoints(cls_id)
-            && get_if_class_has_new_stops_by_type(cls_id, self.0, cur_roadtype())
+    fn is_class_choice(&self, cls: RoadStopClassRef) -> bool {
+        !cls.is_for_waypoints() && cls.has_new_stops_by_type(self.0, cur_roadtype())
     }
 
     /// The spec of a type, and whether a station of this kind could ever have it.
@@ -1638,16 +1642,18 @@ impl PickerCallbacks for RoadStopPickerCallbacks {
     }
 
     fn is_active(&self) -> bool {
-        (0..self.get_class_count()).any(|cls_id| {
-            !is_road_stop_class_for_waypoints(cls_id)
-                && RoadStopSpecRef::iterate_class(cls_id)
+        road_stop_classes().any(|cls| {
+            !cls.is_for_waypoints()
+                && cls
+                    .specs()
+                    .flatten()
                     .any(|spec| is_for_stop_type(spec.stop_type(), self.0))
         })
     }
 
     fn has_class_choice(&self) -> bool {
         // The original counts these classes and takes the number as a bool, so that one is enough.
-        (0..self.get_class_count()).any(|cls_id| self.is_class_choice(cls_id))
+        road_stop_classes().any(|cls| self.is_class_choice(cls))
     }
     fn get_class_count(&self) -> i32 {
         (ROADSTOP_CLASS_ITEMS.get_class_count)()
@@ -1661,8 +1667,9 @@ impl PickerCallbacks for RoadStopPickerCallbacks {
     }
 
     fn get_class_name(&self, id: i32) -> StringID {
-        if self.is_class_choice(id) {
-            road_stop_class_name(id)
+        let rsc = RoadStopClassRef::of(id);
+        if self.is_class_choice(rsc) {
+            rsc.name()
         } else {
             StringID::INVALID_STRING_ID
         }
@@ -2201,16 +2208,13 @@ impl PickerCallbacks for RoadWaypointPickerCallbacks {
     }
 
     fn is_active(&self) -> bool {
-        (0..self.get_class_count()).any(|cls_id| {
-            is_road_stop_class_for_waypoints(cls_id)
-                && RoadStopSpecRef::iterate_class(cls_id).next().is_some()
-        })
+        road_stop_classes()
+            .any(|cls| cls.is_for_waypoints() && cls.specs().flatten().next().is_some())
     }
 
     fn has_class_choice(&self) -> bool {
-        let classes = 0..self.get_class_count();
-        classes
-            .filter(|&cls_id| is_road_stop_class_for_waypoints(cls_id))
+        road_stop_classes()
+            .filter(|cls| cls.is_for_waypoints())
             .count()
             > 1
     }
@@ -2226,8 +2230,9 @@ impl PickerCallbacks for RoadWaypointPickerCallbacks {
     }
 
     fn get_class_name(&self, id: i32) -> StringID {
-        if is_road_stop_class_for_waypoints(id) {
-            road_stop_class_name(id)
+        let rsc = RoadStopClassRef::of(id);
+        if rsc.is_for_waypoints() {
+            rsc.name()
         } else {
             StringID::INVALID_STRING_ID
         }
@@ -2263,8 +2268,8 @@ impl PickerCallbacks for RoadWaypointPickerCallbacks {
 
     fn draw_type(&self, x: i32, y: i32, cls_id: i32, id: i32) {
         let spec = RoadStopSpecRef::of_class(cls_id, id);
-        // `RSV_DRIVE_THROUGH_X`.
-        draw_road_stop(x, y, spec, StationType::RoadWaypoint, DRIVE_THROUGH);
+        let view = RoadStopView::RSV_DRIVE_THROUGH_X.to_underlying();
+        draw_road_stop(x, y, spec, StationType::RoadWaypoint, view);
     }
 
     fn used_items(&self) -> PickerItems {
@@ -2412,8 +2417,6 @@ pub(crate) fn initialize_road_gui() {
 
 /// `InitializeRoadGUI`: give an open toolbar the current road type. [`initialize_road_gui`] is the
 /// original's `InitializeRoadGui`.
-///
-/// I really don't know why `rail_gui.cpp` has this too, shouldn't be included in the other one?
 pub(crate) fn reset_road_toolbar() {
     if let Some(w) = find_window_by_id(WindowClass::WC_BUILD_TOOLBAR, ROAD_WINDOW) {
         w.with_state(|toolbar: &BuildRoadToolbarWindow| {
