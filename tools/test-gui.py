@@ -415,6 +415,7 @@ class GuiTests(unittest.TestCase):
         (folder / "exit-status.json").write_text(json.dumps({"exit": 0}))
         loaded = "dbg: [driver:1] Successfully loaded blitter '32bpp-simple'\n"
         (folder / "stderr.log").write_text(loaded)
+        (folder / gui.gui_network.TRAFFIC).write_text("")
         return {"dir": folder, "exit": 0, "log": ["the last words"]}
 
     FRAMES = ((1, 1, {0: [9] * 8}), (33, 3, {2: [5]}))
@@ -523,6 +524,34 @@ class GuiTests(unittest.TestCase):
                 found[0],
                 "snapshots/packets: line 2: '36 5 server 030007' -> '36 5 server 030008'",
             )
+
+    def test_what_the_original_must_send_is_required(self) -> None:
+        listen = gui.Step("the peers listen", "listen", (), ("listen server 3979",), 1)
+        script = dataclasses.replace(
+            gui.SCRIPTS["gui-test"],
+            steps=(gui.unseen(listen), *gui.SCRIPTS["gui-test"].steps),
+            networked=True,
+            sends=(":3979 030000",),
+        )
+        run = self.game("reference", self.FRAMES)
+        path = run["dir"] / gui.gui_network.TRAFFIC
+        silent = "the original sent nothing to server"
+        unlike = "the original did nothing like ':3979 030000' on the network"
+        with patch.dict(gui.SCRIPTS, {"gui-test": script}):
+            for lines, missing in (
+                ("", {silent, unlike}),
+                ("1 1 server connected\n1 1 server closed\n", {silent, unlike}),
+                ("1 1 server 030007\n2 1 10.0.0.255:3979 030000\n", set()),
+            ):
+                path.write_text(lines)
+                found = gui.original_problems("gui-test", run["dir"], "plain")
+                network = {
+                    problem for problem in found if problem.startswith("the orig")
+                }
+                self.assertEqual(network, missing)
+            path.unlink()
+            with self.assertRaises(FileNotFoundError):
+                gui.original_problems("gui-test", run["dir"], "plain")
 
     def test_the_mode_without_a_command_log_claims_nothing_about_commands(self) -> None:
         self.game("reference", self.FRAMES)

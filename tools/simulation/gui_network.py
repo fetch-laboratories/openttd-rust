@@ -7,6 +7,7 @@ addresses that a script listens for to itself, and refuses all others.
 """
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -68,8 +69,29 @@ def environment() -> dict[str, str]:
 
 
 def traffic(run_dir: Path) -> list[str]:
-    path = run_dir / TRAFFIC
-    return path.read_text().splitlines() if path.is_file() else []
+    """The library makes the file at the start, so one that is missing was lost."""
+    return (run_dir / TRAFFIC).read_text().splitlines()
+
+
+def unasked(lines: list[str], peers: Iterable[str], sends: Iterable[str]) -> list[str]:
+    """The peers to which the original sent nothing, and the texts that none of its lines has."""
+    asked = {
+        peer
+        for _, _, peer, what in (line.split(" ", 3) for line in lines)
+        if what not in ("connected", "closed", "refused")
+    }
+    return [
+        *(
+            f"the original sent nothing to {peer}"
+            for peer in peers
+            if peer not in asked
+        ),
+        *(
+            f"the original did nothing like {text!r} on the network"
+            for text in sends
+            if not any(text in line for line in lines)
+        ),
+    ]
 
 
 # PacketGameType, as far as a server answers a game that is no player yet.
@@ -157,10 +179,10 @@ def connecting(token: str, code: str) -> bytes:
     return packet(GC_CONNECTING, text(token, code))
 
 
-def relay(token: str, attempt: int = 1) -> bytes:
+def relay(token: str, port: int = TURN) -> bytes:
     """The Game Coordinator has only its relay left to connect the two."""
-    address = f"127.0.0.1:{TURN}"
-    return packet(GC_TURN_CONNECT, text(token) + u8(attempt) + text("ticket", address))
+    address = f"127.0.0.1:{port}"
+    return packet(GC_TURN_CONNECT, text(token) + u8(1) + text("ticket", address))
 
 
 def connect_failed(token: str) -> bytes:

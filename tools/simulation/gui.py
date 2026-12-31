@@ -445,6 +445,8 @@ class Script:
     # Whether it is played over the network: both games have one revision, and the packets they
     # send are compared.
     networked: bool = False
+    # What a line of the original's traffic must hold, beside a message to each peer.
+    sends: tuple[str, ...] = ()
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
@@ -1415,6 +1417,7 @@ def at_title(
     listeners: Mapping[str, int],
     *steps: Step,
     settings: Mapping[str, Mapping[str, int | bool | str]] | None = None,
+    sends: tuple[str, ...] = (),
 ) -> Script:
     """A script over the network, with the ports on which its peers listen. It begins at the
     title screen, whose map is empty without the title game, so that nothing in it moves."""
@@ -1430,6 +1433,7 @@ def at_title(
         loads=False,
         saveless=True,
         networked=True,
+        sends=sends,
         without=("baseset/opntitle.dat",),
     )
 
@@ -1529,6 +1533,7 @@ LISTED = {
     "+LONG": Game("A server with a name too long for its column to show it whole"),
     "192.0.2.1:3979": Game("By address", clients=(24, 25), landscape=2),
 }
+OTHER_RELAY = gui_network.TURN - 1
 OPEN, GUARDED = gui_network.Admission(), gui_network.Admission("secret")
 LARGE_SCREEN = {"misc": {"resolution": "1024,768", "gui_scale": 100}}
 
@@ -1554,6 +1559,7 @@ SCRIPTS = {
         *(key(f"list: go down to number {row}", "down") for row in range(2, 11)),
         key("list: go to the first by Home", "home"),
         key("list: go to the last by End", "end"),
+        key("list: go up by one", "up"),
         key("list: go to the first by Page Up", "page up"),
         key("list: go to the last by Page Down", "page down"),
         key("list: remove the last server", "delete"),
@@ -1579,6 +1585,7 @@ SCRIPTS = {
             "network": {"last_joined": "127.0.0.1:4001"},
             "servers": {"127.0.0.1:4002": ""},
         },
+        sends=("127.0.0.1:4010 refused", "127.0.0.1:3978 refused"),
     ),
     # The same list in every order, filtered, scrolled and at other widths, and a second listing
     # without some of its servers.
@@ -1634,71 +1641,84 @@ SCRIPTS = {
         click("title menu: open the list again, in the last order", 511, 388),
         click("search the network of this place", 387, 721),
         settings=LARGE_SCREEN,
+        # A datagram to a broadcast address of this machine.
+        sends=(":3979 030000",),
     ),
     # The window for starting a server, up to the windows that choose the game.
     "gui-start-server": replace(
         at_title(
             {},
-            click("title menu: open the server list", 319, 244),
-            click("start a server, without a player's name", 554, 450),
-            click("close the error", 188, 215),
-            together("type the player's name", click("", 554, 28), text("", "Host")),
-            click("start a server", 554, 450),
+            click("title menu: open the server list", 511, 390),
+            click("start a server, without a player's name", 886, 725),
+            click("close the error", 280, 348),
+            together("type the player's name", click("", 875, 49), text("", "Host")),
+            click("start a server", 886, 725),
             *(
-                choose(f"start server: {who} can find it", (235, 225), y)
+                choose(f"start server: {who} can find it", (371, 359), y)
                 for who, y in (
-                    ("everybody", 257),
-                    ("who has the code", 247),
-                    ("nobody", 237),
-                    ("everybody", 257),
+                    ("everybody", 416),
+                    ("who has the code", 398),
+                    ("nobody", 380),
+                    ("everybody", 416),
                 )
             ),
-            type_in("start server: set a password", (404, 225), "secret"),
-            type_in("start server: set no password", (404, 225), ""),
-            type_in("start server: set another password", (404, 225), "hidden"),
+            type_in("start server: set a password", (653, 359), "secret"),
+            type_in("start server: set no password", (653, 359), ""),
+            type_in("start server: set another password", (653, 359), "hidden"),
             *(
                 step
                 for what, x, down, up in (
-                    ("clients", 235, 160, 311),
-                    ("companies", 404, 329, 480),
+                    ("clients", 371, 244, 497),
+                    ("companies", 653, 526, 779),
                 )
                 for step in (
-                    click(f"start server: fewer {what}", down, 253),
+                    click(f"start server: fewer {what}", down, 407),
                     click_apart(
                         f"start server: fewer {what}, twice at once",
-                        (down, 253),
-                        (down, 253),
+                        (down, 407),
+                        (down, 407),
                     ),
-                    type_in(f"start server: too many {what}", (x, 253), "99999"),
-                    click(f"start server: no more {what} are possible", up, 253),
-                    type_in(f"start server: too few {what}", (x, 253), "0"),
-                    click(f"start server: no fewer {what} are possible", down, 253),
-                    click(f"start server: one more {what}", up, 253),
-                    unseen(type_in(f"start server: no number of {what}", (x, 253), "")),
+                    type_in(f"start server: too many {what}", (x, 407), "99999"),
+                    click(f"start server: no more {what} are possible", up, 407),
+                    type_in(f"start server: too few {what}", (x, 407), "0"),
+                    click(f"start server: no fewer {what} are possible", down, 407),
+                    click(f"start server: one more {what}", up, 407),
+                    click_apart(
+                        f"start server: more {what}, twice at once",
+                        (up, 407),
+                        (up, 407),
+                    ),
+                    unseen(type_in(f"start server: no number of {what}", (x, 407), "")),
                 )
             ),
-            click("start server: generate a game, without a server's name", 235, 273),
-            click("close the error", 188, 215),
+            click("start server: generate a game, without a server's name", 371, 441),
+            click("close the error", 280, 348),
             together(
                 "start server: type the server's name",
-                click("", 320, 197),
+                click("", 512, 311),
                 text("", "A server"),
             ),
             *(
                 step
                 for what, place, corner in (
-                    ("generate a game", (235, 273), (95, 106)),
-                    ("load a game", (404, 273), (76, 100)),
-                    ("play a scenario", (235, 289), (76, 100)),
-                    ("play a heightmap", (404, 289), (198, 87)),
+                    ("generate a game", (371, 441), (134, 150)),
+                    ("load a game", (653, 441), (84, 139)),
+                    ("play a scenario", (371, 468), (84, 139)),
+                    ("play a heightmap", (653, 468), (297, 116)),
                 )
                 for step in (
                     click(f"start server: {what}", *place),
                     click(f"{what}: close the window", *corner),
                 )
             ),
-            click("start server: cancel, which opens the list", 320, 309),
-            settings={"network": {"server_name": ""}},
+            click("start server: cancel, which opens the list", 512, 502),
+            settings={
+                # At this scale the paddings and widths grow and the font does not. The star that
+                # the original puts beside the button for a set password shows at none: the
+                # button's own area clips it.
+                "misc": {"resolution": "1024,768", "gui_scale": 175},
+                "network": {"server_name": ""},
+            },
         ),
         shows_folder=True,
     ),
@@ -1781,7 +1801,7 @@ SCRIPTS = {
         by_relay("ask the server once more", "three"),
         answers(
             "the Game Coordinator offers another relay, which asks anew",
-            serve("gc", gui_network.relay("three", 2), idle=True),
+            serve("gc", gui_network.relay("three", OTHER_RELAY), idle=True),
         ),
         played(
             click("relay: close the question", 139, 210),
@@ -7407,6 +7427,17 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         for complaint in SCRIPTS[name].complaints
         if not any(complaint in line for line in said)
     ]
+    script = SCRIPTS[name]
+    if script.networked:
+        listeners = [
+            line.split(" ")[1]
+            for step in script.steps
+            for line in step.act
+            if line.startswith("listen ")
+        ]
+        problems += gui_network.unasked(
+            gui_network.traffic(run_dir), listeners, script.sends
+        )
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -7679,7 +7710,8 @@ def main() -> int:
         path = out / f"step-{index:02}.png"
         screen.write(path)
         print(f"{shown_path(path)}: {described(name, 2 * index + 1)}")
-    for line in (*command_lines(run["dir"]), *gui_network.traffic(run["dir"])):
+    traffic = gui_network.traffic(run["dir"])
+    for line in (*command_lines(run["dir"]), *traffic):
         print(line)
     for problem in original_problems(name, run["dir"], "snapshots"):
         print(f"PROBLEM {problem}")
