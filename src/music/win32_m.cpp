@@ -18,6 +18,7 @@
 #include "midi.h"
 #include "../base_media_base.h"
 #include "../base_media_music.h"
+#include "../core/math_func.hpp"
 #include <mutex>
 
 #include "../safeguards.h"
