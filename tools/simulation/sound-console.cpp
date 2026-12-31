@@ -1,6 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file sound-console.cpp The sounds of base sets and NewGRFs, and the mixer's output. */
 #include "stdafx.h"
+#include "command_func.h"
+#include "company_func.h"
 #include "console_func.h"
 #include "console_internal.h"
 #include "base_media_music.h"
@@ -10,8 +12,15 @@
 #include "map_func.h"
 #include "mixer.h"
 #include "music/midifile.hpp"
+#include "newgrf_station.h"
+#include "rail_cmd.h"
+#include "settings_type.h"
 #include "sound_func.h"
+#include "station_cmd.h"
 #include "string_func.h"
+#include "terraform_cmd.h"
+#include "tile_map.h"
+#include "tunnelbridge_cmd.h"
 #include "viewport_func.h"
 #include "viewport_type.h"
 #include "window_func.h"
@@ -230,6 +239,54 @@ static void Places()
 	vp = saved;
 }
 
+/** The sound of each command that builds rails, which its callback plays: not if it is off, nor for a command that fails. */
+static void Construction()
+{
+	Viewport &vp = *GetMainWindow()->viewport;
+	const Viewport saved = vp;
+	const bool confirm = _settings_client.sound.confirm;
+	/* A flat field of 7 by 3 tiles for each of the two settings. */
+	uint next = 0;
+	auto place = [&next]() {
+		auto free = [](TileIndex t) { return IsTileType(t, MP_CLEAR) && GetTileSlope(t) == SLOPE_FLAT; };
+		for (; next < Map::Size(); next++) {
+			const TileIndex corner{next};
+			if (TileX(corner) < 2 || TileY(corner) < 2 || TileX(corner) + 8 > Map::MaxX() || TileY(corner) + 4 > Map::MaxY()) continue;
+			bool all = true;
+			for (uint x = 0; x < 7; x++) {
+				for (uint y = 0; y < 3; y++) all &= free(TileAddXY(corner, x, y));
+			}
+			if (all) return corner;
+		}
+		return INVALID_TILE;
+	};
+	for (bool on : {true, false}) {
+		_settings_client.sound.confirm = on;
+		const TileIndex base = place();
+		if (base == INVALID_TILE) break;
+		const TileIndex tile = TileAddXY(base, 1, 1);
+		auto play = [&](std::string_view name, bool done) {
+			Output output;
+			output.Drain();
+			fmt::print(stderr, "SOUND build {} {} {} {}\n", name, on ? "on" : "off", done ? "built" : "failed", output.Text());
+		};
+		const Point centre = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, 0);
+		vp.virtual_left = centre.x - vp.virtual_width / 2;
+		vp.virtual_top = centre.y - vp.virtual_height / 2;
+		Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, TileAddXY(tile, 3, 0), SLOPE_SW, true);
+		play("nothing", GetTileSlope(TileAddXY(tile, 3, 0)) == SLOPE_SW);
+		/* The second round is refused, as the first has built there. */
+		for (uint round = 0; round < 2; round++) {
+			play("rail", Command<CMD_BUILD_SINGLE_RAIL>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_RAIL, tile, RAILTYPE_RAIL, TRACK_X, false));
+			play("depot", Command<CMD_BUILD_TRAIN_DEPOT>::Post(STR_NULL, CcRailDepot, TileAddXY(tile, 1, 0), RAILTYPE_RAIL, DIAGDIR_NW));
+			play("station", Command<CMD_BUILD_RAIL_STATION>::Post(STR_NULL, CcStation, TileAddXY(tile, 2, 0), RAILTYPE_RAIL, AXIS_X, 1, 1, STAT_CLASS_DFLT, 0, NEW_STATION, false));
+			play("tunnel", Command<CMD_BUILD_TUNNEL>::Post(STR_NULL, CcBuildRailTunnel, TileAddXY(tile, 3, 0), TRANSPORT_RAIL, RAILTYPE_RAIL));
+		}
+	}
+	_settings_client.sound.confirm = confirm;
+	vp = saved;
+}
+
 /** Each song of the two music sets as the reader gives it, and written by `dumpsmf`, which exists since the first MidiFile. */
 static void Midi()
 {
@@ -273,6 +330,7 @@ static bool SoundScenario(std::span<std::string_view> args)
 	Stops();
 	Music();
 	Places();
+	Construction();
 	/* The sounds that the NewGRFs replaced stay through every change of the set. */
 	for (SoundID id : {51, 52, 53}) {
 		SndPlayFx(id);
