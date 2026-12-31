@@ -496,6 +496,26 @@ class CheckRustWorkspaceTests(unittest.TestCase):
             bare = MODULE.CrateInfo("bare", "demo", {})
             self.assertEqual(check(root, bare, {}), [])
 
+    def test_every_run_compares_the_number_of_feature_sets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": BASE_WORKSPACE,
+                    "rust/demo/Cargo.toml": BASE_MEMBER + "\n[features]\na = []\n",
+                    "rust/demo/src/lib.rs": "pub fn f() { let _ = foo::bar(); }\n",
+                },
+            )
+            with (
+                patch.object(MODULE, "ROOT", root),
+                patch.object(MODULE, "FEATURE_SETS", {"demo": 2}) as recorded,
+            ):
+                self.assertEqual(MODULE.check_all(root), [])
+                recorded["demo"] = 1
+                (error,) = MODULE.check_all(root)
+            self.assertIn("demo has 2 feature sets", error)
+
     def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
         self.assertIsNone(MODULE.effective_base_ref(None, {}))
         self.assertEqual(

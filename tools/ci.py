@@ -394,9 +394,9 @@ def merge_base_trap(head: str) -> str | None:
     return (
         f"GitHub reports a conflict with {PROTECTED_REF} that Git does not find: "
         f"{head} has {len(bases)} merge bases with it, and GitHub reads one. No "
-        f"check at this head can queue it: merge origin/{PROTECTED_REF} into the "
-        "branch once, resolving nothing (docs/workflow.md, Integration, step 1), "
-        "run the full preflight and push"
+        f"check at this head can queue it: run git fetch origin {PROTECTED_REF}, merge "
+        f"origin/{PROTECTED_REF} into the branch once, resolving nothing "
+        "(docs/workflow.md, Integration, step 1), run the full preflight and push"
     )
 
 
@@ -1425,13 +1425,9 @@ def quick_wait(
     deadline = time.monotonic() + timeout
     grace = time.monotonic() + min(timeout, MERGEABLE_WAIT)
     previous = None
-    conflicted = False
     while True:
-        # Read once each time GitHub begins to report a conflict.
-        if pull.get("mergeable") is False and not conflicted:
-            if trap := merge_base_trap(head):
-                raise ValueError(f"{trap}; then: python3 tools/ci.py ready {pr} --wait")
-        conflicted = pull.get("mergeable") is False
+        # At every read: a landing can turn a real conflict into this one.
+        refuse_trap(pull, head, f"run python3 tools/ci.py ready {pr} --wait")
         quick = latest_quick(repository, head)
         skipped = quick is not None and quick["conclusion"] == "skipped"
         if (quick is None or skipped) and pull.get("mergeable") is False:

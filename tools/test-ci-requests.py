@@ -1594,7 +1594,14 @@ class RunWaitTests(unittest.TestCase):
         ):
             status, output, calls = self.quick(["wait", "170", "--quick"], [running])
             self.assertEqual((status, trap.call_count), (1, 1))
-            self.assertIn("two bases; then: python3 tools/ci.py ready 170", output)
+            self.assertIn("two bases, and run python3 tools/ci.py ready 170", output)
+            # A real conflict that a landing turns into this one while Quick runs.
+            done = self.check("completed", "success")
+            trap.side_effect = [None, "two bases"]
+            status, output, _ = self.quick(["wait", "170", "--quick"], [running, done])
+            self.assertEqual(status, 1)
+            self.assertIn("two bases, and run", output)
+            trap.side_effect = None
             # Nothing is marked: the head cannot queue.
             status, output, calls = self.quick(["ready", "170", "--wait"], [running])
         self.assertEqual((status, calls), (1, []))
@@ -1665,6 +1672,7 @@ class MergeBaseTrapTests(unittest.TestCase):
         assert trap is not None
         self.assertIn("has 2 merge bases", trap)
         self.assertIn("run the full preflight", trap)
+        self.assertIn("run git fetch origin rust-migration, merge origin/", trap)
         # The step it names leaves one merge base.
         self.git("switch", "--quiet", "feature")
         self.merge("rust-migration")
