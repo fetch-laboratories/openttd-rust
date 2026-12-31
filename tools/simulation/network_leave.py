@@ -133,7 +133,8 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
         (joiner, SERVER_ERROR, 1),
         (guest, SERVER_ERROR, 1),
         (issuer, SERVER_ERROR_QUIT, 2),
-        (issuer, SERVER_RCON, 1),
+        # That each of the two has left, and the answer.
+        (issuer, SERVER_RCON, 3),
     )
     reply = last(talk, issuer, SERVER_RCON)[3:]
     if reply != b"Banned 2 client(s).\0":
