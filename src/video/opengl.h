@@ -45,7 +45,6 @@ public:
 
 	void DrawMouseCursor() { openttd_rust_opengl_draw_mouse_cursor(); }
 	void PopulateCursorCache() { openttd_rust_opengl_populate_cursor_cache(); }
-	void ClearCursorCache() { openttd_rust_opengl_clear_cursor_cache(); }
 
 	void *GetVideoBuffer() { return openttd_rust_opengl_get_video_buffer(); }
 	uint8_t *GetAnimBuffer() { return static_cast<uint8_t *>(openttd_rust_opengl_get_anim_buffer()); }

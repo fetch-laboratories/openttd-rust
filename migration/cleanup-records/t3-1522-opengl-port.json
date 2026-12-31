@@ -3,7 +3,6 @@
     "kind": "growth",
     "counter": "exports",
     "added": {
-      "rust/expanded.rs | openttd_rust_opengl_clear_cursor_cache": 1,
       "rust/expanded.rs | openttd_rust_opengl_create": 1,
       "rust/expanded.rs | openttd_rust_opengl_destroy": 1,
       "rust/expanded.rs | openttd_rust_opengl_draw_mouse_cursor": 1,

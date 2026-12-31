@@ -25,10 +25,11 @@ use crate::bitmath_func::gb;
 use crate::blitter::current_blitter;
 use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
+use crate::geometry_func::is_empty_rect;
 use crate::geometry_type::{Dimension, Point, Rect};
 use crate::gfx_func::cursor::{cursor, cursor_sprites};
 use crate::gfx_func::screen::{
-    draw_to_screen, gui_zoom, screen_address, screen_size, set_screen_size,
+    draw_to_screen, gui_zoom, screen_pitch, screen_size, set_screen_size,
 };
 use crate::gfx_type::{Colour, CursorSprite, PaletteID, SpriteID, SpriteType};
 use crate::lrucache::LRUCache;
@@ -71,17 +72,17 @@ use gl::{
     draw_arrays, enable, enable_vertex_attrib_array, fence_sync, gen_buffer, gen_textures,
     gen_vertex_array, get_attrib_location, get_error, get_integer, get_program_info_log,
     get_program_integer, get_shader_info_log, get_shader_integer, get_uniform_location,
-    gl_get_string, has_string_in_extension_list, is_opengl_extension_supported,
-    is_opengl_version_at_least, link_program, map_buffer, map_buffer_range, pixel_storei, procs,
-    set_get_proc_address, set_opengl_version, setup_debug_output, shader_source, tex_image_1d,
-    tex_image_2d, tex_parameteri, tex_sub_image_1d, tex_sub_image_2d, uniform1f, uniform1i,
-    uniform2f, uniform4f, unmap_buffer, use_program, vertex_attrib_pointer, viewport,
+    has_string_in_extension_list, is_opengl_extension_supported, is_opengl_version_at_least,
+    link_program, map_buffer, map_buffer_range, pixel_storei, procs, set_get_proc_address,
+    set_opengl_version, setup_debug_output, shader_source, tex_image_1d, tex_image_2d,
+    tex_parameteri, tex_sub_image_1d, tex_sub_image_2d, uniform1f, uniform1i, uniform2f, uniform4f,
+    unmap_buffer, use_program, vertex_attrib_pointer, viewport, with_gl_strings,
 };
 use openttd_core::string_consumer::StringConsumer;
 use std::cell::RefCell;
 use std::convert::Infallible;
 use std::ffi::{CStr, c_void};
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// `Simple2DVertex`: a simple 2D vertex with just position and texture.
@@ -177,11 +178,17 @@ struct OpenGLBackend {
     /// Cursor inside this window
     cursor_in_window: bool,
     /// Sprites comprising cursor
-    cursor_sprites: Vec<CursorSprite>,
+    cursor_sprites: Vec<StagedSprite>,
     /// `_gui_zoom`, as it was when the sprites were copied.
     cursor_zoom: ZoomLevel,
-    /// The colours of each remap palette that drawing these sprites uploads, in that order.
-    cursor_remaps: Vec<[u8; 256]>,
+}
+
+/// A sprite of the cursor with what drawing it needs.
+struct StagedSprite {
+    /// The sprite and its place.
+    sprite: CursorSprite,
+    /// The colours of its remap palette, if drawing it uploads them.
+    remap: Option<[u8; 256]>,
 }
 
 /// `OpenGLBackend::instance`: the singleton instance.
@@ -224,11 +231,6 @@ fn has_glsl_150(shading_language_version: &[u8]) -> bool {
         && procs::bind_frag_data_location.is_bound()
 }
 
-/// `IsEmptyRect`: check if a rectangle is empty.
-const fn is_empty_rect(r: &Rect) -> bool {
-    (r.left | r.top | r.right | r.bottom) == 0
-}
-
 /// `(float)value`.
 #[expect(
     clippy::cast_possible_truncation,
@@ -244,13 +246,6 @@ fn allocate<T: Clone + Default>(buffer: &mut Vec<T>, count: usize) -> &mut [T] {
         buffer.resize(count, T::default());
     }
     &mut buffer[..count]
-}
-
-/// The bytes of pixels.
-#[expect(unsafe_code, reason = "views colours as their bytes")]
-fn bytes(colours: &[Colour]) -> &[u8] {
-    // SAFETY: A colour is four bytes without padding.
-    unsafe { ffi_slice(colours.as_ptr().cast(), size_of_val(colours)) }
 }
 
 /// `log_buf` of `VerifyShader`.
@@ -360,22 +355,20 @@ fn resize_pixel_buffer(persistent_mapping_supported: bool, pbo: &mut GLuint, siz
 }
 
 /// `GLsizeiptr{_screen.pitch} * _screen.height`.
-#[expect(unsafe_code, reason = "field-sized loads of `_screen`")]
 fn screen_pixels() -> isize {
-    let screen = screen_address();
-    let (pitch, height) = (read_field!(screen, pitch), read_field!(screen, height));
-    pitch as isize * height as isize
+    let (_, height) = screen_size();
+    screen_pitch() as isize * height as isize
 }
 
 /// Update the part `update_rect` of the bound texture from the bound buffer, whose rows are as
 /// long as the screen's.
-#[expect(unsafe_code, reason = "reads `_screen` and passes an offset to OpenGL")]
+#[expect(unsafe_code, reason = "passes an offset to OpenGL")]
 #[expect(
     clippy::cast_sign_loss,
     reason = "`(size_t)` of an int offset (opengl.cpp)"
 )]
 fn upload(update_rect: &Rect, format: PixelFormat, pixel_size: i32) {
-    let pitch = read_field!(screen_address(), pitch);
+    let pitch = screen_pitch();
     pixel_storei(GL_UNPACK_ROW_LENGTH, pitch);
     let offset = update_rect.top * pitch * pixel_size + update_rect.left * pixel_size;
     // SAFETY: The driver's rectangle lies on the screen, whose pixels the bound buffer holds.
@@ -428,7 +421,6 @@ impl OpenGLBackend {
             cursor_in_window: false,
             cursor_sprites: Vec::new(),
             cursor_zoom: ZoomLevel::Min,
-            cursor_remaps: Vec::new(),
         }
     }
 
@@ -440,30 +432,33 @@ impl OpenGLBackend {
         }
 
         /* Always query the supported OpenGL version as the current context might have changed. */
-        let ver = gl_get_string(GL_VERSION);
-        let vend = gl_get_string(GL_VENDOR);
-        let renderer = gl_get_string(GL_RENDERER);
+        let version = with_gl_strings(
+            [GL_VERSION, GL_VENDOR, GL_RENDERER],
+            |[ver, vend, renderer]| {
+                let (Some(ver), Some(vend), Some(renderer)) = (ver, vend, renderer) else {
+                    return Err("OpenGL not supported");
+                };
 
-        let (Some(ver), Some(vend), Some(renderer)) = (ver, vend, renderer) else {
-            return Err("OpenGL not supported");
-        };
+                debug!(
+                    driver,
+                    1,
+                    "OpenGL driver: {} - {} ({})",
+                    Bytes(vend),
+                    Bytes(renderer),
+                    Bytes(ver)
+                );
 
-        debug!(
-            driver,
-            1,
-            "OpenGL driver: {} - {} ({})",
-            Bytes(vend),
-            Bytes(renderer),
-            Bytes(ver)
-        );
+                /* Don't use MESA software rendering backends as they are slower than
+                 * just using a non-OpenGL video driver. */
+                if renderer.starts_with(b"llvmpipe") || renderer.starts_with(b"softpipe") {
+                    return Err("Software renderer detected, not using OpenGL");
+                }
 
-        /* Don't use MESA software rendering backends as they are slower than
-         * just using a non-OpenGL video driver. */
-        if renderer.starts_with(b"llvmpipe") || renderer.starts_with(b"softpipe") {
-            return Err("Software renderer detected, not using OpenGL");
-        }
+                Ok(decode_version(ver))
+            },
+        )?;
 
-        set_opengl_version(decode_version(ver));
+        set_opengl_version(version);
 
         /* Old drivers on Windows (especially if made by Intel) seem to be
          * unstable, so cull the oldest stuff here.  */
@@ -509,12 +504,14 @@ impl OpenGLBackend {
             return Err("Not enough simultaneous textures supported");
         }
 
-        debug!(
-            driver,
-            2,
-            "OpenGL shading language version: {}, texture units = {max_tex_units}",
-            Bytes(gl_get_string(GL_SHADING_LANGUAGE_VERSION).unwrap_or(b"Unknown version"))
-        );
+        with_gl_strings([GL_SHADING_LANGUAGE_VERSION], |[ver]| {
+            debug!(
+                driver,
+                2,
+                "OpenGL shading language version: {}, texture units = {max_tex_units}",
+                Bytes(ver.unwrap_or(b"Unknown version"))
+            );
+        });
 
         if !self.init_shaders() {
             return Err("Failed to initialize shaders");
@@ -600,6 +597,7 @@ impl OpenGLBackend {
     }
 
     /// The part of `Init` that makes the textures of the buffers and of the palette.
+    #[expect(unsafe_code, reason = "calls OpenGL")]
     fn create_textures(&mut self) -> Result<(), &'static str> {
         /* Setup video buffer texture. */
         gen_textures(std::slice::from_mut(&mut self.vid_texture));
@@ -623,7 +621,8 @@ impl OpenGLBackend {
         gen_textures(std::slice::from_mut(&mut self.pal_texture));
         bind_texture(GL_TEXTURE_1D, self.pal_texture);
         texture_parameters(GL_TEXTURE_1D, GL_NEAREST, 0);
-        tex_image_1d(PixelFormat::COLOUR, 256, None);
+        // SAFETY: Without pixels; no buffer is bound yet.
+        unsafe { tex_image_1d(PixelFormat::COLOUR, 256, null()) };
         bind_texture(GL_TEXTURE_1D, 0);
         if get_error() != GL_NO_ERROR {
             return Err("Can't generate palette lookup texture");
@@ -743,9 +742,8 @@ impl OpenGLBackend {
 
     /// The body of `InitShaders`; `None` stands for false.
     fn create_programs(&mut self) -> Option<()> {
-        let ver = gl_get_string(GL_SHADING_LANGUAGE_VERSION)?;
-
-        let glsl_150 = has_glsl_150(ver);
+        let glsl_150 =
+            with_gl_strings([GL_SHADING_LANGUAGE_VERSION], |[ver]| ver.map(has_glsl_150))?;
         let choose = |for_150, other| if glsl_150 { for_150 } else { other };
 
         /* Create vertex shader. */
@@ -816,6 +814,7 @@ impl OpenGLBackend {
     /// `Resize`: change the size of the drawing window and allocate matching resources. `force`
     /// recreates them even if the size didn't change. False if nothing had to be done, true
     /// otherwise.
+    #[expect(unsafe_code, reason = "passes pixels to OpenGL")]
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
@@ -845,7 +844,9 @@ impl OpenGLBackend {
             let black = Colour::new(0, 0, 0, 0xFF);
             if procs::clear_buffer_sub_data.is_bound() {
                 let format = PixelFormat::COLOUR;
-                clear_buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, format, size, bytes(&[black]));
+                let pixel = black.data().to_ne_bytes();
+                // SAFETY: A colour is one pixel of the format.
+                unsafe { clear_buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, format, size, &pixel) };
             } else {
                 clear_pixel_buffer(line_pixel_count, black.data());
             }
@@ -860,7 +861,8 @@ impl OpenGLBackend {
         } else {
             PixelFormat::COLOUR
         };
-        tex_image_2d(0, format, (w, h), None);
+        // SAFETY: The video buffer is bound, and has the pixels of the whole texture.
+        unsafe { tex_image_2d(0, format, (w, h), null()) };
         bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
         /* Does this blitter need a separate animation buffer? */
@@ -873,7 +875,8 @@ impl OpenGLBackend {
             Self::clear_byte_buffer(line_pixel_count);
 
             bind_texture(GL_TEXTURE_2D, self.anim_texture);
-            tex_image_2d(0, PixelFormat::BYTE, (w, h), None);
+            // SAFETY: Likewise the animation buffer.
+            unsafe { tex_image_2d(0, PixelFormat::BYTE, (w, h), null()) };
             bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
         } else {
             if !self.anim_buffer.is_null() {
@@ -884,10 +887,14 @@ impl OpenGLBackend {
             }
 
             /* Allocate dummy texture that always reads as 0 == no remap. */
-            let dummy = [0; 4];
+            let dummy = 0_u32;
             pixel_storei(GL_UNPACK_ROW_LENGTH, 0);
             bind_texture(GL_TEXTURE_2D, self.anim_texture);
-            tex_image_2d(0, PixelFormat::BYTE, (1, 1), Some(&dummy));
+            // SAFETY: One pixel, in a row of 4 bytes; no buffer is bound.
+            unsafe {
+                let dummy = (&raw const dummy).cast();
+                tex_image_2d(0, PixelFormat::BYTE, (1, 1), dummy);
+            };
         }
 
         bind_texture(GL_TEXTURE_2D, 0);
@@ -905,10 +912,14 @@ impl OpenGLBackend {
     }
 
     /// Clear the bound pixel buffer, of one byte for a pixel, to 0.
+    #[expect(unsafe_code, reason = "passes a pixel to OpenGL")]
     fn clear_byte_buffer(line_pixel_count: usize) {
         if procs::clear_buffer_sub_data.is_bound() {
             let format = PixelFormat::BYTE;
-            clear_buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, format, line_pixel_count, &[0]);
+            // SAFETY: A byte is one pixel of the format.
+            unsafe {
+                clear_buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, format, line_pixel_count, &[0]);
+            };
         } else {
             clear_pixel_buffer(line_pixel_count, 0_u8);
         }
@@ -980,9 +991,8 @@ impl OpenGLBackend {
 
         /* Draw cursor on screen */
         draw_to_screen();
-        let mut remaps = 0;
         for index in 0..self.cursor_sprites.len() {
-            let cs = self.cursor_sprites[index];
+            let cs = self.cursor_sprites[index].sprite;
             /* Sprites are cached by PopulateCursorCache(). */
             let Some(spr) = self.cursor_cache.get(&cs.image.sprite) else {
                 continue;
@@ -998,13 +1008,14 @@ impl OpenGLBackend {
                 x: self.cursor_pos.x.wrapping_add(cs.pos.x).wrapping_add(x),
                 y: self.cursor_pos.y.wrapping_add(cs.pos.y).wrapping_add(y),
             };
-            self.render_ogl_sprite(&image, &mut remaps);
+            self.render_ogl_sprite(&image, index);
         }
     }
 
-    /// `RenderOglSprite`: render a sprite, whose textures are bound, to the back buffer. `remaps`
-    /// counts the palettes of the cursor that are uploaded.
-    fn render_ogl_sprite(&mut self, image: &CursorImage, remaps: &mut usize) {
+    /// `RenderOglSprite`: render the sprite `index` of the cursor, whose textures are bound, to the
+    /// back buffer.
+    #[expect(unsafe_code, reason = "field-sized loads of the module's static")]
+    fn render_ogl_sprite(&mut self, image: &CursorImage, index: usize) {
         /* Set textures. */
         active_texture(GL_TEXTURE1);
         bind_texture(GL_TEXTURE_1D, self.pal_texture);
@@ -1012,18 +1023,26 @@ impl OpenGLBackend {
         /* Set palette remap. */
         active_texture(PAL_TEXTURE_UNIT);
         let pal = image.pal;
-        let resources = sprite_resources();
         if pal == PAL_NONE {
-            bind_texture(GL_TEXTURE_1D, resources.pal_identity);
+            bind_texture(
+                GL_TEXTURE_1D,
+                read_field!(SPRITE_RESOURCES.get(), pal_identity),
+            );
         } else {
-            bind_texture(GL_TEXTURE_1D, resources.pal_tex);
+            bind_texture(GL_TEXTURE_1D, read_field!(SPRITE_RESOURCES.get(), pal_tex));
             if pal != self.last_sprite_pal {
                 /* Different remap palette in use, update texture. */
-                bind_buffer(GL_PIXEL_UNPACK_BUFFER, resources.pal_pbo);
+                bind_buffer(
+                    GL_PIXEL_UNPACK_BUFFER,
+                    read_field!(SPRITE_RESOURCES.get(), pal_pbo),
+                );
                 pixel_storei(GL_UNPACK_ROW_LENGTH, 0);
 
-                buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, &self.cursor_remaps[*remaps]);
-                *remaps += 1;
+                let remap = self.cursor_sprites[index]
+                    .remap
+                    .as_ref()
+                    .expect("PopulateCursorCache looked up each palette that this uploads");
+                buffer_sub_data(GL_PIXEL_UNPACK_BUFFER, remap);
                 tex_sub_image_1d_from_buffer();
 
                 bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
@@ -1258,17 +1277,14 @@ fn destroy() {
     drop(INSTANCE.take());
 }
 
-/// `GetDriverName`.
-fn get_driver_name() -> Vec<u8> {
-    let renderer = gl_get_string(GL_RENDERER);
-    let version = gl_get_string(GL_VERSION);
-    /* Skipping GL_VENDOR as it tends to be "obvious" from the renderer and version data, and just makes the string pointlessly longer */
-    [
-        renderer.unwrap_or(b"Unknown renderer"),
-        b", ",
-        version.unwrap_or(b"Unknown version"),
-    ]
-    .concat()
+/// `GetDriverName`, of which `append` takes one part after the other.
+fn get_driver_name(append: impl Fn(&[u8])) {
+    with_gl_strings([GL_RENDERER, GL_VERSION], |[renderer, version]| {
+        /* Skipping GL_VENDOR as it tends to be "obvious" from the renderer and version data, and just makes the string pointlessly longer */
+        append(renderer.unwrap_or(b"Unknown renderer"));
+        append(b", ");
+        append(version.unwrap_or(b"Unknown version"));
+    });
 }
 
 /// `PopulateCursorCache`: copy the cursor and cache its sprites. No borrow of the back-end lasts
@@ -1292,7 +1308,10 @@ fn populate_cursor_cache() {
     for sc in cursor_sprites() {
         let sprite = sc.image.sprite;
         let cached = with_backend(|backend| {
-            backend.cursor_sprites.push(sc);
+            backend.cursor_sprites.push(StagedSprite {
+                sprite: sc,
+                remap: None,
+            });
             backend.cursor_cache.contains(&sprite)
         });
 
@@ -1321,7 +1340,6 @@ fn populate_cursor_cache() {
 /// can load a sprite or warn of one, so these are the same lookups in the same order.
 fn look_up_remaps() {
     let (mut last_sprite_pal, sprites) = with_backend(|backend| {
-        backend.cursor_remaps.clear();
         let sprites = if backend.cursor_in_window {
             backend.cursor_sprites.len()
         } else {
@@ -1331,12 +1349,12 @@ fn look_up_remaps() {
     });
     for index in 0..sprites {
         let (pal, cached) = with_backend(|backend| {
-            let image = backend.cursor_sprites[index].image;
+            let image = backend.cursor_sprites[index].sprite.image;
             (image.pal, backend.cursor_cache.contains(&image.sprite))
         });
         if cached && pal != PAL_NONE && pal != last_sprite_pal {
             let remap = remap_colours(pal);
-            with_backend(|backend| backend.cursor_remaps.push(remap));
+            with_backend(|backend| backend.cursor_sprites[index].remap = Some(remap));
             last_sprite_pal = pal;
         }
     }
@@ -1352,7 +1370,7 @@ fn remap_colours(pal: PaletteID) -> [u8; 256] {
 }
 
 /// `ClearCursorCache`: queue a request for cursor cache clear.
-fn clear_cursor_cache() {
+pub(crate) fn clear_cursor_cache() {
     /* If the game loop is threaded, this function might be called
      * from the game thread. As we can call OpenGL functions only
      * on the main thread, just set a flag that is handled the next
@@ -1414,7 +1432,6 @@ struct OpenGLSprite {
 }
 
 /// The static members of `OpenGLSprite`.
-#[derive(Clone, Copy)]
 struct SpriteResources {
     /// 1x1 dummy textures to substitute for unused sprite components.
     dummy_tex: [GLuint; NUM_TEX],
@@ -1434,13 +1451,6 @@ static SPRITE_RESOURCES: GameState<SpriteResources> = GameState::new(SpriteResou
     pal_pbo: 0,
 });
 
-/// A copy of the static members of `OpenGLSprite`.
-#[expect(unsafe_code, reason = "a load of the module's static")]
-fn sprite_resources() -> SpriteResources {
-    // SAFETY: The module's contract; the load takes no reference.
-    unsafe { SPRITE_RESOURCES.get().read() }
-}
-
 /// `buf_rgba` of `OpenGLSprite::Update`.
 static BUF_RGBA: GameState<Vec<Colour>> = GameState::new(Vec::new());
 /// `buf_pal` of `OpenGLSprite::Update`.
@@ -1448,7 +1458,10 @@ static BUF_PAL: GameState<Vec<u8>> = GameState::new(Vec::new());
 
 impl OpenGLSprite {
     /// `Create`: create all common resources for sprite rendering. True if no error occurred.
-    #[expect(unsafe_code, reason = "borrows the module's static")]
+    #[expect(
+        unsafe_code,
+        reason = "borrows the module's static and passes pixels to OpenGL"
+    )]
     fn create() -> bool {
         // SAFETY: The module's contract; nothing that this calls comes back here.
         let resources = unsafe { &mut *SPRITE_RESOURCES.get() };
@@ -1466,12 +1479,21 @@ impl OpenGLSprite {
         /* Load dummy RGBA texture. */
         let rgb_pixel = Colour::new(0, 0, 0, 0xFF);
         bind_texture(GL_TEXTURE_2D, resources.dummy_tex[TEX_RGBA]);
-        tex_image_2d(0, PixelFormat::COLOUR, (1, 1), Some(bytes(&[rgb_pixel])));
+        // SAFETY: One pixel; no buffer is bound.
+        unsafe {
+            tex_image_2d(
+                0,
+                PixelFormat::COLOUR,
+                (1, 1),
+                (&raw const rgb_pixel).cast(),
+            );
+        };
 
         /* Load dummy remap texture. */
-        let pal = [0; 4];
+        let pal = 0_u32;
         bind_texture(GL_TEXTURE_2D, resources.dummy_tex[TEX_REMAP]);
-        tex_image_2d(0, PixelFormat::BYTE, (1, 1), Some(&pal));
+        // SAFETY: One pixel, in a row of 4 bytes; no buffer is bound.
+        unsafe { tex_image_2d(0, PixelFormat::BYTE, (1, 1), (&raw const pal).cast()) };
 
         /* Create palette remap textures. */
         let mut identity_pal = [0; 256];
@@ -1483,13 +1505,15 @@ impl OpenGLSprite {
         gen_textures(std::slice::from_mut(&mut resources.pal_identity));
         bind_texture(GL_TEXTURE_1D, resources.pal_identity);
         texture_parameters(GL_TEXTURE_1D, GL_NEAREST, 0);
-        tex_image_1d(PixelFormat::BYTE, 256, Some(&identity_pal));
+        // SAFETY: 256 pixels; no buffer is bound.
+        unsafe { tex_image_1d(PixelFormat::BYTE, 256, identity_pal.as_ptr().cast()) };
 
         /* Dynamically updated texture for remaps. */
         gen_textures(std::slice::from_mut(&mut resources.pal_tex));
         bind_texture(GL_TEXTURE_1D, resources.pal_tex);
         texture_parameters(GL_TEXTURE_1D, GL_NEAREST, 0);
-        tex_image_1d(PixelFormat::BYTE, 256, Some(&identity_pal));
+        // SAFETY: 256 pixels; no buffer is bound.
+        unsafe { tex_image_1d(PixelFormat::BYTE, 256, identity_pal.as_ptr().cast()) };
 
         /* Pixel buffer for remap updates. */
         gen_buffer(&mut resources.pal_pbo);
@@ -1501,17 +1525,18 @@ impl OpenGLSprite {
     }
 
     /// `Destroy`: free all common resources for sprite rendering.
+    #[expect(unsafe_code, reason = "field-sized loads of the module's static")]
     fn destroy() {
-        let resources = sprite_resources();
-        delete_textures(&resources.dummy_tex);
-        delete_textures(&[resources.pal_identity]);
-        delete_textures(&[resources.pal_tex]);
+        delete_textures(&read_field!(SPRITE_RESOURCES.get(), dummy_tex));
+        delete_textures(&[read_field!(SPRITE_RESOURCES.get(), pal_identity)]);
+        delete_textures(&[read_field!(SPRITE_RESOURCES.get(), pal_tex)]);
         if procs::delete_buffers.is_bound() {
-            delete_buffer(resources.pal_pbo);
+            delete_buffer(read_field!(SPRITE_RESOURCES.get(), pal_pbo));
         }
     }
 
     /// `OpenGLSprite(sprite_type, sprite)`: create an `OpenGL` sprite with a palette remap part.
+    #[expect(unsafe_code, reason = "calls OpenGL")]
     fn new(sprite_type: SpriteType, sprite: &SpriteCollection) -> Self {
         let root_sprite = sprite.root();
         let (width, height) = (root_sprite.width, root_sprite.height);
@@ -1558,7 +1583,8 @@ impl OpenGLSprite {
             let (mut w, mut h) = (GLsizei::from(width), GLsizei::from(height));
             for i in 0..levels {
                 native_assert!(w * h != 0);
-                tex_image_2d(i, format, (w, h), None);
+                // SAFETY: Without pixels; no buffer is bound.
+                unsafe { tex_image_2d(i, format, (w, h), null()) };
                 w /= 2;
                 h /= 2;
             }
@@ -1646,16 +1672,26 @@ impl OpenGLSprite {
     }
 
     /// `BindTextures`: bind textures for rendering this sprite. True if the sprite has RGBA data.
+    #[expect(unsafe_code, reason = "field-sized loads of the module's static")]
     fn bind_textures(&self) -> bool {
-        let dummy_tex = sprite_resources().dummy_tex;
-        let texture = |t: usize| match self.tex[t] {
-            0 => dummy_tex[t],
-            texture => texture,
-        };
         active_texture(GL_TEXTURE0);
-        bind_texture(GL_TEXTURE_2D, texture(TEX_RGBA));
+        bind_texture(
+            GL_TEXTURE_2D,
+            if self.tex[TEX_RGBA] != 0 {
+                self.tex[TEX_RGBA]
+            } else {
+                read_field!(SPRITE_RESOURCES.get(), dummy_tex[TEX_RGBA])
+            },
+        );
         active_texture(GL_TEXTURE2);
-        bind_texture(GL_TEXTURE_2D, texture(TEX_REMAP));
+        bind_texture(
+            GL_TEXTURE_2D,
+            if self.tex[TEX_REMAP] != 0 {
+                self.tex[TEX_REMAP]
+            } else {
+                read_field!(SPRITE_RESOURCES.get(), dummy_tex[TEX_REMAP])
+            },
+        );
 
         self.tex[TEX_RGBA] != 0
     }
@@ -1691,15 +1727,14 @@ extern "C" fn openttd_rust_opengl_destroy() {
     destroy();
 }
 
-/// `OpenGLBackend::GetDriverName`, whose bytes go to `sink` with `target`.
+/// `OpenGLBackend::GetDriverName`, whose parts go to `sink` with `target`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_get_driver_name(
     target: *mut c_void,
     sink: extern "C" fn(*mut c_void, *const u8, usize),
 ) {
-    let name = get_driver_name();
-    sink(target, name.as_ptr(), name.len());
+    get_driver_name(|part| sink(target, part.as_ptr(), part.len()));
 }
 
 /// `OpenGLBackend::UpdatePalette`.
@@ -1744,13 +1779,6 @@ extern "C" fn openttd_rust_opengl_draw_mouse_cursor() {
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_populate_cursor_cache() {
     populate_cursor_cache();
-}
-
-/// `OpenGLBackend::ClearCursorCache`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_opengl_clear_cursor_cache() {
-    clear_cursor_cache();
 }
 
 /// `OpenGLBackend::GetVideoBuffer`.

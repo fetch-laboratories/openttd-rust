@@ -38,7 +38,6 @@ public:
 
 	void MakeDirty(int left, int top, int width, int height) override { format_append(notes, " show {},{} {}x{}", left, top, width, height); }
 	bool UseSystemCursor() override { return has_system_cursor; }
-	void ClearSystemSprites() override { notes += " clear-system-sprites"; }
 	std::string_view GetName() const override { return "drawing"; }
 	/** The end of the process destroys the active driver (driver.cpp). */
 	~NotingDriver() override { fmt::print(stderr, "DRAW destroyed\n"); }

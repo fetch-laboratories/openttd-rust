@@ -203,6 +203,12 @@ pub fn screen_size() -> (i32, i32) {
     (read_field!(screen, width), read_field!(screen, height))
 }
 
+/// `_screen.pitch`.
+#[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
+pub(crate) fn screen_pitch() -> i32 {
+    read_field!(SCREEN.get(), pitch)
+}
+
 /// Give `_screen` another size, for which the driver has yet to lock a buffer.
 #[cfg(any(feature = "opengl", test))]
 #[expect(unsafe_code, reason = "field-sized stores to this module's variable")]
@@ -733,7 +739,7 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
 
     // Update cursors if sprite zoom level has changed.
     if old_gui_zoom != gui_zoom() {
-        (s.clear_system_sprites)();
+        gfxinit::clear_system_sprites();
         update_cursor_size();
     }
     if old_font_zoom != font_zoom() {

@@ -1309,7 +1309,7 @@ static PFNWGLSWAPINTERVALEXTPROC _wglSwapIntervalEXT = nullptr;
 static bool _hasWGLARBCreateContextProfile = false; ///< Is WGL_ARB_create_context_profile supported?
 
 /** Platform-specific callback to get an OpenGL function pointer. */
-static OGLProc GetOGLProcAddressCallback(const char *proc)
+static OGLProc GetOGLProcAddressCallback(const char *proc) noexcept
 {
 	OGLProc ret = reinterpret_cast<OGLProc>(wglGetProcAddress(proc));
 	if (ret == nullptr) {
@@ -1538,11 +1538,6 @@ bool VideoDriver_Win32OpenGL::AfterBlitterChange()
 void VideoDriver_Win32OpenGL::PopulateSystemSprites()
 {
 	OpenGLBackend::Get()->PopulateCursorCache();
-}
-
-void VideoDriver_Win32OpenGL::ClearSystemSprites()
-{
-	OpenGLBackend::Get()->ClearCursorCache();
 }
 
 bool VideoDriver_Win32OpenGL::AllocateBackingStore(int w, int h, bool force)

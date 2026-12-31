@@ -7,9 +7,8 @@
 #include "../core/geometry_type.hpp"
 #include "../gfx_type.h"
 typedef void (*OGLProc)();
-typedef OGLProc (*GetOGLProcAddressProc)(const char *proc);
+typedef OGLProc (*GetOGLProcAddressProc)(const char *proc) noexcept;
 extern "C" {
-void openttd_rust_opengl_clear_cursor_cache();
 /** An error message that lives for the process, or a null pointer on success. */
 OpenTTDByteSpan openttd_rust_opengl_create(GetOGLProcAddressProc get_proc, uint32_t width, uint32_t height);
 void openttd_rust_opengl_destroy();

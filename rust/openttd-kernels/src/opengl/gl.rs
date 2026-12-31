@@ -11,7 +11,8 @@
 //! Contract: only the main thread comes here, while the driver's context is current on it. As in
 //! the original, no function is called before the `bind_*` functions have found it; its pointer
 //! lives for the process, like those of the last context, and may be null. OpenGL copies the
-//! memory that a call names before it returns.
+//! memory that a call names before it returns. The exception is [`debug_output_callback`], which
+//! OpenGL may call on a thread of its own, and which only prints.
 
 use crate::debug::{Bytes, debug, level};
 use crate::game_state::GameState;
@@ -37,7 +38,7 @@ pub(super) type GLsync = *mut c_void;
 
 /// Declare the values under their own names.
 macro_rules! values {
-    ($type:ty: $($name:ident = $value:literal;)+) => {$(
+    ($type:ty: $($name:ident = $value:expr;)+) => {$(
         #[doc = concat!("`", stringify!($name), "`.")]
         pub(super) const $name: $type = $value;
     )+};
@@ -46,7 +47,6 @@ values! { GLenum:
     GL_ARRAY_BUFFER = 0x8892;
     GL_BGRA = 0x80E1;
     GL_BLEND = 0x0BE2;
-    GL_COMPILE_STATUS = 0x8B81;
     GL_DEBUG_OUTPUT = 0x92E0;
     GL_DEBUG_OUTPUT_SYNCHRONOUS = 0x8242;
     GL_DEBUG_SEVERITY_HIGH = 0x9146;
@@ -63,12 +63,7 @@ values! { GLenum:
     GL_EXTENSIONS = 0x1F03;
     GL_FLOAT = 0x1406;
     GL_FRAGMENT_SHADER = 0x8B30;
-    GL_INFO_LOG_LENGTH = 0x8B84;
-    GL_LINK_STATUS = 0x8B82;
-    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS = 0x8B4D;
-    GL_MAX_TEXTURE_SIZE = 0x0D33;
     GL_NO_ERROR = 0;
-    GL_NUM_EXTENSIONS = 0x821D;
     GL_ONE_MINUS_SRC_ALPHA = 0x0303;
     GL_PIXEL_UNPACK_BUFFER = 0x88EC;
     GL_READ_WRITE = 0x88BA;
@@ -104,6 +99,17 @@ values! { GLint:
     GL_RGBA8 = 0x8058;
     GL_TRUE = 1;
 }
+/// The name of a value that is one integer.
+#[derive(Clone, Copy)]
+pub(super) struct IntegerName(GLenum);
+values! { IntegerName:
+    GL_COMPILE_STATUS = IntegerName(0x8B81);
+    GL_INFO_LOG_LENGTH = IntegerName(0x8B84);
+    GL_LINK_STATUS = IntegerName(0x8B82);
+    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS = IntegerName(0x8B4D);
+    GL_MAX_TEXTURE_SIZE = IntegerName(0x0D33);
+    GL_NUM_EXTENSIONS = IntegerName(0x821D);
+}
 values! { GLbitfield:
     GL_CLIENT_STORAGE_BIT = 0x0200;
     GL_COLOR_BUFFER_BIT = 0x4000;
@@ -114,8 +120,10 @@ values! { GLbitfield:
     GL_SYNC_FLUSH_COMMANDS_BIT = 0x0001;
 }
 
+/// `OGLProc`: a function of OpenGL, whose own type its caller knows, or a null pointer.
+pub(super) type OGLProc = Option<unsafe extern "C" fn()>;
 /// `GetOGLProcAddressProc`: finds a function of OpenGL by its name.
-pub(super) type GetOGLProcAddressProc = extern "C" fn(*const c_char) -> *mut c_void;
+pub(super) type GetOGLProcAddressProc = extern "C" fn(*const c_char) -> OGLProc;
 
 /// `GetOGLProcAddress`: the callback of the video driver.
 static GET_OGL_PROC_ADDRESS: GameState<Option<GetOGLProcAddressProc>> = GameState::new(None);
@@ -142,7 +150,9 @@ impl Proc {
         // SAFETY: The module's contract; the load takes no reference.
         let get_proc = unsafe { GET_OGL_PROC_ADDRESS.get().read() };
         let get_proc = get_proc.expect("the back-end stores the callback first");
-        self.0.store(get_proc(name.as_ptr()), Relaxed);
+        let function =
+            get_proc(name.as_ptr()).map_or(null_mut(), |function| function as *mut c_void);
+        self.0.store(function, Relaxed);
         self.is_bound()
     }
 
@@ -300,34 +310,37 @@ const fn count<T>(elements: &[T]) -> GLsizei {
     elements.len() as GLsizei
 }
 
-/// The memory of `data`, or null.
-fn pointer(data: Option<&[u8]>) -> *const c_void {
-    data.map_or(null(), |data| data.as_ptr().cast())
-}
-
-/// `_glTexImage1D` for the first level of `GL_TEXTURE_1D`. `data` has `width` pixels.
+/// `_glTexImage1D` for the first level of `GL_TEXTURE_1D`.
+///
+/// # Safety
+/// `pixels` is null or leads to `width` pixels, and no `GL_PIXEL_UNPACK_BUFFER` is bound; or one
+/// is bound that has as many from the offset `pixels` on.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn tex_image_1d(format: PixelFormat, width: GLsizei, data: Option<&[u8]>) {
+pub(super) unsafe fn tex_image_1d(format: PixelFormat, width: GLsizei, pixels: *const c_void) {
     call!(
         tex_image_1d: fn(GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, *const c_void);
-        GL_TEXTURE_1D, 0, format.internal, width, 0, format.format, format.r#type, pointer(data)
+        GL_TEXTURE_1D, 0, format.internal, width, 0, format.format, format.r#type, pixels
     );
 }
 
-/// `_glTexImage2D` for a level of `GL_TEXTURE_2D`. `data` has the pixels of the whole level.
+/// `_glTexImage2D` for a level of `GL_TEXTURE_2D`.
+///
+/// # Safety
+/// `pixels` is null or leads to the pixels of the whole level, in rows of at least 4 bytes, and no
+/// `GL_PIXEL_UNPACK_BUFFER` is bound; or one is bound that has them from the offset `pixels` on.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn tex_image_2d(
+pub(super) unsafe fn tex_image_2d(
     level: GLint,
     format: PixelFormat,
     (width, height): (GLsizei, GLsizei),
-    data: Option<&[u8]>,
+    pixels: *const c_void,
 ) {
     call!(
         tex_image_2d: fn(
             GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, *const c_void
         );
         GL_TEXTURE_2D, level, format.internal, width, height, 0, format.format, format.r#type,
-        pointer(data)
+        pixels
     );
 }
 
@@ -451,9 +464,12 @@ pub(super) fn buffer_storage(target: GLenum, bytes: usize, flags: GLbitfield) {
     );
 }
 
-/// `_glClearBufferSubData` from the start of the buffer. `pixel` is one pixel of the format.
+/// `_glClearBufferSubData` of `bytes` bytes from the start of the buffer.
+///
+/// # Safety
+/// `pixel` has at least the bytes of one pixel of the format.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn clear_buffer_sub_data(
+pub(super) unsafe fn clear_buffer_sub_data(
     target: GLenum,
     format: PixelFormat,
     bytes: usize,
@@ -461,16 +477,16 @@ pub(super) fn clear_buffer_sub_data(
 ) {
     call!(
         clear_buffer_sub_data: fn(
-            GLenum, GLint, isize, GLsizeiptr, GLenum, GLenum, *const c_void
+            GLenum, GLenum, isize, GLsizeiptr, GLenum, GLenum, *const c_void
         );
-        target, format.internal, 0, size(bytes), format.format, format.r#type,
+        target, format.internal.cast_unsigned(), 0, size(bytes), format.format, format.r#type,
         pixel.as_ptr().cast()
     );
 }
 
 /// `_glGetIntegerv` of a value that is one integer.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn get_integer(pname: GLenum) -> GLint {
+pub(super) fn get_integer(IntegerName(pname): IntegerName) -> GLint {
     let mut value = 0;
     call!(get_integerv: fn(GLenum, *mut GLint); pname, &raw mut value);
     value
@@ -478,7 +494,7 @@ pub(super) fn get_integer(pname: GLenum) -> GLint {
 
 /// `_glGetProgramiv`.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn get_program_integer(program: GLuint, pname: GLenum) -> GLint {
+pub(super) fn get_program_integer(program: GLuint, IntegerName(pname): IntegerName) -> GLint {
     let mut value = 0;
     call!(get_programiv: fn(GLuint, GLenum, *mut GLint); program, pname, &raw mut value);
     value
@@ -486,7 +502,7 @@ pub(super) fn get_program_integer(program: GLuint, pname: GLenum) -> GLint {
 
 /// `_glGetShaderiv`.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn get_shader_integer(shader: GLuint, pname: GLenum) -> GLint {
+pub(super) fn get_shader_integer(shader: GLuint, IntegerName(pname): IntegerName) -> GLint {
     let mut value = 0;
     call!(get_shaderiv: fn(GLuint, GLenum, *mut GLint); shader, pname, &raw mut value);
     value
@@ -510,13 +526,20 @@ pub(super) fn get_shader_info_log(shader: GLuint, log: &mut [u8]) {
     );
 }
 
+/// The most strings that a shader has.
+const MAX_SHADER_STRINGS: usize = 48;
+
 /// `_glShaderSource`.
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) fn shader_source(shader: GLuint, source: &[&CStr]) {
-    let strings: Vec<*const c_char> = source.iter().map(|string| string.as_ptr()).collect();
+    let mut strings = [null(); MAX_SHADER_STRINGS];
+    let strings = &mut strings[..source.len()];
+    for (place, string) in strings.iter_mut().zip(source) {
+        *place = string.as_ptr();
+    }
     call!(
         shader_source: fn(GLuint, GLsizei, *const *const c_char, *const GLint);
-        shader, count(&strings), strings.as_ptr(), null()
+        shader, count(strings), strings.as_ptr(), null()
     );
 }
 
@@ -552,17 +575,27 @@ pub(super) fn vertex_attrib_pointer(index: GLuint, size: GLint, stride: GLsizei,
     );
 }
 
-/// A text of OpenGL's, which lives as long as the context, or `None` for a null pointer.
+/// The bytes of a text of OpenGL's, or `None` for a null pointer.
+///
+/// # Safety
+/// `str` is null or a text that ends with a zero byte and lives as long as the caller uses it.
 #[expect(unsafe_code, reason = "a view of a text of OpenGL's")]
-fn text<'a>(str: *const c_char) -> Option<&'a [u8]> {
-    // SAFETY: The module's contract; the text ends with a zero byte.
+unsafe fn text<'a>(str: *const c_char) -> Option<&'a [u8]> {
+    // SAFETY: This function's contract.
     (!str.is_null()).then(|| unsafe { CStr::from_ptr(str) }.to_bytes())
 }
 
-/// `GlGetString`. No caller keeps the text.
+/// `GlGetString` of each name, for `read` alone: the texts belong to the context.
 #[expect(unsafe_code, reason = "calls OpenGL")]
-pub(super) fn gl_get_string<'a>(name: GLenum) -> Option<&'a [u8]> {
-    text(call!(get_string: fn(GLenum) -> *const c_char; name))
+pub(super) fn with_gl_strings<const N: usize, R>(
+    names: [GLenum; N],
+    read: impl FnOnce([Option<&[u8]>; N]) -> R,
+) -> R {
+    read(names.map(|name| {
+        let str = call!(get_string: fn(GLenum) -> *const c_char; name);
+        // SAFETY: The module's contract: the context, which owns the texts, outlives `read`.
+        unsafe { text(str) }
+    }))
 }
 
 /// `HasStringInExtensionList`: find a substring in a string made of space delimited elements. The
@@ -600,12 +633,14 @@ pub(super) fn is_opengl_extension_supported(extension: &str) -> bool {
                 get_stringi: fn(GLenum, GLuint) -> *const c_char;
                 GL_EXTENSIONS, i.cast_unsigned()
             );
-            text(entry) == Some(extension.as_bytes())
+            // SAFETY: The context owns the text, and only this comparison reads it.
+            unsafe { text(entry) == Some(extension.as_bytes()) }
         })
     } else {
         /* Old style: A single, space-delimited string for all extensions. */
-        gl_get_string(GL_EXTENSIONS)
-            .is_some_and(|str| has_string_in_extension_list(str, extension.as_bytes()))
+        with_gl_strings([GL_EXTENSIONS], |[str]| {
+            str.is_some_and(|str| has_string_in_extension_list(str, extension.as_bytes()))
+        })
     }
 }
 
@@ -826,6 +861,7 @@ pub(super) fn bind_persistent_buffer_extensions() -> bool {
 }
 
 /// `DebugOutputCallback`: callback to receive OpenGL debug messages.
+#[expect(unsafe_code, reason = "reads the message that OpenGL lends")]
 extern "system" fn debug_output_callback(
     _source: GLenum,
     r#type: GLenum,
@@ -853,11 +889,13 @@ extern "system" fn debug_output_callback(
         _ => "Other",
     };
 
+    // SAFETY: OpenGL passes a text that ends with a zero byte and lives during this call.
+    let message = unsafe { text(message) }.unwrap_or_default();
     debug!(
         driver,
         6,
         "OpenGL: {type_str} ({severity_str}) - {}",
-        Bytes(text(message).unwrap_or_default())
+        Bytes(message)
     );
 }
 

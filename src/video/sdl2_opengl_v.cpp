@@ -33,7 +33,7 @@
 static FVideoDriver_SDL_OpenGL iFVideoDriver_SDL_OpenGL;
 
 /** Platform-specific callback to get an OpenGL function pointer. */
-static OGLProc GetOGLProcAddressCallback(const char *proc)
+static OGLProc GetOGLProcAddressCallback(const char *proc) noexcept
 {
 	return reinterpret_cast<OGLProc>(SDL_GL_GetProcAddress(proc));
 }
@@ -119,11 +119,6 @@ std::optional<std::string_view> VideoDriver_SDL_OpenGL::AllocateContext()
 void VideoDriver_SDL_OpenGL::PopulateSystemSprites()
 {
 	OpenGLBackend::Get()->PopulateCursorCache();
-}
-
-void VideoDriver_SDL_OpenGL::ClearSystemSprites()
-{
-	OpenGLBackend::Get()->ClearCursorCache();
 }
 
 bool VideoDriver_SDL_OpenGL::AllocateBackingStore(int w, int h, bool force)

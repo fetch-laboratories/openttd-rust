@@ -8,11 +8,12 @@
 //! Tests of what `OpenGLBackend::Init` decides from texts.
 
 use super::gl::{
-    GetOGLProcAddressProc, bind_shader_extensions, has_string_in_extension_list,
-    set_get_proc_address, set_opengl_version,
+    OGLProc, bind_shader_extensions, has_string_in_extension_list, set_get_proc_address,
+    set_opengl_version,
 };
 use super::{decode_version, has_glsl_150};
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_char};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 #[test]
 fn a_version_is_two_numbers_and_the_rest_does_not_count() {
@@ -45,19 +46,21 @@ fn an_extension_is_a_whole_element_of_the_list() {
     assert!(!has_string_in_extension_list(b"", b""));
 }
 
-/// Finds every function.
-extern "C" fn all(_: *const c_char) -> *mut c_void {
-    std::ptr::dangling_mut()
-}
+/// Stands for a function of OpenGL that nothing calls.
+extern "C" fn found() {}
 
-/// Finds every function but `glBindFragDataLocation`.
+/// Whether the callback finds `glBindFragDataLocation`.
+static HAS_BIND_FRAG_DATA_LOCATION: AtomicBool = AtomicBool::new(false);
+
+/// Finds every function, but for that one.
 #[expect(unsafe_code, reason = "reads the name of a function")]
-extern "C" fn all_but_one(name: *const c_char) -> *mut c_void {
+extern "C" fn get_proc(name: *const c_char) -> OGLProc {
     // SAFETY: The callers pass a literal.
-    if unsafe { CStr::from_ptr(name) } == c"glBindFragDataLocation" {
-        std::ptr::null_mut()
+    let name = unsafe { CStr::from_ptr(name) };
+    if name == c"glBindFragDataLocation" && !HAS_BIND_FRAG_DATA_LOCATION.load(Relaxed) {
+        None
     } else {
-        std::ptr::dangling_mut()
+        Some(found)
     }
 }
 
@@ -71,10 +74,8 @@ fn the_shaders_for_glsl_1_50_need_the_version_and_the_function() {
         ((3, 1), "2.0", true),
         ((3, 2), "1.4", true),
     ] {
-        for (get_proc, bound) in [
-            (all as GetOGLProcAddressProc, true),
-            (all_but_one as GetOGLProcAddressProc, false),
-        ] {
+        for bound in [true, false] {
+            HAS_BIND_FRAG_DATA_LOCATION.store(bound, Relaxed);
             set_get_proc_address(get_proc);
             set_opengl_version(opengl);
             assert!(bind_shader_extensions());
