@@ -1,25 +1,30 @@
-"""The objects, houses, stations, road stops and waypoints of the picker scenarios (`gui.py`,
+"""The objects, houses, stations, airports, road stops and waypoints of the picker scenarios (`gui.py`,
 #1513).
 
 The first-party file `pickers()` has what the pickers of objects and houses tell apart: classes
 of which one offers nothing, one, two and four views, the four answers of the callback for a text,
 houses of each size, both forms of the callback for a name, cargo by a callback, and badges. For
 those of stations it has sizes that a station does not allow, one that a callback makes
-unavailable, and a class of waypoints. It draws with sprites of the original.
+unavailable, and a class of waypoints. For those of airports it has one with two layouts, one that
+comes a year later, and enough others that the list scrolls. It draws with sprites of the original.
 
 For the pickers of road stops it has only those: for buses, for lorries and for both, on roads and
 on tram tracks alone, and waypoints. One of the original's lorries is a tram there.
 """
 
+import itertools
 from pathlib import Path
 from typing import Literal
 
 from . import savegame
 from .newgrf_drawing import (
     ADD,
+    AIRPORTS,
     COAL_LORRY,
     CONSTANT,
+    FAILED,
     GLOBAL,
+    LAYOUT_NAME,
     RESULT,
     ROADVEHICLES,
     STORE,
@@ -67,8 +72,9 @@ PLAIN, FANCY = 1, 2
 MANY_BADGES = (PLAIN, 4, 6, 8)
 # The properties that list badges.
 STATION_BADGES, OBJECT_BADGES, HOUSE_BADGES, STOP_BADGES = 0x1F, 0x19, 0x24, 0x16
+AIRPORT_BADGES = 0x12
 
-CALLBACK, PARAMETER, VIEW = 0x0C, 0x10, 0x48  # Variables.
+CALLBACK, PARAMETER, VIEW, LAYOUT = 0x0C, 0x10, 0x48, 0x40  # Variables.
 # CallbackID.
 FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E
 STATION_AVAILABILITY = 0x13
@@ -99,6 +105,7 @@ TEXTS = (
     *(b"Picker posts", b"Signpost", b"Lantern"),
     *(b"Picker stands", b"Bus stand", b"Shared stand", b"Through stand", b"Lone stand"),
     *(b"Closed stand", b"Lorry stand", b"Picker yards", b"Lorry yard", b"Tram stand"),
+    *(b"Picker field", b"Later hub", b"Spare field", b"Along the X axis"),
 )
 IDS = {text.split(b"\x0d")[0].decode(): place for place, text in enumerate(TEXTS)}
 GROWING = "Grown for \x7b years"
@@ -313,6 +320,54 @@ def stations(file: File) -> None:
     file.add(sprite_binding(STATIONS, [2], [], 1))
 
 
+# AirportTiles of the original's small airport, by its places from the north along the X axis.
+FIELD = ((35, 34, 33, 43), (39, 38, 37, 36), (42, 41, 41, 40))
+DIR_N, DIR_E = 0, 2
+SMALL, INTERNATIONAL = 0, 4  # AirportTypes.
+
+
+def layout(rotation: int, *tiles: tuple[int, int, int]) -> bytes:
+    """A layout of an airport: a building for each place."""
+    return bytes((rotation, *itertools.chain(*tiles), 0, 0x80))
+
+
+def airports(file: File) -> None:
+    """Small airports: one with a layout along each axis, of which a callback names the first, and
+    four more, so that the list scrolls. And a hub of the year 2001, before which the class has
+    nothing to offer."""
+    places = [
+        (x, y, building)
+        for y, row in enumerate(FIELD)
+        for x, building in enumerate(row)
+    ]
+    along_x = layout(DIR_N, *places)
+    along_y = layout(DIR_E, *((y, 3 - x, building) for x, y, building in places))
+    both = b"\x02" + dword(len(along_x + along_y)) + along_x + along_y
+    spare = (SMALL, "Spare field", 1950)
+    for local, (kind, name, first_year, badges, other) in enumerate(
+        (
+            (SMALL, "Picker field", 1950, MANY_BADGES, {0x0A: both}),
+            (INTERNATIONAL, "Later hub", 2001, (PLAIN,), {0x0F: b"\x07"}),
+            (*spare, (), {0x0E: b"\x09"}),
+            (*spare, (FANCY,), {0x11: word(20)}),
+            (*spare, (), {}),
+            (*spare, (), {}),
+        )
+    ):
+        for prop, value in (
+            (0x08, bytes((kind,))),  # It also takes the place of the original's.
+            *other.items(),
+            (0x0C, word(first_year) + word(ALWAYS)),
+            (0x10, named(name)),
+            (AIRPORT_BADGES, badge_list(*badges)),
+        ):
+            file.add(grf_property(AIRPORTS, local, prop, value))
+    first = {0: IS_RESULT | IDS["Along the X axis"]}
+    file.add(by(AIRPORTS, 0, LAYOUT, first, FAILED))
+    file.add(by(AIRPORTS, 1, CALLBACK, {LAYOUT_NAME: 0}, FAILED))
+    file.add(sprite_binding(AIRPORTS, [0], [(0xFF, 1)], 1))
+
+
 # RoadStopAvailabilityType, then the bits of RoadStopSpecFlag.
 FOR_BUSES, FOR_LORRIES, FOR_BOTH = 0, 1, 2
 THROUGH_ONLY, UNCONNECTED, ON_ROADS, ON_TRAM_TRACKS = 1 << 3, 1 << 4, 1 << 5, 1 << 6
@@ -381,6 +436,7 @@ def pickers(contents: Contents) -> bytes:
     if contents == "all":
         houses(file)
         stations(file)
+        airports(file)
     return grf(file.actions, 2)
 
 
