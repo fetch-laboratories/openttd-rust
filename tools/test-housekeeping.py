@@ -1617,10 +1617,17 @@ class HousekeepingTests(unittest.TestCase):
         self.assertIsNone(housekeeping.remove(self.main, items[idle]))
         self.assertFalse(idle.exists())
 
-    def profile_run(self, tree: Path, run: str, scenario: str, commit: str) -> Path:
+    def profile_run(
+        self, tree: Path, run: str, scenario: str, commit: str, counted: bool = True
+    ) -> Path:
+        """A run as the simulator reports it; without COUNTED, its comparison failed."""
         folder = tree / ".local/simulation" / run
         write(folder / scenario / "plain/candidate/callgrind.out")
-        write(folder / "report.json", json.dumps({"candidate_commit": commit}))
+        result: dict[str, object] = {"scenario": scenario, "passed": False}
+        if counted:
+            result["instruction_speed"] = {"candidate": {"Ir": 1}}
+        report = {"candidate_commit": commit, "results": [result]}
+        write(folder / "report.json", json.dumps(report))
         return folder
 
     def test_a_removed_checkout_leaves_its_newest_tip_profile(self) -> None:
@@ -1634,9 +1641,10 @@ class HousekeepingTests(unittest.TestCase):
         branch = self.profile_run(tree, "20270102T000000Z-4", "half-c", pr_head)
         unfinished = tree / ".local/simulation/20270103T000000Z-5"
         write(unfinished / "half-d/plain/candidate/callgrind.out")
-        # An interrupted retry of a finished scenario hides nothing.
+        # Neither an interrupted retry nor a failed one hides a usable profile.
         retry = tree / ".local/simulation/20270105T000000Z-7"
         write(retry / "half-b/plain/candidate/callgrind.out")
+        failed = self.profile_run(tree, "20270107T000000Z-9", "half-b", tip, False)
         item = self.planned(tree)
         self.assertTrue(item.remove, item.reason)
         self.assertEqual(item.profiles, (other, newer))
@@ -1646,7 +1654,7 @@ class HousekeepingTests(unittest.TestCase):
         profiles = self.main / ".local/tip-profiles"
         for run in (newer, other):
             self.assertTrue((profiles / run.name / "report.json").is_file())
-        for run in (older, branch, unfinished, retry):
+        for run in (older, branch, unfinished, retry, failed):
             self.assertFalse((profiles / run.name).exists())
         kept = housekeeping.retained_runs(self.main / ".local")
         self.assertEqual(kept[profiles / newer.name], "current tip profile")
@@ -1658,6 +1666,9 @@ class HousekeepingTests(unittest.TestCase):
         later = self.detached("root-stocktake-8")
         self.profile_run(later, "20270106T000000Z-8", "scenario", tip)
         self.assertIsNone(housekeeping.remove(self.main, self.planned(later)))
+        # Among the kept profiles too, a failed run supersedes none.
+        stray = self.profile_run(self.main, "20270108T000000Z-10", "half-b", tip, False)
+        shutil.move(stray, profiles / stray.name)
         removed = self.run_main("--apply")
         self.assertIn(profiles / newer.name, removed)
         self.assertTrue((profiles / other.name).is_dir())
@@ -1670,53 +1681,41 @@ class HousekeepingTests(unittest.TestCase):
         self.assertIn("already in", housekeeping.remove(self.main, item) or "")
         self.assertTrue(clash.exists())
 
-    def commit_as(self, tree: Path, path: str, text: str, when: str) -> str:
-        """Commit PATH with a fixed author time, as a rebase or amend keeps it."""
-        # Older than the index that age() dates, so a status keeps the index as is.
-        old = time.time() - 3 * housekeeping.RUNNING_SECONDS
-        os.utime(write(tree / path, text), (old, old))
-        git(tree, "add", path)
-        env = dict(os.environ, **IDENTITY, GIT_AUTHOR_DATE=when)
-        subprocess.run(
-            ["git", "commit", "--quiet", "-m", f"Doc: {path}"],
-            cwd=tree,
-            env=env,
-            check=True,
-        )
-        return git(tree, "rev-parse", "HEAD").strip()
+    def test_a_planner_on_a_held_back_commit_goes(self) -> None:
+        """Planners started from root's docs commits before root rewrote them (#1728)."""
 
-    def test_a_planner_on_rebased_docs_commits_goes(self) -> None:
-        """Planners started from root's local docs commits, rebased before push (#1728)."""
-        same = self.t3_tree("t3-same-patch")
-        self.commit_as(same, "docs/a.md", "a\n", "1798000000 +0000")
-        amended = self.t3_tree("t3-amended")
-        self.commit_as(amended, "docs/b.md", "draft\n", "1798000100 +0000")
-        code = self.t3_tree("t3-amended-code")
-        self.commit_as(code, "tools/c.py", "draft\n", "1798000200 +0000")
-        alone = self.t3_tree("t3-alone")
-        self.commit_as(alone, "docs/d.md", "unpublished\n", "1798000300 +0000")
-        # A rebase puts the copies on another parent.
-        git(self.main, "commit", "--quiet", "--allow-empty", "-m", "Add: meanwhile")
-        self.commit_as(self.main, "docs/a.md", "a\n", "1798000000 +0000")
-        self.commit_as(self.main, "docs/b.md", "pushed\n", "1798000100 +0000")
-        self.commit_as(self.main, "tools/c.py", "pushed\n", "1798000200 +0000")
+        def commit(tree: Path, *arguments: str) -> str:
+            git(tree, "commit", "--quiet", "--allow-empty", *arguments)
+            return git(tree, "rev-parse", "HEAD").strip()
+
+        held = commit(self.main, "-m", "Doc: held back")
+        planner = self.t3_tree("t3-planner")
+        worker = self.t3_tree("t3-worker")
+        commit(worker, "-m", "Add: work of its own")
+        # The main checkout visited this task's commit, but the task made it.
+        visited = self.t3_tree("t3-visited")
+        git(self.main, "checkout", "--quiet", commit(visited, "-m", "Add: visited"))
+        git(self.main, "checkout", "--quiet", "rust-migration")
+        # This one started at another checkout's unpublished commit.
+        other = self.t3_tree("t3-other")
+        git(self.main, "branch", "--quiet", "elsewhere", "t3-worker")
+        git(self.main, "worktree", "remove", str(other))
+        git(self.main, "worktree", "add", "--quiet", str(other), "elsewhere")
+        commit(self.main, "--amend", "-m", "Doc: pushed")
         git(self.main, "push", "--quiet", "origin", "rust-migration")
-        for tree in (same, amended, code, alone):
+        for tree in (planner, worker, visited, other):
             self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
-        item = self.planned(same)
-        self.assertTrue(item.remove, item.reason)
-        self.assertIn("same patch", item.reason)
-        self.assertEqual(item.branch, same.name)
-        # An amended copy is no proof: an unrelated commit may share its author time.
-        for tree in (amended, code, alone):
+        for tree in (worker, visited, other):
             item = self.planned(tree)
-            self.assertFalse(item.remove, item.reason)
+            self.assertFalse(item.remove, (tree, item.reason))
             self.assertIn("unmerged", item.reason)
-        self.assertIsNone(housekeeping.remove(self.main, self.planned(same)))
-        self.assertFalse(same.exists())
-        self.assertNotIn(
-            "t3-same-patch\n", git(self.main, "branch", "--format=%(refname:short)")
-        )
+        item = self.planned(planner)
+        self.assertTrue(item.remove, item.reason)
+        self.assertIsNone(housekeeping.remove(self.main, item))
+        self.assertFalse(planner.exists())
+        self.assertEqual(git(self.main, "branch", "--list", planner.name), "")
+        # The main checkout's reflog still holds the commit.
+        self.assertIn(held, git(self.main, "reflog", "--format=%H"))
 
     def test_growth_inputs_prunes_only_old_rs_dumps_beyond_keep(self) -> None:
         local = self.top / "local-growth"

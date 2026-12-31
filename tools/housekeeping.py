@@ -32,6 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import vcs
 
@@ -324,23 +325,26 @@ def _classify_unmerged(
             else None
         )
         return "no PR; head pushed to origin", branch, False
-    if task and not fresh and published_copies(ctx.main, tree.head):
-        # A planner started from root's local docs commits, rebased before push.
-        return (
-            "no PR; every commit is on the base as the same patch",
-            tree.branch,
-            False,
-        )
+    if task and not fresh and started_from_main(ctx.main, tree):
+        # Root held its docs commits back, then rebased or amended them.
+        return "no PR; no commits beyond the main checkout's own", tree.branch, False
     reason = "no PR; branch at a base commit" if fresh else "no PR; unmerged"
     return reason, tree.branch, True
 
 
-def published_copies(main: Path, head: str) -> bool:
-    """Whether every commit HEAD holds beyond the base has the same patch on it,
-    as a rebase that applied cleanly leaves it (#1728). An amended copy is no
-    proof: its author time may match an unrelated commit's."""
-    lines = git(main, "cherry", BASE, head).splitlines()
-    return bool(lines) and all(line.startswith("- ") for line in lines)
+def head_log(tree: Path) -> list[str]:
+    """The commits TREE's HEAD has been at, oldest first."""
+    log = Path(git(tree, "rev-parse", "--absolute-git-dir").strip()) / "logs/HEAD"
+    lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    return [line.split(" ", 2)[1] for line in lines if line.count(" ") > 1]
+
+
+def started_from_main(main: Path, tree: Worktree) -> bool:
+    """Whether TREE is still at the commit it was made at, and the main checkout
+    was at it too: the task committed nothing, and the main checkout's reflog
+    keeps the commit. Comparing patches or authors instead took distinct work
+    for published (#1728)."""
+    return head_log(tree.path)[:1] == [tree.head] and tree.head in head_log(main)
 
 
 def task_kind(tree: Worktree) -> str:
@@ -958,46 +962,54 @@ def retained_runs(local: Path) -> dict[Path, str]:
             keep.setdefault(local / folder / name, reference)
     for run in current_profiles(local / "simulation").values():
         keep.setdefault(run, "current candidate profile")
-    for run in current_profiles(local / TIP_PROFILES, finished_report).values():
+    for run in current_profiles(local / TIP_PROFILES, measured).values():
         keep.setdefault(run, "current tip profile")
     return keep
 
 
 def current_profiles(
-    simulation: Path, eligible: Callable[[Path], bool] | None = None
+    simulation: Path, eligible: Callable[[Path, str], bool] | None = None
 ) -> dict[Path, Path]:
     """The newest run folder holding each scenario's candidate profile, among
-    the ELIGIBLE runs: an interrupted retry must not hide a finished one."""
+    the runs ELIGIBLE for it: a failed retry must not hide a usable one."""
     profiles: dict[Path, Path] = {}
     for out in sorted(simulation.glob("*/**/candidate/callgrind.out")):
         relative = out.relative_to(simulation)
         run = simulation / relative.parts[0]
-        if eligible is None or eligible(run):
+        if eligible is None or eligible(run, relative.parts[1]):
             profiles[Path(*relative.parts[1:])] = run
     return profiles
 
 
-def report_commit(run: Path) -> str | None:
+def run_report(run: Path) -> dict[str, Any]:
+    """RUN's report, or an empty one."""
     try:
         report = json.loads((run / "report.json").read_text())
-    except (OSError, UnicodeDecodeError, ValueError):
-        return None
-    commit = report.get("candidate_commit") if isinstance(report, dict) else None
-    return commit if isinstance(commit, str) and commit else None
+    except (OSError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
 
 
-def finished_report(run: Path) -> bool:
-    return not run.is_symlink() and report_commit(run) is not None
+def measured(run: Path, scenario: str) -> bool:
+    """Whether RUN's report holds SCENARIO's candidate count. A count that only
+    the anchor guard failed is usable; a failed comparison records none."""
+    return not run.is_symlink() and any(
+        result.get("scenario") == scenario
+        and (result.get("instruction_speed") or {}).get("candidate")
+        for result in run_report(run).get("results", [])
+    )
 
 
 def newer_profiles(main: Path, tree: Path, tips: set[str]) -> tuple[Path, ...]:
-    """TREE's finished runs that profiled a base tip and are newer, for some
-    scenario, than the kept tip profile: speed.md attributes against the last
+    """TREE's runs that measured a base tip and are newer, for some scenario,
+    than the kept tip profile: speed.md attributes against the last
     stocktake's profile, so removing a stocktake's tree must not take it (#1728)."""
-    kept = current_profiles(main / ".local" / TIP_PROFILES, finished_report)
+    kept = current_profiles(main / ".local" / TIP_PROFILES, measured)
     candidates = current_profiles(
         tree / ".local/simulation",
-        lambda run: finished_report(run) and report_commit(run) in tips,
+        lambda run, scenario: (
+            measured(run, scenario) and run_report(run).get("candidate_commit") in tips
+        ),
     )
     runs = {
         run
