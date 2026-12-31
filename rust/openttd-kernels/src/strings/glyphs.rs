@@ -240,7 +240,9 @@ fn search_fallback_font(searcher: MissingGlyphSearcher<'_>) -> bool {
 }
 
 /// `CheckForMissingGlyphs`: check whether the currently loaded language pack uses characters that
-/// the currently loaded font does not support. If this is the case an error message will be shown
+/// the currently loaded font does not support.
+///
+/// If this is the case an error message will be shown
 /// in English. The error message will not be localized because that would mean it might use
 /// characters that are not in the font, which is the whole reason this check has been added.
 ///

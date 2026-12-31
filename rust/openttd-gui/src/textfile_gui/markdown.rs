@@ -125,10 +125,17 @@ mod tests {
         (found, left)
     }
 
+    /// A line, the text and the destination of each link in it, and what is left of the line.
+    type Case = (
+        &'static str,
+        &'static [(&'static str, &'static str)],
+        &'static str,
+    );
+
     /// Worked out from `\[(.+?)\]\((.+?)\)`, in which `.+?` takes one byte or more, as few as do.
     #[test]
     fn links_are_the_matches_of_the_original_expression() {
-        let cases: &[(&str, &[(&str, &str)], &str)] = &[
+        let cases: &[Case] = &[
             ("", &[], ""),
             ("no link", &[], "no link"),
             ("[", &[], "["),

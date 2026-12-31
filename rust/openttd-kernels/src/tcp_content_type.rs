@@ -91,14 +91,17 @@ impl Default for ContentInfo {
 
 impl ContentInfo {
     /// Typed view of the shared native content type.
+    #[must_use]
     pub fn r#type(&self) -> ContentType {
         ContentType(self.r#type)
     }
     /// Typed view of the shared native content identifier.
+    #[must_use]
     pub fn id(&self) -> ContentID {
         ContentID(self.id)
     }
     /// Typed view of the shared native selection state.
+    #[must_use]
     pub fn state(&self) -> ContentInfoState {
         ContentInfoState(self.state)
     }
@@ -108,6 +111,7 @@ impl ContentInfo {
     }
 
     /// `ContentInfo::IsSelected`.
+    #[must_use]
     pub fn is_selected(&self) -> bool {
         matches!(
             self.state(),
@@ -117,6 +121,7 @@ impl ContentInfo {
         )
     }
     /// `ContentInfo::IsValid`.
+    #[must_use]
     pub fn is_valid(&self) -> bool {
         self.state() < ContentInfoState::Invalid
             && self.r#type() >= ContentType::CONTENT_TYPE_BEGIN

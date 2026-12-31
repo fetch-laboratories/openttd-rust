@@ -315,7 +315,7 @@ pub(crate) struct TextfileWindow<S: TextfileSource> {
     /// Number of lines of text, taking account of wrapping.
     num_lines: Cell<usize>,
     /// The lines that are still to be reflowed.
-    reflow: Cell<AlternatingIterator>,
+    reflow: WindowCell<AlternatingIterator>,
     /// The first and the last visible line.
     visible: Cell<(usize, usize)>,
     /// The members of the derived class.
@@ -358,7 +358,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
                 trusted: Cell::new(false),
                 max_width: Cell::new(0),
                 num_lines: Cell::new(0),
-                reflow: Cell::default(),
+                reflow: WindowCell::default(),
                 visible: Cell::new((0, 0)),
                 source,
             },
@@ -399,8 +399,8 @@ impl<S: TextfileSource> TextfileWindow<S> {
             }
 
             let middle = text.line_from_position(pos);
-            self.reflow
-                .set(AlternatingIterator::new(text.lines.len(), middle));
+            let lines = AlternatingIterator::new(text.lines.len(), middle);
+            self.reflow.with_mut(|reflow| *reflow = lines);
         });
     }
 
@@ -479,7 +479,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
             );
 
             // Found character index in line, check if any links are at that position.
-            let link = found_links.find(|link| {
+            let found = found_links.find(|link| {
                 debug!(
                     misc,
                     4,
@@ -491,9 +491,9 @@ impl<S: TextfileSource> TextfileWindow<S> {
                 misc,
                 4,
                 "Returning link with destination: {}",
-                String::from_utf8_lossy(&link.destination)
+                String::from_utf8_lossy(&found.destination)
             );
-            Some(link.destination.clone())
+            Some(found.destination.clone())
         })
     }
 
@@ -668,7 +668,7 @@ impl<S: TextfileSource> TextfileWindow<S> {
 
     /// `ContinueReflow`.
     fn continue_reflow(&self, w: WindowRef) -> ReflowState {
-        let mut reflow = self.reflow.get();
+        let mut reflow = self.reflow.with(Clone::clone);
         if reflow.len() == 0 {
             return ReflowState::None;
         }
@@ -686,7 +686,11 @@ impl<S: TextfileSource> TextfileWindow<S> {
         let (visible_first, visible_last) = self.visible.get();
 
         self.text.with_mut(|text| {
-            while let Some(index) = reflow.next() {
+            loop {
+                let mut after = reflow.clone();
+                let Some(index) = after.next() else {
+                    break;
+                };
                 let line = &mut text.lines[index];
 
                 let old_lines = line.num_lines;
@@ -724,11 +728,12 @@ impl<S: TextfileSource> TextfileWindow<S> {
 
                 if !can_continue_realtime_tick() {
                     // The next tick starts with this line again.
-                    return;
+                    break;
                 }
-                self.reflow.set(reflow);
+                reflow = after;
             }
         });
+        self.reflow.with_mut(|left| *left = reflow);
 
         if vscroll.set_position(pos) {
             dirty = true;
@@ -783,7 +788,8 @@ impl<S: TextfileSource> TextfileWindow<S> {
             text.jumplist.clear();
         });
         // The original's iterators of an unfinished reflow would now point into freed lines.
-        self.reflow.set(AlternatingIterator::default());
+        self.reflow
+            .with_mut(|reflow| *reflow = AlternatingIterator::default());
 
         if w.set_displayed_plane(WID_TF_SEL_JUMPLIST, SZSP_HORIZONTAL) {
             w.re_init(0, 0, false);
@@ -936,7 +942,7 @@ impl<S: TextfileSource> WindowHandler for TextfileWindow<S> {
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
         let dimensions = widget_dimensions();
         let rtl = current_text_dir() == TextDirection::TD_RTL;
-        let remaining = self.reflow.get().len();
+        let remaining = self.reflow.with(ExactSizeIterator::len);
         if widget == WID_TF_CAPTION && remaining != 0 {
             // Draw a progress bar in the caption.
             let fr = r

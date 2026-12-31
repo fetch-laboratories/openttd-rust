@@ -11,6 +11,7 @@
 #define SCRIPT_CONFIG_HPP
 
 #include "../company_type.h"
+#include "../gfx_type.h"
 #include "../textfile_type.h"
 #include "script_instance.hpp"
 #include "../rust/script_info_ffi.h"

@@ -12,7 +12,7 @@ use crate::services_assert::native_assert;
 
 /// `AlternatingIterator` over the positions of a range: the middle, then the one before it, then
 /// the one after it, and so on, until one side has no more.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct AlternatingIterator {
     /// The number of elements of the range.
     size: usize,

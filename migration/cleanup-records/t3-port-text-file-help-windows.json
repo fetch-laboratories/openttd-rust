@@ -18,7 +18,7 @@
     "reason": "Faces for the windows that are still C++. Five open the text file window for a base set, a content, a NewGRF and a script, and the help window. Four tell whether a base set, a content, a NewGRF or a script has a text of a type, which enables their buttons. Two open the preview of the survey and give it its text, because the original makes the text, which holds the time, after the window. content_main_file, content_sub_dir, window_close_child_window_by_id, can_continue_realtime_tick and the four alternating_* go.",
     "existing_alternatives": "An export that returns the path as a string, which needs an owner and a way to free it; one export for the survey with the text made first, which could show another second; or the seven windows of three other issues in this PR.",
     "retirement_condition": "Each with its last C++ caller.",
-    "retiring_owner": "#1518 PR 1 (grf_config_has_textfile, show_newgrf_textfile_window); #1518 PR 3 (script_config_has_textfile, show_script_textfile_window); #1517 PR 1 (base_set_has_textfile, show_base_set_textfile_window); #1519 PR 1 (survey_result_textfile_open, survey_result_textfile_load); #1519 PR 2 (content_has_textfile, show_content_textfile_window); #1509 PR 2 (show_help_window)"
+    "retiring_owner": "#1518 PR 1 (grf_config_has_textfile, show_newgrf_textfile_window); #1518 PR 3 (script_config_has_textfile, show_script_textfile_window); #1517 PR 1 (base_set_has_textfile, show_base_set_textfile_window); #1519 PR 3 (survey_result_textfile_open, survey_result_textfile_load, content_has_textfile, show_content_textfile_window); #1509 PR 2 (show_help_window)"
   },
   {
     "kind": "suppression",
