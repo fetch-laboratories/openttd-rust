@@ -3772,6 +3772,11 @@ industry_list = CTRL+SHIFT+J
             click("train: close it", 18, 44),
             drag("depot: sell it, the last of its model", (40, 45), (337, 56)),
             click("new vehicles: hide an engine", 484, 154, ctrl=True),
+            click("new vehicles: hide one that is in use", 484, 120, ctrl=True),
+            drag("replacement: the wagons", (231, 202), (231, 224)),
+            drag(
+                "replacement: the engines, also the hidden one", (231, 202), (231, 214)
+            ),
             click("replacement: show what is hidden", 297, 218),
         ),
         (
