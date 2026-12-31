@@ -415,10 +415,12 @@ impl RefitWindow {
             for (cargo, (_, list)) in refits.iter().enumerate() {
                 match selected {
                     Some((selected_cargo, option)) if selected_cargo == cargo => {
+                        // selected_refit points to an element in the vector so no need to search for it.
                         scroll_row = rows + option;
                         rows += list.len();
                     }
-                    _ => rows += 1, // Unselected cargo type is collapsed into one row.
+                    // Unselected cargo type is collapsed into one row.
+                    _ => rows += 1,
                 }
             }
             (rows, scroll_row)

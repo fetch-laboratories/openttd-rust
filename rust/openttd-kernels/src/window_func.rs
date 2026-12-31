@@ -361,7 +361,7 @@ pub extern "C" fn openttd_rust_delete_all_messages() {
 /// caller.
 #[cfg(test)]
 pub(crate) mod testing {
-    use super::{Services, openttd_rust_window_bind};
+    use super::{Services, find_window_by_id, openttd_rust_window_bind};
     use crate::company_type::{CompanyID, Owner};
     use crate::geometry_type::Rect;
     use crate::newgrf::GrfSpecFeature;

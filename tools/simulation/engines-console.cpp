@@ -53,7 +53,7 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	if (args[1].starts_with("types-definitions")) return DefinitionScenario(args);
 	if (args[1] != "reliability") return false;
 	Company *c = nullptr;
-	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && v->GetEngine()->CanCarryCargo()) { c = Company::Get(FIXTURE_GET(v, Owner, owner)); break; }
+	for (Vehicle *v : Vehicle::Iterate()) if (FIXTURE_GET(v, Type, type) == VEH_TRAIN && FixtureEngineCanCarryCargo(v->GetEngine())) { c = Company::Get(FIXTURE_GET(v, Owner, owner)); break; }
 	if (c == nullptr) FixtureAbort(__LINE__);
 	Backup<CompanyID> company(_current_company, c->index);
 	Engine *e = UnusedEngine();

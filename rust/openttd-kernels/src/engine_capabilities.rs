@@ -1189,7 +1189,7 @@ pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const Lifecycle) -
     get_grfid(s, EngineRef::of(e))
 }
 
-/// [`can_carry_cargo`] for `Engine::CanCarryCargo`.
+/// [`can_carry_cargo`], for the engine fixture's call of `Engine::CanCarryCargo`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lifecycle) -> u8 {
