@@ -6,7 +6,7 @@
 //! stream takes its input and output as slices for one call, so the library keeps no pointer to
 //! either of them between calls.
 
-use std::ffi::{c_int, c_uint, c_void};
+use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::ptr::{NonNull, null, null_mut};
 
 /// `lzma_stream`.
@@ -186,4 +186,14 @@ impl Decoder {
     pub(crate) fn code(&mut self, input: &[u8], output: &mut [u8]) -> Step {
         self.0.code(input, output, Action::RUN)
     }
+}
+
+/// `lzma_version_string`: the version of the installed library.
+#[expect(unsafe_code, reason = "a call of the library without arguments")]
+pub(crate) fn version() -> &'static CStr {
+    unsafe extern "C" {
+        fn lzma_version_string() -> *const c_char;
+    }
+    // SAFETY: The call has no precondition, and gives a constant of the library.
+    unsafe { CStr::from_ptr(lzma_version_string()) }
 }

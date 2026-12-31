@@ -329,3 +329,13 @@ pub(crate) fn crc32(mut crc: u32, data: &[u8]) -> u32 {
     }
     crc
 }
+
+/// `zlibVersion`: the version of the installed library.
+#[expect(unsafe_code, reason = "a call of the library without arguments")]
+pub(crate) fn version() -> &'static CStr {
+    unsafe extern "C" {
+        fn zlibVersion() -> *const c_char;
+    }
+    // SAFETY: The call has no precondition, and gives a constant of the library.
+    unsafe { CStr::from_ptr(zlibVersion()) }
+}

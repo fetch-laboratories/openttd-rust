@@ -771,8 +771,13 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
             "Validate refusals and actual archive freshness",
             "Retain native Windows Rust and test evidence",
         }
+        linux = {
+            "Test",
+            "Rust tests of the libcurl client",
+            "Dump of a crashed server",
+        }
         for filename, name, skipped in (
-            ("ci-linux.yml", "linux", {"Test", "Rust tests of the libcurl client"}),
+            ("ci-linux.yml", "linux", linux),
             ("ci-windows.yml", "windows", windows),
         ):
             steps = job(filename, name)["steps"]

@@ -31,6 +31,18 @@ fn memory_is_rounded_up_and_loses_its_high_bits() {
 }
 
 #[test]
+fn the_compiler_has_a_name_a_version_of_three_numbers_and_its_line() {
+    let mut survey = Value::Null;
+    survey_compiler(&mut survey);
+    let member = |key| std::str::from_utf8(survey.at(key).string()).expect("UTF-8");
+    let (name, version, extra) = (member("name"), member("version"), member("extra"));
+    assert_eq!(name, "rustc");
+    let numbers: Vec<_> = version.split('.').map(str::parse::<u32>).collect();
+    assert!(numbers.len() == 3 && numbers.iter().all(Result::is_ok));
+    assert!(extra.starts_with(&format!("{name} {version}")));
+}
+
+#[test]
 fn a_human_company_has_every_vehicle_type_and_infrastructure_count() {
     let mut companies = TestCompanies::new();
     let c = companies.add(CompanyID::from_base(3), |c| {

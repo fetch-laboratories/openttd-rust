@@ -77,6 +77,7 @@ fontconfig_functions! {
     fn FcFontList(config: *mut c_void, p: *mut c_void, os: *mut c_void) -> *mut FcFontSet;
     fn FcFontMatch(config: *mut c_void, p: *mut c_void, result: *mut c_int) -> *mut c_void;
     fn FcFontSetDestroy(s: *mut FcFontSet);
+    fn FcGetVersion() -> c_int;
     fn FcInit() -> c_int;
     fn FcNameParse(name: *const c_char) -> *mut c_void;
     fn FcObjectSetAdd(os: *mut c_void, object: *const c_char) -> c_int;
@@ -104,6 +105,13 @@ fontconfig_functions! {
 pub(crate) fn init() -> bool {
     // SAFETY: `FcInit` has no precondition.
     unsafe { FcInit() != 0 }
+}
+
+/// `FcGetVersion`: the version of the installed library, as one number.
+#[expect(unsafe_code, reason = "a Fontconfig call without arguments")]
+pub(crate) fn version() -> c_int {
+    // SAFETY: `FcGetVersion` has no precondition.
+    unsafe { FcGetVersion() }
 }
 
 /// A reference to the current configuration, which keeps it.

@@ -21,9 +21,9 @@ PREAMBLE = (
     "Third-party notices for the pinned Rust dependencies.\n\n"
     "For dual MIT/Apache packages, the MIT option is reproduced below."
 )
-# The hand-written Monocypher credit and licence, which only the notices file holds.
+# The hand-written credits and licences of Monocypher and Breakpad, which only the notices file holds.
 # Restore it from Git history if it is lost; change this digest with its text.
-MANUAL_SHA256 = "39476a00540689f0cc11200e59744f4696b753bbccf5e081353db161dcda41d6"
+MANUAL_SHA256 = "45dc7e1fb5ba6f4f8a6259507d446998596e7b714908bd2159496ab88518a3fc"
 CRATE_HEADER = re.compile(r"^[A-Za-z0-9_-]+-\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
 
 
@@ -143,7 +143,7 @@ def collect_packages(metadata: dict[str, Any]) -> list[PackageNotice]:
 
 
 def extract_manual_tail(existing_text: str) -> str:
-    """Preserve non-Cargo attribution sections (such as Monocypher) at the end of the file."""
+    """Preserve non-Cargo attribution sections (Monocypher and Breakpad) at the end of the file."""
     lines = existing_text.splitlines()
     for index in range(len(lines) - 2):
         if lines[index] == BANNER and lines[index + 2] == BANNER:
@@ -171,7 +171,7 @@ def check_or_write(root: Path, notices_path: Path, write: bool) -> int:
     manual_tail = extract_manual_tail(existing)
     if hashlib.sha256(manual_tail.encode()).hexdigest() != MANUAL_SHA256:
         print(
-            f"{notices_path.name}: the hand-written Monocypher section at its end is "
+            f"{notices_path.name}: the hand-written sections at its end are "
             "missing or changed; restore it from Git history",
             file=sys.stderr,
         )
