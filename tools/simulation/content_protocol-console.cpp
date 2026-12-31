@@ -4,6 +4,7 @@
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
 #include "core/string_consumer.hpp"
+#include "network/core/address.h"
 #include "network/core/http.h"
 #include "network/network_content.h"
 #include "network/network_func.h"
