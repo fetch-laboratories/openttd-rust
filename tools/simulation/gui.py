@@ -7053,7 +7053,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if scenario["kind"] == "save":
         prepared["save"] = str(prepared_save(scenario, script, job))
-    elif scenario["kind"] == "generate":
+    elif scenario["kind"] == "generate" or script.networked:
         check_base_graphics(job)
     return prepared
 

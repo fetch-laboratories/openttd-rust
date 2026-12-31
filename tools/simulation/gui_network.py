@@ -6,6 +6,7 @@ server's has to be the game's own. No script reaches a live service: the library
 addresses that a script listens for to itself, and refuses all others.
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from .coordinator_protocol import (
     TURN_CONNECTED,
 )
 
+# The version of the original's release for NewGRFs.
+NEWGRF_VERSION = 0x1F386D64
 # What a game did on the network, a line each (`exports.rs`).
 TRAFFIC = "gui-network.txt"
 COORDINATOR, STUN, CONTENT, TURN = 3976, 3975, 3978, 3974
@@ -31,7 +34,17 @@ def relinked(build: Path, folder: Path, env: dict[str, str], kind: str) -> Path:
     """The game of a build with the revision that both games take."""
     folder.mkdir(parents=True, exist_ok=True)
     source = folder / "revision.cpp"
-    source.write_text(fixture_revision((build / "generated/rev.cpp").read_text()))
+    revision = fixture_revision((build / "generated/rev.cpp").read_text())
+    # A join sends this number, and by its bit for a release the title screen hides a warning.
+    revision, count = re.subn(
+        r"^(const .* _openttd_newgrf_version = ).*;$",
+        rf"\g<1>{NEWGRF_VERSION:#x};",
+        revision,
+        flags=re.M,
+    )
+    if count != 1:
+        raise RuntimeError(f"{build}: no single _openttd_newgrf_version")
+    source.write_text(revision)
     return console_adapter(
         build,
         folder,
