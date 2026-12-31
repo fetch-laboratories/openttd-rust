@@ -145,20 +145,18 @@ crate::abi::service_table! {
         pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
+        /// `ShowTimetableWindow(v)`.
+        pub show_timetable_window: extern "C" fn(VehicleRef),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
         pub show_town_view_window: extern "C" fn(TownID),
         /// `ShowTransparencyToolbar()`.
         pub show_transparency_toolbar: extern "C" fn(),
-        /// `ShowVehicleViewWindow(v)`.
-        pub show_vehicle_view_window: extern "C" fn(VehicleRef),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartNewGameWithoutGUI(seed)`.
         pub start_new_game_without_gui: extern "C" fn(u32),
-        /// `StartStopVehicle(v, texteffect)`.
-        pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
     }
 }
 
@@ -336,6 +334,12 @@ pub fn show_small_map() {
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.
 pub fn show_subsidies_list() {
     (openers().show_subsidies_list)();
+}
+
+/// `ShowTimetableWindow` (`gui.h`): open the window with the timetable of a vehicle. It goes with
+/// #1512.
+pub fn show_timetable_window(v: VehicleRef) {
+    (openers().show_timetable_window)(v);
 }
 
 /// `ShowTownDirectory` (`gui.h`): open the town directory. It goes with #1514.

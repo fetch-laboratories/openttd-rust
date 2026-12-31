@@ -57,6 +57,8 @@ mod waypoint_gui;
 
 use crate::build_vehicle_gui::build_window;
 use crate::vehicle_gui::list_window;
+use crate::vehicle_gui::refit_window;
+use crate::vehicle_gui::view_window;
 use openttd_kernels::gui_api::RustWindowDesc;
 use openttd_kernels::gui_api::RustWindows;
 use openttd_kernels::gui_api::install;
@@ -178,6 +180,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
     ("tree_gui.cpp", 0, &tree_gui::BUILD_TREES_DESC),
+    ("vehicle_gui.cpp", 0, &refit_window::VEHICLE_REFIT_DESC),
     ("vehicle_gui.cpp", 1, &list_window::VEHICLE_LIST_DESC[0]),
     ("vehicle_gui.cpp", 2, &list_window::VEHICLE_LIST_DESC[1]),
     ("vehicle_gui.cpp", 3, &list_window::VEHICLE_LIST_DESC[2]),
@@ -192,6 +195,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         6,
         &vehicle_gui::NONTRAIN_VEHICLE_DETAILS_DESC,
     ),
+    ("vehicle_gui.cpp", 7, &view_window::VEHICLE_VIEW_DESC),
+    ("vehicle_gui.cpp", 8, &view_window::TRAIN_VIEW_DESC),
     ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
     ("waypoint_gui.cpp", 0, &waypoint_gui::WAYPOINT_VIEW_DESC),
 ];
@@ -235,6 +240,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
+    show_vehicle_view_window: view_window::show_vehicle_view_window,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
 };

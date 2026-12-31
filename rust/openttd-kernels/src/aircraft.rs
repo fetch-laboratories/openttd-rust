@@ -293,7 +293,7 @@ impl Vehicle {
         /// `turn_counter`: ticks between each turn to prevent > 45 degree turns.
         both turn_counter, set_turn_counter: u8;
         /// `flags`: aircraft flags, see `AirVehicleFlags`.
-        both flags, set_flags: u8;
+        @public both flags, set_flags: u8;
         /// `crashed_counter`: timer for handling crash animations.
         both crashed_counter, set_crashed_counter: u16;
         /// `acache.cached_max_range`: cached maximum range.
@@ -311,7 +311,7 @@ impl Vehicle {
     }
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, with
     /// `Aircraft::From`'s type assertion.
-    pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
+    pub fn from_vehicle(v: VehicleRef) -> Self {
         native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
         Self::of(v)
     }

@@ -84,6 +84,12 @@ void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(
 /** As above: `cc_terraform` in `terraform_gui.rs`. */
 void CcTerraform(Commands, const CommandCost &, Money, TileIndex) { NOT_REACHED(); }
 
+/** As above: both in `vehicle_gui.rs`. */
+void CcBuildPrimaryVehicle(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray) { NOT_REACHED(); }
+void CcStartStopVehicle(Commands, const CommandCost &, VehicleID, bool) { NOT_REACHED(); }
+/** As above: `cc_clone_vehicle` in `depot_gui.rs`. */
+void CcCloneVehicle(Commands, const CommandCost &, VehicleID) { NOT_REACHED(); }
+
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(
 	(CommandCallback *)nullptr, // Make sure this is actually a pointer-to-function.

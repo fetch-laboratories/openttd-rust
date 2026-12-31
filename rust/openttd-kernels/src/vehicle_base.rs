@@ -328,7 +328,7 @@ pub(crate) fn is_chain_in_depot(
 /// Virtual `Vehicle::IsInDepot`: check whether the vehicle is in the depot; dispatched on the
 /// vehicle's type to `Train::IsInDepot`, `RoadVehicle::IsInDepot`, `Ship::IsInDepot` and
 /// `Aircraft::IsInDepot`, with the base class's false for the other types.
-pub(crate) fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
+pub fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
     match v.r#type() {
         VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => crate::ground_vehicle::is_in_depot(v),
         VehicleType::VEH_SHIP => crate::ship_control::Ship::of(v).is_in_depot(),
@@ -339,7 +339,7 @@ pub(crate) fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
 
 /// `Vehicle::IsStoppedInDepot`: check whether the vehicle is in the depot *and* stopped.
 /// `physics` is the ground vehicle table [`is_chain_in_depot`] takes.
-pub(crate) fn is_stopped_in_depot(
+pub fn is_stopped_in_depot(
     v: crate::vehicle::VehicleRef,
     physics: &crate::ground_vehicle::Services,
 ) -> bool {
@@ -355,7 +355,7 @@ pub(crate) fn is_stopped_in_depot(
 /// Virtual `Vehicle::GetDisplaySpeed`: gets the speed in km-ish/h that can be sent into string
 /// parameters for string processing; dispatched on the vehicle's type to `Train`,
 /// `RoadVehicle`, `Ship` and `Aircraft`, with the base class's 0 for the other types.
-pub(crate) fn get_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
+pub fn get_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
     match v.r#type() {
         VehicleType::VEH_TRAIN => i32::from(v.gcache().last_speed()),
         VehicleType::VEH_ROAD => i32::from(v.gcache().last_speed()) / 2,
@@ -363,13 +363,6 @@ pub(crate) fn get_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
         VehicleType::VEH_AIRCRAFT => i32::from(v.cur_speed()),
         _ => 0,
     }
-}
-
-/// [`get_display_speed`] for the native `Vehicle::GetDisplaySpeed`.
-#[expect(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_display_speed(v: crate::vehicle::VehicleRef) -> i32 {
-    get_display_speed(v)
 }
 
 /// Virtual `Vehicle::GetRunningCost`: gets the running cost of a vehicle; dispatched on the
@@ -1116,7 +1109,8 @@ pub(crate) fn orders(v: *mut crate::vehicle_base::VehicleRecord) -> *mut crate::
 
 impl crate::vehicle::VehicleRef {
     /// `Vehicle::First`: get the first vehicle of this vehicle chain.
-    pub(crate) fn first(self) -> Self {
+    #[must_use]
+    pub fn first(self) -> Self {
         // The original dereferences `this->first` unchecked; every live record has one.
         self.first_link()
             .expect("live vehicle record has a first link")
@@ -1389,7 +1383,7 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
     /// read in place.
     #[expect(unsafe_code, reason = "views the live record's current order")]
-    pub(crate) fn current_order(self) -> crate::orders::OrderView<'static> {
+    pub fn current_order(self) -> crate::orders::OrderView<'static> {
         // SAFETY: The record's current order, initialised with the record.
         unsafe { crate::orders::OrderView::of(self.current_order_pointer()) }
     }
@@ -1738,7 +1732,7 @@ impl crate::vehicle::VehicleRef {
         @private get shell: *mut OpenTTDVehicleShell;
         /// `Vehicle::index`: the vehicle's index in the pool.
         @public get index: VehicleID;
-        both tile, set_tile: TileIndex;
+        @public both tile, set_tile: TileIndex;
         both dest_tile, set_dest_tile: TileIndex;
         /// `Vehicle::motion_counter`: counter to occasionally play a vehicle sound.
         both motion_counter, set_motion_counter: u32;
@@ -1756,12 +1750,12 @@ impl crate::vehicle::VehicleRef {
         both hash_viewport_next, set_hash_viewport_next: *mut VehicleRecord;
         /// `hash_viewport_prev`: previous vehicle in the visual location hash.
         both hash_viewport_prev, set_hash_viewport_prev: *mut *mut VehicleRecord;
-        both x_pos, set_x_pos: i32;
-        both y_pos, set_y_pos: i32;
-        both z_pos, set_z_pos: i32;
+        @public both x_pos, set_x_pos: i32;
+        @public both y_pos, set_y_pos: i32;
+        @public both z_pos, set_z_pos: i32;
         /// `engine_type`: the type of engine used for this vehicle.
         @public both engine_type, set_engine_type: EngineID;
-        both cur_speed, set_cur_speed: u16;
+        @public both cur_speed, set_cur_speed: u16;
         /// `cargo_cap`: total capacity.
         @public both cargo_cap, set_cargo_cap: u16;
         both refit_cap, set_refit_cap: u16;
@@ -1789,7 +1783,7 @@ impl crate::vehicle::VehicleRef {
         both tick_counter, set_tick_counter: u8;
         both running_ticks, set_running_ticks: u8;
         both day_counter, set_day_counter: u8;
-        both breakdown_ctr, set_breakdown_ctr: u8;
+        @public both breakdown_ctr, set_breakdown_ctr: u8;
         /// `Vehicle::profit_this_year`: profit this year << 8, low 8 bits are fract.
         both profit_this_year, set_profit_this_year: i64;
         /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
@@ -1846,7 +1840,7 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::cargo_type`: type of cargo this vehicle is carrying.
         @public both cargo_type, set_cargo_type: CargoType;
         /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
-        both cargo_subtype, set_cargo_subtype: u8;
+        @public both cargo_subtype, set_cargo_subtype: u8;
         /// `Vehicle::trip_occupancy`: occupancy of vehicle of the current trip (updated after
         /// leaving a station).
         @public both trip_occupancy, set_trip_occupancy: i8;

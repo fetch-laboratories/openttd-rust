@@ -36,8 +36,9 @@ use crate::tilehighlight_type::{
 };
 use crate::vehicle::viewport::check_click_on_vehicle;
 use crate::vehicle_func::is_company_buildable_vehicle_type;
-use crate::vehicle_gui::{show_vehicle_view_window, start_stop_vehicle, vehicle_clicked};
+use crate::vehicle_gui::{start_stop_vehicle, vehicle_clicked};
 use crate::viewport_type::ViewportRef;
+use crate::window::installed::show_vehicle_view_window;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,

@@ -28,7 +28,7 @@
 #include "rust/vehicle_gui_ffi.h"
 #include "rust/vehicle_services.h"
 
-void ShowVehicleRefitWindow(const Vehicle *v, VehicleOrderID order, Window *parent, bool auto_refit = false);
+inline void ShowVehicleRefitWindow(const Vehicle *v, VehicleOrderID order, Window *parent, bool auto_refit = false) { openttd_rust_show_vehicle_refit_window(RustVehicle(v), order, parent, auto_refit); }
 
 /** Special values for vehicle-related windows for the data parameter of #InvalidateWindowData. */
 enum VehicleInvalidateWindowData : int {
@@ -71,9 +71,6 @@ inline void DrawAircraftImage(const Vehicle *v, const Rect &r, VehicleID selecti
 
 inline void ShowBuildVehicleWindow(TileIndex tile, VehicleType type) { openttd_rust_show_build_vehicle_window(tile.base(), type); }
 
-/** Get the cargo subtype text from NewGRF for the vehicle details window. */
-inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }
-
 inline void ShowVehicleListWindow(const Vehicle *v) { openttd_rust_show_vehicle_list_window_shared_orders(RustVehicle(v)); }
 inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station) { openttd_rust_show_vehicle_list_window_station(company.base(), vehicle_type, station.base()); }
 inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile) { openttd_rust_show_vehicle_list_window_depot(company.base(), vehicle_type, depot_tile.base()); }
@@ -87,13 +84,6 @@ inline uint GetVehicleHeight(VehicleType type)
 {
 	return (type == VEH_TRAIN || type == VEH_ROAD) ? 14 : 24;
 }
-
-/**
- * Get the width of a vehicle (including all parts of the consist) in pixels.
- * @param v Vehicle to get the width for.
- * @return Width of the vehicle.
- */
-inline int GetVehicleWidth(const Vehicle *v, EngineImageType image_type) { return openttd_rust_vehicle_width(RustVehicle(v), image_type); }
 
 VehicleCellSize GetVehicleImageCellSize(VehicleType type, EngineImageType image_type);
 
@@ -115,7 +105,7 @@ inline WindowClass GetWindowClassForVehicleType(VehicleType vt)
 }
 
 /* Unified window procedure */
-void ShowVehicleViewWindow(const Vehicle *v);
+inline void ShowVehicleViewWindow(const Vehicle *v) { openttd_rust_show_vehicle_view_window(RustVehicle(v)); }
 /**
  * Dispatch a "vehicle selected" event if any window waits for it.
  * @param v selected vehicle;
@@ -126,9 +116,7 @@ inline bool VehicleClicked(const Vehicle *v)
 	assert(v != nullptr);
 	return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0;
 }
-void StartStopVehicle(const Vehicle *v, bool texteffect);
-
-void StopGlobalFollowVehicle(const Vehicle *v);
+inline void StartStopVehicle(const Vehicle *v, bool texteffect) { openttd_rust_start_stop_vehicle(RustVehicle(v), texteffect); }
 
 /**
  * Set the mouse cursor to look like a vehicle.
@@ -141,7 +129,5 @@ inline void SetMouseCursorVehicle(const Vehicle *v, EngineImageType image_type) 
  * @returns true iff cargo icon overlays should be drawn.
  */
 inline bool ShowCargoIconOverlay() { return openttd_rust_show_cargo_icon_overlay() != 0; }
-/** Shows the vehicle details window of the given vehicle. */
-inline void ShowVehicleDetailsWindow(const Vehicle *v) { openttd_rust_show_vehicle_details_window(RustVehicle(v)); }
 
 #endif /* VEHICLE_GUI_H */

@@ -17,7 +17,6 @@ struct VehicleSpriteSeq;
 extern const OpenTTDVehicleResolverServices _rust_vehicle_resolver_services;
 const OpenTTDVehicleResolverServices &GetRustVehicleResolverServices() noexcept;
 extern "C" {
-void openttd_rust_vehicle_invalidate_newgrf_cache(const OpenTTDVehicle *);
 void openttd_rust_vehicle_invalidate_newgrf_cache_of_chain(const OpenTTDVehicle *);
 void openttd_rust_vehicle_grf_fill(const OpenTTDVehicleResolverServices *, const OpenTTDVehicle *);
 void openttd_rust_vehicle_resolver_object(const OpenTTDVehicleResolverServices *, OpenTTDResolverObject *, const OpenTTDVehicleScopeResolver *, uint8_t);

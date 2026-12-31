@@ -1854,7 +1854,6 @@ mod controller {
             orders,
             destroy: count_destroy,
             delete_depot_highlight: noop,
-            stop_global_follow: noop,
             ..crate::test_tables::VEHICLE
         });
         f.leaves = crate::test_kit::leak(Leaves {

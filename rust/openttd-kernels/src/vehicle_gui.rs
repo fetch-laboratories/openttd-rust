@@ -9,23 +9,41 @@
 //! draw, and the windows, are in `vehicle_gui.rs` of `openttd-gui`.
 
 use crate::cargo_type::CargoType;
+use crate::command::PostedCommand;
+use crate::command_type::Commands;
+use crate::company_func::local_company;
 use crate::engine_capabilities::can_carry_cargo;
 use crate::game_state::GameState;
+use crate::landscape::remap_coords;
+use crate::network_command::CommandCallback;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_commons::error_unknown_callback_result;
 use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_text::get_grf_string_id;
 use crate::newgrf_text_type::GRFStringID;
 use crate::newgrf_vehicle::{get_vehicle_callback, invalidate_newgrf_cache};
-use crate::services_assert::native_assert;
+use crate::services::Cost;
+use crate::services_assert::{native_assert, not_reached, shared};
+use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
-use crate::table::strings::STR_EMPTY;
+use crate::table::strings::{
+    STR_EMPTY, STR_ERROR_CAN_T_STOP_START_AIRCRAFT, STR_ERROR_CAN_T_STOP_START_ROAD_VEHICLE,
+    STR_ERROR_CAN_T_STOP_START_SHIP, STR_ERROR_CAN_T_STOP_START_TRAIN, STR_VEHICLE_COMMAND_STARTED,
+    STR_VEHICLE_COMMAND_STOPPED,
+};
+use crate::texteff::add_rising_text;
 use crate::tilehighlight_type::HighLightStyle;
 use crate::vehicle::{EngineRef, VehicleRef};
+use crate::vehicle_base::VehState;
+use crate::vehicle_transactions::CmdStartStopVehicle;
 use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::viewport::movement::{cancel_follow, scroll_main_window_to};
 use crate::viewport::placing::{callback_window, place_mode};
+use crate::window::installed::show_vehicle_view_window;
+use crate::window_func::get_main_window;
+#[cfg(test)]
+use crate::window_func::testing::{Effect, note};
 use crate::window_gui::WindowRef;
-use crate::window_openers::openers;
 use crate::window_type::WindowClass;
 
 /// Special values for vehicle-related windows for the data parameter of
@@ -49,7 +67,7 @@ impl VehicleInvalidateWindowData {
 
 /// `MAX_REFIT_CYCLE`: maximum number of refit cycles we try, to prevent infinite loops. And we store
 /// only a byte anyway.
-const MAX_REFIT_CYCLE: u32 = 256;
+pub const MAX_REFIT_CYCLE: u32 = 256;
 
 /// `subtypes` of `GetBestFittingSubType`: the subtypes used by the various parts of `v_for`. The
 /// original keeps it from call to call, as this does, so that refits at stations allocate nothing.
@@ -232,15 +250,85 @@ pub(crate) fn set_start_stop_dirty(v: crate::vehicle::VehicleRef) {
     );
 }
 
-/// `ShowVehicleViewWindow`: shows the vehicle view window of the given vehicle.
-pub fn show_vehicle_view_window(v: VehicleRef) {
-    (openers().show_vehicle_view_window)(v);
+/// `CcStartStopVehicle`: the callback after attempting to start/stop a vehicle. `result` is the
+/// result of the start/stop command, and `veh_id` the vehicle.
+pub(crate) fn cc_start_stop_vehicle(
+    _cmd: Commands,
+    result: Cost<'_>,
+    veh_id: VehicleID,
+    _evaluate_startstop_cb: bool,
+) {
+    if result.failed() {
+        return;
+    }
+
+    let Some(v) = VehicleRef::get_if_valid(veh_id) else {
+        return;
+    };
+    if !v.is_primary_vehicle() || v.owner() != local_company(shared()) {
+        return;
+    }
+
+    let msg = if v.vehstatus().test(VehState::Stopped) {
+        STR_VEHICLE_COMMAND_STOPPED
+    } else {
+        STR_VEHICLE_COMMAND_STARTED
+    };
+    let pt = remap_coords(v.x_pos(), v.y_pos(), v.z_pos());
+    add_rising_text(get_encoded_string(msg, &[]), pt);
 }
 
 /// `StartStopVehicle`: executes `CMD_START_STOP_VEHICLE` for given vehicle. `texteffect` is
 /// whether a texteffect should be shown.
-pub(crate) fn start_stop_vehicle(v: VehicleRef, texteffect: bool) {
-    (openers().start_stop_vehicle)(v, texteffect);
+pub fn start_stop_vehicle(v: VehicleRef, texteffect: bool) {
+    native_assert!(v.is_primary_vehicle());
+    // The row `VCT_CMD_START_STOP` of `_vehicle_msg_translation_table`.
+    let message = match v.r#type() {
+        VehicleType::VEH_TRAIN => STR_ERROR_CAN_T_STOP_START_TRAIN,
+        VehicleType::VEH_ROAD => STR_ERROR_CAN_T_STOP_START_ROAD_VEHICLE,
+        VehicleType::VEH_SHIP => STR_ERROR_CAN_T_STOP_START_SHIP,
+        VehicleType::VEH_AIRCRAFT => STR_ERROR_CAN_T_STOP_START_AIRCRAFT,
+        _ => not_reached(),
+    };
+    let callback = if texteffect {
+        CommandCallback::CcStartStopVehicle
+    } else {
+        CommandCallback::NONE
+    };
+    CmdStartStopVehicle {
+        veh_id: v.index(),
+        evaluate_startstop_cb: false,
+    }
+    .post_at(v.tile(), message, callback);
+}
+
+/// `StartStopVehicle`, for the C++ depot window. It goes with #1511 PR 4.
+#[expect(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_start_stop_vehicle(v: VehicleRef, texteffect: bool) {
+    start_stop_vehicle(v, texteffect);
+}
+
+/// `StopGlobalFollowVehicle`: the main view no longer follows a vehicle that goes.
+pub(crate) fn stop_global_follow_vehicle(v: VehicleRef) {
+    #[cfg(test)]
+    note(Effect::StopGlobalFollowVehicle(v.index()));
+    let viewport = get_main_window().viewport_data();
+    if viewport.follow_vehicle() == v.index() {
+        // lock the main view on the vehicle's last position
+        scroll_main_window_to(v.x_pos(), v.y_pos(), v.z_pos(), true);
+        cancel_follow(viewport, WindowClass::WC_MAIN_WINDOW);
+    }
+}
+
+/// `CcBuildPrimaryVehicle`: the callback after the construction attempt of a primary vehicle.
+/// `result` indicates completion (or not) of the operation, and `new_veh_id` is the new vehicle.
+pub(crate) fn cc_build_primary_vehicle(result: Cost<'_>, new_veh_id: VehicleID) {
+    if result.failed() {
+        return;
+    }
+
+    show_vehicle_view_window(VehicleRef::get(new_veh_id));
 }
 
 /// `_thd.GetCallbackWnd()`, which has the tool that selects a vehicle: closing it ends the tool.

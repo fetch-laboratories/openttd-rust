@@ -16,8 +16,4 @@ struct Vehicle;
 struct OpenTTDRoadLeaves;
 struct OpenTTDGroundPhysicsServices;
 const OpenTTDGroundPhysicsServices &GetRustGroundPhysicsServices() noexcept;
-extern "C" {
-uint8_t openttd_rust_ground_chain_in_depot_abi(const OpenTTDGroundPhysicsServices *, const OpenTTDVehicle *);
-extern "C++" inline bool openttd_rust_ground_chain_in_depot(const OpenTTDGroundPhysicsServices *a0, const OpenTTDVehicle *a1) { return openttd_rust_ground_chain_in_depot_abi(a0, a1) != 0; }
-}
 #endif /* RUST_GROUND_VEHICLE_FFI_H */

@@ -402,22 +402,22 @@ unsafe fn refit_vehicle(
     total
 }
 /// `CmdRefitVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRefitVehicle {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRefitVehicle {
     /// Vehicle ID to refit.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// New cargo type to refit to.
-    pub(crate) new_cargo_type: CargoType,
+    pub new_cargo_type: CargoType,
     /// New cargo subtype to refit to. 0xFF means to try keeping the same
     /// subtype according to `GetBestFittingSubType()`.
-    pub(crate) new_subtype: u8,
+    pub new_subtype: u8,
     /// Automatic refitting.
-    pub(crate) auto_refit: bool,
+    pub auto_refit: bool,
     /// Refit only this vehicle. Used only for cloning vehicles.
-    pub(crate) only_this: bool,
+    pub only_this: bool,
     /// Number of vehicles to refit (not counting articulated parts). Zero means
     /// all vehicles. Only used if "refit only this vehicle" is false.
-    pub(crate) num_vehicles: u8,
+    pub num_vehicles: u8,
 }
 
 command_args!(CMD_REFIT_VEHICLE: CmdRefitVehicle {

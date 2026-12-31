@@ -275,7 +275,7 @@ impl Handle {
     }
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type
     /// assertion.
-    pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
+    pub fn from_vehicle(v: VehicleRef) -> Self {
         Self::assert_from(|| v.r#type());
         Self {
             record: v.0.as_ptr(),
@@ -346,7 +346,7 @@ impl Handle {
     }
 
     /// `Train::flags`.
-    pub(crate) fn flags(self) -> VehicleRailFlags {
+    pub fn flags(self) -> VehicleRailFlags {
         read_field!(self.owner, flags)
     }
     pub(crate) fn set_flags(self, flags: VehicleRailFlags) {
@@ -388,7 +388,7 @@ impl Handle {
         write_field!(self.owner, track, track);
     }
     /// `Train::force_proceed`.
-    pub(crate) fn force_proceed(self) -> TrainForceProceeding {
+    pub fn force_proceed(self) -> TrainForceProceeding {
         read_field!(self.owner, force_proceed)
     }
     pub(crate) fn set_force_proceed(self, force_proceed: TrainForceProceeding) {
@@ -1878,12 +1878,12 @@ pub(crate) fn update_acceleration(this: Handle) {
 }
 
 /// `CmdReverseTrainDirection`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdReverseTrainDirection {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdReverseTrainDirection {
     /// Train to reverse.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// If true, reverse a unit in a train (needs to be in a depot).
-    pub(crate) reverse_single_veh: bool,
+    pub reverse_single_veh: bool,
 }
 
 command_args!(CMD_REVERSE_TRAIN_DIRECTION: CmdReverseTrainDirection {
@@ -1905,10 +1905,10 @@ impl PostedCommand for CmdReverseTrainDirection {
 }
 
 /// `CmdForceTrainProceed`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdForceTrainProceed {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdForceTrainProceed {
     /// Train to ignore the red signal.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
 }
 
 command_args!(CMD_FORCE_TRAIN_PROCEED: CmdForceTrainProceed { veh_id }, location);

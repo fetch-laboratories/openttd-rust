@@ -8,11 +8,13 @@
 //! The base GUI for all vehicles (`vehicle_gui.cpp`): their pictures, the cursor that shows a dragged
 //! one, and the window with the details of one. What the simulation calls of the original's file is
 //! in `vehicle_gui.rs` of `openttd-kernels`. The plain list is in `list_window.rs`, over what it
-//! shares with the group window (`group_gui.rs`) in `vehicle_gui_base.rs`. The refit window and the
-//! vehicle's own window are C++, and so are the depot and the inspect window, which show
-//! pictures through the exports.
+//! shares with the group window (`group_gui.rs`) in `vehicle_gui_base.rs`, the refit window in
+//! `refit_window.rs`, and the vehicle's own window in `view_window.rs`. The depot and the inspect
+//! window are C++, which show pictures through the exports.
 
 pub(crate) mod list_window;
+pub(crate) mod refit_window;
+pub(crate) mod view_window;
 
 use crate::aircraft_gui::{draw_aircraft_details, draw_aircraft_image};
 use crate::dropdown::show_drop_down_menu;
@@ -1262,13 +1264,6 @@ pub extern "C" fn openttd_rust_draw_vehicle_image(
     draw_vehicle_image(&picture, VehicleID::from_base(drag_dest));
 }
 
-/// `GetVehicleWidth`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_width(v: VehicleRef, image_type: EngineImageType) -> i32 {
-    get_vehicle_width(v, image_type)
-}
-
 /// `SetMouseCursorVehicle`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
@@ -1284,20 +1279,6 @@ pub extern "C" fn openttd_rust_set_mouse_cursor_vehicle(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_cargo_icon_overlay() -> u8 {
     show_cargo_icon_overlay().into()
-}
-
-/// `GetCargoSubtypeText`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_subtype_text(v: VehicleRef) -> u32 {
-    get_cargo_subtype_text(v).base()
-}
-
-/// `ShowVehicleDetailsWindow`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_vehicle_details_window(v: VehicleRef) {
-    show_vehicle_details_window(v);
 }
 
 /// `ShowRefitOptionsList`: display list of cargo types of the engine, for the purchase information

@@ -2260,7 +2260,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_scope_variable(
 
 /// `Vehicle::InvalidateNewGRFCache`: invalidates cached `NewGRF` variables.
 #[expect(unsafe_code, reason = "the module's contract")]
-pub(crate) fn invalidate_newgrf_cache(v: VehicleRef) {
+pub fn invalidate_newgrf_cache(v: VehicleRef) {
     // SAFETY: The module's contract: the record's cache, one field-sized store.
     unsafe {
         (*v.grf_cache()).cache_valid = 0;
@@ -2275,16 +2275,6 @@ pub(crate) fn invalidate_newgrf_cache_of_chain(v: VehicleRef) {
         invalidate_newgrf_cache(part);
         u = part.next();
     }
-}
-
-/// `Vehicle::InvalidateNewGRFCache`, for the C++ shell's facade.
-///
-/// # Safety
-/// `v` is a live record.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_invalidate_newgrf_cache(v: *mut VehicleRecord) {
-    invalidate_newgrf_cache(VehicleRef::of(v));
 }
 
 /// `Vehicle::InvalidateNewGRFCacheOfChain`, for the C++ shell's facade.

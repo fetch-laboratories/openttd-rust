@@ -26,8 +26,6 @@ void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 
-/** Cancel viewport vehicle following, and raise follow location widget if needed. */
-void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);
 /** The place on the map under the cursor, or (-1, -1) for none. */
 void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);

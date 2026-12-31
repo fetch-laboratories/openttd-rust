@@ -398,6 +398,7 @@ pub(crate) mod testing {
         SetWindowClassesDirty(WindowClass),
         SetWindowDirty(WindowClass, WindowNumber),
         SetWindowWidgetDirty(WindowClass, WindowNumber, WidgetID),
+        StopGlobalFollowVehicle(VehicleID),
     }
 
     thread_local! {
@@ -498,6 +499,21 @@ pub(crate) mod testing {
         };
         list::push_front(w);
         w
+    }
+    /// Open the main window, whose view follows no vehicle, unless it is open: a vehicle that goes
+    /// looks at it.
+    pub(crate) fn open_main_window() {
+        let (cls, number) = (WindowClass::WC_MAIN_WINDOW, WindowNumber::from_base(0));
+        if find_window_by_id(cls, number).is_none() {
+            let nowhere = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let view = crate::viewport::testing::view(nowhere);
+            open_window(cls, number, nowhere, Some(view), &NO_HANDLER);
+        }
     }
     /// Take every window out of the list.
     fn forget_windows() {

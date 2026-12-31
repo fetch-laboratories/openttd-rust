@@ -353,7 +353,7 @@ pub fn snd_confirm_beep() {
 /// `Vehicle::PlayLeaveStationSound`: play the sound associated with leaving the station. `force`
 /// is whether we should play the sound even if sound effects are muted (horn hotkey). Only trains
 /// and ships have one.
-pub(crate) fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, force: bool) {
+pub fn play_leave_station_sound(vs: &VehicleServices, v: VehicleRef, force: bool) {
     let sound: fn(crate::vehicle::EngineRef) -> SoundID = match v.r#type() {
         VehicleType::VEH_TRAIN => |engine| {
             const SFX: [SoundFx; 5] = [
@@ -415,17 +415,6 @@ pub extern "C" fn openttd_rust_snd_play_tile_fx(
     tile: TileIndex,
 ) {
     snd_play_tile_fx(shared, sound, tile);
-}
-
-/// `Vehicle::PlayLeaveStationSound(force)`, for the horn of the vehicle window.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_play_leave_station_sound(
-    vs: &VehicleServices,
-    v: VehicleRef,
-    force: bool,
-) {
-    play_leave_station_sound(vs, v, force);
 }
 
 /// The beeps of windows, for the tests of windows. The test's own thread mixes them.

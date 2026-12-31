@@ -159,8 +159,6 @@ public:
 	void DeleteUnreachedImplicitOrders();
 
 
-	void PlayLeaveStationSound(bool force = false) const;
-
 	/**
 	 * Whether this is the primary vehicle in the chain.
 	 */
@@ -172,17 +170,7 @@ public:
 	uint32_t GetGRFID() const;
 
 	/**
-	 * Invalidates cached NewGRF variables
-	 * @see InvalidateNewGRFCacheOfChain
-	 */
-	inline void InvalidateNewGRFCache()
-	{
-		openttd_rust_vehicle_invalidate_newgrf_cache(this->record);
-	}
-
-	/**
 	 * Invalidates cached NewGRF variables of all vehicles in the chain (after the current vehicle)
-	 * @see InvalidateNewGRFCache
 	 */
 	inline void InvalidateNewGRFCacheOfChain()
 	{
@@ -199,34 +187,10 @@ public:
 	}
 
 	/**
-	 * Gets the speed in km-ish/h that can be sent into string parameters for string processing.
-	 * @return the vehicle's speed
-	 */
-	int GetDisplaySpeed() const;
-
-	/**
 	 * Check whether the vehicle is in the depot.
 	 * @return true if and only if the vehicle is in the depot.
 	 */
 	virtual bool IsInDepot() const { return false; }
-
-	/**
-	 * Check whether the whole vehicle chain is in the depot.
-	 * @return true if and only if the whole chain is in the depot.
-	 */
-	virtual bool IsChainInDepot() const { return this->IsInDepot(); }
-
-	/**
-	 * Check whether the vehicle is in the depot *and* stopped.
-	 * @return true if and only if the vehicle is in the depot and stopped.
-	 */
-	bool IsStoppedInDepot() const
-	{
-		assert(this == this->First());
-		/* Free wagons have no VehState::Stopped state */
-		if (this->IsPrimaryVehicle() && !this->GetVehStatus().Test(VehState::Stopped)) return false;
-		return this->IsChainInDepot();
-	}
 
 	void ShiftDates(TimerGameEconomy::Date interval);
 
@@ -367,19 +331,12 @@ public:
 	 */
 	inline VehicleOrderID GetNumOrders() const { return (this->GetOrderList() == nullptr) ? 0 : this->GetOrderList()->GetNumOrders(); }
 
-	/**
-	 * Get the number of manually added orders this vehicle has.
-	 * @return the number of manually added orders this vehicle has.
-	 */
-	inline VehicleOrderID GetNumManualOrders() const { return (this->GetOrderList() == nullptr) ? 0 : this->GetOrderList()->GetNumManualOrders(); }
-
 	virtual void SetDestTile(TileIndex tile) { this->StoreDestTile(tile); }
 
 	inline bool ServiceIntervalIsCustom() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsCustom); }
 
 	inline bool ServiceIntervalIsPercent() const { return this->GetVehicleFlags().Test(VehicleFlag::ServiceIntervalIsPercent); }
 
-	bool IsWaitingForUnbunching() const;
 public:
 
 	/**

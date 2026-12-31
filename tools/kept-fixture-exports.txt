@@ -82,4 +82,5 @@ openttd_rust_train_reservation_free | src/tests/train.cpp | #3
 openttd_rust_tree_counter | tools/migration/windows-abi/trees.inc | #1502
 openttd_rust_vehicle_delete | tools/simulation/vehicle-record-fixture.hpp | #1518
 openttd_rust_vehicle_set_next | tools/simulation/vehicle-record-fixture.hpp | #1518
+openttd_rust_wait_unbunching | tools/simulation/orders-console.cpp | #1501
 openttd_rust_window_elapsed | tools/simulation/content_protocol-console.cpp | #736

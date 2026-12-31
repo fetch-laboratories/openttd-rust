@@ -278,7 +278,7 @@ impl Services {
         unsafe_code,
         reason = "a reference to the process-lifetime vehicle table"
     )]
-    pub(crate) fn vehicles(&self) -> &'static crate::vehicle::VehicleServices {
+    pub fn vehicles(&self) -> &'static crate::vehicle::VehicleServices {
         // SAFETY: The module's contract: C++ returns the process-lifetime table.
         unsafe { &*(self.vehicles)() }
     }

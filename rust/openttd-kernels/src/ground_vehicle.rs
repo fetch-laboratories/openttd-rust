@@ -275,6 +275,13 @@ impl Owner {
     }
 }
 
+/// The table of this module, for the windows.
+#[must_use]
+pub fn ground_vehicles() -> &'static Services {
+    let shared = crate::services_assert::shared();
+    crate::movement::table(shared).train().physics
+}
+
 crate::abi::service_table! {
     fn abi_service_table;
     /// The tables of a train or road vehicle, immutable for the process.
@@ -1417,17 +1424,6 @@ pub(crate) fn do_update_speed(v: VehicleRef, accel: u32, min_speed: i32, max_spe
     scaled_spd = scaled_spd.wrapping_add(i32::from(v.progress()));
     v.set_progress(0); // set later in *Handler or *Controller
     scaled_spd as u32
-}
-
-/// # Safety
-/// Services and shell must remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_ground_chain_in_depot_abi(
-    s: *const Services,
-    v: VehicleRef,
-) -> u8 {
-    // SAFETY: immutable native table lives for the synchronous entry.
-    u8::from(is_chain_in_depot(unsafe { &*s }, v))
 }
 
 #[cfg(test)]

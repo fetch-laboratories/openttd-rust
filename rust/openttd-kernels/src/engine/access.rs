@@ -310,12 +310,13 @@ impl EngineInfoRef {
         /// `EngineInfo::climates`: climates supported by the engine.
         both climates, set_climates: LandscapeTypes as base;
         both cargo_type, set_cargo_type: CargoType as base;
-        both refit_mask, set_refit_mask: CargoTypes as base;
+        /// `EngineInfo::refit_mask`: cargo types the engine can be refitted to.
+        @public both refit_mask, set_refit_mask: CargoTypes as base;
         both refit_cost, set_refit_cost: u8;
         /// `EngineInfo::misc_flags`: miscellaneous flags. @see `EngineMiscFlags`
-        both misc_flags, set_misc_flags: EngineMiscFlags as base;
+        @public both misc_flags, set_misc_flags: EngineMiscFlags as base;
         /// `EngineInfo::callback_mask`: bitmask of vehicle callbacks that have to be called.
-        both callback_mask, set_callback_mask: VehicleCallbackMasks as base;
+        @public both callback_mask, set_callback_mask: VehicleCallbackMasks as base;
         /// `EngineInfo::string_id`: default name of engine.
         both string_id, set_string_id: StringID as base;
         /// `EngineInfo::cargo_age_period`: number of ticks before carried cargo is aged.

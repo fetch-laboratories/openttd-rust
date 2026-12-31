@@ -116,20 +116,6 @@ const StringID _veh_autoreplace_msg_table[] = {
 	STR_ERROR_CAN_T_AUTOREPLACE_AIRCRAFT,
 };
 
-const StringID _veh_refit_msg_table[] = {
-	STR_ERROR_CAN_T_REFIT_TRAIN,
-	STR_ERROR_CAN_T_REFIT_ROAD_VEHICLE,
-	STR_ERROR_CAN_T_REFIT_SHIP,
-	STR_ERROR_CAN_T_REFIT_AIRCRAFT,
-};
-
-const StringID _send_to_depot_msg_table[] = {
-	STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT,
-	STR_ERROR_CAN_T_SEND_ROAD_VEHICLE_TO_DEPOT,
-	STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT,
-	STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR,
-};
-
 
 /**
  * Helper to run the refit cost callback.

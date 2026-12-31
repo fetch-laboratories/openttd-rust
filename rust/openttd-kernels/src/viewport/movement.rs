@@ -512,7 +512,7 @@ fn corner_of(tile: TileIndex) -> Point {
 
 /// `ScrollMainWindowTo` (`smallmap_gui.cpp`): scrolls the main window to given coordinates. Use
 /// -1 for `z` to scroll to terrain height. Returns whether the viewport position changed.
-pub(crate) fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
+pub fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     let res = scroll_window_to(x, y, z, get_main_window(), instant);
 
     // If a user scrolls to a tile (via what way what so ever) and already is on that tile (e.g.:
@@ -592,27 +592,12 @@ fn window_ref(w: *mut WindowRecord) -> WindowRef {
     WindowRef::from_ptr(w).expect("a live window")
 }
 
-/// The viewport that C++ passed, which is live.
-fn viewport_ref(vp: *mut Viewport) -> ViewportRef {
-    ViewportRef::from_ptr(vp).expect("a live viewport")
-}
-
 /// Store a place on the map, whose coordinates the original leaves at -1 where there is none.
 #[expect(unsafe_code, reason = "stores to the caller's point")]
 fn store_place(place: Option<Point>, pt: *mut Point) {
     let place = place.unwrap_or(Point { x: -1, y: -1 });
     // SAFETY: Each export that calls this has a writable `pt`.
     unsafe { pt.write(place) };
-}
-
-/// `ViewportData::CancelFollow`.
-///
-/// # Safety
-/// `vp` is a live viewport of a window of the class.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_viewport_cancel_follow(vp: *mut Viewport, window_class: u16) {
-    cancel_follow(viewport_ref(vp), WindowClass::from_underlying(window_class));
 }
 
 /// `GetTileBelowCursor`.

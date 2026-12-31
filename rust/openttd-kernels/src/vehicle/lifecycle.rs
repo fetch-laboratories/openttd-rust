@@ -54,7 +54,9 @@ use crate::table::strings::{
 use crate::tile_type::TileIndex;
 use crate::vehicle_base::VehState;
 use crate::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, is_company_buildable_vehicle_type};
-use crate::vehicle_gui::{get_window_class_for_vehicle_type, set_start_stop_dirty};
+use crate::vehicle_gui::{
+    get_window_class_for_vehicle_type, set_start_stop_dirty, stop_global_follow_vehicle,
+};
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
@@ -195,7 +197,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
     crate::orders::delete_vehicle_orders(v, false, true, vs.orders());
     (vs.delete_depot_highlight)(v);
 
-    (vs.stop_global_follow)(v);
+    stop_global_follow_vehicle(v);
 }
 
 /// `delete this->cargo_payment`, with the assertion that follows it.

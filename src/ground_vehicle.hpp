@@ -56,8 +56,6 @@ struct GroundVehicle : public SpecializedVehicle<T, Type> {
 	 */
 	GroundVehicle() : SpecializedVehicle<T, Type>() {}
 
-	bool IsChainInDepot() const override;
-
 	/**
 	 * Calculates the total slope resistance for this vehicle.
 	 * @return Slope resistance.

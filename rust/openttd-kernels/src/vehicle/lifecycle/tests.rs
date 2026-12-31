@@ -37,7 +37,7 @@ pub(crate) mod tables {
             }
         )* };
     }
-    slots!(delete_depot_highlight, destroy, stop_global_follow);
+    slots!(delete_depot_highlight, destroy);
     /// The window of groups, which records the call, beside the console and the errors.
     static WINDOWS: RustWindows = RustWindows {
         delete_group_highlight_of_vehicle: |v| SLOT.get()("delete_group_highlight", v),
@@ -82,6 +82,7 @@ pub(crate) mod tables {
     pub(crate) fn vehicles(parts: &Parts) -> &'static VehicleServices {
         SLOT.set(parts.slot);
         install(&WINDOWS);
+        crate::window_func::testing::open_main_window();
         observe_updates(see_update);
         VISITS.set(leak(visits::Services {
             loading: leak(crate::station_service::Loading {
@@ -104,7 +105,6 @@ pub(crate) mod tables {
                 transaction: &tt::FLEET_TRANSACTIONS,
             }),
             orders,
-            stop_global_follow,
             visits,
             ..parts.base
         });
@@ -433,6 +433,7 @@ fn log_window(effect: &crate::window_func::testing::Effect) {
         W::InvalidateWindowData(cls, number, 1, false) => {
             format!("rebuild {} {}", cls.to_underlying(), number.base())
         }
+        W::StopGlobalFollowVehicle(id) => format!("stop_global_follow {}", id.base()),
         W::SetWindowClassesDirty(cls) => format!("classes {}", cls.to_underlying()),
         W::SetWindowDirty(cls, number) => {
             format!("dirty {} {}", cls.to_underlying(), number.base())

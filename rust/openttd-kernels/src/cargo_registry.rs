@@ -300,6 +300,15 @@ pub extern "C" fn openttd_rust_cargo_reverse() -> *mut u8 {
         .cast()
 }
 
+/// `CargoTypeComparator` (`cargotype.h`): comparator to sort cargo types by according to desired
+/// order, that of `_sorted_cargo_types`.
+#[must_use]
+pub fn cargo_type_comparator(lhs: CargoType, rhs: CargoType) -> std::cmp::Ordering {
+    let order = global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize]);
+    let place = |cargo: CargoType| order.at(cargo.base().into()).load();
+    place(lhs).cmp(&place(rhs))
+}
+
 /// `SetupCargoForClimate`: set up the default cargo types for the given landscape type.
 pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
     native_assert!(l.to_underlying() < NUM_LANDSCAPE);
