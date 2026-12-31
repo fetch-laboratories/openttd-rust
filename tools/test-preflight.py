@@ -1562,9 +1562,6 @@ class StampTests(unittest.TestCase):
         # Git ends with 1 when no source names an image.
         self.assertIn(images.returncode, (0, 1), images.stderr)
         named = {line.split()[2].strip('"') for line in images.stdout.splitlines()}
-        # The images of `elrail/draw.rs`, which no build reads. The workflows list them still,
-        # so a change to one runs CI.
-        named |= {"elrail_tile.png", "elrail_track.png"}
         for name in named:
             self.assertTrue((root / "docs" / name).is_file(), name)
         self.assertEqual(set(preflight_stamp.BUILT_DOCS), built | named)
@@ -1600,7 +1597,6 @@ class StampTests(unittest.TestCase):
                 ("docs/fonts.md", "built\n"),
                 ("docs/obg_format.txt", "built\n"),
                 ("docs/openttd.6", "built\n"),
-                ("docs/elrail_tile.png", "built\n"),
                 ("docs/skills/x/issues.py", "x = 1\n"),
                 ("docs/skills/x/run.sh", "true\n"),
                 (".github/workflows/x.yml", "on: push\n"),
