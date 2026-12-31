@@ -331,7 +331,7 @@ callbacks! {
     NONE: (none);
     CcBuildPrimaryVehicle: (native(VehicleID, u32, u16, CargoArray));
     CcBuildAirport: (tile => crate::airport_gui::cc_build_airport);
-    CcBuildBridge: (native(TileIndex, TileIndex, TransportType, u32, u8));
+    CcBuildBridge: ((TileIndex, TileIndex, TransportType, u32, u8) => crate::bridge_gui::cc_build_bridge);
     CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
     CcBuildDocks: (tile => crate::dock_gui::cc_build_docks);
     CcFoundTown: (native tile);
@@ -350,7 +350,7 @@ callbacks! {
     CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
     CcStation: (tile => crate::rail_gui::cc_station);
-    CcTerraform: (native(i64, TileIndex));
+    CcTerraform: ((i64, TileIndex) => crate::terraform_gui::cc_terraform);
     CcAI: (native data);
     CcCloneVehicle: (native(VehicleID));
     CcCreateGroup: ((GroupID, VehicleType, GroupID) => crate::group_gui::cc_create_group);

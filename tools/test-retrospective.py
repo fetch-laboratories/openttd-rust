@@ -17,6 +17,7 @@ from unittest import mock
 
 import base_update
 import retrospective as facts
+import row_union
 
 SCRIPT = Path(__file__).resolve().with_name("retrospective.py")
 
@@ -207,6 +208,209 @@ class BaseUpdateTests(unittest.TestCase):
             "a fresh reviewer checks the conflict resolution in tools/x.py", out
         )
         self.assertIn(f"git show --remerge-diff {sha[:10]}", out)
+
+    def list_conflict(self, path: str, start: str, base: str, main: str) -> None:
+        """Both sides change the list of a file that has one, from `start`."""
+        self.on("base", {path: start}, "the list")
+        self.merge()
+        self.on("base", {path: base}, "base side")
+        self.on("main", {path: main}, "branch side")
+
+    def test_the_rows_of_both_sides_in_a_list_need_only_ci(self) -> None:
+        path = "rust/openttd-gui/src/lib.rs"
+        wrapped = '    (\n        "b.cpp",\n        0,\n        &b::B_DESC,\n    ),\n'
+        rows = [f'    ("{name}.cpp", 0, &{name}::DESC),\n' for name in "acde"]
+        self.list_conflict(path, "[\n];\n", f"[\n{rows[0]}{rows[2]}];\n",
+                           f"[\n{wrapped}{rows[3]}];\n")  # fmt: skip
+        self.merge(resolved={path: f"[\n{rows[0]}{wrapped}{rows[2]}{rows[3]}];\n"})
+        code, out = self.cli()
+        self.assertEqual(code, 0, out)
+        self.assertIn("both-sides; needs only CI", out)
+        self.assertIn("a list that is the merge of its rows", out)
+
+    def test_names_that_a_list_in_braces_wraps_are_rows(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        start = "pub use crate::m::{a, d};\n"
+        base, main = (f"pub use crate::m::{{\n    a, {n}, d,\n}};\n" for n in "bc")
+        self.list_conflict(path, start, base, main)
+        head = self.git("rev-parse", "HEAD")
+        rows = "".join(f"pub use crate::m::{name};\n" for name in "abcd")
+        for resolved in ("pub use crate::m::{\n    a, b, c, d,\n};\n", rows):
+            self.git("reset", "-q", "--hard", head)
+            self.merge(resolved={path: resolved})
+            self.assertEqual(self.classify().classification, base_update.BOTH_SIDES)
+        self.git("reset", "-q", "--hard", head)
+        self.merge(resolved={path: "pub use crate::m::{\n    a, b, d,\n};\n"})
+        self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
+
+    def test_a_list_put_in_shape_in_a_merge_without_a_conflict_is_clean(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        rows = "".join(f"pub use crate::m::{name};\n" for name in "abc")
+        self.list_conflict(path, f"{rows}pub use crate::z::d;\n",
+                           f"{rows}pub use crate::z::d;\npub use crate::z::e;\n",
+                           f"pub use crate::a::{{x, y}};\n{rows}pub use crate::z::d;\n")  # fmt: skip
+        head = self.git("rev-parse", "HEAD")
+        added = "".join(f"pub use crate::a::{name};\n" for name in "xy")
+        end = "".join(f"pub use crate::z::{name};\n" for name in "de")
+        for resolved, classification in (
+            (f"{added}{rows}{end}", base_update.BOTH_SIDES),
+            (f"{added}{end}", base_update.NEEDS_REVIEW),
+        ):
+            self.git("reset", "-q", "--hard", head)
+            self.merge(resolved={path: resolved})
+            self.assertEqual(self.classify().classification, classification)
+
+    def test_a_row_that_loses_its_attribute_needs_review(self) -> None:
+        gate = '#[cfg(any(test, feature = "test-kit"))]\n'
+        cases = {
+            "rust/openttd-kernels/src/gui_api.rs": "pub use crate::m::{};\n",
+            "rust/openttd-gui/src/lib.rs": "mod {};\n",
+        }
+        begin = self.git("rev-parse", "HEAD")
+        for path, form in cases.items():
+            a, b, c = (form.format(name) for name in "abc")
+            for resolved, classification in (
+                (f"{a}\n{gate}{c}{b}", base_update.NEEDS_REVIEW),
+                (f"{a}\n{gate}{b}{gate}{c}", None),
+            ):
+                with self.subTest(path, resolved=resolved):
+                    self.git("reset", "-q", "--hard", begin)
+                    self.git("branch", "-f", "base", begin)
+                    self.list_conflict(
+                        path, f"{a}\n", f"{a}\n{gate}{b}", f"{a}\n{gate}{c}"
+                    )
+                    self.merge(resolved={path: resolved})
+                    texts = [f"{a}\n{gate}{c}", f"{a}\n", f"{a}\n{gate}{b}", resolved]
+                    self.assertEqual(
+                        row_union.merges_items(path, texts), classification is None
+                    )
+                    if classification:
+                        self.assertEqual(self.classify().classification, classification)
+
+    def test_rows_on_both_sides_hide_no_import_moved_and_removed(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        a, b = (f"pub use crate::m::{name};\n" for name in "ab")
+        gap = "".join(f"pub use crate::n::{name};\n" for name in "efg")
+        moved = "pub use crate::z::b;\n"
+        self.list_conflict(path, f"{a}{b}{gap}", f"{a}{gap}pub use crate::n::x;\n",
+                           f"{a}{gap}pub use crate::n::w;\n{moved}")  # fmt: skip
+        self.merge(
+            resolved={
+                path: f"{a}{gap}pub use crate::n::w;\n{moved}pub use crate::n::x;\n"
+            }
+        )
+        merge = self.classify()
+        self.assertEqual(merge.classification, base_update.NEEDS_REVIEW, merge)
+
+    def test_the_rows_of_a_table_are_merged_too(self) -> None:
+        path = "src/rust/window_openers.cpp"
+        a, b, c, d = (f"\t.{n} = []() noexcept {{ {n.upper()}(); }},\n" for n in "abcd")
+        other_b = b.replace("B()", "C()")
+        added, both = (a, f"{a}{b}", f"{a}{c}"), base_update.BOTH_SIDES
+        needs = base_update.NEEDS_REVIEW
+        cases = {
+            "the rows of both": (*added, f"{a}{b}{c}", both),
+            "a row that each removed": (f"{a}{b}{c}{d}", f"{a}{c}{d}", f"{a}{b}{d}", f"{a}{d}", both),
+            "a row left out": (*added, f"{a}{b}", needs),
+            "a row changed": (*added, f"{a}{other_b}{c}", needs),
+            "an edit before it": (*added, f"{d}{b}{c}", needs),
+            "an edit after it": (*added, f"{a}{b}{c}{d}", needs),
+            "one of two rows with a name": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}", needs),
+            "one of two rows with a name, ours": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{other_b}", needs),
+        }  # fmt: skip
+        begin = self.git("rev-parse", "HEAD")
+        for name, (start, base, main, resolved, classification) in cases.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", begin)
+                self.git("branch", "-f", "base", begin)
+                self.list_conflict(path, start, base, main)
+                self.merge(resolved={path: resolved})
+                self.assertEqual(self.classify().classification, classification)
+
+    def test_a_row_that_one_side_removed_goes(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+
+        def listed(names: str) -> str:
+            return f"pub use crate::m::{{\n    {', '.join(names)},\n}};\n"
+
+        self.list_conflict(path, listed("abcdf"), listed("abcf"), listed("acdef"))
+        head = self.git("rev-parse", "HEAD")
+        for names, classification in (
+            ("acef", base_update.BOTH_SIDES),
+            ("abcef", base_update.NEEDS_REVIEW),
+            ("acdef", base_update.NEEDS_REVIEW),
+            ("ace", base_update.NEEDS_REVIEW),
+        ):
+            with self.subTest(names):
+                self.git("reset", "-q", "--hard", head)
+                self.merge(resolved={path: listed(names)})
+                self.assertEqual(self.classify().classification, classification)
+
+    def test_an_import_becomes_a_line_for_each_name(self) -> None:
+        text = (
+            "//! What it is.\n\nuse b::{\n    self, C as D,\n    e::{F, g::*},\n};\n"
+            "use a::{self as z};\n#[doc(hidden)]\npub use c::{h, i};\n\n"
+            "#[test]\nfn f() {\n    use x::{y, z};\n}\n"
+        )
+        rows = (
+            "//! What it is.\n\nuse a as z;\nuse b;\nuse b::C as D;\nuse b::e::F;\n"
+            "use b::e::g::*;\n#[doc(hidden)]\npub use c::h;\n#[doc(hidden)]\n"
+            "pub use c::i;\n\n#[test]\nfn f() {\n    use x::{y, z};\n}\n"
+        )
+        self.assertEqual(row_union.one_name_a_line(text), rows)
+        self.assertEqual(row_union.one_name_a_line(rows), rows)
+        gate = "#[cfg(any(\n    test,\n    x,\n))]\n"
+        self.assertEqual(
+            row_union.one_name_a_line(
+                f"{gate}#[y]\npub use c::{{h, i}};\nfn f() {{}}\n"
+            ),
+            f"{gate}#[y]\npub use c::h;\n{gate}#[y]\npub use c::i;\nfn f() {{}}\n",
+        )
+        item = f"{gate}fn f() {{\n    1;\n}}\n"
+        self.assertEqual(row_union.one_name_a_line(item), item)
+        with self.assertRaisesRegex(ValueError, "not understood"):
+            row_union.one_name_a_line("use a::{\n    b, // why\n    c,\n};\n")
+
+    def test_a_list_resolved_in_any_other_way_needs_review(self) -> None:
+        # None is this branch's rows before the base's, which any file may keep.
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        a, b, c, d = (f"pub use crate::m::{name};\n" for name in "abcd")
+        other_b = "pub use crate::n::b;\n"
+        added = (f"{a}", f"{a}{b}", f"{a}{c}")
+        cases = {
+            "a row left out": (*added, f"{a}{b}"),
+            "a row twice": (*added, f"{a}{b}{c}{c}"),
+            "a row of neither side": (*added, f"{a}{b}{c}{d}"),
+            "a row changed": (*added, f"{a}{other_b}{c}"),
+            "an edit before it": (*added, f"pub(crate) use crate::m::a;\n{b}{c}"),
+            "an edit after it": (*added, f"{a}{b}{c}{d}\n"),
+            "a name that both define": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}{other_b}"),
+            "one of two that define a name": (a, f"{a}{b}", f"{a}{other_b}", f"{a}{b}"),
+            "a name twice on one side": (a, f"{a}{b}{other_b}", f"{a}{c}", f"{a}{c}{other_b}"),
+            "a row that one side moved and the other removed": (f"{a}{b}", f"{a}{b.replace('m', 'l')}", f"{a}{c}", f"{a}{b.replace('m', 'l')}{c}"),
+            "a row that one changed and the other removed": (f"{a}{b}", f"{a}pub(crate) {b[4:]}", f"{a}{c}", f"{a}pub(crate) {b[4:]}{c}"),
+            "a row that both changed alike": (f"{a}{b}", f"{a}{other_b}", f"{a}{other_b}{d}", f"{a}{d}{other_b}"),
+            "a row back that one side removed": (f"{a}{b}", a, f"{a}{b}{c}", f"{a}{c}{b}"),
+            "a row that both changed": (f"{a}{b}", f"{a}{other_b}", f"{a}{c}", f"{a}{other_b}{c}"),
+            "code": (a, f"{a}f();\n", f"{a}g();\n", f"{a}f();\ng();\n"),
+            "a row under an attribute": (f"{a}#[x]\n", f"{a}#[x]\n{b}", f"{a}#[x]\n{c}", f"{a}#[x]\n{b}{c}"),
+        }  # fmt: skip
+        begin = self.git("rev-parse", "HEAD")
+        for name, (start, base, main, resolved) in cases.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", begin)
+                self.git("branch", "-f", "base", begin)
+                self.list_conflict(path, start, base, main)
+                self.merge(resolved={path: resolved})
+                merge = self.classify()
+                self.assertEqual(merge.classification, base_update.NEEDS_REVIEW)
+
+    def test_the_rows_of_both_sides_outside_the_lists_need_review(self) -> None:
+        path = "rust/openttd-gui/src/other.rs"
+        a, b, c = (f"use crate::m::{name};\n" for name in "abc")
+        self.list_conflict(path, a, f"{a}{b}", f"{a}{c}")
+        self.merge(resolved={path: f"{a}{b}{c}"})
+        self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
 
     def test_relative_diff_config_and_a_subdirectory_keep_root_paths(self) -> None:
         self.conflict("tools/x.py")

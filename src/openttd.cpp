@@ -16,7 +16,6 @@
 #include "gui.h"
 #include "newgrf.h"
 #include "news_func.h"
-#include "road_gui.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "viewport_func.h"

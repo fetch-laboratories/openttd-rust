@@ -14,6 +14,7 @@
 //! The statics of this module are read and written on the thread that holds the game state alone, by
 //! one load or store of a member each.
 
+use crate::bridge_gui::show_build_bridge_window;
 use crate::newgrf_badge_gui::{
     BadgedType, draw_badge_name_list, make_drop_down_list_badge_icon_item,
     make_drop_down_list_badge_item,
@@ -24,6 +25,7 @@ use crate::picker_gui::{
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
 use crate::rail_gui::{area_between, is_widget_inside, pip, preview_size};
+use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use crate::toolbar_gui::{last_built_roadtype, last_built_tramtype};
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
@@ -51,15 +53,14 @@ use openttd_kernels::gui_api::{
     cur_roadtype, diag_dir_to_axis, draw_clipped_to, draw_road_depot_sprite, draw_road_stop_tile,
     draw_station_coverage_area_text, find_window_by_id, game_mode, get_axis_for_new_road_waypoint,
     get_build_tunnel_end_tile, get_company_road_types, get_height, get_mask_for_road_tram_type,
-    get_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string,
-    gui_place_proc_drag_xy, gui_zoom, handle_place_push_button, is_for_stop_type,
-    is_road_stop_available, is_road_stop_ever_available, is_valid_axis, local_company,
-    make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
-    place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
-    road_type_is_road, road_type_is_tram, set_cur_roadtype, set_selection_red,
-    set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
-    settings_client, settings_game, show_build_bridge_window, show_select_road_waypoint_if_needed,
-    show_select_station_if_needed, show_terraform_toolbar, snd_click_beep,
+    get_road_tram_type, get_road_type_info, get_road_types, get_sprite_size, get_string, gui_zoom,
+    handle_place_push_button, is_for_stop_type, is_road_stop_available,
+    is_road_stop_ever_available, is_valid_axis, local_company, make_drop_down_list_string_item,
+    mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity, place_proc_demolish_area,
+    reset_object_to_place, road_build_cost, road_stop_class_index, road_type_is_road,
+    road_type_is_tram, set_cur_roadtype, set_selection_red, set_tile_select_big_size,
+    set_tile_select_size, set_viewport_catchment_station, settings_client, settings_game,
+    show_select_road_waypoint_if_needed, show_select_station_if_needed, snd_click_beep,
     station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, type_availability,
     used_road_stop_items, used_road_waypoint_items, val_param_road_type,
     vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,

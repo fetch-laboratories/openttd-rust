@@ -743,6 +743,11 @@ pub extern "C" fn openttd_rust_object_class_classes()
 pub extern "C" fn openttd_rust_object_class_count() -> u32 {
     NewGRFClass::<crate::newgrf_object::ObjectSpec>::get_class_count()
 }
+/// `ObjectClass::GetUIClassCount()`, for the windows.
+#[must_use]
+pub fn object_class_ui_count() -> u32 {
+    NewGRFClass::<crate::newgrf_object::ObjectSpec>::get_ui_class_count()
+}
 /// `NewGRFClass::GetUIClassCount`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]

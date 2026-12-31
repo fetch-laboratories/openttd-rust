@@ -47,7 +47,6 @@
 
 EnginePool _engine_pool("Engine");
 
-EngineOverrideManager _engine_mngr;
 
 Engine::Engine(VehicleType type, uint16_t local_id) : record(_engine_pool, this->index.base(), this, openttd_rust_engine_new())
 {
@@ -132,18 +131,6 @@ bool Engine::IsVariantHidden(CompanyID c) const
 {
 	return openttd_rust_engine_variant_hidden(&EngineServices(), RustEngine(this), c.base());
 }
-
-/**
- * Tries to reset the engine mapping to match the current NewGRF configuration.
- * This is only possible when there are currently no vehicles in the game.
- * @return false if resetting failed due to present vehicles.
- */
-bool EngineOverrideManager::ResetToCurrentNewGRFConfig()
-{
-	return openttd_rust_engine_reset_config(&GetRustEngineLoadingServices());
-}
-
-
 
 /**
  * Update #Engine::reliability and (if needed) update the engine GUIs.

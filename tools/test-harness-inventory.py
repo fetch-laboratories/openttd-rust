@@ -93,6 +93,8 @@ class InventoryTests(unittest.TestCase):
             for name in (
                 "run-comparisons.py",
                 "harness_inventory.py",
+                "row_union.py",
+                "shared_lists.py",
                 "stacked_base.py",
                 "vcs.py",
                 "validation_execution.py",

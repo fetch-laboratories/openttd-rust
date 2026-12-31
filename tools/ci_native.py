@@ -17,12 +17,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, TypedDict
 
+import shared_lists
 from simulation import core, runtime
 
 import migration
 
 ROOT = Path(__file__).resolve().parents[1]
-TIMINGS = ROOT / "migration/ci-scenario-seconds.json"
 
 
 class Shard(TypedDict):
@@ -93,7 +93,7 @@ def plan(bundle: Path, count: int) -> ShardPlan:
     names = [s["name"] for s in scenarios]
     if len(names) != len(set(names)):
         raise ValueError("Duplicate scenario names in inventory")
-    shards = partition(scenarios, json.loads(TIMINGS.read_text())["seconds"], count)
+    shards = partition(scenarios, shared_lists.scenario_times(ROOT), count)
     result: ShardPlan = {
         "schema_version": 1,
         "candidate_commit": migration.git("rev-parse", "HEAD"),
@@ -130,7 +130,7 @@ def run_shard(bundle: Path, index: int, jobs: int, output: Path) -> int:
     validate_plan(value)
     if not 0 <= index < len(value["shards"]):
         raise ValueError("Invalid shard index")
-    seconds = json.loads(TIMINGS.read_text())["seconds"]
+    seconds = shared_lists.scenario_times(ROOT)
     ordered = longest_first(value["shards"][index]["names"], seconds)
     old = set((ROOT / ".local/simulation").glob("*/report.json"))
     command = [

@@ -179,13 +179,6 @@ pub fn place_proc_sign(tile: TileIndex) {
     );
 }
 
-/// `PlaceProc_Sign`, for the toolbar for terraforming.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_place_proc_sign(tile: u32) {
-    place_proc_sign(TileIndex::from_base(tile));
-}
-
 /// Arguments of `CmdRenameSign`, in command order.
 #[derive(Clone, Copy, Debug)]
 pub struct CmdRenameSign<T = ByteSpan> {

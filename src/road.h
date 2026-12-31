@@ -10,7 +10,6 @@
 #ifndef ROAD_H
 #define ROAD_H
 
-#include "rust/road_cost_ffi.h"
 
 #include "road_type.h"
 #include "gfx_type.h"
@@ -115,16 +114,6 @@ inline const RoadTypeInfo *GetRoadTypeInfo(RoadType roadtype)
 inline bool HasPowerOnRoad(RoadType enginetype, RoadType tiletype)
 {
 	return GetRoadTypeInfo(enginetype)->powered_roadtypes.Test(tiletype);
-}
-
-/**
- * Returns the cost of building the specified roadtype.
- * @param roadtype The roadtype being built.
- * @return The cost multiplier.
- */
-inline Money RoadBuildCost(RoadType roadtype)
-{
-	return openttd_rust_road_build_cost(roadtype);
 }
 
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
