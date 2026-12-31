@@ -28,26 +28,6 @@
 #include "safeguards.h"
 
 /**
- * Validate functions for rail building.
- * @param roadtype road type to check.
- * @return true if the current company may build the road.
- */
-bool ValParamRoadType(RoadType roadtype)
-{
-	return openttd_rust_val_road_type(&GetRustSharedServices(), roadtype) != 0;
-}
-
-/**
- * Get list of road types, regardless of company availability.
- * @param introduces If true, include road types introduced by other road types
- * @return the road types.
- */
-RoadTypes GetRoadTypes(bool introduces)
-{
-	return RoadTypes{openttd_rust_road_types( &GetRustTypeAvailabilityServices(), introduces)};
-}
-
-/**
  * Get the road type for a given label.
  * @param label the roadtype label.
  * @param allow_alternate_labels Search in the alternate label lists as well.

@@ -80,53 +80,6 @@ void TriggerRoadStopRandomisation(BaseStation *st, TileIndex tile, StationRandom
 	openttd_rust_roadstop_randomise(st->record, tile.base(), to_underlying(trigger), cargo_type);
 }
 
-/**
- * Checks if the given RoadStopClass has any specs assigned to it, compatible with the given RoadStopType.
- * @param roadstopclass the RoadStopClass to check.
- * @param rs the RoadStopType to check.
- * @param roadtype the RoadType to check.
- * @return true if the RoadStopSpec has any specs compatible with the given RoadStopType and RoadType.
- */
-bool GetIfClassHasNewStopsByType(const RoadStopClass *roadstopclass, RoadStopType rs, RoadType roadtype)
-{
-	for (const auto spec : roadstopclass->Specs()) {
-		if (GetIfStopIsForType(spec, rs, roadtype)) return true;
-	}
-	return false;
-}
-
-/**
- * Checks if the given RoadStopSpec is compatible with the given RoadStopType.
- * @param roadstopspec the RoadStopSpec to check.
- * @param rs the RoadStopType to check.
- * @param roadtype the RoadType to check.
- * @return true if the RoadStopSpec is compatible with the given RoadStopType and RoadType.
- */
-bool GetIfStopIsForType(const RoadStopSpec *roadstopspec, RoadStopType rs, RoadType roadtype)
-{
-	/* The roadstopspec is nullptr, must be the default station, always return true. */
-	if (roadstopspec == nullptr) return true;
-
-	if (roadstopspec->flags.Test(RoadStopSpecFlag::RoadOnly) && !RoadTypeIsRoad(roadtype)) return false;
-	if (roadstopspec->flags.Test(RoadStopSpecFlag::TramOnly) && !RoadTypeIsTram(roadtype)) return false;
-
-	if (roadstopspec->stop_type == ROADSTOPTYPE_ALL) return true;
-
-	switch (rs) {
-		case RoadStopType::Bus:
-			if (roadstopspec->stop_type == ROADSTOPTYPE_PASSENGER) return true;
-			break;
-
-		case RoadStopType::Truck:
-			if (roadstopspec->stop_type == ROADSTOPTYPE_FREIGHT) return true;
-			break;
-
-		default:
-			NOT_REACHED();
-	}
-	return false;
-}
-
 const RoadStopSpec *GetRoadStopSpec(TileIndex t)
 {
 	return openttd_rust_roadstop_spec(t.base());

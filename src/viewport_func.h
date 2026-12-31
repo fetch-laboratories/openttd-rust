@@ -21,8 +21,6 @@
 
 static const int TILE_HEIGHT_STEP = 50; ///< One Z unit tile height difference is displayed as 50m.
 
-inline void SetSelectionRed(bool b) { openttd_rust_set_selection_red(b); }
-
 inline Point GetTileBelowCursor()
 {
 	Point pt;
@@ -68,7 +66,6 @@ inline void UpdateAllVirtCoords() { openttd_rust_update_all_virt_coords(); }
 inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
-extern "C" Point _tile_fract_coords;
 
 /**
  * Mark a tile given by its index dirty for repaint.

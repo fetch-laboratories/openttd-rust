@@ -895,28 +895,6 @@ pub unsafe extern "C" fn openttd_rust_terrain_type(
     )
 }
 
-/// `Convert8bitBooleanCallback`, for the C++ facade the station and road stop windows call.
-///
-/// # Safety
-/// `shared` is the shared table and `grffile` a live file.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_convert_8bit_boolean_callback(
-    shared: *const crate::services::Services,
-    grffile: *const crate::newgrf::GRFFile,
-    cbid: u16,
-    cb_res: u16,
-) -> u8 {
-    // SAFETY: The facade passes the shared table and the callback's live file, which the
-    // original dereferences untested.
-    let grffile = unsafe { crate::newgrf::GRFFileRef::of(&*shared, grffile) };
-    u8::from(convert_8bit_boolean_callback(
-        grffile,
-        CallbackID::from_underlying(cbid),
-        cb_res,
-    ))
-}
-
 /// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
 /// `owner` is the owner of the entity, and `l` its livery, or null to use the owner's default
 /// livery.

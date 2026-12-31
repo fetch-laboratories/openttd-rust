@@ -10,6 +10,7 @@
 //!
 //! The safety contract is that of `window_gui.rs`: each window is alive.
 
+use super::edit_box_in_global_focus;
 use super::input::{
     focused_window_is_console, handle_ctrl_changed, handle_keypress, handle_text_input,
 };
@@ -25,7 +26,6 @@ use super::placing::{
     position_statusbar, relocate_all_windows, resize_window,
 };
 use super::update::{can_continue_realtime_tick, update_windows};
-use super::{edit_box_in_global_focus, set_focused_window};
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
@@ -143,13 +143,6 @@ pub extern "C" fn openttd_rust_invalidate_window_data(
     gui_scope: bool,
 ) {
     invalidate_window_data(cls, WindowNumber::from_base(number), data, gui_scope);
-}
-
-/// `SetFocusedWindow`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_focused_window(w: NativeWindow) {
-    set_focused_window(w.window());
 }
 
 /// `SetWindowClassesDirty`.

@@ -182,12 +182,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         source,
         "network_protocol",
         wraps=(
-            CALLBACK,
             "pthread_setname_np",
             *(
                 ("pthread_join",)
                 if candidate
                 else (
+                    CALLBACK,
                     "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
                     "_ZNSt6thread4joinEv",
                 )
@@ -704,12 +704,13 @@ def await_sync(client: Peer, frames: range, count: int) -> None:
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
     """The comparisons are real, those of a command's frame too: none failed so far, and the
-    client loses its sync in the very frame of its command in which it drew a random number of
-    its own. It tells the server, which closes the connection, and ends."""
+    client loses its sync in the very frame of its command in which it left the server's
+    sequence of random numbers, which the console calls `drew`. It tells the server, which
+    closes the connection, and ends."""
     for peer in peers:
         if error := sync_error(peer):
             raise RuntimeError(f"{peer.folder.name}: {error}")
-    # It draws only where a sync packet waits for the frame, which not every frame has.
+    # It leaves it only where a sync packet waits for the frame, which not every frame has.
     for attempt in range(1, DRAWS + 1):
         client.trigger("draw")
         client.wait("NET574 drew ", attempt)

@@ -26,7 +26,10 @@ use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
 use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
 use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
-use crate::road_gui::{get_road_type_drop_down_list, get_scen_road_type_drop_down_list};
+use crate::road_gui::{
+    get_road_type_drop_down_list, get_scen_road_type_drop_down_list, show_build_road_scen_toolbar,
+    show_build_road_toolbar,
+};
 use crate::signs_gui::show_sign_list;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::{
@@ -71,13 +74,13 @@ use openttd_kernels::gui_api::{
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
     settings_game, show_ai_config_window, show_build_air_toolbar, show_build_docks_scen_toolbar,
-    show_build_docks_toolbar, show_build_industry_window, show_build_road_scen_toolbar,
-    show_build_road_toolbar, show_build_trees_toolbar, show_cheat_window, show_client_list,
-    show_company, show_company_finances, show_company_stations, show_editor_terraform_toolbar,
-    show_found_town_window, show_framerate_window, show_game_options, show_goals_list,
-    show_gs_config_window, show_help_window, show_highscore_table, show_industry_cargoes_window,
-    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
-    show_music_window, show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
+    show_build_docks_toolbar, show_build_industry_window, show_build_trees_toolbar,
+    show_cheat_window, show_client_list, show_company, show_company_finances,
+    show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
+    show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
+    show_help_window, show_highscore_table, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
     show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
     show_sprite_aligner_window, show_story_book, show_subsidies_list, show_terraform_toolbar,
     show_town_directory, show_transparency_toolbar, snd_click_beep, snd_confirm_beep,
@@ -168,18 +171,8 @@ use openttd_kernels::widgets::{
 /// `_last_built_railtype`.
 static LAST_BUILT_RAILTYPE: GameState<RailType> = GameState::new(RailType::RAILTYPE_RAIL);
 /// `_last_built_roadtype`.
-#[expect(
-    unsafe_code,
-    reason = "a static that the C++ road toolbar reaches by its symbol"
-)]
-#[unsafe(export_name = "_last_built_roadtype")]
 static LAST_BUILT_ROADTYPE: GameState<RoadType> = GameState::new(RoadType::ROADTYPE_ROAD);
 /// `_last_built_tramtype`.
-#[expect(
-    unsafe_code,
-    reason = "a static that the C++ road toolbar reaches by its symbol"
-)]
-#[unsafe(export_name = "_last_built_tramtype")]
 static LAST_BUILT_TRAMTYPE: GameState<RoadType> = GameState::new(RoadType::ROADTYPE_ROAD);
 
 /// `ToolbarMode`: toolbar modes.
@@ -1295,6 +1288,16 @@ fn toolbar_zoom_out_click(w: WindowRef) -> CallBackFunction {
 /// `_last_built_railtype`: the rail type that was last chosen.
 pub(crate) fn last_built_railtype() -> RailType {
     load(&LAST_BUILT_RAILTYPE)
+}
+
+/// `_last_built_roadtype`: the road type that was last chosen.
+pub(crate) fn last_built_roadtype() -> RoadType {
+    load(&LAST_BUILT_ROADTYPE)
+}
+
+/// `_last_built_tramtype`: the tram type that was last chosen.
+pub(crate) fn last_built_tramtype() -> RoadType {
+    load(&LAST_BUILT_TRAMTYPE)
 }
 
 /// Store `_last_built_railtype`.

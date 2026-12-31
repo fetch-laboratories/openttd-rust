@@ -14,7 +14,5 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 extern "C" {
 /* Pinned Rust 1.99 can return noncanonical bool bytes for the four Has/Val bit predicates.
  * Their wire results are uint8_t 0/1; logical APIs and callbacks remain bool. */
-uint8_t openttd_rust_val_road_type(const OpenTTDSharedServices *, RoadType);
-uint64_t openttd_rust_road_types( const OpenTTDTypeAvailabilityServices *, bool);
 }
 #endif

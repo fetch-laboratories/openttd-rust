@@ -14,8 +14,6 @@
 //! name. What to pick from is a [`PickerCallbacks`]. What of it outlives the window, as the
 //! favourites, is a [`Picker`] of the core, which the configuration saves.
 //!
-//! The pickers of road stops are still C++ (#1513), on a base of their own.
-//!
 //! The name of a type can come from a callback of its `NewGRF`, and an unknown answer opens a window
 //! with an error. So no list and no set is lent while a name is asked for.
 
