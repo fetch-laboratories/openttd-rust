@@ -14,7 +14,7 @@ use super::{
     zlib_message,
 };
 use crate::stdio::{self, FileHandle};
-use crate::zlib::{Inflate, Status, Step, crc32};
+use crate::zlib::{Flush, Inflate, Status, Step, crc32};
 use std::ops::Range;
 
 /// `PNG_USER_CHUNK_MALLOC_MAX`: a longer chunk than this gets a warning.
@@ -445,7 +445,7 @@ impl ImageData {
             return (refused, "invalid window size (libpng)");
         }
         self.at_start = false;
-        let step = self.stream.inflate(input, output);
+        let step = self.stream.inflate(input, output, Flush::NO_FLUSH);
         self.input.start += step.read;
         (step, zlib_message(self.stream.message(), step.status))
     }

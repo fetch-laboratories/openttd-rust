@@ -36,66 +36,14 @@
 #include "../safeguards.h"
 
 
-/**
- * Search a textfile file next to the file of a content.
- * @param ci The content.
- * @param type The type of the textfile to search for.
- * @return The filename for the textfile.
- */
-static std::optional<std::string> GetTextfile(const ContentInfo &ci, TextfileType type)
-{
-	OpenTTDByteSpan file = openttd_rust_content_main_file(&ci);
-	if (file.data == nullptr) return std::nullopt;
-	return ::GetTextfile(type, GetContentInfoSubDir(ci.type), RustByteSpanView(file));
-}
-
 /** Whether the user accepted to enter external websites during this session. */
 static bool _accepted_external_search = false;
 
 
-/** Window for displaying the textfile of an item in the content list. */
-struct ContentTextfileWindow : public TextfileWindow {
-	const ContentInfo *ci = nullptr; ///< View the textfile of this ContentInfo.
-
-	ContentTextfileWindow(Window *parent, TextfileType file_type, const ContentInfo *ci) : TextfileWindow(parent, file_type), ci(ci)
-	{
-		this->ConstructWindow();
-
-		auto textfile = ::GetTextfile(*this->ci, file_type);
-		this->LoadTextfile(textfile.value(), GetContentInfoSubDir(this->ci->type));
-	}
-
-	StringID GetTypeString() const
-	{
-		switch (this->ci->type) {
-			case CONTENT_TYPE_NEWGRF:        return STR_CONTENT_TYPE_NEWGRF;
-			case CONTENT_TYPE_BASE_GRAPHICS: return STR_CONTENT_TYPE_BASE_GRAPHICS;
-			case CONTENT_TYPE_BASE_SOUNDS:   return STR_CONTENT_TYPE_BASE_SOUNDS;
-			case CONTENT_TYPE_BASE_MUSIC:    return STR_CONTENT_TYPE_BASE_MUSIC;
-			case CONTENT_TYPE_AI:            return STR_CONTENT_TYPE_AI;
-			case CONTENT_TYPE_AI_LIBRARY:    return STR_CONTENT_TYPE_AI_LIBRARY;
-			case CONTENT_TYPE_GAME:          return STR_CONTENT_TYPE_GAME_SCRIPT;
-			case CONTENT_TYPE_GAME_LIBRARY:  return STR_CONTENT_TYPE_GS_LIBRARY;
-			case CONTENT_TYPE_SCENARIO:      return STR_CONTENT_TYPE_SCENARIO;
-			case CONTENT_TYPE_HEIGHTMAP:     return STR_CONTENT_TYPE_HEIGHTMAP;
-			default: NOT_REACHED();
-		}
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, this->GetTypeString(), RustBytesView(this->ci->name));
-		}
-
-		return this->Window::GetWidgetString(widget, stringid);
-	}
-};
-
+/** Open the window of a textfile of a content (openttd-gui, network_content_gui.rs). */
 static void ShowContentTextfileWindow(Window *parent, TextfileType file_type, const ContentInfo *ci)
 {
-	parent->CloseChildWindowById(WC_TEXTFILE, file_type);
-	new ContentTextfileWindow(parent, file_type, ci);
+	openttd_rust_show_content_textfile_window(parent, file_type, ci);
 }
 
 /** Nested widgets for the download window. */
@@ -1008,7 +956,7 @@ public:
 		this->SetWidgetDisabledState(WID_NCL_SELECT_UPDATE, !show_select_upgrade || !this->filter_data.string_filter.IsEmpty());
 		this->SetWidgetDisabledState(WID_NCL_OPEN_URL, this->selected == nullptr || this->selected->url.empty());
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
-			this->SetWidgetDisabledState(WID_NCL_TEXTFILE + tft, this->selected == nullptr || this->selected->state != ContentInfoState::AlreadyHere || !::GetTextfile(*this->selected, tft).has_value());
+			this->SetWidgetDisabledState(WID_NCL_TEXTFILE + tft, this->selected == nullptr || this->selected->state != ContentInfoState::AlreadyHere || !HasTextfile(*this->selected, tft));
 		}
 	}
 };

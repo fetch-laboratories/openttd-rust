@@ -108,8 +108,6 @@ crate::abi::service_table! {
         pub show_goals_list: extern "C" fn(CompanyID),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
-        /// `ShowHelpWindow()`.
-        pub show_help_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
         pub show_highscore_table: extern "C" fn(),
         /// `ShowIndustryCargoesWindow()`.
@@ -346,11 +344,6 @@ pub fn show_goals_list(company: CompanyID) {
 /// #1518.
 pub fn show_gs_config_window() {
     (openers().show_gs_config_window)();
-}
-
-/// `ShowHelpWindow` (`help_gui.h`): open the help and manuals window. It goes with #1508.
-pub fn show_help_window() {
-    (openers().show_help_window)();
 }
 
 /// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains. It goes with

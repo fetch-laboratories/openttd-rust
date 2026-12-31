@@ -34,6 +34,8 @@ use crate::settings_type::settings_client;
 use crate::sprite_file_type::GRF_CONT_V2_SIG;
 use crate::stdio::{FileHandle, SEEK_SET, position_to_size};
 use crate::strings_type::StringID;
+use crate::textfile_gui::get_textfile;
+use crate::textfile_type::TextfileType;
 use crate::window_openers::openers;
 use crate::window_type::{
     GameOptionsInvalidationData, WindowClass, WindowNumber, WindowNumberEnum,
@@ -494,11 +496,18 @@ impl GRFConfig {
     /// returned. A raw span, as the original's `std::string`'s view: live until the name's
     /// shared list or the filename next changes, or their storage is destroyed.
     #[must_use]
-    pub(crate) fn get_name(&self) -> ByteSpan {
+    pub fn get_name(&self) -> ByteSpan {
         match get_grf_string_from_grf_text_wrapper(&self.name) {
             Some(name) if name.size != 0 => name,
             _ => ByteSpan::of(&self.filename),
         }
+    }
+
+    /// `GetTextfile`: search a textfile file next to this `NewGRF`. `r#type` is the type of the
+    /// textfile to search for. Returns the filename for the textfile.
+    #[must_use]
+    pub fn get_textfile(&self, r#type: TextfileType) -> Option<Vec<u8>> {
+        get_textfile(r#type, Subdirectory::NEWGRF_DIR, &self.filename)
     }
 
     /// `GetValue`: get the value of the given user-changeable parameter.
@@ -1239,6 +1248,20 @@ pub unsafe extern "C" fn openttd_rust_grf_config_delete(config: *mut GRFConfig) 
 pub unsafe extern "C" fn openttd_rust_grf_config_name(config: *const GRFConfig) -> ByteSpan {
     // SAFETY: This function's contract.
     unsafe { &*config }.get_name()
+}
+
+/// Whether [`GRFConfig::get_textfile`] finds one.
+///
+/// # Safety
+/// `config` names a live config.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "export over the caller's live config")]
+pub unsafe extern "C" fn openttd_rust_grf_config_has_textfile(
+    config: *const GRFConfig,
+    r#type: TextfileType,
+) -> u8 {
+    // SAFETY: This function's contract.
+    unsafe { &*config }.get_textfile(r#type).is_some().into()
 }
 
 /// `GRFConfig::CopyParams`.

@@ -101,7 +101,8 @@ fn age_white_borders() {
 
 /// `CanContinueRealtimeTick`: whether a window may go on with a long piece of work in this frame.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-pub(super) fn can_continue_realtime_tick() -> bool {
+#[must_use]
+pub fn can_continue_realtime_tick() -> bool {
     // SAFETY: The module's contract.
     let start = unsafe { REALTIME_TICK_START.get().read() };
     start.is_some_and(|start| {

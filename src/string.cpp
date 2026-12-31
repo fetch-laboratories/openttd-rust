@@ -157,17 +157,6 @@ std::string_view StrTrimView(std::string_view str, std::string_view characters_t
 }
 
 /**
- * Check whether the given string ends with the given suffix, ignoring case.
- * @param str    The string to look at.
- * @param suffix The suffix to look for.
- * @return True iff the end of the string is the same as the suffix, ignoring case.
- */
-bool StrEndsWithIgnoreCase(std::string_view str, std::string_view suffix)
-{
-	return openttd_rust_str_ends_with_ignore_case(RustBytes(str), str.size(), RustBytes(suffix), suffix.size(), CHAR_MIN < 0) != 0;
-}
-
-/**
  * Compares two string( view)s, while ignoring the case of the characters.
  * @param str1 The first string.
  * @param str2 The second string.

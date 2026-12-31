@@ -67,6 +67,7 @@ openttd_rust_storage_new | tools/simulation/storage-fixture.hpp | #1518
 openttd_rust_storage_store | tools/simulation/storage-fixture.hpp | #1518
 openttd_rust_story_storage | tools/simulation/objectives-console.cpp | #1501
 openttd_rust_str_contains_ignore_case | tools/migration/windows-abi.cpp | #736
+openttd_rust_str_ends_with_ignore_case | tools/migration/windows-abi.cpp | #736
 openttd_rust_str_starts_with_ignore_case | tools/migration/windows-abi.cpp | #736
 openttd_rust_town_scope_store | tools/simulation/storage-console.inc | #1518
 openttd_rust_train_reservation_free | src/tests/train.cpp | #3

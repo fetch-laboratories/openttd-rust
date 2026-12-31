@@ -161,7 +161,6 @@ add_files(
     group_type.h
     gui.h
     heightmap.h
-    help_gui.cpp
     help_gui.h
     highscore.h
     highscore_gui.cpp
@@ -434,7 +433,6 @@ add_files(
     textbuf_gui.h
     textbuf_type.h
     texteff.hpp
-    textfile_gui.cpp
     textfile_gui.h
     textfile_type.h
     thread.h

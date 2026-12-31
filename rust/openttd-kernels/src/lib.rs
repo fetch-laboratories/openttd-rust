@@ -542,6 +542,7 @@ mod test_tables;
 mod textbuf_gui;
 mod textbuf_type;
 mod texteff;
+mod textfile_gui;
 mod textfile_type;
 mod tgp;
 mod thread;

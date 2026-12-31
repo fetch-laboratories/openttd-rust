@@ -25,7 +25,7 @@ use super::placing::{
     position_network_chat_window, position_news_message, position_statusbar, relocate_all_windows,
     resize_window,
 };
-use super::update::{can_continue_realtime_tick, update_windows};
+use super::update::update_windows;
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
@@ -157,17 +157,6 @@ pub extern "C" fn openttd_rust_set_window_classes_dirty(cls: WindowClass) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_set_window_dirty(cls: WindowClass, number: i32) {
     set_window_dirty(cls, WindowNumber::from_base(number));
-}
-
-/// `Window::CloseChildWindowById`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_window_close_child_window_by_id(
-    w: *const WindowRecord,
-    wc: WindowClass,
-    number: i32,
-) {
-    WindowRef::new(w.cast_mut()).close_child_window_by_id(wc, WindowNumber::from_base(number));
 }
 
 /// `Window::CloseChildWindows`.
@@ -517,13 +506,6 @@ pub extern "C" fn openttd_rust_position_network_chat_window(w: *mut WindowRecord
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_position_news_message(w: *mut WindowRecord) {
     position_news_message(WindowRef::from_ptr(w));
-}
-
-/// `CanContinueRealtimeTick`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_can_continue_realtime_tick() -> u8 {
-    can_continue_realtime_tick().into()
 }
 
 /// `FocusedWindowIsConsole`.

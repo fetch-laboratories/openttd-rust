@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The installed liblzma: the calls of `lzma.h` that the savegame format `lzma` makes, over two
-//! streams that each end with their value.
+//! The installed liblzma: the calls of `lzma.h` that the savegame format `lzma` and the texts in
+//! `.xz` files make, over two streams that each end with their value.
 //!
 //! The feature `liblzma` builds this module, and `CMake` sets it where it finds the library. A
 //! stream takes its input and output as slices for one call, so the library keeps no pointer to
@@ -37,6 +37,8 @@ impl Status {
     pub(crate) const OK: Self = Self(0);
     /// `LZMA_STREAM_END`.
     pub(crate) const STREAM_END: Self = Self(1);
+    /// `LZMA_BUF_ERROR`.
+    pub(crate) const BUF_ERROR: Self = Self(10);
 }
 
 /// `lzma_action`.
@@ -49,6 +51,9 @@ impl Action {
     /// `LZMA_FINISH`.
     pub(crate) const FINISH: Self = Self(3);
 }
+
+/// `LZMA_CONCATENATED`: the input may hold several streams, one after the other.
+pub(crate) const CONCATENATED: u32 = 0x08;
 
 /// `LZMA_CHECK_CRC32`.
 const CHECK_CRC32: c_int = 1;
@@ -172,19 +177,19 @@ impl Encoder {
 pub(crate) struct Decoder(Coder);
 
 impl Decoder {
-    /// `lzma_auto_decoder` without flags, which takes at most `memory_limit` bytes.
+    /// `lzma_auto_decoder` with the `flags`, which takes at most `memory_limit` bytes.
     #[expect(unsafe_code, reason = "opens a stream of the library")]
-    pub(crate) fn new(memory_limit: u64) -> Result<Self, Status> {
+    pub(crate) fn new(memory_limit: u64, flags: u32) -> Result<Self, Status> {
         unsafe extern "C" {
             fn lzma_auto_decoder(strm: *mut Stream, memlimit: u64, flags: u32) -> c_int;
         }
         // SAFETY: As in `Encoder::new`.
-        Coder::open(|stream| unsafe { lzma_auto_decoder(stream, memory_limit, 0) }).map(Self)
+        Coder::open(|stream| unsafe { lzma_auto_decoder(stream, memory_limit, flags) }).map(Self)
     }
 
-    /// `lzma_code` with `LZMA_RUN`.
-    pub(crate) fn code(&mut self, input: &[u8], output: &mut [u8]) -> Step {
-        self.0.code(input, output, Action::RUN)
+    /// `lzma_code`.
+    pub(crate) fn code(&mut self, input: &[u8], output: &mut [u8], action: Action) -> Step {
+        self.0.code(input, output, action)
     }
 }
 

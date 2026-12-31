@@ -24,6 +24,7 @@ use crate::graph_gui::{
     show_income_graph, show_operating_profit_graph, show_performance_history_graph,
     show_performance_rating_detail,
 };
+use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
 use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
@@ -79,7 +80,7 @@ use openttd_kernels::gui_api::{
     show_cheat_window, show_client_list, show_company, show_company_finances,
     show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
     show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
-    show_help_window, show_highscore_table, show_industry_cargoes_window, show_industry_directory,
+    show_highscore_table, show_industry_cargoes_window, show_industry_directory,
     show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
     show_newgrf_settings, show_performance_league_table, show_save_load_dialog,
     show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,

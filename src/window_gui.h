@@ -559,13 +559,6 @@ public:
 	 */
 	void CloseChildWindows(WindowClass wc = WC_INVALID) const { openttd_rust_window_close_child_windows(this, wc); }
 
-	/**
-	 * Close all children a window might have in a head-recursive manner
-	 * @param wc Window class of the window to remove.
-	 * @param number Window number of the window to remove.
-	 */
-	void CloseChildWindowById(WindowClass wc, WindowNumber number) const { openttd_rust_window_close_child_window_by_id(this, wc, number); }
-
 	/** Hide the window and all its child windows, and mark them for a later deletion. */
 	virtual void Close([[maybe_unused]] int data = 0) { openttd_rust_window_base_close(this); }
 

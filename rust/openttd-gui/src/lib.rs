@@ -24,18 +24,25 @@ mod engine_gui;
 mod error_gui;
 mod graph_gui;
 mod group_gui;
+mod help_gui;
 mod house_picker_gui;
 mod league_gui;
 mod misc_gui;
+mod network_content_gui;
+mod network_gui;
 mod newgrf_badge_gui;
+mod newgrf_gui;
 mod object_gui;
 mod osk_gui;
 mod picker_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
+mod script_gui;
+mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod textfile_gui;
 mod toolbar_gui;
 mod train_gui;
 mod vehicle_gui;
@@ -94,6 +101,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("group_gui.cpp", 1, &group_gui::VEHICLE_GROUP_DESC[1]),
     ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
     ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
+    ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
@@ -116,6 +124,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("road_gui.cpp", 7, &road_gui::BUILD_ROAD_WAYPOINT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),

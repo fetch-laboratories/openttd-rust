@@ -4,6 +4,7 @@
 #define RUST_NEWGRF_LOADING_FFI_H
 #include "newgrf_global_ffi.h"
 #include "newgrf_class_ffi.h"
+#include "../gfx_type.h"
 #include "../newgrf_config.h"
 #include "../road_type.h"
 #include "byte_span_ffi.h"

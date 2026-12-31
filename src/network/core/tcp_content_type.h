@@ -59,12 +59,14 @@ extern "C" {
 void openttd_rust_content_info_delete(ContentInfo *info) noexcept;
 ContentInfo *openttd_rust_content_info_new() noexcept;
 uint8_t openttd_rust_content_is_selected(const ContentInfo *info) noexcept;
-OpenTTDByteSpan openttd_rust_content_main_file(const ContentInfo *info) noexcept;
-Subdirectory openttd_rust_content_sub_dir(uint8_t type) noexcept;
+uint8_t openttd_rust_content_has_textfile(const ContentInfo *info, uint8_t type) noexcept;
 }
 
 /** Whether a content is selected, by the user or as a dependency, or already here. */
 inline bool IsSelected(const ContentInfo &ci) { return openttd_rust_content_is_selected(&ci) != 0; }
+
+/** Whether a textfile file of the type is next to the file of a content. */
+inline bool HasTextfile(const ContentInfo &ci, TextfileType type) { return openttd_rust_content_has_textfile(&ci, type) != 0; }
 
 /** Frees a content info Rust made. */
 struct ContentInfoDeleter {
@@ -75,8 +77,5 @@ using ContentInfoPtr = std::unique_ptr<ContentInfo, ContentInfoDeleter>;
 
 /** std::make_unique<ContentInfo>(). */
 inline ContentInfoPtr MakeContentInfo() { return ContentInfoPtr(openttd_rust_content_info_new()); }
-
-/** Helper to get the subdirectory a #ContentInfo is located in. */
-inline Subdirectory GetContentInfoSubDir(ContentType type) { return openttd_rust_content_sub_dir(type); }
 
 #endif /* NETWORK_CORE_TCP_CONTENT_TYPE_H */

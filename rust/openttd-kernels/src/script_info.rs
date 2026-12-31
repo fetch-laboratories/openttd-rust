@@ -22,6 +22,7 @@ use crate::services::ByteSpan;
 
 /// Opaque native `ScriptInfo`, the shell of a record.
 #[repr(C)]
+#[derive(Debug)]
 pub struct ScriptInfo {
     _private: [u8; 0],
 }
@@ -47,6 +48,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// All static information from a script like name, version, etc.: the members of
     /// `ScriptInfo` and of its four subclasses.
+    #[derive(Debug)]
     "OpenTTDScriptInfo" ["script_info"] => pub struct Info {
         /// The native object that holds this record.
         pub shell: *mut ScriptInfo => class,
@@ -125,6 +127,17 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 impl Info {
+    /// `GetName`: get the Name of the script.
+    #[must_use]
+    pub fn get_name(&self) -> &[u8] {
+        &self.name
+    }
+
+    /// `GetMainScript`: get the filename of the main.nut script.
+    pub(crate) fn get_main_script(&self) -> &[u8] {
+        &self.main_script
+    }
+
     /// `GetConfigItem`: get the description of a certain Script config option: the first
     /// setting named `name`, or null if there is no such setting.
     pub(crate) fn get_config_item(&self, name: &[u8]) -> *const ScriptConfigItem {

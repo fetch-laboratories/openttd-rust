@@ -356,6 +356,8 @@ class Scenario(core.Scenario):
     preload: NotRequired[str]
     # The link that leads each game in turn to its folder.
     folder: NotRequired[str]
+    # The configuration of a system without fonts.
+    fonts_file: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -401,6 +403,8 @@ class Script:
     shows_folder: bool = False
     # Whether the scenario editor opens the save.
     editor: bool = False
+    # Whether the system has fonts for the game to find.
+    fonts: bool = True
     # Files by name that lie beside the configuration file when the game starts.
     files: Mapping[str, str | bytes] = field(default_factory=dict)
     # What the original must say about a NewGRF.
@@ -5657,7 +5661,8 @@ industry_list = CTRL+SHIFT+J
             tool("help menu: open the manual", "help", 38),
             drag("manual: move it", (320, 192), (180, 385)),
             unseen(click("manual: the known bugs, a file that is not there", 253, 435)),
-            click("manual: open the license", 253, 447),
+            click("manual: open the license, with a character no font has", 253, 447),
+            click("the missing character's warning: close it", 188, 204),
             click("license: close it", 11, 29),
             click("manual: open the text on fonts", 253, 459),
             click("fonts: close it", 11, 29),
@@ -5708,6 +5713,24 @@ industry_list = CTRL+SHIFT+J
         ),
         additions=Additions(),
         files=text_files.HELP_FILES,
+        fonts=False,
+    ),
+    # The readme of a game script, which only the scenario editor lets a player choose here.
+    "gui-game-script-text": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: the game script settings", (69, 11), 48),
+            click("game script settings: list the scripts", 177, 375),
+            together(
+                "available game scripts: choose Teller",
+                click("", 313, 158),
+                click("", 313, 344),
+            ),
+            click("game script settings: open the readme, from a tar", 490, 375),
+            click("readme: wrap, which reads the file again", 593, 29),
+        ),
+        editor=True,
+        files=text_files.GAME_SCRIPT_FILES,
     ),
     # The texts beside a script, a NewGRF and a base set, in a window that starts small.
     "gui-text-files": Script(
@@ -6604,6 +6627,11 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
             role: runtime_without(script.without, folder / role, job, role)
             for role in job.binaries
         }
+    if not script.fonts:
+        fonts_file = job.out / scenario["name"] / "fonts.conf"
+        fonts_file.parent.mkdir(parents=True, exist_ok=True)
+        fonts_file.write_text('<?xml version="1.0"?><fontconfig></fontconfig>\n')
+        prepared["fonts_file"] = str(fonts_file.absolute())
     if script.shows_folder:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if scenario["kind"] == "save":
@@ -6706,6 +6734,11 @@ def game_environment(scenario: Scenario) -> dict[str, str]:
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
         **(
             {"OPENTTD_GUI_FOLDER": folder} if (folder := scenario.get("folder")) else {}
+        ),
+        **(
+            {"FONTCONFIG_FILE": fonts_file}
+            if (fonts_file := scenario.get("fonts_file"))
+            else {}
         ),
     }
 
