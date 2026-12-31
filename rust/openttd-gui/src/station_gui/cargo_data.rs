@@ -126,7 +126,7 @@ impl CargoDataEntry {
 
     /// The root of a tree.
     pub(super) const fn root() -> Self {
-        Self::new(EntryID(StationID::INVALID.base()))
+        Self::new(EntryID(StationID::Invalid.base()))
     }
 
     pub(super) const fn id(&self) -> EntryID {

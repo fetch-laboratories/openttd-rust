@@ -75,7 +75,6 @@ static void Trees()
 
 	tree_probe.abort = true;
 	CHECK(openttd_test_trees_generate(&tree_probe_services, &shared));
-	CHECK(openttd_rust_trees_place_randomly(&tree_probe_services, &shared) && map.base[1].type == MP_CLEAR << 4);
 	_settings_game.game_creation = saved_game_creation;
 	_settings_game.construction = saved_construction;
 	std::printf("tree_direct_services_counter_and_abort passed\n");

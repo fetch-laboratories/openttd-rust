@@ -86,7 +86,6 @@ void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
 inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }
 
 inline void ShowVehicleListWindow(const Vehicle *v) { openttd_rust_show_vehicle_list_window_shared_orders(RustVehicle(v)); }
-inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station) { openttd_rust_show_vehicle_list_window_station(company.base(), vehicle_type, station.base()); }
 inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile) { openttd_rust_show_vehicle_list_window_depot(company.base(), vehicle_type, depot_tile.base()); }
 
 /**

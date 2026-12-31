@@ -740,13 +740,6 @@ pub fn vp_select_tiles_with_method(mut x: i32, mut y: i32, method: Method) {
     THD.set_selend(end);
 }
 
-/// `VpSelectTilesWithMethod`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_select_tiles_with_method(x: i32, y: i32, method: u8) {
-    vp_select_tiles_with_method(x, y, Method::from_underlying(method));
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::highlight::THD;

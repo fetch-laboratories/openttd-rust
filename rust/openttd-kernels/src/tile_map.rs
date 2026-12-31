@@ -504,7 +504,8 @@ impl crate::map_func::World<'_> {
     }
     /// `TileHeight`.
     #[inline]
-    pub(crate) fn tile_height(&self, t: TileIndex) -> i32 {
+    #[must_use]
+    pub fn tile_height(&self, t: TileIndex) -> i32 {
         self.asserted(move |m| tile_height(m, t))
     }
     /// `TilePixelHeight`.

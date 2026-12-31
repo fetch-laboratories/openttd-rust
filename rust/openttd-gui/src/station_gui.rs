@@ -216,11 +216,11 @@ struct FilterState {
 
 /// Every facility that has a button in the list of stations.
 const ALL_FACILITIES: StationFacilities = StationFacilities::EMPTY
-    .with(StationFacility::Train)
-    .with(StationFacility::TruckStop)
-    .with(StationFacility::BusStop)
-    .with(StationFacility::Airport)
-    .with(StationFacility::Dock);
+    .with(StationFacilities::from_element(StationFacility::Train))
+    .with(StationFacilities::from_element(StationFacility::TruckStop))
+    .with(StationFacilities::from_element(StationFacility::BusStop))
+    .with(StationFacilities::from_element(StationFacility::Airport))
+    .with(StationFacilities::from_element(StationFacility::Dock));
 
 /// `CompanyStationsWindow::initial_state`: the filter of the list that closed last.
 static INITIAL_STATE: GameState<FilterState> = GameState::new(FilterState {
@@ -928,7 +928,7 @@ impl WindowHandler for CompanyStationsWindow {
             WID_STL_CARGODROPDOWN => {
                 self.filter_expanded.set(false);
                 let list = self.build_cargo_drop_down_list();
-                let options = DropDownOptions::EMPTY.set(DropDownOption::Persist);
+                let options = DropDownOptions::from_element(DropDownOption::Persist);
                 show_drop_down_list(w, list, -1, widget, 0, options);
             }
 
@@ -1338,7 +1338,7 @@ impl StationViewWindow {
                 .retrieve(source.into())
                 .and_then(|source_entry| source_entry.retrieve(next.into()));
             let Some(via_entry) = via_entry else {
-                show(amount(StationID::INVALID, packet_count));
+                show(amount(StationID::Invalid, packet_count));
                 return;
             };
 
@@ -1426,7 +1426,7 @@ impl StationViewWindow {
         };
         if station == here {
             string_here
-        } else if station == StationID::INVALID {
+        } else if station == StationID::Invalid {
             any
         } else if station == StationID::NEW_STATION {
             STR_STATION_VIEW_RESERVED
@@ -1543,7 +1543,7 @@ impl StationViewWindow {
         let line_height = self.line_height.get();
 
         let mut grouping = self.groupings.get()[column];
-        let mut station = StationID::INVALID;
+        let mut station = StationID::Invalid;
         let y = r.top - pos * line_height;
         let str = if grouping == Grouping::Cargo {
             let icons = Rect {
@@ -1789,7 +1789,7 @@ fn estimate_destinations(
         StationRef::get_if_valid(next),
         StationRef::get_if_valid(source),
     ) else {
-        dest.add(&[StationID::INVALID.into()], count);
+        dest.add(&[StationID::Invalid.into()], count);
         return;
     };
     if !next_station.has_data(cargo) {
@@ -1819,7 +1819,7 @@ fn estimate_destinations(
     });
 
     if tmp_count == 0 {
-        dest.add(&[StationID::INVALID.into()], count);
+        dest.add(&[StationID::Invalid.into()], count);
         return;
     }
 

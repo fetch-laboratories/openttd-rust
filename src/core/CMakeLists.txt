@@ -14,7 +14,6 @@ add_files(
     geometry_type.hpp
     math_func.cpp
     math_func.hpp
-    multimap.hpp
     overflowsafe_type.hpp
     pool_func.cpp
     pool_func.hpp

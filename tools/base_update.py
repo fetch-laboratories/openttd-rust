@@ -2,7 +2,8 @@
 
 A reviewed PR's base update needs only CI when `git show --remerge-diff` shows
 no conflict or merge-time edit under the guarded paths, or shows only removed
-conflict markers there. Anything else, including output this module cannot
+conflict markers there, or the rows of both sides in one of the lists of
+`row_union.py`. Anything else, including output this module cannot
 parse with confidence, needs a reviewer.
 """
 
@@ -12,8 +13,12 @@ import argparse
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
+
+import row_union
 
 GUARDED = ("src/", "rust/", "tools/", ".github/")
 DEFAULT_BASE = "origin/rust-migration"
@@ -25,6 +30,7 @@ CLEAN, BOTH_SIDES, NEEDS_REVIEW, NOT_BASE = (
     "not a base update",
 )
 KEPT = "conflict resolved by keeping both sides"
+KEPT_ROWS = "conflict in a list resolved by keeping the rows of both sides"
 EXIT_NEEDS_REVIEW = 3
 EXIT_NOT_BASE = 4
 # Headers git writes between `diff --git` and the first hunk.
@@ -256,7 +262,13 @@ def guarded(paths: list[str]) -> bool:
     return any(path.startswith(GUARDED) for path in paths)
 
 
-def classify_diffs(diffs: list[FileDiff]) -> tuple[str, list[Finding]]:
+def needs_reviewer(finding: Finding) -> bool:
+    return finding.guarded and finding.reason not in (KEPT, KEPT_ROWS)
+
+
+def classify_diffs(
+    diffs: list[FileDiff], kept_rows: Callable[[FileDiff], bool]
+) -> tuple[str, list[Finding]]:
     findings: list[Finding] = []
     resolved = False
     for diff in diffs:
@@ -265,8 +277,11 @@ def classify_diffs(diffs: list[FileDiff]) -> tuple[str, list[Finding]]:
         if why is None:
             resolved |= inside
             why = KEPT
+        elif kept_rows(diff):
+            resolved |= inside
+            why = KEPT_ROWS
         findings.append(Finding(" -> ".join(diff.paths), inside, why))
-    if any(f.guarded and f.reason != KEPT for f in findings):
+    if any(needs_reviewer(f) for f in findings):
         return NEEDS_REVIEW, findings
     return (BOTH_SIDES if resolved else CLEAN), findings
 
@@ -298,6 +313,27 @@ def remerge(cwd: Path, sha: str) -> str:
     return result.stdout.decode(errors="surrogateescape")
 
 
+def kept_rows(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> bool:
+    """Whether the merge kept the rows of both sides in one of the known lists."""
+    content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
+    if len(diff.paths) != 1 or not diff.messages or not content or diff.other:
+        return False
+    path = diff.paths[0]
+    bases = git(cwd, "merge-base", "--all", *parents).split()
+    if path not in row_union.ROWS or len(bases) != 1:
+        return False
+    texts = []
+    for commit in (parents[0], bases[0], parents[1], sha):
+        shown = git_bytes(cwd, "show", f"{commit}:{path}")
+        if shown.returncode:
+            return False
+        try:
+            texts.append(shown.stdout.decode())
+        except UnicodeDecodeError:
+            return False
+    return row_union.merged_rows(path, *texts)
+
+
 def classify(cwd: Path, sha: str, base: str) -> Merge:
     """Classify one commit; the result says why when it is not a base update."""
     full = git(cwd, "rev-parse", "--verify", f"{sha}^{{commit}}")
@@ -311,7 +347,9 @@ def classify(cwd: Path, sha: str, base: str) -> Merge:
         detail = f"its second parent {parents[1][:10]} is not on {base}"
         return Merge(full, parents, NOT_BASE, [], detail)
     try:
-        classification, findings = classify_diffs(parse(remerge(cwd, full)))
+        classification, findings = classify_diffs(
+            parse(remerge(cwd, full)), partial(kept_rows, cwd, full, parents)
+        )
     except Unparseable as error:
         return Merge(full, parents, NEEDS_REVIEW, [], str(error), unclassified=True)
     return Merge(full, parents, classification, findings)
@@ -340,9 +378,7 @@ def exit_code(merges: list[Merge]) -> int:
 
 
 def review_files(merges: list[Merge]) -> list[str]:
-    return sorted(
-        {f.path for m in merges for f in m.findings if f.guarded and f.reason != KEPT}
-    )
+    return sorted({f.path for m in merges for f in m.findings if needs_reviewer(f)})
 
 
 def status_line(merges: list[Merge], reviewed: str | None) -> str:

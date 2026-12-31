@@ -8,6 +8,7 @@
 #include "../depot_func.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
+#include "../genworld.h"
 #include "../gui.h"
 #include "../highscore.h"
 #include "../house.h"
@@ -26,7 +27,6 @@
 #include "../station_func.h"
 #include "../station_gui.h"
 #include "../strings_type.h"
-#include "../terraform_gui.h"
 #include "../textbuf_gui.h"
 #include "../tilehighlight_func.h"
 #include "../town.h"
@@ -63,7 +63,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
 	.get_vehicle_image_cell_size = [](uint8_t type, uint8_t image_type, VehicleCellSize *size) noexcept { *size = GetVehicleImageCellSize(static_cast<VehicleType>(type), static_cast<EngineImageType>(image_type)); },
-	.gui_place_proc_drag_xy = [](uint8_t proc, uint32_t start_tile, uint32_t end_tile) noexcept { GUIPlaceProcDragXY(static_cast<ViewportDragDropSelectionProcess>(proc), TileIndex{start_tile}, TileIndex{end_tile}); },
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
@@ -73,18 +72,15 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_build_bridge_window = [](uint32_t start, uint32_t end, uint8_t transport_type, uint8_t bridge_type) noexcept { ShowBuildBridgeWindow(TileIndex{start}, TileIndex{end}, static_cast<TransportType>(transport_type), bridge_type); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
 	.show_build_vehicle_window = [](uint32_t tile, uint8_t type) noexcept { ShowBuildVehicleWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
-	.show_company_stations = [](uint8_t company) noexcept { ShowCompanyStations(CompanyID{company}); },
+	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
-	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
@@ -114,9 +110,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	},
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
-	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
-	.show_terraform_toolbar = [](OpenTTDWindow *link) noexcept { ShowTerraformToolbar(static_cast<Window *>(link)); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_transparency_toolbar = []() noexcept { ShowTransparencyToolbar(); },

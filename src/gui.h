@@ -33,9 +33,6 @@ void ShowOrdersWindow(const Vehicle *v);
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();
 
-/* tree_gui.cpp */
-void ShowBuildTreesToolbar();
-
 /* town_gui.cpp */
 void ShowTownDirectory();
 void ShowFoundTownWindow();
@@ -55,9 +52,6 @@ void ShowSubsidiesList();
  * @param tile Tile to center the view on. INVALID_TILE means to use the center of main viewport.
  */
 inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
-
-/* bridge_gui.cpp */
-void ShowBuildBridgeWindow(TileIndex start, TileIndex end, TransportType transport_type, uint8_t bridge_type);
 
 /* music_gui.cpp */
 void ShowMusicWindow();

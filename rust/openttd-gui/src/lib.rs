@@ -14,6 +14,7 @@
 mod aircraft_gui;
 mod airport_gui;
 mod autoreplace_gui;
+mod bridge_gui;
 mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
@@ -45,9 +46,11 @@ mod ship_gui;
 mod signs_gui;
 mod station_gui;
 mod story_gui;
+mod terraform_gui;
 mod textfile_gui;
 mod toolbar_gui;
 mod train_gui;
+mod tree_gui;
 mod vehicle_gui;
 mod vehicle_gui_base;
 mod viewport_gui;
@@ -77,6 +80,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
+    ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),
@@ -138,10 +142,17 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
     ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
+    ("terraform_gui.cpp", 0, &terraform_gui::TERRAFORM_DESC),
+    (
+        "terraform_gui.cpp",
+        1,
+        &terraform_gui::SCEN_EDIT_LAND_GEN_DESC,
+    ),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
+    ("tree_gui.cpp", 0, &tree_gui::BUILD_TREES_DESC),
     ("vehicle_gui.cpp", 1, &list_window::VEHICLE_LIST_DESC[0]),
     ("vehicle_gui.cpp", 2, &list_window::VEHICLE_LIST_DESC[1]),
     ("vehicle_gui.cpp", 3, &list_window::VEHICLE_LIST_DESC[2]),

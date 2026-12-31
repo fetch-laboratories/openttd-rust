@@ -37,7 +37,10 @@ use crate::road_gui::{
     show_build_road_toolbar,
 };
 use crate::signs_gui::show_sign_list;
+use crate::station_gui::show_company_stations;
 use crate::story_gui::show_story_book;
+use crate::terraform_gui::{show_editor_terraform_toolbar, show_terraform_toolbar};
+use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::{
     show_extra_viewport_window, show_extra_viewport_window_for_tile_under_cursor,
@@ -80,17 +83,16 @@ use openttd_kernels::gui_api::{
     num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
-    settings_game, show_ai_config_window, show_build_industry_window, show_build_trees_toolbar,
-    show_cheat_window, show_client_list, show_company, show_company_finances,
-    show_editor_terraform_toolbar, show_found_town_window, show_framerate_window,
-    show_game_options, show_gs_config_window, show_highscore_table, show_industry_cargoes_window,
-    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
-    show_music_window, show_newgrf_settings, show_save_load_dialog, show_screenshot_window,
-    show_script_debug_window, show_small_map, show_sprite_aligner_window, show_subsidies_list,
-    show_terraform_toolbar, show_town_directory, show_transparency_toolbar, snd_click_beep,
-    snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
-    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
-    type_availability, user_is_allowed_to_change_newgrfs,
+    settings_game, show_ai_config_window, show_build_industry_window, show_cheat_window,
+    show_client_list, show_company, show_company_finances, show_found_town_window,
+    show_framerate_window, show_game_options, show_gs_config_window, show_highscore_table,
+    show_industry_cargoes_window, show_industry_directory, show_last_news_message,
+    show_link_graph_legend, show_message_history, show_music_window, show_newgrf_settings,
+    show_save_load_dialog, show_screenshot_window, show_script_debug_window, show_small_map,
+    show_sprite_aligner_window, show_subsidies_list, show_town_directory,
+    show_transparency_toolbar, snd_click_beep, snd_confirm_beep, sprite_exists,
+    toggle_bounding_boxes, toggle_dirty_blocks, toggle_display_opt, toggle_transparency,
+    toggle_widget_outlines, toolbar_width, type_availability, user_is_allowed_to_change_newgrfs,
 };
 use openttd_kernels::network_type::ClientID;
 use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};
@@ -1442,7 +1444,9 @@ fn toolbar_forest_click(w: WindowRef) -> CallBackFunction {
 /// `MenuClickForest`: handle click on the entry in the landscaping menu.
 fn menu_click_forest(index: i32) -> CallBackFunction {
     match index {
-        0 => show_terraform_toolbar(None),
+        0 => {
+            show_terraform_toolbar(None);
+        }
         1 => show_build_trees_toolbar(),
         2 => return select_sign_tool(),
         _ => {}
@@ -1993,7 +1997,9 @@ impl WindowHandler for MainToolbarWindow {
                     show_cheat_window();
                 }
             }
-            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(None),
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => {
+                show_terraform_toolbar(None);
+            }
             Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }
@@ -2580,7 +2586,9 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
             Some(MainToolbarEditorHotkeys::MTEHK_ZOOM_OUT) => {
                 toolbar_zoom_out_click(w);
             }
-            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => show_editor_terraform_toolbar(),
+            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => {
+                show_editor_terraform_toolbar();
+            }
             Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => show_small_map(),
             Some(MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();

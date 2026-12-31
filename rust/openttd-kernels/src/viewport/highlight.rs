@@ -771,10 +771,6 @@ station_setters! {
     openttd_rust_set_viewport_catchment_station: HIGHLIGHT_STATION, WC_STATION_VIEW;
     /// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight.
     openttd_rust_set_viewport_catchment_waypoint: HIGHLIGHT_WAYPOINT, WC_WAYPOINT_VIEW;
-    /// `SetViewportStationRect`: select or deselect station for rectangle area highlight.
-    openttd_rust_set_viewport_station_rect: HIGHLIGHT_STATION_RECT, WC_STATION_VIEW;
-    /// `SetViewportWaypointRect`: select or deselect waypoint for rectangle area highlight.
-    openttd_rust_set_viewport_waypoint_rect: HIGHLIGHT_WAYPOINT_RECT, WC_WAYPOINT_VIEW;
 }
 
 /// `SetViewportCatchmentTown`.

@@ -19,9 +19,7 @@ static const OpenTTDBaseStation *RecordOrNull(const BaseStation *st) { return st
 
 /* The faces of `viewport/highlight.rs` and `viewport/movement.rs` that take a station or waypoint. */
 void SetViewportCatchmentStation(const Station *st, bool sel) { openttd_rust_set_viewport_catchment_station(RecordOrNull(st), sel); }
-void SetViewportStationRect(const Station *st, bool sel) { openttd_rust_set_viewport_station_rect(RecordOrNull(st), sel); }
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel) { openttd_rust_set_viewport_catchment_waypoint(RecordOrNull(wp), sel); }
-void SetViewportWaypointRect(const Waypoint *wp, bool sel) { openttd_rust_set_viewport_waypoint_rect(RecordOrNull(wp), sel); }
 
 Point GetViewportStationMiddle(const Viewport &vp, const Station *st)
 {

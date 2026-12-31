@@ -42,7 +42,8 @@ pub(crate) fn delta<T: Copy + PartialOrd + std::ops::Sub<Output = T>>(a: T, b: T
 
 /// `RoundDivSU`: computes round(a / b) for signed a and unsigned b; the quotient, rounded to
 /// nearest.
-pub(crate) const fn round_div_su(a: i32, b: u32) -> i32 {
+#[must_use]
+pub const fn round_div_su(a: i32, b: u32) -> i32 {
     if a > 0 {
         /* 0.5 is rounded to 1 */
         (a + b.cast_signed() / 2) / b.cast_signed()

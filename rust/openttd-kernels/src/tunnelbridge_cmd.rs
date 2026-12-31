@@ -171,6 +171,45 @@ impl CompanyGet {
     }
 }
 
+/// `CheckBridgeAvailability`: is a bridge of the specified type and length available?
+/// `bridge_type` is the wanted type of bridge, `bridge_len` the wanted length of the
+/// bridge. Writes a succeeded (the requested bridge is available) or failed (it cannot be
+/// built) command into `out`.
+pub(crate) fn check_bridge_availability(
+    out: Cost<'_>,
+    bridge_type: BridgeType,
+    bridge_len: u32,
+    flags: DoCommandFlags,
+) {
+    if flags.test(DoCommandFlag::QueryCost) {
+        if bridge_len <= u32::from(settings_game().construction.max_bridge_length.get()) {
+            return out.zero();
+        }
+        return out.error(STR_ERROR_BRIDGE_TOO_LONG);
+    }
+
+    if bridge_type >= MAX_BRIDGES {
+        return cmd_error(out);
+    }
+
+    let b = get_bridge_spec(bridge_type);
+    if b.avail_year() > crate::timer_game_common::calendar_year() {
+        return cmd_error(out);
+    }
+
+    let max = b
+        .max_length()
+        .min(settings_game().construction.max_bridge_length.get());
+
+    if u32::from(b.min_length()) > bridge_len {
+        return cmd_error(out);
+    }
+    if bridge_len <= u32::from(max) {
+        return out.zero();
+    }
+    out.error(STR_ERROR_BRIDGE_TOO_LONG);
+}
+
 /// One synchronous tunnel/bridge command entry: its tables and map descriptor.
 struct Ctx<'a> {
     s: &'a TunnelBridgeServices,
@@ -512,45 +551,6 @@ impl<'a> Ctx<'a> {
         out.set(price(Price::PR_BUILD_FOUNDATION));
     }
 
-    /// `CheckBridgeAvailability`: is a bridge of the specified type and length available?
-    /// `bridge_type` is the wanted type of bridge, `bridge_len` the wanted length of the
-    /// bridge. Writes a succeeded (the requested bridge is available) or failed (it cannot be
-    /// built) command into `out`.
-    fn check_bridge_availability(
-        out: Cost<'_>,
-        bridge_type: BridgeType,
-        bridge_len: u32,
-        flags: DoCommandFlags,
-    ) {
-        if flags.test(DoCommandFlag::QueryCost) {
-            if bridge_len <= u32::from(settings_game().construction.max_bridge_length.get()) {
-                return out.zero();
-            }
-            return out.error(STR_ERROR_BRIDGE_TOO_LONG);
-        }
-
-        if bridge_type >= MAX_BRIDGES {
-            return cmd_error(out);
-        }
-
-        let b = get_bridge_spec(bridge_type);
-        if b.avail_year() > crate::timer_game_common::calendar_year() {
-            return cmd_error(out);
-        }
-
-        let max = b
-            .max_length()
-            .min(settings_game().construction.max_bridge_length.get());
-
-        if u32::from(b.min_length()) > bridge_len {
-            return cmd_error(out);
-        }
-        if bridge_len <= u32::from(max) {
-            return out.zero();
-        }
-        out.error(STR_ERROR_BRIDGE_TOO_LONG);
-    }
-
     /// `TunnelBridgeClearCost`: calculate the base cost of clearing a tunnel/bridge per tile.
     /// `tile` is the start tile of the tunnel/bridge. Returns how much clearing this
     /// tunnel/bridge costs per tile.
@@ -710,7 +710,7 @@ impl<'a> Ctx<'a> {
         let mut bridge_len = get_tunnel_bridge_length(self.map(), tile_start, tile_end);
         if transport_type != TransportType::TRANSPORT_WATER {
             /* set and test bridge length, availability */
-            Self::check_bridge_availability(ret, bridge_type, bridge_len, flags);
+            check_bridge_availability(ret, bridge_type, bridge_len, flags);
             if ret.failed() {
                 return cost.take(ret);
             }
@@ -2018,25 +2018,6 @@ pub fn get_build_tunnel_end_tile() -> TileIndex {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_tunnel_endtile() -> u32 {
     get_build_tunnel_end_tile().base()
-}
-
-/// `CheckBridgeAvailability`.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_bridge_available(
-    s: &TunnelBridgeServices,
-    cost: *mut CommandCost,
-    bridge_type: u32,
-    bridge_len: u32,
-    flags: u16,
-) {
-    let x = Ctx::new(s);
-    Ctx::check_bridge_availability(
-        x.c(cost),
-        bridge_type,
-        bridge_len,
-        DoCommandFlags::from_base(flags),
-    );
 }
 
 crate::abi::layouts! {

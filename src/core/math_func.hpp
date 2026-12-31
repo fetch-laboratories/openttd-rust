@@ -281,8 +281,6 @@ constexpr uint ToPercent8(uint i)
 	return i * 101 >> 8;
 }
 
-int DivideApprox(int a, int b);
-
 /**
  * Computes ceil(a / b) for non-negative a and b.
  * @param a Numerator

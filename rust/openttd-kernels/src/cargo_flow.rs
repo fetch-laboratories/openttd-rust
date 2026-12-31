@@ -399,28 +399,6 @@ impl std::fmt::Debug for FlowStatMap {
 }
 
 impl FlowStatMap {
-    /// `find(origin)`: the entry at `origin`, or `None` at `end()`.
-    fn find_node(&self, origin: StationID) -> Option<(StationID, &FlowStat)> {
-        self.entries
-            .get_key_value(&origin)
-            .map(|(&origin, flow)| (origin, flow))
-    }
-
-    /// `begin()`: the first entry, or `None` at `end()`.
-    fn begin_node(&self) -> Option<(StationID, &FlowStat)> {
-        self.entries
-            .first_key_value()
-            .map(|(&origin, flow)| (origin, flow))
-    }
-
-    /// `++it` from the entry at `origin`: the next entry, or `None` at `end()`.
-    fn next_node(&self, origin: StationID) -> Option<(StationID, &FlowStat)> {
-        self.entries
-            .range((Excluded(origin), Unbounded))
-            .next()
-            .map(|(&origin, flow)| (origin, flow))
-    }
-
     /// `find(origin)`: the flow from `origin`, or `None` at `end()`.
     #[must_use]
     pub fn find(&self, origin: StationID) -> Option<&FlowStat> {
@@ -446,12 +424,15 @@ impl FlowStatMap {
 
     /// `begin()->first`: the first origin, or `None` at `end()`.
     pub(crate) fn begin(&self) -> Option<StationID> {
-        self.begin_node().map(|(origin, _)| origin)
+        self.entries.keys().next().copied()
     }
 
     /// `++it` from the entry at `origin`: the next origin, or `None` at `end()`.
     pub(crate) fn next(&self, origin: StationID) -> Option<StationID> {
-        self.next_node(origin).map(|(origin, _)| origin)
+        self.entries
+            .range((Excluded(origin), Unbounded))
+            .next()
+            .map(|(&origin, _)| origin)
     }
 
     /// `emplace(origin, flow)`: move `flow` into a new entry if `origin` has none, and report
@@ -620,195 +601,6 @@ impl FlowStatMap {
             flow.release_share(via);
         }
     }
-}
-
-/// `std::pair<const uint32_t, StationID>`, a share the shares iterators return (`found` is 0 at
-/// `end()`).
-#[repr(C)]
-#[derive(Default)]
-pub struct Share {
-    pub cumulative: u32,
-    pub station: u16,
-    pub found: u8,
-}
-
-impl Share {
-    fn of(share: Option<(u32, StationID)>) -> Self {
-        share.map_or_else(Self::default, |(cumulative, station)| Self {
-            cumulative,
-            station: station.base(),
-            found: 1,
-        })
-    }
-}
-
-/// `std::pair<const StationID, FlowStat>`, an entry the map iterators return (`found` is 0 at
-/// `end()`).
-#[repr(C)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the facade's `OpenTTDCargoOrigin` members"
-)]
-pub struct Origin {
-    pub flow: *mut FlowStat,
-    pub origin: u16,
-    pub found: u8,
-}
-
-impl Origin {
-    fn of(entry: Option<(StationID, &FlowStat)>) -> Self {
-        entry.map_or(
-            Self {
-                flow: std::ptr::null_mut(),
-                origin: 0,
-                found: 0,
-            },
-            |(origin, flow)| Self {
-                flow: std::ptr::from_ref(flow).cast_mut(),
-                origin: origin.base(),
-                found: 1,
-            },
-        )
-    }
-}
-
-/// `FlowStat(st, flow, restricted)`, owned by the caller until `openttd_rust_flow_destroy`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_flow_new(st: u16, flow: u32, restricted: u8) -> *mut FlowStat {
-    Box::into_raw(Box::new(FlowStat::new(
-        StationID::from_base(st),
-        flow,
-        restricted != 0,
-    )))
-}
-
-/// `~FlowStat` of a flow `openttd_rust_flow_new` made.
-/// # Safety
-/// `flow` came from `openttd_rust_flow_new` and is destroyed once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the caller's allocation"
-)]
-pub unsafe extern "C" fn openttd_rust_flow_destroy(flow: *mut FlowStat) {
-    // SAFETY: The caller passes its own allocation once.
-    drop(unsafe { Box::from_raw(flow) });
-}
-
-/// `FlowStat::AppendShare`.
-/// # Safety
-/// `flow` is a live flow no other borrow covers.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
-pub unsafe extern "C" fn openttd_rust_flow_append_share(
-    flow: *mut FlowStat,
-    st: u16,
-    amount: u32,
-    restricted: u8,
-) {
-    // SAFETY: The caller's live flow.
-    unsafe { &mut *flow }.append_share(StationID::from_base(st), amount, restricted != 0);
-}
-
-/// `FlowStat::GetUnrestricted`.
-/// # Safety
-/// `flow` is a live flow.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
-pub unsafe extern "C" fn openttd_rust_flow_get_unrestricted(flow: *const FlowStat) -> u32 {
-    // SAFETY: The caller's live flow.
-    unsafe { &*flow }.get_unrestricted()
-}
-
-/// `GetShares()->begin()`.
-/// # Safety
-/// `flow` is a live flow.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
-pub unsafe extern "C" fn openttd_rust_flow_shares_begin(flow: *const FlowStat) -> Share {
-    // SAFETY: The caller's live flow.
-    Share::of(
-        unsafe { &*flow }
-            .get_shares()
-            .first_key_value()
-            .map(|(&key, &station)| (key, station)),
-    )
-}
-
-/// `++it` from the share at `key` of `GetShares()`.
-/// # Safety
-/// `flow` is a live flow.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's flow")]
-pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, key: u32) -> Share {
-    // SAFETY: The caller's live flow.
-    Share::of(unsafe { &*flow }.upper_bound(key))
-}
-
-/// `begin()`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_begin(map: *const FlowStatMap) -> Origin {
-    // SAFETY: The caller's live map.
-    Origin::of(unsafe { &*map }.begin_node())
-}
-
-/// `find(origin)`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_find(
-    map: *const FlowStatMap,
-    origin: u16,
-) -> Origin {
-    // SAFETY: The caller's live map.
-    Origin::of(unsafe { &*map }.find_node(StationID::from_base(origin)))
-}
-
-/// `++it` from the entry at `origin`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_next(
-    map: *const FlowStatMap,
-    origin: u16,
-) -> Origin {
-    // SAFETY: The caller's live map.
-    Origin::of(unsafe { &*map }.next_node(StationID::from_base(origin)))
-}
-
-/// `emplace(origin, flow)`: copy `flow`, which the caller keeps, into a new entry if `origin`
-/// has none, and report whether it did.
-/// # Safety
-/// `map` is a live map no other borrow covers, and `flow` a live flow outside it.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the exported symbol and the caller's map and flow"
-)]
-pub unsafe extern "C" fn openttd_rust_flow_map_insert(
-    map: *mut FlowStatMap,
-    origin: u16,
-    flow: *const FlowStat,
-) -> u8 {
-    // SAFETY: The caller's live map and flow.
-    let (map, flow) = unsafe { (&mut *map, &*flow) };
-    u8::from(map.emplace(StationID::from_base(origin), flow.clone()))
-}
-
-/// `FlowStatMap::GetFlow`.
-/// # Safety
-/// `map` is a live map.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol and the caller's map")]
-pub unsafe extern "C" fn openttd_rust_flow_map_get_flow(map: *const FlowStatMap) -> u32 {
-    // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow()
 }
 
 /// `FlowStatMap::GetFlowVia`.
@@ -1004,20 +796,6 @@ unsafe fn apply_flows(
             false,
         );
     }
-}
-
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDCargoShare" ["probe"] => Share {
-        cumulative,
-        station,
-        found,
-    };
-    "OpenTTDCargoOrigin" ["probe"] => Origin {
-        flow,
-        origin,
-        found,
-    };
 }
 
 #[cfg(test)]

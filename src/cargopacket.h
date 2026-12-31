@@ -17,13 +17,12 @@
 #include "cargo_type.h"
 #include "source_type.h"
 #include "vehicle_type.h"
-#include "core/multimap.hpp"
 
 /** Unique identifier for a single cargo packet. */
 using CargoPacketID = PoolID<uint32_t, struct CargoPacketIDTag, 0xFFF000, 0xFFFFFF>;
 struct CargoPacket;
 
-template <class Tinst, class Tcont> class CargoList;
+template <class Tinst> class CargoList;
 class StationCargoList; // forward-declare, so we can use it in VehicleCargoList.
 
 #include "rust/cargo_storage_ffi.h"
@@ -34,29 +33,24 @@ const OpenTTDCargoStorageServices *CargoStorageServices();
 bool CanAllocateCargoPacket(size_t count = 1);
 CargoPacket *NewCargoPacket(uint16_t count, uint16_t periods_in_transit, StationID first_station, TileIndex source_xy, Money feeder_share);
 
-typedef std::list<CargoPacket *> CargoPacketList;
-typedef MultiMap<StationID, CargoPacket *> StationCargoPacketMap;
 class VehicleCargoList;
 
 /** Read exports are call-local; unresolved load references are imported outside Rust. */
-template <class Tinst, class Tcont>
+template <class Tinst>
 class CargoList {
 protected:
 	OpenTTDCargoList *state;
 	explicit CargoList(OpenTTDCargoList *state) : state(state) {}
 public:
-	typedef typename Tcont::iterator Iterator;
-	typedef typename Tcont::const_iterator ConstIterator;
 	enum MoveToAction : uint8_t { MTA_BEGIN = 0, MTA_TRANSFER = 0, MTA_DELIVER, MTA_KEEP, MTA_LOAD, MTA_END, NUM_MOVE_TO_ACTION = MTA_END };
 	OpenTTDCargoList *RustOwner() const { return this->state; }
 	void OnCleanPool();
-	std::unique_ptr<const Tcont> Packets() const;
 	uint PeriodsInTransit() const { return openttd_rust_cargo_list_periods(this->state); }
 	void InvalidateCache();
 };
 
 /** A view of the list a vehicle's record holds. */
-class VehicleCargoList : public CargoList<VehicleCargoList, CargoPacketList> {
+class VehicleCargoList : public CargoList<VehicleCargoList> {
 public:
 	explicit VehicleCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	uint StoredCount() const { return openttd_rust_cargo_list_stored(this->state); }
@@ -65,7 +59,7 @@ public:
 };
 
 /** A view of the list a goods entry's data holds. */
-class StationCargoList : public CargoList<StationCargoList, StationCargoPacketMap> {
+class StationCargoList : public CargoList<StationCargoList> {
 public:
 	explicit StationCargoList(OpenTTDCargoList *state) : CargoList(state) {}
 	void Append(CargoPacket *cp, StationID next);

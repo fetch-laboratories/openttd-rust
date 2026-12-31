@@ -5436,22 +5436,6 @@ pub unsafe extern "C" fn openttd_rust_station_delete_oilrig(
 ) {
     unsafe { delete_oil_rig(s, TileIndex::from_base(tile)) };
 }
-/// # Safety
-/// Tables and order/vehicle pools remain live under the game-state mutex.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_in_orders_abi(
-    s: *const CommandServicesTable,
-    station: u16,
-    include_company: bool,
-    company: u8,
-) -> u8 {
-    u8::from(unsafe { Ctx::new(s) }.has_station_in_use(
-        StationID::from_base(station),
-        include_company,
-        CompanyID::from_base(company),
-    ))
-}
-
 impl Ctx<'_> {
     /// `ClearTile_Station`'s `DoCommandFlag::Auto` errors.
     fn auto_clear(&self, cost: Cost<'_>, tile: TileIndex) {

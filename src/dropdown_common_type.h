@@ -147,73 +147,9 @@ public:
 	}
 };
 
-/**
- * Drop down checkmark component.
- * @tparam TBase Base component.
- * @tparam TFs Font size.
- * @tparam TEnd Position checkmark at end if true, or start if false.
- */
-template <class TBase, bool TEnd = false, FontSize TFs = FS_NORMAL>
-class DropDownCheck : public TBase {
-	bool checked; ///< Is item checked.
-	Dimension dim; ///< Dimension of checkmark.
-public:
-	template <typename... Args>
-	explicit DropDownCheck(bool checked, Args&&... args) : TBase(std::forward<Args>(args)...), checked(checked)
-	{
-		this->dim = GetStringBoundingBox(STR_JUST_CHECKMARK, TFs);
-	}
-
-	uint Height() const override { return std::max<uint>(this->dim.height, this->TBase::Height()); }
-	uint Width() const override { return this->dim.width + WidgetDimensions::scaled.hsep_wide + this->TBase::Width(); }
-
-	int OnClick(const Rect &r, const Point &pt) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		return this->TBase::OnClick(r.Indent(this->dim.width + WidgetDimensions::scaled.hsep_wide, rtl), pt);
-	}
-
-	void Draw(const Rect &full, const Rect &r, bool sel, int click_result, Colours bg_colour) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		if (this->checked) {
-			DrawStringMultiLine(r.WithWidth(this->dim.width, rtl), STR_JUST_CHECKMARK, this->GetColour(sel), SA_CENTER, false, TFs);
-		}
-		this->TBase::Draw(full, r.Indent(this->dim.width + WidgetDimensions::scaled.hsep_wide, rtl), sel, click_result, bg_colour);
-	}
-};
-
-/**
- * Drop down indent component.
- * @tparam TBase Base component.
- * @tparam TEnd Position indent at end if true, or start if false.
- */
-template <class TBase, bool TEnd = false>
-class DropDownIndent : public TBase {
-	uint indent;
-public:
-	template <typename... Args>
-	explicit DropDownIndent(uint indent, Args&&... args) : TBase(std::forward<Args>(args)...), indent(indent) {}
-
-	uint Width() const override { return this->indent * WidgetDimensions::scaled.hsep_indent + this->TBase::Width(); }
-
-	int OnClick(const Rect &r, const Point &pt) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		return this->TBase::OnClick(r.Indent(this->indent * WidgetDimensions::scaled.hsep_indent, rtl), pt);
-	}
-
-	void Draw(const Rect &full, const Rect &r, bool sel, int click_result, Colours bg_colour) const override
-	{
-		bool rtl = TEnd ^ (_current_text_dir == TD_RTL);
-		this->TBase::Draw(full, r.Indent(this->indent * WidgetDimensions::scaled.hsep_indent, rtl), sel, click_result, bg_colour);
-	}
-};
-
 /* Commonly used drop down list items. */
 using DropDownListDividerItem = DropDownDivider<DropDownListItem>;
 using DropDownListStringItem = DropDownString<DropDownListItem>;
 using DropDownListIconItem = DropDownIcon<DropDownString<DropDownListItem>>;
-using DropDownListCheckedItem = DropDownIndent<DropDownCheck<DropDownString<DropDownListItem>>>;
 
 #endif /* DROPDOWN_COMMON_TYPE_H */

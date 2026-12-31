@@ -586,6 +586,18 @@ pub fn make_vertical(flags: NWidContainerFlags) -> WidgetRef {
     ))
 }
 
+/// `std::make_unique<NWidgetHorizontal>(flags)`: a horizontal container without children, which the
+/// caller owns.
+#[must_use]
+pub fn make_horizontal(flags: NWidContainerFlags) -> WidgetRef {
+    WidgetRef::make(WidgetRecord::pip_container(
+        NWidgetClass::Horizontal,
+        WidgetType::NWID_HORIZONTAL,
+        flags,
+        INVALID_WIDGET,
+    ))
+}
+
 /// `std::make_unique<NWidgetSpacer>(width, height)`: a spacer, which the caller owns.
 #[must_use]
 pub fn make_spacer(width: i32, height: i32) -> WidgetRef {

@@ -44,12 +44,6 @@ inline void MaxZoomInOut(ZoomStateChange how, Window *w)
 }
 
 /**
- * Set a tile to display a red error square.
- * @param tile Tile that should show the red error square.
- */
-inline void SetRedErrorSquare(TileIndex tile) { openttd_rust_set_red_error_square(tile.base()); }
-
-/**
  * Highlight \a w by \a h tiles at the cursor.
  * @param w Width of the highlighted tiles rectangle.
  * @param h Height of the highlighted tiles rectangle.
@@ -65,22 +59,13 @@ inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
 
-/**
- * Mark a tile given by its index dirty for repaint.
- * @param tile The tile to mark dirty.
- * @ingroup dirty
- */
-inline void MarkTileDirtyByTile(TileIndex tile) { openttd_rust_mark_tile_dirty(tile.base()); }
-
 struct Station;
 struct Waypoint;
 struct Town;
 
 Point GetViewportStationMiddle(const Viewport &vp, const Station *st);
 void SetViewportCatchmentStation(const Station *st, bool sel);
-void SetViewportStationRect(const Station *st, bool sel);
 void SetViewportCatchmentWaypoint(const Waypoint *wp, bool sel);
-void SetViewportWaypointRect(const Waypoint *wp, bool sel);
 inline void SetViewportCatchmentTown(const Town *t, bool sel) { openttd_rust_set_viewport_catchment_town(t, sel); }
 
 template <class T>
