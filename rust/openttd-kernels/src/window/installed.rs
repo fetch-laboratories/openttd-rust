@@ -106,6 +106,8 @@ pub struct RustWindows {
     /// `ShowStoryBook`.
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowWaypointWindow`.
+    pub show_station_view_window: fn(StationID),
+    /// `ShowWaypointWindow`.
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
     pub unshow_critical_error: fn(),
@@ -280,6 +282,11 @@ pub(crate) fn show_story_book(company: CompanyID, page_id: StoryPageID, centered
     (rust_windows().show_story_book)(company, page_id, centered);
 }
 
+/// `ShowStationViewWindow` (`station_gui.h`): opens the window of the given station.
+pub(crate) fn show_station_view_window(station: StationID) {
+    (rust_windows().show_station_view_window)(station);
+}
+
 /// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
 pub(crate) fn show_waypoint_window(wp: StationID) {
     (rust_windows().show_waypoint_window)(wp);
@@ -333,6 +340,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
+    show_station_view_window: |_| {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
 };

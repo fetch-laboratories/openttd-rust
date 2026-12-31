@@ -43,6 +43,7 @@ mod script_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod station_gui;
 mod story_gui;
 mod textfile_gui;
 mod toolbar_gui;
@@ -135,6 +136,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
+    ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
+    ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
@@ -193,6 +196,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
+    show_station_view_window: station_gui::show_station_view_window,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
 };

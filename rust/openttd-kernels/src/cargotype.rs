@@ -217,7 +217,8 @@ impl CargoSpecRef {
 
     /// `CargoSpec::IsValid`: tests for validity of this cargospec.
     /// `assert(cs->IsValid())` can be triggered when GRF config is modified.
-    pub(crate) fn is_valid(self) -> bool {
+    #[must_use]
+    pub fn is_valid(self) -> bool {
         self.bitnum() != INVALID_CARGO_BITNUM
     }
 
@@ -349,6 +350,20 @@ impl CargoSpecRef {
     /// `CargoSpec::current_payment`.
     pub(crate) fn current_payment(self) -> i64 {
         read_field!(self.0, current_payment)
+    }
+
+    /// `CargoSpec::rating_colour`.
+    #[must_use]
+    pub fn rating_colour(self) -> PixelColour {
+        PixelColour {
+            p: read_field!(self.0, rating_colour),
+        }
+    }
+
+    /// `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
+    #[must_use]
+    pub fn abbrev(self) -> StringID {
+        read_field!(self.0, abbrev)
     }
 
     /// `CargoSpec::legend_colour`.

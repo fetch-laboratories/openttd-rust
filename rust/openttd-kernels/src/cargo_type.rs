@@ -109,6 +109,12 @@ impl CargoFilterCriteria {
     pub const CF_NONE: CargoType = CargoType(CargoType::NUM_CARGO.0 + 1);
     /// Show only vehicles which carry any freight (non-passenger) cargo
     pub const CF_FREIGHT: CargoType = CargoType(CargoType::NUM_CARGO.0 + 3);
+    /// Show items with no rating (station list)
+    pub const CF_NO_RATING: CargoType = CargoType(CargoType::NUM_CARGO.0 + 4);
+    /// Select all items (station list)
+    pub const CF_SELECT_ALL: CargoType = CargoType(CargoType::NUM_CARGO.0 + 5);
+    /// Expand list to show all items (station list)
+    pub const CF_EXPAND_LIST: CargoType = CargoType(CargoType::NUM_CARGO.0 + 6);
 }
 
 /// Original `IsValidCargoType`: whether `cargo` is not `INVALID_CARGO`. Validity differs from

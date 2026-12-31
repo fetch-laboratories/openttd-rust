@@ -92,8 +92,6 @@ crate::abi::service_table! {
         pub show_company_finances: extern "C" fn(CompanyID),
         /// `ShowCompanyLiveryWindow(company, group)`.
         pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
-        /// `ShowCompanyStations(company)`.
-        pub show_company_stations: extern "C" fn(CompanyID),
         /// `ShowDepotWindow(tile, type)`.
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowEditorTerraformToolbar()`.
@@ -145,8 +143,6 @@ crate::abi::service_table! {
         pub show_small_map: extern "C" fn(),
         /// `ShowSpriteAlignerWindow()`.
         pub show_sprite_aligner_window: extern "C" fn(),
-        /// `ShowStationViewWindow(station)`.
-        pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
         /// `ShowTerraformToolbar(link)`.
@@ -224,11 +220,6 @@ pub(crate) fn show_network_ask_relay(
         ByteSpan::of(relay_connection_string),
         ByteSpan::of(token),
     );
-}
-
-/// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
-pub(crate) fn show_station_view_window(station: StationID) {
-    (openers().show_station_view_window)(station);
 }
 
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.

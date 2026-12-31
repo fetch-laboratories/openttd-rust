@@ -215,7 +215,7 @@ pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();
 
 /// A live town, for the windows.
 #[derive(Clone, Copy, Debug)]
-pub struct TownRef(*mut Town);
+pub struct TownRef(pub(crate) *mut Town);
 
 impl TownRef {
     /// `Town::Get(index)`.
@@ -235,6 +235,22 @@ impl TownRef {
     #[must_use]
     pub fn xy(self) -> TileIndex {
         xy(self.0)
+    }
+
+    /// `exclusivity`: which company has exclusivity.
+    #[must_use]
+    #[expect(unsafe_code, reason = "a field-sized load of the live town")]
+    pub fn exclusivity(self) -> CompanyID {
+        // SAFETY: A live town.
+        unsafe { (*self.0).exclusivity }
+    }
+
+    /// `exclusive_counter`: months till the exclusivity expires.
+    #[must_use]
+    #[expect(unsafe_code, reason = "a field-sized load of the live town")]
+    pub fn exclusive_counter(self) -> u8 {
+        // SAFETY: A live town.
+        unsafe { (*self.0).exclusive_counter }
     }
 
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.

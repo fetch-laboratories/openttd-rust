@@ -25,7 +25,7 @@ use std::collections::btree_map::Entry;
 use std::ops::Bound::{Excluded, Unbounded};
 
 /// `FlowStat::SharesMap`.
-pub(crate) type SharesMap = BTreeMap<u32, StationID>;
+pub type SharesMap = BTreeMap<u32, StationID>;
 
 /// `FlowStat`: flow statistics telling how much flow should be sent along a link. This is done
 /// by creating "flow shares" and using `upper_bound` to look them up with a random number. A
@@ -79,7 +79,8 @@ impl FlowStat {
     }
 
     /// `FlowStat::GetShares`: the actual shares, to be iterated over.
-    pub(crate) fn get_shares(&self) -> &SharesMap {
+    #[must_use]
+    pub fn get_shares(&self) -> &SharesMap {
         &self.shares
     }
 
@@ -421,7 +422,8 @@ impl FlowStatMap {
     }
 
     /// `find(origin)`: the flow from `origin`, or `None` at `end()`.
-    pub(crate) fn find(&self, origin: StationID) -> Option<&FlowStat> {
+    #[must_use]
+    pub fn find(&self, origin: StationID) -> Option<&FlowStat> {
         self.entries.get(&origin)
     }
 
@@ -431,7 +433,7 @@ impl FlowStatMap {
     }
 
     /// The flows in origin order, as the map's iterators walk them.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (StationID, &FlowStat)> {
+    pub fn iter(&self) -> impl Iterator<Item = (StationID, &FlowStat)> {
         self.entries.iter().map(|(&origin, flow)| (origin, flow))
     }
 

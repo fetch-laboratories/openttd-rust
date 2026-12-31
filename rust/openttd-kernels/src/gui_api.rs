@@ -24,6 +24,7 @@ pub use crate::base_consist::VehicleFlag;
 pub use crate::base_media_base::BaseSet;
 pub use crate::base_station_base::is_station;
 pub use crate::byte_strings::native_str_ends_with_ignore_case;
+pub use crate::cargo_flow::{FlowStat, FlowStatMap};
 pub use crate::cargo_payment::get_transported_goods_income;
 pub use crate::cargo_registry::{
     cargo_mask, get_cargo_translation, get_cargo_type_by_label, iterate_sorted_cargo_specs,
@@ -41,9 +42,7 @@ pub use crate::company_func::{
     company_service_interval, company_service_interval_is_percent, current_company,
     get_company_palette, get_params_for_owned_by, local_company,
 };
-pub use crate::company_gui::{
-    draw_company_icon, draw_company_manager_face, show_company_finances, show_company_stations,
-};
+pub use crate::company_gui::{draw_company_icon, draw_company_manager_face, show_company_finances};
 pub use crate::console::{ICON_CMDLN_SIZE, names_that_start_with};
 pub use crate::console_func::{iconsole_exec_typed, iconsole_print};
 pub use crate::console_type::{CC_COMMAND, CC_ERROR, CC_WARNING, CC_WHITE, IConsoleModes};
@@ -137,7 +136,8 @@ pub use crate::league_base::{
 };
 pub use crate::map_func::{Map, NATIVE_DEBUG, Tile, World, with_tile};
 pub use crate::math::{
-    ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, soft_clamp_int, to_percent16,
+    ceil_div, clamp, clamp_to_i32, clamp_to_u32, divide_approx, is_inside_mm, soft_clamp_int,
+    to_percent8, to_percent16,
 };
 pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network::{network_server, networking};
@@ -187,9 +187,10 @@ pub use crate::openttd::{ask_exit_to_game_menu, open_browser};
 pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::orders::{OrderListRef, first_shared, order_list};
 pub use crate::os::show_info;
-pub use crate::palette::get_colour_gradient;
+pub use crate::palette::{CONTRAST_THRESHOLD, get_colour_gradient, get_contrast_colour};
 pub use crate::palette_func::{
-    ColourShade, PC_BLACK, PC_DARK_RED, PC_LIGHT_YELLOW, PC_VERY_DARK_RED, PC_WHITE, grey_scale,
+    ColourShade, PC_BLACK, PC_DARK_RED, PC_GREEN, PC_LIGHT_YELLOW, PC_RED, PC_VERY_DARK_RED,
+    PC_WHITE, grey_scale,
 };
 pub use crate::picker_gui::{
     BUS_PICKER, HOUSE_PICKER, NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker,
@@ -285,8 +286,8 @@ pub use crate::station_cmd::waypoint::{
 };
 pub use crate::station_cmd::{
     CmdBuildAirport, CmdBuildDock, CmdBuildRailStation, CmdBuildRoadStop, CmdMoveStationName,
-    CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint, CmdRemoveFromRoadWaypoint,
-    CmdRemoveRoadStop,
+    CmdOpenCloseAirport, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
+    CmdRemoveFromRoadWaypoint, CmdRemoveRoadStop, CmdRenameStation,
 };
 pub use crate::station_gui::{
     StationCoverageType, StationPickerCmd, check_redraw_rail_waypoint_coverage,
@@ -294,6 +295,7 @@ pub use crate::station_gui::{
     draw_station_coverage_area_text, show_select_rail_waypoint_if_needed,
     show_select_road_waypoint_if_needed, show_select_station_if_needed,
 };
+pub use crate::station_ref::StationRef;
 pub use crate::std_sort::sort as std_sort;
 pub use crate::story_base::{
     StoryPageButtonCursor, StoryPageButtonData, StoryPageButtonFlag, StoryPageElementRef,
@@ -370,8 +372,9 @@ pub use crate::vehicle_type::{
 };
 pub use crate::viewport::drag::{vp_select_tiles_with_method, vp_set_presize_range};
 pub use crate::viewport::highlight::{
-    THD, is_viewport_catchment_waypoint, set_viewport_catchment_station,
-    set_viewport_catchment_waypoint, set_viewport_station_rect, set_viewport_waypoint_rect,
+    THD, is_viewport_catchment_station, is_viewport_catchment_waypoint,
+    set_viewport_catchment_station, set_viewport_catchment_waypoint, set_viewport_station_rect,
+    set_viewport_waypoint_rect,
 };
 pub use crate::viewport::movement::{
     get_tile_below_cursor, handle_zoom_message, is_pt_in_viewport, scroll_main_window_to_tile,

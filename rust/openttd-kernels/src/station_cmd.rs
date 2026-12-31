@@ -894,6 +894,27 @@ pub unsafe extern "C" fn openttd_rust_station_build_above(
     unsafe { check_build_above_station(s, out, TileIndex::from_base(tile), height) };
 }
 
+/// `HasStationInUse` over the process's tables, for the list of stations: whether vehicles of
+/// `company`, or with `include_company` unset those of others, have the station in their orders.
+pub(crate) fn has_station_in_use(
+    station: StationID,
+    include_company: bool,
+    company: CompanyID,
+) -> bool {
+    Ctx::of_tables().has_station_in_use(station, include_company, company)
+}
+
+/// `lg != nullptr ? lg->Monthly((*lg)[ge->node].supply) : 0`, of a station's goods entry: its supply
+/// for each month.
+#[expect(unsafe_code, reason = "borrows the live graph of a station")]
+pub(crate) fn monthly_supply(st: *mut BaseStation, cargo: CargoType) -> u32 {
+    let ctx = Ctx::of_tables();
+    let lg = crate::linkgraph::live::station_graph(st, cargo, ctx.links().graphs);
+    let node = usize::from(crate::station_base::goods_node(st, cargo).base());
+    // SAFETY: Null or the station's live graph; no call lies inside this borrow.
+    unsafe { lg.as_ref() }.map_or(0, |lg| lg.monthly(lg.nodes[node].supply))
+}
+
 impl Ctx<'_> {
     fn world(&self) -> &World {
         unsafe { &*self.s.station }
@@ -1186,12 +1207,12 @@ impl Ctx<'_> {
 }
 
 /// `CmdRenameStation`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameStation<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameStation<T = ByteSpan> {
     /// Station ID that is to be renamed.
-    pub(crate) station_id: StationID,
+    pub station_id: StationID,
     /// The new name, or an empty string when resetting to the default.
-    pub(crate) text: T,
+    pub text: T,
 }
 
 command_args!(CMD_RENAME_STATION: for<'a> CmdRenameStation<&'a [u8]> { station_id, text });
@@ -1240,10 +1261,10 @@ pub(crate) fn cc_move_station_name(_: Commands, result: Cost<'_>, station_id: St
 }
 
 /// `CmdOpenCloseAirport`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdOpenCloseAirport {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdOpenCloseAirport {
     /// Station ID of the airport.
-    pub(crate) station_id: StationID,
+    pub station_id: StationID,
 }
 
 command_args!(CMD_OPEN_CLOSE_AIRPORT: CmdOpenCloseAirport { station_id });

@@ -151,19 +151,16 @@ fn bind_openers() {
     extern "C" fn show_industry_view_window(industry: IndustryID) {
         opened("industry", industry.base().into(), None);
     }
-    extern "C" fn show_station_view_window(station: StationID) {
-        opened("station", station.base().into(), None);
-    }
     let openers = leak(Openers {
         show_company,
         show_depot_window,
         show_industry_view_window,
-        show_station_view_window,
         ..Openers::TEST_TABLE
     });
     // SAFETY: The table is leaked.
     unsafe { crate::window_openers::openttd_rust_window_openers_bind(openers) };
     crate::window::installed::install(leak(RustWindows {
+        show_station_view_window: |st| opened("station", st.base().into(), None),
         show_waypoint_window: |wp| opened("waypoint", wp.base().into(), None),
         ..NO_WINDOWS
     }));
