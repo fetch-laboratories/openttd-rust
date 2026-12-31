@@ -512,7 +512,10 @@ fn corner_of(tile: TileIndex) -> Point {
 
 /// `ScrollMainWindowTo` (`smallmap_gui.cpp`): scrolls the main window to given coordinates. Use
 /// -1 for `z` to scroll to terrain height. Returns whether the viewport position changed.
-#[must_use]
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
 pub fn scroll_main_window_to(x: i32, y: i32, z: i32, instant: bool) -> bool {
     let res = scroll_window_to(x, y, z, get_main_window(), instant);
 
