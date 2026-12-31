@@ -136,6 +136,7 @@ fn shared() -> &'static crate::services::Services {
 /// at that height.
 fn install_map() {
     use crate::tile_type::TileType;
+    install_windows(&WINDOWS);
     crate::map_func::fixture::install(2, 16, 16, true, |base, _| {
         for tile in base.iter_mut() {
             tile.height = 2;
@@ -290,7 +291,6 @@ fn check_delete(signs: &TestSigns, editor: bool) {
             let sign = SignRef::get(sign_id).sign();
             crate::viewport::kdtree::insert(ItemID::Sign(sign_id), &sign);
         }
-        install_windows(&WINDOWS);
         take_invalid_rect();
         let cmd = CmdRenameSign {
             sign_id,

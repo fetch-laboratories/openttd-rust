@@ -181,6 +181,7 @@ extern "C" fn revision() -> *const RevisionVariables {
         },
         revision_hash: ByteSpan::EMPTY,
         revision_modified: 0,
+        revision_year: crate::services::ByteSpan::EMPTY,
         revision_tagged: 0,
     })
 }

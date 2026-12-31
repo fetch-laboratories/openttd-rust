@@ -39,6 +39,7 @@ use crate::table::strings::{
     STR_MESSAGE_SCREENSHOT_SUCCESSFULLY, STR_WARNING_SCREENSHOT_SIZE_CAPTION,
     STR_WARNING_SCREENSHOT_SIZE_MESSAGE,
 };
+use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
 use crate::tile_type::TILE_SIZE;
 use crate::vehicle_type::VehicleID;
 use crate::viewport::viewport_do_draw;
@@ -81,9 +82,6 @@ crate::abi::service_table! {
         pub queue_screenshot: extern "C" fn(u8, ByteSpan, u32, u32),
         /// `SetScreenshotWindowVisibility(hide)`.
         pub set_screenshot_window_visibility: extern "C" fn(u8),
-        /// `ShowQuery` of an encoded caption and message, whose answer goes to
-        /// [`openttd_rust_screenshot_confirmation`].
-        pub show_query: extern "C" fn(ByteSpan, ByteSpan),
         /// `GetSmallMapOwnerPixels(tile, type, IncludeHeightmap::Never)`.
         pub small_map_owner_pixels: extern "C" fn(u32, u8) -> u32,
         /// Destroy the `VideoDriver::VideoBufferLocker`.
@@ -585,15 +583,12 @@ pub(crate) fn full_screenshot_path() -> Vec<u8> {
 }
 
 /// `ScreenshotConfirmationCallback`: callback on the confirmation window for huge screenshots.
-/// `confirmed` is nonzero on confirmation.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_screenshot_confirmation(confirmed: u8) {
-    if confirmed != 0 {
+static SCREENSHOT_CONFIRMATION_CALLBACK: QueryCallback = QueryCallback(|_, confirmed| {
+    if confirmed {
         let t = with_state(|state| state.confirmed_screenshot_type);
         make_screenshot(t, b"", 0, 0);
     }
-}
+});
 
 /// `MakeScreenshotWithConfirm`: make a screenshot.
 /// Ask for confirmation first if the screenshot will be huge.
@@ -623,7 +618,8 @@ pub fn make_screenshot_with_confirm(t: ScreenshotType) {
                 StringParameterData::Integer(height),
             ],
         );
-        (services().show_query)(caption.span(), message.span());
+        let callback = QueryCallbackProc::Rust(&SCREENSHOT_CONFIRMATION_CALLBACK);
+        show_query(caption, message, None, Some(callback), false);
     } else {
         // Less than 64M pixels, just do it
         make_screenshot(t, b"", 0, 0);

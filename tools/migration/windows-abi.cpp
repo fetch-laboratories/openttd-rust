@@ -40,7 +40,7 @@
 #include "rust/cargo_payment_table.h"
 #include "rust/cargo_storage_ffi.h"
 #include "rust/command_cost_table.h"
-#include "rust/command_services_ffi.h"
+#include "rust/command_services_table.h"
 #include "rust/consumer_ffi.h"
 #include "rust/encoded_ffi.h"
 #include "rust/ffi.h"

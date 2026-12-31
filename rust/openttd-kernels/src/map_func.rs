@@ -29,6 +29,8 @@ pub struct Map {
 // Release map contexts contain only the width.
 #[cfg(not(any(feature = "native-debug", test)))]
 const _: () = assert!(std::mem::size_of::<Map>() == std::mem::size_of::<u32>());
+/// Whether C++ is built with `_DEBUG`, for the windows.
+pub const NATIVE_DEBUG: bool = cfg!(feature = "native-debug");
 /// Native `_DEBUG`, a build-time choice: CMake enables `native-debug` exactly
 /// for the configurations that define `_DEBUG` (checked in `services_ffi.h`).
 #[cfg(all(feature = "native-debug", not(test)))]
@@ -742,6 +744,88 @@ impl TileTypeAccess {
     map_fields! { extended: ExtendedTileLayout => m6: u8, m7: u8, m8: u16 }
     map_stores! { base: BaseTileLayout => set_kind.r#type: u8, set_height.height: u8, set_m1.m1: u8, set_m2.m2: u16, set_m4.m4: u8, set_m5.m5: u8 }
     map_stores! { extended: ExtendedTileLayout => set_m6.m6: u8, set_m7.m7: u8 }
+}
+
+/// `Tile`, for the windows: the map data of a single tile, which [`with_tile`] lends. Each accessor of
+/// a field is one load.
+pub struct Tile<'a> {
+    world: &'a World<'a>,
+    fields: TileFields<'a>,
+    index: TileIndex,
+}
+
+impl std::fmt::Debug for Tile<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Tile").field(&self.index).finish()
+    }
+}
+
+/// The accessors of [`Tile`] over those of [`TileFields`].
+macro_rules! tile_accessors {
+    ($($(#[$doc:meta])* $field:ident: $scalar:ty;)+) => {$(
+        $(#[$doc])*
+        #[must_use]
+        pub fn $field(&self) -> $scalar {
+            self.fields.$field()
+        }
+    )+};
+}
+
+/// Read `Tile(tile)`. `read` neither loads nor resets the map, and yields no mutex.
+///
+/// # Panics
+/// There is no map.
+pub fn with_tile<R>(tile: TileIndex, read: impl FnOnce(&Tile<'_>) -> R) -> R {
+    let world = World::new(crate::services_assert::shared());
+    let fields = world.types.fields(tile).expect("live map scalar");
+    read(&Tile {
+        world: &world,
+        fields,
+        index: tile,
+    })
+}
+
+impl Tile<'_> {
+    /// `TileX`: get the X component of the tile.
+    #[must_use]
+    pub fn x(&self) -> u32 {
+        self.world.dimensions.tile_x(self.index)
+    }
+
+    /// `TileY`: get the Y component of the tile.
+    #[must_use]
+    pub fn y(&self) -> u32 {
+        self.world.dimensions.tile_y(self.index)
+    }
+
+    /// `GetTileZ`: get bottom height of the tile.
+    #[must_use]
+    pub fn z(&self) -> i32 {
+        self.world.tile_z(self.index)
+    }
+
+    tile_accessors! {
+        /// `Tile::type`: the type (bits 4..7), bridges (2..3), rainforest/desert (0..1).
+        r#type: u8;
+        /// `Tile::height`: the height of the northern corner.
+        height: u8;
+        /// `Tile::m1`: primarily used for ownership information.
+        m1: u8;
+        /// `Tile::m2`: primarily used for indices to towns, industries and stations.
+        m2: u16;
+        /// `Tile::m3`: general purpose.
+        m3: u8;
+        /// `Tile::m4`: general purpose.
+        m4: u8;
+        /// `Tile::m5`: general purpose.
+        m5: u8;
+        /// `Tile::m6`: general purpose.
+        m6: u8;
+        /// `Tile::m7`: primarily used for newgrf support.
+        m7: u8;
+        /// `Tile::m8`: general purpose.
+        m8: u16;
+    }
 }
 
 /// Entry-local canonical map descriptor. Reads and writes remain field-sized and end before calls.

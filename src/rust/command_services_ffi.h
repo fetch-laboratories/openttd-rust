@@ -8,29 +8,11 @@
 /** @file command_services_ffi.h Direct ordinary command leaves with native result storage. */
 #ifndef RUST_COMMAND_SERVICES_FFI_H
 #define RUST_COMMAND_SERVICES_FFI_H
-#include "service_defaults.hpp"
 #include "command_cost_ffi.h"
 #include "byte_span_ffi.h"
 #include "abi-record-command.h"
-struct OpenTTDCompanyFinanceServices;
-struct OpenTTDCompanyServices;
-struct OpenTTDLandscapeCommandServices;
-struct OpenTTDSharedServices;
 struct ScriptUnwind;
-struct OpenTTDCommandServices {
-	uint16_t (*command_flags)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_flags);
-	OpenTTDByteSpan (*command_name)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_name);
-	uint8_t (*command_type)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_type);
-	bool (*command_valid)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(command_valid);
-	const OpenTTDCompanyServices *(*company)() noexcept OPENTTD_SERVICE_DEFAULT(company);
-	const OpenTTDCommandCostServices *cost;
-	void (*error_message)(OpenTTDByteSpan, int32_t, int32_t, const OpenTTDCommandCost *) noexcept OPENTTD_SERVICE_DEFAULT(error_message);
-	void (*estimate)(int64_t, int32_t, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(estimate);
-	const OpenTTDCompanyFinanceServices *finance;
-	void (*infrastructure_dirty)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(infrastructure_dirty);
-	const OpenTTDLandscapeCommandServices *(*landscape_commands)() noexcept OPENTTD_SERVICE_DEFAULT(landscape_commands);
-	const OpenTTDSharedServices *shared;
-};
+struct OpenTTDCommandServices;
 const OpenTTDCommandServices &GetRustCommandServices() noexcept;
 /* See command.rs. */
 extern "C" {

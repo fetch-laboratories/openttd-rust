@@ -11,7 +11,8 @@ use crate::command_type::{
 use crate::company_type::Owner;
 use crate::depot_type::DepotID;
 use crate::direction_type::DiagDirection;
-use crate::geometry_type::Rect;
+use crate::error::{ErrorMessageData, WarningLevel};
+use crate::geometry_type::{Point, Rect};
 use crate::ground_vehicle::{set_engine, set_front_engine};
 use crate::map_func::World;
 use crate::network_command::CommandCallback;
@@ -20,7 +21,9 @@ use crate::rail_type::RailType;
 use crate::script_instance::{Raised, ScriptUnwind};
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost};
 use crate::sprites::{PAL_NONE, SPR_CURSOR_MOUSE};
+use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
+use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_NULL};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
 use crate::test_tables::const_true0;
 use crate::tile_type::TileIndex;
@@ -34,6 +37,7 @@ use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::viewport::placing::set_object_to_place;
 use crate::viewport_cmd::CmdScrollViewport;
 use crate::viewport_type::{ViewportRef, ViewportScrollTarget};
+use crate::window::installed::{NO_WINDOWS, RustWindows};
 use crate::window_func::testing::{Effect, open_window, take};
 use crate::window_gui::{WindowHandlerTable, WindowRecord};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -91,17 +95,27 @@ fn log_texts() {
         log(format!("text {:?} {:?}", text.position, text.msg));
     }
 }
-extern "C" fn estimate(cost: i64, x: i32, y: i32) {
-    log(format!("estimate {x} {y} {cost}"));
-}
-extern "C" fn error_message(summary: ByteSpan, x: i32, y: i32, _: *const CommandCost) {
-    let expected = crate::strings_func::get_encoded_string(MESSAGE, &[]);
-    assert_eq!(
-        crate::news_func::testing::bytes(summary),
-        expected.as_bytes()
-    );
+/// `ShowErrorMessage` of the error with the caller's message, of an estimate of no
+/// cost, or of a command without a message that the pause refuses.
+fn show_error_message(wl: WarningLevel, data: &ErrorMessageData) {
+    assert_eq!(wl, WarningLevel::WL_INFO);
+    let Point { x, y } = data.position;
+    let cost = crate::strings_type::StringParameterData::Integer(0);
+    if data.summary_msg == get_encoded_string(STR_MESSAGE_ESTIMATED_COST, &[cost]) {
+        log(format!("estimate {x} {y} 0"));
+        return;
+    }
+    if data.summary_msg == get_encoded_string(STR_NULL, &[]) {
+        log(format!("refused {x} {y}"));
+        return;
+    }
+    assert_eq!(data.summary_msg, get_encoded_string(MESSAGE, &[]));
     log(format!("error {x} {y}"));
 }
+static WINDOWS: RustWindows = RustWindows {
+    show_error_message: |wl, data| show_error_message(wl, &data),
+    ..NO_WINDOWS
+};
 extern "C" fn native_callback(
     index: u8,
     cmd: u8,
@@ -130,6 +144,7 @@ const MESSAGE: StringID = StringID::from_base(0x123);
 
 /// A single-player game on a flat map whose local company is the deity.
 fn install() {
+    crate::window::installed::install(&WINDOWS);
     crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
     let movement = Box::leak(Box::new(crate::test_tables::MOVEMENT));
     let shared = leak(crate::services::Services {
@@ -164,8 +179,6 @@ fn install() {
         command_valid: crate::test_tables::const_true1,
         company,
         cost: &FAKE_COMMAND_COSTS,
-        error_message,
-        estimate,
         finance,
         shared,
         ..crate::test_tables::COMMANDS
@@ -492,7 +505,7 @@ fn a_bought_wagon_joins_only_a_single_train() {
         .set(CommandPauseLevel::NoActions);
     crate::session::set_pause_mode(PauseModes::from_element(PauseMode::Normal));
     let bought = || {
-        crate::news_func::testing::take();
+        LOG.take();
         take();
         let result = FakeCost::new();
         crate::train_gui::cc_build_wagon(result.cost(), VehicleID::from_base(7), TILE);
@@ -500,13 +513,13 @@ fn a_bought_wagon_joins_only_a_single_train() {
             .into_iter()
             .filter(|effect| matches!(effect, Effect::InvalidateWindowClassesData(..)))
             .collect();
-        (crate::news_func::testing::take().len(), told)
+        (LOG.take(), told)
     };
 
-    assert_eq!(bought(), (0, vec![]));
+    assert_eq!(bought(), (vec![], vec![]));
     update_position(stopped_train(), map);
     let lists = Effect::InvalidateWindowClassesData(WindowClass::WC_TRAINS_LIST, 0, false);
-    assert_eq!(bought(), (1, vec![lists]));
+    assert_eq!(bought(), (vec!["refused 48 80".to_owned()], vec![lists]));
     update_position(stopped_train(), map);
-    assert_eq!(bought(), (0, vec![]));
+    assert_eq!(bought(), (vec![], vec![]));
 }

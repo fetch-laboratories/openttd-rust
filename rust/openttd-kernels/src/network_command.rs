@@ -361,8 +361,8 @@ callbacks! {
     CcStartStopVehicle: (native(VehicleID, bool));
     CcGame: (native data);
     CcAddVehicleNewGroup: (native(GroupID, GroupID, VehicleID, bool, VehicleListIdentifier));
-    CcMoveStationName: (native(StationID));
-    CcMoveWaypointName: (native(StationID));
+    CcMoveStationName: ((StationID) => crate::station_cmd::cc_move_station_name);
+    CcMoveWaypointName: ((StationID) => crate::station_cmd::waypoint::cc_move_waypoint_name);
 }
 
 impl CommandCallback {

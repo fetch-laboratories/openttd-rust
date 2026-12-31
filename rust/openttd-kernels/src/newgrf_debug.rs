@@ -18,8 +18,12 @@ use crate::geometry_type::Point;
 use crate::gfx_func::screen::{mark_whole_screen_dirty, screen};
 use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
+use crate::map_func::World;
 use crate::newgrf::GrfSpecFeature;
 use crate::raw_field::{read_field, write_field};
+use crate::services_assert::shared;
+use crate::station_type::StationType;
+use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle_type::VehicleType;
 use crate::window_openers::openers;
 use std::ffi::c_void;
@@ -141,6 +145,49 @@ pub(crate) fn get_grf_spec_feature(r#type: VehicleType) -> GrfSpecFeature {
         VehicleType::VEH_AIRCRAFT => GrfSpecFeature::GSF_AIRCRAFT,
         _ => GrfSpecFeature::GSF_INVALID,
     }
+}
+
+/// `GetGrfSpecFeature(TileIndex)`: get the `GrfSpecFeature` associated with the tile, or
+/// `GSF_INVALID`.
+#[must_use]
+pub fn get_grf_spec_feature_of_tile(tile: TileIndex) -> GrfSpecFeature {
+    let world = World::new(shared());
+    match world.kind(tile) {
+        TileType::MP_RAILWAY => GrfSpecFeature::GSF_RAILTYPES,
+        TileType::MP_ROAD => {
+            if world.is_level_crossing(tile) {
+                GrfSpecFeature::GSF_RAILTYPES
+            } else {
+                GrfSpecFeature::GSF_ROADTYPES
+            }
+        }
+        TileType::MP_HOUSE => GrfSpecFeature::GSF_HOUSES,
+        TileType::MP_INDUSTRY => GrfSpecFeature::GSF_INDUSTRYTILES,
+        TileType::MP_OBJECT => GrfSpecFeature::GSF_OBJECTS,
+
+        TileType::MP_STATION => match world.get_station_type(tile) {
+            StationType::Rail => GrfSpecFeature::GSF_STATIONS,
+            StationType::Airport => GrfSpecFeature::GSF_AIRPORTTILES,
+            StationType::Bus | StationType::Truck => GrfSpecFeature::GSF_ROADSTOPS,
+            _ => GrfSpecFeature::GSF_INVALID,
+        },
+        _ => GrfSpecFeature::GSF_INVALID,
+    }
+}
+
+/// `IsNewGRFInspectable`: can we inspect the data given a certain feature and index.
+///
+/// The index is normally an in-game location/identifier, such as a `TileIndex` or an `IndustryID`,
+/// passed as its base. It goes with #1518.
+#[must_use]
+pub fn is_newgrf_inspectable(feature: GrfSpecFeature, index: u32) -> bool {
+    (openers().is_newgrf_inspectable)(feature.to_underlying(), index) != 0
+}
+
+/// `ShowNewGRFInspectWindow`: show the inspect window for a given feature and index, as for
+/// [`is_newgrf_inspectable`]. It goes with #1518.
+pub fn show_newgrf_inspect_window(feature: GrfSpecFeature, index: u32) {
+    (openers().show_newgrf_inspect_window)(feature.to_underlying(), index);
 }
 
 /// `DeleteNewGRFInspectWindow`: delete inspect window for a given feature and index. The

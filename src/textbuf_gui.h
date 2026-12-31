@@ -10,10 +10,11 @@
 #ifndef TEXTBUF_GUI_H
 #define TEXTBUF_GUI_H
 
-#include "window_type.h"
+#include "window_gui.h"
 #include "string_type.h"
 #include "strings_type.h"
-#include "rust/owned_bytes.h"
+#include "rust/call_ffi.h"
+#include "rust/string_services.h"
 
 /** Flags used in ShowQueryString() call */
 enum class QueryStringFlag : uint8_t {
@@ -28,16 +29,16 @@ using QueryStringFlags = EnumBitSet<QueryStringFlag, uint8_t>;
 /** Callback procedure for the ShowQuery method. */
 typedef void QueryCallbackProc(Window*, bool);
 
-void ShowQueryString(std::string_view str, StringID caption, uint max_len, Window *parent, CharSetFilter afilter, QueryStringFlags flags);
-void ShowQuery(EncodedString &&caption, EncodedString &&message, Window *w, QueryCallbackProc *callback, bool focus = false);
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_show_query(OpenTTDByteSpan caption, OpenTTDByteSpan message, OpenTTDWindow *parent, void *callback, bool focus);
+void OPENTTD_RUST_CALL openttd_rust_show_query_string(OpenTTDByteSpan str, StringID caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags);
+}
 
-/** The number of 'characters' on the on-screen keyboard. */
-static const uint OSK_KEYBOARD_ENTRIES = 50;
-
-/**
- * The number of characters has to be OSK_KEYBOARD_ENTRIES. However, these
- * have to be UTF-8 encoded, which means up to 4 bytes per character.
- */
-extern "C" RustVector<uint8_t> _keyboard_opt[2]; ///< Rust's static (textbuf_gui.rs).
+/* The faces of `misc_gui.rs`. */
+inline void ShowQueryString(std::string_view str, StringID caption, uint max_len, Window *parent, CharSetFilter afilter, QueryStringFlags flags) { openttd_rust_show_query_string(RustByteSpan(str), caption, max_len, parent, afilter, flags.base()); }
+inline void ShowQuery(EncodedString &&caption, EncodedString &&message, Window *w, QueryCallbackProc *callback, bool focus = false)
+{
+	openttd_rust_show_query(RustByteSpan(RustEncodedBytes(caption)), RustByteSpan(RustEncodedBytes(message)), w, reinterpret_cast<void *>(callback), focus);
+}
 
 #endif /* TEXTBUF_GUI_H */

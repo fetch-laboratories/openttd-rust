@@ -8,16 +8,16 @@
 //! `tile_cmd.h`: vehicle tile-admission results, and the dispatch on the type of a tile of the
 //! cargo procedures, the descriptions and the clicks.
 #![allow(unsafe_code)]
-use crate::cargo_type::{CargoArray, CargoTypes};
+use crate::cargo_type::{CargoArray, CargoTypes, EMPTY_CARGO_ARRAY};
 use crate::company_type::Owner;
 use crate::map_func::World;
-use crate::services::ByteSpan;
 use crate::services_assert::shared;
 use crate::slope_type::Slope;
 use crate::sprite::Coord3D;
 use crate::strings_type::StringID;
+use crate::table::strings::STR_NULL;
 use crate::tile_type::{TileIndex, TileType};
-use crate::timer_game_calendar::CalendarDate;
+use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 
 /// `TileInfo`: tile information, used while rendering the tile, with the members of its base
 /// `Coord3D<int>`.
@@ -58,51 +58,69 @@ impl TileInfo {
     }
 }
 
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `TileDesc`: tile description for the 'land area information' tool, which the C++ window
-    /// makes and Rust fills in place.
-    #[derive(Debug)]
-    "OpenTTDTileDesc" ["tile_desc"] => pub struct TileDesc {
-        /// Description of the tile
-        pub str: StringID => "StringID",
-        /// Parameter of the `str` string
-        pub dparam: u64,
-        /// Name of the owner(s)
-        pub owner: [Owner; 4] => "std::array<Owner, 4>",
-        /// Type of each owner
-        pub owner_type: [StringID; 4] => "std::array<StringID, 4>",
-        /// Date of construction of tile contents
-        pub build_date: CalendarDate => "TimerGameCalendar::Date",
-        /// Class of station
-        pub station_class: StringID => "StringID",
-        /// Type of station within the class
-        pub station_name: StringID => "StringID",
-        /// Name of the airport class
-        pub airport_class: StringID => "StringID",
-        /// Name of the airport
-        pub airport_name: StringID => "StringID",
-        /// Name of the airport tile
-        pub airport_tile_name: StringID => "StringID",
-        /// newGRF used for the tile contents: its name, live until the list of configs or the
-        /// config changes, or null for none
-        pub grf: ByteSpan => "OpenTTDByteSpan",
-        /// Type of rail on the tile.
-        pub railtype: StringID => "StringID",
-        /// Speed limit of rail (bridges and track)
-        pub rail_speed: u16,
-        /// Type of road on the tile.
-        pub roadtype: StringID => "StringID",
-        /// Speed limit of road (bridges and track)
-        pub road_speed: u16,
-        /// Type of tram on the tile.
-        pub tramtype: StringID => "StringID",
-        /// Speed limit of tram (bridges and track)
-        pub tram_speed: u16,
-        /// Whether `town_can_upgrade` has a value.
-        pub has_town_can_upgrade: u8,
-        /// Whether the town can upgrade this house during town growth.
-        pub town_can_upgrade: u8,
+/// `TileDesc`: tile description for the 'land area information' tool.
+#[derive(Debug)]
+pub struct TileDesc {
+    /// Description of the tile
+    pub str: StringID,
+    /// Parameter of the `str` string
+    pub dparam: u64,
+    /// Name of the owner(s)
+    pub owner: [Owner; 4],
+    /// Type of each owner
+    pub owner_type: [StringID; 4],
+    /// Date of construction of tile contents
+    pub build_date: CalendarDate,
+    /// Class of station
+    pub station_class: StringID,
+    /// Type of station within the class
+    pub station_name: StringID,
+    /// Name of the airport class
+    pub airport_class: StringID,
+    /// Name of the airport
+    pub airport_name: StringID,
+    /// Name of the airport tile
+    pub airport_tile_name: StringID,
+    /// newGRF used for the tile contents
+    pub grf: Option<Vec<u8>>,
+    /// Type of rail on the tile.
+    pub railtype: StringID,
+    /// Speed limit of rail (bridges and track)
+    pub rail_speed: u16,
+    /// Type of road on the tile.
+    pub roadtype: StringID,
+    /// Speed limit of road (bridges and track)
+    pub road_speed: u16,
+    /// Type of tram on the tile.
+    pub tramtype: StringID,
+    /// Speed limit of tram (bridges and track)
+    pub tram_speed: u16,
+    /// Whether the town can upgrade this house during town growth.
+    pub town_can_upgrade: Option<bool>,
+}
+
+impl Default for TileDesc {
+    fn default() -> Self {
+        Self {
+            str: STR_NULL,
+            dparam: 0,
+            owner: [Owner::from_base(0); 4],
+            owner_type: [STR_NULL; 4],
+            build_date: CalendarTime::INVALID_DATE,
+            station_class: STR_NULL,
+            station_name: STR_NULL,
+            airport_class: STR_NULL,
+            airport_name: STR_NULL,
+            airport_tile_name: STR_NULL,
+            grf: None,
+            railtype: STR_NULL,
+            rail_speed: 0,
+            roadtype: STR_NULL,
+            road_speed: 0,
+            tramtype: STR_NULL,
+            tram_speed: 0,
+            town_can_upgrade: None,
+        }
     }
 }
 
@@ -120,7 +138,7 @@ impl TileDesc {
         let config = crate::newgrf_config::get_grf_config(grfid, u32::MAX);
         // SAFETY: As in the original, a file that defines something on the map has a live config
         // in the current list; the borrow ends with the statement.
-        self.grf = unsafe { (*config).get_name() };
+        self.grf = Some(unsafe { (*config).get_name().bytes() }.to_vec());
     }
 }
 
@@ -131,7 +149,7 @@ impl TileDesc {
     unsafe_code,
     reason = "the original indexes its table by the type unchecked, and the map holds only its types"
 )]
-pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
+pub fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
     let world = &World::new(shared());
     match world.kind(tile) {
         TileType::MP_CLEAR => crate::clear_cmd::get_tile_desc_clear(world, tile, td),
@@ -153,17 +171,6 @@ pub(crate) fn get_tile_desc(tile: TileIndex, td: &mut TileDesc) {
         // and only the original tile types above are ever stored.
         _ => unsafe { std::hint::unreachable_unchecked() },
     }
-}
-
-/// `GetTileDesc`, for the land information window.
-///
-/// # Safety
-/// `td` is the window's live record.
-#[expect(unsafe_code, reason = "a C ABI export that fills the caller's record")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_tile_desc(tile: TileIndex, td: *mut TileDesc) {
-    // SAFETY: The caller's record, which nothing else reaches during the call.
-    get_tile_desc(tile, unsafe { &mut *td });
 }
 
 /// `ClickTile`: called when a tile is clicked. Returns whether the click did something.
@@ -324,6 +331,16 @@ pub unsafe extern "C" fn openttd_rust_add_accepted_cargo(
         always_accepted.cast(),
         &crate::station::Ctx::from_world(world),
     );
+}
+
+/// `AddAcceptedCargo(tile, acceptance, nullptr)`, for the windows: the cargo that a tile accepts.
+#[must_use]
+pub fn accepted_cargo_of_tile(tile: TileIndex) -> CargoArray {
+    let world = &World::new(shared());
+    let mut acceptance = EMPTY_CARGO_ARRAY;
+    let c = crate::station::Ctx::from_world(world);
+    add_accepted_cargo(world, tile, &mut acceptance, std::ptr::null_mut(), &c);
+    acceptance
 }
 
 /// `AddProducedCargo`, for the console fixtures of objects and towns.

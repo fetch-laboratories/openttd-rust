@@ -72,6 +72,15 @@ pub fn pack_velocity(speed: u32, r#type: crate::vehicle_type::VehicleType) -> u6
     u64::from(speed) | u64::from(r#type.to_underlying()) << 56
 }
 
+/// `GetEncodedStringIfValid`: encode a string with no parameters into an encoded string, if the
+/// string id is valid.
+pub(crate) fn get_encoded_string_if_valid(str: StringID) -> EncodedString {
+    if str == StringID::INVALID_STRING_ID {
+        return EncodedString::default();
+    }
+    get_encoded_string(str, &[])
+}
+
 /// `GetEncodedString`: encode a string with its parameters into an encoded string.
 /// The encoded string can be stored and decoded later without requiring parameters to be
 /// stored separately.

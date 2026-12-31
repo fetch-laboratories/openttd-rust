@@ -123,6 +123,7 @@ fn revision(revision: &'static [u8], hash: &'static [u8], modified: u8, tagged: 
         revision: ByteSpan::of(revision),
         revision_hash: ByteSpan::of(hash),
         revision_modified: modified,
+        revision_year: crate::services::ByteSpan::EMPTY,
         revision_tagged: u8::from(tagged),
     });
     assert!(network_revision.len() < NETWORK_REVISION_LENGTH);

@@ -144,10 +144,10 @@ impl PostedCommand for CmdLevelLand {
 }
 
 /// `CmdLandscapeClear`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdLandscapeClear {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdLandscapeClear {
     /// Tile to clear.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
 }
 
 command_args!(CMD_LANDSCAPE_CLEAR: CmdLandscapeClear { tile });

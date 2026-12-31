@@ -1004,7 +1004,7 @@ impl WidgetRef {
         @private set highlight_colour, set_highlight_colour: TextColour;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
-        both widget_data, set_widget_data: WidgetData;
+        @public both widget_data, set_widget_data: WidgetData;
         /// Tooltip of the widget.
         @public both tool_tip, set_tool_tip: StringID;
         /// Index of an attached scrollbar.

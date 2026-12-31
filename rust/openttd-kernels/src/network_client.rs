@@ -53,6 +53,7 @@ use crate::table::strings::{
     STR_NETWORK_MESSAGE_SERVER_REBOOT, STR_NETWORK_MESSAGE_SERVER_SHUTDOWN,
 };
 use crate::tcp_game::PacketGameType;
+use crate::window::installed::clear_error_messages;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
@@ -60,8 +61,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The native state and operations of the client game socket.
     "OpenTTDNetworkClientServices" ["network_client"] => pub struct Services {
-        /// `ClearErrorMessages()`.
-        pub clear_error_messages: extern "C" fn(),
         /// `ShowJoinStatusWindow()`.
         pub show_join_window: extern "C" fn(),
         /// `ShowNetworkNeedPassword(request)`, whose request answers by
@@ -955,7 +954,7 @@ pub(crate) fn receive_server_map_done(
     // The load owns the bytes, because it can close this client.
     let map = replace_savegame(game, Some(Vec::new())).unwrap_or_default();
 
-    (f.client.clear_error_messages)();
+    clear_error_messages();
 
     /* Set the abstract filetype. This is read during savegame load. */
     file_to_saveload(|file| {

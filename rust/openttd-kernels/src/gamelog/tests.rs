@@ -177,6 +177,7 @@ fn test_revision_logs_a_revision_unlike_the_last() {
         revision: ByteSpan::of(b"15.3"),
         revision_hash: ByteSpan::of(b"0123abcd"),
         revision_modified: 2,
+        revision_year: crate::services::ByteSpan::EMPTY,
         revision_tagged: 0,
     };
     const BUILD: RevisionVariables = RevisionVariables {

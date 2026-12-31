@@ -25,7 +25,7 @@ use super::placing::{
     position_statusbar, relocate_all_windows, resize_window,
 };
 use super::update::{can_continue_realtime_tick, update_windows};
-use super::{edit_box_in_global_focus, find_window_from_pt, set_focused_window};
+use super::{edit_box_in_global_focus, set_focused_window};
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
 use crate::gfx_type::TextColour;
@@ -90,13 +90,6 @@ pub extern "C" fn openttd_rust_find_window_by_class(cls: WindowClass) -> NativeW
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_find_window_by_id(cls: WindowClass, number: i32) -> NativeWindow {
     NativeWindow::from_window(find_window_by_id(cls, WindowNumber::from_base(number)))
-}
-
-/// `FindWindowFromPt`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_find_window_from_pt(x: i32, y: i32) -> NativeWindow {
-    NativeWindow::from_window(find_window_from_pt(x, y))
 }
 
 /// `GetMainWindow`.

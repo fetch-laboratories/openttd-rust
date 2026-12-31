@@ -97,7 +97,7 @@ fn set_recolour_sprite(pal: PaletteID) {
 
 /// `DrawCharCentered`: draw single character horizontally centered around (x,y). `c` is the
 /// character (glyph) to draw and `r` the rectangle to draw it within.
-pub(crate) fn draw_char_centered(c: u32, r: Rect, colour: TextColour) {
+pub fn draw_char_centered(c: u32, r: Rect, colour: TextColour) {
     set_colour_remap(colour);
     let glyph = map_char_to_glyph(FontSize::FS_NORMAL, c, true);
     draw_glyph(

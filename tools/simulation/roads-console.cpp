@@ -13,7 +13,6 @@
 #include "tunnelbridge.h"
 #include "water_map.h"
 #include "void_map.h"
-#include "pathfinder/water_regions.h"
 #include "pathfinder/pathfinder_func.h"
 #include "road.h"
 #include "newgrf_roadstop.h"
