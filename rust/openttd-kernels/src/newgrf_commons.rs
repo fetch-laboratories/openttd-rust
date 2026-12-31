@@ -414,6 +414,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                     default_var10
                 };
                 if var10 == resolved_var10 {
+                    // Apply registers
                     regs.apply_to_sprite(result, resolved_sprite);
                 }
             }
@@ -430,6 +431,7 @@ impl<'a> SpriteLayoutProcessor<'a> {
                     default_var10
                 };
                 if var10 == resolved_var10 {
+                    // Apply registers
                     regs.apply_to_palette(&mut result.image, resolved_sprite);
                 }
             }

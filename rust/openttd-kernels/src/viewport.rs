@@ -62,7 +62,7 @@
 //! the statics it knows by name under the same mutex.
 //!
 //! The tile procedures and the vehicles are called while a view is drawn, and call back to add
-//! sprites. So no borrow of the drawer lasts over a slot; the tile they draw ([`CUR_TI`]) and the
+//! sprites. So no borrow of the drawer lasts over one of them; the tile they draw ([`CUR_TI`]) and the
 //! area they draw to ([`VD_DPI`]) are statics of their own that only raw pointers reach.
 
 pub(crate) mod drag;

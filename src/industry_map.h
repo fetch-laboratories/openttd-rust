@@ -16,7 +16,7 @@
 
 /**
  * The following enums are indices used to know what to draw for this industry tile.
- * They all are pointing toward array _industry_draw_tile_data, in table/industry_land.h
+ * They all are pointing toward array _industry_draw_tile_data, in table/industry_land.rs
  * How to calculate the correct position ? GFXid << 2 | IndustryStage (0 to 3)
  */
 enum IndustryGraphics : uint8_t {
