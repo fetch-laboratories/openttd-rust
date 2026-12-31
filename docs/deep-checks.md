@@ -3,6 +3,7 @@
 ## Policy
 
 - Deep checks run only on user request. At phase 2's exit the [memory check](#memory-check) runs in place of all members (the user's decision, 2026-12-25): the soak and TSan members found no fault of the candidate, and the sanitized games mostly repeat a comparison that every PR gets.
+- `simulate --threaded` by itself is no deep check (the user's decision, 2026-12-31: a test of half a minute is not deep). Any agent runs it, without a request, before and after a change to the main loop, threads or locks.
 - Root runs requested members (all by default) on the integrated tip in the background and reads the report before the next integration after completion.
 - Do not restart an interrupted run without a request. Continuing an unfinished run at its own tip with `deep --continue` is the same run and needs no new request.
 - A failure alone does not block integration: bisect since the last clean deep check. New divergences follow the [rollback rule](root-workflow.md#automatic-rollback-and-wind-down); older ones go on the sub-issue of #156 that fits or in new issues.
