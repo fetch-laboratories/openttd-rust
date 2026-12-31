@@ -26,9 +26,9 @@ void OPENTTD_RUST_CALL openttd_rust_nwidget_clear(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_deallocate(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_delete(OpenTTDNWidget *nwid);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_background(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_init_base(OpenTTDNWidget *nwid, NWidgetClass widget_class, WidgetType tp, WidgetID index);
+void OPENTTD_RUST_CALL openttd_rust_nwidget_init_base(OpenTTDNWidget *nwid, uint8_t widget_class, WidgetType tp, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_leaf(OpenTTDNWidget *nwid, WidgetType tp, Colours colour, WidgetID index, const WidgetData *data, uint32_t tip);
-void OPENTTD_RUST_CALL openttd_rust_nwidget_init_pip_container(OpenTTDNWidget *nwid, NWidgetClass widget_class, WidgetType tp, uint8_t flags, WidgetID index);
+void OPENTTD_RUST_CALL openttd_rust_nwidget_init_pip_container(OpenTTDNWidget *nwid, uint8_t widget_class, WidgetType tp, uint8_t flags, WidgetID index);
 void OPENTTD_RUST_CALL openttd_rust_nwidget_init_spacer(OpenTTDNWidget *nwid, int32_t width, int32_t height);
 
 /* The operations of widgets. Those of a class that a window file may override have a second entry, "base", for the body of the class below. */
