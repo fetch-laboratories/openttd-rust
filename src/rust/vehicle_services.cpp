@@ -56,7 +56,6 @@
 #include "../effectvehicle_base.h"
 #include "../disaster_vehicle.h"
 #include "../depot_func.h"
-#include "../group_gui.h"
 #include "../vehicle_gui.h"
 #include "../table/strings.h"
 
@@ -105,7 +104,6 @@ static_assert(AIR_SHADOW == 4);
 
 constinit const OpenTTDVehicleServices _rust_vehicle_services{
 	.delete_depot_highlight = [](OpenTTDVehicle *v) noexcept { DeleteDepotHighlightOfVehicle(VehicleOf(v)); },
-	.delete_group_highlight = [](OpenTTDVehicle *v) noexcept { DeleteGroupHighlightOfVehicle(VehicleOf(v)); },
 	.destroy = RustVehicleDestroy,
 	.engine_pool = &_engine_pool.descriptor,
 	.maintenance = &_rust_vehicle_maintenance_services,

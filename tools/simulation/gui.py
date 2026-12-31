@@ -1245,12 +1245,27 @@ VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
 }
 
 
-def sort_vehicles(order: str, place: int) -> Step:
-    """Choose an order of a list of vehicles in the corner, and then turn it round."""
+# Groups of lorries within others, some of them protected from replacement, beside which each
+# group keeps its wagon removal.
+GROUP_TREE: dict[str, dict[int, dict[str, Any]]] = {
+    "GRPS": {
+        12: {"parent": 3},
+        14: {"parent": 3, "flags": 3},
+        15: {"parent": 14},
+        49: {"parent": 14, "flags": 3},
+        55: {"parent": 15},
+        56: {"flags": 3},
+    }
+}
+
+
+def sort_vehicles(order: str, place: int, menu: int = 155, turn: int = 36) -> Step:
+    """Choose an order of a list of vehicles in the corner, and then turn it round. The menu of
+    orders and the button beside it have their middles at `menu` and `turn`."""
     return together(
         f"vehicle list: sort by {order}, up and down",
-        choose("", (155, 56), 68 + 10 * place),
-        click("", 36, 56),
+        choose("", (menu, 56), 68 + 10 * place),
+        click("", turn, 56),
     )
 
 
@@ -1272,6 +1287,16 @@ def group_by_orders(
                 (cargoes, 56, 68),
             )
         ),
+    )
+
+
+def new_group(name: str) -> Step:
+    """Create a group in the corner's window, inside the selected one, and name it."""
+    return together(
+        f"groups: create {name!r}",
+        click("", 11, 245),
+        text("", name),
+        key("", "return"),
     )
 
 
@@ -4774,6 +4799,188 @@ industry_list = CTRL+SHIFT+J
             "VEHS": {42: vehicle_fields("ship", vehicle_flags=0x189)},
         },
         changed_by=played_by(0, {57: "Alpha", 2: "Beta"}),
+    ),
+    # The groups in the window of groups: their tree, in the order of their names, and what the
+    # buttons below it do. The window that names a group closes with the group.
+    "gui-groups": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            new_group("Line 10"),
+            new_group("Line 2"),
+            new_group("Twins"),
+            new_group("Twins"),
+            click("trains: select a group", 140, 68),
+            new_group("Alpha"),
+            click("trains: select the group within it", 140, 80),
+            new_group("Deep"),
+            drag("trains: move a group into another", (140, 128), (140, 140)),
+            drag("trains: move it out, to the empty space", (140, 140), (140, 176)),
+            drag("trains: move a group with its own to all", (140, 80), (140, 44)),
+            drag("trains: move it into its own child", (140, 68), (140, 80)),
+            click("trains: close the error", 188, 216),
+            click("trains: protect it and its own", 279, 245, ctrl=True),
+            click("trains: protect it alone no longer", 279, 245),
+            click("trains: select the group with the other trains", 140, 104),
+            click("trains: fold the group around it", 7, 92),
+            click("trains: open the colours, which list folded groups too", 73, 245),
+            click("colours: close them", 6, 264),
+            double_click("trains: unfold it by a double click", 140, 92),
+            click("trains: ask whether to delete it", 33, 245),
+            click("question: answer no", 266, 160),
+            click("trains: select the first of the twins", 140, 140),
+            click("trains: rename that", 55, 245),
+            click("trains: ask whether to delete it meanwhile", 33, 245),
+            click("question: answer yes, which also closes the name", 361, 160),
+            click("trains: select a named group", 140, 116),
+            click("trains: rename it", 55, 245),
+            key("name of the group: cancel", "escape"),
+            click("trains: rename it again", 55, 245),
+            click("name of the group: go back to its number", 233, 255),
+            click("trains: select a group with trains", 140, 92),
+            choose("trains: open the replacement of its vehicles", (529, 249), 262),
+            click("replacement: choose the engine to buy", 381, 96),
+            click("replacement: start it", 60, 345),
+            click("replacement: close it, for the sign beside the group", 19, 44),
+            click("trains: ask whether to delete the group", 33, 245),
+            click("question: answer yes, for the group within it too", 361, 160),
+        ),
+        (
+            *("CmdCreateGroup", "CmdAlterGroup", "CmdDeleteGroup", "CmdSetGroupFlag"),
+            "CmdSetAutoReplace",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        changed_by=played_by(0),
+    ),
+    # The vehicles in the window of groups: trains dragged to groups and to other lines, lines of
+    # trains that share orders, which only a click opens, and the menu of actions for all trains,
+    # those without a group and one group. The tool that clones takes a single train only.
+    "gui-group-vehicles": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            drag("trains: move the first out of its group", (440, 80), (140, 56)),
+            drag("trains: move the third to a group", (440, 152), (140, 80)),
+            drag("trains: move the second to its own group", (440, 116), (140, 80)),
+            with_ctrl(
+                drag("trains: move two that share orders", (440, 224), (140, 56))
+            ),
+            click("trains: select all", 140, 44),
+            drag("trains: move the first to a new group", (440, 80), (140, 150)),
+            text("name of the new group", "Fresh"),
+            key("name of the new group: accept it", "return"),
+            drag("trains: drop the second on another line", (440, 116), (440, 188)),
+            click("trains: fold the first group", 7, 68),
+            click("trains: select the group in it by a train", 440, 116, ctrl=True),
+            click("trains: open the first train of the group", 440, 80),
+            click("trains: select the ungrouped", 140, 56),
+            click("train: go to its group in the open window", 240, 353, ctrl=True),
+            click("train: close it", 6, 264),
+            click("trains: select the ungrouped again", 140, 56),
+            choose("trains: replace the ungrouped", (529, 249), 263),
+            click("replacement: close it", 19, 44),
+            choose("trains: send the ungrouped for servicing", (529, 249), 303),
+            choose("trains: send the ungrouped to depots", (529, 249), 313),
+            choose("trains: make a group of them", (529, 249), 283),
+            key("name of the new group: keep its number", "escape"),
+            click("trains: select the new group with one train", 140, 92),
+            choose("trains: add those that share orders", (529, 249), 283),
+            choose("trains: send the group for servicing", (529, 249), 313),
+            choose("trains: send the group to depots", (529, 249), 323),
+            choose("trains: remove all from the group", (529, 249), 293),
+            click("trains: select all once more", 140, 44),
+            click("trains: stop them all", 596, 249),
+            click("trains: start them all", 608, 249),
+            choose("trains: replace them all", (529, 249), 263),
+            click("replacement: close it again", 19, 44),
+            choose("trains: send them all for servicing", (529, 249), 283),
+            choose("trains: send them all to depots", (529, 249), 293),
+            click("trains: open the available trains", 343, 249),
+            key("close the windows", "delete"),
+            key("open the groups of trains again", "shift+f1"),
+            group_by_orders("trains", 0, (445, 578)),
+            click("trains: open the list of the first line", 440, 80),
+            click("trains of the line: close their list", 19, 44),
+            click("trains: open the orders of the second line", 440, 116, ctrl=True),
+            click("orders: close them", 6, 264),
+            drag("trains: move a line to a group", (440, 152), (140, 92)),
+            drag("trains: drop a line on another", (440, 80), (440, 188)),
+            click("trains: select a group with a line of one train", 140, 80),
+            click("trains: open the only train of a line", 440, 80),
+            key("close the windows once more", "delete"),
+            at_tile(click("main view: open a depot", 320, 240), 53, 36),
+            key("open the groups of trains below it", "shift+f1"),
+            click("depot: take the tool that clones", 230, 161),
+            click("trains: click a line of two, which ends the tool", 440, 226),
+            click("trains of the line: close them", 19, 44),
+            choose("trains: no longer group them", (445, 190), 202),
+            click("depot: take the tool again", 230, 161),
+            click("trains: clone the fifth", 440, 370),
+        ),
+        (
+            *("CmdAddVehicleGroup", "CmdAddSharedVehicleGroup", "CmdCloneVehicle"),
+            *("CmdRemoveAllVehiclesGroup", "CmdMassStartStopVehicle"),
+            "CmdSendVehicleToDepot",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+    ),
+    # The window of groups in a language that is read from right to left, with 500 lorries: a tree
+    # of four levels, every order up and down, both filters, and the groups of a competitor.
+    "gui-groups-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of road vehicles", "shift+f2"),
+            click("groups: open the menu of orders", 195, 56),
+            key("close the groups with the menu open", "delete"),
+            key("open the groups again", "shift+f2"),
+            wheel("groups: scroll the groups by the wheel", 500, 128, -6),
+            drag("groups: scroll them back by the bar", (357, 100), (357, 60)),
+            drag("groups: make the window higher", (6, 249), (6, 420)),
+            wheel("groups: scroll the vehicles by the wheel", 183, 152, -20),
+            drag("groups: scroll them by the bar", (9, 90), (9, 300)),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(VEHICLE_ORDERS)
+                if place > 0
+            ),
+            sort_vehicles("number", 0, 189, 313),
+            click("groups: select one with others in it", 500, 80),
+            choose("groups: only those with coal", (52, 56), 98),
+            click("groups: fold one in the selected", 612, 104),
+            click("groups: fold the one around it", 632, 68),
+            click("groups: unfold that", 632, 68),
+            choose("groups: every cargo again", (52, 56), 68),
+            carry(
+                "groups: carry a vehicle over some groups, and drop it on all",
+                (200, 80),
+                *((500, y, 3) for y in (68, 80, 116, 56, 44)),
+            ),
+            click("groups: select all", 500, 44),
+            choose("groups: only wheat", (52, 56), 128),
+            choose("groups: group by shared orders", (189, 44), 66),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(GROUP_ORDERS)
+            ),
+            drag("groups: make the window lower", (6, 393), (6, 100)),
+            choose("groups: no longer group them", (189, 44), 56),
+            click("groups: open the menu of actions", 123, 213),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open the groups of a competitor", 250, 28),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 2},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={
+            **VEHICLE_EXTREMES,
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            **GROUP_TREE,
+        },
+        changed_by=played_by(1),
     ),
     "gui-depots": Script(
         "32bpp-optimized",

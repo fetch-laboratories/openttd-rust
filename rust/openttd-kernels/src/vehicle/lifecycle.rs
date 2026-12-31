@@ -131,7 +131,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
         if owner_is_local_company(v, visits.shared) {
             invalidate_autoreplace_window(groups, v.engine_type(), v.group_id());
         }
-        (vs.delete_group_highlight)(v);
+        crate::window::installed::delete_group_highlight_of_vehicle(v);
     }
 
     CompanyRef::get(maintenance.company(), v.owner())

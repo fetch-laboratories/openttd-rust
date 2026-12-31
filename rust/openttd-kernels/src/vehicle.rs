@@ -84,8 +84,6 @@ crate::abi::service_table! {
     "OpenTTDVehicleServices" ["vehicle_services"] => pub struct VehicleServices {
         /// `DeleteDepotHighlightOfVehicle(v)` (`depot_gui.cpp`).
         pub delete_depot_highlight: extern "C" fn(VehicleRef),
-        /// `DeleteGroupHighlightOfVehicle(v)` (`group_gui.cpp`).
-        pub delete_group_highlight: extern "C" fn(VehicleRef),
         /// Frees the shell and its record, the end of a deletion: only
         /// [`lifecycle::delete_vehicle`] calls it. The handle is dead afterwards.
         pub destroy: extern "C" fn(VehicleRef),

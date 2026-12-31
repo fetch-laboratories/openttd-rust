@@ -20,7 +20,6 @@
 #include "aircraft.h"
 #include "newgrf_debug.h"
 #include "newgrf_station.h"
-#include "group_gui.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
 #include "station_base.h"

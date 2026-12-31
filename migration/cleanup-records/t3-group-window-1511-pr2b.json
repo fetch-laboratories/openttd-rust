@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | openttd_gui::group_gui::NativeGroupTree.indent": 1,
+      "rust/expanded.rs | openttd_gui::group_gui::NativeGroupTree.push": 1,
+      "rust/expanded.rs | openttd_gui::group_gui::NativeGroupTree.set_level_mask": 1,
+      "rust/expanded.rs | window_openers::Openers.show_company_livery_window": 1
+    },
+    "reason": "The livery window is still C++. The Rust group window opens it for a group, and it lists the groups as a tree: BuildGuiGroupList fills its own std::vector through three functions, which append a group (emplace_back), read an item's indent and store its level_mask. The rows show_company_group and show_company_group_for_vehicle of the openers and the slot delete_group_highlight of the vehicle table go in the same change.",
+    "existing_alternatives": "A second list in Rust, copied to the C++ one at each rebuild, which allocates where the original does not; or a second copy of BuildGuiGroupList with its sort in C++ until the livery window is Rust. docs/window-ports.md places the opener of a C++ window in this table.",
+    "retirement_condition": "With the port of the livery window.",
+    "retiring_owner": "#1515 PR 3"
+  }
+]

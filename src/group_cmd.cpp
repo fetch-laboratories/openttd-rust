@@ -26,45 +26,6 @@
 
 static RustRecordPoolBase _group_pool_base(PoolType::Normal, openttd_rust_group_pool());
 
-/**
- * Get the number of vehicles in the group with GroupID
- * id_g and its sub-groups.
- * @param company The company the group belongs to
- * @param id_g The GroupID of the group used
- * @param type The vehicle type of the group
- * @return The number of vehicles in the group
- */
-uint GetGroupNumVehicle(CompanyID company, GroupID id_g, VehicleType type)
-{
-	return openttd_rust_fleet_sum_vehicles(&FleetGroupServices(), company.base(), id_g.base(), type);
-}
-
-/**
- * Get the number of vehicles above profit minimum age in the group with GroupID
- * id_g and its sub-groups.
- * @param company The company the group belongs to
- * @param id_g The GroupID of the group used
- * @param type The vehicle type of the group
- * @return The number of vehicles above profit minimum age in the group
- */
-uint GetGroupNumVehicleMinAge(CompanyID company, GroupID id_g, VehicleType type)
-{
-	return openttd_rust_fleet_sum_min_age(&FleetGroupServices(), company.base(), id_g.base(), type);
-}
-
-/**
- * Get last year's profit of vehicles above minimum age
- * for the group with GroupID id_g and its sub-groups.
- * @param company The company the group belongs to
- * @param id_g The GroupID of the group used
- * @param type The vehicle type of the group
- * @return Last year's profit of vehicles above minimum age for the group
- */
-Money GetGroupProfitLastYearMinAge(CompanyID company, GroupID id_g, VehicleType type)
-{
-	return openttd_rust_fleet_sum_profit(&FleetGroupServices(), company.base(), id_g.base(), type);
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDFleetGroupServices.hpp"
 bool CheckAbi_group_cmd() { return AbiServicesComplete(FleetGroupServices()); }
