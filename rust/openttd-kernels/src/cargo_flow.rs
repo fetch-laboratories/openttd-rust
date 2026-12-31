@@ -27,8 +27,9 @@ use std::ops::Bound::{Excluded, Unbounded};
 /// `FlowStat::SharesMap`.
 pub type SharesMap = BTreeMap<u32, StationID>;
 
-/// `FlowStat`: flow statistics telling how much flow should be sent along a link. This is done
-/// by creating "flow shares" and using `upper_bound` to look them up with a random number. A
+/// `FlowStat`: flow statistics telling how much flow should be sent along a link.
+///
+/// This is done by creating "flow shares" and using `upper_bound` to look them up with a random number. A
 /// flow share is the difference between a key in a map and the previous key. So one key in the
 /// map doesn't actually mean anything by itself.
 #[derive(Clone)]

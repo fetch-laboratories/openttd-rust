@@ -377,6 +377,7 @@ fn animate(palette_animation_counter: &mut i32, current: &mut Palette) {
 pub const CONTRAST_THRESHOLD: u8 = 128;
 
 /// `GetContrastColour`: determine a contrasty text colour for a coloured background.
+///
 /// `threshold` is the background colour brightness threshold below which the background is
 /// considered dark and `TC_WHITE` is returned, range: 0 - 255. `TC_BLACK` or `TC_WHITE` depending on
 /// what gives a better contrast.

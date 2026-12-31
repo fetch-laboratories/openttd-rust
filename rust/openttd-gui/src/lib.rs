@@ -138,10 +138,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("road_gui.cpp", 7, &road_gui::BUILD_ROAD_WAYPOINT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
-    ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
-    ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
     ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
     ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
+    ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
+    ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
     ("terraform_gui.cpp", 0, &terraform_gui::TERRAFORM_DESC),
     (
         "terraform_gui.cpp",

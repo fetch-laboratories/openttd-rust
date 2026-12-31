@@ -842,7 +842,7 @@ impl WindowHandler for CompanyStationsWindow {
                 }
             } else {
                 match cargoes_of(cargoes).next() {
-                    Some(cargo) if cargoes.base().count_ones() == 1 && !include_no_rating => {
+                    Some(cargo) if cargoes.base().is_power_of_two() && !include_no_rating => {
                         cargo_spec_get(cargo).name()
                     }
                     _ => STR_STATION_LIST_CARGO_FILTER_MULTIPLE,
@@ -1136,7 +1136,7 @@ struct RowArea {
     maxrows: i32,
 }
 
-/// `StationViewWindow`: the StationView window.
+/// `StationViewWindow`: the window of a station.
 struct StationViewWindow {
     /// The width allocated to the expand/shrink 'button'
     expand_shrink_width: Cell<i32>,

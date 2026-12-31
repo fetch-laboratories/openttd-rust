@@ -85,8 +85,10 @@ pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
     (m / divisor).wrapping_mul(n)
 }
 
-/// `DivideApprox`: deterministic approximate division. Cancels out division errors stemming from
-/// the integer nature of the division over multiple runs. Returns a/b or (a/b)+1. The arithmetic
+/// `DivideApprox`: deterministic approximate division.
+///
+/// Cancels out division errors stemming from the integer nature of the division over multiple runs.
+/// Returns a/b or (a/b)+1. The arithmetic
 /// wraps, as that of `int` does in the original's build.
 #[must_use]
 pub const fn divide_approx(a: i32, b: i32) -> i32 {
@@ -99,7 +101,7 @@ pub const fn divide_approx(a: i32, b: i32) -> i32 {
 
     let mut ret = a.wrapping_div(b);
     if random_like.wrapping_abs() < remainder.wrapping_abs() {
-        ret = ret.wrapping_add(if (a < 0) != (b < 0) { -1 } else { 1 });
+        ret = ret.wrapping_add(if (a < 0) == (b < 0) { 1 } else { -1 });
     }
 
     ret
