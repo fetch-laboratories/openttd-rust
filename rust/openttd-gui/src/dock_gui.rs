@@ -180,8 +180,7 @@ fn place_dock(tile: TileIndex) {
         adjacent: ctrl_pressed(),
     };
 
-    let (size_x, size_y) = world.size();
-    let area = TileArea::from_corners(map, size_x * size_y, tile, tile_to);
+    let area = TileArea::from_corners(map, world.map_size(), tile, tile_to);
     show_select_station_if_needed(area, proc);
 }
 

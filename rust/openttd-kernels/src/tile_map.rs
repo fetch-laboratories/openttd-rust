@@ -442,9 +442,13 @@ impl crate::map_func::World<'_> {
         reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    #[must_use]
-    pub fn size(&self) -> (u32, u32) {
+    pub(crate) fn size(&self) -> (u32, u32) {
         (self.dimensions.size_x(), self.size_y())
+    }
+    /// `Map::Size` of the acquired allocation, the count that it holds.
+    #[must_use]
+    pub fn map_size(&self) -> u32 {
+        self.types.count()
     }
     /// Run a header helper with the entry's reporting reader at each source assertion.
     /// `read` owns its captures, as [`TileTypeAccess::asserted`]'s does.
