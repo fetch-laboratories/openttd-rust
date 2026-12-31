@@ -145,7 +145,7 @@ pub(crate) fn valid_searchpaths() -> impl Iterator<Item = Searchpath> {
 
 /// `AppendPathSeparator`: appends, if necessary, the path separator character to the end of the
 /// string. It does not add the path separator to zero-sized strings.
-fn append_path_separator(buf: &mut Vec<u8>) {
+pub(crate) fn append_path_separator(buf: &mut Vec<u8>) {
     if buf.last().is_some_and(|&last| last != PATHSEPCHAR) {
         buf.push(PATHSEPCHAR);
     }
@@ -366,7 +366,7 @@ pub(crate) fn fio_fopen_file(
 
 /// `FioCreateDirectory`: create a directory with the given name. If the parent directory does
 /// not exist, it will try to create that as well.
-fn fio_create_directory(name: &[u8]) {
+pub(crate) fn fio_create_directory(name: &[u8]) {
     // Ignore directory creation errors; they'll surface later on.
     let _ = std::fs::create_dir_all(ottd2fs(name));
 }

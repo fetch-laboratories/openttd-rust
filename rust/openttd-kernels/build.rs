@@ -112,7 +112,7 @@ fn link_icu() {
 }
 
 /// What `CMake` reads from the headers of the sound libraries: the version of Allegro's, whose
-/// check `allegro_s.rs` calls, and the name of the library that the Windows SDK's `XAudio2` wants.
+/// check `allegro.rs` calls, and the name of the library that the Windows SDK's `XAudio2` wants.
 /// Without them, as in a check that links nothing, they are 0 and empty.
 fn pass_sound_libraries() {
     for (name, default) in [
@@ -147,10 +147,11 @@ fn main() -> io::Result<()> {
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
-    // The functions that `allegro_s.rs`, `freetype.rs`, `fontconfig.rs`, `harfbuzz.rs`,
-    // `survey.rs` and `sdl2_s.rs` bind.
+    // The functions that `allegro.rs`, `fluidsynth.rs`, `freetype.rs`, `fontconfig.rs`,
+    // `harfbuzz.rs`, `survey.rs` and `sdl2_s.rs` bind.
     for (feature, library) in [
         ("CARGO_FEATURE_ALLEGRO", "alleg"),
+        ("CARGO_FEATURE_FLUIDSYNTH", "fluidsynth"),
         ("CARGO_FEATURE_FREETYPE", "freetype"),
         ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
         ("CARGO_FEATURE_HARFBUZZ_LIBRARY", "harfbuzz"),

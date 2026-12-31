@@ -52,19 +52,19 @@ public:
 	virtual std::string_view GetName() const = 0;
 };
 
-/* The active drivers that are C++ objects: Rust's statics (driver.rs), read in place. */
+/* The active driver that is a C++ object: Rust's static (driver.rs), read in place. */
 extern "C" {
-extern Driver *_active_music_driver; ///< The active music driver.
 extern Driver *_active_video_driver; ///< The active video driver.
 }
 
 /**
- * Get the name of the active sound driver, which is Rust's.
+ * Get the name of the active driver of a type.
+ * @param type The type of driver.
  * @return The name, or std::nullopt without an active driver.
  */
-inline std::optional<std::string_view> GetActiveSoundDriverName()
+inline std::optional<std::string_view> GetActiveDriverName(Driver::Type type)
 {
-	OpenTTDByteSpan name = openttd_rust_driver_active_sound_name();
+	OpenTTDByteSpan name = openttd_rust_driver_active_name(type);
 	if (name.data == nullptr) return std::nullopt;
 	return RustByteSpanView(name);
 }

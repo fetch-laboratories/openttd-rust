@@ -724,7 +724,7 @@ static void MidiThreadProc()
 				block_time = playback_start_time + block.realtime * MIDITIME_TO_REFTIME;
 				Debug(driver, 9, "DMusic thread: Streaming block {} (cur={}, block={})", current_block, current_time / MS_TO_REFTIME, block_time / MS_TO_REFTIME);
 
-				const uint8_t *data = block.data.data();
+				const uint8_t *data = block.data.items;
 				size_t remaining = block.data.size();
 				uint8_t last_status = 0;
 				while (remaining > 0) {

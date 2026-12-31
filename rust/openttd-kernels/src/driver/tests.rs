@@ -144,8 +144,8 @@ fn hardware_acceleration_ends_with_a_critical_message() {
         let factory = || DriverFactory {
             r#type: DriverType::DT_VIDEO,
             priority,
-            name: name.as_bytes().into(),
-            description: name.as_bytes().into(),
+            name: name.as_bytes(),
+            description: name.as_bytes(),
             maker: Maker::Native(std::ptr::without_provenance(factory)),
         };
         assert!(register(factory()));
@@ -199,7 +199,13 @@ fn the_end_of_the_process_destroys_video_before_music() {
     }));
     for (r#type, address) in [(DriverType::DT_MUSIC, 5), (DriverType::DT_VIDEO, 7)] {
         let driver = Driver::Native(std::ptr::without_provenance_mut(address));
-        exchange_active_driver(r#type, Some(driver));
+        exchange_active_driver(
+            r#type,
+            Some(Active {
+                driver,
+                name: b"test",
+            }),
+        );
     }
     openttd_rust_driver_destroy_active();
     assert_eq!(take(), ["destroy 7 beside 7", "destroy 5 beside 0"]);

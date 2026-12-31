@@ -21,9 +21,6 @@ pub(crate) trait SoundDriver: Sync {
     /// `Stop`: stop this driver.
     fn stop(&self);
 
-    /// `GetName`: get the name of this driver.
-    fn get_name(&self) -> &'static str;
-
     /// `MainLoop`: called once every tick.
     fn main_loop(&self) {}
 
@@ -51,8 +48,8 @@ pub(crate) const fn factory(
     DriverFactory {
         r#type: DriverType::DT_SOUND,
         priority,
-        name: Cow::Borrowed(name.as_bytes()),
-        description: Cow::Borrowed(description.as_bytes()),
+        name: name.as_bytes(),
+        description: description.as_bytes(),
         maker: Maker::Sound(driver),
     }
 }

@@ -189,8 +189,4 @@ impl SoundDriver for SoundDriverSdl {
             }
         }
     }
-
-    fn get_name(&self) -> &'static str {
-        "sdl"
-    }
 }

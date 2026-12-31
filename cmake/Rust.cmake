@@ -134,10 +134,15 @@ if(Harfbuzz_FOUND AND Freetype_FOUND AND ICU_i18n_FOUND)
     list(APPEND RUST_FEATURES "harfbuzz")
     add_compile_definitions(OPENTTD_RUST_HARFBUZZ)
 endif()
-# And whether its sound drivers call SDL2 and Allegro. services.cpp rejects a game that differs.
+# And whether its sound and music drivers call SDL2, FluidSynth and Allegro. services.cpp rejects a
+# game that differs.
 if(SDL2_FOUND)
     list(APPEND RUST_FEATURES "sdl2")
     add_compile_definitions(OPENTTD_RUST_SDL2)
+endif()
+if(Fluidsynth_FOUND)
+    list(APPEND RUST_FEATURES "fluidsynth")
+    add_compile_definitions(OPENTTD_RUST_FLUIDSYNTH)
 endif()
 if(Allegro_FOUND)
     list(APPEND RUST_FEATURES "allegro")

@@ -276,9 +276,6 @@ impl crate::sound_driver::SoundDriver for Sound {
         Ok(())
     }
     fn stop(&self) {}
-    fn get_name(&self) -> &'static str {
-        "test"
-    }
     fn has_output(&self) -> bool {
         let mut sound = SOUND.lock().unwrap();
         sound.1 += 1;

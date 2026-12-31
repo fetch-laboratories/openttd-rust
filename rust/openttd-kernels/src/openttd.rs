@@ -138,8 +138,6 @@ crate::abi::service_table! {
         pub(crate) initialize_language_packs: extern "C" fn(),
         /// `VideoDriver::GetInstance()->MainLoop()`.
         pub(crate) main_loop: extern "C" fn(),
-        /// `MusicDriver::GetInstance()->SetVolume(vol)`.
-        pub(crate) music_set_volume: extern "C" fn(u8),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.

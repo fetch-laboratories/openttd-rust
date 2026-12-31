@@ -143,7 +143,7 @@ pub(crate) fn survey_libraries(survey: &mut Value) {
     let text = |text: &std::ffi::CStr| Value::String(text.to_bytes().to_vec());
 
     #[cfg(feature = "allegro")]
-    survey.set("allegro", text(crate::allegro_s::version()));
+    survey.set("allegro", text(crate::allegro::version()));
 
     #[cfg(feature = "fontconfig")]
     {

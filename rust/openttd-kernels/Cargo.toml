@@ -19,8 +19,10 @@ icu-i18n = []
 # CMake `unofficial-breakpad_FOUND`: `crashlog/breakpad.rs` calls the installed
 # library on Linux x86-64.
 breakpad = []
-# Native `WITH_ALLEGRO` (CMake `Allegro_FOUND`): `allegro_s.rs` calls the installed Allegro library.
+# Native `WITH_ALLEGRO` (CMake `Allegro_FOUND`): `allegro_s.rs` and `allegro_m.rs` call the installed Allegro library.
 allegro = []
+# Native `WITH_FLUIDSYNTH` (CMake `Fluidsynth_FOUND`): `fluidsynth.rs` calls the installed FluidSynth library.
+fluidsynth = []
 # Native `WITH_SDL2` (CMake `SDL2_FOUND`): `sdl2_s.rs` calls the installed SDL2 library.
 sdl2 = []
 # Native `WITH_FREETYPE` (CMake `Freetype_FOUND`): `freetype.rs` calls the installed FreeType library.

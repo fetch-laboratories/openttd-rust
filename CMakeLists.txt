@@ -107,6 +107,7 @@ if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32)
     find_package(Harfbuzz)
     find_package(ICU OPTIONAL_COMPONENTS i18n uc)
     find_package(Allegro)
+    find_package(Fluidsynth)
     find_package(SDL2)
 endif()
 # So does opusfile, which only the archive calls.
@@ -145,10 +146,6 @@ endif()
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
 find_package(Threads REQUIRED)
-
-if(NOT OPTION_DEDICATED AND NOT WIN32)
-    find_package(Fluidsynth)
-endif()
 
 if(NOT OPTION_DEDICATED)
     find_package(OpenGL COMPONENTS OpenGL)

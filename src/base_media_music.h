@@ -30,20 +30,6 @@ enum MusicTrackType : uint8_t {
 #include "rust/owned_bytes.h"
 #include "abi-record-base_media_music.h"
 
-/**
- * Read the full data of a music CAT file entry.
- * @param filename Name of CAT file to read from.
- * @param entrynum Index of entry to read
- * @return Data of CAT file entry.
- */
-inline std::optional<std::vector<uint8_t>> GetMusicCatEntryData(std::string_view filename, size_t entrynum)
-{
-	std::vector<uint8_t> data;
-	auto sink = [](void *target, const uint8_t *bytes, size_t length) noexcept { static_cast<std::vector<uint8_t> *>(target)->assign(bytes, bytes + length); };
-	if (openttd_rust_get_music_cat_entry_data(RustByteSpan(filename), entrynum, sink, &data) == 0) return std::nullopt;
-	return data;
-}
-
 /** All data of a music set. */
 struct MusicSet : BaseSet<OpenTTDMusicSet> {};
 

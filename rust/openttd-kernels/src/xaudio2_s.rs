@@ -523,10 +523,6 @@ impl SoundDriver for SoundDriverXAudio2 {
     fn stop(&self) {
         stop();
     }
-
-    fn get_name(&self) -> &'static str {
-        "xaudio2"
-    }
 }
 
 #[cfg(test)]

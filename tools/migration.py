@@ -126,9 +126,11 @@ def deps_libraries() -> Path:
     return bootstrapped("deps") / "usr/lib/x86_64-linux-gnu"
 
 
-# The features of the sound drivers that Rust builds for this host alone: no other target that
+# The features of the sound and music drivers that Rust builds for this host alone: no other target that
 # the checks compile has their libraries' drivers.
-HOST_FEATURES = ",openttd-kernels/sdl2,openttd-kernels/allegro"
+HOST_FEATURES = (
+    ",openttd-kernels/sdl2,openttd-kernels/allegro,openttd-kernels/fluidsynth"
+)
 
 
 def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:

@@ -6,7 +6,6 @@
 #include "byte_span_ffi.h"
 #include "call_ffi.h"
 #include "owned_bytes.h"
-#include "string_sink_ffi.h"
 #include "abi-record-base_media.h"
 struct GRFConfig;
 struct OpenTTDContentInfo;
@@ -29,7 +28,6 @@ uint8_t openttd_rust_base_media_set_set_by_name(uint8_t kind, OpenTTDByteSpan na
 /** The name of the first file, or null data where no available set matches. */
 OpenTTDByteSpan openttd_rust_base_media_try_get_file(uint8_t kind, const OpenTTDContentInfo &ci);
 OpenTTDByteSpan openttd_rust_base_set_get_description(const OpenTTDBaseSet &set, OpenTTDByteSpan isocode);
-uint8_t openttd_rust_get_music_cat_entry_data(OpenTTDByteSpan filename, size_t entrynum, OpenTTDRustStringSink sink, void *target);
 GRFConfig *openttd_rust_graphics_set_extra_config(const OpenTTDGraphicsSet *set);
 uint8_t openttd_rust_graphics_set_is_configurable(const OpenTTDGraphicsSet *set);
 }
