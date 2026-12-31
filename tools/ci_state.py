@@ -76,10 +76,13 @@ class TwoBases:
     """An open PR whose landing leaves the head two merge bases with the protected
     branch (#1442): `holds`, a PR whose commits the head holds, as it stands;
     `update`, the same once the head has taken the base; `take`, a finished PR it
-    conflicts with, once the head has taken that PR's head."""
+    conflicts with, once the head has taken that PR's head. A base update is safe
+    only once all of `wait_for` have landed: each PR whose commits the head holds,
+    and the one it conflicts with."""
 
     number: int
     case: str
+    wait_for: list[int]
 
 
 @dataclass
@@ -187,8 +190,8 @@ def clash_lines(clashes: list[Clash]) -> list[str]:
     ]
 
 
-def land_wait_command(pr: int) -> str:
-    return f"python3 tools/ci.py land-wait {pr}"
+def land_wait_command(*prs: int) -> str:
+    return " ".join(["python3 tools/ci.py land-wait", *map(str, prs)])
 
 
 def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
@@ -198,24 +201,27 @@ def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
     lines = []
     for note in notes:
         n = note.number
-        wait = land_wait_command(n)
+        wait = land_wait_command(*note.wait_for)
+        landed = " and ".join(f"#{number}" for number in note.wait_for)
+        landed += " has landed" if len(note.wait_for) == 1 else " have landed"
         if note.case == "holds":
             lines.append(
                 f"Holds commits of #{n}, which has not landed: once it lands this "
                 f"head has two merge bases with {protected}, which GitHub reads as "
-                f"a conflict. Spend no full preflight or Quick before then "
+                f"a conflict. Spend no full preflight or Quick until {landed} "
                 f"(`{wait}`), then merge origin/{protected} once"
             )
         elif note.case == "update":
             lines.append(
                 f"Holds commits of #{n}, which has not landed: a merge of "
                 f"origin/{protected} before it lands leaves two merge bases once it "
-                f"does, and one more merge. Take the base after it lands (`{wait}`)"
+                f"does, and one more merge. Take the base once {landed} "
+                f"(`{wait}`)"
             )
         else:
             lines.append(
                 f"Taking #{n}'s head leaves two merge bases once #{n} lands, and one "
-                f"more merge: wait for it to land (`{wait}`), then take the base"
+                f"more merge: take the base instead, once {landed} (`{wait}`)"
             )
     if lines:
         lines.append("  (docs/workflow.md, Integration, step 1; #1442)")

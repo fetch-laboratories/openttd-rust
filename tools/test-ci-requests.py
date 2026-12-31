@@ -2104,6 +2104,13 @@ class QueueWaitTests(unittest.TestCase):
             [waiting, {**waiting, "state": "CLOSED"}], argv=argv
         )
         self.assertEqual(code, 1)
+        # Several PRs: one after another, until the last has merged.
+        code, output, _ = self.run_main(
+            [self.MERGED, waiting, self.MERGED], argv=[*argv[:3], "171", *argv[3:]]
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("PR #170 merged", output)
+        self.assertIn("PR #171 merged", output)
         code, output, _ = self.run_main([waiting] * 9, argv=argv)
         self.assertEqual(code, 2)
         self.assertIn(

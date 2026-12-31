@@ -1938,9 +1938,15 @@ def queue_clash(repository: str, pr: int, head: str) -> str | None:
     taken = stacked_base.drawn_merge(run, head, remote.pulls[number])
     landing = [sha for _, sha in heads]
     if stacked_base.bases_once_landed(run, remote.tip, taken, landing) > 1:
+        # Those whose head this one holds, too: see `two_base_notes`.
+        wait_for = [
+            n
+            for n, sha in heads
+            if n == number or stacked_base.contains(run, head, sha)
+        ]
         return (
             f"{clash}Its head would leave two merge bases once it lands (#1442): wait "
-            f"for that (`{land_wait_command(number)}`), then merge "
+            f"for the landing (`{land_wait_command(*wait_for)}`), then merge "
             f"origin/{PROTECTED_REF} into the branch (docs/workflow.md, Integration, "
             "step 1), push, wait for Quick and run enqueue again"
         )
@@ -2003,6 +2009,9 @@ def two_base_notes(
         # two merge bases together. The queue's order first, then the rest.
         order = [number for number, _ in ahead if number in heads]
         order += sorted(held.keys() - order)
+        # The base may be taken once all of them have landed: one that lands after a
+        # base update lacks that base.
+        below = [number for number in order if number in held]
         updated = stacked_base.drawn_merge(run, head, tip)
         notes = []
         for index, number in enumerate(order, 1):
@@ -2010,9 +2019,9 @@ def two_base_notes(
                 continue
             landing = [heads[lower] for lower in order[:index]]
             if stacked_base.bases_once_landed(run, tip, head, landing) > 1:
-                notes.append(TwoBases(number, "holds"))
+                notes.append(TwoBases(number, "holds", below))
             elif stacked_base.bases_once_landed(run, tip, updated, landing) > 1:
-                notes.append(TwoBases(number, "update"))
+                notes.append(TwoBases(number, "update", below))
         for clash in clashes:
             number = clash.number
             if number in held or number not in heads:
@@ -2021,7 +2030,7 @@ def two_base_notes(
             after = order if number in order else [*order, number]
             landing = [heads[lower] for lower in after]
             if stacked_base.bases_once_landed(run, tip, taken, landing) > 1:
-                notes.append(TwoBases(number, "take"))
+                notes.append(TwoBases(number, "take", [*below, number]))
         return notes
     except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
         print(f"open PRs not compared for merge bases: {error}", file=sys.stderr)
@@ -4024,6 +4033,13 @@ def land_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
         time.sleep(min(interval, max(0, deadline - time.monotonic())))
 
 
+def land_waits(args: argparse.Namespace) -> None:
+    repository = repository_of(args.repo)
+    for pr in args.pr:
+        merge = land_wait(repository, pr, args.timeout, args.interval)
+        print(f"PR #{pr} merged: {merge}", flush=True)
+
+
 def queue_wait_command(args: argparse.Namespace) -> None:
     repository = repository_of(args.repo)
     below: list[int] = []
@@ -4048,10 +4064,7 @@ HANDLERS = {
     "reviewer": lambda args: review_start.run(args, repository_of(args.repo)),
     "acceptances": acceptances_command,
     "queue-wait": queue_wait_command,
-    "land-wait": lambda args: print(
-        f"PR #{args.pr} merged: "
-        + land_wait(repository_of(args.repo), args.pr, args.timeout, args.interval)
-    ),
+    "land-wait": land_waits,
     "dequeue": dequeue_command,
     "ready": ready_command,
     "enqueue": lambda args: print(f"PR #{args.pr}: {enqueue(args)}"),
@@ -4278,9 +4291,9 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     queued.add_argument("--interval", type=positive, default=15)
     landed = commands.add_parser(
         "land-wait",
-        help="wait, reading only, until another PR merges, queued yet or not",
+        help="wait, reading only, until each of other PRs merges, queued yet or not",
     )
-    landed.add_argument("pr", type=int)
+    landed.add_argument("pr", type=int, nargs="+")
     landed.add_argument("--repo")
     landed.add_argument("--timeout", type=positive, default=QUEUE_TIMEOUT)
     landed.add_argument("--interval", type=positive, default=60)

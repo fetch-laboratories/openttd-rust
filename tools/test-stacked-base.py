@@ -916,7 +916,7 @@ class EnqueueTests(Stack):
         # Taking a head whose base is older than one the branch took.
         text = self.two_bases(9, updated, {2: theirs}, clash=2)
         self.assertIn("Taking #2's head leaves two merge bases once #2 lands", text)
-        self.assertIn("wait for it to land (`python3 tools/ci.py land-wait 2`)", text)
+        self.assertIn("once #2 has landed (`python3 tools/ci.py land-wait 2`)", text)
         self.assertIn("docs/workflow.md, Integration, step 1", text)
         # The branch took no newer base: the head lands as one merge base.
         self.assertEqual(self.two_bases(9, own, {2: theirs}, clash=2), "")
@@ -970,6 +970,31 @@ class EnqueueTests(Stack):
         holding = self.merge(self.commit("own", self.base), one)
         text = self.two_bases(9, holding, others, 2, (3, 2))
         self.assertIn("Taking #2's head leaves two merge bases", text)
+
+    def test_a_base_update_waits_for_every_held_head(self) -> None:
+        """#1733's re-check: a port holding #3 that waits only for the queued #2
+        takes a base that #3 lacks, and merges once more when #3 lands."""
+        held = self.commit("held", self.base)
+        theirs = self.commit("theirs", self.base)
+        head = self.merge(self.commit("own", self.base), held)
+        text = self.two_bases(9, head, {2: theirs, 3: held}, 2, (2,))
+        self.assertIn(
+            "once #3 and #2 have landed (`python3 tools/ci.py land-wait 3 2`)", text
+        )
+        # Git's answer to both: too early, then as advised.
+        first = self.merge(self.base, theirs)
+        both = self.merge(first, held)
+
+        def bases(branch: str) -> int:
+            return len(self.git("merge-base", "--all", branch, both).split())
+
+        self.assertEqual(bases(self.merge(head, first)), 2)
+        self.assertEqual(bases(self.merge(head, both)), 1)
+        # Two held heads, of which only the second is named, wait for both.
+        other = self.commit("other", self.base)
+        text = self.two_bases(9, self.merge(head, other), {3: held, 4: other})
+        self.assertNotIn("Holds commits of #3,", text)
+        self.assertIn("land-wait 3 4`), then merge origin/rust-migration", text)
 
     def test_a_held_pr_opened_after_the_one_above_it_is_found(self) -> None:
         """#1565 was opened after #1562, which had started from its branch."""
