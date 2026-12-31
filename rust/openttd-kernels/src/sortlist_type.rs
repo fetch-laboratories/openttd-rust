@@ -9,7 +9,7 @@
 //!
 //! A [`GUIList`] is the original's `std::vector` with the flags beside it. It lends its elements as
 //! a slice that nobody can change, since only [`GUIList::sort`] orders equal elements as the
-//! original does. What the original stores in the list and Rust does not:
+//! original does; [`GUIList::set_item`] changes one at its place. What the original stores in the list and Rust does not:
 //!
 //! - **The functions to sort by.** Pass the one to use to `sort`, by the list's own `sort_type`:
 //!   `towns.sort(|a, b| SORTERS[usize::from(sort_type)](a, b, order))`. So one list can change its
