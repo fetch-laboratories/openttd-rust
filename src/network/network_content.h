@@ -71,17 +71,20 @@ public:
 	{
 		if (cv == nullptr) return;
 
-		/* Rust refuses more infos before it looks at any. */
-		std::array<ContentInfo *, UINT8_MAX - 1> infos;
-		const size_t count = std::min(infos.size(), cv->size());
-		for (size_t i = 0; i < count; i++) infos[i] = (*cv)[i].get();
-		openttd_rust_content_request_vector(infos.data(), cv->size(), send_md5sum);
-		for (size_t i = 0; i < count; i++) {
+		std::vector<ContentInfo *> infos;
+		infos.reserve(cv->size());
+		for (const auto &ci : *cv) infos.push_back(ci.get());
+		openttd_rust_content_request_vector(infos.data(), infos.size(), send_md5sum);
+		for (size_t i = 0; i < infos.size(); i++) {
 			if (infos[i] == nullptr) static_cast<void>((*cv)[i].release());
 		}
 	}
 
-	static void DownloadSelectedContent(uint &files, uint &bytes, bool fallback = false) { openttd_rust_content_download(&files, &bytes, fallback); }
+	static void DownloadSelectedContent(uint &files, uint &bytes, bool fallback = false)
+	{
+		files = bytes = 0; // Rust takes references to them.
+		openttd_rust_content_download(&files, &bytes, fallback);
+	}
 
 	static void Select(ContentID cid) { openttd_rust_content_select(cid); }
 	static void Unselect(ContentID cid) { openttd_rust_content_unselect(cid); }
@@ -102,7 +105,7 @@ public:
 	 */
 	static auto Info()
 	{
-		size_t count;
+		size_t count = 0;
 		ContentInfo *const *infos = openttd_rust_content_infos(&count);
 		return std::span(infos, count) | std::views::transform([](const ContentInfo *ci) -> const ContentInfo & { return *ci; });
 	}

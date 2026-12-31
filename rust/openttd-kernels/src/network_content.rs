@@ -576,14 +576,11 @@ fn request_content_list_ids(content_ids: &[ContentID]) {
 
 /// `RequestContentList(cv, send_md5sum)`: request the content list for a list of content infos,
 /// whose IDs the server does not have to know. The client takes the records that it does not know,
-/// and leaves null in their places. `infos` gives them once their number is known to be allowed.
-fn request_content_list_vector<'a>(
-    count: usize,
-    infos: impl FnOnce() -> &'a mut [*mut ContentInfo],
-    send_md5sum: bool,
-) {
+/// and leaves null in their places.
+fn request_content_list_vector(infos: &mut [*mut ContentInfo], send_md5sum: bool) {
     connect();
 
+    let count = infos.len();
     native_check!(count < 255);
     native_check!(
         count
@@ -596,7 +593,6 @@ fn request_content_list_vector<'a>(
                         0
                     }),
     );
-    let infos = infos();
 
     let kind = if send_md5sum {
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_EXTID_MD5
@@ -759,7 +755,7 @@ fn gunzip_file(archive: &[u8], tar: &[u8]) -> bool {
             return false;
         };
         let mut buff = [0; 8192];
-        loop {
+        let ret = loop {
             let read = fin.read(&mut buff);
             if read == 0 {
                 /* If gzread() returns 0, either the end-of-file has been
@@ -774,18 +770,22 @@ fn gunzip_file(archive: &[u8], tar: &[u8]) -> bool {
                  * has been reached, then:
                  * errnum == Z_STREAM_END in 1.2.3.3,
                  * errnum == 0 in 1.2.4 and 1.2.5 */
-                return matches!(fin.error(), Status::OK | Status::STREAM_END);
+                break matches!(fin.error(), Status::OK | Status::STREAM_END);
             }
             /* If gzread() returns -1, there was an error in archive */
             let Ok(read) = usize::try_from(read) else {
-                return false;
+                break false;
             };
             if fout.write(&buff[..read]) != read {
-                return false;
+                break false;
             }
             /* DO NOT DO THIS! It will fail to detect broken archive with 1.2.3.3!
              * if (read < sizeof(buff)) break; */
-        }
+        };
+        // The archive closes before what was read from it.
+        drop(fin);
+        drop(fout);
+        ret
     }
 }
 
@@ -1510,9 +1510,8 @@ pub unsafe extern "C" fn openttd_rust_content_request_ids(ids: *const ContentID,
 }
 
 /// # Safety
-/// Unless `count` is 255 or more, which ends the game before the array is looked at, `infos` is an
-/// array of `count` initialized pointers that nothing else reads or writes during the call. Each
-/// names a live record of its own that `openttd_rust_content_info_new` made and the caller owns.
+/// `infos` is an array of `count` initialized pointers that nothing else reads or writes during the
+/// call. Each names a live record of its own that `openttd_rust_content_info_new` made and the caller owns.
 /// The caller gives up each record whose place holds null afterwards, and keeps the others.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
@@ -1521,9 +1520,8 @@ pub unsafe extern "C" fn openttd_rust_content_request_vector(
     count: usize,
     send_md5sum: bool,
 ) {
-    // SAFETY: This function's contract, once the count is checked.
-    let infos = || unsafe { ffi_slice_mut(infos, count) };
-    request_content_list_vector(count, infos, send_md5sum);
+    // SAFETY: This function's contract.
+    request_content_list_vector(unsafe { ffi_slice_mut(infos, count) }, send_md5sum);
 }
 
 #[unsafe(no_mangle)]
