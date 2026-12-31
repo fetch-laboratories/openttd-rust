@@ -24,6 +24,7 @@
 #include "industry.h"
 #include "misc/history_type.hpp"
 #include "network/core/address.h"
+#include "network/core/tcp_content_type.h"
 #include "network/network_gamelist.h"
 #include "table/strings.h"
 #include "cargotype.h"
