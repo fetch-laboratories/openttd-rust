@@ -629,6 +629,12 @@ def tile_at(along_x: int, along_y: int) -> tuple[int, int]:
     return 320 + 32 * (along_y - along_x), 240 + 16 * (along_x + along_y)
 
 
+def half(along_x: int, along_y: int, x: int = 0, y: int = 0) -> tuple[int, int]:
+    """As `tile_at`, this many sixteenths of a tile further along each axis."""
+    across, down = tile_at(along_x, along_y)
+    return across + 2 * (y - x), down + x + y
+
+
 def by_console(label: str, command: str) -> Step:
     """Open the console, run a command and close the console by its key."""
     return together(
@@ -1125,11 +1131,37 @@ SCRIPTS = {
             unseen(move("main view: take the mouse away", 300, 300)),
             key("open the menu by its key: it has the second type chosen", "shift+u"),
             click("trams menu: choose the first type", 499, 33),
+            at_tile(key("main view: over flat land, choose autotram", "3"), 77, 36),
+            drag("autotram: along the X axis", tile_at(5, 0), tile_at(0, 0)),
+            drag("autotram: along the Y axis", tile_at(2, 0), tile_at(2, 5)),
+            unseen(key("tram toolbar: there is no depot", "5")),
+            key("tram toolbar: remove, by its key", "r"),
+            drag("autotram: remove a part", tile_at(2, 5), tile_at(2, 4)),
+            key("open the road toolbar by autoroad's key", "j"),
+            drag("autoroad: along the X axis", tile_at(5, 2), tile_at(0, 2)),
+            unseen(key("road toolbar: there is no waypoint", "9")),
+            key("road toolbar: one way, by its key", "8"),
+            drag("autoroad: a part one way", tile_at(4, 2), tile_at(3, 2)),
+            click("editor toolbar: open the trams menu again", 499, 11),
+            click("trams menu: choose the second type to convert", 499, 53),
+            together(
+                "convert the trams, by its key",
+                key("", "c"),
+                drag("", tile_at(5, 0), tile_at(3, 0)),
+            ),
+            key("close the tram toolbar", "delete"),
+            key("open it again by autotram's key", "u"),
         ),
+        ("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdConvertRoad"),
         save=newgrf_drawing.SAVE,
         newgrf_trams=True,
         editor=True,
-        files={"hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"
+            "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
     ),
     # The toolbar in two rows of 15 buttons, twice as large, and every button of both.
     "gui-toolbar-split": Script(
@@ -1775,6 +1807,280 @@ giant_screenshot = SHIFT+X
             }
         },
         files=CLEAR_CONSOLE,
+    ),
+    # Each tool of the road toolbar, by its button or its key, and each way to remove. The toolbar is
+    # linked to the one for landscaping.
+    "gui-road-toolbar": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            drag(
+                "autoroad: from half a tile to half a tile",
+                half(0, 0, x=4),
+                half(5, 0, x=-4),
+            ),
+            together(
+                "road along the Y axis, by its key",
+                key("", "2"),
+                drag("", half(2, 2, y=4), half(2, 7, y=4)),
+            ),
+            click("road toolbar: choose the road along the X axis", 184, 49),
+            drag("road along X: across the other", tile_at(4, 4), tile_at(0, 4)),
+            click("road toolbar: one way", 360, 49),
+            drag("road along X: one way", tile_at(1, 0), tile_at(3, 0)),
+            click("road toolbar: remove, which raises one way", 449, 49),
+            drag("road along X: remove a part", half(4, 4, x=4), half(3, 4, x=-4)),
+            click("road toolbar: one way, which raises remove", 360, 49),
+            key("road toolbar: choose autoroad", "3"),
+            with_ctrl(
+                drag("autoroad: remove with Ctrl", half(2, 7, y=4), half(2, 6, y=-4))
+            ),
+            together(
+                "demolish a part, by its key",
+                key("", "4"),
+                drag("", tile_at(0, 4), tile_at(1, 4)),
+            ),
+            key("road toolbar: choose the depot", "5"),
+            click("main view: a depot at the first road", *tile_at(5, 1)),
+            click("road depot: to the north-east", 277, 102),
+            click("main view: a depot at the second road", *tile_at(3, 5)),
+            key("road toolbar: choose the bus station", "6"),
+            click("main view: build a bus station", *tile_at(0, 1)),
+            click("road toolbar: choose the lorry station", 338, 49),
+            click("main view: build a lorry station", *tile_at(4, 1)),
+            click("road toolbar: choose the waypoint, which has no picker", 294, 49),
+            click("main view: build a waypoint", *tile_at(2, 3)),
+            key("road toolbar: remove, by its key", "r"),
+            click("main view: remove the waypoint", *tile_at(2, 3)),
+            together(
+                "drag a bridge, by its key",
+                key("", "b"),
+                drag("", tile_at(6, 3), tile_at(6, 7)),
+            ),
+            click("bridges: choose the second", 420, 408),
+            click("main view: replace it from its end", *tile_at(6, 7)),
+            click("bridges: choose the first", 420, 384),
+            together(
+                "fail to build a tunnel",
+                click("", 427, 49),
+                click("", *tile_at(8, 2)),
+            ),
+            at_tile(
+                together(
+                    "a road before each end of a tunnel",
+                    key("", "2"),
+                    drag("", tile_at(-1, -1), tile_at(-1, 1)),
+                    drag("", tile_at(3, -1), tile_at(3, 1)),
+                ),
+                *(78, 87),
+            ),
+            key("road toolbar: choose the tunnel by its key", "t"),
+            click("main view: build a tunnel", *tile_at(0, 0)),
+            together(
+                "convert an area, by its key",
+                key("", "c"),
+                drag("", tile_at(-1, -1), tile_at(-1, 1)),
+            ),
+            with_ctrl(drag("convert: a diagonal", tile_at(3, -1), tile_at(3, 1))),
+            together(
+                "road toolbar: choose the depot by its button",
+                click("", 124, 50),
+                click("", 272, 49),
+            ),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad", "CmdClearArea"),
+            *("CmdBuildRoadDepot", "CmdBuildRoadStop", "CmdBuildRoadWaypoint"),
+            *("CmdRemoveFromRoadWaypoint", "CmdBuildBridge", "CmdBuildTunnel"),
+            "CmdConvertRoad",
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"link_terraform_toolbar": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
+    # The picker of road stops with those of the first-party file, for buses and lorries: classes,
+    # filters, favourites and modes, bays and stops to drive through, and what each connects.
+    "gui-road-stations": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            together(
+                "autoroad: two roads along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+            ),
+            key("road toolbar: choose the bus station", "6"),
+            click("bus picker: choose the class of the file", 380, 116),
+            click("main view: a bay that opens to one road", *tile_at(7, 1)),
+            click("bus picker: to the south-east", 382, 248),
+            click("main view: a bay that opens to the other", *tile_at(8, 1)),
+            click("bus picker: one whose badges need more room", 522, 184),
+            click("bus picker: along the Y axis", 450, 248),
+            click("main view: a stop between the roads", *tile_at(6, 1)),
+            click("bus picker: to the south-west", 314, 248),
+            click("bus picker: one to drive through, which turns it", 590, 184),
+            click("bus picker: that one along the Y axis", 416, 196),
+            click("bus picker: back to one that has bays too", 522, 184),
+            click("bus picker: one that connects nothing", 590, 132),
+            click("main view: build it between the roads", *tile_at(5, 1)),
+            unseen(click("bus picker: one that is not available", 522, 236)),
+            with_ctrl(click("main view: ask what to join", *tile_at(7, 3))),
+            click("join window: that station", 90, 56),
+            with_ctrl(click("main view: ask once more", *tile_at(8, 3))),
+            click("join window: build it apart", 90, 42),
+            with_ctrl(click("main view: ask a third time", *tile_at(9, 3))),
+            click("bus picker: along the X axis, which ends it", 450, 196),
+            click("bus picker: show the coverage", 412, 291),
+            click("bus picker: hide the coverage", 352, 291),
+            click("bus picker: make one a favourite", 590, 184, ctrl=True),
+            click("bus picker: show the used", 552, 98),
+            click("bus picker: and the saved", 596, 98),
+            together(
+                "bus picker: neither, but all", click("", 552, 98), click("", 596, 98)
+            ),
+            click("bus picker: choose the class, which ends showing all", 380, 116),
+            together(
+                "bus picker: filter the types by the name of a badge",
+                key("", "ctrl+j", 4),
+                text("", "fancy"),
+            ),
+            together(
+                "bus picker: filter the classes",
+                key("", "ctrl+j", 4),
+                text("", "defa"),
+            ),
+            click("road toolbar: remove", 607, 49),
+            drag("main view: remove two", tile_at(5, 1), tile_at(6, 1)),
+            with_ctrl(click("main view: remove one with its road", *tile_at(7, 1))),
+            key("road toolbar: choose the lorry station", "7"),
+            click("lorry picker: choose the class for lorries alone", 380, 130),
+            drag("main view: build two", tile_at(4, 4), tile_at(5, 4)),
+        ),
+        ("CmdBuildRoadStop", "CmdRemoveRoadStop", "CmdBuildRoad"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("passenger_roadstops", "504B3133|1")
+            + favourites("freight_roadstops", "504B3133|6"),
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[buildroadstop]\nfocus_filter_box = F,CTRL+J\n",
+        },
+    ),
+    # The same pickers for trams, which have no bays and whose passengers have one class alone, and
+    # the pictures of their depot. The company has no tram, so none of these tools are left once it may
+    # buy no more road vehicles.
+    "gui-tram-stations": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the tram toolbar by autotram's key", "u"), 77, 36),
+            together(
+                "autotram: two tracks along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+            ),
+            key("tram toolbar: choose the passenger station", "6"),
+            click("passenger picker: the stop of the file", 590, 132),
+            click("passenger picker: along the Y axis", 446, 196),
+            click("main view: a stop between the tracks", *tile_at(5, 1)),
+            click("tram toolbar: choose the freight station", 518, 49),
+            click("freight picker: choose the class of the file", 400, 116),
+            click("main view: another between the tracks", *tile_at(6, 1)),
+            key("tram toolbar: choose the depot", "5"),
+            click("tram depot: to the south-east", 457, 154),
+            click("main view: a depot between the tracks", *tile_at(7, 1)),
+            together(
+                "tram toolbar: remove a track",
+                key("", "1"),
+                key("", "r"),
+                drag("", tile_at(9, 0), tile_at(8, 0)),
+            ),
+            key("tram toolbar: choose the depot again", "5"),
+            by_console("no trams any more", "setting max_roadveh 0"),
+            move("tram toolbar: why there is no depot", 452, 49, 60),
+            key("close the tram toolbar", "delete"),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad"),
+            *("CmdBuildRoadStop", "CmdBuildRoadDepot"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
+    ),
+    # Waypoints on roads along both axes, joined to another one or kept apart in the window that
+    # asks, and with a type that changed while it was open.
+    "gui-road-waypoints": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            together(
+                "autoroad: a road along each axis",
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+                drag("", tile_at(3, 4), tile_at(3, 9)),
+            ),
+            key("road toolbar: choose the waypoint", "9"),
+            click("waypoint picker: choose the class of the file", 400, 116),
+            click("main view: a waypoint along the X axis", *tile_at(8, 2)),
+            click("waypoint picker: the other type", 590, 132),
+            click("main view: a waypoint along the Y axis", *tile_at(3, 6)),
+            with_ctrl(click("main view: ask what to join", *tile_at(7, 2))),
+            click("join window: that waypoint", 90, 56),
+            with_ctrl(click("main view: ask what to join again", *tile_at(6, 2))),
+            click("waypoint picker: the first type, which ends it", 522, 132),
+            click("waypoint picker: make the other a favourite", 590, 132, ctrl=True),
+            with_ctrl(click("main view: ask with the first type", *tile_at(5, 2))),
+            click("waypoint picker: show the saved, without the chosen", 596, 98),
+            by_console("choose one that is there", "reload_newgrfs"),
+            click("join window: build it apart, with the other type", 90, 42),
+            click("main view: fail beside the road", *tile_at(6, 4)),
+            click("road toolbar: remove", 607, 49),
+            drag("main view: remove two", tile_at(8, 2), tile_at(7, 2)),
+            click("waypoint picker: close it, which ends the tool", 337, 67),
+        ),
+        ("CmdBuildRoadWaypoint", "CmdRemoveFromRoadWaypoint"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("road_waypoints", "504B3133|40"),
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
     ),
     "gui-options": Script(
         "32bpp-optimized",
