@@ -42,7 +42,6 @@ use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::{
     SpecialMouseMode, WindowRecord, WindowRef, set_special_mouse_mode, special_mouse_mode,
 };
-use crate::window_openers::openers;
 use crate::window_type::{WidgetID, WindowClass, WindowNumber};
 use crate::zoom_type::ZOOM_BASE;
 
@@ -454,7 +453,7 @@ pub fn vp_start_place_sizing(
 }
 
 /// `VpStartDragging`: drag over the map while holding the left mouse down.
-fn vp_start_dragging(process: ViewportDragDropSelectionProcess) {
+pub fn vp_start_dragging(process: ViewportDragDropSelectionProcess) {
     THD.set_select_method(Method::VPM_X_AND_Y);
     THD.set_select_proc(process);
     THD.set_selstart(Point { x: 0, y: 0 });
@@ -775,13 +774,6 @@ pub fn set_red_error_square(tile: TileIndex) {
     }
 }
 
-/// `SetRedErrorSquare`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_red_error_square(tile: u32) {
-    set_red_error_square(TileIndex::from_base(tile));
-}
-
 /// `SetSelectionRed`: sets or clears the 'red' colour of the selected tiles, as when removing.
 pub fn set_selection_red(red: bool) {
     THD.set_make_square_red(red);
@@ -830,44 +822,6 @@ pub fn place_proc_demolish_area(tile: TileIndex) {
         tile,
         Method::VPM_X_AND_Y,
         ViewportDragDropSelectionProcess::DDSP_DEMOLISH_AREA,
-    );
-}
-
-/// `PlaceProc_DemolishArea`, for the C++ toolbars.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_place_proc_demolish_area(tile: u32) {
-    place_proc_demolish_area(TileIndex::from_base(tile));
-}
-
-/// `GUIPlaceProcDragXY` (`terraform_gui.cpp`): a central place to handle all `X_AND_Y` dragged GUI
-/// functions. It goes with #1514.
-///
-/// `proc` is the procedure related to the dragging, `start_tile` the begin of the
-/// dragging and `end_tile` its end.
-pub fn gui_place_proc_drag_xy(
-    proc: ViewportDragDropSelectionProcess,
-    start_tile: TileIndex,
-    end_tile: TileIndex,
-) {
-    (openers().gui_place_proc_drag_xy)(proc, start_tile, end_tile);
-}
-
-/// `VpStartDragging`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_start_dragging(process: u8) {
-    vp_start_dragging(ViewportDragDropSelectionProcess::from_underlying(process));
-}
-
-/// `VpStartPlaceSizing`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_start_place_sizing(tile: u32, method: u8, process: u8) {
-    vp_start_place_sizing(
-        TileIndex::from_base(tile),
-        Method::from_underlying(method),
-        ViewportDragDropSelectionProcess::from_underlying(process),
     );
 }
 

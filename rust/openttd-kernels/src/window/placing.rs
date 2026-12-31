@@ -199,7 +199,11 @@ fn get_auto_place_position(width: i32, height: i32) -> Point {
 
 /// `GetToolbarAlignedWindowPosition`: compute the position of the top-left corner of a window to be
 /// opened right under the toolbar. `window_width` is the width of the window.
-pub(crate) fn get_toolbar_aligned_window_position(window_width: i32) -> Point {
+///
+/// # Panics
+/// There is no main toolbar yet.
+#[must_use]
+pub fn get_toolbar_aligned_window_position(window_width: i32) -> Point {
     let w = main_toolbar().expect("windows open under the main toolbar once there is one");
     Point {
         x: if rtl() {

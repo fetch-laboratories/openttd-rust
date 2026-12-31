@@ -31,12 +31,10 @@ enum WarningLevel : uint8_t {
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_clear_error_messages();
 uint8_t OPENTTD_RUST_CALL openttd_rust_hide_active_error_message();
-void OPENTTD_RUST_CALL openttd_rust_show_command_error(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, OpenTTDCommandCost *cc);
 void OPENTTD_RUST_CALL openttd_rust_show_error_message(OpenTTDByteSpan summary_msg, OpenTTDByteSpan detailed_msg, uint8_t wl, int32_t x, int32_t y, OpenTTDByteSpan extra_msg, uint8_t company);
 }
 
 /* The faces of `error.rs` and `error_gui.rs`. */
-inline void ShowErrorMessage(EncodedString &&summary_msg, int x, int y, CommandCost &cc) { openttd_rust_show_command_error(RustByteSpan(RustEncodedBytes(summary_msg)), x, y, RustCommandCost(&cc)); }
 inline void ShowErrorMessage(EncodedString &&summary_msg, EncodedString &&detailed_msg, WarningLevel wl, int x = 0, int y = 0, EncodedString &&extra_msg = {}, CompanyID company = CompanyID::Invalid())
 {
 	openttd_rust_show_error_message(RustByteSpan(RustEncodedBytes(summary_msg)), RustByteSpan(RustEncodedBytes(detailed_msg)), wl, x, y, RustByteSpan(RustEncodedBytes(extra_msg)), company.base());
