@@ -57,6 +57,29 @@ rm "$folder/new"
 """
 
 
+# The candidate's CMake globs: a step that re-checks the globbed folders each time and
+# touches its stamp, on which the build file depends, only when a glob changed (#1727).
+GLOB_STEP = """\
+rule VERIFY_GLOBS
+  command = {cmake} -P {build}/CMakeFiles/VerifyGlobs.cmake
+  generator = 1
+build {build}/CMakeFiles/VerifyGlobs.cmake_force: phony
+build {build}/CMakeFiles/cmake.verify_globs: VERIFY_GLOBS | {build}/CMakeFiles/VerifyGlobs.cmake_force
+  restat = 1
+"""
+
+GLOB_SCRIPT = """\
+file(GLOB NEW_GLOB LIST_DIRECTORIES true "{source}/*.ini")
+set(OLD_GLOB
+  )
+if(NOT "${{NEW_GLOB}}" STREQUAL "${{OLD_GLOB}}")
+  message("-- GLOB mismatch!")
+  file(TOUCH_NOCREATE "{build}/CMakeFiles/cmake.verify_globs")
+endif()
+"""
+CMAKE = shutil.which("cmake")
+
+
 @unittest.skipUnless(NINJA and os.name == "posix", "needs ninja and sh")
 class OutdatedTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -159,6 +182,30 @@ class OutdatedTests(unittest.TestCase):
         (self.source / "new.cpp").write_text("")
         self.git("add", "-A")
         self.assertEqual(self.outdated(), "generated/rev.cpp would change")
+
+    @unittest.skipUnless(CMAKE, "needs cmake")
+    def test_a_glob_step_runs_apart_and_finds_a_new_file(self) -> None:
+        names = {"source": self.source, "build": self.build, "cmake": CMAKE}
+        stamp = self.build / "CMakeFiles/cmake.verify_globs"
+        self.manifest = GLOB_STEP.format(**names) + self.manifest.replace(
+            f"build build.ninja: cc {self.source}/CMakeLists.txt\n",
+            f"build build.ninja: cc {self.source}/CMakeLists.txt | {stamp}\n",
+        )
+        (self.source / "CMakeLists.txt").write_text(self.manifest)
+        self.git("commit", "-qam", "globs")
+        (self.build / "build.ninja").write_text(self.manifest)
+        stamp.parent.mkdir(exist_ok=True)
+        (stamp.parent / "VerifyGlobs.cmake").write_text(GLOB_SCRIPT.format(**names))
+        (self.build / "CMakeCache.txt").write_text(f"CMAKE_COMMAND:INTERNAL={CMAKE}\n")
+        stamp.touch()
+        self.ninja()
+        planned = subprocess.check_output([str(NINJA), "-n"], cwd=self.build, text=True)
+        self.assertIn("VerifyGlobs", planned)
+        self.assertIsNone(self.outdated())
+        before = stamp.stat().st_mtime_ns
+        (self.source / "a.ini").write_text("")
+        self.assertEqual(self.outdated(), "a CMake glob would find other files")
+        self.assertEqual(stamp.stat().st_mtime_ns, before)
 
     def test_a_version_step_of_another_form_is_a_reason(self) -> None:
         path = self.build / "build.ninja"
