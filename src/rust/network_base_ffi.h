@@ -9,6 +9,7 @@ struct RustPoolCore;
 extern "C" {
 RustPoolCore *openttd_rust_network_admin_socket_pool();
 RustPoolCore *openttd_rust_network_client_info_pool();
+RustPoolCore *openttd_rust_network_client_socket_pool() noexcept;
 NetworkClientInfo *openttd_rust_network_client_info_by_id(uint32_t client_id);
 uint8_t openttd_rust_network_client_info_can_join(const NetworkClientInfo *info, uint8_t company_id);
 

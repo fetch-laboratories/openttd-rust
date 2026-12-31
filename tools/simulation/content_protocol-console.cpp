@@ -178,6 +178,22 @@ static void Fetch(std::string_view server, std::string_view path, std::string_vi
 	fmt::print(stderr, "CONTENT fetched {} {} {}\n", path, callback.end.empty() ? "timeout" : callback.end, callback.total);
 }
 
+/** The entry of the game list at the address, or \c nullptr. */
+static NetworkGame *FindGame(std::string_view address)
+{
+	for (const auto &item : _network_game_list) {
+		if (std::string_view(item->connection_string) == address) return &*item;
+	}
+	return nullptr;
+}
+
+#ifdef WITH_RUST
+extern "C" uint8_t openttd_test_coordinator_connecting() noexcept;
+static bool CoordinatorConnecting() { return openttd_test_coordinator_connecting() != 0; }
+#else
+static bool CoordinatorConnecting() { return _network_coordinator_client.connecting; }
+#endif
+
 /** Query the server the scenario gives under this name, as often as asked before the first answer, until the last
  * query and the Game Coordinator have theirs: a second query of one invite code fails at once. It says when a query
  * was given all of its 5 seconds: one that ends before them may lose an answer. */
@@ -186,9 +202,10 @@ static void Query(std::string_view server, int count)
 	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
 	const auto start = std::chrono::steady_clock::now();
 	for (int i = 0; i < count; i++) NetworkQueryServer(address);
-	const NetworkGame *item = NetworkGameListAddItem(address);
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-	auto pending = [item]() { return item->refreshing || _network_coordinator_client.connecting; };
+	/* The query has made the item. */
+	const NetworkGame *item = FindGame(address);
+	auto pending = [item]() { return item->refreshing || CoordinatorConnecting(); };
 	while (pending() && std::chrono::steady_clock::now() < end) Pump();
 	if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(5)) fmt::print(stderr, "CONTENT patient {}\n", server);
 	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
@@ -209,15 +226,6 @@ static void Await(std::string_view name)
 		}
 		Pump();
 	}
-}
-
-/** The entry of the game list at the address, or \c nullptr. */
-static NetworkGame *FindGame(std::string_view address)
-{
-	for (const auto &item : _network_game_list) {
-		if (std::string_view(item->connection_string) == address) return &*item;
-	}
-	return nullptr;
 }
 
 /** An entry of the game list: every field, and every NewGRF with its own. */

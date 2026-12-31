@@ -22,7 +22,7 @@ pub(crate) fn shutdown_game(session: &Session<'_>) -> Outcome {
 
     if network_available() {
         let network = session.services().network();
-        crate::network_lifecycle::shut_down(network.lifecycle, network); // Shut down the network and close any open connections
+        crate::network_lifecycle::shut_down(network); // Shut down the network and close any open connections
     }
 
     crate::social_integration::shutdown();

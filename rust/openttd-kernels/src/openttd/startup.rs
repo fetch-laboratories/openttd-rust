@@ -150,7 +150,6 @@ impl AfterNewGrfScan {
 
             let network = session.services().network();
             crate::network_lifecycle::connect_game(
-                network.lifecycle,
                 network,
                 &self.connection_string,
                 CompanyID::COMPANY_NEW_COMPANY,

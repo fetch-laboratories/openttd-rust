@@ -28,9 +28,8 @@ use crate::network_client::{
     send_chat, send_rcon,
 };
 use crate::network_command::CommandCallback;
-use crate::network_internal::{
-    NETWORK_BAN_LIST, StringList, network_server_invite_code, network_spectator_count,
-};
+use crate::network_coordinator::network_server_invite_code;
+use crate::network_internal::{NETWORK_BAN_LIST, StringList, network_spectator_count};
 use crate::network_lifecycle::connect_game;
 use crate::network_server::{
     network_company_has_clients, network_get_public_key_of_client, network_print_clients,
@@ -623,7 +622,7 @@ pub(super) fn con_network_clients(argv: &[&[u8]]) -> bool {
 /// `NetworkClientConnectGame`, with the default empty password.
 fn network_client_connect_game(connection_string: &[u8], default_company: CompanyID) -> bool {
     let f = network_frame();
-    connect_game(f.lifecycle, f, connection_string, default_company, b"")
+    connect_game(f, connection_string, default_company, b"")
 }
 
 /// `ConNetworkReconnect`.

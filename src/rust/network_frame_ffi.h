@@ -3,11 +3,9 @@
 #ifndef RUST_NETWORK_FRAME_FFI_H
 #define RUST_NETWORK_FRAME_FFI_H
 #include "service_defaults.hpp"
-#include "packet_ffi.h"
 #include "network_command_ffi.h"
 struct OpenTTDSessionFrame;
 struct OpenTTDNetworkClientServices;
-struct OpenTTDNetworkLifecycleServices;
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
 /** The other network tables, for the frame protocol. */

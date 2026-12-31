@@ -102,8 +102,6 @@ crate::abi::service_table! {
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
         /// The engine-loading table.
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
-        /// The network lifecycle's table.
-        pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// The session's table.

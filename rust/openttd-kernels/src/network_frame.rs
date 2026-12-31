@@ -75,8 +75,6 @@ crate::abi::service_table! {
         pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
         /// The network command table.
         pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
-        /// The network start and stop table.
-        pub lifecycle: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
     }
 }
 
