@@ -29,9 +29,9 @@ CargoArray GetAcceptanceAroundTiles(TileIndex tile, int w, int h, int rad, Cargo
 
 CargoTypes GetAcceptanceMask(const Station *st);
 
-extern "C" void OPENTTD_RUST_CALL openttd_rust_station_picker_draw_sprite(int32_t x, int32_t y, StationType st, RailType railtype, RoadType roadtype, uint8_t image);
+extern "C" void OPENTTD_RUST_CALL openttd_rust_station_picker_draw_sprite(int32_t x, int32_t y, uint8_t st, RailType railtype, RoadType roadtype, uint8_t image);
 /** The face of `station_cmd/draw.rs`, which describes it. */
-inline void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image) { openttd_rust_station_picker_draw_sprite(x, y, st, railtype, roadtype, image); }
+inline void StationPickerDrawSprite(int x, int y, StationType st, RailType railtype, RoadType roadtype, int image) { openttd_rust_station_picker_draw_sprite(x, y, to_underlying(st), railtype, roadtype, image); }
 
 bool HasStationInUse(StationID station, bool include_company, CompanyID company);
 
