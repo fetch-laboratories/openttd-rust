@@ -35,7 +35,6 @@ OpenTTDVehicleSchedulerTables RustVehicleSchedulerTables(OpenTTDCommandCost *ref
 extern "C" {
 void openttd_rust_session_settings();
 uint8_t openttd_rust_session_switch_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *, SwitchMode);
-extern "C++" inline bool openttd_rust_session_switch(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1, SwitchMode a2) { return openttd_rust_session_switch_abi(a0, a1, a2) != 0; }
 uint8_t openttd_rust_session_state_loop_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *);
 uint8_t openttd_rust_session_game_loop_abi(const OpenTTDSessionServices *, OpenTTDSessionFrame *);
 extern "C++" inline bool openttd_rust_session_game_loop(const OpenTTDSessionServices *a0, OpenTTDSessionFrame *a1) { return openttd_rust_session_game_loop_abi(a0, a1) != 0; }

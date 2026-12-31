@@ -124,7 +124,7 @@ fn handle_packet(
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_SERVER_AUTH_REQUEST => match read_field!(game, role) {
-            role::CLIENT => crate::network_auth::receive_server_auth_request(s, game, p),
+            role::CLIENT => crate::network_auth::receive_server_auth_request(game, p),
             _ => receive_invalid_packet(game, packet_type),
         },
         PacketGameType::PACKET_SERVER_BANNED => match read_field!(game, role) {

@@ -64,7 +64,6 @@ static const OpenTTDConsoleServices _rust_console_services{
 	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,
 	.shared = &_rust_shared_services,
-	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
 	.std_lib_register = []() noexcept { IConsoleStdLibRegister(); },
 };
 /* Bound before main, so the first message of the start reads the settings. */

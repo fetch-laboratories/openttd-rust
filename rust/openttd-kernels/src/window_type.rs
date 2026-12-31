@@ -27,6 +27,8 @@ impl WindowNumberEnum {
     pub const WN_NETWORK_WINDOW_GAME: Self = Self(0);
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
+    /// `WN_NETWORK_WINDOW_START`: network start server.
+    pub const WN_NETWORK_WINDOW_START: Self = Self(2);
     /// Network content download status.
     pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
     /// Query popup confirm.

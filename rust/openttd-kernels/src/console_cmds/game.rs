@@ -41,6 +41,7 @@ use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::ZoomStateChange;
 use crate::window_func::get_main_window;
+use crate::window_openers::start_new_game_without_gui;
 use crate::zoom_type::ZoomLevel;
 
 /// `ParseInteger(arg, base)`, of a `uint32_t`.
@@ -334,7 +335,7 @@ pub(super) fn con_new_game(argv: &[&[u8]]) -> bool {
         seed = param;
     }
 
-    (services().start_new_game_without_gui)(seed);
+    start_new_game_without_gui(seed);
     true
 }
 
@@ -361,9 +362,7 @@ pub(super) fn con_restart(argv: &[&[u8]]) -> bool {
     }
 
     if argv.len() == 1 || argv[1] == b"newgame" {
-        (services().start_new_game_without_gui)(
-            settings_game().game_creation.generation_seed.get(),
-        );
+        start_new_game_without_gui(settings_game().game_creation.generation_seed.get());
     } else {
         keep_map_size();
         set_switch_mode(SwitchMode::SM_RESTARTGAME);

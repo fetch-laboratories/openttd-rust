@@ -62,7 +62,6 @@ static_assert(!OPENTTD_SERVICE_RETURN_TYPE<GRFStringID>);
 	X(driver) \
 	X(command_post) \
 	X(autoreplace_cmd) \
-	X(network_client) \
 	X(network_command) \
 	X(network_content) \
 	X(network_frame) \

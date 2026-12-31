@@ -20,6 +20,7 @@ use crate::packet::State;
 use crate::random_func::random_bytes_with_fallback;
 use crate::settings_type::settings_client;
 use crate::tcp_game::PacketGameType;
+use crate::window::installed::show_network_need_password;
 
 /// `ServerNetworkGameSocketHandler::SendAuthRequest`: request the game password.
 #[expect(
@@ -104,11 +105,16 @@ pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
+/// `NetworkAuthenticationPasswordRequest::Reply`: the password that the player gave.
+pub fn reply_password(password: &[u8]) {
+    send_auth_response(password);
+}
+
 /// `ClientGamePasswordRequestHandler::AskUserForPassword`.
-fn ask_user_for_password(f: &Services) {
+fn ask_user_for_password() {
     let server_password = client::join_server_password();
     if server_password.is_empty() {
-        (f.client.show_need_password)();
+        show_network_need_password();
     } else {
         send_auth_response(&server_password);
     }
@@ -120,7 +126,6 @@ fn ask_user_for_password(f: &Services) {
     reason = "reads the packet being handled with the live handler"
 )]
 pub(crate) fn receive_server_auth_request(
-    f: &Services,
     game: *mut GameSocket,
     p: *mut State,
 ) -> NetworkRecvStatus {
@@ -147,7 +152,7 @@ pub(crate) fn receive_server_auth_request(
 
         RequestResult::AwaitUserInput => {
             // The original's handler asks where it reads the request, just before it answers this.
-            ask_user_for_password(f);
+            ask_user_for_password();
             NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
         }
 

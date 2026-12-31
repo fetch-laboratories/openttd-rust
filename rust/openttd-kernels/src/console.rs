@@ -311,8 +311,6 @@ crate::abi::service_table! {
             extern "C" fn(*const c_void, *const ByteSpan, usize, *mut c_void) -> u8,
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
-        /// `StartNewGameWithoutGUI(seed)`.
-        pub start_new_game_without_gui: extern "C" fn(u32),
         /// `IConsoleStdLibRegister`: the commands that are C++'s.
         pub std_lib_register: extern "C" fn(),
     }

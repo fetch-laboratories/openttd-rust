@@ -98,6 +98,12 @@ pub struct RustWindows {
     pub show_first_error: fn(),
     /// `ShowGoalQuestion`.
     pub show_goal_question: fn(u16, GoalQuestionType, u32, EncodedString),
+    /// `ShowJoinStatusWindow`.
+    pub show_join_status_window: fn(),
+    /// `ShowNetworkAskRelay`.
+    pub show_network_ask_relay: fn(&[u8], &[u8], &[u8]),
+    /// `ShowNetworkNeedPassword`.
+    pub show_network_need_password: fn(),
     /// `ShowOnScreenKeyboard`.
     pub show_on_screen_keyboard: fn(WindowRef, WidgetID),
     /// `ShowQuery`.
@@ -268,6 +274,34 @@ pub(crate) fn show_goal_question(
     (rust_windows().show_goal_question)(id, r#type, button_mask, question);
 }
 
+/// `ShowJoinStatusWindow` (`network_gui.h`): show the progress of joining a server.
+pub(crate) fn show_join_status_window() {
+    (rust_windows().show_join_status_window)();
+}
+
+/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
+/// / "yes, always" buttons.
+/// - `server_connection_string`: the server we want to connect to.
+/// - `relay_connection_string`: the relay server we want to connect to.
+/// - `token`: the token for this connection.
+pub(crate) fn show_network_ask_relay(
+    server_connection_string: &[u8],
+    relay_connection_string: &[u8],
+    token: &[u8],
+) {
+    (rust_windows().show_network_ask_relay)(
+        server_connection_string,
+        relay_connection_string,
+        token,
+    );
+}
+
+/// `ShowNetworkNeedPassword` (`network_gui.h`): ask for the password of the server, over the window
+/// of the join.
+pub(crate) fn show_network_need_password() {
+    (rust_windows().show_network_need_password)();
+}
+
 /// `ShowOnScreenKeyboard` (`querystring_gui.h`): show the on-screen keyboard (osk) associated with a
 /// given textbox. `parent` is the window where this keyboard originated from, and `button` the
 /// widget number of parent's textbox.
@@ -330,6 +364,9 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_error_message: |_, _| {},
     show_first_error: || {},
     show_goal_question: |_, _, _, _| {},
+    show_join_status_window: || {},
+    show_network_ask_relay: |_, _, _| {},
+    show_network_need_password: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},

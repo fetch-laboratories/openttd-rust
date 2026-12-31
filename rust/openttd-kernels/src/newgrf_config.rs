@@ -697,7 +697,8 @@ static GRFCONFIG_NEWGAME: GameState<GRFConfigList> = GameState::new(NativeVec::n
 static GRFCONFIG_STATIC: GameState<GRFConfigList> = GameState::new(NativeVec::new());
 
 /// `&_grfconfig`.
-pub(crate) fn grfconfig() -> *mut GRFConfigList {
+#[must_use]
+pub fn grfconfig() -> *mut GRFConfigList {
     GRFCONFIG.get()
 }
 
@@ -1682,7 +1683,19 @@ pub(crate) fn scan_newgrf_files(on_scanned: Option<impl FnOnce() -> bool>) -> bo
 }
 
 /// `ShowNewGRFSettings` (`newgrf_config.h`): open the window of the `NewGRF` settings, over the
-/// configuration of the game. It goes with #1518.
-pub fn show_newgrf_settings(editable: bool, show_params: bool, exec_changes: bool) {
-    (openers().show_newgrf_settings)(editable, show_params, exec_changes);
+/// configuration `config`, which it stores to if the player changes and applies it. It goes with
+/// #1518.
+pub fn show_newgrf_settings(
+    editable: bool,
+    show_params: bool,
+    exec_changes: bool,
+    config: *mut GRFConfigList,
+) {
+    (openers().show_newgrf_settings)(editable, show_params, exec_changes, config);
+}
+
+/// `ShowMissingContentWindow` (`network/network_content.h`): show the content list window with all
+/// missing grfs from the given list. It goes with #1518.
+pub fn show_missing_content_window(list: *const GRFConfigList) {
+    (openers().show_missing_content_window)(list);
 }

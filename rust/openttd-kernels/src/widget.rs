@@ -732,7 +732,7 @@ impl WidgetRef {
         clippy::cast_sign_loss,
         reason = "NWidgetBase::ApplyAspectRatio computes in float and casts to uint (widget.cpp)"
     )]
-    pub(crate) fn apply_aspect_ratio(self) {
+    pub fn apply_aspect_ratio(self) {
         let ratio = self.aspect_ratio();
         if ratio == 0.0 {
             return;

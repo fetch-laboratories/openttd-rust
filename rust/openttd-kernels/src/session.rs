@@ -178,7 +178,8 @@ crate::abi::service_table! {
         pub shared: *const crate::services::Services,
         /// Construct the state loop's nested frame in the storage.
         pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut OpenTTDSessionFrame,
-        /// Move the nested frame's exception to its parent and destroy it.
+        /// Move the nested frame's exception to its parent and destroy it. Without a parent the
+        /// exception ends the game.
         pub state_frame_end: extern "C" fn(*mut OpenTTDSessionFrame, *mut OpenTTDSessionFrame) -> bool,
         /// The stations' table of `OnTick_Station`.
         pub station: *const crate::station_service::World,
@@ -1491,7 +1492,20 @@ pub(crate) fn state_game_loop(s: &Services, parent: *mut Frame) -> bool {
     completed
 }
 
-/// [`Session::switch_to_mode`] for `SwitchToMode`.
+/// `SwitchToMode`, for a window: at once, and not with the next game loop as after
+/// [`set_switch_mode`]. It frees all windows, the caller's too. An exception ends the game, as no
+/// click lets one pass.
+pub fn switch_to_mode(new_mode: SwitchMode) {
+    crate::window::rust_window::assert_none_borrowed();
+    let s = crate::command_post::session();
+    let mut storage = MaybeUninit::<FrameStorage>::uninit();
+    let frame = (s.state_frame_begin)(storage.as_mut_ptr());
+    // The frame itself tells its end whether there is an exception.
+    let _: Outcome = Session::new(s, frame).switch_to_mode(new_mode);
+    (s.state_frame_end)(std::ptr::null_mut(), frame);
+}
+
+/// [`Session::switch_to_mode`] for `SwitchToMode` of a fixture (`session-console.cpp`).
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_session_switch_abi(

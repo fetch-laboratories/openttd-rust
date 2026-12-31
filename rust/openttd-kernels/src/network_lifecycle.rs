@@ -198,7 +198,7 @@ pub(crate) fn join_game(f: &FrameServices) {
     crate::network_client::set_join_status(
         crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING,
     );
-    (f.client.show_join_window)();
+    crate::window::installed::show_join_status_window();
     crate::tcp_connect::create_client(&connection_string);
 }
 
@@ -225,6 +225,17 @@ pub(crate) fn connect_game(
         start_join(f);
     }
     ready
+}
+
+/// `NetworkClientConnectGame`, with the default empty password.
+pub fn network_client_connect_game(connection_string: &[u8], default_company: CompanyID) -> bool {
+    let f = crate::command_post::network_frame();
+    connect_game(f, connection_string, default_company, b"")
+}
+
+/// `NetworkDisconnect`, with the default to close the admin sockets as well.
+pub fn network_disconnect() {
+    disconnect(crate::command_post::network_frame(), true);
 }
 
 /// The first part of [`connect_game`], which copies what it keeps: false when the join cannot start.
@@ -351,13 +362,9 @@ fn trimmed_or(setting: &std::cell::Cell<NativeVec<u8>>, fallback: &[u8]) -> bool
 /// trailing spaces. After the trim check whether the server name is not empty. When the server
 /// name is empty a GUI error message is shown telling the user to set the servername and this
 /// function returns false.
-pub(crate) fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
+#[must_use]
+pub fn network_validate_server_name(server_name: &mut Vec<u8>) -> bool {
     crate::network_client::str_trim_in_place(server_name);
-    network_check_server_name(server_name)
-}
-
-/// `NetworkValidateServerName` after its trim, which the C++ face does in its own string.
-fn network_check_server_name(server_name: &[u8]) -> bool {
     if !server_name.is_empty() {
         return true;
     }
@@ -380,17 +387,6 @@ pub(crate) fn network_update_server_game_type() {
         }
         _ => crate::services_assert::not_reached(),
     }
-}
-
-/// `NetworkValidateServerName` for C++, of a name that its face has trimmed.
-///
-/// # Safety
-/// `server_name` is readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_validate_server_name(server_name: ByteSpan) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(network_check_server_name(unsafe { server_name.bytes() }))
 }
 
 /// `NetworkUpdateServerGameType` for C++.
@@ -566,39 +562,6 @@ pub unsafe extern "C" fn openttd_rust_network_background_loop(
 ) {
     // The frame says the same.
     let _ = network_background_loop(session, frame);
-}
-
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub extern "C" fn openttd_rust_network_disconnect(f: &FrameServices, close_admins: bool) {
-    disconnect(f, close_admins);
-}
-
-/// `NetworkClientConnectGame` for C++.
-///
-/// # Safety
-/// Both texts are readable until the join starts, which may store `connection_string`'s setting anew
-/// (`network.last_joined`).
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_network_connect_game(
-    connection_string: ByteSpan,
-    default_company: u8,
-    join_server_password: ByteSpan,
-) -> u8 {
-    let f = crate::command_post::network_frame();
-    // SAFETY: The caller's contract; both borrows end with the call, before the join starts.
-    let ready = unsafe {
-        prepare_join(
-            connection_string.bytes(),
-            CompanyID::from_base(default_company),
-            join_server_password.bytes(),
-        )
-    };
-    if ready {
-        start_join(f);
-    }
-    ready.into()
 }
 
 #[cfg(test)]

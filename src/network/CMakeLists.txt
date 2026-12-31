@@ -11,9 +11,7 @@ add_files(
     network_content_gui.cpp
     network_content_gui.h
     network_coordinator.h
-    network_crypto.h
     network_func.h
-    network_gamelist.h
     network_gui.cpp
     network_gui.h
     network_internal.h

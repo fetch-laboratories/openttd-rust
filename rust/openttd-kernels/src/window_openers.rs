@@ -21,7 +21,7 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
-use crate::services::ByteSpan;
+use crate::newgrf_config::GRFConfigList;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
@@ -102,6 +102,8 @@ crate::abi::service_table! {
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
         pub show_game_options: extern "C" fn(),
+        /// `ShowGenerateLandscape()`.
+        pub show_generate_landscape: extern "C" fn(),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
@@ -118,14 +120,14 @@ crate::abi::service_table! {
         pub show_link_graph_legend: extern "C" fn(),
         /// `ShowMessageHistory()`.
         pub show_message_history: extern "C" fn(),
+        /// `ShowMissingContentWindow(list)`.
+        pub show_missing_content_window: extern "C" fn(*const GRFConfigList),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkAskRelay(server_connection_string, relay_connection_string, token)`.
-        pub show_network_ask_relay: extern "C" fn(ByteSpan, ByteSpan, ByteSpan),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
-        pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
+        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`.
+        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut GRFConfigList),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -161,6 +163,8 @@ crate::abi::service_table! {
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
+        /// `StartNewGameWithoutGUI(seed)`.
+        pub start_new_game_without_gui: extern "C" fn(u32),
         /// `StartStopVehicle(v, texteffect)`.
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
     }
@@ -207,23 +211,6 @@ pub fn get_vehicle_image_cell_size(
     let mut size = VehicleCellSize::default();
     (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
-}
-
-/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
-/// / "yes, always" buttons. It goes with #1519.
-/// - `server_connection_string`: the server we want to connect to.
-/// - `relay_connection_string`: the relay server we want to connect to.
-/// - `token`: the token for this connection.
-pub(crate) fn show_network_ask_relay(
-    server_connection_string: &[u8],
-    relay_connection_string: &[u8],
-    token: &[u8],
-) {
-    (openers().show_network_ask_relay)(
-        ByteSpan::of(server_connection_string),
-        ByteSpan::of(relay_connection_string),
-        ByteSpan::of(token),
-    );
 }
 
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
@@ -400,4 +387,15 @@ pub fn show_transparency_toolbar() {
 /// #1510.
 pub(crate) fn init_news_item_structs() {
     (openers().init_news_item_structs)();
+}
+
+/// `ShowGenerateLandscape` (`gui.h`): start with a normal game. It goes with #1517.
+pub fn show_generate_landscape() {
+    (openers().show_generate_landscape)();
+}
+
+/// `StartNewGameWithoutGUI` (`genworld.h`): start a normal game without the GUI, with a seed for the
+/// new game. It goes with #1517.
+pub fn start_new_game_without_gui(seed: u32) {
+    (openers().start_new_game_without_gui)(seed);
 }

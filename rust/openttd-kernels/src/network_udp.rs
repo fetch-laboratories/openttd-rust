@@ -77,7 +77,7 @@ fn network_udp_broad_cast(socket: *mut NetworkUDPSocketHandler) {
 
 /// `NetworkUDPSearchGame`: find all servers.
 #[expect(unsafe_code, reason = "a load of a process-wide static")]
-fn network_udp_search_game() {
+pub fn network_udp_search_game() {
     /* We are still searching.. */
     // SAFETY: The module's contract; one load.
     if unsafe { *NETWORK_UDP_BROADCAST.get() } > 0 {

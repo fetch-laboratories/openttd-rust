@@ -70,7 +70,7 @@ use openttd_kernels::gui_api::{
     do_zoom_in_out_window, draw_string, facility_display_opt, game_mode, game_speed,
     get_company_palette, get_height, get_main_window, get_mask_for_road_tram_type,
     get_num_league_tables, get_road_types, get_square_scaled_sprite_size, get_string,
-    get_string_bounding_box, handle_exit_game_request, handle_zoom_message,
+    get_string_bounding_box, grfconfig, handle_exit_game_request, handle_zoom_message,
     invalidate_window_classes_data, is_displayed, is_transparency_set, iterate_league_tables,
     league_table_with_number, local_company, make_drop_down_list_checked_item,
     make_drop_down_list_divider_item, make_drop_down_list_icon_item,
@@ -655,7 +655,7 @@ fn menu_click_settings(index: i32) -> CallBackFunction {
         Some(OptionMenuEntries::OME_NEWGRFSETTINGS) => {
             let editable =
                 !networking() && user_is_allowed_to_change_newgrfs(&settings_client().gui);
-            show_newgrf_settings(editable, true, true);
+            show_newgrf_settings(editable, true, true, grfconfig());
             return Cbf::CBF_NONE;
         }
         Some(OptionMenuEntries::OME_SANDBOX) => show_cheat_window(),
