@@ -76,7 +76,7 @@ pub(crate) fn draw_new_airport_tile(
     let company = CompanyRef::get(world.shared, base_station_base::owner(st));
     let palette = get_colour_palette(company.colour());
     if let Some(ground) = newgrf_ground_sprite(ground, 0, palette) {
-        draw_ground_sprite_or_water(world, ti, ground, false);
+        draw_ground_sprite_or_water(world, ti, ground.sprite, false, || ground.pal);
     }
     let to = TransparencyOption::TO_BUILDINGS;
     draw_newgrf_tile_seq(ti.position(), seq, to, 0, palette);

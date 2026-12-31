@@ -1281,18 +1281,14 @@ fn cmd_build_object_area(
 }
 
 /// `GetFoundation_Object`.
-#[expect(
-    unsafe_code,
-    reason = "field-sized loads and stores of a live spec (the module contract)"
-)]
 pub(crate) fn get_foundation_object(
     world: &World<'_>,
     tile: TileIndex,
     tileh: Slope,
 ) -> Foundation {
-    let spec = spec_get_by_tile(world, tile);
-    if crate::newgrf_object::is_enabled(spec)
-        && read_field!(spec, flags).test(ObjectFlag::HasNoFoundation)
+    let spec = ObjectSpecRef::get(get_object_type(world, tile));
+    if crate::newgrf_object::is_enabled(spec.as_ptr())
+        && spec.flags().test(ObjectFlag::HasNoFoundation)
     {
         Foundation::FOUNDATION_NONE
     } else {

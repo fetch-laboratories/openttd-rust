@@ -157,7 +157,7 @@ fn draw_new_object_tile(world: &World<'_>, ti: &TileInfo, spec: ObjectSpecRef) {
     let palette = base_palette(spec) + PaletteID::from(o.colour());
     if let Some(ground) = newgrf_ground_sprite(ground, 0, palette) {
         let draw_water = spec.flags().test(ObjectFlag::DrawWater);
-        draw_ground_sprite_or_water(world, ti, ground, draw_water);
+        draw_ground_sprite_or_water(world, ti, ground.sprite, draw_water, || ground.pal);
     }
     let to = TransparencyOption::TO_STRUCTURES;
     draw_newgrf_tile_seq(ti.position(), seq, to, 0, palette);

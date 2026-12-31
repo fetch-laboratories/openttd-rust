@@ -106,12 +106,6 @@ impl ResolverServices {
     pub(crate) fn shared(&self) -> &crate::services::Services {
         unsafe { &*self.shared }
     }
-    /// The table of the industry tiles.
-    #[expect(unsafe_code, reason = "a reference to a process-lifetime table")]
-    pub(crate) fn tile_services(&self) -> &TileServices {
-        // SAFETY: The table lives for the process.
-        unsafe { &*self.tile }
-    }
     /// `ro.grffile`, the file of a resolver the original dereferences.
     fn resolver_grffile(&self, ro: *const ResolverObject) -> GRFFileRef<'_> {
         // SAFETY: The evaluating record; a resolver's file is live while it resolves.
@@ -786,8 +780,7 @@ pub(crate) fn industries_get_variable(
         0xA6 => u32::from(unsafe { (*indspec).grf_prop.props.local_id }),
         // SAFETY: A live industry under the game-state mutex; one field-sized load.
         0xA7 => u32::from(unsafe { (*i).founder }.base()),
-        // SAFETY: A live industry under the game-state mutex; one field-sized load.
-        0xA8 => u32::from(unsafe { (*i).random_colour }.to_underlying()),
+        0xA8 => u32::from(super::random_colour(i).to_underlying()),
         0xA9 => {
             // SAFETY: A live industry under the game-state mutex; one field-sized load.
             let year = (unsafe { (*i).last_prod_year } - EconomyTime::ORIGINAL_BASE_YEAR).base();
@@ -1646,14 +1639,22 @@ pub unsafe extern "C" fn openttd_rust_industry_callback(
     // SAFETY: The caller's contract.
     unsafe { get_industry_callback(&*s, &*args, RegisterSpan::from_raw(registers, count)) }
 }
-/// `GetIndustryTileCallback`: perform an industry tile callback for `args`, with the
-/// original's two assertions on its industry and tile.
+/// `GetIndustryTileCallback`, for a caller without a view of the map.
 pub(crate) fn get_industry_tile_callback(
     s: &ResolverServices,
     args: &IndustryTileResolverArgs,
     regs100: RegisterSpan,
 ) -> u16 {
-    let map = crate::map_func::World::new(s.shared());
+    get_industry_tile_callback_in(&crate::map_func::World::new(s.shared()), s, args, regs100)
+}
+/// `GetIndustryTileCallback`: perform an industry tile callback for `args`, with the
+/// original's two assertions on its industry and tile.
+pub(crate) fn get_industry_tile_callback_in(
+    map: &crate::map_func::World<'_>,
+    s: &ResolverServices,
+    args: &IndustryTileResolverArgs,
+    regs100: RegisterSpan,
+) -> u16 {
     let (industry, tile) = (args.indus, args.tile);
     native_assert!(!industry.is_null() && map.is_valid_tile(tile));
     native_assert!(

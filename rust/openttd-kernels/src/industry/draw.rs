@@ -16,9 +16,10 @@
 //! The spec of each graphics ID is an element of a static array, which only loading `NewGRF`s
 //! changes, and the industry of a drawn tile is live. No draw reaches either change.
 
+use super::random_colour;
 use super::record::{Industry, get_by_tile, industry_services};
 use super::resolver::{IndustryTileResolverArgs, IndustryTileResolverObject};
-use super::{get_foundation_industry, random_colour};
+use super::tile::draws_foundation;
 use crate::gfx_type::{PalSpriteID, SpriteID};
 use crate::industry_type::{INDUSTRY_COMPLETED, IndustryGfx};
 use crate::industrytype::{IndustryTileSpec, get_industry_tile_spec};
@@ -162,7 +163,7 @@ pub(crate) fn draw_tile_industry(world: &World<'_>, ti: &mut TileInfo) {
          * substitute gfx instead. */
         // SAFETY: The module's contract; the borrow ends with the test.
         let has_sprite_groups = unsafe { (*indts).grf_prop.has_sprite_groups() };
-        if has_sprite_groups && draw_new_industry_tile(world, ti, ind, gfx) {
+        if has_sprite_groups && draw_new_industry_tile(world, ti, ind, gfx, indts) {
             return;
         }
         /* No sprite group (or no valid one) found, meaning no graphics associated.
@@ -182,7 +183,6 @@ pub(crate) fn draw_tile_industry(world: &World<'_>, ti: &mut TileInfo) {
     };
     let row = usize::from(gfx.base()) << 2 | stage.cast_unsigned() as usize;
     let dits = &INDUSTRY_DRAW_TILE_DATA[row];
-    let palette = get_colour_palette(random_colour(ind));
 
     // draw_foundation() modifies ti.z and ti.tileh
     if ti.tileh != Slope::SLOPE_FLAT {
@@ -190,8 +190,9 @@ pub(crate) fn draw_tile_industry(world: &World<'_>, ti: &mut TileInfo) {
     }
 
     let PalSpriteID { sprite: image, pal } = dits.ground;
-    let pal = ground_sprite_palette_transform(image, pal, palette);
-    draw_ground_sprite_or_water(world, ti, PalSpriteID::new(image, pal), false);
+    draw_ground_sprite_or_water(world, ti, image, false, || {
+        ground_sprite_palette_transform(image, pal, get_colour_palette(random_colour(ind)))
+    });
 
     // If industries are transparent and invisible, do not draw the upper part
     if is_invisibility_set(TransparencyOption::TO_INDUSTRIES) {
@@ -202,6 +203,7 @@ pub(crate) fn draw_tile_industry(world: &World<'_>, ti: &mut TileInfo) {
     let PalSpriteID { sprite: image, pal } = dits.building;
     if image != 0 {
         let transparent = is_transparency_set(TransparencyOption::TO_INDUSTRIES);
+        let palette = get_colour_palette(random_colour(ind));
         let pal = sprite_layout_palette_transform(image, pal, palette);
         add_sortable_sprite_to_draw(image, pal, ti.position(), &dits.bounds, transparent, None);
 
@@ -221,19 +223,20 @@ pub(crate) fn draw_tile_industry(world: &World<'_>, ti: &mut TileInfo) {
     }
 }
 
-/// `DrawNewIndustryTile`: draw an industry tile with sprite groups. `i` is its industry and `gfx` its
-/// graphics. Returns false if the groups give no layout.
+/// `DrawNewIndustryTile`: draw an industry tile with sprite groups. `i` is its industry, `gfx` its
+/// graphics and `inds` their spec. Returns false if the groups give no layout.
 fn draw_new_industry_tile(
     world: &World<'_>,
     ti: &mut TileInfo,
     i: *mut Industry,
     gfx: IndustryGfx,
+    inds: *const IndustryTileSpec,
 ) -> bool {
     let services = industry_services().resolver();
-    // The callback for the foundation is asked on a slope alone.
-    if ti.tileh != Slope::SLOPE_FLAT {
-        let f = get_foundation_industry(world, services.tile_services(), ti.tile, ti.tileh);
-        draw_foundation(world, ti, f);
+    if ti.tileh != Slope::SLOPE_FLAT
+        && draws_foundation(world, inds, gfx, ti.tile, || (services, i))
+    {
+        draw_foundation(world, ti, Foundation::FOUNDATION_LEVELED);
     }
 
     let args = IndustryTileResolverArgs::new(gfx, ti.tile, i);
@@ -251,7 +254,7 @@ fn draw_new_industry_tile(
     // `IndustryDrawTileLayout`
     let palette = get_colour_palette(random_colour(i));
     if let Some(ground) = newgrf_ground_sprite(ground, stage, palette) {
-        draw_ground_sprite_or_water(world, ti, ground, false);
+        draw_ground_sprite_or_water(world, ti, ground.sprite, false, || ground.pal);
     }
     let to = TransparencyOption::TO_INDUSTRIES;
     draw_newgrf_tile_seq(ti.position(), seq, to, stage, palette);

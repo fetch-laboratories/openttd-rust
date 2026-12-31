@@ -124,11 +124,10 @@ pub(crate) fn town(i: *const Industry) -> *mut Town {
     // SAFETY: A live industry; one field-sized read.
     unsafe { (*i).town }
 }
-/// `Industry::random_colour`.
-#[expect(unsafe_code, reason = "a field-sized read of a live industry")]
-pub(crate) fn random_colour(i: *const Industry) -> crate::gfx_type::Colours {
-    // SAFETY: A live industry; one field-sized read.
-    unsafe { (*i).random_colour }
+crate::raw_field::record_accessors! {
+    i: Industry => i;
+    /// `Industry::random_colour`: randomized colour of the industry, for display purpose.
+    get random_colour: crate::gfx_type::Colours;
 }
 /// `Industry::location`.
 pub(crate) fn location(i: *const Industry) -> TileArea {

@@ -178,8 +178,8 @@ crate::abi::shared_records! {
     /// this struct is for allocated layouts on the heap; it frees them on destruction.
     ///
     /// The original derives it from `DrawTileSprites`, whose `GetSequence` is virtual; the
-    /// record has no virtual table, and the C++ `SpriteLayoutProcessor` builds a
-    /// `DrawTileSpriteSpan` of `ground` and `seq`. Its value-initialised form, all zero
+    /// record has no virtual table, and [`SpriteLayoutProcessor::get_layout`] lends `ground`
+    /// and `seq`. Its value-initialised form, all zero
     /// with both vectors empty, is the original's default.
     #[derive(Clone, Debug, Default)]
     "NewGRFSpriteLayout" ["newgrf_sprite_layout"] => pub struct NewGRFSpriteLayout {
