@@ -254,6 +254,15 @@ FAILED = ("failure", "timed_out", "startup_failure")
 REMOVED = (*FAILED, "cancelled")
 # The log's kind for each merge-group run that `dequeue` cancelled.
 DEQUEUED = "dequeued-run"
+# The jobs that only sum up others, by the last part of their name: they fail
+# after a cancelled job as after a failed one.
+SUMMARIES = (
+    "complete",
+    "Check Annotations",
+    "Quick validation",
+    "Require every native job",
+    "Publish validation result",
+)
 REQUESTS = Path(".local/ci-requests")
 # Job conclusions that fail a run; a cancelled job or lost runner has no failed step.
 JOB_FAILED = (
@@ -1772,19 +1781,20 @@ def queue_run(repository: str, pr: int, opened: str) -> QueueRun | None:
 
 
 def removal(repository: str, pr: int, state: str) -> QueueRemoved:
-    run = queue_run(repository, pr, api(repository, f"pulls/{pr}")["created_at"])
+    pull = api(repository, f"pulls/{pr}")
+    run = queue_run(repository, pr, pull["created_at"])
+    reason = taken_out(pr, pull["head"]["sha"])
+    taken = f"taken out with ci.py dequeue: {reason}"
     if run is None:
-        return QueueRemoved(
-            f"PR #{pr} left the merge queue ({state}); no merge-group run found",
-            repository,
-            None,
-        )
+        text = f"PR #{pr} left the merge queue ({state}); no merge-group run found"
+        text += f"\n{taken}" if reason else ""
+        return QueueRemoved(text, repository, None)
     lines = [
         f"PR #{pr} left the merge queue ({state}); merge-group run "
         f"{run['status']}/{run['conclusion']}: {run['html_url']}"
     ]
-    if reason := preflight_stamp.logged_reason(DEQUEUED, run["html_url"]):
-        lines.append(f"taken out with ci.py dequeue: {reason}")
+    if reason:
+        lines.append(taken)
     lines += [
         f"failed job: {job['name']} ({job['html_url']})"
         for job in failed_jobs(repository, run["id"])
@@ -1854,7 +1864,8 @@ def dequeue(repository: str, pr: int) -> None:
 def dequeue_command(args: argparse.Namespace) -> None:
     """Take a PR out of the queue, cancel its group's runs and log the reason. The
     log names each run cancelled here before a job of it had failed: `requeue_gate`
-    does not count those as failures (#1690)."""
+    does not count those as failures (#1690). GitHub lists a group's run some time
+    after the entry, so there may be none yet."""
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
     if not queue_state(repository, args.pr)["mergeQueueEntry"]:
@@ -2193,12 +2204,26 @@ def ejected_head(repository: str, run: QueueRun) -> str:
     return api(repository, f"commits/{run['head_sha']}")["parents"][1]["sha"]
 
 
-def dequeued_for(run: QueueRun) -> str | None:
-    """Why `dequeue_command` cancelled a merge-group run, or None where it did not:
-    a run that ended otherwise, before the cancel took effect, keeps its result."""
-    if run["conclusion"] != "cancelled":
-        return None
-    return preflight_stamp.logged_reason(DEQUEUED, run["html_url"])
+def taken_out(pr: int, head: str) -> str | None:
+    """Why `dequeue_command` took the PR out at this head, or None where it did not
+    or a requeue has since answered it."""
+    entry = preflight_stamp.last_logged(("dequeue", "requeue"), f"PR #{pr}", head)
+    return entry["reason"] if entry and entry["kind"] == "dequeue" else None
+
+
+def dequeued(repository: str, run: QueueRun) -> bool:
+    """Whether a merge-group run ended only because `dequeue_command` cancelled it.
+    GitHub calls a cancelled run so even where a job of it failed by itself, before
+    the cancel or while it took effect: such a run has failed."""
+    if run["conclusion"] != "cancelled" or not preflight_stamp.last_logged(
+        (DEQUEUED,), run["html_url"], run["head_sha"]
+    ):
+        return False
+    return not any(
+        job["conclusion"] in FAILED
+        and job["name"].rpartition(" / ")[2] not in SUMMARIES
+        for job in run_jobs(repository, run["id"])
+    )
 
 
 def requeue_gate(
@@ -2211,29 +2236,33 @@ def requeue_gate(
 
     A run that `dequeue_command` cancelled is no failure: a new head after it owes
     no stamp here, unless the head taken out had failed by itself before (#1690).
-    An unchanged head still needs --retry, which says why the reason is settled."""
+    An unchanged head still needs --retry, which says why the reason is settled,
+    whether or not GitHub had listed a run when it was taken out."""
+    reason = taken_out(pr, head)
+    if reason is not None and not retry:
+        raise ValueError(
+            f"PR #{pr} was taken out of the queue at this head ({reason}). "
+            "Once that is settled, queue it again with --retry REASON"
+        )
     runs = queue_runs(repository, pr, opened)
     if not runs or runs[0]["conclusion"] not in REMOVED:
+        if reason is not None and retry:
+            log = preflight_stamp.log_override("requeue", f"PR #{pr}", head, retry)
+            print(f"Queueing PR #{pr} again after {reason}; logged in {log}")
         return
     url = runs[0]["html_url"]
     tested = ejected_head(repository, runs[0])
-    reason = dequeued_for(runs[0])
     failed = [
         run
         for run in runs
         if run["conclusion"] in REMOVED
-        and dequeued_for(run) is None
+        and not dequeued(repository, run)
         and ejected_head(repository, run) == tested
     ]
     if tested != head:
         if failed:
             require_stamp(pr, head, None)
         return
-    if not retry and reason is not None:
-        raise ValueError(
-            f"PR #{pr} was taken out of the queue at this head ({reason}; {url}). "
-            "Once that is settled, queue it again with --retry REASON"
-        )
     if not retry:
         raise ValueError(
             f"The queue removed PR #{pr} at this head ({url}). Fix the cause and "

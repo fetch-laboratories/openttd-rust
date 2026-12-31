@@ -1828,7 +1828,10 @@ class QueueWaitTests(unittest.TestCase):
         return code, output, calls
 
     def dequeue(
-        self, *states: dict[str, Any], jobs: Sequence[ci_log.Job] = ()
+        self,
+        *states: dict[str, Any],
+        jobs: Sequence[ci_log.Job] = (),
+        runs: list[dict[str, Any]] | None = None,
     ) -> tuple[int, str, list[tuple[str, ...]]]:
         """`dequeue 170` while its group's run is in progress; the shared log is
         left in `self.log`."""
@@ -1836,7 +1839,9 @@ class QueueWaitTests(unittest.TestCase):
         run = {**run, "status": "in_progress", "head_sha": MERGE}
         self.log = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with (
-            patch.object(self, "RUNS", {"workflow_runs": [run]}),
+            patch.object(
+                self, "RUNS", {"workflow_runs": [run] if runs is None else runs}
+            ),
             patch.object(self, "JOBS", [{"jobs": list(jobs)}]),
             patch.object(ci.preflight_stamp, "common_local", return_value=self.log),
         ):
@@ -1865,9 +1870,28 @@ class QueueWaitTests(unittest.TestCase):
                 with patch.object(
                     ci.preflight_stamp, "common_local", return_value=self.log
                 ):
-                    read = ci.preflight_stamp.logged_reason
-                    self.assertEqual(read("dequeue", "PR #170"), "a fault")
-                    self.assertEqual(read(ci.DEQUEUED, url), logged)
+                    self.assertEqual(ci.taken_out(170, HEAD), "a fault")
+                    entry = ci.preflight_stamp.last_logged((ci.DEQUEUED,), url, MERGE)
+                    self.assertEqual(entry and entry["reason"], logged)
+
+    def test_a_pr_taken_out_before_its_run_is_listed_keeps_the_reason(self) -> None:
+        code, _, _ = self.dequeue(self.QUEUED, runs=[])
+        self.assertEqual(code, 0)
+        with (
+            patch.object(self, "RUNS", {"workflow_runs": []}),
+            patch.object(ci.preflight_stamp, "common_local", return_value=self.log),
+            patch.object(ci, "queue_runs", return_value=[]),
+        ):
+            code, output, _ = self.run_main([self.REMOVED, self.REMOVED])
+            self.assertEqual(code, 3)
+            self.assertIn("taken out with ci.py dequeue: a fault", output)
+            gate = partial(ci.requeue_gate, "example/fork", 170, "opened")
+            with self.assertRaisesRegex(ValueError, "a fault.*--retry"):
+                gate(HEAD, None)
+            gate(PREVIOUS, None)
+            with patch("builtins.print"):
+                gate(HEAD, "settled")
+            gate(HEAD, None)
 
     def test_dequeue_refuses_a_pr_that_is_not_queued(self) -> None:
         code, _, calls = self.dequeue(self.REMOVED)
@@ -2798,28 +2822,38 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
         entry = {"state": "QUEUED", "position": 1}
         taken = dict(
             self.EJECTED,
+            id=33,
             conclusion="cancelled",
             created_at="2026-11-13T00:00:00Z",
             html_url="https://github.com/example/fork/actions/runs/33",
         )
+        answered = [
+            ("dequeue", "PR #170", HEAD),
+            (ci.DEQUEUED, taken["html_url"], MERGE),
+        ]
 
-        def reason(kind: str, subject: str) -> str | None:
-            known = (kind, subject) == (ci.DEQUEUED, taken["html_url"])
-            return "a fault" if known else None
+        def logged(
+            kinds: tuple[str, ...], subject: str, commit: str
+        ) -> dict[str, str] | None:
+            for kind in kinds:
+                if (kind, subject, commit) in answered:
+                    return {"kind": kind, "reason": "a fault"}
+            return None
 
-        with patch.object(ci.preflight_stamp, "logged_reason", side_effect=reason):
-            # A new head owes what any enqueue asks, and no stamp.
-            self.enqueue(queue=[taken], ejected=PREVIOUS, entry=entry)
-            self.stamp.assert_not_called()
-            # It does where the head taken out had failed by itself before, or where
-            # the run ended by itself before the cancel took effect.
-            ended = dict(taken, conclusion="failure")
-            for queue in ([taken, self.EJECTED], [ended]):
-                with self.subTest(queue=len(queue)):
-                    self.enqueue(queue=queue, ejected=PREVIOUS, entry=entry)
-                    self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+        # What cancelling a run leaves: the job it stopped, and the jobs that sum up.
+        stopped = [
+            job_row(1, "platform / Windows (x64) / CI", "cancelled"),
+            job_row(2, "platform / Check Annotations", "failure"),
+            job_row(3, "platform / complete", "failure"),
+            job_row(4, "Publish validation result", "failure"),
+        ]
+        failed = [job_row(5, "native / simulation (1)", "failure"), *stopped]
+        with (
+            patch.object(ci.preflight_stamp, "last_logged", side_effect=logged),
+            patch.object(ci, "run_jobs", return_value=stopped) as jobs,
+        ):
             # The same head says why the reason is settled, and has its one retry left.
-            with self.assertRaisesRegex(ValueError, r"\(a fault; .*--retry REASON"):
+            with self.assertRaisesRegex(ValueError, r"\(a fault\).*--retry REASON"):
                 self.enqueue(queue=[taken], entry=entry)
             for queue in ([taken], [taken, taken], [taken, self.EJECTED]):
                 with self.subTest(retried=len(queue)):
@@ -2828,6 +2862,22 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             twice = [taken, self.EJECTED, self.EJECTED]
             with self.assertRaisesRegex(ValueError, "2 times.*root"):
                 self.enqueue(queue=twice, retry="fixed", entry=entry)
+            # A new head owes what any enqueue asks, and no stamp.
+            answered.pop(0)
+            self.enqueue(queue=[taken], ejected=PREVIOUS, entry=entry)
+            self.stamp.assert_not_called()
+            # It does where the head taken out had failed by itself before, where the
+            # run ended before the cancel, or where a job of it failed by itself.
+            ended = dict(taken, conclusion="failure")
+            for label, queue, rows in (
+                ("before", [taken, self.EJECTED], stopped),
+                ("ended", [ended], stopped),
+                ("a job", [taken], failed),
+            ):
+                jobs.return_value = rows
+                with self.subTest(label):
+                    self.enqueue(queue=queue, ejected=PREVIOUS, entry=entry)
+                    self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
 
     def test_a_new_head_after_ejection_without_a_stamp_is_refused(self) -> None:
         with (

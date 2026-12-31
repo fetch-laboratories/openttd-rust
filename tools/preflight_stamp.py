@@ -134,15 +134,17 @@ def log_override(kind: str, subject: str, commit: str, reason: str) -> Path:
     return log
 
 
-def logged_reason(kind: str, subject: str) -> str | None:
-    """The reason last logged for a subject, or None."""
+def last_logged(
+    kinds: tuple[str, ...], subject: str, commit: str
+) -> dict[str, str] | None:
+    """The newest log entry of these kinds for a subject at a commit, or None."""
     log = common_local() / "overrides.log"
     if not log.is_file():
         return None
-    entries = map(json.loads, log.read_text().splitlines())
-    found = [
-        entry["reason"]
-        for entry in entries
-        if (entry["kind"], entry["subject"]) == (kind, subject)
-    ]
-    return found[-1] if found else None
+    for line in reversed(log.read_text().splitlines()):
+        entry = json.loads(line)
+        if (entry["subject"], entry["commit"]) == (subject, commit) and (
+            entry["kind"] in kinds
+        ):
+            return entry
+    return None
