@@ -30,7 +30,7 @@ class Blitter final : public SpriteEncoder {
 	const OpenTTDBlitterTraits traits;
 
 public:
-	explicit Blitter(OpenTTDBlitterKind kind) : kind(kind), traits(openttd_rust_blitter_traits(kind)) {}
+	explicit Blitter(OpenTTDBlitterKind kind) : kind(kind), traits(openttd_rust_blitter_traits(to_underlying(kind))) {}
 
 	/** Parameters related to blitting; Rust declares the record. */
 	using BlitterParams = OpenTTDBlitterParams;

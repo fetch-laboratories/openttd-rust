@@ -91,21 +91,6 @@ static void StrMakeValid(Builder &builder, StringConsumer &consumer, StringValid
  * @param settings The settings for the string validation.
  * @note The string must be properly NUL terminated.
  */
-void StrMakeValidInPlace(char *str, StringValidationSettings settings)
-{
-	InPlaceReplacement inplace(std::span(str, strlen(str)));
-	StrMakeValid(inplace.builder, inplace.consumer, settings);
-	/* Add NUL terminator, if we ended up with less bytes than before */
-	if (inplace.builder.AnyBytesUnused()) inplace.builder.PutChar('\0');
-}
-
-/**
- * Scans the string for invalid characters and replaces them with a
- * question mark '?' (if not ignored).
- * @param str The string to validate.
- * @param settings The settings for the string validation.
- * @note The string must be properly NUL terminated.
- */
 void StrMakeValidInPlace(std::string &str, StringValidationSettings settings)
 {
 	if (str.empty()) return;
