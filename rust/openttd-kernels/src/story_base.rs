@@ -16,11 +16,13 @@ use crate::game_state::GameState;
 use crate::gfx_type::Colours;
 use crate::industrytype::NativeVec;
 use crate::owned_bytes;
+use crate::palette_func::is_valid_colours;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors, write_field};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::story_type::{StoryPageElementID, StoryPageID};
+use crate::strings_type::EncodedStr;
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle_type::VehicleType;
 
@@ -55,6 +57,12 @@ impl StoryPageButtonFlags {
     pub const SPBF_FLOAT_LEFT: Self = Self(1 << 0);
     /// `SPBF_FLOAT_RIGHT`.
     pub const SPBF_FLOAT_RIGHT: Self = Self(1 << 1);
+
+    /// `flags & flag`, as a condition.
+    #[must_use]
+    pub const fn test(self, flag: Self) -> bool {
+        self.0 & flag.0 != 0
+    }
 }
 
 /// Mouse cursors usable by story page buttons.
@@ -63,8 +71,120 @@ impl StoryPageButtonFlags {
 pub struct StoryPageButtonCursor(u8);
 crate::enum_type::impl_underlying!(StoryPageButtonCursor, u8);
 impl StoryPageButtonCursor {
+    /// `SPBC_MOUSE`.
+    pub const SPBC_MOUSE: Self = Self(0);
+    /// `SPBC_ZZZ`.
+    pub const SPBC_ZZZ: Self = Self(1);
+    /// `SPBC_BUOY`.
+    pub const SPBC_BUOY: Self = Self(2);
+    /// `SPBC_QUERY`.
+    pub const SPBC_QUERY: Self = Self(3);
+    /// `SPBC_HQ`.
+    pub const SPBC_HQ: Self = Self(4);
+    /// `SPBC_SHIP_DEPOT`.
+    pub const SPBC_SHIP_DEPOT: Self = Self(5);
+    /// `SPBC_SIGN`.
+    pub const SPBC_SIGN: Self = Self(6);
+    /// `SPBC_TREE`.
+    pub const SPBC_TREE: Self = Self(7);
+    /// `SPBC_BUY_LAND`.
+    pub const SPBC_BUY_LAND: Self = Self(8);
+    /// `SPBC_LEVEL_LAND`.
+    pub const SPBC_LEVEL_LAND: Self = Self(9);
+    /// `SPBC_TOWN`.
+    pub const SPBC_TOWN: Self = Self(10);
+    /// `SPBC_INDUSTRY`.
+    pub const SPBC_INDUSTRY: Self = Self(11);
+    /// `SPBC_ROCKY_AREA`.
+    pub const SPBC_ROCKY_AREA: Self = Self(12);
+    /// `SPBC_DESERT`.
+    pub const SPBC_DESERT: Self = Self(13);
+    /// `SPBC_TRANSMITTER`.
+    pub const SPBC_TRANSMITTER: Self = Self(14);
+    /// `SPBC_AIRPORT`.
+    pub const SPBC_AIRPORT: Self = Self(15);
+    /// `SPBC_DOCK`.
+    pub const SPBC_DOCK: Self = Self(16);
+    /// `SPBC_CANAL`.
+    pub const SPBC_CANAL: Self = Self(17);
+    /// `SPBC_LOCK`.
+    pub const SPBC_LOCK: Self = Self(18);
+    /// `SPBC_RIVER`.
+    pub const SPBC_RIVER: Self = Self(19);
+    /// `SPBC_AQUEDUCT`.
+    pub const SPBC_AQUEDUCT: Self = Self(20);
+    /// `SPBC_BRIDGE`.
+    pub const SPBC_BRIDGE: Self = Self(21);
+    /// `SPBC_RAIL_STATION`.
+    pub const SPBC_RAIL_STATION: Self = Self(22);
+    /// `SPBC_TUNNEL_RAIL`.
+    pub const SPBC_TUNNEL_RAIL: Self = Self(23);
+    /// `SPBC_TUNNEL_ELRAIL`.
+    pub const SPBC_TUNNEL_ELRAIL: Self = Self(24);
+    /// `SPBC_TUNNEL_MONO`.
+    pub const SPBC_TUNNEL_MONO: Self = Self(25);
+    /// `SPBC_TUNNEL_MAGLEV`.
+    pub const SPBC_TUNNEL_MAGLEV: Self = Self(26);
+    /// `SPBC_AUTORAIL`.
+    pub const SPBC_AUTORAIL: Self = Self(27);
+    /// `SPBC_AUTOELRAIL`.
+    pub const SPBC_AUTOELRAIL: Self = Self(28);
+    /// `SPBC_AUTOMONO`.
+    pub const SPBC_AUTOMONO: Self = Self(29);
+    /// `SPBC_AUTOMAGLEV`.
+    pub const SPBC_AUTOMAGLEV: Self = Self(30);
+    /// `SPBC_WAYPOINT`.
+    pub const SPBC_WAYPOINT: Self = Self(31);
+    /// `SPBC_RAIL_DEPOT`.
+    pub const SPBC_RAIL_DEPOT: Self = Self(32);
+    /// `SPBC_ELRAIL_DEPOT`.
+    pub const SPBC_ELRAIL_DEPOT: Self = Self(33);
+    /// `SPBC_MONO_DEPOT`.
+    pub const SPBC_MONO_DEPOT: Self = Self(34);
+    /// `SPBC_MAGLEV_DEPOT`.
+    pub const SPBC_MAGLEV_DEPOT: Self = Self(35);
+    /// `SPBC_CONVERT_RAIL`.
+    pub const SPBC_CONVERT_RAIL: Self = Self(36);
+    /// `SPBC_CONVERT_ELRAIL`.
+    pub const SPBC_CONVERT_ELRAIL: Self = Self(37);
+    /// `SPBC_CONVERT_MONO`.
+    pub const SPBC_CONVERT_MONO: Self = Self(38);
+    /// `SPBC_CONVERT_MAGLEV`.
+    pub const SPBC_CONVERT_MAGLEV: Self = Self(39);
+    /// `SPBC_AUTOROAD`.
+    pub const SPBC_AUTOROAD: Self = Self(40);
+    /// `SPBC_AUTOTRAM`.
+    pub const SPBC_AUTOTRAM: Self = Self(41);
+    /// `SPBC_ROAD_DEPOT`.
+    pub const SPBC_ROAD_DEPOT: Self = Self(42);
+    /// `SPBC_BUS_STATION`.
+    pub const SPBC_BUS_STATION: Self = Self(43);
+    /// `SPBC_TRUCK_STATION`.
+    pub const SPBC_TRUCK_STATION: Self = Self(44);
+    /// `SPBC_ROAD_TUNNEL`.
+    pub const SPBC_ROAD_TUNNEL: Self = Self(45);
+    /// `SPBC_CLONE_TRAIN`.
+    pub const SPBC_CLONE_TRAIN: Self = Self(46);
+    /// `SPBC_CLONE_ROADVEH`.
+    pub const SPBC_CLONE_ROADVEH: Self = Self(47);
+    /// `SPBC_CLONE_SHIP`.
+    pub const SPBC_CLONE_SHIP: Self = Self(48);
+    /// `SPBC_CLONE_AIRPLANE`.
+    pub const SPBC_CLONE_AIRPLANE: Self = Self(49);
+    /// `SPBC_DEMOLISH`.
+    pub const SPBC_DEMOLISH: Self = Self(50);
+    /// `SPBC_LOWERLAND`.
+    pub const SPBC_LOWERLAND: Self = Self(51);
+    /// `SPBC_RAISELAND`.
+    pub const SPBC_RAISELAND: Self = Self(52);
+    /// `SPBC_PICKSTATION`.
+    pub const SPBC_PICKSTATION: Self = Self(53);
+    /// `SPBC_BUILDSIGNALS`.
+    pub const SPBC_BUILDSIGNALS: Self = Self(54);
     /// `SPBC_END`.
     pub const SPBC_END: Self = Self(55);
+    /// `INVALID_SPBC`.
+    pub const INVALID_SPBC: Self = Self(0xFF);
 }
 
 /// `IsValidStoryPageButtonCursor`: checks if a `StoryPageButtonCursor` value is valid.
@@ -73,7 +193,7 @@ pub(crate) fn is_valid_story_page_button_cursor(cursor: StoryPageButtonCursor) -
 }
 
 /// Helper to construct packed "id" values for button-type `StoryPageElement`
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct StoryPageButtonData {
     /// `referenced_id`.
     pub referenced_id: u32,
@@ -124,6 +244,49 @@ impl StoryPageButtonData {
             8,
             u32::from(vehtype.to_underlying()),
         );
+    }
+
+    /// The byte of the packed data that begins at a bit.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the getters of StoryPageButtonData cast GB(this->referenced_id, begin, 8) to enums of uint8_t (story.cpp)"
+    )]
+    fn packed(self, begin: u8) -> u8 {
+        gb(self.referenced_id, begin, 8) as u8
+    }
+
+    /// `StoryPageButtonData::GetColour`: get the button background colour.
+    #[must_use]
+    pub fn get_colour(self) -> Colours {
+        let colour = Colours::from_underlying(self.packed(0));
+        if !is_valid_colours(colour) {
+            return Colours::INVALID_COLOUR;
+        }
+        colour
+    }
+
+    /// `StoryPageButtonData::GetFlags`.
+    #[must_use]
+    pub fn get_flags(self) -> StoryPageButtonFlags {
+        StoryPageButtonFlags(self.packed(24))
+    }
+
+    /// `StoryPageButtonData::GetCursor`: get the mouse cursor used while waiting for input for
+    /// the button.
+    #[must_use]
+    pub fn get_cursor(self) -> StoryPageButtonCursor {
+        let cursor = StoryPageButtonCursor(self.packed(8));
+        if !is_valid_story_page_button_cursor(cursor) {
+            return StoryPageButtonCursor::INVALID_SPBC;
+        }
+        cursor
+    }
+
+    /// `StoryPageButtonData::GetVehicleType`: get the type of vehicles that are accepted by the
+    /// button.
+    #[must_use]
+    pub fn get_vehicle_type(self) -> VehicleType {
+        VehicleType::from_underlying(self.packed(16))
     }
 
     /// Verify that the data stored a valid Colour value
@@ -313,7 +476,7 @@ pub(crate) fn set_story_page_element_next_sort_value(value: u32) {
 
 /// `StoryPageElement::Iterate()`: every element in ascending index order. A body may delete the
 /// element it visits.
-pub(crate) fn iterate_story_page_elements() -> impl Iterator<Item = StoryPageElementRef> {
+pub fn iterate_story_page_elements() -> impl Iterator<Item = StoryPageElementRef> {
     STORY_PAGE_ELEMENT_POOL.iter().map(StoryPageElementRef)
 }
 
@@ -325,17 +488,18 @@ pub fn num_story_pages() -> usize {
 
 /// `StoryPage::Iterate()`: every page in ascending index order. A body may delete the page it
 /// visits.
-pub(crate) fn iterate_story_pages() -> impl Iterator<Item = StoryPageRef> {
+pub fn iterate_story_pages() -> impl Iterator<Item = StoryPageRef> {
     STORY_PAGE_POOL.iter().map(StoryPageRef)
 }
 
 /// A live [`StoryPageElement`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StoryPageElementRef(pub(crate) *mut StoryPageElement);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoryPageElementRef(pub(crate) *mut StoryPageElement);
 
 impl StoryPageElementRef {
     /// `StoryPageElement::GetIfValid(index)`.
-    pub(crate) fn get_if_valid(index: StoryPageElementID) -> Option<Self> {
+    #[must_use]
+    pub fn get_if_valid(index: StoryPageElementID) -> Option<Self> {
         STORY_PAGE_ELEMENT_POOL.get_if_valid(index).map(Self)
     }
 }
@@ -343,11 +507,16 @@ impl StoryPageElementRef {
 impl StoryPageElementRef {
     record_accessors! {
         self => self.0;
-        get index: StoryPageElementID;
-        get sort_value: u32;
-        get page: StoryPageID;
-        get r#type: StoryPageElementType;
-        set referenced_id, set_referenced_id: u32;
+        /// The element's slot.
+        @public get index: StoryPageElementID;
+        /// A number that increases for every created story page element. Used for sorting.
+        @public get sort_value: u32;
+        /// Id of the page which the page element belongs to.
+        @public get page: StoryPageID;
+        /// Type of page element.
+        @public get r#type: StoryPageElementType;
+        /// Id of referenced object (location, goal etc.).
+        @public both referenced_id, set_referenced_id: u32;
     }
 }
 
@@ -356,6 +525,13 @@ impl StoryPageElementRef {
     reason = "field-sized access to a live story page element"
 )]
 impl StoryPageElementRef {
+    /// `text.GetDecodedString()`.
+    #[must_use]
+    pub fn text(self) -> Vec<u8> {
+        // SAFETY: The module's contract: the record is live. Decoding a text deletes and changes
+        // no element, and the borrow ends with it.
+        EncodedStr(unsafe { &(*self.0).text }.as_slice()).get_decoded_string()
+    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.
@@ -369,13 +545,14 @@ impl StoryPageElementRef {
 }
 
 /// A live [`StoryPage`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StoryPageRef(pub(crate) *mut StoryPage);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoryPageRef(pub(crate) *mut StoryPage);
 
 impl StoryPageRef {
     /// `StoryPage::GetIfValid(index)` of a `uint32_t` index, which the pool tests in full: one
     /// past the ID's width is past the pool.
-    pub(crate) fn get_if_valid(index: u32) -> Option<Self> {
+    #[must_use]
+    pub fn get_if_valid(index: u32) -> Option<Self> {
         let index = StoryPageID::from_base(u16::try_from(index).ok()?);
         STORY_PAGE_POOL.get_if_valid(index).map(Self)
     }
@@ -404,15 +581,27 @@ impl StoryPageRef {
 impl StoryPageRef {
     record_accessors! {
         self => self.0;
-        get index: StoryPageID;
-        get sort_value: u32;
-        both date, set_date: CalendarDate;
-        get company: CompanyID;
+        /// The page's slot.
+        @public get index: StoryPageID;
+        /// A number that increases for every created story page. Used for sorting.
+        @public get sort_value: u32;
+        /// Date when the page was created.
+        @public both date, set_date: CalendarDate;
+        /// `StoryPage` is for a specific company; `CompanyID::Invalid()` if it is global.
+        @public get company: CompanyID;
     }
 }
 
 #[expect(unsafe_code, reason = "field-sized access to a live story page")]
 impl StoryPageRef {
+    /// `title.GetDecodedString()`, or none if `title.empty()`.
+    #[must_use]
+    pub fn title(self) -> Option<Vec<u8>> {
+        // SAFETY: The module's contract: the record is live. Decoding a text deletes and changes
+        // no page, and the borrow ends with it.
+        let title = unsafe { &(*self.0).title }.as_slice();
+        (!title.is_empty()).then(|| EncodedStr(title).get_decoded_string())
+    }
     /// `title = value`, whose bytes may be the text's own.
     pub(crate) fn set_title(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

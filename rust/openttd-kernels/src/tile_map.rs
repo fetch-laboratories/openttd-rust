@@ -619,7 +619,8 @@ impl crate::map_func::World<'_> {
         self.tile_slope_z(t).0
     }
     /// `IsValidTile`: checks if a tile is valid, i.e. inside the map and not a void tile.
-    pub(crate) fn is_valid_tile(&self, t: TileIndex) -> bool {
+    #[must_use]
+    pub fn is_valid_tile(&self, t: TileIndex) -> bool {
         self.asserted(move |m| is_valid_tile(m, t, m.count()))
     }
     /// `IsTileFlat` without the height output.

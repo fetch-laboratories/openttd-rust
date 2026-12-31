@@ -224,6 +224,19 @@ impl TownRef {
         Self(TOWN_POOL.get(index))
     }
 
+    /// `Town::IsValidID(index)`, then `Town::Get(index)`, over the whole index a caller holds.
+    #[must_use]
+    pub fn get_if_valid(index: u32) -> Option<Self> {
+        let index = TownID::from_base(u16::try_from(index).ok()?);
+        TOWN_POOL.get_if_valid(index).map(Self)
+    }
+
+    /// `xy`: the town center tile.
+    #[must_use]
+    pub fn xy(self) -> TileIndex {
+        xy(self.0)
+    }
+
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.
     #[expect(unsafe_code, reason = "field-sized loads of the live town's rows")]
     pub fn for_each_cargo_supplied(self, mut visit: impl FnMut(CargoType)) {

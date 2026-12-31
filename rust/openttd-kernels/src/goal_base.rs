@@ -21,6 +21,7 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::record_accessors;
 use crate::services::ByteSpan;
+use crate::strings_type::EncodedStr;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -77,13 +78,13 @@ pub fn num_goals() -> usize {
 }
 
 /// `Goal::Iterate()`: every goal in ascending index order. A body may delete the goal it visits.
-pub(crate) fn iterate_goals() -> impl Iterator<Item = GoalRef> {
+pub fn iterate_goals() -> impl Iterator<Item = GoalRef> {
     GOAL_POOL.iter().map(GoalRef)
 }
 
 /// A live [`Goal`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct GoalRef(pub(crate) *mut Goal);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GoalRef(pub(crate) *mut Goal);
 
 impl GoalRef {
     /// `Goal::GetIfValid(index)`.
@@ -95,21 +96,47 @@ impl GoalRef {
     pub(crate) fn get(index: usize) -> Self {
         Self(GOAL_POOL.get_at(index))
     }
+
+    /// `Goal::Get(index)` of the goal that an element of a story page names, which is none if the
+    /// goal was deleted since. The pool's assertion on its extent holds as in the original.
+    #[must_use]
+    pub fn get_nullable(index: GoalID) -> Option<Self> {
+        let goal = GOAL_POOL.get_at(index.base().into());
+        (!goal.is_null()).then_some(Self(goal))
+    }
 }
 
 impl GoalRef {
     record_accessors! {
         self => self.0;
         get index: GoalID;
-        get company: CompanyID;
-        set r#type, set_type: GoalType;
-        set dst, set_dst: GoalTypeID;
-        both completed, set_completed: bool;
+        /// Goal is for a specific company; `CompanyID::Invalid()` if it is global.
+        @public get company: CompanyID;
+        /// Type of the goal.
+        @public both r#type, set_type: GoalType;
+        /// Index of type.
+        @public both dst, set_dst: GoalTypeID;
+        /// Is the goal completed or not?
+        @public both completed, set_completed: bool;
     }
 }
 
 #[expect(unsafe_code, reason = "field-sized access to a live goal")]
 impl GoalRef {
+    /// `text.GetDecodedString()`.
+    #[must_use]
+    pub fn text(self) -> Vec<u8> {
+        // SAFETY: The module's contract: the record is live. Decoding a text deletes and changes
+        // no goal, and the borrow ends with it.
+        EncodedStr(unsafe { &(*self.0).text }.as_slice()).get_decoded_string()
+    }
+    /// `progress.GetDecodedString()`, or none if `progress.empty()`.
+    #[must_use]
+    pub fn progress(self) -> Option<Vec<u8>> {
+        // SAFETY: As in `text`.
+        let progress = unsafe { &(*self.0).progress }.as_slice();
+        (!progress.is_empty()).then(|| EncodedStr(progress).get_decoded_string())
+    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

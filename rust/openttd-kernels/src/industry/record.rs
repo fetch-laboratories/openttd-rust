@@ -363,6 +363,22 @@ impl IndustryRef {
         Self(INDUSTRY_POOL.get(index))
     }
 
+    /// `Industry::IsValidID(index)`, then `Industry::Get(index)`, over the whole index a caller
+    /// holds.
+    #[must_use]
+    pub fn get_if_valid(index: u32) -> Option<Self> {
+        let index = IndustryID::from_base(u16::try_from(index).ok()?);
+        INDUSTRY_POOL.get_if_valid(index).map(Self)
+    }
+
+    /// `location.tile`: the industry's northern tile.
+    #[must_use]
+    #[expect(unsafe_code, reason = "a field-sized load of the live industry")]
+    pub fn location_tile(self) -> TileIndex {
+        // SAFETY: A live industry; the load takes no reference.
+        unsafe { (*self.0).location.tile }
+    }
+
     /// `IsCargoAccepted()`: whether the industry accepts any cargo.
     #[must_use]
     pub fn is_cargo_accepted(self) -> bool {

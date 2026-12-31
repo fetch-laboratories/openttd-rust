@@ -1175,7 +1175,7 @@ impl WindowRef {
     }
 
     /// `SetTimeout`: set the timeout flag of the window and initiate the timer.
-    pub(crate) fn set_timeout(self) {
+    pub fn set_timeout(self) {
         self.set_flags(self.flags().set(WindowFlag::Timeout));
         self.set_timeout_timer(TIMEOUT_DURATION);
     }
