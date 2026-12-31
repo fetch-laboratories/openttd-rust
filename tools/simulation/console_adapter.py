@@ -62,8 +62,10 @@ def console_adapter(
     wraps: tuple[str, ...] = (),
     replace_objects: tuple[str, ...] = (),
     native_test_support: bool = False,
+    console: bool = True,
 ) -> Path:
-    """Relink a component console adapter with the frozen game's built objects."""
+    """Relink a component console adapter with the frozen game's built objects. Without
+    `console` the source only takes the place of objects, and registers no commands."""
     folder.mkdir(parents=True, exist_ok=True)
     commands = json.loads((build / "compile_commands.json").read_text())
     # Any source that both games compile serves, for the options of its command.
@@ -121,7 +123,7 @@ def console_adapter(
         link_args[link_args.index(archive_args[0])] = str(support)
     link_args += [
         str(folder / f"{kind}.o"),
-        "-Wl,--wrap=_Z22IConsoleStdLibRegisterv",
+        *(["-Wl,--wrap=_Z22IConsoleStdLibRegisterv"] if console else []),
         *["-Wl,--wrap=" + symbol for symbol in wraps],
         *(["-Wl,--strip-debug"] if checking else []),
     ]
@@ -185,7 +187,7 @@ def prepared_console(
     from .runtime import prepared_adapter
 
     executables: dict[str, Path] = {}
-    for role in ("reference", "candidate"):
+    for role in binaries:
         target = folder / role
         executable = prepared_adapter(kind, role, builds, target)
         if executable is None:

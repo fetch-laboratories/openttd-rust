@@ -9,11 +9,13 @@
 //!
 //! It stands between a game and the system's libraries: it answers the calls for input
 //! from a script, keeps a clock that moves only when the game sleeps, and records the
-//! pixels of every update of the window. Both games run with the same library and script,
+//! pixels of every update of the window. No connection leaves the machine: the game reaches the
+//! servers of its script and is refused anywhere else. Both games run with the same library and script,
 //! so equal records mean equal frames in every round.
 //!
 //! - [`script`] reads the script and gives each round its events.
 //! - [`clock`] is the clock.
+//! - [`peer`] plays the servers that a script has the game connect to.
 //! - [`screen`] finds the pixels that changed.
 //! - `exports` holds the replaced functions. They are absent from the test program, which
 //!   would otherwise run on this clock.
@@ -26,5 +28,6 @@
 mod clock;
 #[cfg(not(test))]
 mod exports;
+mod peer;
 mod screen;
 mod script;
