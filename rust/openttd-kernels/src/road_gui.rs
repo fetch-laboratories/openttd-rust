@@ -133,10 +133,8 @@ fn connect_road_to_structure(world: &World<'_>, tile: TileIndex, direction: Diag
 /// `ConnectRoadToStructure`, for the callback of the bridge window, which is C++ (#1514).
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_connect_road_to_structure(
-    tile: TileIndex,
-    direction: DiagDirection,
-) {
+pub extern "C" fn openttd_rust_connect_road_to_structure(tile: u32, direction: DiagDirection) {
+    let tile = TileIndex::from_base(tile);
     connect_road_to_structure(&World::new(shared()), tile, direction);
 }
 

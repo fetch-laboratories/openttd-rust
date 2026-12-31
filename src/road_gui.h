@@ -17,7 +17,7 @@
 #include "dropdown_type.h"
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_connect_road_to_structure(TileIndex tile, DiagDirection direction);
+void OPENTTD_RUST_CALL openttd_rust_connect_road_to_structure(uint32_t tile, DiagDirection direction);
 void OPENTTD_RUST_CALL openttd_rust_show_road_type_drop_down_list(OpenTTDWindow *w, uint8_t rtts, bool for_replacement, int32_t selected, int32_t button, uint32_t width, uint8_t options);
 }
 /**
@@ -25,7 +25,7 @@ void OPENTTD_RUST_CALL openttd_rust_show_road_type_drop_down_list(OpenTTDWindow 
  * @param tile Tile containing the structure to connect.
  * @param direction Direction to check.
  */
-inline void ConnectRoadToStructure(TileIndex tile, DiagDirection direction) { openttd_rust_connect_road_to_structure(tile, direction); }
+inline void ConnectRoadToStructure(TileIndex tile, DiagDirection direction) { openttd_rust_connect_road_to_structure(tile.base(), direction); }
 /**
  * Show a drop down list for the road types of the local company (openttd-gui, road_gui.rs).
  * @param for_replacement Whether this list is for the replacement window, which has an 'all types' item too.
