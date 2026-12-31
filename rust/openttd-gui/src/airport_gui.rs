@@ -445,7 +445,7 @@ impl BuildAirportWindow {
 
                 let vscroll = w.scrollbar(WID_AP_SCROLLBAR);
                 vscroll.set_capacity(5);
-                vscroll.scroll_towards(0);
+                let _ = vscroll.set_position(0);
 
                 w.finish_init_nested(AIR_WINDOW);
 
@@ -542,7 +542,7 @@ impl BuildAirportWindow {
     /// the class if no airport in the current class is available.
     fn select_first_available_airport(&self, w: WindowRef, change_class: bool) {
         let first_available = |cls| {
-            let mut specs = AirportSpecRef::iterate_class(cls);
+            let mut specs = AirportSpecRef::iterate_class(cls, |spec_count| 0..spec_count);
             specs.find(|r#as| r#as.is_available())
         };
 
@@ -599,10 +599,9 @@ impl BuildAirportWindow {
         let mut row = first_row.shrink(widget_dimensions().bevel);
         let mut text = first_row.shrink(widget_dimensions().matrix);
         let state = airport_gui();
-        let spec_count = airport_class_spec_count(state.class.get()) as usize;
-        let visible = w.scrollbar(WID_AP_SCROLLBAR).visible_range(spec_count);
-        let specs = AirportSpecRef::iterate_class(state.class.get());
-        for r#as in specs.skip(visible.start).take(visible.len()) {
+        let vscroll = w.scrollbar(WID_AP_SCROLLBAR);
+        let visible = |spec_count| vscroll.visible_range(spec_count);
+        for r#as in AirportSpecRef::iterate_class(state.class.get(), visible) {
             if !r#as.is_available() {
                 gfx_fill_rect(row, Fill::Checker(PC_BLACK));
             }

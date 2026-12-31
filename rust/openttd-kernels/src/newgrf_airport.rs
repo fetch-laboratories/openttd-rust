@@ -1,8 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_airport.h`, `newgrf_airport.cpp`, `newgrf_airporttiles.h` and
-//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, without the GUI
-//! functions, which stay C++, with submodule `draw` for drawing the tiles, and without `AnimateAirportTile` and the airport
-//! animation triggers, which are `animated_tile.rs`'s.
+//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, with the
+//! preview and the text of the airport picker, with submodule `draw` for drawing the tiles, and
+//! without `AnimateAirportTile` and the airport animation triggers, which are
+//! `animated_tile.rs`'s.
 //!
 //! # The specs
 //!
@@ -20,8 +21,9 @@
 //!
 //! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
 //! records that both languages use in place: a Rust caller builds them inside its own
-//! [`AirportTileResolverObject`], and the C++ scope resolvers embed them for the build GUI, the debug window and the fixtures that still build a C++ object.
-//! Only C++ builds an `AirportResolverObject`, so this file holds its bodies and no Rust type.
+//! [`AirportTileResolverObject`] or [`AirportResolverObject`], which the airport picker builds, and
+//! the C++ scope resolvers embed them for the debug window and the fixtures that still build a C++
+//! object.
 //!
 //! # Contract
 //!
@@ -77,6 +79,7 @@ use crate::timer_game_calendar::CalendarYear;
 use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use std::ffi::c_void;
+use std::ops::Range;
 use std::ptr::{self, NonNull};
 
 pub(crate) mod draw;
@@ -337,10 +340,20 @@ impl AirportSpecRef {
         Self::from_ptr(AirportClass::get(cls_id).get_spec(index.cast_unsigned()))
     }
 
-    /// `AirportClass::Get(cls_id)->Specs()`.
-    pub fn iterate_class(cls_id: AirportClassID) -> impl Iterator<Item = Self> {
-        let class = AirportClass::get(cls_id);
-        (0..class.get_spec_count()).filter_map(move |index| Self::from_ptr(class.get_spec(index)))
+    /// `AirportClass::Get(cls_id)->Specs()`: the places of it that `visible` picks, by the number
+    /// of specs.
+    #[expect(unsafe_code, reason = "reads the span of a live class")]
+    pub fn iterate_class(
+        cls_id: AirportClassID,
+        visible: impl FnOnce(usize) -> Range<usize>,
+    ) -> impl Iterator<Item = Self> {
+        let (specs, spec_count) = AirportClass::get(cls_id).specs();
+        let Range { start, end } = visible(spec_count);
+        (start..end.min(spec_count)).filter_map(move |index| {
+            // SAFETY: The span of a live class, which no loading of `NewGRF`s changes meanwhile;
+            // `index` is within it.
+            Self::from_ptr(unsafe { *specs.add(index) })
+        })
     }
 
     /// The spec at an address, unless that is null.

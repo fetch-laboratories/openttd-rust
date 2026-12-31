@@ -307,7 +307,7 @@ impl ScrollbarRef {
 
     /// `SetPosition`: sets the position of the first visible element.
     /// Returns true iff the position has changed.
-    pub(crate) fn set_position(self, position: i32) -> bool {
+    pub fn set_position(self, position: i32) -> bool {
         let old_pos = self.pos();
         let last = self.count().wrapping_sub(self.cap()).max(0);
         self.store_pos(clamp(position, 0, last));
