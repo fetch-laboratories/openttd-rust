@@ -269,7 +269,7 @@ impl AircraftState {
 /// A live aircraft handle: its vehicle record and its aircraft state (null for a disaster
 /// vehicle in the flight helpers).
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Vehicle {
     /// The vehicle record.
     pub handle: *mut VehicleRecord,

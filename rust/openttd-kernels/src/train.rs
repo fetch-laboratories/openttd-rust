@@ -198,7 +198,7 @@ pub const CCF_SAVELOAD: ConsistChangeFlags =
 /// [`Handle::NONE`] for `nullptr`. Each entry keeps the owner live and serialized for the
 /// field accesses below.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Handle {
     /// The canonical record.
     pub record: *mut crate::vehicle_base::VehicleRecord,

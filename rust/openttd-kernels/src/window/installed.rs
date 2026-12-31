@@ -119,10 +119,10 @@ pub struct RustWindows {
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
     /// `ShowStationViewWindow`.
     pub show_station_view_window: fn(StationID),
-    /// `ShowVitalWindows`.
-    pub show_vital_windows: fn(),
     /// `ShowVehicleViewWindow`.
     pub show_vehicle_view_window: fn(VehicleRef),
+    /// `ShowVitalWindows`.
+    pub show_vital_windows: fn(),
     /// `ShowWaypointWindow`.
     pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
@@ -349,14 +349,14 @@ pub(crate) fn show_station_view_window(station: StationID) {
     (rust_windows().show_station_view_window)(station);
 }
 
-/// `ShowVitalWindows` (`window_func.h`): show the vital in-game windows.
-pub(crate) fn show_vital_windows() {
-    (rust_windows().show_vital_windows)();
-}
-
 /// `ShowVehicleViewWindow` (`vehicle_gui.h`): shows the vehicle view window of the given vehicle.
 pub(crate) fn show_vehicle_view_window(v: VehicleRef) {
     (rust_windows().show_vehicle_view_window)(v);
+}
+
+/// `ShowVitalWindows` (`window_func.h`): show the vital in-game windows.
+pub(crate) fn show_vital_windows() {
+    (rust_windows().show_vital_windows)();
 }
 
 /// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
@@ -419,8 +419,8 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_query: |_, _, _, _, _| {},
     show_story_book: |_, _, _| {},
     show_station_view_window: |_| {},
-    show_vital_windows: || {},
     show_vehicle_view_window: |_| {},
+    show_vital_windows: || {},
     show_waypoint_window: |_| {},
     unshow_critical_error: || {},
 };
