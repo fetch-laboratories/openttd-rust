@@ -18,6 +18,7 @@ mod console_gui;
 mod desc_text;
 mod dropdown;
 mod engine_gui;
+mod graph_gui;
 mod house_picker_gui;
 mod league_gui;
 mod newgrf_badge_gui;
@@ -42,6 +43,20 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
+    ("graph_gui.cpp", 0, &graph_gui::GRAPH_LEGEND_DESC),
+    ("graph_gui.cpp", 1, &graph_gui::OPERATING_PROFIT_DESC),
+    ("graph_gui.cpp", 2, &graph_gui::INCOME_GRAPH_DESC),
+    ("graph_gui.cpp", 3, &graph_gui::DELIVERED_CARGO_GRAPH_DESC),
+    ("graph_gui.cpp", 4, &graph_gui::PERFORMANCE_HISTORY_DESC),
+    ("graph_gui.cpp", 5, &graph_gui::COMPANY_VALUE_GRAPH_DESC),
+    ("graph_gui.cpp", 6, &graph_gui::CARGO_PAYMENT_RATES_DESC),
+    ("graph_gui.cpp", 7, &graph_gui::INDUSTRY_PRODUCTION_DESC),
+    ("graph_gui.cpp", 8, &graph_gui::TOWN_CARGO_GRAPH_DESC),
+    (
+        "graph_gui.cpp",
+        9,
+        &graph_gui::PERFORMANCE_RATING_DETAIL_DESC,
+    ),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
@@ -73,6 +88,7 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
 };

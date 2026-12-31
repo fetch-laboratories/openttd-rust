@@ -65,7 +65,7 @@ impl WidgetRef {
         }
     }
 
-    fn set_fill(self, axis: Axis, value: u32) {
+    fn set_fill_along(self, axis: Axis, value: u32) {
         match axis {
             Axis::Horizontal => self.set_fill_x(value),
             Axis::Vertical => self.set_fill_y(value),
@@ -164,7 +164,7 @@ impl WidgetRef {
         let step = u32::from(self.child().is_some());
         for axis in [Axis::Horizontal, Axis::Vertical] {
             self.set_smallest(axis, 0);
-            self.set_fill(axis, step);
+            self.set_fill_along(axis, step);
             self.set_resize(axis, step);
         }
         for child_wid in self.children() {
@@ -174,7 +174,7 @@ impl WidgetRef {
                 let padding = child_wid.total_padding(axis);
                 let child_size = child_wid.smallest(axis).wrapping_add(padding);
                 self.set_smallest(axis, self.smallest(axis).max(child_size));
-                self.set_fill(axis, lcm(self.fill(axis), child_wid.fill(axis)));
+                self.set_fill_along(axis, lcm(self.fill(axis), child_wid.fill(axis)));
                 self.set_resize(axis, lcm(self.resize(axis), child_wid.resize(axis)));
             }
             self.apply_aspect_ratio();
@@ -328,8 +328,8 @@ impl WidgetRef {
         let across = along.across();
         self.set_smallest(along, 0); // Sum of minimal size of all children.
         self.set_smallest(across, 0); // Biggest child.
-        self.set_fill(along, 0); // smallest non-zero child widget fill step.
-        self.set_fill(across, 1); // smallest common child fill step.
+        self.set_fill_along(along, 0); // smallest non-zero child widget fill step.
+        self.set_fill_along(across, 1); // smallest common child fill step.
         self.set_resize(along, 0); // smallest non-zero child widget resize step.
         self.set_resize(across, 1); // smallest common child resize step.
         self.set_gaps(0);
@@ -380,8 +380,8 @@ impl WidgetRef {
             let child_size = child_wid.smallest(along).wrapping_add(padding);
             self.set_smallest(along, self.smallest(along).wrapping_add(child_size));
 
-            self.set_fill(along, smaller_step(self.fill(along), child_wid.fill(along)));
-            self.set_fill(across, lcm(self.fill(across), child_wid.fill(across)));
+            self.set_fill_along(along, smaller_step(self.fill(along), child_wid.fill(along)));
+            self.set_fill_along(across, lcm(self.fill(across), child_wid.fill(across)));
 
             let resize = smaller_step(self.resize(along), child_wid.resize(along));
             self.set_resize(along, resize);
@@ -391,7 +391,7 @@ impl WidgetRef {
         let has_ratio =
             self.pip_ratio_pre() != 0 || self.pip_ratio_inter() != 0 || self.pip_ratio_post() != 0;
         if self.fill(along) == 0 && has_ratio {
-            self.set_fill(along, 1);
+            self.set_fill_along(along, 1);
         }
         // 4. Increase by required PIP space.
         self.set_smallest(along, self.smallest(along).wrapping_add(self.pip_space()));

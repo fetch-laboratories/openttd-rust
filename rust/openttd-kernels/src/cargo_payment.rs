@@ -113,7 +113,8 @@ fn big_mul_s(a: i32, b: i32, shift: u8) -> i32 {
     clippy::cast_sign_loss,
     reason = "the original's `int` and `uint` conversions of `GB(callback, 0, 14)`, `result * num_pieces`, `dist * time_factor * num_pieces` and `BigMulS`' `int32_t` payment"
 )]
-pub(crate) fn get_transported_goods_income(
+#[must_use]
+pub fn get_transported_goods_income(
     num_pieces: u32,
     dist: u32,
     transit_periods: u16,
@@ -665,23 +666,6 @@ pub(crate) unsafe fn pay_final_delivery(
     }
 }
 
-/// `GetTransportedGoodsIncome`, for its C++ callers.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_income(
-    num_pieces: u32,
-    dist: u32,
-    transit_periods: u16,
-    cargo_type: u8,
-) -> i64 {
-    get_transported_goods_income(
-        num_pieces,
-        dist,
-        transit_periods,
-        CargoType::from_base(cargo_type),
-    )
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoServices" ["probe"] => Services {
@@ -798,7 +782,7 @@ mod income_tests {
                 CALLBACK.set(callback);
                 CALLS.set(0);
                 set_spec(0, payment, [p1, p2]);
-                let income = openttd_rust_cargo_income(pieces, distance, periods, 0);
+                let income = get_transported_goods_income(pieces, distance, periods, CargoType::from_base(0));
                 (
                     format!(
                         "payment {payment} periods {p1}/{p2} pieces {pieces} distance {distance} transit {periods} callback {callback:#x}"
@@ -955,7 +939,8 @@ mod income_tests {
         assert_eq!(transfer.len(), 64);
         cargo_spec_get(CargoType::from_base(0)).set_bitnum(INVALID_CARGO_BITNUM);
         CALLS.set(0);
-        let income = openttd_rust_cargo_income(u32::MAX, u32::MAX, 65535, 0);
+        let income =
+            get_transported_goods_income(u32::MAX, u32::MAX, 65535, CargoType::from_base(0));
         let invalid = [(
             "invalid spec, pieces and distance UINT32_MAX, transit 65535".to_owned(),
             format!("{income} {}", CALLS.get()),

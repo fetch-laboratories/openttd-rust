@@ -12,7 +12,6 @@ struct GRFFile;
 struct OpenTTDIndustryResolverServices;
 #include "command_services_ffi.h"
 #include <stddef.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include "byte_span_ffi.h"
 #include "services_ffi.h"
