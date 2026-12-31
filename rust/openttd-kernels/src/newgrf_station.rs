@@ -2417,6 +2417,7 @@ pub fn is_station_class_for_waypoints(cls_id: i32) -> bool {
 
 /// `IsStationAvailable`: check whether a station type can be build. Returns true if building is
 /// allowed.
+#[expect(unsafe_code, reason = "names the live file of the spec")]
 #[must_use]
 pub fn is_station_available(statspec: Option<StationSpecRef>) -> bool {
     let Some(statspec) = statspec else {
@@ -2441,7 +2442,6 @@ pub fn is_station_available(statspec: Option<StationSpecRef>) -> bool {
     }
 
     // SAFETY: The file of a spec lives until the specs are reset.
-    #[expect(unsafe_code, reason = "names the live file of the spec")]
     let grffile = unsafe { GRFFileRef::of(shared(), (*statspec.as_ptr()).grf_prop.grffile.cast()) };
     convert_8bit_boolean_callback(grffile, cbid, cb_res)
 }
