@@ -33,7 +33,8 @@ enum class OpenTTDBlitterKind : uint8_t {
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_blitter_bind(const OpenTTDBlitterServices *services);
 OpenTTDBlitterKind OPENTTD_RUST_CALL openttd_rust_blitter_select(OpenTTDByteSpan name);
-OpenTTDBlitterTraits OPENTTD_RUST_CALL openttd_rust_blitter_traits(OpenTTDBlitterKind kind);
+/* Each kind crosses as its number: GCC extends no scoped enum to the 32 bits that Rust reads. */
+OpenTTDBlitterTraits OPENTTD_RUST_CALL openttd_rust_blitter_traits(uint8_t kind);
 size_t OPENTTD_RUST_CALL openttd_rust_blitter_buffer_size(uint8_t kind, uint32_t width, uint32_t height);
 void OPENTTD_RUST_CALL openttd_rust_blitter_copy_from_buffer(uint8_t kind, void *video, const void *src, int32_t width, int32_t height);
 void OPENTTD_RUST_CALL openttd_rust_blitter_copy_image_to_buffer(uint8_t kind, const void *video, void *dst, int32_t width, int32_t height, int32_t dst_pitch);

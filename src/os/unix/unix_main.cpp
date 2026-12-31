@@ -8,31 +8,17 @@
 /** @file unix_main.cpp Main entry for Unix. */
 
 #include "../../stdafx.h"
-#include "../../openttd.h"
-#include "../../crashlog.h"
-#include "../../core/random_func.hpp"
-#include "../../string_func.h"
-#include "../../rust/string_services.h"
 
-#include <time.h>
-#include <signal.h>
+#include "../../rust/session_native.hpp"
 
 #include "../../safeguards.h"
 
+extern "C" int32_t openttd_rust_unix_main(const OpenTTDSessionServices *services, OpenTTDSessionFrame *frame, int32_t argc, char *const *argv);
+
 int CDECL main(int argc, char *argv[])
 {
-	/* Make sure our arguments contain only valid UTF-8 characters. */
-	std::vector<OpenTTDByteSpan> params;
-	for (int i = 0; i < argc; ++i) {
-		StrMakeValidInPlace(argv[i]);
-		params.push_back(RustByteSpan(argv[i]));
-	}
-
-	CrashLog::InitialiseCrashLog();
-
-	SetRandomSeed(time(nullptr));
-
-	signal(SIGPIPE, SIG_IGN);
-
-	return openttd_main(params);
+	OpenTTDSessionFrame frame;
+	int ret = openttd_rust_unix_main(&GetRustSessionServices(), &frame, argc, argv);
+	frame.Rethrow();
+	return ret;
 }

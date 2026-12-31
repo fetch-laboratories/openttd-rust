@@ -1,13 +1,13 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_station.h` and `newgrf_station.cpp`: functions for dealing with station classes and
-//! custom stations, without the drawing functions, which stay C++, and the spec association,
-//! which is `station_association.rs`.
+//! custom stations, without the spec association, which is `station_association.rs`. Submodule
+//! `draw` has the drawing functions.
 //!
 //! # The resolver
 //!
 //! [`StationScopeResolver`] is the original's scope as one record that both languages use in
 //! place: a Rust caller builds it inside its own [`StationResolverObject`], and the C++
-//! `StationScopeResolver` embeds it for the drawing callers and fixtures that still build the
+//! `StationScopeResolver` embeds it for the debug window and the fixtures that still build the
 //! C++ object. The scope's functions take the record on either path; the town scope is built on
 //! first use, in the Rust object's own member or in the C++ object's `std::optional`.
 //!
@@ -73,6 +73,8 @@ use crate::timer_game_common::calendar_date;
 use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use std::{ffi::c_void, ptr};
+
+pub(crate) mod draw;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_STATIONSSPECS_PER_STATION: usize = 255;
@@ -1411,6 +1413,11 @@ impl StationResolverObject {
         self.station_scope.axis = axis;
     }
 
+    /// `object.callback_param1 = callback_param1`, between two resolves of one object.
+    pub(crate) fn set_callback_param1(&mut self, callback_param1: u32) {
+        self.base.base.callback_param1 = callback_param1;
+    }
+
     /// `StationResolverObject::ResolveReal`: the real sprite group of `group` for the station
     /// scope `station_scope`.
     ///
@@ -1739,37 +1746,6 @@ pub(crate) fn get_custom_station_foundation_relocation(
     }
 
     result_sprite(group) + offset
-}
-
-/// `GetCustomStationRelocation`, for the C++ drawing.
-///
-/// # Safety
-/// `statspec` is live and `st` null or live.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_station_relocation(
-    statspec: *const StationSpec,
-    st: *mut BaseStation,
-    tile: TileIndex,
-    var10: u32,
-) -> SpriteID {
-    get_custom_station_relocation(statspec, st, tile, var10)
-}
-
-/// `GetCustomStationFoundationRelocation`, for the C++ drawing.
-///
-/// # Safety
-/// `statspec` and `st` are live.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_station_foundation_relocation(
-    statspec: *const StationSpec,
-    st: *mut BaseStation,
-    tile: TileIndex,
-    layout: u32,
-    edge_info: u32,
-) -> SpriteID {
-    get_custom_station_foundation_relocation(statspec, st, tile, layout, edge_info)
 }
 
 /// `GetStationCallback`: perform the station callback `callback` with `param1` and `param2`

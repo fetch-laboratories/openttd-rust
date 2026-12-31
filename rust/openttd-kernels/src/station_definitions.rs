@@ -30,38 +30,13 @@ use crate::newgrf_station::{
     StationClass, StationClassID, StationSpec, StationSpecFlags, TileFlag, TileFlags,
 };
 use crate::newgrf_text_type::GRFStringID;
-use crate::sprite::{DrawTileSeqStruct, DrawTileSpriteSpan};
+use crate::sprite::DrawTileSeqStruct;
 use crate::station_type::StationAnimationTriggers;
+use crate::table::station_land::STATION_DISPLAY_DATAS_RAIL;
 use std::ptr;
 
 /// `NUM_STATIONS_PER_GRF`: the maximum number of stations a single GRF is allowed to add.
 const NUM_STATIONS_PER_GRF: u32 = u16::MAX as u32 - 1;
-
-/// The native input of the station definitions (`station_definition_table.h`): the original
-/// station layouts, which C++ keeps for its drawing.
-#[repr(C)]
-pub struct Services {
-    /// `_station_display_datas_rail` (`table/station_land.h`), eight entries.
-    origin: *const DrawTileSpriteSpan,
-}
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDStationDefinitionServices" ["station_definition"] => Services { origin };
-}
-
-/// A table without the original's layouts.
-#[cfg(test)]
-pub(crate) const TEST_TABLE: Services = Services {
-    origin: std::ptr::null(),
-};
-
-/// The `_cur_gps` loading state that `StationChangeInfo` reads.
-pub(crate) struct StationChangeCtx<'a> {
-    /// The definition table.
-    pub(crate) s: &'a Services,
-    /// `_cur_gps.grffile`.
-    pub(crate) grffile: GRFFileRef<'a>,
-}
 
 /// `_cur_gps.skip_sprites < 0`: the reader disabled the file. Temporary GRF data was already
 /// freed.
@@ -115,7 +90,7 @@ fn station_or_null(grffile: GRFFileRef<'_>, id: u16) -> *mut StationSpec {
     }
 }
 
-/// `StationChangeInfo`: define properties for stations.
+/// `StationChangeInfo`: define properties for stations. `grffile` is `_cur_gps.grffile`.
 ///
 /// # Safety
 /// The module's contract.
@@ -132,13 +107,12 @@ fn station_or_null(grffile: GRFFileRef<'_>, id: u16) -> *mut StationSpec {
     reason = "dtss.origin's int8_t members stored from buf.ReadByte()"
 )]
 pub(crate) unsafe fn station_change_info(
-    c: &StationChangeCtx<'_>,
+    grffile: GRFFileRef<'_>,
     first: u32,
     last: u32,
     prop: i32,
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let (s, grffile) = (c.s, c.grffile);
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
     if last > NUM_STATIONS_PER_GRF {
@@ -200,11 +174,9 @@ pub(crate) unsafe fn station_change_info(
 
                         if buf.has_data(4) && buf.peek_dword()? == 0 {
                             buf.skip(4)?;
-                            let dtss = &*s.origin.add((t % 8) as usize);
+                            let dtss = &STATION_DISPLAY_DATAS_RAIL[(t % 8) as usize];
                             (*dts).ground = dtss.ground;
-                            (*dts)
-                                .seq
-                                .edit(|seq| seq.extend_from_slice(dtss.get_sequence()));
+                            (*dts).seq.edit(|seq| seq.extend_from_slice(dtss.seq));
                             continue;
                         }
 

@@ -272,7 +272,9 @@ WORLDS: dict[str, World] = {
         ai={"WorldTycoon": "landscape=1"},
         game=scripts("WorldDirector"),
         newgrf={"Road Hog (Buses, Trucks, Trams)": ""},
-        settings=EVERYTHING,
+        # A soak passes the default end year, 2050. Closing its chart at exit opens the
+        # high scores, on which the original asserts that no window is left.
+        settings=EVERYTHING | {"game_creation": {"ending_year": 0}},
         promises=FAVOURS
         | AIRPORTS
         | STREETS

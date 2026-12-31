@@ -22,7 +22,6 @@
 #include "vehicle_func.h"
 #include "viewport_func.h"
 #include "gfx_func.h"
-#include "elrail_func.h"
 #include "linkgraph/linkgraphschedule.h"
 #include "network/network.h"
 #include "network/network_func.h"
@@ -66,19 +65,6 @@ void MakeNewgameSettingsLive()
 void OpenBrowser(const std::string &url)
 {
 	openttd_rust_open_browser(RustByteSpan(url));
-}
-
-/**
- * Main entry point for this lovely game.
- * @param arguments The command line arguments passed to the application.
- * @return 0 when there is no error.
- */
-int openttd_main(std::span<const OpenTTDByteSpan> arguments)
-{
-	OpenTTDSessionFrame frame;
-	int result = openttd_rust_main(&GetRustSessionServices(), &frame, arguments.data(), arguments.size());
-	frame.Rethrow();
-	return result;
 }
 
 void HandleExitGameRequest()

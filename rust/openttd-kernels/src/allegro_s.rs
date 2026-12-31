@@ -53,6 +53,7 @@ macro_rules! allegro_functions {
 
 allegro_functions! {
     static mut allegro_error: [c_char; 256];
+    static allegro_id: c_char;
     static mut digi_card: c_int;
     fn _install_allegro_version_check(
         system_id: c_int,
@@ -74,6 +75,13 @@ allegro_functions! {
     ) -> *mut c_void;
     fn remove_sound();
     fn stop_audio_stream(stream: *mut c_void);
+}
+
+/// `allegro_id`: the name and version of the installed library.
+#[expect(unsafe_code, reason = "a constant text of the library")]
+pub(crate) fn version() -> &'static CStr {
+    // SAFETY: The array holds a terminated text, whose first character this declares.
+    unsafe { CStr::from_ptr(&raw const allegro_id) }
 }
 
 /// The stream we are writing too

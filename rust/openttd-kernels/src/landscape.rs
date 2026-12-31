@@ -479,13 +479,6 @@ pub(crate) fn apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
     dz
 }
 
-/// `ApplyFoundationToSlope`, for the C++ drawing.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_apply_foundation_to_slope(f: Foundation, s: &mut Slope) -> i32 {
-    apply_foundation_to_slope(f, s)
-}
-
 /// `ApplyPixelFoundationToSlope` (`landscape.h`): applies a foundation to a slope.
 ///
 /// Foundation and slope must be valid combined. `slope` is the slope to modify. Returns

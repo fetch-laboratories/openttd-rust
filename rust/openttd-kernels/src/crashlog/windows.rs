@@ -117,6 +117,10 @@ const EXCEPTION_CODE_TO_NAME: [(NTSTATUS, &str); 23] = [
     (STATUS_UNWIND_CONSOLIDATE, "STATUS_UNWIND_CONSOLIDATE"),
 ];
 
+/// The writer of a dump.
+pub(super) const WRITE_MINIDUMP: Option<super::WriteMinidump> =
+    Some(super::minidump::write_minidump);
+
 /// Information about the encountered exception, which lives until its handler returns.
 pub(super) type Cause = *const EXCEPTION_POINTERS;
 
@@ -154,7 +158,7 @@ const MAX_FRAMES: usize = 64;
 
 /// A `CONTEXT` where the system's instructions need it: `windows-sys` leaves the alignment out.
 #[repr(C, align(16))]
-struct Context(CONTEXT);
+pub(super) struct Context(pub(super) CONTEXT);
 
 /// Space for symbol info.
 ///
@@ -173,7 +177,7 @@ struct SymbolInfo {
     clippy::cast_possible_truncation,
     reason = "the size of a small record into the original's DWORD"
 )]
-const fn size_of_record<T>() -> u32 {
+pub(super) const fn size_of_record<T>() -> u32 {
     size_of::<T>() as u32
 }
 

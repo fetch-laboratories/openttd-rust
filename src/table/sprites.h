@@ -224,13 +224,6 @@ static const SpriteID SPR_NSRUNWAY4         = SPR_AIRPORTX_BASE + 4;
 static const SpriteID SPR_NSRUNWAY_END      = SPR_AIRPORTX_BASE + 5;
 static const SpriteID SPR_NEWHANGAR_S       = SPR_AIRPORTX_BASE + 6;
 static const SpriteID SPR_NEWHANGAR_S_WALL  = SPR_AIRPORTX_BASE + 7;
-static const SpriteID SPR_NEWHANGAR_W       = SPR_AIRPORTX_BASE + 8;
-static const SpriteID SPR_NEWHANGAR_W_WALL  = SPR_AIRPORTX_BASE + 9;
-static const SpriteID SPR_NEWHANGAR_N       = SPR_AIRPORTX_BASE + 10;
-static const SpriteID SPR_NEWHANGAR_E       = SPR_AIRPORTX_BASE + 11;
-static const SpriteID SPR_NEWHELIPAD        = SPR_AIRPORTX_BASE + 12;
-static const SpriteID SPR_GRASS_RIGHT       = SPR_AIRPORTX_BASE + 13;
-static const SpriteID SPR_GRASS_LEFT        = SPR_AIRPORTX_BASE + 14;
 static const uint16_t AIRPORTX_SPRITE_COUNT = 15;
 
 /** Airport preview sprites */
@@ -247,19 +240,10 @@ static const SpriteID SPR_AIRPORT_PREVIEW_HELISTATION      = SPR_AIRPORT_PREVIEW
 static const uint16_t AIRPORT_PREVIEW_SPRITE_COUNT = 9;
 
 static const SpriteID SPR_ROADSTOP_BASE     = SPR_AIRPORT_PREVIEW_BASE + AIRPORT_PREVIEW_SPRITE_COUNT; // The sprites used for drive-through road stops
-static const SpriteID SPR_BUS_STOP_DT_Y_W   = SPR_ROADSTOP_BASE;
-static const SpriteID SPR_BUS_STOP_DT_Y_E   = SPR_ROADSTOP_BASE + 1;
-static const SpriteID SPR_BUS_STOP_DT_X_W   = SPR_ROADSTOP_BASE + 2;
-static const SpriteID SPR_BUS_STOP_DT_X_E   = SPR_ROADSTOP_BASE + 3;
-static const SpriteID SPR_TRUCK_STOP_DT_Y_W = SPR_ROADSTOP_BASE + 4;
-static const SpriteID SPR_TRUCK_STOP_DT_Y_E = SPR_ROADSTOP_BASE + 5;
-static const SpriteID SPR_TRUCK_STOP_DT_X_W = SPR_ROADSTOP_BASE + 6;
-static const SpriteID SPR_TRUCK_STOP_DT_X_E = SPR_ROADSTOP_BASE + 7;
 static const uint16_t ROADSTOP_SPRITE_COUNT = 8;
 
 /** Tramway sprites */
 static const SpriteID SPR_TRAMWAY_BASE                 = SPR_ROADSTOP_BASE + ROADSTOP_SPRITE_COUNT;
-static const SpriteID SPR_TRAMWAY_TRAM                 = SPR_TRAMWAY_BASE + 27;
 static const uint16_t TRAMWAY_SLOPED_OFFSET = 11;
 static const SpriteID SPR_TRAMWAY_BUS_STOP_DT_Y_W      = SPR_TRAMWAY_BASE + 25;
 static const SpriteID SPR_TRAMWAY_BUS_STOP_DT_Y_E      = SPR_TRAMWAY_BASE + 23;
@@ -291,10 +275,6 @@ static const uint16_t PALETTE_SPRITE_COUNT = 1;
 
 /** Road waypoint sprites. */
 static const SpriteID SPR_ROAD_WAYPOINTS_BASE = SPR_PALETTE_BASE + PALETTE_SPRITE_COUNT;
-static const SpriteID SPR_ROAD_WAYPOINT_Y_W   = SPR_ROAD_WAYPOINTS_BASE;
-static const SpriteID SPR_ROAD_WAYPOINT_Y_E   = SPR_ROAD_WAYPOINTS_BASE + 1;
-static const SpriteID SPR_ROAD_WAYPOINT_X_W   = SPR_ROAD_WAYPOINTS_BASE + 2;
-static const SpriteID SPR_ROAD_WAYPOINT_X_E   = SPR_ROAD_WAYPOINTS_BASE + 3;
 static const uint16_t ROAD_WAYPOINTS_SPRITE_COUNT = 4;
 
 /** Overlay rocks sprites. */
@@ -357,40 +337,7 @@ static const SpriteID SPR_STATUE_COMPANY          = 2632;
 static const SpriteID SPR_BOUGHT_LAND             = 4790;
 
 /* sprites for rail and rail stations*/
-static const SpriteID SPR_RAIL_TRACK_Y            = 1011;
-static const SpriteID SPR_RAIL_TRACK_X            = 1012;
-static const SpriteID SPR_RAIL_TRACK_Y_SNOW       = 1037;
-static const SpriteID SPR_RAIL_TRACK_X_SNOW       = 1038;
-static const SpriteID SPR_RAIL_PLATFORM_Y_FRONT         = 1069;
 static const SpriteID SPR_RAIL_PLATFORM_X_REAR          = 1070;
-static const SpriteID SPR_RAIL_PLATFORM_Y_REAR          = 1071;
-static const SpriteID SPR_RAIL_PLATFORM_X_FRONT         = 1072;
-static const SpriteID SPR_RAIL_PLATFORM_BUILDING_X      = 1073;
-static const SpriteID SPR_RAIL_PLATFORM_BUILDING_Y      = 1074;
-static const SpriteID SPR_RAIL_PLATFORM_PILLARS_Y_FRONT = 1075;
-static const SpriteID SPR_RAIL_PLATFORM_PILLARS_X_REAR  = 1076;
-static const SpriteID SPR_RAIL_PLATFORM_PILLARS_Y_REAR  = 1077;
-static const SpriteID SPR_RAIL_PLATFORM_PILLARS_X_FRONT = 1078;
-static const SpriteID SPR_RAIL_ROOF_STRUCTURE_X_TILE_A  = 1079; // First half of the roof structure
-static const SpriteID SPR_RAIL_ROOF_STRUCTURE_Y_TILE_A  = 1080;
-static const SpriteID SPR_RAIL_ROOF_STRUCTURE_X_TILE_B  = 1081; // Second half of the roof structure
-static const SpriteID SPR_RAIL_ROOF_STRUCTURE_Y_TILE_B  = 1082;
-static const SpriteID SPR_RAIL_ROOF_GLASS_X_TILE_A      = 1083; // First half of the roof glass
-static const SpriteID SPR_RAIL_ROOF_GLASS_Y_TILE_A      = 1084;
-static const SpriteID SPR_RAIL_ROOF_GLASS_X_TILE_B      = 1085; // second half of the roof glass
-static const SpriteID SPR_RAIL_ROOF_GLASS_Y_TILE_B      = 1086;
-static const SpriteID SPR_MONO_TRACK_Y                  = 1093;
-static const SpriteID SPR_MONO_TRACK_X                  = 1094;
-static const SpriteID SPR_MONO_TRACK_Y_SNOW             = 1119;
-static const SpriteID SPR_MONO_TRACK_X_SNOW             = 1120;
-static const SpriteID SPR_MGLV_TRACK_Y                  = 1175;
-static const SpriteID SPR_MGLV_TRACK_X                  = 1176;
-static const SpriteID SPR_MGLV_TRACK_Y_SNOW             = 1184;
-static const SpriteID SPR_MGLV_TRACK_X_SNOW             = 1185;
-static const SpriteID SPR_WAYPOINT_X_1            = SPR_OPENTTD_BASE + 78;
-static const SpriteID SPR_WAYPOINT_X_2            = SPR_OPENTTD_BASE + 79;
-static const SpriteID SPR_WAYPOINT_Y_1            = SPR_OPENTTD_BASE + 80;
-static const SpriteID SPR_WAYPOINT_Y_2            = SPR_OPENTTD_BASE + 81;
 
 /* Base sprites for elrail.
  * Offsets via an enum are used so a complete list of absolute
@@ -399,118 +346,6 @@ static const SpriteID SPR_WAYPOINT_Y_2            = SPR_OPENTTD_BASE + 81;
 static const SpriteID SPR_WIRE_BASE         = SPR_ELRAIL_BASE +  0;
 static const SpriteID SPR_PYLON_BASE        = SPR_ELRAIL_BASE + 28;
 
-/* sprites for roads */
-static const SpriteID SPR_ROAD_PAVED_STRAIGHT_Y       = 1313;
-static const SpriteID SPR_ROAD_PAVED_STRAIGHT_X       = 1314;
-
-/* sprites for airports and airfields*/
-/* Small airports are AIRFIELD, everything else is AIRPORT */
-static const SpriteID SPR_HELIPORT                    = 2633;
-static const SpriteID SPR_AIRPORT_APRON               = 2634;
-static const SpriteID SPR_AIRPORT_AIRCRAFT_STAND      = 2635;
-static const SpriteID SPR_AIRPORT_TAXIWAY_NS_WEST     = 2636;
-static const SpriteID SPR_AIRPORT_TAXIWAY_EW_SOUTH    = 2637;
-static const SpriteID SPR_AIRPORT_TAXIWAY_XING_SOUTH  = 2638;
-static const SpriteID SPR_AIRPORT_TAXIWAY_XING_WEST   = 2639;
-static const SpriteID SPR_AIRPORT_TAXIWAY_NS_CTR      = 2640;
-static const SpriteID SPR_AIRPORT_TAXIWAY_XING_EAST   = 2641;
-static const SpriteID SPR_AIRPORT_TAXIWAY_NS_EAST     = 2642;
-static const SpriteID SPR_AIRPORT_TAXIWAY_EW_NORTH    = 2643;
-static const SpriteID SPR_AIRPORT_TAXIWAY_EW_CTR      = 2644;
-static const SpriteID SPR_AIRPORT_RUNWAY_EXIT_A       = 2645;
-static const SpriteID SPR_AIRPORT_RUNWAY_EXIT_B       = 2646;
-static const SpriteID SPR_AIRPORT_RUNWAY_EXIT_C       = 2647;
-static const SpriteID SPR_AIRPORT_RUNWAY_EXIT_D       = 2648;
-static const SpriteID SPR_AIRPORT_RUNWAY_END          = 2649; // We should have different ends
-static const SpriteID SPR_AIRPORT_TERMINAL_A          = 2650;
-static const SpriteID SPR_AIRPORT_TOWER               = 2651;
-static const SpriteID SPR_AIRPORT_CONCOURSE           = 2652;
-static const SpriteID SPR_AIRPORT_TERMINAL_B          = 2653;
-static const SpriteID SPR_AIRPORT_TERMINAL_C          = 2654;
-static const SpriteID SPR_AIRPORT_HANGAR_FRONT        = 2655;
-static const SpriteID SPR_AIRPORT_HANGAR_REAR         = 2656;
-static const SpriteID SPR_AIRFIELD_HANGAR_FRONT       = 2657;
-static const SpriteID SPR_AIRFIELD_HANGAR_REAR        = 2658;
-static const SpriteID SPR_AIRPORT_JETWAY_1            = 2659;
-static const SpriteID SPR_AIRPORT_JETWAY_2            = 2660;
-static const SpriteID SPR_AIRPORT_JETWAY_3            = 2661;
-static const SpriteID SPR_AIRPORT_PASSENGER_TUNNEL    = 2662;
-static const SpriteID SPR_AIRPORT_FENCE_Y             = 2663;
-static const SpriteID SPR_AIRPORT_FENCE_X             = 2664;
-static const SpriteID SPR_AIRFIELD_TERM_A             = 2665;
-static const SpriteID SPR_AIRFIELD_TERM_B             = 2666;
-static const SpriteID SPR_AIRFIELD_TERM_C_GROUND      = 2667;
-static const SpriteID SPR_AIRFIELD_TERM_C_BUILD       = 2668;
-static const SpriteID SPR_AIRFIELD_APRON_A            = 2669;
-static const SpriteID SPR_AIRFIELD_APRON_B            = 2670;
-static const SpriteID SPR_AIRFIELD_APRON_C            = 2671;
-static const SpriteID SPR_AIRFIELD_APRON_D            = 2672;
-static const SpriteID SPR_AIRFIELD_RUNWAY_NEAR_END    = 2673;
-static const SpriteID SPR_AIRFIELD_RUNWAY_MIDDLE      = 2674;
-static const SpriteID SPR_AIRFIELD_RUNWAY_FAR_END     = 2675;
-static const SpriteID SPR_AIRFIELD_WIND_1             = 2676;
-static const SpriteID SPR_AIRFIELD_WIND_2             = 2677;
-static const SpriteID SPR_AIRFIELD_WIND_3             = 2678;
-static const SpriteID SPR_AIRFIELD_WIND_4             = 2679;
-static const SpriteID SPR_AIRPORT_RADAR_1             = 2680;
-static const SpriteID SPR_AIRPORT_RADAR_2             = 2681;
-static const SpriteID SPR_AIRPORT_RADAR_3             = 2682;
-static const SpriteID SPR_AIRPORT_RADAR_4             = 2683;
-static const SpriteID SPR_AIRPORT_RADAR_5             = 2684;
-static const SpriteID SPR_AIRPORT_RADAR_6             = 2685;
-static const SpriteID SPR_AIRPORT_RADAR_7             = 2686;
-static const SpriteID SPR_AIRPORT_RADAR_8             = 2687;
-static const SpriteID SPR_AIRPORT_RADAR_9             = 2688;
-static const SpriteID SPR_AIRPORT_RADAR_A             = 2689;
-static const SpriteID SPR_AIRPORT_RADAR_B             = 2690;
-static const SpriteID SPR_AIRPORT_RADAR_C             = 2691;
-static const SpriteID SPR_AIRPORT_HELIPAD             = SPR_OPENTTD_BASE + 86;
-static const SpriteID SPR_AIRPORT_HELIDEPOT_OFFICE    = 2095;
-
-/* Road Stops
- * Road stops have a ground tile and 3 buildings, one on each side
- * (except the side where the entry is). These are marked _A _B and _C */
-static const SpriteID SPR_BUS_STOP_NE_GROUND          = 2692;
-static const SpriteID SPR_BUS_STOP_SE_GROUND          = 2693;
-static const SpriteID SPR_BUS_STOP_SW_GROUND          = 2694;
-static const SpriteID SPR_BUS_STOP_NW_GROUND          = 2695;
-static const SpriteID SPR_BUS_STOP_NE_BUILD_A         = 2696;
-static const SpriteID SPR_BUS_STOP_SE_BUILD_A         = 2697;
-static const SpriteID SPR_BUS_STOP_SW_BUILD_A         = 2698;
-static const SpriteID SPR_BUS_STOP_NW_BUILD_A         = 2699;
-static const SpriteID SPR_BUS_STOP_NE_BUILD_B         = 2700;
-static const SpriteID SPR_BUS_STOP_SE_BUILD_B         = 2701;
-static const SpriteID SPR_BUS_STOP_SW_BUILD_B         = 2702;
-static const SpriteID SPR_BUS_STOP_NW_BUILD_B         = 2703;
-static const SpriteID SPR_BUS_STOP_NE_BUILD_C         = 2704;
-static const SpriteID SPR_BUS_STOP_SE_BUILD_C         = 2705;
-static const SpriteID SPR_BUS_STOP_SW_BUILD_C         = 2706;
-static const SpriteID SPR_BUS_STOP_NW_BUILD_C         = 2707;
-static const SpriteID SPR_TRUCK_STOP_NE_GROUND        = 2708;
-static const SpriteID SPR_TRUCK_STOP_SE_GROUND        = 2709;
-static const SpriteID SPR_TRUCK_STOP_SW_GROUND        = 2710;
-static const SpriteID SPR_TRUCK_STOP_NW_GROUND        = 2711;
-static const SpriteID SPR_TRUCK_STOP_NE_BUILD_A       = 2712;
-static const SpriteID SPR_TRUCK_STOP_SE_BUILD_A       = 2713;
-static const SpriteID SPR_TRUCK_STOP_SW_BUILD_A       = 2714;
-static const SpriteID SPR_TRUCK_STOP_NW_BUILD_A       = 2715;
-static const SpriteID SPR_TRUCK_STOP_NE_BUILD_B       = 2716;
-static const SpriteID SPR_TRUCK_STOP_SE_BUILD_B       = 2717;
-static const SpriteID SPR_TRUCK_STOP_SW_BUILD_B       = 2718;
-static const SpriteID SPR_TRUCK_STOP_NW_BUILD_B       = 2719;
-static const SpriteID SPR_TRUCK_STOP_NE_BUILD_C       = 2720;
-static const SpriteID SPR_TRUCK_STOP_SE_BUILD_C       = 2721;
-static const SpriteID SPR_TRUCK_STOP_SW_BUILD_C       = 2722;
-static const SpriteID SPR_TRUCK_STOP_NW_BUILD_C       = 2723;
-
-/* Sprites for docks
- * Docks consist of two tiles, the sloped one and the flat one */
-static const SpriteID SPR_DOCK_SLOPE_NE               = 2727;
-static const SpriteID SPR_DOCK_SLOPE_SE               = 2728;
-static const SpriteID SPR_DOCK_SLOPE_SW               = 2729;
-static const SpriteID SPR_DOCK_SLOPE_NW               = 2730;
-static const SpriteID SPR_DOCK_FLAT_X                 = 2731; // for NE and SW
-static const SpriteID SPR_DOCK_FLAT_Y                 = 2732; // for NW and SE
 static const SpriteID SPR_BUOY                        = 4076; // XXX this sucks, because it displays wrong stuff on canals
 
 /* Sprites for road */

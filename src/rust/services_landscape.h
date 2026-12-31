@@ -21,7 +21,6 @@
 #include "../clear_map.h"
 #include "services_rail.h"
 #include "services_newgrf.h"
-#include "../road_internal.h"
 #include "../tree_map.h"
 #include "../water_map.h"
 #include "../landscape.h"

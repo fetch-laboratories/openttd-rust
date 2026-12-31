@@ -32,13 +32,8 @@ fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
     }
     key.resize(len, 0);
     read_bytes(key.as_mut_ptr(), len)?;
-    let written = make_valid(
-        services,
-        key.as_mut_ptr(),
-        len,
-        VarType::from(VarTypes::SLE_STR),
-    );
-    key.truncate(written);
+    let written = make_valid(key, VarType::from(VarTypes::SLE_STR));
+    key.truncate(written.unwrap_or_else(|| not_reached(services)));
     Ok(())
 }
 

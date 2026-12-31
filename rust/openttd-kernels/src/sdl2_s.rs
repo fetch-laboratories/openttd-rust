@@ -74,6 +74,7 @@ macro_rules! sdl_functions {
 sdl_functions! {
     fn SDL_CloseAudio();
     fn SDL_GetError() -> *const c_char;
+    fn SDL_GetVersion(ver: *mut [u8; 3]);
     fn SDL_Init(flags: u32) -> c_int;
     fn SDL_InitSubSystem(flags: u32) -> c_int;
     fn SDL_OpenAudioDevice(
@@ -87,6 +88,15 @@ sdl_functions! {
     fn SDL_Quit();
     fn SDL_QuitSubSystem(flags: u32);
     fn SDL_WasInit(flags: u32) -> u32;
+}
+
+/// `SDL_GetVersion`: the version of the installed library, the members of `SDL_version`.
+#[expect(unsafe_code, reason = "an SDL call over a local record")]
+pub(crate) fn version() -> [u8; 3] {
+    let mut sdl2_v = [0; 3];
+    // SAFETY: The record is three bytes, which the call fills.
+    unsafe { SDL_GetVersion(&raw mut sdl2_v) };
+    sdl2_v
 }
 
 /// `SoundDriver_SDL`: implementation of the SDL sound driver.

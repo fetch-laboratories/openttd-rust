@@ -124,9 +124,6 @@ def game_args(scenario: Scenario) -> list[str]:
 
 
 # train.* witness branches each candidate run must reach.
-# Unreached (#156): wormhole_swap, unequal_before/after, red_twoway,
-# force_signal, free_wagon_delete, articulated_move, depot_reentry and
-# extension_opposing_red/extension_restore.
 TICKS = ("tick_first", "tick_second")
 ROUTES = (*TICKS, "first_tile_rail", "controller_extension", "free_path")
 ROUTES += ("choose_track", "order_restore", "reversal", "depot_start")

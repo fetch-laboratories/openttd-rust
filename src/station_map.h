@@ -269,28 +269,6 @@ inline bool IsDriveThroughStopTile(Tile t)
 StationGfx GetTranslatedAirportTileID(StationGfx gfx);
 
 /**
- * Get the decorations of a road waypoint.
- * @param tile The tile to query.
- * @return The road decoration of the tile.
- */
-static inline Roadside GetRoadWaypointRoadside(Tile tile)
-{
-	assert(IsRoadWaypointTile(tile));
-	return static_cast<Roadside>(GB(tile.m3(), 2, 2));
-}
-
-/**
- * Check if a road waypoint tile has snow/desert.
- * @param t The tile to query.
- * @return True if the tile has snow/desert.
- */
-static inline bool IsRoadWaypointOnSnowOrDesert(Tile t)
-{
-	assert(IsRoadWaypointTile(t));
-	return HasBit(t.m8(), 15);
-}
-
-/**
  * Get the station graphics of this airport tile
  * @param t the tile to query
  * @pre IsAirport(t)
@@ -303,18 +281,6 @@ inline StationGfx GetAirportGfx(Tile t)
 }
 
 /**
- * Gets the axis of the drive through stop.
- * @param t the tile of the road stop
- * @pre IsDriveThroughStopTile(t)
- * @return the axis the drive through is in
- */
-inline Axis GetDriveThroughStopAxis(Tile t)
-{
-	assert(IsDriveThroughStopTile(t));
-	return static_cast<Axis>(GetStationGfx(t) - GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET);
-}
-
-/**
  * Is tile \a t part of an oilrig?
  * @param t Tile to check
  * @pre IsTileType(t, MP_STATION)
@@ -323,17 +289,6 @@ inline Axis GetDriveThroughStopAxis(Tile t)
 inline bool IsOilRig(Tile t)
 {
 	return GetStationType(t) == StationType::Oilrig;
-}
-
-/**
- * Is tile \a t a dock tile?
- * @param t Tile to check
- * @pre IsTileType(t, MP_STATION)
- * @return \c true if the tile is a dock
- */
-inline bool IsDock(Tile t)
-{
-	return GetStationType(t) == StationType::Dock;
 }
 
 /**
@@ -378,30 +333,6 @@ inline bool IsHangarTile(Tile t)
 }
 
 /**
- * Get the rail direction of a rail station.
- * @param t Tile to query
- * @pre HasStationRail(t)
- * @return The direction of the rails on tile \a t.
- */
-inline Axis GetRailStationAxis(Tile t)
-{
-	assert(HasStationRail(t));
-	return HasBit(GetStationGfx(t), 0) ? AXIS_Y : AXIS_X;
-}
-
-/**
- * Get the reservation state of the rail station
- * @pre HasStationRail(t)
- * @param t the station tile
- * @return reservation state
- */
-inline bool HasStationReservation(Tile t)
-{
-	assert(HasStationRail(t));
-	return HasBit(t.m6(), 2);
-}
-
-/**
  * Set the reservation state of the rail station
  * @pre HasStationRail(t)
  * @param t the station tile
@@ -411,32 +342,6 @@ inline void SetRailStationReservation(Tile t, bool b)
 {
 	assert(HasStationRail(t));
 	AssignBit(t.m6(), 2, b);
-}
-
-/**
- * Get the direction of a dock.
- * @param t Tile to query
- * @pre IsDock(t)
- * @pre \a t is the land part of the dock
- * @return The direction of the dock on tile \a t.
- */
-inline DiagDirection GetDockDirection(Tile t)
-{
-	StationGfx gfx = GetStationGfx(t);
-	assert(IsDock(t) && gfx < GFX_DOCK_BASE_WATER_PART);
-	return (DiagDirection)(gfx);
-}
-
-/**
- * Is there a custom rail station spec on this tile?
- * @param t Tile to query
- * @pre HasStationTileRail(t)
- * @return True if this station is part of a newgrf station.
- */
-inline bool IsCustomStationSpecIndex(Tile t)
-{
-	assert(HasStationTileRail(t));
-	return t.m4() != 0;
 }
 
 /**
