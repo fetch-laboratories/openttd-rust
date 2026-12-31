@@ -38,7 +38,7 @@ use std::rc::Rc;
 /// `ClientNetworkStunSocketHandler`: class for handling the client side of the STUN connection.
 pub(crate) struct ClientNetworkStunSocketHandler {
     /// Token of this STUN handler.
-    token: Vec<u8>,
+    token: Rc<[u8]>,
     /// Family of this STUN handler.
     family: u8,
     /// Did we sent the result of the STUN connection?
@@ -83,12 +83,11 @@ fn replace_connecter(
     unsafe { std::mem::replace(&mut (*handler).connecter, connecter) }
 }
 
-/// The handler's `token`, which stays as `connect` stored it.
-#[expect(unsafe_code, reason = "borrows a field of the live handler")]
-pub(crate) fn token<'a>(handler: *mut ClientNetworkStunSocketHandler) -> &'a [u8] {
-    // SAFETY: The module's contract; nothing changes the token, and no caller keeps the borrow over
-    // a call that can end the handler.
-    unsafe { &(*handler).token }
+/// The handler's `token`, which the caller shares: a call may close the handler.
+#[expect(unsafe_code, reason = "reads a field of the live handler")]
+pub(crate) fn token(handler: *mut ClientNetworkStunSocketHandler) -> Rc<[u8]> {
+    // SAFETY: The module's contract; the borrow ends with the clone.
+    unsafe { Rc::clone(&(*handler).token) }
 }
 
 /// A copy of the handler's `local_addr`.
@@ -145,7 +144,7 @@ impl TCPConnecter for NetworkStunConnecter {
 #[expect(unsafe_code, reason = "stores a field of the live handler")]
 fn connect(handler: *mut ClientNetworkStunSocketHandler, token: &[u8], family: u8) {
     // SAFETY: The module's contract; the borrow ends with the store.
-    unsafe { (*handler).token = token.to_vec() };
+    unsafe { (*handler).token = token.into() };
     set_family(handler, family);
 
     debug!(net, 9, "Stun::Connect(): family={family}");
@@ -174,7 +173,7 @@ fn connect(handler: *mut ClientNetworkStunSocketHandler, token: &[u8], family: u
 )]
 pub(crate) fn stun(token: &[u8], family: u8) -> OwnedHandler<ClientNetworkStunSocketHandler> {
     let stun_handler = OwnedHandler::new(ClientNetworkStunSocketHandler {
-        token: Vec::new(),
+        token: Rc::default(),
         family: AF_UNSPEC as u8,
         sent_result: false,
         connecter: None,
@@ -250,6 +249,6 @@ pub(crate) fn send_receive(handler: *mut ClientNetworkStunSocketHandler) {
          * to have the result ready by the time our StunResult() packet
          * arrives. */
         set_sent_result(handler, true);
-        coordinator::stun_result(token(handler), family(handler), true);
+        coordinator::stun_result(&token(handler), family(handler), true);
     }
 }

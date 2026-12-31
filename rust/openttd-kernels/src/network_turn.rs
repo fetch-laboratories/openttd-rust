@@ -32,7 +32,7 @@ use std::rc::Rc;
 /// `ClientNetworkTurnSocketHandler`: class for handling the client side of the TURN connection.
 pub(crate) struct ClientNetworkTurnSocketHandler {
     /// Token of this connection.
-    token: Vec<u8>,
+    token: Rc<[u8]>,
     /// Tracking number of this connection.
     tracking_number: u8,
     /// The connection string of the TURN server we are connecting to.
@@ -84,12 +84,11 @@ pub(crate) fn has_ended(handler: *mut ClientNetworkTurnSocketHandler) -> bool {
     connect_started(handler) && !connecting && !tcp::is_connected(tcp(handler))
 }
 
-/// The handler's `token`, which stays as `turn` stored it.
-#[expect(unsafe_code, reason = "borrows a field of the live handler")]
-pub(crate) fn token<'a>(handler: *mut ClientNetworkTurnSocketHandler) -> &'a [u8] {
-    // SAFETY: The module's contract; nothing changes the token, and a call that closes the handler
-    // does not free it.
-    unsafe { &(*handler).token }
+/// The handler's `token`, which the caller shares: a call may close the handler.
+#[expect(unsafe_code, reason = "reads a field of the live handler")]
+pub(crate) fn token(handler: *mut ClientNetworkTurnSocketHandler) -> Rc<[u8]> {
+    // SAFETY: The module's contract; the borrow ends with the clone.
+    unsafe { Rc::clone(&(*handler).token) }
 }
 
 /// `NetworkTurnConnecter`: connect to the TURN server.
@@ -151,7 +150,7 @@ pub(crate) unsafe fn receive_turn_connected(
     tcp::set_sock(tcp(handler), Socket::INVALID_SOCKET);
 
     let mut address = NetworkAddress::new(&hostname, NETWORK_DEFAULT_PORT, AF_UNSPEC);
-    coordinator::connect_success(token(handler), game_sock, &mut address);
+    coordinator::connect_success(&token(handler), game_sock, &mut address);
 
     false
 }
@@ -188,7 +187,7 @@ pub(crate) fn turn(
     connection_string: &[u8],
 ) -> OwnedHandler<ClientNetworkTurnSocketHandler> {
     let turn_handler = OwnedHandler::new(ClientNetworkTurnSocketHandler {
-        token: token.to_vec(),
+        token: token.into(),
         tracking_number,
         connection_string: connection_string.to_vec(),
         connecter: None,
@@ -223,7 +222,7 @@ pub(crate) fn turn(
 
 /// `ConnectFailure`.
 fn connect_failure(handler: *mut ClientNetworkTurnSocketHandler) {
-    coordinator::connect_failure(token(handler), tracking_number(handler));
+    coordinator::connect_failure(&token(handler), tracking_number(handler));
 }
 
 /// `CloseConnection`.
