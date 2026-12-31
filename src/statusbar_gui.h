@@ -10,6 +10,8 @@
 #ifndef STATUSBAR_GUI_H
 #define STATUSBAR_GUI_H
 
+#include "rust/call_ffi.h"
+
 /** What of the statusbar must be invalidated? */
 enum StatusBarInvalidate : uint8_t {
 	SBI_SAVELOAD_START,  ///< started saving
@@ -20,7 +22,8 @@ enum StatusBarInvalidate : uint8_t {
 	SBI_END
 };
 
-bool IsNewsTickerShown();
-void ShowStatusBar();
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_is_news_ticker_shown();
+/** Whether the news ticker is currently being used (openttd-gui, statusbar_gui.rs). */
+inline bool IsNewsTickerShown() { return openttd_rust_is_news_ticker_shown() != 0; }
 
 #endif /* STATUSBAR_GUI_H */

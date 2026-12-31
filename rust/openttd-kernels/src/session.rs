@@ -57,6 +57,8 @@ use crate::table::strings::{
     STR_WARNING_FALLBACK_SOUNDSET,
 };
 use crate::textbuf_gui::{QueryCallback, QueryCallbackProc, show_query};
+use crate::viewport_func::fix_title_game_zoom;
+use crate::window::installed::setup_colours_and_initial_window;
 use crate::window::opening::reset_window_system;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
@@ -150,8 +152,6 @@ crate::abi::service_table! {
         pub engines: *const crate::engine_loading::Services,
         /// Whether the frame holds an exception.
         pub failed: extern "C" fn(*mut OpenTTDSessionFrame) -> bool,
-        /// `FixTitleGameZoom()`.
-        pub fix_title_zoom: extern "C" fn(),
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
         pub leave_survey: extern "C" fn(),
         /// The station links of `OnTick_Station`.
@@ -370,7 +370,7 @@ pub(crate) fn switch_mode() -> SwitchMode {
 }
 /// `_switch_mode = value`; one field-sized store.
 #[expect(unsafe_code, reason = "a store of the serialized global")]
-pub(crate) fn set_switch_mode(value: SwitchMode) {
+pub fn set_switch_mode(value: SwitchMode) {
     // SAFETY: As for the load.
     unsafe { SWITCH_MODE.get().write(value) }
 }
@@ -679,7 +679,7 @@ impl<'a> Session<'a> {
 
         /* Setup main window */
         reset_window_system();
-        (self.world().setup_windows)();
+        setup_colours_and_initial_window();
 
         /* Load the default opening screen savegame */
         let result = control::save_or_load(
@@ -697,7 +697,7 @@ impl<'a> Session<'a> {
             crate::company::set_local_company(s.company(), CompanyID::Begin);
         }
 
-        (s.fix_title_zoom)();
+        fix_title_game_zoom(0);
         set_pause_mode(PauseModes::default());
         cursor().fix_at.set(false);
 

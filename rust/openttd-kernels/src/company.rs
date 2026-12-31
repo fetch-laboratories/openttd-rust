@@ -369,6 +369,8 @@ impl CompanyRef {
 impl CompanyRef {
     record_accessors! {
         self => self.0, finances;
+        /// `CompanyProperties::money`: money owned by the company.
+        @public get money: i64;
         both months_empty, set_months_empty: u8;
         /// `Finances().num_valid_stat_ent`: number of valid statistical entries in `old_economy`.
         @public get num_valid_stat_ent: u8;

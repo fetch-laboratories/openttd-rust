@@ -16,10 +16,7 @@
 #include "../window_type.h"
 #include "network_type.h"
 
-extern "C" void openttd_rust_show_network_game_window() noexcept;
-
 void ShowNetworkChatQueryWindow(DestType type, int dest);
-inline void ShowNetworkGameWindow() { openttd_rust_show_network_game_window(); }
 void ShowClientList();
 void ShowNetworkAskSurvey();
 void ShowSurveyResultTextfileWindow(Window *parent);

@@ -27,8 +27,6 @@ void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
 
 /** Cancel viewport vehicle following, and raise follow location widget if needed. */
 void OPENTTD_RUST_CALL openttd_rust_viewport_cancel_follow(ViewportRecord *vp, uint16_t window_class);
-/** The place on the map under the cursor, or (-1, -1) for none. */
-void OPENTTD_RUST_CALL openttd_rust_get_tile_below_cursor(Point *pt);
 void OPENTTD_RUST_CALL openttd_rust_get_viewport_station_middle(const ViewportRecord *vp, const OpenTTDBaseStation *st, Point *pt);
 /** Press or release the button of a window that places something: whether it is pressed now. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_handle_place_push_button(OpenTTDWindow *w, int32_t widget, uint32_t cursor, uint16_t mode);
@@ -52,8 +50,7 @@ void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTT
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 /** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
-void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
-/** Zoom the viewport of a window in or out, and keep what is below the mouse in its place. */
-void OPENTTD_RUST_CALL openttd_rust_zoom_in_or_out_to_cursor_window(bool in, OpenTTDWindow *w);
+/** Zoom the viewport of a window in or out: whether it did. */
+uint8_t OPENTTD_RUST_CALL openttd_rust_do_zoom_in_out_window(uint8_t how, OpenTTDWindow *w);
 }
 #endif /* RUST_VIEWPORT_FFI_H */

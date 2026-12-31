@@ -70,7 +70,7 @@ inline void UpdateWindows() { openttd_rust_update_windows(); }
 inline void ChangeGameSpeed(bool enable_fast_forward) { openttd_rust_change_game_speed(enable_fast_forward); }
 
 inline void ScreenSizeChanged() { openttd_rust_screen_size_changed(); }
-void GameSizeChanged();
+inline void GameSizeChanged() { openttd_rust_game_size_changed(); }
 /** Resolve GUI zoom level, if auto-suggestion is requested. */
 inline void UpdateGUIZoom() { openttd_rust_update_gui_zoom(); }
 

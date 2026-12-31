@@ -66,6 +66,7 @@ void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor(uint32_t sprite, uint32_t p
 void OPENTTD_RUST_CALL openttd_rust_set_mouse_cursor_busy(bool busy);
 void OPENTTD_RUST_CALL openttd_rust_undraw_mouse_cursor();
 uint8_t OPENTTD_RUST_CALL openttd_rust_update_cursor_position(int32_t x, int32_t y);
+void OPENTTD_RUST_CALL openttd_rust_game_size_changed();
 void OPENTTD_RUST_CALL openttd_rust_update_gui_zoom();
 void OPENTTD_RUST_CALL openttd_rust_update_windows();
 }

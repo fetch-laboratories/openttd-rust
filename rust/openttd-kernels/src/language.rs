@@ -159,6 +159,16 @@ pub(crate) fn current_language() -> Option<&'static LanguageMetadata> {
     unsafe { (*CURRENT_LANGUAGE.get()).as_ref() }
 }
 
+/// `_current_language->missing`: the number of strings that the current language lacks.
+///
+/// # Panics
+/// No language is loaded, which the start of the game ensures.
+#[must_use]
+pub fn current_language_missing() -> u16 {
+    let language = current_language().expect("a language is loaded");
+    language.header.missing
+}
+
 /// `_langpack`.
 ///
 /// # Safety

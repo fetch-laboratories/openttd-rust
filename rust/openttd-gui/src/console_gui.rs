@@ -681,10 +681,3 @@ pub(crate) fn iconsole_gui_print(colour_code: TextColour, str: &[u8]) {
     });
     set_window_dirty(WindowClass::WC_CONSOLE, WindowNumber::from_base(0));
 }
-
-/// `IConsoleSwitch`, for the toolbar and the main window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_iconsole_switch() {
-    iconsole_switch();
-}

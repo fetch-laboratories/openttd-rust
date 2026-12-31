@@ -284,3 +284,9 @@ impl CompanyNewsInformation {
         self.0
     }
 }
+/// `NewsItem`, which is C++ until #1510 ports the news.
+#[repr(C)]
+#[derive(Debug)]
+pub struct NewsItem {
+    _private: [u8; 0],
+}

@@ -645,7 +645,11 @@ pub fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
 }
 
 /// `PositionStatusbar`: (re)position statusbar window at the screen.
-pub(crate) fn position_statusbar(w: Option<WindowRef>) -> i32 {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the windows of openttd-gui ignore the result, as the original's do"
+)]
+pub fn position_statusbar(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning statusbar...");
     let setting = settings_client().gui.statusbar_pos.get();
     position_window(w, WindowClass::WC_STATUS_BAR, setting)
@@ -673,7 +677,7 @@ fn resize_bar(w: WindowRef, new_width: i32) {
 
 /// `RelocateAllWindows`: relocate all windows to fit the new size of the game application screen,
 /// `new_width` by `new_height`.
-pub(super) fn relocate_all_windows(new_width: i32, new_height: i32) {
+pub(crate) fn relocate_all_windows(new_width: i32, new_height: i32) {
     close_by_class(WindowClass::WC_DROPDOWN_MENU, 0);
 
     // Reposition toolbar then status bar before other all windows.

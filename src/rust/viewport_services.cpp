@@ -44,7 +44,12 @@ static const OpenTTDViewportServices _rust_viewport_services{
 		const Viewport &vp = static_cast<const Viewport &>(*record);
 		if (vp.overlay != nullptr && vp.overlay->GetCargoMask() != 0 && vp.overlay->GetCompanyMask().Any()) vp.overlay->Draw(dpi);
 	},
+	.new_viewport_overlay = [](OpenTTDWindow *w, int32_t widget, uint32_t scale) noexcept {
+		Window *window = static_cast<Window *>(w);
+		window->viewport->overlay = std::make_shared<LinkGraphOverlay>(window, widget, 0, CompanyMask{}, scale);
+	},
 	.rebuild_viewport_overlay = [](OpenTTDWindow *w) noexcept { RebuildViewportOverlay(static_cast<Window *>(w)); },
+	.show_viewport_overlay_tooltip = [](OpenTTDWindow *w, Point pt, uint8_t close_cond) noexcept -> uint8_t { return static_cast<Window *>(w)->viewport->overlay->ShowTooltip(pt, static_cast<TooltipCloseCondition>(close_cond)) ? 1 : 0; },
 };
 [[maybe_unused]] static const bool _rust_viewport_bound = (openttd_rust_viewport_bind(&_rust_viewport_services), true);
 #include "abi-visit-OpenTTDViewportServices.hpp"

@@ -10,22 +10,8 @@
 #ifndef TOOLBAR_GUI_H
 #define TOOLBAR_GUI_H
 
-#include "road_type.h"
-#include "rust/call_ffi.h"
-
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_allocate_toolbar();
-void OPENTTD_RUST_CALL openttd_rust_toggle_bounding_boxes();
-void OPENTTD_RUST_CALL openttd_rust_toggle_dirty_blocks();
-void OPENTTD_RUST_CALL openttd_rust_toggle_widget_outlines();
-
 extern uint _toolbar_width;
 }
-
-/* toolbar_gui.rs */
-inline void AllocateToolbar() { openttd_rust_allocate_toolbar(); }
-inline void ToggleBoundingBoxes() { openttd_rust_toggle_bounding_boxes(); }
-inline void ToggleDirtyBlocks() { openttd_rust_toggle_dirty_blocks(); }
-inline void ToggleWidgetOutlines() { openttd_rust_toggle_widget_outlines(); }
 
 #endif /* TOOLBAR_GUI_H */

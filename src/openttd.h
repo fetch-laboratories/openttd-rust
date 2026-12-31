@@ -76,9 +76,6 @@ using PauseModes = EnumBitSet<PauseMode, uint8_t>;
 static_assert(sizeof(PauseModes) == 1 && alignof(PauseModes) == 1);
 extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (session.rs).
 
-void AskExitGame();
-void AskExitToGameMenu();
-
 void HandleExitGameRequest();
 
 

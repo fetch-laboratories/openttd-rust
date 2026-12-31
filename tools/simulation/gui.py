@@ -3973,6 +3973,9 @@ giant_screenshot = SHIFT+X
             click("road vehicles: open the first", 400, 282),
             click("road vehicles: close them", 6, 229),
             double_click("vehicle window: let the main view follow it", 203, 29, 40),
+            # Off the centre, and the view still follows: it does not zoom to the cursor.
+            wheel("main view: zoom out while it follows", 500, 330, -1, 30),
+            wheel("main view: zoom in while it follows", 140, 380, 1, 30),
             drag(
                 "main view: scroll, which ends the following",
                 (400, 300),
@@ -6973,7 +6976,7 @@ industry_list = CTRL+SHIFT+J
             pause("the mouse has rested for two seconds, and the view pans", 160),
             move("the mouse moves, and the view stops", 600, 400, 30),
             pause("the second sign: zoomed out", 140),
-            pause("the third sign", 120),
+            pause("the third sign: the view follows a train", 120),
             *from_title("a new game", 118, 95, 105),
             *from_title("a heightmap", 142, 197, 87),
             *from_title("a scenario", 166, 76, 100),
@@ -6993,7 +6996,7 @@ industry_list = CTRL+SHIFT+J
             "gui": {"autosave_on_exit": "false"},
             "network": {"participate_survey": "no"},
         },
-        title_signs={0: "T  10 PC+ 5", 1: "T 20 BL- 2", 2: "T 30 C 2"},
+        title_signs={0: "T  10 PC+ 5", 1: "T 20 BL- 2", 2: "T 30 CV21 2"},
         shows_folder=True,
         networked=True,
         loads=False,

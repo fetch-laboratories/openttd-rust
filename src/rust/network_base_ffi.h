@@ -15,7 +15,6 @@ uint8_t openttd_rust_network_client_info_can_join(const NetworkClientInfo *info,
 
 uint8_t openttd_rust_network_can_join_company(uint8_t company_id);
 uint8_t openttd_rust_network_client_is_connected();
-uint8_t openttd_rust_network_client_prefer_team_chat(const NetworkClientInfo *cio);
 void openttd_rust_network_client_request_move(uint8_t company_id);
 void openttd_rust_network_client_send_chat(uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, int64_t data);
 uint32_t openttd_rust_network_max_companies_allowed();

@@ -32,9 +32,12 @@ use crate::zoom_type::{ZOOM_BASE, ZOOM_BASE_SHIFT};
 const SIZE: i32 = TILE_SIZE.cast_signed();
 
 /// `RemapCoords`: map 3D world or tile coordinate to equivalent 2D coordinate as used in the
-/// viewports and smallmap. `x`, `y` and `z` are world or tile coordinates, which run in SW, SE
-/// and N direction in the 2D view.
-pub(crate) const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
+/// viewports and smallmap.
+///
+/// `x`, `y` and `z` are world or tile coordinates, which run in SW, SE and N direction in the 2D
+/// view.
+#[must_use]
+pub const fn remap_coords(x: i32, y: i32, z: i32) -> Point {
     Point {
         x: y.wrapping_sub(x).wrapping_mul(2 * ZOOM_BASE),
         y: y.wrapping_add(x).wrapping_sub(z).wrapping_mul(ZOOM_BASE),

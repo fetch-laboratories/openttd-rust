@@ -222,6 +222,7 @@ mod lrucache;
 mod lzma;
 #[cfg(feature = "lzo")]
 mod lzo;
+mod main_gui;
 mod map;
 mod map_func;
 mod map_type;

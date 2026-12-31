@@ -90,10 +90,16 @@ pub(crate) fn grf_services() -> &'static crate::newgrf_loading::Services {
 }
 
 /// `_missing_extra_graphics`: number of sprites provided by the fallback extra GRF, i.e. missing
-/// in the baseset. C++ reads it in place.
-#[unsafe(export_name = "_missing_extra_graphics")]
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
+/// in the baseset.
 static MISSING_EXTRA_GRAPHICS: GameState<u32> = GameState::new(0);
+
+/// `_missing_extra_graphics`.
+#[expect(unsafe_code, reason = "one load of the module's static")]
+#[must_use]
+pub fn missing_extra_graphics() -> u32 {
+    // SAFETY: The contract of `game_state.rs`; the load takes no reference.
+    unsafe { MISSING_EXTRA_GRAPHICS.get().read() }
+}
 
 /// `_landscape_spriteindexes`: offsets for loading the different "replacement" sprites in the
 /// files.

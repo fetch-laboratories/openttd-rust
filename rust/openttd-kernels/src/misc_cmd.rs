@@ -27,10 +27,10 @@ impl LoanCommand {
 }
 
 /// Arguments of `CmdMoneyCheat`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdMoneyCheat {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdMoneyCheat {
     /// The amount of money to receive (if positive), or spend (if negative).
-    pub(crate) amount: i64,
+    pub amount: i64,
 }
 
 crate::endian_buffer::command_args!(CMD_MONEY_CHEAT: CmdMoneyCheat { amount });
