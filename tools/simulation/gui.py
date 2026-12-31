@@ -7167,9 +7167,11 @@ def recheck_reference(
     long strings (#1440), which can cause the pinned original to lay out a frame
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
-    run byte-for-byte do we clear the GUI frames-only mismatch and record an
-    explicit note; `runs["reference"]` stays unchanged so save-state, snapshot,
-    log, and stdout comparisons still run against the initial reference run.
+    run do we clear the GUI frames-only mismatch and record an explicit note.
+    They match when their frames are equal byte for byte, or, for a script with
+    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    stays unchanged so save-state, snapshot, log, and stdout comparisons still run
+    against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
     original (#1568).
     """
