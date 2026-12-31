@@ -243,6 +243,21 @@ class BaseUpdateTests(unittest.TestCase):
         self.merge(resolved={path: "pub use crate::m::{\n    a, b, d,\n};\n"})
         self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
 
+    def test_rows_on_both_sides_hide_no_import_moved_and_removed(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        a, b = (f"pub use crate::m::{name};\n" for name in "ab")
+        gap = "".join(f"pub use crate::n::{name};\n" for name in "efg")
+        moved = "pub use crate::z::b;\n"
+        self.list_conflict(path, f"{a}{b}{gap}", f"{a}{gap}pub use crate::n::x;\n",
+                           f"{a}{gap}pub use crate::n::w;\n{moved}")  # fmt: skip
+        self.merge(
+            resolved={
+                path: f"{a}{gap}pub use crate::n::w;\n{moved}pub use crate::n::x;\n"
+            }
+        )
+        merge = self.classify()
+        self.assertEqual(merge.classification, base_update.NEEDS_REVIEW, merge)
+
     def test_the_rows_of_a_table_are_merged_too(self) -> None:
         path = "src/rust/window_openers.cpp"
         a, b, c, d = (f"\t.{n} = []() noexcept {{ {n.upper()}(); }},\n" for n in "abcd")
@@ -300,6 +315,15 @@ class BaseUpdateTests(unittest.TestCase):
         )
         self.assertEqual(row_union.one_name_a_line(text), rows)
         self.assertEqual(row_union.one_name_a_line(rows), rows)
+        gate = "#[cfg(any(\n    test,\n    x,\n))]\n"
+        self.assertEqual(
+            row_union.one_name_a_line(
+                f"{gate}#[y]\npub use c::{{h, i}};\nfn f() {{}}\n"
+            ),
+            f"{gate}#[y]\npub use c::h;\n{gate}#[y]\npub use c::i;\nfn f() {{}}\n",
+        )
+        item = f"{gate}fn f() {{\n    1;\n}}\n"
+        self.assertEqual(row_union.one_name_a_line(item), item)
         with self.assertRaisesRegex(ValueError, "not understood"):
             row_union.one_name_a_line("use a::{\n    b, // why\n    c,\n};\n")
 

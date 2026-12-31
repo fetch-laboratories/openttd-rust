@@ -114,7 +114,10 @@ def resolved_list(path: str, texts: list[str]) -> str:
                 raise ValueError(f"a conflict under {before[-1].strip()}")
             rows = row_union.merged(*(row_union.rows(part, forms) for part in parts))
             out += [line for key in sorted(rows) for line in rows[key]]
-    return in_shape("\n".join(out) + "\n")
+    result = in_shape("\n".join(out) + "\n")
+    if not row_union.merges_imports(path, [ours, start, theirs, result]):
+        raise ValueError("both sides changed an import, in two places of the file")
+    return result
 
 
 def resolve_times(root: Path, texts: list[str]) -> None:

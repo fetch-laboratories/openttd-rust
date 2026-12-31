@@ -123,33 +123,38 @@ IMPORT = re.compile(r"(?P<head>(?:pub(?:\(crate\))? )?use )(?P<tree>[^;]*);")
 
 def one_name_a_line(text: str) -> str:
     """The Rust file with each import of its top level as a line of its own, sorted in each
-    run of imports; an attribute before an import goes with each of its names."""
+    run of imports; the attributes before an import go with each of its names."""
     out: list[str] = []
     run: list[tuple[str, str]] = []
-    held: list[str] = []  # The attributes and the open lines of the next import.
+    attributes: list[str] = []
+    statement: list[str] = []
     for line in text.splitlines():
-        attribute = line.startswith("#[") and not any("use " in h for h in held)
-        if attribute or any("use " in h for h in held) or IMPORT_START.match(line):
-            held.append(line)
-            if attribute or not line.endswith(";"):
-                continue
-            attributes = [h for h in held if h.startswith("#[")]
-            statement = " ".join(h.strip() for h in held[len(attributes) :])
-            match = IMPORT.fullmatch(statement)
-            if match is None or "//" in statement:
-                raise ValueError(f"an import that is not understood: {statement}")
-            before = "".join(f"{a}\n" for a in attributes)
-            run += [
-                (name, f"{before}{match['head']}{name};\n")
-                for name in names_of(match["tree"])
-            ]
-            held = []
+        # An attribute may take several lines.
+        inside = "".join(attributes).count("[") != "".join(attributes).count("]")
+        if not statement and (inside or line.startswith("#[")):
+            attributes.append(line)
             continue
-        out += [row for _, row in sorted(run)]
-        run = []
-        out += [f"{h}\n" for h in [*held, line]]
-        held = []
-    out += [row for _, row in sorted(run)] + [f"{h}\n" for h in held]
+        if not statement and not IMPORT_START.match(line):
+            out += [row for _, row in sorted(run)]
+            out += [f"{held}\n" for held in (*attributes, line)]
+            run, attributes = [], []
+            continue
+        statement.append(line.strip())
+        if not line.endswith(";"):
+            continue
+        whole = " ".join(statement)
+        match = IMPORT.fullmatch(whole)
+        if match is None or "//" in whole:
+            raise ValueError(f"an import that is not understood: {whole}")
+        before = "".join(f"{held}\n" for held in attributes)
+        run += [
+            (name, f"{before}{match['head']}{name};\n")
+            for name in names_of(match["tree"])
+        ]
+        attributes, statement = [], []
+    if statement:
+        raise ValueError(f"an import without its end: {' '.join(statement)}")
+    out += [row for _, row in sorted(run)] + [f"{held}\n" for held in attributes]
     return "".join(out)
 
 
@@ -194,18 +199,25 @@ def imports(text: str) -> dict[str, Row]:
     return rows((line for line in text.splitlines() if USE.fullmatch(line)), (USE,))
 
 
-def merged_rows(path: str, ours: str, start: str, theirs: str, resolved: str) -> bool:
-    """Whether `resolved` is the merge of the two sides of one of the lists, row by row
-    where they conflict, however each of the four wraps its imports."""
-    texts = [ours, start, theirs, resolved]
+def merges_imports(path: str, texts: list[str]) -> bool:
+    """Whether the imports of the last of the four files, ours, the start of both, theirs and
+    the resolution, are the merge of those of the others, wherever in the file they stand."""
+    if not path.endswith(".rs"):
+        return True
+    try:
+        ours, start, theirs, resolved = (imports(one_name_a_line(t)) for t in texts)
+        return merged(ours, start, theirs) == resolved
+    except ValueError:
+        return False
+
+
+def merged_rows(path: str, texts: list[str]) -> bool:
+    """Whether the last of the four files of `merges_imports` is the merge of one of the
+    lists, row by row where the sides conflict, however each file wraps its imports."""
+    if not merges_imports(path, texts):
+        return False
     if path.endswith(".rs"):
-        try:
-            texts = [one_name_a_line(text) for text in texts]
-            names = [imports(text) for text in texts]
-            if merged(*names[:3]) != names[3]:
-                return False
-        except ValueError:
-            return False
+        texts = [one_name_a_line(text) for text in texts]
     left = conflicted(*texts[:3]).splitlines()
     return keeps_all(path, left, texts[3].splitlines())
 

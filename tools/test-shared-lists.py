@@ -114,6 +114,17 @@ class SharedListsTests(unittest.TestCase):
                     self.git("diff", "--name-only", "--diff-filter=U").strip(), API
                 )
 
+    def test_an_import_that_one_moved_and_the_other_removed_is_left(self) -> None:
+        a, b = (f"pub use crate::m::{name};\n" for name in "ab")
+        gap = "".join(f"pub use crate::n::{name};\n" for name in "efg")
+        code = self.merge(
+            {API: f"{a}{b}{gap}"},
+            {API: f"{a}{gap}pub use crate::n::w;\npub use crate::z::b;\n"},
+            {API: f"{a}{gap}pub use crate::n::x;\n"},
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("<<<<<<<", self.text(API))
+
     def test_a_conflict_elsewhere_is_named(self) -> None:
         code = self.merge({"x": "a\n"}, {"x": "b\n"}, {"x": "c\n"})
         self.assertEqual(code, 1)
