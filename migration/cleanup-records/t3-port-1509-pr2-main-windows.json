@@ -44,5 +44,31 @@
     "existing_alternatives": "None: the lines are generated from the service tables.",
     "retirement_condition": "The news slots go with news_gui.cpp, the network slots with the network windows, the world generation slots with genworld_gui.cpp, and the overlay slots with the C++ member Viewport::overlay.",
     "retiring_owner": "#1510 PR 1 (news), #1519 (network), #1517 (world generation), #1516 (overlay)"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/viewport/movement.rs | fn scroll_main_window_to | allow clippy::must_use_candidate",
+    "before": 0,
+    "after": 1,
+    "operation": "viewport::movement::scroll_main_window_to",
+    "source_contract": "`ScrollMainWindowTo` (src/smallmap_gui.cpp) returns whether the viewport position changed, which the main window and the follow of a vehicle ignore.",
+    "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
+    "reason": "The main window's centre key and the follow of a vehicle ignore the result, as the original's calls do.",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
+    "retirement_condition": "With the function, or when no caller ignores the result."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/window/placing.rs | fn position_statusbar | allow clippy::must_use_candidate",
+    "before": 0,
+    "after": 1,
+    "operation": "window::placing::position_statusbar",
+    "source_contract": "`PositionStatusbar` (src/window.cpp) returns the x coordinate of the repositioned window, which the status bar and the setting ignore.",
+    "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
+    "reason": "The status bar's opening and the setting of its place ignore the result, as the original's calls do.",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
+    "retirement_condition": "With the function, or when no caller ignores the result."
   }
 ]

@@ -27,7 +27,7 @@ impl LoanCommand {
 }
 
 /// Arguments of `CmdMoneyCheat`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdMoneyCheat {
     /// The amount of money to receive (if positive), or spend (if negative).
     pub amount: i64,

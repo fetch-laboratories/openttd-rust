@@ -6043,7 +6043,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef) -> bool {
 }
 
 /// `CmdSetTimetableStart`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdSetTimetableStart {
     /// Vehicle ID.
     pub veh_id: VehicleID,
