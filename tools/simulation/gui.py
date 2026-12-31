@@ -1393,7 +1393,44 @@ def view_buttons(vehicle: str, vehicles: str, top: int) -> tuple[Step, ...]:
             f"{window}: open the orders, and move them away",
             *(click("", 241, orders), drag("", (206, top + 22), (400, 430))),
         ),
-        click(f"{window}: open the details, in place of them", 241, details),
+        together(
+            f"{window}: open the details, in place of them, and move them away",
+            *(click("", 241, details), drag("", (206, top + 22), (400, 430))),
+        ),
+        click(f"{window}: open its group", 241, details, ctrl=True),
+        together(
+            f"{window}: open the timetable, and move it away",
+            click("", 241, orders, ctrl=True),
+            drag("", (206, top + 22), (400, 430)),
+        ),
+        click(f"{window}: another view of the {vehicle}", 203, title, ctrl=True),
+        together(
+            f"{window}: another view of where it goes, beside that",
+            *(click("", 8, 30), click("", 229, status, ctrl=True)),
+        ),
+    )
+
+
+def bought_and_cloned(
+    vehicle: str,
+    depot: tuple[int, int],
+    button: tuple[int, int],
+    engine: tuple[int, int],
+    clone: tuple[int, int],
+) -> tuple[Step, ...]:
+    """Buy a vehicle in the depot on a tile, with the places of the button that opens what the
+    depot sells and of an engine, and clone it by a button of its own window."""
+    return (
+        at_tile(
+            together(
+                f"{vehicle}: buy one",
+                *(key("", "shift+delete"), click("", 320, 240)),
+                *(click("", *button), double_click("", *engine)),
+            ),
+            *depot,
+        ),
+        click(f"{vehicle} window: clone it, whose window opens", *clone),
+        click(f"{vehicle} window: clone it with shared orders", *clone, ctrl=True),
     )
 
 
@@ -6355,7 +6392,11 @@ industry_list = CTRL+SHIFT+J
             click("second train: open the refit", 241, 223),
             click("second train: close it, and all but the orders", 6, 170),
             key("close the windows, and the orders with them", "shift+delete"),
-            click("main view: open the rail depot again", 320, 240),
+            *bought_and_cloned("lorry", (72, 110), (70, 124), (450, 150), (241, 157)),
+            *bought_and_cloned("ship", (40, 94), (70, 118), (140, 262), (595, 47)),
+            *bought_and_cloned("plane", (52, 91), (70, 145), (480, 93), (241, 179)),
+            key("close the windows of the clones", "delete"),
+            at_tile(click("main view: open the rail depot again", 320, 240), 88, 98),
             click("rail depot: open the second train", 40, 58),
             double_click("train window: follow the train", 565, 30),
             drag(
@@ -6473,9 +6514,9 @@ industry_list = CTRL+SHIFT+J
             click("road vehicles: open the bus", 160, 202),
             click("bus window: open the refit", 154, 130),
             drag(
-                "bus refit: drag over the parts, which selects all",
-                (560, 114),
-                (420, 114),
+                "bus refit: drag from part to part, which selects all",
+                (431, 114),
+                (372, 114),
             ),
             click("bus refit: choose the mail", 386, 222),
             click("bus refit: choose the subtype with less room", 386, 278),
