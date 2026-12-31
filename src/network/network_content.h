@@ -13,6 +13,7 @@
 #include <ranges>
 #include <span>
 #include "core/tcp_content_type.h"
+#include "../newgrf_config.h"
 #include "../rust/network_content_ffi.h"
 
 /** Callbacks for notifying others about incoming data */

@@ -143,7 +143,6 @@ impl Fixture {
         let shared: &'static Services = leak(*map.shared());
         let finance = leak(crate::company::FinanceServices {
             pool: companies.slot(),
-            ..tables::FINANCE
         });
         let command = leak(crate::services::CommandServices {
             cost: &FAKE_COMMAND_COSTS,

@@ -12,8 +12,7 @@ use crate::company_base::FreeUnitIDGenerator;
 use crate::company_type::Owner;
 use crate::group::fixture::TestGroups;
 use crate::test_tables::{
-    COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS,
-    VEHICLE,
+    COMMANDS, COMPANY, COMPANY_IDENTITY, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS, VEHICLE,
 };
 use crate::window_func::testing::{Effect, take};
 use std::cell::{Cell, RefCell};
@@ -116,7 +115,6 @@ pub(super) fn finances() -> &'static FinanceServices {
     thread_local! {
         static TABLE: &'static FinanceServices = crate::test_kit::leak(FinanceServices {
             pool: crate::test_kit::no_company_pool(),
-            ..FINANCE
         });
     }
     TABLE.with(|t| *t)

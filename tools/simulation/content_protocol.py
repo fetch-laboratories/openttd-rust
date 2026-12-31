@@ -695,6 +695,7 @@ STEPS = [
     f"{TYPED}content state ALPHA",
     f"{TYPED}content select",
     f"{TYPED}content select 100",
+    f"{TYPED}content select",
     "idle 600",
     "wait info 1",
     f"{TYPED}content select",

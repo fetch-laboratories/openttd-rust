@@ -38,13 +38,13 @@ crate::abi::service_table! {
     /// `std::string *`.
     "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
         /// `_network_coordinator_client.CloseAllConnections()`.
-        pub coordinator_close_client: extern "C" fn(),
+        pub close_client: extern "C" fn(),
         /// `_network_coordinator_client.CloseConnection()`.
-        pub coordinator_close_server: extern "C" fn(),
+        pub close_server: extern "C" fn(),
         /// `_network_coordinator_client.Register()`.
-        pub coordinator_register: extern "C" fn(),
+        pub register_server: extern "C" fn(),
         /// `_network_coordinator_client.SendReceive()`.
-        pub coordinator_send_receive: extern "C" fn(),
+        pub send_receive: extern "C" fn(),
     }
 }
 
@@ -100,7 +100,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
         tcp_listen::close_listeners::<ClientListener>();
         tcp_listen::close_listeners::<AdminListener>();
 
-        (s.coordinator_close_server)();
+        (s.close_server)();
     } else {
         if !crate::network_client::my_client().is_null() {
             crate::network_client::send_quit();
@@ -110,7 +110,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
             );
         }
 
-        (s.coordinator_close_client)();
+        (s.close_client)();
     }
     socket::process_deferred();
 
@@ -391,9 +391,9 @@ pub(crate) fn network_update_server_game_type() {
 
     let s = crate::command_post::network_frame().lifecycle;
     match settings_client().network.server_game_type.get() {
-        ServerGameType::SERVER_GAME_TYPE_LOCAL => (s.coordinator_close_server)(),
+        ServerGameType::SERVER_GAME_TYPE_LOCAL => (s.close_server)(),
         ServerGameType::SERVER_GAME_TYPE_INVITE_ONLY | ServerGameType::SERVER_GAME_TYPE_PUBLIC => {
-            (s.coordinator_register)();
+            (s.register_server)();
         }
         _ => crate::services_assert::not_reached(),
     }
@@ -465,7 +465,7 @@ pub(crate) fn server_start(
     server::set_network_clients_connected(0);
     init_game_info(f);
     if settings_client().network.server_game_type.get() != ServerGameType::SERVER_GAME_TYPE_LOCAL {
-        (s.coordinator_register)();
+        (s.register_server)();
     }
     /* execute server initialization script */
     if exec(session, frame, b"exec scripts/on_server.scr 0").is_err() {
@@ -560,7 +560,7 @@ pub(crate) fn network_background_loop(
 ) -> Result<(), ()> {
     let f = session.network();
     crate::network_content::send_receive();
-    (f.lifecycle.coordinator_send_receive)();
+    (f.lifecycle.send_receive)();
     crate::tcp_connect::check_callbacks(session, frame)?;
     http::http_receive();
     crate::network_query::send_receive(session, f, frame)?;
@@ -754,7 +754,7 @@ mod tests {
             ..crate::test_tables::NETWORK_COMMAND
         }));
         let s = Services {
-            coordinator_close_client,
+            close_client: coordinator_close_client,
             ..Services::TEST_TABLE
         };
         let f = crate::network_frame::Services {

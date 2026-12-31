@@ -3139,7 +3139,6 @@ mod cash_error_tests {
         });
         let finance = crate::company::FinanceServices {
             pool: companies.slot(),
-            ..crate::test_tables::FINANCE
         };
         let costs = crate::services::CommandCostServices {
             make_error,

@@ -103,11 +103,11 @@ fn infos() -> impl Iterator<Item = &'static ContentInfo> {
 }
 
 /// `ParseType<ContentID>`.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`ParseInteger` gives a uint32_t"
+)]
 fn parse_content_id(arg: &[u8]) -> Option<ContentID> {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "`ParseInteger` gives a uint32_t"
-    )]
     crate::integer::parse_integer(arg, 10, 32, false).map(|id| ContentID::from_base(id as u32))
 }
 

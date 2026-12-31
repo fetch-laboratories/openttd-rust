@@ -136,7 +136,7 @@ pub(crate) fn close_connection(socket: *mut NetworkTCPSocketHandler) {
 pub(crate) fn send_packet(socket: *mut NetworkTCPSocketHandler, mut packet: State) {
     // SAFETY: The module's contract; the packet's own socket is live, or null.
     unsafe { packet::prepare_to_send(&raw mut packet) };
-    #[cfg(any(test, feature = "native-test-support"))]
+    #[cfg(test)]
     testing::note(socket, &testing::Event::Queued(&packet));
     // SAFETY: The module's contract; the borrow ends with the statement.
     unsafe { (*socket).packet_queue.push_back(packet) };
@@ -162,7 +162,7 @@ pub(crate) fn send_packets(
     socket: *mut NetworkTCPSocketHandler,
     closing_down: bool,
 ) -> Result<SendPacketsState, CloseConnection> {
-    #[cfg(any(test, feature = "native-test-support"))]
+    #[cfg(test)]
     if closing_down {
         testing::note(socket, &testing::Event::ClosingDown);
     }
@@ -438,14 +438,18 @@ const CLOSE_CONNECTION: u8 = u8::MAX;
 /// What tests, and the fixtures in C++, see of a TCP socket, and a connected one for them.
 #[cfg(any(test, feature = "native-test-support"))]
 pub(crate) mod testing {
+    #[cfg(test)]
     use super::NetworkTCPSocketHandler;
     use crate::os_abstraction::Socket;
+    #[cfg(test)]
     use crate::packet::State;
     use std::io::Write as _;
     use std::net::{TcpListener, TcpStream};
+    #[cfg(test)]
     use std::sync::Mutex;
 
     /// What happens to a socket, in the order the code under test does it.
+    #[cfg(test)]
     pub(crate) enum Event<'a> {
         /// The packet, ready to be sent, goes into the queue.
         Queued(&'a State),
@@ -453,13 +457,17 @@ pub(crate) mod testing {
         ClosingDown,
     }
 
+    #[cfg(test)]
     type Observer = fn(*mut NetworkTCPSocketHandler, &Event<'_>);
+    #[cfg(test)]
     static OBSERVER: Mutex<Option<Observer>> = Mutex::new(None);
 
     /// Call `observer` at each event from now on.
+    #[cfg(test)]
     pub(crate) fn observe(observer: Observer) {
         *OBSERVER.lock().expect("no observer panicked") = Some(observer);
     }
+    #[cfg(test)]
     pub(super) fn note(socket: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
         // The lock ends first: an observer may send.
         let observer = *OBSERVER.lock().expect("no observer panicked");

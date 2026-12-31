@@ -23,6 +23,7 @@
 #include "../sortlist_type.h"
 #include "../stringfilter_type.h"
 #include "../querystring_gui.h"
+#include "../core/container_func.hpp"
 #include "../core/geometry_func.hpp"
 #include "../textfile_gui.h"
 #include "../fios.h"
@@ -83,7 +84,7 @@ struct ContentTextfileWindow : public TextfileWindow {
 	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
 	{
 		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, this->GetTypeString(), this->ci->name);
+			return GetString(stringid, this->GetTypeString(), RustBytesView(this->ci->name));
 		}
 
 		return this->Window::GetWidgetString(widget, stringid);
@@ -732,18 +733,18 @@ public:
 			tr.top += WidgetDimensions::scaled.vsep_wide;
 		}
 
-		tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_NAME, this->selected->name));
+		tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_NAME, RustBytesView(this->selected->name)));
 
 		if (!this->selected->version.empty()) {
-			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_VERSION, this->selected->version));
+			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_VERSION, RustBytesView(this->selected->version)));
 		}
 
 		if (!this->selected->description.empty()) {
-			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_DESCRIPTION, this->selected->description));
+			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_DESCRIPTION, RustBytesView(this->selected->description)));
 		}
 
 		if (!this->selected->url.empty()) {
-			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_URL, this->selected->url));
+			tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_URL, RustBytesView(this->selected->url)));
 		}
 
 		tr.top = DrawStringMultiLine(tr, GetString(STR_CONTENT_DETAIL_TYPE, STR_CONTENT_TYPE_BASE_GRAPHICS + this->selected->type - CONTENT_TYPE_BASE_GRAPHICS));

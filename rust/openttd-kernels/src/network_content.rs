@@ -130,11 +130,11 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The callbacks of the C++ windows.
     "OpenTTDContentServices" ["network_content"] => pub struct Services {
-        pub callback_complete: extern "C" fn(*mut ContentCallback, u32),
-        pub callback_connect: extern "C" fn(*mut ContentCallback, bool),
-        pub callback_disconnect: extern "C" fn(*mut ContentCallback),
-        pub callback_progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
-        pub callback_receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
+        pub complete: extern "C" fn(*mut ContentCallback, u32),
+        pub connect: extern "C" fn(*mut ContentCallback, bool),
+        pub disconnect: extern "C" fn(*mut ContentCallback),
+        pub progress: extern "C" fn(*mut ContentCallback, *const ContentInfo, i32),
+        pub receive: extern "C" fn(*mut ContentCallback, *const ContentInfo),
     }
 }
 
@@ -264,25 +264,25 @@ fn notify(each: impl Fn(Callback)) {
 
 fn on_connect(success: bool) {
     notify(|cb| match cb {
-        Callback::Native(cb) => (services().callback_connect)(cb, success),
+        Callback::Native(cb) => (services().connect)(cb, success),
         Callback::Console => console::on_connect(success),
     });
 }
 fn on_disconnect() {
     notify(|cb| match cb {
-        Callback::Native(cb) => (services().callback_disconnect)(cb),
+        Callback::Native(cb) => (services().disconnect)(cb),
         Callback::Console => console::on_disconnect(),
     });
 }
 fn on_receive_content_info(ci: *const ContentInfo) {
     notify(|cb| match cb {
-        Callback::Native(cb) => (services().callback_receive)(cb, ci),
+        Callback::Native(cb) => (services().receive)(cb, ci),
         Callback::Console => {}
     });
 }
 fn on_download_progress(ci: *const ContentInfo, bytes: i32) {
     notify(|cb| match cb {
-        Callback::Native(cb) => (services().callback_progress)(cb, ci, bytes),
+        Callback::Native(cb) => (services().progress)(cb, ci, bytes),
         Callback::Console => {}
     });
 }
@@ -292,7 +292,7 @@ fn on_download_complete(cid: ContentID) {
         info_mut(ci).set_state(ContentInfoState::AlreadyHere);
     }
     notify(|cb| match cb {
-        Callback::Native(cb) => (services().callback_complete)(cb, cid.base()),
+        Callback::Native(cb) => (services().complete)(cb, cid.base()),
         Callback::Console => console::on_download_complete(cid),
     });
 }
@@ -719,13 +719,12 @@ fn get_full_filename(ci: &ContentInfo, compressed: bool) -> Option<Vec<u8>> {
 
 /// `GunzipFile`: gunzip a given file. `ci` is the container with the filename. Returns true if the
 /// gunzip completed. A game without zlib registers no `content` command, and downloads nothing.
-#[cfg_attr(
-    not(feature = "zlib"),
-    expect(unused_variables, reason = "the names of files that it does not open")
-)]
 fn gunzip_file(archive: &[u8], tar: &[u8]) -> bool {
     #[cfg(not(feature = "zlib"))]
-    crate::services_assert::not_reached();
+    {
+        let _ = (archive, tar);
+        crate::services_assert::not_reached()
+    }
 
     #[cfg(feature = "zlib")]
     {

@@ -119,6 +119,7 @@ pub(crate) extern "C" fn noop1<A>(_: A) {}
 pub(crate) extern "C" fn noop2<A, B>(_: A, _: B) {}
 
 /// Constant `false` stub for 0-argument predicate callbacks.
+#[cfg(test)]
 pub(crate) extern "C" fn const_false0() -> bool {
     false
 }

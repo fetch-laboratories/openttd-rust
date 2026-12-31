@@ -123,10 +123,10 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 {
 	static_assert(SERVER_GAME_TYPE_LOCAL == 0 && CLIENT_ID_SERVER == 1);
 	static const OpenTTDNetworkLifecycleServices services{
-		.coordinator_close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
-		.coordinator_close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
-		.coordinator_register = []() noexcept { _network_coordinator_client.Register(); },
-		.coordinator_send_receive = []() noexcept { _network_coordinator_client.SendReceive(); },
+		.close_client = []() noexcept { _network_coordinator_client.CloseAllConnections(); },
+		.close_server = []() noexcept { _network_coordinator_client.CloseConnection(); },
+		.register_server = []() noexcept { _network_coordinator_client.Register(); },
+		.send_receive = []() noexcept { _network_coordinator_client.SendReceive(); },
 	};
 	return services;
 }
@@ -145,11 +145,11 @@ const OpenTTDTcpConnecterServices &GetRustTcpConnecterServices() noexcept
 const OpenTTDContentServices &GetRustContentServices() noexcept
 {
 	static const OpenTTDContentServices services{
-		.callback_complete = [](ContentCallback *cb, ContentID cid) noexcept { cb->OnDownloadComplete(cid); },
-		.callback_connect = [](ContentCallback *cb, bool success) noexcept { cb->OnConnect(success); },
-		.callback_disconnect = [](ContentCallback *cb) noexcept { cb->OnDisconnect(); },
-		.callback_progress = [](ContentCallback *cb, const OpenTTDContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(static_cast<const ContentInfo &>(*ci), bytes); },
-		.callback_receive = [](ContentCallback *cb, const OpenTTDContentInfo *ci) noexcept { cb->OnReceiveContentInfo(static_cast<const ContentInfo &>(*ci)); },
+		.complete = [](ContentCallback *cb, ContentID cid) noexcept { cb->OnDownloadComplete(cid); },
+		.connect = [](ContentCallback *cb, bool success) noexcept { cb->OnConnect(success); },
+		.disconnect = [](ContentCallback *cb) noexcept { cb->OnDisconnect(); },
+		.progress = [](ContentCallback *cb, const OpenTTDContentInfo *ci, int bytes) noexcept { cb->OnDownloadProgress(static_cast<const ContentInfo &>(*ci), bytes); },
+		.receive = [](ContentCallback *cb, const OpenTTDContentInfo *ci) noexcept { cb->OnReceiveContentInfo(static_cast<const ContentInfo &>(*ci)); },
 	};
 	return services;
 }

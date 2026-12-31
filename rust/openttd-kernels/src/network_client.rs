@@ -2245,10 +2245,9 @@ mod tests {
     }
 }
 
-/// The client's socket for the tests, and for the fixtures in C++.
-#[cfg(any(test, feature = "native-test-support"))]
+/// The client's socket for the tests.
+#[cfg(test)]
 pub(crate) mod testing {
-    #[cfg(test)]
     use super::NETWORK_JOIN_WAITING;
     use super::{ServerStatus, Socket, my_client, socket::GameSocket};
 
@@ -2263,14 +2262,12 @@ pub(crate) mod testing {
     }
 
     /// `_network_join_waiting = value`.
-    #[cfg(test)]
     #[expect(unsafe_code, reason = "stores a process-wide counter")]
     pub(crate) fn set_join_waiting(value: u8) {
         // SAFETY: The test's own process.
         unsafe { NETWORK_JOIN_WAITING.get().write(value) };
     }
     /// `_network_join_waiting`.
-    #[cfg(test)]
     #[expect(unsafe_code, reason = "loads a process-wide counter")]
     pub(crate) fn join_waiting() -> u8 {
         // SAFETY: As above.

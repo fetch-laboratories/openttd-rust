@@ -40,10 +40,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use openttd_core::string_consumer::StringConsumer;
 
 mod ai;
-#[cfg_attr(
-    not(feature = "zlib"),
-    expect(dead_code, reason = "content downloading is only available with zlib")
-)]
 pub(crate) mod content;
 mod dump_info;
 mod files;
@@ -999,8 +995,9 @@ pub(crate) fn iconsole_std_lib_register() {
         console::cmd_register(name, proc, hook);
     }
     /* Content downloading is only available with ZLIB */
-    #[cfg(feature = "zlib")]
-    console::cmd_register(b"content", Rust(content::con_content), None);
+    if cfg!(feature = "zlib") {
+        console::cmd_register(b"content", Rust(content::con_content), None);
+    }
     for (name, cmd) in ALIASES {
         console::alias_register(name, cmd);
     }
