@@ -28,7 +28,6 @@ use crate::endian_buffer::command_args;
 use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::ServiceSlot;
 use crate::gfx_func::screen::{adjust_gui_zoom, mark_whole_screen_dirty};
-use crate::ini_type::IniLoadFile;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
 use crate::order_func::get_service_interval_clamped;
@@ -104,10 +103,6 @@ crate::abi::service_table! {
         pub engines: &'static crate::engine_loading::Services = &crate::engine_loading::Services::TEST_TABLE,
         /// The network lifecycle's table.
         pub network: &'static crate::network_lifecycle::Services = &crate::network_lifecycle::Services::TEST_TABLE,
-        /// `PickerLoadConfig(ini)`, for the pickers of stations and road stops.
-        pub picker_load_config: extern "C" fn(*const IniLoadFile),
-        /// `PickerSaveConfig(ini)`, for the pickers of stations and road stops.
-        pub picker_save_config: extern "C" fn(*mut IniLoadFile),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg, is_critical})`, the

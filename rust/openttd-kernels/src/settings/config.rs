@@ -769,7 +769,7 @@ pub(crate) fn load_from_config(startup: bool) {
         move_grf_config_list(newgrf_config::grfconfig_static(), &raw mut statics);
         ai_load_config(&generic_ini, b"ai_players");
         game_load_config(&generic_ini, b"game_scripts");
-        picker_load_config(&favs_ini, |ini| (services().picker_load_config)(ini));
+        picker_load_config(&favs_ini);
         badge_class_load_config(&favs_ini);
 
         load_old_gameopt_settings(&generic_ini);
@@ -882,7 +882,7 @@ pub(crate) fn save_to_config() {
     );
     ai_save_config(generic_ini, b"ai_players");
     game_save_config(generic_ini, b"game_scripts");
-    picker_save_config(favs_ini, |ini| (services().picker_save_config)(ini));
+    picker_save_config(favs_ini);
     badge_class_save_config(favs_ini);
 
     let inis = [generic_ini, private_ini, secrets_ini, favs_ini];

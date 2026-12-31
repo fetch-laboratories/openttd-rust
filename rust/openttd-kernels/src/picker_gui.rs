@@ -318,13 +318,11 @@ impl Picker {
     }
 }
 
-/// `PickerLoadConfig`: load favourites of all pickers from config. `native` loads those of the
-/// pickers that are still C++, of which none is left.
-pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoadFile)) {
+/// `PickerLoadConfig`: load favourites of all pickers from config.
+pub(crate) fn picker_load_config(ini: &IniLoadFile) {
     OBJECT_PICKER.load_config(ini);
     STATION_PICKER.load_config(ini);
     WAYPOINT_PICKER.load_config(ini);
-    native(ini);
     BUS_PICKER.load_config(ini);
     TRUCK_PICKER.load_config(ini);
     ROAD_WAYPOINT_PICKER.load_config(ini);
@@ -335,11 +333,10 @@ pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoad
 ///
 /// A group that the file has not yet goes behind the others, so new groups have the order in which
 /// the original's pickers register: that of its files in the build, and of the pickers in each.
-pub(crate) fn picker_save_config(ini: &mut IniLoadFile, native: impl FnOnce(&mut IniLoadFile)) {
+pub(crate) fn picker_save_config(ini: &mut IniLoadFile) {
     OBJECT_PICKER.save_config(ini);
     STATION_PICKER.save_config(ini);
     WAYPOINT_PICKER.save_config(ini);
-    native(ini);
     BUS_PICKER.save_config(ini);
     TRUCK_PICKER.save_config(ini);
     ROAD_WAYPOINT_PICKER.save_config(ini);

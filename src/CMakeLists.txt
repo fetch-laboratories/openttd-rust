@@ -185,7 +185,6 @@ add_files(
     industry_map.h
     industry_type.h
     industrytype.h
-    ini_type.h
     intro_gui.cpp
     landscape.cpp
     rust/company_identity_adapter.cpp
@@ -343,9 +342,6 @@ add_files(
     osk_gui.cpp
     palette_func.h
     pbs.cpp
-    picker_func.h
-    picker_gui.cpp
-    picker_gui.h
     progress.h
     querystring_gui.h
     rail.cpp
