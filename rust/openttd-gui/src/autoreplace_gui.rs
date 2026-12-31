@@ -834,6 +834,7 @@ impl WindowHandler for ReplaceVehicleWindow {
         w.draw_widgets();
 
         if !w.is_shaded() {
+            // Draw details panels.
             let needed_height = self.draw_details(w);
             if needed_height != self.details_height.get() {
                 // Details window are not high enough, enlarge them.
