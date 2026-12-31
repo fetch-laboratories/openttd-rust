@@ -1250,7 +1250,8 @@ pub(crate) fn make_picker_type_widgets() -> WidgetRef {
                     end_container(),
                     nwidget_id(WidgetType::WWT_IMGBTN, Colours::COLOUR_DARK_GREEN, WID_PW_CONFIGURE_BADGES), up_down_button_aspect(), set_resize(0, 0), set_fill(0, 1), set_sprite_tip(SPR_EXTRA_MENU, STR_BADGE_CONFIG_MENU_TOOLTIP),
                 end_container(),
-                ncontainer_id(WidgetType::NWID_VERTICAL, NWidContainerFlags::EMPTY, WID_PW_BADGE_FILTER),
+                // `NWidContainerFlag{}`, which is the first flag.
+                ncontainer_id(WidgetType::NWID_VERTICAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize), WID_PW_BADGE_FILTER),
             end_container(),
                 ncontainer_flags(WidgetType::NWID_HORIZONTAL, NWidContainerFlags::from_element(NWidContainerFlag::EqualSize)),
                     nwidget_id(WidgetType::WWT_TEXTBTN, Colours::COLOUR_DARK_GREEN, WID_PW_MODE_ALL), set_fill(1, 0), set_resize(1, 0), set_string_tip(STR_PICKER_MODE_ALL, STR_PICKER_MODE_ALL_TOOLTIP),

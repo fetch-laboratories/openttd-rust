@@ -43,7 +43,7 @@ static bool EnginesScenario(std::span<std::string_view> args)
 	if (args[1].starts_with("runtime-invalid-")) {
 		Engine *e = *Engine::Iterate().begin(); EngineFields(e).type = VEH_INVALID;
 		fmt::print(stderr, "ENGINE runtime-fatal {}\n", args[1]); std::fflush(stderr);
-		if (args[1] == "runtime-invalid-cost") (void)e->GetCost();
+		if (args[1] == "runtime-invalid-cost") (void)FixtureEngineCost(e);
 		else if (args[1] == "runtime-invalid-running") (void)e->GetRunningCost();
 		else (void)e->GetRange();
 		FixtureAbort(__LINE__);

@@ -10,7 +10,6 @@
 #ifndef STATION_BASE_H
 #define STATION_BASE_H
 
-#include "core/flatset_type.hpp"
 #include "core/random_func.hpp"
 #include "base_station_base.h"
 #include "cargopacket.h"

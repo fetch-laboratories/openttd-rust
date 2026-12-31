@@ -81,13 +81,13 @@ crate::abi::shared_records! {
         /// The palette to draw it with.
         pub pal: u32 => "PaletteID",
     }
-    /// `BadgeTextFilter`: the badges whose name matches a text. A C++ window reads it in place
-    /// and frees it by an export.
-    #[derive(Debug)]
-    "OpenTTDBadgeTextFilter" ["newgrf_badge"] => pub struct BadgeTextFilter {
-        /// The badges, sorted.
-        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
-    }
+}
+
+/// `BadgeTextFilter`: the badges whose name matches a text.
+#[derive(Debug)]
+pub struct BadgeTextFilter {
+    /// The badges, sorted.
+    badges: Vec<BadgeID>,
 }
 
 /// A `const Badge *` for the windows: a badge that is live until the badges are reset or another
@@ -420,9 +420,7 @@ impl BadgeTextFilter {
             }
         }
 
-        Self {
-            badges: NativeVec::from_vec(matching),
-        }
+        Self { badges: matching }
     }
 
     /// `Filter`: test if any of the given badges matches the filtered badge list.
@@ -689,34 +687,6 @@ pub unsafe extern "C" fn openttd_rust_badge_sprite(
         (has_date != 0).then(|| CalendarDate::from_base(date)),
         remap,
     )
-}
-
-/// `BadgeTextFilter::BadgeTextFilter(filter, feature)`, of a record that holds nothing.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_badge_text_filter_make(
-    text_filter: &mut BadgeTextFilter,
-    filter: &mut StringFilter,
-    feature: GrfSpecFeature,
-) {
-    *text_filter = BadgeTextFilter::new(filter, feature);
-}
-
-/// `~BadgeTextFilter`: free the list.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_badge_text_filter_destroy(text_filter: &mut BadgeTextFilter) {
-    text_filter.badges = NativeVec::new();
-}
-
-/// `BadgeTextFilter::Filter`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_badge_text_filter_filter(
-    text_filter: &BadgeTextFilter,
-    badges: BadgeSpan,
-) -> u8 {
-    text_filter.filter(badges).into()
 }
 
 /// `&_badges.specs`, which C++ reads in place.

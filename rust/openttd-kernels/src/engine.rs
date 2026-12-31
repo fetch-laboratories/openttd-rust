@@ -882,12 +882,12 @@ pub(crate) fn clear_engines_hidden_flag_of_company(s: &Services, cid: CompanyID)
 }
 
 /// `CmdSetVehicleVisibility`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetVehicleVisibility {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetVehicleVisibility {
     /// Engine id..
-    pub(crate) engine_id: EngineID,
+    pub engine_id: EngineID,
     /// Set for hidden, unset for visible.
-    pub(crate) hide: bool,
+    pub hide: bool,
 }
 
 command_args!(CMD_SET_VEHICLE_VISIBILITY: CmdSetVehicleVisibility { engine_id, hide });
@@ -1193,12 +1193,12 @@ fn is_unique_engine_name(s: &Services, name: &[u8]) -> bool {
 }
 
 /// `CmdRenameEngine`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameEngine<'a> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameEngine<'a> {
     /// Engine ID to rename.
-    pub(crate) engine_id: EngineID,
+    pub engine_id: EngineID,
     /// The new name or an empty string when resetting to the default.
-    pub(crate) text: &'a [u8],
+    pub text: &'a [u8],
 }
 
 command_args!(CMD_RENAME_ENGINE: for<'a> CmdRenameEngine<'a> { engine_id, text });
@@ -1240,7 +1240,8 @@ fn cmd_rename_engine(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: Cm
 
 /// `IsEngineBuildable`: check if an engine is buildable: true if an engine is valid, of the
 /// specified type, and buildable by the given company.
-pub(crate) fn is_engine_buildable(
+#[must_use]
+pub fn is_engine_buildable(
     s: &Services,
     engine: EngineID,
     r#type: VehicleType,
@@ -1355,21 +1356,6 @@ pub(crate) fn check_engines(s: &Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_enabled_abi(e: *const Lifecycle) -> u8 {
     u8::from(is_enabled(EngineRef::of(e)))
-}
-
-/// `Engine::IsVariantHidden`.
-#[allow(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
-    s: &Services,
-    e: *const Lifecycle,
-    c: u8,
-) -> u8 {
-    u8::from(is_variant_hidden(
-        s.capabilities,
-        EngineRef::of(e),
-        CompanyID::from_base(c),
-    ))
 }
 
 /// `Engine::GetAircraftTypeText`: get the name of the aircraft type for display purposes.

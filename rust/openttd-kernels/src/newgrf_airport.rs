@@ -667,7 +667,8 @@ pub(crate) fn exchange(services: *const Services) -> *const Services {
     unsafe_code,
     reason = "the installed table, under the module's contract"
 )]
-pub(crate) fn runtime() -> &'static Services {
+#[must_use]
+pub fn runtime() -> &'static Services {
     // SAFETY: The module's contract: the table is installed before any entry.
     unsafe { REGISTRY.table() }
 }
@@ -2020,25 +2021,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "AirportTileTable" ["airport_spec"] => AirportTileTable { ti, gfx };
     "HangarTileTable" ["airport_spec"] => HangarTileTable { ti, dir, hangar_num };
-}
-
-/// `CanVehicleUseStation`, for the C++ facade, by engine.
-///
-/// # Safety
-/// `s` is the installed airport table and `station` a live station.
-#[expect(unsafe_code, reason = "the caller's airport table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
-    engine: u16,
-    station: *const BaseStation,
-    s: *const Services,
-) -> u8 {
-    u8::from(crate::vehicle_func::can_engine_use_station(
-        crate::engine_type::EngineID::from_base(engine),
-        station,
-        // SAFETY: The caller's contract.
-        unsafe { &*s },
-    ))
 }
 /// `CanVehicleUseStation`, for the C++ facade, by vehicle.
 ///

@@ -82,28 +82,4 @@ PalSpriteID GetBadgeSprite(const Badge &badge, GrfSpecFeature feature, std::opti
 /** A list of badges for one call into Rust. */
 inline OpenTTDBadgeSpan RustBadgeSpan(std::span<const BadgeID> badges) { return {badges.data(), badges.size()}; }
 
-/* newgrf_badge.rs makes the list of badges and tests against it. */
-extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_badge_text_filter_destroy(OpenTTDBadgeTextFilter &text_filter);
-uint8_t OPENTTD_RUST_CALL openttd_rust_badge_text_filter_filter(const OpenTTDBadgeTextFilter &text_filter, OpenTTDBadgeSpan badges);
-void OPENTTD_RUST_CALL openttd_rust_badge_text_filter_make(OpenTTDBadgeTextFilter &text_filter, OpenTTDStringFilter &filter, uint8_t feature);
-}
-
-/** The badges of a feature whose name matches a text. */
-class BadgeTextFilter : private OpenTTDBadgeTextFilter {
-public:
-	/**
-	 * Construct a badge text filter.
-	 * @param filter string filter.
-	 * @param feature feature being used.
-	 */
-	BadgeTextFilter(StringFilter &filter, GrfSpecFeature feature) : OpenTTDBadgeTextFilter{} { openttd_rust_badge_text_filter_make(*this, filter.Record(), feature); }
-	BadgeTextFilter(const BadgeTextFilter &) = delete;
-	void operator=(const BadgeTextFilter &) = delete;
-	~BadgeTextFilter() { openttd_rust_badge_text_filter_destroy(*this); }
-
-	/** Test if any of the given badges matches the filtered badge list. */
-	bool Filter(std::span<const BadgeID> badges) const { return openttd_rust_badge_text_filter_filter(*this, RustBadgeSpan(badges)) != 0; }
-};
-
 #endif /* NEWGRF_BADGE_H */

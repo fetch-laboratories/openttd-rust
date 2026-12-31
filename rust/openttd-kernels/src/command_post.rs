@@ -111,7 +111,8 @@ pub(crate) fn identity() -> &'static crate::company_identity::Services {
 }
 
 /// The engine table.
-pub(crate) fn engines() -> &'static crate::engine::Services {
+#[must_use]
+pub fn engines() -> &'static crate::engine::Services {
     named((company().engines)())
 }
 

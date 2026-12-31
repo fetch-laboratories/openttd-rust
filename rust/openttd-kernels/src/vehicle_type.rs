@@ -13,7 +13,7 @@ pub const GROUND_ACCELERATION: u32 = 9800;
 pub const VEHICLE_LENGTH: u32 = 8;
 
 /// The maximum length of a vehicle name in characters including '\0'.
-pub(crate) const MAX_LENGTH_VEHICLE_NAME_CHARS: usize = 32;
+pub const MAX_LENGTH_VEHICLE_NAME_CHARS: usize = 32;
 
 /// Vehicle acceleration models, retaining every underlying `u8` value.
 #[repr(transparent)]
