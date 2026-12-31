@@ -807,9 +807,7 @@ class EnqueueTests(Stack):
         ready = {1: False, 2: False, 3: False, 9: False}
         text = self.finished_clashes(9, ours, ready)
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
-        self.assertIn(
-            "The PR whose re-check was accepted first lands first", text
-        )
+        self.assertIn("The PR whose re-check was accepted first lands first", text)
         self.assertEqual(text.count("Conflicts with"), 1)
         # A draft counts once its head, or one that differs in docs only, is stamped.
         draft = self.commit("shared", self.base, "draft")
@@ -852,7 +850,9 @@ class EnqueueTests(Stack):
             self.assertEqual(self.finished_clashes(9, ours, ready), "")
         self.assertIn("not compared for conflicts: no remote", self.printed)
 
-    def two_bases(self, pr: int, head: str, others: dict[int, str], clash: int = 0) -> str:
+    def two_bases(
+        self, pr: int, head: str, others: dict[int, str], clash: int = 0
+    ) -> str:
         """What `state` and `ready` say of the merge bases of a PR at `head`, among
         the open PRs `others` with their heads; `clash` is a finished PR it
         conflicts with."""
@@ -902,7 +902,9 @@ class EnqueueTests(Stack):
         self.assertIn("a merge of origin/rust-migration before it lands", text)
         # Once #2 has taken the base, its new head holds both: taking it is safe.
         self.assertIn("#2", self.two_bases(9, stacked, {2: current}))
-        self.assertEqual(self.two_bases(9, self.merge(stacked, current), {2: current}), "")
+        self.assertEqual(
+            self.two_bases(9, self.merge(stacked, current), {2: current}), ""
+        )
         # Nothing held and nothing finished: silent; a failed read stops nothing.
         self.assertEqual(self.two_bases(9, updated, {2: theirs}), "")
         self.assertEqual(self.printed, "")

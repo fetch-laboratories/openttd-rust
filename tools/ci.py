@@ -170,12 +170,6 @@ from ci_state import (
     Clash as Clash,
 )
 from ci_state import (
-    TwoBases as TwoBases,
-)
-from ci_state import (
-    two_bases_lines as two_bases_lines,
-)
-from ci_state import (
     LogTarget as LogTarget,
 )
 from ci_state import (
@@ -195,6 +189,9 @@ from ci_state import (
 )
 from ci_state import (
     TestedRun as TestedRun,
+)
+from ci_state import (
+    TwoBases as TwoBases,
 )
 from ci_state import (
     clash_lines as clash_lines,
@@ -222,6 +219,9 @@ from ci_state import (
 )
 from ci_state import (
     state_lines as state_lines,
+)
+from ci_state import (
+    two_bases_lines as two_bases_lines,
 )
 
 PROFILES = ("rust", "native", "platform", "full")
