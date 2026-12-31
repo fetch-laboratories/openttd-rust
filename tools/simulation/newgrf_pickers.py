@@ -105,7 +105,13 @@ TEXTS = (
     *(b"Picker posts", b"Signpost", b"Lantern"),
     *(b"Picker stands", b"Bus stand", b"Shared stand", b"Through stand", b"Lone stand"),
     *(b"Closed stand", b"Lorry stand", b"Picker yards", b"Lorry yard", b"Tram stand"),
-    *(b"Picker field", b"Later hub", b"Spare field", b"Along the X axis"),
+    *(
+        b"Picker field",
+        b"Later hub",
+        b"Former field",
+        b"Spare field",
+        b"Along the X axis",
+    ),
 )
 IDS = {text.split(b"\x0d")[0].decode(): place for place, text in enumerate(TEXTS)}
 GROWING = "Grown for \x7b years"
@@ -333,7 +339,7 @@ def layout(rotation: int, *tiles: tuple[int, int, int]) -> bytes:
 
 def airports(file: File) -> None:
     """Small airports: one with a layout along each axis, of which a callback names the first, and
-    four more, so that the list scrolls. And a hub of the year 2001, before which the class has
+    four more, so that the list scrolls; the time of the first is over. And a hub of the year 2001, before which the class has
     nothing to offer."""
     places = [
         (x, y, building)
@@ -343,21 +349,21 @@ def airports(file: File) -> None:
     along_x = layout(DIR_N, *places)
     along_y = layout(DIR_E, *((y, 3 - x, building) for x, y, building in places))
     both = b"\x02" + dword(len(along_x + along_y)) + along_x + along_y
-    spare = (SMALL, "Spare field", 1950)
-    for local, (kind, name, first_year, badges, other) in enumerate(
+    since, later = (1950, ALWAYS), (2001, ALWAYS)
+    for local, (kind, name, years, badges, other) in enumerate(
         (
-            (SMALL, "Picker field", 1950, MANY_BADGES, {0x0A: both}),
-            (INTERNATIONAL, "Later hub", 2001, (PLAIN,), {0x0F: b"\x07"}),
-            (*spare, (), {0x0E: b"\x09"}),
-            (*spare, (FANCY,), {0x11: word(20)}),
-            (*spare, (), {}),
-            (*spare, (), {}),
+            (SMALL, "Picker field", since, MANY_BADGES, {0x0A: both}),
+            (INTERNATIONAL, "Later hub", later, (PLAIN,), {0x0F: b"\x07"}),
+            (SMALL, "Former field", (1950, 1999), (), {}),
+            (SMALL, "Spare field", since, (), {0x0E: b"\x09"}),
+            (SMALL, "Spare field", since, (FANCY,), {0x11: word(20)}),
+            (SMALL, "Spare field", since, (), {}),
         )
     ):
         for prop, value in (
             (0x08, bytes((kind,))),  # It also takes the place of the original's.
             *other.items(),
-            (0x0C, word(first_year) + word(ALWAYS)),
+            (0x0C, b"".join(map(word, years))),
             (0x10, named(name)),
             (AIRPORT_BADGES, badge_list(*badges)),
         ):
