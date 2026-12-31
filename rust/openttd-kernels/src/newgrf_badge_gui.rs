@@ -210,6 +210,15 @@ impl GUIBadgeClasses {
     }
 }
 
+impl GUIBadgeClasses {
+    /// `GetTotalColumnsWidth`: get total width of all columns. Returns the sum of all column widths.
+    #[must_use]
+    pub fn get_total_columns_width(&self) -> u32 {
+        let widths = self.column_widths.iter();
+        widths.fold(0, |total, width| total.wrapping_add(*width))
+    }
+}
+
 impl BadgeFilters {
     /// `BadgeFilters()`: no row, and no choice.
     pub const EMPTY: Self = Self {

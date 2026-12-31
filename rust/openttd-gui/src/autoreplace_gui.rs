@@ -13,12 +13,12 @@
 //! replace another, and the order of two engines, may depend on callbacks of a `NewGRF`.
 
 use crate::build_vehicle_gui::{
-    EngineList, UNTESTED, display_vehicle_sort_drop_down, draw_engine_list,
-    draw_vehicle_purchase_info, engine_sort_last_criteria, engine_sort_last_order,
-    engine_sort_show_hidden_engines, engine_sort_string, feature_of, fill_default_capacities, fit,
-    fold_clicked_group, get_engine_list_height, gui_engine_list_add_children,
-    set_engine_sort_last_criteria, set_engine_sort_last_order, set_engine_sort_show_hidden_engines,
-    sort_function,
+    EngineList, UNTESTED, add_missing_parents, add_parents, display_vehicle_sort_drop_down,
+    draw_engine_list, draw_vehicle_purchase_info, engine_sort_last_criteria,
+    engine_sort_last_order, engine_sort_show_hidden_engines, engine_sort_string, feature_of,
+    fill_default_capacities, fit, fold_clicked_group, get_engine_list_height,
+    gui_engine_list_add_children, set_engine_sort_last_criteria, set_engine_sort_last_order,
+    set_engine_sort_show_hidden_engines, sort_function,
 };
 use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
 use crate::engine_gui::eng_list_sort;
@@ -38,7 +38,7 @@ use openttd_kernels::gui_api::{
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
     check_autoreplace_validity, close_window_by_id, ctrl_pressed, draw_string_in,
     engine_capabilities, engine_has_replacement_for_company,
-    engine_has_replacement_when_old_for_company, engine_replacement_for_company, flat_set_insert,
+    engine_has_replacement_when_old_for_company, engine_replacement_for_company,
     fleet_transactions, get_encoded_string, get_group_num_engines, get_height, get_rail_type_info,
     get_road_type_info, get_string, get_string_bounding_box, get_string_id_bounding_box,
     get_string_list_bounding_box, groups, gui_show_tooltips, is_variant_hidden, local_company,
@@ -303,10 +303,7 @@ impl ReplaceVehicleWindow {
             list.push(GUIEngineListItem::new(eid, e.info().variant_id(), flags, 0));
 
             if side == RIGHT {
-                let mut parent = e.info().variant_id();
-                while parent != EngineID::Invalid && flat_set_insert(&mut variants, parent) {
-                    parent = EngineRef::get(parent).info().variant_id();
-                }
+                add_parents(&mut variants, e.info().variant_id());
             }
             if eid == self.sel_engine[side].get() {
                 selected_engine = eid; // The selected engine is still in the list
@@ -315,14 +312,7 @@ impl ReplaceVehicleWindow {
 
         if side == RIGHT {
             // ensure primary engine of variant group is in list
-            for &variant in &variants {
-                if !list.iter().any(|item| item.engine_id == variant) {
-                    let e = EngineRef::get(variant);
-                    let flags = e.display_flags().set(EngineDisplayFlag::Shaded);
-                    let item = GUIEngineListItem::new(variant, e.info().variant_id(), flags, 0);
-                    list.push(item);
-                }
-            }
+            add_missing_parents(&mut list, &variants, |_| {});
         }
 
         // update which engine we selected (the same or none, if it's not in the list anymore)

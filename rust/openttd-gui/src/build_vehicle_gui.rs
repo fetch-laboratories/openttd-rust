@@ -40,17 +40,18 @@ use openttd_kernels::gui_api::{
     WidgetSize, WindowClass, WindowNumber, WindowRef, apply_water_class_speed_frac, centre_bounds,
     clamp_to_i32, convert_date_to_ymd, date_to_year, draw_sprite_ignore_padding, draw_string,
     draw_string_multi_line, draw_vehicle_engine, engine_capabilities,
-    engine_has_replacement_for_company, error_unknown_callback_result, get_aircraft_type_text,
-    get_capacity_of_articulated_parts, get_cargo_type_by_label, get_colour_gradient, get_cost,
-    get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
-    get_display_weight, get_engine_palette, get_grf_config_name, get_grf_string_with_text_stack,
-    get_grfid, get_group_num_engines, get_height, get_life_length_in_days, get_power, get_range,
-    get_running_cost, get_scaled_sprite_size, get_sprite_size, get_string, get_string_bounding_box,
-    get_vehicle_callback, get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
-    invalidate_window_classes_data, invalidate_window_data, is_articulated_vehicle_refittable,
-    is_inside_mm, iterate_sorted_cargo_specs, local_company, maxdim, pack_engine_name_d_param,
-    settings_client, settings_game, str_natural_compare, to_percent16, using_wallclock_units,
-    vehicle_resolver, widget_dimensions,
+    engine_has_replacement_for_company, error_unknown_callback_result, flat_set_insert,
+    get_aircraft_type_text, get_capacity_of_articulated_parts, get_cargo_type_by_label,
+    get_colour_gradient, get_cost, get_display_default_capacity, get_display_max_speed,
+    get_display_max_tractive_effort, get_display_weight, get_engine_palette, get_grf_config_name,
+    get_grf_string_with_text_stack, get_grfid, get_group_num_engines, get_height,
+    get_life_length_in_days, get_power, get_range, get_running_cost, get_scaled_sprite_size,
+    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback,
+    get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom, invalidate_window_classes_data,
+    invalidate_window_data, is_articulated_vehicle_refittable, is_inside_mm,
+    iterate_sorted_cargo_specs, local_company, maxdim, pack_engine_name_d_param, settings_client,
+    settings_game, str_natural_compare, to_percent16, using_wallclock_units, vehicle_resolver,
+    widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
@@ -1533,6 +1534,35 @@ fn continue_indentation_levels(tree: &mut [GUIEngineListItem]) {
         let continues = indent <= tree[index - 1].indent;
         sb_u16(&mut level_mask, indent, 1, continues.into());
         tree[index - 1].level_mask = level_mask;
+    }
+}
+
+/// An engine as an item of a list before the hierarchy is built.
+pub(crate) fn list_item(e: EngineRef) -> GUIEngineListItem {
+    GUIEngineListItem::new(e.index(), e.info().variant_id(), e.display_flags(), 0)
+}
+
+/// Add the engine `parent` and all its parents to the sorted set `variants`.
+pub(crate) fn add_parents(variants: &mut Vec<EngineID>, mut parent: EngineID) {
+    while parent != EngineID::Invalid && flat_set_insert(variants, parent) {
+        parent = EngineRef::get(parent).info().variant_id();
+    }
+}
+
+/// Add a shaded item for each of the `variants` that the list does not have, and tell `added` of it.
+pub(crate) fn add_missing_parents(
+    list: &mut Vec<GUIEngineListItem>,
+    variants: &[EngineID],
+    mut added: impl FnMut(EngineRef),
+) {
+    for &variant in variants {
+        if !list.iter().any(|item| item.engine_id == variant) {
+            let e = EngineRef::get(variant);
+            let mut item = list_item(e);
+            item.flags = item.flags.set(EngineDisplayFlag::Shaded);
+            list.push(item);
+            added(e);
+        }
     }
 }
 

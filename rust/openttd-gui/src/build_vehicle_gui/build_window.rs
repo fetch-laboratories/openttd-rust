@@ -17,13 +17,13 @@
 //! one load or store.
 
 use super::{
-    EngineList, UNTESTED, display_vehicle_sort_drop_down, draw_engine_list,
-    draw_vehicle_purchase_info, engine_sort_last_criteria, engine_sort_last_order,
-    engine_sort_show_hidden_engines, engine_sort_string, feature_of, fill_default_capacities, fit,
-    fold_clicked_group, get_engine_list_height, get_newgrf_additional_text,
-    gui_engine_list_add_children, invalidate_engine_lists, place, set_engine_sort_last_criteria,
-    set_engine_sort_last_order, set_engine_sort_show_hidden_engines, sort_function,
-    sort_train_engines_then_wagons,
+    EngineList, UNTESTED, add_missing_parents, add_parents, display_vehicle_sort_drop_down,
+    draw_engine_list, draw_vehicle_purchase_info, engine_sort_last_criteria,
+    engine_sort_last_order, engine_sort_show_hidden_engines, engine_sort_string, feature_of,
+    fill_default_capacities, fit, fold_clicked_group, get_engine_list_height,
+    get_newgrf_additional_text, gui_engine_list_add_children, invalidate_engine_lists, list_item,
+    place, set_engine_sort_last_criteria, set_engine_sort_last_order,
+    set_engine_sort_show_hidden_engines, sort_function, sort_train_engines_then_wagons,
 };
 use crate::dropdown::{replace_drop_down_list, show_drop_down_list};
 use crate::engine_gui::{eng_list_sort, eng_list_sort_partial};
@@ -52,9 +52,9 @@ use openttd_kernels::gui_api::{
     TestedEngineDetails, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
     WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, World, airport_services, can_engine_use_station, close_window_by_id,
-    ctrl_pressed, current_company, engine_capabilities, engines, flat_set_insert,
-    get_company_recolour_offset, get_cost, get_height, get_largest_cargo_icon_size, get_power,
-    get_rail_type_info, get_road_type_info, get_string, get_string_id_bounding_box,
+    ctrl_pressed, current_company, engine_capabilities, engines, get_company_recolour_offset,
+    get_cost, get_height, get_largest_cargo_icon_size, get_power, get_rail_type_info,
+    get_road_type_info, get_string, get_string_id_bounding_box,
     get_union_of_articulated_refit_masks, get_vehicle_image_cell_size, has_power_on_rail_types,
     has_power_on_road, is_engine_buildable, is_valid_cargo_type, is_variant_hidden,
     iterate_sorted_standard_cargo_specs, local_company, make_drop_down_list_icon_item,
@@ -274,6 +274,8 @@ impl BuildVehicleWindow {
                 badge_filters: WindowCell::new(BadgeFilters::EMPTY),
             },
             |this, w| {
+                w.set_window_number(window_number);
+
                 this.update_filter_by_tile();
 
                 w.create_nested_tree();
@@ -519,13 +521,15 @@ impl BuildVehicleWindow {
 
     /// Whether the choices of the badge filters and the text let an engine pass.
     fn filter_by_badges_and_text(&self, e: EngineRef, btf: &BadgeTextFilter) -> bool {
-        let badges = e.badges();
-        if !self.badge_filters.with(|filters| filters.filter(badges)) {
+        if !self
+            .badge_filters
+            .with(|filters| filters.filter(e.badges()))
+        {
             return false;
         }
 
         // Filter by name or NewGRF extra text
-        self.filter_by_text(e) || btf.filter(badges)
+        self.filter_by_text(e) || btf.filter(e.badges())
     }
 
     /// Whether the engine is hidden, and the window does not show those.
@@ -548,8 +552,6 @@ impl BuildVehicleWindow {
 
         let btf = self.badge_text_filter();
         let railtype = self.railtype.get();
-        let is_engine =
-            |e: EngineRef| e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON;
 
         // Make list of all available train engines and wagons.
         // Also check to see if the previously selected engine is still available,
@@ -560,9 +562,10 @@ impl BuildVehicleWindow {
                 continue;
             }
             let eid = e.index();
+            let rvi = e.rail_veh_info();
 
             if railtype != RailType::INVALID_RAILTYPE
-                && !has_power_on_rail_types(e.rail_veh_info().railtypes(), railtype)
+                && !has_power_on_rail_types(rvi.railtypes(), railtype)
             {
                 continue;
             }
@@ -581,7 +584,7 @@ impl BuildVehicleWindow {
 
             list.push(list_item(e));
 
-            if is_engine(e) {
+            if rvi.railveh_type() != RailVehicleTypes::RAILVEH_WAGON {
                 num_engines += 1;
             }
 
@@ -594,14 +597,11 @@ impl BuildVehicleWindow {
         }
 
         // ensure primary engine of variant group is in list
-        for &variant in &variants {
-            if let Some(item) = missing_parent(&list, variant) {
-                list.push(item);
-                if is_engine(EngineRef::get(variant)) {
-                    num_engines += 1;
-                }
+        add_missing_parents(&mut list, &variants, |e| {
+            if e.rail_veh_info().railveh_type() != RailVehicleTypes::RAILVEH_WAGON {
+                num_engines += 1;
             }
-        }
+        });
 
         self.select_engine(w, sel_id);
 
@@ -677,11 +677,7 @@ impl BuildVehicleWindow {
             add_parents(&mut variants, item.variant_id);
         }
 
-        for &variant in &variants {
-            if let Some(item) = missing_parent(&list, variant) {
-                list.push(item);
-            }
-        }
+        add_missing_parents(&mut list, &variants, |_| {});
 
         let compare = sort_function(self.vehicle_type, self.sort_criteria.get());
         eng_list_sort(&mut list, compare, self.descending_sort_order.get());
@@ -879,28 +875,6 @@ impl BuildVehicleWindow {
     }
 }
 
-/// An engine as an item of the list before the hierarchy is built.
-fn list_item(e: EngineRef) -> GUIEngineListItem {
-    GUIEngineListItem::new(e.index(), e.info().variant_id(), e.display_flags(), 0)
-}
-
-/// Add the engine `parent` and all its parents to the sorted set `variants`.
-fn add_parents(variants: &mut Vec<EngineID>, mut parent: EngineID) {
-    while parent != EngineID::Invalid && flat_set_insert(variants, parent) {
-        parent = EngineRef::get(parent).info().variant_id();
-    }
-}
-
-/// The shaded item for the primary engine `variant` of a group, unless the list has it.
-fn missing_parent(list: &[GUIEngineListItem], variant: EngineID) -> Option<GUIEngineListItem> {
-    if list.iter().any(|item| item.engine_id == variant) {
-        return None;
-    }
-    let mut item = list_item(EngineRef::get(variant));
-    item.flags = item.flags.set(EngineDisplayFlag::Shaded);
-    Some(item)
-}
-
 impl WindowHandler for BuildVehicleWindow {
     fn on_init(&self, w: WindowRef) {
         let feature = feature_of(self.vehicle_type);
@@ -1049,10 +1023,9 @@ impl WindowHandler for BuildVehicleWindow {
                 size.resize.height = get_engine_list_height(self.vehicle_type);
                 size.fill.height = size.resize.height;
                 size.size.height = 3 * size.resize.height;
-                let columns = self.badge_classes.with(|classes| {
-                    let widths = classes.column_widths.iter();
-                    widths.fold(0_u32, |total, width| total.wrapping_add(*width))
-                });
+                let columns = self
+                    .badge_classes
+                    .with(GUIBadgeClasses::get_total_columns_width);
                 let cell =
                     get_vehicle_image_cell_size(self.vehicle_type, EngineImageType::EIT_PURCHASE);
                 let row = columns + cell.extend_left + cell.extend_right + 165;
