@@ -46,6 +46,9 @@ use crate::endian_buffer::command_args;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
+use crate::network_admin::{
+    network_admin_company_new, network_admin_company_remove, network_admin_company_update,
+};
 use crate::network_command::CommandCallback;
 use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
@@ -72,6 +75,7 @@ use crate::table::strings::{
     STR_NEWS_COMPANY_MERGER_DESCRIPTION, STR_NEWS_COMPANY_MERGER_TITLE, STR_NEWS_END_OF_RECESSION,
     STR_NEWS_MERGER_TAKEOVER_TITLE,
 };
+use crate::tcp_admin::AdminCompanyRemoveReason;
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::{DAY_TICKS, Priority, TICKS_PER_SECOND, TPeriod, TimeoutTimer};
@@ -242,8 +246,6 @@ crate::abi::service_table! {
         /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
         /// `company`: the new company's bound record.
         pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-        /// `CompanyAdminRemove(company_id, reason)`.
-        pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
         /// The command result table.
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `delete c`.
@@ -254,8 +256,6 @@ crate::abi::service_table! {
         pub finance: &'static FinanceServices = &crate::test_tables::FINANCE,
         /// The company identity table: the company pool and `Company` members.
         pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
-        /// `NetworkAdminCompanyNew(c)`.
-        pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
         /// `_network_server`.
         pub network_server: extern "C" fn() -> bool,
         /// The objectives table, resolved at the call.
@@ -1841,7 +1841,7 @@ pub(crate) fn cmd_company_ctrl(
                 } else {
                     let c = CompanyRef(c);
                     let index = c.index();
-                    (s.network_admin_company_new)(c.company());
+                    network_admin_company_new(Some(c));
                     crate::network_server::new_company(c, ci);
 
                     // This is the client (or non-dedicated server) who wants a new company
@@ -1906,7 +1906,7 @@ pub(crate) fn cmd_company_ctrl(
                 let c = do_startup_new_company(s, unwind, true, company_id)?;
                 if !c.is_null() {
                     let c = CompanyRef(c);
-                    (s.network_admin_company_new)(c.company());
+                    network_admin_company_new(Some(c));
                     crate::network_server::new_company(c, None);
                 }
             }
@@ -1955,7 +1955,7 @@ pub(crate) fn cmd_company_ctrl(
                     CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::company_bankrupt(c_index));
-                (s.company_admin_remove)(c_index, reason);
+                company_admin_remove(c_index, reason);
 
                 if crate::story_base::STORY_PAGE_POOL.num_items() == 0
                     || crate::goal_base::GOAL_POOL.num_items() == 0
@@ -2903,6 +2903,25 @@ pub extern "C" fn openttd_rust_company_change_ownership(
     change_ownership_of_company_items(s, ownership, old_owner, new_owner);
 }
 
+/// `CompanyAdminUpdate`: called whenever company related information changes in order to notify
+/// admins. `company` is the company data changed of.
+pub(crate) fn company_admin_update(company: CompanyRef) {
+    if crate::command_post::network_server() {
+        network_admin_company_update(Some(company));
+    }
+}
+
+/// `CompanyAdminRemove`: called whenever a company is removed in order to notify admins.
+/// `company_id` is the company that was removed and `reason` the reason the company was removed.
+fn company_admin_remove(company_id: CompanyID, reason: CompanyRemoveReason) {
+    if crate::command_post::network_server() {
+        network_admin_company_remove(
+            company_id,
+            AdminCompanyRemoveReason::from_underlying(reason.to_underlying()),
+        );
+    }
+}
+
 /// `CompanyCheckBankrupt`: check for bankruptcy of a company. Called every three months.
 #[expect(
     unsafe_code,
@@ -2922,7 +2941,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
         write_field!(f, months_of_bankruptcy, 0);
         write_field!(f, bankrupt_asked, CompanyMask::default());
         if previous_months_of_bankruptcy != 0 {
-            (s.identity.admin_update)(c.company());
+            company_admin_update(c);
         }
         return;
     }
@@ -3007,7 +3026,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
     if crate::math::ceil_div(u32::from(months), 3)
         != crate::math::ceil_div((i32::from(months) - 1).cast_unsigned(), 3)
     {
-        (s.identity.admin_update)(c.company());
+        company_admin_update(c);
     }
 }
 

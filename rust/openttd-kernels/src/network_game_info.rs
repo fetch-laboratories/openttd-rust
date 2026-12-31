@@ -702,14 +702,6 @@ unsafe fn deserialize_grf_identifier_with_name(p: *mut Packet, grf: &mut NamedGR
     }
 }
 
-/// `GetNetworkRevisionString` for C++; the text lives for the process.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_revision_string() -> crate::services::ByteSpan {
-    let shared = crate::settings_table::services().shared;
-    crate::services::ByteSpan::of(get_network_revision_string(shared))
-}
-
 /// `CheckGameCompatibility` for C++.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]

@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `network.cpp`: connecting to a server, starting, rebooting and closing one, and the background
-//! loop. The admins' and the Game Coordinator's protocols remain named native operations. No borrow
-//! of state spans a leaf.
+//! loop. The Game Coordinator's protocol remains named native operations. No borrow of state spans a
+//! leaf.
 #![allow(unsafe_code, missing_docs)]
 use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
@@ -9,6 +9,7 @@ use crate::debug::{Bytes, debug};
 use crate::game_state::GameState;
 use crate::http;
 use crate::industrytype::NativeVec;
+use crate::network_admin::{self, AdminListener};
 use crate::network_base::ClientInfoRef;
 use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_core;
@@ -20,27 +21,19 @@ use crate::network_type::{ClientID, NetworkRecvStatus, ServerGameType};
 use crate::network_udp::{network_udp_close, network_udp_initialize, network_udp_server_listen};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::os_abstraction::Socket;
+use crate::pool::{PoolType, PoolTypes};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::session::Services as SessionServices;
 use crate::settings_type::settings_client;
 use crate::table::strings::{STR_NETWORK_ERROR_BAD_SERVER_NAME, STR_SV_UNNAMED};
+use crate::tcp_admin::close_connection;
 use crate::tcp_listen;
 crate::abi::service_table! {
     fn abi_service_table;
     /// Native leaves of the session's connection and server lifecycle. A native string is a
     /// `std::string *`.
     "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
-        /// `as->CloseConnection(true)` of every admin socket.
-        pub admins_close: extern "C" fn(),
-        /// `SendNewGame()` and `SendPackets()` of every active admin.
-        pub admins_newgame: extern "C" fn(),
-        /// `SendShutdown()` and `SendPackets()` of every active admin.
-        pub admins_shutdown: extern "C" fn(),
-        /// `ServerNetworkAdminSocketHandler::WelcomeAll()`.
-        pub admins_welcome: extern "C" fn(),
-        /// `ServerNetworkAdminSocketHandler::CloseListeners()`.
-        pub close_admin_listeners: extern "C" fn(),
         /// `_network_coordinator_client.CloseAllConnections()`.
         pub coordinator_close_client: extern "C" fn(),
         /// `_network_coordinator_client.CloseConnection()`.
@@ -49,10 +42,6 @@ crate::abi::service_table! {
         pub coordinator_register: extern "C" fn(),
         /// `_network_coordinator_client.SendReceive()`.
         pub coordinator_send_receive: extern "C" fn(),
-        /// `InitializeNetworkPools(close_admins)`.
-        pub initialize_pools: extern "C" fn(bool),
-        /// `ServerNetworkAdminSocketHandler::Listen(port)`.
-        pub listen_admins: extern "C" fn(u16) -> bool,
         /// `_network_server = value`.
         pub set_network_server: extern "C" fn(bool),
         /// `_networking = value`.
@@ -80,7 +69,7 @@ fn set_network_available(available: bool) {
 }
 
 /// `NetworkStartUp`: this tries to launch the network for a given OS.
-pub(crate) fn start_up(s: &Services, f: &FrameServices) {
+pub(crate) fn start_up(f: &FrameServices) {
     debug!(net, 3, "Starting network");
 
     /* Network is available */
@@ -89,7 +78,7 @@ pub(crate) fn start_up(s: &Services, f: &FrameServices) {
 
     network_game_info::reset_network_game_info();
 
-    initialize(s, true);
+    initialize(true);
     network_udp_initialize();
     debug!(net, 3, "Network online, multiplayer available");
     crate::host::find_broadcast_ips();
@@ -116,19 +105,20 @@ pub(crate) fn shut_down(s: &Services, f: &FrameServices) {
 pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
     if (f.command.company.network_server)() {
         if close_admins {
-            (s.admins_close)();
+            for admin in network_admin::iterate() {
+                close_connection(admin);
+            }
         }
 
         for client in crate::network_server::iterate() {
             crate::network_connection::close_connection(
-                f.connection,
                 f,
                 client,
                 NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT,
             );
         }
         tcp_listen::close_listeners::<ClientListener>();
-        (s.close_admin_listeners)();
+        tcp_listen::close_listeners::<AdminListener>();
 
         (s.coordinator_close_server)();
     } else {
@@ -151,12 +141,22 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
 
     crate::network_command::free_local_command_queue();
 
-    (s.initialize_pools)(close_admins);
+    initialize_network_pools(close_admins);
+}
+
+/// `InitializeNetworkPools`: resets the pools used for network clients, and the admin pool if
+/// needed. `close_admins` says whether the admin pool has to be cleared as well.
+fn initialize_network_pools(close_admins: bool) {
+    let mut to_clean = PoolTypes::from_element(PoolType::NetworkClient);
+    if close_admins {
+        to_clean = to_clean.set(PoolType::NetworkAdmin);
+    }
+    crate::openttd::clean_pools(to_clean);
 }
 
 /* Initializes the network (cleans sockets and stuff) */
-fn initialize(s: &Services, close_admins: bool) {
-    (s.initialize_pools)(close_admins);
+fn initialize(close_admins: bool) {
+    initialize_network_pools(close_admins);
     crate::network_frame::initialize();
     crate::network_client::set_network_reconnect(0);
 }
@@ -171,7 +171,10 @@ pub(crate) fn disconnect(s: &Services, f: &FrameServices, close_admins: bool) {
         }
 
         if close_admins {
-            (s.admins_shutdown)();
+            for admin in network_admin::iterate_active() {
+                network_admin::send_shutdown(admin);
+                network_admin::send_packets(admin);
+            }
         }
     }
 
@@ -200,7 +203,10 @@ pub(crate) fn reboot(s: &Services, f: &FrameServices, session: &SessionServices)
             socket::send(f, client);
         }
 
-        (s.admins_newgame)();
+        for admin in network_admin::iterate_active() {
+            network_admin::send_new_game(admin);
+            network_admin::send_packets(admin);
+        }
     }
 
     /* For non-dedicated servers we have to kick the admins as we are not
@@ -215,7 +221,7 @@ pub(crate) fn reboot(s: &Services, f: &FrameServices, session: &SessionServices)
 #[expect(unsafe_code, reason = "stores a setting")]
 pub(crate) fn join_game(s: &Services, f: &FrameServices) {
     disconnect(s, f, true);
-    initialize(s, true);
+    initialize(true);
     let connection_string = crate::network_client::join_connection_string();
     // SAFETY: The setting is live Rust storage without a view, and the connection string is
     // another object's.
@@ -462,7 +468,7 @@ pub(crate) fn server_start(
         check_client_and_server_name();
     }
     disconnect(s, f, false);
-    initialize(s, false);
+    initialize(false);
     network_udp_initialize();
     debug!(net, 5, "Starting listeners for clients");
     let port = settings_client().network.server_port.get();
@@ -472,7 +478,7 @@ pub(crate) fn server_start(
     /* Only listen for admins when the authentication is configured. */
     if settings_client().network.admin_authentication_configured() {
         debug!(net, 5, "Starting listeners for admins");
-        if !(s.listen_admins)(settings_client().network.server_admin_port.get()) {
+        if !tcp_listen::listen::<AdminListener>(settings_client().network.server_admin_port.get()) {
             return Ok(false);
         }
     }
@@ -501,7 +507,7 @@ pub(crate) fn server_start(
 
 /// `NetworkOnGameStart`: perform tasks when the server is started. This consists of things
 /// like putting the server's client in a valid company and resetting the restart time.
-pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionServices) {
+pub(crate) fn on_game_start(f: &FrameServices, session: &SessionServices) {
     if !(f.command.company.network_server)() {
         return;
     }
@@ -512,7 +518,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     crate::network_server::change_network_restart_time(true);
     if dedicated {
         /* welcome possibly still connected admins - this can only happen on a dedicated server. */
-        (s.admins_welcome)();
+        network_admin::welcome_all();
     } else {
         let company_services = f.command.company;
         let id = crate::company::get_first_playable_company_id(company_services);
@@ -761,6 +767,12 @@ mod tests {
                 crate::industrytype::NativeVec::from_vec(b"127.0.0.1".to_vec()),
             );
         }
+        crate::openttd::bind_startup_services_for_test(crate::test_kit::leak(
+            crate::openttd::StartupServices {
+                clean_pools: nothing1,
+                ..crate::openttd::StartupServices::TEST_TABLE
+            },
+        ));
         assert!(crate::network_core::network_core_initialize());
         super::set_network_available(true);
         network
@@ -781,7 +793,6 @@ mod tests {
         }));
         let s = Services {
             coordinator_close_client,
-            initialize_pools: nothing1,
             set_network_server: nothing1,
             set_networking: nothing1,
             ..Services::TEST_TABLE

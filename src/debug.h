@@ -125,6 +125,4 @@ struct TicToc {
 };
 
 
-void DebugReconsiderSendRemoteMessages();
-
 #endif /* DEBUG_H */

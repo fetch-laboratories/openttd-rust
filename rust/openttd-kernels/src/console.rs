@@ -250,10 +250,10 @@ pub(crate) fn close_console_log_if_active() -> bool {
 static REDIRECT_CONSOLE_TO_CLIENT: GameState<ClientID> =
     GameState::new(ClientID::INVALID_CLIENT_ID);
 
-/// `_redirect_console_to_admin`: redirection of the (remote) console to the admin. C++ reads and
-/// writes it in place.
+/// `_redirect_console_to_admin`: redirection of the (remote) console to the admin. C++ reads it in
+/// place.
 #[unsafe(export_name = "_redirect_console_to_admin")]
-#[expect(unsafe_code, reason = "a static C++ uses by its symbol")]
+#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
 static REDIRECT_CONSOLE_TO_ADMIN: GameState<AdminID> = GameState::new(AdminID::Invalid);
 
 /// `_redirect_console_to_client`.
@@ -277,6 +277,13 @@ pub(crate) fn set_redirect_console_to_client(client_id: ClientID) {
     unsafe { REDIRECT_CONSOLE_TO_CLIENT.get().write(client_id) };
 }
 
+/// `_redirect_console_to_admin = admin_index`.
+#[expect(unsafe_code, reason = "a store to the serialized static")]
+pub(crate) fn set_redirect_console_to_admin(admin_index: AdminID) {
+    // SAFETY: The module's contract; one store.
+    unsafe { REDIRECT_CONSOLE_TO_ADMIN.get().write(admin_index) };
+}
+
 /// Redirect the console's output to nowhere.
 #[expect(unsafe_code, reason = "stores to the serialized statics")]
 pub(crate) fn reset_redirects() {
@@ -293,11 +300,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// What the console, debug output and the `NewGRF` profiler reach in C++.
     "OpenTTDConsoleServices" ["console"] => pub struct Services {
-        /// `NetworkAdminConsole(origin, string)`.
-        pub admin_console: extern "C" fn(ByteSpan, ByteSpan),
-        /// Whether an active admin has automatic updates of `ADMIN_UPDATE_CONSOLE`: the loop of
-        /// `DebugReconsiderSendRemoteMessages`.
-        pub admin_console_updates: extern "C" fn() -> bool,
         /// `IConsoleCmdExec(command_string)` of a command that a player typed. What it throws ends
         /// the game with the text of the exception, as nothing catches it.
         pub cmd_exec: extern "C" fn(ByteSpan),
@@ -309,8 +311,6 @@ crate::abi::service_table! {
         /// exception in the slot, a [`ConsoleException`].
         pub run_command:
             extern "C" fn(*const c_void, *const ByteSpan, usize, *mut c_void) -> u8,
-        /// `NetworkServerSendAdminRcon(admin_index, colour_code, string)`.
-        pub server_send_admin_rcon: extern "C" fn(u8, u16, ByteSpan),
         /// The shared table, for the settings and the tick counter.
         pub shared: *const crate::services::Services,
         /// `StartNewGameWithoutGUI(seed)`.

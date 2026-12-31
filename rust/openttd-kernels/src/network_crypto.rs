@@ -39,7 +39,7 @@ impl NetworkAuthenticationMethod {
 pub(crate) struct NetworkAuthenticationMethodMask(u16);
 crate::strong_typedef_type::impl_base!(NetworkAuthenticationMethodMask, u16; from_base);
 openttd_core::impl_enum_bitset!(
-    NetworkAuthenticationMethodMask, NetworkAuthenticationMethod, u16; from_element, set, test
+    NetworkAuthenticationMethodMask, NetworkAuthenticationMethod, u16; from_element, set, reset, test
 );
 
 /// `NetworkAuthenticationClientHandler::RequestResult`, retaining every underlying byte.

@@ -106,13 +106,6 @@ static OpenTTDCompanyIdentityServices fixture_identity;
 static bool FixtureNetworking() noexcept { return fixture_networking; }
 static bool FixtureServer() noexcept { return fixture_server; }
 static uint8_t FixtureLocal() noexcept { return 0; }
-/** The pooled company `c` is, found by address as the admin update receives it. */
-static uint32_t FixtureIndex(const Company *c) noexcept
-{
-	for (const Company *company : Company::Iterate()) if (company == c) return company->index.base();
-	NOT_REACHED();
-}
-static void FixtureAdminUpdate(OpenTTDCompany *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(reinterpret_cast<const Company *>(c)))); }
 /** Binds the game's own command tables again when a test ends. */
 struct FixtureCommandPost {
 	~FixtureCommandPost() { openttd_rust_command_post_bind(&GetRustCommandPostServices()); }
@@ -153,7 +146,6 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices * { return &fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices * { return &fixture_network_command; };
 	fixture_identity = GetRustCompanyIdentityServices();
-	fixture_identity.admin_update = FixtureAdminUpdate;
 	fixture_services.identity = &fixture_identity;
 }
 /* The cash error CheckCompanyHasMoney makes on a native CommandCost, through the cost

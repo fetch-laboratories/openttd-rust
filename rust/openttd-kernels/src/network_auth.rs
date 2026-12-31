@@ -245,10 +245,8 @@ pub(crate) fn receive_client_auth_response(
     socket: *mut GameSocket,
     p: *mut State,
 ) -> NetworkRecvStatus {
-    let s = f.connection;
     if server::status(socket) != ClientStatus::STATUS_AUTH_GAME {
         return crate::network_connection::send_error(
-            s,
             f,
             socket,
             NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED,
@@ -274,7 +272,6 @@ pub(crate) fn receive_client_auth_response(
 
         _ => {
             return crate::network_connection::send_error(
-                s,
                 f,
                 socket,
                 get_error_for_authentication_method(authentication_method),

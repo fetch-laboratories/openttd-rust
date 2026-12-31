@@ -1123,10 +1123,6 @@ mod startup_tests {
         trace(format!("allocate, ai {is_ai}"));
         c.record()
     }
-    extern "C" fn admin_new(c: *mut OpenTTDCompany) {
-        assert_eq!(c, handle());
-        trace("admin");
-    }
     /// The client's own `engine_renew_money`, no default.
     const CLIENT_RENEW_MONEY: i32 = 70_000;
     /// The colour map the fixture's vehicle holds until `ResetVehicleColourMap`.
@@ -1235,7 +1231,6 @@ mod startup_tests {
             engines,
             network_server: server,
             allocate_company: allocate,
-            network_admin_company_new: admin_new,
             ..COMPANY
         });
         // Style 1 with valid bits of its own.
@@ -1419,8 +1414,7 @@ mod startup_tests {
             control_expected.extend(STARTED.iter().map(|&e| e.to_owned()));
             control_expected.extend(
                 [
-                    "window", "classes", "event", "event", "admin", "classes", "classes",
-                    "classes", "zero",
+                    "window", "classes", "event", "event", "classes", "classes", "classes", "zero",
                 ]
                 .map(str::to_owned),
             );
@@ -1675,7 +1669,7 @@ mod startup_tests {
                 control(s, CompanyCtrlAction::CCA_NEW, ClientID::from_underlying(7));
                 let mut expected = vec!["window".to_owned(), "window".to_owned()];
                 expected.extend(STARTED.iter().map(|&e| e.replace("ai true", "ai false")));
-                expected.extend(["window", "event", "event", "admin"].map(str::to_owned));
+                expected.extend(["window", "event", "event"].map(str::to_owned));
                 if matching_client {
                     expected.extend(
                         [
@@ -1713,21 +1707,12 @@ mod startup_tests {
     }
 }
 
-/// A network client never deletes a company bankrupt for a tenth month; it updates each one's
-/// admin state and keeps both companies.
+/// A network client never deletes a company bankrupt for a tenth month; it keeps both companies.
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod bankruptcy_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use std::cell::RefCell;
 
-    thread_local! {
-        static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-    /// The company of a dangling shell handle, `index + 1`.
-    fn index(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID::from_base((c.addr() - 1) as u8)
-    }
     extern "C" fn yes() -> bool {
         true
     }
@@ -1736,9 +1721,6 @@ mod bankruptcy_tests {
     }
     extern "C" fn local() -> u8 {
         0
-    }
-    extern "C" fn admin_update(c: *mut OpenTTDCompany) {
-        TRACE.with(|t| t.borrow_mut().push(format!("admin {}", index(c).base())));
     }
     use crate::test_kit::leak;
     /// Company `id` in `companies`, with the money, the loan and the months of bankruptcy.
@@ -1773,7 +1755,6 @@ mod bankruptcy_tests {
         settings_game().difficulty.infinite_money.set(FINITE);
         let s = Services {
             identity: leak(crate::company_identity::Services {
-                admin_update,
                 pool: pool.slot(),
                 ..COMPANY_IDENTITY
             }),
@@ -1788,9 +1769,8 @@ mod bankruptcy_tests {
             network_server: no,
             ..COMPANY
         };
-        TRACE.with(|t| t.borrow_mut().clear());
+        crate::test_tables::bind_no_server();
         companies(&s, |c| company_check_bankrupt(&s, c));
-        assert_eq!(TRACE.with(|t| t.borrow().clone()), ["admin 1", "admin 2"]);
         for (p, months) in owners.into_iter().zip([0, 10, 10]) {
             assert_eq!(read_field!(p, months_of_bankruptcy), months);
         }
@@ -1861,9 +1841,6 @@ mod evidence_tests {
     }
     extern "C" fn no() -> bool {
         false
-    }
-    extern "C" fn admin_update(c: *mut OpenTTDCompany) {
-        trace(format!("admin {}", index(c).base()));
     }
     /// The end of each part's deletion: the part leaves the pool.
     fn destroy_vehicle(slot: &str, v: crate::vehicle::VehicleRef) {
@@ -2039,7 +2016,6 @@ mod evidence_tests {
                     ..FLEET_GROUPS
                 }),
                 pool: pool().slot(),
-                admin_update,
                 ..COMPANY_IDENTITY
             }),
             objectives,
@@ -2169,10 +2145,11 @@ mod evidence_tests {
     }
 
     /// Evidence 1: At the fourth month of a bad balance, `CompanyCheckBankrupt` warns: the company's
-    /// news with its headline, then the AI and Game events, and only then the admin update.
+    /// news with its headline, then the AI and Game events.
     #[test]
-    fn bankrupt_month_four_warns_before_the_admin_update() {
+    fn bankrupt_month_four_warns() {
         let _world = World::new();
+        crate::test_tables::bind_no_server();
         let s = services();
         let f = finances_of(1);
         write_field!(f, money, -500_000);
@@ -2218,7 +2195,6 @@ mod evidence_tests {
                     0,
                     0
                 ))),
-                "admin 1".to_owned(),
             ]
         );
         assert_eq!(read_field!(f, months_of_bankruptcy), 4);
@@ -2687,13 +2663,6 @@ mod evidence_tests {
         FINANCES.set(slots);
         pool().remove(CompanyID::from_base(id as u8));
     }
-    extern "C" fn admin_remove(c: CompanyID, reason: crate::company_type::CompanyRemoveReason) {
-        trace(format!(
-            "admin remove {} {}",
-            c.base(),
-            reason.to_underlying()
-        ));
-    }
     use super::control_tables::{
         control_flags, control_type, control_valid, landscape_commands, road_commands,
     };
@@ -2727,7 +2696,6 @@ mod evidence_tests {
         let s = leak(Services {
             shared,
             delete_company: delete_and_free,
-            company_admin_remove: admin_remove,
             ..base
         });
         POST_COMPANY.set(s);
@@ -2772,9 +2740,8 @@ mod evidence_tests {
 
     /// Evidence 2: offline, one economy month deletes both companies bankrupt for a tenth
     /// month inside the one callback, in ID order, each through `Command::Post` and
-    /// `CmdCompanyCtrl` with `CRR_BANKRUPT` and no admin update after it, and the current
-    /// company is the local company, 18, again afterwards. A local company is kept, asked of
-    /// everyone, with its admin update instead.
+    /// `CmdCompanyCtrl`, and the current company is the local company, 18, again afterwards. A
+    /// local company is kept, and asked of everyone.
     #[test]
     fn offline_bankrupt_deletion_executes_in_id_order() {
         let world = World::new();
@@ -2786,21 +2753,11 @@ mod evidence_tests {
         LOCAL.set(18);
         set_current_company(CompanyID::from_base(18));
         economy_month(s);
-        let bankrupt_reason =
-            crate::company_type::CompanyRemoveReason::CRR_BANKRUPT.to_underlying();
         let calls: Vec<String> = traced()
             .into_iter()
-            .filter(|t| t.starts_with("delete") || t.starts_with("admin"))
+            .filter(|t| t.starts_with("delete"))
             .collect();
-        assert_eq!(
-            calls,
-            [
-                "delete 1".to_owned(),
-                format!("admin remove 1 {bankrupt_reason}"),
-                "delete 2".to_owned(),
-                format!("admin remove 2 {bankrupt_reason}"),
-            ]
-        );
+        assert_eq!(calls, ["delete 1", "delete 2"]);
         assert_eq!(current_company().base(), 18);
         assert_eq!(crate::company_base::get_num_items(s), 1);
         drop(world);
@@ -2815,9 +2772,9 @@ mod evidence_tests {
         economy_month(s);
         let calls: Vec<String> = traced()
             .into_iter()
-            .filter(|t| t.starts_with("delete") || t.starts_with("admin"))
+            .filter(|t| t.starts_with("delete"))
             .collect();
-        assert_eq!(calls, ["admin 1"]);
+        assert_eq!(calls, [""; 0]);
         assert!(read_field!(finances_of(1), bankrupt_asked).all());
         assert_eq!(crate::company_base::get_num_items(s), 3);
         drop(world);

@@ -90,11 +90,7 @@ pub fn iconsole_print(colour_code: TextColour, string: &[u8]) {
 
     let admin = console::redirect_console_to_admin();
     if admin != AdminID::Invalid {
-        (services.server_send_admin_rcon)(
-            admin.base(),
-            colour_code.to_underlying(),
-            ByteSpan::of(string),
-        );
+        crate::network_admin::network_server_send_admin_rcon(admin, colour_code, string);
         return;
     }
 
@@ -103,7 +99,7 @@ pub fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     let str = crate::string_validation::make_valid(string, StringValidationSettings::EMPTY);
 
     if services.network_dedicated() {
-        (services.admin_console)(ByteSpan::of(b"console"), ByteSpan::of(&str));
+        crate::network_admin::network_admin_console(b"console", &str);
         let mut line = get_log_prefix(false).into_bytes();
         line.extend_from_slice(&str);
         line.push(b'\n');
@@ -345,13 +341,6 @@ pub(crate) fn iconsole_cmd_exec(
 }
 
 /* Exports for the C++ functions of console_func.h. */
-
-/// `IsValidConsoleColour`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_is_valid_console_colour(c: TextColour) -> u8 {
-    is_valid_console_colour(c).into()
-}
 
 /// `IConsolePrint`.
 ///

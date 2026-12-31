@@ -10,7 +10,6 @@
 #include "../fios.h"
 #include "../genworld.h"
 #include "../network/network.h"
-#include "../network/network_admin.h"
 #include "../network/network_func.h"
 #include "../saveload/saveload.h"
 #include "../saveload/saveload_error.hpp"
@@ -72,18 +71,10 @@ static void RaiseCorrupt(OpenTTDByteSpan message, void *exception) noexcept
 }
 
 static const OpenTTDConsoleServices _rust_console_services{
-	.admin_console = [](OpenTTDByteSpan origin, OpenTTDByteSpan string) noexcept { NetworkAdminConsole(ConsoleView(origin), ConsoleView(string)); },
-	.admin_console_updates = []() noexcept {
-		for (ServerNetworkAdminSocketHandler *as : ServerNetworkAdminSocketHandler::IterateActive()) {
-			if (as->update_frequency[ADMIN_UPDATE_CONSOLE].Test(AdminUpdateFrequency::Automatic)) return true;
-		}
-		return false;
-	},
 	.cmd_exec = [](OpenTTDByteSpan command_string) noexcept { IConsoleCmdExec(ConsoleView(command_string)); },
 	.network_dedicated = &_network_dedicated,
 	.raise_corrupt = RaiseCorrupt,
 	.run_command = RunConsoleCommand,
-	.server_send_admin_rcon = [](uint8_t admin_index, uint16_t colour_code, OpenTTDByteSpan string) noexcept { NetworkServerSendAdminRcon(AdminID{admin_index}, static_cast<TextColour>(colour_code), ConsoleView(string)); },
 	.shared = &_rust_shared_services,
 	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
 	.std_lib_register = []() noexcept { IConsoleStdLibRegister(); },

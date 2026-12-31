@@ -49,6 +49,7 @@ openttd_rust_override_add | tools/simulation/override-manager-fixture.hpp | #144
 openttd_rust_override_get | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_override_reset_mapping | tools/simulation/override-manager-fixture.hpp | #1448
 openttd_rust_packet_get_type | tools/migration/windows-abi.cpp | #1502
+openttd_rust_packet_prepare_to_send | src/tests/network_connection.cpp | #668
 openttd_rust_packet_send_bytes | tools/migration/core-boundary-comparison.cpp | #730
 openttd_rust_road_stop_leave | tools/simulation/cargo-pool-fixture.hpp | #1501
 openttd_rust_roadstop_cache | tools/simulation/station-spec-fixture.hpp | #1447

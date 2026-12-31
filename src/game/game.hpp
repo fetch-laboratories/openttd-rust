@@ -51,11 +51,6 @@ public:
 	static bool IsPaused();
 
 	/**
-	 * Queue a new event for a Game Script.
-	 */
-	static void NewEvent(class ScriptEvent *event);
-
-	/**
 	 * Get the current GameInfo.
 	 */
 	static class GameInfo *GetInfo();

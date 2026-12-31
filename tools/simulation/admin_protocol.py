@@ -34,6 +34,7 @@ NAME = "admin-protocol"
 HOST = "127.0.0.2"  # Host HTTP/TLS probes use 127.0.0.1 (#629).
 BANNED = "127.0.0.3"
 PASSWORD = "admin574"
+SERVER_COMMAND = 30  # PacketGameType::PACKET_SERVER_COMMAND
 VERSION = "574"
 SEED, NEW_SEED = 1999, 2024
 # The server's NewGRFs, by file: one of its game, and one of its [newgrf-static].
@@ -918,6 +919,22 @@ def pushes(run: Session, polls: Admin, events: Admin) -> None:
         run.steps["pushes"]["packets"][label] = [p.hex() for p in packets]
 
 
+def check_command_frames(logged: list[bytes], received: list[bytes]) -> None:
+    """The log names the frame in which each command runs, which the comparison masks
+    because it differs by run. So compare it within the run: a client got the same
+    commands, each with its frame, from PACKET_SERVER_COMMAND."""
+    # The company, the command and its arguments, then the frame.
+    log = {(p[5:-4], struct.unpack("<I", p[-4:])[0]) for p in logged}
+    commands = [network_protocol.command(p) for p in received]
+    # The client's copy has the error message between the command and the arguments.
+    sent = {(c.payload[:3] + c.payload[5:], c.frame) for c in commands}
+    if not sent:
+        raise RuntimeError("client: received no command")
+    if lost := sent - log:
+        command, frame = min(lost)
+        raise RuntimeError(f"events: no log of {command.hex()} for frame {frame}")
+
+
 def company_events(run: Session, events: Admin, client: Peer) -> None:
     run.console("reset_company 1")
     events.expect(COMPANY_REMOVE)
@@ -927,6 +944,12 @@ def company_events(run: Session, events: Admin, client: Peer) -> None:
     events.expect(CLIENT_ERROR)
     if client.exited("its quit signal") != 0:
         raise RuntimeError("client: failed exit")
+    if not client.joined():
+        raise StepExpired(f"client: log open after exit; last line: {client.last()}")
+    check_command_frames(
+        [p for p in events.packets if p[0] == CMD_LOGGING],
+        network_protocol.packets(client, SERVER_COMMAND),
+    )
     run.record("client-quit")
 
 

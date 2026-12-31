@@ -28,6 +28,7 @@ use crate::fileio_type::AbstractFileType;
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
+use crate::network_admin::{network_admin_chat, network_admin_client_update, network_admin_update};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::{CommandCallback, CommandQueue};
 use crate::network_config::{
@@ -94,7 +95,7 @@ const _: () = assert!(ServerNetworkGameSocketHandler::MAX_SIZE == MAX_CLIENTS as
  * can as well. */
 const _: () = assert!(ServerNetworkGameSocketHandler::MAX_SIZE == NetworkClientInfo::MAX_SIZE);
 
-/// `_networkclientsocket_pool`, for C++'s view of it and its place in `PoolBase::Clean`.
+/// `_networkclientsocket_pool`, for its place in C++'s `PoolBase::Clean`.
 #[expect(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_socket_pool() -> *mut PoolCore {
@@ -471,11 +472,11 @@ impl Chat<'_> {
 
     /// `NetworkAdminChat(action, desttype, from_id, msg, data, from_admin)`.
     fn show_admins(&self) {
-        (self.f.connection.admin_chat)(
-            self.action.to_underlying(),
-            self.desttype.to_underlying(),
-            self.from_id.to_underlying(),
-            ByteSpan::of(self.msg),
+        network_admin_chat(
+            self.action,
+            self.desttype,
+            self.from_id,
+            self.msg,
             self.data,
             self.from_admin,
         );
@@ -659,7 +660,12 @@ pub(crate) fn network_server_send_chat(
 /// - `colour`: `TextColour` to use for the message.
 /// - `user`: name of the user who sent the message.
 /// - `msg`: the actual message.
-fn network_server_send_external_chat(source: &[u8], colour: TextColour, user: &[u8], msg: &[u8]) {
+pub(crate) fn network_server_send_external_chat(
+    source: &[u8],
+    colour: TextColour,
+    user: &[u8],
+    msg: &[u8],
+) {
     for client in iterate() {
         if status(client) >= ClientStatus::STATUS_AUTHORIZED {
             send_external_chat(client, source, colour, user, msg);
@@ -1067,16 +1073,6 @@ pub extern "C" fn openttd_rust_network_server_accept_connection(
     accept_connection(s, address);
 }
 
-/// `ServerNetworkGameSocketHandler::GetByClientID` for C++, null when not found.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_socket_by_id(
-    client_id: u32,
-) -> *mut ServerNetworkGameSocketHandler {
-    get_by_client_id(ClientID::from_underlying(client_id))
-        .map_or(std::ptr::null_mut(), <*mut GameSocket>::cast)
-}
-
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.
 ///
 /// # Safety
@@ -1147,7 +1143,7 @@ pub(crate) unsafe fn receive_client_chat(
 
 /// `this->SendError(error)`.
 fn refuse(f: &FrameServices, cs: *mut GameSocket, error: NetworkErrorCode) -> NetworkRecvStatus {
-    send_error(f.connection, f, cs, error, EMPTY_TEXT)
+    send_error(f, cs, error, EMPTY_TEXT)
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_SET_NAME`.
@@ -1401,7 +1397,7 @@ const NETWORK_VEH_END: usize = NetworkVehicleType::NETWORK_VEH_END.to_underlying
 type NetworkCompanyStatsArray = [NetworkCompanyStats; MAX_COMPANIES as usize];
 
 /// `NetworkGetCompanyStats`: get the company stats.
-fn network_get_company_stats() -> NetworkCompanyStatsArray {
+pub(crate) fn network_get_company_stats() -> NetworkCompanyStatsArray {
     let s = crate::command_post::company();
     let mut stats = NetworkCompanyStatsArray::default();
     let add = |counts: &mut [u16; NETWORK_VEH_END], r#type: NetworkVehicleType| {
@@ -1485,14 +1481,13 @@ pub(crate) fn network_update_client_info(client_id: ClientID) {
         client_id.to_underlying()
     );
 
-    let f = crate::command_post::network_frame();
     for client in iterate() {
         if status(client) >= ClientStatus::STATUS_AUTHORIZED {
             send_client_info(client, ci);
         }
     }
 
-    (f.connection.admin_client_update)(ci.as_ptr());
+    network_admin_client_update(ci);
 }
 
 /// `NetworkAutoCleanCompanies`: remove companies that have not been used depending on the
@@ -1721,11 +1716,6 @@ fn network_check_restart_map_year() {
     }
 }
 
-/// `NetworkAdminUpdate(freq)`.
-fn network_admin_update(freq: AdminUpdateFrequency) {
-    (crate::command_post::network_frame().connection.admin_update)(freq.to_underlying());
-}
-
 /// `if (!_network_server) return;`, then `callback`: the body of each clock's timer, none of which
 /// throws.
 fn on_server(callback: impl FnOnce()) -> u8 {
@@ -1941,7 +1931,6 @@ fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
     let f = crate::command_post::network_frame();
     let cs = get_by_client_id(client_id).expect("the callers kick a client that they know");
     send_error(
-        f.connection,
         f,
         cs,
         NetworkErrorCode::NETWORK_ERROR_KICKED,
@@ -2152,23 +2141,6 @@ pub unsafe extern "C" fn openttd_rust_network_server_send_chat(
         data,
         from_admin,
     );
-}
-
-/// `NetworkServerSendExternalChat` for C++.
-///
-/// # Safety
-/// The texts are readable for the call.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_send_external_chat(
-    source: ByteSpan,
-    colour: u16,
-    user: ByteSpan,
-    msg: ByteSpan,
-) {
-    // SAFETY: The caller's contract.
-    let (source, user, msg) = unsafe { (source.bytes(), user.bytes(), msg.bytes()) };
-    network_server_send_external_chat(source, TextColour::from_underlying(colour), user, msg);
 }
 
 /// `NetworkServerDoMove` for C++.

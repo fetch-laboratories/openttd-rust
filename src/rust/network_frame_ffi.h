@@ -6,12 +6,11 @@
 #include "packet_ffi.h"
 #include "network_command_ffi.h"
 struct OpenTTDSessionFrame;
-struct OpenTTDNetworkConnectionServices;
 struct OpenTTDNetworkClientServices;
 struct OpenTTDNetworkLifecycleServices;
 #include "../newgrf_badge_type.h"
 #include "abi-record-probe.h"
-/** What the frame protocol calls of the admins, and the other network tables. */
+/** The other network tables, for the frame protocol. */
 struct OpenTTDNetworkFrameServices;
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;
 extern "C" {

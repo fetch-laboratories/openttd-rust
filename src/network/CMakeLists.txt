@@ -3,7 +3,6 @@ add_subdirectory(core)
 add_files(
     network.cpp
     network.h
-    network_admin.cpp
     network_admin.h
     network_base.h
     network_chat_gui.cpp
@@ -14,9 +13,7 @@ add_files(
     network_content_gui.h
     network_coordinator.cpp
     network_coordinator.h
-    network_crypto.cpp
     network_crypto.h
-    network_crypto_internal.h
     network_func.h
     network_gamelist.h
     network_gui.cpp
