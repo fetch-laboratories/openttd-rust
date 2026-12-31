@@ -922,8 +922,9 @@ pub(crate) fn draw_bay_road_in_gui(x: i32, y: i32, rti: RoadTypeInfoRef, view: u
     }
 }
 
-/// `StationPickerDrawSprite`: draw a station of the original in a window. `railtype` or `roadtype`
-/// is `INVALID_RAILTYPE` or `INVALID_ROADTYPE` where the station has none, and `image` is the
+/// `StationPickerDrawSprite`: draw a station of the original in a window.
+///
+/// `railtype` or `roadtype` is `INVALID_RAILTYPE` or `INVALID_ROADTYPE` where the station has none, and `image` is the
 /// `StationGfx` of the tile to draw.
 pub fn station_picker_draw_sprite(
     x: i32,

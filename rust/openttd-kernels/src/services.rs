@@ -268,6 +268,7 @@ impl Services {
     }
     /// `Map::Size()`, loaded at the observation point.
     #[allow(unsafe_code, reason = "a field-sized load of the map's static")]
+    #[must_use]
     pub fn map_size(&self) -> u32 {
         // SAFETY: The module's contract: `map` names the process-lifetime map record.
         unsafe { (*self.map).size }

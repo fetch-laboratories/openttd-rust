@@ -62,8 +62,9 @@ pub(crate) fn process_custom_station_relocation(
     }
 }
 
-/// `DrawStationTile`: draw representation of a station tile for GUI purposes. `x` and `y` are the
-/// position of the image, `sclass` the type of station and `spec_index` its ID within the class.
+/// `DrawStationTile`: draw representation of a station tile for GUI purposes.
+///
+/// `x` and `y` are the position of the image, `sclass` the type of station and `spec_index` its ID within the class.
 /// Returns true if the tile was drawn (allows for fallback to default graphic).
 #[must_use]
 pub fn draw_station_tile(

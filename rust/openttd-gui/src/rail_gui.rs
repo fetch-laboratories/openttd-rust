@@ -1996,11 +1996,7 @@ const SIGNAL_WIDGETS: std::ops::RangeInclusive<WidgetID> =
     WID_BS_SEMAPHORE_NORM..=WID_BS_ELECTRIC_PBS_OWAY;
 
 /// The type and the variant of the signal on a button.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the remainder is a type of signal"
-)]
+#[expect(clippy::cast_sign_loss, reason = "the remainder is a type of signal")]
 fn signal_of_widget(widget: WidgetID) -> (SignalType, SignalVariant) {
     let r#type = (widget - WID_BS_SEMAPHORE_NORM) % SIGNALS_IN_ROW;
     // SignalVariant order is reversed compared to the widgets.
