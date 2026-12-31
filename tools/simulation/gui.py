@@ -42,6 +42,7 @@ from . import (
     drawn_stations,
     files,
     newgrf_badges,
+    newgrf_bridges,
     newgrf_drawing,
     newgrf_income,
     newgrf_pickers,
@@ -380,6 +381,8 @@ class Script:
     newgrf_badges: bool = False
     # Whether the save has that of `newgrf_trams.py`.
     newgrf_trams: bool = False
+    # Whether the save has that of `newgrf_bridges.py`, with that of the trams.
+    newgrf_bridges: bool = False
     # Whether the save has that of `newgrf_income.py`.
     newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
@@ -1312,6 +1315,11 @@ SIGNALS = {
     **{"normal": 296, "entry": 318, "exit": 340, "combined": 362},
     **{"path": 388, "one-way path": 410},
 }
+
+
+def sort_bridges(order: str, place: int) -> Step:
+    """Choose an order of the first list of bridges, by its place in the menu."""
+    return drag(f"bridges: sort by {order}", (502, 197), (502, 209 + 10 * place))
 
 
 def not_allowed(corrected_by: str, *steps: Step) -> tuple[Step, Step]:
@@ -3452,6 +3460,297 @@ giant_screenshot = SHIFT+X
             *("CmdCloneOrder", "CmdStartStopVehicle"),
         ),
         settings={"gui": {"smooth_scroll": "false"}},
+    ),
+    # The landscaping toolbar (`terraform_gui.cpp`): each tool by its button and by its key, with
+    # Ctrl for a diagonal area, and its place below another toolbar. The save has no free edges,
+    # so an area that is dragged beyond a southern one ends before it.
+    "gui-landscaping": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the landscaping toolbar by its key", "l"), 103, 64),
+            click("landscaping: choose to lower land", 471, 49),
+            click("lower land: one corner", *tile_at(0, 0)),
+            key("landscaping: choose to raise land, by its key", "w"),
+            drag("raise land: an area", tile_at(-2, -4), tile_at(0, -2)),
+            key("landscaping: choose to lower land, by its key", "q"),
+            drag("lower land: an area", tile_at(1, 2), tile_at(3, 4)),
+            click("landscaping: choose to raise land", 493, 49),
+            with_ctrl(drag("raise land: a diagonal", tile_at(4, -4), tile_at(4, 0))),
+            key("landscaping: choose to level land, by its key", "e"),
+            drag("level land: over a slope", tile_at(-2, -4), tile_at(-3, 0)),
+            click("landscaping: raise the button again", 515, 49),
+            click("landscaping: choose to level land", 515, 49),
+            with_ctrl(drag("level land: a diagonal", tile_at(1, 2), tile_at(3, 2))),
+            key("landscaping: choose the demolition, by its key", "d"),
+            drag("demolition: an area", tile_at(4, -4), tile_at(6, -2)),
+            click("landscaping: raise the demolition's button", 541, 49),
+            click("landscaping: choose the demolition", 541, 49),
+            with_ctrl(drag("demolition: a diagonal", tile_at(-2, -6), tile_at(-2, -3))),
+            click("landscaping: choose to buy land", 563, 49),
+            drag("buy land: an area", tile_at(0, 0), tile_at(1, 1)),
+            key("landscaping: end buying land, by its key", "u"),
+            key("landscaping: choose it again", "u"),
+            with_ctrl(drag("buy land: a diagonal", tile_at(5, 1), tile_at(5, 5))),
+            click("landscaping: open the trees", 585, 49),
+            click("tree window: close it", 6, 29),
+            key("landscaping: open the trees, by their key", "i"),
+            click("tree window: close it again", 6, 29),
+            click("landscaping: choose the sign", 607, 49),
+            click("main view: place a sign", *tile_at(-2, 1)),
+            text("sign window: type its name", "Here"),
+            key("sign window: accept", "return"),
+            quick_sign("There", *tile_at(2, 5)),
+            click("landscaping: open the object picker", 629, 49),
+            key("close both windows", "delete"),
+            key("open the landscaping toolbar by the key that raises land", "w"),
+            at_tile(click("raise land: fail below a house", 320, 240, 30), 88, 58),
+            key("landscaping: open the object picker, by its key", "p"),
+            key("close both windows again", "delete"),
+            key("open the toolbar by the key that levels land", "e"),
+            at_tile(
+                drag("level land: beyond the edge", (320, 240), (320, 380)), 251, 251
+            ),
+            key("landscaping: choose to buy land at the edge", "u"),
+            drag("buy land: beyond the edge", (320, 240), (320, 380)),
+            key("open the rail toolbar", "a"),
+            key("open the landscaping toolbar below it", "l"),
+        ),
+        (
+            *("CmdLevelLand", "CmdClearArea", "CmdBuildObjectArea"),
+            *("CmdPlaceSign", "CmdRenameSign"),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        pickers="all",
+        settings={"gui": {"link_terraform_toolbar": "false"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # The tree window (`tree_gui.cpp`) of a toyland, which has three trees in a row: one type and any
+    # type, one tile, an area and a diagonal one, and everything that ends the planting.
+    "gui-trees": Script(
+        "32bpp-optimized",
+        (
+            key("pause", "f1"),
+            wheel("main view: zoom in", 450, 200, 1),
+            key("open the tree window by its key", "shift+f11"),
+            click("tree window: choose the first type", 20, 64),
+            click("trees: plant one", 480, 220),
+            click("trees: plant another beside it", 480, 220),
+            drag("trees: plant an area", (300, 100), (300, 200)),
+            click("tree window: choose the type again, which ends it", 20, 64),
+            click("tree window: choose any type", 58, 193),
+            drag("trees: plant any types", (400, 380), (300, 420)),
+            click("tree window: choose any type again, which ends it", 58, 193),
+            click("tree window: choose the last type", 95, 162),
+            with_ctrl(drag("trees: plant a diagonal", (200, 260), (330, 260))),
+            click("tree window: another type instead", 57, 113),
+            key("stop placing", "escape"),
+            click("tree window: choose a type", 95, 64),
+            together(
+                "trees: plant until the tile is full, and fail",
+                *(click("", 480, 220),) * 3,
+            ),
+            key("open the rail toolbar, which leaves the trees", "a"),
+            key("rail toolbar: choose the demolition, which ends the trees", "6"),
+            click("tree window: choose a type, which ends the demolition", 20, 113),
+            key("close both windows", "delete"),
+            key("open the tree window again", "shift+f11"),
+        ),
+        ("CmdPlantTree",),
+        settings={
+            "game_creation": {"landscape": "toyland"},
+            "construction": {"command_pause_level": 3},
+        },
+        seed=1514,
+    ),
+    # The window that shapes the land in the scenario editor, in the tropics. The save was played, so
+    # there is something to remove when the landscape is reset, buoys as well.
+    "gui-editor-landscaping": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the land generation by its key", "f4"), 50, 106),
+            click("land generation: no size below one", 156, 91),
+            click("land generation: choose to lower land", 38, 51),
+            click("lower land: one corner", *tile_at(2, 3)),
+            key("land generation: choose to raise land, by its key", "w"),
+            click("raise land: one corner", *tile_at(4, -1)),
+            click("land generation: a size of two", 156, 78),
+            click("land generation: a size of three", 156, 78),
+            click("raise land: the lowest of an area", *tile_at(-2, 1)),
+            key("land generation: choose to lower land, by its key", "q"),
+            click("lower land: the highest of an area", *tile_at(3, 3)),
+            together(
+                "land generation: the largest size",
+                *(click("", 156, 78),) * 5,
+            ),
+            click("land generation: no larger one", 156, 78),
+            click("land generation: one less", 156, 91),
+            click("land generation: choose the rocks", 104, 51),
+            drag("rocks: an area over the shore", tile_at(-3, -4), tile_at(1, -2)),
+            key("land generation: end the rocks, by their key", "r"),
+            click("land generation: choose the desert", 126, 51),
+            drag("desert: an area", tile_at(-2, 0), tile_at(3, 4)),
+            key("land generation: end the desert, by its key", "t"),
+            key("land generation: choose it again", "t"),
+            with_ctrl(drag("desert: take a part back", tile_at(0, 1), tile_at(1, 2))),
+            click("land generation: choose to level land", 82, 51),
+            drag("level land: an area", tile_at(-4, 3), tile_at(-1, 5)),
+            click("land generation: choose the demolition", 16, 51),
+            drag("demolition: an area", tile_at(4, 1), tile_at(5, 3)),
+            click("land generation: a new scenario", 82, 112),
+            key("close the new scenario's window", "delete"),
+            key("open the land generation again", "f4"),
+            click("land generation: reset the landscape", 82, 125),
+            click("question: refuse", 272, 260),
+            at_tile(click("land generation: reset it, at a station", 82, 125), 70, 95),
+            click("question: confirm", 368, 260),
+        ),
+        ("CmdTerraformLand", "CmdLandscapeClear", "CmdLevelLand", "CmdClearArea"),
+        save=LATER_SAVE,
+        changes={"PATS": {0: {"game_creation.landscape": 2}}},
+        editor=True,
+        files=CLEAR_CONSOLE,
+    ),
+    # The tree window of the editor, with its groups of trees. Only those of a chosen type that needs
+    # a rainforest make one.
+    "gui-editor-trees": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(key("open the tree window by its key", "f9"), 50, 106),
+            click("tree window: choose a tree of the rainforest", 20, 64),
+            drag("trees: single ones, along the way", tile_at(0, 5), tile_at(3, 5)),
+            click("tree window: small groups", 75, 206),
+            click("trees: a small group, which makes a rainforest", *tile_at(-1, 6)),
+            click("tree window: any type", 75, 193),
+            click("trees: a small group of any type", *tile_at(2, 0)),
+            click("tree window: large groups", 124, 206),
+            click("trees: a large group of any type", *tile_at(0, 3)),
+            click("tree window: a cactus instead", 131, 113),
+            drag("trees: large groups, along the way", tile_at(-1, 2), tile_at(2, 2)),
+            click("tree window: single trees again", 26, 206),
+            click("trees: a cactus on the island", 512, 80),
+            click("tree window: trees everywhere", 75, 219),
+            click("tree window: trees everywhere again", 75, 219),
+            key("stop placing", "escape"),
+        ),
+        ("CmdPlantTree",),
+        save=LATER_SAVE,
+        changes={"PATS": {0: {"game_creation.landscape": 2}}},
+        editor=True,
+        files=CLEAR_CONSOLE,
+    ),
+    # The list of bridges (`bridge_gui.cpp`): every order both ways, the scrollbar, a larger size, a
+    # choice by a click, by keys and with Ctrl, for rails, roads and trams, and no bridge that fits.
+    "gui-bridges": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar", "a"), 77, 36),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("rail bridge: open the list", tile_at(-2, -4), tile_at(-2, 0)),
+            click("bridges: the slowest first", 415, 197),
+            sort_bridges("cost", 1),
+            click("bridges: the most expensive first", 415, 197),
+            sort_bridges("number", 0),
+            click("bridges: the lowest number first", 415, 197),
+            wheel("bridges: scroll down", 466, 251, -2),
+            drag("bridges: scroll back by the bar", (560, 240), (560, 200)),
+            drag("bridges: make the list longer", (560, 292), (560, 345)),
+            click("bridges: choose the second", 466, 239),
+            click("rail bridge: from its end, in the same order", *tile_at(-2, -4)),
+            key("bridges: choose the third by its digit", "3"),
+            click("rail bridge: from its end again", *tile_at(-2, -4)),
+            key("bridges: choose the fifth by its digit and Shift", "shift+5"),
+            drag("rail bridge: fail at a station", tile_at(-3, 0), tile_at(-7, 0)),
+            drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
+            together(
+                "road toolbar: choose the bridge",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            drag("road bridge: open the list", tile_at(1, -4), tile_at(1, 0)),
+            click("bridges: choose the second for the road", 370, 287),
+            together(
+                "rail toolbar: choose the bridge again",
+                key("", "delete"),
+                key("", "a"),
+                key("", "b"),
+            ),
+            with_ctrl(
+                drag("rail bridge: the last type again", tile_at(3, -4), tile_at(3, 0))
+            ),
+            together(
+                "road toolbar: choose the bridge, after one for rails",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            with_ctrl(
+                drag("road bridge: the last type again", tile_at(5, 1), tile_at(5, 5))
+            ),
+            together(
+                "tram toolbar: choose the bridge",
+                key("", "delete"),
+                key("", "u"),
+                key("", "b"),
+            ),
+            click("tram bridge: over the road's, from its end", *tile_at(1, -4)),
+            click("bridges: choose the third for both", 242, 247),
+            together(
+                "road toolbar: choose the bridge again",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
+            click("road bridge: over the tram's", *tile_at(1, -4)),
+            click("road toolbar: close it, and the list with it", 336, 30),
+        ),
+        ("CmdBuildBridge",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        newgrf_bridges=True,
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
+    ),
+    # The same windows in a language that is read from right to left, with the rail toolbar on the
+    # other side of the landscaping toolbar.
+    "gui-landscaping-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar, with the other", "a"), 77, 36),
+            key("open the tree window", "shift+f11"),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("rail bridge: open the list", tile_at(0, 3), tile_at(0, 7)),
+            click("bridges: the slowest first", 575, 341),
+            click("bridges: choose the third", 541, 407),
+        ),
+        ("CmdBuildBridge",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        newgrf_bridges=True,
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"link_terraform_toolbar": "true"},
+        },
+        files=CLEAR_CONSOLE,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -6262,6 +6561,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_lookups, newgrf_drawing.lookup_save),
         (script.newgrf_badges, newgrf_badges.badge_save),
         (script.newgrf_trams, newgrf_trams.tram_save),
+        (script.newgrf_bridges, newgrf_bridges.bridge_save),
         (script.drawn_industries, drawn_industries.picker_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.drawn_stations, drawn_stations.picker_save),
@@ -6356,6 +6656,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_lookups, newgrf_drawing.install_lookups),
         (script.newgrf_badges, newgrf_badges.install_badges),
         (script.newgrf_trams, newgrf_trams.install_trams),
+        (script.newgrf_bridges, newgrf_bridges.install_bridges),
         (script.drawn_industries, drawn_industries.install_file),
         (script.newgrf_income, newgrf_income.install_income),
         (script.drawn_stations, drawn_stations.install_pickers),
@@ -6384,6 +6685,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_bridges
         or script.newgrf_income
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
@@ -6794,6 +7096,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_bridges
         or script.newgrf_income
     ):
         newgrf_drawing.check_loaded(run)
