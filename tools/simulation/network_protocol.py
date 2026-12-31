@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -202,15 +203,27 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
 @dataclass
 class Peer:
+    """A game whose output a reader thread collects. The scenario sees that output only as far as
+    it has waited on this game: `lines` ends at the line that satisfied the last wait on it, or
+    holds everything once `joined()` has seen the reader end, as `finish()` and `clean_up` do;
+    a wait that succeeds after the end still shows only its own prefix. So what a step reads depends on its waits, never
+    on how far the reader or another game has got. To read a line, wait for it or for a later
+    one on the same game: a wait on another game orders nothing here (#1705)."""
+
     process: subprocess.Popen[str]
     folder: Path
     timeout: int
+    # What the scenario may read, a prefix of `received`.
     lines: list[str] = field(default_factory=list)
+    # Everything the reader has collected so far; only waits and `count` look at it.
+    received: list[str] = field(default_factory=list)
     condition: threading.Condition = field(default_factory=threading.Condition)
     step: int = field(init=False)
     ended: bool = False
     # The lines before it hold no failure.
     checked: int = 0
+    # How long a wait lasts where a scenario's steps are shorter than `step`.
+    wait_limit: int | None = None
     reader: threading.Thread = field(init=False)
 
     def __post_init__(self) -> None:
@@ -229,7 +242,7 @@ class Peer:
                     log.write(line)
                     log.flush()
                     with self.condition:
-                        self.lines.append(line.rstrip())
+                        self.received.append(line.rstrip())
                         self.condition.notify_all()
         except OSError as error:
             # How a pseudo-terminal ends once no process has it open.
@@ -240,67 +253,90 @@ class Peer:
                 self.ended = True
                 self.condition.notify_all()
 
+    def reveal(self, end: int) -> None:
+        """Let the scenario read the received lines before `end`. Hold the condition."""
+        if end > len(self.lines):
+            self.lines.extend(self.received[len(self.lines) : end])
+
+    def wait_until(
+        self,
+        what: str,
+        reached: Callable[[str], bool],
+        after: int = 0,
+        failure: re.Pattern[str] | None = None,
+        allowed: re.Pattern[str] | None = None,
+    ) -> int:
+        """Show `reached` each line from `after` on, in order, until it returns true, and return
+        that line's index; `lines` then ends there, unless it already went further. A line of
+        `failure` since the last dismissed one fails the wait, except one full match of
+        `allowed`. It lasts `wait_limit` seconds, or a step."""
+        position = min(after, self.checked)
+        used = False
+        waited = self.step if self.wait_limit is None else self.wait_limit
+        deadline = time.monotonic() + waited
+        with self.condition:
+            while True:
+                while position < len(self.received):
+                    line = self.received[position]
+                    if (
+                        failure is not None
+                        and position >= self.checked
+                        and failure.search(line)
+                    ):
+                        if not used and allowed is not None and allowed.fullmatch(line):
+                            used = True
+                        else:
+                            self.reveal(position + 1)
+                            raise RuntimeError(
+                                f"{self.folder.name}: {line} before {what}"
+                            )
+                    if position >= after and reached(line):
+                        self.reveal(position + 1)
+                        return position
+                    position += 1
+                left = deadline - time.monotonic()
+                if self.ended or left <= 0:
+                    break
+                self.condition.wait(left)
+            self.reveal(len(self.received))
+            why = "the process ended" if self.ended else f"{waited} s passed"
+        raise StepExpired(
+            f"{self.folder.name}: missing {what} ({why}); last line: {self.last()}"
+        )
+
     def wait(
         self,
         marker: str,
         count: int = 1,
         failure: re.Pattern[str] | None = None,
         allowed: re.Pattern[str] | None = None,
-    ) -> None:
-        """Wait for `count` markers, allowing one full match of `allowed`."""
+        after: int = 0,
+    ) -> int:
+        """Wait for the `count`th line from `after` on that holds `marker`, and return its
+        index. A line of `failure` before it fails, except one full match of `allowed`."""
+        found = 0
 
-        def failed() -> list[str]:
-            if failure is None:
-                return []
-            failures = []
-            used = False
-            for line in self.lines[self.checked :]:
-                if not failure.search(line):
-                    continue
-                if not used and allowed is not None and allowed.fullmatch(line):
-                    used = True
-                else:
-                    failures.append(line)
-            return failures
+        def reached(line: str) -> bool:
+            nonlocal found
+            found += marker in line
+            return found >= count
 
+        return self.wait_until(f"{marker} of {count}", reached, after, failure, allowed)
+
+    def count(self, marker: str) -> int:
+        """How many lines received so far hold `marker`: the baseline of a step's wait, read
+        just before the action that it waits for, and nothing to check."""
         with self.condition:
-            reached = self.condition.wait_for(
-                lambda: (
-                    sum(marker in line for line in self.lines) >= count
-                    or self.ended
-                    or bool(failed())
-                ),
-                timeout=self.step,
-            )
-            if failed():
-                raise RuntimeError(
-                    f"{self.folder.name}: {failed()[0]} before {marker} of {count}"
-                )
-            if not reached or sum(marker in line for line in self.lines) < count:
-                why = "the process ended" if self.ended else f"{self.step} s passed"
-                raise StepExpired(
-                    f"{self.folder.name}: missing {marker} of {count} ({why}); "
-                    f"last line: {self.last()}"
-                )
+            return sum(marker in line for line in self.received)
 
     def dismiss(self, marker: str) -> None:
         """Wait for a line the scenario itself provoked, and count none up to it as a failure."""
-        with self.condition:
-            found = self.condition.wait_for(
-                lambda: (
-                    any(marker in line for line in self.lines[self.checked :])
-                    or self.ended
-                ),
-                timeout=self.step,
-            )
-            if not found or self.ended:
-                raise StepExpired(f"{self.folder.name}: missing {marker}")
-            self.checked = len(self.lines)
+        self.checked = self.wait(marker, after=self.checked) + 1
 
     def last(self) -> str:
-        """The peer's last log line, for a diagnostic."""
+        """The peer's last received line, for a diagnostic."""
         with self.condition:
-            return self.lines[-1] if self.lines else "(none)"
+            return self.received[-1] if self.received else "(none)"
 
     def trigger(self, action: str) -> None:
         pending = self.folder / "trigger.tmp"
@@ -318,9 +354,13 @@ class Peer:
             ) from None
 
     def joined(self) -> bool:
-        """Whether the log reader finished within one step."""
+        """Whether the log reader finished within one step; if so, every line is read."""
         self.reader.join(self.step)
-        return not self.reader.is_alive()
+        if self.reader.is_alive():
+            return False
+        with self.condition:
+            self.reveal(len(self.received))
+        return True
 
     def finish(self) -> None:
         self.trigger("exit")
@@ -650,7 +690,7 @@ def build_live(
     more until both have compared their states between the commands."""
     server.wait("NET574 held")
     builders = in_server_order(server, clients)
-    sent = [sum("NET574 sent" in line for line in peer.lines) for peer in builders]
+    sent = [peer.count("NET574 sent") for peer in builders]
     for peer, site in zip(builders, sites, strict=True):
         peer.trigger(site.action())
     for peer, before in zip(builders, sent, strict=True):
@@ -689,14 +729,15 @@ def compared(client: Peer) -> list[int]:
 def await_sync(client: Peer, frames: range, count: int) -> None:
     """Wait until the client has compared its state in so many of these live frames. States that
     differ stay so: a comparison in any later frame shows it."""
-    network_map.until(
-        client,
-        f"{count} sync checks from frame {frames.start} on",
-        lambda: (
-            sync_error(client) is not None
-            or sum(frame in frames for frame in compared(client)) >= count
-        ),
-    )
+    found = 0
+
+    def reached(line: str) -> bool:
+        nonlocal found
+        if line.startswith("NET574 compares "):
+            found += int(line.split()[2]) in frames
+        return found >= count or bool(SYNC_ERROR.search(line))
+
+    client.wait_until(f"{count} sync checks from frame {frames.start} on", reached)
     if error := sync_error(client):
         raise RuntimeError(f"{client.folder.name}: {error}")
 
@@ -721,14 +762,15 @@ def lose_sync(peers: list[Peer], client: Peer) -> None:
     else:
         raise RuntimeError(f"{client.folder.name}: no sync check in {draws}")
     client.wait("Sync error detected")
+    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
+    client.finish()
+    # The whole log, up to the client's exit: no comparison after the error either (#1685).
     after = [frame for frame in compared(client) if frame >= int(drew)]
     if after != [int(drew)]:
         raise RuntimeError(
             f"{client.folder.name}: its state differs since frame {drew}, and it compared it "
-            f"in frames {after} until it noticed"
+            f"in frames {after} until it ended"
         )
-    peers[0].wait("Receive_CLIENT_ERROR(): errorno=1")
-    client.finish()
 
 
 def run_live(
