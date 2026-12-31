@@ -132,7 +132,7 @@ jobs:
     - name: Install pinned Rust compiler
       run: |
         channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
-        rustup toolchain install "$channel" --profile minimal
+        rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
     - name: Check Rust feature powerset
       run: python3 tools/check-rust-workspace.py --feature-powerset
 

@@ -5,8 +5,10 @@ import contextlib
 import itertools
 import json
 import os
+import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -186,6 +188,8 @@ unittest.main()
         cannot be left out of it (#1063)."""
         jobs = workflow("ci-quick.yml")["jobs"]
         self.assertEqual(jobs["quick"]["name"], "Quick validation")
+        toolchain = tomllib.loads((migration.ROOT / "rust-toolchain.toml").read_text())
+        components = set(toolchain["toolchain"]["components"])
         self.assertEqual(set(jobs["quick"]["needs"]), set(jobs) - {"quick"})
         for name, body in jobs.items():
             if name != "quick":
@@ -193,6 +197,16 @@ unittest.main()
                 # Each job keys its own uv cache on Quick's own pins (#940).
                 (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
                 self.assertEqual(uv["with"]["cache-suffix"], name)
+                # Each installs every component rust-toolchain.toml names. Without
+                # one, each cargo call downloads it, and parallel ones collide (#1661).
+                (rust,) = (
+                    s
+                    for s in body["steps"]
+                    if s.get("name") == "Install pinned Rust compiler"
+                )
+                named = re.search(r"--component (\S+)", rust["run"])
+                assert named, name
+                self.assertLessEqual(components, set(named[1].split(",")), name)
 
     def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
         """A skipped required check passes, so the reporting job always runs
