@@ -1827,6 +1827,53 @@ class QueueWaitTests(unittest.TestCase):
         self.assertTrue(all(call.args[0] <= 15 for call in sleep.call_args_list))
         return code, output, calls
 
+    def dequeue(
+        self, *states: dict[str, Any], jobs: Sequence[dict[str, Any]] = ()
+    ) -> tuple[int, str, list[tuple[str, ...]]]:
+        """`dequeue 170` while its group's run is in progress; the shared log is
+        left in `self.log`."""
+        run = self.RUNS["workflow_runs"][0]
+        run = {**run, "status": "in_progress", "head_sha": MERGE}
+        self.log = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        with (
+            patch.object(self, "RUNS", {"workflow_runs": [run]}),
+            patch.object(self, "JOBS", [{"jobs": list(jobs)}]),
+            patch.object(ci.preflight_stamp, "common_local", return_value=self.log),
+        ):
+            return self.run_main(
+                list(states),
+                argv=["ci.py", "dequeue", "170", "a fault", "--repo", "example/fork"],
+            )
+
+    def test_dequeue_takes_a_pr_out_cancels_its_run_and_logs_the_reason(self) -> None:
+        url = self.RUNS["workflow_runs"][0]["html_url"]
+        late = job_row(1, "quick / Rust checks", "failure")
+        for label, jobs, refused, logged in (
+            ("running", [], False, "a fault"),
+            ("a job had failed", [late], False, None),
+            ("the run had ended", [], True, None),
+        ):
+            with (
+                self.subTest(label),
+                patch.object(self, "cancel_fails", refused),
+            ):
+                code, output, calls = self.dequeue(self.QUEUED, jobs=jobs)
+                self.assertEqual(code, 0)
+                self.assertIn("PR #170 taken out of the merge queue", output)
+                self.assertEqual(sum(f"query={ci.DEQUEUE}" in c for c in calls), 1)
+                self.assertEqual(calls[-1][:3], ("run", "cancel", "7"))
+                with patch.object(
+                    ci.preflight_stamp, "common_local", return_value=self.log
+                ):
+                    read = ci.preflight_stamp.logged_reason
+                    self.assertEqual(read("dequeue", "PR #170"), "a fault")
+                    self.assertEqual(read(ci.DEQUEUED, url), logged)
+
+    def test_dequeue_refuses_a_pr_that_is_not_queued(self) -> None:
+        code, _, calls = self.dequeue(self.REMOVED)
+        self.assertEqual(code, 1)
+        self.assertEqual(len(calls), 1)
+
     def test_an_unmergeable_pr_is_taken_out_of_the_queue_with_advice(self) -> None:
         """#1374 sat behind #1369, with which it conflicted (#1380)."""
         unread = subprocess.CalledProcessError(1, "git")
@@ -2746,6 +2793,41 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "clashes"),
             ):
                 self.enqueue(queue=[self.EJECTED], ejected=PREVIOUS, entry=entry)
+
+    def test_a_run_that_dequeue_cancelled_is_no_failure_of_the_queue(self) -> None:
+        entry = {"state": "QUEUED", "position": 1}
+        taken = dict(
+            self.EJECTED,
+            conclusion="cancelled",
+            created_at="2026-11-13T00:00:00Z",
+            html_url="https://github.com/example/fork/actions/runs/33",
+        )
+
+        def reason(kind: str, subject: str) -> str | None:
+            known = (kind, subject) == (ci.DEQUEUED, taken["html_url"])
+            return "a fault" if known else None
+
+        with patch.object(ci.preflight_stamp, "logged_reason", side_effect=reason):
+            # A new head owes what any enqueue asks, and no stamp.
+            self.enqueue(queue=[taken], ejected=PREVIOUS, entry=entry)
+            self.stamp.assert_not_called()
+            # It does where the head taken out had failed by itself before, or where
+            # the run ended by itself before the cancel took effect.
+            ended = dict(taken, conclusion="failure")
+            for queue in ([taken, self.EJECTED], [ended]):
+                with self.subTest(queue=len(queue)):
+                    self.enqueue(queue=queue, ejected=PREVIOUS, entry=entry)
+                    self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+            # The same head says why the reason is settled, and has its one retry left.
+            with self.assertRaisesRegex(ValueError, r"\(a fault; .*--retry REASON"):
+                self.enqueue(queue=[taken], entry=entry)
+            for queue in ([taken], [taken, taken], [taken, self.EJECTED]):
+                with self.subTest(retried=len(queue)):
+                    reported, _ = self.enqueue(queue=queue, retry="fixed", entry=entry)
+                    self.assertTrue(reported.startswith("queued"))
+            twice = [taken, self.EJECTED, self.EJECTED]
+            with self.assertRaisesRegex(ValueError, "2 times.*root"):
+                self.enqueue(queue=twice, retry="fixed", entry=entry)
 
     def test_a_new_head_after_ejection_without_a_stamp_is_refused(self) -> None:
         with (

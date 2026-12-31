@@ -252,6 +252,8 @@ FAILED = ("failure", "timed_out", "startup_failure")
 # A merge-group run is cancelled only by a job timeout or by hand: its concurrency
 # group is its own run, so no later run cancels it. Either removes the PR.
 REMOVED = (*FAILED, "cancelled")
+# The log's kind for each merge-group run that `dequeue` cancelled.
+DEQUEUED = "dequeued-run"
 REQUESTS = Path(".local/ci-requests")
 # Job conclusions that fail a run; a cancelled job or lost runner has no failed step.
 JOB_FAILED = (
@@ -1781,6 +1783,8 @@ def removal(repository: str, pr: int, state: str) -> QueueRemoved:
         f"PR #{pr} left the merge queue ({state}); merge-group run "
         f"{run['status']}/{run['conclusion']}: {run['html_url']}"
     ]
+    if reason := preflight_stamp.logged_reason(DEQUEUED, run["html_url"]):
+        lines.append(f"taken out with ci.py dequeue: {reason}")
     lines += [
         f"failed job: {job['name']} ({job['html_url']})"
         for job in failed_jobs(repository, run["id"])
@@ -1845,6 +1849,35 @@ def out_of_queue(repository: str, pulls: Sequence[int]) -> list[int]:
 def dequeue(repository: str, pr: int) -> None:
     node = api(repository, f"pulls/{pr}")["node_id"]
     gh("api", "graphql", "-f", f"query={DEQUEUE}", "-f", f"id={node}")
+
+
+def dequeue_command(args: argparse.Namespace) -> None:
+    """Take a PR out of the queue, cancel its group's runs and log the reason. The
+    log names each run cancelled here before a job of it had failed: `requeue_gate`
+    does not count those as failures (#1690)."""
+    repository = repository_of(args.repo)
+    pull = api(repository, f"pulls/{args.pr}")
+    if not queue_state(repository, args.pr)["mergeQueueEntry"]:
+        raise ValueError(f"PR #{args.pr} is not in the merge queue")
+    dequeue(repository, args.pr)
+    head = pull["head"]["sha"]
+    log = preflight_stamp.log_override("dequeue", f"PR #{args.pr}", head, args.reason)
+    print(f"PR #{args.pr} taken out of the merge queue; logged in {log}", flush=True)
+    for run in queue_runs(repository, args.pr, pull["created_at"]):
+        if run["status"] == "completed":
+            continue
+        url = run["html_url"]
+        failed = failed_jobs(repository, run["id"])
+        try:
+            gh("run", "cancel", str(run["id"]), "--repo", repository)
+        except subprocess.CalledProcessError as error:
+            print(f"{url} not cancelled, so its result counts: {failure_text(error)}")
+            continue
+        if failed:
+            print(f"cancelled {url}, which counts as failed: {failed[0]['name']}")
+        else:
+            preflight_stamp.log_override(DEQUEUED, url, run["head_sha"], args.reason)
+            print(f"cancelled {url}")
 
 
 def queued_ahead(
@@ -2160,31 +2193,53 @@ def ejected_head(repository: str, run: QueueRun) -> str:
     return api(repository, f"commits/{run['head_sha']}")["parents"][1]["sha"]
 
 
+def dequeued_for(run: QueueRun) -> str | None:
+    """Why `dequeue_command` cancelled a merge-group run, or None where it did not:
+    a run that ended otherwise, before the cancel took effect, keeps its result."""
+    if run["conclusion"] != "cancelled":
+        return None
+    return preflight_stamp.logged_reason(DEQUEUED, run["html_url"])
+
+
 def requeue_gate(
     repository: str, pr: int, opened: str, head: str, retry: str | None
 ) -> None:
     """After the queue removes a PR for a failure, it queues again only with a new
     head that has a preflight stamp, or once unchanged after a runner or network
     failure the agent names with --retry. A new head may be behind the base:
-    refuse_clash tests it on the current one (#1411)."""
+    refuse_clash tests it on the current one (#1411).
+
+    A run that `dequeue_command` cancelled is no failure: a new head after it owes
+    no stamp here, unless the head taken out had failed by itself before (#1690).
+    An unchanged head still needs --retry, which says why the reason is settled."""
     runs = queue_runs(repository, pr, opened)
     if not runs or runs[0]["conclusion"] not in REMOVED:
         return
     url = runs[0]["html_url"]
-    if ejected_head(repository, runs[0]) != head:
-        require_stamp(pr, head, None)
+    tested = ejected_head(repository, runs[0])
+    reason = dequeued_for(runs[0])
+    failed = [
+        run
+        for run in runs
+        if run["conclusion"] in REMOVED
+        and dequeued_for(run) is None
+        and ejected_head(repository, run) == tested
+    ]
+    if tested != head:
+        if failed:
+            require_stamp(pr, head, None)
         return
+    if not retry and reason is not None:
+        raise ValueError(
+            f"PR #{pr} was taken out of the queue at this head ({reason}; {url}). "
+            "Once that is settled, queue it again with --retry REASON"
+        )
     if not retry:
         raise ValueError(
             f"The queue removed PR #{pr} at this head ({url}). Fix the cause and "
             "pass preflight; for a runner or network failure, "
             "queue it once more with --retry REASON"
         )
-    failed = [
-        run
-        for run in runs
-        if run["conclusion"] in REMOVED and ejected_head(repository, run) == head
-    ]
     if len(failed) > 1:
         raise ValueError(
             f"PR #{pr} failed the queue {len(failed)} times at {head}; "
@@ -3856,6 +3911,7 @@ HANDLERS = {
     "reviewer": lambda args: review_start.run(args, repository_of(args.repo)),
     "acceptances": acceptances_command,
     "queue-wait": queue_wait_command,
+    "dequeue": dequeue_command,
     "ready": ready_command,
     "enqueue": lambda args: print(f"PR #{args.pr}: {enqueue(args)}"),
     "failures": failures,
@@ -4042,7 +4098,8 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
     entered.add_argument(
         "--retry",
         metavar="REASON",
-        help="queue an unchanged head once more after a runner or network failure; logged",
+        help="queue an unchanged head once more after a runner or network failure, or "
+        "after dequeue; logged",
     )
     entered.add_argument(
         "--no-recheck",
@@ -4056,6 +4113,14 @@ def pr_parsers(commands: argparse._SubParsersAction) -> None:
         "the merge group requires, and never CI; prints what it skips and logs "
         "REASON. For root, or an agent root authorizes",
     )
+    taken = commands.add_parser(
+        "dequeue",
+        help="take a PR out of the merge queue, cancel its group's run and log REASON. "
+        "For root, or an agent root authorizes",
+    )
+    taken.add_argument("pr", type=int)
+    taken.add_argument("reason", metavar="REASON")
+    taken.add_argument("--repo")
     counted = commands.add_parser(
         "failures", help=f"count failed runs, leaving out {CONTROL} negative controls"
     )
