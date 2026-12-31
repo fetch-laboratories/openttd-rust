@@ -74,6 +74,12 @@ impl TileServices {
         // SAFETY: The tables live for the process.
         unsafe { &*self.shared }
     }
+    /// The industry resolver table.
+    #[expect(unsafe_code, reason = "a reference to a process-lifetime table")]
+    fn resolver(&self) -> &super::resolver::ResolverServices {
+        // SAFETY: The tables live for the process.
+        unsafe { &*(self.resolver)() }
+    }
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(
         &self,
@@ -82,11 +88,9 @@ impl TileServices {
         gfx: IndustryGfx,
         callback: CallbackID,
     ) -> u16 {
-        // SAFETY: The tables live for the process.
-        let s = unsafe { &*(self.resolver)() };
         let industry = super::get_by_tile(&world.types, tile);
         super::resolver::get_industry_tile_callback(
-            s,
+            self.resolver(),
             &super::resolver::IndustryTileResolverArgs {
                 callback,
                 ..super::resolver::IndustryTileResolverArgs::new(gfx, tile, industry)
@@ -856,9 +860,8 @@ pub(crate) fn get_foundation_industry(
      */
     if gfx >= IndustryGfx::NEW_INDUSTRYTILEOFFSET {
         let context = || {
-            // SAFETY: The tables live for the process.
-            let services = unsafe { &*(tile_procs.resolver)() };
-            (services, super::get_by_tile(&world.types, tile))
+            let industry = super::get_by_tile(&world.types, tile);
+            (tile_procs.resolver(), industry)
         };
         if !draws_foundation(world, get_industry_tile_spec(gfx), gfx, tile, context) {
             return crate::slope_type::Foundation::FOUNDATION_NONE;
