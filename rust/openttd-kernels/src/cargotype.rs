@@ -352,20 +352,6 @@ impl CargoSpecRef {
         read_field!(self.0, current_payment)
     }
 
-    /// `CargoSpec::rating_colour`.
-    #[must_use]
-    pub fn rating_colour(self) -> PixelColour {
-        PixelColour {
-            p: read_field!(self.0, rating_colour),
-        }
-    }
-
-    /// `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
-    #[must_use]
-    pub fn abbrev(self) -> StringID {
-        read_field!(self.0, abbrev)
-    }
-
     /// `CargoSpec::legend_colour`.
     #[must_use]
     pub fn legend_colour(self) -> PixelColour {
@@ -387,11 +373,6 @@ impl CargoSpecRef {
     /// Store `CargoSpec::legend_colour`.
     pub(crate) fn set_legend_colour(self, legend_colour: u8) {
         write_field!(self.0, legend_colour, legend_colour);
-    }
-
-    /// Store `CargoSpec::rating_colour`.
-    pub(crate) fn set_rating_colour(self, rating_colour: u8) {
-        write_field!(self.0, rating_colour, rating_colour);
     }
 
     /// Store `CargoSpec::weight`.
@@ -468,11 +449,6 @@ impl CargoSpecRef {
         write_field!(self.0, quantifier, quantifier);
     }
 
-    /// Store `CargoSpec::abbrev`.
-    pub(crate) fn set_abbrev(self, abbrev: StringID) {
-        write_field!(self.0, abbrev, abbrev);
-    }
-
     /// Store `CargoSpec::grffile`.
     pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
         write_field!(self.0, grffile, grffile);
@@ -495,6 +471,10 @@ impl CargoSpecRef {
         /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to
         /// resolve an action123 chain).
         both sprite, set_sprite: SpriteID;
+        /// `CargoSpec::rating_colour`: the colour of the bar for its waiting cargo, in the palette.
+        @public both rating_colour, set_rating_colour: u8;
+        /// `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
+        @public both abbrev, set_abbrev: StringID;
     }
 
     /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.

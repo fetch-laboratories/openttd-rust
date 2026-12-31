@@ -11,25 +11,31 @@
 //! and a row is named by its path: the IDs from the cargo down to the entry.
 
 use openttd_kernels::cargo_type::CargoType;
-use openttd_kernels::gui_api::{StationRef, str_natural_compare};
+use openttd_kernels::gui_api::StationRef;
 use openttd_kernels::station_type::StationID;
 use std::cmp::Ordering;
 
 /// `SortOrder`: whether the entries of a column are shown in ascending order.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum SortOrder {
-    Descending,
-    Ascending,
+pub(super) struct SortOrder(pub(super) u8);
+
+impl SortOrder {
+    pub(super) const SO_DESCENDING: Self = Self(0);
+    pub(super) const SO_ASCENDING: Self = Self(1);
 }
 
 /// `CargoSortType`, of the two that a player can choose. The others are how the original finds an
 /// entry by its ID.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum CargoSortType {
+pub(super) struct CargoSortType(u8);
+
+impl CargoSortType {
     /// by the same principle the entries are being grouped
-    AsGrouping,
+    pub(super) const AsGrouping: Self = Self(0);
     /// by amount of cargo
-    Count,
+    pub(super) const Count: Self = Self(1);
 }
 
 /// The ID of an entry: a cargo in the first column, and a station in the others.
@@ -242,12 +248,10 @@ impl CargoDataEntry {
         let mut children: Vec<&Self> = self.children.iter().collect();
         children.sort_by(|a, b| {
             let (st1, st2) = (a.id.station(), b.id.station());
-            match r#type {
-                CargoSortType::AsGrouping => sort_station(st1, st2, order),
-                CargoSortType::Count => match directed(a.count.cmp(&b.count), order) {
-                    Ordering::Equal => sort_station(st1, st2, order),
-                    counts => counts,
-                },
+            if r#type == CargoSortType::Count && a.count != b.count {
+                directed(a.count.cmp(&b.count), order)
+            } else {
+                sort_station(st1, st2, order)
             }
         });
         children
@@ -255,10 +259,11 @@ impl CargoDataEntry {
 }
 
 /// A comparison in the direction of the order.
-const fn directed(ascending: Ordering, order: SortOrder) -> Ordering {
-    match order {
-        SortOrder::Ascending => ascending,
-        SortOrder::Descending => ascending.reverse(),
+fn directed(ascending: Ordering, order: SortOrder) -> Ordering {
+    if order == SortOrder::SO_ASCENDING {
+        ascending
+    } else {
+        ascending.reverse()
     }
 }
 
@@ -271,8 +276,7 @@ fn sort_station(st1: StationID, st2: StationID, order: SortOrder) -> Ordering {
         (None, None) => st1.cmp(&st2),
         (Some(a), Some(b)) => {
             // Sort by name (natural sorting).
-            let res =
-                a.with_cached_name(|a| b.with_cached_name(|b| str_natural_compare(a, b, false)));
+            let res = a.compare_names(b);
             res.cmp(&0).then(st1.cmp(&st2))
         }
     };

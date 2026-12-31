@@ -237,22 +237,6 @@ impl TownRef {
         xy(self.0)
     }
 
-    /// `exclusivity`: which company has exclusivity.
-    #[must_use]
-    #[expect(unsafe_code, reason = "a field-sized load of the live town")]
-    pub fn exclusivity(self) -> CompanyID {
-        // SAFETY: A live town.
-        unsafe { (*self.0).exclusivity }
-    }
-
-    /// `exclusive_counter`: months till the exclusivity expires.
-    #[must_use]
-    #[expect(unsafe_code, reason = "a field-sized load of the live town")]
-    pub fn exclusive_counter(self) -> u8 {
-        // SAFETY: A live town.
-        unsafe { (*self.0).exclusive_counter }
-    }
-
     /// The cargo of each row of `supplied`, in order. Each is copied before the visit.
     #[expect(unsafe_code, reason = "field-sized loads of the live town's rows")]
     pub fn for_each_cargo_supplied(self, mut visit: impl FnMut(CargoType)) {
@@ -280,6 +264,10 @@ impl TownRef {
         self => self.0;
         /// Mask of valid history records.
         @private get valid_history: ValidHistoryMask;
+        /// `exclusivity`: which company has exclusivity.
+        @public get exclusivity: CompanyID;
+        /// `exclusive_counter`: months till the exclusivity expires.
+        @public get exclusive_counter: u8;
     }
 }
 

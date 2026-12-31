@@ -105,7 +105,7 @@ pub struct RustWindows {
         fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
     /// `ShowStoryBook`.
     pub show_story_book: fn(CompanyID, StoryPageID, bool),
-    /// `ShowWaypointWindow`.
+    /// `ShowStationViewWindow`.
     pub show_station_view_window: fn(StationID),
     /// `ShowWaypointWindow`.
     pub show_waypoint_window: fn(StationID),

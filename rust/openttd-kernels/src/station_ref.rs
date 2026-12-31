@@ -18,6 +18,7 @@ use crate::company_type::CompanyID;
 use crate::services_assert::shared;
 use crate::station_base::{Airport, GoodsEntry};
 use crate::station_type::{StationFacilities, StationID};
+use crate::string_func::str_natural_compare;
 use crate::tile_type::TileIndex;
 use crate::town::record::TownRef;
 
@@ -80,11 +81,18 @@ impl StationRef {
         Airport::blocks(self.0).test(AirportBlock::AirportClosed)
     }
 
-    /// `st->GetCachedName()`, for a comparison: `read` changes no name.
-    #[expect(unsafe_code, reason = "borrows the name of the live record")]
-    pub fn with_cached_name<R>(self, read: impl FnOnce(&[u8]) -> R) -> R {
-        // SAFETY: The view lasts until the name or its cache changes, which `read` does not do.
-        read(unsafe { base_station_base::get_cached_name(self.0).bytes() })
+    /// `StrNaturalCompare(st->GetCachedName(), other->GetCachedName())`: how the names of two
+    /// stations compare, less than, equal to or greater than 0.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the names of live records")]
+    pub fn compare_names(self, other: Self) -> i32 {
+        let (name, other) = (
+            base_station_base::get_cached_name(self.0),
+            base_station_base::get_cached_name(other.0),
+        );
+        // SAFETY: Each view lasts until the name or its cache changes. Both caches are filled, and
+        // the comparison changes neither.
+        unsafe { str_natural_compare(name.bytes(), other.bytes(), false) }
     }
 
     /// `GetAcceptanceMask(st)`: get a mask of the cargo types that the station accepts.
@@ -151,28 +159,33 @@ impl StationRef {
         crate::station_cmd::monthly_supply(self.0, cargo)
     }
 
-    /// Lend `GetData().flows` to `read`, or nothing without data. `read` is arithmetic alone: it
-    /// enters no window and runs no command.
+    /// Lend `GetData().flows` to `read`, or nothing without data.
+    ///
+    /// # Safety
+    /// `read` changes no flow and no goods entry: it runs no command and enters no window, so it is
+    /// arithmetic over the flows and reads of other records alone.
     #[expect(unsafe_code, reason = "borrows the live flows of the goods entry")]
-    pub fn with_flows<R>(
+    pub unsafe fn with_flows<R>(
         self,
         cargo: CargoType,
         read: impl FnOnce(Option<&FlowStatMap>) -> R,
     ) -> R {
-        // SAFETY: Null or the entry's live map, which nothing changes while `read` runs.
+        // SAFETY: Null or the entry's live map, which `read` does not change.
         read(unsafe { GoodsEntry::flows(goods(self.0, cargo)).as_ref() })
     }
 
     /// Visit each packet of `GetData().cargo.Packets()` in order: the next hop it waits for, its
-    /// `GetFirstStation()` and its `Count()`. `visit` is arithmetic alone, as for
-    /// [`Self::with_flows`].
+    /// `GetFirstStation()` and its `Count()`.
+    ///
+    /// # Safety
+    /// `visit` changes no packet and no goods entry, as for [`Self::with_flows`].
     #[expect(unsafe_code, reason = "borrows the live list and its packets")]
-    pub fn for_each_packet(
+    pub unsafe fn for_each_packet(
         self,
         cargo: CargoType,
         mut visit: impl FnMut(StationID, StationID, u16),
     ) {
-        // SAFETY: Null or the entry's live list, which nothing changes while `visit` runs.
+        // SAFETY: Null or the entry's live list, which `visit` does not change.
         let Some(list) = (unsafe { GoodsEntry::cargo(goods(self.0, cargo)).as_ref() }) else {
             return;
         };

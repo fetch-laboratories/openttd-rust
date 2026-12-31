@@ -46,6 +46,7 @@ pub use crate::cargo_type::EMPTY_CARGO_ARRAY;
 pub use crate::cargo_type::cargo_array_get_count;
 pub use crate::cargo_type::is_valid_cargo_type;
 pub use crate::cargotype::CargoSpecRef;
+pub use crate::cargotype::SetCargoBitIterator;
 pub use crate::cargotype::build_cargo_acceptance_string;
 pub use crate::cargotype::cargo_spec_get;
 pub use crate::cargotype::get_largest_cargo_icon_size;

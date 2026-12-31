@@ -18,6 +18,7 @@ use crate::misc_gui::show_query_string;
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_station;
 use crate::viewport_gui::show_extra_viewport_window;
 use cargo_data::{CargoDataEntry, CargoSortType, EntryID, NUM_COLUMNS, RowPath, SortOrder};
+use openttd_core::bitmath_func::find_first_bit;
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::{CargoFilterCriteria, CargoType, CargoTypes};
 use openttd_kernels::company_type::{CompanyID, Owner};
@@ -28,10 +29,10 @@ use openttd_kernels::gui_api::{
     DropDownListIconItem, DropDownOption, DropDownOptions, DropDownString, Fill, FlowStatMap,
     GUIList, GameState, Listing, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PAL_NONE,
     PC_GREEN, PC_RED, Point, PostedCommand, QueryStringFlag, QueryStringFlags, Rect,
-    RustWindowDesc, SPR_GOTO_LOCATION, SPR_RENAME, SZSP_NONE, SortButtonState, StationRef,
-    TextStyle, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell,
-    WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
-    allocate_window_desc_front, cargo_mask, cargo_spec_get, ceil_div, centre_bounds,
+    RustWindowDesc, SPR_GOTO_LOCATION, SPR_RENAME, SZSP_NONE, SetCargoBitIterator, SortButtonState,
+    StationRef, TextStyle, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType,
+    WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
+    WindowRef, allocate_window_desc_front, cargo_mask, cargo_spec_get, ceil_div, centre_bounds,
     close_window_by_id, ctrl_pressed, debug, divide_approx, draw_sprite, draw_string,
     draw_string_in, draw_string_multi_line, find_window_by_class, get_character_width,
     get_contrast_colour, get_height, get_largest_cargo_icon_size, get_string,
@@ -42,7 +43,7 @@ use openttd_kernels::gui_api::{
     make_drop_down_list_icon_item, make_drop_down_list_string_item, maxdim, new_window,
     scale_gui_trad, scroll_main_window_to_tile, set_viewport_catchment_station,
     set_viewport_station_rect, set_viewport_waypoint_rect, settings_client, settings_game,
-    sort_button_width, str_natural_compare, to_percent8, using_wallclock_units, widget_dimensions,
+    sort_button_width, to_percent8, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::linkgraph_type::DistributionType;
@@ -134,7 +135,9 @@ fn stations_wnd_show_station_rating(
 
     let padding = scale_gui_trad(1);
     let width = right.wrapping_sub(left);
-    let colour = cs.rating_colour();
+    let colour = PixelColour {
+        p: cs.rating_colour(),
+    };
     let tc = get_contrast_colour(colour, CONTRAST_THRESHOLD);
     let share = |part: u32, width: i32, full: u32| {
         (part.wrapping_mul(width.cast_unsigned()) / full).cast_signed()
@@ -256,11 +259,6 @@ const SORTER_FUNCS: [SortFunction; 6] = [
     station_rating_min_sorter,
 ];
 
-/// `SetCargoBitIterator`: the cargoes of a mask, in ascending order.
-fn cargoes_of(mask: CargoTypes) -> impl Iterator<Item = CargoType> {
-    all_cargoes().filter(move |&cargo| mask.has_bit(cargo))
-}
-
 /// Every cargo slot.
 fn all_cargoes() -> impl Iterator<Item = CargoType> {
     (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base)
@@ -269,7 +267,7 @@ fn all_cargoes() -> impl Iterator<Item = CargoType> {
 /// `StationNameSorter`: sort stations by their name.
 fn station_name_sorter(a: StationRef, b: StationRef, _: CargoTypes) -> bool {
     // Sort by name (natural sorting).
-    let r = a.with_cached_name(|a| b.with_cached_name(|b| str_natural_compare(a, b, false)));
+    let r = a.compare_names(b);
     if r == 0 {
         return a.index() < b.index();
     }
@@ -283,7 +281,7 @@ fn station_type_sorter(a: StationRef, b: StationRef, _: CargoTypes) -> bool {
 
 /// The difference of the cargo of two stations, summed as the original's `int`.
 fn difference(cargo_filter: CargoTypes, difference_of: impl Fn(CargoType) -> u32) -> i32 {
-    cargoes_of(cargo_filter)
+    SetCargoBitIterator::new(cargo_filter)
         .fold(0_u32, |diff, cargo| diff.wrapping_add(difference_of(cargo)))
         .cast_signed()
 }
@@ -309,7 +307,7 @@ fn station_waiting_available_sorter(
 
 /// The ratings of a station for the cargoes of a filter.
 fn ratings(st: StationRef, cargo_filter: CargoTypes) -> impl Iterator<Item = u8> {
-    cargoes_of(cargo_filter)
+    SetCargoBitIterator::new(cargo_filter)
         .filter(move |&cargo| st.has_rating(cargo))
         .map(move |cargo| st.rating(cargo))
 }
@@ -568,11 +566,12 @@ impl CompanyStationsWindow {
 
         match index {
             0..NUM_CARGO => {
-                let bit = CargoTypes::from_base(1 << index);
+                let cargo = CargoType::from_base(chosen(index));
                 if ctrl_pressed() {
-                    filter.cargoes = CargoTypes::from_base(filter.cargoes.base() ^ bit.base());
+                    filter.cargoes.toggle_bit(cargo);
                 } else {
-                    filter.cargoes = bit;
+                    filter.cargoes = CargoTypes::from_base(0);
+                    filter.cargoes.set_bit(cargo);
                     filter.include_no_rating = false;
                 }
             }
@@ -840,13 +839,11 @@ impl WindowHandler for CompanyStationsWindow {
                 } else {
                     STR_CARGO_TYPE_FILTER_ALL
                 }
+            } else if cargoes.base().is_power_of_two() && !include_no_rating {
+                let cargo = CargoType::from_base(find_first_bit(cargoes.base()));
+                cargo_spec_get(cargo).name()
             } else {
-                match cargoes_of(cargoes).next() {
-                    Some(cargo) if cargoes.base().is_power_of_two() && !include_no_rating => {
-                        cargo_spec_get(cargo).name()
-                    }
-                    _ => STR_STATION_LIST_CARGO_FILTER_MULTIPLE,
-                }
+                STR_STATION_LIST_CARGO_FILTER_MULTIPLE
             };
             return get_string(string, []);
         }
@@ -1048,25 +1045,31 @@ pub(crate) fn show_company_stations(company: CompanyID) {
 }
 
 /// `StationViewWindow::Grouping`: type of grouping used in each of the "columns".
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Grouping {
+struct Grouping(u8);
+
+impl Grouping {
     /// Group by source of cargo ("from").
-    Source,
+    const GR_SOURCE: Self = Self(0);
     /// Group by next station ("via").
-    Next,
+    const GR_NEXT: Self = Self(1);
     /// Group by estimated final destination ("to").
-    Destination,
+    const GR_DESTINATION: Self = Self(2);
     /// Group by cargo type.
-    Cargo,
+    const GR_CARGO: Self = Self(3);
 }
 
 /// `StationViewWindow::Mode`: display mode of the cargo view.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
+struct Mode(u8);
+
+impl Mode {
     /// Show cargo waiting at the station.
-    Waiting,
+    const MODE_WAITING: Self = Self(0);
     /// Show cargo planned to pass through the station.
-    Planned,
+    const MODE_PLANNED: Self = Self(1);
 }
 
 /// `StationViewWindow::sort_names`: names of the sorting options in the dropdown, and what each
@@ -1074,22 +1077,22 @@ enum Mode {
 const SORTINGS: [(StringID, Mode, CargoSortType); 4] = [
     (
         STR_STATION_VIEW_WAITING_STATION,
-        Mode::Waiting,
+        Mode::MODE_WAITING,
         CargoSortType::AsGrouping,
     ),
     (
         STR_STATION_VIEW_WAITING_AMOUNT,
-        Mode::Waiting,
+        Mode::MODE_WAITING,
         CargoSortType::Count,
     ),
     (
         STR_STATION_VIEW_PLANNED_STATION,
-        Mode::Planned,
+        Mode::MODE_PLANNED,
         CargoSortType::AsGrouping,
     ),
     (
         STR_STATION_VIEW_PLANNED_AMOUNT,
-        Mode::Planned,
+        Mode::MODE_PLANNED,
         CargoSortType::Count,
     ),
 ];
@@ -1097,14 +1100,16 @@ const SORTINGS: [(StringID, Mode, CargoSortType); 4] = [
 /// `StationViewWindow::group_names`: names of the grouping options in the dropdown, and the grouping
 /// of the columns behind the first for each.
 const GROUPINGS: [(StringID, [Grouping; NUM_COLUMNS - 1]); 6] = {
-    use Grouping::{Destination, Next, Source};
+    const S: Grouping = Grouping::GR_SOURCE;
+    const V: Grouping = Grouping::GR_NEXT;
+    const D: Grouping = Grouping::GR_DESTINATION;
     [
-        (STR_STATION_VIEW_GROUP_S_V_D, [Source, Next, Destination]),
-        (STR_STATION_VIEW_GROUP_S_D_V, [Source, Destination, Next]),
-        (STR_STATION_VIEW_GROUP_V_S_D, [Next, Source, Destination]),
-        (STR_STATION_VIEW_GROUP_V_D_S, [Next, Destination, Source]),
-        (STR_STATION_VIEW_GROUP_D_S_V, [Destination, Source, Next]),
-        (STR_STATION_VIEW_GROUP_D_V_S, [Destination, Next, Source]),
+        (STR_STATION_VIEW_GROUP_S_V_D, [S, V, D]),
+        (STR_STATION_VIEW_GROUP_S_D_V, [S, D, V]),
+        (STR_STATION_VIEW_GROUP_V_S_D, [V, S, D]),
+        (STR_STATION_VIEW_GROUP_V_D_S, [V, D, S]),
+        (STR_STATION_VIEW_GROUP_D_S_V, [D, S, V]),
+        (STR_STATION_VIEW_GROUP_D_V_S, [D, V, S]),
     ]
 };
 
@@ -1181,11 +1186,11 @@ impl StationViewWindow {
                 line_height: Cell::new(0),
                 cargo_icon_size: Cell::new(Dimension::default()),
                 sorting: Cell::new(CargoSortType::AsGrouping),
-                sort_order: Cell::new(SortOrder::Descending),
+                sort_order: Cell::new(SortOrder::SO_DESCENDING),
                 scroll_to_row: Cell::new(i32::MAX),
                 grouping_index: Cell::new(0),
-                current_mode: Cell::new(Mode::Waiting),
-                groupings: Cell::new([Grouping::Cargo; NUM_COLUMNS]),
+                current_mode: Cell::new(Mode::MODE_WAITING),
+                groupings: Cell::new([Grouping::GR_CARGO; NUM_COLUMNS]),
                 expanded_rows: WindowCell::new(CargoDataEntry::root()),
                 cached_destinations: WindowCell::new(CargoDataEntry::root()),
                 displayed_rows: WindowCell::new(Vec::new()),
@@ -1206,12 +1211,7 @@ impl StationViewWindow {
                 let gui = &settings_client().gui;
                 this.select_group_by(w, gui.station_gui_group_order.get());
                 this.select_sort_by(w, gui.station_gui_sort_by.get());
-                let order = if gui.station_gui_sort_order.get() == 0 {
-                    SortOrder::Descending
-                } else {
-                    SortOrder::Ascending
-                };
-                this.select_sort_order(w, order);
+                this.select_sort_order(w, SortOrder(gui.station_gui_sort_order.get()));
                 w.set_owner(st.owner());
             },
         )
@@ -1236,18 +1236,21 @@ impl StationViewWindow {
         let auto_distributed = is_auto_distributed(amount.cargo);
         let mut path = RowPath::ROOT;
         let mut expand = Some(expanded_rows);
-        for grouping in self.groupings.get() {
+        for (i, grouping) in self.groupings.get().into_iter().enumerate() {
             let Some(expanded) = expand else {
                 break;
             };
             let (is_shown, id) = match grouping {
-                Grouping::Cargo => (true, EntryID::from(amount.cargo)),
-                Grouping::Source => (
+                Grouping::GR_CARGO => {
+                    native_assert!(i == 0);
+                    (true, EntryID::from(amount.cargo))
+                }
+                Grouping::GR_SOURCE => (
                     auto_distributed || amount.source != here,
                     EntryID::from(amount.source),
                 ),
-                Grouping::Next => (auto_distributed, EntryID::from(amount.next)),
-                Grouping::Destination => (auto_distributed, EntryID::from(amount.dest)),
+                Grouping::GR_NEXT => (auto_distributed, EntryID::from(amount.next)),
+                _ => (auto_distributed, EntryID::from(amount.dest)),
             };
             if is_shown {
                 path = path.child(id);
@@ -1263,103 +1266,124 @@ impl StationViewWindow {
     /// packet from just looking at it. Returns the entry of the cargo.
     ///
     /// The counts of the entry and of its sources stay 0, as nothing reads them.
+    #[expect(
+        unsafe_code,
+        reason = "borrows the flows of a live station for arithmetic"
+    )]
     fn recalc_destinations(st: StationRef, cargo: CargoType) -> CargoDataEntry {
         let here = st.index();
         let mut entry = CargoDataEntry::new(EntryID::from(cargo));
 
-        st.with_flows(cargo, |flows| {
-            for (from, flow) in flows.into_iter().flat_map(FlowStatMap::iter) {
-                let mut source_entry = CargoDataEntry::new(EntryID::from(from));
-                let mut prev_count = 0;
-                for (&share, &via) in flow.get_shares() {
-                    let count = share.wrapping_sub(prev_count);
-                    // A station can have a restricted share beside its other one.
-                    let mut found = CargoDataEntry::new(EntryID::from(via));
-                    if via == here {
-                        found.add(&[EntryID::from(via)], count);
-                    } else {
-                        estimate_destinations(cargo, from, via, count, &mut found);
+        // SAFETY: The closure changes no flow: it builds entries, and reads the flows of other stations.
+        unsafe {
+            st.with_flows(cargo, |flows| {
+                for (from, flow) in flows.into_iter().flat_map(FlowStatMap::iter) {
+                    let mut source_entry = CargoDataEntry::new(EntryID::from(from));
+                    let mut prev_count = 0;
+                    for (&share, &via) in flow.get_shares() {
+                        let count = share.wrapping_sub(prev_count);
+                        // A station can have a restricted share beside its other one.
+                        let mut found = CargoDataEntry::new(EntryID::from(via));
+                        if via == here {
+                            found.add(&[EntryID::from(via)], count);
+                        } else {
+                            estimate_destinations(cargo, from, via, count, &mut found);
+                        }
+                        source_entry.merge(found);
+                        prev_count = share;
                     }
-                    source_entry.merge(found);
-                    prev_count = share;
+                    entry.insert(source_entry);
                 }
-                entry.insert(source_entry);
-            }
-        });
+            });
+        }
         entry
     }
 
     /// `BuildFlowList`: build up the cargo view for PLANNED mode and a specific cargo. `show` takes
     /// each amount.
+    #[expect(
+        unsafe_code,
+        reason = "borrows the flows of a live station for arithmetic"
+    )]
     fn build_flow_list(
         st: StationRef,
         cargo: CargoType,
         source_dest: &CargoDataEntry,
         mut show: impl FnMut(CargoAmount),
     ) {
-        st.with_flows(cargo, |flows| {
-            for (from, flow) in flows.into_iter().flat_map(FlowStatMap::iter) {
-                let source_entry = source_dest.retrieve(from.into());
-                for &via in flow.get_shares().values() {
-                    let via_entry = source_entry.and_then(|entry| entry.retrieve(via.into()));
-                    for dest_entry in via_entry.map_or(&[][..], CargoDataEntry::children) {
-                        show(CargoAmount {
-                            cargo,
-                            source: from,
-                            next: via,
-                            dest: dest_entry.id().station(),
-                            count: dest_entry.count(),
-                        });
+        // SAFETY: `show`, which adds to the rows of the caller, changes no flow: it builds entries, and reads the flows of other stations.
+        unsafe {
+            st.with_flows(cargo, |flows| {
+                for (from, flow) in flows.into_iter().flat_map(FlowStatMap::iter) {
+                    let source_entry = source_dest.retrieve(from.into());
+                    for &via in flow.get_shares().values() {
+                        let via_entry = source_entry.and_then(|entry| entry.retrieve(via.into()));
+                        for dest_entry in via_entry.map_or(&[][..], CargoDataEntry::children) {
+                            show(CargoAmount {
+                                cargo,
+                                source: from,
+                                next: via,
+                                dest: dest_entry.id().station(),
+                                count: dest_entry.count(),
+                            });
+                        }
                     }
                 }
-            }
-        });
+            });
+        }
     }
 
     /// `BuildCargoList`: build up the cargo view for WAITING mode and a specific cargo. `show` takes
     /// each amount.
+    #[expect(
+        unsafe_code,
+        reason = "visits the packets of a live station for arithmetic"
+    )]
     fn build_waiting_list(
         st: StationRef,
         cargo: CargoType,
         source_dest: &CargoDataEntry,
         mut show: impl FnMut(CargoAmount),
     ) {
-        st.for_each_packet(cargo, |next, source, packet_count| {
-            let packet_count = u32::from(packet_count);
-            let amount = |dest: StationID, count: u32| CargoAmount {
-                cargo,
-                source,
-                next,
-                dest,
-                count,
-            };
+        // SAFETY: `show`, which adds to the rows of the caller, changes no packet.
+        unsafe {
+            st.for_each_packet(cargo, |next, source, packet_count| {
+                let packet_count = u32::from(packet_count);
+                let amount = |dest: StationID, count: u32| CargoAmount {
+                    cargo,
+                    source,
+                    next,
+                    dest,
+                    count,
+                };
 
-            let via_entry = source_dest
-                .retrieve(source.into())
-                .and_then(|source_entry| source_entry.retrieve(next.into()));
-            let Some(via_entry) = via_entry else {
-                show(amount(StationID::Invalid, packet_count));
-                return;
-            };
+                let via_entry = source_dest
+                    .retrieve(source.into())
+                    .and_then(|source_entry| source_entry.retrieve(next.into()));
+                let Some(via_entry) = via_entry else {
+                    show(amount(StationID::Invalid, packet_count));
+                    return;
+                };
 
-            let mut remaining = packet_count;
-            let Some((last, others)) = via_entry.children().split_last() else {
-                return;
-            };
-            for dest_entry in others {
-                let val = divide_approx(
-                    packet_count.wrapping_mul(dest_entry.count()).cast_signed(),
-                    via_entry.count().cast_signed(),
-                );
-                let val = remaining.min(val.cast_unsigned());
-                remaining -= val;
-                show(amount(dest_entry.id().station(), val));
-            }
-            // Allocate all remaining waiting cargo to the last destination to avoid waiting cargo
-            // being "lost", and the displayed total waiting cargo not matching
-            // GoodsEntry::TotalCount()
-            show(amount(last.id().station(), remaining));
-        });
+                let mut remaining = packet_count;
+                let Some((last, others)) = via_entry.children().split_last() else {
+                    return;
+                };
+                for dest_entry in others {
+                    let val = divide_approx(
+                        packet_count.wrapping_mul(dest_entry.count()).cast_signed(),
+                        via_entry.count().cast_signed(),
+                    );
+                    let val = remaining.min(val.cast_unsigned());
+                    remaining -= val;
+                    show(amount(dest_entry.id().station(), val));
+                }
+                // Allocate all remaining waiting cargo to the last destination to avoid waiting cargo
+                // being "lost", and the displayed total waiting cargo not matching
+                // GoodsEntry::TotalCount()
+                show(amount(last.id().station(), remaining));
+            });
+        }
         show(CargoAmount {
             cargo,
             source: StationID::NEW_STATION,
@@ -1391,9 +1415,10 @@ impl StationViewWindow {
                         return;
                     };
                     let show = |amount| self.show_cargo(here, expanded_rows, &mut data, amount);
-                    match self.current_mode.get() {
-                        Mode::Waiting => Self::build_waiting_list(st, cargo, source_dest, show),
-                        Mode::Planned => Self::build_flow_list(st, cargo, source_dest, show),
+                    if self.current_mode.get() == Mode::MODE_WAITING {
+                        Self::build_waiting_list(st, cargo, source_dest, show);
+                    } else {
+                        Self::build_flow_list(st, cargo, source_dest, show);
                     }
                 });
             });
@@ -1407,22 +1432,22 @@ impl StationViewWindow {
         // Strings to be shown if the entry refers to the same station as this station GUI belongs
         // to, to a specific other station and to "any station".
         let (string_here, other_station, any) = match grouping {
-            Grouping::Source => (
+            Grouping::GR_SOURCE => (
                 STR_STATION_VIEW_FROM_HERE,
                 STR_STATION_VIEW_FROM,
                 STR_STATION_VIEW_FROM_ANY,
             ),
-            Grouping::Next => (
+            Grouping::GR_NEXT => (
                 STR_STATION_VIEW_VIA_HERE,
                 STR_STATION_VIEW_VIA,
                 STR_STATION_VIEW_VIA_ANY,
             ),
-            Grouping::Destination => (
+            Grouping::GR_DESTINATION => (
                 STR_STATION_VIEW_TO_HERE,
                 STR_STATION_VIEW_TO,
                 STR_STATION_VIEW_TO_ANY,
             ),
-            Grouping::Cargo => not_reached(),
+            _ => not_reached(),
         };
         if station == here {
             string_here
@@ -1447,9 +1472,9 @@ impl StationViewWindow {
         native_assert!(column < NUM_COLUMNS);
         let groupings = self.groupings.get();
         let is_non_stop =
-            if let Some(i) = (1..column).rfind(|&i| groupings[i] == Grouping::Destination) {
+            if let Some(i) = (1..column).rfind(|&i| groupings[i] == Grouping::GR_DESTINATION) {
                 path.ids()[i].station() == station
-            } else if groupings.get(column + 1) == Some(&Grouping::Destination) {
+            } else if groupings.get(column + 1) == Some(&Grouping::GR_DESTINATION) {
                 matches!(cd.children(), [only] if only.id().station() == station)
             } else {
                 false
@@ -1505,12 +1530,7 @@ impl StationViewWindow {
         column: usize,
     ) -> i32 {
         native_assert!(column < NUM_COLUMNS);
-        let entries = if self.groupings.get()[column] == Grouping::Cargo {
-            entry.children().iter().collect()
-        } else {
-            entry.sorted(self.sorting.get(), self.sort_order.get())
-        };
-        for cd in entries {
+        let mut draw = |cd: &CargoDataEntry| {
             let path = path.child(cd.id());
             let auto_distributed = is_auto_distributed(path.ids()[0].cargo());
 
@@ -1521,6 +1541,14 @@ impl StationViewWindow {
             if (auto_distributed || column == 0) && column < NUM_COLUMNS - 1 {
                 pos = self.draw_entries(area, cd, path, pos, column + 1);
             }
+        };
+        if self.groupings.get()[column] == Grouping::GR_CARGO {
+            entry.children().iter().for_each(draw);
+        } else {
+            entry
+                .sorted(self.sorting.get(), self.sort_order.get())
+                .into_iter()
+                .for_each(&mut draw);
         }
         pos
     }
@@ -1545,7 +1573,7 @@ impl StationViewWindow {
         let mut grouping = self.groupings.get()[column];
         let mut station = StationID::Invalid;
         let y = r.top - pos * line_height;
-        let str = if grouping == Grouping::Cargo {
+        let str = if grouping == Grouping::GR_CARGO {
             let icons = Rect {
                 left: r.left + expand_shrink_width,
                 top: y,
@@ -1556,11 +1584,11 @@ impl StationViewWindow {
             STR_STATION_VIEW_WAITING_CARGO
         } else {
             if !auto_distributed {
-                grouping = Grouping::Source;
+                grouping = Grouping::GR_SOURCE;
             }
             station = cd.id().station();
             let mut str = Self::get_grouping_string(grouping, here, station);
-            if grouping == Grouping::Next && str == STR_STATION_VIEW_VIA {
+            if grouping == Grouping::GR_NEXT && str == STR_STATION_VIEW_VIA {
                 str = self.search_non_stop(cd, &path, station, column);
             }
 
@@ -1592,7 +1620,7 @@ impl StationViewWindow {
             // Only draw '+' if there is something to be shown.
             let has_more = || {
                 let st = StationRef::get(here);
-                grouping == Grouping::Cargo
+                grouping == Grouping::GR_CARGO
                     && st.has_data(cargo)
                     && (st.reserved_count(cargo) > 0 || cd.has_transfers())
             };
@@ -1711,8 +1739,7 @@ impl StationViewWindow {
     /// `SelectSortOrder`: select a new sort order for the cargo view.
     fn select_sort_order(&self, w: WindowRef, order: SortOrder) {
         self.sort_order.set(order);
-        let value = u8::from(order == SortOrder::Ascending);
-        settings_client().gui.station_gui_sort_order.set(value);
+        settings_client().gui.station_gui_sort_order.set(order.0);
         w.set_dirty();
     }
 
@@ -1735,7 +1762,8 @@ impl StationViewWindow {
         settings_client().gui.station_gui_group_order.set(index);
         let (name, [first, second, third]) = GROUPINGS[usize::from(index)];
         w.core_widget(WID_SV_GROUP_BY).set_string(name);
-        self.groupings.set([Grouping::Cargo, first, second, third]);
+        self.groupings
+            .set([Grouping::GR_CARGO, first, second, third]);
         w.set_dirty();
     }
 
@@ -1778,6 +1806,10 @@ fn is_auto_distributed(cargo: CargoType) -> bool {
 ///
 /// `next` is the intermediate hop to start the calculation at ("next hop"), and `count` the size of
 /// the batch of cargo.
+#[expect(
+    unsafe_code,
+    reason = "borrows the flows of a live station for arithmetic"
+)]
 fn estimate_destinations(
     cargo: CargoType,
     source: StationID,
@@ -1802,21 +1834,24 @@ fn estimate_destinations(
     let mut tmp: Vec<(StationID, u32)> = Vec::new();
     let mut tmp_count = 0_u32;
     let as_cargo = |station: StationID| EntryID::from(station).cargo();
-    next_station.with_flows(cargo, |flows| {
-        let Some(flow) = flows.and_then(|flows| flows.find(source)) else {
-            return;
-        };
-        let mut prev_count = 0;
-        for (&share, &via) in flow.get_shares() {
-            let amount = share.wrapping_sub(prev_count);
-            match tmp.binary_search_by_key(&as_cargo(via), |child| as_cargo(child.0)) {
-                Ok(place) => tmp[place].1 = tmp[place].1.wrapping_add(amount),
-                Err(place) => tmp.insert(place, (via, amount)),
+    // SAFETY: The closure changes no flow: it builds entries, and reads the flows of other stations.
+    unsafe {
+        next_station.with_flows(cargo, |flows| {
+            let Some(flow) = flows.and_then(|flows| flows.find(source)) else {
+                return;
+            };
+            let mut prev_count = 0;
+            for (&share, &via) in flow.get_shares() {
+                let amount = share.wrapping_sub(prev_count);
+                match tmp.binary_search_by_key(&as_cargo(via), |child| as_cargo(child.0)) {
+                    Ok(place) => tmp[place].1 = tmp[place].1.wrapping_add(amount),
+                    Err(place) => tmp.insert(place, (via, amount)),
+                }
+                tmp_count = tmp_count.wrapping_add(amount);
+                prev_count = share;
             }
-            tmp_count = tmp_count.wrapping_add(amount);
-            prev_count = share;
-        }
-    });
+        });
+    }
 
     if tmp_count == 0 {
         dest.add(&[StationID::Invalid.into()], count);
@@ -2014,9 +2049,10 @@ impl WindowHandler for StationViewWindow {
         }
 
         // Draw arrow pointing up/down for ascending/descending sorting
-        let state = match self.sort_order.get() {
-            SortOrder::Ascending => SortButtonState::SBS_UP,
-            SortOrder::Descending => SortButtonState::SBS_DOWN,
+        let state = if self.sort_order.get() == SortOrder::SO_ASCENDING {
+            SortButtonState::SBS_UP
+        } else {
+            SortButtonState::SBS_DOWN
         };
         w.draw_sort_button_state(WID_SV_SORT_ORDER, state);
 
@@ -2131,9 +2167,10 @@ impl WindowHandler for StationViewWindow {
 
             // flip sorting method asc/desc
             WID_SV_SORT_ORDER => {
-                let order = match self.sort_order.get() {
-                    SortOrder::Ascending => SortOrder::Descending,
-                    SortOrder::Descending => SortOrder::Ascending,
+                let order = if self.sort_order.get() == SortOrder::SO_ASCENDING {
+                    SortOrder::SO_DESCENDING
+                } else {
+                    SortOrder::SO_ASCENDING
                 };
                 self.select_sort_order(w, order);
                 w.set_timeout();
