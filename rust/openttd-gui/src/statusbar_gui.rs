@@ -12,7 +12,7 @@ use openttd_core::strings_type::TextDirection;
 use openttd_kernels::company_type::CompanyID;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::gui_api::{
-    CalendarTime, CompanyRef, IntervalTimer, NWidgetPart, NewsItem, PAL_NONE, Point, Priority,
+    CalendarTime, CompanyRef, IntervalTimer, NWidgetPart, NewsItemRef, PAL_NONE, Point, Priority,
     Rect, RectPadding, RustWindowDesc, SPR_UNREAD_NEWS, StatusBarInvalidate, TPeriod, TextStyle,
     TimeoutTimer, Trigger, WidgetID, WidgetSize, WidgetType, WindowCalendarTimer, WindowClass,
     WindowDefaultFlag, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber, WindowPosition,
@@ -20,9 +20,9 @@ use openttd_kernels::gui_api::{
     do_autosave, draw_sprite, draw_string, draw_string_in, fill_draw_pixel_info, find_window_by_id,
     get_height, get_param_max_value, get_sprite_size, get_statusbar_news, get_string,
     get_string_bounding_box, gui_zoom, invalidate_window_data, is_valid_company, local_company,
-    make_valid, maxdim, new_window, news_item_get_status_text, news_item_headline, pause_mode,
-    position_statusbar, reset_object_to_place, scale_gui_trad, screen_size, settings_game,
-    show_company_finances, show_last_news_message, toolbar_width, widget_dimensions, with_cur_dpi,
+    make_valid, maxdim, new_window, pause_mode, position_statusbar, reset_object_to_place,
+    scale_gui_trad, screen_size, settings_game, show_company_finances, show_last_news_message,
+    toolbar_width, widget_dimensions, with_cur_dpi,
 };
 use openttd_kernels::openttd::PauseMode;
 use openttd_kernels::services_assert::{not_reached, shared};
@@ -40,10 +40,10 @@ use std::cell::Cell;
 
 /// Draw the text of a news item into an area, scrolled by a number of pixels. Returns whether some
 /// of it is still to come, or there is no room to draw.
-fn draw_scrolling_status_text(ni: &NewsItem, scroll_pos: i32, area: Rect) -> bool {
+fn draw_scrolling_status_text(ni: NewsItemRef, scroll_pos: i32, area: Rect) -> bool {
     // Replace newlines and the likes with spaces.
     let message = make_valid(
-        &news_item_get_status_text(ni),
+        &ni.get_status_text(),
         StringValidationSettings::from_element(StringValidationSetting::ReplaceTabCrNlWithSpace),
     );
 
@@ -139,7 +139,7 @@ impl StatusBarWindow {
             draw_centred(tr, msg, StringAlignment::SA_HOR_CENTER);
         } else if self.ticker_scroll.get() < TICKER_STOP
             && let Some(ni) = get_statusbar_news()
-            && !news_item_headline(ni).is_empty()
+            && ni.headline().size != 0
         {
             // Draw the scrolling news text
             if !draw_scrolling_status_text(ni, scale_gui_trad(self.ticker_scroll.get()), tr) {

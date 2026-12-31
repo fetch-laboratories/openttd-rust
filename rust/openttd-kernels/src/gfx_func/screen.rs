@@ -15,14 +15,11 @@ use crate::blitter::{ScrollArea, current_blitter};
 use crate::driver::CUR_RESOLUTION;
 use crate::fontcache::clear_font_caches;
 use crate::game_state::GameState;
-use crate::geometry_type::Dimension;
 use crate::geometry_type::{Rect, rect_height, rect_width};
 use crate::gfx_type::{DrawPixelInfo, FontSizes, Support8bpp};
 use crate::gfxinit;
 use crate::math::{ceil_div, clamp};
-use crate::raw_field::read_field;
-#[cfg(any(feature = "opengl", test))]
-use crate::raw_field::write_field;
+use crate::raw_field::{read_field, write_field};
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
@@ -516,16 +513,13 @@ pub(crate) fn screen_size_changed() {
 
 /// `GameSizeChanged` (`main_gui.cpp`): size of the application screen changed. Adapt the game
 /// screen-size, re-allocate the open windows, and repaint everything.
-#[expect(unsafe_code, reason = "a store to the driver's static")]
+#[expect(unsafe_code, reason = "field-sized stores to the driver's static")]
 fn game_size_changed() {
-    let (width, height) = screen_size();
-    let resolution = Dimension {
-        width: width.cast_unsigned(),
-        height: height.cast_unsigned(),
-    };
-    // SAFETY: The contract of `game_state.rs`; the store takes no reference.
-    unsafe { CUR_RESOLUTION.get().write(resolution) };
+    let resolution = CUR_RESOLUTION.get();
+    write_field!(resolution, width, screen_size().0.cast_unsigned());
+    write_field!(resolution, height, screen_size().1.cast_unsigned());
     screen_size_changed();
+    let (width, height) = screen_size();
     relocate_all_windows(width, height);
     mark_whole_screen_dirty();
 }

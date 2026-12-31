@@ -292,12 +292,6 @@ impl CompanyRef {
     pub fn from_valid_id(index: CompanyID) -> Option<Self> {
         Self::get_if_valid(crate::services_assert::shared(), index)
     }
-    /// `c->money`.
-    #[expect(unsafe_code, reason = "one load of a member of a live company")]
-    #[must_use]
-    pub fn money(self) -> i64 {
-        read_field!(self.finances(), money)
-    }
     /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
     /// `MAX_HISTORY_QUARTERS` quarters.
     #[must_use]
@@ -375,6 +369,8 @@ impl CompanyRef {
 impl CompanyRef {
     record_accessors! {
         self => self.0, finances;
+        /// `CompanyProperties::money`: money owned by the company.
+        @public get money: i64;
         both months_empty, set_months_empty: u8;
         /// `Finances().num_valid_stat_ent`: number of valid statistical entries in `old_economy`.
         @public get num_valid_stat_ent: u8;

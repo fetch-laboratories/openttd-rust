@@ -636,7 +636,7 @@ struct TimetableWindow : Window {
 					this->change_timetable_all = _ctrl_pressed;
 					ShowQueryString({}, STR_TIMETABLE_START_SECONDS_QUERY, 6, this, CS_NUMERAL, QueryStringFlag::AcceptUnchanged);
 				} else {
-					openttd_rust_show_timetable_start_window(this, v->index.base(), _ctrl_pressed);
+					ShowTimetableStartWindow(this, v->index, _ctrl_pressed);
 				}
 				break;
 

@@ -647,7 +647,7 @@ pub fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
 /// `PositionStatusbar`: (re)position statusbar window at the screen.
 #[expect(
     clippy::must_use_candidate,
-    reason = "the original's callers ignore the result"
+    reason = "the windows of openttd-gui ignore the result, as the original's do"
 )]
 pub fn position_statusbar(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning statusbar...");

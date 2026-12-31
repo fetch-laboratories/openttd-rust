@@ -13,7 +13,7 @@ use crate::gfx_type::{Colours, PixelColour, SpriteType};
 use crate::palette::set_colour_gradient;
 use crate::palette_func::ColourShade;
 use crate::services::Cost;
-use crate::services_assert::shared;
+use crate::services_assert::{native_assert, shared};
 use crate::settings_type::settings_client;
 use crate::sound::snd_play_tile_fx;
 use crate::sound_type::SoundFx;
@@ -32,12 +32,13 @@ pub(crate) fn cc_play_sound_explosion(_: Commands, result: Cost<'_>, tile: TileI
 /// likes).
 #[expect(unsafe_code, reason = "reads the bytes of a recolour sprite")]
 pub fn setup_colour_gradients() {
-    for i in 0..Colours::COLOUR_END.to_underlying() {
+    for i in Colours::COLOUR_BEGIN.to_underlying()..Colours::COLOUR_END.to_underlying() {
         let i = Colours::from_underlying(i);
-        let b = get_non_sprite(get_colour_palette(i), SpriteType::Recolour);
-        for j in 0..ColourShade::SHADE_END.to_underlying() {
+        let b = get_non_sprite(get_colour_palette(i), SpriteType::Recolour).wrapping_add(1);
+        native_assert!(!b.is_null());
+        for j in ColourShade::SHADE_BEGIN.to_underlying()..ColourShade::SHADE_END.to_underlying() {
             // SAFETY: A recolour sprite has a byte for each of 256 colours after its first.
-            let p = unsafe { b.add(1 + 0xC6 + usize::from(j)).read() };
+            let p = unsafe { b.add(0xC6 + usize::from(j)).read() };
             set_colour_gradient(i, ColourShade::from_underlying(j), PixelColour { p });
         }
     }

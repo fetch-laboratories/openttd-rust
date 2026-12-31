@@ -380,31 +380,34 @@ pub(crate) fn init_news_item_structs() {
     (openers().init_news_item_structs)();
 }
 
-/// `GetStatusbarNews` (`news_func.h`): get pointer to the current status bar news item, which lives
-/// until the next change of the news. It enters no window, and goes with #1510.
-#[expect(unsafe_code, reason = "names what the pointer refers to")]
+/// `const NewsItem *` of the C++ list: live until the next change of the news.
+#[derive(Clone, Copy, Debug)]
+pub struct NewsItemRef(*const NewsItem);
+
+/// `GetStatusbarNews` (`news_func.h`): get the current status bar news item. It enters no window,
+/// and goes with #1510.
 #[must_use]
-pub fn get_statusbar_news<'a>() -> Option<&'a NewsItem> {
-    // SAFETY: Null, or an item of the list. The type has no bytes to alias.
-    unsafe { (table().get_statusbar_news)().as_ref() }
+pub fn get_statusbar_news() -> Option<NewsItemRef> {
+    let ni = (table().get_statusbar_news)();
+    (!ni.is_null()).then_some(NewsItemRef(ni))
 }
 
-/// `NewsItem::GetStatusText` (`news_type.h`): gets the status bar message string for this news item.
-/// It enters no window, and goes with #1510.
-#[must_use]
-pub fn news_item_get_status_text(ni: &NewsItem) -> Vec<u8> {
-    let mut text = Vec::new();
-    let (sink, target) = sink_into(&mut text);
-    (table().news_item_get_status_text)(ni, sink, target);
-    text
-}
+impl NewsItemRef {
+    /// `NewsItem::GetStatusText` (`news_type.h`): gets the status bar message string for this news
+    /// item. It enters no window, and goes with #1510.
+    #[must_use]
+    pub fn get_status_text(self) -> Vec<u8> {
+        let mut text = Vec::new();
+        let (sink, target) = sink_into(&mut text);
+        (table().news_item_get_status_text)(self.0, sink, target);
+        text
+    }
 
-/// `NewsItem::headline`. It goes with #1510.
-#[expect(unsafe_code, reason = "reads the bytes of the item's string")]
-#[must_use]
-pub fn news_item_headline(ni: &NewsItem) -> &[u8] {
-    // SAFETY: The item owns the bytes and lives as long as the borrow.
-    unsafe { (table().news_item_headline)(ni).bytes() }
+    /// `NewsItem::headline`, whose bytes live as long as the item. It goes with #1510.
+    #[must_use]
+    pub fn headline(self) -> ByteSpan {
+        (table().news_item_headline)(self.0)
+    }
 }
 
 /// `HideActiveNewsMessage` (`news_gui.h`): close active news message window. Returns whether there

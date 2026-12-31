@@ -31,6 +31,14 @@ void ShowTimetableWindow(const Vehicle *v);
 
 extern "C" void OPENTTD_RUST_CALL openttd_rust_show_timetable_start_window(OpenTTDWindow *parent, uint32_t v, bool ctrl);
 
+/**
+ * Let the player choose the date at which a timetable starts.
+ * @param parent The window of the timetable.
+ * @param v The vehicle.
+ * @param ctrl Whether to set it for all vehicles that share the orders.
+ */
+inline void ShowTimetableStartWindow(OpenTTDWindow *parent, VehicleID v, bool ctrl) { openttd_rust_show_timetable_start_window(parent, v.base(), ctrl); }
+
 std::pair<StringParameter, StringParameter> GetTimetableParameters(TimerGameTick::Ticks ticks);
 
 #endif /* TIMETABLE_H */

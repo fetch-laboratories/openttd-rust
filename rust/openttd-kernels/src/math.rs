@@ -29,7 +29,8 @@ pub const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
 
 /// `IsInsideBS`: checks if a value is between a window started at some base point.
 /// Returns true if `x` is in the interval of `[base, base + size)`.
-pub(crate) const fn is_inside_bs(x: usize, base: usize, size: usize) -> bool {
+#[must_use]
+pub const fn is_inside_bs(x: usize, base: usize, size: usize) -> bool {
     x.wrapping_sub(base) < size
 }
 

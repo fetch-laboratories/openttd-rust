@@ -14,9 +14,10 @@ use openttd_kernels::gui_api::{
     SPR_IMG_TOWN, SPR_IMG_TRAINLIST, SPR_IMG_TRANSMITTER, SPR_LOCK, TransparencyOption, WidgetID,
     WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, allocate_window_desc_front, ctrl_pressed, draw_frame_rect, draw_sprite,
-    get_toolbar_aligned_window_position, gui_zoom, has_invisibility_bit, is_transparency_locked,
-    is_transparency_set, mark_whole_screen_dirty, new_window, snd_click_beep, toggle_invisibility,
-    toggle_transparency, toggle_transparency_lock, widget_dimensions,
+    get_toolbar_aligned_window_position, gui_zoom, has_invisibility_bit, is_inside_bs,
+    is_transparency_locked, is_transparency_set, mark_whole_screen_dirty, new_window,
+    snd_click_beep, toggle_invisibility, toggle_transparency, toggle_transparency_lock,
+    widget_dimensions,
 };
 use openttd_kernels::table::strings::{
     STR_TOOLTIP_WINDOW_TITLE_DRAG_THIS, STR_TRANSPARENCY_CAPTION, STR_TRANSPARENT_BRIDGES_TOOLTIP,
@@ -105,6 +106,10 @@ impl WindowHandler for TransparenciesWindow {
         }
     }
 
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "`IsInsideBS` takes `size_t`, as the original passes its `int`s"
+    )]
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, _click_count: i32) {
         if (WID_TT_BEGIN..WID_TT_END).contains(&widget) {
             if ctrl_pressed() {
@@ -119,8 +124,12 @@ impl WindowHandler for TransparenciesWindow {
             }
         } else if widget == WID_TT_BUTTONS {
             let clicked = (WID_TT_BEGIN..WID_TT_END).find(|&i| {
-                let rect = w.core_widget(i).get_current_rect();
-                (rect.left..=rect.right).contains(&pt.x)
+                let nwid = w.core_widget(i);
+                is_inside_bs(
+                    pt.x as usize,
+                    nwid.pos_x() as usize,
+                    nwid.current_x() as usize,
+                )
             });
             let Some(i) = clicked.filter(|&i| i != WID_TT_TEXT) else {
                 return;

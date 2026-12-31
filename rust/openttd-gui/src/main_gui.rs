@@ -61,36 +61,56 @@ const NESTED_MAIN_WINDOW_WIDGETS: &[NWidgetPart] = &[
     set_resize(1, 1),
 ];
 
-// `GlobalHotKeys`.
-const GHK_QUIT: i32 = 0;
-const GHK_ABANDON: i32 = 1;
-const GHK_CONSOLE: i32 = 2;
-const GHK_BOUNDING_BOXES: i32 = 3;
-const GHK_DIRTY_BLOCKS: i32 = 4;
-const GHK_WIDGET_OUTLINES: i32 = 5;
-const GHK_CENTER: i32 = 6;
-const GHK_CENTER_ZOOM: i32 = 7;
-const GHK_RESET_OBJECT_TO_PLACE: i32 = 8;
-const GHK_DELETE_WINDOWS: i32 = 9;
-const GHK_DELETE_NONVITAL_WINDOWS: i32 = 10;
-const GHK_DELETE_ALL_MESSAGES: i32 = 11;
-const GHK_REFRESH_SCREEN: i32 = 12;
-#[cfg(feature = "native-debug")]
-const GHK_CRASH: i32 = 13;
-#[cfg(feature = "native-debug")]
-const GHK_MONEY: i32 = 14;
-#[cfg(feature = "native-debug")]
-const GHK_UPDATE_COORDS: i32 = 15;
-const GHK_TOGGLE_TRANSPARENCY: i32 = 16;
-const GHK_TOGGLE_INVISIBILITY: i32 = GHK_TOGGLE_TRANSPARENCY + 9;
-const GHK_TRANSPARENCY_TOOLBAR: i32 = GHK_TOGGLE_INVISIBILITY + 8;
-const GHK_TRANSPARENCY: i32 = GHK_TRANSPARENCY_TOOLBAR + 1;
-const GHK_CHAT: i32 = GHK_TRANSPARENCY + 1;
-const GHK_CHAT_ALL: i32 = GHK_CHAT + 1;
-const GHK_CHAT_COMPANY: i32 = GHK_CHAT_ALL + 1;
-const GHK_CHAT_SERVER: i32 = GHK_CHAT_COMPANY + 1;
-const GHK_CLOSE_NEWS: i32 = GHK_CHAT_SERVER + 1;
-const GHK_CLOSE_ERROR: i32 = GHK_CLOSE_NEWS + 1;
+/// `GlobalHotKeys`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct GlobalHotKeys(i32);
+
+impl GlobalHotKeys {
+    const GHK_QUIT: Self = Self(0);
+    const GHK_ABANDON: Self = Self(1);
+    const GHK_CONSOLE: Self = Self(2);
+    const GHK_BOUNDING_BOXES: Self = Self(3);
+    const GHK_DIRTY_BLOCKS: Self = Self(4);
+    const GHK_WIDGET_OUTLINES: Self = Self(5);
+    const GHK_CENTER: Self = Self(6);
+    const GHK_CENTER_ZOOM: Self = Self(7);
+    const GHK_RESET_OBJECT_TO_PLACE: Self = Self(8);
+    const GHK_DELETE_WINDOWS: Self = Self(9);
+    const GHK_DELETE_NONVITAL_WINDOWS: Self = Self(10);
+    const GHK_DELETE_ALL_MESSAGES: Self = Self(11);
+    const GHK_REFRESH_SCREEN: Self = Self(12);
+    #[cfg(feature = "native-debug")]
+    const GHK_CRASH: Self = Self(13);
+    #[cfg(feature = "native-debug")]
+    const GHK_MONEY: Self = Self(14);
+    #[cfg(feature = "native-debug")]
+    const GHK_UPDATE_COORDS: Self = Self(15);
+    const GHK_TOGGLE_TRANSPARENCY: Self = Self(16);
+    const GHK_TOGGLE_INVISIBILITY: Self = Self::GHK_TOGGLE_TRANSPARENCY.plus(9);
+    const GHK_TRANSPARENCY_TOOLBAR: Self = Self::GHK_TOGGLE_INVISIBILITY.plus(8);
+    const GHK_TRANSPARENCY: Self = Self::GHK_TRANSPARENCY_TOOLBAR.plus(1);
+    const GHK_CHAT: Self = Self::GHK_TRANSPARENCY.plus(1);
+    const GHK_CHAT_ALL: Self = Self::GHK_CHAT.plus(1);
+    const GHK_CHAT_COMPANY: Self = Self::GHK_CHAT_ALL.plus(1);
+    const GHK_CHAT_SERVER: Self = Self::GHK_CHAT_COMPANY.plus(1);
+    const GHK_CLOSE_NEWS: Self = Self::GHK_CHAT_SERVER.plus(1);
+    const GHK_CLOSE_ERROR: Self = Self::GHK_CLOSE_NEWS.plus(1);
+
+    /// The hotkey a number of places after this one.
+    const fn plus(self, places: i32) -> Self {
+        Self(self.0 + places)
+    }
+}
+
+/// `Hotkey(default_keycodes, name, num)` of the global hotkeys.
+const fn hotkey(
+    default_keycodes: &'static [u16],
+    name: &'static str,
+    num: GlobalHotKeys,
+) -> Hotkey {
+    Hotkey::new(default_keycodes, name, num.0)
+}
 
 /// `MainWindow`.
 struct MainWindow {
@@ -202,14 +222,14 @@ fn chat_with_company(if_preferred: bool) {
     clippy::cast_sign_loss,
     reason = "the original casts the difference to its `uint8_t` enumeration"
 )]
-const fn option_of(hotkey: i32, first: i32) -> TransparencyOption {
-    TransparencyOption::from_underlying((hotkey - first) as u8)
+const fn option_of(hotkey: GlobalHotKeys, first: GlobalHotKeys) -> TransparencyOption {
+    TransparencyOption::from_underlying((hotkey.0 - first.0) as u8)
 }
 
 /// The hotkeys that work in the title menu too. Returns whether it was one of them.
-fn handle_menu_hotkey(hotkey: i32) -> bool {
+fn handle_menu_hotkey(hotkey: GlobalHotKeys) -> bool {
     match hotkey {
-        GHK_ABANDON => {
+        GlobalHotKeys::GHK_ABANDON => {
             // No point returning from the main menu to itself
             if game_mode() == GameMode::GM_MENU {
                 return true;
@@ -222,10 +242,10 @@ fn handle_menu_hotkey(hotkey: i32) -> bool {
             }
         }
 
-        GHK_CONSOLE => iconsole_switch(),
-        GHK_BOUNDING_BOXES => toggle_bounding_boxes(),
-        GHK_DIRTY_BLOCKS => toggle_dirty_blocks(),
-        GHK_WIDGET_OUTLINES => toggle_widget_outlines(),
+        GlobalHotKeys::GHK_CONSOLE => iconsole_switch(),
+        GlobalHotKeys::GHK_BOUNDING_BOXES => toggle_bounding_boxes(),
+        GlobalHotKeys::GHK_DIRTY_BLOCKS => toggle_dirty_blocks(),
+        GlobalHotKeys::GHK_WIDGET_OUTLINES => toggle_widget_outlines(),
         _ => return false,
     }
     true
@@ -233,13 +253,13 @@ fn handle_menu_hotkey(hotkey: i32) -> bool {
 
 /// The hotkeys of a debug build. Returns whether it was one of them.
 #[cfg(feature = "native-debug")]
-fn handle_debug_hotkey(hotkey: i32) -> bool {
+fn handle_debug_hotkey(hotkey: GlobalHotKeys) -> bool {
     match hotkey {
         // Crash the game
-        GHK_CRASH => access_violation(),
+        GlobalHotKeys::GHK_CRASH => access_violation(),
 
         // Gimme money
-        GHK_MONEY => {
+        GlobalHotKeys::GHK_MONEY => {
             // You can only cheat for money in singleplayer mode.
             if !networking() {
                 CmdMoneyCheat { amount: 10_000_000 }.post(STR_NULL, CommandCallback::NONE);
@@ -247,7 +267,7 @@ fn handle_debug_hotkey(hotkey: i32) -> bool {
         }
 
         // Update the coordinates of all station signs
-        GHK_UPDATE_COORDS => update_all_virt_coords(shared()),
+        GlobalHotKeys::GHK_UPDATE_COORDS => update_all_virt_coords(shared()),
         _ => return false,
     }
     true
@@ -255,7 +275,7 @@ fn handle_debug_hotkey(hotkey: i32) -> bool {
 
 /// The hotkeys of a debug build, which this is not.
 #[cfg(not(feature = "native-debug"))]
-const fn handle_debug_hotkey(_hotkey: i32) -> bool {
+const fn handle_debug_hotkey(_hotkey: GlobalHotKeys) -> bool {
     false
 }
 
@@ -268,7 +288,8 @@ impl WindowHandler for MainWindow {
     }
 
     fn on_hotkey(&self, w: WindowRef, hotkey: i32) -> EventState {
-        if hotkey == GHK_QUIT {
+        let hotkey = GlobalHotKeys(hotkey);
+        if hotkey == GlobalHotKeys::GHK_QUIT {
             handle_exit_game_request();
             return EventState::ES_HANDLED;
         }
@@ -289,62 +310,68 @@ impl WindowHandler for MainWindow {
         }
 
         match hotkey {
-            GHK_CENTER | GHK_CENTER_ZOOM => {
+            GlobalHotKeys::GHK_CENTER | GlobalHotKeys::GHK_CENTER_ZOOM => {
                 if let Some(pt) = get_tile_below_cursor() {
-                    let instant = hotkey == GHK_CENTER_ZOOM
+                    let instant = hotkey == GlobalHotKeys::GHK_CENTER_ZOOM
                         && w.viewport_data().zoom() != settings_client().gui.zoom_min.get();
-                    if hotkey == GHK_CENTER_ZOOM {
+                    if hotkey == GlobalHotKeys::GHK_CENTER_ZOOM {
                         max_zoom_in_out(ZoomStateChange::ZOOM_IN, w);
                     }
                     scroll_main_window_to(pt.x, pt.y, -1, instant);
                 }
             }
 
-            GHK_RESET_OBJECT_TO_PLACE => reset_object_to_place(),
-            GHK_DELETE_WINDOWS => close_non_vital_windows(),
-            GHK_DELETE_NONVITAL_WINDOWS => close_all_non_vital_windows(),
-            GHK_DELETE_ALL_MESSAGES => delete_all_messages(),
-            GHK_REFRESH_SCREEN => mark_whole_screen_dirty(),
+            GlobalHotKeys::GHK_RESET_OBJECT_TO_PLACE => reset_object_to_place(),
+            GlobalHotKeys::GHK_DELETE_WINDOWS => close_non_vital_windows(),
+            GlobalHotKeys::GHK_DELETE_NONVITAL_WINDOWS => close_all_non_vital_windows(),
+            GlobalHotKeys::GHK_DELETE_ALL_MESSAGES => delete_all_messages(),
+            GlobalHotKeys::GHK_REFRESH_SCREEN => mark_whole_screen_dirty(),
 
             // Transparency toggle hot keys
-            GHK_TOGGLE_TRANSPARENCY..GHK_TOGGLE_INVISIBILITY => {
-                toggle_transparency(option_of(hotkey, GHK_TOGGLE_TRANSPARENCY));
+            _ if (GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY
+                ..GlobalHotKeys::GHK_TOGGLE_INVISIBILITY)
+                .contains(&hotkey) =>
+            {
+                toggle_transparency(option_of(hotkey, GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY));
                 mark_whole_screen_dirty();
             }
 
             // Invisibility toggle hot keys
-            GHK_TOGGLE_INVISIBILITY..GHK_TRANSPARENCY_TOOLBAR => {
-                let option = option_of(hotkey, GHK_TOGGLE_INVISIBILITY);
+            _ if (GlobalHotKeys::GHK_TOGGLE_INVISIBILITY
+                ..GlobalHotKeys::GHK_TRANSPARENCY_TOOLBAR)
+                .contains(&hotkey) =>
+            {
+                let option = option_of(hotkey, GlobalHotKeys::GHK_TOGGLE_INVISIBILITY);
                 toggle_invisibility_with_transparency(option);
                 mark_whole_screen_dirty();
             }
 
-            GHK_TRANSPARENCY_TOOLBAR => show_transparency_toolbar(),
-            GHK_TRANSPARENCY => reset_restore_all_transparency(),
+            GlobalHotKeys::GHK_TRANSPARENCY_TOOLBAR => show_transparency_toolbar(),
+            GlobalHotKeys::GHK_TRANSPARENCY => reset_restore_all_transparency(),
 
             // smart chat; send to team if any, otherwise to all
-            GHK_CHAT => {
+            GlobalHotKeys::GHK_CHAT => {
                 if networking() {
                     chat_with_company(true);
                 }
             }
 
             // send text message to all clients
-            GHK_CHAT_ALL => {
+            GlobalHotKeys::GHK_CHAT_ALL => {
                 if networking() {
                     show_network_chat_query_window(DestType::DESTTYPE_BROADCAST, 0);
                 }
             }
 
             // send text to all team mates
-            GHK_CHAT_COMPANY => {
+            GlobalHotKeys::GHK_CHAT_COMPANY => {
                 if networking() {
                     chat_with_company(false);
                 }
             }
 
             // send text to the server
-            GHK_CHAT_SERVER => {
+            GlobalHotKeys::GHK_CHAT_SERVER => {
                 if networking() && !network_server() {
                     let server = ClientID::CLIENT_ID_SERVER.to_underlying().cast_signed();
                     show_network_chat_query_window(DestType::DESTTYPE_CLIENT, server);
@@ -352,14 +379,14 @@ impl WindowHandler for MainWindow {
             }
 
             // close active news window
-            GHK_CLOSE_NEWS => {
+            GlobalHotKeys::GHK_CLOSE_NEWS => {
                 if !hide_active_news_message() {
                     return EventState::ES_NOT_HANDLED;
                 }
             }
 
             // close active error window
-            GHK_CLOSE_ERROR => {
+            GlobalHotKeys::GHK_CLOSE_ERROR => {
                 if !hide_active_error_message() {
                     return EventState::ES_NOT_HANDLED;
                 }
@@ -449,50 +476,50 @@ const SPACE: u16 = Key::WKC_SPACE.to_underlying();
 static MAIN_WINDOW_HOTKEYS: HotkeyList = HotkeyList::new(
     "global",
     &[
-        Hotkey::new(&[b'Q' as u16 | CTRL, b'Q' as u16 | META], "quit", GHK_QUIT),
-        Hotkey::new(&[b'W' as u16 | CTRL, b'W' as u16 | META], "abandon", GHK_ABANDON),
-        Hotkey::new(&[Key::WKC_BACKQUOTE.to_underlying()], "console", GHK_CONSOLE),
-        Hotkey::new(&[b'B' as u16 | CTRL], "bounding_boxes", GHK_BOUNDING_BOXES),
-        Hotkey::new(&[b'I' as u16 | CTRL], "dirty_blocks", GHK_DIRTY_BLOCKS),
-        Hotkey::new(&[b'O' as u16 | CTRL], "widget_outlines", GHK_WIDGET_OUTLINES),
-        Hotkey::new(&[b'C' as u16], "center", GHK_CENTER),
-        Hotkey::new(&[b'Z' as u16], "center_zoom", GHK_CENTER_ZOOM),
-        Hotkey::new(&[Key::WKC_ESC.to_underlying()], "reset_object_to_place", GHK_RESET_OBJECT_TO_PLACE),
-        Hotkey::new(&[DELETE], "delete_windows", GHK_DELETE_WINDOWS),
-        Hotkey::new(&[DELETE | SHIFT], "delete_all_windows", GHK_DELETE_NONVITAL_WINDOWS),
-        Hotkey::new(&[DELETE | CTRL], "delete_all_messages", GHK_DELETE_ALL_MESSAGES),
-        Hotkey::new(&[b'R' as u16 | CTRL], "refresh_screen", GHK_REFRESH_SCREEN),
+        hotkey(&[b'Q' as u16 | CTRL, b'Q' as u16 | META], "quit", GlobalHotKeys::GHK_QUIT),
+        hotkey(&[b'W' as u16 | CTRL, b'W' as u16 | META], "abandon", GlobalHotKeys::GHK_ABANDON),
+        hotkey(&[Key::WKC_BACKQUOTE.to_underlying()], "console", GlobalHotKeys::GHK_CONSOLE),
+        hotkey(&[b'B' as u16 | CTRL], "bounding_boxes", GlobalHotKeys::GHK_BOUNDING_BOXES),
+        hotkey(&[b'I' as u16 | CTRL], "dirty_blocks", GlobalHotKeys::GHK_DIRTY_BLOCKS),
+        hotkey(&[b'O' as u16 | CTRL], "widget_outlines", GlobalHotKeys::GHK_WIDGET_OUTLINES),
+        hotkey(&[b'C' as u16], "center", GlobalHotKeys::GHK_CENTER),
+        hotkey(&[b'Z' as u16], "center_zoom", GlobalHotKeys::GHK_CENTER_ZOOM),
+        hotkey(&[Key::WKC_ESC.to_underlying()], "reset_object_to_place", GlobalHotKeys::GHK_RESET_OBJECT_TO_PLACE),
+        hotkey(&[DELETE], "delete_windows", GlobalHotKeys::GHK_DELETE_WINDOWS),
+        hotkey(&[DELETE | SHIFT], "delete_all_windows", GlobalHotKeys::GHK_DELETE_NONVITAL_WINDOWS),
+        hotkey(&[DELETE | CTRL], "delete_all_messages", GlobalHotKeys::GHK_DELETE_ALL_MESSAGES),
+        hotkey(&[b'R' as u16 | CTRL], "refresh_screen", GlobalHotKeys::GHK_REFRESH_SCREEN),
         #[cfg(feature = "native-debug")]
-        Hotkey::new(&[b'0' as u16 | ALT], "crash_game", GHK_CRASH),
+        hotkey(&[b'0' as u16 | ALT], "crash_game", GlobalHotKeys::GHK_CRASH),
         #[cfg(feature = "native-debug")]
-        Hotkey::new(&[b'1' as u16 | ALT], "money", GHK_MONEY),
+        hotkey(&[b'1' as u16 | ALT], "money", GlobalHotKeys::GHK_MONEY),
         #[cfg(feature = "native-debug")]
-        Hotkey::new(&[b'2' as u16 | ALT], "update_coordinates", GHK_UPDATE_COORDS),
-        Hotkey::new(&[b'1' as u16 | CTRL], "transparency_signs", GHK_TOGGLE_TRANSPARENCY),
-        Hotkey::new(&[b'2' as u16 | CTRL], "transparency_trees", GHK_TOGGLE_TRANSPARENCY + 1),
-        Hotkey::new(&[b'3' as u16 | CTRL], "transparency_houses", GHK_TOGGLE_TRANSPARENCY + 2),
-        Hotkey::new(&[b'4' as u16 | CTRL], "transparency_industries", GHK_TOGGLE_TRANSPARENCY + 3),
-        Hotkey::new(&[b'5' as u16 | CTRL], "transparency_buildings", GHK_TOGGLE_TRANSPARENCY + 4),
-        Hotkey::new(&[b'6' as u16 | CTRL], "transparency_bridges", GHK_TOGGLE_TRANSPARENCY + 5),
-        Hotkey::new(&[b'7' as u16 | CTRL], "transparency_structures", GHK_TOGGLE_TRANSPARENCY + 6),
-        Hotkey::new(&[b'8' as u16 | CTRL], "transparency_catenary", GHK_TOGGLE_TRANSPARENCY + 7),
-        Hotkey::new(&[b'9' as u16 | CTRL], "transparency_loading", GHK_TOGGLE_TRANSPARENCY + 8),
-        Hotkey::new(&[b'1' as u16 | CTRL | SHIFT], "invisibility_signs", GHK_TOGGLE_INVISIBILITY),
-        Hotkey::new(&[b'2' as u16 | CTRL | SHIFT], "invisibility_trees", GHK_TOGGLE_INVISIBILITY + 1),
-        Hotkey::new(&[b'3' as u16 | CTRL | SHIFT], "invisibility_houses", GHK_TOGGLE_INVISIBILITY + 2),
-        Hotkey::new(&[b'4' as u16 | CTRL | SHIFT], "invisibility_industries", GHK_TOGGLE_INVISIBILITY + 3),
-        Hotkey::new(&[b'5' as u16 | CTRL | SHIFT], "invisibility_buildings", GHK_TOGGLE_INVISIBILITY + 4),
-        Hotkey::new(&[b'6' as u16 | CTRL | SHIFT], "invisibility_bridges", GHK_TOGGLE_INVISIBILITY + 5),
-        Hotkey::new(&[b'7' as u16 | CTRL | SHIFT], "invisibility_structures", GHK_TOGGLE_INVISIBILITY + 6),
-        Hotkey::new(&[b'8' as u16 | CTRL | SHIFT], "invisibility_catenary", GHK_TOGGLE_INVISIBILITY + 7),
-        Hotkey::new(&[b'X' as u16 | CTRL], "transparency_toolbar", GHK_TRANSPARENCY_TOOLBAR),
-        Hotkey::new(&[b'X' as u16], "toggle_transparency", GHK_TRANSPARENCY),
-        Hotkey::new(&[RETURN, b'T' as u16], "chat", GHK_CHAT),
-        Hotkey::new(&[SHIFT | RETURN, SHIFT | b'T' as u16], "chat_all", GHK_CHAT_ALL),
-        Hotkey::new(&[CTRL | RETURN, CTRL | b'T' as u16], "chat_company", GHK_CHAT_COMPANY),
-        Hotkey::new(&[CTRL | SHIFT | RETURN, CTRL | SHIFT | b'T' as u16], "chat_server", GHK_CHAT_SERVER),
-        Hotkey::new(&[SPACE], "close_news", GHK_CLOSE_NEWS),
-        Hotkey::new(&[SPACE], "close_error", GHK_CLOSE_ERROR),
+        hotkey(&[b'2' as u16 | ALT], "update_coordinates", GlobalHotKeys::GHK_UPDATE_COORDS),
+        hotkey(&[b'1' as u16 | CTRL], "transparency_signs", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY),
+        hotkey(&[b'2' as u16 | CTRL], "transparency_trees", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(1)),
+        hotkey(&[b'3' as u16 | CTRL], "transparency_houses", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(2)),
+        hotkey(&[b'4' as u16 | CTRL], "transparency_industries", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(3)),
+        hotkey(&[b'5' as u16 | CTRL], "transparency_buildings", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(4)),
+        hotkey(&[b'6' as u16 | CTRL], "transparency_bridges", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(5)),
+        hotkey(&[b'7' as u16 | CTRL], "transparency_structures", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(6)),
+        hotkey(&[b'8' as u16 | CTRL], "transparency_catenary", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(7)),
+        hotkey(&[b'9' as u16 | CTRL], "transparency_loading", GlobalHotKeys::GHK_TOGGLE_TRANSPARENCY.plus(8)),
+        hotkey(&[b'1' as u16 | CTRL | SHIFT], "invisibility_signs", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY),
+        hotkey(&[b'2' as u16 | CTRL | SHIFT], "invisibility_trees", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(1)),
+        hotkey(&[b'3' as u16 | CTRL | SHIFT], "invisibility_houses", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(2)),
+        hotkey(&[b'4' as u16 | CTRL | SHIFT], "invisibility_industries", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(3)),
+        hotkey(&[b'5' as u16 | CTRL | SHIFT], "invisibility_buildings", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(4)),
+        hotkey(&[b'6' as u16 | CTRL | SHIFT], "invisibility_bridges", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(5)),
+        hotkey(&[b'7' as u16 | CTRL | SHIFT], "invisibility_structures", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(6)),
+        hotkey(&[b'8' as u16 | CTRL | SHIFT], "invisibility_catenary", GlobalHotKeys::GHK_TOGGLE_INVISIBILITY.plus(7)),
+        hotkey(&[b'X' as u16 | CTRL], "transparency_toolbar", GlobalHotKeys::GHK_TRANSPARENCY_TOOLBAR),
+        hotkey(&[b'X' as u16], "toggle_transparency", GlobalHotKeys::GHK_TRANSPARENCY),
+        hotkey(&[RETURN, b'T' as u16], "chat", GlobalHotKeys::GHK_CHAT),
+        hotkey(&[SHIFT | RETURN, SHIFT | b'T' as u16], "chat_all", GlobalHotKeys::GHK_CHAT_ALL),
+        hotkey(&[CTRL | RETURN, CTRL | b'T' as u16], "chat_company", GlobalHotKeys::GHK_CHAT_COMPANY),
+        hotkey(&[CTRL | SHIFT | RETURN, CTRL | SHIFT | b'T' as u16], "chat_server", GlobalHotKeys::GHK_CHAT_SERVER),
+        hotkey(&[SPACE], "close_news", GlobalHotKeys::GHK_CLOSE_NEWS),
+        hotkey(&[SPACE], "close_error", GlobalHotKeys::GHK_CLOSE_ERROR),
     ],
     None,
 );
@@ -541,7 +568,7 @@ pub(crate) fn show_vital_windows() {
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_is_quit_key(keycode: u16) -> u8 {
-    u8::from(MAIN_WINDOW_HOTKEYS.check_match(keycode) == GHK_QUIT)
+    u8::from(MAIN_WINDOW_HOTKEYS.check_match(keycode) == GlobalHotKeys::GHK_QUIT.0)
 }
 
 /// `ShowVitalWindows`. It goes with #1510.

@@ -33,6 +33,7 @@ use openttd_kernels::gui_api::{
     start_scenario_editor, std_sort, transmit_exit_survey, update_viewport_position,
 };
 use openttd_kernels::openttd::{GameMode, SwitchMode};
+use openttd_kernels::services_assert::not_reached;
 use openttd_kernels::signs_base::{SignRef, iterate_signs};
 use openttd_kernels::strings_type::{EncodedString, StringParameterData};
 use openttd_kernels::table::strings::{
@@ -83,19 +84,25 @@ struct IntroGameViewportCommand {
 }
 
 /// `AlignmentH`: horizontal alignment value.
-#[derive(Clone, Copy)]
-enum AlignmentH {
-    Left,
-    Centre,
-    Right,
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AlignmentH(u8);
+
+impl AlignmentH {
+    const LEFT: Self = Self(0);
+    const CENTRE: Self = Self(1);
+    const RIGHT: Self = Self(2);
 }
 
 /// `AlignmentV`: vertical alignment value.
-#[derive(Clone, Copy)]
-enum AlignmentV {
-    Top,
-    Middle,
-    Bottom,
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct AlignmentV(u8);
+
+impl AlignmentV {
+    const TOP: Self = Self(0);
+    const MIDDLE: Self = Self(1);
+    const BOTTOM: Self = Self(2);
 }
 
 impl IntroGameViewportCommand {
@@ -112,26 +119,30 @@ impl IntroGameViewportCommand {
         let (width, height) = (vp.virtual_width(), vp.virtual_height());
         Point {
             x: match self.align_h {
-                AlignmentH::Left => position.x,
-                AlignmentH::Centre => position.x.wrapping_sub(width / 2),
-                AlignmentH::Right => position.x.wrapping_sub(width),
+                AlignmentH::LEFT => position.x,
+                AlignmentH::CENTRE => position.x.wrapping_sub(width / 2),
+                AlignmentH::RIGHT => position.x.wrapping_sub(width),
+                _ => not_reached(),
             },
             y: match self.align_v {
-                AlignmentV::Top => position.y,
-                AlignmentV::Middle => position.y.wrapping_sub(height / 2),
-                AlignmentV::Bottom => position.y.wrapping_sub(height),
+                AlignmentV::TOP => position.y,
+                AlignmentV::MIDDLE => position.y.wrapping_sub(height / 2),
+                AlignmentV::BOTTOM => position.y.wrapping_sub(height),
+                _ => not_reached(),
             },
         }
     }
 
     /// The command that a sign gives, or `None` if its name is none.
+    #[expect(unsafe_code, reason = "reads the live sign's name")]
     #[expect(
         clippy::cast_possible_truncation,
         reason = "the parsed numbers fit the original's `int` and `uint`"
     )]
     fn of_sign(sign: SignRef) -> Option<Self> {
-        let name = copy_name(sign);
-        let [command_index, flags, delay] = sign_groups(&name)?;
+        // SAFETY: The sign lives, and nothing changes its name until the groups are read.
+        let name = unsafe { sign.name().bytes() };
+        let [command_index, flags, delay] = sign_groups(name)?;
 
         let mut vc = Self {
             // Sequence index from the first matching group.
@@ -143,8 +154,8 @@ impl IntroGameViewportCommand {
             delay: (parse_integer(delay, 10, 32, false)? as u32).wrapping_mul(1000),
             zoom_adjust: 0,
             pan_to_next: false,
-            align_h: AlignmentH::Centre,
-            align_v: AlignmentV::Middle,
+            align_h: AlignmentH::CENTRE,
+            align_v: AlignmentV::MIDDLE,
         };
 
         // Parse flags from second matching group.
@@ -154,12 +165,12 @@ impl IntroGameViewportCommand {
             match u8::try_from(c).map(|c| c.to_ascii_uppercase()) {
                 Ok(b'-') => vc.zoom_adjust = 1,
                 Ok(b'+') => vc.zoom_adjust = -1,
-                Ok(b'T') => vc.align_v = AlignmentV::Top,
-                Ok(b'M') => vc.align_v = AlignmentV::Middle,
-                Ok(b'B') => vc.align_v = AlignmentV::Bottom,
-                Ok(b'L') => vc.align_h = AlignmentH::Left,
-                Ok(b'C') => vc.align_h = AlignmentH::Centre,
-                Ok(b'R') => vc.align_h = AlignmentH::Right,
+                Ok(b'T') => vc.align_v = AlignmentV::TOP,
+                Ok(b'M') => vc.align_v = AlignmentV::MIDDLE,
+                Ok(b'B') => vc.align_v = AlignmentV::BOTTOM,
+                Ok(b'L') => vc.align_h = AlignmentH::LEFT,
+                Ok(b'C') => vc.align_h = AlignmentH::CENTRE,
+                Ok(b'R') => vc.align_h = AlignmentH::RIGHT,
                 Ok(b'P') => vc.pan_to_next = true,
                 Ok(b'V') => vc.vehicle = read_vehicle(&mut consumer),
                 _ => {}
@@ -167,13 +178,6 @@ impl IntroGameViewportCommand {
         }
         Some(vc)
     }
-}
-
-/// A copy of a sign's name.
-#[expect(unsafe_code, reason = "reads the live sign's name")]
-fn copy_name(sign: SignRef) -> Vec<u8> {
-    // SAFETY: The sign is alive, and the borrow ends with the copy.
-    unsafe { sign.name().bytes() }.to_vec()
 }
 
 /// `ReadIntegerBase<uint32_t>(10, VehicleID::Invalid().base())`.
