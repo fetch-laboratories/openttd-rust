@@ -32,7 +32,7 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 | Session start | [Routine agent](team.md#routine-agent) | [Housekeeping](#housekeeping) |
 | Every 5th merge | Routine agent; root decides | Report `python3 tools/ci.py cadence` (cadences, red pushes since the last that passed, merges overdue) and run housekeeping. A failed push `Quick validation` [stops merges](#merge-stops). |
 | Every 10th merge | Routine agent; root decides | `gh workflow run ci-build.yml --ref rust-migration`; `red` [stops merges](#merge-stops). |
-| Every 12th merge | Root | Stocktake: `port-metrics.py --whole-fork`, `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections); half the scenarios per job, to stay under the 2-hour limit; copy `callgrind.out` and reports to `.local/stocktake-N/` before removing the worktree), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
+| Every 12th merge | Root | Stocktake: `port-metrics.py --whole-fork`, `retrospective.py stocktake START END`, `found-by PR...`, pace/running hr (`git log --all --format=%at`), background tip profile ([speed](speed.md#instruction-projections); half the scenarios per job, to stay under the 2-hour limit; copy reports to `.local/stocktake-N/` and leave the detached worktree to housekeeping, which keeps its profile), `docs/skills/steer/issues.py` last line verbatim (claim exclusions re-checked only if read), `code-standards-inventory.py` totals, next [tools batch](planning.md#selection). |
 
 ## CI administration
 
