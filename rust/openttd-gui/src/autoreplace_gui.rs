@@ -267,11 +267,13 @@ impl ReplaceVehicleWindow {
             }
 
             VehicleType::VEH_ROAD => {
-                if draw_left && self.sel_roadtype.get() != RoadType::INVALID_ROADTYPE {
-                    // Ensure that the roadtype is specific to the selected one
-                    if e.road_veh_info().roadtype() != self.sel_roadtype.get() {
-                        return false;
-                    }
+                // Ensure that the roadtype is specific to the selected one
+                let selected = self.sel_roadtype.get();
+                if draw_left
+                    && selected != RoadType::INVALID_ROADTYPE
+                    && e.road_veh_info().roadtype() != selected
+                {
+                    return false;
                 }
             }
 

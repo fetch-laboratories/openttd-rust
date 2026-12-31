@@ -15,6 +15,7 @@
 #include "articulated_vehicles.h"
 #include "textbuf_gui.h"
 #include "command_func.h"
+#include "company_base.h"
 #include "company_func.h"
 #include "vehicle_gui.h"
 #include "newgrf_badge.h"
