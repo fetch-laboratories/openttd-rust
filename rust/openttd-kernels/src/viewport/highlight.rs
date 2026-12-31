@@ -42,6 +42,7 @@ use crate::tilehighlight_type::{
 };
 use crate::town::spatial::{closest_town_from_tile_in, nearest_shown_town, shows_local_authority};
 use crate::town::{Town, record, stations_near};
+use crate::waypoint_base::WaypointRef;
 use crate::window_func::{find_window_by_id, set_window_dirty};
 use crate::window_gui::WindowRef;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -739,11 +740,11 @@ pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
     set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
 }
 
-/// `_viewport_highlight_waypoint == Waypoint::Get(wp)`: whether a waypoint has its coverage
+/// `_viewport_highlight_waypoint == wp`: whether a waypoint has its coverage
 /// highlighted.
 #[must_use]
-pub fn is_viewport_catchment_waypoint(wp: StationID) -> bool {
-    selected(&HIGHLIGHT_WAYPOINT) == Some(Waypoint::get(shared(), wp))
+pub fn is_viewport_catchment_waypoint(wp: WaypointRef) -> bool {
+    selected(&HIGHLIGHT_WAYPOINT) == Some(wp.0)
 }
 
 /// Export the setter of one of the highlights of a station or waypoint.

@@ -105,19 +105,18 @@ impl WaypointWindow {
 
                 w.viewport_widget(WID_W_VIEWPORT).initialize_viewport(
                     w,
-                    ViewportFocus::Tile(this.get_center_tile()),
+                    ViewportFocus::Tile(this.get_center_tile(wp)),
                     scale_zoom_gui(ZoomLevel::Viewport),
                 );
 
-                this.on_invalidate_data(w, 0, true);
+                this.update(w, wp);
             },
         )
     }
 
     /// `GetCenterTile`: get the center tile of the waypoint, or the tile with the waypoint name if
     /// the waypoint does not exist.
-    fn get_center_tile(&self) -> TileIndex {
-        let wp = WaypointRef::get(self.wp);
+    fn get_center_tile(&self, wp: WaypointRef) -> TileIndex {
         if !wp.is_in_use() {
             return wp.sign_tile();
         }
@@ -132,6 +131,17 @@ impl WaypointWindow {
             _ => not_reached(),
         };
         wp.get_tile_area(r#type).get_center_tile(shared().map())
+    }
+
+    /// `OnInvalidateData` within the scope of the windows, which the constructor also ends with.
+    fn update(&self, w: WindowRef, wp: WaypointRef) {
+        /* You can only change your own waypoints */
+        let is_own = wp.owner() == local_company(shared()) || wp.owner() == Owner::OWNER_NONE;
+        w.set_widget_disabled_state(WID_W_RENAME, !wp.is_in_use() || !is_own);
+        /* Disable the widget for waypoints with no use */
+        w.set_widget_disabled_state(WID_W_SHOW_VEHICLES, !wp.is_in_use());
+
+        let _ = scroll_window_to_tile(self.get_center_tile(wp), w, true);
     }
 
     /// The name of the waypoint, or its caption, as a string with its number.
@@ -199,9 +209,9 @@ impl WindowHandler for WaypointWindow {
     }
 
     fn on_paint(&self, w: WindowRef) {
-        let is_in_use = WaypointRef::get(self.wp).is_in_use();
-        w.set_widget_disabled_state(WID_W_CATCHMENT, !is_in_use);
-        let is_shown = is_viewport_catchment_waypoint(self.wp);
+        let wp = WaypointRef::get(self.wp);
+        w.set_widget_disabled_state(WID_W_CATCHMENT, !wp.is_in_use());
+        let is_shown = is_viewport_catchment_waypoint(wp);
         w.set_widget_lowered_state(WID_W_CATCHMENT, is_shown);
 
         w.draw_widgets();
@@ -213,10 +223,11 @@ impl WindowHandler for WaypointWindow {
         match widget {
             // scroll to location
             WID_W_CENTER_VIEW => {
+                let tile = self.get_center_tile(WaypointRef::get(self.wp));
                 if ctrl_pressed() {
-                    show_extra_viewport_window(self.get_center_tile());
+                    show_extra_viewport_window(tile);
                 } else {
-                    scroll_main_window_to_tile(self.get_center_tile(), false);
+                    scroll_main_window_to_tile(tile, false);
                 }
             }
 
@@ -249,23 +260,17 @@ impl WindowHandler for WaypointWindow {
         if !gui_scope {
             return;
         }
-        let wp = WaypointRef::get(self.wp);
-        /* You can only change your own waypoints */
-        let is_own = wp.owner() == local_company(shared()) || wp.owner() == Owner::OWNER_NONE;
-        w.set_widget_disabled_state(WID_W_RENAME, !wp.is_in_use() || !is_own);
-        /* Disable the widget for waypoints with no use */
-        w.set_widget_disabled_state(WID_W_SHOW_VEHICLES, !wp.is_in_use());
-
-        scroll_window_to_tile(self.get_center_tile(), w, true);
+        self.update(w, WaypointRef::get(self.wp));
     }
 
     fn on_resize(&self, w: WindowRef) {
         if w.viewport().is_some() {
             w.viewport_widget(WID_W_VIEWPORT)
                 .update_viewport_coordinates(w);
-            WaypointRef::get(self.wp).update_virt_coord();
+            let wp = WaypointRef::get(self.wp);
+            wp.update_virt_coord();
 
-            scroll_window_to_tile(self.get_center_tile(), w, true); // Re-center viewport.
+            let _ = scroll_window_to_tile(self.get_center_tile(wp), w, true); // Re-center viewport.
         }
     }
 
@@ -319,6 +324,5 @@ pub(crate) static WAYPOINT_VIEW_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `ShowWaypointWindow`: show the window for the given waypoint.
 pub(crate) fn show_waypoint_window(wp: StationID) {
-    let number = WindowNumber::from_base(wp.base().into());
-    allocate_window_desc_front(&WAYPOINT_VIEW_DESC, number, WaypointWindow::open);
+    allocate_window_desc_front(&WAYPOINT_VIEW_DESC, wp.into(), WaypointWindow::open);
 }
