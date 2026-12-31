@@ -127,9 +127,11 @@ def deps_libraries() -> Path:
 
 
 # The features of the sound and music drivers that Rust builds for this host alone: no other target that
-# the checks compile has their libraries' drivers.
+# the checks compile has their libraries' drivers. And OpenGL's back-end, whose modules every
+# other target compiles for their tests, without the feature.
 HOST_FEATURES = (
     ",openttd-kernels/sdl2,openttd-kernels/allegro,openttd-kernels/fluidsynth"
+    ",openttd-kernels/opengl"
 )
 
 

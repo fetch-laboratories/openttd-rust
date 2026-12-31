@@ -177,15 +177,12 @@ fn a_chosen_or_null_blitter_stays() {
     assert_eq!(switch(BASE8, "32bpp-simple"), (false, vec![]));
 }
 
-/// The caches a change of the blitter clears, in the original's order. `GfxClearSpriteCache` clears
-/// the system sprites too.
-const CLEARED: [&str; 7] = [
-    "clear_system_sprites",
+/// The caches a change of the blitter clears, in the original's order.
+const CLEARED: [&str; 5] = [
     "reset layout medium",
     "reset layout small",
     "reset layout large",
     "reset layout mono",
-    "clear_system_sprites",
     "reinit_all_windows 0",
 ];
 

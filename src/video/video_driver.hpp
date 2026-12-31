@@ -106,11 +106,6 @@ public:
 	virtual void PopulateSystemSprites() {}
 
 	/**
-	 * Clear all cached sprites.
-	 */
-	virtual void ClearSystemSprites() {}
-
-	/**
 	 * Whether the driver has a graphical user interface with the end user.
 	 * Or in other words, whether we should spawn a thread for world generation
 	 * and NewGRF scanning so the graphical updates can keep coming. Otherwise

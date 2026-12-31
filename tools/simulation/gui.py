@@ -43,6 +43,7 @@ from . import (
     files,
     newgrf_badges,
     newgrf_bridges,
+    newgrf_cursor,
     newgrf_drawing,
     newgrf_income,
     newgrf_pickers,
@@ -385,6 +386,8 @@ class Script:
     newgrf_trams: bool = False
     # Whether the save has that of `newgrf_bridges.py`, with that of the trams.
     newgrf_bridges: bool = False
+    # Whether the save has that of `newgrf_cursor.py`.
+    newgrf_cursor: bool = False
     # Whether the save has that of `newgrf_income.py`.
     newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
@@ -1379,9 +1382,6 @@ CURSORS = (
     drag("depot: take a van out of the train", (375, 82), (375, 120)),
 )
 
-
-# The flag of a NewGRF's palette for which the game takes a blitter of 32bpp.
-GRFP_BLT_32BPP = 0x10
 
 # With `CLEAR_CONSOLE`, once the game goes on.
 WATER = at_tile(pause("main view: the water moves", 40), 50, 120)
@@ -2965,7 +2965,7 @@ giant_screenshot = SHIFT+X
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
     ),
-    # What the back-end of `opengl.cpp` draws, by each of its three programs. This one has a
+    # What the back-end of `opengl.rs` draws, by each of its three programs. This one has a
     # buffer of its own for the colours that the palette animates, and both stay mapped. The
     # window that grows shows its lowest left part, and black where it had no pixels before.
     "gui-opengl": Script(
@@ -2987,7 +2987,8 @@ giant_screenshot = SHIFT+X
         opengl={},
     ),
     # Without the extensions that keep a buffer mapped or clear it in one call. The game chooses
-    # its blitter: the save's NewGRF asks for 32bpp, which the new game does without.
+    # its blitter: the save's NewGRF asks for 32bpp and changes the mouse's cursor, and the new
+    # game does without it.
     "gui-opengl-8bpp": Script(
         "8bpp-optimized",
         (
@@ -3007,8 +3008,8 @@ giant_screenshot = SHIFT+X
             move("move the cursor in the larger window", 300, 500),
         ),
         save=LATER_SAVE,
-        newgrf_lookups=True,
-        changes={"NGRF": {0: {"palette": GRFP_BLT_32BPP}}},
+        newgrf_cursor=True,
+        changes={"NGRF": {0: {"palette": newgrf_cursor.GRFP_BLT_32BPP}}},
         settings={
             "misc": {"support8bpp": "system", "global_aa": "false"},
             "game_creation": {"map_x": 6, "map_y": 6},
@@ -6586,6 +6587,7 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         (script.newgrf_trams, newgrf_trams.tram_save),
         (script.newgrf_bridges, newgrf_bridges.bridge_save),
         (script.drawn_industries, drawn_industries.picker_save),
+        (script.newgrf_cursor, newgrf_cursor.cursor_save),
         (script.newgrf_income, newgrf_income.income_save),
         (script.drawn_stations, drawn_stations.picker_save),
     ):
@@ -6686,6 +6688,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         (script.newgrf_trams, newgrf_trams.install_trams),
         (script.newgrf_bridges, newgrf_bridges.install_bridges),
         (script.drawn_industries, drawn_industries.install_file),
+        (script.newgrf_cursor, newgrf_cursor.install_cursor),
         (script.newgrf_income, newgrf_income.install_income),
         (script.drawn_stations, drawn_stations.install_pickers),
     ):
@@ -6714,6 +6717,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.pickers
         or script.newgrf_trams
         or script.newgrf_bridges
+        or script.newgrf_cursor
         or script.newgrf_income
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
@@ -7130,6 +7134,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.pickers
         or script.newgrf_trams
         or script.newgrf_bridges
+        or script.newgrf_cursor
         or script.newgrf_income
     ):
         newgrf_drawing.check_loaded(run)

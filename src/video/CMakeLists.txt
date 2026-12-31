@@ -6,7 +6,6 @@ if(NOT OPTION_DEDICATED)
     )
 
     add_files(
-        opengl.cpp
         opengl.h
         CONDITION OPENGL_FOUND
     )

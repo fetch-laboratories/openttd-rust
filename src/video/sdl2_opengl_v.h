@@ -22,7 +22,6 @@ public:
 
 	bool UseSystemCursor() override { return true; }
 
-	void ClearSystemSprites() override;
 
 	void PopulateSystemSprites() override;
 

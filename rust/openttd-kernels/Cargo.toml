@@ -25,6 +25,8 @@ allegro = []
 fluidsynth = []
 # Native `WITH_SDL2` (CMake `SDL2_FOUND`): `sdl2_s.rs` calls the installed SDL2 library.
 sdl2 = []
+# Native `WITH_OPENGL` (CMake `OPENGL_FOUND`): `opengl.rs` draws through the functions that the video driver finds.
+opengl = []
 # Native `WITH_FREETYPE` (CMake `Freetype_FOUND`): `freetype.rs` calls the installed FreeType library.
 freetype = []
 # Native `WITH_FONTCONFIG` (CMake `Fontconfig_FOUND`): `fontconfig.rs` calls the installed Fontconfig library.

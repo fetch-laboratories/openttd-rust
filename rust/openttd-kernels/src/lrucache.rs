@@ -74,6 +74,14 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
         self.newest = index;
     }
 
+    /// Make an item the one used last.
+    fn renew(&mut self, index: usize) {
+        if index != self.newest {
+            self.unlink(index);
+            self.link(index);
+        }
+    }
+
     /// `GetIfValid(key)`, after `Insert` of the key and the item that `make` returns if the cache
     /// has none for `key`: get an item from the cache, and make it the one used last. `Insert`
     /// deletes the least used item if maximum items are cached.
@@ -86,10 +94,7 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
         K: Borrow<Q>,
     {
         let index = if let Some(&index) = self.lookup.get(key) {
-            if index != self.newest {
-                self.unlink(index);
-                self.link(index);
-            }
+            self.renew(index);
             index
         } else {
             let (key, data) = make();
@@ -114,6 +119,35 @@ impl<K: Clone + Eq + Hash, V> LRUCache<K, V> {
             index
         };
         &mut self.data[index].data
+    }
+
+    /// `Contains`: test if a key is already contained in the cache.
+    #[cfg(any(feature = "opengl", test))]
+    pub(crate) fn contains(&self, key: &K) -> bool {
+        self.lookup.contains_key(key)
+    }
+
+    /// `Insert`: insert a new data item with a specified key, or replace the item that the key
+    /// has, which stays where it is in the order of use.
+    #[cfg(any(feature = "opengl", test))]
+    pub(crate) fn insert(&mut self, key: K, item: V) {
+        if let Some(&index) = self.lookup.get(&key) {
+            /* Replace old value. */
+            self.data[index].data = item;
+        } else {
+            /* Delete least used item if maximum items cached, and insert new item. */
+            self.get_or_insert_with(&key.clone(), || (key, item));
+        }
+    }
+
+    /// `Get`: get an item from the cache, and make it the one used last. The original throws if
+    /// it has none; its callers ask first.
+    #[cfg(any(feature = "opengl", test))]
+    pub(crate) fn get(&mut self, key: &K) -> Option<&mut V> {
+        let index = *self.lookup.get(key)?;
+        /* Move to front if needed. */
+        self.renew(index);
+        Some(&mut self.data[index].data)
     }
 
     /// The number of items.
@@ -160,5 +194,24 @@ mod tests {
 
         cache.clear();
         assert!(cache.lookup.is_empty());
+    }
+
+    #[test]
+    fn a_get_renews_an_item_and_asking_or_replacing_does_not() {
+        let mut cache = LRUCache::new(2);
+        cache.insert(1, 'a');
+        cache.insert(2, 'b');
+        assert!(cache.contains(&1));
+        cache.insert(1, 'A');
+        // 1 is still the older one.
+        cache.insert(3, 'c');
+        assert_eq!(cache.get(&1), None);
+        assert_eq!(cache.get(&2), Some(&mut 'b'));
+        // Now 3 is.
+        cache.insert(4, 'd');
+        assert!(!cache.contains(&3));
+        assert_eq!(cache.get(&2), Some(&mut 'b'));
+        cache.insert(2, 'B');
+        assert_eq!(cache.get(&2), Some(&mut 'B'));
     }
 }

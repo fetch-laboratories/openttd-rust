@@ -33,9 +33,6 @@
 #endif
 
 #ifdef WITH_OPENGL
-#include <GL/gl.h>
-#include "../3rdparty/opengl/glext.h"
-#include "../3rdparty/opengl/wglext.h"
 #include "opengl.h"
 #endif /* WITH_OPENGL */
 
@@ -1296,12 +1293,23 @@ void VideoDriver_Win32GDI::Paint()
 #	define PFD_SUPPORT_COMPOSITION 0x00008000
 #endif
 
+/* What wglext.h of the OpenGL registry declares and this file uses. */
+using PFNWGLCREATECONTEXTATTRIBSARBPROC = HGLRC (WINAPI *)(HDC hDC, HGLRC hShareContext, const int *attribList);
+using PFNWGLGETEXTENSIONSSTRINGARBPROC = const char *(WINAPI *)(HDC hdc);
+using PFNWGLSWAPINTERVALEXTPROC = BOOL (WINAPI *)(int interval);
+static constexpr int WGL_CONTEXT_DEBUG_BIT_ARB = 0x0001;
+static constexpr int WGL_CONTEXT_CORE_PROFILE_BIT_ARB = 0x0001;
+static constexpr int WGL_CONTEXT_MAJOR_VERSION_ARB = 0x2091;
+static constexpr int WGL_CONTEXT_MINOR_VERSION_ARB = 0x2092;
+static constexpr int WGL_CONTEXT_FLAGS_ARB = 0x2094;
+static constexpr int WGL_CONTEXT_PROFILE_MASK_ARB = 0x9126;
+
 static PFNWGLCREATECONTEXTATTRIBSARBPROC _wglCreateContextAttribsARB = nullptr;
 static PFNWGLSWAPINTERVALEXTPROC _wglSwapIntervalEXT = nullptr;
 static bool _hasWGLARBCreateContextProfile = false; ///< Is WGL_ARB_create_context_profile supported?
 
 /** Platform-specific callback to get an OpenGL function pointer. */
-static OGLProc GetOGLProcAddressCallback(const char *proc)
+static OGLProc GetOGLProcAddressCallback(const char *proc) noexcept
 {
 	OGLProc ret = reinterpret_cast<OGLProc>(wglGetProcAddress(proc));
 	if (ret == nullptr) {
@@ -1530,11 +1538,6 @@ bool VideoDriver_Win32OpenGL::AfterBlitterChange()
 void VideoDriver_Win32OpenGL::PopulateSystemSprites()
 {
 	OpenGLBackend::Get()->PopulateCursorCache();
-}
-
-void VideoDriver_Win32OpenGL::ClearSystemSprites()
-{
-	OpenGLBackend::Get()->ClearCursorCache();
 }
 
 bool VideoDriver_Win32OpenGL::AllocateBackingStore(int w, int h, bool force)

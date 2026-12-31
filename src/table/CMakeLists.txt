@@ -6,8 +6,3 @@ add_files(
     sprites.h
     tree_land.h
 )
-
-add_files(
-    opengl_shader.h
-    CONDITION OPENGL_FOUND
-)
