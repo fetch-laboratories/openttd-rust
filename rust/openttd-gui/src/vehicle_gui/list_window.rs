@@ -9,32 +9,26 @@
 //! company, of a station, a waypoint or a depot, or those that share orders. The list itself is in
 //! `vehicle_gui_base.rs`.
 
-use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
-use crate::vehicle_gui::{integer, show_cargo_icon_overlay};
+use crate::dropdown::show_drop_down_list;
+use crate::group_gui::{show_company_group, show_company_group_for_vehicle};
+use crate::vehicle_gui::integer;
 use crate::vehicle_gui_base::{
     ActionDropdownItem, BaseVehicleListWindow, GroupBy, ShownActions, VEHICLE_GROUP_BY_NAMES,
-    VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR, VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK,
-    VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR,
-    VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_WALLCLOCK, get_cargo_filter_label,
-    get_vehicle_list_height,
+    for_type, get_cargo_filter_label, get_vehicle_list_height,
 };
 use openttd_core::bitmath_func::{gb, has_bit};
-use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::company_type::{CompanyID, Owner};
-use openttd_kernels::gfx_type::{Colours, FontSize};
+use openttd_kernels::gfx_type::Colours;
 use openttd_kernels::group_type::GroupID;
 use openttd_kernels::gui_api::{
-    AspectFlag, AspectFlags, CmdAddVehicleGroup, CmdMassStartStopVehicle, CmdSendVehicleToDepot,
-    CommandCallback, DepotCommandFlag, DepotCommandFlags, DropDownOptions, GUIList,
-    NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point, PostedCommand, Rect, RustWindowDesc,
-    SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SZSP_NONE, SortButtonState, VehicleID, VehicleRef,
-    VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass,
-    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, World,
-    allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
-    get_string_bounding_box, get_string_list_width, is_station, is_valid_company, local_company,
-    maxdim, new_window, settings_client, show_build_vehicle_window, show_company_group,
-    show_company_group_for_vehicle, show_orders_window, show_replace_group_vehicle_window,
-    show_vehicle_view_window, sort_button_width, vehicle_clicked, vehicles_clicked,
+    AspectFlag, AspectFlags, DropDownOptions, GUIList, NWidContainerFlag, NWidContainerFlags,
+    NWidgetPart, Point, Rect, RustWindowDesc, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED,
+    SZSP_NONE, VehicleID, VehicleRef, VehicleType, WidgetDimensions, WidgetID, WidgetSize,
+    WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
+    WindowRef, World, allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
+    is_station, is_valid_company, local_company, new_window, settings_client,
+    show_build_vehicle_window, show_orders_window, show_replace_group_vehicle_window,
+    show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
 };
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::station_type::StationID;
@@ -51,7 +45,6 @@ use openttd_kernels::table::strings::{
     STR_VEHICLE_LIST_TRAIN_CAPTION, STR_VEHICLE_LIST_TRAIN_LIST_TOOLTIP, STR_WAYPOINT_NAME,
 };
 use openttd_kernels::tile_type::TileIndex;
-use openttd_kernels::vehicle_func::get_cmd_send_to_depot_msg;
 use openttd_kernels::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use openttd_kernels::widget::part_functions::{
     end_container, ncontainer, ncontainer_flags, nwidget, nwidget_id, set_aspect, set_fill,
@@ -65,7 +58,6 @@ use openttd_kernels::widgets::{
     WID_VL_MANAGE_VEHICLES_DROPDOWN, WID_VL_ORDER_VIEW, WID_VL_SCROLLBAR, WID_VL_SORT_BY_PULLDOWN,
     WID_VL_SORT_ORDER, WID_VL_START_ALL, WID_VL_STOP_ALL,
 };
-use std::cell::Cell;
 
 /// `VehicleListWindow::ButtonPlanes`: planes of the button row at the bottom.
 #[repr(transparent)]
@@ -178,16 +170,10 @@ const fn list_desc(ini_key: &'static str, width: i16, cls: WindowClass) -> RustW
     )
 }
 
-/// One of the four strings for the vehicle types, of which `trains` is the first.
-fn for_type(trains: StringID, vtype: VehicleType) -> StringID {
-    StringID::from_base(trains.base() + u32::from(vtype.to_underlying()))
-}
-
 /// `VehicleListWindow`: window for the (old) vehicle listing.
 /// See `VehicleListIdentifier::to_window_number` for the contents of the window number.
 struct VehicleListWindow {
     base: BaseVehicleListWindow,
-    last_overlay_state: Cell<bool>,
 }
 
 impl Drop for VehicleListWindow {
@@ -208,7 +194,6 @@ impl VehicleListWindow {
             desc,
             |_| Self {
                 base: BaseVehicleListWindow::new(vli),
-                last_overlay_state: Cell::new(false),
             },
             |this, w| {
                 w.create_nested_tree();
@@ -360,33 +345,11 @@ impl VehicleListWindow {
             }
             // Send for servicing, send to Depots
             ActionDropdownItem::ADI_SERVICE | ActionDropdownItem::ADI_DEPOT => {
-                let service = if item == ActionDropdownItem::ADI_SERVICE {
-                    DepotCommandFlags::from_element(DepotCommandFlag::Service)
-                } else {
-                    DepotCommandFlags::EMPTY
-                };
-                let mass_send = DepotCommandFlags::from_element(DepotCommandFlag::MassSend);
-                CmdSendVehicleToDepot {
-                    veh_id: VehicleID::Invalid,
-                    depot_cmd: service.with(mass_send),
-                    vli,
-                }
-                .post(get_cmd_send_to_depot_msg(vli.vtype), CommandCallback::NONE);
+                self.base.send_to_depots(item);
             }
 
             // Create group
-            ActionDropdownItem::ADI_CREATE_GROUP => {
-                CmdAddVehicleGroup {
-                    group_id: GroupID::NEW_GROUP,
-                    veh_id: VehicleID::Invalid,
-                    add_shared: false,
-                    vli,
-                }
-                .post(
-                    StringID::from_base(0),
-                    CommandCallback::CcAddVehicleNewGroup,
-                );
-            }
+            ActionDropdownItem::ADI_CREATE_GROUP => self.base.create_group(),
 
             _ => not_reached(),
         }
@@ -399,8 +362,6 @@ impl WindowHandler for VehicleListWindow {
     }
 
     fn update_widget_size(&self, w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
-        let padding = size.padding;
-        let list_width = |texts: &[StringID]| get_string_list_width(texts, FontSize::FS_NORMAL);
         match widget {
             WID_VL_LIST => {
                 let vtype = self.base.vli().vtype;
@@ -414,42 +375,13 @@ impl WindowHandler for VehicleListWindow {
                 };
             }
 
-            WID_VL_SORT_ORDER => {
-                let text = get_string(w.core_widget(widget).string(), []);
-                let mut d = get_string_bounding_box(&text, FontSize::FS_NORMAL);
-                // Doubled since the string is centred and it also looks better.
-                d.width += padding.width + sort_button_width() * 2;
-                d.height += padding.height;
-                size.size = maxdim(size.size, d);
-            }
-
-            WID_VL_GROUP_BY_PULLDOWN => {
-                size.size.width = list_width(&VEHICLE_GROUP_BY_NAMES) + padding.width;
-            }
-
-            WID_VL_SORT_BY_PULLDOWN => {
-                size.size.width = list_width(&VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR)
-                    .max(list_width(&VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK))
-                    .max(list_width(
-                        &VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR,
-                    ))
-                    .max(list_width(
-                        &VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_WALLCLOCK,
-                    ))
-                    + padding.width;
-            }
-
-            WID_VL_FILTER_BY_CARGO => {
-                let list = self.base.build_cargo_drop_down_list(true);
-                let width = list.get_dimension().width + padding.width;
-                size.size.width = size.size.width.max(width);
-            }
+            WID_VL_SORT_ORDER => BaseVehicleListWindow::sort_button_size(w, widget, size),
+            WID_VL_GROUP_BY_PULLDOWN => BaseVehicleListWindow::grouping_menu_size(size),
+            WID_VL_SORT_BY_PULLDOWN => BaseVehicleListWindow::sorting_menu_size(size),
+            WID_VL_FILTER_BY_CARGO => self.base.cargo_menu_size(size),
 
             WID_VL_MANAGE_VEHICLES_DROPDOWN => {
-                let mut d = self.base.get_action_dropdown_size(self.shown_actions());
-                d.height += padding.height;
-                d.width += padding.width;
-                size.size = maxdim(size.size, d);
+                self.base.action_menu_size(self.shown_actions(), size);
             }
 
             _ => {}
@@ -462,10 +394,7 @@ impl WindowHandler for VehicleListWindow {
                 for_type(STR_VEHICLE_LIST_AVAILABLE_TRAINS, self.base.vli().vtype)
             }
             WID_VL_GROUP_BY_PULLDOWN => VEHICLE_GROUP_BY_NAMES[self.base.grouping().index()],
-            WID_VL_SORT_BY_PULLDOWN => {
-                let sort_type = self.base.with_groups(|groups| groups.sort_type());
-                self.base.get_vehicle_sorter_names()[usize::from(sort_type)]
-            }
+            WID_VL_SORT_BY_PULLDOWN => self.base.sorter_name(),
             WID_VL_FILTER_BY_CARGO => get_cargo_filter_label(self.base.cargo_filter_criteria()),
             WID_VL_CAPTION | WID_VL_CAPTION_SHARED_ORDERS => return self.caption(stringid),
             _ => return WindowRef::base_get_widget_string(stringid),
@@ -475,16 +404,7 @@ impl WindowHandler for VehicleListWindow {
 
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
         match widget {
-            WID_VL_SORT_ORDER => {
-                // draw arrow pointing up/down for ascending/descending sorting
-                let descending = self.base.with_groups(|groups| groups.is_desc_sort_order());
-                let state = if descending {
-                    SortButtonState::SBS_DOWN
-                } else {
-                    SortButtonState::SBS_UP
-                };
-                w.draw_sort_button_state(widget, state);
-            }
+            WID_VL_SORT_ORDER => self.base.draw_sort_order(w, widget),
 
             WID_VL_LIST => {
                 let line_height = w.resize().step_height.cast_signed();
@@ -536,10 +456,7 @@ impl WindowHandler for VehicleListWindow {
     }
 
     fn on_mouse_loop(&self, w: WindowRef) {
-        if self.last_overlay_state.get() != show_cargo_icon_overlay() {
-            self.last_overlay_state.set(show_cargo_icon_overlay());
-            w.set_dirty();
-        }
+        self.base.on_mouse_loop(w);
     }
 
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, _click_count: i32) {
@@ -554,34 +471,10 @@ impl WindowHandler for VehicleListWindow {
                 }
             }
 
-            // Flip sorting method ascending/descending
-            WID_VL_SORT_ORDER => {
-                self.base.with_groups(GUIList::toggle_sort_order);
-                w.set_dirty();
-            }
-
-            // Select sorting criteria dropdown menu
-            WID_VL_GROUP_BY_PULLDOWN => {
-                let selected = self.base.grouping().to_underlying().into();
-                show_drop_down_menu(w, &VEHICLE_GROUP_BY_NAMES, selected, widget, 0, 0, 0);
-            }
-
-            // Select sorting criteria dropdown menu
-            WID_VL_SORT_BY_PULLDOWN => {
-                let selected = self.base.with_groups(|groups| groups.sort_type());
-                let ground =
-                    vli.vtype == VehicleType::VEH_TRAIN || vli.vtype == VehicleType::VEH_ROAD;
-                let hidden_mask = if ground { 0 } else { 1 << 10 };
-                let names = self.base.get_vehicle_sorter_names();
-                show_drop_down_menu(w, names, selected.into(), widget, 0, hidden_mask, 0);
-            }
-
-            // Cargo filter dropdown
-            WID_VL_FILTER_BY_CARGO => {
-                let list = self.base.build_cargo_drop_down_list(false);
-                let selected = self.base.cargo_filter_criteria().base().into();
-                show_drop_down_list(w, list, selected, widget, 0, DropDownOptions::EMPTY);
-            }
+            WID_VL_SORT_ORDER => self.base.flip_sort_order(w),
+            WID_VL_GROUP_BY_PULLDOWN => self.base.show_grouping_menu(w, widget),
+            WID_VL_SORT_BY_PULLDOWN => self.base.show_sorting_menu(w, widget),
+            WID_VL_FILTER_BY_CARGO => self.base.show_cargo_menu(w, widget),
 
             WID_VL_LIST => self.click_list(w, pt.y),
 
@@ -595,40 +488,18 @@ impl WindowHandler for VehicleListWindow {
             }
 
             WID_VL_STOP_ALL | WID_VL_START_ALL => {
-                CmdMassStartStopVehicle {
-                    tile: TileIndex::from_base(0),
-                    do_start: widget == WID_VL_START_ALL,
-                    vehicle_list_window: true,
-                    vli,
-                }
-                .post(StringID::from_base(0), CommandCallback::NONE);
+                self.base.start_stop_all(widget == WID_VL_START_ALL);
             }
 
             _ => {}
         }
     }
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "`SetSortType` and `SetCargoFilter` take the index of the item as a byte"
-    )]
     fn on_dropdown_select(&self, w: WindowRef, widget: WidgetID, index: i32, _click_result: i32) {
         match widget {
-            WID_VL_GROUP_BY_PULLDOWN => {
-                self.base
-                    .update_vehicle_group_by(GroupBy::from_index(index));
-            }
-
-            WID_VL_SORT_BY_PULLDOWN => {
-                self.base.set_sort_type(index as u8);
-            }
-
-            WID_VL_FILTER_BY_CARGO => {
-                self.base
-                    .set_cargo_filter(CargoType::from_base(index as u8));
-            }
-
+            WID_VL_GROUP_BY_PULLDOWN => self.base.select_grouping(index),
+            WID_VL_SORT_BY_PULLDOWN => self.base.select_sorting(index),
+            WID_VL_FILTER_BY_CARGO => self.base.select_cargo(index),
             WID_VL_MANAGE_VEHICLES_DROPDOWN => self.select_action(index),
 
             _ => not_reached(),
@@ -720,7 +591,7 @@ pub(crate) fn show_vehicle_list_window(company: CompanyID, vehicle_type: Vehicle
 }
 
 /// `ShowVehicleListWindow(v)`: open the list of the vehicles that share the orders of `v`.
-fn show_vehicle_list_window_of_shared_orders(v: VehicleRef) {
+pub(crate) fn show_vehicle_list_window_of_shared_orders(v: VehicleRef) {
     let first = first_shared(v).expect("a vehicle is the first of its chain or has one before it");
     show_vehicle_list_window_local(VehicleListIdentifier {
         r#type: VehicleListType::VL_SHARED_ORDERS,

@@ -189,6 +189,11 @@ impl<T: Copy> GUIList<T> {
         self.items.push(item);
     }
 
+    /// Change the item at a place, for a rebuild that ends with a pass over the finished list.
+    pub fn set_item(&mut self, place: usize, item: T) {
+        self.items[place] = item;
+    }
+
     /// Move the item at the place `from` to the place `to`, for a filter in steps.
     pub fn move_item(&mut self, from: usize, to: usize) {
         self.items[to] = self.items[from];

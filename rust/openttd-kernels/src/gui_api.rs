@@ -75,7 +75,12 @@ pub use crate::error::{ErrorMessageData, WarningLevel};
 pub use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 pub use crate::fios::show_save_load_dialog;
 pub use crate::flatset_type::insert as flat_set_insert;
-pub use crate::fleet::{CmdAddVehicleGroup, get_group_num_engines};
+pub use crate::fleet::{
+    CmdAddSharedVehicleGroup, CmdAddVehicleGroup, CmdAlterGroup, CmdCreateGroup, CmdDeleteGroup,
+    CmdRemoveAllVehiclesGroup, CmdSetGroupFlag, get_group_num_engines, get_group_num_vehicle,
+    get_group_num_vehicle_min_age, get_group_profit_last_year_min_age, group_list,
+    group_statistics_get,
+};
 pub use crate::fontcache::get_height;
 pub use crate::framerate_type::show_framerate_window;
 pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
@@ -102,6 +107,8 @@ pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
+pub use crate::group::{GroupFlag, GroupRef, is_all_group_id, is_default_group_id};
+pub use crate::group_cmd::AlterGroupMode;
 pub use crate::highscore::show_highscore_table;
 pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
@@ -209,10 +216,12 @@ pub use crate::sprites::{
     ANIMCURSOR_BUILDSIGNALS, ANIMCURSOR_DEMOLISH, PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH,
     PALETTE_TO_GREEN, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED,
     SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_BRIDGE, SPR_CURSOR_BUS_STATION,
-    SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN,
+    SPR_CURSOR_MOUSE, SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN,
     SPR_CURSOR_TRANSMITTER, SPR_CURSOR_TRUCK_STATION, SPR_CURSOR_WAYPOINT, SPR_EMPTY,
     SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT,
-    SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AUTORAIL,
+    SPR_GROUP_CREATE_TRAIN, SPR_GROUP_DELETE_TRAIN, SPR_GROUP_LIVERY_TRAIN, SPR_GROUP_RENAME_TRAIN,
+    SPR_GROUP_REPLACE_ACTIVE, SPR_GROUP_REPLACE_OFF_TRAIN, SPR_GROUP_REPLACE_ON_TRAIN,
+    SPR_GROUP_REPLACE_PROTECT, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AUTORAIL,
     SPR_IMG_AUTOROAD, SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR,
     SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
     SPR_IMG_BUS_STATION, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE,
@@ -302,8 +311,8 @@ pub use crate::vehicle::{EngineRef, VehicleRef};
 pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
 pub use crate::vehicle_func::can_build_vehicle_infrastructure;
 pub use crate::vehicle_gui::{
-    VehicleInvalidateWindowData, get_cargo_subtype_text, show_vehicle_view_window, vehicle_clicked,
-    vehicles_clicked,
+    VehicleInvalidateWindowData, get_cargo_subtype_text, get_window_class_for_vehicle_type,
+    show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
 };
 pub use crate::vehicle_transactions::mass::{CmdMassStartStopVehicle, CmdSendVehicleToDepot};
 pub use crate::vehicle_transactions::{CmdChangeServiceInt, generate_vehicle_sort_list};
@@ -361,22 +370,21 @@ pub use crate::window_func::{
     get_main_window, invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
 };
 pub use crate::window_gui::{
-    FrameFlag, FrameFlags, SortButtonState, TooltipCloseCondition, WidgetDimensions, WidgetSize,
-    WindowFlag, WindowRecord, WindowRef, draw_frame_rect, gui_show_tooltips, sort_button_width,
-    widget_dimensions,
+    FrameFlag, FrameFlags, SortButtonState, SpecialMouseMode, TooltipCloseCondition,
+    WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, draw_frame_rect,
+    gui_show_tooltips, sort_button_width, special_mouse_mode, widget_dimensions,
 };
 pub use crate::window_openers::{
     get_vehicle_image_cell_size, show_ai_config_window, show_build_air_toolbar,
     show_build_bridge_window, show_build_docks_scen_toolbar, show_build_docks_toolbar,
     show_build_industry_window, show_build_trees_toolbar, show_build_vehicle_window,
-    show_cheat_window, show_client_list, show_company, show_company_group,
-    show_company_group_for_vehicle, show_editor_terraform_toolbar, show_found_town_window,
-    show_game_options, show_goals_list, show_gs_config_window, show_help_window,
-    show_industry_cargoes_window, show_industry_directory, show_last_news_message,
-    show_link_graph_legend, show_message_history, show_music_window, show_orders_window,
-    show_performance_league_table, show_replace_group_vehicle_window, show_screenshot_window,
-    show_script_debug_window, show_script_league_table, show_small_map, show_story_book,
-    show_subsidies_list, show_town_directory, show_transparency_toolbar,
+    show_cheat_window, show_client_list, show_company, show_company_livery_window,
+    show_editor_terraform_toolbar, show_found_town_window, show_game_options, show_goals_list,
+    show_gs_config_window, show_help_window, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_orders_window, show_performance_league_table, show_replace_group_vehicle_window,
+    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
+    show_story_book, show_subsidies_list, show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,

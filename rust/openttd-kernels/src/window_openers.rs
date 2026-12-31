@@ -101,10 +101,8 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
-        /// `ShowCompanyGroup(company, vehicle_type)`.
-        pub show_company_group: extern "C" fn(CompanyID, VehicleType),
-        /// `ShowCompanyGroupForVehicle(v)`.
-        pub show_company_group_for_vehicle: extern "C" fn(VehicleRef),
+        /// `ShowCompanyLiveryWindow(company, group)`.
+        pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
         /// `ShowCompanyStations(company)`.
         pub show_company_stations: extern "C" fn(CompanyID),
         /// `ShowDepotWindow(tile, type)`.
@@ -311,16 +309,10 @@ pub fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
     (openers().show_build_vehicle_window)(tile, r#type);
 }
 
-/// `ShowCompanyGroup` (`group_gui.h`): show the group window for the given company and vehicle type.
-/// It goes with #1511 PR 2b.
-pub fn show_company_group(company: CompanyID, vehicle_type: VehicleType) {
-    (openers().show_company_group)(company, vehicle_type);
-}
-
-/// `ShowCompanyGroupForVehicle` (`group_gui.h`): show the group window for the given vehicle. It goes
-/// with #1511 PR 2b.
-pub fn show_company_group_for_vehicle(v: VehicleRef) {
-    (openers().show_company_group_for_vehicle)(v);
+/// `ShowCompanyLiveryWindow` (`company_gui.h`): open the window with the colours of a company, with a
+/// group selected. It goes with #1515.
+pub fn show_company_livery_window(company: CompanyID, group: GroupID) {
+    (openers().show_company_livery_window)(company, group);
 }
 
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.

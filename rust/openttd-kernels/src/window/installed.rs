@@ -17,10 +17,13 @@ use crate::engine_type::EngineID;
 use crate::error::{ErrorMessageData, WarningLevel};
 use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
+use crate::group_type::GroupID;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
 use crate::strings_type::EncodedString;
 use crate::textbuf_gui::QueryCallbackProc;
+use crate::vehicle::VehicleRef;
+use crate::vehicle_type::VehicleType;
 use crate::window_gui::{TooltipCloseCondition, WindowRef};
 use crate::window_type::WidgetID;
 use std::sync::OnceLock;
@@ -31,8 +34,12 @@ pub struct RustWindows {
     /// The descriptions, sorted: the original's source file, the number of the description among
     /// those of that file, from 0, and the description.
     pub descs: &'static [(&'static str, u32, &'static RustWindowDesc)],
+    /// `CcCreateGroup(gid, veh_type)`.
+    pub cc_create_group: fn(GroupID, VehicleType),
     /// `ClearErrorMessages`.
     pub clear_error_messages: fn(),
+    /// `DeleteGroupHighlightOfVehicle`.
+    pub delete_group_highlight_of_vehicle: fn(VehicleRef),
     /// `DeleteRenameSignWindow`.
     pub delete_rename_sign_window: fn(SignID),
     /// `GetToolbarMaximalImageSize`.
@@ -103,9 +110,21 @@ pub(crate) fn rust_windows() -> &'static RustWindows {
     windows.expect("openttd_rust_gui_bind runs before main")
 }
 
+/// `CcCreateGroup(gid, veh_type)` (`group_gui.cpp`): opens a 'Rename group' window for newly created
+/// group.
+pub(crate) fn cc_create_group(gid: GroupID, veh_type: VehicleType) {
+    (rust_windows().cc_create_group)(gid, veh_type);
+}
+
 /// `ClearErrorMessages` (`error.h`): clear all errors from the queue.
 pub(crate) fn clear_error_messages() {
     (rust_windows().clear_error_messages)();
+}
+
+/// `DeleteGroupHighlightOfVehicle` (`group_gui.h`): removes the highlight of a vehicle in a group
+/// window.
+pub(crate) fn delete_group_highlight_of_vehicle(v: VehicleRef) {
+    (rust_windows().delete_group_highlight_of_vehicle)(v);
 }
 
 /// `DeleteRenameSignWindow` (`signs_func.h`): close the sign window associated with the given sign.
@@ -236,7 +255,9 @@ pub(crate) fn show_engine_preview_window(engine: EngineID) {
 #[cfg(test)]
 pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     descs: &[],
+    cc_create_group: |_, _| {},
     clear_error_messages: || {},
+    delete_group_highlight_of_vehicle: |_| {},
     delete_rename_sign_window: |_| {},
     get_toolbar_maximal_image_size: Dimension::default,
     gui_show_tooltips: |_, _, _| {},

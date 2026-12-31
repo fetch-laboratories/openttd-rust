@@ -20,6 +20,7 @@ mod dropdown;
 mod engine_gui;
 mod error_gui;
 mod graph_gui;
+mod group_gui;
 mod house_picker_gui;
 mod league_gui;
 mod misc_gui;
@@ -64,6 +65,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         9,
         &graph_gui::PERFORMANCE_RATING_DETAIL_DESC,
     ),
+    ("group_gui.cpp", 0, &group_gui::VEHICLE_GROUP_DESC[0]),
+    ("group_gui.cpp", 1, &group_gui::VEHICLE_GROUP_DESC[1]),
+    ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
+    ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
     ("misc_gui.cpp", 1, &misc_gui::ABOUT_DESC),
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
@@ -109,7 +114,9 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 /// What the core gets of this crate.
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
+    cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
+    delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
     gui_show_tooltips: misc_gui::gui_show_tooltips,

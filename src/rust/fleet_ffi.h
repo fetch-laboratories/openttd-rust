@@ -24,7 +24,6 @@ struct OpenTTDCommandCost;
 struct OpenTTDVehicleServices;
 struct OpenTTDVehicleSelectionServices;
 struct FleetRenewFields;
-struct GroupStatistics;
 struct RustPoolCore;
 struct OpenTTDFleetGroupServices; // In fleet_table.h.
 struct OpenTTDFleetTransactionServices; // In fleet_table.h.
@@ -34,11 +33,7 @@ extern "C" {
 FleetRenewFields *openttd_rust_fleet_renew_create();
 void openttd_rust_fleet_renew_destroy(FleetRenewFields *);
 RustPoolCore *openttd_rust_group_pool();
-const GroupStatistics *openttd_rust_fleet_statistics_get(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 uint32_t openttd_rust_fleet_sum_engines(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint16_t);
-uint32_t openttd_rust_fleet_sum_vehicles(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
-uint32_t openttd_rust_fleet_sum_min_age(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
-int64_t openttd_rust_fleet_sum_profit(const OpenTTDFleetGroupServices *, uint8_t, uint16_t, uint8_t);
 uint16_t openttd_rust_fleet_replacement(FleetRenewFields *, uint16_t, uint16_t, bool *);
 uint8_t openttd_rust_fleet_valid_abi(const OpenTTDFleetTransactionServices *, uint16_t, uint16_t, uint8_t);
 extern "C++" inline bool openttd_rust_fleet_valid(const OpenTTDFleetTransactionServices *a0, uint16_t a1, uint16_t a2, uint8_t a3) { return openttd_rust_fleet_valid_abi(a0, a1, a2, a3) != 0; }

@@ -352,7 +352,7 @@ callbacks! {
     CcTerraform: (native(i64, TileIndex));
     CcAI: (native data);
     CcCloneVehicle: (native(VehicleID));
-    CcCreateGroup: (native(GroupID, VehicleType, GroupID));
+    CcCreateGroup: ((GroupID, VehicleType, GroupID) => crate::group_gui::cc_create_group);
     CcFoundRandomTown: (native(i64, TownID));
     CcRoadStop: ((
         TileIndex, u8, u8, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, u16,
@@ -370,7 +370,8 @@ callbacks! {
     });
     CcStartStopVehicle: (native(VehicleID, bool));
     CcGame: (native data);
-    CcAddVehicleNewGroup: (native(GroupID, GroupID, VehicleID, bool, VehicleListIdentifier));
+    CcAddVehicleNewGroup: ((GroupID, GroupID, VehicleID, bool, VehicleListIdentifier)
+        => crate::group_gui::cc_add_vehicle_new_group);
     CcMoveStationName: ((StationID) => crate::station_cmd::cc_move_station_name);
     CcMoveWaypointName: ((StationID) => crate::station_cmd::waypoint::cc_move_waypoint_name);
 }

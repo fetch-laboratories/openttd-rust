@@ -133,7 +133,7 @@ fn pre_destructor(v: VehicleRef, vs: &VehicleServices) {
                 v.group_id().base(),
             );
         }
-        (vs.delete_group_highlight)(v);
+        crate::window::installed::delete_group_highlight_of_vehicle(v);
     }
 
     CompanyRef::get(maintenance.company(), v.owner())

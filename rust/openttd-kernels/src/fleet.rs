@@ -27,9 +27,7 @@ use crate::endian_buffer::command_args;
 use crate::engine_type::EngineID;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::gfx_type::Colours;
-use crate::group::{
-    GroupFlag, GroupRef, GroupStatistics, GroupStatisticsRef, is_all_group_id, is_default_group_id,
-};
+use crate::group::{GroupFlag, GroupRef, GroupStatisticsRef, is_all_group_id, is_default_group_id};
 use crate::group_cmd::AlterGroupMode;
 use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
@@ -198,7 +196,8 @@ fn vehicles(w: &GroupServices) -> impl Iterator<Item = VehicleRef> + '_ {
 }
 
 /// `VehicleListIdentifier(VL_GROUP_LIST, vtype, company).ToWindowNumber()`'s identifier.
-fn group_list(vtype: VehicleType, company: CompanyID) -> VehicleListIdentifier {
+#[must_use]
+pub fn group_list(vtype: VehicleType, company: CompanyID) -> VehicleListIdentifier {
     VehicleListIdentifier {
         r#type: VehicleListType::VL_GROUP_LIST,
         vtype,
@@ -240,7 +239,8 @@ pub(crate) fn update_group_children() {
 }
 
 /// `GroupStatistics::Get(company, id_g, type)`: returns the statistics for a specific group.
-pub(crate) fn group_statistics_get(
+#[must_use]
+pub fn group_statistics_get(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
@@ -524,12 +524,12 @@ pub(crate) fn update_company_group_liveries(w: &GroupServices, c: CompanyRef) {
 }
 
 /// `CmdCreateGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdCreateGroup {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdCreateGroup {
     /// Vehicle type.
-    pub(crate) vt: VehicleType,
+    pub vt: VehicleType,
     /// Parent group ID.
-    pub(crate) parent_group: GroupID,
+    pub parent_group: GroupID,
 }
 
 command_args!(CMD_CREATE_GROUP: CmdCreateGroup { vt, parent_group } -> (GroupID,));
@@ -626,10 +626,10 @@ pub(crate) fn cmd_create_group(
 }
 
 /// `CmdDeleteGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdDeleteGroup {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdDeleteGroup {
     /// Index of group.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
 }
 
 command_args!(CMD_DELETE_GROUP: CmdDeleteGroup { group_id });
@@ -735,16 +735,16 @@ pub(crate) fn cmd_delete_group(
 }
 
 /// `CmdAlterGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdAlterGroup<'a> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdAlterGroup<'a> {
     /// Operation to perform.
-    pub(crate) mode: AlterGroupMode,
+    pub mode: AlterGroupMode,
     /// Group ID.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
     /// Parent group index.
-    pub(crate) parent_id: GroupID,
+    pub parent_id: GroupID,
     /// The new name or an empty string when resetting to the default.
-    pub(crate) text: &'a [u8],
+    pub text: &'a [u8],
 }
 
 command_args!(CMD_ALTER_GROUP: for<'a> CmdAlterGroup<'a> { mode, group_id, parent_id, text });
@@ -1057,12 +1057,12 @@ pub(crate) fn cmd_add_vehicle_group(
 }
 
 /// `CmdAddSharedVehicleGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdAddSharedVehicleGroup {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdAddSharedVehicleGroup {
     /// Index of group.
-    pub(crate) id_g: GroupID,
+    pub id_g: GroupID,
     /// Type of vehicles.
-    pub(crate) r#type: VehicleType,
+    pub r#type: VehicleType,
 }
 
 command_args!(CMD_ADD_SHARED_VEHICLE_GROUP: CmdAddSharedVehicleGroup { id_g, r#type });
@@ -1130,10 +1130,10 @@ pub(crate) fn cmd_add_shared_vehicle_group(
 }
 
 /// `CmdRemoveAllVehiclesGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveAllVehiclesGroup {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveAllVehiclesGroup {
     /// Index of group.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
 }
 
 command_args!(CMD_REMOVE_ALL_VEHICLES_GROUP: CmdRemoveAllVehiclesGroup { group_id });
@@ -1288,16 +1288,16 @@ fn set_group_flag(g: GroupRef, flag: GroupFlag, set: bool, children: bool) {
 }
 
 /// `CmdSetGroupFlag`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdSetGroupFlag {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdSetGroupFlag {
     /// Index of group array.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
     /// Flag to set, by value not bit.
-    pub(crate) flag: GroupFlag,
+    pub flag: GroupFlag,
     /// Value to set the flag to.
-    pub(crate) value: bool,
+    pub value: bool,
     /// To apply to sub-groups.
-    pub(crate) recursive: bool,
+    pub recursive: bool,
 }
 
 command_args!(CMD_SET_GROUP_FLAG: CmdSetGroupFlag { group_id, flag, value, recursive });
@@ -1430,7 +1430,8 @@ pub fn get_group_num_engines(
 
 /// `GetGroupNumVehicle`: get the number of vehicles in the group with group ID `id_g` and its
 /// sub-groups; `company` is the company the group belongs to and `type` its vehicle type.
-pub(crate) fn get_group_num_vehicle(
+#[must_use]
+pub fn get_group_num_vehicle(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
@@ -1451,7 +1452,8 @@ pub(crate) fn get_group_num_vehicle(
 
 /// `GetGroupNumVehicleMinAge`: get the number of vehicles above profit minimum age in the
 /// group with group ID `id_g` and its sub-groups.
-pub(crate) fn get_group_num_vehicle_min_age(
+#[must_use]
+pub fn get_group_num_vehicle_min_age(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
@@ -1474,7 +1476,8 @@ pub(crate) fn get_group_num_vehicle_min_age(
 
 /// `GetGroupProfitLastYearMinAge`: get last year's profit of vehicles above minimum age for
 /// the group with group ID `id_g` and its sub-groups.
-pub(crate) fn get_group_profit_last_year_min_age(
+#[must_use]
+pub fn get_group_profit_last_year_min_age(
     w: &GroupServices,
     company: CompanyID,
     id_g: GroupID,
@@ -1708,23 +1711,6 @@ pub unsafe extern "C" fn openttd_rust_fleet_renew_destroy(p: *mut Renew) {
     // SAFETY: This function's contract.
     unsafe { drop(Box::from_raw(p)) }
 }
-/// `GroupStatistics::Get`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_statistics_get(
-    w: &'static GroupServices,
-    company: u8,
-    id_g: u16,
-    r#type: u8,
-) -> *const GroupStatistics {
-    group_statistics_get(
-        w,
-        CompanyID::from_base(company),
-        GroupID::from_base(id_g),
-        VehicleType::from_underlying(r#type),
-    )
-    .0
-}
 // The bodies' C++ callers.
 
 /// `GetGroupNumEngines`.
@@ -1741,54 +1727,6 @@ pub extern "C" fn openttd_rust_fleet_sum_engines(
         CompanyID::from_base(company),
         GroupID::from_base(id_g),
         EngineID::from_base(id_e),
-    )
-}
-/// `GetGroupNumVehicle`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_sum_vehicles(
-    w: &'static GroupServices,
-    company: u8,
-    id_g: u16,
-    r#type: u8,
-) -> u32 {
-    get_group_num_vehicle(
-        w,
-        CompanyID::from_base(company),
-        GroupID::from_base(id_g),
-        VehicleType::from_underlying(r#type),
-    )
-}
-/// `GetGroupNumVehicleMinAge`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_sum_min_age(
-    w: &'static GroupServices,
-    company: u8,
-    id_g: u16,
-    r#type: u8,
-) -> u32 {
-    get_group_num_vehicle_min_age(
-        w,
-        CompanyID::from_base(company),
-        GroupID::from_base(id_g),
-        VehicleType::from_underlying(r#type),
-    )
-}
-/// `GetGroupProfitLastYearMinAge`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fleet_sum_profit(
-    w: &'static GroupServices,
-    company: u8,
-    id_g: u16,
-    r#type: u8,
-) -> i64 {
-    get_group_profit_last_year_min_age(
-        w,
-        CompanyID::from_base(company),
-        GroupID::from_base(id_g),
-        VehicleType::from_underlying(r#type),
     )
 }
 /// `EngineReplacement`; a null `replace_when_old` is not written.

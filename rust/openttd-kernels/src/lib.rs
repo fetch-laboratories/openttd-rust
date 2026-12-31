@@ -167,6 +167,7 @@ mod ground;
 mod ground_vehicle;
 pub mod group;
 pub mod group_cmd;
+mod group_gui;
 pub mod group_type;
 mod gui;
 pub mod gui_api;

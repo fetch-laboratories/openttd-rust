@@ -410,7 +410,7 @@ fn get_vehicle_width(v: VehicleRef, image_type: EngineImageType) -> i32 {
 }
 
 /// `SetMouseCursorVehicle`: set the mouse cursor to look like a vehicle.
-fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
+pub(crate) fn set_mouse_cursor_vehicle(front: VehicleRef, image_type: EngineImageType) {
     let rtl = current_text_dir() == TextDirection::TD_RTL;
     let full_width = VEHICLEINFO_FULL_VEHICLE_WIDTH.cast_signed();
 
