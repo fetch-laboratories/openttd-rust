@@ -412,11 +412,10 @@ impl WindowHandler for SelectGameWindow {
     fn on_resize(&self, w: WindowRef) {
         let mut changed = false;
 
-        let texts: [(WidgetID, fn() -> Vec<u8>); 2] = [
-            (WID_SGI_BASESET, baseset_text),
+        for (widget, text) in [
+            (WID_SGI_BASESET, baseset_text as fn() -> Vec<u8>),
             (WID_SGI_TRANSLATION, translation_text),
-        ];
-        for (widget, text) in texts {
+        ] {
             if let Some(wid) = w.widget(widget)
                 && wid.current_x() > 0
             {
@@ -456,13 +455,14 @@ impl WindowHandler for SelectGameWindow {
                 start_scenario_editor();
             }
 
-            WID_SGI_PLAY_NETWORK if !network_available() => show_network_error(),
+            WID_SGI_PLAY_NETWORK | WID_SGI_CONTENT_DOWNLOAD if !network_available() => {
+                show_network_error();
+            }
             WID_SGI_PLAY_NETWORK => show_network_game_window(),
 
             WID_SGI_OPTIONS => show_game_options(),
             WID_SGI_HIGHSCORE => show_highscore_table(),
             WID_SGI_HELP => show_help_window(),
-            WID_SGI_CONTENT_DOWNLOAD if !network_available() => show_network_error(),
             WID_SGI_CONTENT_DOWNLOAD => show_network_content_list_window(),
             WID_SGI_EXIT => handle_exit_game_request(),
             _ => {}

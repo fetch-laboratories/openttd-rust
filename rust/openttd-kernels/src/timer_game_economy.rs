@@ -74,6 +74,7 @@ pub fn using_wallclock_units(newgame: bool) -> bool {
     clippy::cast_sign_loss,
     reason = "the int month and day are stored into the uint8_t members"
 )]
+#[must_use]
 pub fn convert_date_to_ymd(date: EconomyDate) -> YearMonthDay {
     // If we're not using wallclock units, we keep the economy date in sync with the calendar.
     if !using_wallclock_units(false) {
@@ -92,6 +93,7 @@ pub fn convert_date_to_ymd(date: EconomyDate) -> YearMonthDay {
 
 /// `TimerGameEconomy::ConvertYMDToDate`: converts a tuple of Year, Month and Day to a Date. The
 /// year is a number between `0..MAX_YEAR`, the month between 0..11 and the day between 1..31.
+#[must_use]
 pub fn convert_ymd_to_date(year: EconomyYear, month: Month, day: Day) -> EconomyDate {
     // If we're not using wallclock units, we keep the economy date in sync with the calendar.
     if !using_wallclock_units(false) {

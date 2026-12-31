@@ -129,6 +129,7 @@ impl ClientInfoRef {
 
     /// `NetworkClientInfo::GetByClientID`: return the client info given its client-identifier, or
     /// `None` when not found.
+    #[must_use]
     pub fn get_by_client_id(client_id: ClientID) -> Option<Self> {
         Self::iterate().find(|ci| ci.client_id() == client_id)
     }

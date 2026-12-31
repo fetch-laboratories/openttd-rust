@@ -22,9 +22,10 @@ use crate::zoom_func::scale_by_zoom;
 /// `TILE_HEIGHT_STEP`: one Z unit is displayed as 50m.
 pub const TILE_HEIGHT_STEP: i32 = 50;
 
-/// `DoZoomInOutWindow` (`main_gui.cpp`): zooms a viewport in a window in or out. Returns true if
-/// zooming step could be done, false if further zooming is not possible. No button handling or
-/// what so ever is done.
+/// `DoZoomInOutWindow` (`main_gui.cpp`): zooms a viewport in a window in or out.
+///
+/// Returns true if zooming step could be done, false if further zooming is not possible. No button
+/// handling or what so ever is done.
 #[expect(
     clippy::must_use_candidate,
     reason = "the original's callers ignore the result"

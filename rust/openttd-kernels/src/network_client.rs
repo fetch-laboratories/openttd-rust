@@ -1611,6 +1611,7 @@ pub(crate) fn network_update_client_name(client_name: &[u8]) {
 
 /// `NetworkClientPreferTeamChat`: tell whether the client has team members who they can chat to.
 /// `cio` is the client to check members of. Returns whether there is at least one team member.
+#[must_use]
 pub fn network_client_prefer_team_chat(cio: ClientInfoRef) -> bool {
     /* Only companies actually playing can speak to team. Eg spectators cannot */
     if !settings_client().gui.prefer_teamchat.get()

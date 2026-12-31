@@ -32,6 +32,7 @@ pub(crate) fn skip(src: &[u8], base: u8) -> usize {
 
 /// `ParseInteger<T>(arg, base)` for an integer of `width` bits: the number, with leading and
 /// trailing whitespace accepted, or `None` for any other text around it or no number.
+#[must_use]
 pub fn parse_integer(arg: &[u8], base: u8, width: u8, signed: bool) -> Option<u64> {
     parse_whole(arg, base, width, signed, false)
 }

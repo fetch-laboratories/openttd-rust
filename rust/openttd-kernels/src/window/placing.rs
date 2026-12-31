@@ -199,6 +199,10 @@ fn get_auto_place_position(width: i32, height: i32) -> Point {
 
 /// `GetToolbarAlignedWindowPosition`: compute the position of the top-left corner of a window to be
 /// opened right under the toolbar. `window_width` is the width of the window.
+///
+/// # Panics
+/// Without a main toolbar.
+#[must_use]
 pub fn get_toolbar_aligned_window_position(window_width: i32) -> Point {
     let w = main_toolbar().expect("windows open under the main toolbar once there is one");
     Point {
@@ -641,6 +645,10 @@ pub fn position_main_toolbar(w: Option<WindowRef>) -> i32 {
 }
 
 /// `PositionStatusbar`: (re)position statusbar window at the screen.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "the original's callers ignore the result"
+)]
 pub fn position_statusbar(w: Option<WindowRef>) -> i32 {
     debug!(misc, 5, "Repositioning statusbar...");
     let setting = settings_client().gui.statusbar_pos.get();

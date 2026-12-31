@@ -5541,6 +5541,7 @@ pub(crate) fn cmd_order_refit(
     clippy::cast_sign_loss,
     reason = "the original's conversion to `TickCounter`"
 )]
+#[must_use]
 pub fn get_start_tick_from_date(start_date: EconomyDate) -> TickCounter {
     /* Calculate the offset in ticks from the current date. */
     let mut tick_offset: Ticks = (start_date - crate::timer_game_common::economy_date())
