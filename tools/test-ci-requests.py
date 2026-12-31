@@ -1828,7 +1828,7 @@ class QueueWaitTests(unittest.TestCase):
         return code, output, calls
 
     def dequeue(
-        self, *states: dict[str, Any], jobs: Sequence[dict[str, Any]] = ()
+        self, *states: dict[str, Any], jobs: Sequence[ci_log.Job] = ()
     ) -> tuple[int, str, list[tuple[str, ...]]]:
         """`dequeue 170` while its group's run is in progress; the shared log is
         left in `self.log`."""
@@ -1846,7 +1846,7 @@ class QueueWaitTests(unittest.TestCase):
             )
 
     def test_dequeue_takes_a_pr_out_cancels_its_run_and_logs_the_reason(self) -> None:
-        url = self.RUNS["workflow_runs"][0]["html_url"]
+        url = str(self.RUNS["workflow_runs"][0]["html_url"])
         late = job_row(1, "quick / Rust checks", "failure")
         for label, jobs, refused, logged in (
             ("running", [], False, "a fault"),
