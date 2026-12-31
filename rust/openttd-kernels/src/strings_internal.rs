@@ -43,6 +43,14 @@ impl<'t> StringParameter<'t> {
     }
 }
 
+impl std::fmt::Debug for StringParameter<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("StringParameter")
+            .field(&self.data())
+            .finish()
+    }
+}
+
 impl<'t> From<StringParameterData<'t>> for StringParameter<'t> {
     fn from(data: StringParameterData<'t>) -> Self {
         Self {
