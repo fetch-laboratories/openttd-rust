@@ -56,6 +56,7 @@ macro_rules! icu_functions {
 }
 
 icu_functions! {
+    fn u_getVersion(version_array: *mut u8);
     fn u_strFromUTF8WithSub(
         dest: *mut u16,
         dest_capacity: i32,
@@ -66,6 +67,7 @@ icu_functions! {
         num_substitutions: *mut i32,
         status: *mut UErrorCode,
     ) -> *mut u16;
+    fn u_versionToString(version_array: *const u8, version_string: *mut c_char);
     fn ubrk_close(bi: *mut c_void);
     fn ubrk_current(bi: *const c_void) -> i32;
     fn ubrk_first(bi: *mut c_void) -> i32;
@@ -117,6 +119,25 @@ icu_functions! {
         break_iterator: *mut c_void,
         status: *mut UErrorCode,
     ) -> *mut c_void;
+}
+
+/// `u_getVersion`, as text: the version of the installed library.
+#[expect(unsafe_code, reason = "ICU calls over local buffers")]
+pub(crate) fn version() -> Vec<u8> {
+    /// `U_MAX_VERSION_LENGTH`.
+    const LENGTH: usize = 4;
+    /// `U_MAX_VERSION_STRING_LENGTH`.
+    const STRING_LENGTH: usize = 20;
+    let mut ver = [0; LENGTH];
+    let mut buf = [0; STRING_LENGTH];
+    // SAFETY: The buffers have the sizes that ICU fills at most, and the text is terminated.
+    unsafe {
+        u_getVersion(ver.as_mut_ptr());
+        u_versionToString(ver.as_ptr(), buf.as_mut_ptr());
+        CStr::from_ptr(buf.as_ptr())
+    }
+    .to_bytes()
+    .to_vec()
 }
 
 #[cfg(feature = "harfbuzz")]

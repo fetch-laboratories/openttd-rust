@@ -54,6 +54,7 @@
 #include "random_access_file_type.h"
 #include "rust/fileio_ffi.h"
 #include "rust/math_ffi.h"
+#include "rust/network_server_ffi.h"
 #include "rust/orders_ffi.h"
 #include "rust/packet_ffi.h"
 #include "rust/rail_command_ffi.h"

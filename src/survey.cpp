@@ -30,38 +30,6 @@
 #include "rust/clock_ffi.h"
 #include "rust/survey_ffi.h"
 
-#ifdef WITH_ALLEGRO
-#	include <allegro.h>
-#endif /* WITH_ALLEGRO */
-#ifdef WITH_FONTCONFIG
-#	include <fontconfig/fontconfig.h>
-#endif /* WITH_FONTCONFIG */
-#ifdef WITH_FREETYPE
-#	include <ft2build.h>
-#	include FT_FREETYPE_H
-#endif /* WITH_FREETYPE */
-#ifdef WITH_HARFBUZZ
-#	include <hb.h>
-#endif /* WITH_HARFBUZZ */
-#ifdef WITH_ICU_I18N
-#	include <unicode/uversion.h>
-#endif /* WITH_ICU_I18N */
-#ifdef WITH_LIBLZMA
-#	include <lzma.h>
-#endif
-#ifdef WITH_LZO
-#include <lzo/lzo1x.h>
-#endif
-#ifdef WITH_SDL2
-#include <SDL.h>
-#endif /* WITH_SDL2 */
-#ifdef WITH_ZLIB
-# include <zlib.h>
-#endif
-#ifdef WITH_CURL
-# include <curl/curl.h>
-#endif
-
 #include "safeguards.h"
 
 /** Convert settings to JSON; skip_if_default leaves out any settings that are on their default value. */
@@ -74,25 +42,7 @@ void SurveySettings(JsonRef survey, bool skip_if_default) { openttd_rust_survey_
  */
 void SurveyCompiler(JsonRef survey)
 {
-#if defined(_MSC_VER)
-	survey["name"] = "MSVC";
-	survey["version"] = _MSC_VER;
-#elif defined(__ICC) && defined(__GNUC__)
-	survey["name"] = "ICC";
-	survey["version"] = __ICC;
-#	if defined(__GNUC__)
-		survey["extra"] = fmt::format("GCC {}.{}.{} mode", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
-#	endif
-#elif defined(__GNUC__)
-	survey["name"] = "GCC";
-	survey["version"] = fmt::format("{}.{}.{}", __GNUC__, __GNUC_MINOR__, __GNUC_PATCHLEVEL__);
-#else
-	survey["name"] = "unknown";
-#endif
-
-#if defined(__VERSION__)
-	survey["extra"] = __VERSION__;
-#endif
+	openttd_rust_survey_compiler(survey.Get());
 }
 
 /**
@@ -215,60 +165,7 @@ void SurveyGameScript(JsonRef survey)
  */
 void SurveyLibraries(JsonRef survey)
 {
-#ifdef WITH_ALLEGRO
-	survey["allegro"] = std::string(allegro_id);
-#endif /* WITH_ALLEGRO */
-
-#ifdef WITH_FONTCONFIG
-	int version = FcGetVersion();
-	survey["fontconfig"] = fmt::format("{}.{}.{}", version / 10000, (version / 100) % 100, version % 100);
-#endif /* WITH_FONTCONFIG */
-
-#ifdef WITH_FREETYPE
-	FT_Library library;
-	int major, minor, patch;
-	FT_Init_FreeType(&library);
-	FT_Library_Version(library, &major, &minor, &patch);
-	FT_Done_FreeType(library);
-	survey["freetype"] = fmt::format("{}.{}.{}", major, minor, patch);
-#endif /* WITH_FREETYPE */
-
-#if defined(WITH_HARFBUZZ)
-	survey["harfbuzz"] = hb_version_string();
-#endif /* WITH_HARFBUZZ */
-
-#if defined(WITH_ICU_I18N)
-	/* 4 times 0-255, separated by dots (.) and a trailing '\0' */
-	char buf[4 * 3 + 3 + 1];
-	UVersionInfo ver;
-	u_getVersion(ver);
-	u_versionToString(ver, buf);
-	survey["icu_i18n"] = buf;
-#endif /* WITH_ICU_I18N */
-
-#ifdef WITH_LIBLZMA
-	survey["lzma"] = lzma_version_string();
-#endif
-
-#ifdef WITH_LZO
-	survey["lzo"] = lzo_version_string();
-#endif
-
-#ifdef WITH_SDL2
-	SDL_version sdl2_v;
-	SDL_GetVersion(&sdl2_v);
-	survey["sdl2"] = fmt::format("{}.{}.{}", sdl2_v.major, sdl2_v.minor, sdl2_v.patch);
-#endif
-
-#ifdef WITH_ZLIB
-	survey["zlib"] = zlibVersion();
-#endif
-
-#ifdef WITH_CURL
-	auto *curl_v = curl_version_info(CURLVERSION_NOW);
-	survey["curl"] = curl_v->version;
-	survey["curl_ssl"] = curl_v->ssl_version == nullptr ? "none" : curl_v->ssl_version;
-#endif
+	openttd_rust_survey_libraries(survey.Get());
 }
 
 /**

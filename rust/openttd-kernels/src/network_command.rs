@@ -2,9 +2,9 @@
 //! `network_command.cpp` command queues with their send, distribute, sync and execute decisions.
 //! Command arguments stay encoded bytes, which the command's entry of `command_table.rs` reads.
 //! A callback is its index in the original's table ([`CommandCallback`]); [`CALLBACKS`] says
-//! what each takes and where its function is. Queues and records have C layout: the local wait and
-//! execution queues are process-wide state, and each socket shell holds its own queues in place.
-//! No queue borrow survives a native leaf; entries address queued packets by raw pointer.
+//! what each takes and where its function is. The local wait and execution queues are process-wide
+//! state, and the record of each socket holds its own queues. No queue borrow survives a native
+//! leaf; entries address queued packets by raw pointer.
 #![allow(unsafe_code, missing_docs)]
 
 use crate::cargo_type::{CargoArray, CargoType};
@@ -40,7 +40,6 @@ use crate::town_type::TownID;
 use crate::transport_type::TransportType;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::VehicleListIdentifier;
-use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
 
@@ -69,18 +68,6 @@ crate::abi::shared_records! {
         pub cmd: Commands,
         /// did the command originate from "me"
         pub my_cmd: bool,
-    }
-    /// `CommandQueue` as the raw parts of a Rust `Vec<CommandPacket>`; null when never allocated.
-    "OpenTTDCommandQueue" ["probe"] => pub struct CommandQueue {
-        pub data: *mut CommandPacket,
-        pub size: usize,
-        pub capacity: usize,
-    }
-    /// One `NetworkClientSocket` resolved once per visit, with its pool index; queues and the
-    /// sync record live in the socket shell.
-    "OpenTTDNetworkCommandClient" ["probe"] => pub struct Client {
-        pub socket: *mut socket::GameSocket,
-        pub index: usize,
     }
 }
 
@@ -131,49 +118,16 @@ impl Clone for CommandData {
     }
 }
 
-impl CommandQueue {
-    pub(crate) const EMPTY: Self = Self {
-        data: null_mut(),
-        size: 0,
-        capacity: 0,
-    };
-    /// Edits the queue as a `Vec`; panics abort, so the parts are always written back.
-    ///
-    /// # Safety
-    /// `queue` is live and holds parts from this function or `EMPTY`; `edit` calls no leaf.
-    unsafe fn edit<R>(queue: *mut Self, edit: impl FnOnce(&mut Vec<CommandPacket>) -> R) -> R {
-        unsafe {
-            let mut packets = if (*queue).data.is_null() {
-                Vec::new()
-            } else {
-                Vec::from_raw_parts((*queue).data, (*queue).size, (*queue).capacity)
-            };
-            let result = edit(&mut packets);
-            let mut packets = ManuallyDrop::new(packets);
-            (*queue).data = packets.as_mut_ptr();
-            (*queue).size = packets.len();
-            (*queue).capacity = packets.capacity();
-            result
-        }
-    }
-    /// Frees the queue and leaves it empty.
-    ///
-    /// # Safety
-    /// `queue` is live and holds parts from `edit` or `EMPTY`.
-    unsafe fn free(queue: *mut Self) {
-        unsafe {
-            drop(Self::edit(queue, std::mem::take));
-            *queue = Self::EMPTY;
-        }
-    }
-}
+/// `CommandQueue`: a "queue" of `CommandPacket`s. Not a queue because, when paused, some commands
+/// remain on it. In other words, you do not always pop the first element from this queue.
+pub(crate) type CommandQueue = Vec<CommandPacket>;
 
 crate::abi::service_table! {
     fn abi_service_table;
     /// Native leaves for `network_command.cpp`; packet pointers are valid only during the call.
     "OpenTTDNetworkCommandServices" ["network_command"] => pub struct Services {
-        /// `NetworkAdminCmdLogging(owner, cp)`.
-        pub admin_log: extern "C" fn(*const c_void, *const CommandPacket),
+        /// `NetworkAdminCmdLogging(client_id, cp)`.
+        pub admin_log: extern "C" fn(u32, *const CommandPacket),
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
         /// Calls the native function at an index of the callback table: with the tile, with
@@ -182,8 +136,6 @@ crate::abi::service_table! {
         pub native_callback: extern "C" fn(u8, u8, *const CommandCost, u32, ByteSpan, ByteSpan),
         /// The frame table.
         pub network: extern "C" fn() -> &'static crate::network_frame::Services,
-        /// The client at or after a pool index.
-        pub next_client: extern "C" fn(usize, *mut Client) -> bool,
     }
 }
 
@@ -458,25 +410,15 @@ impl CommandCallback {
     }
 }
 
-static WAIT: GameState<CommandQueue> = GameState::new(CommandQueue::EMPTY);
-static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::EMPTY);
+static WAIT: GameState<CommandQueue> = GameState::new(CommandQueue::new());
+static EXECUTION: GameState<CommandQueue> = GameState::new(CommandQueue::new());
 
 /// The packets of `_local_wait_queue`.
 #[cfg(test)]
+#[expect(unsafe_code, reason = "copies the process-wide queue")]
 pub(crate) fn queued_for_test() -> Vec<CommandPacket> {
     // SAFETY: The queue is live and cloning calls no leaf.
-    unsafe { CommandQueue::edit(WAIT.get(), |queue| queue.clone()) }
-}
-
-pub(crate) fn next_client(s: &Services, cursor: &mut usize) -> Option<Client> {
-    let mut client = Client {
-        socket: null_mut(),
-        index: 0,
-    };
-    (s.next_client)(*cursor, &raw mut client).then(|| {
-        *cursor = client.index + 1;
-        client
-    })
+    unsafe { (*WAIT.get()).clone() }
 }
 
 /// `NetworkSendCommand` for the native command facade.
@@ -505,6 +447,7 @@ pub extern "C" fn openttd_rust_network_send_command(
 /// `cmd` is the command to execute (a CMD_* value), `err_message` the message prefix to show on
 /// error, `callback` a callback function to call after the command is finished, `company` the
 /// company that wants to send the command and `cmd_data` the command proc arguments.
+#[expect(unsafe_code, reason = "borrows the process-wide queue")]
 pub(crate) fn send_command(
     s: &Services,
     cmd: Commands,
@@ -533,14 +476,15 @@ pub(crate) fn send_command(
         c.frame = crate::network_frame::frame_counter_max().wrapping_add(1);
         c.my_cmd = true;
 
-        unsafe { CommandQueue::edit(WAIT.get(), |queue| queue.push(c)) };
+        // SAFETY: The game-state mutex serializes the queue; the borrow ends with the statement.
+        unsafe { (*WAIT.get()).push(c) };
         return;
     }
 
     c.frame = 0; // The client can't tell which frame, so just make it 0
 
     /* Clients send their command to the server and forget all about the packet */
-    client_send_command((s.network)(), &c);
+    client_send_command(&c);
 }
 
 /// `NetworkSyncCommandQueue`: sync our local command queue to the command queue of the given
@@ -552,19 +496,22 @@ pub(crate) fn send_command(
 ///
 /// # Safety
 /// `outgoing` is the live queue of a client socket.
+#[expect(unsafe_code, reason = "walks the process-wide queue")]
 pub(crate) unsafe fn sync_command_queue(outgoing: *mut CommandQueue) {
+    // SAFETY: The caller's live queue, which is none of the statics; the game-state mutex
+    // serializes those.
     unsafe {
-        let execution = EXECUTION.get();
-        for index in 0..(*execution).size {
-            let mut c = (*(*execution).data.add(index)).clone();
+        (*outgoing).extend((*EXECUTION.get()).iter().map(|p| {
+            let mut c = p.clone();
             c.callback = CommandCallback::NONE;
-            CommandQueue::edit(outgoing, |queue| queue.push(c));
-        }
+            c
+        }));
     }
 }
 
 /// `NetworkExecuteLocalCommandQueue`: execute all commands on the local command queue that ought
 /// to be executed this frame.
+#[expect(unsafe_code, reason = "takes from the process-wide queue")]
 pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s: &Services) {
     native_assert!(crate::company::is_local_company(session.shared()));
 
@@ -572,14 +519,14 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
     let queue = if (company.network_server)() {
         EXECUTION.get()
     } else {
-        socket::incoming(((s.network)().client_game)())
+        socket::incoming(crate::network_client::my_client())
     };
 
     let mut executed = 0;
     // SAFETY: Execution never adds to or frees the queue it executes.
     unsafe {
-        while executed < (*queue).size {
-            let cp = (*queue).data.add(executed);
+        while executed < (*queue).len() {
+            let cp = &raw const (&*queue)[executed];
             /* The queue is always in order, which means
              * that the first element will be executed first. */
             if crate::network_frame::frame_counter() < (*cp).frame {
@@ -598,7 +545,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             crate::command::post_from_net(&(*cp).clone());
             executed += 1;
         }
-        CommandQueue::edit(queue, |queue| drop(queue.drain(..executed)));
+        drop((*queue).drain(..executed));
     }
 
     /* Local company may have changed, so we should not restore the old value */
@@ -606,34 +553,32 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
 }
 
 /// `NetworkFreeLocalCommandQueue`: free the local command queues.
+#[expect(unsafe_code, reason = "empties the process-wide queues")]
 pub(crate) fn free_local_command_queue() {
+    // SAFETY: The game-state mutex serializes both queues; each borrow ends with its statement.
     unsafe {
-        CommandQueue::edit(WAIT.get(), Vec::clear);
-        CommandQueue::edit(EXECUTION.get(), Vec::clear);
+        (*WAIT.get()).clear();
+        (*EXECUTION.get()).clear();
     }
 }
 
 /// `DistributeCommandPacket`: "Send" a particular `CommandPacket` to all clients.
 /// `cp` is the command that has to be distributed and `owner` the client that owns the command.
-unsafe fn distribute_command_packet(
-    s: &Services,
-    cp: *mut CommandPacket,
-    owner: *const socket::GameSocket,
-) {
+#[expect(unsafe_code, reason = "reads the packet and its owner")]
+unsafe fn distribute_command_packet(cp: *mut CommandPacket, owner: *const socket::GameSocket) {
     unsafe {
         let callback = (*cp).callback;
         (*cp).frame = crate::network_frame::frame_counter_max().wrapping_add(1);
 
-        let mut cursor = 0;
-        while let Some(client) = next_client(s, &mut cursor) {
-            if server::status(client.socket) >= ClientStatus::STATUS_MAP {
+        for client in server::iterate() {
+            if server::status(client) >= ClientStatus::STATUS_MAP {
                 /* Callbacks are only send back to the client who sent them in the
                  *  first place. This filters that out. */
-                let own = client.socket.cast_const() == owner;
+                let own = client.cast_const() == owner;
                 (*cp).callback = if own { callback } else { CommandCallback::NONE };
                 (*cp).my_cmd = own;
                 let c = (*cp).clone();
-                CommandQueue::edit(socket::outgoing(client.socket), |queue| queue.push(c));
+                (*server::outgoing(client)).push(c);
             }
         }
 
@@ -644,13 +589,14 @@ unsafe fn distribute_command_packet(
         };
         (*cp).my_cmd = owner.is_null();
         let c = (*cp).clone();
-        CommandQueue::edit(EXECUTION.get(), |queue| queue.push(c));
+        (*EXECUTION.get()).push(c);
     }
 }
 
 /// `DistributeQueue`: "Send" a particular `CommandQueue` to all clients.
 /// `queue` is the queue of commands that has to be distributed and `owner` the client that owns
 /// the commands.
+#[expect(unsafe_code, reason = "takes from the caller's queue")]
 unsafe fn distribute_queue(
     s: &Services,
     queue: *mut CommandQueue,
@@ -666,9 +612,11 @@ unsafe fn distribute_queue(
 
     /* Not technically the most performant way, but consider clients rarely click more than once per tick. */
     let mut index = 0;
+    // SAFETY: The caller's live queue; distributing a command reaches the queues of the clients
+    // alone, and no borrow of an item lasts over its removal.
     unsafe {
-        while index < (*queue).size {
-            let cp = (*queue).data.add(index);
+        while index < (*queue).len() {
+            let cp = &raw mut (&mut *queue)[index];
             /* Do not distribute commands when paused and the command is not allowed while paused. */
             if crate::session::pause_mode().any()
                 && !crate::command::is_command_allowed_while_paused(commands(), (*cp).cmd)
@@ -683,29 +631,28 @@ unsafe fn distribute_queue(
                 break;
             }
 
-            distribute_command_packet(s, cp, owner);
-            (s.admin_log)(
-                if owner.is_null() {
-                    std::ptr::null()
-                } else {
-                    socket::server(owner.cast_mut())
-                },
-                cp,
-            );
-            CommandQueue::edit(queue, |queue| drop(queue.remove(index)));
+            distribute_command_packet(cp, owner);
+            let client_id = if owner.is_null() {
+                crate::network_client::own_client_id()
+            } else {
+                socket::client_id(owner)
+            };
+            (s.admin_log)(client_id.to_underlying(), cp);
+            drop((*queue).remove(index));
         }
     }
 }
 
 /// `NetworkDistributeCommands`: distribute the commands of ourself and the clients.
+#[expect(unsafe_code, reason = "borrows each live socket's queue")]
 pub(crate) fn distribute_commands(s: &Services) {
     /* First send the server's commands. */
     unsafe { distribute_queue(s, WAIT.get(), std::ptr::null()) };
 
     /* Then send the queues of the others. */
-    let mut cursor = 0;
-    while let Some(client) = next_client(s, &mut cursor) {
-        unsafe { distribute_queue(s, socket::incoming(client.socket), client.socket) };
+    for client in server::iterate() {
+        // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
+        unsafe { distribute_queue(s, socket::incoming(client), client) };
     }
 }
 
@@ -713,16 +660,18 @@ pub(crate) fn distribute_commands(s: &Services) {
 ///
 /// # Safety
 /// `outgoing` is the live queue of `cs`.
+#[expect(unsafe_code, reason = "takes from the live socket's queue")]
 pub(crate) unsafe fn handle_command_queue(
-    s: &Services,
     cs: *mut socket::GameSocket,
     outgoing: *mut CommandQueue,
 ) {
+    // SAFETY: The caller's live queue; sending a command reaches the send queue of the socket
+    // alone.
     unsafe {
-        for index in 0..(*outgoing).size {
-            server_send_command((s.network)(), cs, &*(*outgoing).data.add(index));
+        for cp in &*outgoing {
+            server_send_command(cs, cp);
         }
-        CommandQueue::edit(outgoing, Vec::clear);
+        (*outgoing).clear();
     }
 }
 
@@ -783,17 +732,13 @@ fn send_command_packet(p: &mut crate::packet::State, cp: &CommandPacket) {
 }
 
 /// `ServerNetworkGameSocketHandler::SendCommand`: send a command to the client to execute.
-fn server_send_command(
-    f: &crate::network_frame::Services,
-    cs: *mut socket::GameSocket,
-    cp: &CommandPacket,
-) -> NetworkRecvStatus {
+fn server_send_command(cs: *mut socket::GameSocket, cp: &CommandPacket) -> NetworkRecvStatus {
     use crate::network_frame::{packet_new, packet_send};
     debug!(
         net,
         9,
         "client[{}] SendCommand(): cmd={}",
-        (f.dispatch.client_id)(cs),
+        socket::client_id(cs).to_underlying(),
         cp.cmd.to_underlying()
     );
 
@@ -808,10 +753,7 @@ fn server_send_command(
 }
 
 /// `ClientNetworkGameSocketHandler::SendCommand`: send a command to the server.
-fn client_send_command(
-    f: &crate::network_frame::Services,
-    cp: &CommandPacket,
-) -> NetworkRecvStatus {
+fn client_send_command(cp: &CommandPacket) -> NetworkRecvStatus {
     use crate::network_frame::{packet_new, packet_send};
     debug!(
         net,
@@ -820,7 +762,7 @@ fn client_send_command(
         cp.cmd.to_underlying()
     );
 
-    let my_client = (f.client_game)();
+    let my_client = crate::network_client::my_client();
     let mut p = packet_new(my_client, PacketGameType::PACKET_CLIENT_COMMAND);
     send_command_packet(&mut p, cp);
 
@@ -883,6 +825,7 @@ fn empty_packet() -> CommandPacket {
 }
 
 /// `ClientNetworkGameSocketHandler::Receive_SERVER_COMMAND`.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) fn receive_server(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
@@ -895,7 +838,9 @@ pub(crate) fn receive_server(
 
     let mut cp = empty_packet();
     let err = receive_command(f, p, &mut cp);
+    // SAFETY: The live packet being handled.
     cp.frame = unsafe { crate::packet::recv_uint32(p) };
+    // SAFETY: The live packet being handled.
     cp.my_cmd = unsafe { crate::packet::recv_bool(p) };
 
     debug!(
@@ -911,8 +856,9 @@ pub(crate) fn receive_server(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
+    // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
     unsafe {
-        CommandQueue::edit(socket::incoming(game), |q| q.push(cp));
+        (*socket::incoming(game)).push(cp);
     }
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -931,6 +877,7 @@ fn is_allow_list_key_joined(data: &[u8]) -> bool {
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_COMMAND`: the client has done a command and
 /// wants us to handle it.
 #[allow(clippy::too_many_lines)] // The original ordered command admission/error precedence.
+#[expect(unsafe_code, reason = "grows the live socket's queue")]
 pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
@@ -956,7 +903,8 @@ pub(crate) fn receive_client(
     }
 
     let s = f.command;
-    if unsafe { (*socket::incoming(game)).size }
+    // SAFETY: The live socket's queue; one read.
+    if unsafe { (*socket::incoming(game)).len() }
         >= usize::from(settings_client().network.max_commands_in_queue.get())
     {
         return send_error(NetworkErrorCode::NETWORK_ERROR_TOO_MANY_COMMANDS);
@@ -966,7 +914,7 @@ pub(crate) fn receive_client(
         net,
         9,
         "client[{}] Receive_CLIENT_COMMAND()",
-        (f.dispatch.client_id)(game)
+        socket::client_id(game).to_underlying()
     );
 
     let mut cp = empty_packet();
@@ -983,7 +931,8 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Dropping client #{} (IP: {}) due to {}.",
             ci.client_id().to_underlying(),
-            Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
+            // SAFETY: The live socket; the text is used before anything changes its address.
+            Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             err
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
@@ -998,7 +947,8 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
             ci.client_id().to_underlying(),
-            Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
+            // SAFETY: The live socket; the text is used before anything changes its address.
+            Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             cp.cmd.to_underlying()
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
@@ -1013,7 +963,8 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
             ci.client_id().to_underlying(),
-            Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
+            // SAFETY: The live socket; the text is used before anything changes its address.
+            Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             cp.cmd.to_underlying()
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
@@ -1040,7 +991,8 @@ pub(crate) fn receive_client(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a command as another company {}.",
             i32::from(ci.client_playas().base()) + 1,
-            Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
+            // SAFETY: The live socket; the text is used before anything changes its address.
+            Bytes(unsafe { crate::network_server::get_client_ip(game) }),
             i32::from(cp.company.base()) + 1
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_COMPANY_MISMATCH);
@@ -1089,20 +1041,14 @@ pub(crate) fn receive_client(
         cp.data = CommandData::from_vec(network_replace_command_client_id(
             cp.cmd,
             cp.data.as_slice(),
-            ClientID::from_underlying((f.dispatch.client_id)(game)),
+            socket::client_id(game),
         ));
     }
+    // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
     unsafe {
-        CommandQueue::edit(socket::incoming(game), |q| q.push(cp));
+        (*socket::incoming(game)).push(cp);
     }
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-}
-
-/// # Safety
-/// `queue` is live and holds parts from this module or zeroes; it is left empty.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_command_queue_free(queue: *mut CommandQueue) {
-    unsafe { CommandQueue::free(queue) };
 }
 
 #[cfg(test)]
@@ -1110,9 +1056,10 @@ pub(crate) mod tests {
     use super::*;
 
     /// Take the commands that a server queued for its own execution, with their arguments.
+    #[expect(unsafe_code, reason = "empties the process-wide queue")]
     pub(crate) fn take_local_commands() -> Vec<(Commands, Vec<u8>)> {
         // SAFETY: The test's own process, in which nothing else uses the queue.
-        let queue = unsafe { CommandQueue::edit(WAIT.get(), std::mem::take) };
+        let queue = unsafe { std::mem::take(&mut *WAIT.get()) };
         queue
             .iter()
             .map(|cp| (cp.cmd, cp.data.as_slice().to_vec()))
@@ -1135,10 +1082,6 @@ pub(crate) mod tests {
     extern "C" fn any_command(cmd: u8) -> bool {
         Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
     }
-    extern "C" fn client_7(_: *mut socket::GameSocket) -> u32 {
-        7
-    }
-
     /// Frame services that admit an allow-list command from client 7, playing as company 3,
     /// whose info the socket names.
     fn allow_list_services() -> crate::network_frame::Services {
@@ -1188,13 +1131,8 @@ pub(crate) mod tests {
             company,
             ..crate::test_tables::NETWORK_COMMAND
         }));
-        let dispatch = Box::leak(Box::new(crate::network_dispatch::Services {
-            client_id: client_7,
-            ..crate::test_tables::NETWORK_DISPATCH
-        }));
         crate::network_frame::Services {
             command,
-            dispatch,
             ..crate::test_tables::NETWORK_FRAME
         }
     }
@@ -1205,24 +1143,17 @@ pub(crate) mod tests {
     /// that ends at the buffer's end has no NUL; command data that ends before the key reads
     /// the empty key; a shorter or longer key is another key.
     #[test]
+    #[expect(unsafe_code, reason = "reads the test's own records")]
     fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
         let f = allow_list_services();
         // Whether the command with these argument bytes is queued.
         let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
             join(keys);
-            let mut queue = CommandQueue {
-                data: null_mut(),
-                size: 0,
-                capacity: 0,
-            };
-            let mut game = socket::GameSocket {
-                incoming: &raw mut queue,
-                status: ClientStatus::STATUS_ACTIVE.to_underlying(),
-                ..crate::network_socket::test_socket()
-            };
+            let game = server::testing::client(7);
+            server::set_status(game, ClientStatus::STATUS_ACTIVE);
             let sender = crate::network_base::testing::client(7, b"", CompanyID::from_base(3));
             sender.set_public_key(b"SENDER".to_vec());
-            socket::set_info(&raw mut game, sender);
+            socket::set_info(game, sender);
             let mut p = crate::packet::State::new(100, crate::network_core::test_socket());
             p.send_bytes(&[3]);
             p.send_bytes(
@@ -1232,12 +1163,11 @@ pub(crate) mod tests {
             p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
             p.send_bytes(data);
             p.send_bytes(&[0]);
-            let status = receive_client(&f, &raw mut game, &raw mut p);
+            let status = receive_client(&f, game, &raw mut p);
             assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
-            let size = queue.size;
-            // SAFETY: The queue holds parts from this module.
-            unsafe { CommandQueue::edit(&raw mut queue, Vec::clear) };
-            size == 1
+            // SAFETY: The live socket's queue.
+            let queued = unsafe { (&*socket::incoming(game)).len() };
+            queued == 1
         };
         let keys: &[&[u8]] = &[b"AB12", b"CD34"];
         assert!(!queued(keys, b"\x01EF56\0"));
@@ -1333,13 +1263,12 @@ pub(crate) mod tests {
     fn receive_server_warns_of_an_undecodable_command() {
         let f = offline_command_services();
         let mut p = offline_command_packet();
-        let mut game = socket::GameSocket {
-            status: crate::network_client::ServerStatus::STATUS_ACTIVE.to_underlying(),
-            ..crate::network_socket::test_socket()
-        };
+        let game = crate::network_client::testing::client(
+            crate::network_client::ServerStatus::STATUS_ACTIVE,
+        );
         crate::news_func::testing::take();
         assert_eq!(
-            receive_server(&f, &raw mut game, &raw mut p),
+            receive_server(&f, game, &raw mut p),
             NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET
         );
         assert_eq!(p.position, 8);
@@ -1566,34 +1495,5 @@ pub(crate) mod tests {
             ),
             [1, 1, 1, 1, 6, 6, 1, 8, 1, 2, 3, 4]
         );
-    }
-
-    fn packet(frame: u32, bytes: &[u8]) -> CommandPacket {
-        CommandPacket {
-            data: CommandData::from_vec(bytes.to_vec()),
-            callback: CommandCallback::NONE,
-            frame,
-            err_msg: StringID::from_base(0),
-            company: CompanyID::from_base(0),
-            cmd: Commands::from_underlying(0),
-            my_cmd: false,
-        }
-    }
-
-    #[test]
-    fn queue_parts_survive_edits_and_moves() {
-        let mut queue = CommandQueue::EMPTY;
-        let moved = packet(7, &[1, 2, 3]);
-        unsafe {
-            CommandQueue::edit(&raw mut queue, |q| q.push(moved));
-            CommandQueue::edit(&raw mut queue, |q| q.push(packet(8, &[])));
-            assert_eq!(queue.size, 2);
-            assert_eq!((*queue.data).data.as_slice(), &[1, 2, 3]);
-            assert_eq!((*queue.data.add(1)).frame, 8);
-            CommandQueue::edit(&raw mut queue, |q| drop(q.remove(0)));
-            assert_eq!((*queue.data).frame, 8);
-            CommandQueue::free(&raw mut queue);
-        }
-        assert!(queue.data.is_null() && queue.size == 0 && queue.capacity == 0);
     }
 }

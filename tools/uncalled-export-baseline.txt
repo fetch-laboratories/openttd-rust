@@ -2,8 +2,6 @@
 # Each row names the owner issue that retires the evidence fixture calling those
 # members, from the #736 classification; that owner removes the row.
 openttd_rust_airport_town | #736 station fixtures: airport-resolver-console.hpp calls AirportResolverObject::GetTown
-openttd_rust_auth_handler_receive_enable | #730 network: tests/network_connection.cpp calls ReceiveEnableEncryption
-openttd_rust_auth_handler_receive_request | #730 network: tests/network_connection.cpp calls ReceiveRequest
 openttd_rust_backup_clear_user | #736 order fixtures: orders-console.cpp calls OrderBackup::ResetOfUser
 openttd_rust_delete_implicit | #736 order fixtures: orders-console.cpp calls Vehicle::DeleteUnreachedImplicitOrders
 openttd_rust_industry_resolver_town | #736 industry fixtures: industries-console.cpp calls IndustriesResolverObject::GetTown
@@ -11,7 +9,6 @@ openttd_rust_list_insert | #736 order fixtures: tests/orders.cpp and orders-cons
 openttd_rust_order_implicit | #736 order fixtures: orders-console.cpp calls Order::MakeImplicit
 openttd_rust_order_loading | #736 phase 5 fixtures: ResolverAircraft in fleet-console.cpp calls Order::MakeLoading
 openttd_rust_packet_can_read_abi | #730 network: core-boundary-comparison.cpp calls Packet::CanReadFromPacket
-openttd_rust_packet_get_type | #730 network: tests/test_network_crypto.cpp calls Packet::GetPacketType
 openttd_rust_roadstop_town | #736 station fixtures: station-resolver-console.hpp and animation-console.hpp call RoadStopResolverObject::GetTown
 openttd_rust_station_rect_before_add_tile_abi | #736 station fixtures: house-resolver-console.inc calls StationRect::BeforeAddTile
 openttd_rust_station_town_scope | #736 station fixtures: station-resolver-console.hpp calls StationResolverObject::GetTown

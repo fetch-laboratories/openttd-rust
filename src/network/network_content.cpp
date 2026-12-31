@@ -164,7 +164,6 @@ ClientNetworkContentSocketHandler::~ClientNetworkContentSocketHandler()
 }
 
 void ClientNetworkContentSocketHandler::Connect() { openttd_rust_content_connect(&S()); }
-void ClientNetworkContentSocketHandler::SendReceive() { openttd_rust_content_send_receive(&S()); }
 void ClientNetworkContentSocketHandler::Cancel() { openttd_rust_content_cancel(&S()); }
 void ClientNetworkContentSocketHandler::RequestContentList(ContentType type) { openttd_rust_content_request_type(&S(), type); }
 void ClientNetworkContentSocketHandler::RequestContentList(std::span<const ContentID> content_ids) { openttd_rust_content_request_ids(&S(), content_ids.data(), content_ids.size()); }

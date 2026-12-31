@@ -1080,6 +1080,21 @@ ORIGINAL_STATICS = (
         "src/crashlog.h: message",
     ),
     OriginalStatic(
+        f"{RUST}/network_command.rs",
+        "EXECUTION",
+        "src/network/network_command.cpp: _local_execution_queue",
+    ),
+    OriginalStatic(
+        f"{RUST}/network_command.rs",
+        "WAIT",
+        "src/network/network_command.cpp: _local_wait_queue",
+    ),
+    OriginalStatic(
+        f"{RUST}/network_query.rs",
+        "QUERIES",
+        "src/network/network_query.h: queries",
+    ),
+    OriginalStatic(
         f"{RUST}/newgrf_badge_config.rs",
         "BADGE_CONFIG",
         "src/newgrf_badge_config.cpp: features",

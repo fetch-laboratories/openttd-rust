@@ -131,12 +131,5 @@ pub unsafe extern "C" fn openttd_rust_http_connect(
     connect(&uri, Box::new(NativeCallback { services, callback }), data);
 }
 
-/// `NetworkHTTPSocketHandler::HTTPReceive` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_http_receive() {
-    http_receive();
-}
-
 #[cfg(all(test, any(windows, feature = "curl")))]
 mod tests;

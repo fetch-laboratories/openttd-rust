@@ -9,38 +9,26 @@
 #ifndef OPENTTD_RUST_AUTH_FFI_H
 #define OPENTTD_RUST_AUTH_FFI_H
 #include "call_ffi.h"
-#include "service_defaults.hpp"
+#include "rust_vector.h"
 #include <stddef.h>
 #include <stdint.h>
 
-class NetworkAuthenticationPasswordProvider;
-class NetworkAuthenticationAuthorizedKeyHandler;
-class RustAuthenticationClientHandler;
+struct NetworkAuthorizedKeys;
 struct OpenTTDPacketState;
 struct OpenTTDAuthHandler;
 struct OpenTTDAuthStream;
 
-struct OpenTTDAuthHandlerServices;
-const OpenTTDAuthHandlerServices &GetAuthHandlerServices();
-
-/* Calls are serialized. Services, native providers and password callback objects
- * remain live until handler destruction. Password requests may synchronously
- * reenter. Byte spans are initialized, null only if empty, and do not overlap an
- * owner. Packet::Recv_bytes keeps its original nonempty-short precondition.
- * Owners and streams allocate/free in Rust. Native success values are uint8_t. */
+/* Calls are serialized. A handler reads its password and its authorized keys at each use from the
+ * settings it was given, which outlive it. Owners and streams allocate/free in Rust. Native
+ * success values are uint8_t. */
 extern "C" {
-OpenTTDAuthHandler *OPENTTD_RUST_CALL openttd_rust_auth_client_new(const OpenTTDAuthHandlerServices *, const uint8_t *, RustAuthenticationClientHandler *);
-OpenTTDAuthHandler *OPENTTD_RUST_CALL openttd_rust_auth_server_new(const OpenTTDAuthHandlerServices *, const NetworkAuthenticationPasswordProvider *, const NetworkAuthenticationAuthorizedKeyHandler *, uint16_t);
+OpenTTDAuthHandler *OPENTTD_RUST_CALL openttd_rust_auth_server_new(const RustVector<uint8_t> *password, const NetworkAuthorizedKeys *authorized_keys, uint16_t mask);
 void OPENTTD_RUST_CALL openttd_rust_auth_handler_destroy(OpenTTDAuthHandler *);
 const uint8_t *OPENTTD_RUST_CALL openttd_rust_auth_handler_name(const OpenTTDAuthHandler *, size_t *);
-const uint8_t *OPENTTD_RUST_CALL openttd_rust_auth_handler_peer(const OpenTTDAuthHandler *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_can_be_used(const OpenTTDAuthHandler *);
 void OPENTTD_RUST_CALL openttd_rust_auth_handler_send_request(OpenTTDAuthHandler *, OpenTTDPacketState *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_request(OpenTTDAuthHandler *, OpenTTDPacketState *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_send_response(OpenTTDAuthHandler *, OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_response(OpenTTDAuthHandler *, OpenTTDPacketState *);
 void OPENTTD_RUST_CALL openttd_rust_auth_handler_send_enable(OpenTTDAuthHandler *, OpenTTDPacketState *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_enable(OpenTTDAuthHandler *, OpenTTDPacketState *);
 OpenTTDAuthStream *OPENTTD_RUST_CALL openttd_rust_auth_create_client_to_server_encryption_handler(const OpenTTDAuthHandler *);
 OpenTTDAuthStream *OPENTTD_RUST_CALL openttd_rust_auth_create_server_to_client_encryption_handler(const OpenTTDAuthHandler *);
 void OPENTTD_RUST_CALL openttd_rust_auth_stream_destroy(OpenTTDAuthStream *);

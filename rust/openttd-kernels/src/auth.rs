@@ -6,12 +6,14 @@
  */
 
 //! Authentication handlers, method fallback, sessions and incremental encryption.
-//! Calls are serialized. Native providers and packet services remain live for
-//! their handler. No Rust borrow spans a callback; password requests may reenter
-//! the active handler synchronously. Panics abort and callbacks cannot unwind.
+//! Calls are serialized. A server's handler reads its password and its authorized keys from
+//! the settings it was given, at each use, since they may change in between; both outlive the
+//! handler. No borrow of a setting spans more than the one check that reads it.
 #![allow(unsafe_code)]
 
+use crate::byte_strings::array_as_hex;
 use crate::debug::debug;
+use crate::industrytype::NativeVec;
 use crate::network_crypto::{
     NetworkAuthenticationMethod, NetworkAuthenticationMethodMask, RequestResult, ResponseResult,
 };
@@ -21,6 +23,7 @@ use crate::network_crypto_internal::{
     X25519Nonce, X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
     create_random_secret_key, server_to_client,
 };
+use crate::network_type::{NetworkAuthorizedKeys, authorized_keys_contain};
 use crate::random_func::random_bytes_with_fallback;
 use crate::{
     crypto::{self, Aead},
@@ -29,42 +32,8 @@ use crate::{
 use openttd_crypto::{Zeroize, Zeroizing};
 use std::ptr;
 
-pub struct NetworkAuthenticationPasswordProvider {
-    _private: [u8; 0],
-}
-pub struct NetworkAuthenticationAuthorizedKeyHandler {
-    _private: [u8; 0],
-}
-pub struct RustAuthenticationClientHandler {
-    _private: [u8; 0],
-}
-
-crate::abi::service_table! {
-    fn abi_service_table;
-    "OpenTTDAuthHandlerServices" ["auth"] => pub struct Services {
-        /// `IsAllowed(peer_public_key)` of the key handler.
-        pub allowed: unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler, *const u8, usize) -> u8,
-        /// `AskUserForPassword` of the client shell's request handler.
-        pub ask_password: unsafe extern "C" fn(*mut RustAuthenticationClientHandler),
-        /// `CanBeUsed()` of the key handler.
-        pub authorized_available: unsafe extern "C" fn(*const NetworkAuthenticationAuthorizedKeyHandler) -> u8,
-        /// The password the client shell's request handler holds, with its length.
-        pub client_password: unsafe extern "C" fn(*const RustAuthenticationClientHandler, *mut usize) -> *const u8,
-        /// `GetPassword()` of the provider, with its length.
-        pub server_password: unsafe extern "C" fn(*const NetworkAuthenticationPasswordProvider, *mut usize) -> *const u8,
-    }
-}
-
 /// `RandomBytesWithFallback`, or a test's fixed bytes: fills the buffer.
 pub(crate) type RandomBytes = fn(&mut [u8]);
-
-unsafe fn bytes<'a>(data: *const u8, length: usize) -> &'a [u8] {
-    if length == 0 {
-        &[]
-    } else {
-        unsafe { std::slice::from_raw_parts(data, length) }
-    }
-}
 
 /// `X25519AuthenticationHandler`: both peers exchange public keys and derive two
 /// `BLAKE2b` keys from the shared secret, server public key, client public key and
@@ -125,9 +94,8 @@ struct Single {
     session: Session,
     class: Class,
     server: bool,
-    client_password: *mut RustAuthenticationClientHandler,
-    server_password: *const NetworkAuthenticationPasswordProvider,
-    authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
+    server_password: *const NativeVec<u8>,
+    authorized: *const NetworkAuthorizedKeys,
 }
 
 /// `CombinedAuthenticationClientHandler` or `CombinedAuthenticationServerHandler`.
@@ -167,14 +135,9 @@ enum Kind {
     Single(Single),
     Combined(Combined),
 }
-/// C++'s name for a [`Handler`], which it only passes back.
-pub struct OpenTTDAuthHandler {
-    _private: [u8; 0],
-}
 pub(crate) struct Handler {
     /// `RandomBytesWithFallback`.
     random_bytes: RandomBytes,
-    services: *const Services,
     kind: Kind,
 }
 pub(crate) struct Stream {
@@ -227,9 +190,11 @@ impl Handler {
             Kind::Combined(combined) => combined.current().map_or("Unknown", Self::name),
         }
     }
-    /// Public key supplied by the peer; owner remains live across native adoption.
-    pub(crate) fn peer(&self) -> *const u8 {
-        unsafe { self.single().session.peer.as_ptr() }
+    /// `GetPeerPublicKey`: the hexadecimal string representation of the peer's public key.
+    #[expect(unsafe_code, reason = "reads the live session")]
+    pub(crate) fn peer_public_key(&self) -> Vec<u8> {
+        // SAFETY: The module's lifetime contract; the borrow ends with the copy.
+        array_as_hex(unsafe { &self.single().session.peer })
     }
 
     pub(crate) fn method(&self) -> NetworkAuthenticationMethod {
@@ -271,60 +236,50 @@ struct SingleArgs<'a> {
     class: Class,
     server: bool,
     secret: &'a X25519SecretKey,
-    client_password: *mut RustAuthenticationClientHandler,
-    server_password: *const NetworkAuthenticationPasswordProvider,
-    authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
+    server_password: *const NativeVec<u8>,
+    authorized: *const NetworkAuthorizedKeys,
 }
 
-unsafe fn new_single(
-    services: *const Services,
-    random_bytes: RandomBytes,
-    args: SingleArgs<'_>,
-) -> Handler {
+fn new_single(random_bytes: RandomBytes, args: SingleArgs<'_>) -> Handler {
     let SingleArgs {
         class,
         server,
         secret,
-        client_password,
         server_password,
         authorized,
     } = args;
     Handler {
-        services,
         random_bytes,
         kind: Kind::Single(Single {
             session: session_new(secret, random_bytes),
             class,
             server,
-            client_password,
             server_password,
             authorized,
         }),
     }
 }
 
+#[expect(unsafe_code, reason = "reads the live handler and its settings")]
 unsafe fn can_be_used(owner: *const Handler) -> bool {
+    // SAFETY: The caller's contract: a live handler.
     match unsafe { &(*owner).kind } {
+        // SAFETY: The settings outlive the handler, and each borrow ends with its test.
         Kind::Single(single) => unsafe {
             match single.class {
                 Class::KeyExchangeOnly => true,
-                Class::Pake => {
-                    let mut size = 0;
-                    ((*(*owner).services).server_password)(single.server_password, &raw mut size);
-                    size != 0
-                }
-                Class::AuthorizedKey => {
-                    ((*(*owner).services).authorized_available)(single.authorized) != 0
-                }
+                Class::Pake => !(&*single.server_password).is_empty(),
+                Class::AuthorizedKey => !(&*single.authorized).is_empty(),
             }
         },
         Kind::Combined(combined) => !combined.handlers.is_empty(),
     }
 }
 
-/// Read server key-exchange data, then request user input if needed.
+/// Read server key-exchange data. On `AwaitUserInput` the caller asks for the password.
 /// # Safety
-/// Handler, packet and synchronous leaves follow the module lifetime contract.
+/// The handler and the packet are live.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_request(
     owner: *mut Handler,
     packet: *mut packet::State,
@@ -359,37 +314,35 @@ pub(crate) unsafe fn receive_request(
         (*packet).recv_bytes(&mut single.session.peer);
         (*packet).recv_bytes(&mut single.session.exchange_nonce);
     }
-    let (method, password_handler) = unsafe {
-        let single = single_mut(owner);
-        (single.class, single.client_password)
-    };
-    if method == Class::Pake {
-        unsafe {
-            ((*(*owner).services).ask_password)(password_handler);
-        }
+    // SAFETY: The caller's contract: a live handler and packet.
+    if unsafe { single_mut(owner) }.class == Class::Pake {
         RequestResult::AwaitUserInput
     } else {
         RequestResult::ReadyForResponse
     }
 }
 
-/// Perform key exchange and fill the outgoing response when it succeeds.
+/// Perform key exchange and fill the outgoing response when it succeeds. Only the password
+/// method uses `password`, the one that the user entered.
 /// # Safety
-/// Handler, packet and synchronous leaves follow the module lifetime contract.
-pub(crate) unsafe fn send_response(owner: *mut Handler, packet: *mut packet::State) -> bool {
-    let services = unsafe { (*owner).services };
+/// The handler and the packet are live.
+#[expect(unsafe_code, reason = "writes to the live packet")]
+pub(crate) unsafe fn send_response(
+    owner: *mut Handler,
+    packet: *mut packet::State,
+    password: &[u8],
+) -> bool {
     if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         debug!(net, 9, "Sending {} authentication response", unsafe {
             (*owner).name()
         });
-        return unsafe { send_response(Handler::active(owner), packet) };
+        // SAFETY: The caller's contract: a live handler and packet.
+        return unsafe { send_response(Handler::active(owner), packet, password) };
     }
-    let mut size = 0;
     let password = if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
-        let handler = unsafe { single_mut(owner).client_password };
-        unsafe { ((*services).client_password)(handler, &raw mut size) }
+        password
     } else {
-        ptr::null()
+        &[]
     };
     let valid = unsafe {
         let single = single_mut(owner);
@@ -399,7 +352,7 @@ pub(crate) unsafe fn send_response(owner: *mut Handler, packet: *mut packet::Sta
             &single.session.public,
             &single.session.peer,
             X25519KeyExchangeSide::CLIENT,
-            bytes(password, size),
+            password,
         )
     };
     if !valid {
@@ -428,12 +381,12 @@ pub(crate) unsafe fn send_response(owner: *mut Handler, packet: *mut packet::Sta
 
 /// Read client key-exchange data and check authentication.
 /// # Safety
-/// Handler, packet and synchronous leaves follow the module lifetime contract.
+/// The handler, its settings and the packet are live.
+#[expect(unsafe_code, reason = "reads the packet being handled")]
 pub(crate) unsafe fn receive_response(
     owner: *mut Handler,
     packet: *mut packet::State,
 ) -> ResponseResult {
-    let services = unsafe { (*owner).services };
     if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
         debug!(
             net,
@@ -441,30 +394,27 @@ pub(crate) unsafe fn receive_response(
             "Receiving {} authentication response",
             combined.current().map_or("Unknown", Handler::name)
         );
-        // The active handler calls the native providers: no borrow of the combined handler
-        // spans the call, and its handlers are reached again for the fallback.
-        let active: *mut Handler = combined.active();
-        let combined: *mut Combined = combined;
-        let result = unsafe { receive_response(active, packet) };
+        // SAFETY: The caller's contract: a live handler and packet.
+        let result = unsafe { receive_response(combined.active(), packet) };
         if result != ResponseResult::NotAuthenticated {
             return result;
         }
-        let handlers = unsafe { &mut (*combined).handlers };
-        handlers.pop();
-        return if handlers.is_empty() {
+        combined.handlers.pop();
+        return if combined.handlers.is_empty() {
             ResponseResult::NotAuthenticated
         } else {
             ResponseResult::RetryNextMethod
         };
     }
-    // The original PAKE handler queries the provider before checking packet size.
-    let mut size = 0;
-    let password = if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
-        let provider = unsafe { single_mut(owner).server_password };
-        unsafe { ((*services).server_password)(provider, &raw mut size) }
-    } else {
-        ptr::null()
-    };
+    let password: &[u8] =
+        // SAFETY: The caller's contract: a live handler and packet.
+        if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_PAKE {
+            // SAFETY: The setting outlives the handler, and nothing stores it before the borrow
+            // ends.
+            unsafe { &*single_mut(owner).server_password }
+        } else {
+            &[]
+        };
     if unsafe { (*packet).remaining() }
         != X25519_KEY_SIZE + X25519_MAC_SIZE + X25519_KEY_EXCHANGE_MESSAGE_SIZE
     {
@@ -488,7 +438,7 @@ pub(crate) unsafe fn receive_response(
             &single.session.public,
             &single.session.peer,
             X25519KeyExchangeSide::SERVER,
-            bytes(password, size),
+            password,
         )
     };
     if !valid {
@@ -512,127 +462,92 @@ pub(crate) unsafe fn receive_response(
         return ResponseResult::NotAuthenticated;
     }
     if unsafe { (*owner).method() } == NetworkAuthenticationMethod::X25519_AuthorizedKey {
-        let (authorized, peer) = unsafe {
-            let single = single_mut(owner);
-            (single.authorized, single.session.peer.as_ptr())
-        };
-        let mut encoded = [0; X25519_KEY_SIZE + X25519_KEY_SIZE];
-        unsafe {
-            // SAFETY: The live fixed-size public key is disjoint from encoded output.
-            crate::byte_strings::format_array_as_hex(
-                std::slice::from_raw_parts(peer, X25519_KEY_SIZE),
-                &mut encoded,
-            );
-        }
-        if unsafe { ((*services).allowed)(authorized, encoded.as_ptr(), encoded.len()) } == 0 {
+        // SAFETY: The caller's contract: a live handler and packet.
+        let single = unsafe { single_mut(owner) };
+        let peer = array_as_hex(&single.session.peer);
+        // SAFETY: The setting outlives the handler, and nothing stores it before the borrow ends.
+        if !authorized_keys_contain(unsafe { &*single.authorized }, &peer) {
             return ResponseResult::NotAuthenticated;
         }
     }
     ResponseResult::Authenticated
 }
 
-// Entries share the module contract. Native success values are 0-or-1 u8 (#644).
-/// Create the client authentication handlers in method order.
-/// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn client_new(
-    services: *const Services,
-    random_bytes: RandomBytes,
-    secret: &X25519SecretKey,
-    password: *mut RustAuthenticationClientHandler,
-) -> *mut Handler {
-    let mut handlers = Vec::new();
-    for class in [Class::KeyExchangeOnly, Class::Pake, Class::AuthorizedKey] {
-        handlers.push(unsafe {
+/// `NetworkAuthenticationClientHandler::Create`, once the secret key is valid: the client's
+/// authentication handlers in method order.
+pub(crate) fn client_new(random_bytes: RandomBytes, secret: &X25519SecretKey) -> Box<Handler> {
+    let handlers = [Class::KeyExchangeOnly, Class::Pake, Class::AuthorizedKey]
+        .map(|class| {
             new_single(
-                services,
                 random_bytes,
                 SingleArgs {
                     class,
                     server: false,
                     secret,
-                    client_password: password,
                     server_password: ptr::null(),
                     authorized: ptr::null(),
                 },
             )
-        });
-    }
-    Box::into_raw(Box::new(Handler {
-        services,
+        })
+        .into();
+    Box::new(Handler {
         random_bytes,
         kind: Kind::Combined(Combined {
             handlers,
             current: None,
             server: false,
         }),
-    }))
+    })
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_client_new(
-    services: *const Services,
-    secret: *const u8,
-    password: *mut RustAuthenticationClientHandler,
-) -> *mut Handler {
-    unsafe {
-        client_new(
-            services,
-            random_bytes_with_fallback,
-            &*secret.cast::<X25519SecretKey>(),
-            password,
-        )
-    }
-}
-/// Create the available server handlers, preserving provider and fallback order.
+/// `NetworkAuthenticationServerHandler::Create`: the available server handlers, in the order of
+/// the fallback. `password` and `authorized` are settings, or null for a method that the
+/// connection does not have.
 /// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
+/// Both settings outlive the handler.
+#[expect(
+    unsafe_code,
+    reason = "takes the settings that the handler reads later"
+)]
 pub(crate) unsafe fn server_new(
-    services: *const Services,
     random_bytes: RandomBytes,
-    password: *const NetworkAuthenticationPasswordProvider,
-    authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
+    password: *const NativeVec<u8>,
+    authorized: *const NetworkAuthorizedKeys,
     mask: NetworkAuthenticationMethodMask,
-) -> *mut Handler {
+) -> Box<Handler> {
     let mut secret = Zeroizing::new([0; X25519_KEY_SIZE]);
     create_random_secret_key(&mut secret, random_bytes);
     let mut handlers = Vec::new();
     if !password.is_null() && mask.test(NetworkAuthenticationMethod::X25519_PAKE) {
-        let handler = unsafe {
-            new_single(
-                services,
-                random_bytes,
-                SingleArgs {
-                    class: Class::Pake,
-                    server: true,
-                    secret: &secret,
-                    client_password: ptr::null_mut(),
-                    server_password: password,
-                    authorized: ptr::null(),
-                },
-            )
-        };
+        let handler = new_single(
+            random_bytes,
+            SingleArgs {
+                class: Class::Pake,
+                server: true,
+                secret: &secret,
+                server_password: password,
+                authorized: ptr::null(),
+            },
+        );
         /* Is the handler configured correctly, e.g. does it have a password? */
+        // SAFETY: The handler made above, whose settings the caller vouches for.
         if unsafe { can_be_used(&raw const handler) } {
             handlers.push(handler);
         }
     }
     if !authorized.is_null() && mask.test(NetworkAuthenticationMethod::X25519_AuthorizedKey) {
-        let handler = unsafe {
-            new_single(
-                services,
-                random_bytes,
-                SingleArgs {
-                    class: Class::AuthorizedKey,
-                    server: true,
-                    secret: &secret,
-                    client_password: ptr::null_mut(),
-                    server_password: ptr::null(),
-                    authorized,
-                },
-            )
-        };
+        let handler = new_single(
+            random_bytes,
+            SingleArgs {
+                class: Class::AuthorizedKey,
+                server: true,
+                secret: &secret,
+                server_password: ptr::null(),
+                authorized,
+            },
+        );
         /* Is the handler configured correctly, e.g. does it have a password? */
+        // SAFETY: The handler made above, whose settings the caller vouches for.
         if unsafe { can_be_used(&raw const handler) } {
             handlers.push(handler);
         }
@@ -640,48 +555,40 @@ pub(crate) unsafe fn server_new(
     if handlers.is_empty() && mask.test(NetworkAuthenticationMethod::X25519_KeyExchangeOnly) {
         /* Fall back to the plain handler when neither passwords nor authorized
          * keys are configured. */
-        handlers.push(unsafe {
-            new_single(
-                services,
-                random_bytes,
-                SingleArgs {
-                    class: Class::KeyExchangeOnly,
-                    server: true,
-                    secret: &secret,
-                    client_password: ptr::null_mut(),
-                    server_password: ptr::null(),
-                    authorized: ptr::null(),
-                },
-            )
-        });
+        handlers.push(new_single(
+            random_bytes,
+            SingleArgs {
+                class: Class::KeyExchangeOnly,
+                server: true,
+                secret: &secret,
+                server_password: ptr::null(),
+                authorized: ptr::null(),
+            },
+        ));
     }
-    Box::into_raw(Box::new(Handler {
-        services,
+    Box::new(Handler {
         random_bytes,
         kind: Kind::Combined(Combined {
             handlers,
             current: None,
             server: true,
         }),
-    }))
+    })
 }
 
+// Exports for C++'s handler of an admin. Success values are 0-or-1 u8 (#644).
+
+/// [`server_new`] with the system's entropy.
 #[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
-    services: *const Services,
-    password: *const NetworkAuthenticationPasswordProvider,
-    authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
+    password: *const NativeVec<u8>,
+    authorized: *const NetworkAuthorizedKeys,
     mask: u16,
 ) -> *mut Handler {
-    unsafe {
-        server_new(
-            services,
-            random_bytes_with_fallback,
-            password,
-            authorized,
-            NetworkAuthenticationMethodMask::from_base(mask),
-        )
-    }
+    let mask = NetworkAuthenticationMethodMask::from_base(mask);
+    // SAFETY: The caller's contract: both settings outlive the handler.
+    Box::into_raw(unsafe { server_new(random_bytes_with_fallback, password, authorized, mask) })
 }
 /// Release the original handler owner and its destruction-time wipes.
 /// # Safety
@@ -710,26 +617,8 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_name(
     name.as_ptr()
 }
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_peer(owner: *const Handler) -> *const u8 {
-    unsafe { (*owner).peer() }
-}
-#[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_can_be_used(owner: *const Handler) -> u8 {
     u8::from(unsafe { can_be_used(owner) })
-}
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_request(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) -> u8 {
-    unsafe { receive_request(owner, packet).to_underlying() }
-}
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_response(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) -> u8 {
-    u8::from(unsafe { send_response(owner, packet) })
 }
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
@@ -740,7 +629,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
 }
 /// Send the active server request, with its method prefix for combined handlers.
 /// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
+/// The handler and the packet are live.
 pub(crate) unsafe fn send_request(owner: *mut Handler, packet: *mut packet::State) {
     if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         unsafe {
@@ -765,7 +654,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_request(
 }
 /// Send the active session nonce to enable encryption.
 /// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
+/// The handler and the packet are live.
 pub(crate) unsafe fn send_enable(owner: *mut Handler, packet: *mut packet::State) {
     unsafe {
         let session = &single_mut(Handler::active(owner)).session;
@@ -782,7 +671,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_enable(
 }
 /// Read the active session nonce for enabling encryption.
 /// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
+/// The handler and the packet are live.
 pub(crate) unsafe fn receive_enable(owner: *mut Handler, packet: *mut packet::State) -> bool {
     unsafe {
         let session = &mut single_mut(Handler::active(owner)).session;
@@ -790,13 +679,6 @@ pub(crate) unsafe fn receive_enable(owner: *mut Handler, packet: *mut packet::St
     }
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_enable(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) -> u8 {
-    u8::from(unsafe { receive_enable(owner, packet) })
-}
 /// The two ends of an encryption with a fixed key, for the socket that a test sends to.
 #[cfg(test)]
 pub(crate) fn test_streams() -> [*mut Stream; 2] {
@@ -860,44 +742,15 @@ mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        Class, Handler, NetworkAuthenticationAuthorizedKeyHandler,
-        NetworkAuthenticationPasswordProvider, RustAuthenticationClientHandler, Services,
-        SingleArgs, new_single, receive_request, receive_response, send_request, send_response,
+        Class, Handler, NativeVec, NetworkAuthorizedKeys, SingleArgs, client_new, new_single,
+        receive_request, receive_response, send_request, send_response, server_new,
     };
     use crate::network_config::COMPAT_MTU;
-    use crate::network_crypto::{RequestResult, ResponseResult};
+    use crate::network_crypto::{NetworkAuthenticationMethodMask, RequestResult, ResponseResult};
     use crate::network_crypto_internal::X25519_KEY_SIZE;
     use crate::packet;
     use std::ptr;
 
-    extern "C" fn unused_allowed(
-        _: *const NetworkAuthenticationAuthorizedKeyHandler,
-        _: *const u8,
-        _: usize,
-    ) -> u8 {
-        unreachable!()
-    }
-    extern "C" fn unused_available(_: *const NetworkAuthenticationAuthorizedKeyHandler) -> u8 {
-        unreachable!()
-    }
-    extern "C" fn ask(_: *mut RustAuthenticationClientHandler) {}
-    /// Fixture providers point at a `&[u8]` password.
-    extern "C" fn client_password(
-        handler: *const RustAuthenticationClientHandler,
-        size: *mut usize,
-    ) -> *const u8 {
-        let password = unsafe { *handler.cast::<&[u8]>() };
-        unsafe { size.write(password.len()) };
-        password.as_ptr()
-    }
-    extern "C" fn server_password(
-        provider: *const NetworkAuthenticationPasswordProvider,
-        size: *mut usize,
-    ) -> *const u8 {
-        let password = unsafe { *provider.cast::<&[u8]>() };
-        unsafe { size.write(password.len()) };
-        password.as_ptr()
-    }
     fn random(bytes: &mut [u8]) {
         for (i, byte) in bytes.iter_mut().enumerate() {
             *byte = i.to_le_bytes()[0].wrapping_mul(37).wrapping_add(11);
@@ -907,46 +760,47 @@ mod tests {
         panic!("a native assertion failed");
     }
 
+    /// The server's request and the client's response with this password, until the server's
+    /// answer. `between` runs before the server reads the response.
+    #[expect(unsafe_code, reason = "drives the test's own handlers")]
+    fn exchange(
+        server: &mut Handler,
+        client: &mut Handler,
+        password: &[u8],
+        between: impl FnOnce(),
+    ) -> (RequestResult, ResponseResult) {
+        let mut socket = crate::network_core::NetworkSocketHandler::new();
+        let mut request = packet::State::new(COMPAT_MTU, &raw mut socket);
+        let mut response = packet::State::new(COMPAT_MTU, &raw mut socket);
+        // SAFETY: The caller's handlers, and packets and a socket that outlive the exchange.
+        unsafe {
+            send_request(server, &raw mut request);
+            let asked = receive_request(client, &raw mut request);
+            assert!(send_response(client, &raw mut response, password));
+            between();
+            (asked, receive_response(server, &raw mut response))
+        }
+    }
+
     /// Upstream `Authentication_PAKE` sections on the single PAKE handlers, including the
     /// empty server password that the production server factory never offers.
-    fn pake(server: &'static [u8], client: &'static [u8]) -> ResponseResult {
-        let services = Services {
-            allowed: unused_allowed,
-            ask_password: ask,
-            authorized_available: unused_available,
-            client_password,
-            server_password,
-        };
-        let server_password: &[u8] = server;
-        let client_password: &[u8] = client;
+    fn pake(server: &[u8], client: &[u8]) -> ResponseResult {
+        let server_password = NativeVec::from_vec(server.to_vec());
         let new = |is_server: bool, secret: u8| -> Handler {
-            unsafe {
-                new_single(
-                    &raw const services,
-                    random,
-                    SingleArgs {
-                        class: Class::Pake,
-                        server: is_server,
-                        secret: &[secret; X25519_KEY_SIZE],
-                        client_password: (&raw const client_password).cast_mut().cast(),
-                        server_password: (&raw const server_password).cast(),
-                        authorized: ptr::null(),
-                    },
-                )
-            }
+            new_single(
+                random,
+                SingleArgs {
+                    class: Class::Pake,
+                    server: is_server,
+                    secret: &[secret; X25519_KEY_SIZE],
+                    server_password: &raw const server_password,
+                    authorized: ptr::null(),
+                },
+            )
         };
-        let mut server = new(true, 1);
-        let mut client = new(false, 2);
-        let mut request = packet::State::new(COMPAT_MTU, ptr::null_mut());
-        let mut response = packet::State::new(COMPAT_MTU, ptr::null_mut());
-        unsafe {
-            send_request(&raw mut server, &raw mut request);
-            assert!(
-                receive_request(&raw mut client, &raw mut request) == RequestResult::AwaitUserInput
-            );
-            assert!(send_response(&raw mut client, &raw mut response));
-            receive_response(&raw mut server, &raw mut response)
-        }
+        let (asked, result) = exchange(&mut new(true, 1), &mut new(false, 2), client, || ());
+        assert!(asked == RequestResult::AwaitUserInput);
+        result
     }
 
     #[test]
@@ -956,5 +810,55 @@ mod tests {
         assert!(pake(b"sikrit", b"sikrit") == ResponseResult::Authenticated);
         assert!(pake(b"sikrit", b"secret") == ResponseResult::NotAuthenticated);
         assert!(pake(b"", b"secret") == ResponseResult::NotAuthenticated);
+    }
+
+    /// The handler reads its settings when the response arrives, not when it was created.
+    #[test]
+    #[expect(unsafe_code, reason = "changes the test's own settings")]
+    fn a_setting_that_changes_after_the_request_counts() {
+        crate::services_assert::isolate_test!(isolate_test_check, check);
+        let mask = NetworkAuthenticationMethodMask::from_base(7);
+        let secret = [2; X25519_KEY_SIZE];
+        let password = &raw mut *crate::test_kit::leak_mut(NativeVec::from_vec(b"old".to_vec()));
+        // SAFETY: The settings live as long as the test.
+        let mut server = unsafe { server_new(random, password, ptr::null(), mask) };
+        let mut client = client_new(random, &secret);
+        let result = exchange(&mut server, &mut client, b"new", || {
+            // SAFETY: The test's own setting, which nothing borrows between the two packets.
+            unsafe { *password = NativeVec::from_vec(b"new".to_vec()) };
+        });
+        assert!(result == (RequestResult::AwaitUserInput, ResponseResult::Authenticated));
+
+        let key = |hex: Vec<u8>| NativeVec::from_vec(vec![NativeVec::from_vec(hex)]);
+        let keys: *mut NetworkAuthorizedKeys =
+            &raw mut *crate::test_kit::leak_mut(key(b"another key".to_vec()));
+        // SAFETY: The settings live as long as the test.
+        let mut server = unsafe { server_new(random, ptr::null(), keys, mask) };
+        // The comparison ignores the case.
+        let public = crate::byte_strings::array_as_hex(&crate::crypto::public_key(&secret));
+        let result = exchange(&mut server, &mut client, b"", || {
+            // SAFETY: As above.
+            unsafe { *keys = key(public.to_ascii_lowercase()) };
+        });
+        assert!(
+            result
+                == (
+                    RequestResult::ReadyForResponse,
+                    ResponseResult::Authenticated
+                )
+        );
+        // SAFETY: The settings live as long as the test.
+        let mut server = unsafe { server_new(random, ptr::null(), keys, mask) };
+        let result = exchange(&mut server, &mut client, b"", || {
+            // SAFETY: As above.
+            unsafe { *keys = key(b"another key".to_vec()) };
+        });
+        assert!(
+            result
+                == (
+                    RequestResult::ReadyForResponse,
+                    ResponseResult::NotAuthenticated
+                )
+        );
     }
 }

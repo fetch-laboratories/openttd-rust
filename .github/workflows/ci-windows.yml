@@ -37,8 +37,7 @@ jobs:
   windows:
     name: CI
 
-    # The pinned breakpad dependency uses stdext::checked_array_iterator,
-    # which newer Visual Studio standard libraries removed.
+    # cmake/Rust.cmake takes the compilers of Visual Studio 2022 alone (_MSC_VER < 1950).
     runs-on: ${{ inputs.free-runner && 'windows-2022' || vars.CI_WINDOWS_HEAVY || 'windows-2022' }}
     # The longest passing run took 26 minutes. Without a limit GitHub ends a hung one,
     # on a paid runner, after six hours.
@@ -110,7 +109,7 @@ jobs:
         # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
         cargo fmt --all -- --check
-        cargo clippy --workspace $LEFT_OUT --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
+        cargo clippy --workspace $LEFT_OUT --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/breakpad,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
         cargo test --workspace $LEFT_OUT --locked --target "$RUST_TARGET"
 
     - name: Identify runner image

@@ -15,10 +15,8 @@ extern "C" {
 void openttd_rust_server_connecter_set_connected(TCPServerConnecter *, SOCKET) noexcept;
 void openttd_rust_server_connecter_set_failure(TCPServerConnecter *) noexcept;
 void openttd_rust_tcp_connecter_bind(const OpenTTDTcpConnecterServices *) noexcept;
-void openttd_rust_tcp_connecter_check_callbacks() noexcept;
 const OpenTTDTcpConnecter *openttd_rust_tcp_connecter_create(TCPConnecter *, OpenTTDByteSpan connection_string, uint16_t default_port, const OpenTTDNetworkAddress *bind_address, int family) noexcept;
 void openttd_rust_tcp_connecter_kill(const OpenTTDTcpConnecter *) noexcept;
-void openttd_rust_tcp_connecter_kill_all() noexcept;
 void openttd_rust_tcp_connecter_release(const OpenTTDTcpConnecter *) noexcept;
 }
 #endif /* RUST_TCP_CONNECT_FFI_H */

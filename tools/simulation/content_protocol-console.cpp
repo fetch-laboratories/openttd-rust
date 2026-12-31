@@ -173,15 +173,18 @@ static void Fetch(std::string_view server, std::string_view path, std::string_vi
 }
 
 /** Query the server the scenario gives under this name, as often as asked before the first answer, until the last
- * query and the Game Coordinator have theirs: a second query of one invite code fails at once. */
+ * query and the Game Coordinator have theirs: a second query of one invite code fails at once. It says when a query
+ * was given all of its 5 seconds: one that ends before them may lose an answer. */
 static void Query(std::string_view server, int count)
 {
 	std::string address = Environment(fmt::format("CONTENT_PROBE_{}", server).c_str());
+	const auto start = std::chrono::steady_clock::now();
 	for (int i = 0; i < count; i++) NetworkQueryServer(address);
 	const NetworkGame *item = NetworkGameListAddItem(address);
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
 	auto pending = [item]() { return item->refreshing || _network_coordinator_client.connecting; };
 	while (pending() && std::chrono::steady_clock::now() < end) Pump();
+	if (std::chrono::steady_clock::now() - start >= std::chrono::seconds(5)) fmt::print(stderr, "CONTENT patient {}\n", server);
 	fmt::print(stderr, "CONTENT {} {} status={}\n", pending() ? "timeout" : "queried", server, static_cast<int>(item->status));
 }
 

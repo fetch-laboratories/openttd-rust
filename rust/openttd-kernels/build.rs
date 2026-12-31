@@ -10,6 +10,7 @@ mod widgetsgen;
 
 use std::fmt::Write as _;
 use std::path::Path;
+use std::process::Command;
 use std::{env, fs, io};
 
 fn write_if_changed(path: &Path, contents: &str) -> io::Result<()> {
@@ -124,6 +125,15 @@ fn pass_sound_libraries() {
     }
 }
 
+/// What `rustc -V` prints, which the survey names.
+fn pass_compiler() -> io::Result<()> {
+    let rustc = env::var_os("RUSTC").expect("Cargo names the compiler to build scripts");
+    let output = Command::new(rustc).arg("-V").output()?;
+    let version = String::from_utf8(output.stdout).map_err(io::Error::other)?;
+    println!("cargo:rustc-env=OPENTTD_RUSTC_VERSION={}", version.trim());
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
     // Set by tools/migration.py (RUST_SANITIZER_FLAGS) for the AddressSanitizer builds.
@@ -133,16 +143,17 @@ fn main() -> io::Result<()> {
     write_settings(Path::new(&out_dir))?;
     write_widgets(Path::new(&out_dir))?;
     pass_sound_libraries();
+    pass_compiler()?;
     if env::var_os("CARGO_FEATURE_ICU_I18N").is_some() {
         link_icu();
     }
-    // The functions that `allegro_s.rs`, `freetype.rs`, `fontconfig.rs`, `harfbuzz.rs` and
-    // `sdl2_s.rs` bind.
+    // The functions that `allegro_s.rs`, `freetype.rs`, `fontconfig.rs`, `harfbuzz.rs`,
+    // `survey.rs` and `sdl2_s.rs` bind.
     for (feature, library) in [
         ("CARGO_FEATURE_ALLEGRO", "alleg"),
         ("CARGO_FEATURE_FREETYPE", "freetype"),
         ("CARGO_FEATURE_FONTCONFIG", "fontconfig"),
-        ("CARGO_FEATURE_HARFBUZZ", "harfbuzz"),
+        ("CARGO_FEATURE_HARFBUZZ_LIBRARY", "harfbuzz"),
         ("CARGO_FEATURE_SDL2", "SDL2"),
     ] {
         if env::var_os(feature).is_some() {
