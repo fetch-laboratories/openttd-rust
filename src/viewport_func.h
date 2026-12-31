@@ -44,12 +44,6 @@ inline void MaxZoomInOut(ZoomStateChange how, Window *w)
 }
 
 /**
- * Set a tile to display a red error square.
- * @param tile Tile that should show the red error square.
- */
-inline void SetRedErrorSquare(TileIndex tile) { openttd_rust_set_red_error_square(tile.base()); }
-
-/**
  * Highlight \a w by \a h tiles at the cursor.
  * @param w Width of the highlighted tiles rectangle.
  * @param h Height of the highlighted tiles rectangle.
@@ -64,13 +58,6 @@ inline void UpdateAllVirtCoords() { openttd_rust_update_all_virt_coords(); }
 inline void RebuildViewportKdtree() { openttd_rust_rebuild_viewport_kdtree(); }
 void ClearAllCachedNames();
 
-
-/**
- * Mark a tile given by its index dirty for repaint.
- * @param tile The tile to mark dirty.
- * @ingroup dirty
- */
-inline void MarkTileDirtyByTile(TileIndex tile) { openttd_rust_mark_tile_dirty(tile.base()); }
 
 struct Station;
 struct Waypoint;

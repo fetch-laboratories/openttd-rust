@@ -162,17 +162,6 @@ inline bool HasPowerOnRail(RailTypes enginetype, RailType tiletype)
 }
 
 /**
- * Returns the cost of building the specified railtype.
- * @param railtype The railtype being built.
- * @return The cost multiplier.
- */
-inline Money RailBuildCost(RailType railtype)
-{
-	assert(railtype < RAILTYPE_END);
-	return (_price[PR_BUILD_RAIL] * GetRailTypeInfo(railtype)->cost_multiplier) >> 3;
-}
-
-/**
  * Calculates the maintenance cost of a number of track bits.
  * @param railtype The railtype to get the cost of.
  * @param num Number of track bits of this railtype.

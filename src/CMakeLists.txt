@@ -54,7 +54,6 @@ add_files(
     bitmap_type.h
     bootstrap_gui.cpp
     bridge.h
-    bridge_gui.cpp
     bridge_map.h
     bridge_type.h
     build_vehicle_gui.cpp
@@ -348,7 +347,6 @@ add_files(
     road_cmd.cpp
     road_cmd.h
     road_func.h
-    road_gui.h
     road_map.cpp
     road_map.h
     road_type.h
@@ -431,8 +429,6 @@ add_files(
     survey.cpp
     survey.h
     terraform_cmd.h
-    terraform_gui.cpp
-    terraform_gui.h
     textbuf_gui.h
     textbuf_type.h
     texteff.hpp
@@ -473,7 +469,6 @@ add_files(
     transport_type.h
     tree_cmd.cpp
     tree_cmd.h
-    tree_gui.cpp
     tree_map.h
     tunnel_map.cpp
     tunnel_map.h

@@ -32,8 +32,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_edit_box_in_global_focus();
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_class(WindowClass cls);
 Window *OPENTTD_RUST_CALL openttd_rust_find_window_by_id(WindowClass cls, int32_t number);
 uint8_t OPENTTD_RUST_CALL openttd_rust_focused_window_is_console();
-int32_t OPENTTD_RUST_CALL openttd_rust_get_main_view_bottom();
-int32_t OPENTTD_RUST_CALL openttd_rust_get_main_view_top();
 Window *OPENTTD_RUST_CALL openttd_rust_get_main_window();
 void OPENTTD_RUST_CALL openttd_rust_get_toolbar_aligned_window_position(int32_t window_width, Point &pt);
 void OPENTTD_RUST_CALL openttd_rust_hide_vital_windows();

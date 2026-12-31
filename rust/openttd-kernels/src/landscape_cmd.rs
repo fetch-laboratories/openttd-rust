@@ -79,13 +79,13 @@ crate::abi::service_table! {
 
 /// The arguments of `CmdClearArea`.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdClearArea {
+pub struct CmdClearArea {
     /// End tile of area dragging.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Start tile of area dragging.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
 }
 
 command_args!(CMD_CLEAR_AREA: CmdClearArea { tile, start_tile, diagonal } -> (i64,));
@@ -101,13 +101,13 @@ impl PostedCommand for CmdClearArea {
 
 /// The arguments of `CmdTerraformLand`.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdTerraformLand {
+pub struct CmdTerraformLand {
     /// Tile to terraform.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Corners to terraform (`SLOPE_xxx`).
-    pub(crate) slope: Slope,
+    pub slope: Slope,
     /// Direction; eg up (true) or down (false).
-    pub(crate) dir_up: bool,
+    pub dir_up: bool,
 }
 
 command_args!(CMD_TERRAFORM_LAND: CmdTerraformLand { tile, slope, dir_up } -> (i64, TileIndex));
@@ -121,15 +121,15 @@ impl PostedCommand for CmdTerraformLand {
 
 /// The arguments of `CmdLevelLand`.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdLevelLand {
+pub struct CmdLevelLand {
     /// End tile of area-drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Start tile of area drag.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
     /// Mode of leveling `LevelMode`.
-    pub(crate) lm: LevelMode,
+    pub lm: LevelMode,
 }
 
 command_args!(CMD_LEVEL_LAND: CmdLevelLand { tile, start_tile, diagonal, lm } -> (i64, TileIndex));

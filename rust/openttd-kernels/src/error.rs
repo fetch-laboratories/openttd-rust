@@ -10,7 +10,7 @@
 
 use crate::company_type::CompanyID;
 use crate::geometry_type::Point;
-use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services::Cost;
 use crate::strings_func::get_encoded_string_if_valid;
 use crate::strings_type::EncodedString;
 use crate::window::installed::rust_windows;
@@ -110,24 +110,6 @@ pub(crate) fn show_command_error(summary_msg: &EncodedString, x: i32, y: i32, cc
         &get_encoded_string_if_valid(cc.get_extra_error_message()),
         cc.get_error_owner(),
     );
-}
-
-/// `ShowErrorMessage` for the result of a command that C++ holds.
-///
-/// # Safety
-/// `summary_msg` views the bytes of an `EncodedString`, and `cc` is a live `CommandCost`.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's objects")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_command_error(
-    summary_msg: ByteSpan,
-    x: i32,
-    y: i32,
-    cc: *mut CommandCost,
-) {
-    // SAFETY: This function's contract; the borrow ends with the copy.
-    let summary_msg = EncodedString::from_native(unsafe { summary_msg.bytes() });
-    let costs = (crate::command_post::services().command)().cost;
-    show_command_error(&summary_msg, x, y, Cost(cc, costs));
 }
 
 /// `ScheduleErrorMessage(ErrorMessageData(summary_msg, detailed_msg, is_critical))`: schedule an

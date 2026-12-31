@@ -26,9 +26,7 @@ use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
 use crate::tile_type::TileIndex;
-use crate::tilehighlight_type::ViewportDragDropSelectionProcess;
 use crate::town_type::TownID;
-use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::{EngineImageType, VehicleType};
 use crate::window::rust_window::assert_none_borrowed;
@@ -55,8 +53,6 @@ crate::abi::service_table! {
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
-        /// `GUIPlaceProcDragXY(proc, start_tile, end_tile)`.
-        pub gui_place_proc_drag_xy: extern "C" fn(ViewportDragDropSelectionProcess, TileIndex, TileIndex),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -75,12 +71,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
-        pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildTreesToolbar()`.
-        pub show_build_trees_toolbar: extern "C" fn(),
         /// `ShowBuildVehicleWindow(tile, type)`.
         pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
@@ -97,10 +89,10 @@ crate::abi::service_table! {
         pub show_company_group_for_vehicle: extern "C" fn(VehicleRef),
         /// `ShowCompanyStations(company)`.
         pub show_company_stations: extern "C" fn(CompanyID),
+        /// `ShowCreateScenario()`.
+        pub show_create_scenario: extern "C" fn(),
         /// `ShowDepotWindow(tile, type)`.
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
-        /// `ShowEditorTerraformToolbar()`.
-        pub show_editor_terraform_toolbar: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
@@ -162,8 +154,6 @@ crate::abi::service_table! {
         pub show_story_book: extern "C" fn(CompanyID, StoryPageID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTerraformToolbar(link)`.
-        pub show_terraform_toolbar: extern "C" fn(*mut WindowRecord),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
@@ -270,28 +260,9 @@ pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
 
-/// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
-/// build a bridge under the given conditions show an error message. It goes with #1514.
-///
-/// `start` and `end` are the start and end tile of the bridge, `transport_type` the transport type,
-/// and `road_rail_type` the road/rail type.
-pub fn show_build_bridge_window(
-    start: TileIndex,
-    end: TileIndex,
-    transport_type: TransportType,
-    road_rail_type: u8,
-) {
-    (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
-}
-
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
 pub fn show_build_industry_window() {
     (openers().show_build_industry_window)();
-}
-
-/// `ShowBuildTreesToolbar` (`gui.h`): open the window to plant trees. It goes with #1514.
-pub fn show_build_trees_toolbar() {
-    (openers().show_build_trees_toolbar)();
 }
 
 /// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
@@ -328,10 +299,9 @@ pub fn show_client_list() {
     (openers().show_client_list)();
 }
 
-/// `ShowEditorTerraformToolbar` (`terraform_gui.h`): open the toolbar for terraforming in the
-/// scenario editor. It goes with #1514.
-pub fn show_editor_terraform_toolbar() {
-    (openers().show_editor_terraform_toolbar)();
+/// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
+pub fn show_create_scenario() {
+    (openers().show_create_scenario)();
 }
 
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.

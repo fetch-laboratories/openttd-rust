@@ -68,6 +68,8 @@ void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcRoadStop(Commands, const CommandCost &, TileIndex, uint8_t, uint8_t, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, uint16_t, StationID, bool) { NOT_REACHED(); }
 /** As above: `cc_build_airport` in `airport_gui.rs`. */
 void CcBuildAirport(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_build_bridge` in `bridge_gui.rs`. */
+void CcBuildBridge(Commands, const CommandCost &, TileIndex, TileIndex, TransportType, BridgeType, uint8_t) { NOT_REACHED(); }
 /** As above: `cc_build_docks` in `dock_gui.rs`. */
 void CcBuildDocks(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_play_sound_construction_water` in `dock_gui.rs`. */
@@ -76,6 +78,8 @@ void CcPlaySound_CONSTRUCTION_WATER(Commands, const CommandCost &, TileIndex) { 
 void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
 void CcMoveWaypointName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
+/** As above: `cc_terraform` in `terraform_gui.rs`. */
+void CcTerraform(Commands, const CommandCost &, Money, TileIndex) { NOT_REACHED(); }
 
 /** Typed list of all possible callbacks. */
 static constexpr auto _callback_tuple = std::make_tuple(

@@ -144,30 +144,22 @@ pub struct TreeServices {
 
 /// The parameters of `CmdPlantTree`, in the original's order.
 #[derive(Clone, Copy)]
-pub(crate) struct CmdPlantTree {
+pub struct CmdPlantTree {
     /// End tile of area-drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Start tile of area-drag of tree plantation.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Tree type, `TREE_INVALID` means random.
-    pub(crate) tree_to_plant: u8,
+    pub tree_to_plant: u8,
     /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
 }
 
 command_args!(CMD_PLANT_TREE: CmdPlantTree { tile, start_tile, tree_to_plant, diagonal });
 
 impl PostedCommand for CmdPlantTree {
-    #[expect(unsafe_code, reason = "the process-lifetime tables")]
     fn proc(&self, out: Cost<'_>, flags: DoCommandFlags) -> Self::Results {
-        // SAFETY: The tables live for the process.
-        let trees = unsafe {
-            Trees::new(
-                crate::command_post::tile_procs().trees,
-                crate::command_post::shared(),
-            )
-        };
-        cmd_plant_tree(&trees, crate::command_post::command(), flags, self, out);
+        cmd_plant_tree(&trees(), crate::command_post::command(), flags, self, out);
     }
 }
 
@@ -1499,44 +1491,36 @@ pub(crate) unsafe fn generate(services: *const TreeServices, shared: *const Serv
     generate_trees(&unsafe { Trees::new(services, shared) })
 }
 
-/// `PlaceTreesRandomly`; 1 when a progress service reported a world-generation abort.
-/// # Safety
-/// Tables are live and immutable; game thread only. Services are `noexcept`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_trees_place_randomly_abi(
-    services: *const TreeServices,
-    shared: *const Services,
-) -> u8 {
-    // SAFETY: The caller supplies live immutable tables for this serialized entry.
-    u8::from(place_trees_randomly(&unsafe {
-        Trees::new(services, shared)
-    }))
+/// The process-lifetime tables of the trees.
+#[expect(unsafe_code, reason = "the process-lifetime tables")]
+fn trees() -> Trees<'static> {
+    // SAFETY: The tables live for the process.
+    unsafe {
+        Trees::new(
+            crate::command_post::tile_procs().trees,
+            crate::command_post::shared(),
+        )
+    }
 }
 
-/// `PlaceTreeGroupAroundTile`, called by the native scenario-editor brush; a positional shim
-/// over the typed entry.
-/// # Safety
-/// Tables and canonical map remain live under the game-state mutex; no reset or yield.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_trees_place_group(
-    tile: u32,
-    treetype: u8,
+/// `PlaceTreesRandomly`, for the window that plants trees.
+///
+/// Without a modal progress window its progress updates return at once, so the generation is not
+/// aborted.
+pub fn plant_trees_randomly() {
+    let _aborted = place_trees_randomly(&trees());
+}
+
+/// `PlaceTreeGroupAroundTile`, for the window that plants trees, which does not read how many it
+/// planted. The parameters are those of [`place_tree_group_around_tile`].
+pub fn plant_tree_group_around_tile(
+    tile: TileIndex,
+    treetype: TreeType,
     radius: u32,
     count: u32,
     set_zone: bool,
-    services: *const TreeServices,
-    shared: *const Services,
-) -> u32 {
-    // SAFETY: The caller supplies live immutable tables for this serialized entry.
-    let c = unsafe { Trees::new(services, shared) };
-    place_tree_group_around_tile(
-        &c,
-        TileIndex::from_base(tile),
-        TreeType::from_underlying(treetype),
-        radius,
-        count,
-        set_zone,
-    )
+) {
+    place_tree_group_around_tile(&trees(), tile, treetype, radius, count, set_zone);
 }
 
 crate::abi::layouts! {

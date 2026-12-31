@@ -21,7 +21,7 @@ use super::opening::{
     re_init_all_windows,
 };
 use super::placing::{
-    get_main_view_bottom, get_main_view_top, get_toolbar_aligned_window_position,
+    get_toolbar_aligned_window_position,
     position_network_chat_window, position_news_message, position_statusbar, relocate_all_windows,
     resize_window,
 };
@@ -370,20 +370,6 @@ pub extern "C" fn openttd_rust_close_non_vital_windows() {
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_close_all_non_vital_windows() {
     close_all_non_vital_windows();
-}
-
-/// `GetMainViewBottom`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_get_main_view_bottom() -> i32 {
-    get_main_view_bottom()
-}
-
-/// `GetMainViewTop`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_get_main_view_top() -> i32 {
-    get_main_view_top()
 }
 
 /// `GetToolbarAlignedWindowPosition`.
