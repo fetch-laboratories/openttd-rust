@@ -33,9 +33,6 @@ void ShowOrdersWindow(const Vehicle *v);
 void ShowGenerateLandscape();
 void ShowHeightmapLoad();
 
-/* tree_gui.cpp */
-void ShowBuildTreesToolbar();
-
 /* town_gui.cpp */
 void ShowTownDirectory();
 void ShowFoundTownWindow();
@@ -48,13 +45,6 @@ void ShowBuildIndustryWindow();
 /* subsidy_gui.cpp */
 void ShowSubsidiesList();
 
-/* goal_gui.cpp */
-void ShowGoalsList(CompanyID company);
-void ShowGoalQuestion(uint16_t id, uint8_t type, uint32_t button_mask, EncodedString question);
-
-/* story_gui.cpp */
-void ShowStoryBook(CompanyID company, StoryPageID page_id = StoryPageID::Invalid(), bool centered = false);
-
 /* viewport_gui.rs */
 
 /**
@@ -62,9 +52,6 @@ void ShowStoryBook(CompanyID company, StoryPageID page_id = StoryPageID::Invalid
  * @param tile Tile to center the view on. INVALID_TILE means to use the center of main viewport.
  */
 inline void ShowExtraViewportWindow(TileIndex tile = INVALID_TILE) { openttd_rust_show_extra_viewport_window(tile.base()); }
-
-/* bridge_gui.cpp */
-void ShowBuildBridgeWindow(TileIndex start, TileIndex end, TransportType transport_type, uint8_t bridge_type);
 
 /* music_gui.cpp */
 void ShowMusicWindow();

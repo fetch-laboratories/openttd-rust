@@ -15,9 +15,9 @@ use crate::sprites::{
 };
 
 /// `_tree_base_by_landscape`: the first tree type of each landscape.
-pub(crate) const TREE_BASE_BY_LANDSCAPE: [u8; 4] = [0, 12, 20, 32];
+pub const TREE_BASE_BY_LANDSCAPE: [u8; 4] = [0, 12, 20, 32];
 /// `_tree_count_by_landscape`: the number of tree types of each landscape.
-pub(crate) const TREE_COUNT_BY_LANDSCAPE: [u8; 4] = [12, 8, 12, 9];
+pub const TREE_COUNT_BY_LANDSCAPE: [u8; 4] = [12, 8, 12, 9];
 
 /// `TreePos`: the place of a tree in its tile.
 #[derive(Clone, Copy, Debug)]

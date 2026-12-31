@@ -75,17 +75,6 @@ static const OpenTTDTreeServices &TreeServices() noexcept
 	return services;
 }
 
-/** Rethrow a world-generation abort after the Rust entry returned. */
-static void RethrowTreeGenerationAbort(bool aborted)
-{
-	if (aborted) std::rethrow_exception(std::exchange(_tree_generation_abort, nullptr));
-}
-
-void PlaceTreesRandomly()
-{
-	RethrowTreeGenerationAbort(openttd_rust_trees_place_randomly(&TreeServices(), &GetRustSharedServices()));
-}
-
 std::exception_ptr TakeTreeGenerationException() noexcept
 {
 	return std::exchange(_tree_generation_abort, nullptr);
@@ -99,12 +88,6 @@ OpenTTDTreeLoopSettings GetRustTreeLoopSettings() noexcept
 		.size_x = Map::SizeX(),
 		.ambient_callback = RustAmbientSoundEnabled(),
 	};
-}
-
-
-uint PlaceTreeGroupAroundTile(TileIndex tile, TreeType treetype, uint radius, uint count, bool set_zone)
-{
-	return openttd_rust_trees_place_group(tile.base(), treetype, radius, count, set_zone, &TreeServices(), &GetRustSharedServices());
 }
 
 

@@ -23,16 +23,12 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
-use crate::league_type::LeagueTableID;
 use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
 use crate::station_gui::StationPickerCaptures;
 use crate::station_type::StationID;
-use crate::story_type::StoryPageID;
 use crate::tile_type::TileIndex;
-use crate::tilehighlight_type::ViewportDragDropSelectionProcess;
 use crate::town_type::TownID;
-use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::EngineImageType;
 use crate::vehicle_type::VehicleType;
@@ -60,8 +56,6 @@ crate::abi::service_table! {
         pub draw_station_coverage_area_text: extern "C" fn(*const Rect, StationCoverageType, i32, bool) -> i32,
         /// `GetVehicleImageCellSize(type, image_type)`, into the last argument.
         pub get_vehicle_image_cell_size: extern "C" fn(VehicleType, EngineImageType, *mut VehicleCellSize),
-        /// `GUIPlaceProcDragXY(proc, start_tile, end_tile)`.
-        pub gui_place_proc_drag_xy: extern "C" fn(ViewportDragDropSelectionProcess, TileIndex, TileIndex),
         /// `InitDepotWindowBlockSizes()`.
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
@@ -80,12 +74,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
-        pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildTreesToolbar()`.
-        pub show_build_trees_toolbar: extern "C" fn(),
         /// `ShowBuildVehicleWindow(tile, type)`.
         pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
@@ -100,16 +90,14 @@ crate::abi::service_table! {
         pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
         /// `ShowCompanyStations(company)`.
         pub show_company_stations: extern "C" fn(CompanyID),
+        /// `ShowCreateScenario()`.
+        pub show_create_scenario: extern "C" fn(),
         /// `ShowDepotWindow(tile, type)`.
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
-        /// `ShowEditorTerraformToolbar()`.
-        pub show_editor_terraform_toolbar: extern "C" fn(),
         /// `ShowFoundTownWindow()`.
         pub show_found_town_window: extern "C" fn(),
         /// `ShowGameOptions()`.
         pub show_game_options: extern "C" fn(),
-        /// `ShowGoalsList(company)`.
-        pub show_goals_list: extern "C" fn(CompanyID),
         /// `ShowGSConfigWindow()`.
         pub show_gs_config_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
@@ -136,16 +124,12 @@ crate::abi::service_table! {
         pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
-        /// `ShowPerformanceLeagueTable()`.
-        pub show_performance_league_table: extern "C" fn(),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
         pub show_screenshot_window: extern "C" fn(),
         /// `ShowScriptDebugWindow(show_company, new_window)`.
         pub show_script_debug_window: extern "C" fn(CompanyID, bool),
-        /// `ShowScriptLeagueTable(table)`.
-        pub show_script_league_table: extern "C" fn(LeagueTableID),
         /// `ShowSelectRailWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
         pub show_select_rail_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
         /// `ShowSelectRoadWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
@@ -159,12 +143,8 @@ crate::abi::service_table! {
         pub show_sprite_aligner_window: extern "C" fn(),
         /// `ShowStationViewWindow(station)`.
         pub show_station_view_window: extern "C" fn(StationID),
-        /// `ShowStoryBook(company, page_id, centered)`.
-        pub show_story_book: extern "C" fn(CompanyID, StoryPageID, bool),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
-        /// `ShowTerraformToolbar(link)`.
-        pub show_terraform_toolbar: extern "C" fn(*mut WindowRecord),
         /// `ShowTownDirectory()`.
         pub show_town_directory: extern "C" fn(),
         /// `ShowTownViewWindow(town)`.
@@ -271,28 +251,9 @@ pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
 
-/// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
-/// build a bridge under the given conditions show an error message. It goes with #1514.
-///
-/// `start` and `end` are the start and end tile of the bridge, `transport_type` the transport type,
-/// and `road_rail_type` the road/rail type.
-pub fn show_build_bridge_window(
-    start: TileIndex,
-    end: TileIndex,
-    transport_type: TransportType,
-    road_rail_type: u8,
-) {
-    (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
-}
-
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
 pub fn show_build_industry_window() {
     (openers().show_build_industry_window)();
-}
-
-/// `ShowBuildTreesToolbar` (`gui.h`): open the window to plant trees. It goes with #1514.
-pub fn show_build_trees_toolbar() {
-    (openers().show_build_trees_toolbar)();
 }
 
 /// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
@@ -323,10 +284,9 @@ pub fn show_client_list() {
     (openers().show_client_list)();
 }
 
-/// `ShowEditorTerraformToolbar` (`terraform_gui.h`): open the toolbar for terraforming in the
-/// scenario editor. It goes with #1514.
-pub fn show_editor_terraform_toolbar() {
-    (openers().show_editor_terraform_toolbar)();
+/// `ShowCreateScenario` (`genworld.h`): show the window to create a scenario. It goes with #1517.
+pub fn show_create_scenario() {
+    (openers().show_create_scenario)();
 }
 
 /// `ShowFoundTownWindow` (`gui.h`): open the window to found a town. It goes with #1514.
@@ -337,11 +297,6 @@ pub fn show_found_town_window() {
 /// `ShowGameOptions` (`gui.h`): open the game options window. It goes with #1517.
 pub fn show_game_options() {
     (openers().show_game_options)();
-}
-
-/// `ShowGoalsList` (`gui.h`): open the goal list window for a company. It goes with #1515.
-pub fn show_goals_list(company: CompanyID) {
-    (openers().show_goals_list)(company);
 }
 
 /// `ShowGSConfigWindow` (`game/game_gui.hpp`): open the game script config window. It goes with
@@ -383,12 +338,6 @@ pub fn show_music_window() {
     (openers().show_music_window)();
 }
 
-/// `ShowPerformanceLeagueTable` (`league_gui.h`): open the league table of the companies. It goes
-/// with #1515.
-pub fn show_performance_league_table() {
-    (openers().show_performance_league_table)();
-}
-
 /// `ShowScreenshotWindow` (`screenshot_gui.h`): open the screenshot window. It goes with #1509.
 pub fn show_screenshot_window() {
     (openers().show_screenshot_window)();
@@ -400,20 +349,9 @@ pub fn show_script_debug_window(show_company: CompanyID, new_window: bool) {
     (openers().show_script_debug_window)(show_company, new_window);
 }
 
-/// `ShowScriptLeagueTable` (`league_gui.h`): open a league table of a script. It goes with #1515.
-pub fn show_script_league_table(table: LeagueTableID) {
-    (openers().show_script_league_table)(table);
-}
-
 /// `ShowSmallMap` (`smallmap_gui.h`): open the small map. It goes with #1516.
 pub fn show_small_map() {
     (openers().show_small_map)();
-}
-
-/// `ShowStoryBook` (`gui.h`): open the story book window for a company, at a page if it is valid.
-/// It goes with #1515.
-pub fn show_story_book(company: CompanyID, page_id: StoryPageID, centered: bool) {
-    (openers().show_story_book)(company, page_id, centered);
 }
 
 /// `ShowSubsidiesList` (`gui.h`): open the list of subsidies. It goes with #1514.

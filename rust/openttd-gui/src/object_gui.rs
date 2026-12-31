@@ -653,13 +653,6 @@ pub(crate) fn show_build_object_picker() -> Option<WindowRef> {
     None
 }
 
-/// `ShowBuildObjectPicker`, for the landscaping toolbars, which are C++ (#1514).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_show_build_object_picker() {
-    show_build_object_picker();
-}
-
 /// `InitializeObjectGui`: reset all data of the object GUI.
 pub(crate) fn initialize_object_gui() {
     object_gui().class.set(ObjectClassID::OBJECT_CLASS_BEGIN);

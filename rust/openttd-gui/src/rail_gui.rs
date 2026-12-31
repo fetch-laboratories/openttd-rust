@@ -13,6 +13,7 @@
 //! The statics of this module are read and written on the thread that holds the game state alone, by
 //! one load or store of a member each.
 
+use crate::bridge_gui::show_build_bridge_window;
 use crate::newgrf_badge_gui::{
     BadgedType, draw_badge_name_list, make_drop_down_list_badge_icon_item,
     make_drop_down_list_badge_item,
@@ -22,6 +23,7 @@ use crate::picker_gui::{
     PickerCallbacks, PickerTimers, PickerWindow, close_select_station_window,
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
+use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use crate::toolbar_gui::{last_built_railtype, set_last_built_railtype};
 use openttd_core::bitmath_func::has_bit;
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
@@ -54,20 +56,19 @@ use openttd_kernels::gui_api::{
     draw_waypoint_sprite, find_first_track, find_window_by_id, game_mode,
     get_axis_for_new_rail_waypoint, get_build_tunnel_end_tile, get_company_rail_types,
     get_digit_width, get_encoded_string, get_height, get_rail_type_info, get_rail_types,
-    get_sprite_size, get_string, get_tile_track_status_in_world, gui_place_proc_drag_xy,
-    gui_show_tooltips, gui_zoom, handle_place_push_button, has_rail_type_avail, is_inside_mm,
-    is_station_available, is_station_class_for_waypoints, is_valid_axis, is_valid_track,
-    local_company, make_drop_down_list_string_item, mark_tile_dirty_by_tile,
-    mark_whole_screen_dirty, maxdim, new_window, pack_velocity, place_proc_demolish_area,
-    rail_build_cost, reset_object_to_place, scale_gui_trad, set_cur_railtype, set_selection_red,
-    set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
-    set_viewport_catchment_waypoint, set_window_dirty, settings_client, settings_game,
-    show_build_bridge_window, show_select_rail_waypoint_if_needed, show_select_station_if_needed,
-    show_terraform_toolbar, snd_click_beep, station_class_index, station_class_name, station_gui,
-    station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, track_status_to_track_bits,
-    type_availability, used_station_items, used_waypoint_items, val_param_rail_type,
-    vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,
-    vp_start_place_sizing, widget_dimensions,
+    get_sprite_size, get_string, get_tile_track_status_in_world, gui_show_tooltips, gui_zoom,
+    handle_place_push_button, has_rail_type_avail, is_inside_mm, is_station_available,
+    is_station_class_for_waypoints, is_valid_axis, is_valid_track, local_company,
+    make_drop_down_list_string_item, mark_tile_dirty_by_tile, mark_whole_screen_dirty, maxdim,
+    new_window, pack_velocity, place_proc_demolish_area, rail_build_cost, reset_object_to_place,
+    scale_gui_trad, set_cur_railtype, set_selection_red, set_tile_select_big_size,
+    set_tile_select_size, set_viewport_catchment_station, set_viewport_catchment_waypoint,
+    set_window_dirty, settings_client, settings_game, show_select_rail_waypoint_if_needed,
+    show_select_station_if_needed, snd_click_beep, station_class_index, station_class_name,
+    station_gui, station_picker_draw_sprite, tile_fract_coords, tile_virt_xy,
+    track_status_to_track_bits, type_availability, used_station_items, used_waypoint_items,
+    val_param_rail_type, vp_select_tiles_with_method, vp_set_place_sizing_limit,
+    vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
 };
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::openttd::GameMode;

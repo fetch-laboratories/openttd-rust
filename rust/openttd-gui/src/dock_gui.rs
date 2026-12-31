@@ -19,6 +19,7 @@
 use crate::airport_gui::show_coverage_area;
 use crate::picker_gui::{close_select_station_window, picker_window_base_close};
 use crate::rail_gui::{pip, preview_size};
+use crate::terraform_gui::{gui_place_proc_drag_xy, show_terraform_toolbar};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
 use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
@@ -37,11 +38,11 @@ use openttd_kernels::gui_api::{
     can_build_vehicle_infrastructure, check_redraw_station_coverage, close_window_by_class,
     close_window_by_id, ctrl_pressed, draw_clipped_to, draw_ship_depot_sprite,
     draw_station_coverage_area_text, game_mode, get_inclined_slope_direction,
-    gui_place_proc_drag_xy, handle_place_push_button, is_valid_diag_direction, local_company,
-    new_window, place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
+    handle_place_push_button, is_valid_diag_direction, local_company, new_window,
+    place_proc_demolish_area, resize_window, reverse_diag_dir, set_tile_select_size,
     set_viewport_catchment_station, settings_client, settings_game, show_select_station_if_needed,
-    show_terraform_toolbar, snd_click_beep, vp_select_tiles_with_method, vp_set_presize_range,
-    vp_start_place_sizing, widget_dimensions,
+    snd_click_beep, vp_select_tiles_with_method, vp_set_presize_range, vp_start_place_sizing,
+    widget_dimensions,
 };
 use openttd_kernels::openttd::GameMode;
 use openttd_kernels::road_type::RoadTramType;

@@ -18,6 +18,7 @@ import argparse
 import array
 import contextlib
 import filecmp
+import itertools
 import json
 import math
 import os
@@ -41,6 +42,7 @@ from . import (
     drawn_industries,
     drawn_stations,
     files,
+    gui_network,
     newgrf_badges,
     newgrf_bridges,
     newgrf_cursor,
@@ -53,9 +55,11 @@ from . import (
     savegame,
     text_files,
 )
+from .console_adapter import prepared_console
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
+from .gui_network import Game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run, empty_stats, findings
 from .objective_records import EVERYONE, Goal, Page, PageElement, Records, Row, Table
@@ -347,6 +351,22 @@ def hold_keys(label: str, *names: str, wait: int = 10) -> tuple[Step, Step]:
     )
 
 
+def played(step: Step, *orders: str, after: int = 8) -> Step:
+    """The step, with lines for the peers a few rounds after its input: the game connects in
+    one of its ticks and sends in the next, of which each takes one or two rounds."""
+    return replace(step, act=(*step.act, f"round {after}", *orders))
+
+
+def answers(label: str, *orders: str, after: int = 1) -> Step:
+    """What the peers do by themselves, a number of rounds later."""
+    return played(Step(label, "the peers", (), (), 10), *orders, after=after)
+
+
+def serve(name: str, *packets: bytes, idle: bool = False) -> str:
+    """The line by which a peer answers."""
+    return f"serve {name} {b''.join(packets).hex()}{' idle' if idle else ''}"
+
+
 def unseen(step: Step) -> Step:
     """A step that need not change the original's frame."""
     return replace(step, visible=False)
@@ -430,6 +450,14 @@ class Script:
     gameless: bool = False
     # Whether the title screen shows the revision of the build, which no two share.
     shows_revision: bool = False
+    # How many steps from the first on show the title screen, whose frames are not compared: it names
+    # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
+    title_steps: int = 0
+    # Whether it is played over the network: both games have one revision, and the packets they
+    # send are compared.
+    networked: bool = False
+    # What a line of the original's traffic must hold, beside a message to each peer.
+    sends: tuple[str, ...] = ()
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
@@ -1078,6 +1106,11 @@ GOALS_AND_TABLES = Records(
 )
 
 
+LONGEST_TITLE = Page(
+    0, "The company's last page, whose longer title makes a book wider still", 6, 729243
+)
+
+
 def floats(page: int, first_order: int) -> list[PageElement]:
     """Buttons on both sides of texts, and then two that leave no room between them."""
     button, left, right = (
@@ -1085,7 +1118,7 @@ def floats(page: int, first_order: int) -> list[PageElement]:
         objective_records.LEFT,
         objective_records.RIGHT,
     )
-    wide = "A button that needs so much of the page that a text has no room"
+    wide = "A button that needs so much of the page that a text has no room beside it"
     contents = (
         (objective_records.PUSH, "Left", button(5, left)),
         (objective_records.PUSH, "Left as well", button(6, left)),
@@ -1393,7 +1426,441 @@ GRAPHICS_OPTIONS = (
 )
 
 
+def at_title(
+    listeners: Mapping[str, int],
+    *steps: Step,
+    settings: Mapping[str, Mapping[str, int | bool | str]] | None = None,
+    sends: tuple[str, ...] = (),
+) -> Script:
+    """A script over the network, with the ports on which its peers listen. It begins at the
+    title screen, whose map is empty without the title game, so that nothing in it moves."""
+    listen = tuple(f"listen {name} {port}" for name, port in listeners.items())
+    given = {"network": {}, **(settings or {})}
+    return Script(
+        "32bpp-optimized",
+        (unseen(Step("the peers listen", "listen", (), listen, 1)), *steps),
+        settings={
+            **given,
+            "network": {"participate_survey": "no", **given["network"]},
+        },
+        loads=False,
+        saveless=True,
+        networked=True,
+        sends=sends,
+        without=("baseset/opntitle.dat",),
+    )
+
+
+def add_server(what: str, port: int, *answer: bytes) -> Step:
+    """Add a server by its address, in place of the last address, and let it answer the question
+    that the game asks it at once; without an answer nothing listens there."""
+    step = together(
+        f"add a server that {what}",
+        click("", 397, 450),
+        key("", "ctrl+u"),
+        text("", f"127.0.0.1:{port}"),
+        key("", "return"),
+    )
+    if answer:
+        step = played(step, serve(str(port), *answer))
+    return replace(step, wait=10)
+
+
+def type_in(label: str, button: tuple[int, int], typed: str) -> Step:
+    """Press a button that asks for a text, and answer in place of the text that it offers."""
+    return together(
+        label,
+        click("", *button),
+        key("", "ctrl+u"),
+        text("", typed),
+        key("", "return"),
+    )
+
+
+def type_password(label: str, password: str) -> Step:
+    return together(label, text("", password), key("", "return"))
+
+
+def by_relay(label: str, token: str, button: int = 575) -> Step:
+    """Refresh the chosen server, or join it, for which the Game Coordinator has only a relay."""
+    return played(
+        click(label, button, 430),
+        serve("gc", gui_network.connecting(token, "+RELAY"), gui_network.relay(token)),
+    )
+
+
+def downloading(server: gui_network.Admission) -> tuple[Step, Step]:
+    """The server sends a part of a map, and only then says how large it is."""
+    parts = (
+        server.packet(gui_network.SERVER_MAP_BEGIN, bytes(4)),
+        server.packet(gui_network.SERVER_MAP_DATA, bytes(3000)),
+    )
+    size = server.packet(gui_network.SERVER_MAP_SIZE, gui_network.u32(10000))
+    return (
+        answers(
+            "server: a part of the map, of unknown size",
+            serve("server", *parts, idle=True),
+        ),
+        answers("server: the size of the map", serve("server", size, idle=True)),
+    )
+
+
+# A server that the player can join, and one for each reason against it.
+JOINABLE = Game("Joinable", hours=100)
+SERVERS = {
+    4001: JOINABLE.answer(),
+    4002: Game("Of another version", "14.1", landscape=1).answer(),
+    4003: Game(
+        "With missing NewGRFs", newgrfs=("Trains nobody has", "Houses nobody has")
+    ).answer(),
+    4004: Game("With all its players", clients=(25, 25), size=(4096, 64)).answer(),
+    4005: Game("With a password", password=True, landscape=2).answer(),
+    4006: Game("With a script", script=("The script", 42), landscape=3).answer(),
+    4007: gui_network.packet(gui_network.SERVER_FULL),
+    4008: gui_network.packet(gui_network.SERVER_BANNED),
+    4009: gui_network.error(gui_network.NOT_EXPECTED),
+}
+
+
+# What the Game Coordinator lists: names that sort by their numbers, equal names, numbers of
+# clients and areas, and servers of every order of the last column.
+LISTED = {
+    "+NAME2": Game("Server 2", clients=(1, 10), size=(64, 64), hours=1),
+    "+NAME10": Game("Server 10", clients=(1, 10), size=(128, 32), hours=2),
+    "+TWIN1": Game(
+        "Twin", clients=(7, 20), size=(512, 512), dates=(730000, 1), hours=5
+    ),
+    "+TWIN2": Game(
+        "Twin", clients=(7, 20), size=(512, 512), dates=(730000, 1), hours=6
+    ),
+    "+FEWER": Game("Fewer places", clients=(7, 10), size=(1024, 256), hours=700),
+    "+LOWER": Game("lower case", clients=(0, 10), dates=(700000, 690000), hours=0),
+    "+UPPER": Game("Upper case", clients=(0, 10), dates=(740000, 690000), hours=0),
+    "+LOCK1": Game("Locked", clients=(12, 25), password=True, hours=30),
+    "+LOCK2": Game("Locked and old", "14.1", clients=(12, 25), password=True),
+    "+OLD1": Game("Old", "14.1", clients=(20, 25), size=(4096, 4096)),
+    "+OLD2": Game("Older", "13.4", clients=(3, 25), size=(4096, 2048), hours=9000),
+    "+GRF1": Game("Rails", clients=(15, 25), newgrfs=("Rails nobody has",)),
+    "+GRF2": Game("Roads", clients=(2, 25), newgrfs=("Roads nobody has",)),
+    "+FULL": Game("Full", clients=(25, 25), companies=(15, 15), landscape=1),
+    "+LONG": Game("A server with a name too long for its column to show it whole"),
+    "192.0.2.1:3979": Game("By address", clients=(24, 25), landscape=2),
+}
+OTHER_RELAY = gui_network.TURN - 1
+OPEN, GUARDED = gui_network.Admission(), gui_network.Admission("secret")
+LARGE_SCREEN = {"misc": {"resolution": "1024,768", "gui_scale": 100}}
+
+
 SCRIPTS = {
+    # The server list: servers of every kind, added by address, as a line and with their details.
+    "gui-server-list": at_title(
+        {str(port): port for port in SERVERS},
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("4001", SERVERS[4001]),
+            serve("4002", SERVERS[4002]),
+        ),
+        add_server("lacks its NewGRFs here", 4003, SERVERS[4003]),
+        add_server("has all the players it takes", 4004, SERVERS[4004]),
+        add_server("asks for a password", 4005, SERVERS[4005]),
+        add_server("runs a game script", 4006, SERVERS[4006]),
+        add_server("says that it is full", 4007, SERVERS[4007]),
+        add_server("has banned the player", 4008, SERVERS[4008]),
+        add_server("is too old to answer", 4009, SERVERS[4009]),
+        add_server("is not there", 4010),
+        click("list: choose the first server", 100, 61),
+        *(key(f"list: go down to number {row}", "down") for row in range(2, 11)),
+        key("list: go to the first by Home", "home"),
+        key("list: go to the last by End", "end"),
+        key("list: go up by one", "up"),
+        key("list: go to the first by Page Up", "page up"),
+        key("list: go to the last by Page Down", "page down"),
+        key("list: remove the last server", "delete"),
+        double_click("list: ask to join what cannot be joined", 100, 131),
+        click("list: choose the server with missing NewGRFs", 100, 117),
+        click("details: open the server's NewGRFs", 520, 418),
+        click("NewGRFs: close them", 80, 51),
+        click("details: look for the missing NewGRFs", 520, 406),
+        click("last joined: choose it", 100, 429),
+        click("details: ask the server again", 575, 430),
+        answers(
+            "the answer comes, with one more player",
+            serve("4001", replace(JOINABLE, clients=(5, 25)).answer()),
+        ),
+        click("list: choose no server", 100, 300),
+        click("last joined: choose it again", 100, 429),
+        key("list: remove the server joined last", "delete"),
+        unseen(click("last joined: choose it, which is gone", 100, 429)),
+        together(
+            "type the player's name", click("", 554, 28), text("", "Somebody else")
+        ),
+        settings={
+            "network": {"last_joined": "127.0.0.1:4001"},
+            "servers": {"127.0.0.1:4002": ""},
+        },
+        sends=("127.0.0.1:4010 refused", "127.0.0.1:3978 refused"),
+    ),
+    # The same list in every order, filtered, scrolled and at other widths, and a second listing
+    # without some of its servers.
+    "gui-server-list-sorting": at_title(
+        {"gc": gui_network.COORDINATOR},
+        click("title menu: open the server list", 511, 388),
+        played(
+            click("search the internet", 141, 721),
+            serve("gc", gui_network.listed(LISTED)),
+        ),
+        click("list: choose the first server", 200, 80),
+        *(
+            click(f"list: sort by the {column}, {order}", x, 67)
+            for column, x in (
+                ("name", 224),
+                ("clients", 472),
+                ("size of the map", 557),
+                ("date", 626),
+                ("time played", 696),
+                ("compatibility", 750),
+            )
+            for order in ("first", "the other way")
+        ),
+        together(
+            "filter: names that the chosen server does not match",
+            click("", 400, 47),
+            text("", "lock"),
+        ),
+        click("filter: empty it", 770, 47),
+        drag("make the window as small as it gets", (1005, 735), (100, 100)),
+        wheel("list: scroll down", 100, 150, -1),
+        drag("list: scroll back by the bar", (299, 170), (299, 100)),
+        key("list: go a page down, which scrolls", "page down"),
+        key("list: go to the first, which scrolls back", "page up"),
+        drag("make the window wide enough for the map", (535, 301), (640, 301)),
+        click("list: sort by the clients again", 260, 67),
+        click("list: choose a server that the next listing leaves out", 100, 80),
+        answers(
+            "the second listing comes, after 30 seconds",
+            serve(
+                "gc",
+                gui_network.listed(
+                    {
+                        code: game
+                        for code, game in LISTED.items()
+                        if code not in ("+GRF2", "+TWIN1", "+OLD2")
+                    }
+                ),
+            ),
+            after=1800,
+        ),
+        click("close the list", 18, 26),
+        click("title menu: open the list again, in the last order", 511, 388),
+        click("search the network of this place", 387, 721),
+        settings=LARGE_SCREEN,
+        # A datagram to the broadcast address that the library gives every machine.
+        sends=("192.0.2.255:3979 030000",),
+    ),
+    # The window for starting a server, up to the windows that choose the game.
+    "gui-start-server": replace(
+        at_title(
+            {},
+            click("title menu: open the server list", 511, 390),
+            click("start a server, without a player's name", 886, 725),
+            click("close the error", 280, 348),
+            together("type the player's name", click("", 875, 49), text("", "Host")),
+            click("start a server", 886, 725),
+            *(
+                choose(f"start server: {who} can find it", (371, 359), y)
+                for who, y in (
+                    ("everybody", 416),
+                    ("who has the code", 398),
+                    ("nobody", 380),
+                    ("everybody", 416),
+                )
+            ),
+            type_in("start server: set a password", (653, 359), "secret"),
+            type_in("start server: set no password", (653, 359), ""),
+            type_in("start server: set another password", (653, 359), "hidden"),
+            *(
+                step
+                for what, x, down, up in (
+                    ("clients", 371, 244, 497),
+                    ("companies", 653, 526, 779),
+                )
+                for step in (
+                    click(f"start server: fewer {what}", down, 407),
+                    click_apart(
+                        f"start server: fewer {what}, twice at once",
+                        (down, 407),
+                        (down, 407),
+                    ),
+                    type_in(f"start server: too many {what}", (x, 407), "99999"),
+                    click(f"start server: no more {what} are possible", up, 407),
+                    type_in(f"start server: too few {what}", (x, 407), "0"),
+                    click(f"start server: no fewer {what} are possible", down, 407),
+                    click(f"start server: one more {what}", up, 407),
+                    click_apart(
+                        f"start server: more {what}, twice at once",
+                        (up, 407),
+                        (up, 407),
+                    ),
+                    unseen(type_in(f"start server: no number of {what}", (x, 407), "")),
+                )
+            ),
+            click("start server: generate a game, without a server's name", 371, 441),
+            click("close the error", 280, 348),
+            together(
+                "start server: type the server's name",
+                click("", 512, 311),
+                text("", "A server"),
+            ),
+            *(
+                step
+                for what, place, corner in (
+                    ("generate a game", (371, 441), (134, 150)),
+                    ("load a game", (653, 441), (84, 139)),
+                    ("play a scenario", (371, 468), (84, 139)),
+                    ("play a heightmap", (653, 468), (297, 116)),
+                )
+                for step in (
+                    click(f"start server: {what}", *place),
+                    click(f"{what}: close the window", *corner),
+                )
+            ),
+            click("start server: cancel, which opens the list", 512, 502),
+            settings={
+                # At this scale the paddings and widths grow and the font does not. The star that
+                # the original puts beside the button for a set password shows at none: the
+                # button's own area clips it.
+                "misc": {"resolution": "1024,768", "gui_scale": 175},
+                "network": {"server_name": ""},
+            },
+        ),
+        shows_folder=True,
+    ),
+    # Joining a server: each state that the window for it shows, and each way out of it.
+    "gui-join-server": at_title(
+        {"server": 4001},
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("server", JOINABLE.answer()),
+        ),
+        click("join without a player's name", 465, 430),
+        click("close the error", 188, 215),
+        together("type the player's name", click("", 554, 28), text("", "Guest")),
+        played(
+            click(
+                "join by the button, for which the server wants a password", 465, 430
+            ),
+            serve("server", GUARDED.ask()),
+        ),
+        played(
+            type_password("give the password", "secret"),
+            serve("server", GUARDED.admit(), GUARDED.welcome()),
+        ),
+        answers(
+            "server: three clients come first",
+            serve("server", GUARDED.packet(gui_network.SERVER_WAIT, bytes([3]))),
+        ),
+        *downloading(GUARDED),
+        answers(
+            "server: more of the map",
+            serve(
+                "server",
+                GUARDED.packet(gui_network.SERVER_MAP_DATA, bytes(5000)),
+                idle=True,
+            ),
+        ),
+        click("disconnect, which opens the list", 320, 271),
+        played(
+            double_click("list: join by a double click", 100, 61),
+            serve("server", GUARDED.ask()),
+        ),
+        played(
+            type_password("give a wrong password", "public"),
+            serve("server", gui_network.error(gui_network.WRONG_PASSWORD)),
+        ),
+        click("close the error", 188, 225),
+        played(
+            click("join once more", 465, 430),
+            serve("server", GUARDED.ask()),
+        ),
+        key("give no password", "escape"),
+        settings={"network": {"last_joined": "127.0.0.1:4001"}},
+    ),
+    # A server that only the relay of the Game Coordinator reaches: each answer to the question
+    # whether to use it.
+    "gui-relay": at_title(
+        {"gc": gui_network.COORDINATOR, "relay": gui_network.TURN},
+        played(
+            click("title menu: open the server list", 319, 244),
+            serve("gc", gui_network.connecting("one", "+RELAY")),
+        ),
+        answers(
+            "the Game Coordinator has only a relay",
+            serve("gc", gui_network.relay("one"), idle=True),
+        ),
+        played(
+            click("relay: no", 206, 261),
+            serve("gc", gui_network.connect_failed("one")),
+        ),
+        by_relay("ask the server again", "two"),
+        played(
+            click("relay: yes, this once", 319, 261),
+            serve("relay", gui_network.relayed()),
+        ),
+        answers(
+            "the server answers through the relay",
+            serve("relay", JOINABLE.answer()),
+            after=8,
+        ),
+        by_relay("ask the server once more", "three"),
+        answers(
+            "the Game Coordinator offers another relay, which asks anew",
+            serve("gc", gui_network.relay("three", OTHER_RELAY), idle=True),
+        ),
+        played(
+            click("relay: close the question", 139, 210),
+            serve("gc", gui_network.connect_failed("three")),
+        ),
+        by_relay("ask the server a last time", "four"),
+        played(
+            click("relay: yes, always", 433, 261),
+            serve("relay", gui_network.relayed()),
+        ),
+        answers(
+            "the server answers through the relay again",
+            serve("relay", JOINABLE.answer()),
+            after=8,
+        ),
+        by_relay("join the server, by the relay without a question", "five", 465),
+        answers("the relay has the server", serve("relay", gui_network.relayed())),
+        settings={"network": {"last_joined": "+RELAY", "client_name": "Guest"}},
+    ),
+    # The list from right to left, at the two widths where its columns differ.
+    "gui-server-list-right-to-left": at_title(
+        {"gc": gui_network.COORDINATOR, "server": 4001},
+        played(
+            click("title menu: open the server list", 511, 388),
+            serve("server", JOINABLE.answer()),
+        ),
+        played(
+            click("search the internet", 882, 721),
+            serve("gc", gui_network.listed({**LISTED, "127.0.0.1:4001": JOINABLE})),
+        ),
+        click("list: choose the third server", 800, 108),
+        drag("make the window as small as it gets", (18, 735), (900, 100)),
+        click("last joined: choose it", 868, 266),
+        played(click("join by the button", 661, 267), serve("server", OPEN.ask())),
+        unseen(
+            answers(
+                "server: let the player in",
+                serve("server", OPEN.admit(), OPEN.welcome()),
+            )
+        ),
+        *downloading(OPEN),
+        settings={
+            "misc": {**LARGE_SCREEN["misc"], "language": "hebrew.lng"},
+            "network": {"last_joined": "127.0.0.1:4001", "client_name": "Guest"},
+        },
+    ),
     "gui-toolbar": Script(
         "32bpp-anim",
         (
@@ -3674,6 +4141,14 @@ giant_screenshot = SHIFT+X
             click("rail bridge: from its end again", *tile_at(-2, -4)),
             key("bridges: choose the fifth by its digit and Shift", "shift+5"),
             drag("rail bridge: fail at a station", tile_at(-3, 0), tile_at(-7, 0)),
+            with_ctrl(
+                drag(
+                    "rail bridge: too long for the last type",
+                    tile_at(4, -5),
+                    tile_at(4, 5),
+                )
+            ),
+            click("bridges: close the list, which has one type", 353, 353),
             drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
             together(
                 "road toolbar: choose the bridge",
@@ -3756,6 +4231,53 @@ giant_screenshot = SHIFT+X
             "gui": {"link_terraform_toolbar": "true"},
         },
         files=CLEAR_CONSOLE,
+    ),
+    # A spectator, whom the toolbars open nothing for (`terraform_gui.cpp`, `tree_gui.cpp`). Only a
+    # network game has one, so the game is a server of its own: it takes a port that is free, is not
+    # advertised, and has the player as its one client.
+    "gui-spectator": Script(
+        "32bpp-optimized",
+        (
+            click("title: open the multiplayer window", 319, 234, 40),
+            together(
+                "multiplayer: type the player's name",
+                click("", 554, 28),
+                text("", "Player"),
+            ),
+            click("multiplayer: start a server", 554, 450, 40),
+            together(
+                "start server: type its name",
+                click("", 320, 197),
+                text("", "Server"),
+            ),
+            click("start server: load a game", 404, 273, 40),
+            click("load window: choose the save", 188, 182),
+            click("load window: load it", 497, 374, 120),
+            key("open the landscaping toolbar", "l"),
+            key("open the tree window", "shift+f11"),
+            by_console("become a spectator", "move 1 255"),
+            unseen(key("the toolbar's key leaves it as it is", "l")),
+            unseen(key("a global key of the toolbar", "w")),
+            unseen(key("the key of the trees", "shift+f11")),
+            key("close both windows", "delete"),
+            unseen(key("the toolbar's key opens none", "l")),
+            unseen(key("a global key of the toolbar opens none", "w")),
+            unseen(key("the key of the trees opens none", "shift+f11")),
+            by_console("take the company again", "move 1 1"),
+            key("the global key opens the toolbar", "w"),
+        ),
+        ("CmdRenamePresident",),
+        settings={
+            "network": {
+                "server_port": 0,
+                "server_game_type": "local",
+                "participate_survey": "no",
+            },
+        },
+        loads=False,
+        files={**CLEAR_CONSOLE, "save/played.sav": COMPANIES_SAVE.read_bytes()},
+        shows_folder=True,
+        title_steps=7,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -6345,8 +6867,12 @@ industry_list = CTRL+SHIFT+J
             click("warning: answer with the third", 420, 250),
             go_on("show an error without a button"),
             click("error: close it", 156, 225),
+            go_on("ask two questions of one number"),
+            click("the second question: close it, above the first", 156, 215),
+            click("the first question: close it", 156, 215),
             choose("goals menu: everybody's", (GOALS, 11), 28),
             go_on("add a goal"),
+            click("goals: go to the tile of the new one", 60, 353),
             go_on("complete the goal"),
             go_on("remove the goal"),
             choose("league menu: the script's", (MENUS["league"], 11), 28),
@@ -6437,7 +6963,7 @@ industry_list = CTRL+SHIFT+J
         (
             choose("story book menu: everybody's", (STORY, 11), 28),
             choose("story book: the page without a title", (200, 315), 338),
-            click("story book: next, the floating buttons", 460, 315),
+            click("story book: next, the floating buttons", 514, 315),
             click("story book: previous", 50, 315),
             click("story book: previous, every element", 50, 315),
             click("story book: go to the place", 100, 123),
@@ -6457,7 +6983,7 @@ industry_list = CTRL+SHIFT+J
             ),
             click("main view: a tile without its button", 580, 380),
             click("story book: choose a tile, by the first of all elements", 255, 279),
-            click("story book: turn to the next page, which keeps the tool", 460, 315),
+            click("story book: turn to the next page, which keeps the tool", 514, 315),
             click("main view: a tile without its page", 580, 400),
             key("open the rail toolbar", "shift+f7"),
             click("rail toolbar: choose the demolition", 410, 49),
@@ -6476,16 +7002,20 @@ industry_list = CTRL+SHIFT+J
             ),
             click("story book: choose a train", 255, 238),
             unseen(click("road vehicle's view: click it, which is refused", 118, 380)),
-            click("train's view: click the train", 400, 390),
-            drag("story book: make it larger", (517, 315), (620, 430)),
-            drag("story book: make it as small as it gets", (620, 430), (300, 60)),
-            click("story book: scroll by the arrow", 517, 45),
+            click("train's view: click the train", 454, 390),
+            drag("story book: make it larger", (571, 315), (625, 430)),
+            drag("story book: make it as small as it gets", (625, 430), (300, 60)),
+            click("story book: scroll by the arrow", 571, 45),
             key("close the book", "delete"),
             choose("story book menu: the company's", (STORY, 11), 38),
-            choose("company's book: its own page", (200, 315), 358),
+            choose("company's book: its own page", (200, 315), 368),
         ),
         ("CmdStoryPageButton",),
-        changed_by=with_records(STORY_PAGES),
+        # The title of page 0 counts as that of the selected page, whoever's book it is. A
+        # longer one shows which pages the list has when a book is measured.
+        changed_by=with_records(
+            replace(STORY_PAGES, pages=[*STORY_PAGES.pages, LONGEST_TITLE])
+        ),
     ),
     # The lists of goals and of a script's table, and pages with every element and with floats, from
     # right to left. The league of companies is in `gui-right-to-left`.
@@ -6623,11 +7153,18 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         libraries.insert(0, preload.address_sanitizer(job.env))
     script = SCRIPTS[scenario["gui"]]
     prepared: Scenario = {**scenario, "preload": ":".join(libraries)}
+    folder = job.out / scenario["name"]
+    if script.networked:
+        prepared["executables"] = prepared_console(
+            "gui", adapter, job.binaries, job.builds, folder / "relinked", job.env
+        )
     if script.without:
-        folder = job.out / scenario["name"] / "runtime"
+        binaries = prepared.get("executables", job.binaries)
         prepared["executables"] = {
-            role: runtime_without(script.without, folder / role, job, role)
-            for role in job.binaries
+            role: runtime_without(
+                script.without, folder / "runtime" / role, job.builds[role], binary
+            )
+            for role, binary in binaries.items()
         }
     if not script.fonts:
         fonts_file = job.out / scenario["name"] / "fonts.conf"
@@ -6638,7 +7175,7 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if scenario["kind"] == "save":
         prepared["save"] = str(prepared_save(scenario, script, job))
-    elif scenario["kind"] == "generate":
+    elif scenario["kind"] == "generate" or script.networked:
         check_base_graphics(job)
     return prepared
 
@@ -6664,13 +7201,18 @@ def toolbar_save(save: Path, additions: Additions) -> Path:
     return target
 
 
+def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
+    """The game of a networked script, which a run and CI's bundle build once."""
+    return gui_network.relinked(build, folder, env, "gui")
+
+
 def runtime_without(
-    without: tuple[str, ...], folder: Path, job: core.Job, role: str
+    without: tuple[str, ...], folder: Path, build: Path, binary: Path
 ) -> Path:
-    """A link to the role's binary, in a folder that lacks some files of the build."""
+    """A link to a role's binary, in a folder that lacks some files of its build."""
     folder.mkdir(parents=True)
-    files.bring_along(job.builds[role], folder, without)
-    (folder / "openttd").symlink_to(job.binaries[role])
+    files.bring_along(build, folder, without)
+    (folder / "openttd").symlink_to(binary)
     return folder / "openttd"
 
 
@@ -6731,8 +7273,10 @@ def game_args(scenario: Scenario) -> list[str]:
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
-    opengl = SCRIPTS[scenario["gui"]].opengl
+    script = SCRIPTS[scenario["gui"]]
+    opengl = script.opengl
     return {
+        **(gui_network.environment() if script.networked else {}),
         "SDL_VIDEODRIVER": "dummy",
         **({} if opengl is None else {**OPENGL, **opengl}),
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
@@ -6911,6 +7455,38 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     return f"{where}: {difference} -> {shown_path(path)}"
 
 
+def later_frame_problem(
+    name: str, title_steps: int, reference: Path, candidate: Path
+) -> str | None:
+    """Where the frames after the steps on the title screen part. Whole screens are compared, as a
+    record holds what changed since the frame before, which may be one of the title screen."""
+    games = [
+        (
+            (entry, screen)
+            for entry, screen in Record(run_dir).screens()
+            if entry.mark // 2 > title_steps
+        )
+        for run_dir in (reference, candidate)
+    ]
+    for ours in itertools.zip_longest(*games):
+        if None in ours:
+            return "one game drew more frames than the other"
+        (a_entry, a), (b_entry, b) = ours
+        where = f"{described(name, a_entry.mark)}, round {a_entry.round}"
+        if (a_entry.round, a_entry.mark, a.size) != (
+            b_entry.round,
+            b_entry.mark,
+            b.size,
+        ):
+            return f"{where}: the other game drew in {described(name, b_entry.mark)}, round {b_entry.round}"
+        if a.pixels != b.pixels:
+            path = candidate.parent / f"step-{a_entry.mark // 2}.png"
+            difference = changed(a, b)
+            write_comparison(path, a, b, difference)
+            return f"{where}: {difference} -> {shown_path(path)}"
+    return None
+
+
 def first_change(reference: list[str], candidate: list[str]) -> str | None:
     if reference == candidate:
         return None
@@ -6992,6 +7568,17 @@ def original_problems(name: str, run_dir: Path, mode: Mode) -> list[str]:
         for complaint in SCRIPTS[name].complaints
         if not any(complaint in line for line in said)
     ]
+    script = SCRIPTS[name]
+    if script.networked:
+        listeners = [
+            line.split(" ")[1]
+            for step in script.steps
+            for line in step.act
+            if line.startswith("listen ")
+        ]
+        problems += gui_network.unasked(
+            gui_network.traffic(run_dir), listeners, script.sends
+        )
     if mode == "snapshots":
         sent = command_lines(run_dir)
         problems += [
@@ -7012,6 +7599,7 @@ def original_differs(first: Path, second: Path) -> list[str]:
         "frames": filecmp.cmp(first / RECORD, second / RECORD, shallow=False),
         "configuration": configuration_lines(first) == configuration_lines(second),
         "screenshots": screenshot_problem(first, second) is None,
+        "packets": gui_network.traffic(first) == gui_network.traffic(second),
     }
     return [part for part, equal in parts.items() if not equal]
 
@@ -7021,7 +7609,9 @@ def compare_roles(
 ) -> dict[str, str | None]:
     """Compare one mode's GUI outputs between `reference` and `candidate`."""
     parts: dict[str, str | None] = {}
-    if not SCRIPTS[name].shows_revision:
+    if title_steps := SCRIPTS[name].title_steps:
+        parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
+    elif not SCRIPTS[name].shows_revision:
         parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
@@ -7031,6 +7621,10 @@ def compare_roles(
         configuration_lines(reference), configuration_lines(candidate)
     )
     parts["complaints"] = first_change(complaints(reference), complaints(candidate))
+    if SCRIPTS[name].networked:
+        parts["packets"] = first_change(
+            gui_network.traffic(reference), gui_network.traffic(candidate)
+        )
     if SCRIPTS[name].screenshots:
         parts["screenshots"] = screenshot_problem(reference, candidate)
     return parts
@@ -7065,9 +7659,11 @@ def recheck_reference(
     long strings (#1440), which can cause the pinned original to lay out a frame
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
-    run byte-for-byte do we clear the GUI frames-only mismatch and record an
-    explicit note; `runs["reference"]` stays unchanged so save-state, snapshot,
-    log, and stdout comparisons still run against the initial reference run.
+    run do we clear the GUI frames-only mismatch and record an explicit note.
+    They match when their frames are equal byte for byte, or, for a script with
+    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    stays unchanged so save-state, snapshot, log, and stdout comparisons still run
+    against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
     original (#1568).
     """
@@ -7096,7 +7692,13 @@ def recheck_reference(
     )
     if (
         frames_only
-        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
+        # `compare_roles` leaves out the frames of the title screen, which names the build.
+        and (
+            SCRIPTS[name].title_steps
+            or filecmp.cmp(
+                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
+            )
+        )
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [
@@ -7239,6 +7841,9 @@ def main() -> int:
     # A library built before an edit of its source must not be used again.
     shutil.rmtree(out, ignore_errors=True)
     with _original() as (binary, build, env):
+        if SCRIPTS[name].networked:
+            # Not the shared build, beside which its relinked game would be left.
+            build = files.linked_runtime(build, out / "build")
         job = core.Job({"reference": binary}, {"reference": build}, out, 300, env)
         found = next(s for s in scenarios(False) if s["name"] == name)
         scenario = prepare(found, job, cast(Result, {}))
@@ -7257,7 +7862,8 @@ def main() -> int:
         path = out / f"step-{index:02}.png"
         screen.write(path)
         print(f"{shown_path(path)}: {described(name, 2 * index + 1)}")
-    for line in command_lines(run["dir"]):
+    traffic = gui_network.traffic(run["dir"])
+    for line in (*command_lines(run["dir"]), *traffic):
         print(line)
     for problem in original_problems(name, run["dir"], "snapshots"):
         print(f"PROBLEM {problem}")

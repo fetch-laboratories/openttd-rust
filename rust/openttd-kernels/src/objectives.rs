@@ -39,14 +39,14 @@ use crate::story_base::{
     story_page_element_next_sort_value, story_page_next_sort_value,
 };
 use crate::story_type::{StoryPageElementID, StoryPageID};
-use crate::strings_type::EncodedStr;
+use crate::strings_type::{EncodedStr, EncodedString};
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle_type::VehicleID;
+use crate::window::installed::{show_goal_question, show_story_book};
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
 };
-use crate::window_openers::show_story_book;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// The native operations the objectives commands use.
@@ -58,9 +58,6 @@ pub struct Services {
     pub scheduler: &'static crate::vehicle::scheduler::SchedulerServices,
     /// The shared table.
     pub shared: &'static crate::services::Services,
-    /// `Industry::IsValidID(index)`, with the full `uint32_t` the callers pass.
-    /// `ShowGoalQuestion(id, type, button_mask, question)`.
-    pub question_show: extern "C" fn(u16, GoalQuestionType, u32, ByteSpan),
 }
 
 crate::abi::layouts! {
@@ -69,7 +66,6 @@ crate::abi::layouts! {
         company,
         scheduler,
         shared,
-        question_show,
     };
 }
 
@@ -586,6 +582,7 @@ const _: u32 = 28 - GOAL_QUESTION_BUTTON_COUNT;
     clippy::cast_possible_truncation,
     reason = "`CompanyID company = (CompanyID)target` in `CmdGoalQuestion`"
 )]
+#[expect(unsafe_code, reason = "reads the command's text")]
 pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoalQuestion) -> bool {
     let CmdGoalQuestion {
         uniqueid,
@@ -640,15 +637,17 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
                 return true;
             }
         }
-        (s.question_show)(uniqueid, r#type, button_mask, text);
+        // SAFETY: The command's text is readable for the call, and copied here.
+        let question = EncodedString::from_native(unsafe { text.bytes() });
+        show_goal_question(uniqueid, r#type, button_mask, question);
     }
 
     true
 }
 
 /// Arguments of `CmdGoalQuestionAnswer`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdGoalQuestionAnswer {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdGoalQuestionAnswer {
     /// Unique ID to use for this question.
     pub uniqueid: u16,
     /// Button the company pressed
@@ -1262,8 +1261,8 @@ pub(crate) fn cmd_remove_story_page_element(
 }
 
 /// Arguments of `CmdStoryPageButton`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdStoryPageButton {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdStoryPageButton {
     /// Tile selected, for tile selection buttons, otherwise unused.
     pub tile: TileIndex,
     /// story page element id of button.

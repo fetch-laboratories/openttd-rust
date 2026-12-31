@@ -112,7 +112,11 @@ pub(crate) fn cc_build_road_tunnel(_: Commands, result: Cost<'_>, start_tile: Ti
 ///
 /// `tile` is the tile containing the structure to connect, and `direction` the direction to check.
 /// `world` is the caller's view of the map.
-fn connect_road_to_structure(world: &World<'_>, tile: TileIndex, direction: DiagDirection) {
+pub(crate) fn connect_road_to_structure(
+    world: &World<'_>,
+    tile: TileIndex,
+    direction: DiagDirection,
+) {
     let tile = tile + world.dimensions.tile_offs_by_diag_dir(direction);
     /* if there is a roadpiece just outside of the station entrance, build a connecting route */
     if world.is_normal_road_tile(tile) {
@@ -128,14 +132,6 @@ fn connect_road_to_structure(world: &World<'_>, tile: TileIndex, direction: Diag
             .post(STR_NULL, CommandCallback::NONE);
         }
     }
-}
-
-/// `ConnectRoadToStructure`, for the callback of the bridge window, which is C++ (#1514).
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_connect_road_to_structure(tile: u32, direction: DiagDirection) {
-    let tile = TileIndex::from_base(tile);
-    connect_road_to_structure(&World::new(shared()), tile, direction);
 }
 
 /// `CcRoadDepot`.

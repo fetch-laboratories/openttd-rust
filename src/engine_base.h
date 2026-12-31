@@ -156,16 +156,6 @@ struct EngineIDMappingKeyProjection {
 	inline uint64_t operator()(const EngineIDMapping &eid) const { return eid.Key(); }
 };
 
-/**
- * Stores the mapping of EngineID to the internal id of newgrfs.
- * Note: This is not part of Engine, as the data in the EngineOverrideManager and the engine pool get reset in different cases.
- */
-struct EngineOverrideManager {
-	static bool ResetToCurrentNewGRFConfig();
-};
-
-extern EngineOverrideManager _engine_mngr;
-
 inline const RailVehicleInfo *RailVehInfo(EngineID e)
 {
 	return &Engine::Get(e)->VehInfo<RailVehicleInfo>();

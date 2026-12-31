@@ -22,7 +22,7 @@ use crate::owned_bytes;
 use crate::pool::{PoolCore, RecordPool, pool_record};
 use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
-use crate::strings_type::EncodedStr;
+use crate::strings_type::{EncodedStr, EncodedString};
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -134,6 +134,36 @@ impl LeagueTableRef {
         league_table_index(self.0)
     }
 
+    /// `LeagueTable::GetIfValid(index)`.
+    #[must_use]
+    pub fn get_if_valid(index: LeagueTableID) -> Option<Self> {
+        LEAGUE_TABLE_POOL.get_if_valid(index).map(Self)
+    }
+
+    /// `lt->title`: a copy, still encoded, for a window that decodes it each time it shows it.
+    #[expect(unsafe_code, reason = "copies one member of a live record")]
+    #[must_use]
+    pub fn encoded_title(self) -> EncodedString {
+        // SAFETY: The pool's contract: the record is live.
+        EncodedString::from_native(unsafe { &(*self.0).title }.as_slice())
+    }
+
+    /// `lt->header.GetDecodedString()`, or none if `lt->header.empty()`.
+    #[expect(unsafe_code, reason = "borrows one member of a live record")]
+    #[must_use]
+    pub fn header(self) -> Option<Vec<u8>> {
+        // SAFETY: As in `title`.
+        decoded_unless_empty(unsafe { &(*self.0).header }.as_slice())
+    }
+
+    /// `lt->footer.GetDecodedString()`, or none if `lt->footer.empty()`.
+    #[expect(unsafe_code, reason = "borrows one member of a live record")]
+    #[must_use]
+    pub fn footer(self) -> Option<Vec<u8>> {
+        // SAFETY: As in `title`.
+        decoded_unless_empty(unsafe { &(*self.0).footer }.as_slice())
+    }
+
     /// `lt->title.GetDecodedString()`.
     #[expect(unsafe_code, reason = "borrows one member of a live record")]
     #[must_use]
@@ -142,6 +172,11 @@ impl LeagueTableRef {
         // table, and the borrow ends with it.
         EncodedStr(unsafe { &(*self.0).title }.as_slice()).get_decoded_string()
     }
+}
+
+/// The decoded text, or none if the encoded one is empty.
+fn decoded_unless_empty(text: &[u8]) -> Option<Vec<u8>> {
+    (!text.is_empty()).then(|| EncodedStr(text).get_decoded_string())
 }
 
 /// `_league_table_pool.Iterate()`: each league table.
@@ -157,13 +192,19 @@ pub fn league_table_with_number(index: i32) -> Option<LeagueTableID> {
     LEAGUE_TABLE_POOL.get_if_valid(index).map(|_| index)
 }
 
+/// `LeagueTableElement::Iterate()`: every element in ascending index order.
+pub fn iterate_league_table_elements() -> impl Iterator<Item = LeagueTableElementRef> {
+    LEAGUE_TABLE_ELEMENT_POOL.iter().map(LeagueTableElementRef)
+}
+
 /// A live [`LeagueTableElement`], read and written in place.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LeagueTableElementRef(pub(crate) *mut LeagueTableElement);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeagueTableElementRef(pub(crate) *mut LeagueTableElement);
 
 impl LeagueTableElementRef {
     /// `LeagueTableElement::GetIfValid(index)`.
-    pub(crate) fn get_if_valid(index: LeagueTableElementID) -> Option<Self> {
+    #[must_use]
+    pub fn get_if_valid(index: LeagueTableElementID) -> Option<Self> {
         LEAGUE_TABLE_ELEMENT_POOL.get_if_valid(index).map(Self)
     }
 }
@@ -171,11 +212,16 @@ impl LeagueTableElementRef {
 impl LeagueTableElementRef {
     record_accessors! {
         self => self.0;
-        get index: LeagueTableElementID;
-        get table: LeagueTableID;
-        set rating, set_rating: i64;
-        set company, set_company: CompanyID;
-        set link, set_link: Link;
+        /// The element's slot.
+        @public get index: LeagueTableElementID;
+        /// Id of the table which this element belongs to.
+        @public get table: LeagueTableID;
+        /// Value that determines ordering of elements in the table (higher=better).
+        @public both rating, set_rating: i64;
+        /// Company Id to show the colour blob for or `CompanyID::Invalid()`.
+        @public both company, set_company: CompanyID;
+        /// What opens when element is clicked.
+        @public both link, set_link: Link;
     }
 }
 
@@ -184,6 +230,19 @@ impl LeagueTableElementRef {
     reason = "field-sized access to a live league table element"
 )]
 impl LeagueTableElementRef {
+    /// `text.GetDecodedString()`.
+    #[must_use]
+    pub fn text(self) -> Vec<u8> {
+        // SAFETY: The module's contract: the record is live. Decoding a text deletes and changes
+        // no element, and the borrow ends with it.
+        EncodedStr(unsafe { &(*self.0).text }.as_slice()).get_decoded_string()
+    }
+    /// `score.GetDecodedString()`.
+    #[must_use]
+    pub fn score(self) -> Vec<u8> {
+        // SAFETY: As in `text`.
+        EncodedStr(unsafe { &(*self.0).score }.as_slice()).get_decoded_string()
+    }
     /// `text = value`, whose bytes may be the text's own.
     pub(crate) fn set_text(self, value: ByteSpan) {
         // SAFETY: The live record's text; the command's span is readable for the call.

@@ -20,6 +20,7 @@ use crate::console_gui::iconsole_switch;
 use crate::dock_gui::show_build_docks_scen_toolbar;
 use crate::dock_gui::show_build_docks_toolbar;
 use crate::dropdown::show_drop_down_list;
+use crate::goal_gui::show_goals_list;
 use crate::graph_gui::show_cargo_payment_rates;
 use crate::graph_gui::show_company_value_graph;
 use crate::graph_gui::show_delivered_cargo_graph;
@@ -30,6 +31,8 @@ use crate::graph_gui::show_performance_rating_detail;
 use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
 use crate::league_gui::show_first_league_table;
+use crate::league_gui::show_performance_league_table;
+use crate::league_gui::show_script_league_table;
 use crate::misc_gui::show_about_window;
 use crate::misc_gui::show_land_info;
 use crate::misc_gui::show_query_string;
@@ -40,6 +43,10 @@ use crate::road_gui::get_scen_road_type_drop_down_list;
 use crate::road_gui::show_build_road_scen_toolbar;
 use crate::road_gui::show_build_road_toolbar;
 use crate::signs_gui::show_sign_list;
+use crate::story_gui::show_story_book;
+use crate::terraform_gui::show_editor_terraform_toolbar;
+use crate::terraform_gui::show_terraform_toolbar;
+use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
 use crate::viewport_gui::show_extra_viewport_window;
 use crate::viewport_gui::show_extra_viewport_window_for_tile_under_cursor;
@@ -206,17 +213,14 @@ use openttd_kernels::gui_api::settings_client;
 use openttd_kernels::gui_api::settings_game;
 use openttd_kernels::gui_api::show_ai_config_window;
 use openttd_kernels::gui_api::show_build_industry_window;
-use openttd_kernels::gui_api::show_build_trees_toolbar;
 use openttd_kernels::gui_api::show_cheat_window;
 use openttd_kernels::gui_api::show_client_list;
 use openttd_kernels::gui_api::show_company;
 use openttd_kernels::gui_api::show_company_finances;
 use openttd_kernels::gui_api::show_company_stations;
-use openttd_kernels::gui_api::show_editor_terraform_toolbar;
 use openttd_kernels::gui_api::show_found_town_window;
 use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_game_options;
-use openttd_kernels::gui_api::show_goals_list;
 use openttd_kernels::gui_api::show_gs_config_window;
 use openttd_kernels::gui_api::show_highscore_table;
 use openttd_kernels::gui_api::show_industry_cargoes_window;
@@ -226,16 +230,12 @@ use openttd_kernels::gui_api::show_link_graph_legend;
 use openttd_kernels::gui_api::show_message_history;
 use openttd_kernels::gui_api::show_music_window;
 use openttd_kernels::gui_api::show_newgrf_settings;
-use openttd_kernels::gui_api::show_performance_league_table;
 use openttd_kernels::gui_api::show_save_load_dialog;
 use openttd_kernels::gui_api::show_screenshot_window;
 use openttd_kernels::gui_api::show_script_debug_window;
-use openttd_kernels::gui_api::show_script_league_table;
 use openttd_kernels::gui_api::show_small_map;
 use openttd_kernels::gui_api::show_sprite_aligner_window;
-use openttd_kernels::gui_api::show_story_book;
 use openttd_kernels::gui_api::show_subsidies_list;
-use openttd_kernels::gui_api::show_terraform_toolbar;
 use openttd_kernels::gui_api::show_town_directory;
 use openttd_kernels::gui_api::show_transparency_toolbar;
 use openttd_kernels::gui_api::snd_click_beep;
@@ -1708,7 +1708,9 @@ fn toolbar_forest_click(w: WindowRef) -> CallBackFunction {
 /// `MenuClickForest`: handle click on the entry in the landscaping menu.
 fn menu_click_forest(index: i32) -> CallBackFunction {
     match index {
-        0 => show_terraform_toolbar(None),
+        0 => {
+            show_terraform_toolbar(None);
+        }
         1 => show_build_trees_toolbar(),
         2 => return select_sign_tool(),
         _ => {}
@@ -2259,7 +2261,9 @@ impl WindowHandler for MainToolbarWindow {
                     show_cheat_window();
                 }
             }
-            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(None),
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => {
+                show_terraform_toolbar(None);
+            }
             Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }
@@ -2846,7 +2850,9 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
             Some(MainToolbarEditorHotkeys::MTEHK_ZOOM_OUT) => {
                 toolbar_zoom_out_click(w);
             }
-            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => show_editor_terraform_toolbar(),
+            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => {
+                show_editor_terraform_toolbar();
+            }
             Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => show_small_map(),
             Some(MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
