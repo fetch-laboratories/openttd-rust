@@ -435,14 +435,23 @@ CASES = (
         "Vertex array objects not supported",
         {"MESA_GL_VERSION_OVERRIDE": "2.1"},
     ),
-    # It goes on until it has drawn, which removes the file that marks a probe.
+    # It goes on until it has drawn, which removes the file that marks a probe. At this level it
+    # also asks for the messages of OpenGL.
     replace(
         opengl(
             "video-opengl-probed",
             "Successfully probed video driver 'sdl-opengl'",
             env={},
         ),
-        options=("-snull", "-mnull", *GAME[:4], "-g", "month-end.sav"),
+        options=(
+            "-d",
+            "driver=6",
+            "-snull",
+            "-mnull",
+            *GAME[:4],
+            "-g",
+            "month-end.sav",
+        ),
         contents={**AT_MONTHS_END, "work/scripts/leave.scr": EXIT_SCRIPT},
         from_save=True,
         writes=b"video_hw_accel = true",

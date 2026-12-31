@@ -32,15 +32,6 @@ pub(crate) fn text(span: ByteSpan) -> String {
     String::from_utf8(unsafe { span.bytes() }.to_vec()).unwrap()
 }
 
-/// Declare entries that record their own name.
-macro_rules! recorded {
-    ($($name:ident),+) => {
-        $(extern "C" fn $name() {
-            record(stringify!($name));
-        })+
-    };
-}
-recorded!(clear_system_sprites);
 /// Record each call of `ReInitAllWindows`, whose body does its work.
 fn window_call(effect: &Effect) {
     if let Effect::ReInitAllWindows(zoom_changed) = effect {
@@ -68,7 +59,6 @@ extern "C" fn grf() -> *const crate::newgrf_loading::Services {
 /// The table with the recording entries.
 pub(crate) fn table() -> Services {
     Services {
-        clear_system_sprites,
         queue_real_change_blitter,
         undraw_chat_message: noop0,
         ..Services::TEST_TABLE

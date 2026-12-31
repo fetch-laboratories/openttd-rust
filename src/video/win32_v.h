@@ -133,7 +133,6 @@ public:
 
 	void PopulateSystemSprites() override;
 
-	void ClearSystemSprites() override;
 
 	bool HasAnimBuffer() override { return true; }
 	uint8_t *GetAnimBuffer() override { return this->anim_buffer; }

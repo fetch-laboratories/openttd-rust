@@ -5,8 +5,3 @@ add_files(
     signal_data.h
     sprites.h
 )
-
-add_files(
-    opengl_shader.h
-    CONDITION OPENGL_FOUND
-)

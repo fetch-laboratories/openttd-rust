@@ -2950,7 +2950,7 @@ class OrdinaryRustTests(unittest.TestCase):
                 '[workspace]\n[package]\nname="openttd-kernels"\nversion="0.1.0"\nedition="2024"\n'
                 "[features]\nnative-test-support = []\nicu-i18n = []\n"
                 "freetype = []\nfontconfig = []\nharfbuzz = []\nbreakpad = []\nopusfile = []\ncurl = []\n"
-                "liblzma = []\nlzo = []\nzlib = []\nsdl2 = []\nallegro = []\nfluidsynth = []\n"
+                "liblzma = []\nlzo = []\nopengl = []\nzlib = []\nsdl2 = []\nallegro = []\nfluidsynth = []\n"
             )
             (root / "src/lib.rs").write_text("")
             lock = subprocess.run(

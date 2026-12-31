@@ -41,7 +41,7 @@ mod sse;
 
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::game_state::ServiceSlot;
-use crate::gfx_func::screen::screen_address;
+use crate::gfx_func::screen::{screen_address, screen_pitch};
 use crate::gfx_type::{Colour, Palette, PaletteID, PixelColour, SpriteType};
 use crate::raw_field::read_field;
 use crate::services::ByteSpan;
@@ -195,12 +195,6 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 pub(crate) fn services() -> &'static Services {
     // SAFETY: The module's contract: bound before `main`, for the process.
     unsafe { SERVICES.table() }
-}
-
-/// `_screen.pitch`.
-#[expect(unsafe_code, reason = "a field-sized load of the screen")]
-fn screen_pitch() -> i32 {
-    read_field!(screen_address(), pitch)
 }
 
 /// `_screen.dst_ptr`.

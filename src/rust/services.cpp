@@ -173,6 +173,10 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #if defined(WITH_ALLEGRO) != defined(OPENTTD_RUST_ALLEGRO)
 #	error "The Rust archive's allegro feature must match this game's WITH_ALLEGRO"
 #endif
+/* And OpenGL (cargo feature opengl). */
+#if defined(WITH_OPENGL) != defined(OPENTTD_RUST_OPENGL)
+#	error "The Rust archive's opengl feature must match this game's WITH_OPENGL"
+#endif
 /* And zlib (cargo feature zlib). */
 #if defined(WITH_ZLIB) != defined(OPENTTD_RUST_ZLIB)
 #	error "The Rust archive's zlib feature must match this game's WITH_ZLIB"

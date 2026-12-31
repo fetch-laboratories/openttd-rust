@@ -19,6 +19,8 @@ use crate::gfx_type::{DrawPixelInfo, FontSizes, Support8bpp};
 use crate::gfxinit;
 use crate::math::{ceil_div, clamp};
 use crate::raw_field::read_field;
+#[cfg(any(feature = "opengl", test))]
+use crate::raw_field::write_field;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
 use crate::spritecache::gfx_clear_font_sprite_cache;
@@ -201,6 +203,23 @@ pub fn screen_size() -> (i32, i32) {
     (read_field!(screen, width), read_field!(screen, height))
 }
 
+/// `_screen.pitch`.
+#[expect(unsafe_code, reason = "a field-sized load of this module's variable")]
+pub(crate) fn screen_pitch() -> i32 {
+    read_field!(SCREEN.get(), pitch)
+}
+
+/// Give `_screen` another size, for which the driver has yet to lock a buffer.
+#[cfg(any(feature = "opengl", test))]
+#[expect(unsafe_code, reason = "field-sized stores to this module's variable")]
+pub(crate) fn set_screen_size(width: i32, height: i32, pitch: i32) {
+    let screen = SCREEN.get();
+    write_field!(screen, height, height);
+    write_field!(screen, width, width);
+    write_field!(screen, pitch, pitch);
+    write_field!(screen, dst_ptr, std::ptr::null_mut());
+}
+
 /// A copy of `*_cur_dpi`.
 #[expect(unsafe_code, reason = "copies the record the drawing goes to")]
 pub(crate) fn cur_dpi() -> DrawPixelInfo {
@@ -233,7 +252,7 @@ pub(crate) fn replace_cur_dpi(dpi: *mut DrawPixelInfo) -> *mut DrawPixelInfo {
 
 /// `_cur_dpi = &_screen`.
 #[expect(unsafe_code, reason = "a store to this module's variable")]
-pub(super) fn draw_to_screen() {
+pub(crate) fn draw_to_screen() {
     // SAFETY: The contract of `gfx_func`.
     unsafe { CUR_DPI.get().write(SCREEN.get()) };
 }
@@ -720,7 +739,7 @@ pub(crate) fn adjust_gui_zoom(automatic: bool) -> bool {
 
     // Update cursors if sprite zoom level has changed.
     if old_gui_zoom != gui_zoom() {
-        (s.clear_system_sprites)();
+        gfxinit::clear_system_sprites();
         update_cursor_size();
     }
     if old_font_zoom != font_zoom() {

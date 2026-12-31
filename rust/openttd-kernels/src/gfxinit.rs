@@ -56,8 +56,6 @@ crate::abi::service_table! {
     "OpenTTDGfxInitServices" ["gfxinit"] => pub struct Services {
         /// `VideoDriver::GetInstance()->AfterBlitterChange()`.
         pub after_blitter_change: extern "C" fn() -> u8,
-        /// `VideoDriver::GetInstance()->ClearSystemSprites()`.
-        pub clear_system_sprites: extern "C" fn(),
         /// The `NewGRF` loader's table, whose sprite file calls this module shares.
         pub grf: extern "C" fn() -> *const crate::newgrf_loading::Services,
         /// `VideoDriver::GetInstance() != nullptr`.
@@ -406,7 +404,7 @@ fn real_change_blitter(repl_blitter: &[u8]) {
         }
     }
 
-    (s.clear_system_sprites)();
+    clear_system_sprites();
     clear_caches();
 }
 
@@ -549,6 +547,13 @@ fn switch_new_grf_blitter() -> bool {
     true
 }
 
+/// `VideoDriver::GetInstance()->ClearSystemSprites()`: clear all cached sprites. Only the drivers
+/// that draw through `OpenGL` keep any, and the back-end of a later one starts without them.
+pub(crate) fn clear_system_sprites() {
+    #[cfg(any(feature = "opengl", test))]
+    crate::opengl::clear_cursor_cache();
+}
+
 /// `CheckBlitter`: check whether we still use the right blitter, or use another (better) one.
 pub fn check_blitter() {
     if !switch_new_grf_blitter() {
@@ -560,7 +565,6 @@ pub fn check_blitter() {
 
 /// `GfxLoadSprites`: initialise and load all the sprites.
 pub(crate) fn gfx_load_sprites() {
-    let s = services();
     debug!(
         sprite,
         2,
@@ -573,7 +577,7 @@ pub(crate) fn gfx_load_sprites() {
     );
 
     switch_new_grf_blitter();
-    (s.clear_system_sprites)();
+    clear_system_sprites();
     clear_font_caches(FontSizes::ALL);
     gfx_init_sprite_mem();
     load_sprite_tables();

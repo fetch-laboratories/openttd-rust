@@ -218,8 +218,8 @@ crate::abi::shared_records! {
         /// `AllocatePtr(size)` of the context: memory for a sprite of `size` bytes.
         pub allocate: extern "C" fn(*mut c_void, usize) -> *mut c_void,
     }
-    /// A C++ `SpriteEncoder`, which encodes into the memory of a C++ allocator: the video backend's
-    /// for its cursors.
+    /// A C++ `SpriteEncoder`, which encodes into the memory of a C++ allocator. Only the console
+    /// fixture of the sprite cache (`sprite-cache-console.cpp`) has one.
     #[derive(Debug)]
     "OpenTTDSpriteEncoder" ["spriteloader"] => pub struct NativeSpriteEncoder {
         /// The encoder.

@@ -333,6 +333,8 @@ mod object_map;
 pub mod object_type;
 mod objectives;
 mod objects;
+#[cfg(any(feature = "opengl", test))]
+mod opengl;
 pub mod openttd;
 #[cfg(test)]
 mod oracle;

@@ -110,6 +110,10 @@ if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED AND NOT WIN32)
     find_package(Fluidsynth)
     find_package(SDL2)
 endif()
+# The archive's part of OpenGL finds the functions itself, but is built only where the game has it.
+if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED)
+    find_package(OpenGL COMPONENTS OpenGL)
+endif()
 # So does opusfile, which only the archive calls.
 if(NOT OPTION_TOOLS_ONLY AND NOT OPTION_DEDICATED)
     find_package(OpusFile)
@@ -146,10 +150,6 @@ endif()
 set(CMAKE_THREAD_PREFER_PTHREAD YES)
 # Make sure we have Threads available.
 find_package(Threads REQUIRED)
-
-if(NOT OPTION_DEDICATED)
-    find_package(OpenGL COMPONENTS OpenGL)
-endif()
 
 if(MSVC)
     find_package(Editbin REQUIRED)

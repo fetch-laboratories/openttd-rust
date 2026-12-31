@@ -1353,7 +1353,7 @@ pub(crate) fn gfx_clear_sprite_cache() {
     // Clear sprite ptr for all cached items
     with_cache(|cache| cache.clear_sprites(|_| true));
 
-    (crate::gfxinit::services().clear_system_sprites)();
+    crate::gfxinit::clear_system_sprites();
 }
 
 /// `GfxClearFontSpriteCache`: remove all encoded font sprites from the sprite cache without

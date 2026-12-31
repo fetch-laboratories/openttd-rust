@@ -207,9 +207,6 @@ See the start of `rust/openttd-kernels/src/png.rs` for the complete license text
 The writers of crash dumps in `rust/openttd-kernels/src/crashlog/breakpad.rs` and `rust/openttd-kernels/src/crashlog/minidump.rs` are ported from parts of Breakpad, which is licensed under a BSD 3-Clause license.
 See the start of these files or the end of `rust/THIRD_PARTY_NOTICES.txt` for the complete license text.
 
-The OpenGL API in `src/3rdparty/opengl` is licensed under the MIT license.
-See `src/3rdparty/opengl/khrplatform.h` for the complete license text.
-
 The catch2 implementation in `src/3rdparty/catch2` is licensed under the Boost Software License, Version 1.0.
 See `src/3rdparty/catch2/LICENSE.txt` for the complete license text.
 
