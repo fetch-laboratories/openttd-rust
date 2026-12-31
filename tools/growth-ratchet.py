@@ -44,10 +44,11 @@ import stacked_base
 from cleanup_contract import (
     ACCEPTED,
     MISSING,
-    accepted_below,
+    Below,
     context,
     default_event,
     pending_fails,
+    records_below,
     review_state,
     run,
 )
@@ -95,12 +96,16 @@ def proposed(growth: dict[str, Any], proposal: dict[str, Any]) -> bool:
     )
 
 
+NONE_BELOW = Below([], [])
+
+
 def above(
-    delta: dict[str, Any], proposals: list[dict[str, Any]], below: list[dict[str, Any]]
+    delta: dict[str, Any], proposals: list[dict[str, Any]], below: Below
 ) -> list[dict[str, Any]]:
-    """The proposals that, added to every record of `below` for the counter, are
-    exactly the delta."""
-    lower = [record for record in below if record["counter"] == delta["counter"]]
+    """The change's own proposals that, added to every accepted record below it for
+    the counter, are exactly the delta. The tree also holds the proposals of the PRs
+    below that await their acceptance: those are not the change's own."""
+    lower = [r for r in below.accepted if r["counter"] == delta["counter"]]
     if not lower:
         return []
     counts = sum((Counter(record["added"]) for record in lower), Counter())
@@ -109,31 +114,31 @@ def above(
         for proposal in proposals
         if proposal["kind"] == "growth"
         and proposal["counter"] == delta["counter"]
-        and proposal not in lower
+        and proposal not in (*below.accepted, *below.pending)
         and counts + Counter(proposal["added"]) == Counter(delta["added"])
     ]
 
 
-def records_below(base: str, head: str) -> list[dict[str, Any]]:
-    """The accepted records of the open PRs that `head` holds; none where they
-    cannot be read, so that the gate then asks for a record of the whole growth."""
+def read_below(base: str, head: str) -> Below:
+    """The records of the open PRs that `head` holds; none where they cannot be
+    read, so that the gate then asks for a record of the whole growth."""
     try:
-        return accepted_below(base, stacked_base.open_below(METRICS.git, base, head))
+        return records_below(base, stacked_base.open_below(METRICS.git, base, head))
     except (subprocess.CalledProcessError, OSError, ValueError) as error:
         print(f"records of the PRs below not read: {error}", file=sys.stderr)
-        return []
+        return NONE_BELOW
 
 
 def unaccepted(
     growth: list[dict[str, Any]],
     contract: tuple[str, list[dict[str, Any]], list[str], str],
     event: str,
-    below: Callable[[], list[dict[str, Any]]] = list,
+    below: Callable[[], Below] = lambda: NONE_BELOW,
 ) -> bool:
     """Report each delta; whether any fails on this event.
 
     `contract` is `cleanup_contract.context()`: author, proposals, comments, head.
-    `below` reads the accepted records of the open PRs the change stacks on.
+    `below` reads the records of the open PRs the change stacks on.
     """
     author, proposals, comments, head = contract
     failed = False
@@ -236,7 +241,7 @@ def main() -> int:
             growth,
             context(before, after if push else None),
             args.event,
-            cache(partial(records_below, before, after)),
+            cache(partial(read_below, before, after)),
         ):
             failed = True
             if push:

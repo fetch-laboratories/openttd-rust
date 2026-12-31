@@ -551,6 +551,7 @@ class OpenBelowTests(Stack):
         self.pull(2, self.upper)
         self.tested = self.merge(self.base, self.upper)
         self.opened = (1, 2)
+        self.number = 2
 
     def github(self, *arguments: str, **_: object) -> str:
         path = arguments[-1]
@@ -563,15 +564,28 @@ class OpenBelowTests(Stack):
         body = f"Agent: /impl{number} | Model: m | Reasoning effort: high"
         return json.dumps({**found, "body": body, "head": {"sha": self.upper}})
 
+    def test_a_pending_record_below_is_not_the_prs_own(self) -> None:
+        """#3 adds no record; #2's, between it and #1, awaits its acceptance."""
+        self.comments["2"] = []
+        self.comments["3"] = []
+        self.upper = self.commit("top", self.upper)
+        self.pull(3, self.upper)
+        self.tested = self.merge(self.base, self.upper)
+        self.opened = (1, 2, 3)
+        self.number = 3
+        refused, printed = self.judge(self.LOWER | self.OWN)
+        self.assertTrue(refused, printed)
+        self.assertIn("has no proposal", printed)
+
     def judge(
         self, added: dict[str, int], event: str = "workflow_dispatch"
     ) -> tuple[bool, str]:
-        """Whether the gate refuses the growth `added` of #2's test merge."""
+        """Whether the gate refuses the growth `added` of the top PR's test merge."""
         delta = {"counter": "tools_cpp", "old": 0, "new": 1, "added": added}
         printed = io.StringIO()
         self.git("checkout", "-q", "--detach", self.tested)
         with (
-            self.event(event, {"inputs": {"pr": "2"}}),
+            self.event(event, {"inputs": {"pr": str(self.number)}}),
             patch.object(GROWTH.METRICS, "git", self.git),
             patch.object(vcs, "gh", self.github),
             patch.object(cleanup_contract, "gh", self.github),
@@ -587,7 +601,7 @@ class OpenBelowTests(Stack):
             contextlib.redirect_stderr(printed),
         ):
             contract = cleanup_contract.context(self.base)
-            below = partial(GROWTH.records_below, self.base, self.tested)
+            below = partial(GROWTH.read_below, self.base, self.tested)
             refused = GROWTH.unaccepted([delta], contract, event, below)
         return refused, printed.getvalue()
 
@@ -622,7 +636,7 @@ class OpenBelowTests(Stack):
 
     def test_an_unread_github_asks_for_a_record_of_the_whole_growth(self) -> None:
         with patch.object(
-            GROWTH, "accepted_below", side_effect=subprocess.CalledProcessError(1, "gh")
+            GROWTH, "records_below", side_effect=subprocess.CalledProcessError(1, "gh")
         ):
             refused, printed = self.judge(self.LOWER | self.OWN)
         self.assertTrue(refused)
