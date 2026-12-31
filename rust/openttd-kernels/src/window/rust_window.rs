@@ -227,7 +227,9 @@
 //! There is one exception. [`switch_to_mode`](crate::session::switch_to_mode) resets the windows, which
 //! frees all of them at once, the caller's too. A callback that calls it does so last, may only open
 //! another window after it, and touches neither `self` nor `w` again, a drop of what it borrowed from
-//! `self` included. Only the Disconnect button of the join window (`network_gui.rs`) does this.
+//! `self` included. Its data has to be cells alone, without padding: of any other byte `&self` says that
+//! it stays readable until the callback returns. Only the Disconnect button of the join window
+//! (`network_gui.rs`) does this.
 //!
 //! # Reaching another window
 //!

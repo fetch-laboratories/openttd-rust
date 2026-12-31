@@ -8,10 +8,10 @@
 //! `NetworkGameWindow`: the list of servers, with the details of the chosen one.
 //!
 //! The original's list holds `NetworkGame *`, and a listing of the Game Coordinator frees servers
-//! that the list, the selection and the last joined server still name until the next paint. A
-//! [`NetworkGameRef`] finds nothing then, where the original reads freed memory. What a closure of
-//! [`NetworkGameRef::with`] reads it takes along: adding, asking and removing a server enter this
-//! window.
+//! that the list, the selection and the last joined server still name until the next paint, where the
+//! original may read freed memory. Every removal makes a rebuild of the list due, and the rebuild
+//! forgets what is gone. So a server is read while no rebuild is due, or once
+//! [`NetworkGameWindow::selected`] has found it.
 
 use super::setting_text;
 use crate::misc_gui::show_query_string;
@@ -24,24 +24,24 @@ use openttd_kernels::gfx_type::{
 use openttd_kernels::gui_api::{
     ColourShade, CustomWidgetClass, Dimension, EventState, Fill, GUIList, GameState, GivenPlace,
     IntervalTimer, Listing, MAX_MAP_SIZE, NETWORK_CLIENT_NAME_LENGTH, NETWORK_HOSTNAME_PORT_LENGTH,
-    NWidContainerFlag, NWidContainerFlags, NWidgetClass, NWidgetPart, NativeVec, NetworkGame,
-    NetworkGameRef, NetworkGameStatus, PAL_NONE, PALETTE_TO_GREEN, PALETTE_TO_RED,
-    PALETTE_TO_YELLOW, PC_GREY, Point, QueryString, QueryStringFlag, QueryStringFlags, Rect,
-    ResizeWidgetValues, RustWindowDesc, SPR_BLOT, SPR_LOCK, SZSP_NONE, SortButtonState,
-    StringFilter, TICKS_PER_SECOND, TextStyle, WidgetData, WidgetDimensions, WidgetID, WidgetRef,
-    WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
-    WindowNumberEnum, WindowPosition, WindowRef, close_window_by_id, convert_date_to_ymd,
-    draw_sprite_ignore_padding, draw_string, draw_string_multi_line, get_colour_gradient,
-    get_height, get_listing, get_param_max_value, get_scaled_sprite_size, get_string,
-    get_string_bounding_box, get_string_height, get_vertical_dimension, gfx_fill_rect,
-    make_custom_widget, make_leaf, maxdim, network_add_server, network_client_connect_game,
-    network_game_list_remove_item, network_host_list, network_query_server,
-    network_rebuild_host_list, network_udp_search_game, new_window, scale_gui_trad,
-    settings_client, show_missing_content_window, show_newgrf_settings, sort_button_width,
-    str_natural_compare, widget_dimensions,
+    NWidContainerFlag, NWidContainerFlags, NWidgetClass, NWidgetPart, NativeVec, NetworkGameRef,
+    NetworkGameStatus, PAL_NONE, PALETTE_TO_GREEN, PALETTE_TO_RED, PALETTE_TO_YELLOW, PC_GREY,
+    Point, QueryString, QueryStringFlag, QueryStringFlags, Rect, ResizeWidgetValues,
+    RustWindowDesc, SPR_BLOT, SPR_LOCK, SZSP_NONE, SortButtonState, StringFilter, TICKS_PER_SECOND,
+    TextStyle, WidgetData, WidgetDimensions, WidgetID, WidgetRef, WidgetSize, WidgetType,
+    WindowCell, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumberEnum, WindowPosition,
+    WindowRef, close_window_by_id, convert_date_to_ymd, draw_sprite_ignore_padding, draw_string,
+    draw_string_multi_line, get_colour_gradient, get_height, get_listing, get_param_max_value,
+    get_scaled_sprite_size, get_string, get_string_bounding_box, get_string_height,
+    get_vertical_dimension, gfx_fill_rect, make_custom_widget, make_leaf, maxdim,
+    network_add_server, network_client_connect_game, network_game_list_remove_item,
+    network_host_list, network_query_server, network_rebuild_host_list, network_udp_search_game,
+    new_window, scale_gui_trad, settings_client, show_missing_content_window, show_newgrf_settings,
+    sort_button_width, str_natural_compare, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_type::MAX_CLIENTS;
+use openttd_kernels::services::ByteSpan;
 use openttd_kernels::services_assert::{native_assert, not_reached};
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringParameterData::{Integer, String};
@@ -268,8 +268,16 @@ fn ends(nwid: WidgetRef) -> (WidgetRef, WidgetRef) {
     (first, children.last().expect("the header has the icons"))
 }
 
+/// A text of a server, for as long as the function that reads it holds the server.
+#[expect(unsafe_code, reason = "borrows a live server's text")]
+fn text(_server: &NetworkGameRef, text: ByteSpan) -> &[u8] {
+    // SAFETY: Between the readers below and the end of the borrow nothing runs that assigns the text
+    // or removes the server: they compare, format and draw.
+    unsafe { text.bytes() }
+}
+
 /// How a sort function orders two servers: whether the first comes before the second.
-type Sorter = fn(&NetworkGame, &NetworkGame) -> bool;
+type Sorter = fn(NetworkGameRef, NetworkGameRef) -> bool;
 
 /// `NetworkGameWindow::sorter_funcs`, by the place of the column.
 static SORTER_FUNCS: [Sorter; 6] = [
@@ -282,20 +290,20 @@ static SORTER_FUNCS: [Sorter; 6] = [
 ];
 
 /// `NGameNameSorter`: sort servers by name.
-fn game_name_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
-    let (a_name, b_name) = (a.info.server_name.as_slice(), b.info.server_name.as_slice());
+fn game_name_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
+    let (a_name, b_name) = (text(&a, a.server_name()), text(&b, b.server_name()));
     let r = str_natural_compare(a_name, b_name, true); // Sort by name (natural sorting).
     if r != 0 {
         return r < 0;
     }
-    a.connection_string.as_slice() < b.connection_string.as_slice()
+    text(&a, a.connection_string()) < text(&b, b.connection_string())
 }
 
 /// `NGameClientSorter`: sort servers by the amount of clients online on a server. If the two servers
 /// have the same amount, the one with the higher maximum is preferred.
-fn game_client_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
+fn game_client_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
     // Reverse as per default we are interested in most-clients first
-    let clients = |game: &NetworkGame| (game.info.clients_on, game.info.clients_max);
+    let clients = |game: NetworkGameRef| (game.clients_on(), game.clients_max());
 
     if clients(a) == clients(b) {
         return game_name_sorter(a, b);
@@ -304,15 +312,15 @@ fn game_client_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
 }
 
 /// `NGameMapSizeSorter`: sort servers by map size.
-fn game_map_size_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
-    let area = |game: &NetworkGame| {
-        i32::from(game.info.map_height).wrapping_mul(i32::from(game.info.map_width))
+fn game_map_size_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
+    let area = |game: NetworkGameRef| {
+        i32::from(game.map_height()).wrapping_mul(i32::from(game.map_width()))
     };
     // Sort by the area of the map.
     let mut r = area(a).wrapping_sub(area(b));
 
     if r == 0 {
-        r = i32::from(a.info.map_width) - i32::from(b.info.map_width);
+        r = i32::from(a.map_width()) - i32::from(b.map_width());
     }
     if r != 0 {
         r < 0
@@ -322,8 +330,8 @@ fn game_map_size_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
 }
 
 /// `NGameCalendarDateSorter`: sort servers by calendar date.
-fn game_calendar_date_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
-    let (a_date, b_date) = (a.info.calendar_date.base(), b.info.calendar_date.base());
+fn game_calendar_date_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
+    let (a_date, b_date) = (a.calendar_date().base(), b.calendar_date().base());
     let r = a_date.wrapping_sub(b_date);
     if r != 0 {
         r < 0
@@ -333,27 +341,27 @@ fn game_calendar_date_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
 }
 
 /// `NGameTicksPlayingSorter`: sort servers by the number of ticks the game is running.
-fn game_ticks_playing_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
-    if a.info.ticks_playing == b.info.ticks_playing {
+fn game_ticks_playing_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
+    if a.ticks_playing() == b.ticks_playing() {
         return game_client_sorter(a, b);
     }
-    a.info.ticks_playing < b.info.ticks_playing
+    a.ticks_playing() < b.ticks_playing()
 }
 
 /// `NGameAllowedSorter`: sort servers by joinability. If both servers are the same, prefer the
 /// non-passworded server first.
-fn game_allowed_sorter(a: &NetworkGame, b: &NetworkGame) -> bool {
+fn game_allowed_sorter(a: NetworkGameRef, b: NetworkGameRef) -> bool {
     // What comes first, each `false` before `true`.
-    let key = |game: &NetworkGame| {
+    let key = |game: NetworkGameRef| {
         (
             // The servers we do not know anything about (the ones that did not reply) should be at the bottom)
-            game.info.server_revision.is_empty(),
+            game.server_revision().size == 0,
             // Reverse default as we are interested in version-compatible clients first
-            !game.info.version_compatible,
+            !game.version_compatible(),
             // The version-compatible ones are then sorted with NewGRF compatible first, incompatible last
-            !game.info.compatible,
+            !game.compatible(),
             // Passworded servers should be below unpassworded servers
-            game.info.use_password,
+            game.use_password(),
         )
     };
 
@@ -480,17 +488,14 @@ impl NetworkGameWindow {
         });
     }
 
-    /// `servers.Sort()`: whether the list was sorted. All its servers have to exist, which the
-    /// original takes for granted: the rebuild that is due after a removal sorts the list too.
+    /// `servers.Sort()`: whether the list was sorted. While a rebuild is due, the list may name a
+    /// server that is gone: it stays as it is then, and the rebuild sorts it.
     fn sort(servers: &mut GUIList<NetworkGameRef>) -> bool {
-        if !servers.iter().all(|server| server.with(|_| ()).is_some()) {
+        if servers.need_rebuild() {
             return false;
         }
         let sorter = SORTER_FUNCS[usize::from(servers.sort_type())];
-        servers.sort(|a, b| {
-            let before = a.with(|a| b.with(|b| sorter(a, b)));
-            before.flatten().expect("the servers were just found")
-        })
+        servers.sort(|a, b| sorter(*a, *b))
     }
 
     /// `SortNetworkGameList`: sort the server list.
@@ -519,7 +524,7 @@ impl NetworkGameWindow {
     /// `NGameSearchFilter`.
     fn game_search_filter(item: NetworkGameRef, sf: &mut StringFilter) -> bool {
         sf.reset_state();
-        item.with(|item| sf.add_line(item.info.server_name.as_slice()));
+        sf.add_line(text(&item, item.server_name()));
         sf.get_state()
     }
 
@@ -527,7 +532,7 @@ impl NetworkGameWindow {
     /// - `cur_item`: the server to draw.
     /// - `y`: from where to draw?
     /// - `highlight`: does the line need to be highlighted?
-    fn draw_server_line(&self, w: WindowRef, cur_item: &NetworkGame, y: i32, highlight: bool) {
+    fn draw_server_line(&self, w: WindowRef, cur_item: NetworkGameRef, y: i32, highlight: bool) {
         let dimensions = widget_dimensions();
         let step_height = w.resize().step_height;
         let column = |widget| {
@@ -559,61 +564,60 @@ impl NetworkGameWindow {
 
         info = info.shrink(dimensions.framerect);
         name = name.shrink(dimensions.framerect);
-        let draw = |r: Rect, text: &[u8], colour, align| {
+        let draw = |r: Rect, line: &[u8], colour, align| {
             let style = TextStyle {
                 colour,
                 align,
                 ..TextStyle::DEFAULT
             };
-            draw_string(r.left, r.right, text_y, text, style);
+            draw_string(r.left, r.right, text_y, line, style);
         };
-        let server = &cur_item.info;
         draw(
             name,
-            server.server_name.as_slice(),
+            text(&cur_item, cur_item.server_name()),
             TextColour::TC_BLACK,
             StringAlignment::SA_LEFT,
         );
 
         // only draw details if the server is online
-        if cur_item.status != NetworkGameStatus::NGLS_ONLINE {
+        if cur_item.status() != NetworkGameStatus::NGLS_ONLINE {
             return;
         }
         let centred =
-            |r, text: &[u8], colour| draw(r, text, colour, StringAlignment::SA_HOR_CENTER);
+            |r, line: &[u8], colour| draw(r, line, colour, StringAlignment::SA_HOR_CENTER);
 
         if let Some(clients) = column(WID_NG_CLIENTS) {
-            let text = get_string(
+            let line = get_string(
                 STR_NETWORK_SERVER_LIST_GENERAL_ONLINE,
                 clients_and_companies(cur_item),
             );
-            centred(clients, &text, TextColour::TC_FROMSTRING);
+            centred(clients, &line, TextColour::TC_FROMSTRING);
         }
 
         if let Some(mapsize) = column(WID_NG_MAPSIZE) {
             // map size
-            let text = get_string(
+            let line = get_string(
                 STR_NETWORK_SERVER_LIST_MAP_SIZE_SHORT,
                 [
-                    Integer(server.map_width.into()),
-                    Integer(server.map_height.into()),
+                    Integer(cur_item.map_width().into()),
+                    Integer(cur_item.map_height().into()),
                 ],
             );
-            centred(mapsize, &text, TextColour::TC_FROMSTRING);
+            centred(mapsize, &line, TextColour::TC_FROMSTRING);
         }
 
         if let Some(date) = column(WID_NG_DATE) {
             // current date
-            let ymd = convert_date_to_ymd(server.calendar_date);
+            let ymd = convert_date_to_ymd(cur_item.calendar_date());
             let year = i64::from(ymd.year.base()).cast_unsigned();
-            let text = get_string(STR_JUST_INT, [Integer(year)]);
-            centred(date, &text, TextColour::TC_BLACK);
+            let line = get_string(STR_JUST_INT, [Integer(year)]);
+            centred(date, &line, TextColour::TC_BLACK);
         }
 
         if let Some(years) = column(WID_NG_YEARS) {
             // play time
-            let text = get_string(STR_NETWORK_SERVER_LIST_PLAY_TIME_SHORT, play_time(cur_item));
-            centred(years, &text, TextColour::TC_BLACK);
+            let line = get_string(STR_NETWORK_SERVER_LIST_PLAY_TIME_SHORT, play_time(cur_item));
+            centred(years, &line, TextColour::TC_BLACK);
         }
 
         // Set top and bottom of info rect to current row.
@@ -627,14 +631,14 @@ impl NetworkGameWindow {
         };
 
         // draw a lock if the server is password protected
-        if server.use_password {
+        if cur_item.use_password() {
             icon(SPR_LOCK, PAL_NONE, self.lock.get().width, rtl);
         }
 
         // draw red or green icon, depending on compatibility with server
-        let pal = if server.compatible {
+        let pal = if cur_item.compatible() {
             PALETTE_TO_GREEN
-        } else if server.version_compatible {
+        } else if cur_item.version_compatible() {
             PALETTE_TO_YELLOW
         } else {
             PALETTE_TO_RED
@@ -685,15 +689,15 @@ impl NetworkGameWindow {
             .scroll_towards(self.list_pos.get());
     }
 
-    /// Read the selected server, if there is one.
-    fn with_server<R>(&self, read: impl FnOnce(&NetworkGame) -> R) -> Option<R> {
-        self.server.get().and_then(|server| server.with(read))
+    /// The selected server, if there is one that has not left the list. This looks through the list.
+    fn selected(&self) -> Option<NetworkGameRef> {
+        self.server.get().filter(|server| server.is_listed())
     }
+}
 
-    /// The address of the selected server, for a function that may change the list.
-    fn selected_address(&self) -> Option<Vec<u8>> {
-        self.with_server(|server| server.connection_string.as_slice().to_vec())
-    }
+/// The address of a server, for a function that may change the list.
+fn address_of(server: NetworkGameRef) -> Vec<u8> {
+    text(&server, server.connection_string()).to_vec()
 }
 
 impl Drop for NetworkGameWindow {
@@ -713,29 +717,28 @@ fn last_sorting() -> Listing {
 }
 
 /// The parameters of a text with the clients and the companies of a server.
-fn clients_and_companies(game: &NetworkGame) -> [StringParameterData<'static>; 4] {
-    let info = &game.info;
+fn clients_and_companies(game: NetworkGameRef) -> [StringParameterData<'static>; 4] {
     [
-        info.clients_on,
-        info.clients_max,
-        info.companies_on,
-        info.companies_max,
+        game.clients_on(),
+        game.clients_max(),
+        game.companies_on(),
+        game.companies_max(),
     ]
     .map(|count| Integer(count.into()))
 }
 
 /// The parameters of a text with the hours and minutes that a server has played.
-fn play_time(game: &NetworkGame) -> [StringParameterData<'static>; 2] {
-    let play_time = game.info.ticks_playing / u64::from(TICKS_PER_SECOND.unsigned_abs());
+fn play_time(game: NetworkGameRef) -> [StringParameterData<'static>; 2] {
+    let play_time = game.ticks_playing() / u64::from(TICKS_PER_SECOND.unsigned_abs());
     [Integer(play_time / 60 / 60), Integer((play_time / 60) % 60)]
 }
 
 /// `GetHeaderString`, of the selected server.
-fn get_header_string(server: Option<&NetworkGame>) -> StringID {
+fn get_header_string(server: Option<NetworkGameRef>) -> StringID {
     let Some(server) = server else {
         return STR_NETWORK_SERVER_LIST_GAME_INFO;
     };
-    match server.status {
+    match server.status() {
         NetworkGameStatus::NGLS_OFFLINE => STR_NETWORK_SERVER_LIST_SERVER_OFFLINE,
         NetworkGameStatus::NGLS_ONLINE => STR_NETWORK_SERVER_LIST_GAME_INFO,
         NetworkGameStatus::NGLS_FULL => STR_NETWORK_SERVER_LIST_SERVER_FULL,
@@ -746,7 +749,7 @@ fn get_header_string(server: Option<&NetworkGame>) -> StringID {
 }
 
 /// `DrawDetails`, of the selected server.
-fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
+fn draw_details(sel: Option<NetworkGameRef>, r: Rect) {
     const CENTRED: TextStyle = TextStyle {
         align: StringAlignment::SA_HOR_CENTER,
         ..TextStyle::DEFAULT
@@ -756,7 +759,7 @@ fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
     let mut tr = r.shrink(dimensions.frametext);
     let header_msg = get_string(get_header_string(sel), []);
     let height_of = |str: &[u8]| get_string_height(str, tr.width(), FontSize::FS_NORMAL);
-    let name_height = sel.map_or(0, |sel| height_of(sel.info.server_name.as_slice()));
+    let name_height = sel.map_or(0, |sel| height_of(text(&sel, sel.server_name())));
     let header_height = height_of(&header_msg)
         .wrapping_add(name_height)
         .wrapping_add_unsigned(dimensions.frametext.vertical());
@@ -777,27 +780,26 @@ fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
     );
     hr.top = draw_string_multi_line(hr, &header_msg, CENTRED);
     let Some(sel) = sel else { return };
-    let info = &sel.info;
 
     let name_style = TextStyle {
         colour: TextColour::TC_ORANGE,
         ..CENTRED
     };
-    draw_string_multi_line(hr, info.server_name.as_slice(), name_style); // game name
-    if sel.status != NetworkGameStatus::NGLS_ONLINE {
+    draw_string_multi_line(hr, text(&sel, sel.server_name()), name_style); // game name
+    if sel.status() != NetworkGameStatus::NGLS_ONLINE {
         draw_string_multi_line(tr, &header_msg, CENTRED);
         return;
     }
 
     // show game info
-    let mut line = |text: Vec<u8>| tr.top = draw_string_multi_line(tr, &text, TextStyle::DEFAULT);
+    let mut line = |str: Vec<u8>| tr.top = draw_string_multi_line(tr, &str, TextStyle::DEFAULT);
     line(get_string(
         STR_NETWORK_SERVER_LIST_CLIENTS,
         clients_and_companies(sel),
     ));
 
     let climate =
-        STR_CLIMATE_TEMPERATE_LANDSCAPE.base() + u32::from(info.landscape.to_underlying());
+        STR_CLIMATE_TEMPERATE_LANDSCAPE.base() + u32::from(sel.landscape().to_underlying());
     line(get_string(
         STR_NETWORK_SERVER_LIST_LANDSCAPE,
         [Integer(climate.into())],
@@ -806,17 +808,17 @@ fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
     line(get_string(
         STR_NETWORK_SERVER_LIST_MAP_SIZE,
         [
-            Integer(info.map_width.into()),
-            Integer(info.map_height.into()),
+            Integer(sel.map_width().into()),
+            Integer(sel.map_height().into()),
         ],
     )); // map size
 
     line(get_string(
         STR_NETWORK_SERVER_LIST_SERVER_VERSION,
-        [String(info.server_revision.as_slice())],
+        [String(text(&sel, sel.server_revision()))],
     )); // server version
 
-    let connection_string = sel.connection_string.as_slice();
+    let connection_string = text(&sel, sel.connection_string());
     let invite_or_address = if connection_string.starts_with(b"+") {
         STR_NETWORK_SERVER_LIST_INVITE_CODE
     } else {
@@ -824,12 +826,12 @@ fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
     };
     line(get_string(invite_or_address, [String(connection_string)])); // server address / invite code
 
-    for (text, date) in [
-        (STR_NETWORK_SERVER_LIST_START_DATE, info.calendar_start), // start date
-        (STR_NETWORK_SERVER_LIST_CURRENT_DATE, info.calendar_date), // current date
+    for (str, date) in [
+        (STR_NETWORK_SERVER_LIST_START_DATE, sel.calendar_start()), // start date
+        (STR_NETWORK_SERVER_LIST_CURRENT_DATE, sel.calendar_date()), // current date
     ] {
         let date = i64::from(date.base()).cast_unsigned();
-        line(get_string(text, [Integer(date)]));
+        line(get_string(str, [Integer(date)]));
     }
 
     line(get_string(
@@ -837,27 +839,27 @@ fn draw_details(sel: Option<&NetworkGame>, r: Rect) {
         play_time(sel),
     )); // play time
 
-    if info.gamescript_version != -1 {
-        let version = i64::from(info.gamescript_version).cast_unsigned();
+    if sel.gamescript_version() != -1 {
+        let version = i64::from(sel.gamescript_version()).cast_unsigned();
         line(get_string(
             STR_NETWORK_SERVER_LIST_GAMESCRIPT,
-            [String(info.gamescript_name.as_slice()), Integer(version)],
+            [String(text(&sel, sel.gamescript_name())), Integer(version)],
         )); // gamescript name and version
     }
 
     tr.top = tr.top.wrapping_add(dimensions.vsep_wide);
 
-    let remark = if !info.compatible {
+    let remark = if !sel.compatible() {
         // server mismatch
-        if info.version_compatible {
+        if sel.version_compatible() {
             STR_NETWORK_SERVER_LIST_GRF_MISMATCH
         } else {
             STR_NETWORK_SERVER_LIST_VERSION_MISMATCH
         }
-    } else if info.clients_on == info.clients_max {
+    } else if sel.clients_on() == sel.clients_max() {
         // Show: server full, when clients_on == max_clients
         STR_NETWORK_SERVER_LIST_SERVER_FULL
-    } else if info.use_password {
+    } else if sel.use_password() {
         STR_NETWORK_SERVER_LIST_PASSWORD // password warning
     } else {
         return;
@@ -957,7 +959,7 @@ impl WindowHandler for NetworkGameWindow {
                     let shown = w.scrollbar(WID_NG_SCROLLBAR).visible_range(servers.len());
                     for &ngl in &servers[shown] {
                         let highlight = Some(ngl) == self.server.get();
-                        ngl.with(|ngl| self.draw_server_line(w, ngl, y.into(), highlight));
+                        self.draw_server_line(w, ngl, y.into(), highlight);
                         y = y.wrapping_add(w.resize().step_height as u16);
                     }
                 });
@@ -967,14 +969,12 @@ impl WindowHandler for NetworkGameWindow {
                 // Draw the last joined server, if any
                 if let Some(last_joined) = self.last_joined.get() {
                     let highlight = Some(last_joined) == self.server.get();
-                    last_joined.with(|ngl| self.draw_server_line(w, ngl, r.top, highlight));
+                    self.draw_server_line(w, last_joined, r.top, highlight);
                 }
             }
 
             WID_NG_DETAILS => {
-                if self.with_server(|sel| draw_details(Some(sel), r)).is_none() {
-                    draw_details(None, r);
-                }
+                draw_details(self.selected(), r);
             }
 
             WID_NG_NAME | WID_NG_CLIENTS | WID_NG_MAPSIZE | WID_NG_DATE | WID_NG_YEARS
@@ -1002,14 +1002,14 @@ impl WindowHandler for NetworkGameWindow {
             self.sort_network_game_list();
         }
 
-        let sel = self.with_server(|sel| {
-            let online = sel.status == NetworkGameStatus::NGLS_ONLINE;
+        let sel = self.selected().map(|sel| {
+            let online = sel.status() == NetworkGameStatus::NGLS_ONLINE;
             let can_join = online // Server offline
-                && sel.info.clients_on < sel.info.clients_max // Server full
-                && sel.info.compatible; // Revision mismatch
-            let has_newgrfs = online && !sel.info.grfconfig.is_empty();
-            let misses_newgrfs = has_newgrfs && sel.info.version_compatible && !sel.info.compatible;
-            (can_join, sel.refreshing, has_newgrfs, misses_newgrfs)
+                && sel.clients_on() < sel.clients_max() // Server full
+                && sel.compatible(); // Revision mismatch
+            let has_newgrfs = online && sel.has_newgrfs();
+            let misses_newgrfs = has_newgrfs && sel.version_compatible() && !sel.compatible();
+            (can_join, sel.refreshing(), has_newgrfs, misses_newgrfs)
         });
         // 'Refresh' button invisible if no server selected
         w.set_widget_disabled_state(WID_NG_REFRESH, sel.is_none());
@@ -1108,10 +1108,10 @@ impl WindowHandler for NetworkGameWindow {
 
             // Join Game
             WID_NG_JOIN => {
-                if let Some(connection_string) = self.selected_address() {
+                if let Some(server) = self.selected() {
                     // Without a join the list stays open.
                     let _ = network_client_connect_game(
-                        &connection_string,
+                        &address_of(server),
                         CompanyID::COMPANY_SPECTATOR,
                     );
                 }
@@ -1119,24 +1119,24 @@ impl WindowHandler for NetworkGameWindow {
 
             // Refresh
             WID_NG_REFRESH => {
-                if self.with_server(|server| server.refreshing) == Some(false)
-                    && let Some(connection_string) = self.selected_address()
+                if let Some(server) = self.selected()
+                    && !server.refreshing()
                 {
-                    network_query_server(&connection_string);
+                    network_query_server(&address_of(server));
                 }
             }
 
             // NewGRF Settings
             WID_NG_NEWGRF => {
-                if let Some(grfconfig) = self.server.get().and_then(NetworkGameRef::grfconfig) {
-                    show_newgrf_settings(false, false, false, grfconfig);
+                if let Some(server) = self.selected() {
+                    show_newgrf_settings(false, false, false, server.grfconfig());
                 }
             }
 
             // Find missing content online
             WID_NG_NEWGRF_MISSING => {
-                if let Some(grfconfig) = self.server.get().and_then(NetworkGameRef::grfconfig) {
-                    show_missing_content_window(grfconfig);
+                if let Some(server) = self.selected() {
+                    show_missing_content_window(server.grfconfig());
                 }
             }
 

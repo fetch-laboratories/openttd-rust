@@ -21,6 +21,7 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
+use crate::newgrf_config::GRFConfigList;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
@@ -119,14 +120,14 @@ crate::abi::service_table! {
         pub show_link_graph_legend: extern "C" fn(),
         /// `ShowMessageHistory()`.
         pub show_message_history: extern "C" fn(),
-        /// `ShowMissingContentWindow(list)`, of a `GRFConfigList`.
-        pub show_missing_content_window: extern "C" fn(*const c_void),
+        /// `ShowMissingContentWindow(list)`.
+        pub show_missing_content_window: extern "C" fn(*const GRFConfigList),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`, of a `GRFConfigList`.
-        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut c_void),
+        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`.
+        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut GRFConfigList),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -386,15 +387,4 @@ pub fn show_transparency_toolbar() {
 /// #1510.
 pub(crate) fn init_news_item_structs() {
     (openers().init_news_item_structs)();
-}
-
-/// `ShowGenerateLandscape` (`gui.h`): start with a normal game. It goes with #1517.
-pub fn show_generate_landscape() {
-    (openers().show_generate_landscape)();
-}
-
-/// `StartNewGameWithoutGUI` (`genworld.h`): start a normal game without the GUI, with a seed for the
-/// new game. It goes with #1517.
-pub fn start_new_game_without_gui(seed: u32) {
-    (openers().start_new_game_without_gui)(seed);
 }

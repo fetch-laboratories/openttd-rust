@@ -98,7 +98,7 @@ pub use crate::fontcache::get_height;
 pub use crate::framerate_type::show_framerate_window;
 pub use crate::game_config::get_config as get_game_config;
 pub use crate::game_state::{GameState, ffi_slice, ffi_slice_mut};
-pub use crate::genworld::GENERATE_NEW_SEED;
+pub use crate::genworld::{GENERATE_NEW_SEED, start_new_game_without_gui};
 pub use crate::geometry_func::maxdim;
 pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bounds};
 pub use crate::gfx_func::cursor::{
@@ -126,6 +126,7 @@ pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::{GoalRef, iterate_goals, num_goals};
 pub use crate::group::{GroupFlag, GroupRef, is_all_group_id, is_default_group_id};
 pub use crate::group_cmd::AlterGroupMode;
+pub use crate::gui::show_generate_landscape;
 pub use crate::highscore::show_highscore_table;
 pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
@@ -154,9 +155,10 @@ pub use crate::network_config::{
     NETWORK_CLIENT_NAME_LENGTH, NETWORK_HOSTNAME_PORT_LENGTH, NETWORK_NAME_LENGTH,
     NETWORK_PASSWORD_LENGTH,
 };
+pub use crate::network_content::show_missing_content_window;
 pub use crate::network_coordinator::{connect_failure, get_listing, start_turn_connection};
 pub use crate::network_gamelist::{
-    NetworkGame, NetworkGameRef, NetworkGameStatus, network_game_list_remove_item,
+    NetworkGameRef, NetworkGameStatus, network_game_list_remove_item,
 };
 pub use crate::network_gui::NetworkRelayWindowCloseData;
 pub use crate::network_internal::{
@@ -182,9 +184,7 @@ pub use crate::newgrf_badge_gui::{
     BadgeFilters, GUIBadgeClass, GUIBadgeClasses, get_badge_maximal_dimension,
 };
 pub use crate::newgrf_commons::error_unknown_callback_result;
-pub use crate::newgrf_config::{
-    GRFConfig, get_grf_config_name, grfconfig, show_missing_content_window, show_newgrf_settings,
-};
+pub use crate::newgrf_config::{GRFConfig, get_grf_config_name, grfconfig, show_newgrf_settings};
 pub use crate::newgrf_debug::{
     get_grf_spec_feature_of_tile, is_newgrf_inspectable, show_newgrf_inspect_window,
     show_sprite_aligner_window,
@@ -212,6 +212,7 @@ pub use crate::openttd::{ask_exit_to_game_menu, open_browser};
 pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};
 pub use crate::orders::{OrderListRef, first_shared, order_list};
 pub use crate::os::show_info;
+pub use crate::owned_bytes::span as setting_span;
 pub use crate::palette::get_colour_gradient;
 pub use crate::palette_func::{
     ColourShade, PC_BLACK, PC_DARK_RED, PC_GREY, PC_LIGHT_YELLOW, PC_VERY_DARK_RED, PC_WHITE,
@@ -462,11 +463,10 @@ pub use crate::window_openers::{
     show_build_industry_window, show_build_trees_toolbar, show_build_vehicle_window,
     show_cheat_window, show_client_list, show_company, show_company_livery_window,
     show_editor_terraform_toolbar, show_found_town_window, show_game_options,
-    show_generate_landscape, show_gs_config_window, show_industry_cargoes_window,
-    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
-    show_music_window, show_orders_window, show_screenshot_window, show_script_debug_window,
-    show_small_map, show_subsidies_list, show_town_directory, show_transparency_toolbar,
-    start_new_game_without_gui,
+    show_gs_config_window, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_orders_window, show_screenshot_window, show_script_debug_window, show_small_map,
+    show_subsidies_list, show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,

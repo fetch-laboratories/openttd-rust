@@ -33,9 +33,9 @@ use openttd_kernels::gui_api::{
     get_string_bounding_box, join_progress, make_drop_down_list_string_item, maxdim,
     network_disconnect, network_validate_our_client_name, network_validate_server_name, new_window,
     parse_signed_integer_clamped, screen_size, send_auth_response, set_is_network_server,
-    set_left_button_clicked, set_string_setting, settings_client, show_generate_landscape,
-    show_save_load_dialog, start_new_game_without_gui, start_turn_connection, switch_to_mode,
-    widget_dimensions,
+    set_left_button_clicked, set_string_setting, setting_span, settings_client,
+    show_generate_landscape, show_save_load_dialog, start_new_game_without_gui,
+    start_turn_connection, switch_to_mode, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::network_internal::NetworkJoinStatus;
@@ -230,7 +230,7 @@ impl WindowHandler for NetworkStartServerWindow {
         // If password is set, draw red '*' next to 'Set password' button. The area of the button,
         // which bounds what it draws, hides the star, here as in the original.
         if widget == WID_NSS_SETPWD
-            && !setting_text(&settings_client().network.server_password).is_empty()
+            && setting_span(&settings_client().network.server_password).size != 0
         {
             let framerect = widget_dimensions().framerect;
             draw_string(
@@ -613,10 +613,12 @@ impl WindowHandler for NetworkJoinStatusWindow {
                 // Account for downloading ~ 10 MiB. The original measures this text twice, and not
                 // the one with the size of the map.
                 let max_digits = get_param_max_digits(8, FontSize::FS_NORMAL);
-                widest(&get_string(
-                    STR_NETWORK_CONNECTING_DOWNLOADING_1,
-                    [Integer(max_digits), Integer(max_digits)],
-                ));
+                for _ in 0..2 {
+                    widest(&get_string(
+                        STR_NETWORK_CONNECTING_DOWNLOADING_1,
+                        [Integer(max_digits), Integer(max_digits)],
+                    ));
+                }
             }
 
             _ => {}
@@ -837,9 +839,9 @@ pub(crate) static NETWORK_ASK_RELAY_DESC: RustWindowDesc = RustWindowDesc::new(
 /// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
 /// / "yes, always" buttons.
 pub(crate) fn show_network_ask_relay(
-    server_connection_string: &[u8],
-    relay_connection_string: &[u8],
-    token: &[u8],
+    server_connection_string: Vec<u8>,
+    relay_connection_string: Vec<u8>,
+    token: Vec<u8>,
 ) {
     close_window_by_class(
         WindowClass::WC_NETWORK_ASK_RELAY,
@@ -850,9 +852,9 @@ pub(crate) fn show_network_ask_relay(
     new_window(
         &NETWORK_ASK_RELAY_DESC,
         |_| NetworkAskRelayWindow {
-            server_connection_string: server_connection_string.to_vec(),
-            relay_connection_string: relay_connection_string.to_vec(),
-            token: token.to_vec(),
+            server_connection_string,
+            relay_connection_string,
+            token,
         },
         |_, w| {
             w.set_parent(Some(parent));

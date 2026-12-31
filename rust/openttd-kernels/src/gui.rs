@@ -13,6 +13,7 @@ use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_MESSAGE_ESTIMATED_INCOME};
+use crate::window_openers::openers;
 
 /// `ShowEstimatedCostOrIncome` (`misc_gui.cpp`): display estimated costs.
 ///
@@ -34,4 +35,9 @@ pub(crate) fn show_estimated_cost_or_income(cost: i64, x: i32, y: i32) {
         &EncodedString::default(),
         CompanyID::Invalid,
     );
+}
+
+/// `ShowGenerateLandscape` (`gui.h`): start with a normal game. It goes with #1517.
+pub fn show_generate_landscape() {
+    (openers().show_generate_landscape)();
 }

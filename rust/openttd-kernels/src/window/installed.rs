@@ -101,7 +101,7 @@ pub struct RustWindows {
     /// `ShowJoinStatusWindow`.
     pub show_join_status_window: fn(),
     /// `ShowNetworkAskRelay`.
-    pub show_network_ask_relay: fn(&[u8], &[u8], &[u8]),
+    pub show_network_ask_relay: fn(Vec<u8>, Vec<u8>, Vec<u8>),
     /// `ShowNetworkNeedPassword`.
     pub show_network_need_password: fn(),
     /// `ShowOnScreenKeyboard`.
@@ -285,9 +285,9 @@ pub(crate) fn show_join_status_window() {
 /// - `relay_connection_string`: the relay server we want to connect to.
 /// - `token`: the token for this connection.
 pub(crate) fn show_network_ask_relay(
-    server_connection_string: &[u8],
-    relay_connection_string: &[u8],
-    token: &[u8],
+    server_connection_string: Vec<u8>,
+    relay_connection_string: Vec<u8>,
+    token: Vec<u8>,
 ) {
     (rust_windows().show_network_ask_relay)(
         server_connection_string,

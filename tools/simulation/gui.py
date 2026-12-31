@@ -1529,7 +1529,7 @@ LISTED = {
     "+TWIN2": Game(
         "Twin", clients=(7, 20), size=(512, 512), dates=(730000, 1), hours=6
     ),
-    "+FEWER": Game("Fewer places", clients=(7, 10), size=(1024, 256), hours=700),
+    "+FEWER": Game("With fewer places", clients=(7, 10), size=(1024, 256), hours=700),
     "+LOWER": Game("lower case", clients=(0, 10), dates=(700000, 690000), hours=0),
     "+UPPER": Game("Upper case", clients=(0, 10), dates=(740000, 690000), hours=0),
     "+LOCK1": Game("Locked", clients=(12, 25), password=True, hours=30),
@@ -1721,14 +1721,22 @@ SCRIPTS = {
                 )
             ),
             click("start server: cancel, which opens the list", 512, 502),
+            click("start a server again", 886, 725),
+            choose("start server: nobody can find it, for the game", (371, 359), 380),
+            click("start server: generate a game to play", 371, 441),
+            # The game that comes is a server's, which shows its list of clients.
+            replace(click("generate a game: play it", 511, 587), wait=60),
             settings={
                 # At this scale the paddings and widths grow and the font does not. The star that
                 # the original puts beside the button for a set password shows at none: the
                 # button's own area clips it.
                 "misc": {"resolution": "1024,768", "gui_scale": 175},
-                "network": {"server_name": ""},
+                "network": {"server_name": "", "server_port": 0},
+                "server_bind_addresses": {"127.0.0.1": ""},
+                "game_creation": {"map_x": 6, "map_y": 6},
             },
         ),
+        saveless=False,
         shows_folder=True,
     ),
     # Joining a server: each state that the window for it shows, and each way out of it.

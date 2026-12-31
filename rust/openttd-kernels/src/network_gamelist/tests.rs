@@ -63,22 +63,20 @@ fn remove_expired_keeps_the_current_version_and_the_manual_servers() {
     assert_eq!(listed(), ["10.0.0.2:2"]);
 }
 
-/// A window may name a server until its next paint, although the server has left the list by then. It
-/// reads nothing of it, and the servers that stay keep their names.
+/// A window may hold a server until its next paint, although the server has left the list by then.
+/// The servers that stay keep their addresses.
 #[test]
-fn the_name_of_a_removed_server_reads_nothing() {
+fn a_removed_server_is_no_longer_listed() {
     testing::bind();
     let add = |address| NetworkGameRef::new(network_game_list_add_item(address)).unwrap();
-    let address = |server: NetworkGameRef| server.with(|item| item.connection_string.len());
     let removed = add(b"10.0.0.1:1");
     let kept = add(b"10.0.0.20:2");
-    assert_eq!((address(removed), address(kept)), (Some(10), Some(11)));
-    assert!(removed.grfconfig().is_some());
+    assert!(removed.is_listed() && kept.is_listed());
 
     network_game_list_remove_item(removed);
-    assert_eq!((address(removed), address(kept)), (None, Some(11)));
-    assert!(removed.grfconfig().is_none());
+    assert!(!removed.is_listed() && kept.is_listed());
     assert_eq!(NetworkGameRef::iterate().collect::<Vec<_>>(), [kept]);
+    assert_eq!(kept.connection_string().size, 11);
 
     // It is gone, so there is nothing to tell a window.
     testing::take();

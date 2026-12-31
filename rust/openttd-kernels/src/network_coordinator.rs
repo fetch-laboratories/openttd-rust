@@ -894,11 +894,7 @@ pub(crate) unsafe fn receive_gc_turn_connect(p: *mut State) -> bool {
         UseRelayService::URS_ASK => {
             // A copy, as the borrow of the map ends before the call of the window.
             let invite_code = with(|c| c.connecter[token.as_slice()].0.clone());
-            crate::window::installed::show_network_ask_relay(
-                &invite_code,
-                &connection_string,
-                &token,
-            );
+            crate::window::installed::show_network_ask_relay(invite_code, connection_string, token);
         }
 
         UseRelayService::URS_ALLOW => start_turn_connection(&token),
