@@ -4010,9 +4010,12 @@ def wait_target(args: argparse.Namespace) -> Path:
     return Path(args.target)
 
 
-def land_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
+def land_wait(
+    repository: str, pr: int, timeout: int, interval: int, rest: Sequence[int] = ()
+) -> str:
     """Block until another agent's PR merges, queued yet or not; return its merge
-    commit. Read-only, unlike `queue_wait`, which acts on a PR that cannot merge."""
+    commit. Read-only, unlike `queue_wait`, which acts on a PR that cannot merge.
+    A timeout's resume command also names the `rest`, still to be waited for."""
     deadline = time.monotonic() + timeout
     previous = None
     while True:
@@ -4028,15 +4031,16 @@ def land_wait(repository: str, pr: int, timeout: int, interval: int) -> str:
         if time.monotonic() >= deadline:
             raise WaitTimeout(
                 f"PR #{pr} has not merged after {timeout} seconds; resume with: "
-                f"{land_wait_command(pr)} --repo {repository}"
+                f"{land_wait_command(pr, *rest)} --repo {repository}"
             )
         time.sleep(min(interval, max(0, deadline - time.monotonic())))
 
 
 def land_waits(args: argparse.Namespace) -> None:
     repository = repository_of(args.repo)
-    for pr in args.pr:
-        merge = land_wait(repository, pr, args.timeout, args.interval)
+    for index, pr in enumerate(args.pr, 1):
+        rest = args.pr[index:]
+        merge = land_wait(repository, pr, args.timeout, args.interval, rest)
         print(f"PR #{pr} merged: {merge}", flush=True)
 
 

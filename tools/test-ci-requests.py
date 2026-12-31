@@ -2111,6 +2111,13 @@ class QueueWaitTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("PR #170 merged", output)
         self.assertIn("PR #171 merged", output)
+        # A timeout resumes with every PR still to be waited for, and no other.
+        for states, left in (([waiting] * 9, "170 171"), ([self.MERGED], "171")):
+            code, output, _ = self.run_main(
+                states + [waiting] * 9, argv=[*argv[:3], "171", *argv[3:]]
+            )
+            self.assertEqual(code, 2)
+            self.assertIn(f"land-wait {left} --repo example/fork", output)
         code, output, _ = self.run_main([waiting] * 9, argv=argv)
         self.assertEqual(code, 2)
         self.assertIn(
