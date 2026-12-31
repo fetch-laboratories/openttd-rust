@@ -126,13 +126,6 @@ public:
 		return {reinterpret_cast<const char *>(text.data), text.size};
 	}
 
-	static NetworkAddress GetPeerAddress(SOCKET sock)
-	{
-		NetworkAddress address;
-		openttd_rust_get_peer_address(sock, &address);
-		return address;
-	}
-
 	static NetworkAddress GetSockAddress(SOCKET sock)
 	{
 		NetworkAddress address;

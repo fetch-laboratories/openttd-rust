@@ -28,16 +28,10 @@ enum NetworkGameStatus : uint8_t {
 /* Rust's (network_gamelist.rs), used in place. */
 extern "C" {
 extern RustVector<NetworkGame *> _network_game_list; ///< Game list of this client.
-extern int _network_game_list_version;               ///< Current version of all items in the list.
 }
 
-/** Add a new item to the gamelist, or return the existing one for the address. */
-inline NetworkGame *NetworkGameListAddItem(std::string_view connection_string) { return openttd_rust_network_game_list_add_item(RustByteSpan(connection_string)); }
 /** Remove an item from the gamelist. */
 inline void NetworkGameListRemoveItem(NetworkGame *remove) { openttd_rust_network_game_list_remove_item(remove); }
-/** Remove all servers that have not recently been updated. */
-inline void NetworkGameListRemoveExpired() { openttd_rust_network_game_list_remove_expired(); }
-
 /** Find all servers. */
 inline void NetworkUDPSearchGame() { openttd_rust_network_udp_search_game(); }
 

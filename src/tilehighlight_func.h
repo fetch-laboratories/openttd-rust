@@ -25,7 +25,6 @@ inline void VpStartDragging(ViewportDragDropSelectionProcess process) { openttd_
 inline void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_place_sizing(tile.base(), method, process); }
 /** Start a drag for demolishing an area, one corner of which is `tile` (viewport/placing.rs). */
 inline void PlaceProc_DemolishArea(TileIndex tile) { openttd_rust_place_proc_demolish_area(tile.base()); }
-inline void VpSetPresizeRange(TileIndex from, TileIndex to) { openttd_rust_vp_set_presize_range(from.base(), to.base()); }
 
 inline void UpdateTileSelection() { openttd_rust_update_tile_selection(); }
 

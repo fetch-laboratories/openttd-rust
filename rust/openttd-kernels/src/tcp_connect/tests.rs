@@ -5,10 +5,8 @@
 //! Every address is one of this machine. No test gives the resolver a name to look up.
 
 use super::{
-    Connecter, Kind, NativeConnecter, SERVICES, Services, Status, TCPConnecter, check_callbacks,
-    create, kill_all, openttd_rust_server_connecter_set_connected,
-    openttd_rust_server_connecter_set_failure, openttd_rust_tcp_connecter_kill, order_addresses,
-    start_resolver, with,
+    Connecter, Frame, Session, Status, TCPConnecter, check_callbacks, create, kill_all,
+    order_addresses, start_resolver, with,
 };
 use crate::address::{AddrInfo, AddrInfoEntry};
 use crate::debug::tests::take;
@@ -26,7 +24,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 thread_local! {
-    /// What the C++ side of a connecter was called with, by the connecter's number.
+    /// What the callbacks of a connecter were called with, by the connecter's number.
     static EVENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// What the next failure callback does besides.
     static ON_FAILURE: Cell<fn()> = const { Cell::new(nothing) };
@@ -35,7 +33,7 @@ thread_local! {
     /// The connecter another callback kills.
     static VICTIM: RefCell<Option<Rc<Connecter>>> = const { RefCell::new(None) };
     /// The socket of the last success.
-    static CONNECTED: Cell<isize> = const { Cell::new(-1) };
+    static CONNECTED: Cell<Socket> = const { Cell::new(Socket::INVALID_SOCKET) };
 }
 
 fn nothing() {}
@@ -44,72 +42,68 @@ fn events() -> Vec<String> {
     EVENTS.take()
 }
 
-/// The number a test gave the C++ object of a connecter.
-fn number(native: *mut TCPConnecter) -> usize {
-    native.addr()
+/// The callbacks of the connecter of this number.
+#[derive(Debug)]
+struct Numbered(usize);
+
+impl Numbered {
+    fn event(&self, what: &str) {
+        EVENTS.with_borrow_mut(|events| events.push(format!("{what} {}", self.0)));
+    }
 }
 
-fn event(what: &str, native: *mut TCPConnecter) {
-    EVENTS.with_borrow_mut(|events| events.push(format!("{what} {}", number(native))));
+impl TCPConnecter for Numbered {
+    fn on_connect(&self, _: &Session, _: *mut Frame, s: Socket) -> Result<(), ()> {
+        self.event("connect");
+        CONNECTED.set(s);
+        ON_CONNECT.replace(nothing)();
+        Ok(())
+    }
+    fn on_failure(&self) {
+        self.event("failure");
+        ON_FAILURE.replace(nothing)();
+    }
 }
 
-extern "C" fn on_connect(native: *mut TCPConnecter, s: isize) {
-    event("connect", native);
-    CONNECTED.set(s);
-    ON_CONNECT.replace(nothing)();
-}
-extern "C" fn on_failure(native: *mut TCPConnecter) {
-    event("failure", native);
-    ON_FAILURE.replace(nothing)();
-}
-extern "C" fn destroy(native: *mut TCPConnecter) {
-    event("destroy", native);
-}
-
-const TABLE: Services = Services {
-    destroy,
-    on_connect,
-    on_failure,
-    ..Services::TEST_TABLE
-};
-
-/// The socket a slot was given.
-#[cfg_attr(
-    unix,
-    expect(clippy::cast_possible_truncation, reason = "a socket is an `int` here")
-)]
-fn socket(s: isize) -> Socket {
-    #[cfg(unix)]
-    let raw = s as c_int;
-    #[cfg(windows)]
-    let raw = s.cast_unsigned();
-    Socket::numbered(raw)
+impl Drop for Numbered {
+    fn drop(&mut self) {
+        self.event("destroy");
+    }
 }
 
 fn setup() {
     assert!(crate::network_core::network_core_initialize());
     crate::services_assert::bind_test_services(&crate::test_tables::SHARED, true);
-    SERVICES.exchange(Box::leak(Box::new(TABLE)));
     take();
 }
 
 /// A connecter with callbacks of number `n`, which has not started.
-fn native(n: usize, connection_string: &str) -> Rc<Connecter> {
-    let native = std::ptr::without_provenance_mut(n);
+fn numbered(n: usize, connection_string: &str) -> Rc<Connecter> {
     Rc::new(Connecter::new(
         connection_string.as_bytes().to_vec(),
-        Kind::Native(NativeConnecter(native)),
+        Box::new(Numbered(n)),
     ))
 }
 
 /// Put a connecter that has not started in the list, whose end calls `destroy`.
-pub(crate) fn create_idle(destroy: extern "C" fn(*mut TCPConnecter)) {
-    let table = Box::leak(Box::new(Services {
-        destroy,
-        ..Services::TEST_TABLE
-    }));
-    SERVICES.exchange(table);
-    create(native(1, "127.0.0.1:1"));
+pub(crate) fn create_idle(destroy: fn()) {
+    #[derive(Debug)]
+    struct Idle(fn());
+    impl TCPConnecter for Idle {
+        fn on_connect(&self, _: &Session, _: *mut Frame, _: Socket) -> Result<(), ()> {
+            Ok(())
+        }
+        fn on_failure(&self) {}
+    }
+    impl Drop for Idle {
+        fn drop(&mut self) {
+            (self.0)();
+        }
+    }
+    create(Rc::new(Connecter::new(
+        b"127.0.0.1:1".to_vec(),
+        Box::new(Idle(destroy)),
+    )));
 }
 
 /// The entry of a numeric address.
@@ -124,7 +118,7 @@ fn entry(host: &str, port: u16) -> AddrInfoEntry {
 
 /// A connecter whose resolver has ended with `addresses`.
 fn resolved(n: usize, addresses: Vec<AddrInfoEntry>) -> Rc<Connecter> {
-    let connecter = native(n, "127.0.0.1:1");
+    let connecter = numbered(n, "127.0.0.1:1");
     connecter
         .resolution
         .addresses
@@ -136,7 +130,7 @@ fn resolved(n: usize, addresses: Vec<AddrInfoEntry>) -> Rc<Connecter> {
 
 /// A connecter whose failure is to be reported.
 fn failed(n: usize) -> Rc<Connecter> {
-    let connecter = native(n, "127.0.0.1:1");
+    let connecter = numbered(n, "127.0.0.1:1");
     connecter.resolution.set_status(Status::FAILURE);
     connecter
 }
@@ -191,7 +185,7 @@ fn resolver_ends_first(connecter: &Connecter) -> Option<JoinHandle<()>> {
 #[test]
 fn a_resolver_that_ends_before_the_games_store_is_never_seen() {
     setup();
-    let connecter = native(1, "127.0.0.1:1");
+    let connecter = numbered(1, "127.0.0.1:1");
     assert!(
         !connecter
             .check_connection(
@@ -220,7 +214,7 @@ fn a_resolver_that_ends_before_the_games_store_is_never_seen() {
 fn a_connecter_without_a_thread_connects_in_the_same_check() {
     setup();
     let (listener, port) = listener();
-    let connecter = native(1, &format!("127.0.0.1:{port}"));
+    let connecter = numbered(1, &format!("127.0.0.1:{port}"));
     assert!(
         !connecter
             .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
@@ -233,7 +227,7 @@ fn a_connecter_without_a_thread_connects_in_the_same_check() {
             .unwrap()
     });
     listener.accept().expect("the connection");
-    socket(CONNECTED.get()).close();
+    CONNECTED.get().close();
 
     drop(connecter);
     assert_eq!(events(), ["connect 1", "destroy 1"]);
@@ -244,7 +238,7 @@ fn a_connecter_without_a_thread_connects_in_the_same_check() {
 #[test]
 fn an_empty_name_is_not_this_machine() {
     setup();
-    let nameless = native(1, ":1");
+    let nameless = numbered(1, ":1");
     assert!(
         nameless
             .check_connection(&crate::test_tables::SESSION, null_mut(), |_| None)
@@ -267,7 +261,7 @@ fn a_walk_skips_new_connecters_and_ends_killed_ones() {
     ON_FAILURE.set(|| {
         create(failed(4));
         let victim = VICTIM.take().expect("a connecter to kill");
-        openttd_rust_tcp_connecter_kill(&victim);
+        victim.kill();
     });
     check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     assert_eq!(
@@ -357,7 +351,7 @@ fn the_first_writable_socket_wins() {
             .check_activity(&crate::test_tables::SESSION, null_mut())
             .unwrap()
     });
-    assert_eq!(CONNECTED.get(), sockets[0].to_service());
+    assert_eq!(CONNECTED.get(), sockets[0]);
     assert_eq!(second.read(&mut [0]).expect("an end"), 0);
     sockets[0].close();
 }
@@ -385,7 +379,7 @@ fn an_owner_that_goes_away_during_resolving_waits_for_the_resolver() {
     setup();
     let (open, gate) = channel();
     GATE.replace(Some(gate));
-    let connecter = native(1, "127.0.0.1:1");
+    let connecter = numbered(1, "127.0.0.1:1");
     assert!(
         !connecter
             .check_connection(&crate::test_tables::SESSION, null_mut(), |c| {
@@ -394,8 +388,8 @@ fn an_owner_that_goes_away_during_resolving_waits_for_the_resolver() {
             .unwrap()
     );
     let resolution = std::sync::Arc::clone(&connecter.resolution);
-    // C++ kills its handle first, which waits for nothing.
-    openttd_rust_tcp_connecter_kill(&connecter);
+    // The owner of a handle kills it first, which waits for nothing.
+    connecter.kill();
     assert_eq!(resolution.status(), Status::RESOLVING);
     create(connecter);
     let opener = std::thread::spawn(move || {
@@ -409,8 +403,8 @@ fn an_owner_that_goes_away_during_resolving_waits_for_the_resolver() {
     opener.join().expect("the opener ends");
 }
 
-/// C++ kills a connecter with a pending socket: the next walk closes the socket and calls nothing,
-/// but a handle that C++ keeps holds both until it is given up.
+/// An owner kills a connecter with a pending socket: the next walk closes the socket and calls
+/// nothing, but a handle that the owner keeps holds both until it is given up.
 #[test]
 fn an_owner_that_goes_away_during_connecting_closes_its_sockets() {
     setup();
@@ -419,7 +413,7 @@ fn an_owner_that_goes_away_during_connecting_closes_its_sockets() {
     create(Rc::clone(&handle));
     check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     let (mut peer, _) = listener.accept().expect("the connection");
-    openttd_rust_tcp_connecter_kill(&handle);
+    handle.kill();
     check_callbacks(&crate::test_tables::SESSION, null_mut()).unwrap();
     assert_eq!(events(), Vec::<String>::new());
     peer.set_nonblocking(true).expect("a mode");
@@ -452,53 +446,26 @@ fn an_owner_that_goes_away_at_success_keeps_the_socket_it_was_given() {
     peer.set_nonblocking(true).expect("a mode");
     let open = peer.read(&mut [0]).expect_err("the socket is open");
     assert_eq!(open.kind(), std::io::ErrorKind::WouldBlock);
-    socket(CONNECTED.get()).close();
+    CONNECTED.get().close();
 }
 
 /// The Game Coordinator's answer to an invite code arrives with the next check, also one it gives
-/// while the connecter is made. Until then the connecter waits.
+/// while the connecter is made, as for a code that somebody waits for already. Until then the
+/// connecter waits.
 #[test]
 fn an_invite_code_waits_for_the_game_coordinator() {
-    #[expect(unsafe_code, reason = "reads the two arguments of the slot")]
-    extern "C" fn connect_to_server(
-        invite_code: crate::services::ByteSpan,
-        connecter: *mut super::TCPServerConnecter,
-    ) {
-        // SAFETY: The caller's code, and its connecter at its final address.
-        let (code, connecter) = unsafe { (invite_code.bytes(), &*connecter.cast::<Connecter>()) };
-        assert!(connecter.sockets.borrow().is_empty());
-        if code == b"+refused" {
-            openttd_rust_server_connecter_set_failure(connecter);
-        }
-    }
     setup();
-    let table = Box::leak(Box::new(Services {
-        connect_to_server,
-        ..TABLE
-    }));
-    SERVICES.exchange(table);
-    let server = |n, code: &str| {
-        let native = std::ptr::without_provenance_mut(n);
-        let kind = Kind::Native(NativeConnecter(native));
-        Connecter::new_server(code.as_bytes(), 1, kind)
+    let server = |n| Connecter::new_server(b"+wanted", 1, Box::new(Numbered(n)));
+    let (wanted, refused) = (server(1), server(2));
+    let check = |connecter: &Rc<Connecter>| {
+        connecter
+            .check_activity(&crate::test_tables::SESSION, null_mut())
+            .unwrap()
     };
-    let (refused, wanted) = (server(1, "+refused"), server(2, "+wanted"));
-    assert!(
-        refused
-            .check_activity(&crate::test_tables::SESSION, null_mut())
-            .unwrap()
-    );
-    assert!(
-        !wanted
-            .check_activity(&crate::test_tables::SESSION, null_mut())
-            .unwrap()
-    );
-    openttd_rust_server_connecter_set_connected(&wanted, socket(7));
-    assert!(
-        wanted
-            .check_activity(&crate::test_tables::SESSION, null_mut())
-            .unwrap()
-    );
-    assert_eq!(CONNECTED.get(), 7);
-    assert_eq!(events(), ["failure 1", "connect 2"]);
+    assert!(check(&refused));
+    assert!(!check(&wanted));
+    wanted.set_connected(Socket::numbered(7));
+    assert!(check(&wanted));
+    assert_eq!(CONNECTED.get(), Socket::numbered(7));
+    assert_eq!(events(), ["failure 2", "connect 1"]);
 }

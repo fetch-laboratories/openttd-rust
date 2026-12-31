@@ -21,6 +21,7 @@ use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
+use crate::services::ByteSpan;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
 use crate::story_type::StoryPageID;
@@ -60,10 +61,6 @@ crate::abi::service_table! {
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
         pub init_news_item_structs: extern "C" fn(),
-        /// `InitializeAirportGui()`.
-        pub initialize_airport_gui: extern "C" fn(),
-        /// `InitializeDockGui()`.
-        pub initialize_dock_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -78,14 +75,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildAirToolbar()`.
-        pub show_build_air_toolbar: extern "C" fn(),
         /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
         pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
-        /// `ShowBuildDocksScenToolbar()`.
-        pub show_build_docks_scen_toolbar: extern "C" fn(),
-        /// `ShowBuildDocksToolbar()`.
-        pub show_build_docks_toolbar: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildTreesToolbar()`.
@@ -136,6 +127,8 @@ crate::abi::service_table! {
         pub show_message_history: extern "C" fn(),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
+        /// `ShowNetworkAskRelay(server_connection_string, relay_connection_string, token)`.
+        pub show_network_ask_relay: extern "C" fn(ByteSpan, ByteSpan, ByteSpan),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
         /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
@@ -179,8 +172,6 @@ crate::abi::service_table! {
         pub show_transparency_toolbar: extern "C" fn(),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
-        /// `ShowWaypointWindow(Waypoint::Get(wp))`.
-        pub show_waypoint_window: extern "C" fn(StationID),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
@@ -231,6 +222,23 @@ pub fn get_vehicle_image_cell_size(
     size
 }
 
+/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
+/// / "yes, always" buttons. It goes with #1519.
+/// - `server_connection_string`: the server we want to connect to.
+/// - `relay_connection_string`: the relay server we want to connect to.
+/// - `token`: the token for this connection.
+pub(crate) fn show_network_ask_relay(
+    server_connection_string: &[u8],
+    relay_connection_string: &[u8],
+    token: &[u8],
+) {
+    (openers().show_network_ask_relay)(
+        ByteSpan::of(server_connection_string),
+        ByteSpan::of(relay_connection_string),
+        ByteSpan::of(token),
+    );
+}
+
 /// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
 pub(crate) fn show_station_view_window(station: StationID) {
     (openers().show_station_view_window)(station);
@@ -239,11 +247,6 @@ pub(crate) fn show_station_view_window(station: StationID) {
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
-}
-
-/// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
-pub(crate) fn show_waypoint_window(wp: StationID) {
-    (openers().show_waypoint_window)(wp);
 }
 
 /// `ShowDepotWindow` (`depot_func.h`): opens the window of a depot or a hangar. It goes with #1511.
@@ -267,11 +270,6 @@ pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
 
-/// `ShowBuildAirToolbar` (`gui.h`): open the build airport toolbar window. It goes with #1513.
-pub fn show_build_air_toolbar() {
-    (openers().show_build_air_toolbar)();
-}
-
 /// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
 /// build a bridge under the given conditions show an error message. It goes with #1514.
 ///
@@ -284,17 +282,6 @@ pub fn show_build_bridge_window(
     road_rail_type: u8,
 ) {
     (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
-}
-
-/// `ShowBuildDocksScenToolbar` (`gui.h`): open the build water toolbar for the scenario editor. It
-/// goes with #1513.
-pub fn show_build_docks_scen_toolbar() {
-    (openers().show_build_docks_scen_toolbar)();
-}
-
-/// `ShowBuildDocksToolbar` (`gui.h`): open the build water toolbar window. It goes with #1513.
-pub fn show_build_docks_toolbar() {
-    (openers().show_build_docks_toolbar)();
 }
 
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.

@@ -740,7 +740,7 @@ pub extern "C" fn openttd_rust_show_vehicle_list_window_shared_orders(v: Vehicle
 
 /// `ShowVehicleListWindow(company, vehicle_type, station)`: open the list of the vehicles of a type
 /// that a company sends to a station or a waypoint.
-fn show_vehicle_list_window_of_station(
+pub(crate) fn show_vehicle_list_window_of_station(
     company: CompanyID,
     vehicle_type: VehicleType,
     station: StationID,

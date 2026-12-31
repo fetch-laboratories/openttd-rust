@@ -167,17 +167,6 @@ impl Socket {
         self.0
     }
 
-    /// The socket as a service table passes it: `(intptr_t)sock`.
-    #[cfg(unix)]
-    pub(crate) const fn to_service(self) -> isize {
-        self.0 as isize
-    }
-    /// The socket as a service table passes it: `(intptr_t)sock`.
-    #[cfg(windows)]
-    pub(crate) const fn to_service(self) -> isize {
-        self.0.cast_signed()
-    }
-
     /// `bind(sock, address, address_length)` to the bytes of an address, or the system's error.
     #[expect(unsafe_code, reason = "a system call over the caller's bytes")]
     pub(crate) fn bind(self, address: &[u8]) -> Result<(), NetworkError> {

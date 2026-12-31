@@ -15,7 +15,9 @@
 
 mod arrangement;
 
+use crate::airport_gui::show_build_air_toolbar;
 use crate::console_gui::iconsole_switch;
+use crate::dock_gui::{show_build_docks_scen_toolbar, show_build_docks_toolbar};
 use crate::dropdown::show_drop_down_list;
 use crate::graph_gui::{
     show_cargo_payment_rates, show_company_value_graph, show_delivered_cargo_graph,
@@ -73,8 +75,7 @@ use openttd_kernels::gui_api::{
     num_goals, num_story_pages, parse_integer_clamped, pause_mode, place_proc_sign,
     position_main_toolbar, reset_object_to_place, set_facility_display_opt,
     set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
-    settings_game, show_ai_config_window, show_build_air_toolbar, show_build_docks_scen_toolbar,
-    show_build_docks_toolbar, show_build_industry_window, show_build_trees_toolbar,
+    settings_game, show_ai_config_window, show_build_industry_window, show_build_trees_toolbar,
     show_cheat_window, show_client_list, show_company, show_company_finances,
     show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
     show_framerate_window, show_game_options, show_goals_list, show_gs_config_window,
@@ -1910,6 +1911,9 @@ impl WindowHandler for MainToolbarWindow {
     fn on_hotkey(&self, w: WindowRef, hotkey: i32) -> EventState {
         let mut cbf = Cbf::CBF_NONE;
         let local_company = || local_company(shared());
+        let show_vehicles = |kind| {
+            show_vehicle_list_window(local_company(), kind);
+        };
         match MainToolbarHotkeys::from_int(hotkey) {
             Some(MainToolbarHotkeys::MTHK_PAUSE) => {
                 toolbar_pause_click(w);
@@ -1937,17 +1941,11 @@ impl WindowHandler for MainToolbarWindow {
             Some(MainToolbarHotkeys::MTHK_GRAPHS) => show_operating_profit_graph(),
             Some(MainToolbarHotkeys::MTHK_LEAGUE) => show_first_league_table(),
             Some(MainToolbarHotkeys::MTHK_INDUSTRIES) => show_build_industry_window(),
-            Some(MainToolbarHotkeys::MTHK_TRAIN_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_TRAIN);
-            }
-            Some(MainToolbarHotkeys::MTHK_ROADVEH_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_ROAD);
-            }
-            Some(MainToolbarHotkeys::MTHK_SHIP_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_SHIP);
-            }
+            Some(MainToolbarHotkeys::MTHK_TRAIN_LIST) => show_vehicles(VehicleType::VEH_TRAIN),
+            Some(MainToolbarHotkeys::MTHK_ROADVEH_LIST) => show_vehicles(VehicleType::VEH_ROAD),
+            Some(MainToolbarHotkeys::MTHK_SHIP_LIST) => show_vehicles(VehicleType::VEH_SHIP),
             Some(MainToolbarHotkeys::MTHK_AIRCRAFT_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_AIRCRAFT);
+                show_vehicles(VehicleType::VEH_AIRCRAFT);
             }
             Some(MainToolbarHotkeys::MTHK_ZOOM_IN) => {
                 toolbar_zoom_in_click(w);
@@ -1964,8 +1962,12 @@ impl WindowHandler for MainToolbarWindow {
             Some(MainToolbarHotkeys::MTHK_BUILD_TRAM) => {
                 show_build_road_toolbar(load(&LAST_BUILT_TRAMTYPE));
             }
-            Some(MainToolbarHotkeys::MTHK_BUILD_DOCKS) => show_build_docks_toolbar(),
-            Some(MainToolbarHotkeys::MTHK_BUILD_AIRPORT) => show_build_air_toolbar(),
+            Some(MainToolbarHotkeys::MTHK_BUILD_DOCKS) => {
+                show_build_docks_toolbar();
+            }
+            Some(MainToolbarHotkeys::MTHK_BUILD_AIRPORT) => {
+                show_build_air_toolbar();
+            }
             Some(MainToolbarHotkeys::MTHK_BUILD_TREES) => show_build_trees_toolbar(),
             Some(MainToolbarHotkeys::MTHK_MUSIC) => show_music_window(),
             Some(MainToolbarHotkeys::MTHK_SCRIPT_DEBUG) => {

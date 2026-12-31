@@ -1042,38 +1042,6 @@ fn clear_client(cs: *mut GameSocket) {
     invalidate_client_list();
 }
 
-/// `ServerNetworkGameSocketHandler::GetName` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_client_socket_name() -> ByteSpan {
-    ByteSpan::of(get_name().as_bytes())
-}
-
-/// `ServerNetworkGameSocketHandler::ValidateClient` for C++: whether the client may join. If not,
-/// `s` is closed.
-///
-/// # Safety
-/// `address` is live, and nothing else borrows it.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_validate_client(
-    s: Socket,
-    address: *mut NetworkAddress,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    crate::tcp_listen::validate_client(&ClientListener, s, unsafe { &mut *address }).into()
-}
-
-/// `ServerNetworkGameSocketHandler::AcceptConnection` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_accept_connection(
-    s: Socket,
-    address: &NetworkAddress,
-) {
-    accept_connection(s, address);
-}
-
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_CHAT`.
 ///
 /// # Safety
@@ -1359,26 +1327,28 @@ pub(crate) unsafe fn receive_client_move(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
+/// `ServerNetworkGameSocketHandler`: class for handling the server side of the game connection.
+#[repr(C)]
+pub struct ServerNetworkGameSocketHandler {
+    /// The base `NetworkGameSocketHandler`, which comes first.
+    pub game: GameSocket,
+    /// `PoolItem::index`: the socket's slot.
+    pub index: ClientPoolID,
+    /// The handler for the authentication.
+    pub authentication_handler: Option<Box<crate::auth::Handler>>,
+    /// The public key of our client.
+    pub peer_public_key: NativeVec<u8>,
+    /// The command-queue awaiting delivery; conceptually more a bucket to gather commands in,
+    /// after which the whole bucket is sent to the client.
+    pub outgoing: CommandQueue,
+    /// Writer used to write the savegame.
+    pub savegame: Option<Arc<PacketWriter>>,
+    /// IP-address of the client (so they can be banned)
+    pub client_address: NetworkAddress,
+}
+
 crate::abi::shared_records! {
     fn abi_record;
-    /// `ServerNetworkGameSocketHandler`: class for handling the server side of the game connection.
-    "ServerNetworkGameSocketHandler" ["network_server"] => pub struct ServerNetworkGameSocketHandler {
-        /// The base `NetworkGameSocketHandler`, which comes first.
-        pub game: GameSocket => "OpenTTDNetworkGameSocket",
-        /// `PoolItem::index`: the socket's slot.
-        pub index: ClientPoolID => "ClientPoolID",
-        /// The handler for the authentication, which only Rust reads.
-        pub authentication_handler: Option<Box<crate::auth::Handler>> => "const void *",
-        /// The public key of our client.
-        pub peer_public_key: NativeVec<u8> => "RustVector<uint8_t>",
-        /// The command-queue awaiting delivery; conceptually more a bucket to gather commands in,
-        /// after which the whole bucket is sent to the client. Only Rust reads it.
-        pub outgoing: CommandQueue => "std::array<uintptr_t, 3>",
-        /// Writer used to write the savegame, which only Rust reads.
-        pub savegame: Option<Arc<PacketWriter>> => "const void *",
-        /// IP-address of the client (so they can be banned)
-        pub client_address: NetworkAddress => "OpenTTDNetworkAddress",
-    }
     /// Simple calculated statistics of a company
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     "NetworkCompanyStats" ["network_type"] => pub struct NetworkCompanyStats {

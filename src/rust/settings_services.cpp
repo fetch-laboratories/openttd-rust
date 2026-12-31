@@ -19,7 +19,6 @@
 #include "company_adapter.h"
 #include "company_services.h"
 #include "engine_loading_ffi.h"
-#include "network_lifecycle_ffi.h"
 #include "owned_bytes.h"
 #include "service_table_check.hpp"
 #include "session_ffi.h"
@@ -36,7 +35,6 @@ const OpenTTDSettingServices &GetRustSettingServices() noexcept
 		.clock = &GetRustClockServices(),
 		.company = &GetRustCompanyServices(),
 		.engines = &GetRustEngineLoadingServices(),
-		.network = &GetRustNetworkLifecycleServices(),
 		.schedule = &LinkGraphSchedule::services,
 		.session = []() noexcept { return &GetRustSessionServices(); },
 		.shared = &GetRustSharedServices(),

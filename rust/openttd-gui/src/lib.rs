@@ -12,11 +12,13 @@
 //! windows goes the other way through [`WINDOWS`].
 
 mod aircraft_gui;
+mod airport_gui;
 mod autoreplace_gui;
 mod build_vehicle_gui;
 mod console_gui;
 #[cfg(test)]
 mod desc_text;
+mod dock_gui;
 mod dropdown;
 mod engine_gui;
 mod error_gui;
@@ -38,6 +40,7 @@ mod train_gui;
 mod vehicle_gui;
 mod vehicle_gui_base;
 mod viewport_gui;
+mod waypoint_gui;
 
 use crate::vehicle_gui::list_window;
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
@@ -46,6 +49,8 @@ use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
 /// its row. `desc_text.rs` compares each with the original's.
 static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
+    ("airport_gui.cpp", 0, &airport_gui::AIR_TOOLBAR_DESC),
+    ("airport_gui.cpp", 1, &airport_gui::BUILD_AIRPORT_DESC),
     (
         "autoreplace_gui.cpp",
         0,
@@ -62,6 +67,10 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
+    ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
+    ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),
+    ("dock_gui.cpp", 2, &dock_gui::BUILD_DOCK_STATION_DESC),
+    ("dock_gui.cpp", 3, &dock_gui::BUILD_DOCKS_DEPOT_DESC),
     ("dropdown.cpp", 0, &dropdown::DROPDOWN_DESC),
     ("engine_gui.cpp", 0, &engine_gui::ENGINE_PREVIEW_DESC),
     ("error_gui.cpp", 0, &error_gui::ERRMSG_DESC),
@@ -120,6 +129,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &vehicle_gui::NONTRAIN_VEHICLE_DETAILS_DESC,
     ),
     ("viewport_gui.cpp", 0, &viewport_gui::EXTRA_VIEWPORT_DESC),
+    ("waypoint_gui.cpp", 0, &waypoint_gui::WAYPOINT_VIEW_DESC),
 ];
 
 /// What the core gets of this crate.
@@ -136,6 +146,8 @@ static WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: console_gui::iconsole_gui_init,
     iconsole_gui_print: console_gui::iconsole_gui_print,
     iconsole_resize: console_gui::iconsole_resize,
+    initialize_airport_gui: airport_gui::initialize_airport_gui,
+    initialize_dock_gui: dock_gui::initialize_dock_gui,
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
@@ -152,6 +164,7 @@ static WINDOWS: RustWindows = RustWindows {
     show_first_error: error_gui::show_first_error,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
+    show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,
 };
 

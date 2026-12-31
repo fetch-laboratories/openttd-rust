@@ -2,8 +2,9 @@
 //! Tests of the game information, whose expected values follow `network_game_info.cpp`.
 
 use super::{
-    NetworkGameInfo, NewGRFSerializationType, deserialize_network_game_info, is_compatible_with,
-    make_network_revision, openttd_rust_network_newgrf_lookup_read, recv_date,
+    NamedGRFIdentifier, NetworkGameInfo, NewGRFLookupTable, NewGRFSerializationType,
+    deserialize_grf_identifier_with_name, deserialize_network_game_info, is_compatible_with,
+    make_network_revision, recv_date,
 };
 use crate::industrytype::NativeVec;
 use crate::network_config::NETWORK_REVISION_LENGTH;
@@ -38,16 +39,18 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
     newgrf_config::insert_grf_config(all, 0, newgrf_config::new_config(config));
 
     // The table: 5 is a scanned NewGRF, and 6 one that this side does not have.
+    let mut table = NewGRFLookupTable::new();
     for (index, id, md5sum, name) in [
         (5, 0x0102_0304_u32, [7_u8; 16], &b"Seven\0"[..]),
         (6, 0x0102_0305, [8; 16], b"Eight\0"),
     ] {
         let mut p = packet(&[&id.to_le_bytes(), &md5sum, name]);
+        let grf = table.entry(index).or_insert(NamedGRFIdentifier::new());
         // SAFETY: A live packet that holds the whole entry.
-        unsafe { openttd_rust_network_newgrf_lookup_read(&raw mut p, index) };
+        unsafe { deserialize_grf_identifier_with_name(&raw mut p, grf) };
     }
 
-    let read = |newgrf_lookup_table: bool| {
+    let read = |newgrf_lookup_table: Option<&NewGRFLookupTable>| {
         let mut p = packet(&[
             &[6, NewGRFSerializationType::NST_LOOKUP_ID.0],
             &3_u32.to_le_bytes(),
@@ -62,11 +65,11 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
         ]);
         let mut info = NetworkGameInfo::new();
         // SAFETY: A live packet, whose NewGRFs are indices.
-        unsafe { deserialize_network_game_info(&raw mut p, &mut info, newgrf_lookup_table) };
+        unsafe { deserialize_network_game_info(&raw mut p, &raw mut info, newgrf_lookup_table) };
         (info, p.position)
     };
 
-    let (info, position) = read(true);
+    let (info, position) = read(Some(&table));
     assert_eq!(info.gamescript_version, 3);
     assert_eq!(info.gamescript_name.as_slice(), b"script");
     assert_eq!(position, 2 + 4 + 7 + 1 + 3 * 4);
@@ -88,7 +91,7 @@ fn lookup_ids_are_read_up_to_the_first_unknown_one() {
     assert_eq!(info.calendar_date.base(), 0);
     assert_eq!((info.companies_max, info.ticks_playing), (0, 0));
 
-    let (info, position) = read(false);
+    let (info, position) = read(None);
     assert_eq!(info.gamescript_name.as_slice(), b"script");
     assert_eq!((info.grfconfig.len(), position), (0, 2 + 4 + 7 + 1));
     newgrf_config::clear_grf_config_list(all);

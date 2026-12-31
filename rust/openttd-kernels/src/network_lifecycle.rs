@@ -1,7 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `network.cpp`: connecting to a server, starting, rebooting and closing one, and the background
-//! loop. The Game Coordinator's protocol remains named native operations. No borrow of state spans a
-//! leaf.
+//! loop. No borrow of state spans a leaf.
 #![allow(unsafe_code, missing_docs)]
 use crate::address::ServerAddress;
 use crate::company_type::CompanyID;
@@ -15,6 +14,7 @@ use crate::network::{
 use crate::network_admin::{self, AdminListener};
 use crate::network_base::ClientInfoRef;
 use crate::network_config::NETWORK_DEFAULT_PORT;
+use crate::network_coordinator;
 use crate::network_core;
 use crate::network_frame::Services as FrameServices;
 use crate::network_game_info;
@@ -32,21 +32,6 @@ use crate::settings_type::settings_client;
 use crate::table::strings::{STR_NETWORK_ERROR_BAD_SERVER_NAME, STR_SV_UNNAMED};
 use crate::tcp_admin::close_connection;
 use crate::tcp_listen;
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// Native leaves of the session's connection and server lifecycle. A native string is a
-    /// `std::string *`.
-    "OpenTTDNetworkLifecycleServices" ["network_lifecycle"] => pub struct Services {
-        /// `_network_coordinator_client.CloseAllConnections()`.
-        pub close_client: extern "C" fn(),
-        /// `_network_coordinator_client.CloseConnection()`.
-        pub close_server: extern "C" fn(),
-        /// `_network_coordinator_client.Register()`.
-        pub register_server: extern "C" fn(),
-        /// `_network_coordinator_client.SendReceive()`.
-        pub send_receive: extern "C" fn(),
-    }
-}
 
 /// `NetworkStartUp`: this tries to launch the network for a given OS.
 pub(crate) fn start_up(f: &FrameServices) {
@@ -68,8 +53,8 @@ pub(crate) fn start_up(f: &FrameServices) {
 }
 
 /// `NetworkShutDown`: this shuts the network down.
-pub(crate) fn shut_down(s: &Services, f: &FrameServices) {
-    disconnect(s, f, true);
+pub(crate) fn shut_down(f: &FrameServices) {
+    disconnect(f, true);
     http::network_http_uninitialize();
     network_udp_close();
 
@@ -82,7 +67,7 @@ pub(crate) fn shut_down(s: &Services, f: &FrameServices) {
 
 /// `NetworkClose`: close current connections. `close_admins` says whether the admin
 /// connections have to be closed as well.
-pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
+pub(crate) fn close(f: &FrameServices, close_admins: bool) {
     if network_server() {
         if close_admins {
             for admin in network_admin::iterate() {
@@ -100,7 +85,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
         tcp_listen::close_listeners::<ClientListener>();
         tcp_listen::close_listeners::<AdminListener>();
 
-        (s.close_server)();
+        network_coordinator::close_connection();
     } else {
         if !crate::network_client::my_client().is_null() {
             crate::network_client::send_quit();
@@ -110,7 +95,7 @@ pub(crate) fn close(s: &Services, f: &FrameServices, close_admins: bool) {
             );
         }
 
-        (s.close_client)();
+        network_coordinator::close_all_connections();
     }
     socket::process_deferred();
 
@@ -143,7 +128,7 @@ fn initialize(close_admins: bool) {
 
 /// `NetworkDisconnect`: we want to disconnect from the host/clients. `close_admins` says
 /// whether the admin sockets need to be closed as well.
-pub(crate) fn disconnect(s: &Services, f: &FrameServices, close_admins: bool) {
+pub(crate) fn disconnect(f: &FrameServices, close_admins: bool) {
     if network_server() {
         for client in crate::network_server::iterate() {
             crate::network_connection::send_shutdown(client);
@@ -167,7 +152,7 @@ pub(crate) fn disconnect(s: &Services, f: &FrameServices, close_admins: bool) {
         0,
     );
 
-    close(s, f, close_admins);
+    close(f, close_admins);
 
     /* Reinitialize the UDP stack, i.e. close all existing connections. */
     network_udp_initialize();
@@ -175,7 +160,7 @@ pub(crate) fn disconnect(s: &Services, f: &FrameServices, close_admins: bool) {
 
 /* The server is rebooting...
  * The only difference with NetworkDisconnect, is the packets that is sent */
-pub(crate) fn reboot(s: &Services, f: &FrameServices) {
+pub(crate) fn reboot(f: &FrameServices) {
     if network_server() {
         for client in crate::network_server::iterate() {
             crate::network_connection::send_new_game(client);
@@ -190,15 +175,15 @@ pub(crate) fn reboot(s: &Services, f: &FrameServices) {
 
     /* For non-dedicated servers we have to kick the admins as we are not
      * certain that we will end up in a new network game. */
-    close(s, f, !network_dedicated());
+    close(f, !network_dedicated());
 }
 
 /// `NetworkClientJoinGame`: actually perform the joining to the server. Use
 /// `NetworkClientConnectGame` when you want to connect to a specific server/company. This
 /// function assumes `_network_join` is already fully set up.
 #[expect(unsafe_code, reason = "stores a setting")]
-pub(crate) fn join_game(s: &Services, f: &FrameServices) {
-    disconnect(s, f, true);
+pub(crate) fn join_game(f: &FrameServices) {
+    disconnect(f, true);
     initialize(true);
     let connection_string = crate::network_client::join_connection_string();
     // SAFETY: The setting is live Rust storage without a view, and the connection string is
@@ -230,7 +215,6 @@ pub(crate) fn join_game(s: &Services, f: &FrameServices) {
 /// - `default_company`: the company number to join as when none is given.
 /// - `join_server_password`: the password for the server.
 pub(crate) fn connect_game(
-    s: &Services,
     f: &FrameServices,
     connection_string: &[u8],
     default_company: CompanyID,
@@ -238,7 +222,7 @@ pub(crate) fn connect_game(
 ) -> bool {
     let ready = prepare_join(connection_string, default_company, join_server_password);
     if ready {
-        start_join(s, f);
+        start_join(f);
     }
     ready
 }
@@ -272,10 +256,10 @@ fn prepare_join(
 }
 
 /// The rest of [`connect_game`], which may store `network.last_joined` anew.
-fn start_join(s: &Services, f: &FrameServices) {
+fn start_join(f: &FrameServices) {
     if crate::session::game_mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
-        join_game(s, f);
+        join_game(f);
     } else {
         /* When already playing a game, first go back to the main menu. This
          * disconnects the user from the current game, meaning we can safely
@@ -389,11 +373,10 @@ pub(crate) fn network_update_server_game_type() {
         return;
     }
 
-    let s = crate::command_post::network_frame().lifecycle;
     match settings_client().network.server_game_type.get() {
-        ServerGameType::SERVER_GAME_TYPE_LOCAL => (s.close_server)(),
+        ServerGameType::SERVER_GAME_TYPE_LOCAL => network_coordinator::close_connection(),
         ServerGameType::SERVER_GAME_TYPE_INVITE_ONLY | ServerGameType::SERVER_GAME_TYPE_PUBLIC => {
-            (s.register_server)();
+            network_coordinator::register();
         }
         _ => crate::services_assert::not_reached(),
     }
@@ -420,7 +403,6 @@ pub extern "C" fn openttd_rust_network_update_server_game_type() {
 /// `NetworkServerStart`: start a server, which false says it did not. `Err` is a recorded script
 /// exception.
 pub(crate) fn server_start(
-    s: &Services,
     f: &FrameServices,
     session: &SessionServices,
     frame: *mut crate::session::Frame,
@@ -440,7 +422,7 @@ pub(crate) fn server_start(
     if network_dedicated() {
         check_client_and_server_name();
     }
-    disconnect(s, f, false);
+    disconnect(f, false);
     initialize(false);
     network_udp_initialize();
     debug!(net, 5, "Starting listeners for clients");
@@ -465,7 +447,7 @@ pub(crate) fn server_start(
     server::set_network_clients_connected(0);
     init_game_info(f);
     if settings_client().network.server_game_type.get() != ServerGameType::SERVER_GAME_TYPE_LOCAL {
-        (s.register_server)();
+        network_coordinator::register();
     }
     /* execute server initialization script */
     if exec(session, frame, b"exec scripts/on_server.scr 0").is_err() {
@@ -523,12 +505,12 @@ pub(crate) fn reconnect_due() -> bool {
 }
 
 /// `GameLoop`'s reconnect, with the default empty password.
-pub(crate) fn reconnect(s: &Services, f: &FrameServices) {
+pub(crate) fn reconnect(f: &FrameServices) {
     /* This means that we want to reconnect to the last host
      * We do this here, because it means that the network is really closed */
     // The game may be joined at once, which stores the setting anew.
     let last_joined = copy(&settings_client().network.last_joined);
-    connect_game(s, f, &last_joined, CompanyID::COMPANY_SPECTATOR, b"");
+    connect_game(f, &last_joined, CompanyID::COMPANY_SPECTATOR, b"");
 }
 
 /// `TCPClientConnecter::OnConnect` after its debug line: the client has its connection `s` to the
@@ -560,7 +542,7 @@ pub(crate) fn network_background_loop(
 ) -> Result<(), ()> {
     let f = session.network();
     crate::network_content::send_receive();
-    (f.lifecycle.send_receive)();
+    network_coordinator::send_receive();
     crate::tcp_connect::check_callbacks(session, frame)?;
     http::http_receive();
     crate::network_query::send_receive(session, f, frame)?;
@@ -588,12 +570,8 @@ pub unsafe extern "C" fn openttd_rust_network_background_loop(
 
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub extern "C" fn openttd_rust_network_disconnect(
-    s: &Services,
-    f: &FrameServices,
-    close_admins: bool,
-) {
-    disconnect(s, f, close_admins);
+pub extern "C" fn openttd_rust_network_disconnect(f: &FrameServices, close_admins: bool) {
+    disconnect(f, close_admins);
 }
 
 /// `NetworkClientConnectGame` for C++.
@@ -618,14 +596,14 @@ pub unsafe extern "C" fn openttd_rust_network_connect_game(
         )
     };
     if ready {
-        start_join(f.lifecycle, f);
+        start_join(f);
     }
     ready.into()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ClientListener, Services, server_start, tcp_listen};
+    use super::{ClientListener, server_start, tcp_listen};
     use crate::console::{IConsoleCmdProc, Threw};
     use crate::network_type::ServerGameType;
     use crate::session::Frame;
@@ -655,18 +633,15 @@ mod tests {
         std::ptr::null_mut()
     }
     extern "C" fn nothing1<A>(_: A) {}
-    /// The end of the connection, with the names that the server has by then.
-    extern "C" fn coordinator_close_client() {
+    /// The end of the connecter that is pending when the server starts, with the names that the
+    /// server has by then.
+    fn destroy() {
         let network = &settings_client().network;
         let names = [&network.client_name, &network.server_name].map(super::copy);
         event(format!(
-            "coordinator_close_client {}",
+            "kill_connecters {}",
             String::from_utf8_lossy(&names.join(&b", "[..]))
         ));
-    }
-    /// The end of the connecter that is pending when the server starts.
-    extern "C" fn destroy(_: *mut crate::tcp_connect::TCPConnecter) {
-        event(String::from("kill_connecters"));
     }
     /// The debug lines of the UDP stack and of the shutdown join the events.
     fn debug_line(line: &[u8]) {
@@ -707,14 +682,10 @@ mod tests {
         &WORLD
     }
 
-    /// The lifecycle, frame and session services of a dedicated local server, on a port of
+    /// The frame and session services of a dedicated local server, on a port of
     /// the loopback address that was free.
     #[expect(unsafe_code, reason = "the bind list of the test's process")]
-    fn fixture() -> (
-        Services,
-        crate::network_frame::Services,
-        crate::session::Services,
-    ) {
+    fn fixture() -> (crate::network_frame::Services, crate::session::Services) {
         crate::network::set_network_dedicated(true);
         let network = &settings_client().network;
         // The clients' TCP listener and the UDP server share the port.
@@ -754,10 +725,6 @@ mod tests {
             company,
             ..crate::test_tables::NETWORK_COMMAND
         }));
-        let s = Services {
-            close_client: coordinator_close_client,
-            ..Services::TEST_TABLE
-        };
         let f = crate::network_frame::Services {
             command,
             ..crate::test_tables::NETWORK_FRAME
@@ -767,7 +734,7 @@ mod tests {
             world,
             ..crate::test_tables::SESSION
         };
-        (s, f, session)
+        (f, session)
     }
 
     /// `NetworkServerStart` runs `pre_server` and `pre_dedicated`'s scripts, the name check,
@@ -776,7 +743,7 @@ mod tests {
     /// exception leaves it: before the next script, the name check and the listeners.
     #[test]
     fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw() {
-        let (s, f, session) = fixture();
+        let (f, session) = fixture();
         crate::console::cmd_register(b"exec", IConsoleCmdProc::RustCaller(exec), None);
         let frame = std::ptr::null_mut();
         crate::window_func::testing::take();
@@ -791,7 +758,7 @@ mod tests {
         );
         let run = |throwing: &'static [u8]| {
             THROWING.with(|t| t.set(throwing));
-            let result = server_start(&s, &f, &session, frame);
+            let result = server_start(&f, &session, frame);
             (result, EVENTS.with(RefCell::take))
         };
         let pre = |n: usize| {
@@ -803,8 +770,8 @@ mod tests {
                 .map(|e| String::from(*e))
                 .collect::<Vec<_>>()
         };
-        // Name check and disconnect (`NetworkDisconnect` on a client: the join window, the
-        // client close and `NetworkClose`'s tail), then the UDP reset and the listeners.
+        // Name check and disconnect (`NetworkDisconnect` on a client: the join window and
+        // `NetworkClose`'s tail), then the UDP reset and the listeners.
         let join_window = format!(
             "{:?}",
             crate::window_func::testing::Effect::CloseWindowById(
@@ -816,10 +783,9 @@ mod tests {
                 0,
             )
         );
-        let started: [&str; 10] = [
+        let started: [&str; 9] = [
             &join_window,
-            "coordinator_close_client Unnamed Client, Unnamed Server",
-            "kill_connecters",
+            "kill_connecters Unnamed Client, Unnamed Server",
             "udp_close",
             "udp_initialize",
             "udp_close",

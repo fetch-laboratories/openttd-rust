@@ -149,19 +149,6 @@ pub(crate) fn update_network_game_window() {
     );
 }
 
-/// `_network_server_invite_code`: our invite code as indicated by the Game Coordinator, whose C++
-/// client stores it.
-#[unsafe(export_name = "_network_server_invite_code")]
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-static NETWORK_SERVER_INVITE_CODE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
-
-/// A copy of `_network_server_invite_code`.
-#[expect(unsafe_code, reason = "a copy of the serialized static")]
-pub(crate) fn network_server_invite_code() -> Vec<u8> {
-    // SAFETY: The game-state mutex serializes the static; the borrow ends with the copy.
-    unsafe { (&*NETWORK_SERVER_INVITE_CODE.get()).to_vec() }
-}
-
 /// `NetworkSpectatorCount` (`network.cpp`).
 pub(crate) fn network_spectator_count() -> u8 {
     let mut count = 0_u8;
@@ -256,13 +243,6 @@ pub(crate) fn network_rebuild_host_list() {
         .collect();
     // SAFETY: The game-state mutex serializes the list, which nothing borrows here.
     unsafe { *NETWORK_HOST_LIST.get() = NativeVec::from_vec(hosts) };
-}
-
-/// `UpdateNetworkGameWindow` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_update_game_window() {
-    update_network_game_window();
 }
 
 /// `NetworkQueryServer` for C++.

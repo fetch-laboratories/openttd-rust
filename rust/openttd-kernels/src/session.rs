@@ -944,7 +944,7 @@ impl<'a> Session<'a> {
 
         if network_server() {
             /* We can't load the intro game as server, so disconnect first. */
-            crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
+            crate::network_lifecycle::disconnect(s.network(), true);
         }
 
         if ogm == GameMode::GM_EDITOR {
@@ -976,9 +976,9 @@ impl<'a> Session<'a> {
                         || new_mode == SwitchMode::SM_NEWGAME
                         || new_mode == SwitchMode::SM_RESTARTGAME)
                 {
-                    crate::network_lifecycle::reboot(s.network().lifecycle, s.network());
+                    crate::network_lifecycle::reboot(s.network());
                 } else {
-                    crate::network_lifecycle::disconnect(s.network().lifecycle, s.network(), true);
+                    crate::network_lifecycle::disconnect(s.network(), true);
                 }
             }
 
@@ -992,12 +992,7 @@ impl<'a> Session<'a> {
                         make_newgame_settings_live();
                         crate::newgrf_config::reset_grf_config(false);
                     }
-                    crate::network_lifecycle::server_start(
-                        s.network().lifecycle,
-                        s.network(),
-                        s,
-                        self.frame,
-                    )?;
+                    crate::network_lifecycle::server_start(s.network(), s, self.frame)?;
                 } else {
                     /* This client no longer wants to be a network-server */
                     set_is_network_server(false);
@@ -1156,7 +1151,7 @@ impl<'a> Session<'a> {
             SwitchMode::SM_JOIN_GAME => {
                 // Join a multiplayer game
                 self.load_intro_game(true)?;
-                crate::network_lifecycle::join_game(s.network().lifecycle, s.network());
+                crate::network_lifecycle::join_game(s.network());
 
                 crate::social_integration::event_joining_multiplayer();
             }
@@ -1459,7 +1454,7 @@ impl<'a> Session<'a> {
             if crate::network_lifecycle::reconnect_due() {
                 /* This means that we want to reconnect to the last host
                  * We do this here, because it means that the network is really closed */
-                crate::network_lifecycle::reconnect(s.network().lifecycle, s.network());
+                crate::network_lifecycle::reconnect(s.network());
             }
             /* Singleplayer */
             complete(state_game_loop(s, self.frame))?;

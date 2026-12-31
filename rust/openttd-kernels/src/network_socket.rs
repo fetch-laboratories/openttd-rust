@@ -28,32 +28,29 @@ use crate::services_assert::native_assert;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
 use crate::table::strings::STR_NETWORK_ERROR_LOSTCONNECTION;
-crate::abi::shared_records! {
-    fn abi_record;
-    /// `NetworkGameSocketHandler`: base socket handler for all TCP sockets of the game.
-    ///
-    /// The destructor of a role releases its own fields and the incoming queue first; then the
-    /// TCP record closes the connection.
-    "OpenTTDNetworkGameSocket" ["network_server"] => pub struct GameSocket {
-        /// The base `NetworkTCPSocketHandler`.
-        pub tcp: NetworkTCPSocketHandler => "OpenTTDNetworkTCPSocketHandler",
-        /// The frames, the lag and the token of the connection.
-        pub sync: SocketSync => "OpenTTDNetworkSocketSync",
-        /// The command-queue awaiting handling, which only Rust reads.
-        pub incoming: CommandQueue => "std::array<uintptr_t, 3>",
-        /// Client identifier
-        pub client_id: ClientID => "ClientID",
-        /// Client info related to this socket, which its destruction deletes.
-        pub info: *mut NetworkClientInfo => "NetworkClientInfo *",
-        /// `last_packet`: time we received the last frame, in nanoseconds of the steady clock.
-        pub last_packet_ns: i64,
-        /// `is_pending_deletion`: whether this socket is pending deletion.
-        pub pending: bool,
-        /// Which class of socket this is, for the original's virtual calls.
-        pub role: u8,
-        /// The status, whose meaning depends on the role.
-        pub status: u8,
-    }
+/// `NetworkGameSocketHandler`: base socket handler for all TCP sockets of the game.
+///
+/// The destructor of a role releases its own fields and the incoming queue first; then the
+/// TCP record closes the connection.
+pub struct GameSocket {
+    /// The base `NetworkTCPSocketHandler`.
+    pub tcp: NetworkTCPSocketHandler,
+    /// The frames, the lag and the token of the connection.
+    pub sync: SocketSync,
+    /// The command-queue awaiting handling.
+    pub incoming: CommandQueue,
+    /// Client identifier
+    pub client_id: ClientID,
+    /// Client info related to this socket, which its destruction deletes.
+    pub info: *mut NetworkClientInfo,
+    /// `last_packet`: time we received the last frame, in nanoseconds of the steady clock.
+    pub last_packet_ns: i64,
+    /// `is_pending_deletion`: whether this socket is pending deletion.
+    pub pending: bool,
+    /// Which class of socket this is, for the original's virtual calls.
+    pub role: u8,
+    /// The status, whose meaning depends on the role.
+    pub status: u8,
 }
 impl GameSocket {
     /// Create a new socket for the game connection. `s` is the socket to connect with.
@@ -322,5 +319,6 @@ pub extern "C" fn openttd_rust_network_sockets_shutdown() {
     crate::tcp_connect::kill_all();
     process_deferred();
     crate::network_query::shutdown();
+    crate::network_coordinator::shutdown();
     crate::network_content::shutdown();
 }

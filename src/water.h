@@ -13,7 +13,6 @@
 #include "water_map.h"
 #include "economy_func.h"
 #include "tile_cmd.h"
-#include "rust/call_ffi.h"
 
 /**
  * Describes the behaviour of a tile during flooding.
@@ -24,11 +23,6 @@ enum FloodingBehaviour : uint8_t {
 	FLOOD_PASSIVE, ///< The tile does not actively flood neighboured tiles, but it prevents them from drying up.
 	FLOOD_DRYUP,   ///< The tile drys up if it is not constantly flooded from neighboured tiles.
 };
-
-extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_ship_depot_sprite(int32_t x, int32_t y, Axis axis, uint8_t part);
-
-/** The face of `water_cmd/draw.rs`, which describes it. */
-inline void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part) { openttd_rust_draw_ship_depot_sprite(x, y, axis, to_underlying(part)); }
 
 void CheckForDockingTile(TileIndex t);
 

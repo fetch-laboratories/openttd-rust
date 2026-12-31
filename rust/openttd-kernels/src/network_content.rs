@@ -9,6 +9,7 @@
 //! records of its list and of the download by raw pointers, as the windows hold them too, until
 //! [`clear`], the next download or [`shutdown`] deletes them.
 
+use crate::address::NetworkAddress;
 use crate::base_media_base::BaseSetKind;
 use crate::base_media_func::has_set;
 use crate::byte_strings::native_str_contains_ignore_case;
@@ -29,18 +30,21 @@ use crate::industrytype::NativeVec;
 use crate::misc::steady_clock_nanoseconds;
 use crate::network_config::{
     NETWORK_CONTENT_DESC_LENGTH, NETWORK_CONTENT_FILENAME_LENGTH, NETWORK_CONTENT_NAME_LENGTH,
-    NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH, NETWORK_CONTENT_VERSION_LENGTH,
-    TCP_MTU, network_content_mirror_uri_string,
+    NETWORK_CONTENT_SERVER_PORT, NETWORK_CONTENT_TAG_LENGTH, NETWORK_CONTENT_URL_LENGTH,
+    NETWORK_CONTENT_VERSION_LENGTH, TCP_MTU, network_content_mirror_uri_string,
+    network_content_server_connection_string,
 };
 use crate::network_core;
 use crate::network_tcp::{self as tcp, CloseConnection, NetworkTCPSocketHandler};
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::os_abstraction::Socket;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet::{self, State as PacketState};
 use crate::script_info::ScriptInfoKind;
 use crate::script_scanner::has_script;
 use crate::services::{ffi_slice, ffi_slice_mut};
 use crate::services_assert::{native_assert, native_check};
+use crate::session::{Frame, Services as Session};
 use crate::stdio::FileHandle;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
@@ -49,7 +53,7 @@ use crate::table::strings::{
     STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
     STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
 };
-use crate::tcp_connect;
+use crate::tcp_connect::{self, TCPConnecter};
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
     get_content_info_sub_dir,
@@ -333,7 +337,13 @@ fn connect() {
     }
     CANCELLED.store(false, Ordering::Relaxed);
     with(|c| c.is_connecting = true);
-    tcp_connect::create_content();
+    tcp_connect::create_bound(
+        &network_content_server_connection_string(),
+        NETWORK_CONTENT_SERVER_PORT,
+        NetworkAddress::default(),
+        AF_UNSPEC,
+        NetworkContentConnecter,
+    );
 }
 
 fn close_connection() {
@@ -1436,23 +1446,28 @@ pub extern "C" fn openttd_rust_content_connect() {
     connect();
 }
 
-/// `NetworkContentConnecter::OnFailure`.
-pub(crate) fn connecter_on_failure() {
-    with(|c| c.is_connecting = false);
-    on_connect(false);
-}
+/// `NetworkContentConnecter`: connect to the content server.
+#[derive(Debug)]
+struct NetworkContentConnecter;
 
-/// `NetworkContentConnecter::OnConnect`.
-pub(crate) fn connecter_on_connect(sock: Socket) {
-    native_assert!(!tcp::is_connected(socket()));
-    tcp::set_sock(socket(), sock);
-    network_core::reopen(tcp::handler(socket()));
-    let now = steady_clock_nanoseconds();
-    with(|c| {
-        c.last_activity = now;
-        c.is_connecting = false;
-    });
-    on_connect(true);
+impl TCPConnecter for NetworkContentConnecter {
+    fn on_failure(&self) {
+        with(|c| c.is_connecting = false);
+        on_connect(false);
+    }
+
+    fn on_connect(&self, _: &Session, _: *mut Frame, s: Socket) -> Result<(), ()> {
+        native_assert!(!tcp::is_connected(socket()));
+        tcp::set_sock(socket(), s);
+        network_core::reopen(tcp::handler(socket()));
+        let now = steady_clock_nanoseconds();
+        with(|c| {
+            c.last_activity = now;
+            c.is_connecting = false;
+        });
+        on_connect(true);
+        Ok(())
+    }
 }
 
 #[unsafe(no_mangle)]
