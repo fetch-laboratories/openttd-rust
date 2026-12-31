@@ -17,6 +17,8 @@
 #include "vehicle_type.h"
 #include "window_type.h"
 
+struct OpenTTDWindow;
+
 enum class TimetableMode : uint8_t {
 	Days,
 	Seconds,

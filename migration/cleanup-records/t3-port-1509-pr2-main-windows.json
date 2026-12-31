@@ -1,0 +1,48 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | viewport::Services.new_viewport_overlay": 1,
+      "rust/expanded.rs | viewport::Services.show_viewport_overlay_tooltip": 1,
+      "rust/expanded.rs | window_openers::Openers.get_statusbar_news": 1,
+      "rust/expanded.rs | window_openers::Openers.hide_active_news_message": 1,
+      "rust/expanded.rs | window_openers::Openers.news_item_get_status_text": 1,
+      "rust/expanded.rs | window_openers::Openers.news_item_headline": 1,
+      "rust/expanded.rs | window_openers::Openers.show_generate_landscape": 1,
+      "rust/expanded.rs | window_openers::Openers.show_network_chat_query_window": 1,
+      "rust/expanded.rs | window_openers::Openers.show_network_content_list_window": 1,
+      "rust/expanded.rs | window_openers::Openers.show_network_game_window": 1,
+      "rust/expanded.rs | window_openers::Openers.start_new_game_without_gui": 1,
+      "rust/expanded.rs | window_openers::Openers.start_scenario_editor": 1
+    },
+    "reason": "The main window, the status bar and the title menu are Rust and call windows and data that are still C++: the news (GetStatusbarNews, NewsItem::GetStatusText and headline, HideActiveNewsMessage), the network windows (game list, content list, chat), the world generation windows (ShowGenerateLandscape, StartScenarioEditor, StartNewGameWithoutGUI, which moves here from the console's table) and the C++ member Viewport::overlay (its construction and its tooltip). In the same change the slots of the ported windows go.",
+    "existing_alternatives": "None in Rust: no Rust owner of the news, the network windows, the world generation windows or the link graph overlay exists. docs/window-ports.md places the opener of a C++ window in the table of the openers, and the two overlay slots stand beside draw_overlay and rebuild_viewport_overlay.",
+    "retirement_condition": "The news slots go with news_gui.cpp, the network slots with the network windows, the world generation slots with genworld_gui.cpp, and the overlay slots with the C++ member Viewport::overlay.",
+    "retiring_owner": "#1510 PR 1 (news), #1519 (network), #1517 (world generation), #1516 (overlay)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-table-viewport.h": 2,
+      "abi-table-window_openers.h": 7
+    },
+    "reason": "The generator writes the lines of the 12 slots of the callback_slots record beside this one.",
+    "existing_alternatives": "None: the lines are generated from the service tables.",
+    "retirement_condition": "The news slots go with news_gui.cpp, the network slots with the network windows, the world generation slots with genworld_gui.cpp, and the overlay slots with the C++ member Viewport::overlay.",
+    "retiring_owner": "#1510 PR 1 (news), #1519 (network), #1517 (world generation), #1516 (overlay)"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-visit-OpenTTDViewportServices.hpp": 2,
+      "generated/abi-visit-OpenTTDWindowOpeners.hpp": 6
+    },
+    "reason": "The generator writes a check of each of the 12 slots of the callback_slots record beside this one.",
+    "existing_alternatives": "None: the lines are generated from the service tables.",
+    "retirement_condition": "The news slots go with news_gui.cpp, the network slots with the network windows, the world generation slots with genworld_gui.cpp, and the overlay slots with the C++ member Viewport::overlay.",
+    "retiring_owner": "#1510 PR 1 (news), #1519 (network), #1517 (world generation), #1516 (overlay)"
+  }
+]
