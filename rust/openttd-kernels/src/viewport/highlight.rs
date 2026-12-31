@@ -10,7 +10,7 @@
 
 use super::sprites::{FoundationPart, ViewportDrawer};
 use super::{mark_tile_dirty_in, with_drawer};
-use crate::base_station_base::{self, BaseStation};
+use crate::base_station_base::{self, BaseStation, Station, Waypoint};
 use crate::company_func::current_company;
 use crate::game_state::GameState;
 use crate::geometry_type::Point;
@@ -33,6 +33,7 @@ use crate::sprites::{
     SPR_HALFTILE_SELECTION_FLAT, SPR_HALFTILE_SELECTION_UP, SPR_SELECT_TILE,
 };
 use crate::station::{catchment_is_empty, for_each_catchment_tile, tile_is_in_catchment};
+use crate::station_type::StationID;
 use crate::table::autorail::{AUTORAIL_PIECE, AUTORAIL_TILEH_SPRITE};
 use crate::tile_cmd::TileInfo;
 use crate::tile_type::{TILE_HEIGHT, TILE_UNIT_MASK, TileIndex, TileType};
@@ -54,15 +55,15 @@ static STORAGE: GameState<TileHighlightData> = GameState::new(TileHighlightData:
 /// `_thd`, whose members are loaded and stored one at a time: no reference to it is ever formed,
 /// as C++ and the callbacks of windows change it too.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Thd(());
+pub struct Thd(());
 /// `_thd`.
-pub(crate) const THD: Thd = Thd(());
+pub const THD: Thd = Thd(());
 
 impl Thd {
     record_accessors! {
         self => STORAGE.get();
         /// Location, in tile "units", of the northern tile of the selected area.
-        both pos, set_pos: Point;
+        @public both pos, set_pos: Point;
         /// Size, in tile "units", of the white/red selection area.
         both size, set_size: Point;
         /// Offset, in tile "units", for the blue coverage area from the selected area's northern
@@ -83,13 +84,13 @@ impl Thd {
         both new_outersize, set_new_outersize: Point;
         set dirty, set_dirty: u8;
         /// The location where the dragging started.
-        both selstart, set_selstart: Point;
+        @public both selstart, set_selstart: Point;
         /// The location where the drag currently ends.
-        both selend, set_selend: Point;
+        @public both selend, set_selend: Point;
         /// Whether the selection is limited in length, and what the maximum length is.
         both sizelimit, set_sizelimit: u8;
         /// Lower bits 0-3 are reserved for detailed highlight information.
-        both drawstyle, set_drawstyle: HighLightStyle;
+        @public both drawstyle, set_drawstyle: HighLightStyle;
         /// Queued, but not yet drawn style.
         both next_drawstyle, set_next_drawstyle: HighLightStyle;
         /// Method which is used to place the selection.
@@ -700,6 +701,20 @@ fn set_viewport_catchment_town(t: *mut Town, sel: bool) {
 pub(crate) fn reset_tile_highlight() {
     THD.set_pos(Point { x: 0, y: 0 });
     THD.set_new_pos(Point { x: 0, y: 0 });
+}
+
+/// `SetViewportCatchmentStation`: select or deselect station for coverage area highlight, or clear
+/// the highlight for no station. Selecting a station will deselect a town.
+pub fn set_viewport_catchment_station(st: Option<StationID>, sel: bool) {
+    let st = st.map_or(std::ptr::null_mut(), |st| Station::get(shared(), st));
+    set_viewport_station(&HIGHLIGHT_STATION, WindowClass::WC_STATION_VIEW, st, sel);
+}
+
+/// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight, or clear
+/// the highlight for no waypoint. Selecting a waypoint will deselect a town.
+pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
+    let wp = wp.map_or(std::ptr::null_mut(), |wp| Waypoint::get(shared(), wp));
+    set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
 }
 
 /// Export the setter of one of the highlights of a station or waypoint.

@@ -109,8 +109,6 @@ crate::abi::service_table! {
         pub picker_load_config: extern "C" fn(*const IniLoadFile),
         /// `PickerSaveConfig(ini)`, for the pickers of stations and road stops.
         pub picker_save_config: extern "C" fn(*mut IniLoadFile),
-        /// `ResetSignalVariant()`.
-        pub reset_signal_variant: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: &'static crate::linkgraph_schedule::Services = &crate::linkgraph_schedule::Services::TEST_TABLE,
         /// `ScheduleErrorMessage(ErrorMessageData{summary_msg, detailed_msg, is_critical})`, the
@@ -856,7 +854,7 @@ pub(crate) fn network_server_update_game_info() {
 
 /// `ResetSignalVariant`.
 pub(crate) fn reset_signal_variant(_: i32) {
-    (services().reset_signal_variant)();
+    crate::window::installed::reset_signal_variant();
 }
 
 /// `SettingsDisableElrail`.

@@ -36,6 +36,7 @@ pub fn set_trackdir_bit_iterator(bits: TrackdirBits) -> impl Iterator<Item = Tra
 }
 
 /// `IsValidTrack`: checks if a Track is valid. Use this in an `assert()`.
+#[must_use]
 pub fn is_valid_track(track: Track) -> bool {
     track < Track::TRACK_END
 }
@@ -146,6 +147,7 @@ pub fn remove_first_trackdir(trackdirs: &mut TrackdirBits) -> Trackdir {
 ///
 /// This function returns the first Track found in the `TrackBits` value as Track-value.
 /// It returns `INVALID_TRACK` if the parameter is `TRACK_BIT_NONE`.
+#[must_use]
 pub fn find_first_track(tracks: TrackBits) -> Track {
     if tracks == TrackBits::TRACK_BIT_NONE {
         Track::INVALID_TRACK
@@ -278,6 +280,7 @@ pub const fn track_status_to_trackdir_bits(ts: TrackStatus) -> TrackdirBits {
 }
 
 /// `TrackStatusToTrackBits`: returns the present-track-information of a `TrackStatus`.
+#[must_use]
 pub const fn track_status_to_track_bits(ts: TrackStatus) -> TrackBits {
     trackdir_bits_to_track_bits(track_status_to_trackdir_bits(ts))
 }

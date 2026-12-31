@@ -111,7 +111,7 @@ pub(crate) fn update_disable_elrail_setting_state(
     /* This resets the _last_built_railtype, which will be invalid for electric
      * rails. It may have unintended consequences if that function is ever
      * extended, though. */
-    (s.reinit_gui_after_toggle_elrail)(disable);
+    crate::window::installed::reinit_gui_after_toggle_elrail(disable);
 }
 
 #[cfg(test)]

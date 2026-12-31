@@ -57,6 +57,11 @@ from ci_test_support import (
 GROWTH_X = {"kind": "growth", "counter": "x", "added": {"src/a.cpp": 1}}
 
 
+def setUpModule() -> None:
+    """No test asks the remote for the made-up heads' merge bases."""
+    unittest.enterModuleContext(patch.object(ci, "merge_base_trap", return_value=None))
+
+
 class FoundByTests(unittest.TestCase):
     """enqueue lists post-review commits without `Found-by:` (#1183 item 1)."""
 

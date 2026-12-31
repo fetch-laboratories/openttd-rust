@@ -12,7 +12,6 @@
 struct DrawPixelInfo;
 struct OpenTTDVehicle;
 struct OpenTTDWindow;
-struct TileInfo;
 struct ViewportRecord;
 #include "abi-table-viewport.h"
 extern "C" void openttd_rust_viewport_bind(const OpenTTDViewportServices *services);

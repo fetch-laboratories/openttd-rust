@@ -300,42 +300,6 @@ static const SpriteID SPR_FOUNDATION_BASE = 989;
 /* Shadow cell */
 static const SpriteID SPR_SHADOW_CELL = 1004;
 
-/* Objects spritenumbers */
-static const SpriteID SPR_TRANSMITTER             = 2601;
-static const SpriteID SPR_LIGHTHOUSE              = 2602;
-static const SpriteID SPR_TINYHQ_NORTH            = 2603;
-static const SpriteID SPR_TINYHQ_EAST             = 2604;
-static const SpriteID SPR_TINYHQ_WEST             = 2605;
-static const SpriteID SPR_TINYHQ_SOUTH            = 2606;
-static const SpriteID SPR_SMALLHQ_NORTH           = 2607;
-static const SpriteID SPR_SMALLHQ_EAST            = 2608;
-static const SpriteID SPR_SMALLHQ_WEST            = 2609;
-static const SpriteID SPR_SMALLHQ_SOUTH           = 2610;
-static const SpriteID SPR_MEDIUMHQ_NORTH          = 2611;
-static const SpriteID SPR_MEDIUMHQ_NORTH_WALL     = 2612;
-static const SpriteID SPR_MEDIUMHQ_EAST           = 2613;
-static const SpriteID SPR_MEDIUMHQ_EAST_WALL      = 2614;
-static const SpriteID SPR_MEDIUMHQ_WEST           = 2615;
-static const SpriteID SPR_MEDIUMHQ_WEST_WALL      = 2616; // very tiny piece of wall
-static const SpriteID SPR_MEDIUMHQ_SOUTH          = 2617;
-static const SpriteID SPR_LARGEHQ_NORTH_GROUND    = 2618;
-static const SpriteID SPR_LARGEHQ_NORTH_BUILD     = 2619;
-static const SpriteID SPR_LARGEHQ_EAST_GROUND     = 2620;
-static const SpriteID SPR_LARGEHQ_EAST_BUILD      = 2621;
-static const SpriteID SPR_LARGEHQ_WEST_GROUND     = 2622;
-static const SpriteID SPR_LARGEHQ_WEST_BUILD      = 2623;
-static const SpriteID SPR_LARGEHQ_SOUTH           = 2624;
-static const SpriteID SPR_HUGEHQ_NORTH_GROUND     = 2625;
-static const SpriteID SPR_HUGEHQ_NORTH_BUILD      = 2626;
-static const SpriteID SPR_HUGEHQ_EAST_GROUND      = 2627;
-static const SpriteID SPR_HUGEHQ_EAST_BUILD       = 2628;
-static const SpriteID SPR_HUGEHQ_WEST_GROUND      = 2629;
-static const SpriteID SPR_HUGEHQ_WEST_BUILD       = 2630;
-static const SpriteID SPR_HUGEHQ_SOUTH            = 2631;
-static const SpriteID SPR_CONCRETE_GROUND         = 1420;
-static const SpriteID SPR_STATUE_COMPANY          = 2632;
-static const SpriteID SPR_BOUGHT_LAND             = 4790;
-
 /* sprites for rail and rail stations*/
 static const SpriteID SPR_RAIL_PLATFORM_X_REAR          = 1070;
 
@@ -356,9 +320,6 @@ static const SpriteID SPR_ROAD_X_SNOW             = 1352;
 /* see get_road_sprite_offset() in road_cmd/draw.rs for offsets for sloped road tiles */
 
 /* Landscape sprites */
-static const SpriteID SPR_FLAT_BARE_LAND                = 3924;
-static const SpriteID SPR_FLAT_1_THIRD_GRASS_TILE       = 3943;
-static const SpriteID SPR_FLAT_2_THIRD_GRASS_TILE       = 3962;
 static const SpriteID SPR_FLAT_GRASS_TILE               = 3981;
 static const SpriteID SPR_FLAT_ROUGH_LAND               = 4000;
 static const SpriteID SPR_FLAT_ROUGH_LAND_1             = 4019;
@@ -367,7 +328,6 @@ static const SpriteID SPR_FLAT_ROUGH_LAND_3             = 4021;
 static const SpriteID SPR_FLAT_ROUGH_LAND_4             = 4022;
 static const SpriteID SPR_FLAT_ROCKY_LAND_1             = 4023;
 static const SpriteID SPR_FLAT_ROCKY_LAND_2             = 4042;
-static const SpriteID SPR_FLAT_WATER_TILE               = 4061;
 static const SpriteID SPR_FLAT_1_QUART_SNOW_DESERT_TILE = 4493;
 static const SpriteID SPR_FLAT_2_QUART_SNOW_DESERT_TILE = 4512;
 static const SpriteID SPR_FLAT_3_QUART_SNOW_DESERT_TILE = 4531;
@@ -578,20 +538,6 @@ static const SpriteID SPR_MAPGEN_END   = 4882;
 static const SpriteID SPR_HIGHSCORE_CHART_BEGIN = 4804;
 static const SpriteID SPR_TYCOON_IMG1_BEGIN     = 4814;
 static const SpriteID SPR_TYCOON_IMG2_BEGIN     = 4824;
-
-/* Industry sprites */
-static const SpriteID SPR_IT_SUGAR_MINE_SIEVE         = 4775;
-static const SpriteID SPR_IT_SUGAR_MINE_CLOUDS        = 4784;
-static const SpriteID SPR_IT_SUGAR_MINE_PILE          = 4780;
-static const SpriteID SPR_IT_TOFFEE_QUARRY_TOFFEE     = 4766;
-static const SpriteID SPR_IT_TOFFEE_QUARRY_SHOVEL     = 4767;
-static const SpriteID SPR_IT_BUBBLE_GENERATOR_SPRING  = 4746;
-static const SpriteID SPR_IT_BUBBLE_GENERATOR_BUBBLE  = 4747;
-static const SpriteID SPR_IT_TOY_FACTORY_STAMP_HOLDER = 4717;
-static const SpriteID SPR_IT_TOY_FACTORY_STAMP        = 4718;
-static const SpriteID SPR_IT_TOY_FACTORY_CLAY         = 4719;
-static const SpriteID SPR_IT_TOY_FACTORY_ROBOT        = 4720;
-static const SpriteID SPR_IT_POWER_PLANT_TRANSFORMERS = 2054;
 
 /* small icons of cargo available in station waiting*/
 static const SpriteID SPR_CARGO_GOODS                 = 4302;
@@ -843,7 +789,6 @@ static const PaletteID PALETTE_SEL_TILE_RED        = 772;  ///< makes a square r
 static const PaletteID PALETTE_SEL_TILE_BLUE       = 773;  ///< This draws a blueish square (catchment areas for example)
 
 /* Company re-colour sprites */
-static const PaletteID PALETTE_RECOLOUR_START      = 775;  ///< First recolour sprite for company colours
 static const PaletteID PALETTE_TO_DARK_BLUE        = 775;
 static const PaletteID PALETTE_TO_PALE_GREEN       = 776;
 static const PaletteID PALETTE_TO_YELLOW           = 778;

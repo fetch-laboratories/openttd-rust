@@ -13,7 +13,8 @@ Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (docs
   together, and `--all-features`) compiles cleanly under `cargo check --locked`. Under local
   preflight (`OPENTTD_PREFLIGHT_BASE` / `--base-ref` outside CI), crates with no manifest,
   dependency, or feature-gated source changes skip the redundant local Cargo invocations while
-  CI always runs the full additive matrix.
+  CI always runs the full additive matrix. Every run compares the number of these sets
+  with the recorded one (`FEATURE_SETS`).
 """
 
 import argparse
@@ -50,6 +51,10 @@ WORKSPACE_FEATURE_FILES = frozenset({"Cargo.toml", "Cargo.lock", "rust-toolchain
 # Features that open only helpers for tests, which no other feature changes: each is
 # checked alone and with all, and not in pairs.
 UNPAIRED = frozenset({"test-kit"})
+# The feature sets that CI checks of each crate that has features. Each set is one
+# `cargo check` in every PR's Quick and every merge group: #1669 took them from 32 to
+# 75 unnoticed, by naming ten features in one file, and cost each merge 5 minutes (#1675).
+FEATURE_SETS = {"openttd-kernels": 33}
 # A feature named in a gate, an expression or in code that a build script writes.
 FEATURE_NAME = re.compile(r'\bfeature\s*=\s*\\?"([^"\\]+)\\?"')
 # A `mod name;` item with the attributes before it.
@@ -873,6 +878,31 @@ def cargo_check_features(
         return [error for error in pool.map(check, combos) if error is not None]
 
 
+def crate_feature_sets(root: Path, crate: CrateInfo) -> list[tuple[str, ...]]:
+    """The feature sets of the crate that CI checks."""
+    table = crate.manifest.get("features", {})
+    pairs = gated_feature_pairs(root / crate.rel_dir, list(table))
+    return distinct_feature_sets(additive_feature_sets(list(table), pairs), table)
+
+
+def check_feature_set_count(
+    root: Path, crate: CrateInfo, recorded: Mapping[str, int]
+) -> list[str]:
+    """Refuse a number of feature sets that is not the recorded one. A lower one is
+    refused too, or the next growth up to the old record would pass unseen."""
+    count = len(crate_feature_sets(root, crate))
+    if count == recorded.get(crate.name, 0):
+        return []
+    return [
+        f"{crate.name} has {count} feature sets to check and FEATURE_SETS "
+        f"(tools/check-rust-workspace.py) records {recorded.get(crate.name, 0)}. Each "
+        "is a cargo check in every Quick and merge group, and a file that names "
+        "several features pairs them all: give each independent gate a file of its "
+        "own (as rust/openttd-kernels/src/survey/libraries/), or record the new "
+        "number and say in the PR body why it changed"
+    ]
+
+
 def check_feature_powerset(
     root: Path, crates: list[CrateInfo], *, base_ref: str | None = None
 ) -> list[str]:
@@ -885,13 +915,7 @@ def check_feature_powerset(
         else migration.environment()
     )
     for crate in crates:
-        table = crate.manifest.get("features", {})
-        combos = distinct_feature_sets(
-            additive_feature_sets(
-                list(table), gated_feature_pairs(root / crate.rel_dir, list(table))
-            ),
-            table,
-        )
+        combos = crate_feature_sets(root, crate)
         if not combos:
             continue
         if (
@@ -924,6 +948,8 @@ def check_all(
         errors.extend(check_member_manifest(crate, ws_deps))
         errors.extend(check_unused_dependencies(root, crate))
         errors.extend(check_glob_reexports(root, crate))
+        if root == ROOT:
+            errors.extend(check_feature_set_count(root, crate, FEATURE_SETS))
     if feature_powerset and not errors:
         errors.extend(check_feature_powerset(root, crates, base_ref=base_ref))
     return errors

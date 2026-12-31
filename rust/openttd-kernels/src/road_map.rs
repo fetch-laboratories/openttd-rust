@@ -328,7 +328,8 @@ impl World<'_> {
         reason = "hot per-tile road-map helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    pub(crate) fn is_level_crossing_tile(&self, t: TileIndex) -> bool {
+    #[must_use]
+    pub fn is_level_crossing_tile(&self, t: TileIndex) -> bool {
         self.is_tile_type(t, TileType::MP_ROAD) && self.is_level_crossing(t)
     }
 

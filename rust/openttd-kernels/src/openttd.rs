@@ -75,6 +75,7 @@ use crate::genworld::WorldServices;
 use crate::pool::PoolTypes;
 use crate::services::ByteSpan;
 use crate::session::Services;
+use crate::settings_type::settings_client;
 use crate::timer_game_common::{
     ConsoleException, IntervalTimer, Priority, TPeriod, Trigger, economy_month,
 };
@@ -234,7 +235,7 @@ macro_rules! simulation_timers {
 
 simulation_timers! {
     /// The timers of the calendar: static objects of their files in the original.
-    static CALENDAR_TIMERS: [IntervalTimer; 4] = [
+    static CALENDAR_TIMERS: [IntervalTimer; 5] = [
         // `_calendar_inflation_monthly` (`economy.cpp`).
         (MONTH, COMPANY) => |_, _| {
             crate::company::calendar_inflation_monthly();
@@ -250,6 +251,13 @@ simulation_timers! {
         // `_check_switch_to_euro` (`currency.cpp`).
         (YEAR, NONE) => |_, _| {
             crate::currency::check_switch_to_euro();
+        },
+        // `_check_reset_signal` (`rail_gui.cpp`).
+        (YEAR, NONE) => |_, _| {
+            let first_year = settings_client().gui.semaphore_build_before.get();
+            if crate::timer_game_common::calendar_year() == first_year {
+                crate::window::installed::reset_signal_variant();
+            }
         },
     ];
 }
@@ -439,7 +447,7 @@ mod tests {
     /// Each timer of the simulation is in its clock's set once, with the period and the priority
     /// that the original's file gives it.
     #[test]
-    fn the_simulation_has_fourteen_timers() {
+    fn the_simulation_has_fifteen_timers() {
         extern "C" fn world() -> *const crate::genworld::WorldServices {
             const TABLE: &crate::genworld::WorldServices = &crate::test_tables::WORLD;
             TABLE
@@ -457,6 +465,7 @@ mod tests {
                 (Trigger::DAY, Priority::ENGINE),
                 (Trigger::MONTH, Priority::COMPANY),
                 (Trigger::MONTH, Priority::ENGINE),
+                (Trigger::YEAR, Priority::NONE),
                 (Trigger::YEAR, Priority::NONE),
             ]
         );

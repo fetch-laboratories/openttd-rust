@@ -9,7 +9,7 @@
 //! which the configuration loads and saves, with the other members of `PickerCallbacks` that keep
 //! their value while no window is open. `openttd-gui/src/picker_gui.rs` has the windows.
 //!
-//! The pickers of stations, waypoints and road stops are still C++ (#1513), with their favourites.
+//! The pickers of road stops are still C++ (#1513), with their favourites.
 //!
 //! # Safety
 //!
@@ -22,6 +22,7 @@ use crate::game_state::GameState;
 use crate::ini_type::IniLoadFile;
 use crate::newgrf_class::{ClassIndex, ClassSpec, NewGRFClass};
 use crate::newgrf_object::{ObjectSpec, ObjectSpecRef};
+use crate::newgrf_station::StationSpec;
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
 use openttd_core::string_consumer::StringConsumer;
@@ -142,6 +143,12 @@ pub struct Picker {
 
 /// The picker of objects.
 pub static OBJECT_PICKER: Picker = Picker::new(b"fav_objects");
+
+/// `StationPickerCallbacks`: the picker of rail stations.
+pub static STATION_PICKER: Picker = Picker::new(b"fav_stations");
+
+/// `WaypointPickerCallbacks`: the picker of rail waypoints.
+pub static WAYPOINT_PICKER: Picker = Picker::new(b"fav_waypoints");
 
 /// The picker of houses.
 pub static HOUSE_PICKER: Picker = Picker::new(b"fav_houses");
@@ -308,6 +315,8 @@ impl Picker {
 /// pickers that are still C++.
 pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoadFile)) {
     OBJECT_PICKER.load_config(ini);
+    STATION_PICKER.load_config(ini);
+    WAYPOINT_PICKER.load_config(ini);
     native(ini);
     HOUSE_PICKER.load_config(ini);
 }
@@ -319,6 +328,8 @@ pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoad
 /// the original's pickers register: that of its files in the build, and of the pickers in each.
 pub(crate) fn picker_save_config(ini: &mut IniLoadFile, native: impl FnOnce(&mut IniLoadFile)) {
     OBJECT_PICKER.save_config(ini);
+    STATION_PICKER.save_config(ini);
+    WAYPOINT_PICKER.save_config(ini);
     native(ini);
     HOUSE_PICKER.save_config(ini);
 }
@@ -356,6 +367,9 @@ pub struct NewGRFClassItems {
 
 /// Those of the objects.
 pub static OBJECT_CLASS_ITEMS: NewGRFClassItems = ItemsOf::<ObjectSpec>::ITEMS;
+
+/// Those of the rail stations and rail waypoints.
+pub static STATION_CLASS_ITEMS: NewGRFClassItems = ItemsOf::<StationSpec>::ITEMS;
 
 /// The functions of [`NewGRFClassItems`] for one kind of spec.
 struct ItemsOf<T>(PhantomData<T>);

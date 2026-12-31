@@ -48,8 +48,6 @@ static const IndustryGfx  NEW_INDUSTRYTILEOFFSET = 175;               ///< origi
 static const IndustryGfx  NUM_INDUSTRYTILES      = 512;               ///< total number of industry tiles, new and old
 static const IndustryGfx  INVALID_INDUSTRYTILE   = NUM_INDUSTRYTILES; ///< one above amount is considered invalid
 
-static const int INDUSTRY_COMPLETED = 3; ///< final stage of industry construction.
-
 static const int INDUSTRY_NUM_INPUTS = 16;  ///< Number of cargo types an industry can accept
 static const int INDUSTRY_NUM_OUTPUTS = 16; ///< Number of cargo types an industry can produce
 static const int INDUSTRY_ORIGINAL_NUM_INPUTS = 3; ///< Original number of accepted cargo types.

@@ -1804,7 +1804,6 @@ def sprite_action_observations(log: list[str], version: int) -> list[str]:
 CASES = (
     "action2-file-graph",
     "action2-normalized-graph",
-    "action2-layout-consumer",
     "action2-station-command",
     "action2-industry-command",
     "action2-random-trigger",

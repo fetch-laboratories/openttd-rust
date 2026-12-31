@@ -174,13 +174,6 @@ inline bool IsPbsSignal(SignalType s)
 	return s == SIGTYPE_PBS || s == SIGTYPE_PBS_ONEWAY;
 }
 
-inline SignalType GetSignalType(Tile t, Track track)
-{
-	assert(GetRailTileType(t) == RailTileType::Signals);
-	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 4 : 0;
-	return (SignalType)GB(t.m2(), pos, 3);
-}
-
 /**
  * Get whether the given signals are present (Along/AgainstTrackDir)
  * @param tile the tile to get the present signals for

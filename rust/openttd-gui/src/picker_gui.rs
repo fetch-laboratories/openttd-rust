@@ -14,7 +14,7 @@
 //! name. What to pick from is a [`PickerCallbacks`]. What of it outlives the window, as the
 //! favourites, is a [`Picker`] of the core, which the configuration saves.
 //!
-//! The pickers of stations, waypoints and road stops are still C++ (#1513), on a base of their own.
+//! The pickers of road stops are still C++ (#1513), on a base of their own.
 //!
 //! The name of a type can come from a callback of its `NewGRF`, and an unknown answer opens a window
 //! with an error. So no list and no set is lent while a name is asked for.
@@ -1204,7 +1204,7 @@ impl PickerWindow {
 }
 
 /// `CloseWindowById(WC_SELECT_STATION, 0)`.
-fn close_select_station_window() {
+pub(crate) fn close_select_station_window() {
     let number = WindowNumber::from_base(0);
     close_window_by_id(WindowClass::WC_SELECT_STATION, number, true, 0);
 }
