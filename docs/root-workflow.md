@@ -61,6 +61,8 @@ Queue nothing until lifted. Confirmed regressions also trigger [automatic rollba
 
 A confirmed code regression on `rust-migration` [stops merges](#merge-stops). If only docs commits (or none) follow the breaking merge, root rolls it back without asking (procedure below) and reports afterwards—even during wind-down, without a fix PR or CI wait. Runner/API failures alone are not regressions. If later code blocks bounded rollback, preserve state and recover first (during wind-down, hand off).
 
+A pause, or a hold on new implementers, lasts for the session the user gave it in: the next `/start-development` lifts it, so root starts work without asking.
+
 Wind-down (user pause) is bounded by actions, not time:
 
 - Finish edits underway and save state even if incomplete; finish active reviews by recording findings.
