@@ -108,13 +108,13 @@ Active changes & items for the next steering to judge:
 ## Trackers and exclusions
 
 Active trackers (details live on each issue):
-- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #503 (deep checks, on the user's request), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
-- **Speed, CI & host:** #275 (speed), #710 and #724 (host reliability), #1719 (next tools batch).
+- **Coverage & verification:** #156 (sub-issues #1038, #1039, #1040, #1126, #1041, #1042, #1043), #736 (test-evidence retirement). Give a port its evidence in [porting's order](porting.md#evidence).
+- **Speed, CI & host:** #275 (speed), #1719 (next tools batch).
 - **Phase 5's open owners:** #1510, #1511, #1512, #1514, #1515, #1516, #1517, #1518 and #1519 start from the window crate (#1595); #1448, #1501, #1502, #1521 and #1522 ([#1505](https://github.com/fetch-laboratories/openttd-rust/issues/1505)).
 - **Process & maintenance:** #1067 (fathom tracker; open: #1661, #1442, #1727, #1729, #1728, #1705, #1710), #939 (rules-to-checks candidates).
 
 Exclusions (return condition not yet met: near-full Rust reproduction):
-- #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #83, #1697) is deferred until near-full reproduction, when the first such improvement is accepted.
+- #513 (original-default settings for `deferred-improvement` issues #12, #26, #41, #67, #71, #1697) is deferred until near-full reproduction, when the first such improvement is accepted.
 - #650 (offline crates.io vendoring, `deferred-improvement`) is reconsidered after near-full reproduction or when release source packages are published.
 
 ## Resume checkpoint

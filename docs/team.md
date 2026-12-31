@@ -51,7 +51,7 @@ Keep drafts, logs and check results in your session's own scratchpad or your wor
 - Put `timeout 600` before each test process that runs with a defect put back or a fix taken out: such code can loop for ever, and the job then reports nothing until its own limit.
 - Stop only your own job by returned task ID or started PID, never by name pattern (`pgrep -f`, `pkill`, `killall`; refused by `tools/job-stop-guard.py`).
 - **Codex:** start with `exec_command` and check once as your last action; if already exited, read its output now.
-- Wrap long jobs as `exec python3 tools/signal-witness.py -- <command>`. On exit 143 with no failure in the log, inspect the sender record and log, rerun once incrementally, and record kill time and sender evidence on #724.
+- Wrap long jobs as `exec python3 tools/signal-witness.py -- <command>`. On exit 143 with no failure in the log, inspect the sender record and log, rerun once incrementally, and, if the sender was not your own session, reopen #724 with the kill time and sender.
 
 ## Delegation
 
