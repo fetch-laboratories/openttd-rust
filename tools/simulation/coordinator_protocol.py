@@ -327,6 +327,10 @@ class Server:
     port: int
     mark: int = 0
 
+    def __post_init__(self) -> None:
+        # The server's waits within the steps last this scenario's step.
+        self.peer.wait_limit = patient(STEP_LIMIT)
+
     def step(self, seconds: int, command: str = "") -> None:
         """Run a console command, step the clock, and wait until the server has done both.
         One line at a time: the server sees a line that its input has buffered only when

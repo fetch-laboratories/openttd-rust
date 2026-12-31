@@ -285,6 +285,10 @@ class Session:
     monitor: Admin | None = None
     revision: str = ""
 
+    def __post_init__(self) -> None:
+        # The server's waits within the steps last this scenario's step.
+        self.server.wait_limit = patient(STEP_LIMIT)
+
     def connect(self, label: str, source: str = "127.0.0.1") -> Admin:
         sock = socket.create_connection(
             (HOST, self.admin_port),

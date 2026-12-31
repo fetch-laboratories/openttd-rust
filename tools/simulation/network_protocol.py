@@ -205,7 +205,8 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 class Peer:
     """A game whose output a reader thread collects. The scenario sees that output only as far as
     it has waited on this game: `lines` ends at the line that satisfied the last wait on it, or
-    holds everything once the reader has ended. So what a step reads depends on its waits, never
+    holds everything once `joined()` has seen the reader end, as `finish()` and `clean_up` do;
+    a wait that succeeds after the end still shows only its own prefix. So what a step reads depends on its waits, never
     on how far the reader or another game has got. To read a line, wait for it or for a later
     one on the same game: a wait on another game orders nothing here (#1705)."""
 
@@ -221,6 +222,8 @@ class Peer:
     ended: bool = False
     # The lines before it hold no failure.
     checked: int = 0
+    # How long a wait lasts where a scenario's steps are shorter than `step`.
+    wait_limit: int | None = None
     reader: threading.Thread = field(init=False)
 
     def __post_init__(self) -> None:
@@ -266,10 +269,11 @@ class Peer:
         """Show `reached` each line from `after` on, in order, until it returns true, and return
         that line's index; `lines` then ends there, unless it already went further. A line of
         `failure` since the last dismissed one fails the wait, except one full match of
-        `allowed`."""
+        `allowed`. It lasts `wait_limit` seconds, or a step."""
         position = min(after, self.checked)
         used = False
-        deadline = time.monotonic() + self.step
+        waited = self.step if self.wait_limit is None else self.wait_limit
+        deadline = time.monotonic() + waited
         with self.condition:
             while True:
                 while position < len(self.received):
@@ -295,7 +299,7 @@ class Peer:
                     break
                 self.condition.wait(left)
             self.reveal(len(self.received))
-            why = "the process ended" if self.ended else f"{self.step} s passed"
+            why = "the process ended" if self.ended else f"{waited} s passed"
         raise StepExpired(
             f"{self.folder.name}: missing {what} ({why}); last line: {self.last()}"
         )

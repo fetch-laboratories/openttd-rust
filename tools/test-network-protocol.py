@@ -194,7 +194,7 @@ class LogViewTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "server: packet 10 before three"):
                 peer.wait("three", failure=re.compile("packet"))
 
-    def test_the_whole_log_shows_once_the_reader_has_ended(self) -> None:
+    def test_the_whole_log_shows_once_joined_sees_the_reader_end(self) -> None:
         with stubs() as peers:
             peer = self.start(peers, "joiner")
             assert peer.process.stdin is not None
