@@ -1911,6 +1911,9 @@ impl WindowHandler for MainToolbarWindow {
     fn on_hotkey(&self, w: WindowRef, hotkey: i32) -> EventState {
         let mut cbf = Cbf::CBF_NONE;
         let local_company = || local_company(shared());
+        let show_vehicles = |kind| {
+            show_vehicle_list_window(local_company(), kind);
+        };
         match MainToolbarHotkeys::from_int(hotkey) {
             Some(MainToolbarHotkeys::MTHK_PAUSE) => {
                 toolbar_pause_click(w);
@@ -1938,17 +1941,11 @@ impl WindowHandler for MainToolbarWindow {
             Some(MainToolbarHotkeys::MTHK_GRAPHS) => show_operating_profit_graph(),
             Some(MainToolbarHotkeys::MTHK_LEAGUE) => show_first_league_table(),
             Some(MainToolbarHotkeys::MTHK_INDUSTRIES) => show_build_industry_window(),
-            Some(MainToolbarHotkeys::MTHK_TRAIN_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_TRAIN);
-            }
-            Some(MainToolbarHotkeys::MTHK_ROADVEH_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_ROAD);
-            }
-            Some(MainToolbarHotkeys::MTHK_SHIP_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_SHIP);
-            }
+            Some(MainToolbarHotkeys::MTHK_TRAIN_LIST) => show_vehicles(VehicleType::VEH_TRAIN),
+            Some(MainToolbarHotkeys::MTHK_ROADVEH_LIST) => show_vehicles(VehicleType::VEH_ROAD),
+            Some(MainToolbarHotkeys::MTHK_SHIP_LIST) => show_vehicles(VehicleType::VEH_SHIP),
             Some(MainToolbarHotkeys::MTHK_AIRCRAFT_LIST) => {
-                show_vehicle_list_window(local_company(), VehicleType::VEH_AIRCRAFT);
+                show_vehicles(VehicleType::VEH_AIRCRAFT);
             }
             Some(MainToolbarHotkeys::MTHK_ZOOM_IN) => {
                 toolbar_zoom_in_click(w);
