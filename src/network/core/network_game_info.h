@@ -93,11 +93,6 @@ extern "C" {
 extern NetworkServerGameInfo _network_game_info; ///< Information about our game; Rust's (network_game_info.rs), read in place.
 }
 
-/**
- * Get the network version string used by this build.
- * The returned string is guaranteed to be at most NETWORK_REVISION_LENGTH bytes including '\0' terminator.
- */
-inline std::string_view GetNetworkRevisionString() { return RustByteSpanView(openttd_rust_network_revision_string()); }
 /** Check if an game entry is compatible with our client. */
 inline void CheckGameCompatibility(NetworkGameInfo &ngi) { openttd_rust_network_check_game_compatibility(&ngi); }
 

@@ -88,17 +88,12 @@ public:
 	explicit Packet(OpenTTDPacketState &source) : state(std::exchange(source, {})) {}
 
 	/* Sending/writing of packets */
-	void PrepareToSend();
-
-	bool   CanWriteToPacket(size_t bytes_to_write);
 	void   Send_bool  (bool   data);
 	void   Send_uint8 (uint8_t  data);
 	void   Send_uint8 (const ConvertibleThroughBase auto &data) { this->Send_uint8(data.base()); }
 	void   Send_uint16(uint16_t data);
 	void   Send_uint32(uint32_t data);
-	void   Send_uint64(uint64_t data);
 	void   Send_string(std::string_view data);
-	void   Send_buffer(std::span<const uint8_t> data);
 
 	/* Reading/receiving of packets */
 	bool HasPacketSizeData() const;

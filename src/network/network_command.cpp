@@ -8,7 +8,6 @@
 /** @file network_command.cpp Command handling over network connections. */
 
 #include "../stdafx.h"
-#include "network_admin.h"
 #include "network_base.h"
 #include "network_internal.h"
 #include "../command_func.h"
@@ -184,7 +183,6 @@ static_assert(to_underlying(CommandFlag::Offline) == 2);
 const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 {
 	static const OpenTTDNetworkCommandServices services{
-		.admin_log = [](uint32_t client_id, const OpenTTDCommandPacket *cp) noexcept { NetworkAdminCmdLogging(static_cast<ClientID>(client_id), *cp); },
 		.company = &GetRustCompanyServices(),
 		.native_callback = [](uint8_t index, uint8_t cmd, const CommandCost *result, uint32_t tile, OpenTTDByteSpan args, OpenTTDByteSpan results) noexcept {
 			_callback_calls[index](static_cast<Commands>(cmd), *result, TileIndex(tile), {args.data, args.size}, {results.data, results.size});

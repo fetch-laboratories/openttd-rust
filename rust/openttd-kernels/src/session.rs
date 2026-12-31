@@ -745,7 +745,7 @@ impl<'a> Session<'a> {
             },
         );
 
-        crate::network_lifecycle::on_game_start(s.network().lifecycle, s.network(), s);
+        crate::network_lifecycle::on_game_start(s.network(), s);
 
         /* Execute the game-start script */
         self.exec_console(b"exec scripts/game_start.scr 0")

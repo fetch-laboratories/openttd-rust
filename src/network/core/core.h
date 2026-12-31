@@ -46,14 +46,7 @@ public:
 	NetworkSocketHandler &operator=(const NetworkSocketHandler &) = delete;
 
 	/** Close the socket when destructing the socket handler */
-	virtual ~NetworkSocketHandler() { this->EnableEncryption(nullptr, nullptr); }
-
-	/**
-	 * Encrypt the connection from now on.
-	 * @param receive The stream for decrypting received packets, which this socket then owns.
-	 * @param send The stream for encrypting sent packets, which this socket then owns.
-	 */
-	void EnableEncryption(OpenTTDAuthStream *receive, OpenTTDAuthStream *send) { openttd_rust_network_socket_enable_encryption(this, receive, send); }
+	virtual ~NetworkSocketHandler() { openttd_rust_network_socket_enable_encryption(this, nullptr, nullptr); }
 
 	/**
 	 * Mark the connection as closed.

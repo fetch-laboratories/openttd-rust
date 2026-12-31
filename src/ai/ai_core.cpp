@@ -37,12 +37,6 @@
 	return openttd_rust_ai_is_paused(company.base()) != 0;
 }
 
-/* static */ void AI::NewEvent(CompanyID company, ScriptEvent *event)
-{
-	ScriptObjectRef counter(event);
-	openttd_rust_ai_new_event(company.base(), event);
-}
-
 /* static */ AIInstance *AI::GetInstance(CompanyID company)
 {
 	OpenTTDScriptHost *host = RustAICore().companies[company.base()].instance;

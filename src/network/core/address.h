@@ -17,9 +17,6 @@
 #include "../../3rdparty/fmt/format.h"
 
 
-class NetworkAddress;
-typedef std::vector<NetworkAddress> NetworkAddressList; ///< Type for a list of addresses.
-
 /** View of the hostname of a NetworkAddress, valid until that address changes. */
 struct NetworkHostname : std::string_view {
 	NetworkHostname(const char *text) : std::string_view(text) {}

@@ -47,6 +47,5 @@ inline void IConsolePrint(TextColour colour_code, fmt::format_string<A, Args...>
 /* Parser */
 void IConsoleCmdExec(std::string_view command_string, const uint recurse_count = 0);
 
-inline bool IsValidConsoleColour(TextColour c) { return openttd_rust_is_valid_console_colour(c) != 0; }
 
 #endif /* CONSOLE_FUNC_H */

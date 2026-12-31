@@ -744,17 +744,6 @@ pub unsafe extern "C" fn openttd_rust_packet_destroy(state: *mut State) {
     }
 }
 
-/// Native facade for `can_write`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_can_write_abi(
-    state: *const State,
-    amount: usize,
-) -> u8 {
-    u8::from(unsafe { (&*state).can_write(amount) })
-}
-
 /// Native facade for `can_read`.
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
@@ -817,20 +806,6 @@ pub unsafe extern "C" fn openttd_rust_packet_send_string(
 ) {
     unsafe {
         (&mut *state).send_string(crate::utf8::borrow(input, length));
-    }
-}
-
-/// Native facade for `send_buffer`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_buffer(
-    state: *mut State,
-    input: *const u8,
-    length: usize,
-) {
-    unsafe {
-        (&mut *state).send_buffer(crate::utf8::borrow(input, length));
     }
 }
 
@@ -911,16 +886,6 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint16(state: *mut State, valu
 pub unsafe extern "C" fn openttd_rust_packet_send_uint32(state: *mut State, value: u32) {
     unsafe {
         (&mut *state).send_uint32(value);
-    }
-}
-
-/// Native facade for `send_uint64`.
-/// # Safety
-/// Record and service pointers follow this module's ownership and byte-span contract.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint64(state: *mut State, value: u64) {
-    unsafe {
-        (&mut *state).send_uint64(value);
     }
 }
 
@@ -1116,7 +1081,7 @@ mod comparison_tests {
                 openttd_rust_packet_send_uint8(p, value as u8);
                 openttd_rust_packet_send_uint16(p, value as u16);
                 openttd_rust_packet_send_uint32(p, value as u32);
-                openttd_rust_packet_send_uint64(p, value);
+                (&mut *p).send_uint64(value);
                 openttd_rust_packet_prepare_to_send(p);
                 let wire = observe(p, &socket);
                 openttd_rust_packet_clone(copy.as_mut_ptr(), p);
@@ -1158,7 +1123,7 @@ mod comparison_tests {
             let mut packet = outgoing(&socket, 3, 1000);
             let p = &raw mut packet;
             let output = unsafe {
-                openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
+                (&mut *p).send_buffer(bytes);
                 openttd_rust_packet_prepare_to_send(p);
                 openttd_rust_packet_prepare_to_read_abi(p);
                 openttd_rust_packet_recv_uint8(p);
@@ -1363,7 +1328,7 @@ mod comparison_tests {
         let mut packet = outgoing(&socket, 1, 70000);
         let p = &raw mut packet;
         let prefix = unsafe {
-            openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
+            (&mut *p).send_buffer(bytes);
             openttd_rust_packet_prepare_to_read_abi(p);
             openttd_rust_packet_recv_uint8(p);
             let result = recv_buffer(p);
@@ -1393,9 +1358,9 @@ mod comparison_tests {
             openttd_rust_packet_send_uint8(p, 0xAB);
             openttd_rust_packet_send_uint16(p, 0x1234);
             openttd_rust_packet_send_uint32(p, 0x5678_9ABC);
-            openttd_rust_packet_send_uint64(p, 0xFEDC_BA98_7654_3210);
+            (&mut *p).send_uint64(0xFEDC_BA98_7654_3210);
             openttd_rust_packet_send_string(p, b"release".as_ptr(), 7);
-            openttd_rust_packet_send_buffer(p, [1, 2, 3].as_ptr(), 3);
+            (&mut *p).send_buffer(&[1, 2, 3]);
             openttd_rust_packet_prepare_to_send(p);
             openttd_rust_packet_prepare_to_send(p);
             observe(p, &socket)

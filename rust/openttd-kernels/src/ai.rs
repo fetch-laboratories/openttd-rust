@@ -523,16 +523,6 @@ pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_hos
     cur_company.restore();
 }
 
-/// [`new_native_event`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_new_event(
-    company: CompanyID,
-    event: *mut crate::script_host::ScriptEvent,
-) {
-    new_native_event(company, event);
-}
-
 /// `AI::BroadcastNewEvent(event, skip_company)` of the native `event`: broadcast a new event
 /// to all active AIs.
 fn broadcast_native_event(event: *mut crate::script_host::ScriptEvent, skip_company: CompanyID) {

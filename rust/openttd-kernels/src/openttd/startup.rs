@@ -407,7 +407,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
     crate::gfx_func::screen::update_gui_zoom();
 
     crate::social_integration::initialize_plugins(s.shared(), startup.allow_invalid_signature);
-    crate::network_lifecycle::start_up(s.network().lifecycle, s.network()); // initialize network-core
+    crate::network_lifecycle::start_up(s.network()); // initialize network-core
 
     if (startup.handle_bootstrap)() == 0 {
         shutdown::shutdown_game(session)?;

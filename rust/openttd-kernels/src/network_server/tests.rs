@@ -12,6 +12,7 @@ use crate::network_internal::testing::{installed, shown};
 use crate::network_tcp::testing::Event;
 use crate::news_func::testing::{Effect, take};
 use crate::palette_func::ColourShade;
+use crate::tcp_admin::{AdminUpdateFrequencies, AdminUpdateType, PacketAdminType};
 use crate::test_kit::{TestCompanies, leak, valid_companies};
 use crate::test_tables as tt;
 use std::cell::{Cell, RefCell};
@@ -21,9 +22,8 @@ use std::sync::atomic::AtomicBool;
 thread_local! {
     /// The chat packets that the server queued: the receiver's ID and the packet behind its size.
     static SENT: RefCell<Vec<(u32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
-    static ADMINS: Cell<usize> = const { Cell::new(0) };
-    /// The frequencies of the updates that the admins got.
-    static UPDATES: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    /// What the server queued for the admins: the place of the admin and the type of the packet.
+    static ADMINS: RefCell<Vec<(u8, PacketAdminType)>> = const { RefCell::new(Vec::new()) };
     static LOCAL_COMPANY: Cell<u8> = const { Cell::new(CompanyID::COMPANY_SPECTATOR.base()) };
 }
 
@@ -64,35 +64,40 @@ extern "C" fn company() -> *const crate::company::Services {
 }
 
 extern "C" fn network() -> &'static crate::network_frame::Services {
-    extern "C" fn admin_chat(_: u8, _: u8, _: u32, _: ByteSpan, _: i64, _: bool) {
-        ADMINS.set(ADMINS.get() + 1);
-    }
-    extern "C" fn admin_update(frequency: u8) {
-        UPDATES.with_borrow_mut(|updates| updates.push(frequency));
-    }
     leak(crate::network_frame::Services {
         command: network_command(),
-        connection: leak(crate::network_connection::Services {
-            admin_chat,
-            admin_update,
-            ..tt::NETWORK_CONNECTION
-        }),
         ..tt::NETWORK_FRAME
     })
+}
+/// The place of the admin that has this TCP socket.
+fn admin_of(tcp: *mut NetworkTCPSocketHandler) -> Option<u8> {
+    let place =
+        crate::network_admin::iterate().position(|a| crate::network_admin::tcp(a) == tcp)?;
+    Some(u8::try_from(place).unwrap())
+}
+/// An admin that has registered for one update at one frequency.
+fn admin(r#type: AdminUpdateType, frequency: AdminUpdateFrequency) {
+    let updates = [(r#type, AdminUpdateFrequencies::from_element(frequency))];
+    crate::network_admin::testing::admin(&updates);
 }
 /// The socket of [`connect`] that has this TCP socket.
 fn socket_of(tcp: *mut NetworkTCPSocketHandler) -> *mut GameSocket {
     iterate().find(|&cs| socket::tcp(cs) == tcp).unwrap()
 }
-/// Keep a packet that the server queues, for the client of its socket.
+/// Keep a packet that the server queues, for the client or the admin of its socket.
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
 fn record_sent(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
     let Event::Queued(p) = event else {
         return;
     };
-    let receiver = socket::client_id(socket_of(tcp));
     // SAFETY: The live packet's initialized bytes.
     let packet = unsafe { std::slice::from_raw_parts(p.data, p.size) }[2..].to_vec();
+    if let Some(admin) = admin_of(tcp) {
+        let r#type = PacketAdminType::from_underlying(packet[0]);
+        ADMINS.with_borrow_mut(|sent| sent.push((admin, r#type)));
+        return;
+    }
+    let receiver = socket::client_id(socket_of(tcp));
     SENT.with_borrow_mut(|sent| sent.push((receiver.to_underlying(), packet)));
 }
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
@@ -281,6 +286,14 @@ fn the_clocks_run_the_registered_timers() {
     network.autoclean_novehicles.set(0);
     crate::session::set_game_mode(crate::openttd::GameMode::GM_NORMAL);
     openttd_rust_network_register_timers();
+    // Each hears of the date at the frequency of its place, from 1 on.
+    for frequency in 1..=AdminUpdateFrequency::Annually.to_underlying() {
+        admin(
+            AdminUpdateType::ADMIN_UPDATE_DATE,
+            AdminUpdateFrequency::from_underlying(frequency),
+        );
+    }
+    crate::network_tcp::testing::observe(record_sent);
     let clocks = crate::timer_game_common::ClockServices {
         graphs: std::ptr::null(),
         scheduler: std::ptr::null(),
@@ -294,7 +307,11 @@ fn the_clocks_run_the_registered_timers() {
         company.set_months_empty(0);
         assert!(elapsed(&clocks, 1, std::ptr::null_mut()));
         assert_eq!(crate::timer_game_common::economy_date(), date);
-        (UPDATES.take(), company.months_empty())
+        let updates = ADMINS.take().into_iter().map(|(admin, r#type)| {
+            assert_eq!(r#type, PacketAdminType::ADMIN_PACKET_SERVER_DATE);
+            admin + 1
+        });
+        (updates.collect::<Vec<_>>(), company.months_empty())
     };
 
     // The week starts on the days whose number leaves 3 when divided by 7.
@@ -503,6 +520,10 @@ fn chat_keeps_the_original_destinations() {
     for (colour, pixel) in [(pale_green, 1), (Colours::COLOUR_WHITE, 255)] {
         crate::palette::openttd_rust_set_colour_gradient(colour, ColourShade::SHADE_NORMAL, pixel);
     }
+    admin(
+        AdminUpdateType::ADMIN_UPDATE_CHAT,
+        AdminUpdateFrequency::Automatic,
+    );
     let own = client(1, b"server", COMPANY(1));
     connect(&[
         (b"a", COMPANY(1)),
@@ -511,7 +532,7 @@ fn chat_keeps_the_original_destinations() {
     ]);
     let say = |desttype, dest, from_id| {
         take();
-        ADMINS.set(0);
+        ADMINS.take();
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_CHAT_COMPANY,
             desttype,
@@ -521,7 +542,10 @@ fn chat_keeps_the_original_destinations() {
             -2,
             false,
         );
-        (SENT.take(), take(), ADMINS.get())
+        let admins = ADMINS.take();
+        let chat = (0, PacketAdminType::ADMIN_PACKET_SERVER_CHAT);
+        assert!(admins.iter().all(|sent| *sent == chat));
+        (SENT.take(), take(), admins.len())
     };
     let chat = |receiver: u32, client_id: u8, self_send: u8| {
         let mut packet = vec![32, 4, client_id, 0, 0, 0, self_send];
@@ -700,7 +724,27 @@ fn counters() -> (u8, u8) {
         network_clients_connected(),
     )
 }
+#[expect(unsafe_code, reason = "reads the packet of the test")]
 fn observe_download(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
+    if admin_of(tcp).is_some() {
+        let Event::Queued(p) = event else {
+            panic!("no admin leaves");
+        };
+        // SAFETY: The live packet's initialized bytes, behind its size.
+        let packet = &unsafe { std::slice::from_raw_parts(p.data, p.size) }[2..];
+        let (r#type, content) = packet.split_first().unwrap();
+        assert_eq!(
+            PacketAdminType::from_underlying(*r#type),
+            PacketAdminType::ADMIN_PACKET_SERVER_CLIENT_ERROR
+        );
+        let (client_id, error) = content.split_first_chunk().unwrap();
+        assert_eq!(
+            error,
+            [NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying()]
+        );
+        self::event("admin error", u32::from_le_bytes(*client_id));
+        return;
+    }
     let client_id = socket::client_id(socket_of(tcp)).to_underlying();
     if matches!(event, Event::ClosingDown) {
         self::event("send", client_id);
@@ -720,13 +764,6 @@ fn observe_download(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
         other => panic!("packet {other}"),
     };
     self::event(name, client_id);
-}
-extern "C" fn admin_error(client_id: u32, error: u8) {
-    assert_eq!(
-        error,
-        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying()
-    );
-    event("admin error", client_id);
 }
 /// Whether the second save may go on.
 static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -776,13 +813,12 @@ fn downloading() -> &'static crate::network_frame::Services {
     crate::network_tcp::testing::observe(observe_download);
     set_network_clients_connected(4);
     crate::network_game_info::set_clients_on(4);
-    let connection = leak(crate::network_connection::Services {
-        admin_error,
-        ..tt::NETWORK_CONNECTION
-    });
+    admin(
+        AdminUpdateType::ADMIN_UPDATE_CLIENT_INFO,
+        AdminUpdateFrequency::Automatic,
+    );
     leak(crate::network_frame::Services {
         command: network_command(),
-        connection,
         ..tt::NETWORK_FRAME
     })
 }
@@ -799,7 +835,7 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
     let mut left = create_savegame(nth(0));
 
     let quit = NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
-    let close = || crate::network_connection::close_connection(f.connection, f, nth(0), quit);
+    let close = || crate::network_connection::close_connection(f, nth(0), quit);
     assert_eq!(close(), quit);
     let expected = [
         ("begin", 3),
