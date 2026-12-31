@@ -424,11 +424,7 @@ static bool ContentProbe(std::span<std::string_view> args)
 	} else if (op == "cancel") {
 		_network_content_client.Cancel();
 	} else if (op == "close") {
-#ifdef WITH_RUST
-		openttd_rust_content_close(&GetRustContentServices());
-#else
 		_network_content_client.CloseConnection();
-#endif
 	} else if (op == "connect") {
 		_network_content_client.Connect();
 	} else if (op == "fetch" && (args.size() == 4 || args.size() == 5)) {
