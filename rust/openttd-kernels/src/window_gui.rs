@@ -1712,7 +1712,7 @@ impl WindowRef {
 
     /// `RaiseWidgetWhenLowered`: marks a widget as raised and dirty (redraw), when it is marked
     /// as lowered.
-    pub(crate) fn raise_widget_when_lowered(self, widget_index: WidgetID) {
+    pub fn raise_widget_when_lowered(self, widget_index: WidgetID) {
         if let Some(widget) = self.widget(widget_index)
             && widget.is_lowered()
         {

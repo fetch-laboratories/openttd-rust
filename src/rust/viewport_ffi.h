@@ -22,7 +22,6 @@ extern bool _draw_bounding_boxes;
 extern const OpenTTDBaseStation *_viewport_highlight_station; ///< Currently selected station for coverage area highlight
 extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
-void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
 /** Update the position of the signs of all stations, waypoints, signs and towns, and that of the text effects. */
 void OPENTTD_RUST_CALL openttd_rust_update_all_virt_coords();
@@ -43,7 +42,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, Open
 /** Change the cursor and mouse click/drag handling to a mode for performing special operations like tile area selection, object placement, etc. */
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place(uint32_t icon, uint32_t pal, uint16_t mode, uint16_t window_class, int32_t window_num);
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place_wnd(uint32_t icon, uint32_t pal, uint16_t mode, OpenTTDWindow *w);
-void OPENTTD_RUST_CALL openttd_rust_set_red_error_square(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
 /** Select or deselect a record, or null, for the highlight of its coverage or its rectangle. */
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_station(const OpenTTDBaseStation *st, bool sel);
@@ -55,10 +53,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBase
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 /** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
-void OPENTTD_RUST_CALL openttd_rust_vp_select_tiles_with_method(int32_t x, int32_t y, uint8_t method);
-void OPENTTD_RUST_CALL openttd_rust_vp_start_dragging(uint8_t process);
-void OPENTTD_RUST_CALL openttd_rust_place_proc_demolish_area(uint32_t tile);
-void OPENTTD_RUST_CALL openttd_rust_vp_start_place_sizing(uint32_t tile, uint8_t method, uint8_t process);
 /** Zoom the viewport of a window in or out: whether it did. */
 uint8_t OPENTTD_RUST_CALL openttd_rust_do_zoom_in_out_window(uint8_t how, OpenTTDWindow *w);
 }

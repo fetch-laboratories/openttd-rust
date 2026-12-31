@@ -53,6 +53,7 @@ mod bitmath_func;
 pub mod blitter;
 mod bmp;
 mod bridge;
+mod bridge_gui;
 mod bridge_map;
 mod bridge_type;
 mod builder;

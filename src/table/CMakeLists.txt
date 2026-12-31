@@ -4,5 +4,4 @@ add_files(
     newgrf_debug_data.h
     signal_data.h
     sprites.h
-    tree_land.h
 )

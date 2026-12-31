@@ -151,18 +151,6 @@ enum class WindowDefaultFlag : uint8_t {
 };
 using WindowDefaultFlags = EnumBitSet<WindowDefaultFlag, uint8_t>;
 
-/**
- * Compute the position of the top-left corner of a window to be opened right under the toolbar.
- * @param window_width the width of the window to get the position for.
- * @return Coordinate of the top-left corner of the new window.
- */
-inline Point GetToolbarAlignedWindowPosition(int window_width)
-{
-	Point pt;
-	openttd_rust_get_toolbar_aligned_window_position(window_width, pt);
-	return pt;
-}
-
 struct HotkeyList;
 struct OpenTTDHotkeyList;
 

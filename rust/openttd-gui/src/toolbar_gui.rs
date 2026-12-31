@@ -17,162 +17,426 @@ mod arrangement;
 
 use crate::airport_gui::show_build_air_toolbar;
 use crate::console_gui::iconsole_switch;
-use crate::dock_gui::{show_build_docks_scen_toolbar, show_build_docks_toolbar};
+use crate::dock_gui::show_build_docks_scen_toolbar;
+use crate::dock_gui::show_build_docks_toolbar;
 use crate::dropdown::show_drop_down_list;
 use crate::goal_gui::show_goals_list;
-use crate::graph_gui::{
-    show_cargo_payment_rates, show_company_value_graph, show_delivered_cargo_graph,
-    show_income_graph, show_operating_profit_graph, show_performance_history_graph,
-    show_performance_rating_detail,
-};
+use crate::graph_gui::show_cargo_payment_rates;
+use crate::graph_gui::show_company_value_graph;
+use crate::graph_gui::show_delivered_cargo_graph;
+use crate::graph_gui::show_income_graph;
+use crate::graph_gui::show_operating_profit_graph;
+use crate::graph_gui::show_performance_history_graph;
+use crate::graph_gui::show_performance_rating_detail;
 use crate::help_gui::show_help_window;
 use crate::house_picker_gui::show_build_house_picker;
 use crate::intro_gui::ask_exit_to_game_menu;
-use crate::league_gui::{
-    show_first_league_table, show_performance_league_table, show_script_league_table,
-};
-use crate::misc_gui::{show_about_window, show_land_info, show_query_string};
-use crate::rail_gui::{get_rail_type_drop_down_list, show_build_rail_toolbar};
-use crate::road_gui::{
-    get_road_type_drop_down_list, get_scen_road_type_drop_down_list, show_build_road_scen_toolbar,
-    show_build_road_toolbar,
-};
+use crate::league_gui::show_first_league_table;
+use crate::league_gui::show_performance_league_table;
+use crate::league_gui::show_script_league_table;
+use crate::misc_gui::show_about_window;
+use crate::misc_gui::show_land_info;
+use crate::misc_gui::show_query_string;
+use crate::rail_gui::get_rail_type_drop_down_list;
+use crate::rail_gui::show_build_rail_toolbar;
+use crate::road_gui::get_road_type_drop_down_list;
+use crate::road_gui::get_scen_road_type_drop_down_list;
+use crate::road_gui::show_build_road_scen_toolbar;
+use crate::road_gui::show_build_road_toolbar;
 use crate::screenshot_gui::show_screenshot_window;
 use crate::signs_gui::show_sign_list;
 use crate::story_gui::show_story_book;
+use crate::terraform_gui::show_editor_terraform_toolbar;
+use crate::terraform_gui::show_terraform_toolbar;
 use crate::transparency_gui::show_transparency_toolbar;
+use crate::tree_gui::show_build_trees_toolbar;
 use crate::vehicle_gui::list_window::show_vehicle_list_window;
-use crate::viewport_gui::{
-    show_extra_viewport_window, show_extra_viewport_window_for_tile_under_cursor,
-};
+use crate::viewport_gui::show_extra_viewport_window;
+use crate::viewport_gui::show_extra_viewport_window_for_tile_under_cursor;
 use CallBackFunction as Cbf;
-use arrangement::{make_main_container, make_scenario_container};
-use openttd_kernels::company_type::{CompanyID, CompanyMask};
-use openttd_kernels::gfx_type::{
-    Colours, CursorID, FontSize, SpriteID, StringAlignment, TextColour, WindowKeyCodes as Key,
-};
-use openttd_kernels::gui_api::{
-    AbstractFileType, CalendarTime, CalendarYear, CmdPause, CommandCallback, CompanyRef, Dimension,
-    DropDownIcon, DropDownList, DropDownListIconItem, DropDownListItem, DropDownListItemBase,
-    DropDownListStringItem, DropDownOption, DropDownOptions, DropDownString, EventState, GameState,
-    HighLightStyle, Hotkey, HotkeyList, IntervalTimer, NWidgetPart, PAL_NONE, PlaceHouses, Point,
-    PostedCommand, QueryStringFlag, QueryStringFlags, Rect, RustWindowDesc, SPR_ARROW_DOWN,
-    SPR_ARROW_UP, SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_EMPTY,
-    SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR,
-    SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
-    SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST,
-    SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING,
-    SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY,
-    SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SMALLMAP,
-    SPR_IMG_STORY_BOOK, SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN, SPR_IMG_TRAINLIST,
-    SPR_IMG_TRUCKLIST, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT, SPR_LOCK, SaveLoadOperation,
-    ScreenshotType, TextStyle, TransparencyOption, VehicleType, WidgetData, WidgetID, WidgetRef,
-    WidgetSize, WidgetType, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowFlag,
-    WindowHandler, WindowNumber, WindowPosition, WindowRef, ZoomStateChange, change_game_speed,
-    check_blitter, convert_ymd_to_date, ctrl_pressed, delete_all_messages, do_zoom_in_out_window,
-    draw_string, facility_display_opt, game_mode, game_speed, get_company_palette, get_height,
-    get_main_window, get_mask_for_road_tram_type, get_num_league_tables, get_road_types,
-    get_square_scaled_sprite_size, get_string, get_string_bounding_box, handle_exit_game_request,
-    handle_zoom_message, invalidate_window_classes_data, is_displayed, is_transparency_set,
-    iterate_league_tables, league_table_with_number, local_company,
-    make_drop_down_list_checked_item, make_drop_down_list_divider_item,
-    make_drop_down_list_icon_item, make_drop_down_list_string_item, make_leaf, make_nwidgets,
-    make_screenshot_with_confirm, make_spacer, mark_whole_screen_dirty, maxdim,
-    network_can_join_company, network_client_request_move, network_server, network_server_do_move,
-    networking, new_window, num_goals, num_story_pages, parse_integer_clamped, pause_mode,
-    place_proc_sign, position_main_toolbar, reset_object_to_place, set_facility_display_opt,
-    set_left_button_clicked, set_object_to_place, set_starting_year, settings_client,
-    settings_game, show_ai_config_window, show_build_industry_window, show_build_trees_toolbar,
-    show_cheat_window, show_client_list, show_company, show_company_finances,
-    show_company_stations, show_editor_terraform_toolbar, show_found_town_window,
-    show_framerate_window, show_game_options, show_gs_config_window, show_highscore_table,
-    show_industry_cargoes_window, show_industry_directory, show_last_news_message,
-    show_link_graph_legend, show_message_history, show_music_window, show_newgrf_settings,
-    show_save_load_dialog, show_script_debug_window, show_small_map, show_sprite_aligner_window,
-    show_subsidies_list, show_terraform_toolbar, show_town_directory, snd_click_beep,
-    snd_confirm_beep, sprite_exists, toggle_bounding_boxes, toggle_dirty_blocks,
-    toggle_display_opt, toggle_transparency, toggle_widget_outlines, toolbar_width,
-    type_availability, user_is_allowed_to_change_newgrfs,
-};
+use arrangement::make_main_container;
+use arrangement::make_scenario_container;
+use openttd_kernels::company_type::CompanyID;
+use openttd_kernels::company_type::CompanyMask;
+use openttd_kernels::gfx_type::Colours;
+use openttd_kernels::gfx_type::CursorID;
+use openttd_kernels::gfx_type::FontSize;
+use openttd_kernels::gfx_type::SpriteID;
+use openttd_kernels::gfx_type::StringAlignment;
+use openttd_kernels::gfx_type::TextColour;
+use openttd_kernels::gfx_type::WindowKeyCodes as Key;
+use openttd_kernels::gui_api::AbstractFileType;
+use openttd_kernels::gui_api::CalendarTime;
+use openttd_kernels::gui_api::CalendarYear;
+use openttd_kernels::gui_api::CmdPause;
+use openttd_kernels::gui_api::CommandCallback;
+use openttd_kernels::gui_api::CompanyRef;
+use openttd_kernels::gui_api::Dimension;
+use openttd_kernels::gui_api::DropDownIcon;
+use openttd_kernels::gui_api::DropDownList;
+use openttd_kernels::gui_api::DropDownListIconItem;
+use openttd_kernels::gui_api::DropDownListItem;
+use openttd_kernels::gui_api::DropDownListItemBase;
+use openttd_kernels::gui_api::DropDownListStringItem;
+use openttd_kernels::gui_api::DropDownOption;
+use openttd_kernels::gui_api::DropDownOptions;
+use openttd_kernels::gui_api::DropDownString;
+use openttd_kernels::gui_api::EventState;
+use openttd_kernels::gui_api::GameState;
+use openttd_kernels::gui_api::HighLightStyle;
+use openttd_kernels::gui_api::Hotkey;
+use openttd_kernels::gui_api::HotkeyList;
+use openttd_kernels::gui_api::IntervalTimer;
+use openttd_kernels::gui_api::NWidgetPart;
+use openttd_kernels::gui_api::PAL_NONE;
+use openttd_kernels::gui_api::PlaceHouses;
+use openttd_kernels::gui_api::Point;
+use openttd_kernels::gui_api::PostedCommand;
+use openttd_kernels::gui_api::QueryStringFlag;
+use openttd_kernels::gui_api::QueryStringFlags;
+use openttd_kernels::gui_api::Rect;
+use openttd_kernels::gui_api::RustWindowDesc;
+use openttd_kernels::gui_api::SPR_ARROW_DOWN;
+use openttd_kernels::gui_api::SPR_ARROW_UP;
+use openttd_kernels::gui_api::SPR_COMPANY_ICON;
+use openttd_kernels::gui_api::SPR_CURSOR_QUERY;
+use openttd_kernels::gui_api::SPR_CURSOR_SIGN;
+use openttd_kernels::gui_api::SPR_EMPTY;
+use openttd_kernels::gui_api::SPR_IMG_AIRPLANESLIST;
+use openttd_kernels::gui_api::SPR_IMG_AIRPORT;
+use openttd_kernels::gui_api::SPR_IMG_BUILD_CANAL;
+use openttd_kernels::gui_api::SPR_IMG_BUILDAIR;
+use openttd_kernels::gui_api::SPR_IMG_BUILDRAIL;
+use openttd_kernels::gui_api::SPR_IMG_BUILDROAD;
+use openttd_kernels::gui_api::SPR_IMG_BUILDTRAMS;
+use openttd_kernels::gui_api::SPR_IMG_BUILDWATER;
+use openttd_kernels::gui_api::SPR_IMG_COMPANY_FINANCE;
+use openttd_kernels::gui_api::SPR_IMG_COMPANY_GENERAL;
+use openttd_kernels::gui_api::SPR_IMG_COMPANY_LEAGUE;
+use openttd_kernels::gui_api::SPR_IMG_COMPANY_LIST;
+use openttd_kernels::gui_api::SPR_IMG_FASTFORWARD;
+use openttd_kernels::gui_api::SPR_IMG_GOAL;
+use openttd_kernels::gui_api::SPR_IMG_GRAPHS;
+use openttd_kernels::gui_api::SPR_IMG_INDUSTRY;
+use openttd_kernels::gui_api::SPR_IMG_LANDSCAPING;
+use openttd_kernels::gui_api::SPR_IMG_MESSAGES;
+use openttd_kernels::gui_api::SPR_IMG_MUSIC;
+use openttd_kernels::gui_api::SPR_IMG_PAUSE;
+use openttd_kernels::gui_api::SPR_IMG_PLANTTREES;
+use openttd_kernels::gui_api::SPR_IMG_QUERY;
+use openttd_kernels::gui_api::SPR_IMG_SAVE;
+use openttd_kernels::gui_api::SPR_IMG_SETTINGS;
+use openttd_kernels::gui_api::SPR_IMG_SHIPLIST;
+use openttd_kernels::gui_api::SPR_IMG_SIGN;
+use openttd_kernels::gui_api::SPR_IMG_SMALLMAP;
+use openttd_kernels::gui_api::SPR_IMG_STORY_BOOK;
+use openttd_kernels::gui_api::SPR_IMG_SUBSIDIES;
+use openttd_kernels::gui_api::SPR_IMG_SWITCH_TOOLBAR;
+use openttd_kernels::gui_api::SPR_IMG_TOWN;
+use openttd_kernels::gui_api::SPR_IMG_TRAINLIST;
+use openttd_kernels::gui_api::SPR_IMG_TRUCKLIST;
+use openttd_kernels::gui_api::SPR_IMG_ZOOMIN;
+use openttd_kernels::gui_api::SPR_IMG_ZOOMOUT;
+use openttd_kernels::gui_api::SPR_LOCK;
+use openttd_kernels::gui_api::SaveLoadOperation;
+use openttd_kernels::gui_api::ScreenshotType;
+use openttd_kernels::gui_api::TextStyle;
+use openttd_kernels::gui_api::TransparencyOption;
+use openttd_kernels::gui_api::VehicleType;
+use openttd_kernels::gui_api::WidgetData;
+use openttd_kernels::gui_api::WidgetID;
+use openttd_kernels::gui_api::WidgetRef;
+use openttd_kernels::gui_api::WidgetSize;
+use openttd_kernels::gui_api::WidgetType;
+use openttd_kernels::gui_api::WindowClass;
+use openttd_kernels::gui_api::WindowDefaultFlag;
+use openttd_kernels::gui_api::WindowDefaultFlags;
+use openttd_kernels::gui_api::WindowFlag;
+use openttd_kernels::gui_api::WindowHandler;
+use openttd_kernels::gui_api::WindowNumber;
+use openttd_kernels::gui_api::WindowPosition;
+use openttd_kernels::gui_api::WindowRef;
+use openttd_kernels::gui_api::ZoomStateChange;
+use openttd_kernels::gui_api::change_game_speed;
+use openttd_kernels::gui_api::check_blitter;
+use openttd_kernels::gui_api::convert_ymd_to_date;
+use openttd_kernels::gui_api::ctrl_pressed;
+use openttd_kernels::gui_api::delete_all_messages;
+use openttd_kernels::gui_api::do_zoom_in_out_window;
+use openttd_kernels::gui_api::draw_string;
+use openttd_kernels::gui_api::facility_display_opt;
+use openttd_kernels::gui_api::game_mode;
+use openttd_kernels::gui_api::game_speed;
+use openttd_kernels::gui_api::get_company_palette;
+use openttd_kernels::gui_api::get_height;
+use openttd_kernels::gui_api::get_main_window;
+use openttd_kernels::gui_api::get_mask_for_road_tram_type;
+use openttd_kernels::gui_api::get_num_league_tables;
+use openttd_kernels::gui_api::get_road_types;
+use openttd_kernels::gui_api::get_square_scaled_sprite_size;
+use openttd_kernels::gui_api::get_string;
+use openttd_kernels::gui_api::get_string_bounding_box;
+use openttd_kernels::gui_api::handle_exit_game_request;
+use openttd_kernels::gui_api::handle_zoom_message;
+use openttd_kernels::gui_api::invalidate_window_classes_data;
+use openttd_kernels::gui_api::is_displayed;
+use openttd_kernels::gui_api::is_transparency_set;
+use openttd_kernels::gui_api::iterate_league_tables;
+use openttd_kernels::gui_api::league_table_with_number;
+use openttd_kernels::gui_api::local_company;
+use openttd_kernels::gui_api::make_drop_down_list_checked_item;
+use openttd_kernels::gui_api::make_drop_down_list_divider_item;
+use openttd_kernels::gui_api::make_drop_down_list_icon_item;
+use openttd_kernels::gui_api::make_drop_down_list_string_item;
+use openttd_kernels::gui_api::make_leaf;
+use openttd_kernels::gui_api::make_nwidgets;
+use openttd_kernels::gui_api::make_screenshot_with_confirm;
+use openttd_kernels::gui_api::make_spacer;
+use openttd_kernels::gui_api::mark_whole_screen_dirty;
+use openttd_kernels::gui_api::maxdim;
+use openttd_kernels::gui_api::network_can_join_company;
+use openttd_kernels::gui_api::network_client_request_move;
+use openttd_kernels::gui_api::network_server;
+use openttd_kernels::gui_api::network_server_do_move;
+use openttd_kernels::gui_api::networking;
+use openttd_kernels::gui_api::new_window;
+use openttd_kernels::gui_api::num_goals;
+use openttd_kernels::gui_api::num_story_pages;
+use openttd_kernels::gui_api::parse_integer_clamped;
+use openttd_kernels::gui_api::pause_mode;
+use openttd_kernels::gui_api::place_proc_sign;
+use openttd_kernels::gui_api::position_main_toolbar;
+use openttd_kernels::gui_api::reset_object_to_place;
+use openttd_kernels::gui_api::set_facility_display_opt;
+use openttd_kernels::gui_api::set_left_button_clicked;
+use openttd_kernels::gui_api::set_object_to_place;
+use openttd_kernels::gui_api::set_starting_year;
+use openttd_kernels::gui_api::settings_client;
+use openttd_kernels::gui_api::settings_game;
+use openttd_kernels::gui_api::show_ai_config_window;
+use openttd_kernels::gui_api::show_build_industry_window;
+use openttd_kernels::gui_api::show_cheat_window;
+use openttd_kernels::gui_api::show_client_list;
+use openttd_kernels::gui_api::show_company;
+use openttd_kernels::gui_api::show_company_finances;
+use openttd_kernels::gui_api::show_company_stations;
+use openttd_kernels::gui_api::show_found_town_window;
+use openttd_kernels::gui_api::show_framerate_window;
+use openttd_kernels::gui_api::show_game_options;
+use openttd_kernels::gui_api::show_gs_config_window;
+use openttd_kernels::gui_api::show_highscore_table;
+use openttd_kernels::gui_api::show_industry_cargoes_window;
+use openttd_kernels::gui_api::show_industry_directory;
+use openttd_kernels::gui_api::show_last_news_message;
+use openttd_kernels::gui_api::show_link_graph_legend;
+use openttd_kernels::gui_api::show_message_history;
+use openttd_kernels::gui_api::show_music_window;
+use openttd_kernels::gui_api::show_newgrf_settings;
+use openttd_kernels::gui_api::show_save_load_dialog;
+use openttd_kernels::gui_api::show_script_debug_window;
+use openttd_kernels::gui_api::show_small_map;
+use openttd_kernels::gui_api::show_sprite_aligner_window;
+use openttd_kernels::gui_api::show_subsidies_list;
+use openttd_kernels::gui_api::show_town_directory;
+use openttd_kernels::gui_api::snd_click_beep;
+use openttd_kernels::gui_api::snd_confirm_beep;
+use openttd_kernels::gui_api::sprite_exists;
+use openttd_kernels::gui_api::toggle_bounding_boxes;
+use openttd_kernels::gui_api::toggle_dirty_blocks;
+use openttd_kernels::gui_api::toggle_display_opt;
+use openttd_kernels::gui_api::toggle_transparency;
+use openttd_kernels::gui_api::toggle_widget_outlines;
+use openttd_kernels::gui_api::toolbar_width;
+use openttd_kernels::gui_api::type_availability;
+use openttd_kernels::gui_api::user_is_allowed_to_change_newgrfs;
 use openttd_kernels::network_type::ClientID;
-use openttd_kernels::openttd::{DisplayOptions, GameMode, PauseMode};
+use openttd_kernels::openttd::DisplayOptions;
+use openttd_kernels::openttd::GameMode;
+use openttd_kernels::openttd::PauseMode;
 use openttd_kernels::rail_type::RailType;
-use openttd_kernels::road_type::{RoadTramType, RoadTramTypes, RoadType};
-use openttd_kernels::services_assert::{not_reached, shared};
+use openttd_kernels::road_type::RoadTramType;
+use openttd_kernels::road_type::RoadTramTypes;
+use openttd_kernels::road_type::RoadType;
+use openttd_kernels::services_assert::not_reached;
+use openttd_kernels::services_assert::shared;
 use openttd_kernels::station_type::StationFacility;
 use openttd_kernels::story_type::StoryPageID;
 use openttd_kernels::string_type::CharSetFilter;
-use openttd_kernels::strings_type::{StringID, StringParameterData};
-use openttd_kernels::table::strings::{
-    STR_ABOUT_MENU_ABOUT_OPENTTD, STR_ABOUT_MENU_AI_DEBUG, STR_ABOUT_MENU_HELP,
-    STR_ABOUT_MENU_LAND_BLOCK_INFO, STR_ABOUT_MENU_SCREENSHOT, STR_ABOUT_MENU_SHOW_FRAMERATE,
-    STR_ABOUT_MENU_SPRITE_ALIGNER, STR_ABOUT_MENU_TOGGLE_BOUNDING_BOXES,
-    STR_ABOUT_MENU_TOGGLE_CONSOLE, STR_ABOUT_MENU_TOGGLE_DIRTY_BLOCKS,
-    STR_ABOUT_MENU_TOGGLE_WIDGET_OUTLINES, STR_AIRCRAFT_MENU_AIRPORT_CONSTRUCTION,
-    STR_COMPANY_NAME_COMPANY_NUM, STR_FILE_MENU_EXIT, STR_FILE_MENU_LOAD_GAME,
-    STR_FILE_MENU_QUIT_GAME, STR_FILE_MENU_SAVE_GAME, STR_GOALS_SPECTATOR,
-    STR_GRAPH_MENU_CARGO_PAYMENT_RATES, STR_GRAPH_MENU_COMPANY_LEAGUE_TABLE,
-    STR_GRAPH_MENU_COMPANY_VALUE_GRAPH, STR_GRAPH_MENU_DELIVERED_CARGO_GRAPH,
-    STR_GRAPH_MENU_DETAILED_PERFORMANCE_RATING, STR_GRAPH_MENU_HIGHSCORE,
-    STR_GRAPH_MENU_INCOME_GRAPH, STR_GRAPH_MENU_OPERATING_PROFIT_GRAPH,
-    STR_GRAPH_MENU_PERFORMANCE_HISTORY_GRAPH, STR_INDUSTRY_MENU_FUND_NEW_INDUSTRY,
-    STR_INDUSTRY_MENU_INDUSTRY_CHAIN, STR_INDUSTRY_MENU_INDUSTRY_DIRECTORY, STR_JUST_DATE_LONG,
-    STR_JUST_INT, STR_LANDSCAPING_MENU_LANDSCAPING, STR_LANDSCAPING_MENU_PLACE_SIGN,
-    STR_LANDSCAPING_MENU_PLANT_TREES, STR_MAP_MENU_EXTRA_VIEWPORT, STR_MAP_MENU_LINGRAPH_LEGEND,
-    STR_MAP_MENU_MAP_OF_WORLD, STR_MAP_MENU_SIGN_LIST, STR_MAPGEN_START_DATE_QUERY_CAPT,
-    STR_NETWORK_COMPANY_LIST_CLIENT_LIST, STR_NETWORK_COMPANY_LIST_SPECTATE,
-    STR_NEWS_MENU_DELETE_ALL_MESSAGES, STR_NEWS_MENU_LAST_MESSAGE_NEWS_REPORT,
-    STR_NEWS_MENU_MESSAGE_HISTORY_MENU, STR_NULL, STR_SCENEDIT_FILE_MENU_LOAD_HEIGHTMAP,
-    STR_SCENEDIT_FILE_MENU_LOAD_SCENARIO, STR_SCENEDIT_FILE_MENU_QUIT,
-    STR_SCENEDIT_FILE_MENU_QUIT_EDITOR, STR_SCENEDIT_FILE_MENU_SAVE_HEIGHTMAP,
-    STR_SCENEDIT_FILE_MENU_SAVE_SCENARIO, STR_SCENEDIT_TOOLBAR_DISPLAY_MAP_TOWN_DIRECTORY_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_INDUSTRY_GENERATION_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_LANDSCAPE_GENERATION_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_MOVE_THE_STARTING_DATE_BACKWARD_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_MOVE_THE_STARTING_DATE_FORWARD_TOOLTIP, STR_SCENEDIT_TOOLBAR_OPENTTD,
-    STR_SCENEDIT_TOOLBAR_PLACE_SIGN_TOOLTIP, STR_SCENEDIT_TOOLBAR_PLANT_TREES_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_ROAD_CONSTRUCTION_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_SAVE_SCENARIO_LOAD_SCENARIO_TOOLTIP, STR_SCENEDIT_TOOLBAR_SCENARIO_EDITOR,
-    STR_SCENEDIT_TOOLBAR_SET_DATE_TOOLTIP, STR_SCENEDIT_TOOLBAR_TOWN_GENERATION_TOOLTIP,
-    STR_SCENEDIT_TOOLBAR_TRAM_CONSTRUCTION_TOOLTIP, STR_SCENEDIT_TOWN_MENU_BUILD_TOWN,
-    STR_SCENEDIT_TOWN_MENU_PACE_HOUSE, STR_SETTINGS_MENU_AI_SETTINGS,
-    STR_SETTINGS_MENU_FULL_ANIMATION, STR_SETTINGS_MENU_FULL_DETAIL,
-    STR_SETTINGS_MENU_GAME_OPTIONS, STR_SETTINGS_MENU_GAMESCRIPT_SETTINGS,
-    STR_SETTINGS_MENU_NEWGRF_SETTINGS, STR_SETTINGS_MENU_SANDBOX_OPTIONS,
-    STR_SETTINGS_MENU_SHOW_COMPETITOR_SIGNS, STR_SETTINGS_MENU_SIGNS_DISPLAYED,
-    STR_SETTINGS_MENU_STATION_NAMES_BUS, STR_SETTINGS_MENU_STATION_NAMES_DISPLAYED,
-    STR_SETTINGS_MENU_STATION_NAMES_GHOST, STR_SETTINGS_MENU_STATION_NAMES_LORRY,
-    STR_SETTINGS_MENU_STATION_NAMES_PLANE, STR_SETTINGS_MENU_STATION_NAMES_SHIP,
-    STR_SETTINGS_MENU_STATION_NAMES_TRAIN, STR_SETTINGS_MENU_TOWN_NAMES_DISPLAYED,
-    STR_SETTINGS_MENU_TRANSPARENCY_OPTIONS, STR_SETTINGS_MENU_TRANSPARENT_BUILDINGS,
-    STR_SETTINGS_MENU_TRANSPARENT_SIGNS, STR_SETTINGS_MENU_WAYPOINTS_DISPLAYED,
-    STR_STORY_BOOK_SPECTATOR, STR_SUBSIDIES_MENU_SUBSIDIES, STR_TOOLBAR_SOUND_MUSIC,
-    STR_TOOLBAR_TOOLTIP_BUILD_SHIP_DOCKS, STR_TOOLBAR_TOOLTIP_FORWARD,
-    STR_TOOLBAR_TOOLTIP_LAND_BLOCK_INFORMATION, STR_TOOLBAR_TOOLTIP_OPTIONS,
-    STR_TOOLBAR_TOOLTIP_PAUSE_GAME, STR_TOOLBAR_TOOLTIP_SHOW_SOUND_MUSIC_WINDOW,
-    STR_TOOLBAR_TOOLTIP_SWITCH_TOOLBAR, STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN,
-    STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT, STR_TOWN_MENU_FOUND_TOWN, STR_TOWN_MENU_TOWN_DIRECTORY,
-    STR_WATERWAYS_MENU_WATERWAYS_CONSTRUCTION,
-};
+use openttd_kernels::strings_type::StringID;
+use openttd_kernels::strings_type::StringParameterData;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_ABOUT_OPENTTD;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_AI_DEBUG;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_HELP;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_LAND_BLOCK_INFO;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_SCREENSHOT;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_SHOW_FRAMERATE;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_SPRITE_ALIGNER;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_TOGGLE_BOUNDING_BOXES;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_TOGGLE_CONSOLE;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_TOGGLE_DIRTY_BLOCKS;
+use openttd_kernels::table::strings::STR_ABOUT_MENU_TOGGLE_WIDGET_OUTLINES;
+use openttd_kernels::table::strings::STR_AIRCRAFT_MENU_AIRPORT_CONSTRUCTION;
+use openttd_kernels::table::strings::STR_COMPANY_NAME_COMPANY_NUM;
+use openttd_kernels::table::strings::STR_FILE_MENU_EXIT;
+use openttd_kernels::table::strings::STR_FILE_MENU_LOAD_GAME;
+use openttd_kernels::table::strings::STR_FILE_MENU_QUIT_GAME;
+use openttd_kernels::table::strings::STR_FILE_MENU_SAVE_GAME;
+use openttd_kernels::table::strings::STR_GOALS_SPECTATOR;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_CARGO_PAYMENT_RATES;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_COMPANY_LEAGUE_TABLE;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_COMPANY_VALUE_GRAPH;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_DELIVERED_CARGO_GRAPH;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_DETAILED_PERFORMANCE_RATING;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_HIGHSCORE;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_INCOME_GRAPH;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_OPERATING_PROFIT_GRAPH;
+use openttd_kernels::table::strings::STR_GRAPH_MENU_PERFORMANCE_HISTORY_GRAPH;
+use openttd_kernels::table::strings::STR_INDUSTRY_MENU_FUND_NEW_INDUSTRY;
+use openttd_kernels::table::strings::STR_INDUSTRY_MENU_INDUSTRY_CHAIN;
+use openttd_kernels::table::strings::STR_INDUSTRY_MENU_INDUSTRY_DIRECTORY;
+use openttd_kernels::table::strings::STR_JUST_DATE_LONG;
+use openttd_kernels::table::strings::STR_JUST_INT;
+use openttd_kernels::table::strings::STR_LANDSCAPING_MENU_LANDSCAPING;
+use openttd_kernels::table::strings::STR_LANDSCAPING_MENU_PLACE_SIGN;
+use openttd_kernels::table::strings::STR_LANDSCAPING_MENU_PLANT_TREES;
+use openttd_kernels::table::strings::STR_MAP_MENU_EXTRA_VIEWPORT;
+use openttd_kernels::table::strings::STR_MAP_MENU_LINGRAPH_LEGEND;
+use openttd_kernels::table::strings::STR_MAP_MENU_MAP_OF_WORLD;
+use openttd_kernels::table::strings::STR_MAP_MENU_SIGN_LIST;
+use openttd_kernels::table::strings::STR_MAPGEN_START_DATE_QUERY_CAPT;
+use openttd_kernels::table::strings::STR_NETWORK_COMPANY_LIST_CLIENT_LIST;
+use openttd_kernels::table::strings::STR_NETWORK_COMPANY_LIST_SPECTATE;
+use openttd_kernels::table::strings::STR_NEWS_MENU_DELETE_ALL_MESSAGES;
+use openttd_kernels::table::strings::STR_NEWS_MENU_LAST_MESSAGE_NEWS_REPORT;
+use openttd_kernels::table::strings::STR_NEWS_MENU_MESSAGE_HISTORY_MENU;
+use openttd_kernels::table::strings::STR_NULL;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_LOAD_HEIGHTMAP;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_LOAD_SCENARIO;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_QUIT;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_QUIT_EDITOR;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_SAVE_HEIGHTMAP;
+use openttd_kernels::table::strings::STR_SCENEDIT_FILE_MENU_SAVE_SCENARIO;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_DISPLAY_MAP_TOWN_DIRECTORY_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_INDUSTRY_GENERATION_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_LANDSCAPE_GENERATION_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_MOVE_THE_STARTING_DATE_BACKWARD_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_MOVE_THE_STARTING_DATE_FORWARD_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_OPENTTD;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_PLACE_SIGN_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_PLANT_TREES_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_ROAD_CONSTRUCTION_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_SAVE_SCENARIO_LOAD_SCENARIO_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_SCENARIO_EDITOR;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_SET_DATE_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_TOWN_GENERATION_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOOLBAR_TRAM_CONSTRUCTION_TOOLTIP;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOWN_MENU_BUILD_TOWN;
+use openttd_kernels::table::strings::STR_SCENEDIT_TOWN_MENU_PACE_HOUSE;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_AI_SETTINGS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_FULL_ANIMATION;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_FULL_DETAIL;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_GAME_OPTIONS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_GAMESCRIPT_SETTINGS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_NEWGRF_SETTINGS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_SANDBOX_OPTIONS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_SHOW_COMPETITOR_SIGNS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_SIGNS_DISPLAYED;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_BUS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_DISPLAYED;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_GHOST;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_LORRY;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_PLANE;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_SHIP;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_STATION_NAMES_TRAIN;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_TOWN_NAMES_DISPLAYED;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_TRANSPARENCY_OPTIONS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_TRANSPARENT_BUILDINGS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_TRANSPARENT_SIGNS;
+use openttd_kernels::table::strings::STR_SETTINGS_MENU_WAYPOINTS_DISPLAYED;
+use openttd_kernels::table::strings::STR_STORY_BOOK_SPECTATOR;
+use openttd_kernels::table::strings::STR_SUBSIDIES_MENU_SUBSIDIES;
+use openttd_kernels::table::strings::STR_TOOLBAR_SOUND_MUSIC;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_BUILD_SHIP_DOCKS;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_FORWARD;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_LAND_BLOCK_INFORMATION;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_OPTIONS;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_PAUSE_GAME;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_SHOW_SOUND_MUSIC_WINDOW;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_SWITCH_TOOLBAR;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_IN;
+use openttd_kernels::table::strings::STR_TOOLBAR_TOOLTIP_ZOOM_THE_VIEW_OUT;
+use openttd_kernels::table::strings::STR_TOWN_MENU_FOUND_TOWN;
+use openttd_kernels::table::strings::STR_TOWN_MENU_TOWN_DIRECTORY;
+use openttd_kernels::table::strings::STR_WATERWAYS_MENU_WATERWAYS_CONSTRUCTION;
 use openttd_kernels::tile_type::TileIndex;
 use openttd_kernels::town_type::TownFounding;
-use openttd_kernels::widget::part_functions::{
-    end_container, ncontainer, nwidget_function, nwidget_id, set_alignment, set_fill,
-    set_padding_all, set_pip, set_sprite_tip, set_text_style, set_tool_tip,
-};
-use openttd_kernels::widgets::{
-    WID_TE_DATE, WID_TE_DATE_BACKWARD, WID_TE_DATE_FORWARD, WID_TE_DATE_PANEL, WID_TE_FAST_FORWARD,
-    WID_TE_HELP, WID_TE_INDUSTRY, WID_TE_LAND_GENERATE, WID_TE_MUSIC_SOUND, WID_TE_PAUSE,
-    WID_TE_ROADS, WID_TE_SAVE, WID_TE_SETTINGS, WID_TE_SIGNS, WID_TE_SMALL_MAP, WID_TE_SPACER,
-    WID_TE_SWITCH_BAR, WID_TE_TOWN_GENERATE, WID_TE_TRAMS, WID_TE_TREES, WID_TE_WATER,
-    WID_TE_ZOOM_IN, WID_TE_ZOOM_OUT, WID_TN_AIR, WID_TN_AIRCRAFT, WID_TN_BUILDING_TOOLS_START,
-    WID_TN_COMPANIES, WID_TN_FAST_FORWARD, WID_TN_FINANCES, WID_TN_GOAL, WID_TN_GRAPHS,
-    WID_TN_HELP, WID_TN_INDUSTRIES, WID_TN_LANDSCAPE, WID_TN_LEAGUE, WID_TN_MESSAGES,
-    WID_TN_MUSIC_SOUND, WID_TN_PAUSE, WID_TN_RAILS, WID_TN_ROADS, WID_TN_ROADVEHS, WID_TN_SAVE,
-    WID_TN_SETTINGS, WID_TN_SHIPS, WID_TN_SMALL_MAP, WID_TN_STATIONS, WID_TN_STORY,
-    WID_TN_SUBSIDIES, WID_TN_SWITCH_BAR, WID_TN_TOWNS, WID_TN_TRAINS, WID_TN_TRAMS,
-    WID_TN_VEHICLE_START, WID_TN_WATER, WID_TN_ZOOM_IN, WID_TN_ZOOM_OUT,
-};
+use openttd_kernels::widget::part_functions::end_container;
+use openttd_kernels::widget::part_functions::ncontainer;
+use openttd_kernels::widget::part_functions::nwidget_function;
+use openttd_kernels::widget::part_functions::nwidget_id;
+use openttd_kernels::widget::part_functions::set_alignment;
+use openttd_kernels::widget::part_functions::set_fill;
+use openttd_kernels::widget::part_functions::set_padding_all;
+use openttd_kernels::widget::part_functions::set_pip;
+use openttd_kernels::widget::part_functions::set_sprite_tip;
+use openttd_kernels::widget::part_functions::set_text_style;
+use openttd_kernels::widget::part_functions::set_tool_tip;
+use openttd_kernels::widgets::WID_TE_DATE;
+use openttd_kernels::widgets::WID_TE_DATE_BACKWARD;
+use openttd_kernels::widgets::WID_TE_DATE_FORWARD;
+use openttd_kernels::widgets::WID_TE_DATE_PANEL;
+use openttd_kernels::widgets::WID_TE_FAST_FORWARD;
+use openttd_kernels::widgets::WID_TE_HELP;
+use openttd_kernels::widgets::WID_TE_INDUSTRY;
+use openttd_kernels::widgets::WID_TE_LAND_GENERATE;
+use openttd_kernels::widgets::WID_TE_MUSIC_SOUND;
+use openttd_kernels::widgets::WID_TE_PAUSE;
+use openttd_kernels::widgets::WID_TE_ROADS;
+use openttd_kernels::widgets::WID_TE_SAVE;
+use openttd_kernels::widgets::WID_TE_SETTINGS;
+use openttd_kernels::widgets::WID_TE_SIGNS;
+use openttd_kernels::widgets::WID_TE_SMALL_MAP;
+use openttd_kernels::widgets::WID_TE_SPACER;
+use openttd_kernels::widgets::WID_TE_SWITCH_BAR;
+use openttd_kernels::widgets::WID_TE_TOWN_GENERATE;
+use openttd_kernels::widgets::WID_TE_TRAMS;
+use openttd_kernels::widgets::WID_TE_TREES;
+use openttd_kernels::widgets::WID_TE_WATER;
+use openttd_kernels::widgets::WID_TE_ZOOM_IN;
+use openttd_kernels::widgets::WID_TE_ZOOM_OUT;
+use openttd_kernels::widgets::WID_TN_AIR;
+use openttd_kernels::widgets::WID_TN_AIRCRAFT;
+use openttd_kernels::widgets::WID_TN_BUILDING_TOOLS_START;
+use openttd_kernels::widgets::WID_TN_COMPANIES;
+use openttd_kernels::widgets::WID_TN_FAST_FORWARD;
+use openttd_kernels::widgets::WID_TN_FINANCES;
+use openttd_kernels::widgets::WID_TN_GOAL;
+use openttd_kernels::widgets::WID_TN_GRAPHS;
+use openttd_kernels::widgets::WID_TN_HELP;
+use openttd_kernels::widgets::WID_TN_INDUSTRIES;
+use openttd_kernels::widgets::WID_TN_LANDSCAPE;
+use openttd_kernels::widgets::WID_TN_LEAGUE;
+use openttd_kernels::widgets::WID_TN_MESSAGES;
+use openttd_kernels::widgets::WID_TN_MUSIC_SOUND;
+use openttd_kernels::widgets::WID_TN_PAUSE;
+use openttd_kernels::widgets::WID_TN_RAILS;
+use openttd_kernels::widgets::WID_TN_ROADS;
+use openttd_kernels::widgets::WID_TN_ROADVEHS;
+use openttd_kernels::widgets::WID_TN_SAVE;
+use openttd_kernels::widgets::WID_TN_SETTINGS;
+use openttd_kernels::widgets::WID_TN_SHIPS;
+use openttd_kernels::widgets::WID_TN_SMALL_MAP;
+use openttd_kernels::widgets::WID_TN_STATIONS;
+use openttd_kernels::widgets::WID_TN_STORY;
+use openttd_kernels::widgets::WID_TN_SUBSIDIES;
+use openttd_kernels::widgets::WID_TN_SWITCH_BAR;
+use openttd_kernels::widgets::WID_TN_TOWNS;
+use openttd_kernels::widgets::WID_TN_TRAINS;
+use openttd_kernels::widgets::WID_TN_TRAMS;
+use openttd_kernels::widgets::WID_TN_VEHICLE_START;
+use openttd_kernels::widgets::WID_TN_WATER;
+use openttd_kernels::widgets::WID_TN_ZOOM_IN;
+use openttd_kernels::widgets::WID_TN_ZOOM_OUT;
 
 /// `_last_built_railtype`.
 static LAST_BUILT_RAILTYPE: GameState<RailType> = GameState::new(RailType::RAILTYPE_RAIL);
@@ -1444,7 +1708,9 @@ fn toolbar_forest_click(w: WindowRef) -> CallBackFunction {
 /// `MenuClickForest`: handle click on the entry in the landscaping menu.
 fn menu_click_forest(index: i32) -> CallBackFunction {
     match index {
-        0 => show_terraform_toolbar(None),
+        0 => {
+            show_terraform_toolbar(None);
+        }
         1 => show_build_trees_toolbar(),
         2 => return select_sign_tool(),
         _ => {}
@@ -1995,7 +2261,9 @@ impl WindowHandler for MainToolbarWindow {
                     show_cheat_window();
                 }
             }
-            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => show_terraform_toolbar(None),
+            Some(MainToolbarHotkeys::MTHK_TERRAFORM) => {
+                show_terraform_toolbar(None);
+            }
             Some(MainToolbarHotkeys::MTHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();
             }
@@ -2582,7 +2850,9 @@ impl WindowHandler for ScenarioEditorToolbarWindow {
             Some(MainToolbarEditorHotkeys::MTEHK_ZOOM_OUT) => {
                 toolbar_zoom_out_click(w);
             }
-            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => show_editor_terraform_toolbar(),
+            Some(MainToolbarEditorHotkeys::MTEHK_TERRAFORM) => {
+                show_editor_terraform_toolbar();
+            }
             Some(MainToolbarEditorHotkeys::MTEHK_SMALLMAP) => show_small_map(),
             Some(MainToolbarEditorHotkeys::MTEHK_EXTRA_VIEWPORT) => {
                 show_extra_viewport_window_for_tile_under_cursor();

@@ -328,14 +328,6 @@ pub extern "C" fn openttd_rust_engine_mapping_get(
     get_id(VehicleType::from_underlying(r#type), grf_local_id, grfid).base()
 }
 
-/// [`reset_to_current_newgrf_config`] for `EngineOverrideManager::ResetToCurrentNewGRFConfig`'s
-/// C++ callers.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_reset_config_abi(s: &Services) -> u8 {
-    u8::from(reset_to_current_newgrf_config(s))
-}
-
 /* _grf_id_overrides, GetNewEngine and GetNewEngineID (newgrf.cpp) */
 
 /// `_grf_id_overrides`.

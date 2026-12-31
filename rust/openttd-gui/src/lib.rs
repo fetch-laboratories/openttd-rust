@@ -14,6 +14,7 @@
 mod aircraft_gui;
 mod airport_gui;
 mod autoreplace_gui;
+mod bridge_gui;
 mod build_vehicle_gui;
 mod console_gui;
 mod date_gui;
@@ -49,18 +50,22 @@ mod ship_gui;
 mod signs_gui;
 mod statusbar_gui;
 mod story_gui;
+mod terraform_gui;
 mod textfile_gui;
 mod timetable_gui;
 mod toolbar_gui;
 mod train_gui;
 mod transparency_gui;
+mod tree_gui;
 mod vehicle_gui;
 mod vehicle_gui_base;
 mod viewport_gui;
 mod waypoint_gui;
 
 use crate::vehicle_gui::list_window;
-use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
+use openttd_kernels::gui_api::RustWindowDesc;
+use openttd_kernels::gui_api::RustWindows;
+use openttd_kernels::gui_api::install;
 
 /// The descriptions that are Rust, sorted: the original's source file, the number of the
 /// description among those of that file, from 0, and the description. Whoever ports a window adds
@@ -83,6 +88,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         2,
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
+    ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
@@ -151,6 +157,12 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("statusbar_gui.cpp", 0, &statusbar_gui::MAIN_STATUS_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
+    ("terraform_gui.cpp", 0, &terraform_gui::TERRAFORM_DESC),
+    (
+        "terraform_gui.cpp",
+        1,
+        &terraform_gui::SCEN_EDIT_LAND_GEN_DESC,
+    ),
     ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
@@ -160,6 +172,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         0,
         &transparency_gui::TRANSPARENCY_DESC,
     ),
+    ("tree_gui.cpp", 0, &tree_gui::BUILD_TREES_DESC),
     ("vehicle_gui.cpp", 1, &list_window::VEHICLE_LIST_DESC[0]),
     ("vehicle_gui.cpp", 2, &list_window::VEHICLE_LIST_DESC[1]),
     ("vehicle_gui.cpp", 3, &list_window::VEHICLE_LIST_DESC[2]),

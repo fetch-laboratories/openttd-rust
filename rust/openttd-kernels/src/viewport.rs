@@ -958,13 +958,6 @@ pub(crate) fn close_viewport(vp: Option<ViewportRef>) {
     with_open_viewports(|open| open.viewports.retain(|&open| open != vp.as_ptr()));
 }
 
-/// `MarkTileDirtyByTile(tile)`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_mark_tile_dirty(tile: u32) {
-    mark_tile_dirty_by_tile(crate::services_assert::shared(), TileIndex::from_base(tile));
-}
-
 #[cfg(test)]
 mod tests {
     use super::{

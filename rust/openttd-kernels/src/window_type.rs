@@ -76,6 +76,8 @@ impl WindowClass {
     pub const WC_BUILD_SIGNAL: Self = Self(7);
     /// Build bridge.
     pub const WC_BUILD_BRIDGE: Self = Self(55);
+    /// Build trees.
+    pub const WC_BUILD_TREES: Self = Self(5);
     /// Build depot.
     pub const WC_BUILD_DEPOT: Self = Self(59);
     /// Build station.

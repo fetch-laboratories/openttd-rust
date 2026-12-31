@@ -201,7 +201,7 @@ fn get_auto_place_position(width: i32, height: i32) -> Point {
 /// opened right under the toolbar. `window_width` is the width of the window.
 ///
 /// # Panics
-/// Without a main toolbar.
+/// There is no main toolbar yet.
 #[must_use]
 pub fn get_toolbar_aligned_window_position(window_width: i32) -> Point {
     let w = main_toolbar().expect("windows open under the main toolbar once there is one");
