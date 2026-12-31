@@ -4,12 +4,14 @@
 #define RUST_VEHICLE_GUI_FFI_H
 #include "call_ffi.h"
 #include "../vehicle_type.h"
+#include <cstddef>
 #include <cstdint>
+struct Group;
 struct OpenTTDVehicle;
 struct Rect;
 extern "C" {
-/** Gives each item of the tree of groups to `push`, which appends it to `dst`: a group, its indentation level and the bitmask of where the levels continue. */
-void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *dst, bool fold, uint8_t owner, uint8_t veh_type, void (*push)(void *dst, uint16_t group, uint8_t indent, uint16_t level_mask) noexcept);
+/** Fills the empty tree of groups `list` by functions that add a group with its indentation level, read that level at a place, and store the bitmask of where the levels continue there. */
+void OPENTTD_RUST_CALL openttd_rust_build_gui_group_list(void *list, bool fold, uint8_t owner, uint8_t veh_type, void (*push)(void *list, const Group *group, uint8_t indent) noexcept, uint8_t (*indent)(const void *list, size_t place) noexcept, void (*set_level_mask)(void *list, size_t place, uint16_t level_mask) noexcept);
 uint32_t OPENTTD_RUST_CALL openttd_rust_cargo_subtype_text(const OpenTTDVehicle *v);
 /** Draws an image of a vehicle chain of any type. */
 void OPENTTD_RUST_CALL openttd_rust_draw_vehicle_image(const OpenTTDVehicle *v, const Rect *r, uint32_t selection, EngineImageType image_type, int32_t skip, uint32_t drag_dest);

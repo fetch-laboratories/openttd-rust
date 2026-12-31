@@ -186,6 +186,11 @@ impl GroupRef {
     pub fn get_if_valid(index: GroupID) -> Option<Self> {
         GROUP_POOL.get_if_valid(index).map(Self)
     }
+    /// The record, for C++.
+    #[must_use]
+    pub const fn as_ptr(self) -> *const Group {
+        self.0
+    }
     /// `Group::IsValidID(index)`.
     #[must_use]
     pub fn is_valid_id(index: GroupID) -> bool {

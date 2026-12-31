@@ -33,10 +33,10 @@ use openttd_kernels::gui_api::{
     WidgetRef, WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front, cargo_spec_get,
     centre_bounds, clamp, clamp_to_u32, draw_company_icon, draw_frame_rect, draw_string,
-    draw_string_multi_line_with_clipping, economy_month, economy_year, get_colour_gradient,
-    get_currency, get_height, get_param_max_value, get_sprite_size, get_string,
-    get_string_bounding_box, get_transported_goods_income, gfx_draw_line, gfx_fill_rect,
-    grey_scale, gui_zoom, invalidate_window_data, is_inside_mm, is_valid_company,
+    draw_string_in, draw_string_multi_line_with_clipping, economy_month, economy_year,
+    get_colour_gradient, get_currency, get_height, get_param_max_value, get_sprite_size,
+    get_string, get_string_bounding_box, get_transported_goods_income, gfx_draw_line,
+    gfx_fill_rect, grey_scale, gui_zoom, invalidate_window_data, is_inside_mm, is_valid_company,
     iterate_sorted_cargo_specs, iterate_sorted_standard_cargo_specs, make_background,
     make_company_button_rows, make_vertical, maxdim, new_window, scale_gui_trad, score_part,
     set_window_dirty, settings_client, snd_click_beep, standard_cargo_mask, using_wallclock_units,
@@ -155,11 +155,6 @@ fn fill_rect(left: i32, top: i32, right: i32, bottom: i32, colour: PixelColour) 
         bottom,
     };
     gfx_fill_rect(rect, Fill::Opaque(colour));
-}
-
-/// `DrawString` over a rectangle.
-fn draw_string_in(rect: Rect, str: &[u8], style: TextStyle) {
-    draw_string(rect.left, rect.right, rect.top, str, style);
 }
 
 /// The companies that could exist.

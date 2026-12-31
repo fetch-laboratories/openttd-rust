@@ -28,23 +28,24 @@ struct GUIGroupListItem {
 	uint8_t indent; ///< Display indentation level.
 	uint16_t level_mask; ///< Bitmask of indentation continuation.
 
-	constexpr GUIGroupListItem(const Group *group, uint8_t indent, uint16_t level_mask) : group(group), indent(indent), level_mask(level_mask) {}
+	constexpr GUIGroupListItem(const Group *group, uint8_t indent) : group(group), indent(indent), level_mask(0) {}
 };
 
 using GUIGroupList = GUIList<GUIGroupListItem>;
 
 /**
  * Build GUI group list, a sorted hierarchical list of groups for owner and vehicle type.
- * @param dst Destination list, owned by the caller.
+ * @param dst Destination list, owned by the caller and empty.
  * @param fold Whether to handle group folding/hiding.
  * @param owner Owner of groups.
  * @param veh_type Vehicle type of groups.
  */
 inline void BuildGuiGroupList(GUIGroupList &dst, bool fold, Owner owner, VehicleType veh_type)
 {
-	openttd_rust_build_gui_group_list(&dst, fold, owner.base(), veh_type, [](void *list, uint16_t group, uint8_t indent, uint16_t level_mask) noexcept {
-		static_cast<GUIGroupList *>(list)->emplace_back(_group_pool.Get(group), indent, level_mask);
-	});
+	openttd_rust_build_gui_group_list(&dst, fold, owner.base(), veh_type,
+			[](void *list, const Group *group, uint8_t indent) noexcept { static_cast<GUIGroupList *>(list)->emplace_back(group, indent); },
+			[](const void *list, size_t place) noexcept -> uint8_t { return (*static_cast<const GUIGroupList *>(list))[place].indent; },
+			[](void *list, size_t place, uint16_t level_mask) noexcept { (*static_cast<GUIGroupList *>(list))[place].level_mask = level_mask; });
 }
 
 #endif /* GROUP_GUI_H */

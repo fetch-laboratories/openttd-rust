@@ -99,9 +99,9 @@ pub use crate::gfx_func::sprites::{
     draw_char_centered, draw_sprite, draw_sprite_ignore_padding, get_sprite_size,
 };
 pub use crate::gfx_func::text::{
-    TextStyle, draw_string, draw_string_multi_line, draw_string_multi_line_with_clipping,
-    get_string_bounding_box, get_string_height, get_string_list_bounding_box,
-    get_string_list_width, get_string_multi_line_bounding_box,
+    TextStyle, draw_string, draw_string_in, draw_string_multi_line,
+    draw_string_multi_line_with_clipping, get_string_bounding_box, get_string_height,
+    get_string_list_bounding_box, get_string_list_width, get_string_multi_line_bounding_box,
 };
 pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_type::{Fill, PalSpriteID};

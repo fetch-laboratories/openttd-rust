@@ -93,6 +93,11 @@ impl GroupBy {
         Self(index as u8)
     }
 
+    /// The value of the original's enumerator.
+    const fn to_underlying(self) -> u8 {
+        self.0
+    }
+
     /// The place of the grouping in a table or a menu.
     pub(crate) fn index(self) -> usize {
         self.0.into()
@@ -1023,6 +1028,27 @@ impl BaseVehicleListWindow {
         list
     }
 
+    /// `GetSingleVehicle` of the group at a place of the list, unless the vehicle has been deleted
+    /// since the list was built.
+    pub(crate) fn live_single_vehicle(&self, place: usize) -> Option<VehicleRef> {
+        self.vehicles.with(|list| {
+            let vehgroup = list.vehgroups[place];
+            native_assert!(vehgroup.num_vehicles() == 1);
+            VehicleRef::get_if_valid(list.vehicles[vehgroup.vehicles_begin])
+        })
+    }
+
+    /// `vehicles_begin[0]` of the group at a place of the list, or the next that has not been deleted
+    /// since the list was built.
+    pub(crate) fn first_live_vehicle(&self, place: usize) -> Option<VehicleRef> {
+        self.vehicles.with(|list| {
+            let vehgroup = list.vehgroups[place];
+            native_assert!(vehgroup.num_vehicles() > 0);
+            let mut vehicles = vehgroup.of(&list.vehicles).iter();
+            vehicles.find_map(|&v| VehicleRef::get_if_valid(v))
+        })
+    }
+
     /// The vehicles of the group at a place of the list, without those deleted since it was built,
     /// and the first of them. None if all are deleted.
     pub(crate) fn live_vehicles_of_group(
@@ -1161,7 +1187,7 @@ impl BaseVehicleListWindow {
 
     /// `OnClick`: select grouping option dropdown menu
     pub(crate) fn show_grouping_menu(&self, w: WindowRef, widget: WidgetID) {
-        let selected = self.grouping.get().0.into();
+        let selected = self.grouping.get().to_underlying().into();
         show_drop_down_menu(w, &VEHICLE_GROUP_BY_NAMES, selected, widget, 0, 0, 0);
     }
 

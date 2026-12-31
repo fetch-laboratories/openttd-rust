@@ -27,6 +27,7 @@ use openttd_kernels::company_type::{CompanyID, Owner};
 use openttd_kernels::gfx_type::{
     Colours, FontSize, PaletteID, SpriteID, StringAlignment, TextColour,
 };
+use openttd_kernels::group::Group;
 use openttd_kernels::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use openttd_kernels::gui_api::{
     AlterGroupMode, AspectFlag, AspectFlags, CmdAddSharedVehicleGroup, CmdAddVehicleGroup,
@@ -43,9 +44,9 @@ use openttd_kernels::gui_api::{
     WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlags, WindowHandler,
     WindowNumber, WindowPosition, WindowRef, allocate_window_desc_front, centre_bounds,
     close_window_by_class, ctrl_pressed, current_company, cursor, draw_sprite_ignore_padding,
-    draw_string, find_window_by_id, get_colour_gradient, get_encoded_string, get_group_num_vehicle,
-    get_group_num_vehicle_min_age, get_group_profit_last_year_min_age, get_height,
-    get_param_max_digits, get_param_max_value, get_scaled_sprite_size, get_string,
+    draw_string_in, find_window_by_id, get_colour_gradient, get_encoded_string,
+    get_group_num_vehicle, get_group_num_vehicle_min_age, get_group_profit_last_year_min_age,
+    get_height, get_param_max_digits, get_param_max_value, get_scaled_sprite_size, get_string,
     get_string_bounding_box, get_window_class_for_vehicle_type, gfx_draw_line, gfx_fill_rect,
     group_list, group_statistics_get, groups, is_all_group_id, is_default_group_id,
     is_valid_company, local_company, maxdim, new_window, reset_object_to_place,
@@ -247,16 +248,74 @@ fn sort_gui_group_list(list: &mut [GUIGroupListItem]) {
     });
 }
 
-/// `GuiGroupListAddChildren`: add children to GUI group list to build a hierarchical tree. `item` is
-/// the group item to add children to, `fold` whether to handle group folding/hiding, and `indent`
-/// the current tree indentation level.
-fn gui_group_list_add_children(
-    list: &mut GUIList<GUIGroupListItem>,
-    item: GUIGroupListItem,
-    fold: bool,
-    indent: u8,
-) {
+/// The list that `BuildGuiGroupList` fills.
+trait GroupTree {
+    /// `emplace_back(group, indent)`.
+    fn push(&mut self, group: GroupRef, indent: u8);
+    /// `size()`.
+    fn count(&self) -> usize;
+    /// `indent` of the item at a place.
+    fn indent(&self, place: usize) -> u8;
+    /// `level_mask = mask` of the item at a place.
+    fn set_level_mask(&mut self, place: usize, mask: u16);
+}
+
+impl GroupTree for GUIList<GUIGroupListItem> {
+    fn push(&mut self, group: GroupRef, indent: u8) {
+        self.push(GUIGroupListItem::new(group.index(), indent));
+    }
+
+    fn count(&self) -> usize {
+        self.len()
+    }
+
+    fn indent(&self, place: usize) -> u8 {
+        self[place].indent
+    }
+
+    fn set_level_mask(&mut self, place: usize, mask: u16) {
+        let item = GUIGroupListItem {
+            level_mask: mask,
+            ..self[place]
+        };
+        self.set_item(place, item);
+    }
+}
+
+/// The empty `GUIGroupList` of a C++ window, by the functions that fill it.
+struct NativeGroupTree {
+    list: *mut c_void,
+    count: usize,
+    push: extern "C" fn(*mut c_void, *const Group, u8),
+    indent: extern "C" fn(*const c_void, usize) -> u8,
+    set_level_mask: extern "C" fn(*mut c_void, usize, u16),
+}
+
+impl GroupTree for NativeGroupTree {
+    fn push(&mut self, group: GroupRef, indent: u8) {
+        (self.push)(self.list, group.as_ptr(), indent);
+        self.count += 1;
+    }
+
+    fn count(&self) -> usize {
+        self.count
+    }
+
+    fn indent(&self, place: usize) -> u8 {
+        (self.indent)(self.list, place)
+    }
+
+    fn set_level_mask(&mut self, place: usize, mask: u16) {
+        (self.set_level_mask)(self.list, place, mask);
+    }
+}
+
+/// `list.emplace_back(item)` and `GuiGroupListAddChildren`: add a group and its children to GUI group
+/// list to build a hierarchical tree. `fold` is whether to handle group folding/hiding.
+fn gui_group_list_add(list: &mut impl GroupTree, item: GUIGroupListItem, fold: bool) {
     let group = GroupRef::get(item.group);
+    list.push(group, item.indent);
+
     let no_children = group.children().next().is_none();
     if fold && group.folded() {
         group.set_folded(!no_children);
@@ -267,6 +326,7 @@ fn gui_group_list_add_children(
         return;
     }
 
+    let indent = item.indent.wrapping_add(1);
     let children = group.children();
     let mut sublist: Vec<_> = children
         .map(|child| GUIGroupListItem::new(child, indent))
@@ -274,15 +334,14 @@ fn gui_group_list_add_children(
     sort_gui_group_list(&mut sublist);
 
     for subitem in sublist {
-        list.push(subitem);
-        gui_group_list_add_children(list, subitem, fold, indent.wrapping_add(1));
+        gui_group_list_add(list, subitem, fold);
     }
 }
 
 /// `BuildGuiGroupList`: build GUI group list, a sorted hierarchical list of groups for owner and
 /// vehicle type. `fold` is whether to handle group folding/hiding.
 fn build_gui_group_list(
-    list: &mut GUIList<GUIGroupListItem>,
+    list: &mut impl GroupTree,
     fold: bool,
     owner: Owner,
     veh_type: VehicleType,
@@ -298,35 +357,40 @@ fn build_gui_group_list(
 
     // Now add each parent group, and its children if necessary, to the list.
     for item in sublist {
-        list.push(item);
-        gui_group_list_add_children(list, item, fold, 1);
+        gui_group_list_add(list, item, fold);
     }
 
     // Hierarchy is complete, traverse in reverse to find where indentation levels continue.
     let mut level_mask = 0;
-    for place in (1..list.len()).rev() {
-        let (item, next) = (list[place], list[place - 1]);
-        assign_bit16(&mut level_mask, item.indent, item.indent <= next.indent);
-        list.set_item(place - 1, GUIGroupListItem { level_mask, ..next });
+    for place in (1..list.count()).rev() {
+        let (indent, next_indent) = (list.indent(place), list.indent(place - 1));
+        assign_bit16(&mut level_mask, indent, indent <= next_indent);
+        list.set_level_mask(place - 1, level_mask);
     }
 }
 
-/// `BuildGuiGroupList`, for the window of liveries. `push` appends an item to the list `dst` of C++:
-/// a group, its indentation level and the bitmask of where the levels continue.
+/// `BuildGuiGroupList`, for the window of liveries: fill its empty list by the functions that add a
+/// group with its indentation level, read that level at a place, and store the bitmask of where the
+/// levels continue there.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_build_gui_group_list(
-    dst: *mut c_void,
+    list: *mut c_void,
     fold: bool,
     owner: u8,
     veh_type: VehicleType,
-    push: extern "C" fn(*mut c_void, u16, u8, u16),
+    push: extern "C" fn(*mut c_void, *const Group, u8),
+    indent: extern "C" fn(*const c_void, usize) -> u8,
+    set_level_mask: extern "C" fn(*mut c_void, usize, u16),
 ) {
-    let mut list = GUIList::new();
+    let mut list = NativeGroupTree {
+        list,
+        count: 0,
+        push,
+        indent,
+        set_level_mask,
+    };
     build_gui_group_list(&mut list, fold, Owner::from_base(owner), veh_type);
-    for item in &*list {
-        push(dst, item.group.base(), item.indent, item.level_mask);
-    }
 }
 
 // The window
@@ -385,6 +449,8 @@ struct GroupRow {
     item: GUIGroupListItem,
     /// Whether autoreplace protection is set.
     protection: bool,
+    /// Whether the group is folded.
+    folded: bool,
     /// Whether the group has children and should have a fold / unfold button.
     has_children: bool,
 }
@@ -395,6 +461,7 @@ impl GroupRow {
         Self {
             item: GUIGroupListItem::new(g_id, 0),
             protection: false,
+            folded: false,
             has_children: false,
         }
     }
@@ -711,7 +778,7 @@ impl VehicleGroupWindow {
 
         // draw fold / unfold button
         if row.has_children {
-            let button = if GroupRef::get(g_id).folded() {
+            let button = if row.folded {
                 SPR_CIRCLE_FOLDED
             } else {
                 SPR_CIRCLE_UNFOLDED
@@ -732,7 +799,7 @@ impl VehicleGroupWindow {
             colour,
             ..TextStyle::DEFAULT
         };
-        draw_text(name, &self.get_group_name_string(g_id), style);
+        draw_string_in(name, &self.get_group_name_string(g_id), style);
 
         // draw autoreplace protection
         if row.protection {
@@ -770,12 +837,12 @@ impl VehicleGroupWindow {
         {
             let text = get_string(STR_JUST_COMMA, [integer(num_vehicle)]);
             let fontsize = FontSize::FS_SMALL;
-            draw_text(number, &text, TextStyle { fontsize, ..style });
+            draw_string_in(number, &text, TextStyle { fontsize, ..style });
         } else {
             let in_subgroups = i64::from(num_vehicle_with_subgroups) - i64::from(num_vehicle);
             let params = [integer(num_vehicle), signed(in_subgroups)];
             let text = get_string(STR_GROUP_COUNT_WITH_SUBGROUP, params);
-            draw_text(number, &text, style);
+            draw_string_in(number, &text, style);
         }
     }
 
@@ -831,8 +898,8 @@ impl VehicleGroupWindow {
         } else {
             STR_GROUP_PROFIT_THIS_YEAR
         };
-        draw_text(tr, &get_string(label, []), black);
-        draw_text(tr, &money(this_year), right);
+        draw_string_in(tr, &get_string(label, []), black);
+        draw_string_in(tr, &money(this_year), right);
 
         tr.top += get_height(FontSize::FS_NORMAL);
         let label = if wallclock {
@@ -840,14 +907,14 @@ impl VehicleGroupWindow {
         } else {
             STR_GROUP_PROFIT_LAST_YEAR
         };
-        draw_text(tr, &get_string(label, []), black);
-        draw_text(tr, &money(last_year), right);
+        draw_string_in(tr, &get_string(label, []), black);
+        draw_string_in(tr, &money(last_year), right);
 
         tr.top += get_height(FontSize::FS_NORMAL);
-        draw_text(tr, &get_string(STR_GROUP_OCCUPANCY, []), black);
+        draw_string_in(tr, &get_string(STR_GROUP_OCCUPANCY, []), black);
         if let Some(average) = occupancy.checked_div(vehicle_count) {
             let text = get_string(STR_GROUP_OCCUPANCY_VALUE, [integer(average)]);
-            draw_text(tr, &text, right);
+            draw_string_in(tr, &text, right);
         }
     }
 
@@ -863,12 +930,14 @@ impl VehicleGroupWindow {
                 let g = GroupRef::get(item.group);
                 native_assert!(g.owner() == w.owner());
 
+                let folded = g.folded();
                 self.draw_group_info(
                     row,
                     GroupRow {
                         item,
                         protection: g.flags().test(GroupFlag::ReplaceProtection),
-                        has_children: has_children(groups, place),
+                        folded,
+                        has_children: folded || has_listed_children(groups, place),
                     },
                 );
                 row = row.translate(0, step);
@@ -947,15 +1016,15 @@ impl VehicleGroupWindow {
         let Some(place) = self.group_at(w, pt.y) else {
             return;
         };
-        let (item, has_children) = self
+        let (item, listed_children) = self
             .groups
-            .with(|groups| (groups[place], has_children(groups, place)));
+            .with(|groups| (groups[place], has_listed_children(groups, place)));
         // The original reads a group that a command has deleted since the list was painted.
         let Some(group) = GroupRef::get_if_valid(item.group) else {
             return;
         };
 
-        if has_children {
+        if group.folded() || listed_children {
             // The group has children, check if the user clicked the fold / unfold button.
             let rtl = current_text_dir() == TextDirection::TD_RTL;
             let dimensions = widget_dimensions();
@@ -1003,25 +1072,24 @@ impl VehicleGroupWindow {
         let Some(place) = self.vehicles_at(w, pt.y) else {
             return; // click out of list bound
         };
-        // The original reads a vehicle that a command has deleted since the list was painted.
-        let Some((v, _)) = self.base.live_vehicles_of_group(place) else {
-            return;
-        };
 
+        // The original reads a vehicle that a command has deleted since the list was painted.
         let grouping = self.base.grouping();
-        match grouping {
+        let v = match grouping {
             GroupBy::GB_NONE => {
-                if vehicle_clicked(v) {
-                    return;
-                }
+                let v2 = self.base.live_single_vehicle(place);
+                v2.filter(|&v2| !vehicle_clicked(v2))
             }
 
             // No VehicleClicked(v) support for now, because don't want
             // to enable any contextual actions except perhaps clicking/ctrl-clicking to clone orders.
-            GroupBy::GB_SHARED_ORDERS => {}
+            GroupBy::GB_SHARED_ORDERS => self.base.first_live_vehicle(place),
 
             _ => not_reached(),
-        }
+        };
+        let Some(v) = v else {
+            return;
+        };
 
         if ctrl_pressed() && grouping == GroupBy::GB_SHARED_ORDERS {
             show_orders_window(v);
@@ -1141,17 +1209,20 @@ impl VehicleGroupWindow {
                 let Some(place) = self.vehicles_at(w, pt.y) else {
                     return; // click out of list bound
                 };
-                let Some((v, vehicles)) = self.base.live_vehicles_of_group(place) else {
-                    return;
-                };
                 match self.base.grouping() {
                     GroupBy::GB_NONE => {
+                        let Some(v) = self.base.live_single_vehicle(place) else {
+                            return;
+                        };
                         if !vehicle_clicked(v) && vindex == v.index() {
                             show_vehicle_view_window(v);
                         }
                     }
 
                     GroupBy::GB_SHARED_ORDERS => {
+                        let Some((v, vehicles)) = self.base.live_vehicles_of_group(place) else {
+                            return;
+                        };
                         if !vehicles_clicked(&vehicles) && vindex == v.index() {
                             if vehicles.len() == 1 {
                                 show_vehicle_view_window(v);
@@ -1294,13 +1365,10 @@ impl VehicleGroupWindow {
     }
 }
 
-/// Whether the group at a place of the list has groups within it, folded or listed behind it.
-fn has_children(groups: &GUIList<GUIGroupListItem>, place: usize) -> bool {
-    let item = groups[place];
-    GroupRef::get_if_valid(item.group).is_some_and(GroupRef::folded)
-        || groups
-            .get(place + 1)
-            .is_some_and(|next| next.indent > item.indent)
+/// Whether groups within the group at a place of the list stand behind it.
+fn has_listed_children(groups: &GUIList<GUIGroupListItem>, place: usize) -> bool {
+    let next = groups.get(place + 1);
+    next.is_some_and(|next| next.indent > groups[place].indent)
 }
 
 /// One of the four sprites for the vehicle types, of which `trains` is the first.
@@ -1311,11 +1379,6 @@ fn icon_for(trains: SpriteID, vtype: VehicleType) -> SpriteID {
 /// Draw a sprite in the middle of a rectangle.
 fn draw_icon(sprite: SpriteID, pal: PaletteID, r: Rect) {
     draw_sprite_ignore_padding(sprite, pal, r, StringAlignment::SA_CENTER);
-}
-
-/// `DrawString` in a rectangle.
-fn draw_text(r: Rect, text: &[u8], style: TextStyle) {
-    draw_string(r.left, r.right, r.top, text, style);
 }
 
 /// The lines of the tree before a group, which is not at its root. `fold_width` is the width of the
