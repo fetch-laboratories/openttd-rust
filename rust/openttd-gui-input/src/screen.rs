@@ -43,6 +43,11 @@ pub struct Pixels<'a> {
     pub words: &'a [u32],
 }
 
+/// The rows of a frame in the other order: OpenGL's first row is the lowest.
+pub fn turned_over(words: &[u32], width: usize) -> Vec<u32> {
+    words.rchunks(width.max(1)).flatten().copied().collect()
+}
+
 /// What a player sees: the pixels of the updated rectangles, from all updates so far.
 #[derive(Default)]
 pub struct Screen {
@@ -135,6 +140,11 @@ mod tests {
             pitch: 4,
             words,
         }
+    }
+
+    #[test]
+    fn the_lowest_row_comes_last() {
+        assert_eq!(turned_over(&[5, 6, 3, 4, 1, 2], 2), [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]

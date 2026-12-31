@@ -46,6 +46,7 @@ from . import (
     newgrf_income,
     newgrf_pickers,
     newgrf_trams,
+    objective_records,
     preload,
     savegame,
     text_files,
@@ -55,6 +56,7 @@ from .drawing import check_base_graphics, check_blitter, comparable_save
 from .game import EXIT_STATUS, command_lines, execute_game, prepare_game
 from .heightmap_files import png_file
 from .models import Mode, Result, Role, Run, empty_stats, findings
+from .objective_records import EVERYONE, Goal, Page, PageElement, Records, Row, Table
 from .registry import sanitized
 
 LIBRARY_SOURCE = ROOT / "rust/openttd-gui-input/src/lib.rs"
@@ -87,6 +89,26 @@ KEYS = {
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
+}
+
+# What lets both games draw through OpenGL without a screen or a graphics card, by Mesa's
+# software renderer.
+OPENGL = {
+    "SDL_VIDEODRIVER": "offscreen",
+    "LIBGL_ALWAYS_SOFTWARE": "true",
+    # The games refuse this renderer by its own name.
+    "force_gl_renderer": "test renderer",
+    # No thread but the game's: Mesa's timed waits read the clock of the preloaded library.
+    "LP_NUM_THREADS": "0",
+    "mesa_glthread": "false",
+    # What one game compiled must not serve the next.
+    "MESA_SHADER_CACHE_DISABLE": "true",
+}
+# A version that lacks what lets the games keep a buffer mapped or clear it in one call.
+OPENGL_3_3 = {
+    "MESA_GL_VERSION_OVERRIDE": "3.3",
+    "MESA_GLSL_VERSION_OVERRIDE": "330",
+    "MESA_EXTENSION_OVERRIDE": "-GL_ARB_buffer_storage -GL_ARB_clear_buffer_object",
 }
 
 # Rounds from the start until the save is loaded and drawn, until a mouse that moved
@@ -328,26 +350,6 @@ def unseen(step: Step) -> Step:
     return replace(step, visible=False)
 
 
-# The fields of the chunks that `toolbar_save` fills, as the saves have them.
-SCRIPT_CHUNKS: dict[str, list[savegame.Field]] = {
-    "GOAL": [
-        {"type": 4, "key": "company"},
-        {"type": 4, "key": "type"},
-        {"type": 6, "key": "dst"},
-        {"type": 26, "key": "text"},
-        {"type": 26, "key": "progress"},
-        {"type": 1, "key": "completed"},
-    ],
-    "STPA": [
-        {"type": 6, "key": "sort_value"},
-        {"type": 6, "key": "date"},
-        {"type": 2, "key": "company"},
-        {"type": 26, "key": "title"},
-    ],
-    "LEAT": [{"type": 26, "key": key} for key in ("title", "header", "footer")],
-}
-
-
 class Scenario(core.Scenario):
     gui: NotRequired[str]
     preload: NotRequired[str]
@@ -408,6 +410,8 @@ class Script:
     screenshots: tuple[str, ...] = ()
     # What changes the save where fields alone do not do: it writes a copy and returns its path.
     changed_by: "Callable[[Path], Path] | None" = None
+    # The folder in `tools/` of a game script that the save starts, and the script's name.
+    game_script: tuple[str, str] | None = None
     # The seed of a small map to generate, in place of a save.
     seed: int | None = None
     # Whether the game loads the save, or else starts at the title screen.
@@ -422,6 +426,10 @@ class Script:
     shows_revision: bool = False
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
+    # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
+    opengl: Mapping[str, str] | None = None
+    # The blitters that the original must take by itself, in this order, in place of `blitter`.
+    chooses: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -738,6 +746,17 @@ def depot_directions(kind: str, left: int) -> tuple[Step, ...]:
     )
 
 
+def go_on(what: str) -> Step:
+    """Push the button of the story book at which the script of `gui-game-script` does its next
+    work, and wait until the button is released."""
+    return click(f"story book: let the script {what}", 193, 86, 30)
+
+
+def pages_listed(what: str) -> Step:
+    """Open the story book's list of pages, and close it by a click on the title bar."""
+    return together(f"story book: {what}", click("", 193, 315), click("", 200, 30))
+
+
 # The settings menu's entries for names and signs, with the place of each. The save has no
 # station without facilities, no waypoint and no competitor.
 DISPLAYED = {
@@ -903,6 +922,23 @@ EXTREMES = {
 }
 
 
+def paused(save: Path) -> Path:
+    target = save.with_name("paused.sav")
+    core.patch(save, target, {"DATE": {0: {"pause_mode": 1}}})
+    return target
+
+
+def with_records(records: Records) -> Callable[[Path], Path]:
+    """The save, paused, with what a game script would have added."""
+
+    def change(save: Path) -> Path:
+        target = paused(save)
+        target.write_bytes(objective_records.add(target.read_bytes(), records))
+        return target
+
+    return change
+
+
 def error_pause(save: Path) -> Path:
     """The save in the pause of an error, as after a load without its NewGRFs, and of a player."""
     target = save.with_name("error-pause.sav")
@@ -944,6 +980,180 @@ def last_day(save: Path) -> Path:
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
     return target
+
+
+def quarters_end(save: Path) -> Path:
+    """The save, paused, on the last day of the quarter, at whose end the second company, now the
+    worse of the two, gets the better rating."""
+    target = save.with_name("quarters-end.sav")
+    ratings = {
+        0: {"old_economy[0]/performance_history": 900},
+        1: {
+            "old_economy[0]/performance_history": 100,
+            "cur_economy[0]/income": 10**6,
+            "money": 10**7,
+            "current_loan": 0,
+            "is_ai": 0,
+        },
+    }
+    changes = {"PLYR": ratings, **at_months_end(save, 22, 29)}  # From 8 to 30 June.
+    core.patch(save, target, changes, ai="human")
+    return target
+
+
+def equal_row(number: int) -> Row:
+    """One of the rows with equal ratings. The sort puts the second one last, just above the
+    table's footer, so that one opens a company."""
+    company = number % 2 if number % 3 else EVERYONE
+    link = objective_records.COMPANY if number == 1 else objective_records.NOWHERE
+    return Row(0, 7, company, f"One of the equals, {number}", "7", link, 1)
+
+
+# What the windows of goals and of a script's league tables show in `COMPANIES_SAVE`, whose map
+# is 256 tiles wide and which has no industry 58. The last goal of the second company has the
+# widest progress of all. More than 16 rows with equal ratings move when they are sorted.
+SOUTHERN_CORNER, REMOVED_INDUSTRY = 256 * 256 - 1, 58
+GOALS_AND_TABLES = Records(
+    goals=[
+        Goal(EVERYONE, "Go nowhere", progress="half"),
+        Goal(EVERYONE, "The void", objective_records.TILE, SOUTHERN_CORNER),
+        Goal(
+            EVERYONE,
+            "A removed industry",
+            objective_records.INDUSTRY,
+            REMOVED_INDUSTRY,
+            "gone",
+        ),
+        Goal(EVERYONE, "A company's page", objective_records.STORY_PAGE, 1),
+        Goal(EVERYONE, "A tile", objective_records.TILE, 100 * 256 + 100, "all", True),
+        Goal(EVERYONE, "An industry", objective_records.INDUSTRY, 0),
+        Goal(EVERYONE, "A town", objective_records.TOWN, 1),
+        Goal(EVERYONE, "A company", objective_records.COMPANY, 1),
+        Goal(EVERYONE, "Everybody's page", objective_records.STORY_PAGE, 0),
+        *(Goal(EVERYONE, f"One more goal, number {n}") for n in range(1, 5)),
+        Goal(1, "Another's goal", progress="the widest progress of all the goals"),
+        Goal(
+            0,
+            "Our own page, with a text that is so long that it ends where the widest "
+            "progress of any company would begin",
+            objective_records.STORY_PAGE,
+            1,
+            "a third",
+        ),
+        Goal(0, "Everybody's page", objective_records.STORY_PAGE, 0),
+        Goal(0, "Another's page", objective_records.STORY_PAGE, 2),
+    ],
+    pages=[
+        Page(EVERYONE, "Everybody's page", 0, 714207),
+        Page(0, "Our page", 1, 714207),
+        Page(1, "Their page", 2, 714207),
+    ],
+    tables=[
+        Table(
+            "The long table",
+            "A header that is so long that it does not fit into one line of this window, "
+            "but only into two",
+            "A footer that is so long as well that this window has to break it into "
+            "two lines, however wide the rows make it",
+        ),
+        Table("The short table"),
+    ],
+    rows=[
+        *(equal_row(n) for n in range(9)),
+        Row(0, 50, 1, "A page", "fifty", objective_records.STORY_PAGE, 0),
+        Row(0, 60, 0, "A company", "60", objective_records.COMPANY, 1),
+        Row(0, 100, 0, "A town", "a hundred", objective_records.TOWN, 1),
+        Row(0, 80, 1, "A tile", "80", objective_records.TILE, 100 * 256 + 100),
+        Row(0, 80, EVERYONE, "An industry", "80", objective_records.INDUSTRY, 0),
+        *(equal_row(n) for n in range(9, 18)),
+        Row(1, -5, EVERYONE, "A negative rating", "-5"),
+        Row(1, 5, EVERYONE, "A positive one", "5"),
+    ],
+)
+
+
+def floats(page: int, first_order: int) -> list[PageElement]:
+    """Buttons on both sides of texts, and then two that leave no room between them."""
+    button, left, right = (
+        objective_records.button,
+        objective_records.LEFT,
+        objective_records.RIGHT,
+    )
+    wide = "A button that needs so much of the page that a text has no room"
+    contents = (
+        (objective_records.PUSH, "Left", button(5, left)),
+        (objective_records.PUSH, "Left as well", button(6, left)),
+        (objective_records.PUSH, "Right", button(7, right)),
+        (
+            objective_records.TEXT,
+            "This text stands between buttons that float on its left and on its right, "
+            "and it is long enough to go on for a while.",
+            0,
+        ),
+        (objective_records.PUSH, wide, button(8, left)),
+        (objective_records.PUSH, "Right again", button(9, right)),
+        (objective_records.TEXT, "This text finds no room beside them.", 0),
+        (objective_records.PUSH, "Left of nothing", button(10, left)),
+    )
+    return [
+        PageElement(page, kind, text, reference, first_order + place)
+        for place, (kind, text, reference) in enumerate(contents)
+    ]
+
+
+# The story book in `SAVE`. The pages, and the elements of one, do not stand in the order of
+# their numbers. Goal 2 was removed.
+STORY_PAGES = Records(
+    goals={
+        0: Goal(EVERYONE, "An open goal"),
+        1: Goal(EVERYONE, "A goal that is done", progress="all", completed=True),
+        3: Goal(EVERYONE, "The last goal"),
+    },
+    pages=[
+        Page(
+            0,
+            "The company's own page, whose title makes a book wider",
+            5,
+            729243,
+        ),
+        Page(EVERYONE, "", 2, 729243),
+        Page(EVERYONE, "Every element", 1, objective_records.NO_DATE),
+        Page(EVERYONE, "Floating buttons", 3, 729243),
+    ],
+    elements=[
+        PageElement(
+            2,
+            objective_records.CHOOSE_TILE,
+            "Choose a tile",
+            objective_records.button(4, cursor=objective_records.DEMOLISH),
+            7,
+        ),
+        PageElement(
+            2, objective_records.TEXT, "A text of " + "very " * 40 + "many words", 0, 1
+        ),
+        PageElement(2, objective_records.LOCATION, "A place", 40 * 128 + 40, 2),
+        PageElement(2, objective_records.GOAL, "", 0, 3),
+        PageElement(2, objective_records.GOAL, "", 1, 4),
+        PageElement(2, objective_records.GOAL, "", 2, 5),
+        PageElement(2, objective_records.PUSH, "Push", objective_records.button(3), 6),
+        PageElement(
+            2,
+            objective_records.CHOOSE_VEHICLE,
+            "Choose a train",
+            objective_records.button(
+                2,
+                cursor=objective_records.CLONE_TRAIN,
+                vehicle=objective_records.TRAIN,
+            ),
+            8,
+        ),
+        PageElement(
+            2, objective_records.TEXT, "The last " + "very " * 60 + "long text", 0, 9
+        ),
+        PageElement(1, objective_records.TEXT, "This page has no title.", 0, 10),
+        *floats(3, 11),
+    ],
+)
 
 
 # The window that builds objects, opened by a key and with every object of `drawn_industries.py`.
@@ -1133,6 +1343,46 @@ def electrified(save: Path) -> Path:
     target = save.with_name("electrified.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAP8": bytes(changed)}))
     return target
+
+
+# Cursors of every kind, at `LATER_SAVE` while it is still paused.
+CURSORS = (
+    key("open the aircraft list", "shift+f4"),
+    # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
+    # wagon has one, however long the train is.
+    drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+    drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
+    key("close the aircraft list", "delete"),
+    key("open the rail toolbar", "shift+f7"),
+    click("rail toolbar: choose the demolition", 408, 49),
+    move("main view: move there with the demolition", 300, 200),
+    pause("the cursor of the demolition changes", 60),
+    click("main toolbar: end the pause", 10, 11),
+    click("rail toolbar: choose the depot", 432, 49),
+    click("main view: build a depot", 440, 320),
+    key("rail toolbar: choose nothing", "escape"),
+    click("main view: open the depot", 440, 320),
+    click("depot: open the new vehicles", 355, 198),
+    click("new vehicles: choose the mail van", 130, 154),
+    click("new vehicles: buy one", 60, 271),
+    click("new vehicles: buy another", 60, 271),
+    click("new vehicles: choose the engine", 130, 120),
+    click("new vehicles: buy it", 60, 271),
+    drag("depot: take a van out of the train", (375, 82), (375, 120)),
+)
+
+
+# The flag of a NewGRF's palette for which the game takes a blitter of 32bpp.
+GRFP_BLT_32BPP = 0x10
+
+# With `CLEAR_CONSOLE`, once the game goes on.
+WATER = at_tile(pause("main view: the water moves", 40), 50, 120)
+
+GRAPHICS_OPTIONS = (
+    menu("settings"),
+    click("settings menu: open the game options", 80, 28),
+    click("game options: turn to graphics", 240, 81),
+)
 
 
 SCRIPTS = {
@@ -2696,28 +2946,7 @@ giant_screenshot = SHIFT+X
             key("close the sprite aligner", "delete"),
             key("main view: make everything transparent", "x"),
             key("main view: make everything opaque", "x"),
-            key("open the aircraft list", "shift+f4"),
-            # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
-            # wagon has one, however long the train is.
-            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
-            drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
-            key("close the aircraft list", "delete"),
-            key("open the rail toolbar", "shift+f7"),
-            click("rail toolbar: choose the demolition", 408, 49),
-            move("main view: move there with the demolition", 300, 200),
-            pause("the cursor of the demolition changes", 60),
-            click("main toolbar: end the pause", 10, 11),
-            click("rail toolbar: choose the depot", 432, 49),
-            click("main view: build a depot", 440, 320),
-            key("rail toolbar: choose nothing", "escape"),
-            click("main view: open the depot", 440, 320),
-            click("depot: open the new vehicles", 355, 198),
-            click("new vehicles: choose the mail van", 130, 154),
-            click("new vehicles: buy one", 60, 271),
-            click("new vehicles: buy another", 60, 271),
-            click("new vehicles: choose the engine", 130, 120),
-            click("new vehicles: buy it", 60, 271),
-            drag("depot: take a van out of the train", (375, 82), (375, 120)),
+            *CURSORS,
             menu("settings"),
             click("settings menu: open the game options", 80, 28),
             click("game options: turn to graphics", 240, 81),
@@ -2727,6 +2956,72 @@ giant_screenshot = SHIFT+X
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+    ),
+    # What the back-end of `opengl.cpp` draws, by each of its three programs. This one has a
+    # buffer of its own for the colours that the palette animates, and both stay mapped. The
+    # window that grows shows its lowest left part, and black where it had no pixels before.
+    "gui-opengl": Script(
+        "40bpp-anim",
+        (
+            *CURSORS,
+            WATER,
+            *GRAPHICS_OPTIONS,
+            click("game options: double the interface size", 283, 127, 30),
+            move("move the large cursor", 200, 400),
+            move("move the large cursor to the corner", 632, 474),
+            click("game options: open the resolutions", 480, 418),
+            click("game options: choose 800x600", 480, 212, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        opengl={},
+    ),
+    # Without the extensions that keep a buffer mapped or clear it in one call. The game chooses
+    # its blitter: the save's NewGRF asks for 32bpp, which the new game does without.
+    "gui-opengl-8bpp": Script(
+        "8bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            click("main toolbar: end the pause", 10, 11),
+            WATER,
+            by_console("a new game, whose blitter has 8bpp", "newgame 1"),
+            pause("main view: the water moves in 8bpp", 60),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            move("main view: move there with the demolition", 300, 200, 40),
+            *GRAPHICS_OPTIONS,
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        newgrf_lookups=True,
+        changes={"NGRF": {0: {"palette": GRFP_BLT_32BPP}}},
+        settings={
+            "misc": {"support8bpp": "system", "global_aa": "false"},
+            "game_creation": {"map_x": 6, "map_y": 6},
+        },
+        files=CLEAR_CONSOLE,
+        opengl=OPENGL_3_3,
+        chooses=("8bpp-optimized", "40bpp-anim", "8bpp-optimized"),
+    ),
+    "gui-opengl-32bpp": Script(
+        "32bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            *GRAPHICS_OPTIONS,
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        opengl={},
     ),
     # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
     "gui-viewport": Script(
@@ -3685,6 +3980,8 @@ industry_list = CTRL+SHIFT+J
             click("main toolbar: open the map menu", 546, 11, 4),
             click("map menu: open the sign list", 520, 58),
             key("close the sign list and the toolbar", "delete"),
+            key("open the league of the companies", "f11"),
+            key("close the league", "delete"),
             # Thick lines from right to left, in graphs wider than the screen.
             choose("graphs menu: the operating profit", (367, 11), 28),
             click("operating profit: open the key", 65, 30),
@@ -5242,6 +5539,7 @@ industry_list = CTRL+SHIFT+J
             click("details: close them", 317, 270),
             click("performance: open the details, still of the second", 491, 30),
             drag("details: move them there again", (177, 44), (475, 274)),
+            key("open the league, which loses the second company as well", "f11"),
             click(
                 "main toolbar: end the pause, and the month a day later", 10, 11, 180
             ),
@@ -5723,6 +6021,200 @@ industry_list = CTRL+SHIFT+J
         },
         favourites=("houses", *PICKER_GROUPS[:-1]),
     ),
+    # What a game script changes while a window shows it, one thing for each push of its button:
+    # a page of the story book, questions of each type, goals and a league table, whose title
+    # names a company. Then it shows a page in the open book, and one in a book that it opens.
+    "gui-game-script": Script(
+        "32bpp-optimized",
+        (
+            unseen(pause("the script starts", 30)),
+            choose("story book menu: the company's", (STORY, 11), 38),
+            go_on("change a text of the page"),
+            go_on("add a place to the page"),
+            go_on("remove the place"),
+            go_on("change the title of the page"),
+            go_on("add a page"),
+            pages_listed("the list of pages with the new one"),
+            go_on("remove the page"),
+            pages_listed("the list of pages without it"),
+            go_on("ask a question with one button"),
+            click("question: answer yes", 320, 250),
+            go_on("inform, with two buttons"),
+            click("information: answer with the second", 364, 261),
+            go_on("warn, with three buttons"),
+            click("warning: answer with the third", 420, 250),
+            go_on("show an error without a button"),
+            click("error: close it", 156, 225),
+            choose("goals menu: everybody's", (GOALS, 11), 28),
+            go_on("add a goal"),
+            go_on("complete the goal"),
+            go_on("remove the goal"),
+            choose("league menu: the script's", (MENUS["league"], 11), 28),
+            drag("league table: move it down", (432, 30), (432, 332)),
+            go_on("rename the company that the title names"),
+            go_on("add a row, which makes the table wider"),
+            go_on("raise the row to the first place"),
+            go_on("remove the row"),
+            go_on("show the second page in the open book"),
+            go_on("ask whether to show the first"),
+            click("story book: close it", 6, 30),
+            click("question: answer yes, which shows the first page", 360, 250, 30),
+        ),
+        ("CmdStoryPageButton", "CmdGoalQuestionAnswer"),
+        changed_by=paused,
+        game_script=("gui-objectives-game", "GuiObjectives"),
+    ),
+    # The league of companies on the last day of a quarter: the new ratings show at once, in the old
+    # order, until the timer of the list runs out.
+    "gui-league": Script(
+        "32bpp-optimized",
+        (
+            key("open the league by its key", "f11"),
+            key("close the league", "delete"),
+            tool("league menu: the companies", "league", 28),
+            drag("league: move it", (150, 30), (250, 130)),
+            click("main toolbar: end the pause, and the quarter", 10, 11, 180),
+            pause("the league follows in its new order", 1200),
+            click("main toolbar: pause", 10, 11),
+        ),
+        ("CmdPause",),
+        settings={"news_display": {"company_info": "off", "economy": "off"}},
+        save=COMPANIES_SAVE,
+        changed_by=quarters_end,
+    ),
+    # Goals with each kind of destination, and a script's league tables with each kind of link.
+    "gui-goals": Script(
+        "32bpp-optimized",
+        (
+            choose("goals menu: everybody's", (GOALS, 11), 28),
+            unseen(
+                together(
+                    "goals: click four that lead nowhere",
+                    *(click("", 60, 43 + 10 * row) for row in range(4)),
+                )
+            ),
+            click("goals: go to the tile", 60, 83),
+            click("goals: go to the industry", 60, 93),
+            click("goals: open a view of the town", 60, 103, ctrl=True),
+            click("goals: open the company", 60, 113),
+            click("goals: open everybody's page", 60, 123),
+            together(
+                "close the book, the company and the view",
+                click("", 19, 44),
+                click("", 230, 148),
+                click("", 6, 148),
+            ),
+            wheel("goals: scroll down", 60, 83, -1),
+            drag("goals: scroll back by the bar", (493, 82), (493, 60)),
+            drag("goals: make the window larger", (493, 134), (593, 194)),
+            click("goals: shade the window", 566, 30),
+            click("goals: unshade it", 566, 30),
+            click("goals: open those of the company", 534, 30),
+            unseen(click("company's goals: click another's page", 60, 241)),
+            click("company's goals: open its own page", 60, 221),
+            click("company's goals: turn to everybody's page", 440, 231),
+            click("everybody's goals: close them", 6, 30),
+            click("company's goals: open everybody's again", 434, 208),
+            key("close the goals and the book", "delete"),
+            choose("league menu: the long table", (MENUS["league"], 11), 28),
+            unseen(click("long table: click its header", 60, 62)),
+            unseen(click("long table: click its footer", 60, 310)),
+            click("long table: go to the town", 60, 71),
+            click("long table: open a view of the tile", 60, 81, ctrl=True),
+            click("long table: go to the industry", 60, 91),
+            click("long table: open the company", 60, 101),
+            click("long table: open the page", 60, 111),
+            key("close the table with what it opened", "delete"),
+            choose("league menu: the short table", (MENUS["league"], 11), 38),
+        ),
+        save=COMPANIES_SAVE,
+        changed_by=with_records(GOALS_AND_TABLES),
+    ),
+    # The story book: how it finds its pages, each kind of element, and tools that a click on a
+    # page ends, or does not.
+    "gui-story": Script(
+        "32bpp-optimized",
+        (
+            choose("story book menu: everybody's", (STORY, 11), 28),
+            choose("story book: the page without a title", (200, 315), 338),
+            click("story book: next, the floating buttons", 460, 315),
+            click("story book: previous", 50, 315),
+            click("story book: previous, every element", 50, 315),
+            click("story book: go to the place", 100, 123),
+            click("story book: open a view of the place", 100, 123, ctrl=True),
+            click("view: close it", 19, 44),
+            click("story book: open the goals", 100, 213),
+            click("goals: close them", 6, 330),
+            click("story book: push the button, until it is released", 255, 245, 60),
+            click("story book: choose a tile", 255, 279),
+            click("story book: leave the tile", 255, 279),
+            click("story book: choose a tile again", 255, 279),
+            click("main view: this one", 580, 400),
+            together(
+                "story book: push the button, and choose a tile before it is released",
+                click("", 255, 245, 2),
+                click("", 255, 279, 60),
+            ),
+            click("main view: a tile without its button", 580, 380),
+            click("story book: choose a tile, by the first of all elements", 255, 279),
+            click("story book: turn to the next page, which keeps the tool", 460, 315),
+            click("main view: a tile without its page", 580, 400),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 410, 49),
+            click("story book: turn back, which ends that tool", 50, 315),
+            together(
+                "rail toolbar: bring it to the front and close it",
+                click("", 580, 30),
+                click("", 291, 30),
+            ),
+            wheel("story book: scroll to the end", 255, 200, -30),
+            together(
+                "open the views of a road vehicle and of a train",
+                *(key("", "shift+f2"), click("", 480, 80)),
+                *(key("", "shift+f1"), click("", 480, 108)),
+                *(click("", 18, 44),) * 2,
+            ),
+            click("story book: choose a train", 255, 238),
+            unseen(click("road vehicle's view: click it, which is refused", 118, 380)),
+            click("train's view: click the train", 400, 390),
+            drag("story book: make it larger", (517, 315), (620, 430)),
+            drag("story book: make it as small as it gets", (620, 430), (300, 60)),
+            click("story book: scroll by the arrow", 517, 45),
+            key("close the book", "delete"),
+            choose("story book menu: the company's", (STORY, 11), 38),
+            choose("company's book: its own page", (200, 315), 358),
+        ),
+        ("CmdStoryPageButton",),
+        changed_by=with_records(STORY_PAGES),
+    ),
+    # The lists of goals and of a script's table, and pages with every element and with floats, from
+    # right to left. The league of companies is in `gui-right-to-left`.
+    "gui-objectives-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("league menu: the script's table", (346, 11), 28),
+            key("close the table", "delete"),
+            choose("goals menu: everybody's", (388, 11), 28),
+            key("close the goals", "delete"),
+            choose("story book menu: everybody's", (409, 11), 28),
+            click("story book: go to the place", 550, 123),
+            click("story book: next", 180, 315),
+            click("story book: next, the floating buttons", 180, 315),
+            click("story book: push the first button", 595, 85, 60),
+        ),
+        ("CmdStoryPageButton",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        changed_by=with_records(
+            replace(
+                STORY_PAGES,
+                tables=[Table("A table", "The header", "The footer")],
+                rows=[
+                    Row(0, 5, 0, "The player", "five"),
+                    Row(0, 7, EVERYONE, "Nobody", "seven"),
+                ],
+            )
+        ),
+    ),
 }
 
 
@@ -5775,7 +6267,9 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads",
+            "video": "-vsdl:no_threads"
+            if script.opengl is None
+            else "-vsdl-opengl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -5807,6 +6301,11 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = toolbar_save(save, script.additions)
     if script.changed_by:
         save = script.changed_by(save)
+    if script.game_script:
+        started = save.with_name("game-script.sav")
+        name = script.game_script[1].encode()
+        started.write_bytes(savegame.set_game_script(save.read_bytes(), name))
+        save = started
     return save
 
 
@@ -5842,11 +6341,6 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
     return prepared
 
 
-def saved_text(text: str) -> bytes:
-    contents = text.encode()
-    return savegame.gamma(len(contents)) + contents
-
-
 def toolbar_save(save: Path, additions: Additions) -> Path:
     """The save, paused, with every entry that a toolbar's menus can have: towns and houses
     may be placed, and there are a goal, a page of the story book and any league tables."""
@@ -5858,26 +6352,13 @@ def toolbar_save(save: Path, additions: Additions) -> Path:
         "DATE": {0: {"pause_mode": 1}},  # `PauseMode::Normal` is the lowest bit.
     }
     core.patch(save, patched, changes)
-    everyone = 0xFF  # `CompanyID::Invalid()`.
-    goal = struct.pack(">HHI", everyone, 0, 0)  # `GT_NONE`, without a destination.
-    page = struct.pack(">IIB", 0, 0, everyone)
-    elements = {
-        "GOAL": [goal + saved_text("Carry coal") + saved_text("half") + b"\0"],
-        "STPA": [page + saved_text("The first page")],
-        "LEAT": [
-            saved_text(title) + saved_text("Header") + saved_text("Footer")
-            for title in additions.leagues
-        ],
-    }
-    data: bytes = patched.read_bytes()
-    for chunk, header in SCRIPT_CHUNKS.items():
-        data = (
-            savegame.set_elements(data, chunk, header, dict(enumerate(elements[chunk])))
-            if elements[chunk]
-            else data
-        )
+    records = Records(
+        goals=[Goal(EVERYONE, "Carry coal", progress="half")],
+        pages=[Page(EVERYONE, "The first page")],
+        tables=[Table(title, "Header", "Footer") for title in additions.leagues],
+    )
     target = save.with_name("toolbar.sav")
-    target.write_bytes(data)
+    target.write_bytes(objective_records.add(patched.read_bytes(), records))
     return target
 
 
@@ -5899,20 +6380,21 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         link.parent.mkdir(parents=True, exist_ok=True)
         link.unlink(missing_ok=True)
         link.symlink_to(run_dir.absolute())
-    if script.newgrf_lookups:
-        newgrf_drawing.install_lookups(run_dir)
-    if script.newgrf_badges:
-        newgrf_badges.install_badges(run_dir)
-    if script.newgrf_trams:
-        newgrf_trams.install_trams(run_dir)
-    if script.drawn_industries:
-        drawn_industries.install_file(run_dir)
-    if script.newgrf_income:
-        newgrf_income.install_income(run_dir)
-    if script.drawn_stations:
-        drawn_stations.install_pickers(run_dir)
+    for wanted, install_files in (
+        (script.newgrf_lookups, newgrf_drawing.install_lookups),
+        (script.newgrf_badges, newgrf_badges.install_badges),
+        (script.newgrf_trams, newgrf_trams.install_trams),
+        (script.drawn_industries, drawn_industries.install_file),
+        (script.newgrf_income, newgrf_income.install_income),
+        (script.drawn_stations, drawn_stations.install_pickers),
+    ):
+        if wanted:
+            install_files(run_dir)
     if script.pickers:
         newgrf_pickers.install_pickers(run_dir, script.pickers)
+    if script.game_script:
+        folder = script.game_script[0]
+        shutil.copytree(ROOT / "tools" / folder, run_dir / "game" / folder)
     for file, contents in script.files.items():
         target = run_dir / file
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -5938,12 +6420,15 @@ def game_args(scenario: Scenario) -> list[str]:
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
-    return ["-b", script.blitter, "-d", levels, *editor, *config]
+    blitter = [] if script.chooses else ["-b", script.blitter]
+    return [*blitter, "-d", levels, *editor, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
+    opengl = SCRIPTS[scenario["gui"]].opengl
     return {
         "SDL_VIDEODRIVER": "dummy",
+        **({} if opengl is None else {**OPENGL, **opengl}),
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
         **(
             {"OPENTTD_GUI_FOLDER": folder} if (folder := scenario.get("folder")) else {}
@@ -6144,6 +6629,12 @@ def complaints(run_dir: Path) -> list[str]:
     return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
 
 
+def blitters_taken(run_dir: Path) -> tuple[str, ...]:
+    """The blitters a game took one after the other, by itself (`probed`) or by a name."""
+    log = (run_dir / "stderr.log").read_text(errors="replace")
+    return tuple(re.findall(r"Successfully (?:probed|loaded) blitter '(.*?)'", log))
+
+
 def favourite_groups(run_dir: Path) -> tuple[str, ...]:
     """The groups of the pickers in `favs.cfg`, in the order of the file."""
     path = run_dir / "favs.cfg"
@@ -6324,8 +6815,11 @@ def recheck_reference(
 
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
-    check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
+    if not script.chooses:
+        check_blitter(run["dir"], script.blitter)
+    elif (taken := blitters_taken(run["dir"])) != script.chooses:
+        raise RuntimeError(f"{run['dir']}: the game took the blitters {taken}")
     if (
         script.newgrf_lookups
         or script.newgrf_badges
