@@ -275,6 +275,12 @@ functions! {
 }
 
 /// How the pixels of a texture lie in memory and in OpenGL.
+///
+/// OpenGL reads the pixels of a call in rows. A row takes as many pixels as `GL_UNPACK_ROW_LENGTH`
+/// says, or as the texture is wide where that is 0, and begins at a multiple of 4 bytes: the
+/// back-end sets the row length alone, and leaves `GL_UNPACK_ALIGNMENT` at 4 and the counts of
+/// skipped rows and pixels at 0. The *span* of a call is all bytes from its first pixel to its
+/// last in this layout, for its format, size and the row length that is set.
 #[derive(Clone, Copy)]
 pub(super) struct PixelFormat {
     /// The sized format that OpenGL keeps the pixels in.
@@ -313,8 +319,9 @@ const fn count<T>(elements: &[T]) -> GLsizei {
 /// `_glTexImage1D` for the first level of `GL_TEXTURE_1D`.
 ///
 /// # Safety
-/// `pixels` is null or leads to `width` pixels, and no `GL_PIXEL_UNPACK_BUFFER` is bound; or one
-/// is bound that has as many from the offset `pixels` on.
+/// Without a bound `GL_PIXEL_UNPACK_BUFFER`, `pixels` is null, which leaves the texture without
+/// contents, or leads to the call's whole span ([`PixelFormat`]). With one, `pixels` is an offset
+/// in it, 0 included, from which on it has the whole span.
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_image_1d(format: PixelFormat, width: GLsizei, pixels: *const c_void) {
     call!(
@@ -326,8 +333,7 @@ pub(super) unsafe fn tex_image_1d(format: PixelFormat, width: GLsizei, pixels: *
 /// `_glTexImage2D` for a level of `GL_TEXTURE_2D`.
 ///
 /// # Safety
-/// `pixels` is null or leads to the pixels of the whole level, in rows of at least 4 bytes, and no
-/// `GL_PIXEL_UNPACK_BUFFER` is bound; or one is bound that has them from the offset `pixels` on.
+/// As for [`tex_image_1d`].
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_image_2d(
     level: GLint,
@@ -347,7 +353,9 @@ pub(super) unsafe fn tex_image_2d(
 /// `_glTexSubImage1D` for the first level of `GL_TEXTURE_1D`.
 ///
 /// # Safety
-/// `pixels` leads to `width` pixels, or is an offset in the bound `GL_PIXEL_UNPACK_BUFFER`.
+/// Without a bound `GL_PIXEL_UNPACK_BUFFER`, `pixels` leads to the call's whole span
+/// ([`PixelFormat`]). With one, `pixels` is an offset in it, 0 included, from which on it has the
+/// whole span.
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_sub_image_1d(
     format: PixelFormat,
@@ -364,8 +372,7 @@ pub(super) unsafe fn tex_sub_image_1d(
 /// `_glTexSubImage2D` for a level of `GL_TEXTURE_2D`.
 ///
 /// # Safety
-/// `pixels` leads to the pixels, whose rows are as long as `GL_UNPACK_ROW_LENGTH` says, or is an
-/// offset in the bound `GL_PIXEL_UNPACK_BUFFER`.
+/// As for [`tex_sub_image_1d`].
 #[expect(unsafe_code, reason = "calls OpenGL")]
 pub(super) unsafe fn tex_sub_image_2d(
     level: GLint,

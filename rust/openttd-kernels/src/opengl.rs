@@ -371,7 +371,8 @@ fn upload(update_rect: &Rect, format: PixelFormat, pixel_size: i32) {
     let pitch = screen_pitch();
     pixel_storei(GL_UNPACK_ROW_LENGTH, pitch);
     let offset = update_rect.top * pitch * pixel_size + update_rect.left * pixel_size;
-    // SAFETY: The driver's rectangle lies on the screen, whose pixels the bound buffer holds.
+    // SAFETY: The driver's rectangle lies on the screen, whose rows of the pitch, the row length
+    // that is set, the bound buffer holds from the offset 0 on.
     unsafe {
         tex_sub_image_2d(
             0,
@@ -861,7 +862,8 @@ impl OpenGLBackend {
         } else {
             PixelFormat::COLOUR
         };
-        // SAFETY: The video buffer is bound, and has the pixels of the whole texture.
+        // SAFETY: The offset 0 in the video buffer, which is bound and has `h` rows of the pitch,
+        // the row length that is set.
         unsafe { tex_image_2d(0, format, (w, h), null()) };
         bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
 
@@ -875,7 +877,7 @@ impl OpenGLBackend {
             Self::clear_byte_buffer(line_pixel_count);
 
             bind_texture(GL_TEXTURE_2D, self.anim_texture);
-            // SAFETY: Likewise the animation buffer.
+            // SAFETY: Likewise in the animation buffer.
             unsafe { tex_image_2d(0, PixelFormat::BYTE, (w, h), null()) };
             bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
         } else {
@@ -939,7 +941,7 @@ impl OpenGLBackend {
         bind_buffer(GL_PIXEL_UNPACK_BUFFER, 0);
         active_texture(GL_TEXTURE1);
         bind_texture(GL_TEXTURE_1D, self.pal_texture);
-        // SAFETY: As many pixels as there are colours; no buffer is bound.
+        // SAFETY: One row of as many pixels as there are colours; no buffer is bound.
         unsafe {
             tex_sub_image_1d(
                 PixelFormat::COLOUR,
@@ -1245,7 +1247,8 @@ struct CursorImage {
 /// Upload the 256 colours in the bound buffer to the bound texture for palette remap.
 #[expect(unsafe_code, reason = "passes an offset to OpenGL")]
 fn tex_sub_image_1d_from_buffer() {
-    // SAFETY: The buffer for remap upload is bound and has 256 bytes.
+    // SAFETY: The offset 0 in the buffer for remap upload, which is bound and has the one row of
+    // 256 bytes.
     unsafe { tex_sub_image_1d(PixelFormat::BYTE, 0, 256, null_mut()) };
 }
 
@@ -1277,13 +1280,14 @@ fn destroy() {
     drop(INSTANCE.take());
 }
 
-/// `GetDriverName`, of which `append` takes one part after the other.
-fn get_driver_name(append: impl Fn(&[u8])) {
+/// `GetDriverName`: `join` makes the name of the renderer and the version, with ", " between them.
+fn get_driver_name(join: impl FnOnce(&[u8], &[u8])) {
     with_gl_strings([GL_RENDERER, GL_VERSION], |[renderer, version]| {
         /* Skipping GL_VENDOR as it tends to be "obvious" from the renderer and version data, and just makes the string pointlessly longer */
-        append(renderer.unwrap_or(b"Unknown renderer"));
-        append(b", ");
-        append(version.unwrap_or(b"Unknown version"));
+        join(
+            renderer.unwrap_or(b"Unknown renderer"),
+            version.unwrap_or(b"Unknown version"),
+        );
     });
 }
 
@@ -1627,7 +1631,8 @@ impl OpenGLSprite {
             }
 
             bind_texture(GL_TEXTURE_2D, self.tex[TEX_RGBA]);
-            // SAFETY: The pixels of the whole level, row after row; no buffer is bound.
+            // SAFETY: The pixels of the whole level, in rows of 4-byte pixels without a gap, as the
+            // row length is 0; no buffer is bound.
             unsafe {
                 tex_sub_image_2d(
                     level,
@@ -1653,7 +1658,7 @@ impl OpenGLSprite {
             }
 
             bind_texture(GL_TEXTURE_2D, self.tex[TEX_REMAP]);
-            // SAFETY: As above; OpenGL reads rows that are aligned to 4 bytes.
+            // SAFETY: As above, in rows that begin at a multiple of 4 bytes.
             unsafe {
                 tex_sub_image_2d(level, PixelFormat::BYTE, (0, 0), size, pal.as_ptr().cast());
             };
@@ -1727,14 +1732,16 @@ extern "C" fn openttd_rust_opengl_destroy() {
     destroy();
 }
 
-/// `OpenGLBackend::GetDriverName`, whose parts go to `sink` with `target`.
+/// `OpenGLBackend::GetDriverName`, whose two parts go to `join` with `target`, for the call alone.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_opengl_get_driver_name(
     target: *mut c_void,
-    sink: extern "C" fn(*mut c_void, *const u8, usize),
+    join: extern "C" fn(*mut c_void, ByteSpan, ByteSpan),
 ) {
-    get_driver_name(|part| sink(target, part.as_ptr(), part.len()));
+    get_driver_name(|renderer, version| {
+        join(target, ByteSpan::of(renderer), ByteSpan::of(version));
+    });
 }
 
 /// `OpenGLBackend::UpdatePalette`.

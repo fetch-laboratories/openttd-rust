@@ -3,7 +3,6 @@
 #ifndef RUST_OPENGL_FFI_H
 #define RUST_OPENGL_FFI_H
 #include "byte_span_ffi.h"
-#include "string_sink_ffi.h"
 #include "../core/geometry_type.hpp"
 #include "../gfx_type.h"
 typedef void (*OGLProc)();
@@ -14,7 +13,8 @@ OpenTTDByteSpan openttd_rust_opengl_create(GetOGLProcAddressProc get_proc, uint3
 void openttd_rust_opengl_destroy();
 void openttd_rust_opengl_draw_mouse_cursor();
 void *openttd_rust_opengl_get_anim_buffer();
-void openttd_rust_opengl_get_driver_name(void *target, OpenTTDRustStringSink sink);
+/** Give join the target with the renderer and the version, which live during the call. */
+void openttd_rust_opengl_get_driver_name(void *target, void (*join)(void *target, OpenTTDByteSpan renderer, OpenTTDByteSpan version) noexcept);
 void *openttd_rust_opengl_get_video_buffer();
 uint8_t openttd_rust_opengl_has_string_in_extension_list(OpenTTDByteSpan string, OpenTTDByteSpan substring);
 void openttd_rust_opengl_paint();

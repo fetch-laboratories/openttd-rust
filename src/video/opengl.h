@@ -10,6 +10,7 @@
 #ifndef VIDEO_OPENGL_H
 #define VIDEO_OPENGL_H
 
+#include "../core/format.hpp"
 #include "../gfx_type.h"
 #include "../rust/opengl_ffi.h"
 
@@ -35,7 +36,9 @@ public:
 	std::string GetDriverName()
 	{
 		std::string name;
-		openttd_rust_opengl_get_driver_name(&name, [](void *target, const uint8_t *bytes, size_t length) noexcept { static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), length); });
+		openttd_rust_opengl_get_driver_name(&name, [](void *target, OpenTTDByteSpan renderer, OpenTTDByteSpan version) noexcept {
+			*static_cast<std::string *>(target) = fmt::format("{}, {}", RustByteSpanView(renderer), RustByteSpanView(version));
+		});
 		return name;
 	}
 
