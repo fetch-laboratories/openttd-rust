@@ -16,7 +16,7 @@ pub(crate) mod tables {
     use super::*;
     use crate::settings_type::settings_game;
     use crate::vehicle::viewport::testing::{Entry, observe_updates};
-    use crate::window::installed::{NO_WINDOWS, RustWindows, install};
+    use crate::window::installed::{RustWindows, install};
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {
@@ -38,10 +38,10 @@ pub(crate) mod tables {
         )* };
     }
     slots!(delete_depot_highlight, destroy, stop_global_follow);
-    /// The window of groups, which records the call.
+    /// The window of groups, which records the call, beside the console and the errors.
     static WINDOWS: RustWindows = RustWindows {
         delete_group_highlight_of_vehicle: |v| SLOT.get()("delete_group_highlight", v),
-        ..NO_WINDOWS
+        ..crate::news_func::testing::WINDOWS
     };
     /// The two updates of a deletion, by the names of the native calls beside them.
     fn see_update(entry: Entry, v: VehicleRef) {
