@@ -2237,7 +2237,9 @@ def requeue_gate(
     A run that `dequeue_command` cancelled is no failure: a new head after it owes
     no stamp here, unless the head taken out had failed by itself before (#1690).
     An unchanged head still needs --retry, which says why the reason is settled,
-    whether or not GitHub had listed a run when it was taken out."""
+    whether or not GitHub had listed a run when it was taken out. So the removal
+    judged is the last one: a dequeue logged since the newest listed run, or that
+    run."""
     reason = taken_out(pr, head)
     if reason is not None and not retry:
         raise ValueError(
@@ -2245,13 +2247,14 @@ def requeue_gate(
             "Once that is settled, queue it again with --retry REASON"
         )
     runs = queue_runs(repository, pr, opened)
-    if not runs or runs[0]["conclusion"] not in REMOVED:
-        if reason is not None and retry:
-            log = preflight_stamp.log_override("requeue", f"PR #{pr}", head, retry)
-            print(f"Queueing PR #{pr} again after {reason}; logged in {log}")
+    last = preflight_stamp.last_logged(("dequeue",), f"PR #{pr}")
+    if last and (not runs or last["at"] > runs[0]["created_at"]):
+        tested, what = last["commit"], f"its dequeue ({last['reason']})"
+    elif runs and runs[0]["conclusion"] in REMOVED:
+        last = None
+        tested, what = ejected_head(repository, runs[0]), runs[0]["html_url"]
+    else:
         return
-    url = runs[0]["html_url"]
-    tested = ejected_head(repository, runs[0])
     failed = [
         run
         for run in runs
@@ -2262,20 +2265,23 @@ def requeue_gate(
     if tested != head:
         if failed:
             require_stamp(pr, head, None)
-        return
-    if not retry:
+        if reason is None:
+            return
+    elif not retry:
+        if last and not failed:
+            return  # A requeue has answered the dequeue.
         raise ValueError(
-            f"The queue removed PR #{pr} at this head ({url}). Fix the cause and "
+            f"The queue removed PR #{pr} at this head ({what}). Fix the cause and "
             "pass preflight; for a runner or network failure, "
             "queue it once more with --retry REASON"
         )
-    if len(failed) > 1:
+    elif len(failed) > 1:
         raise ValueError(
             f"PR #{pr} failed the queue {len(failed)} times at {head}; "
             "a second failure goes to root"
         )
-    log = preflight_stamp.log_override("requeue", f"PR #{pr}", head, retry)
-    print(f"Queueing PR #{pr} again unchanged after {url}; logged in {log}")
+    log = preflight_stamp.log_override("requeue", f"PR #{pr}", head, str(retry))
+    print(f"Queueing PR #{pr} again unchanged after {what}; logged in {log}")
 
 
 # The platform cadence: a direct dispatch of this workflow on PROTECTED_REF.

@@ -2827,17 +2827,19 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             created_at="2026-11-13T00:00:00Z",
             html_url="https://github.com/example/fork/actions/runs/33",
         )
-        answered = [
-            ("dequeue", "PR #170", HEAD),
-            (ci.DEQUEUED, taken["html_url"], MERGE),
-        ]
+        log = [("dequeue", "PR #170", HEAD), (ci.DEQUEUED, taken["html_url"], MERGE)]
 
         def logged(
-            kinds: tuple[str, ...], subject: str, commit: str
+            kinds: tuple[str, ...], subject: str, commit: str | None = None
         ) -> dict[str, str] | None:
-            for kind in kinds:
-                if (kind, subject, commit) in answered:
-                    return {"kind": kind, "reason": "a fault"}
+            for kind, named, at in log:
+                if kind in kinds and named == subject and commit in (None, at):
+                    return {
+                        "kind": kind,
+                        "reason": "a fault",
+                        "commit": at,
+                        "at": "2026-11-13T00:01:00Z",
+                    }
             return None
 
         # What cancelling a run leaves: the job it stopped, and the jobs that sum up.
@@ -2863,7 +2865,7 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "2 times.*root"):
                 self.enqueue(queue=twice, retry="fixed", entry=entry)
             # A new head owes what any enqueue asks, and no stamp.
-            answered.pop(0)
+            log[0] = ("dequeue", "PR #170", PREVIOUS)
             self.enqueue(queue=[taken], ejected=PREVIOUS, entry=entry)
             self.stamp.assert_not_called()
             # It does where the head taken out had failed by itself before, where the
@@ -2878,6 +2880,35 @@ class EnqueueTests(EnqueueHarness, unittest.TestCase):
                 with self.subTest(label):
                     self.enqueue(queue=queue, ejected=PREVIOUS, entry=entry)
                     self.assertEqual(self.stamp.call_args.args, (170, HEAD, None))
+
+    def test_the_last_removal_is_judged_and_not_an_older_failure(self) -> None:
+        """A head fails, a fixed one is queued and taken out before GitHub lists
+        its run: the failure listed is of the older head."""
+        older = dict(self.EJECTED, id=3, created_at="2026-11-12T00:00:00Z")
+        later = dict(older, created_at="9999-11-12T00:00:00Z")
+        third = "c" * 40
+        for label, run, tested, head, retry, stamps, answered in (
+            ("a further fix owes no stamp", older, PREVIOUS, third, None, 0, False),
+            ("a settled retry answers it", older, PREVIOUS, HEAD, "ok", 0, True),
+            ("the head taken out had failed", older, HEAD, third, None, 1, False),
+            ("a failure since is judged", later, PREVIOUS, third, None, 1, False),
+            ("both hold", later, PREVIOUS, HEAD, "ok", 1, True),
+        ):
+            with (
+                self.subTest(label),
+                tempfile.TemporaryDirectory() as folder,
+                patch.object(
+                    ci.preflight_stamp, "common_local", return_value=Path(folder)
+                ),
+                patch.object(ci, "queue_runs", return_value=[run]),
+                patch.object(ci, "ejected_head", return_value=tested),
+                patch.object(ci, "require_stamp") as stamp,
+                patch("builtins.print"),
+            ):
+                ci.preflight_stamp.log_override("dequeue", "PR #170", HEAD, "a fault")
+                ci.requeue_gate("example/fork", 170, "opened", head, retry)
+                self.assertEqual(stamp.call_count, stamps)
+                self.assertEqual(ci.taken_out(170, HEAD) is None, answered)
 
     def test_a_new_head_after_ejection_without_a_stamp_is_refused(self) -> None:
         with (
