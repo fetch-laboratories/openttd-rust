@@ -932,7 +932,7 @@ def observe(
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
-        "left": {"packets": {}, "server": []},
+        "left": {"keys": [], "packets": {}, "server": []},
         "live": {"commands": [], "seeds": []},
         "map": network_map.observe(server, (issuer, 3), (joiner, 3)),
         "replayed": replayed,

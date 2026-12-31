@@ -348,6 +348,12 @@ static bool ContentProbe(std::span<std::string_view> args)
 		Idle(ParseInteger<int>(args[2]).value_or(0));
 	} else if (op == "update" && args.size() == 3) {
 		_network_content_client.RequestContentList(static_cast<ContentType>(ParseInteger<uint>(args[2]).value_or(0)));
+	} else if (op == "address" && args.size() == 3) {
+		/* A stub takes new values in place: the window may hold its address. */
+		static const ContentInfo *known = nullptr;
+		const ContentInfo *now = Find(Id(args[2]));
+		if (known != nullptr) fmt::print(stderr, "CONTENT address {} same={}\n", args[2], now == known);
+		known = now;
 	} else if (op == "ids") {
 		std::vector<ContentID> ids;
 		for (auto arg : args.subspan(2)) ids.push_back(Id(arg));
