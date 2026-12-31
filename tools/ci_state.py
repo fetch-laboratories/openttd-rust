@@ -187,6 +187,10 @@ def clash_lines(clashes: list[Clash]) -> list[str]:
     ]
 
 
+def land_wait_command(pr: int) -> str:
+    return f"python3 tools/ci.py land-wait {pr}"
+
+
 def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
     """What an agent reads of the merges that would leave its head two merge bases,
     which GitHub reads as a conflict that only one more merge clears; nothing
@@ -194,7 +198,7 @@ def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
     lines = []
     for note in notes:
         n = note.number
-        wait = f"python3 tools/ci.py queue-wait {n}"
+        wait = land_wait_command(n)
         if note.case == "holds":
             lines.append(
                 f"Holds commits of #{n}, which has not landed: once it lands this "
@@ -211,7 +215,7 @@ def two_bases_lines(notes: list[TwoBases], protected: str) -> list[str]:
         else:
             lines.append(
                 f"Taking #{n}'s head leaves two merge bases once #{n} lands, and one "
-                "more merge: wait for it to land, then take the base"
+                f"more merge: wait for it to land (`{wait}`), then take the base"
             )
     if lines:
         lines.append("  (docs/workflow.md, Integration, step 1; #1442)")

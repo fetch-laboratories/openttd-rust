@@ -2086,6 +2086,30 @@ class QueueWaitTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertFalse([call for call in calls if call[0] == "pr"])
 
+    def test_land_wait_only_reads_and_outlasts_a_pr_not_queued_yet(self) -> None:
+        """#1442: `queue-wait` calls a PR that never queued removed, and acts on
+        one that conflicts; this waits for another agent's PR."""
+        waiting = {**self.QUEUED, "mergeQueueEntry": None}
+        clash = {**waiting, "mergeable": "CONFLICTING"}
+        argv = ["ci.py", "land-wait", "170", "--repo", "example/fork"]
+        argv += ["--interval", "15", "--timeout", "180"]
+        code, output, calls = self.run_main(
+            [waiting, waiting, clash, self.QUEUED, waiting, self.MERGED], argv=argv
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("PR #170: not queued yet", output)
+        self.assertTrue(output.endswith(f"PR #170 merged: {MERGE}"))
+        self.assertEqual({call[:2] for call in calls}, {("api", "graphql")})
+        code, output, _ = self.run_main(
+            [waiting, {**waiting, "state": "CLOSED"}], argv=argv
+        )
+        self.assertEqual(code, 1)
+        code, output, _ = self.run_main([waiting] * 9, argv=argv)
+        self.assertEqual(code, 2)
+        self.assertIn(
+            "resume with: python3 tools/ci.py land-wait 170 --repo example/fork", output
+        )
+
     def test_still_queued_times_out_with_resume_command(self) -> None:
         code, output, _ = self.run_main([self.QUEUED] * 5, "--timeout", "30")
         self.assertEqual(code, 2)

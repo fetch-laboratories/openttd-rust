@@ -763,6 +763,15 @@ class EnqueueTests(Stack):
             "conflicts with PR #2, which is queued ahead of it, in shared.", reason
         )
         self.assertIn(f"Merge #2's head {queued} into its branch", reason)
+        # #1442: on a newer base than #2's, enqueue says to wait, as `state` does.
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        reason = self.clash(self.merge(ours, moved), [1, 2, 3])
+        assert reason is not None
+        self.assertIn("conflicts with PR #2, which is queued ahead of it", reason)
+        self.assertIn("python3 tools/ci.py land-wait 2", reason)
+        self.assertNotIn("Merge #2's head", reason)
+        self.push(self.base, TIP)
         # A conflict with the protected branch is not laid on a queued PR.
         self.push(self.commit("shared", self.base, "merged"), TIP)
         reason = self.clash(ours, [1])
@@ -851,18 +860,38 @@ class EnqueueTests(Stack):
         self.assertIn("not compared for conflicts: no remote", self.printed)
 
     def two_bases(
-        self, pr: int, head: str, others: dict[int, str], clash: int = 0
+        self,
+        pr: int,
+        head: str,
+        others: dict[int, str],
+        clash: int = 0,
+        queue: tuple[int, ...] = (),
+        created: tuple[int, ...] = (),
     ) -> str:
         """What `state` and `ready` say of the merge bases of a PR at `head`, among
         the open PRs `others` with their heads; `clash` is a finished PR it
-        conflicts with."""
+        conflicts with, `queue` the PRs queued ahead and `created` the order in
+        which the branches were first pushed."""
         listed = [
             {"number": n, "head": {"sha": sha, "ref": f"t3/{n}"}}
             for n, sha in {pr: head, **others}.items()
         ]
         clashes = [ci.Clash(clash, ["shared"])] if clash else []
+
+        def gh(*arguments: str) -> str:
+            if "/activity?" not in arguments[-1]:
+                return json.dumps(listed)
+            number = int(arguments[-1].split("refs/heads/t3/")[1].split("&")[0])
+            if number not in created:
+                return "[]"
+            return json.dumps([{"timestamp": f"2026-12-0{created.index(number) + 1}"}])
+
+        def ahead(*_: object) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
+            return stacked_base.read_remote(self.git), [(n, others[n]) for n in queue]
+
         with (
-            patch.object(ci, "gh", return_value=json.dumps(listed)),
+            patch.object(ci, "gh", gh),
+            patch.object(ci, "queued_ahead", ahead),
             patch.object(ci, "CHECKOUT", self.root),
             contextlib.redirect_stderr(io.StringIO()) as printed,
         ):
@@ -885,6 +914,7 @@ class EnqueueTests(Stack):
         # Taking a head whose base is older than one the branch took.
         text = self.two_bases(9, updated, {2: theirs}, clash=2)
         self.assertIn("Taking #2's head leaves two merge bases once #2 lands", text)
+        self.assertIn("wait for it to land (`python3 tools/ci.py land-wait 2`)", text)
         self.assertIn("docs/workflow.md, Integration, step 1", text)
         # The branch took no newer base: the head lands as one merge base.
         self.assertEqual(self.two_bases(9, own, {2: theirs}, clash=2), "")
@@ -895,7 +925,7 @@ class EnqueueTests(Stack):
         holding = self.merge(updated, theirs)
         text = self.two_bases(9, holding, {2: theirs})
         self.assertIn("Holds commits of #2, which has not landed: once it lands", text)
-        self.assertIn("python3 tools/ci.py queue-wait 2", text)
+        self.assertIn("python3 tools/ci.py land-wait 2", text)
         # Holding only the head: a base update before it lands would do the same.
         stacked = self.merge(own, theirs)
         text = self.two_bases(9, stacked, {2: theirs})
@@ -911,6 +941,38 @@ class EnqueueTests(Stack):
         with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
             self.assertEqual(self.two_bases(9, holding, {2: theirs}), "")
         self.assertIn("not compared for merge bases: no remote", self.printed)
+
+    def test_heads_that_land_one_after_another_are_drawn_together(self) -> None:
+        """Each of two held heads is safe alone; the second to land is not."""
+        one, two = self.commit("one", self.base), self.commit("two", self.base)
+        both = self.merge(self.merge(self.commit("own", self.base), one), two)
+        others = {2: two, 3: one}
+        self.assertEqual(self.two_bases(9, both, {2: two}), "")
+        text = self.two_bases(9, both, others, queue=(3, 2))
+        self.assertIn("Holds commits of #2,", text)
+        self.assertNotIn("Holds commits of #3,", text)
+        # The queue's order decides which is the second, not the number.
+        text = self.two_bases(9, both, others, queue=(2, 3))
+        self.assertIn("Holds commits of #3,", text)
+        self.assertNotIn("Holds commits of #2,", text)
+        # Git's own answer once both have landed.
+        landed = self.merge(self.merge(self.base, one), two)
+        self.assertEqual(len(self.git("merge-base", "--all", both, landed).split()), 2)
+        # Taking a second queued head beside a held one is named too.
+        holding = self.merge(self.commit("own", self.base), one)
+        text = self.two_bases(9, holding, others, 2, (3, 2))
+        self.assertIn("Taking #2's head leaves two merge bases", text)
+
+    def test_a_held_pr_opened_after_the_one_above_it_is_found(self) -> None:
+        """#1565 was opened after #1562, which had started from its branch."""
+        shared = self.commit("shared", self.base)
+        lower = self.commit("lower", shared)
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        upper = self.merge(self.commit("upper", shared), moved)
+        text = self.two_bases(1, upper, {2: lower}, created=(2, 1))
+        self.assertIn("Holds commits of #2,", text)
+        self.assertEqual(self.two_bases(1, upper, {2: lower}, created=(1, 2)), "")
 
     def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
         heads = [self.commit(name, self.base) for name in ("one", "two", "own")]
