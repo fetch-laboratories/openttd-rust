@@ -10,7 +10,7 @@ use super::*;
 use crate::company::FinanceServices;
 use crate::company_base::FreeUnitIDGenerator;
 use crate::company_type::Owner;
-use crate::group::fixture::TestGroups;
+use crate::group::{GroupStatistics, fixture::TestGroups};
 use crate::test_tables::{
     COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, ORDERS, SHARED, STATION_COMMANDS,
     VEHICLE,

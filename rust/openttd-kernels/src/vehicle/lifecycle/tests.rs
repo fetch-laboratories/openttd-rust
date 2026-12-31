@@ -16,6 +16,7 @@ pub(crate) mod tables {
     use super::*;
     use crate::settings_type::settings_game;
     use crate::vehicle::viewport::testing::{Entry, observe_updates};
+    use crate::window::installed::{NO_WINDOWS, RustWindows, install};
 
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
     thread_local! {

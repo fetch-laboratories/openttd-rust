@@ -1744,36 +1744,42 @@ impl WindowHandler for VehicleGroupWindow {
     }
 }
 
-/// `ShowCompanyGroupInternal`: show the group window for the given company and vehicle type. Returns
-/// the window if it was not open, unless there is no such company.
-fn show_company_group_internal(company: CompanyID, vehicle_type: VehicleType) -> Option<WindowRef> {
+/// `ShowCompanyGroupInternal`: show the group window for the given company and vehicle type, with
+/// `group` selected. If the window was open already, only `need_existing_window` selects it there.
+fn show_company_group_internal(
+    need_existing_window: bool,
+    company: CompanyID,
+    vehicle_type: VehicleType,
+    group: GroupID,
+) {
     if !is_valid_company(company) {
-        return None;
+        return;
     }
 
     let desc = usize::from(vehicle_type.to_underlying());
     native_assert!(desc < VEHICLE_GROUP_DESC.len());
     let desc = &VEHICLE_GROUP_DESC[desc];
     let vli = group_list(vehicle_type, company);
-    allocate_window_desc_front(desc, vli.to_window_number(), |number| {
+    let mut w = allocate_window_desc_front(desc, vli.to_window_number(), |number| {
         VehicleGroupWindow::open(desc, number, vli)
-    })
-}
-
-/// `ShowCompanyGroup`: show the group window for the given company and vehicle type.
-pub(crate) fn show_company_group(company: CompanyID, vehicle_type: VehicleType) {
-    // The original's group to select, for which nobody asks, is none.
-    show_company_group_internal(company, vehicle_type);
-}
-
-/// `ShowCompanyGroupForVehicle`: show the group window for the given vehicle, with its group
-/// selected also if the window was open.
-pub(crate) fn show_company_group_for_vehicle(v: VehicleRef) {
-    let opened = show_company_group_internal(v.owner(), v.r#type());
-    let w = opened.or_else(|| find_vehicle_group_window(v.r#type(), v.owner()));
-    if let Some(w) = w {
-        w.with_state(|this: &VehicleGroupWindow| this.select_group(w, v.group_id()));
+    });
+    if w.is_none() && need_existing_window {
+        w = find_vehicle_group_window(vehicle_type, company);
     }
+    if let Some(w) = w {
+        w.with_state(|this: &VehicleGroupWindow| this.select_group(w, group));
+    }
+}
+
+/// `ShowCompanyGroup`: show the group window for the given company and vehicle type. No caller names
+/// a group to be selected.
+pub(crate) fn show_company_group(company: CompanyID, vehicle_type: VehicleType) {
+    show_company_group_internal(false, company, vehicle_type, GroupID::Invalid);
+}
+
+/// `ShowCompanyGroupForVehicle`: show the group window for the given vehicle.
+pub(crate) fn show_company_group_for_vehicle(v: VehicleRef) {
+    show_company_group_internal(true, v.owner(), v.r#type(), v.group_id());
 }
 
 /// `ShowCompanyGroupForVehicle`, for the C++ windows.
