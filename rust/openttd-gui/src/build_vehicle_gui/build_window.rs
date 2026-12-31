@@ -403,8 +403,9 @@ impl BuildVehicleWindow {
         }
     }
 
-    /// `SetCargoFilterArray`: set the cargo filter criteria to the last ones.
+    /// `SetCargoFilterArray`.
     fn set_cargo_filter_array(&self) {
+        // Set the last cargo filter criteria.
         let mut criteria = engine_sort_last_cargo_criteria(self.vehicle_type);
         if criteria < CargoType::NUM_CARGO && !standard_cargo_mask().has_bit(criteria) {
             criteria = CargoFilterCriteria::CF_ANY;
@@ -1197,6 +1198,8 @@ impl WindowHandler for BuildVehicleWindow {
                     let criteria = CargoType::from_base(index as u8);
                     self.cargo_filter_criteria.set(criteria);
                     set_engine_sort_last_cargo_criteria(self.vehicle_type, criteria);
+                    // deactivate filter if criteria is 'Show All', activate it otherwise: `CF_ANY`
+                    // lets every engine pass
                     self.force_rebuild();
                     self.select_engine(w, self.sel_engine.get());
                 }
