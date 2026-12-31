@@ -53,6 +53,14 @@ fn a_song_may_end_without_a_delay() {
         load(&applause),
         Some(vec![[&START[..], &[0xC0, 1]].concat()])
     );
+    // Another channel of the same tick must still be whole.
+    let channel = |data: &[u8]| {
+        let tracks = [&part(&[0, 0xC0, 0x7E, 1])[..], &[1], &part(data)].concat();
+        load(&[&[100, 0, 2, 0][..], &tracks].concat())
+    };
+    assert!(channel(&[0, 0xFF]).is_some());
+    assert_eq!(channel(&[0, 0xFE, 0]), None);
+    assert_eq!(channel(&[0, 0x91, 60]), None);
 }
 
 /// A note before the first program, or after one that the table lacks, is as loud as most.
@@ -94,4 +102,30 @@ fn a_file_without_an_end_of_its_tempos_or_commands_is_not_written_whole() {
     assert_eq!(write(&[0x90, 1], &[0, u32::MAX]), (false, started.clone()));
     let sysex = [started.as_slice(), &[0xF0]].concat();
     assert_eq!(write(&[0xF0, 1], &[0, u32::MAX]), (false, sysex));
+}
+
+/// A song that its CAT file lacks leaves the current one to `dumpsmf`, also in the same object.
+#[test]
+#[expect(unsafe_code, reason = "calls the exports with the test's own objects")]
+fn a_song_that_is_gone_keeps_the_published_one() {
+    let dir = crate::test_kit::TestDir::new();
+    let _paths = crate::fileio_func::fixture::TestSearchPaths::new(&[&dir]);
+    let mut song = MusicSongInfo::new();
+    song.filetype = MusicTrackType::MTT_MPSMIDI;
+    song.filename = NativeVec::from_vec(b"gone.cat".to_vec());
+    let (mut current, mut other) = (MidiFile::default(), MidiFile::default());
+    current.blocks.push(DataBlock::at(5));
+    let (current, other) = (&raw mut current, &raw mut other);
+    lock_instance().0 = current;
+    // SAFETY: Both objects are live, and nothing else reaches them.
+    unsafe {
+        assert_eq!(openttd_rust_midi_file_load_song(other, &raw const song), 0);
+        assert_eq!(lock_instance().0, current);
+        assert_eq!(
+            openttd_rust_midi_file_load_song(current, &raw const song),
+            0
+        );
+        assert_eq!((&*current).blocks[0].ticktime, 5);
+    }
+    assert_eq!(lock_instance().0, current);
 }

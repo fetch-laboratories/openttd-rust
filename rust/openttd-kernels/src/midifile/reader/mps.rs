@@ -12,7 +12,7 @@
 //!
 //! Unlike the Standard MIDI File format, which is based on the IFF structure, the MPS MIDI format is best described as two linked lists of sub-tracks,
 //! the first list contains a number of reusable "segments", and the second list contains the "master tracks". Each list is prefixed with a byte
-//! giving the number of elements in the list, and the actual list is just a byte count (BE16 format) for the segment/track followed by the actual data,
+//! giving the number of elements in the list, and the actual list is just a byte count (LE16 format) for the segment/track followed by the actual data,
 //! there is no index as such, so the entire data must be seeked through to build an index.
 //!
 //! The actual MIDI data inside each track is almost standard MIDI, prefixing every event with a delay, encoded using the same variable-length format
@@ -25,8 +25,8 @@
 //!
 //! Additionally, some program change and controller events are given special meaning, see comments in the code.
 //!
-//! A step that would read outside the data gives `None`, with which the song is refused. Only
-//! once the song has ended does it change nothing: the last event may lack the delay after it.
+//! A step that would read outside the data gives `None`, with which the song is refused. The one
+//! exception is the applause that ends a song, which may lack the delay after it.
 
 use crate::midi::{MidiController, MidiStatus};
 use crate::midifile::{DataBlock, MidiFile, TempoChange};
@@ -49,14 +49,16 @@ struct Channel {
 }
 
 /// `MpsMidiStatus`: overridden MIDI status codes used in the data format
-struct MpsMidiStatus;
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MpsMidiStatus(u8);
 impl MpsMidiStatus {
     /// resume playing master track from stored position
-    const MPSMIDIST_SEGMENT_RETURN: u8 = 0xFD;
+    const MPSMIDIST_SEGMENT_RETURN: Self = Self(0xFD);
     /// store current position of master track playback, and begin playback of a segment
-    const MPSMIDIST_SEGMENT_CALL: u8 = 0xFE;
+    const MPSMIDIST_SEGMENT_CALL: Self = Self(0xFE);
     /// immediately end the song
-    const MPSMIDIST_ENDSONG: u8 = 0xFF;
+    const MPSMIDIST_ENDSONG: Self = Self(0xFF);
 }
 
 /// `MpsMachine`.
@@ -206,7 +208,8 @@ impl<'a> MpsMachine<'a> {
             /* Read command/status byte */
             let mut b1 = read_byte(songdata, &mut chandata.playpos)?;
 
-            match b1 {
+            let mut applauded = false;
+            match MpsMidiStatus(b1) {
                 /* Command 0xFE, call segment from master track */
                 MpsMidiStatus::MPSMIDIST_SEGMENT_CALL => {
                     let segment = read_byte(songdata, &mut chandata.playpos)?;
@@ -277,6 +280,7 @@ impl<'a> MpsMachine<'a> {
                                  * separately in the output driver here.
                                  * Just end the song. */
                                 self.shouldplayflag = false;
+                                applauded = true;
                             } else {
                                 /* Used for note velocity scaling lookup */
                                 chandata.cur_program = b1;
@@ -297,7 +301,10 @@ impl<'a> MpsMachine<'a> {
                 }
             }
 
-            let newdelay = read_variable_length(songdata, &mut chandata.playpos)?;
+            let newdelay = match read_variable_length(songdata, &mut chandata.playpos) {
+                None if applauded => return Some(0),
+                newdelay => newdelay?,
+            };
             if newdelay != 0 {
                 return Some(newdelay);
             }
@@ -321,11 +328,7 @@ impl<'a> MpsMachine<'a> {
         for ch in 0..self.channels.len() {
             if self.channels[ch].playpos != 0 {
                 if self.channels[ch].delay == 0 {
-                    let newdelay = self.play_channel_frame(block, ch as u8);
-                    self.channels[ch].delay = match newdelay {
-                        None if self.shouldplayflag => return None,
-                        newdelay => newdelay.unwrap_or(0),
-                    };
+                    self.channels[ch].delay = self.play_channel_frame(block, ch as u8)?;
                 }
                 let delay = &mut self.channels[ch].delay;
                 *delay = delay.wrapping_sub(1);

@@ -262,21 +262,31 @@ fn read_channel_message(chunk: &mut ByteBuffer, block: &mut DataBlock, status: u
     Some(())
 }
 
-/// Sort `items` by their tick times alone, as `std::sort` with `TicktimeAscending` does.
-fn sort_by_ticktime<T>(items: &mut NativeVec<T>, ticktime: impl Fn(&T) -> u32) {
-    let mut order: Vec<(u32, usize)> = items.iter().map(ticktime).zip(0..).collect();
+/// Sort the blocks by their tick times alone, as `std::sort` with `TicktimeAscending` does. The
+/// shared sort moves only values without an owner, so it sorts their places, and each block then
+/// swaps its way to its own.
+fn sort_blocks(blocks: &mut [DataBlock]) {
+    let ticktimes = blocks.iter().map(|block| block.ticktime);
+    let mut order: Vec<(u32, usize)> = ticktimes.zip(0..).collect();
     std_sort::sort(&mut order, |a, b| a.0 < b.0);
-    items.edit(|items| {
-        let mut old: Vec<Option<T>> = items.drain(..).map(Some).collect();
-        items.extend(order.iter().filter_map(|&(_, index)| old[index].take()));
-    });
+    for start in 0..order.len() {
+        let mut current = start;
+        loop {
+            let source = std::mem::replace(&mut order[current].1, current);
+            if source == start {
+                break;
+            }
+            blocks.swap(current, source);
+            current = source;
+        }
+    }
 }
 
 /// `FixupMidiData`: sort, merge and time the events that a file or a song gave.
 fn fixup_midi_data(target: &mut MidiFile) {
     /* Sort all tempo changes and events */
-    sort_by_ticktime(&mut target.tempos, |tempo| tempo.ticktime);
-    sort_by_ticktime(&mut target.blocks, |block| block.ticktime);
+    std_sort::sort(&mut target.tempos, |a, b| a.ticktime < b.ticktime);
+    sort_blocks(&mut target.blocks);
 
     if target.tempos.is_empty() {
         /* No tempo information, assume 120 bpm (500,000 microseconds per beat */
@@ -415,15 +425,6 @@ impl MidiFile {
         mps::MpsMachine::new(data, self)?.play_into()?;
         fixup_midi_data(self);
         Some(())
-    }
-
-    /// `MidiFile::LoadSong`.
-    fn load_song(&mut self, song: &MusicSongInfo) -> Option<()> {
-        match song.filetype {
-            MusicTrackType::MTT_STANDARDMIDI => self.load_file(&song.filename),
-            MusicTrackType::MTT_MPSMIDI => self.load_mps_data(&song_data(song)?),
-            _ => not_reached(),
-        }
     }
 
     /// `MidiFile::WriteSMF`: write a Standard MIDI File containing the decoded music to the file
@@ -671,7 +672,8 @@ pub unsafe extern "C" fn openttd_rust_midi_file_destroy(this: *mut MidiFile) {
     unsafe { this.drop_in_place() };
 }
 
-/// `MidiFile::LoadSong`. The song is read outside the lock, so that a playback thread need not
+/// `MidiFile::LoadSong`. A song that its CAT file lacks leaves the object and the published song as
+/// they are, as nothing starts to load. The song is read outside the lock, so that a playback thread need not
 /// wait for the file: until it is there, a dump finds an empty song.
 ///
 /// # Safety
@@ -682,18 +684,31 @@ pub unsafe extern "C" fn openttd_rust_midi_file_load_song(
     this: *mut MidiFile,
     song: *const MusicSongInfo,
 ) -> u8 {
+    // SAFETY: This function's contract.
+    let song = unsafe { &*song };
+    let songdata = match song.filetype {
+        MusicTrackType::MTT_STANDARDMIDI => None,
+        MusicTrackType::MTT_MPSMIDI => match song_data(song) {
+            Some(songdata) => Some(songdata),
+            None => return 0,
+        },
+        _ => not_reached(),
+    };
+
     let mut midifile = {
         let mut instance = lock_instance();
         instance.0 = this;
         // SAFETY: This function's contract, under the lock.
         unsafe { this.replace(MidiFile::default()) }
     };
-    // SAFETY: This function's contract.
-    let loaded = midifile.load_song(unsafe { &*song }).is_some();
+    let loaded = match songdata {
+        Some(songdata) => midifile.load_mps_data(&songdata),
+        None => midifile.load_file(&song.filename),
+    };
     let _instance = lock_instance();
     // SAFETY: This function's contract, under the lock.
     unsafe { *this = midifile };
-    loaded.into()
+    loaded.is_some().into()
 }
 
 /// `MidiFile::MoveFrom`: move data from other to this, and clears other.
