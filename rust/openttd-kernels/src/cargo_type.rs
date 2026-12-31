@@ -97,6 +97,20 @@ impl CargoType {
     pub const INVALID_CARGO: Self = Self(u8::MAX);
 }
 
+/// `CargoFilterCriteria`: what a filter by cargo shows besides a cargo type. No value exists: the
+/// original's namespace has constants alone.
+#[derive(Clone, Copy, Debug)]
+pub enum CargoFilterCriteria {}
+
+impl CargoFilterCriteria {
+    /// Show all items independent of carried cargo (i.e. no filtering)
+    pub const CF_ANY: CargoType = CargoType(CargoType::NUM_CARGO.0);
+    /// Show only items which do not carry cargo (e.g. train engines)
+    pub const CF_NONE: CargoType = CargoType(CargoType::NUM_CARGO.0 + 1);
+    /// Show only vehicles which carry any freight (non-passenger) cargo
+    pub const CF_FREIGHT: CargoType = CargoType(CargoType::NUM_CARGO.0 + 3);
+}
+
 /// Original `IsValidCargoType`: whether `cargo` is not `INVALID_CARGO`. Validity differs from
 /// cargo-spec validity.
 #[must_use]
