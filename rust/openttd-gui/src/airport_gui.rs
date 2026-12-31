@@ -146,7 +146,7 @@ impl StationPickerCmd for BuildAirport {
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "TileArea takes the int extents as uint8_t"
+    reason = "TileArea takes the int extents as uint16_t"
 )]
 fn place_airport(tile: TileIndex) {
     let Some(r#as) = selected_airport_spec() else {
@@ -161,7 +161,7 @@ fn place_airport(tile: TileIndex) {
     };
 
     let size = THD.size();
-    let tiles = |extent: i32| u16::from((extent / TILE_SIZE.cast_signed()) as u8);
+    let tiles = |extent: i32| (extent / TILE_SIZE.cast_signed()) as u16;
     show_select_station_if_needed(TileArea::new(tile, tiles(size.x), tiles(size.y)), proc);
 }
 
