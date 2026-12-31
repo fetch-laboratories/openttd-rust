@@ -17,7 +17,6 @@ use crate::music_driver::MusicDriver;
 use crate::stdio::c_string;
 use std::ffi::{c_char, c_int, c_long, c_void};
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicIsize, Ordering};
 
 /// `MIDI_NONE`.
 const MIDI_NONE: c_int = 0;
@@ -114,10 +113,10 @@ impl MusicDriver for MusicDriverAllegro {
 
     #[expect(unsafe_code, reason = "reads a variable of the Allegro library")]
     fn is_song_playing(&self) -> bool {
-        // SAFETY: The library's variable, an aligned word, which its timer thread stores whole. A
-        // `long` is as wide as a pointer on every system with this driver.
-        let position = unsafe { AtomicIsize::from_ptr((&raw mut midi_pos).cast()) };
-        position.load(Ordering::Relaxed) >= 0
+        // SAFETY: The library's variable, which its header declares volatile for this use: its timer
+        // thread stores the aligned word whole, and offers nothing to synchronize with. Of the reads
+        // that Rust has, the compiler leaves the outcome of this one to the machine, as C does.
+        unsafe { (&raw const midi_pos).read_volatile() >= 0 }
     }
 
     #[expect(unsafe_code, reason = "calls the Allegro library")]
