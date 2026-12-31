@@ -66,6 +66,9 @@ void CcPlaySound_CONSTRUCTION_OTHER(Commands, const CommandCost &, TileIndex) { 
 void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcRoadStop(Commands, const CommandCost &, TileIndex, uint8_t, uint8_t, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, uint16_t, StationID, bool) { NOT_REACHED(); }
+/** As above: both in `group_gui.rs`. */
+void CcCreateGroup(Commands, const CommandCost &, GroupID, VehicleType, GroupID) { NOT_REACHED(); }
+void CcAddVehicleNewGroup(Commands, const CommandCost &, GroupID, GroupID, VehicleID, bool, const VehicleListIdentifier &) { NOT_REACHED(); }
 /** As above: `cc_build_airport` in `airport_gui.rs`. */
 void CcBuildAirport(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_build_docks` in `dock_gui.rs`. */

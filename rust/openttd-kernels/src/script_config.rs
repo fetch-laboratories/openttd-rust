@@ -23,13 +23,17 @@
 
 use std::io::Write as _;
 
+use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
+use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::script_info::{Info, ScriptInfoKind};
 use crate::script_instance::ScriptData;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::textfile_gui::get_textfile;
+use crate::textfile_type::TextfileType;
 
 /// `ScriptConfigFlag : uint8_t`: flags for script settings.
 #[repr(transparent)]
@@ -70,6 +74,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// One entry of `ScriptConfigItem::labels`, the `LabelMapping` from a setting's value to
     /// its text. The labels are kept ordered by value, as the map iterates.
+    #[derive(Debug)]
     "OpenTTDScriptConfigLabel" ["script_info"] => pub struct ScriptConfigLabel {
         /// The setting's value.
         pub value: i32,
@@ -77,6 +82,7 @@ crate::abi::shared_records! {
         pub text: NativeVec<u8> => "RustVector<uint8_t>",
     }
     /// `ScriptConfigItem`: info about a single script setting.
+    #[derive(Debug)]
     "OpenTTDScriptConfigItem" ["script_info"] => pub struct ScriptConfigItem {
         /// The name of the configuration setting.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
@@ -172,6 +178,33 @@ impl ScriptConfig {
             settings: NativeVec::new(),
             to_load_data: std::ptr::null_mut(),
         }
+    }
+
+    /// `GetInfo`: get the `ScriptInfo` linked to this `ScriptConfig`, or null. The scanner owns the
+    /// record, and frees it at the next scan.
+    #[must_use]
+    pub const fn get_info(&self) -> *mut Info {
+        self.info
+    }
+
+    /// `GetTextfile`: search a textfile file next to this script. `r#type` is the type of the
+    /// textfile to search for, and `slot` the company to check status of. Returns the filename for
+    /// the textfile.
+    #[expect(unsafe_code, reason = "borrows the record of the script")]
+    #[must_use]
+    pub fn get_textfile(&self, r#type: TextfileType, slot: CompanyID) -> Option<Vec<u8>> {
+        if slot == CompanyID::Invalid {
+            return None;
+        }
+        // SAFETY: Null, or a record of the scanner, which does not scan before this returns.
+        let info = unsafe { self.get_info().as_ref() }?;
+
+        let dir = if slot == CompanyID::OWNER_DEITY {
+            Subdirectory::GAME_DIR
+        } else {
+            Subdirectory::AI_DIR
+        };
+        get_textfile(r#type, dir, info.get_main_script())
     }
 
     /// `ScriptConfig(const ScriptConfig &config)`: create a new Script config that is a
@@ -640,6 +673,24 @@ pub unsafe extern "C" fn openttd_rust_script_config_set_setting(
 ) {
     // SAFETY: The caller's contract; the borrows end with the call.
     unsafe { (*config).set_setting(name.bytes(), value) };
+}
+
+/// Whether [`ScriptConfig::get_textfile`] finds one.
+///
+/// # Safety
+/// `config` is a live record a slot holds.
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_config_has_textfile(
+    config: *const ScriptConfig,
+    r#type: TextfileType,
+    slot: CompanyID,
+) -> u8 {
+    // SAFETY: The caller's contract; the borrow ends with the call.
+    unsafe { &*config }
+        .get_textfile(r#type, slot)
+        .is_some()
+        .into()
 }
 
 /// [`ScriptConfig::reset_editable_settings`] for `ResetEditableSettings`.

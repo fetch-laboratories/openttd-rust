@@ -9,8 +9,6 @@
 #include "../fios.h"
 #include "../game/game_gui.hpp"
 #include "../gui.h"
-#include "../group_gui.h"
-#include "../help_gui.h"
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
@@ -83,15 +81,13 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
-	.show_company_group = [](uint8_t company, uint8_t vehicle_type) noexcept { ShowCompanyGroup(CompanyID{company}, static_cast<VehicleType>(vehicle_type)); },
-	.show_company_group_for_vehicle = [](OpenTTDVehicle *v) noexcept { ShowCompanyGroupForVehicle(Vehicle::FromRecord(v)); },
+	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
 	.show_company_stations = [](uint8_t company) noexcept { ShowCompanyStations(CompanyID{company}); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
-	.show_help_window = []() noexcept { ShowHelpWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
 	.show_industry_directory = []() noexcept { ShowIndustryDirectory(); },

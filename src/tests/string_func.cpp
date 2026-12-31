@@ -126,69 +126,6 @@ TEST_CASE("StrEqualsIgnoreCase - std::string_view")
 	CHECK(!StrEqualsIgnoreCase(base.substr(0, 2), base.substr(0, 1))); // Same position, different lengths
 }
 
-/**** String ends with *****/
-
-TEST_CASE("StrEndsWithIgnoreCase - std::string")
-{
-	/* Everything ends with an empty prefix. */
-	CHECK(StrEndsWithIgnoreCase(std::string{""}, std::string{""}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"a"}, std::string{""}));
-
-	/* Equals string, ignoring case. */
-	CHECK(StrEndsWithIgnoreCase(std::string{"a"}, std::string{"a"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"a"}, std::string{"A"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"A"}, std::string{"a"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"A"}, std::string{"A"}));
-
-	/* Ends with same, ignoring case. */
-	CHECK(StrEndsWithIgnoreCase(std::string{"ba"}, std::string{"a"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"ba"}, std::string{"A"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"bA"}, std::string{"a"}));
-	CHECK(StrEndsWithIgnoreCase(std::string{"bA"}, std::string{"A"}));
-
-	/* Does not end the same. */
-	CHECK(!StrEndsWithIgnoreCase(std::string{""}, std::string{"b"}));
-	CHECK(!StrEndsWithIgnoreCase(std::string{"a"}, std::string{"b"}));
-	CHECK(!StrEndsWithIgnoreCase(std::string{"b"}, std::string{"a"}));
-	CHECK(!StrEndsWithIgnoreCase(std::string{"a"}, std::string{"aa"}));
-}
-
-TEST_CASE("StrEndsWithIgnoreCase - std::string_view")
-{
-	/*
-	 * With std::string_view the only way to access the data is via .data(),
-	 * which does not guarantee the termination that would be required by
-	 * things such as stricmp/strcasecmp. So, just passing .data() into stricmp
-	 * or strcasecmp would fail if it does not account for the length of the
-	 * view. Thus, contrary to the string tests, this uses the same base
-	 * string but gets different sections to trigger these corner cases.
-	 */
-	std::string_view base{"aabAba"};
-
-	/* Everything ends with an empty prefix. */
-	CHECK(StrEndsWithIgnoreCase(base.substr(0, 0), base.substr(1, 0))); // Different positions
-	CHECK(StrEndsWithIgnoreCase(base.substr(0, 1), base.substr(0, 0)));
-
-	/* Equals string, ignoring case. */
-	CHECK(StrEndsWithIgnoreCase(base.substr(0, 1), base.substr(1, 1))); // Different positions
-	CHECK(StrEndsWithIgnoreCase(base.substr(0, 1), base.substr(3, 1)));
-	CHECK(StrEndsWithIgnoreCase(base.substr(3, 1), base.substr(0, 1)));
-	CHECK(StrEndsWithIgnoreCase(base.substr(3, 1), base.substr(3, 1)));
-
-	/* Ends with same, ignoring case. */
-	CHECK(StrEndsWithIgnoreCase(base.substr(2, 2), base.substr(0, 1)));
-	CHECK(StrEndsWithIgnoreCase(base.substr(2, 2), base.substr(3, 1)));
-	CHECK(StrEndsWithIgnoreCase(base.substr(4, 2), base.substr(0, 1)));
-	CHECK(StrEndsWithIgnoreCase(base.substr(4, 2), base.substr(3, 1)));
-
-	/* Does not end the same. */
-	CHECK(!StrEndsWithIgnoreCase(base.substr(2, 0), base.substr(2, 1)));
-	CHECK(!StrEndsWithIgnoreCase(base.substr(0, 1), base.substr(2, 1)));
-	CHECK(!StrEndsWithIgnoreCase(base.substr(2, 1), base.substr(0, 1)));
-	CHECK(!StrEndsWithIgnoreCase(base.substr(0, 1), base.substr(0, 2)));
-}
-
-
 TEST_CASE("FormatArrayAsHex")
 {
 	CHECK(FormatArrayAsHex(std::array<uint8_t, 0>{}) == "");

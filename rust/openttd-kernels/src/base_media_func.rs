@@ -28,6 +28,7 @@ use crate::md5::{MD5_HASH_BYTES, MD5Hash, md5_of_file};
 use crate::owned_record::Owned;
 use crate::services::ByteSpan;
 use crate::tcp_content_type::ContentInfo;
+use crate::textfile_type::TextfileType;
 use openttd_core::string_consumer::StringConsumer;
 use std::ops::ControlFlow;
 
@@ -817,6 +818,13 @@ pub(crate) fn try_get_file(kind: BaseSetKind, ci: &ContentInfo) -> Option<ByteSp
     of_kind!(kind, |media| {
         try_get_base_set_file(ci, true, media.get_available_sets()).map(ByteSpan::of)
     })
+}
+
+/// Whether [`BaseSet::get_textfile`] finds one.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export C++ calls by name")]
+pub extern "C" fn openttd_rust_base_set_has_textfile(set: &BaseSet, r#type: TextfileType) -> u8 {
+    set.get_textfile(r#type).is_some().into()
 }
 
 /// `BaseSet::GetDescription`: bytes of the set, which live as long as the process.

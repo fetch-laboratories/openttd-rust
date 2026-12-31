@@ -33,7 +33,6 @@
 #include "settings_internal.h"
 #include "stringfilter_type.h"
 #include "rust/abi_ffi.h"
-#include "rust/alternating_ffi.h"
 #include "rust/builder_ffi.h"
 #include "rust/byte_strings_ffi.h"
 #include "rust/cargo_flow_ffi.h"
@@ -183,11 +182,6 @@ static void Calls()
 	CHECK(openttd_rust_decode_utf8(nullptr, 0).length == 0);
 	CHECK(openttd_rust_utf8_next(utf8.bytes, utf8.length, 0) == 4);
 	CHECK(openttd_rust_utf8_previous(utf8.bytes, utf8.length, 4) == 0);
-	auto state = openttd_rust_alternating_initialize(SIZE_MAX - 1, 1);
-	CHECK(state.position == SIZE_MAX - 1 && state.state == 1);
-	auto step = openttd_rust_alternating_advance(state, SIZE_MAX);
-	CHECK(step.state.position == SIZE_MAX && step.movement == 0 && step.state.state == 1);
-	CHECK(openttd_rust_alternating_compare(state, step.state) == -1);
 	auto bound = openttd_rust_consumer_bound(31, 7, SIZE_MAX);
 	CHECK(bound.length == 24 && bound.position == 31 && bound.shortfall == 0);
 	auto match = openttd_rust_consumer_prefix(nullptr, 0, nullptr, 0);

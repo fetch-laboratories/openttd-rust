@@ -24,19 +24,27 @@ mod engine_gui;
 mod error_gui;
 mod goal_gui;
 mod graph_gui;
+mod group_gui;
+mod help_gui;
 mod house_picker_gui;
 mod league_gui;
 mod misc_gui;
+mod network_content_gui;
+mod network_gui;
 mod newgrf_badge_gui;
+mod newgrf_gui;
 mod object_gui;
 mod osk_gui;
 mod picker_gui;
 mod rail_gui;
 mod road_gui;
 mod roadveh_gui;
+mod script_gui;
+mod settings_gui;
 mod ship_gui;
 mod signs_gui;
 mod story_gui;
+mod textfile_gui;
 mod toolbar_gui;
 mod train_gui;
 mod vehicle_gui;
@@ -96,6 +104,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         9,
         &graph_gui::PERFORMANCE_RATING_DETAIL_DESC,
     ),
+    ("group_gui.cpp", 0, &group_gui::VEHICLE_GROUP_DESC[0]),
+    ("group_gui.cpp", 1, &group_gui::VEHICLE_GROUP_DESC[1]),
+    ("group_gui.cpp", 2, &group_gui::VEHICLE_GROUP_DESC[2]),
+    ("group_gui.cpp", 3, &group_gui::VEHICLE_GROUP_DESC[3]),
+    ("help_gui.cpp", 0, &help_gui::HELPWIN_DESC),
     ("league_gui.cpp", 0, &league_gui::PERFORMANCE_LEAGUE_DESC),
     ("league_gui.cpp", 1, &league_gui::SCRIPT_LEAGUE_DESC),
     ("misc_gui.cpp", 0, &misc_gui::LAND_INFO_DESC),
@@ -122,6 +135,7 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
+    ("textfile_gui.cpp", 0, &textfile_gui::TEXTFILE_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
     ("toolbar_gui.cpp", 1, &toolbar_gui::TOOLB_SCEN_DESC),
     ("town_gui.cpp", 5, &house_picker_gui::BUILD_HOUSE_DESC),
@@ -146,7 +160,9 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
 /// What the core gets of this crate.
 static WINDOWS: RustWindows = RustWindows {
     descs: RUST_WINDOW_DESCS,
+    cc_create_group: group_gui::cc_create_group,
     clear_error_messages: error_gui::clear_error_messages,
+    delete_group_highlight_of_vehicle: group_gui::delete_group_highlight_of_vehicle,
     delete_rename_sign_window: signs_gui::delete_rename_sign_window,
     get_toolbar_maximal_image_size: toolbar_gui::get_toolbar_maximal_image_size,
     gui_show_tooltips: misc_gui::gui_show_tooltips,

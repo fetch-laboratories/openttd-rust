@@ -10,6 +10,10 @@
 #ifndef HELP_GUI_H
 #define HELP_GUI_H
 
-void ShowHelpWindow();
+#include "rust/call_ffi.h"
+
+extern "C" void OPENTTD_RUST_CALL openttd_rust_show_help_window();
+/** Open the help and manuals window (openttd-gui, help_gui.rs). */
+inline void ShowHelpWindow() { openttd_rust_show_help_window(); }
 
 #endif /* HELP_GUI_H */

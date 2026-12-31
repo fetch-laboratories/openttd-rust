@@ -43,7 +43,6 @@ add_files(
     autoreplace_base.h
     autoreplace_cmd.cpp
     autoreplace_cmd.h
-    autoreplace_gui.h
     autoreplace_type.h
     base_consist.h
     base_media_base.h
@@ -157,12 +156,10 @@ add_files(
     group.h
     group_cmd.cpp
     group_cmd.h
-    group_gui.cpp
     group_gui.h
     group_type.h
     gui.h
     heightmap.h
-    help_gui.cpp
     help_gui.h
     highscore.h
     highscore_gui.cpp
@@ -432,7 +429,6 @@ add_files(
     textbuf_gui.h
     textbuf_type.h
     texteff.hpp
-    textfile_gui.cpp
     textfile_gui.h
     textfile_type.h
     thread.h
@@ -484,7 +480,6 @@ add_files(
     vehicle_func.h
     vehicle_gui.cpp
     vehicle_gui.h
-    vehicle_gui_base.h
     vehicle_type.h
     vehiclelist.cpp
     vehiclelist.h

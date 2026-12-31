@@ -49,6 +49,7 @@ from . import (
     objective_records,
     preload,
     savegame,
+    text_files,
 )
 from .core import ROOT
 from .drawing import check_base_graphics, check_blitter, comparable_save
@@ -88,6 +89,26 @@ KEYS = {
     **{"home": (74, 0x4000004A), "delete": (76, 127), "end": (77, 0x4000004D)},
     **{"right": (79, 0x4000004F), "left": (80, 0x40000050)},
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
+}
+
+# What lets both games draw through OpenGL without a screen or a graphics card, by Mesa's
+# software renderer.
+OPENGL = {
+    "SDL_VIDEODRIVER": "offscreen",
+    "LIBGL_ALWAYS_SOFTWARE": "true",
+    # The games refuse this renderer by its own name.
+    "force_gl_renderer": "test renderer",
+    # No thread but the game's: Mesa's timed waits read the clock of the preloaded library.
+    "LP_NUM_THREADS": "0",
+    "mesa_glthread": "false",
+    # What one game compiled must not serve the next.
+    "MESA_SHADER_CACHE_DISABLE": "true",
+}
+# A version that lacks what lets the games keep a buffer mapped or clear it in one call.
+OPENGL_3_3 = {
+    "MESA_GL_VERSION_OVERRIDE": "3.3",
+    "MESA_GLSL_VERSION_OVERRIDE": "330",
+    "MESA_EXTENSION_OVERRIDE": "-GL_ARB_buffer_storage -GL_ARB_clear_buffer_object",
 }
 
 # Rounds from the start until the save is loaded and drawn, until a mouse that moved
@@ -334,6 +355,8 @@ class Scenario(core.Scenario):
     preload: NotRequired[str]
     # The link that leads each game in turn to its folder.
     folder: NotRequired[str]
+    # The configuration of a system without fonts.
+    fonts_file: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -377,8 +400,10 @@ class Script:
     shows_folder: bool = False
     # Whether the scenario editor opens the save.
     editor: bool = False
+    # Whether the system has fonts for the game to find.
+    fonts: bool = True
     # Files by name that lie beside the configuration file when the game starts.
-    files: Mapping[str, str] = field(default_factory=dict)
+    files: Mapping[str, str | bytes] = field(default_factory=dict)
     # What the original must say about a NewGRF.
     complaints: tuple[str, ...] = ()
     # The files of screenshots that the original must write.
@@ -401,6 +426,10 @@ class Script:
     shows_revision: bool = False
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
+    # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
+    opengl: Mapping[str, str] | None = None
+    # The blitters that the original must take by itself, in this order, in place of `blitter`.
+    chooses: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -547,6 +576,18 @@ def details(
 def buy(label: str, engine: tuple[int, int], button: tuple[int, int]) -> Step:
     """Choose an engine in the purchase window, and buy it."""
     return together(label, click("", *engine), click("", *button))
+
+
+def chosen_script(script: str, y: int) -> tuple[Step, Step]:
+    """Choose a script for the company that the AI settings, in the corner, have chosen."""
+    return (
+        click(f"AI settings: list the AIs, for {script}", 78, 261),
+        together(
+            f"available AIs: choose {script}",
+            click("", 313, y),
+            click("", 313, 344),
+        ),
+    )
 
 
 # What each number key makes transparent, with Ctrl, or invisible, with Shift as well.
@@ -1213,12 +1254,27 @@ VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
 }
 
 
-def sort_vehicles(order: str, place: int) -> Step:
-    """Choose an order of a list of vehicles in the corner, and then turn it round."""
+# Groups of lorries within others, some of them protected from replacement, beside which each
+# group keeps its wagon removal.
+GROUP_TREE: dict[str, dict[int, dict[str, Any]]] = {
+    "GRPS": {
+        12: {"parent": 3},
+        14: {"parent": 3, "flags": 3},
+        15: {"parent": 14},
+        49: {"parent": 14, "flags": 3},
+        55: {"parent": 15},
+        56: {"flags": 3},
+    }
+}
+
+
+def sort_vehicles(order: str, place: int, menu: int = 155, turn: int = 36) -> Step:
+    """Choose an order of a list of vehicles in the corner, and then turn it round. The menu of
+    orders and the button beside it have their middles at `menu` and `turn`."""
     return together(
         f"vehicle list: sort by {order}, up and down",
-        choose("", (155, 56), 68 + 10 * place),
-        click("", 36, 56),
+        choose("", (menu, 56), 68 + 10 * place),
+        click("", turn, 56),
     )
 
 
@@ -1240,6 +1296,16 @@ def group_by_orders(
                 (cargoes, 56, 68),
             )
         ),
+    )
+
+
+def new_group(name: str) -> Step:
+    """Create a group in the corner's window, inside the selected one, and name it."""
+    return together(
+        f"groups: create {name!r}",
+        click("", 11, 245),
+        text("", name),
+        key("", "return"),
     )
 
 
@@ -1282,6 +1348,46 @@ def electrified(save: Path) -> Path:
     target = save.with_name("electrified.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAP8": bytes(changed)}))
     return target
+
+
+# Cursors of every kind, at `LATER_SAVE` while it is still paused.
+CURSORS = (
+    key("open the aircraft list", "shift+f4"),
+    # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
+    # wagon has one, however long the train is.
+    drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+    drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
+    key("close the aircraft list", "delete"),
+    key("open the rail toolbar", "shift+f7"),
+    click("rail toolbar: choose the demolition", 408, 49),
+    move("main view: move there with the demolition", 300, 200),
+    pause("the cursor of the demolition changes", 60),
+    click("main toolbar: end the pause", 10, 11),
+    click("rail toolbar: choose the depot", 432, 49),
+    click("main view: build a depot", 440, 320),
+    key("rail toolbar: choose nothing", "escape"),
+    click("main view: open the depot", 440, 320),
+    click("depot: open the new vehicles", 355, 198),
+    click("new vehicles: choose the mail van", 130, 154),
+    click("new vehicles: buy one", 60, 271),
+    click("new vehicles: buy another", 60, 271),
+    click("new vehicles: choose the engine", 130, 120),
+    click("new vehicles: buy it", 60, 271),
+    drag("depot: take a van out of the train", (375, 82), (375, 120)),
+)
+
+
+# The flag of a NewGRF's palette for which the game takes a blitter of 32bpp.
+GRFP_BLT_32BPP = 0x10
+
+# With `CLEAR_CONSOLE`, once the game goes on.
+WATER = at_tile(pause("main view: the water moves", 40), 50, 120)
+
+GRAPHICS_OPTIONS = (
+    menu("settings"),
+    click("settings menu: open the game options", 80, 28),
+    click("game options: turn to graphics", 240, 81),
+)
 
 
 SCRIPTS = {
@@ -2845,28 +2951,7 @@ giant_screenshot = SHIFT+X
             key("close the sprite aligner", "delete"),
             key("main view: make everything transparent", "x"),
             key("main view: make everything opaque", "x"),
-            key("open the aircraft list", "shift+f4"),
-            # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
-            # wagon has one, however long the train is.
-            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
-            drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
-            key("close the aircraft list", "delete"),
-            key("open the rail toolbar", "shift+f7"),
-            click("rail toolbar: choose the demolition", 408, 49),
-            move("main view: move there with the demolition", 300, 200),
-            pause("the cursor of the demolition changes", 60),
-            click("main toolbar: end the pause", 10, 11),
-            click("rail toolbar: choose the depot", 432, 49),
-            click("main view: build a depot", 440, 320),
-            key("rail toolbar: choose nothing", "escape"),
-            click("main view: open the depot", 440, 320),
-            click("depot: open the new vehicles", 355, 198),
-            click("new vehicles: choose the mail van", 130, 154),
-            click("new vehicles: buy one", 60, 271),
-            click("new vehicles: buy another", 60, 271),
-            click("new vehicles: choose the engine", 130, 120),
-            click("new vehicles: buy it", 60, 271),
-            drag("depot: take a van out of the train", (375, 82), (375, 120)),
+            *CURSORS,
             menu("settings"),
             click("settings menu: open the game options", 80, 28),
             click("game options: turn to graphics", 240, 81),
@@ -2876,6 +2961,72 @@ giant_screenshot = SHIFT+X
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+    ),
+    # What the back-end of `opengl.cpp` draws, by each of its three programs. This one has a
+    # buffer of its own for the colours that the palette animates, and both stay mapped. The
+    # window that grows shows its lowest left part, and black where it had no pixels before.
+    "gui-opengl": Script(
+        "40bpp-anim",
+        (
+            *CURSORS,
+            WATER,
+            *GRAPHICS_OPTIONS,
+            click("game options: double the interface size", 283, 127, 30),
+            move("move the large cursor", 200, 400),
+            move("move the large cursor to the corner", 632, 474),
+            click("game options: open the resolutions", 480, 418),
+            click("game options: choose 800x600", 480, 212, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        opengl={},
+    ),
+    # Without the extensions that keep a buffer mapped or clear it in one call. The game chooses
+    # its blitter: the save's NewGRF asks for 32bpp, which the new game does without.
+    "gui-opengl-8bpp": Script(
+        "8bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            click("main toolbar: end the pause", 10, 11),
+            WATER,
+            by_console("a new game, whose blitter has 8bpp", "newgame 1"),
+            pause("main view: the water moves in 8bpp", 60),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            move("main view: move there with the demolition", 300, 200, 40),
+            *GRAPHICS_OPTIONS,
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        newgrf_lookups=True,
+        changes={"NGRF": {0: {"palette": GRFP_BLT_32BPP}}},
+        settings={
+            "misc": {"support8bpp": "system", "global_aa": "false"},
+            "game_creation": {"map_x": 6, "map_y": 6},
+        },
+        files=CLEAR_CONSOLE,
+        opengl=OPENGL_3_3,
+        chooses=("8bpp-optimized", "40bpp-anim", "8bpp-optimized"),
+    ),
+    "gui-opengl-32bpp": Script(
+        "32bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            *GRAPHICS_OPTIONS,
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        opengl={},
     ),
     # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
     "gui-viewport": Script(
@@ -3856,13 +4007,17 @@ industry_list = CTRL+SHIFT+J
             key("close the factory with its graph", "delete"),
             choose("graphs menu: the performance", (367, 11), 58),
             click("performance: open the details", 115, 30),
+            key("close the performance and its details", "delete"),
+            choose("help menu: open the manual", (10, 11), 38),
+            click("manual: open the readme", 247, 226),
+            click("readme: do not wrap", 50, 29),
         ),
         ("CmdChangeSetting",),
         settings={
             "misc": {"language": "hebrew.lng"},
             "gui": {"settings_restriction_mode": 2, "graph_line_thickness": 5},
         },
-        files=CLEAR_CONSOLE,
+        files={**CLEAR_CONSOLE, **text_files.HELP_FILES},
     ),
     # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
     # the screen, a box for numbers, and what a new interface size does to a text. The caret may
@@ -4654,6 +4809,188 @@ industry_list = CTRL+SHIFT+J
         },
         changed_by=played_by(0, {57: "Alpha", 2: "Beta"}),
     ),
+    # The groups in the window of groups: their tree, in the order of their names, and what the
+    # buttons below it do. The window that names a group closes with the group.
+    "gui-groups": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            new_group("Line 10"),
+            new_group("Line 2"),
+            new_group("Twins"),
+            new_group("Twins"),
+            click("trains: select a group", 140, 68),
+            new_group("Alpha"),
+            click("trains: select the group within it", 140, 80),
+            new_group("Deep"),
+            drag("trains: move a group into another", (140, 128), (140, 140)),
+            drag("trains: move it out, to the empty space", (140, 140), (140, 176)),
+            drag("trains: move a group with its own to all", (140, 80), (140, 44)),
+            drag("trains: move it into its own child", (140, 68), (140, 80)),
+            click("trains: close the error", 188, 216),
+            click("trains: protect it and its own", 279, 245, ctrl=True),
+            click("trains: protect it alone no longer", 279, 245),
+            click("trains: select the group with the other trains", 140, 104),
+            click("trains: fold the group around it", 7, 92),
+            click("trains: open the colours, which list folded groups too", 73, 245),
+            click("colours: close them", 6, 264),
+            double_click("trains: unfold it by a double click", 140, 92),
+            click("trains: ask whether to delete it", 33, 245),
+            click("question: answer no", 266, 160),
+            click("trains: select the first of the twins", 140, 140),
+            click("trains: rename that", 55, 245),
+            click("trains: ask whether to delete it meanwhile", 33, 245),
+            click("question: answer yes, which also closes the name", 361, 160),
+            click("trains: select a named group", 140, 116),
+            click("trains: rename it", 55, 245),
+            key("name of the group: cancel", "escape"),
+            click("trains: rename it again", 55, 245),
+            click("name of the group: go back to its number", 233, 255),
+            click("trains: select a group with trains", 140, 92),
+            choose("trains: open the replacement of its vehicles", (529, 249), 262),
+            click("replacement: choose the engine to buy", 381, 96),
+            click("replacement: start it", 60, 345),
+            click("replacement: close it, for the sign beside the group", 19, 44),
+            click("trains: ask whether to delete the group", 33, 245),
+            click("question: answer yes, for the group within it too", 361, 160),
+        ),
+        (
+            *("CmdCreateGroup", "CmdAlterGroup", "CmdDeleteGroup", "CmdSetGroupFlag"),
+            "CmdSetAutoReplace",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        changed_by=played_by(0),
+    ),
+    # The vehicles in the window of groups: trains dragged to groups and to other lines, lines of
+    # trains that share orders, which only a click opens, and the menu of actions for all trains,
+    # those without a group and one group. The tool that clones takes a single train only.
+    "gui-group-vehicles": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of trains", "shift+f1"),
+            drag("trains: move the first out of its group", (440, 80), (140, 56)),
+            drag("trains: move the third to a group", (440, 152), (140, 80)),
+            drag("trains: move the second to its own group", (440, 116), (140, 80)),
+            with_ctrl(
+                drag("trains: move two that share orders", (440, 224), (140, 56))
+            ),
+            click("trains: select all", 140, 44),
+            drag("trains: move the first to a new group", (440, 80), (140, 150)),
+            text("name of the new group", "Fresh"),
+            key("name of the new group: accept it", "return"),
+            drag("trains: drop the second on another line", (440, 116), (440, 188)),
+            click("trains: fold the first group", 7, 68),
+            click("trains: select the group in it by a train", 440, 116, ctrl=True),
+            click("trains: open the first train of the group", 440, 80),
+            click("trains: select the ungrouped", 140, 56),
+            click("train: go to its group in the open window", 240, 353, ctrl=True),
+            click("train: close it", 6, 264),
+            click("trains: select the ungrouped again", 140, 56),
+            choose("trains: replace the ungrouped", (529, 249), 263),
+            click("replacement: close it", 19, 44),
+            choose("trains: send the ungrouped for servicing", (529, 249), 303),
+            choose("trains: send the ungrouped to depots", (529, 249), 313),
+            choose("trains: make a group of them", (529, 249), 283),
+            key("name of the new group: keep its number", "escape"),
+            click("trains: select the new group with one train", 140, 92),
+            choose("trains: add those that share orders", (529, 249), 283),
+            choose("trains: send the group for servicing", (529, 249), 313),
+            choose("trains: send the group to depots", (529, 249), 323),
+            choose("trains: remove all from the group", (529, 249), 293),
+            click("trains: select all once more", 140, 44),
+            click("trains: stop them all", 596, 249),
+            click("trains: start them all", 608, 249),
+            choose("trains: replace them all", (529, 249), 263),
+            click("replacement: close it again", 19, 44),
+            choose("trains: send them all for servicing", (529, 249), 283),
+            choose("trains: send them all to depots", (529, 249), 293),
+            click("trains: open the available trains", 343, 249),
+            key("close the windows", "delete"),
+            key("open the groups of trains again", "shift+f1"),
+            group_by_orders("trains", 0, (445, 578)),
+            click("trains: open the list of the first line", 440, 80),
+            click("trains of the line: close their list", 19, 44),
+            click("trains: open the orders of the second line", 440, 116, ctrl=True),
+            click("orders: close them", 6, 264),
+            drag("trains: move a line to a group", (440, 152), (140, 92)),
+            drag("trains: drop a line on another", (440, 80), (440, 188)),
+            click("trains: select a group with a line of one train", 140, 80),
+            click("trains: open the only train of a line", 440, 80),
+            key("close the windows once more", "delete"),
+            at_tile(click("main view: open a depot", 320, 240), 53, 36),
+            key("open the groups of trains below it", "shift+f1"),
+            click("depot: take the tool that clones", 230, 161),
+            click("trains: click a line of two, which ends the tool", 440, 226),
+            click("trains of the line: close them", 19, 44),
+            choose("trains: no longer group them", (445, 190), 202),
+            click("depot: take the tool again", 230, 161),
+            click("trains: clone the fifth", 440, 370),
+        ),
+        (
+            *("CmdAddVehicleGroup", "CmdAddSharedVehicleGroup", "CmdCloneVehicle"),
+            *("CmdRemoveAllVehiclesGroup", "CmdMassStartStopVehicle"),
+            "CmdSendVehicleToDepot",
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
+    ),
+    # The window of groups in a language that is read from right to left, with 500 lorries: a tree
+    # of four levels, every order up and down, both filters, and the groups of a competitor.
+    "gui-groups-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the groups of road vehicles", "shift+f2"),
+            click("groups: open the menu of orders", 195, 56),
+            key("close the groups with the menu open", "delete"),
+            key("open the groups again", "shift+f2"),
+            wheel("groups: scroll the groups by the wheel", 500, 128, -6),
+            drag("groups: scroll them back by the bar", (357, 100), (357, 60)),
+            drag("groups: make the window higher", (6, 249), (6, 420)),
+            wheel("groups: scroll the vehicles by the wheel", 183, 152, -20),
+            drag("groups: scroll them by the bar", (9, 90), (9, 300)),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(VEHICLE_ORDERS)
+                if place > 0
+            ),
+            sort_vehicles("number", 0, 189, 313),
+            click("groups: select one with others in it", 500, 80),
+            choose("groups: only those with coal", (52, 56), 98),
+            click("groups: fold one in the selected", 612, 104),
+            click("groups: fold the one around it", 632, 68),
+            click("groups: unfold that", 632, 68),
+            choose("groups: every cargo again", (52, 56), 68),
+            carry(
+                "groups: carry a vehicle over some groups, and drop it on all",
+                (200, 80),
+                *((500, y, 3) for y in (68, 80, 116, 56, 44)),
+            ),
+            click("groups: select all", 500, 44),
+            choose("groups: only wheat", (52, 56), 128),
+            choose("groups: group by shared orders", (189, 44), 66),
+            *(
+                sort_vehicles(order, place, 189, 313)
+                for place, order in enumerate(GROUP_ORDERS)
+            ),
+            drag("groups: make the window lower", (6, 393), (6, 100)),
+            choose("groups: no longer group them", (189, 44), 56),
+            click("groups: open the menu of actions", 123, 213),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open the groups of a competitor", 250, 28),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 2},
+        },
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        changes={
+            **VEHICLE_EXTREMES,
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            **GROUP_TREE,
+        },
+        changed_by=played_by(1),
+    ),
     "gui-depots": Script(
         "32bpp-optimized",
         (
@@ -5021,6 +5358,138 @@ industry_list = CTRL+SHIFT+J
         ("CmdClearArea",),
         save=LATER_SAVE,
         files=CLEAR_CONSOLE,
+    ),
+    # The manual's texts, whose window is the largest of the game: links of each type, the way
+    # back and forward, the headings, wrapping, and a text that is cut.
+    "gui-help-files": Script(
+        "32bpp-optimized",
+        (
+            tool("help menu: open the manual", "help", 38),
+            drag("manual: move it", (320, 192), (180, 385)),
+            unseen(click("manual: the known bugs, a file that is not there", 253, 435)),
+            click("manual: open the license, with a character no font has", 253, 447),
+            click("the missing character's warning: close it", 188, 204),
+            click("license: close it", 11, 29),
+            click("manual: open the text on fonts", 253, 459),
+            click("fonts: close it", 11, 29),
+            click("manual: open the changelog", 253, 423),
+            drag("changelog: scroll to where it is cut", (616, 80), (616, 440)),
+            wheel("changelog: scroll back by the wheel", 300, 250, 2),
+            drag("changelog: move it off the button", (100, 29), (420, 29)),
+            click("manual: open the readme", 253, 411),
+            drag("readme: move it off the button", (100, 29), (420, 29)),
+            click("manual: open the readme again, beside the first", 253, 411),
+            move("readme: rest on a link to a part", 80, 106, 40),
+            move("readme: rest on a link to a site", 133, 166, 40),
+            move("readme: rest beside the links", 500, 166, 40),
+            click("readme: follow the link to a part", 80, 106),
+            wheel("readme: scroll on", 300, 250, -2),
+            click("readme: go back", 25, 29),
+            click("readme: go forward, to where it was left", 40, 29),
+            click("readme: go back again", 25, 29),
+            unseen(click("readme: a link to a missing part", 270, 116)),
+            unseen(click("readme: a link to a missing file", 140, 156)),
+            unseen(click("readme: a link to a picture", 240, 156)),
+            unseen(click("readme: a link above the folder, which is none", 330, 156)),
+            click("readme: a link whose text has a bracket", 130, 116),
+            click("readme: go back from there", 25, 29),
+            click("readme: a link to a part of another file", 225, 136),
+            click("fonts: a link beside that file", 110, 136),
+            click("more: go back to the fonts", 25, 29),
+            click("fonts: go back to the readme", 25, 29),
+            click("readme: the changes, in place of the way forward", 90, 136),
+            move("changelog: rest where the readme had a link", 80, 106, 40),
+            click("changelog: click where the readme had another", 510, 156),
+            click("loud text: go back to the changelog", 25, 29),
+            click("changelog: go back to the readme", 25, 29),
+            click("readme: a link with a missing part of a file", 190, 146),
+            click("fonts: go back to the readme from its start", 25, 29),
+            click("readme: open the headings", 300, 46),
+            click("readme: choose the third part", 300, 82),
+            click("readme: do not wrap, while scrolled", 553, 29),
+            drag("readme: scroll back to the wide line", (586, 380), (586, 60)),
+            drag("readme: scroll to the right", (60, 455), (75, 455)),
+            # A link answers where it would be without the scrolling.
+            click("readme: click where a link was before", 90, 136),
+            click("changelog: wrap", 548, 29),
+            click("changelog: go back, to the left edge", 25, 29),
+            drag("readme: make it smaller", (580, 455), (300, 250)),
+            click("readme: follow a link by its second row", 30, 166),
+            drag("fonts: make it larger", (300, 250), (630, 440)),
+        ),
+        additions=Additions(),
+        files=text_files.HELP_FILES,
+        fonts=False,
+    ),
+    # The readme of a game script, which only the scenario editor lets a player choose here.
+    "gui-game-script-text": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: the game script settings", (69, 11), 48),
+            click("game script settings: list the scripts", 177, 375),
+            together(
+                "available game scripts: choose Teller",
+                click("", 313, 158),
+                click("", 313, 344),
+            ),
+            click("game script settings: open the readme, from a tar", 490, 375),
+            click("readme: wrap, which reads the file again", 593, 29),
+        ),
+        editor=True,
+        files=text_files.GAME_SCRIPT_FILES,
+    ),
+    # The texts beside a script, a NewGRF and a base set, in a window that starts small.
+    "gui-text-files": Script(
+        "32bpp-optimized",
+        (
+            choose("settings menu: the AI settings", (52, 11), 38),
+            drag("AI settings: move them", (320, 114), (175, 34)),
+            click("AI settings: choose the second company", 168, 134),
+            *chosen_script("Reader", 158),
+            click("AI settings: open the readme, a text of no language", 281, 261),
+            drag("readme: move it down", (320, 146), (450, 300)),
+            click("AI settings: open the changelog of British English", 195, 273),
+            # A decompressor that stops early shows only here.
+            drag("changelog: scroll to its end", (494, 175), (494, 330)),
+            drag("changelog: scroll back by a page", (494, 300), (494, 150)),
+            wheel("changelog: scroll by the wheel", 320, 250, -3),
+            click("changelog: wrap, which reads the file again", 474, 147),
+            drag("changelog: move it off the button", (200, 146), (460, 60)),
+            click("AI settings: open the license", 281, 273),
+            click("license: wrap", 466, 147),
+            drag("license: scroll to its end", (498, 175), (498, 330)),
+            drag("license: move it off the button", (200, 146), (80, 320)),
+            click("AI settings: open the license again, in its place", 281, 273),
+            *chosen_script("Writer, which has only a changelog", 214),
+            *chosen_script("Silent, which has no text", 186),
+            *chosen_script("Reader again", 158),
+            click("AI settings: open the license once more", 281, 273),
+            click("AI settings: close them over the license", 6, 29),
+            choose("settings menu: the NewGRF settings", (52, 11), 58),
+            click("NewGRF settings: choose the one there is", 138, 288),
+            click("NewGRF settings: open its readme", 515, 370),
+            click("readme: a link to a part, which works untrusted", 300, 204),
+            click("readme: go back", 150, 147),
+            unseen(click("readme: a site, which is no link", 180, 214)),
+            move("readme: rest on a file, which is no link", 470, 214, 40),
+            drag("readme: move it down", (320, 146), (150, 320)),
+            click("NewGRF settings: open its license", 515, 382),
+            click("NewGRF settings: add it, which closes its texts", 158, 402),
+            click("NewGRF settings: choose the added one", 162, 119),
+            click("NewGRF settings: open its readme again", 515, 370),
+            click("NewGRF settings: close them over the readme", 78, 51),
+            choose("settings menu: the game options", (52, 11), 28),
+            click("game options: turn to sound", 318, 81),
+            click("game options: open the music's readme", 413, 325),
+            drag("readme: move it down", (320, 146), (330, 350)),
+            click("game options: close them over the readme", 121, 56),
+        ),
+        settings={
+            "gui": {"scenario_developer": "true"},
+            "misc": {"musicset": text_files.MUSIC},
+        },
+        additions=Additions(),
+        files=text_files.FILES,
     ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
@@ -5811,7 +6280,9 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads",
+            "video": "-vsdl:no_threads"
+            if script.opengl is None
+            else "-vsdl-opengl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -5869,6 +6340,11 @@ def prepare(scenario: Scenario, job: core.Job, result: Result) -> Scenario:
             role: runtime_without(script.without, folder / role, job, role)
             for role in job.binaries
         }
+    if not script.fonts:
+        fonts_file = job.out / scenario["name"] / "fonts.conf"
+        fonts_file.parent.mkdir(parents=True, exist_ok=True)
+        fonts_file.write_text('<?xml version="1.0"?><fontconfig></fontconfig>\n')
+        prepared["fonts_file"] = str(fonts_file.absolute())
     if script.shows_folder:
         prepared["folder"] = str((job.out / scenario["name"] / "game").absolute())
     if scenario["kind"] == "save":
@@ -5933,8 +6409,11 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         folder = script.game_script[0]
         shutil.copytree(ROOT / "tools" / folder, run_dir / "game" / folder)
     for file, contents in script.files.items():
-        (run_dir / file).parent.mkdir(exist_ok=True)
-        (run_dir / file).write_text(contents)
+        target = run_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(
+            contents if isinstance(contents, bytes) else contents.encode()
+        )
 
 
 def game_args(scenario: Scenario) -> list[str]:
@@ -5954,15 +6433,23 @@ def game_args(scenario: Scenario) -> list[str]:
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
-    return ["-b", script.blitter, "-d", levels, *editor, *config]
+    blitter = [] if script.chooses else ["-b", script.blitter]
+    return [*blitter, "-d", levels, *editor, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
+    opengl = SCRIPTS[scenario["gui"]].opengl
     return {
         "SDL_VIDEODRIVER": "dummy",
+        **({} if opengl is None else {**OPENGL, **opengl}),
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
         **(
             {"OPENTTD_GUI_FOLDER": folder} if (folder := scenario.get("folder")) else {}
+        ),
+        **(
+            {"FONTCONFIG_FILE": fonts_file}
+            if (fonts_file := scenario.get("fonts_file"))
+            else {}
         ),
     }
 
@@ -6155,6 +6642,12 @@ def complaints(run_dir: Path) -> list[str]:
     return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
 
 
+def blitters_taken(run_dir: Path) -> tuple[str, ...]:
+    """The blitters a game took one after the other, by itself (`probed`) or by a name."""
+    log = (run_dir / "stderr.log").read_text(errors="replace")
+    return tuple(re.findall(r"Successfully (?:probed|loaded) blitter '(.*?)'", log))
+
+
 def favourite_groups(run_dir: Path) -> tuple[str, ...]:
     """The groups of the pickers in `favs.cfg`, in the order of the file."""
     path = run_dir / "favs.cfg"
@@ -6335,8 +6828,11 @@ def recheck_reference(
 
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
-    check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
+    if not script.chooses:
+        check_blitter(run["dir"], script.blitter)
+    elif (taken := blitters_taken(run["dir"])) != script.chooses:
+        raise RuntimeError(f"{run['dir']}: the game took the blitters {taken}")
     if (
         script.newgrf_lookups
         or script.newgrf_badges

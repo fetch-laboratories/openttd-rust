@@ -61,17 +61,6 @@ void BuildDepotVehicleList(VehicleType type, TileIndex tile, VehicleList *engine
 	openttd_rust_vehicle_depot_list(&GetRustVehicleSelectionServices(), type, tile.base(), engines, wagons, individual_wagons);
 }
 
-/**
- * Generate a list of vehicles based on window type.
- * @param list Pointer to list to add vehicles to
- * @param vli  The identifier of this vehicle list.
- * @return false if invalid list is requested
- */
-bool GenerateVehicleSortList(VehicleList *list, const VehicleListIdentifier &vli)
-{
-	return openttd_rust_vehicle_generate_list(&GetRustVehicleSelectionServices(), list, vli.type, vli.vtype, vli.company.base(), vli.index);
-}
-
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDVehicleSelectionServices.hpp"
 bool CheckAbi_vehiclelist() { return AbiServicesComplete(GetRustVehicleSelectionServices()); }

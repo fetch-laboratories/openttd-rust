@@ -441,7 +441,8 @@ impl ScrollbarRef {
 
     /// `ScrollRect`: apply 'scroll' to a rect to be drawn in. `resize_step` is the resize step of
     /// the widget/scrollbar (1 if the scrollbar is pixel-based.) Returns the scrolled rect.
-    pub(crate) fn scroll_rect(self, mut r: Rect, resize_step: i32) -> Rect {
+    #[must_use]
+    pub fn scroll_rect(self, mut r: Rect, resize_step: i32) -> Rect {
         let count = self.count().wrapping_mul(resize_step);
         let position = self.pos().wrapping_mul(resize_step);
 

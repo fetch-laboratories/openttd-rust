@@ -176,7 +176,7 @@ pub unsafe extern "C" fn openttd_rust_startup_bind(services: *const StartupServi
 }
 
 /// `OpenBrowser`: open the site `url`.
-fn open_browser(url: &[u8]) {
+pub fn open_browser(url: &[u8]) {
     /* Make sure we only accept urls that are sure to open a browser. */
     if url.starts_with(b"http://") || url.starts_with(b"https://") {
         crate::os::os_open_browser(url);

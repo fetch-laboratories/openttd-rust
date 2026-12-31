@@ -49,12 +49,14 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 /// `IsDefaultGroupID`: checks if a `GroupID` stands for default vehicles of a company.
-pub(crate) fn is_default_group_id(index: GroupID) -> bool {
+#[must_use]
+pub fn is_default_group_id(index: GroupID) -> bool {
     index == GroupID::DEFAULT_GROUP
 }
 
 /// `IsAllGroupID`: checks if a `GroupID` stands for all vehicles of a company.
-pub(crate) fn is_all_group_id(id_g: GroupID) -> bool {
+#[must_use]
+pub fn is_all_group_id(id_g: GroupID) -> bool {
     id_g == GroupID::ALL_GROUP
 }
 
@@ -106,7 +108,7 @@ crate::abi::shared_records! {
         pub statistics: GroupStatistics,
         /// NOSAVE: child groups belonging to this group, in ascending order.
         pub children: NativeVec<GroupID> => "RustVector<GroupID>",
-        /// NOSAVE: Is this group folded in the group view? Only C++ reads and writes it.
+        /// NOSAVE: Is this group folded in the group view?
         pub folded: bool,
         /// Parent group.
         pub parent: GroupID => "GroupID",
@@ -152,7 +154,8 @@ pub struct GroupRef(pub(crate) *mut Group);
 
 /// The cursor `for (const GroupID &childgroup : g->children)` walks: each step looks up the
 /// first child after the last one, so no borrow of the set lives across the loop body.
-pub(crate) struct Children {
+#[derive(Debug)]
+pub struct Children {
     group: GroupRef,
     last: Option<GroupID>,
 }
@@ -174,13 +177,19 @@ impl Iterator for Children {
 
 impl GroupRef {
     /// `Group::Get(index)`, with the pool's assertion.
-    pub(crate) fn get(index: GroupID) -> Self {
+    #[must_use]
+    pub fn get(index: GroupID) -> Self {
         Self(GROUP_POOL.get(index))
     }
     /// `Group::GetIfValid(index)`.
     #[must_use]
     pub fn get_if_valid(index: GroupID) -> Option<Self> {
         GROUP_POOL.get_if_valid(index).map(Self)
+    }
+    /// The record, for C++.
+    #[must_use]
+    pub const fn as_ptr(self) -> *const Group {
+        self.0
     }
     /// `Group::IsValidID(index)`.
     #[must_use]
@@ -189,7 +198,7 @@ impl GroupRef {
     }
     /// `Group::Iterate()`: every group in ascending index order. A body may delete the group
     /// it visits.
-    pub(crate) fn iterate() -> impl Iterator<Item = Self> {
+    pub fn iterate() -> impl Iterator<Item = Self> {
         GROUP_POOL.iter().map(Self)
     }
     /// `Group::CanAllocateItem()`.
@@ -205,7 +214,8 @@ impl GroupRef {
         }))
     }
     /// `g->children`, walked by cursor.
-    pub(crate) const fn children(self) -> Children {
+    #[must_use]
+    pub const fn children(self) -> Children {
         Children {
             group: self,
             last: None,
@@ -216,14 +226,20 @@ impl GroupRef {
 impl GroupRef {
     record_accessors! {
         self => self.0;
-        get index: GroupID;
-        both owner, set_owner: Owner;
-        get vehicle_type: VehicleType;
-        /// `Group::flags`: group flags.
-        @public get flags: GroupFlags;
-        set flags, set_flags: GroupFlags;
-        both parent, set_parent: GroupID;
-        both number, set_number: u16;
+        /// `PoolItem::index`: the group's slot.
+        @public get index: GroupID;
+        /// Group Owner.
+        @public both owner, set_owner: Owner;
+        /// Vehicle type of the group.
+        @public get vehicle_type: VehicleType;
+        /// Group flags.
+        @public both flags, set_flags: GroupFlags;
+        /// Is this group folded in the group view?
+        @public both folded, set_folded: bool;
+        /// Parent group.
+        @public both parent, set_parent: GroupID;
+        /// Per-company group number.
+        @public both number, set_number: u16;
     }
 }
 
@@ -289,8 +305,10 @@ impl GroupStatisticsRef {
         /// Number of vehicles within the group.
         @public both num_vehicle, set_num_vehicle: u16;
         both num_vehicle_min_age, set_num_vehicle_min_age: u16;
-        both autoreplace_defined, set_autoreplace_defined: bool;
-        set autoreplace_finished, set_autoreplace_finished: bool;
+        /// Are any autoreplace rules set?
+        @public both autoreplace_defined, set_autoreplace_defined: bool;
+        /// Have all autoreplacement finished?
+        @public both autoreplace_finished, set_autoreplace_finished: bool;
     }
 }
 

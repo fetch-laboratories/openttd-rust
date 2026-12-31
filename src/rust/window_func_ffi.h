@@ -20,7 +20,6 @@ extern Window *_focused_window; ///< Window that currently has focus.
 
 void OPENTTD_RUST_CALL openttd_rust_delete_all_messages();
 Window *OPENTTD_RUST_CALL openttd_rust_bring_window_to_front_by_id(WindowClass cls, int32_t number);
-uint8_t OPENTTD_RUST_CALL openttd_rust_can_continue_realtime_tick();
 void OPENTTD_RUST_CALL openttd_rust_close_all_non_vital_windows();
 void OPENTTD_RUST_CALL openttd_rust_close_company_windows(uint8_t id);
 void OPENTTD_RUST_CALL openttd_rust_draw_company_icon(uint8_t c, int x, int y);
@@ -59,7 +58,6 @@ void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_focus_lost(OpenTTDWindow *w);
 EventState OPENTTD_RUST_CALL openttd_rust_window_base_on_hotkey(OpenTTDWindow *w, int32_t hotkey);
 void OPENTTD_RUST_CALL openttd_rust_window_base_on_initial_position(OpenTTDWindow *w, int16_t sm_width, int16_t sm_height, int32_t window_number, Point &pt);
-void OPENTTD_RUST_CALL openttd_rust_window_close_child_window_by_id(const OpenTTDWindow *w, WindowClass wc, int32_t number);
 void OPENTTD_RUST_CALL openttd_rust_window_close_child_windows(const OpenTTDWindow *w, WindowClass wc);
 void OPENTTD_RUST_CALL openttd_rust_window_create_nested_tree(OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_window_disable_all_widget_highlight(OpenTTDWindow *w);
