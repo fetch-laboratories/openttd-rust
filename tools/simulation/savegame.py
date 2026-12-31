@@ -525,15 +525,17 @@ def set_elements(
     """Replace or append elements of a table by index; other chunks keep every byte."""
     chunks = parse_save(data)
     chunk = chunks[cid]
-    if chunk["kind"] != 3 or chunk["header"] != header:
+    if chunk["kind"] not in (3, 4) or chunk["header"] != header:
         raise RuntimeError(f"unexpected {cid} schema")
     elements = {**dict(chunk["elements"]), **new}
     reader = Reader(data, chunk["span"][0] + 5)
     reader.take(reader.gamma() - 1)
-    body = b"".join(
-        gamma(len(elements.get(index, b"")) + 1) + elements.get(index, b"")
-        for index in range(max(elements) + 1)
+    listed = (
+        [elements.get(index, b"") for index in range(max(elements) + 1)]
+        if chunk["kind"] == 3
+        else [gamma(index) + elements[index] for index in sorted(elements)]
     )
+    body = b"".join(gamma(len(element) + 1) + element for element in listed)
     prepared = bytes(data[: reader.pos] + body + b"\0" + data[chunk["span"][1] :])
     after = parse_save(prepared)
     if set(after) != set(chunks) or any(
@@ -542,6 +544,21 @@ def set_elements(
     ):
         raise RuntimeError(f"the new {cid} elements changed another chunk")
     return prepared
+
+
+def set_texts(data: Buffer, cid: str, key: str, texts: Mapping[int, str]) -> bytes:
+    """Give elements of a table another text in the field whose path ends in `key`."""
+    chunk = parse_save(data)[cid]
+    header, elements = cast(list[Field], chunk["header"]), dict(chunk["elements"])
+    changed = {}
+    for index, text in texts.items():
+        body, contents = elements[index], text.encode()
+        spans = field_spans(body, header)
+        (begin, end, _) = next(spans[path] for path in spans if path.endswith(key))
+        changed[index] = b"".join(
+            (body[:begin], gamma(len(contents)), contents, body[end:])
+        )
+    return set_elements(data, cid, header, changed)
 
 
 def set_map_arrays(data: Buffer, arrays: Mapping[str, Buffer]) -> bytes:

@@ -7,8 +7,12 @@
 
 //! The base GUI for all vehicles (`vehicle_gui.cpp`): their pictures, the cursor that shows a dragged
 //! one, and the window with the details of one. What the simulation calls of the original's file is
-//! in `vehicle_gui.rs` of `openttd-kernels`. The lists, the refit window and the vehicle's own window
-//! are C++, and so are the depot and the inspect window, which show pictures through the exports.
+//! in `vehicle_gui.rs` of `openttd-kernels`. The plain list is in `list_window.rs`, over
+//! what it shares with the group window in `vehicle_gui_base.rs`. The group window, the refit window
+//! and the vehicle's own window are C++, and so are the depot and the inspect window, which show
+//! pictures through the exports.
+
+pub(crate) mod list_window;
 
 use crate::aircraft_gui::{draw_aircraft_details, draw_aircraft_image};
 use crate::dropdown::show_drop_down_menu;
@@ -98,7 +102,7 @@ pub(crate) fn integer(value: impl Into<u64>) -> StringParameterData<'static> {
 }
 
 /// A signed number as a parameter of a text.
-fn signed(value: impl Into<i64>) -> StringParameterData<'static> {
+pub(crate) fn signed(value: impl Into<i64>) -> StringParameterData<'static> {
     integer(value.into().cast_unsigned())
 }
 
@@ -372,7 +376,7 @@ pub(crate) fn draw_vehicle_image(picture: &VehicleDraw, drag_dest: VehicleID) {
 }
 
 /// `GetVehicleHeight`: get the height of a single vehicle in the GUIs.
-fn get_vehicle_height(r#type: VehicleType) -> i32 {
+pub(crate) fn get_vehicle_height(r#type: VehicleType) -> i32 {
     if r#type == VehicleType::VEH_TRAIN || r#type == VehicleType::VEH_ROAD {
         14
     } else {

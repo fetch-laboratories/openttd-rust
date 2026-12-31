@@ -160,7 +160,7 @@ impl GroupServices {
     }
     /// The vehicle selection table.
     #[expect(unsafe_code, reason = "reads a process-lifetime service table")]
-    fn selection(&self) -> &'static crate::vehicle_transactions::SelectionServices {
+    pub(crate) fn selection(&self) -> &'static crate::vehicle_transactions::SelectionServices {
         // SAFETY: The module's table contract.
         unsafe { &*(self.selection)() }
     }
@@ -916,16 +916,16 @@ fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
 }
 
 /// `CmdAddVehicleGroup`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdAddVehicleGroup {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdAddVehicleGroup {
     /// Index of group.
-    pub(crate) group_id: GroupID,
+    pub group_id: GroupID,
     /// Vehicle to add to a group.
-    pub(crate) veh_id: VehicleID,
+    pub veh_id: VehicleID,
     /// Add shared vehicles as well.
-    pub(crate) add_shared: bool,
+    pub add_shared: bool,
     /// The vehicle list to add when `veh_id` is invalid.
-    pub(crate) vli: VehicleListIdentifier,
+    pub vli: VehicleListIdentifier,
 }
 
 command_args!(CMD_ADD_VEHICLE_GROUP: CmdAddVehicleGroup {

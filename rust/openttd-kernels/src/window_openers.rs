@@ -17,6 +17,7 @@ use crate::company_type::CompanyID;
 use crate::engine_gui::VehicleCellSize;
 use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
+use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
 use crate::rail_type::RailType;
@@ -89,6 +90,8 @@ crate::abi::service_table! {
         pub show_build_road_toolbar: extern "C" fn(RoadType),
         /// `ShowBuildTreesToolbar()`.
         pub show_build_trees_toolbar: extern "C" fn(),
+        /// `ShowBuildVehicleWindow(tile, type)`.
+        pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
         /// `ShowClientList()`.
@@ -97,6 +100,10 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
+        /// `ShowCompanyGroup(company, vehicle_type)`.
+        pub show_company_group: extern "C" fn(CompanyID, VehicleType),
+        /// `ShowCompanyGroupForVehicle(v)`.
+        pub show_company_group_for_vehicle: extern "C" fn(VehicleRef),
         /// `ShowCompanyStations(company)`.
         pub show_company_stations: extern "C" fn(CompanyID),
         /// `ShowDepotWindow(tile, type)`.
@@ -137,10 +144,14 @@ crate::abi::service_table! {
         pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
         /// `ShowOnScreenKeyboard(parent, button)`.
         pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
+        /// `ShowOrdersWindow(v)`.
+        pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
         /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
         pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
+        /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
+        pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
@@ -167,8 +178,6 @@ crate::abi::service_table! {
         pub show_town_view_window: extern "C" fn(TownID),
         /// `ShowTransparencyToolbar()`.
         pub show_transparency_toolbar: extern "C" fn(),
-        /// `ShowVehicleListWindow(company, vehicle_type)`.
-        pub show_vehicle_list_window: extern "C" fn(CompanyID, VehicleType),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
         /// `ShowWaypointWindow(Waypoint::Get(wp))`.
@@ -179,8 +188,6 @@ crate::abi::service_table! {
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
         /// `UnshowCriticalError()`.
         pub unshow_critical_error: extern "C" fn(),
-        /// `VehicleClicked(v)`.
-        pub vehicle_clicked: extern "C" fn(VehicleRef) -> u8,
     }
 }
 
@@ -312,6 +319,35 @@ pub fn show_build_road_toolbar(roadtype: RoadType) {
 /// `ShowBuildTreesToolbar` (`gui.h`): open the window to plant trees. It goes with #1514.
 pub fn show_build_trees_toolbar() {
     (openers().show_build_trees_toolbar)();
+}
+
+/// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
+/// at `tile`, or to see those that are for sale if it is invalid. It goes with #1512.
+pub fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
+    (openers().show_build_vehicle_window)(tile, r#type);
+}
+
+/// `ShowCompanyGroup` (`group_gui.h`): show the group window for the given company and vehicle type.
+/// It goes with #1511 PR 2b.
+pub fn show_company_group(company: CompanyID, vehicle_type: VehicleType) {
+    (openers().show_company_group)(company, vehicle_type);
+}
+
+/// `ShowCompanyGroupForVehicle` (`group_gui.h`): show the group window for the given vehicle. It goes
+/// with #1511 PR 2b.
+pub fn show_company_group_for_vehicle(v: VehicleRef) {
+    (openers().show_company_group_for_vehicle)(v);
+}
+
+/// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
+pub fn show_orders_window(v: VehicleRef) {
+    (openers().show_orders_window)(v);
+}
+
+/// `ShowReplaceGroupVehicleWindow` (`autoreplace_gui.h`): show the autoreplace configuration window
+/// for a particular group. It goes with #1512.
+pub fn show_replace_group_vehicle_window(group: GroupID, vehicle_type: VehicleType) {
+    (openers().show_replace_group_vehicle_window)(group, vehicle_type);
 }
 
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.

@@ -183,7 +183,8 @@ impl Rect {
     }
 
     /// `WithX`: create a new `Rect`, replacing the left and right coordinates.
-    pub(crate) const fn with_x(self, left: i32, right: i32) -> Self {
+    #[must_use]
+    pub const fn with_x(self, left: i32, right: i32) -> Self {
         Self {
             left,
             right,

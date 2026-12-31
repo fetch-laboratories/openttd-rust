@@ -18,16 +18,16 @@ enum class OpenTTDBaseSetKind : uint8_t {
 	Sounds,
 };
 extern "C" {
-uint32_t openttd_rust_base_media_find_sets(OpenTTDBaseSetKind kind);
-int32_t openttd_rust_base_media_get_index_of_used_set(OpenTTDBaseSetKind kind);
-int32_t openttd_rust_base_media_get_num_sets(OpenTTDBaseSetKind kind);
+uint32_t openttd_rust_base_media_find_sets(uint8_t kind);
+int32_t openttd_rust_base_media_get_index_of_used_set(uint8_t kind);
+int32_t openttd_rust_base_media_get_num_sets(uint8_t kind);
 /** The record at the start of the kind's set, which is never freed; so for the used set, which may be null. */
-const OpenTTDBaseSet *openttd_rust_base_media_get_set(OpenTTDBaseSetKind kind, int32_t index);
-const OpenTTDBaseSet *openttd_rust_base_media_get_used_set(OpenTTDBaseSetKind kind);
-uint8_t openttd_rust_base_media_set_set(OpenTTDBaseSetKind kind, const OpenTTDBaseSet *set);
-uint8_t openttd_rust_base_media_set_set_by_name(OpenTTDBaseSetKind kind, OpenTTDByteSpan name);
+const OpenTTDBaseSet *openttd_rust_base_media_get_set(uint8_t kind, int32_t index);
+const OpenTTDBaseSet *openttd_rust_base_media_get_used_set(uint8_t kind);
+uint8_t openttd_rust_base_media_set_set(uint8_t kind, const OpenTTDBaseSet *set);
+uint8_t openttd_rust_base_media_set_set_by_name(uint8_t kind, OpenTTDByteSpan name);
 /** The name of the first file, or null data where no available set matches. */
-OpenTTDByteSpan openttd_rust_base_media_try_get_file(OpenTTDBaseSetKind kind, const OpenTTDContentInfo &ci);
+OpenTTDByteSpan openttd_rust_base_media_try_get_file(uint8_t kind, const OpenTTDContentInfo &ci);
 OpenTTDByteSpan openttd_rust_base_set_get_description(const OpenTTDBaseSet &set, OpenTTDByteSpan isocode);
 uint8_t openttd_rust_get_music_cat_entry_data(OpenTTDByteSpan filename, size_t entrynum, OpenTTDRustStringSink sink, void *target);
 GRFConfig *openttd_rust_graphics_set_extra_config(const OpenTTDGraphicsSet *set);

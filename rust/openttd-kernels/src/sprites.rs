@@ -1397,6 +1397,20 @@ pub const SPR_IMG_TRUCKLIST: SpriteID = 732;
 pub const SPR_EMPTY: SpriteID = 4078;
 /// `SPR_LOCK`: lock icon (for password protected servers).
 pub const SPR_LOCK: SpriteID = SPR_OPENTTD_BASE + 40;
+/// `SPR_WARNING_SIGN`: warning sign (shown if there are any newgrf errors).
+pub const SPR_WARNING_SIGN: SpriteID = SPR_OPENTTD_BASE + 43;
+/// `SPR_PROFIT_NA`: the profit of a vehicle that is too young for one.
+pub const SPR_PROFIT_NA: SpriteID = SPR_OPENTTD_BASE + 154;
+/// `SPR_PROFIT_NEGATIVE`.
+pub const SPR_PROFIT_NEGATIVE: SpriteID = SPR_OPENTTD_BASE + 155;
+/// `SPR_PROFIT_SOME`.
+pub const SPR_PROFIT_SOME: SpriteID = SPR_OPENTTD_BASE + 156;
+/// `SPR_PROFIT_LOT`.
+pub const SPR_PROFIT_LOT: SpriteID = SPR_OPENTTD_BASE + 157;
+/// `SPR_FLAG_VEH_STOPPED`.
+pub const SPR_FLAG_VEH_STOPPED: SpriteID = 3090;
+/// `SPR_FLAG_VEH_RUNNING`.
+pub const SPR_FLAG_VEH_RUNNING: SpriteID = 3091;
 /// `SPR_CURSOR_QUERY`.
 pub const SPR_CURSOR_QUERY: CursorID = 719;
 /// Recolour sprite for reddish churches (`PALETTE_CHURCH_RED`), used only by the church.
