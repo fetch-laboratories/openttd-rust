@@ -23,6 +23,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import sys
 from collections.abc import Callable, Generator, Iterator, Mapping
 from dataclasses import dataclass, field, replace
