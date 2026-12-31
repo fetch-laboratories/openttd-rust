@@ -101,9 +101,11 @@ static void ObserveGamePackets() {}
 static void ObserveCallback(Commands cmd, const CommandCost &result, TileIndex tile)
 {
 	if (cmd == CMD_PLACE_SIGN) {
-		/* This client alone draws a number, in the frame of its command where that ends with a comparison: it must lose its sync there. */
+		/* This client alone leaves the sequence of random numbers, in the frame of its command where that ends with a comparison: it must
+		 * lose its sync there. A number drawn too many is not enough: it is one step along the same sequence, and how many the frame draws
+		 * after it depends on their values, so that a frame which draws one fewer ends in the server's state. */
 		const bool due = _sync_frame == _frame_counter;
-		if (due) Random();
+		if (due) _random.state[0] = ~_random.state[0];
 		fmt::print(stderr, "NET574 drew {} {}\n", _frame_counter, due);
 		return;
 	}
@@ -246,13 +248,13 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 	fmt::print(stderr, "NET574 saved {} {} {}\n", TimerGameTick::counter, _random.state[0], _random.state[1]);
 });
 
-/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits.
+/* A client says which frames end with a comparison of its random state: it makes one where a sync packet for the frame waits,
+ * and none in the menu, where both counters stand still once its connection has closed.
  * The server stops inside two live ticks, unpaused: its next loop receives what the clients sent meanwhile before it distributes. */
 static IntervalTimer<TimerGameTick> live_timer({TimerGameTick::NONE, 1}, [](auto) {
 	static uint holds = 0;
 	if (!armed || hold_tick == 0) return;
-	/* A client that lost its sync goes on in the menu, where both numbers stand still. */
-	if (!_network_server && _networking && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
+	if (_networking && !_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
 	if (!_network_server || holds == 2 || TimerGameTick::counter != hold_tick + 4 * holds) return;
 	fmt::print(stderr, "NET574 held {} {}\n", TimerGameTick::counter, _frame_counter);
 	AwaitRelease(fmt::format("tick-{}-release", ++holds));
