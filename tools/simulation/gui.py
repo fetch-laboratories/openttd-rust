@@ -439,7 +439,7 @@ class Script:
     without: tuple[str, ...] = ()
     # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
     opengl: Mapping[str, str] | None = None
-    # The blitters that the original must take by itself, in place of `blitter`.
+    # The blitters that the original must take by itself, in this order, in place of `blitter`.
     chooses: tuple[str, ...] = ()
 
 
@@ -1143,6 +1143,9 @@ CURSORS = (
     drag("depot: take a van out of the train", (375, 82), (375, 120)),
 )
 
+
+# The flag of a NewGRF's palette for which the game takes a blitter of 32bpp.
+GRFP_BLT_32BPP = 0x10
 
 # With `CLEAR_CONSOLE`, once the game goes on.
 WATER = at_tile(pause("main view: the water moves", 40), 50, 120)
@@ -2748,7 +2751,7 @@ giant_screenshot = SHIFT+X
         opengl={},
     ),
     # Without the extensions that keep a buffer mapped or clear it in one call. The game chooses
-    # its blitter, so that smooth fonts need another one, which has the animation's buffer.
+    # its blitter: the save's NewGRF asks for 32bpp, which the new game does without.
     "gui-opengl-8bpp": Script(
         "8bpp-optimized",
         (
@@ -2757,19 +2760,26 @@ giant_screenshot = SHIFT+X
             key("close the aircraft list", "delete"),
             click("main toolbar: end the pause", 10, 11),
             WATER,
+            by_console("a new game, whose blitter has 8bpp", "newgame 1"),
+            pause("main view: the water moves in 8bpp", 60),
+            key("open the rail toolbar", "shift+f7"),
+            click("rail toolbar: choose the demolition", 408, 49),
+            move("main view: move there with the demolition", 300, 200, 40),
             *GRAPHICS_OPTIONS,
-            click("game options: smooth fonts, for another blitter", 143, 192, 30),
-            move("main view: move over the moving water", 40, 460, 30),
-            click("game options: rough fonts, for the first blitter", 143, 192, 30),
             click("game options: open the resolutions", 410, 232),
             click("game options: choose 800x600", 410, 256, 30),
             move("move the cursor in the larger window", 300, 500),
         ),
         save=LATER_SAVE,
-        settings={"misc": {"support8bpp": "system", "global_aa": "false"}},
+        newgrf_lookups=True,
+        changes={"NGRF": {0: {"palette": GRFP_BLT_32BPP}}},
+        settings={
+            "misc": {"support8bpp": "system", "global_aa": "false"},
+            "game_creation": {"map_x": 6, "map_y": 6},
+        },
         files=CLEAR_CONSOLE,
         opengl=OPENGL_3_3,
-        chooses=("8bpp-optimized", "40bpp-anim"),
+        chooses=("8bpp-optimized", "40bpp-anim", "8bpp-optimized"),
     ),
     "gui-opengl-32bpp": Script(
         "32bpp-optimized",
@@ -5875,6 +5885,12 @@ def complaints(run_dir: Path) -> list[str]:
     return [line.partition("dbg: ")[2] for line in log if "dbg: [grf:0]" in line]
 
 
+def blitters_taken(run_dir: Path) -> tuple[str, ...]:
+    """The blitters a game took one after the other, by itself (`probed`) or by a name."""
+    log = (run_dir / "stderr.log").read_text(errors="replace")
+    return tuple(re.findall(r"Successfully (?:probed|loaded) blitter '(.*?)'", log))
+
+
 def favourite_groups(run_dir: Path) -> tuple[str, ...]:
     """The groups of the pickers in `favs.cfg`, in the order of the file."""
     path = run_dir / "favs.cfg"
@@ -6056,8 +6072,10 @@ def recheck_reference(
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
     script = SCRIPTS[name]
-    for blitter in script.chooses or (script.blitter,):
-        check_blitter(run["dir"], blitter)
+    if not script.chooses:
+        check_blitter(run["dir"], script.blitter)
+    elif (taken := blitters_taken(run["dir"])) != script.chooses:
+        raise RuntimeError(f"{run['dir']}: the game took the blitters {taken}")
     if (
         script.newgrf_lookups
         or script.newgrf_badges
