@@ -1644,9 +1644,12 @@ SCRIPTS = {
             choose("station: sort by the planned amount", SORT_CARGO, 99),
             click("station: turn the order back", 63, 56),
             choose("station: group by source, destination, next", GROUP_CARGO, 67),
+            click("station: open the last column of that", 60, 89),
             choose("station: group by next, source, destination", GROUP_CARGO, 77),
+            click("station: open the last column of that", 60, 99),
             choose("station: group by next, destination, source", GROUP_CARGO, 87),
             choose("station: group by destination, source, next", GROUP_CARGO, 97),
+            click("station: open the last column of that", 60, 89),
             choose("station: group by destination, next, source", GROUP_CARGO, 107),
             choose("station: group by source, next, destination", GROUP_CARGO, 57),
             choose("station: sort by the waiting station", SORT_CARGO, 69),
@@ -1701,8 +1704,13 @@ SCRIPTS = {
         save=BUSY_SAVE,
         files=CLEAR_CONSOLE,
         changes={
-            # The next job of the link graphs joins in the fourth day, and replaces this share.
-            "DATE": {0: {"date": 735291, "economy_date": 735291, "date_fract": 60}},
+            # The next job of the link graphs joins on the next day, and replaces this share.
+            "DATE": {
+                0: {
+                    **{"date": 735293, "economy_date": 735293},
+                    **{"date_fract": 60, "economy_date_fract": 60},
+                }
+            },
             "STNN": {100: {"normal[0]/goods[8]/flow[0]/share": 7}},
         },
         changed_by=played_by(2),
@@ -1857,12 +1865,6 @@ SCRIPTS = {
             key("close those of the competitor", "shift+delete"),
             choose("stations menu: open them by waiting cargo", (157, 11), 49),
             choose("stations: sort by the available cargo", (162, 56), 99),
-            together(
-                "main toolbar: end the pause again, and close what a missing AI opens",
-                click("", 10, 11),
-                click("", 18, 44),
-            ),
-            pause("stations: they are sorted again", 60),
         ),
         save=BUSY_SAVE,
         files=CLEAR_CONSOLE,
@@ -1888,6 +1890,16 @@ SCRIPTS = {
             click("station: show the ratings", 598, 143),
             drag("station: make it larger", (396, 243), (300, 300)),
             click("station: open the list of its ships", 332, 290),
+            key("close the station of the dock", "shift+delete"),
+            choose("stations menu: open the competitor's again", (483, 11), 39),
+            choose("stations: sort by the waiting cargo", (477, 56), 89),
+            together(
+                "main toolbar: fast forward, and close what a missing AI opens",
+                click("", 608, 11, 2),
+                click("", 629, 11),
+                click("", 629, 30),
+            ),
+            pause("stations: after ten days they are sorted again", 60),
         ),
         settings={
             "misc": {"language": "hebrew.lng"},
