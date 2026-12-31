@@ -1,10 +1,12 @@
-"""Whether a conflict in a list of rows was resolved by keeping the rows of both sides.
+"""Whether a conflict in a list of rows was resolved as a merge of its rows.
 
 Every port of a window adds rows to the same few lists, so two ports conflict there
 although neither touches the other's rows (#1699). Their order says nothing, so rows put
-in their sorted places are as safe as one side after the other. A row is a whole item of
-the list, over as many lines as it takes. Code that is no such row, a row that a side
-removed or changed, and a name that both sides define are a reviewer's.
+in their sorted places are as safe as one side after the other, and a row that one side
+removed and the other left alone goes, as it does where no neighbour changed. A row is a
+whole item of the list, over as many lines as it takes. Code that is no such row, a row
+that both sides changed, or that one changed and the other removed, and a name that both
+define in two ways are a reviewer's.
 
 `one_name_a_line` writes imports so that each name is a row. rustfmt fills the lines of a
 list in braces, and one name more moves every name behind it.
@@ -16,7 +18,9 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Iterable, Iterator
+from itertools import groupby
 from pathlib import Path
+from typing import TypeVar
 
 # What a row defines is its group `key`. Rows are matched with their line breaks and
 # indentation folded to one space.
@@ -41,7 +45,8 @@ ROWS = {
 STARTS = tuple(re.compile(rf"{re.escape(c)}{{7}}(?: .*)?") for c in "<|=>")
 
 
-Row = tuple[str, ...]  # Its lines, without their indentation.
+Value = TypeVar("Value")
+Row = tuple[str, ...]  # Its lines.
 
 
 def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
@@ -49,10 +54,10 @@ def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, 
     found: dict[str, Row] = {}
     held: list[str] = []
     for line in lines:
-        held.append(line.strip())
-        documentation = held[-1].startswith("//")
-        text = " ".join(held)
-        if documentation or not held[-1].endswith((",", ";")):
+        held.append(line)
+        text = " ".join(part.strip() for part in held)
+        documentation = line.lstrip().startswith("//")
+        if documentation or not line.rstrip().endswith((",", ";")):
             continue
         if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
             continue
@@ -62,7 +67,7 @@ def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, 
         found[match["key"]] = tuple(held)
         held = []
     if held:
-        raise ValueError(f"part of a row: {' '.join(held)}")
+        raise ValueError(f"part of a row: {' '.join(held).strip()}")
     return found
 
 
@@ -117,35 +122,49 @@ IMPORT_START = re.compile(r"(?:pub(?:\(crate\))? )?use ")
 IMPORT = re.compile(r"(?P<head>(?:pub(?:\(crate\))? )?use )(?P<tree>[^;]*);")
 
 
+Item = tuple[
+    str, Row
+]  # The path of an import, or "", and its lines with its attributes.
+
+
+def items(text: str) -> Iterator[Item]:
+    """The Rust file as its lines, with each import of its top level split into a line for
+    each name; the attributes before an import, or a line, are with it."""
+    attributes: Row = ()
+    statement: list[str] = []
+    for line in text.splitlines():
+        # An attribute may take several lines.
+        inside = "".join(attributes).count("[") != "".join(attributes).count("]")
+        if not statement and (inside or line.startswith("#[")):
+            attributes += (line,)
+            continue
+        if not statement and not IMPORT_START.match(line):
+            yield "", (*attributes, line)
+            attributes = ()
+            continue
+        statement.append(line.strip())
+        if not line.endswith(";"):
+            continue
+        whole = " ".join(statement)
+        match = IMPORT.fullmatch(whole)
+        if match is None or "//" in whole:
+            raise ValueError(f"an import that is not understood: {whole}")
+        for name in names_of(match["tree"]):
+            yield name, (*attributes, f"{match['head']}{name};")
+        attributes, statement = (), []
+    if statement:
+        raise ValueError(f"an import without its end: {' '.join(statement)}")
+    if attributes:
+        yield "", attributes
+
+
 def one_name_a_line(text: str) -> str:
     """The Rust file with each import of its top level as a line of its own, sorted in each
-    run of imports; an attribute before an import goes with each of its names."""
+    run of imports."""
     out: list[str] = []
-    run: list[tuple[str, str]] = []
-    held: list[str] = []  # The attributes and the open lines of the next import.
-    for line in text.splitlines():
-        attribute = line.startswith("#[") and not any("use " in h for h in held)
-        if attribute or any("use " in h for h in held) or IMPORT_START.match(line):
-            held.append(line)
-            if attribute or not line.endswith(";"):
-                continue
-            attributes = [h for h in held if h.startswith("#[")]
-            statement = " ".join(h.strip() for h in held[len(attributes) :])
-            match = IMPORT.fullmatch(statement)
-            if match is None or "//" in statement:
-                raise ValueError(f"an import that is not understood: {statement}")
-            before = "".join(f"{a}\n" for a in attributes)
-            run += [
-                (name, f"{before}{match['head']}{name};\n")
-                for name in names_of(match["tree"])
-            ]
-            held = []
-            continue
-        out += [row for _, row in sorted(run)]
-        run = []
-        out += [f"{h}\n" for h in [*held, line]]
-        held = []
-    out += [row for _, row in sorted(run)] + [f"{h}\n" for h in held]
+    for imported, group in groupby(items(text), key=lambda item: bool(item[0])):
+        for _, lines in sorted(group) if imported else group:
+            out += [f"{line}\n" for line in lines]
     return "".join(out)
 
 
@@ -165,57 +184,80 @@ def conflicted(ours: str, start: str, theirs: str) -> str:
     return merged.stdout
 
 
-def merged_rows(path: str, ours: str, start: str, theirs: str, resolved: str) -> bool:
-    """Whether `resolved` is the merge of the two sides of one of the lists, with the rows
-    of both where they conflict, however each of the four wraps its imports."""
-    texts = [ours, start, theirs, resolved]
+def merged(
+    ours: dict[str, Value], start: dict[str, Value], theirs: dict[str, Value]
+) -> dict[str, Value]:
+    """What both sides made of the rows; ValueError if both changed one."""
+    result = {}
+    for key in ours | start | theirs:
+        mine, before, other = (rows.get(key) for rows in (ours, start, theirs))
+        if before is None:
+            clash = None not in (mine, other) and mine != other
+        else:
+            clash = before not in (mine, other) and (mine, other) != (None, None)
+        if clash:
+            raise ValueError(f"both sides changed {key}")
+        kept = other if mine == before else mine
+        if kept is not None:
+            result[key] = kept
+    return result
+
+
+def declared(text: str) -> dict[str, Row]:
+    """The imports and modules of a file by what they define, with their attributes. A
+    change of an import moves it, and the attribute of one may stand before a conflict, so
+    the lines in conflict do not show either."""
+    found: dict[str, Row] = {}
+    for _, lines in items(text):
+        match = USE.fullmatch(lines[-1]) or MODULE.fullmatch(lines[-1])
+        if match and found.setdefault(match["key"], lines) is not lines:
+            raise ValueError(f"two items with one name: {match['key']}")
+    return found
+
+
+def merges_items(path: str, texts: list[str]) -> bool:
+    """Whether the imports and modules of the last of the four files, ours, the start of
+    both, theirs and the resolution, are the merge of those of the others, wherever in the
+    file they stand."""
+    if not path.endswith(".rs"):
+        return True
+    try:
+        ours, start, theirs, resolved = map(declared, texts)
+        return merged(ours, start, theirs) == resolved
+    except ValueError:
+        return False
+
+
+def merged_rows(path: str, texts: list[str]) -> bool:
+    """Whether the last of the four files of `merges_items` is the merge of one of the
+    lists, row by row where the sides conflict, however each file wraps its imports."""
+    if not merges_items(path, texts):
+        return False
     if path.endswith(".rs"):
-        try:
-            texts = [one_name_a_line(text) for text in texts]
-            wrapped = list(sections(conflicted(ours, start, theirs).splitlines()))
-        except ValueError:
-            return False
-        # A name that one side removed may conflict in a wrapped list alone, and its
-        # removal is a reviewer's there as well.
-        sides = [line for _, parts in wrapped for part in parts for line in part]
-        names = set(re.findall(r"\w+", " ".join(sides)))
-        kept = set(texts[3].splitlines())
-        for row in {*texts[0].splitlines(), *texts[2].splitlines()} - kept:
-            use = USE.fullmatch(row)
-            if use and use["key"] in names:
-                return False
+        texts = [one_name_a_line(text) for text in texts]
     left = conflicted(*texts[:3]).splitlines()
     return keeps_all(path, left, texts[3].splitlines())
 
 
-def union(parts: list[list[str]], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
-    """The rows of both sides of a conflict; ValueError if a side removed or changed a row,
-    or if both define a name in two ways."""
-    ours, start, theirs = (rows(part, forms) for part in parts)
-    both = ours | theirs
-    for side in (ours, theirs):
-        if any(both[key] != row for key, row in side.items()):
-            raise ValueError("a name that both sides define")
-        if any(side.get(key) != row for key, row in start.items()):
-            raise ValueError("a row that a side removed or changed")
-    return both
+def owns_next(line: str) -> bool:
+    """Whether the line is an attribute or a comment, which belongs to the row after it."""
+    return line.lstrip().startswith(("#[", "//"))
 
 
 def keeps_all(path: str, left: list[str], resolved: list[str]) -> bool:
-    """Whether `resolved`, the lines of the whole file, is `left` with the rows of both
-    sides in place of each conflict, and nothing else."""
+    """Whether `resolved`, the lines of the whole file, is `left` with the merge of the rows
+    in place of each conflict, and nothing else."""
     forms = ROWS[path]
     at = 0
     try:
         for before, parts in sections(left):
             end = at + len(before)
-            # An attribute or a comment there belongs to the first row after it.
-            owned = parts and before and before[-1].lstrip().startswith(("#[", "//"))
+            owned = parts and before and owns_next(before[-1])
             if owned or resolved[at:end] != before:
                 return False
             at = end
             if parts:
-                both = union(parts, forms)
+                both = merged(*(rows(part, forms) for part in parts))
                 at += sum(map(len, both.values()))
                 if rows(resolved[end:at], forms) != both:
                     return False
