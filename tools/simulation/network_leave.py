@@ -7,7 +7,6 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, TypedDict
 
 from . import multiplayer
-from .network_talk import packet
 
 if TYPE_CHECKING:
     from .network_protocol import Peer
@@ -134,7 +133,7 @@ def admit(talk: "Talk", guest: "Peer", active: int) -> None:
     guest.wait("NET574 ready leaver")
     # The request comes after the guest's ready line, and the server's log orders nothing in
     # the guest's (#1705).
-    guest.wait(packet(AUTH_REQUEST))
+    guest.wait_packet(AUTH_REQUEST)
     talk.server.wait("status = ACTIVE", active)
     if last(talk, guest, AUTH_REQUEST)[1] != BY_KEY:
         raise RuntimeError("the listed key is not the server's first method")

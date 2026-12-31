@@ -201,6 +201,19 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
+# A packet's type and its first byte, which is also a frame and the next packet's type.
+PACKET_MARKER = re.compile(r" ?\d+ [0-9a-f]{2}")
+
+
+def refuse_packet_marker(marker: str) -> None:
+    """Fail a wait or count of a packet by a part of its line, which `wait_packet` replaces."""
+    if PACKET_MARKER.fullmatch(marker):
+        raise ValueError(
+            f"{marker!r} also matches the frame and type of another packet: "
+            "use wait_packet or count_packets (#1710)"
+        )
+
+
 @dataclass
 class Peer:
     """A game whose output a reader thread collects. The scenario sees that output only as far as
@@ -225,6 +238,16 @@ class Peer:
     # How long a wait lasts where a scenario's steps are shorter than `step`.
     wait_limit: int | None = None
     reader: threading.Thread = field(init=False)
+
+    @staticmethod
+    def kind_of(line: str) -> int | None:
+        """The type of the packet that a line `NET574 packet SERVER CLIENT FRAME TYPE BYTES`
+        logs, or None for any other line. Match packets by this field and never by a part of
+        the line: " 32 20" is also a frame 32 and a type 20, and a count of it went one past
+        what the game had sent (#1710)."""
+        if not line.startswith("NET574 packet "):
+            return None
+        return int(line.split()[5])
 
     def __post_init__(self) -> None:
         self.step = step_limit(self.timeout)
@@ -314,6 +337,7 @@ class Peer:
     ) -> int:
         """Wait for the `count`th line from `after` on that holds `marker`, and return its
         index. A line of `failure` before it fails, except one full match of `allowed`."""
+        refuse_packet_marker(marker)
         found = 0
 
         def reached(line: str) -> bool:
@@ -323,11 +347,35 @@ class Peer:
 
         return self.wait_until(f"{marker} of {count}", reached, after, failure, allowed)
 
+    def wait_packet(
+        self,
+        kind: int,
+        count: int = 1,
+        failure: re.Pattern[str] | None = None,
+        after: int = 0,
+    ) -> int:
+        """Wait for the `count`th received packet of this type from `after` on, before its
+        handler runs, and return the index of its line."""
+        found = 0
+
+        def reached(line: str) -> bool:
+            nonlocal found
+            found += self.kind_of(line) == kind
+            return found >= count
+
+        return self.wait_until(f"packet {kind} of {count}", reached, after, failure)
+
     def count(self, marker: str) -> int:
         """How many lines received so far hold `marker`: the baseline of a step's wait, read
         just before the action that it waits for, and nothing to check."""
+        refuse_packet_marker(marker)
         with self.condition:
             return sum(marker in line for line in self.received)
+
+    def count_packets(self, kind: int) -> int:
+        """How many packets of this type the game received so far, as `count`."""
+        with self.condition:
+            return sum(self.kind_of(line) == kind for line in self.received)
 
     def dismiss(self, marker: str) -> None:
         """Wait for a line the scenario itself provoked, and count none up to it as a failure."""
@@ -1185,7 +1233,7 @@ def session(
             joiner = launch(binaries[client_role], folder / "joiner", mode="hold")
             peers.append(joiner)
             # Decrypted SERVER_MAP_DONE, before its handler runs.
-            joiner.wait(" 23 17", failure=JOIN_FAILURE)
+            joiner.wait_packet(23, failure=JOIN_FAILURE)
             issuer.trigger("issue")
             issuer.wait("NET574 callback ", 8)
             joiner.release()
