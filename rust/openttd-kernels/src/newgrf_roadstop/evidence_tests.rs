@@ -11,7 +11,7 @@ use crate::newgrf_spritegroup::test_groups::{callback, randomized, read, resolve
 use crate::newgrf_spritegroup::{SpriteGroup, get_register, set_register};
 use crate::newgrf_station::evidence_tests::{Tables, draws, file, seed};
 use crate::station_map::MakeRoadStop;
-use crate::station_type::{RoadStopType, StationFacilities, StationFacility, StationID};
+use crate::station_type::{StationFacilities, StationFacility, StationID};
 use crate::test_kit::{TestStations, leak};
 
 const OWNER: crate::company_type::CompanyID = crate::company_type::CompanyID::from_base(0);

@@ -47,8 +47,6 @@ inline bool IsBridgeAbove(Tile t)
 	return GB(t.type(), 2, 2) != 0;
 }
 
-TileIndex GetOtherBridgeEnd(TileIndex t);
-
 /**
  * Remove the bridge over the given axis.
  * @param t the tile to remove the bridge from

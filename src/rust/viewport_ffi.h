@@ -60,7 +60,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_scroll_window_to_tile(uint32_t tile, Open
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place(uint32_t icon, uint32_t pal, uint16_t mode, uint16_t window_class, int32_t window_num);
 void OPENTTD_RUST_CALL openttd_rust_set_object_to_place_wnd(uint32_t icon, uint32_t pal, uint16_t mode, OpenTTDWindow *w);
 void OPENTTD_RUST_CALL openttd_rust_set_red_error_square(uint32_t tile);
-void OPENTTD_RUST_CALL openttd_rust_set_selection_red(bool red);
 void OPENTTD_RUST_CALL openttd_rust_set_tile_select_big_size(int32_t ox, int32_t oy, int32_t sx, int32_t sy);
 void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
 /** Select or deselect a record, or null, for the highlight of its coverage or its rectangle. */
@@ -75,7 +74,6 @@ void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 void OPENTTD_RUST_CALL openttd_rust_update_tile_selection();
 void OPENTTD_RUST_CALL openttd_rust_update_viewport_position(OpenTTDWindow *w, uint32_t delta_ms);
 void OPENTTD_RUST_CALL openttd_rust_vp_select_tiles_with_method(int32_t x, int32_t y, uint8_t method);
-void OPENTTD_RUST_CALL openttd_rust_vp_set_place_sizing_limit(int32_t limit);
 void OPENTTD_RUST_CALL openttd_rust_vp_set_presize_range(uint32_t from, uint32_t to);
 void OPENTTD_RUST_CALL openttd_rust_vp_start_dragging(uint8_t process);
 void OPENTTD_RUST_CALL openttd_rust_place_proc_demolish_area(TileIndex tile);

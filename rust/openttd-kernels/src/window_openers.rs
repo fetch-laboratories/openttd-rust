@@ -20,7 +20,6 @@ use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
-use crate::road_type::RoadType;
 use crate::services::ByteSpan;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
@@ -46,6 +45,8 @@ crate::abi::service_table! {
         pub ask_exit_to_game_menu: extern "C" fn(),
         /// `CheckRedrawRailWaypointCoverage(w)`.
         pub check_redraw_rail_waypoint_coverage: extern "C" fn(*const WindowRecord),
+        /// `CheckRedrawRoadWaypointCoverage(w)`.
+        pub check_redraw_road_waypoint_coverage: extern "C" fn(*const WindowRecord),
         /// `CheckRedrawStationCoverage(w)`.
         pub check_redraw_station_coverage: extern "C" fn(*const WindowRecord),
         /// `DoZoomInOutWindow(how, w)`.
@@ -70,8 +71,6 @@ crate::abi::service_table! {
         pub initialize_graph_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
-        /// `InitializeRoadGui()`.
-        pub initialize_road_gui: extern "C" fn(),
         /// `InitializeScriptGui()`.
         pub initialize_script_gui: extern "C" fn(),
         /// `IsOSKOpenedFor(w, button)`.
@@ -94,10 +93,6 @@ crate::abi::service_table! {
         pub show_build_docks_toolbar: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildRoadScenToolbar(roadtype)`.
-        pub show_build_road_scen_toolbar: extern "C" fn(RoadType),
-        /// `ShowBuildRoadToolbar(roadtype)`.
-        pub show_build_road_toolbar: extern "C" fn(RoadType),
         /// `ShowBuildTreesToolbar()`.
         pub show_build_trees_toolbar: extern "C" fn(),
         /// `ShowCargoPaymentRates()`.
@@ -176,6 +171,8 @@ crate::abi::service_table! {
         pub show_script_league_table: extern "C" fn(LeagueTableID),
         /// `ShowSelectRailWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
         pub show_select_rail_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
+        /// `ShowSelectRoadWaypointIfNeeded(TileArea(tile, w, h), proc)`, as the next.
+        pub show_select_road_waypoint_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
         /// `ShowSelectStationIfNeeded(TileArea(tile, w, h), proc)`, where `proc` holds the captures by
         /// value and calls the last argument with them.
         pub show_select_station_if_needed: extern "C" fn(TileIndex, u16, u16, *const StationPickerCaptures, unsafe extern "C" fn(*const StationPickerCaptures, bool, StationID) -> u8),
@@ -339,18 +336,6 @@ pub fn show_build_docks_toolbar() {
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
 pub fn show_build_industry_window() {
     (openers().show_build_industry_window)();
-}
-
-/// `ShowBuildRoadScenToolbar` (`road_gui.h`): open the build road toolbar of the scenario editor
-/// for a road type. It goes with #1513.
-pub fn show_build_road_scen_toolbar(roadtype: RoadType) {
-    (openers().show_build_road_scen_toolbar)(roadtype);
-}
-
-/// `ShowBuildRoadToolbar` (`road_gui.h`): open the build road toolbar window for a road type. It
-/// goes with #1513.
-pub fn show_build_road_toolbar(roadtype: RoadType) {
-    (openers().show_build_road_toolbar)(roadtype);
 }
 
 /// `ShowBuildTreesToolbar` (`gui.h`): open the window to plant trees. It goes with #1514.

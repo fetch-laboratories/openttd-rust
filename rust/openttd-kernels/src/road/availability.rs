@@ -74,10 +74,6 @@ pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
         && has_road_type_avail(services(shared), current_company(), roadtype)
 }
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_val_road_type(shared: &Shared, rt: u8) -> u8 {
-    u8::from(val_param_road_type(shared, RoadType::from_underlying(rt)))
-}
 /// `AddDateIntroducedRoadTypes`: add the road types that are to be introduced at the given
 /// date to `current`, the currently available roadtypes.
 #[must_use]
@@ -154,10 +150,6 @@ pub fn get_company_road_types(s: &Services, company: CompanyID, introduces: bool
         return add_date_introduced_road_types(rts, crate::timer_game_common::calendar_date());
     }
     rts
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_types(s: &Services, introduces: bool) -> u64 {
-    get_road_types(s, introduces).base()
 }
 /// `GetRoadTypes`: get list of road types, regardless of company availability. If
 /// `introduces`, include road types introduced by other road types.

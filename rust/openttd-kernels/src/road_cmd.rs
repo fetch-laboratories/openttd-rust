@@ -255,34 +255,34 @@ impl PostedCommand for CmdBuildRoad {
 }
 
 /// `CmdBuildLongRoad`'s parameters.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "CmdBuildLongRoad's three bool parameters"
 )]
-pub(crate) struct CmdBuildLongRoad {
+pub struct CmdBuildLongRoad {
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Start tile of drag.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Road type.
-    pub(crate) rt: RoadType,
+    pub rt: RoadType,
     /// Direction.
-    pub(crate) axis: Axis,
+    pub axis: Axis,
     /// Set road direction.
-    pub(crate) drd: DisallowedRoadDirections,
+    pub drd: DisallowedRoadDirections,
     /// Start tile starts in the 2nd half of tile (p2 & 1). Only used if `is_ai` is set or if
     /// we are building a single tile.
-    pub(crate) start_half: bool,
+    pub start_half: bool,
     /// End tile starts in the 2nd half of tile (p2 & 2). Only used if `is_ai` is set or if
     /// we are building a single tile.
-    pub(crate) end_half: bool,
+    pub end_half: bool,
     /// Defines two different behaviors for this command:
     /// - false = Build up to an obstacle. Do not build the first and last roadbits unless
     ///   they can be connected to something, or if we are building a single tile
     /// - true = Fail if an obstacle is found. Always take into account `start_half` and
     ///   `end_half`. This behavior is used for scripts
-    pub(crate) is_ai: bool,
+    pub is_ai: bool,
 }
 
 command_args!(CMD_BUILD_LONG_ROAD: CmdBuildLongRoad {
@@ -299,20 +299,20 @@ impl PostedCommand for CmdBuildLongRoad {
 }
 
 /// `CmdRemoveLongRoad`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveLongRoad {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveLongRoad {
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Start tile of drag.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Road type.
-    pub(crate) rt: RoadType,
+    pub rt: RoadType,
     /// Direction.
-    pub(crate) axis: Axis,
+    pub axis: Axis,
     /// Start tile starts in the 2nd half of tile.
-    pub(crate) start_half: bool,
+    pub start_half: bool,
     /// End tile starts in the 2nd half of tile (p2 & 2).
-    pub(crate) end_half: bool,
+    pub end_half: bool,
 }
 
 command_args!(CMD_REMOVE_LONG_ROAD: CmdRemoveLongRoad {
@@ -329,14 +329,14 @@ impl PostedCommand for CmdRemoveLongRoad {
 }
 
 /// `CmdBuildRoadDepot`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildRoadDepot {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildRoadDepot {
     /// Tile where to build the depot.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Road type.
-    pub(crate) rt: RoadType,
+    pub rt: RoadType,
     /// Entrance direction.
-    pub(crate) dir: DiagDirection,
+    pub dir: DiagDirection,
 }
 
 command_args!(CMD_BUILD_ROAD_DEPOT: CmdBuildRoadDepot { tile, rt, dir });
@@ -351,16 +351,16 @@ impl PostedCommand for CmdBuildRoadDepot {
 }
 
 /// `CmdConvertRoad`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdConvertRoad {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdConvertRoad {
     /// End tile of road conversion drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Start tile of drag.
-    pub(crate) area_start: TileIndex,
+    pub area_start: TileIndex,
     /// New roadtype to convert to.
-    pub(crate) to_type: RoadType,
+    pub to_type: RoadType,
     /// Build diagonally or not.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
 }
 
 command_args!(CMD_CONVERT_ROAD: CmdConvertRoad { tile, area_start, to_type, diagonal });

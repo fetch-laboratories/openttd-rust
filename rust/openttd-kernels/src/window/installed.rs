@@ -49,10 +49,14 @@ pub struct RustWindows {
     pub initialize_object_gui: fn(),
     /// `InitializeRailGui`.
     pub initialize_rail_gui: fn(),
+    /// `InitializeRoadGui`.
+    pub initialize_road_gui: fn(),
     /// `ReinitGuiAfterToggleElrail`.
     pub reinit_gui_after_toggle_elrail: fn(bool),
     /// `InitializeRailGUI`.
     pub reset_rail_gui: fn(),
+    /// `InitializeRoadGUI`.
+    pub reset_road_toolbar: fn(),
     /// `ResetSignalVariant`.
     pub reset_signal_variant: fn(),
     /// `ShowEnginePreviewWindow`.
@@ -128,6 +132,11 @@ pub(crate) fn initialize_rail_gui() {
     (rust_windows().initialize_rail_gui)();
 }
 
+/// `InitializeRoadGui`: initialize the settings of the pickers for roads.
+pub(crate) fn initialize_road_gui() {
+    (rust_windows().initialize_road_gui)();
+}
+
 /// `ReinitGuiAfterToggleElrail` (`rail_gui.h`): re-initialize rail-build toolbar after toggling
 /// support for electric trains.
 pub(crate) fn reinit_gui_after_toggle_elrail(disable: bool) {
@@ -138,6 +147,11 @@ pub(crate) fn reinit_gui_after_toggle_elrail(disable: bool) {
 /// resets the signal GUI.
 pub(crate) fn reset_rail_gui() {
     (rust_windows().reset_rail_gui)();
+}
+
+/// `InitializeRoadGUI` (`road_gui.h`): give an open toolbar for roads the current road type.
+pub(crate) fn reset_road_toolbar() {
+    (rust_windows().reset_road_toolbar)();
 }
 
 /// `ResetSignalVariant` (`rail_gui.h`): updates the current signal variant used in the signal GUI
@@ -166,8 +180,10 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_resize: |_| {},
     initialize_object_gui: || {},
     initialize_rail_gui: || {},
+    initialize_road_gui: || {},
     reinit_gui_after_toggle_elrail: |_| {},
     reset_rail_gui: || {},
+    reset_road_toolbar: || {},
     reset_signal_variant: || {},
     show_engine_preview_window: |_| {},
 };

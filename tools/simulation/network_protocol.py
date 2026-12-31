@@ -181,12 +181,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         source,
         "network_protocol",
         wraps=(
-            CALLBACK,
             "pthread_setname_np",
             *(
                 ("pthread_join",)
                 if candidate
                 else (
+                    CALLBACK,
                     "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
                     "_ZNSt6thread4joinEv",
                 )

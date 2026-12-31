@@ -91,8 +91,8 @@ extern "C" std::unique_ptr<Packet> __wrap__ZN23NetworkTCPSocketHandler13ReceiveP
 static void ObserveGamePackets() {}
 #endif
 
-extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
-extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
+/** The callback of the commands that this console posts, before it runs. */
+static void ObserveCallback(Commands cmd, const CommandCost &result, TileIndex tile)
 {
 	if (cmd == CMD_PLACE_SIGN) {
 		/* This client alone draws a number, in the frame of its command where that ends with a comparison: it must lose its sync there. */
@@ -102,8 +102,26 @@ extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 		return;
 	}
 	fmt::print(stderr, "NET574 callback {} {} {} {} {}\n", _network_own_client_id, cmd, result.Succeeded(), result.GetCost(), tile.base());
+}
+
+#ifdef WITH_RUST
+/** Observe each callback before it runs (native_test_support.rs). */
+extern "C" void openttd_test_observe_callbacks(void (*)(uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept) noexcept;
+static void ObserveCallbacks()
+{
+	openttd_test_observe_callbacks([](uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept {
+		if (callback == GetNetworkCallbackIndex(CcPlaySound_CONSTRUCTION_OTHER)) ObserveCallback(cmd, *result, TileIndex{tile});
+	});
+}
+#else
+extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
+extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
+{
+	ObserveCallback(cmd, result, tile);
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
+static void ObserveCallbacks() {}
+#endif
 
 static std::atomic<bool> save_held;
 
@@ -255,6 +273,7 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
 	ObserveGamePackets();
+	ObserveCallbacks();
 	IConsole::CmdRegister("network574", ProtocolCommand);
 	IConsole::CmdRegister("talk574", ProtocolCommand);
 }

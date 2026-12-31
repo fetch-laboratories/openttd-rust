@@ -49,10 +49,7 @@ use crate::zoom_type::ZOOM_BASE;
 /// `TILE_UNIT_MASK`, as the `int` the coordinates are.
 const UNIT_MASK: i32 = TILE_UNIT_MASK.cast_signed();
 
-/// `_tile_fract_coords`: the place in its tile of the last click with a tool. The windows of rail
-/// and road read it.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_tile_fract_coords")]
+/// `_tile_fract_coords`: the place in its tile of the last click with a tool.
 static TILE_FRACT_COORDS: GameState<Point> = GameState::new(Point { x: 0, y: 0 });
 
 /// `_tile_fract_coords`.
@@ -786,13 +783,6 @@ pub fn set_selection_red(red: bool) {
     set_selection_tiles_dirty();
 }
 
-/// `SetSelectionRed`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_selection_red(red: bool) {
-    set_selection_red(red);
-}
-
 /// `SetTileSelectBigSize`: highlight also the area around the selected one, in tiles.
 pub fn set_tile_select_big_size(offs: Point, size: Point) {
     let in_units = |tiles: Point| Point {
@@ -833,13 +823,6 @@ pub extern "C" fn openttd_rust_update_tile_selection() {
 )]
 pub fn vp_set_place_sizing_limit(limit: i32) {
     THD.set_sizelimit(limit as u8);
-}
-
-/// `VpSetPlaceSizingLimit`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vp_set_place_sizing_limit(limit: i32) {
-    vp_set_place_sizing_limit(limit);
 }
 
 /// `PlaceProc_DemolishArea` (`terraform_gui.cpp`): start a drag for demolishing an area. `tile` is

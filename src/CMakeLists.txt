@@ -58,7 +58,6 @@ add_files(
     bootstrap_gui.cpp
     bridge.h
     bridge_gui.cpp
-    bridge_map.cpp
     bridge_map.h
     bridge_type.h
     build_vehicle_gui.cpp
@@ -363,7 +362,6 @@ add_files(
     road_cmd.cpp
     road_cmd.h
     road_func.h
-    road_gui.cpp
     road_gui.h
     road_map.cpp
     road_map.h

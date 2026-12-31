@@ -9,8 +9,6 @@
 //! which the configuration loads and saves, with the other members of `PickerCallbacks` that keep
 //! their value while no window is open. `openttd-gui/src/picker_gui.rs` has the windows.
 //!
-//! The pickers of road stops are still C++ (#1513), with their favourites.
-//!
 //! # Safety
 //!
 //! The game-state mutex serialises every access. The content of a [`Picker`] is borrowed inside this
@@ -22,6 +20,7 @@ use crate::game_state::GameState;
 use crate::ini_type::IniLoadFile;
 use crate::newgrf_class::{ClassIndex, ClassSpec, NewGRFClass};
 use crate::newgrf_object::{ObjectSpec, ObjectSpecRef};
+use crate::newgrf_roadstop::RoadStopSpec;
 use crate::newgrf_station::StationSpec;
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
@@ -112,8 +111,7 @@ openttd_core::impl_enum_bitset!(
     EMPTY, from_element, test, set
 );
 impl PickerInvalidations {
-    /// `PICKER_INVALIDATION_ALL`: everything but the state of the filter. `picker_gui.cpp` checks
-    /// that the C++ pickers have the same number.
+    /// `PICKER_INVALIDATION_ALL`: everything but the state of the filter.
     pub const PICKER_INVALIDATION_ALL: Self = Self::from_element(PickerInvalidation::Class)
         .set(PickerInvalidation::Type)
         .set(PickerInvalidation::Position)
@@ -149,6 +147,15 @@ pub static STATION_PICKER: Picker = Picker::new(b"fav_stations");
 
 /// `WaypointPickerCallbacks`: the picker of rail waypoints.
 pub static WAYPOINT_PICKER: Picker = Picker::new(b"fav_waypoints");
+
+/// `RoadStopPickerCallbacks<RoadStopType::Bus>`: the picker of bus stations.
+pub static BUS_PICKER: Picker = Picker::new(b"fav_passenger_roadstops");
+
+/// `RoadStopPickerCallbacks<RoadStopType::Truck>`: the picker of lorry stations.
+pub static TRUCK_PICKER: Picker = Picker::new(b"fav_freight_roadstops");
+
+/// `RoadWaypointPickerCallbacks`: the picker of road waypoints.
+pub static ROAD_WAYPOINT_PICKER: Picker = Picker::new(b"fav_road_waypoints");
 
 /// The picker of houses.
 pub static HOUSE_PICKER: Picker = Picker::new(b"fav_houses");
@@ -312,17 +319,19 @@ impl Picker {
 }
 
 /// `PickerLoadConfig`: load favourites of all pickers from config. `native` loads those of the
-/// pickers that are still C++.
+/// pickers that are still C++, of which none is left.
 pub(crate) fn picker_load_config(ini: &IniLoadFile, native: impl FnOnce(&IniLoadFile)) {
     OBJECT_PICKER.load_config(ini);
     STATION_PICKER.load_config(ini);
     WAYPOINT_PICKER.load_config(ini);
     native(ini);
+    BUS_PICKER.load_config(ini);
+    TRUCK_PICKER.load_config(ini);
+    ROAD_WAYPOINT_PICKER.load_config(ini);
     HOUSE_PICKER.load_config(ini);
 }
 
-/// `PickerSaveConfig`: save favourites of all pickers to config. `native` saves those of the
-/// pickers that are still C++.
+/// `PickerSaveConfig`: save favourites of all pickers to config.
 ///
 /// A group that the file has not yet goes behind the others, so new groups have the order in which
 /// the original's pickers register: that of its files in the build, and of the pickers in each.
@@ -331,6 +340,9 @@ pub(crate) fn picker_save_config(ini: &mut IniLoadFile, native: impl FnOnce(&mut
     STATION_PICKER.save_config(ini);
     WAYPOINT_PICKER.save_config(ini);
     native(ini);
+    BUS_PICKER.save_config(ini);
+    TRUCK_PICKER.save_config(ini);
+    ROAD_WAYPOINT_PICKER.save_config(ini);
     HOUSE_PICKER.save_config(ini);
 }
 
@@ -370,6 +382,9 @@ pub static OBJECT_CLASS_ITEMS: NewGRFClassItems = ItemsOf::<ObjectSpec>::ITEMS;
 
 /// Those of the rail stations and rail waypoints.
 pub static STATION_CLASS_ITEMS: NewGRFClassItems = ItemsOf::<StationSpec>::ITEMS;
+
+/// Those of the road stops and road waypoints.
+pub static ROADSTOP_CLASS_ITEMS: NewGRFClassItems = ItemsOf::<RoadStopSpec>::ITEMS;
 
 /// The functions of [`NewGRFClassItems`] for one kind of spec.
 struct ItemsOf<T>(PhantomData<T>);

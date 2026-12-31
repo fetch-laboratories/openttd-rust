@@ -1007,7 +1007,7 @@ impl WindowRef {
         /// Window number within the window class
         @public both window_number, set_window_number: WindowNumber;
         /// Window class
-        both window_class, set_window_class: WindowClass;
+        @public both window_class, set_window_class: WindowClass;
         /// Window flags
         @public both flags, set_flags: WindowFlags;
         /// Set if window has been resized.

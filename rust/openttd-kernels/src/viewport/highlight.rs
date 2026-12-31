@@ -65,7 +65,7 @@ impl Thd {
         /// Location, in tile "units", of the northern tile of the selected area.
         @public both pos, set_pos: Point;
         /// Size, in tile "units", of the white/red selection area.
-        both size, set_size: Point;
+        @public both size, set_size: Point;
         /// Offset, in tile "units", for the blue coverage area from the selected area's northern
         /// tile.
         both offs, set_offs: Point;

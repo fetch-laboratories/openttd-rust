@@ -2716,30 +2716,30 @@ impl Ctx<'_> {
 }
 
 /// `CmdBuildRoadStop`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildRoadStop {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildRoadStop {
     /// Northernmost tile of the stop.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Width of the road stop.
-    pub(crate) width: u8,
+    pub width: u8,
     /// Length of the road stop.
-    pub(crate) length: u8,
+    pub length: u8,
     /// Type of road stop (bus/truck).
-    pub(crate) stop_type: RoadStopType,
+    pub stop_type: RoadStopType,
     /// False for normal stops, true for drive-through.
-    pub(crate) is_drive_through: bool,
+    pub is_drive_through: bool,
     /// Entrance direction (`DiagDirection`) for normal stops. Converted to the axis for drive-through stops.
-    pub(crate) ddir: DiagDirection,
+    pub ddir: DiagDirection,
     /// The roadtype.
-    pub(crate) rt: RoadType,
+    pub rt: RoadType,
     /// Road stop spec class.
-    pub(crate) spec_class: RoadStopClassID,
+    pub spec_class: RoadStopClassID,
     /// Road stop spec index.
-    pub(crate) spec_index: u16,
+    pub spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    pub(crate) station_to_join: StationID,
+    pub station_to_join: StationID,
     /// Allow stations directly adjacent to other stations.
-    pub(crate) adjacent: bool,
+    pub adjacent: bool,
 }
 
 command_args!(CMD_BUILD_ROAD_STOP: CmdBuildRoadStop {
@@ -3176,11 +3176,11 @@ impl Ctx<'_> {
     /// `CmdBuildRoadStop`'s checks of a custom road stop spec against the stop
     /// type and drive-through flag.
     fn road_stop_spec_allows(
-        roadstopspec: *const RoadStopSpec,
+        spec: crate::newgrf_roadstop::RoadStopSpecRef,
         stop_type: RoadStopType,
         is_drive_through: bool,
     ) -> bool {
-        let spec_type = read_field!(roadstopspec, stop_type);
+        let spec_type = spec.stop_type();
         if stop_type == RoadStopType::Truck
             && spec_type != RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT
             && spec_type != RoadStopAvailabilityType::ROADSTOPTYPE_ALL
@@ -3194,7 +3194,8 @@ impl Ctx<'_> {
             return false;
         }
         is_drive_through
-            || !read_field!(roadstopspec, flags)
+            || !spec
+                .flags()
                 .test(crate::newgrf_roadstop::RoadStopSpecFlag::DriveThroughOnly)
     }
     /// `CmdBuildRoadStop`: build a bus or truck stop.
@@ -3244,8 +3245,8 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         let roadstopspec = cls.get_spec(u32::from(spec_index));
-        if !roadstopspec.is_null()
-            && !Self::road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
+        if let Some(spec) = crate::newgrf_roadstop::RoadStopSpecRef::from_ptr(roadstopspec)
+            && !Self::road_stop_spec_allows(spec, stop_type, is_drive_through)
         {
             return crate::command_func::cmd_error(cost);
         }
@@ -3955,18 +3956,18 @@ impl Ctx<'_> {
 }
 
 /// `CmdRemoveRoadStop`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveRoadStop {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveRoadStop {
     /// Northernmost tile of the removal area.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Width of the removal area.
-    pub(crate) width: u8,
+    pub width: u8,
     /// Height of the removal area.
-    pub(crate) height: u8,
+    pub height: u8,
     /// Type of stop (bus/truck).
-    pub(crate) stop_type: RoadStopType,
+    pub stop_type: RoadStopType,
     /// Remove roads of drive-through stops?
-    pub(crate) remove_road: bool,
+    pub remove_road: bool,
 }
 
 command_args!(CMD_REMOVE_ROAD_STOP: CmdRemoveRoadStop {
@@ -3983,12 +3984,12 @@ impl PostedCommand for CmdRemoveRoadStop {
 }
 
 /// `CmdRemoveFromRoadWaypoint`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveFromRoadWaypoint {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveFromRoadWaypoint {
     /// Tile of road waypoint piece to remove.
-    pub(crate) start: TileIndex,
+    pub start: TileIndex,
     /// Other edge of the rect to remove.
-    pub(crate) end: TileIndex,
+    pub end: TileIndex,
 }
 
 command_args!(CMD_REMOVE_FROM_ROAD_WAYPOINT: CmdRemoveFromRoadWaypoint { start, end });

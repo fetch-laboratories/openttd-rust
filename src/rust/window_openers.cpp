@@ -24,7 +24,6 @@
 #include "../news_gui.h"
 #include "../openttd.h"
 #include "../querystring_gui.h"
-#include "../road_gui.h"
 #include "../screenshot_gui.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
@@ -55,7 +54,6 @@ void InitializeAirportGui();
 void InitializeDockGui();
 void InitializeGraphGui();
 void InitializeMusic();
-void InitializeRoadGui();
 
 /** Call a command of `station_gui.rs`, whose captures are given. */
 using RustStationPickerCall = uint8_t(const StationPickerCaptures *captures, bool test, uint16_t to_join) noexcept;
@@ -69,6 +67,7 @@ static StationPickerCmdProc RustStationPickerCmdProc(const StationPickerCaptures
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.ask_exit_to_game_menu = []() noexcept { AskExitToGameMenu(); },
 	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
+	.check_redraw_road_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRoadWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.do_zoom_in_out_window = [](uint8_t how, OpenTTDWindow *w) noexcept -> uint8_t { return DoZoomInOutWindow(static_cast<ZoomStateChange>(how), static_cast<Window *>(w)); },
 	.draw_station_coverage_area_text = [](const Rect *r, uint8_t sct, int32_t rad, bool supplies) noexcept -> int32_t { return DrawStationCoverageAreaText(*r, static_cast<StationCoverageType>(sct), rad, supplies); },
@@ -83,7 +82,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
 	.initialize_graph_gui = []() noexcept { InitializeGraphGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
-	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_osk_opened_for = [](const OpenTTDWindow *w, int32_t button) noexcept -> uint8_t { return IsOSKOpenedFor(static_cast<const Window *>(w), button) ? 1 : 0; },
 	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
@@ -95,8 +93,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_build_docks_scen_toolbar = []() noexcept { ShowBuildDocksScenToolbar(); },
 	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_road_scen_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadScenToolbar(static_cast<RoadType>(roadtype)); },
-	.show_build_road_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
 	.show_cargo_payment_rates = []() noexcept { ShowCargoPaymentRates(); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
@@ -139,6 +135,9 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_script_league_table = [](uint8_t table) noexcept { ShowScriptLeagueTable(LeagueTableID{table}); },
 	.show_select_rail_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
 		ShowSelectRailWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
+	},
+	.show_select_road_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
+		ShowSelectRoadWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
 	},
 	.show_select_station_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
 		ShowSelectStationIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
