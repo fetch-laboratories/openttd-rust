@@ -859,6 +859,9 @@ class EnqueueTests(Stack):
             self.assertEqual(self.finished_clashes(9, ours, ready), "")
         self.assertIn("not compared for conflicts: no remote", self.printed)
 
+    # The PRs whose branches GitHub knows the first push of, earliest first.
+    created: tuple[int, ...] = ()
+
     def two_bases(
         self,
         pr: int,
@@ -866,12 +869,10 @@ class EnqueueTests(Stack):
         others: dict[int, str],
         clash: int = 0,
         queue: tuple[int, ...] = (),
-        created: tuple[int, ...] = (),
     ) -> str:
         """What `state` and `ready` say of the merge bases of a PR at `head`, among
         the open PRs `others` with their heads; `clash` is a finished PR it
-        conflicts with, `queue` the PRs queued ahead and `created` the order in
-        which the branches were first pushed."""
+        conflicts with and `queue` the PRs queued ahead."""
         listed = [
             {"number": n, "head": {"sha": sha, "ref": f"t3/{n}"}}
             for n, sha in {pr: head, **others}.items()
@@ -882,9 +883,10 @@ class EnqueueTests(Stack):
             if "/activity?" not in arguments[-1]:
                 return json.dumps(listed)
             number = int(arguments[-1].split("refs/heads/t3/")[1].split("&")[0])
-            if number not in created:
+            if number not in self.created:
                 return "[]"
-            return json.dumps([{"timestamp": f"2026-12-0{created.index(number) + 1}"}])
+            day = self.created.index(number) + 1
+            return json.dumps([{"timestamp": f"2026-12-0{day}"}])
 
         def ahead(*_: object) -> tuple[stacked_base.Remote, list[tuple[int, str]]]:
             return stacked_base.read_remote(self.git), [(n, others[n]) for n in queue]
@@ -955,6 +957,12 @@ class EnqueueTests(Stack):
         text = self.two_bases(9, both, others, queue=(2, 3))
         self.assertIn("Holds commits of #3,", text)
         self.assertNotIn("Holds commits of #2,", text)
+        # A queued PR that is neither held nor in conflict is not named.
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        newer = self.merge(self.commit("own", self.base), moved)
+        self.assertEqual(self.two_bases(9, newer, others, queue=(3, 2)), "")
+        self.push(self.base, TIP)
         # Git's own answer once both have landed.
         landed = self.merge(self.merge(self.base, one), two)
         self.assertEqual(len(self.git("merge-base", "--all", both, landed).split()), 2)
@@ -970,9 +978,11 @@ class EnqueueTests(Stack):
         moved = self.commit("moved", self.base)
         self.push(moved, TIP)
         upper = self.merge(self.commit("upper", shared), moved)
-        text = self.two_bases(1, upper, {2: lower}, created=(2, 1))
+        self.created = (2, 1)
+        text = self.two_bases(1, upper, {2: lower})
         self.assertIn("Holds commits of #2,", text)
-        self.assertEqual(self.two_bases(1, upper, {2: lower}, created=(1, 2)), "")
+        self.created = (1, 2)
+        self.assertEqual(self.two_bases(1, upper, {2: lower}), "")
 
     def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
         heads = [self.commit(name, self.base) for name in ("one", "two", "own")]
