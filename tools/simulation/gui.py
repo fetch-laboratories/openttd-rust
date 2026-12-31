@@ -710,6 +710,11 @@ def go_on(what: str) -> Step:
     return click(f"story book: let the script {what}", 193, 86, 30)
 
 
+def pages_listed(what: str) -> Step:
+    """Open the story book's list of pages, and close it by a click on the title bar."""
+    return together(f"story book: {what}", click("", 193, 315), click("", 200, 30))
+
+
 # The settings menu's entries for names and signs, with the place of each. The save has no
 # station without facilities, no waypoint and no competitor.
 DISPLAYED = {
@@ -954,6 +959,14 @@ def quarters_end(save: Path) -> Path:
     return target
 
 
+def equal_row(number: int) -> Row:
+    """One of the rows with equal ratings. The sort puts the second one last, just above the
+    table's footer, so that one opens a company."""
+    company = number % 2 if number % 3 else EVERYONE
+    link = objective_records.COMPANY if number == 1 else objective_records.NOWHERE
+    return Row(0, 7, company, f"One of the equals, {number}", "7", link, 1)
+
+
 # What the windows of goals and of a script's league tables show in `COMPANIES_SAVE`, whose map
 # is 256 tiles wide and which has no industry 58. The last goal of the second company has the
 # widest progress of all. More than 16 rows with equal ratings move when they are sorted.
@@ -1004,19 +1017,13 @@ GOALS_AND_TABLES = Records(
         Table("The short table"),
     ],
     rows=[
-        *(
-            Row(0, 7, n % 2 if n % 3 else EVERYONE, f"One of the equals, {n}", "7")
-            for n in range(9)
-        ),
+        *(equal_row(n) for n in range(9)),
         Row(0, 50, 1, "A page", "fifty", objective_records.STORY_PAGE, 0),
         Row(0, 60, 0, "A company", "60", objective_records.COMPANY, 1),
         Row(0, 100, 0, "A town", "a hundred", objective_records.TOWN, 1),
         Row(0, 80, 1, "A tile", "80", objective_records.TILE, 100 * 256 + 100),
         Row(0, 80, EVERYONE, "An industry", "80", objective_records.INDUSTRY, 0),
-        *(
-            Row(0, 7, n % 2 if n % 3 else EVERYONE, f"One of the equals, {n}", "7")
-            for n in range(9, 18)
-        ),
+        *(equal_row(n) for n in range(9, 18)),
         Row(1, -5, EVERYONE, "A negative rating", "-5"),
         Row(1, 5, EVERYONE, "A positive one", "5"),
     ],
@@ -5373,7 +5380,9 @@ industry_list = CTRL+SHIFT+J
             go_on("remove the place"),
             go_on("change the title of the page"),
             go_on("add a page"),
+            pages_listed("the list of pages with the new one"),
             go_on("remove the page"),
+            pages_listed("the list of pages without it"),
             go_on("ask a question with one button"),
             click("question: answer yes", 320, 250),
             go_on("inform, with two buttons"),
@@ -5450,10 +5459,12 @@ industry_list = CTRL+SHIFT+J
             unseen(click("company's goals: click another's page", 60, 241)),
             click("company's goals: open its own page", 60, 221),
             click("company's goals: turn to everybody's page", 440, 231),
+            click("everybody's goals: close them", 6, 30),
+            click("company's goals: open everybody's again", 434, 208),
             key("close the goals and the book", "delete"),
             choose("league menu: the long table", (MENUS["league"], 11), 28),
             unseen(click("long table: click its header", 60, 62)),
-            unseen(click("long table: click its footer", 60, 290)),
+            unseen(click("long table: click its footer", 60, 310)),
             click("long table: go to the town", 60, 71),
             click("long table: open a view of the tile", 60, 81, ctrl=True),
             click("long table: go to the industry", 60, 91),
