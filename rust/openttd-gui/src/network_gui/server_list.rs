@@ -1013,7 +1013,7 @@ impl WindowHandler for NetworkGameWindow {
         });
         // 'Refresh' button invisible if no server selected
         w.set_widget_disabled_state(WID_NG_REFRESH, sel.is_none());
-        let (can_join, refreshing, has_newgrfs, misses_newgrfs) = sel.unwrap_or_default();
+        let (can_join, refreshing, has_newgrfs, misses_newgrfs) = sel.unwrap_or_default(); // no Selected Server
         // 'Join' button disabling conditions
         w.set_widget_disabled_state(WID_NG_JOIN, !can_join);
 
