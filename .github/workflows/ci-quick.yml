@@ -35,11 +35,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/rust-migration' }}
 
 jobs:
-  # Three parallel jobs, which the fourth reports as Quick validation (#1063). Each keeps
-  # the full-history checkout, uv and the pinned compiler: every gate compares with its
-  # base commit, and a gate may start itself under uv or run cargo. Each job's uv cache
-  # has its own key, since the jobs install different tools. Preflight runs the jobs'
-  # steps serially in file order (tools/quick_workflow.py), the Rust job first.
+  # Four parallel jobs, which the fifth reports as Quick validation (#1063). Each keeps uv and
+  # the pinned compiler, since a gate may start itself under uv or run cargo. Each but the
+  # feature sets keeps the full-history checkout, since its gates compare with a base commit.
+  # Each job's uv cache has its own key, since the jobs install different tools. Preflight runs
+  # the jobs' steps serially in file order (tools/quick_workflow.py), the Rust job first.
   rust:
     name: Rust checks
     if: >-
@@ -73,8 +73,6 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         BASE_REF: ${{ inputs.base-ref || github.event.pull_request.base.sha || github.event.before }}
       run: python3 tools/lint-ratchet.py clippy --base-ref "$BASE_REF"
-    - name: Check Rust feature powerset
-      run: python3 tools/check-rust-workspace.py --feature-powerset
     - name: Check Rust third-party notices
       run: python3 tools/update-third-party-notices.py --check
     - name: Check whether Rust dependencies changed
@@ -106,6 +104,37 @@ jobs:
           if [ "$code" != 124 ]; then exit "$code"; fi
         done
         exit "$code"
+
+  # The feature sets compile the kernels crate again for each set, 4 to 5 minutes (#1661). In
+  # the job above they made it the last of most queue runs; a free runner beside it costs
+  # nothing. With no base in CI the check needs no history.
+  features:
+    name: Rust feature sets
+    if: >-
+      inputs.checkout-ref != '' || github.event_name == 'push' ||
+      github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.checkout-ref || github.event.pull_request.head.sha || github.sha }}
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: "0.12.18"
+        cache-dependency-glob: |-
+          ruff.toml
+          tools/code_lines.py
+          tools/rust_syntax.py
+        cache-suffix: features
+        ignore-nothing-to-cache: true
+    - name: Install pinned Rust compiler
+      run: |
+        channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+        rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+    - name: Check Rust feature powerset
+      run: python3 tools/check-rust-workspace.py --feature-powerset
 
   python:
     name: Python checks
@@ -300,7 +329,7 @@ jobs:
   # the direct merge_group trigger every job skips, and so does this check, as before.
   quick:
     name: Quick validation
-    needs: [rust, python, cleanup]
+    needs: [rust, features, python, cleanup]
     if: >-
       always() && (inputs.checkout-ref != '' || github.event_name == 'push' ||
       github.event_name == 'pull_request' && !github.event.pull_request.draft)
@@ -308,11 +337,12 @@ jobs:
     steps:
     - name: Require every Quick job to succeed
       if: >-
-        needs.rust.result != 'success' || needs.python.result != 'success' ||
-        needs.cleanup.result != 'success'
+        needs.rust.result != 'success' || needs.features.result != 'success' ||
+        needs.python.result != 'success' || needs.cleanup.result != 'success'
       env:
         RESULTS: >-
-          Rust checks ${{ needs.rust.result }}, Python checks ${{ needs.python.result }},
+          Rust checks ${{ needs.rust.result }}, Rust feature sets ${{ needs.features.result }},
+          Python checks ${{ needs.python.result }},
           Cleanup gates ${{ needs.cleanup.result }}
       run: |
         echo "::error::A Quick job did not succeed: $RESULTS"

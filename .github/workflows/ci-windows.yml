@@ -34,6 +34,65 @@ env:
   RUSTUP_DOWNLOAD_TIMEOUT: 60
 
 jobs:
+  # Native's free runner checks the Rust workspace in a job of its own, beside the build of
+  # the job below. In one job the two took a median of 18.5 minutes and finished last in 44 of
+  # 52 native runs (#1661). The paid runner keeps them together: a second job would pay its
+  # setup again.
+  rust:
+    name: Rust checks
+    if: inputs.free-runner && !inputs.cache-only
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        ref: ${{ inputs.checkout-ref }}
+        persist-credentials: false
+
+    - name: Install OpenGFX
+      uses: ./.github/actions/install-opengfx
+
+    - name: Install MSVC problem matcher
+      uses: ammaraskar/msvc-problem-matcher@master
+
+    - name: Configure developer command prompt for ${{ inputs.arch }}
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ inputs.arch }}
+        vsversion: '2022'
+
+    - name: Setup Python for Rust evidence
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+
+    - name: Install pinned Rust and selected target
+      shell: bash
+      run: |
+        case "${{ inputs.arch }}" in
+          x64) rust_target=x86_64-pc-windows-msvc ;;
+          *) echo "Unsupported protected architecture"; exit 1 ;;
+        esac
+        channel=$(python -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+        rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy --target "$rust_target"
+        echo "RUST_TARGET=$rust_target" >> "$GITHUB_ENV"
+        echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+        rustc -vV
+        rustup target list --installed --toolchain "$channel"
+
+    - name: Rust checks for actual selected target
+      shell: bash
+      env:
+        CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
+      run: |
+        # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
+        export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
+        cargo fmt --all -- --check
+        cargo clippy --workspace --all-targets --locked --features openttd-kernels/native-test-support,openttd-kernels/breakpad,openttd-kernels/icu-i18n,openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,openttd-kernels/opusfile,openttd-kernels/curl,openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib --target "$RUST_TARGET" -- -D warnings --force-warn clippy::too_many_arguments --force-warn clippy::missing_safety_doc --force-warn clippy::disallowed_macros --force-warn clippy::unwrap_used --force-warn missing_debug_implementations --force-warn clippy::allow_attributes_without_reason --force-warn clippy::undocumented_unsafe_blocks --force-warn clippy::allow_attributes
+        cargo test --workspace --locked --target "$RUST_TARGET"
+
   windows:
     name: CI
 
@@ -98,13 +157,14 @@ jobs:
         rustc -vV | tee .local/windows-evidence/rustc.txt
         rustup target list --installed --toolchain "$channel" | tee .local/windows-evidence/installed-targets.txt
 
+    # On native's free runner the job above runs these beside this one.
     - name: Rust checks for actual selected target
-      if: ${{ !inputs.cache-only }}
+      if: ${{ !inputs.cache-only && !inputs.free-runner }}
       shell: bash
       env:
         CLIPPY_CONF_DIR: ${{ github.workspace }}/migration/lints
         # Its tests compile the core a second time. The free runner of `native` checks it.
-        LEFT_OUT: ${{ !inputs.free-runner && '--exclude openttd-gui' || '' }}
+        LEFT_OUT: --exclude openttd-gui
       run: |
         # Git Bash prepends its unrelated link.exe; use the configured MSVC tools.
         export PATH="$(dirname "$(command -v cl.exe)"):$PATH"
@@ -311,11 +371,14 @@ jobs:
         ctest --timeout 120 --output-junit ctest.xml
 
     # The two steps after this one test how CMake and Cargo configure, build and link for
-    # this target, three minutes of a paid runner in all (#1452). A merge that changes none
-    # of that skips the generators-only build and what is tested on it; the checks of the
-    # game built above always run. That build compiles the same generators and reads every
-    # folder's source list, and Linux builds the generators alone each time. The platform
-    # run after every tenth merge names no merge, so it tests everything, as any doubt does.
+    # this target: 5 minutes of a paid runner, and 10 of the free one in native (#1452, #1661).
+    # A merge that changes none of that skips the generators-only build and what is tested on
+    # it; the checks of the game built above always run. That build compiles the same
+    # generators and reads every folder's source list, and Linux builds the generators alone
+    # each time. src/CMakeLists.txt returns before its file lists in a generators-only build,
+    # so a merge that only adds or removes file names there changes nothing it tests; the game's
+    # build above still reads them. The platform run after every tenth merge names no merge, so it
+    # tests everything, as any doubt does.
     - name: Decide whether the build rules changed
       id: build-rules
       if: ${{ !inputs.cache-only }}
@@ -325,12 +388,26 @@ jobs:
       run: |
         changed=true
         if [ -n "$MERGE" ] && paths=$(git diff --name-only --no-renames HEAD^1 HEAD) && [ -n "$paths" ]; then
-          rules='^(src/)?CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|(^|/)build\.rs$|^\.cargo/'
-          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/strgen/|^vcpkg|^\.github/"
+          # A crate's build script sits beside its Cargo.toml; a module may also be named build.rs.
+          rules='^CMakeLists\.txt$|\.cmake(\.in)?$|^cmake/|(^|/)Cargo\.(toml|lock)$|^(rust/[^/]+/)?build\.rs$|^\.cargo/'
+          rules="$rules|^rust-toolchain|^rust/openttd-(core|strgen)/|^src/strgen/|^vcpkg|^\.github/(workflows|actions)/"
           # A generators-only configure and its test read these source lists too.
           rules="$rules|^src/script/(api/)?CMakeLists\.txt$"
           rules="$rules|^tools/(check-rust-platform|migration|generate-abi)\.py$|^\""
-          grep -qE "$rules" <<< "$paths" || changed=false
+          # src/CMakeLists.txt counts only if a line other than a bare source file name changed.
+          names='^[+-][[:space:]]*[A-Za-z0-9_./-]+\.(c|cpp|h|hpp|mm)[[:space:]]*$'
+          headers='(\+\+\+ b|--- a)/src/CMakeLists\.txt'
+          if ! grep -qE "$rules" <<< "$paths"; then
+            changed=false
+            if grep -qx 'src/CMakeLists\.txt' <<< "$paths"; then
+              if lines=$(git diff -U0 --no-renames HEAD^1 HEAD -- src/CMakeLists.txt); then
+                others=$(grep -E '^[+-]' <<< "$lines" | grep -vxE "$headers" | grep -vE "$names" || true)
+                [ -z "$others" ] || changed=true
+              else
+                changed=true
+              fi
+            fi
+          fi
         fi
         echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
 

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Exercise ci-policy.yml decisions and docs-only path classification."""
 
+import contextlib
 import itertools
 import json
 import os
+import re
 import subprocess
 import tempfile
+import tomllib
 import unittest
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any, cast
 
@@ -110,19 +114,36 @@ class PolicyTests(unittest.TestCase):
 
     def test_the_paid_windows_runner_leaves_the_windows_crate_out(self) -> None:
         """The tests of openttd-gui compile the core a second time, which the paid
-        runner must not pay for (#1588, ADR 0008); native's free runner checks it."""
-        (step,) = (
-            step
-            for step in job("ci-windows.yml", "windows")["steps"]
-            if step.get("name") == "Rust checks for actual selected target"
-        )
-        for command in ("clippy", "test"):
-            self.assertIn(f"cargo {command} --workspace $LEFT_OUT ", step["run"])
-        for free, expected in ((True, ""), (False, "--exclude openttd-gui")):
-            self.assertEqual(
-                evaluate(step["env"]["LEFT_OUT"], inputs={"free-runner": free}),
-                expected,
+        runner must not pay for (#1588, ADR 0008); native's free runner checks it,
+        in a job of its own beside the build (#1661)."""
+        commands = {}
+        for name in ("windows", "rust"):
+            (step,) = (
+                step
+                for step in job("ci-windows.yml", name)["steps"]
+                if step.get("name") == "Rust checks for actual selected target"
             )
+            commands[name] = step
+        paid, free = commands["windows"], commands["rust"]
+        self.assertEqual(paid["env"]["LEFT_OUT"], "--exclude openttd-gui")
+        self.assertEqual(
+            paid["run"].replace(" $LEFT_OUT ", " "), free["run"], "same commands"
+        )
+        self.assertNotIn("LEFT_OUT", free["run"])
+        self.assertNotIn("if", free)
+        for command in ("clippy", "test"):
+            self.assertIn(f"cargo {command} --workspace $LEFT_OUT ", paid["run"])
+        rust = job("ci-windows.yml", "rust")
+        self.assertEqual(rust["runs-on"], "windows-2022")
+        for cache_only in (False, True):
+            for chosen in (False, True):
+                inputs = {"free-runner": chosen, "cache-only": cache_only}
+                ran = tuple(
+                    bool(evaluate(body["if"], inputs=inputs)) for body in (rust, paid)
+                )
+                # Exactly one job checks Rust on a test run, none on a cache refresh.
+                expected = (False, False) if cache_only else (chosen, not chosen)
+                self.assertEqual(ran, expected, (cache_only, chosen))
 
     def test_quick_names_the_tests_a_passing_file_skipped(self) -> None:
         """A test file that skips for want of a tool passes, so its line says how
@@ -167,6 +188,8 @@ unittest.main()
         cannot be left out of it (#1063)."""
         jobs = workflow("ci-quick.yml")["jobs"]
         self.assertEqual(jobs["quick"]["name"], "Quick validation")
+        toolchain = tomllib.loads((migration.ROOT / "rust-toolchain.toml").read_text())
+        components = set(toolchain["toolchain"]["components"])
         self.assertEqual(set(jobs["quick"]["needs"]), set(jobs) - {"quick"})
         for name, body in jobs.items():
             if name != "quick":
@@ -174,6 +197,16 @@ unittest.main()
                 # Each job keys its own uv cache on Quick's own pins (#940).
                 (uv,) = (s for s in body["steps"] if "setup-uv" in s.get("uses", ""))
                 self.assertEqual(uv["with"]["cache-suffix"], name)
+                # Each installs every component rust-toolchain.toml names. Without
+                # one, each cargo call downloads it, and parallel ones collide (#1661).
+                (rust,) = (
+                    s
+                    for s in body["steps"]
+                    if s.get("name") == "Install pinned Rust compiler"
+                )
+                named = re.search(r"--component (\S+)", rust["run"])
+                assert named, name
+                self.assertLessEqual(components, set(named[1].split(",")), name)
 
     def test_quick_validation_fails_unless_every_job_succeeded(self) -> None:
         """A skipped required check passes, so the reporting job always runs
@@ -851,11 +884,13 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 )
                 self.assertEqual(ran.returncode == 0, passes)
 
-    def test_windows_tests_the_build_rules_only_where_a_merge_changes_them(
+    @contextlib.contextmanager
+    def scratch_merges(
         self,
-    ) -> None:
-        """#1452: the step's own script on scratch merges. No merge named, as on the
-        platform cadence, or none to compare with runs both steps."""
+    ) -> Generator[tuple[Callable[[dict[str, str]], None], Callable[..., str]]]:
+        """A scratch repository for the step that decides whether the build rules
+        changed: a function that commits files, and one that runs the step's own
+        script on the newest commit and returns what it decides."""
         steps = {s.get("name"): s for s in job("ci-windows.yml", "windows")["steps"]}
         decide = steps["Decide whether the build rules changed"]
         with tempfile.TemporaryDirectory() as directory:
@@ -867,7 +902,17 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
                 subprocess.run(["git", *identity, *arguments], cwd=root, check=True)
 
-            def changed(merge: str = MERGE) -> str:
+            def commit(files: dict[str, str]) -> None:
+                for path, text in files.items():
+                    (root / path).parent.mkdir(parents=True, exist_ok=True)
+                    (root / path).write_text(text)
+                git("add", ".")
+                git("commit", "--quiet", "--allow-empty", "-m", "change")
+
+            def changed(merge: str = MERGE, rename: tuple[str, ...] = ()) -> str:
+                if rename:
+                    git("mv", *rename)
+                    git("commit", "--quiet", "-m", "rename")
                 output.write_text("")
                 subprocess.run(
                     ["bash", "-eo", "pipefail", "-c", decide["run"]],
@@ -879,7 +924,50 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 return output.read_text().strip().removeprefix("changed=")
 
             git("init", "--quiet")
-            git("commit", "--quiet", "--allow-empty", "-m", "base")
+            yield commit, changed
+
+    def test_file_names_in_the_top_source_list_are_no_build_rule(self) -> None:
+        """src/CMakeLists.txt returns before its file lists in a generators-only
+        build, so adding, removing or moving a bare file name there changes nothing
+        the build-rule steps test; any other line does (#1661)."""
+        top = "if(OPTION_TOOLS_ONLY)\n    return()\nendif()\n"
+
+        def lists(*lines: str) -> str:
+            return top + "\n".join(["add_files(", *lines, ")", ""])
+
+        with self.scratch_merges() as (commit, changed):
+            commit({"src/CMakeLists.txt": lists("    a.cpp", "    a.h")})
+            for name, text, expected in (
+                ("added", lists("    a.cpp", "    a.h", "    b.cpp"), "false"),
+                ("removed and moved", lists("    b.cpp", "    a.cpp"), "false"),
+                ("renamed", lists("    os/c.mm", "    a.cpp"), "false"),
+                ("condition added", lists("    a.cpp", "    CONDITION WIN32"), "true"),
+                ("condition removed", lists("    a.cpp"), "true"),
+                ("name and comment", lists("    b.cpp") + "#\n", "true"),
+                ("return removed", lists("    b.cpp")[len(top) :] + "#\n", "true"),
+            ):
+                with self.subTest(name):
+                    commit({"src/CMakeLists.txt": text})
+                    self.assertEqual(changed(), expected)
+                    self.assertEqual(changed(""), "true")
+            # A source beside the name changes nothing; a build file beside it does.
+            commit({"src/CMakeLists.txt": lists()})
+            for line, path, expected in (
+                ("    d.cpp", "src/d.cpp", "false"),
+                ("    e.cpp", "cmake/Other.cmake", "true"),
+            ):
+                with self.subTest(path):
+                    commit({"src/CMakeLists.txt": lists(line), path: "x"})
+                    self.assertEqual(changed(), expected)
+
+    def test_windows_tests_the_build_rules_only_where_a_merge_changes_them(
+        self,
+    ) -> None:
+        """#1452: the step's own script on scratch merges. No merge named, as on the
+        platform cadence, or none to compare with runs both steps."""
+        steps = {s.get("name"): s for s in job("ci-windows.yml", "windows")["steps"]}
+        with self.scratch_merges() as (commit, changed):
+            commit({})
             self.assertEqual(changed(), "true")
             for paths, expected in (
                 (["src/town_cmd.cpp", "rust/openttd-kernels/src/town.rs"], "false"),
@@ -890,25 +978,23 @@ printf '%s|%s|%s|%s\\n' "$STEP" "$CARGO_TARGET_DIR" "$CARGO_BUILD_TARGET" "$(bas
                 (["src/script/api/CMakeLists.txt"], "true"),
                 (["rust/openttd-kernels/Cargo.toml"], "true"),
                 (["rust/openttd-kernels/build.rs"], "true"),
+                (["rust/openttd-kernels/src/vehicle_transactions/build.rs"], "false"),
                 (["rust/openttd-strgen/src/lib.rs"], "true"),
                 (["src/strgen/strgen_base.cpp"], "true"),
                 (["Cargo.lock"], "true"),
                 ([".cargo/config.toml"], "true"),
                 (["tools/check-rust-platform.py"], "true"),
                 ([".github/workflows/ci-windows.yml"], "true"),
+                ([".github/actions/native-cache/action.yml"], "true"),
+                # GitHub's forms build nothing (#1661).
+                ([".github/PULL_REQUEST_TEMPLATE.md"], "false"),
             ):
                 with self.subTest(paths=paths):
-                    for path in paths:
-                        (root / path).parent.mkdir(parents=True, exist_ok=True)
-                        (root / path).write_text(str(paths))
-                    git("add", ".")
-                    git("commit", "--quiet", "-m", "change")
+                    commit(dict.fromkeys(paths, str(paths)))
                     self.assertEqual(changed(), expected)
                     self.assertEqual(changed(""), "true")
             # A renamed build file counts by its old name.
-            git("mv", "cmake/Rust.cmake", "notes.txt")
-            git("commit", "--quiet", "-m", "rename")
-            self.assertEqual(changed(), "true")
+            self.assertEqual(changed(rename=("cmake/Rust.cmake", "notes.txt")), "true")
         generators = steps["Fresh Rust native generators"]
         check = steps["Validate refusals and actual archive freshness"]
         for value, expected in (("false", False), ("true", True), ("", True)):

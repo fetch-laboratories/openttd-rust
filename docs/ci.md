@@ -18,10 +18,10 @@ Full is the merge gate (`ci-build.yml` and `ci-request.yml` are authoritative).
 | Platform comparison | no | no | no | no | yes |
 | Annotation checks | no | yes | yes | yes | yes |
 
-- Quick runs `Rust checks`, `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 7 sim shards; it leaves the Rust checks to Quick, which every profile runs. The `rust` profile is Quick alone.
+- Quick runs `Rust checks`, `Rust feature sets` (the powerset, on a free runner of its own, #1661), `Python checks`, `Cleanup gates`, then `Quick validation`. `rust-migration.yml` builds once, then runs comparisons and 7 sim shards; it leaves the Rust checks to Quick, which every profile runs. The `rust` profile is Quick alone.
 - Cadence (`gh workflow run ci-build.yml --ref rust-migration`) also runs `tools/simulate.py platform` (Windows x64 Release vs Linux).
-- `native` runs Windows x64 on GitHub's free `windows-2022` and saves its compiler cache to GitHub's cache, where `ci-cache.yml` keeps the newest; Full and the cadence run it on `CI_WINDOWS_HEAVY` (#1573). There the Rust checks leave out `openttd-gui`, whose tests compile the core a second time; the build still links it.
-- Windows x64 builds the generators alone and tests CMake's refusals only when the merge changes the build rules, and on every cadence run (`Decide whether the build rules changed`, #1452). It checks the game's own link and console output every time.
+- `native` runs Windows x64 on GitHub's free `windows-2022` and saves its compiler cache to GitHub's cache, where `ci-cache.yml` keeps the newest; Full and the cadence run it on `CI_WINDOWS_HEAVY` (#1573). There the Rust checks leave out `openttd-gui`, whose tests compile the core a second time; the build still links it. On the free runner the Rust checks run in a second free job, `Rust checks`, beside the build (#1661); the paid runner keeps one job, which pays its setup once.
+- Windows x64 builds the generators alone and tests CMake's refusals only when the merge changes the build rules, and on every cadence run (`Decide whether the build rules changed`, #1452). Adding, removing or moving bare file names in `src/CMakeLists.txt`, and GitHub's forms, change no rule (#1661). It checks the game's own link and console output every time.
 - Linux GCC Dedicated also runs the Rust tests that only the `curl` feature builds, the one feature that gates tests no other Linux job runs (#1576).
 - No 32-bit Windows; `Rust tests (32-bit)` runs `i686-unknown-linux-gnu` only; macOS is deferred ([ADR 0044](adr/0044-supported-targets-no-releases.md)).
 - Keep warm-cache Full within ~15 min (parallelize, don't serialize).
