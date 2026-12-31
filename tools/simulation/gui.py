@@ -1565,11 +1565,11 @@ def found_town(x: int, y: int, right_to_left: bool = False) -> Step:
 
 
 def start_date(what: str, *choices: Step, ctrl: bool = False) -> tuple[Step, ...]:
-    """Set a date at which the timetable is to start."""
+    """Set a date at which the timetable is to start; with Ctrl for all that share its orders."""
     return (
-        click(f"timetable: ask for the start date, for {what}", 325, 397),
+        click(f"timetable: ask for the start date, for {what}", 325, 397, ctrl=ctrl),
         *choices,
-        click(f"date window: set {what}", 270, 360, ctrl=ctrl),
+        click(f"date window: set {what}", 270, 360),
     )
 
 
@@ -6508,7 +6508,11 @@ industry_list = CTRL+SHIFT+J
         ),
         commands=("CmdSetTimetableStart",),
         settings={"gui": {"timetable_mode": "days"}},
-        changes={"PATS": {0: PAUSED_WORK}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        # Ten lorries share the orders of the first, which get a complete timetable: their waits
+        # and their travels are no longer estimates.
+        changes={"ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}}},
+        changed_by=played_by(0),
     ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
