@@ -50,6 +50,7 @@ use crate::network_type::{
     AdminID, ClientID, DestType, NetworkAction, NetworkErrorCode, NetworkRecvStatus,
 };
 use crate::os_abstraction::Socket;
+use crate::os_abstraction::system::AF_UNSPEC;
 use crate::packet::{self, PacketType, State as PacketState};
 use crate::pool::{PoolCore, RecordPool};
 use crate::random_func::random_bytes_with_fallback;
@@ -80,6 +81,8 @@ const ADMIN_UPDATE_END: usize = AdminUpdateType::ADMIN_UPDATE_END.to_underlying(
 /// The fields are dropped in the original's order of destruction: those of the class, the last one
 /// first, those of its base, and then the TCP record, which closes the connection.
 pub struct ServerNetworkAdminSocketHandler {
+    /// Address of the admin. The original stores it too, and reads it nowhere.
+    address: NetworkAddress,
     /// Time of connection, in nanoseconds of the steady clock.
     connect_time: i64,
     /// Admin requested update intervals.
@@ -200,21 +203,26 @@ impl std::fmt::Display for NameAndVersion {
     }
 }
 
-/// `this->admin_name = name`, then `this->admin_version = version`. Returns whether both have a
-/// text.
+/// `this->admin_name = name`.
 #[expect(unsafe_code, reason = "stores to the live record")]
-fn set_name_and_version(
-    this: *mut ServerNetworkAdminSocketHandler,
-    name: Vec<u8>,
-    version: Vec<u8>,
-) -> bool {
-    let supplied = !name.is_empty() && !version.is_empty();
-    // SAFETY: The module's contract: nothing borrows the old texts.
-    unsafe {
-        (*this).admin_name = name;
-        (*this).admin_version = version;
-    }
-    supplied
+fn set_admin_name(this: *mut ServerNetworkAdminSocketHandler, name: Vec<u8>) {
+    // SAFETY: The module's contract: nothing borrows the old text.
+    unsafe { (*this).admin_name = name };
+}
+
+/// `this->admin_version = version`.
+#[expect(unsafe_code, reason = "stores to the live record")]
+fn set_admin_version(this: *mut ServerNetworkAdminSocketHandler, version: Vec<u8>) {
+    // SAFETY: The module's contract: nothing borrows the old text.
+    unsafe { (*this).admin_version = version };
+}
+
+/// `this->admin_name.empty() || this->admin_version.empty()`.
+#[expect(unsafe_code, reason = "borrows the live record's texts")]
+fn lacks_name_or_version(this: *mut ServerNetworkAdminSocketHandler) -> bool {
+    // SAFETY: The module's contract; the borrow ends with the tests.
+    let (name, version) = unsafe { name_and_version(this) };
+    name.is_empty() || version.is_empty()
 }
 
 /// `this->authentication_handler`, or null while the admin has none.
@@ -260,6 +268,7 @@ fn iterate_automatic(
 /// network. `s` is the socket to connect with.
 fn create(s: Socket) -> *mut ServerNetworkAdminSocketHandler {
     NETWORK_ADMIN_SOCKET_POOL.allocate(|index| ServerNetworkAdminSocketHandler {
+        address: NetworkAddress::new(b"", 0, AF_UNSPEC),
         connect_time: steady_clock_nanoseconds(),
         update_frequency: [AdminUpdateFrequencies::EMPTY; ADMIN_UPDATE_END],
         authentication_handler: None,
@@ -320,10 +329,14 @@ impl TCPListenHandler for AdminListener {
             && NETWORK_ADMIN_SOCKET_POOL.can_allocate(1)
     }
 
-    /// `AcceptConnection`: handle the acceptance of a connection. The original also stores the
-    /// address of the peer, which nothing reads.
-    fn accept_connection(&self, s: Socket, _: &NetworkAddress) {
-        create(s);
+    /// `AcceptConnection`: handle the acceptance of a connection. `s` is the socket of the new
+    /// connection and `address` the address of the peer.
+    #[expect(unsafe_code, reason = "stores a field of the new record")]
+    fn accept_connection(&self, s: Socket, address: &NetworkAddress) {
+        let this = create(s);
+        // Save the IP of the client
+        // SAFETY: The module's contract; the new record's address is empty.
+        unsafe { (*this).address = address.clone() };
     }
 
     fn iterate(&self) -> impl Iterator<Item = Self::Client> {
@@ -1130,14 +1143,15 @@ pub(crate) unsafe fn receive_admin_join(
     }
 
     // SAFETY: This function's contract.
-    let (name, version) = unsafe {
-        (
-            packet_recv_text(p, NETWORK_CLIENT_NAME_LENGTH),
-            packet_recv_text(p, NETWORK_REVISION_LENGTH),
-        )
-    };
+    set_admin_name(this, unsafe {
+        packet_recv_text(p, NETWORK_CLIENT_NAME_LENGTH)
+    });
+    // SAFETY: As above.
+    set_admin_version(this, unsafe {
+        packet_recv_text(p, NETWORK_REVISION_LENGTH)
+    });
 
-    if !set_name_and_version(this, name, version) {
+    if lacks_name_or_version(this) {
         /* no name or version supplied */
         return send_error(this, NetworkErrorCode::NETWORK_ERROR_ILLEGAL_PACKET);
     }
@@ -1446,19 +1460,20 @@ pub(crate) unsafe fn receive_admin_join_secure(
     }
 
     // SAFETY: This function's contract.
-    let (name, version, method_mask) = unsafe {
-        (
-            packet_recv_text(p, NETWORK_CLIENT_NAME_LENGTH),
-            packet_recv_text(p, NETWORK_REVISION_LENGTH),
-            NetworkAuthenticationMethodMask::from_base(packet::recv_uint16(p)),
-        )
-    };
-    let supplied = set_name_and_version(this, name, version);
+    set_admin_name(this, unsafe {
+        packet_recv_text(p, NETWORK_CLIENT_NAME_LENGTH)
+    });
+    // SAFETY: As above.
+    set_admin_version(this, unsafe {
+        packet_recv_text(p, NETWORK_REVISION_LENGTH)
+    });
+    // SAFETY: As above.
+    let method_mask = NetworkAuthenticationMethodMask::from_base(unsafe { packet::recv_uint16(p) });
 
     /* Always exclude key exchange only, as that provides no credential checking. */
     let method_mask = method_mask.reset(NetworkAuthenticationMethod::X25519_KeyExchangeOnly);
 
-    if !supplied {
+    if lacks_name_or_version(this) {
         /* No name or version supplied. */
         return send_error(this, NetworkErrorCode::NETWORK_ERROR_ILLEGAL_PACKET);
     }
@@ -1522,15 +1537,20 @@ fn send_auth_request(this: *mut ServerNetworkAdminSocketHandler) -> NetworkRecvS
 /// `AUTH_REQUEST` key exchange.
 ///
 /// - `24 * uint8_t`: nonce for encrypted connection.
+///
+/// `owner` is the admin's live handler.
 #[expect(unsafe_code, reason = "writes the packet with the live handler")]
-fn send_enable_encryption(this: *mut ServerNetworkAdminSocketHandler) -> NetworkRecvStatus {
+fn send_enable_encryption(
+    this: *mut ServerNetworkAdminSocketHandler,
+    owner: *mut auth::Handler,
+) -> NetworkRecvStatus {
     if status(this) != AdminStatus::ADMIN_STATUS_AUTHENTICATE {
         return send_error(this, NetworkErrorCode::NETWORK_ERROR_NOT_EXPECTED);
     }
 
     let mut p = packet_new(this, PacketAdminType::ADMIN_PACKET_SERVER_ENABLE_ENCRYPTION);
     // SAFETY: The module's contract: the admin's live handler, and the packet.
-    unsafe { auth::send_enable(authentication_handler(this), &raw mut p) };
+    unsafe { auth::send_enable(owner, &raw mut p) };
     packet_send(this, p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1567,7 +1587,7 @@ pub(crate) unsafe fn receive_admin_auth_response(
 
             // The status has been tested, so this only queues its packet, which goes out as it is:
             // the streams below encrypt from the next one on.
-            send_enable_encryption(this);
+            send_enable_encryption(this, owner);
 
             let receive = auth::create_client_to_server_encryption_handler(owner);
             let send = auth::create_server_to_client_encryption_handler(owner);
@@ -1723,8 +1743,15 @@ pub(crate) fn network_admin_console(origin: &[u8], string: &[u8]) {
     }
 }
 
-/// `NetworkAdminGameScript` for C++: send `GameScript` JSON to the admin network (if they did opt in
-/// for the respective update). `json` is the JSON data as received from the `GameScript`.
+/// `NetworkAdminGameScript`: send `GameScript` JSON to the admin network (if they did opt in for the
+/// respective update). `json` is the JSON data as received from the `GameScript`.
+fn network_admin_game_script(json: &[u8]) {
+    for this in iterate_automatic(AdminUpdateType::ADMIN_UPDATE_GAMESCRIPT) {
+        send_game_script(this, json);
+    }
+}
+
+/// `NetworkAdminGameScript` for C++.
 ///
 /// # Safety
 /// `json` is readable for the call.
@@ -1732,10 +1759,7 @@ pub(crate) fn network_admin_console(origin: &[u8], string: &[u8]) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_network_admin_game_script(json: ByteSpan) {
     // SAFETY: The caller's contract.
-    let json = unsafe { json.bytes() };
-    for this in iterate_automatic(AdminUpdateType::ADMIN_UPDATE_GAMESCRIPT) {
-        send_game_script(this, json);
-    }
+    network_admin_game_script(unsafe { json.bytes() });
 }
 
 /// `NetworkAdminCmdLogging`: distribute `CommandPacket` details over the admin network for logging
