@@ -327,6 +327,10 @@ class Server:
     port: int
     mark: int = 0
 
+    def __post_init__(self) -> None:
+        # The server's waits within the steps last this scenario's step.
+        self.peer.wait_limit = patient(STEP_LIMIT)
+
     def step(self, seconds: int, command: str = "") -> None:
         """Run a console command, step the clock, and wait until the server has done both.
         One line at a time: the server sees a line that its input has buffered only when
@@ -338,20 +342,7 @@ class Server:
 
     def line(self, marker: str) -> None:
         """Wait for a line after the last one that this waited for."""
-        peer = self.peer
-
-        def found() -> int | None:
-            new = range(self.mark, len(peer.lines))
-            return next((n for n in new if marker in peer.lines[n]), None)
-
-        with peer.condition:
-            peer.condition.wait_for(
-                lambda: found() is not None or peer.ended, timeout=patient(STEP_LIMIT)
-            )
-            index = found()
-        if index is None:
-            raise StepExpired(f"server: missing {marker}; last line: {peer.last()}")
-        self.mark = index + 1
+        self.mark = self.peer.wait(marker, after=self.mark) + 1
 
     def registered(
         self, label: str, code: str = "+served", secret: str = "secret668"
@@ -379,8 +370,7 @@ class Server:
         self.step(0)
 
     def attempts(self) -> int:
-        with self.peer.condition:
-            lines = list(self.peer.lines)
+        lines = self.peer.lines
         return sum("Connection with Game Coordinator lost" in line for line in lines)
 
 

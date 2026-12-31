@@ -285,6 +285,10 @@ class Session:
     monitor: Admin | None = None
     revision: str = ""
 
+    def __post_init__(self) -> None:
+        # The server's waits within the steps last this scenario's step.
+        self.server.wait_limit = patient(STEP_LIMIT)
+
     def connect(self, label: str, source: str = "127.0.0.1") -> Admin:
         sock = socket.create_connection(
             (HOST, self.admin_port),
@@ -333,19 +337,7 @@ class Session:
 
     def lines(self, pattern: str, count: int = 1) -> None:
         """Wait until `count` server lines since the step began contain `pattern`."""
-        server = self.server
-
-        def seen() -> int:
-            return sum(pattern in line for line in server.lines[self.mark :])
-
-        with server.condition:
-            server.condition.wait_for(
-                lambda: seen() >= count or server.ended, timeout=patient(STEP_LIMIT)
-            )
-            if seen() < count:
-                raise StepExpired(
-                    f"server: missing {pattern} of {count}; last line: {server.last()}"
-                )
+        self.server.wait(pattern, count, after=self.mark)
 
     def record(self, step: str) -> None:
         """Close a step: ping each logged-in open admin so that nothing more is
@@ -362,8 +354,7 @@ class Session:
         marker = f"Ping from 'monitor' ({VERSION}): {self.token}"
         monitor.ping(self.token)
         self.lines(marker)
-        with self.server.condition:
-            lines = self.server.lines[self.mark :]
+        lines = self.server.lines[self.mark :]
         end = next(n for n, line in enumerate(lines) if line.endswith(marker))
         self.mark += end + 1
         packets: dict[str, list[str]] = {}
