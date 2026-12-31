@@ -462,10 +462,15 @@ impl StoryBookWindow {
     /// `GetPageElementFloatWidth`: get the width a page element would use if it was floating left or
     /// right.
     fn get_page_element_float_width(pe: StoryPageElementRef) -> i32 {
-        if !Self::is_button(pe) {
-            not_reached(); // only buttons can float
+        match pe.r#type() {
+            StoryPageElementType::SPET_BUTTON_PUSH
+            | StoryPageElementType::SPET_BUTTON_TILE
+            | StoryPageElementType::SPET_BUTTON_VEHICLE => {
+                Self::get_button_size(pe).width.cast_signed()
+            }
+
+            _ => not_reached(), // only buttons can float
         }
-        Self::get_button_size(pe).width.cast_signed()
     }
 
     /// `InvalidateStoryPageElementLayout`: invalidate the current page layout.

@@ -370,7 +370,7 @@ impl IndustryRef {
     /// `location.tile`: the industry's northern tile.
     #[must_use]
     pub fn location_tile(self) -> TileIndex {
-        super::location(self.0).tile
+        super::tile(self.0)
     }
 
     /// `IsCargoAccepted()`: whether the industry accepts any cargo.

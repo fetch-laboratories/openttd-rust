@@ -604,7 +604,7 @@ impl StoryPageRef {
     #[must_use]
     pub fn is_title_empty(self) -> bool {
         // SAFETY: The module's contract: the record is live; the borrow makes no call.
-        unsafe { &(*self.0).title }.as_slice().is_empty()
+        unsafe { (*self.0).title.is_empty() }
     }
     /// `title.GetDecodedString()`, or none if `title.empty()`.
     #[must_use]

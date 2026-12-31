@@ -129,6 +129,11 @@ crate::raw_field::record_accessors! {
     /// `Industry::random_colour`: randomized colour of the industry, for display purpose.
     get random_colour: crate::gfx_type::Colours;
 }
+crate::raw_field::record_accessors! {
+    i: Industry => i, location;
+    /// `Industry::location.tile`: the industry's northern tile.
+    get tile: TileIndex;
+}
 /// `Industry::location`.
 pub(crate) fn location(i: *const Industry) -> TileArea {
     // SAFETY: A live industry; one field-sized read.
@@ -2313,8 +2318,7 @@ pub extern "C" fn openttd_rust_industry_type_count(kind: u8) -> u16 {
 /// # Safety
 /// `i` is a live industry, with no callback running during the read.
 pub(crate) unsafe fn location_tile(i: *const Industry) -> TileIndex {
-    // SAFETY: As this function's contract; an immediate field read.
-    unsafe { (*i).location.tile }
+    tile(i)
 }
 /// SAFETY: Live serialized industry; no callback occurs while reading its cargoes.
 #[allow(
