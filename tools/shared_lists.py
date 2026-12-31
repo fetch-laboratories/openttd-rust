@@ -23,6 +23,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -90,14 +91,24 @@ def write_budget(root: Path, budget: dict[str, Any]) -> None:
     (root / BUDGET).write_text(json.dumps(budget, indent=2) + "\n")
 
 
-def reshape(root: Path) -> None:
+def reshape(root: Path, but: Collection[str] = ()) -> list[str]:
+    """Put the lists in their shape, but for the files named; returns the files changed."""
+    changed = []
     for path in RUST:
+        if path in but or not (root / path).is_file():
+            continue
         text = (root / path).read_text()
-        (root / path).write_text(shaped(text))
-    budget = json.loads((root / BUDGET).read_text())
-    for name, seconds in budget.pop("seconds", {}).items():
-        write_time(root, name, seconds)
-    write_budget(root, budget)
+        if (new := shaped(text)) != text:
+            (root / path).write_text(new)
+            changed.append(path)
+    if BUDGET not in but and (root / BUDGET).is_file():
+        budget = json.loads((root / BUDGET).read_text())
+        if "seconds" in budget:
+            for name, seconds in budget.pop("seconds").items():
+                write_time(root, name, seconds)
+            write_budget(root, budget)
+            changed += [BUDGET, SECONDS]
+    return changed
 
 
 def resolved_list(path: str, texts: list[str]) -> str:
@@ -167,6 +178,10 @@ def resolve(root: Path) -> int:
             continue
         git(root, "add", "--", path)
         print(f"resolved: {path}")
+    # Git merges a list without a conflict where only one side touched a place.
+    for path in reshape(root, stages.keys()):
+        git(root, "add", "-A", "--", path)
+        print(f"put in shape: {path}")
     others = sorted(stages.keys() - {*row_union.ROWS, BUDGET})
     for path in others:
         print(f"not one of the lists: {path}")

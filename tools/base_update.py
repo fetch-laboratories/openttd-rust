@@ -30,7 +30,7 @@ CLEAN, BOTH_SIDES, NEEDS_REVIEW, NOT_BASE = (
     "not a base update",
 )
 KEPT = "conflict resolved by keeping both sides"
-KEPT_ROWS = "conflict in a list resolved as the merge of its rows"
+KEPT_ROWS = "a list that is the merge of its rows"
 EXIT_NEEDS_REVIEW = 3
 EXIT_NOT_BASE = 4
 # Headers git writes between `diff --git` and the first hunk.
@@ -330,7 +330,7 @@ def judge(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> str:
     """Why this file needs a reviewer, or KEPT or KEPT_ROWS when it needs none."""
     why = reason(diff)
     content = all(m.startswith("CONFLICT (content)") for m in diff.messages)
-    if not diff.messages or not content or diff.other:
+    if not content or diff.other:
         return why or KEPT
     texts = list_texts(cwd, sha, parents, diff)
     if texts is None:

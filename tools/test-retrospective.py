@@ -226,7 +226,7 @@ class BaseUpdateTests(unittest.TestCase):
         code, out = self.cli()
         self.assertEqual(code, 0, out)
         self.assertIn("both-sides; needs only CI", out)
-        self.assertIn("resolved as the merge of its rows", out)
+        self.assertIn("a list that is the merge of its rows", out)
 
     def test_names_that_a_list_in_braces_wraps_are_rows(self) -> None:
         path = "rust/openttd-kernels/src/gui_api.rs"
@@ -242,6 +242,23 @@ class BaseUpdateTests(unittest.TestCase):
         self.git("reset", "-q", "--hard", head)
         self.merge(resolved={path: "pub use crate::m::{\n    a, b, d,\n};\n"})
         self.assertEqual(self.classify().classification, base_update.NEEDS_REVIEW)
+
+    def test_a_list_put_in_shape_in_a_merge_without_a_conflict_is_clean(self) -> None:
+        path = "rust/openttd-kernels/src/gui_api.rs"
+        rows = "".join(f"pub use crate::m::{name};\n" for name in "abc")
+        self.list_conflict(path, f"{rows}pub use crate::z::d;\n",
+                           f"{rows}pub use crate::z::d;\npub use crate::z::e;\n",
+                           f"pub use crate::a::{{x, y}};\n{rows}pub use crate::z::d;\n")  # fmt: skip
+        head = self.git("rev-parse", "HEAD")
+        added = "".join(f"pub use crate::a::{name};\n" for name in "xy")
+        end = "".join(f"pub use crate::z::{name};\n" for name in "de")
+        for resolved, classification in (
+            (f"{added}{rows}{end}", base_update.BOTH_SIDES),
+            (f"{added}{end}", base_update.NEEDS_REVIEW),
+        ):
+            self.git("reset", "-q", "--hard", head)
+            self.merge(resolved={path: resolved})
+            self.assertEqual(self.classify().classification, classification)
 
     def test_rows_on_both_sides_hide_no_import_moved_and_removed(self) -> None:
         path = "rust/openttd-kernels/src/gui_api.rs"

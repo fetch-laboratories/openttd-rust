@@ -45,7 +45,7 @@ STARTS = tuple(re.compile(rf"{re.escape(c)}{{7}}(?: .*)?") for c in "<|=>")
 
 
 Value = TypeVar("Value")
-Row = tuple[str, ...]  # Its lines, without their indentation.
+Row = tuple[str, ...]  # Its lines.
 
 
 def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, Row]:
@@ -53,10 +53,10 @@ def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, 
     found: dict[str, Row] = {}
     held: list[str] = []
     for line in lines:
-        held.append(line.strip())
-        documentation = held[-1].startswith("//")
-        text = " ".join(held)
-        if documentation or not held[-1].endswith((",", ";")):
+        held.append(line)
+        text = " ".join(part.strip() for part in held)
+        documentation = line.lstrip().startswith("//")
+        if documentation or not line.rstrip().endswith((",", ";")):
             continue
         if any(text.count(a) != text.count(b) for a, b in ("()", "{}", "[]")):
             continue
@@ -66,7 +66,7 @@ def rows(lines: Iterable[str], forms: tuple[re.Pattern[str], ...]) -> dict[str, 
         found[match["key"]] = tuple(held)
         held = []
     if held:
-        raise ValueError(f"part of a row: {' '.join(held)}")
+        raise ValueError(f"part of a row: {' '.join(held).strip()}")
     return found
 
 

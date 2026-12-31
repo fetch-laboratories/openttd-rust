@@ -125,6 +125,18 @@ class SharedListsTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("<<<<<<<", self.text(API))
 
+    def test_a_list_that_git_merged_alone_gets_the_shape(self) -> None:
+        rows = "".join(f"pub use crate::m::{name};\n" for name in "abc")
+        code = self.merge(
+            {API: rows, OPENERS: initializers("a")},
+            {API: f"pub use crate::a::{{x, y}};\n{rows}", OPENERS: initializers("ab")},
+            {API: f"{rows}pub use crate::z::e;\n", OPENERS: initializers("ac")},
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(shared_lists.shape_errors(self.root), [])
+        self.assertEqual(self.text(OPENERS), initializers("abc"))
+        self.assertEqual(self.git("diff", "--name-only"), "")
+
     def test_a_conflict_elsewhere_is_named(self) -> None:
         code = self.merge({"x": "a\n"}, {"x": "b\n"}, {"x": "c\n"})
         self.assertEqual(code, 1)
