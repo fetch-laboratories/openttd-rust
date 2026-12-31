@@ -2,8 +2,9 @@
 
 Among the original's bridges no two are equally fast, each has a speed that is shown, and one spans
 any length. The first-party file `bridges()` changes the numbers of some, so that the list has what
-its orders and texts tell apart, and no bridge spans more than `LONGEST` tiles. The tram types are
-those of `newgrf_trams.py`, for a road bridge that is replaced by one with a tram.
+its orders and texts tell apart, and so that there is a length which no bridge spans: those of any
+length span `LONGEST` tiles, and of the others none more than ten. The last type, of 2010, is
+available early: with its error the original explains why no bridge fits. The tram types are those of `newgrf_trams.py`, for a road bridge that is replaced by one with a tram.
 """
 
 from pathlib import Path
@@ -18,17 +19,19 @@ from .newgrf_trams import install_trams, trams
 GRFID = b"BR15"
 FILENAME = "newgrf-bridges.grf"
 BRIDGES = 6  # GrfSpecFeature.
-MAXIMUM_LENGTH, SPEED = 0x0A, 0x0C
+YEAR, MAXIMUM_LENGTH, SPEED = 0x08, 0x0A, 0x0C
 LONGEST = 8  # Tiles between the ramps.
 # Those that the original lets span any length.
 ANY_LENGTH = (0, 4, 5, 10, 11, 12)
 # Two pairs that are equally fast, and one without a limit, which 0 means.
+LAST_TYPE, EARLY = 12, 1  # Years after 1920; 0 would mean always.
 SPEEDS = {3: 96, 4: 96, 6: 208, 7: 208, 8: 0}
 
 
 def bridges() -> bytes:
     actions = [
         info(GRFID),
+        grf_property(BRIDGES, LAST_TYPE, YEAR, bytes((EARLY,))),
         *(
             grf_property(BRIDGES, bridge, MAXIMUM_LENGTH, bytes((LONGEST,)))
             for bridge in ANY_LENGTH

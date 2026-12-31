@@ -3525,7 +3525,7 @@ giant_screenshot = SHIFT+X
             sort_bridges("cost", 1),
             click("bridges: the most expensive first", 415, 197),
             sort_bridges("number", 0),
-            click("bridges: the highest number first", 415, 197),
+            click("bridges: the lowest number first", 415, 197),
             wheel("bridges: scroll down", 466, 251, -2),
             drag("bridges: scroll back by the bar", (560, 240), (560, 200)),
             drag("bridges: make the list longer", (560, 292), (560, 345)),
@@ -3534,11 +3534,8 @@ giant_screenshot = SHIFT+X
             key("bridges: choose the third by its digit", "3"),
             click("rail bridge: from its end again", *tile_at(-2, -4)),
             key("bridges: choose the fifth by its digit and Shift", "shift+5"),
-            with_ctrl(
-                drag("rail bridge: the last type again", tile_at(3, -4), tile_at(3, 0))
-            ),
-            drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
             drag("rail bridge: fail at a station", tile_at(-3, 0), tile_at(-7, 0)),
+            drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
             together(
                 "road toolbar: choose the bridge",
                 key("", "delete"),
@@ -3546,7 +3543,22 @@ giant_screenshot = SHIFT+X
                 key("", "b"),
             ),
             drag("road bridge: open the list", tile_at(1, -4), tile_at(1, 0)),
-            click("bridges: choose the first for the road", 370, 263),
+            click("bridges: choose the second for the road", 370, 287),
+            together(
+                "rail toolbar: choose the bridge again",
+                key("", "delete"),
+                key("", "a"),
+                key("", "b"),
+            ),
+            with_ctrl(
+                drag("rail bridge: the last type again", tile_at(3, -4), tile_at(3, 0))
+            ),
+            together(
+                "road toolbar: choose the bridge, after one for rails",
+                key("", "delete"),
+                key("", "j"),
+                key("", "b"),
+            ),
             with_ctrl(
                 drag("road bridge: the last type again", tile_at(5, 1), tile_at(5, 5))
             ),
@@ -3557,7 +3569,7 @@ giant_screenshot = SHIFT+X
                 key("", "b"),
             ),
             click("tram bridge: over the road's, from its end", *tile_at(1, -4)),
-            click("bridges: choose the second for both", 242, 223),
+            click("bridges: choose the third for both", 242, 247),
             together(
                 "road toolbar: choose the bridge again",
                 key("", "delete"),
