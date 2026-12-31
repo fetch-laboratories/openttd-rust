@@ -328,6 +328,8 @@ impl ObjectSpecRef {
         @public get size: u8;
         /// The number of views.
         @public get views: u8;
+        /// Flags/settings related to the object.
+        get flags: ObjectFlags;
     }
     crate::raw_field::record_accessors! {
         self => self.as_ptr(), grf_prop;

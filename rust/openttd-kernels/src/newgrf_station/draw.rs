@@ -62,10 +62,12 @@ pub(crate) fn process_custom_station_relocation(
     }
 }
 
-/// `DrawStationTile`: draw representation of a station tile for GUI purposes. `x` and `y` are the
-/// position of the image, `sclass` the type of station and `spec_index` its ID within the class.
+/// `DrawStationTile`: draw representation of a station tile for GUI purposes.
+///
+/// `x` and `y` are the position of the image, `sclass` the type of station and `spec_index` its ID within the class.
 /// Returns true if the tile was drawn (allows for fallback to default graphic).
-pub(crate) fn draw_station_tile(
+#[must_use]
+pub fn draw_station_tile(
     x: i32,
     y: i32,
     railtype: RailType,
@@ -164,18 +166,4 @@ fn draw_station_tile_of(x: i32, y: i32, railtype: RailType, axis: Axis, statspec
 )]
 pub(crate) const fn layout_gfx(layout: u32) -> u8 {
     layout as u8
-}
-
-/// `DrawStationTile`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_station_tile(
-    x: i32,
-    y: i32,
-    railtype: RailType,
-    axis: Axis,
-    sclass: StationClassID,
-    spec_index: u32,
-) -> u8 {
-    draw_station_tile(x, y, railtype, axis, sclass, spec_index).into()
 }

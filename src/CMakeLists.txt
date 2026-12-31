@@ -70,7 +70,6 @@ add_files(
     cheat_func.h
     cheat_gui.cpp
     cheat_type.h
-    clear_func.h
     clear_map.h
     command.cpp
     command_func.h
@@ -352,7 +351,6 @@ add_files(
     rail.h
     rail_cmd.cpp
     rail_cmd.h
-    rail_gui.cpp
     rail_gui.h
     rail_map.h
     rail_type.h
@@ -409,7 +407,6 @@ add_files(
     sound_func.h
     sound_type.h
     source_type.h
-    sprite.cpp
     sprite.h
     spritecache.h
     spritecache_type.h

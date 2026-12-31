@@ -208,7 +208,8 @@ impl WindowRef {
     /// `Window::OnHotkey`: a hotkey has been pressed. `hotkey` is by default a widget index of a
     /// button or editbox. Returns `ES_HANDLED` if the key press has been handled, and the hotkey is
     /// not unavailable for some reason.
-    pub(crate) fn base_on_hotkey(self, hotkey: i32) -> EventState {
+    #[must_use]
+    pub fn base_on_hotkey(self, hotkey: i32) -> EventState {
         if hotkey < 0 {
             return EventState::ES_NOT_HANDLED;
         }

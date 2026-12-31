@@ -37,10 +37,6 @@ int GetSlopeZInCorner(Slope tileh, Corner corner);
 
 uint GetPartialPixelZ(int x, int y, Slope corners);
 
-extern "C" void OPENTTD_RUST_CALL openttd_rust_draw_foundation(TileInfo *ti, Foundation f);
-/** The face of `landscape/foundation.rs`, which describes it. */
-inline void DrawFoundation(TileInfo *ti, Foundation f) { openttd_rust_draw_foundation(ti, f); }
-
 /**
  * Map 3D world or tile coordinate to equivalent 2D coordinate as used in the viewports and smallmap.
  * @param x X world or tile coordinate (runs in SW direction in the 2D view).

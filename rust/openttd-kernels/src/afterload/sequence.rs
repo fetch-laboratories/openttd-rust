@@ -1209,7 +1209,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
         settings.vehicle.disable_elrails.get(),
         false,
     );
-    (session.rail_gui)();
+    crate::window::installed::reset_rail_gui();
 
     /* From version 53, the map array was changed for house tiles to allow
      * space for newhouses grf features. A new byte, m7, was also added. */

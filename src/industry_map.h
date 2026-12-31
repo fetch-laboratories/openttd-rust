@@ -16,7 +16,7 @@
 
 /**
  * The following enums are indices used to know what to draw for this industry tile.
- * They all are pointing toward array _industry_draw_tile_data, in table/industry_land.h
+ * They all are pointing toward array _industry_draw_tile_data, in table/industry_land.rs
  * How to calculate the correct position ? GFXid << 2 | IndustryStage (0 to 3)
  */
 enum IndustryGraphics : uint8_t {
@@ -40,31 +40,7 @@ inline IndustryID GetIndustryIndex(Tile t)
 	return static_cast<IndustryID>(t.m2());
 }
 
-/**
- * Is this industry tile fully built?
- * @param t the tile to analyze
- * @pre IsTileType(t, MP_INDUSTRY)
- * @return true if and only if the industry tile is fully built
- */
-inline bool IsIndustryCompleted(Tile t)
-{
-	assert(IsTileType(t, MP_INDUSTRY));
-	return HasBit(t.m1(), 7);
-}
-
 IndustryType GetIndustryType(Tile tile);
-
-/**
- * Returns the industry construction stage of the specified tile
- * @param tile the tile to query
- * @pre IsTileType(tile, MP_INDUSTRY)
- * @return the construction stage
- */
-inline uint8_t GetIndustryConstructionStage(Tile tile)
-{
-	assert(IsTileType(tile, MP_INDUSTRY));
-	return IsIndustryCompleted(tile) ? (uint8_t)INDUSTRY_COMPLETED : GB(tile.m1(), 0, 2);
-}
 
 /**
  * Get the industry graphics ID for the given industry tile as

@@ -471,12 +471,16 @@ impl crate::map_func::World<'_> {
     }
     /// `HasStationTileRail`: is this a station tile with rail, a rail station
     /// or rail waypoint?
+    ///
+    /// # Panics
+    /// If a station tile has no valid station type.
     #[expect(
         clippy::inline_always,
         reason = "hot station-tile predicate mirroring inline station_map.h helper"
     )]
     #[inline(always)]
-    pub(crate) fn has_station_tile_rail(&self, t: TileIndex) -> bool {
+    #[must_use]
+    pub fn has_station_tile_rail(&self, t: TileIndex) -> bool {
         self.kind(t) == TileType::MP_STATION
             && matches!(
                 get_station_type(&self.types, t).expect("station tile"),

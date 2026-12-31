@@ -376,12 +376,49 @@ def conflict(again: str) -> str:
     )
 
 
+def merge_base_trap(head: str) -> str | None:
+    """Why GitHub finds a conflict that is none, or None. A branch that holds the
+    heads of two PRs that have since merged has two merge bases with the protected
+    branch: GitHub's merge reads one of them, `git merge-tree` both (#1674, #1675).
+    Advice on a refusal, so a failed read is named and leaves the ordinary one."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    try:
+        tip = stacked_base.read_remote(run).tip
+        stacked_base.fetch(run, [tip, head])
+        bases = run("merge-base", "--all", tip, head).split()
+        if len(bases) < 2 or stacked_base.conflicts(run, tip, head)[1]:
+            return None
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"merge bases not read: {error}", file=sys.stderr)
+        return None
+    return (
+        f"GitHub reports a conflict with {PROTECTED_REF} that Git does not find: "
+        f"{head} has {len(bases)} merge bases with it, and GitHub reads one. No "
+        f"check at this head can queue it: run git fetch origin {PROTECTED_REF}, merge "
+        f"origin/{PROTECTED_REF} into the branch once, resolving nothing "
+        "(docs/workflow.md, Integration, step 1), run the full preflight and push"
+    )
+
+
+def refuse_trap(pull: dict, head: str, again: str) -> None:
+    """Refuse a head that GitHub reads as conflicting for its merge bases alone."""
+    if pull.get("mergeable") is False and (trap := merge_base_trap(head)):
+        raise ValueError(f"{trap}, and {again}")
+
+
+def github_conflict(head: str, again: str) -> str:
+    """The refusal of a head that GitHub reads as conflicting, ending in `again`."""
+    if trap := merge_base_trap(head):
+        return f"{trap}, and {again}"
+    return conflict(again)
+
+
 def validate_pull(pull: dict, head: str | None = None) -> str:
     # Mergeability selects the tested merge, so only requests require it. A base
     # push can leave it pending; the requested run and its result remain valid.
     current = current_head(pull, head)
     if pull.get("mergeable") is False:
-        raise ValueError(conflict("request again"))
+        raise ValueError(github_conflict(current, "request again"))
     if pull.get("mergeable") is not True or not pull.get("merge_commit_sha"):
         raise MergeabilityPending(
             "GitHub is still computing the PR's mergeability; request again in a minute"
@@ -817,7 +854,10 @@ def still_at(repository: str, pr: int, head: str) -> dict:
 def ready(args: argparse.Namespace) -> str:
     repository = repository_of(args.repo)
     pull = api(repository, f"pulls/{args.pr}")
-    head = current_head(pull)
+    if expected := checkout_head(args.pr, cast(PullHead, pull["head"])):
+        pull = pushed_head(repository, args.pr, pull, expected)
+    head = expected_head(pull, expected)
+    refuse_trap(pull, head, "mark it ready again")
     require_stamp(args.pr, head, args.unstamped)
     require_attribution(args.pr, pull.get("body"))
     # Before the mark a status is missing only because the push started no Quick
@@ -829,11 +869,13 @@ def ready(args: argparse.Namespace) -> str:
     # A push during the reads must not be marked on the old head's stamp: each
     # mark follows a read of the head.
     pull = still_at(repository, args.pr, head)
+    refuse_trap(pull, head, "mark it ready again")
     if not pull.get("draft") and quick and quick["conclusion"] == "skipped":
         # Quick skipped a draft; a push landing with the ready mark left only
         # that skip at this head. Marking ready again starts it.
         gh("pr", "ready", str(args.pr), "--repo", repository, "--undo")
-        still_at(repository, args.pr, head)
+        pull = still_at(repository, args.pr, head)
+        refuse_trap(pull, head, "mark it ready again")
         gh("pr", "ready", str(args.pr), "--repo", repository)
         print(
             f"PR #{args.pr} at {head} had only a skipped {QUICK}; returned it to "
@@ -961,10 +1003,10 @@ def checkout_head(pr: int, head: PullHead) -> str | None:
         raise ValueError(
             f"This checkout is PR #{pr}'s branch {branch} at {commit}, but "
             f"origin/{branch} is at {tracking or 'no commit'}: push, update the "
-            "checkout, or pass --head"
+            "checkout, or name the head to request with --head"
         )
     print(
-        f"Requesting for this checkout's HEAD {commit}: it is PR #{pr}'s branch "
+        f"Using this checkout's HEAD {commit}: it is PR #{pr}'s branch "
         f"{branch}, and origin/{branch} is at it",
         flush=True,
     )
@@ -1375,13 +1417,17 @@ def quick_wait(
     ends the wait. A skipped run is no verdict: on a draft the wait says to run
     `ready`; on a ready PR it waits up to MERGEABLE_WAIT seconds for the run the
     ready mark starts, then says the same. With no run or only a skip, a PR that
-    conflicts ends the wait at once: GitHub starts no Quick run for it."""
+    conflicts ends the wait at once: GitHub starts no Quick run for it. So does
+    one with a merge base too many (`merge_base_trap`), whatever Quick says: its
+    head cannot queue."""
     pull = api(repository, f"pulls/{pr}")
     head = current_head(pull, head)
     deadline = time.monotonic() + timeout
     grace = time.monotonic() + min(timeout, MERGEABLE_WAIT)
     previous = None
     while True:
+        # At every read: a landing can turn a real conflict into this one.
+        refuse_trap(pull, head, f"run python3 tools/ci.py ready {pr} --wait")
         quick = latest_quick(repository, head)
         skipped = quick is not None and quick["conclusion"] == "skipped"
         if (quick is None or skipped) and pull.get("mergeable") is False:
@@ -1765,6 +1811,10 @@ def queue_conflict(repository: str, pr: int) -> QueueConflict | None:
             f"disarm it with `gh {' '.join(disarm)}`"
             if pull["autoMergeRequest"]
             else "auto-merge is disarmed"
+        )
+    if trap := merge_base_trap(api(repository, f"pulls/{pr}")["head"]["sha"]):
+        return QueueConflict(
+            f"PR #{pr}: {disarmed}. {trap}, wait for Quick and run enqueue again"
         )
     return QueueConflict(
         f"PR #{pr} conflicts with {PROTECTED_REF}, so GitHub will not queue it; "
@@ -2470,9 +2520,10 @@ def pull_checks(pr: int, pull: dict) -> str:
     pending mergeability passes: state runs these and must not wait."""
     head = current_head(pull)
     if pull.get("draft"):
+        refuse_trap(pull, head, f"mark it ready with ci.py ready {pr}")
         raise ValueError(f"PR #{pr} is a draft; mark it ready with ci.py ready")
     if pull.get("mergeable") is False:
-        raise ValueError(conflict("enqueue again once Quick is green"))
+        raise ValueError(github_conflict(head, "enqueue again once Quick is green"))
     require_attribution(pr, pull.get("body"))
     return head
 
@@ -3346,7 +3397,7 @@ def merge_pull(repository: str, pr: int, head: str) -> None:
         if not (state["mergeQueueEntry"] or state["autoMergeRequest"]):
             if state.get("mergeable") == "CONFLICTING":
                 raise ValueError(
-                    conflict("enqueue again once Quick is green")
+                    github_conflict(head, "enqueue again once Quick is green")
                 ) from error
             print("gh pr merge: transient GitHub error; trying once more", flush=True)
             gh(*merge, "--match-head-commit", head)

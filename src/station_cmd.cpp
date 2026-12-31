@@ -26,7 +26,6 @@
 #include "water.h"
 #include "tilehighlight_func.h"
 #include "strings_func.h"
-#include "clear_func.h"
 #include "timer/timer_game_calendar.h"
 #include "vehicle_func.h"
 #include "string_func.h"

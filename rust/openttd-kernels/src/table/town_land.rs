@@ -9,13 +9,12 @@
 //! specifications of the original houses.
 
 use crate::cargo_type::{CargoLabel, CargoType};
-use crate::gfx_type::PalSpriteID;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HOUSE_NUM_ACCEPTS, HOUSE_ORIGINAL_NUM_ACCEPTS,
     HouseSpec, HouseZone, HouseZones, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET,
 };
 use crate::industrytype::SubstituteProps;
-use crate::sprite::{DrawBuildingsTileStruct, SpriteBounds};
+use crate::sprite::{DrawBuildingsTileStruct, M};
 use crate::sprites::{
     PAL_NONE, PALETTE_CHURCH_CREAM, PALETTE_CHURCH_RED, PALETTE_TO_BLUE, PALETTE_TO_BROWN,
     PALETTE_TO_CREAM, PALETTE_TO_DARK_GREEN, PALETTE_TO_GREEN, PALETTE_TO_GREY, PALETTE_TO_MAUVE,
@@ -46,29 +45,6 @@ use crate::table::strings::{
     STR_TOWN_BUILDING_NAME_WAREHOUSE_1,
 };
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
-
-/// Writes the data into the Town Tile Drawing Struct:
-/// - `s1`: The first sprite of the building, mostly the ground sprite
-/// - `p1`: The first sprite's palette of the building, mostly the ground sprite
-/// - `s2`: The second sprite of the building.
-/// - `p2`: The second sprite's palette of the building.
-/// - `dx`: The x-position of the sprite within the tile.
-/// - `dy`: the y-position of the sprite within the tile.
-/// - `sx`: the x-extent of the sprite.
-/// - `sy`: the y-extent of the sprite.
-/// - `sz`: the z-extent of the sprite.
-/// - `p`: set to 1 if a lift is present ()
-macro_rules! M {
-    ($s1:expr, $p1:expr, $s2:expr, $p2:expr, $dx:expr, $dy:expr, $sx:expr, $sy:expr, $sz:expr,
-     $p:expr) => {
-        DrawBuildingsTileStruct {
-            bounds: SpriteBounds::new([$dx, $dy, 0], [$sx, $sy, $sz]),
-            ground: PalSpriteID::new($s1, $p1),
-            building: PalSpriteID::new($s2, $p2),
-            draw_proc: $p,
-        }
-    };
-}
 
 /// `_town_draw_tile_data`: structure of houses graphics, 4 variants * 4 build stages for each
 /// house.

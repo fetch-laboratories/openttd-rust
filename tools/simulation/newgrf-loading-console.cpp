@@ -333,9 +333,6 @@ static void Inspect()
 	IndustryTileResolverObject tile_resolver(gfx, context->location.tile, context);
 	const auto *layout = tile_resolver.Resolve<TileLayoutSpriteGroup>();
 	Require(layout != nullptr && layout->dts.seq.size() == 1 && layout->dts.registers.size() == 2, "action2-layout-parsed");
-	uint8_t stage = 3;
-	auto processed = FixtureProcessRegisters(layout, tile_resolver, &stage);
-	Require(stage == 0 && processed.GetLayout().GetSequence().size() == 1 && processed.GetLayout().ground.sprite == 1, "action2-layout-consumer");
 	for (uint8_t variant = 0; variant < 3; variant++) {
 		const auto *spec = GetIndustrySpec(FixtureOverrideGetID(_industry_mngr, variant, file->grfid));
 		const auto *wrapper = FixtureAs<DeterministicSpriteGroup>(spec->grf_prop.GetSpriteGroup(true));

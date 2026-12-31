@@ -2,8 +2,7 @@
 //! The sprite-layout records of `sprite.h` and `core/geometry_type.hpp`, in their native layouts,
 //! and drawing them (`sprite.cpp`).
 //!
-//! C++ builds these records in its last constant tables (`table/*.h`); both languages read them, and
-//! the `NewGRF` sprite layouts that Rust allocates, in place.
+//! C++ reads the `NewGRF` sprite layouts that Rust allocates in place.
 use crate::bitmath_func::{gb, has_bit};
 use crate::geometry_type::Point;
 use crate::gfx_func::screen::gui_zoom;
@@ -173,35 +172,6 @@ impl DrawTileSprites {
     }
 }
 
-/// The `std::span<const DrawTileSeqStruct>` of a `DrawTileSpriteSpan`.
-pub type DrawTileSeqSpan = crate::industrytype::NativeSpan<DrawTileSeqStruct>;
-
-/// `DrawTileSpriteSpan`: ground palette sprite of a tile, together with its sprite layout,
-/// for static sprite layouts in the code. Its `DrawTileSprites` base has a virtual table.
-#[repr(C)]
-#[derive(Debug)]
-pub struct DrawTileSpriteSpan {
-    /// The `DrawTileSprites` virtual-table pointer, which Rust never reads.
-    vtable: *const std::ffi::c_void,
-    /// Palette and sprite for the ground.
-    pub ground: PalSpriteID,
-    /// Child sprites.
-    pub seq: DrawTileSeqSpan,
-}
-
-impl DrawTileSpriteSpan {
-    /// `GetSequence()`: the child sprites.
-    ///
-    /// # Safety
-    /// `self` is a live native `DrawTileSpriteSpan`, such as an entry of a constant table, whose
-    /// span names live elements for the borrow.
-    #[expect(unsafe_code, reason = "views the native span's elements")]
-    pub unsafe fn get_sequence(&self) -> &[DrawTileSeqStruct] {
-        // SAFETY: The caller's contract.
-        unsafe { self.seq.as_slice() }
-    }
-}
-
 /// `DrawBuildingsTileStruct`: this structure is the same for both Industries and Houses. Buildings
 /// here reference a general type of construction.
 #[derive(Clone, Copy, Debug)]
@@ -216,6 +186,32 @@ pub(crate) struct DrawBuildingsTileStruct {
     pub(crate) draw_proc: u8,
 }
 
+/// The macro `M` of the tables of houses and industry tiles, which writes the data into a
+/// [`DrawBuildingsTileStruct`]:
+/// - `s1`: The first sprite of the building, mostly the ground sprite
+/// - `p1`: The first sprite's palette of the building, mostly the ground sprite
+/// - `s2`: The second sprite of the building.
+/// - `p2`: The second sprite's palette of the building.
+/// - `dx`: The x-position of the sprite within the tile.
+/// - `dy`: the y-position of the sprite within the tile.
+/// - `sx`: the x-extent of the sprite.
+/// - `sy`: the y-extent of the sprite.
+/// - `sz`: the z-extent of the sprite.
+/// - `p`: this allows to specify a special drawing procedure. Of a house it is set to 1 if a lift is
+///   present.
+macro_rules! M {
+    ($s1:expr, $p1:expr, $s2:expr, $p2:expr, $dx:expr, $dy:expr, $sx:expr, $sy:expr, $sz:expr,
+     $p:expr) => {
+        $crate::sprite::DrawBuildingsTileStruct {
+            bounds: $crate::sprite::SpriteBounds::new([$dx, $dy, 0], [$sx, $sy, $sz]),
+            ground: $crate::gfx_type::PalSpriteID::new($s1, $p1),
+            building: $crate::gfx_type::PalSpriteID::new($s2, $p2),
+            draw_proc: $p,
+        }
+    };
+}
+pub(crate) use M;
+
 /// `SpriteLayoutPaletteTransform`: applies `PALETTE_MODIFIER_TRANSPARENT` and
 /// `PALETTE_MODIFIER_COLOUR` to a palette entry of a sprite layout entry.
 ///
@@ -224,7 +220,7 @@ pub(crate) struct DrawBuildingsTileStruct {
 ///
 /// `image` is the sprite to draw, `pal` the palette from the sprite layout and `default_pal` the
 /// default recolour sprite to use (typically company colour resp. random industry/house colour).
-fn sprite_layout_palette_transform(
+pub(crate) fn sprite_layout_palette_transform(
     image: SpriteID,
     pal: PaletteID,
     default_pal: PaletteID,
@@ -549,69 +545,16 @@ pub(crate) fn get_colour_palette(colour: Colours) -> PaletteID {
     PALETTE_RECOLOUR_START + PaletteID::from(colour.to_underlying())
 }
 
-/// `GetColourPalette`, for the C++ drawing and windows.
+/// `GetColourPalette`, for the C++ windows.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_colour_palette(colour: Colours) -> PaletteID {
     get_colour_palette(colour)
 }
 
-/// `DrawCommonTileSeq`, whose sequence is a span of a constant table or of a `NewGRF`'s layout.
-///
-/// # Safety
-/// `ti` is readable, and `seq` names a span of live elements.
-#[expect(unsafe_code, reason = "a C ABI export that borrows the caller's span")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_common_tile_seq(
-    ti: *const Coord3D<i32>,
-    seq: *const DrawTileSeqSpan,
-    to: TransparencyOption,
-    orig_offset: i32,
-    newgrf_offset: u32,
-    default_palette: u32,
-    child_offset_is_unsigned: bool,
-) {
-    let style = TileSeqStyle {
-        orig_offset,
-        newgrf_offset,
-        default_palette,
-        child_offset_is_unsigned,
-    };
-    // SAFETY: This function's contract.
-    let (world, seq) = unsafe { (ti.read(), (*seq).as_slice()) };
-    draw_common_tile_seq(world, seq, to, &style);
-}
-
-/// `DrawCommonTileSeqInGUI`, as [`openttd_rust_draw_common_tile_seq`].
-///
-/// # Safety
-/// `seq` names a span of live elements.
-#[expect(unsafe_code, reason = "a C ABI export that borrows the caller's span")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_common_tile_seq_in_gui(
-    x: i32,
-    y: i32,
-    seq: *const DrawTileSeqSpan,
-    orig_offset: i32,
-    newgrf_offset: u32,
-    default_palette: u32,
-    child_offset_is_unsigned: bool,
-) {
-    let style = TileSeqStyle {
-        orig_offset,
-        newgrf_offset,
-        default_palette,
-        child_offset_is_unsigned,
-    };
-    // SAFETY: This function's contract.
-    let seq = unsafe { (*seq).as_slice() };
-    draw_common_tile_seq_in_gui(x, y, seq, &style);
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "Coord3D<int8_t>" ["sprite"] => Coord3D<i8> { x, y, z };
     "DrawTileSeqStruct" ["sprite"] => DrawTileSeqStruct { origin, extent, offset, image };
-    "DrawTileSpriteSpan" ["sprite"] => DrawTileSpriteSpan { ground, seq };
     "SpriteBounds" ["sprite"] => SpriteBounds { origin, extent, offset };
 }

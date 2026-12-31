@@ -201,8 +201,8 @@ fn pieces(bits: TrackBits) -> u32 {
 }
 
 /// `CmdBuildSingleRail`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildSingleRail {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildSingleRail {
     /// Tile to build on.
     pub tile: TileIndex,
     /// Railtype of the piece being built (normal, mono, maglev).
@@ -227,8 +227,8 @@ impl PostedCommand for CmdBuildSingleRail {
 }
 
 /// `CmdRemoveSingleRail`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveSingleRail {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveSingleRail {
     /// Tile to remove the track from.
     pub tile: TileIndex,
     /// Rail orientation.
@@ -267,14 +267,14 @@ struct RailTrackHelper {
 }
 
 /// `CmdBuildTrainDepot`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildTrainDepot {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildTrainDepot {
     /// Position of the train depot.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Rail type.
-    pub(crate) railtype: RailType,
+    pub railtype: RailType,
     /// Entrance direction.
-    pub(crate) dir: DiagDirection,
+    pub dir: DiagDirection,
 }
 
 command_args!(CMD_BUILD_TRAIN_DEPOT: CmdBuildTrainDepot { tile, railtype, dir });
@@ -289,32 +289,32 @@ impl PostedCommand for CmdBuildTrainDepot {
 }
 
 /// `CmdBuildSingleSignal`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildSingleSignal {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildSingleSignal {
     /// Tile where to build the signals.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
     /// Type of the signal.
-    pub(crate) sigtype: SignalType,
+    pub sigtype: SignalType,
     /// Variant of signal type (normal/semaphore).
-    pub(crate) sigvar: SignalVariant,
+    pub sigvar: SignalVariant,
     /// Convert the present signal type and variant.
-    pub(crate) convert_signal: bool,
+    pub convert_signal: bool,
     /// True doesn't modify an existing signal but doesn't fail either, false always sets the
     /// new signal type.
-    pub(crate) skip_existing_signals: bool,
+    pub skip_existing_signals: bool,
     /// True overrides signal/semaphore, or pre/exit/combo signal or toggles the variant
     /// (CTRL-toggle).
-    pub(crate) ctrl_pressed: bool,
+    pub ctrl_pressed: bool,
     /// Start the cycle from this signal type.
-    pub(crate) cycle_start: SignalType,
+    pub cycle_start: SignalType,
     /// Wrap around after this signal type.
-    pub(crate) cycle_stop: SignalType,
+    pub cycle_stop: SignalType,
     /// Cycle the signal direction this many times.
-    pub(crate) num_dir_cycle: u8,
+    pub num_dir_cycle: u8,
     /// Used for `CmdBuildManySignals()` to copy the direction of the first signal.
-    pub(crate) signals_copy: u8,
+    pub signals_copy: u8,
 }
 
 command_args!(CMD_BUILD_SINGLE_SIGNAL: CmdBuildSingleSignal {
@@ -361,26 +361,26 @@ struct SignalTrackHelper {
 }
 
 /// `CmdBuildSignalTrack`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildSignalTrack {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildSignalTrack {
     /// Start tile of drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
     /// Default signal type.
-    pub(crate) sigtype: SignalType,
+    pub sigtype: SignalType,
     /// Signal variant to build.
-    pub(crate) sigvar: SignalVariant,
+    pub sigvar: SignalVariant,
     /// True overrides signal/semaphore, or pre/exit/combo signal (CTRL-toggle).
-    pub(crate) mode: bool,
+    pub mode: bool,
     /// Fill beyond the selected stretch?
-    pub(crate) autofill: bool,
+    pub autofill: bool,
     /// False keeps a fixed distance, true minimises the gaps between signals.
-    pub(crate) minimise_gaps: bool,
+    pub minimise_gaps: bool,
     /// User defined signal density.
-    pub(crate) signal_density: u8,
+    pub signal_density: u8,
 }
 
 command_args!(CMD_BUILD_SIGNAL_TRACK: CmdBuildSignalTrack {
@@ -397,16 +397,16 @@ impl PostedCommand for CmdBuildSignalTrack {
 }
 
 /// `CmdRemoveSignalTrack`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveSignalTrack {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveSignalTrack {
     /// Start tile of drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
     /// Fill beyond the selected stretch?
-    pub(crate) autofill: bool,
+    pub autofill: bool,
 }
 
 command_args!(CMD_REMOVE_SIGNAL_TRACK: CmdRemoveSignalTrack { tile, end_tile, track, autofill });
@@ -421,12 +421,12 @@ impl PostedCommand for CmdRemoveSignalTrack {
 }
 
 /// `CmdRemoveSingleSignal`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveSingleSignal {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveSingleSignal {
     /// Coordinates where the signal is being deleted from.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
 }
 
 command_args!(CMD_REMOVE_SINGLE_SIGNAL: CmdRemoveSingleSignal { tile, track });
@@ -439,16 +439,16 @@ impl PostedCommand for CmdRemoveSingleSignal {
 }
 
 /// `CmdConvertRail`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdConvertRail {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdConvertRail {
     /// End tile of the rail conversion drag.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Start tile of the drag.
-    pub(crate) area_start: TileIndex,
+    pub area_start: TileIndex,
     /// New railtype to convert to.
-    pub(crate) totype: RailType,
+    pub totype: RailType,
     /// Build diagonally or not.
-    pub(crate) diagonal: bool,
+    pub diagonal: bool,
 }
 
 command_args!(CMD_CONVERT_RAIL: CmdConvertRail { tile, area_start, totype, diagonal });
@@ -463,14 +463,14 @@ impl PostedCommand for CmdConvertRail {
 }
 
 /// `CmdRemoveRailroadTrack`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRemoveRailroadTrack {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRemoveRailroadTrack {
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Start tile of drag.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
 }
 
 command_args!(CMD_REMOVE_RAILROAD_TRACK: CmdRemoveRailroadTrack { end_tile, start_tile, track });
@@ -494,20 +494,20 @@ impl PostedCommand for CmdRemoveRailroadTrack {
 }
 
 /// `CmdBuildRailroadTrack`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildRailroadTrack {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildRailroadTrack {
     /// End tile of drag.
-    pub(crate) end_tile: TileIndex,
+    pub end_tile: TileIndex,
     /// Start tile of drag.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Railroad type normal/maglev (0 = normal, 1 = mono, 2 = maglev), only used for building.
-    pub(crate) railtype: RailType,
+    pub railtype: RailType,
     /// Track orientation.
-    pub(crate) track: Track,
+    pub track: Track,
     /// False = build up to an obstacle, true = fail if an obstacle is found (used for AIs).
-    pub(crate) auto_remove_signals: bool,
+    pub auto_remove_signals: bool,
     /// False = error on signal in the way, true = auto remove signals when in the way.
-    pub(crate) fail_on_obstacle: bool,
+    pub fail_on_obstacle: bool,
 }
 
 command_args!(CMD_BUILD_RAILROAD_TRACK: CmdBuildRailroadTrack {

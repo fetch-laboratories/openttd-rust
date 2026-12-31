@@ -475,6 +475,7 @@ mod station_base;
 mod station_cmd;
 mod station_definitions;
 mod station_func;
+mod station_gui;
 mod station_lifecycle;
 mod station_map;
 mod station_service;
@@ -511,6 +512,7 @@ pub mod tcp_game;
 mod tcp_listen;
 mod tcp_stun;
 mod tcp_turn;
+mod terraform_gui;
 #[cfg(test)]
 mod test_alloc;
 #[cfg(test)]

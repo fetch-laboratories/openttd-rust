@@ -30,7 +30,7 @@ HEADER_STRUCT = re.compile(
     re.S,
 )
 CALLBACK = re.compile(
-    r'(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*?)\)(?:\s*->\s*(.+))?', re.S
+    r'(?:unsafe\s+)?extern\s+"C"\s+fn\s*\((.*?)\)(?:\s*->\s*(\(\)|[^()]+))?', re.S
 )
 # A C++ procedure that may throw, which only an argument of a callback names: the callback
 # itself catches what the procedure throws.
