@@ -98,11 +98,11 @@ fluid_functions! {
 
 /// Metadata about the midi we're playing.
 struct Midi {
-    /// FluidSynth settings handle
+    /// `FluidSynth` settings handle
     settings: *mut c_void,
-    /// FluidSynth synthesizer handle
+    /// `FluidSynth` synthesizer handle
     synth: *mut c_void,
-    /// FluidSynth MIDI player handle
+    /// `FluidSynth` MIDI player handle
     player: *mut c_void,
 }
 // SAFETY: The library's objects belong to no thread, and the lock around them lets one use them.
@@ -138,7 +138,7 @@ const DEFAULT_SOUNDFONTS: [&CStr; 6] = [
     c"/usr/share/sounds/sf2/FluidR3_GS.sf2",
 ];
 
-/// `MusicDriver_FluidSynth`: music driver making use of FluidSynth.
+/// `MusicDriver_FluidSynth`: music driver making use of `FluidSynth`.
 struct MusicDriverFluidSynth;
 
 /// `FMusicDriver_FluidSynth`: factory for the fluidsynth driver.
@@ -261,10 +261,10 @@ fn load_default_soundfont(midi: &Midi) -> c_int {
 
 impl MusicDriver for MusicDriverFluidSynth {
     #[expect(unsafe_code, reason = "calls the FluidSynth library")]
-    fn start(&self, param: &[&[u8]]) -> Result<(), &'static str> {
+    fn start(&self, parm: &[&[u8]]) -> Result<(), &'static str> {
         let mut midi = lock_midi();
 
-        let sfont_name = get_driver_param(param, b"soundfont");
+        let sfont_name = get_driver_param(parm, b"soundfont");
 
         debug!(
             driver,

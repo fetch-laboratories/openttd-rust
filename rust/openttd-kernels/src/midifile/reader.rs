@@ -352,12 +352,9 @@ fn read_smf_header(file: &mut FileHandle) -> Option<SMFHeader> {
 }
 
 /// The low 32 bits of a length.
-#[cfg_attr(
-    target_pointer_width = "64",
-    expect(
-        clippy::cast_possible_truncation,
-        reason = "the original stores the lengths in a written file in uint32_t"
-    )
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the original stores the lengths in a written file in uint32_t"
 )]
 const fn size_to_u32(size: usize) -> u32 {
     size as u32
