@@ -20,10 +20,12 @@
 #include "dropdown_type.h"
 #include "dropdown_func.h"
 #include "network/network.h"
+#include "network/core/config.h"
 #include "network/network_content.h"
 #include "sortlist_type.h"
 #include "stringfilter_type.h"
 #include "querystring_gui.h"
+#include "core/container_func.hpp"
 #include "core/geometry_func.hpp"
 #include "newgrf_text.h"
 #include "textfile_gui.h"
@@ -1515,9 +1517,9 @@ void ShowMissingContentWindow(const GRFConfigList &list)
 	for (const auto &c : list) {
 		if (c->status != GCS_NOT_FOUND && !c->flags.Test(GRFConfigFlag::Compatible)) continue;
 
-		auto ci = std::make_unique<ContentInfo>();
+		auto ci = MakeContentInfo();
 		ci->type = CONTENT_TYPE_NEWGRF;
-		ci->state = ContentInfo::State::DoesNotExist;
+		ci->state = ContentInfoState::DoesNotExist;
 		ci->name = GetName(*c);
 		ci->unique_id = std::byteswap(c->ident.grfid);
 		ci->md5sum = c->flags.Test(GRFConfigFlag::Compatible) ? c->original_md5sum : c->ident.md5sum;

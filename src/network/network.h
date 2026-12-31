@@ -12,10 +12,13 @@
 
 void NetworkDrawChatMessage();
 
+/* Rust owns the flags (network.rs); C++ reads and writes them in place. */
+extern "C" {
 extern bool _networking;         ///< are we in networking mode?
 extern bool _network_server;     ///< network-server is active
-extern "C" bool _network_available; ///< is network mode available? Rust's (network_lifecycle.rs), read in place.
+extern bool _network_available;  ///< is network mode available?
 extern bool _network_dedicated;  ///< are we a dedicated server?
 extern bool _is_network_server;  ///< Does this client wants to be a network-server?
+}
 
 #endif /* NETWORK_H */

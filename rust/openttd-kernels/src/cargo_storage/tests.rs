@@ -735,7 +735,6 @@ mod payment {
             );
         let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
             pool: companies.slot(),
-            ..crate::test_tables::FINANCE
         }));
         let resolver: &'static _ =
             Box::leak(Box::new(crate::industry::resolver::ResolverServices {

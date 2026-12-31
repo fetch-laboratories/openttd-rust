@@ -8,15 +8,16 @@
 //! The console commands that list, start, stop and rescan AIs and Game Scripts
 //! (`console_cmds.cpp`).
 
-use super::{help, unwinding};
+use super::{help, parse_company_id, unwinding};
 use crate::ai_config::get_config;
 use crate::command::PostedCommand;
-use crate::command_post::{company, network_server, networking, shared};
+use crate::command_post::{company, shared};
 use crate::company::{CmdCompanyCtrl, CompanyRef};
 use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyRemoveReason, MAX_COMPANIES};
 use crate::console::Threw;
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR};
+use crate::network::{network_server, networking};
 use crate::network_command::CommandCallback;
 use crate::network_type::ClientID;
 use crate::openttd::GameMode;
@@ -28,20 +29,6 @@ use crate::settings_type::settings_game;
 use crate::strings_type::StringID;
 use crate::timer_game_common::ConsoleException;
 use openttd_core::string_consumer::{SeparatorUsage, StringConsumer};
-
-/// `ParseCompanyID`: a company as the player counts them, from 1.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "`ParseType` casts the uint32_t to a CompanyID"
-)]
-fn parse_company_id(arg: &[u8]) -> Option<CompanyID> {
-    let company_id = crate::integer::parse_integer(arg, 10, 32, false)? as u8;
-    Some(CompanyID::from_base(if company_id <= MAX_COMPANIES {
-        company_id.wrapping_sub(1)
-    } else {
-        company_id
-    }))
-}
 
 /// `PrintList`: print the list of a scanner's scripts line by line to the console
 /// (`PrintLineByLine`).
@@ -160,7 +147,7 @@ pub(super) fn con_start_ai(
         iconsole_print(CC_ERROR, b"Switch AI -> AI in multiplayer to True.");
         return Ok(true);
     }
-    if !crate::ai::can_start_new(companies) {
+    if !crate::ai::can_start_new() {
         iconsole_print(CC_ERROR, b"Can't start a new AI.");
         return Ok(true);
     }
@@ -208,7 +195,7 @@ fn post_new_ai(company_id: CompanyID, exception: *mut ConsoleException) -> Resul
 }
 
 /// `Command<CMD_COMPANY_CTRL>::Post(CCA_DELETE, company_id, CRR_MANUAL, INVALID_CLIENT_ID)`.
-fn post_delete(company_id: CompanyID) {
+pub(super) fn post_delete(company_id: CompanyID) {
     CmdCompanyCtrl {
         cca: CompanyCtrlAction::CCA_DELETE,
         company_id,

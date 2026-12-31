@@ -3,8 +3,9 @@
 //! the reset of the instance. The fixture is the AI core's.
 
 use super::*;
-use crate::ai::tests::{Fixture, NETWORKING, SERVER};
+use crate::ai::tests::Fixture;
 use crate::company_func::current_company;
+use crate::network::{set_network_server, set_networking};
 use crate::script_instance::tests::{raise, take};
 
 /// Give the core a running instance's host.
@@ -29,10 +30,10 @@ fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
     let host = running();
     // SAFETY: The test's live host.
     unsafe { (*host).is_started = true };
-    NETWORKING.set(true);
+    set_networking(true);
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
     assert_eq!(take(), [""; 0], "a client");
-    SERVER.set(true);
+    set_network_server(true);
     crate::script_instance::tests::on_call(Some(|name| {
         let expected = if name == "game_loop" {
             CompanyID::OWNER_DEITY.base()
@@ -84,10 +85,10 @@ fn save_and_pause_follow_the_instance() {
     pause();
     assert_eq!(take(), [""; 0], "no instance to pause");
     running();
-    NETWORKING.set(true);
+    set_networking(true);
     assert_eq!(save(), (Ok(()), vec![0]));
     assert_eq!(take(), [""; 0]);
-    NETWORKING.set(false);
+    set_networking(false);
     assert_eq!(save(), (Ok(()), vec![]));
     assert_eq!(take(), ["save"]);
     pause();

@@ -1754,7 +1754,7 @@ public:
 				return GetString(STR_NETWORK_SERVER_VISIBILITY_LOCAL + _settings_client.network.server_game_type);
 
 			case WID_CL_SERVER_INVITE_CODE:
-				return _network_server_connection_type == CONNECTION_TYPE_UNKNOWN ? std::string{} : _network_server_invite_code;
+				return _network_server_connection_type == CONNECTION_TYPE_UNKNOWN ? std::string{} : std::string{RustBytesView(_network_server_invite_code)};
 
 			case WID_CL_SERVER_CONNECTION_TYPE:
 				return GetString(STR_NETWORK_CLIENT_LIST_SERVER_CONNECTION_TYPE_UNKNOWN + _network_server_connection_type);

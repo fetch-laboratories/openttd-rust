@@ -30,7 +30,6 @@
 static const auto NETWORK_COORDINATOR_DELAY_BETWEEN_UPDATES = std::chrono::seconds(30); ///< How many time between updates the server sends to the Game Coordinator.
 ClientNetworkCoordinatorSocketHandler _network_coordinator_client; ///< The connection to the Game Coordinator.
 ConnectionType _network_server_connection_type = CONNECTION_TYPE_UNKNOWN; ///< What type of connection the Game Coordinator detected we are on.
-std::string _network_server_invite_code = ""; ///< Our invite code as indicated by the Game Coordinator.
 
 /** Connect to a game server by IP:port. */
 class NetworkDirectConnecter : public TCPConnecter {
@@ -227,10 +226,10 @@ bool ClientNetworkCoordinatorSocketHandler::Receive_GC_REGISTER_ACK(Packet &p)
 		Debug(net, 3, "Your server is now registered with the Game Coordinator:");
 		Debug(net, 3, "  Game type:       {}", game_type);
 		Debug(net, 3, "  Connection type: {}", connection_type);
-		Debug(net, 3, "  Invite code:     {}", _network_server_invite_code);
+		Debug(net, 3, "  Invite code:     {}", RustBytesView(_network_server_invite_code));
 		Debug(net, 3, "----------------------------------------");
 	} else {
-		Debug(net, 3, "Game Coordinator registered our server with invite code '{}'", _network_server_invite_code);
+		Debug(net, 3, "Game Coordinator registered our server with invite code '{}'", RustBytesView(_network_server_invite_code));
 	}
 
 	return true;

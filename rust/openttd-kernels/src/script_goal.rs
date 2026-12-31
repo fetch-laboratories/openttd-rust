@@ -434,11 +434,11 @@ pub(crate) fn question(s: &Services, company: CompanyID) -> bool {
 }
 
 /// `ScriptGoal::QuestionClient`'s preconditions, before it calls `DoQuestion`.
-pub(crate) fn question_client(s: &Services, client: ClientID) -> bool {
-    if !enforce_precondition(crate::script_game::is_multiplayer(s)) {
+pub(crate) fn question_client(client: ClientID) -> bool {
+    if !enforce_precondition(crate::script_game::is_multiplayer()) {
         return false;
     }
-    enforce_precondition(script_client::resolve_client_id(s, client) != ClientID::CLIENT_INVALID)
+    enforce_precondition(script_client::resolve_client_id(client) != ClientID::CLIENT_INVALID)
 }
 
 /// `ScriptGoal::CloseQuestion`: close the question on all clients.
@@ -622,11 +622,8 @@ pub(crate) extern "C" fn openttd_rust_script_goal_question(s: &Services, company
 /// `ScriptGoal::QuestionClient`'s preconditions.
 #[expect(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn openttd_rust_script_goal_question_client(
-    s: &Services,
-    client: ClientID,
-) -> u8 {
-    u8::from(question_client(s, client))
+pub(crate) extern "C" fn openttd_rust_script_goal_question_client(client: ClientID) -> u8 {
+    u8::from(question_client(client))
 }
 
 /// `ScriptGoal::CloseQuestion`.

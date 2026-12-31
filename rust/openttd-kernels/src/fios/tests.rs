@@ -420,8 +420,7 @@ fn a_rescan_keeps_the_scenarios() {
         filesize: 1,
         unique_id,
         md5sum,
-        state: 0,
-        upgrade: false,
+        ..ContentInfo::default()
     };
     let found = |ci: &ContentInfo, md5sum| find_scenario(ci, md5sum).map(bytes);
 

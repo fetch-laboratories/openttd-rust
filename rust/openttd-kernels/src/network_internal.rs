@@ -16,6 +16,7 @@ use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
+use crate::network::{network_available, network_dedicated, network_server, networking};
 use crate::network_base::ClientInfoRef;
 use crate::network_gamelist::{self, NetworkGame, network_game_list_add_item};
 use crate::network_type::{NetworkAction, NetworkErrorCode};
@@ -148,6 +149,19 @@ pub(crate) fn update_network_game_window() {
     );
 }
 
+/// `_network_server_invite_code`: our invite code as indicated by the Game Coordinator, whose C++
+/// client stores it.
+#[unsafe(export_name = "_network_server_invite_code")]
+#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+static NETWORK_SERVER_INVITE_CODE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
+
+/// A copy of `_network_server_invite_code`.
+#[expect(unsafe_code, reason = "a copy of the serialized static")]
+pub(crate) fn network_server_invite_code() -> Vec<u8> {
+    // SAFETY: The game-state mutex serializes the static; the borrow ends with the copy.
+    unsafe { (&*NETWORK_SERVER_INVITE_CODE.get()).to_vec() }
+}
+
 /// `NetworkSpectatorCount` (`network.cpp`).
 pub(crate) fn network_spectator_count() -> u8 {
     let mut count = 0_u8;
@@ -159,7 +173,7 @@ pub(crate) fn network_spectator_count() -> u8 {
     }
 
     /* Don't count a dedicated server as spectator */
-    if crate::console::services().network_dedicated() {
+    if network_dedicated() {
         count = count.wrapping_sub(1);
     }
 
@@ -169,7 +183,7 @@ pub(crate) fn network_spectator_count() -> u8 {
 /// `NetworkQueryServer` (`network.cpp`): query a server to fetch the game-info.
 /// `connection_string` is the address to query.
 pub(crate) fn network_query_server(connection_string: &[u8]) {
-    if !crate::network_lifecycle::network_available() {
+    if !network_available() {
         return;
     }
 
@@ -242,13 +256,6 @@ pub(crate) fn network_rebuild_host_list() {
         .collect();
     // SAFETY: The game-state mutex serializes the list, which nothing borrows here.
     unsafe { *NETWORK_HOST_LIST.get() = NativeVec::from_vec(hosts) };
-}
-
-/// `NetworkSpectatorCount` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_network_spectator_count() -> u8 {
-    network_spectator_count()
 }
 
 /// `UpdateNetworkGameWindow` for C++.
@@ -422,7 +429,7 @@ fn message_text(
         }
         NetworkAction::NETWORK_ACTION_JOIN => {
             /* Show the Client ID for the server but not for the client. */
-            if crate::command_post::network_server() {
+            if network_server() {
                 get_string(STR_NETWORK_MESSAGE_CLIENT_JOINED_ID, [name, data])
             } else {
                 get_string(STR_NETWORK_MESSAGE_CLIENT_JOINED, [name])
@@ -467,7 +474,7 @@ fn message_text(
 /// chat. `prev_mode` is the previous pause mode and `changed_mode` the pause mode that got
 /// changed.
 pub(crate) fn network_handle_pause_change(prev_mode: PauseModes, changed_mode: PauseMode) {
-    if !crate::command_post::networking() {
+    if !networking() {
         return;
     }
 
@@ -878,19 +885,10 @@ mod tests {
         assert!(message.starts_with("\u{200F}S".as_bytes()));
     }
 
-    thread_local! {
-        static NETWORKING: Cell<bool> = const { Cell::new(true) };
-    }
-    extern "C" fn networking() -> bool {
-        NETWORKING.get()
-    }
     extern "C" fn command() -> &'static crate::services::CommandServices {
         extern "C" fn company() -> *const crate::company::Services {
             crate::test_kit::leak(crate::company::Services {
-                finance: crate::test_kit::leak(crate::company::FinanceServices {
-                    networking,
-                    ..crate::test_tables::FINANCE
-                }),
+                finance: &crate::test_tables::FINANCE,
                 ..crate::test_tables::COMPANY
             })
         }
@@ -908,6 +906,7 @@ mod tests {
         use super::testing::{installed, server_message};
         use crate::openttd::{PauseMode, PauseModes};
         use crate::table::strings as t;
+        crate::network::set_networking(true);
         installed();
         crate::command_post::bind(crate::test_kit::leak(crate::command_post::Services {
             command,
@@ -966,7 +965,7 @@ mod tests {
             assert_eq!(change(&[], &[changed], changed), []);
         }
         assert_eq!(change(&[], &[], normal), []);
-        NETWORKING.set(false);
+        crate::network::set_networking(false);
         assert_eq!(change(&[], &[normal], normal), []);
     }
 }

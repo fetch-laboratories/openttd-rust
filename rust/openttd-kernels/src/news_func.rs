@@ -520,7 +520,6 @@ pub(crate) mod testing {
         use crate::test_kit::leak;
         crate::settings_type::settings_client().gui.developer.set(1);
         leak(crate::console::Services {
-            network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
             shared: &crate::test_tables::SHARED,
             ..crate::console::Services::TEST_TABLE
         })

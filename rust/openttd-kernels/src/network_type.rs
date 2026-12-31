@@ -3,7 +3,6 @@
 use crate::byte_strings::native_str_equals_ignore_case;
 use crate::industrytype::NativeVec;
 use crate::network_internal::StringList;
-use crate::services::ByteSpan;
 
 /// Encoded network public-key capacity, including the terminating NUL.
 pub const NETWORK_PUBLIC_KEY_LENGTH: usize = 65;
@@ -55,42 +54,6 @@ pub(crate) fn remove_authorized_key(keys: &mut NetworkAuthorizedKeys, key: &[u8]
 
     keys.edit(|keys| keys.remove(index));
     true
-}
-
-/// [`add_authorized_key`] for `NetworkAuthorizedKeys::Add`.
-///
-/// # Safety
-/// `keys` is a live list that the game-state mutex serializes, and `key`, readable for its
-/// length, is not one of its keys' bytes.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_authorized_keys_add(
-    keys: &mut NetworkAuthorizedKeys,
-    key: ByteSpan,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(add_authorized_key(keys, unsafe { key.bytes() }))
-}
-
-/// [`remove_authorized_key`] for `NetworkAuthorizedKeys::Remove`.
-///
-/// # Safety
-/// As [`openttd_rust_authorized_keys_add`].
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_authorized_keys_remove(
-    keys: &mut NetworkAuthorizedKeys,
-    key: ByteSpan,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(remove_authorized_key(keys, unsafe { key.bytes() }))
-}
-
-/// `list.erase(list.begin() + index)`, where `index` is below the length of the list.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_string_list_erase(list: &mut StringList, index: usize) {
-    list.edit(|list| list.remove(index));
 }
 
 /// `NetworkRecvStatus` from `network/core/core.h`: status of a network client; reasons why a

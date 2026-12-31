@@ -53,7 +53,7 @@ extern uint32_t _network_join_bytes; ///< The number of bytes we already downloa
 extern uint32_t _network_join_bytes_total; ///< The total number of bytes to download.
 }
 extern ConnectionType _network_server_connection_type;
-extern std::string _network_server_invite_code;
+extern "C" RustText _network_server_invite_code; ///< Our invite code as indicated by the Game Coordinator; Rust's (network_internal.rs).
 
 /* Variable available for clients. */
 extern "C" RustVector<uint8_t> _network_server_name; ///< The current name of the server you are on; Rust's (network_client.rs), read in place.

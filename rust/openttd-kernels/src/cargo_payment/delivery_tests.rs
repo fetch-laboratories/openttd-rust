@@ -18,7 +18,7 @@ use crate::newgrf_spritegroup::fixture::sprite_groups;
 use crate::newgrf_spritegroup::test_groups::{callback, read, resolved, store};
 use crate::newgrf_spritegroup::{VarSpriteGroupScope, get_register, set_register};
 use crate::test_kit::{TestStations, leak};
-use crate::test_tables::{CARGO, CATCHMENT, FINANCE, INDUSTRY_RESOLVER, SHARED};
+use crate::test_tables::{CARGO, CATCHMENT, INDUSTRY_RESOLVER, SHARED};
 use crate::town::record::fixture::TestTowns;
 use crate::town_type::TownID;
 use std::ptr;
@@ -99,7 +99,6 @@ impl Delivery {
         let services = leak(Services {
             finance: leak(crate::company::FinanceServices {
                 pool: companies.slot(),
-                ..FINANCE
             }),
             resolver: leak(crate::industry::resolver::ResolverServices {
                 shared,

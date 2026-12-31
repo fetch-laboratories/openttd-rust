@@ -81,7 +81,6 @@ add_files(
     company_gui.h
     company_manager_face.h
     company_type.h
-    console_cmds.cpp
     console_func.h
     console_internal.h
     console_type.h

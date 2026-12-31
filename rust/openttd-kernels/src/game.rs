@@ -23,6 +23,7 @@ use crate::fileio_func::tar::tar_scanner_do_scan;
 use crate::fileio_func::{TarScannerMode, TarScannerModes};
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
+use crate::network::{network_server, networking};
 use crate::openttd::GameMode;
 use crate::saveload::{OpenTTDSaveLoadServices, SL_STATUS_NATIVE, Status};
 use crate::script_config::{ScriptConfigReset, ScriptSettingSource};
@@ -88,16 +89,15 @@ pub(crate) fn get_info() -> *mut Info {
 }
 
 /// `_networking && !_network_server`: the game is a network client.
-fn is_client(s: &crate::company::Services) -> bool {
-    (s.finance.networking)() && !(s.network_server)()
+fn is_client() -> bool {
+    networking() && !network_server()
 }
 
 /// `Game::GameLoop`: called every game-tick to let Game do something.
 #[expect(unsafe_code, reason = "the process-wide core and the framerate guard")]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
-    let s = crate::command_post::company();
-    if is_client(s) {
+    if is_client() {
         // SAFETY: The game loop's thread, under the game-state mutex.
         unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::PFE_GAMESCRIPT) };
         return Ok(());
@@ -169,9 +169,8 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     }
 
     let l = services();
-    let s = crate::command_post::company();
     /* Clients shouldn't start GameScripts */
-    if is_client(s) {
+    if is_client() {
         return Ok(());
     }
 
@@ -309,9 +308,8 @@ pub extern "C" fn openttd_rust_game_is_paused() -> u8 {
 /// `Game::NewEvent(event)`: queue a new event for a Game Script. The caller holds a
 /// reference to `event`, as the original's `ScriptObjectRef counter` does.
 pub(crate) fn new_native_event(event: *mut crate::script_host::ScriptEvent) {
-    let s = crate::command_post::company();
     /* Clients should ignore events */
-    if is_client(s) {
+    if is_client() {
         return;
     }
 
@@ -395,9 +393,8 @@ pub extern "C" fn openttd_rust_game_rescan(unwind: *mut ScriptUnwind) {
 /// slot, and the codec's native status is returned.
 pub(crate) fn save(sl: &OpenTTDSaveLoadServices) -> Status {
     let l = services();
-    let s = crate::command_post::company();
     let host = instance();
-    if !host.is_null() && (!(s.finance.networking)() || (s.network_server)()) {
+    if !host.is_null() && (!networking() || network_server()) {
         let cur_company = CompanyBackup::with(CompanyID::OWNER_DEITY);
         completed((l.save)(sl.native_exception, shell(host))).map_err(|Raised| SL_STATUS_NATIVE)?;
         cur_company.restore();

@@ -29,6 +29,7 @@ use crate::linkgraph::job::{JOB_POOL, LinkGraphJob};
 use crate::linkgraph::live::{BaseEdge, BaseNode, LinkGraph};
 use crate::linkgraph_schedule::{self, Services, State};
 use crate::linkgraph_type::{LinkGraphID, LinkGraphJobID, NodeID};
+use crate::network::{network_server, networking};
 use crate::pool::PoolId;
 use crate::settings_type::{GameSettings, settings_game};
 use crate::station_type::StationID;
@@ -465,11 +466,7 @@ static LINKGRAPH_SCHEDULE_SL_COMPAT: [SaveLoadCompat; 2] =
 /// `AfterLoadLinkGraphs`: spawn the threads for running link graph calculations. Has to be
 /// done after loading as the cargo classes might have changed.
 #[expect(unsafe_code, reason = "walks the live graph pool")]
-pub(crate) fn after_load_link_graphs(
-    s: &Services,
-    company: &crate::company::Services,
-    stations: &crate::station_service::World,
-) {
+pub(crate) fn after_load_link_graphs(s: &Services, stations: &crate::station_service::World) {
     if version_before(SaveLoadVersion::SLV_191) {
         // `Station::GetIfValid(id)`, then `UpdateLocation(st->xy)` of the node.
         let update_locations = |lg: *mut LinkGraph| {
@@ -499,7 +496,7 @@ pub(crate) fn after_load_link_graphs(
 
     linkgraph_schedule::spawn_all(s);
 
-    if !(company.finance.networking)() || (company.network_server)() {
+    if !networking() || network_server() {
         linkgraph_schedule::after_load_link_graph_pause_control();
     }
 }

@@ -64,14 +64,6 @@ public:
 	 */
 	void GetConsoleList(std::string &output, bool newest_only) const { openttd_rust_script_scanner_get_console_list(this->registry.get(), &output, newest_only); }
 
-	/**
-	 * Find a script of a #ContentInfo
-	 * @param ci The information to compare to.
-	 * @param md5sum Whether to check the MD5 checksum.
-	 * @return A filename of a file of the content, else \c nullptr.
-	 */
-	std::optional<std::string_view> FindMainScript(const struct ContentInfo &ci, bool md5sum);
-
 	bool AddFile(const std::string &filename, size_t basepath_length, const std::string &tar_filename) override;
 
 	/**

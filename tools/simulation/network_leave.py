@@ -1,5 +1,6 @@
 """How a client of network-protocol-loopback has to leave, and what it needs to come back: a
-kick, the server's password, and a ban that another client asks for, in the running game."""
+kick, the server's password, and a ban that another client asks for, in the running game. Before
+that the server lists, adds and removes authorized keys."""
 
 import re
 from collections.abc import Callable
@@ -32,6 +33,10 @@ WRONG_PASSWORD, KICKED = 10, 12
 # NetworkAuthenticationMethod::X25519_AuthorizedKey, the second byte of an AUTH_REQUEST.
 BY_KEY = 2
 PASSWORD = "door574"
+# A key that nobody has, and the log of the server's console while it is added and removed.
+KEY = "574a" * 16
+KEYS_LOG = "keys.txt"
+SERVER_FRAME, SERVER_COMMAND = 26, 30
 # Where both clients connect from.
 ADDRESS = "127.0.0.1"
 # A line of the debug level `net` up to 3, without its date.
@@ -43,8 +48,10 @@ NUMBERS = (
 
 
 class Left(TypedDict):
-    """The packets of each peer by their order, and the server's log."""
+    """The packets of each peer by their order, the server's log, and what its console says of
+    authorized keys."""
 
+    keys: list[str]
     packets: dict[str, list[str]]
     server: list[str]
 
@@ -55,7 +62,39 @@ def shown(kind: int, data: bytes) -> str:
     return (data[:first] + b"\0" * len(data[first:last]) + data[last:]).hex()
 
 
-def seen(peer: "Peer", start: int) -> Left:
+def authorize(talk: "Talk") -> list[str]:
+    """The keys of every type, of a company, and what is no type, company, key or action."""
+    server, issuer = talk.server, talk.issuer
+    talk.act(server, f"script {server.folder / KEYS_LOG}")
+    for line, posts in (
+        ("list all", False),
+        (f"add company:1 {KEY}", True),
+        (f"add company:1 {KEY}", False),
+        ("list company:1", False),
+        (f"remove company:1 {KEY}", True),
+        (f"delete company:1 {KEY}", False),
+        ("list company:257", False),
+        ("list company:0", False),
+        ("list company:x", False),
+        ("add admin 574a", False),
+        ("add admin client:574", False),
+        ("add admin", False),
+        (f"add nobody {KEY}", False),
+        ("take admin", False),
+    ):
+        talk.act(
+            server,
+            f"authorized_key {line}",
+            *([(issuer, SERVER_COMMAND, 1)] if posts else []),
+        )
+        if posts:
+            # The server runs the command in the frame after the one that sends it.
+            talk.act(server, "echo posted", (issuer, SERVER_FRAME, 2))
+    talk.act(server, "script")
+    return talk.console(server, KEYS_LOG)
+
+
+def seen(peer: "Peer", start: int) -> tuple[list[str], list[str]]:
     """What the peer received and logged from this line on."""
     packets, log = [], []
     with peer.condition:
@@ -70,7 +109,7 @@ def seen(peer: "Peer", start: int) -> Left:
             for number, name in NUMBERS:
                 text = number.sub(name, text)
             log.append(f"{found[1]} {text}")
-    return {"packets": {peer.folder.name: packets}, "server": log}
+    return packets, log
 
 
 def last(talk: "Talk", peer: "Peer", kind: int) -> bytes:
@@ -107,6 +146,7 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
             starts.append(len(peer.lines))
     with server.condition:
         active = sum("status = ACTIVE" in line for line in server.lines)
+    keys = authorize(talk)
     out = [(joiner, SERVER_ERROR, 1), (issuer, SERVER_ERROR_QUIT, 1)]
 
     talk.act(server, f'kick {talk.identity(joiner)} "out 574"', *out)
@@ -143,11 +183,10 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
     guest.finish()
     peers.remove(guest)
 
-    found = [
-        seen(peer, since)
-        for peer, since in zip((*talk.peers, guest), (*starts, 0), strict=True)
-    ]
-    names = {
-        name: packets for part in found for name, packets in part["packets"].items()
+    firsts = zip((*talk.peers, guest), (*starts, 0), strict=True)
+    found = {peer.folder.name: seen(peer, first) for peer, first in firsts}
+    return {
+        "keys": keys,
+        "packets": {name: packets for name, (packets, _) in found.items()},
+        "server": found[server.folder.name][1],
     }
-    return {"packets": names, "server": found[0]["server"]}

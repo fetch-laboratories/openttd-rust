@@ -10,7 +10,6 @@ use crate::byte_strings::lower;
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::Subdirectory;
 use crate::math::align;
-use crate::services::ByteSpan;
 use crate::stdio::{FileHandle, SEEK_CUR, fs2ottd, ottd2fs};
 use crate::string_validation::str_make_valid;
 use crate::tar_type::{TarFileListEntry, edit_tar_lists, with_tar_filelist, with_tar_list};
@@ -315,7 +314,7 @@ pub(crate) fn add_file(subdir: Subdirectory, filename: &[u8]) -> bool {
 
 /// `ExtractTar`: extract the tar with the given filename in the directory where the tar
 /// resides. `subdir` is the sub directory the tar is in. Returns false on failure.
-fn extract_tar(tar_filename: &[u8], subdir: Subdirectory) -> bool {
+pub(crate) fn extract_tar(tar_filename: &[u8], subdir: Subdirectory) -> bool {
     // We don't know the file.
     let Some(dirname) = with_tar_list(subdir, |list| list.get(tar_filename).cloned()) else {
         return false;
@@ -440,35 +439,6 @@ pub extern "C" fn openttd_rust_tar_scanner_do_scan(
     target: *mut c_void,
 ) -> u32 {
     report(do_scan(modes), failed, target)
-}
-
-/// `TarScanner::AddFile(sd, filename)`: add a single file to the scanned files of a tar,
-/// circumventing the scanning code.
-///
-/// # Safety
-/// `filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_tar_scanner_add_file(
-    sd: Subdirectory,
-    filename: ByteSpan,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(add_file(sd, unsafe { filename.bytes() }))
-}
-
-/// `ExtractTar`.
-///
-/// # Safety
-/// `tar_filename` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_extract_tar(
-    tar_filename: ByteSpan,
-    subdir: Subdirectory,
-) -> u8 {
-    // SAFETY: This function's contract.
-    u8::from(extract_tar(unsafe { tar_filename.bytes() }, subdir))
 }
 
 #[cfg(test)]

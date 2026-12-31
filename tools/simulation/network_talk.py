@@ -115,6 +115,36 @@ class Talk:
         for peer in self.peers:
             self.act(peer, f"script {peer.folder / CONSOLE_LOG}")
 
+    def refusals(self) -> None:
+        """What each command says of a client, a company or a peer that it does not take. The
+        numbers of `reset_company` are cut to 8 bits: 257 is company 1."""
+        server, issuer = self.server, self.issuer
+        client = self.identity(self.joiner)
+        for line in (
+            "server_info",
+            "kick 574",
+            "kick 1",
+            "ban x",
+            "client_name 1 Renamed574",
+            "client_name 574 Renamed574",
+            f'client_name {client} " "',
+            "client_name x",
+            "move 574 1",
+            "move 574 x",
+            "move 1 255",
+            f"move {client} 9",
+            f"move {client} 1",
+            "reset_company 1",
+            "reset_company 257",
+            "reset_company 9",
+            "say_company 9 nobody",
+            "connect 127.0.0.1",
+            "join 1",
+        ):
+            self.act(server, line)
+        for line in ("join 9", "join 1", "join x", "kick 1"):
+            self.act(issuer, line)
+
     def names(self) -> None:
         """A free, a used and the same name; the server's rename, name and limit."""
         server, issuer = self.server, self.issuer
@@ -214,6 +244,7 @@ class Talk:
     def before(self) -> None:
         """Everything that is said before the game goes on."""
         self.begin()
+        self.refusals()
         self.names()
         self.chat()
         self.moves()
@@ -272,8 +303,9 @@ class Talk:
         text = data[3:].decode(errors="surrogateescape")
         return f"{data[:3].hex()} {LAG.sub('frame-lag: <lag>', text)!a}"
 
-    def console(self, peer: "Peer") -> list[str]:
-        log = (peer.folder / CONSOLE_LOG).read_text(errors="surrogateescape")
+    def console(self, peer: "Peer", name: str = CONSOLE_LOG) -> list[str]:
+        """What the peer's console wrote to one of its logs."""
+        log = (peer.folder / name).read_text(errors="surrogateescape")
         return [
             LAG.sub("frame-lag: <lag>", LOG_PREFIX.sub("", line))
             for line in log.splitlines()

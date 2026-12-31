@@ -46,6 +46,7 @@ use crate::endian_buffer::command_args;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
+use crate::network::{network_server, networking};
 use crate::network_admin::{
     network_admin_company_new, network_admin_company_remove, network_admin_company_update,
 };
@@ -234,8 +235,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The finance services the money paths of other owners share.
     "OpenTTDCompanyFinanceServices" ["company_finance"] => pub struct FinanceServices {
-        /// `_networking`.
-        pub networking: extern "C" fn() -> bool,
         /// `&_company_pool.descriptor`: the company pool's descriptor, Rust's own record.
         pub pool: *const *const crate::pool::PoolDescriptor = crate::test_tables::NO_COMPANIES,
     }
@@ -256,8 +255,6 @@ crate::abi::service_table! {
         pub finance: &'static FinanceServices = &crate::test_tables::FINANCE,
         /// The company identity table: the company pool and `Company` members.
         pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
-        /// `_network_server`.
-        pub network_server: extern "C" fn() -> bool,
         /// The objectives table, resolved at the call.
         pub objectives: extern "C" fn() -> &'static crate::objectives::Services,
         /// The shared table.
@@ -1316,7 +1313,7 @@ pub(crate) fn do_startup_new_company(
     // favourite face later in `cmd_company_ctrl` to sync it to all clients.
     let mut randomise_face = true;
     if !is_ai
-        && !(s.finance.networking)()
+        && !networking()
         && let Some(cmf) = favourite_face()
     {
         randomise_face = false;
@@ -1358,7 +1355,7 @@ pub(crate) fn do_startup_new_company(
         false,
     );
 
-    if is_ai && (!(s.finance.networking)() || (s.network_server)()) {
+    if is_ai && (!networking() || network_server()) {
         crate::ai::start_new(unwind, c.index())?;
     }
 
@@ -1392,10 +1389,10 @@ pub extern "C" fn openttd_rust_company_startup(
 /// asks the caller to send the command to all clients that starts up a new AI.
 pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     let settings = settings_client();
-    if crate::session::game_mode() == GameMode::GM_MENU || !crate::ai::can_start_new(s) {
+    if crate::session::game_mode() == GameMode::GM_MENU || !crate::ai::can_start_new() {
         return false;
     }
-    if (s.finance.networking)()
+    if networking()
         && crate::company_base::get_num_items(s)
             >= usize::from(settings.network.max_companies.get())
     {
@@ -1618,7 +1615,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         t.stage = TICK_END;
         if NEW_COMPETITOR_TIMEOUT.has_fired()
             && crate::session::game_mode() != GameMode::GM_MENU
-            && crate::ai::can_start_new(s)
+            && crate::ai::can_start_new()
         {
             t.timeout = i32::from(settings_game().difficulty.competitors_interval.get())
                 .wrapping_mul(60)
@@ -1650,7 +1647,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             if t.i >= i32::from(settings_game().difficulty.max_no_competitors.get()) {
                 break 'iteration;
             }
-            if (s.finance.networking)() {
+            if networking() {
                 let num_companies = t.num_companies;
                 t.num_companies = num_companies.wrapping_add(1);
                 if num_companies >= usize::from(settings.network.max_companies.get()) {
@@ -1810,7 +1807,7 @@ pub(crate) fn cmd_company_ctrl(
             // Create a new company
             CompanyCtrlAction::CCA_NEW => {
                 // This command is only executed in a multiplayer game
-                if !(s.finance.networking)() {
+                if !networking() {
                     crate::command_func::cmd_error(out);
                     return Ok(());
                 }
@@ -1838,7 +1835,7 @@ pub(crate) fn cmd_company_ctrl(
                     // We check for "ci != nullptr" as a client could have left by the time we
                     // execute this command.
                     if let Some(ci) = ci
-                        && (s.network_server)()
+                        && network_server()
                     {
                         ci.set_client_playas(CompanyID::COMPANY_SPECTATOR);
                         crate::network_server::network_update_client_info(ci.client_id());
@@ -1889,7 +1886,7 @@ pub(crate) fn cmd_company_ctrl(
                 }
 
                 // For network games, company deletion is delayed.
-                if !(s.finance.networking)()
+                if !networking()
                     && company_id != CompanyID::Invalid
                     && crate::company_base::is_valid_id(s, company_id)
                 {
@@ -1924,7 +1921,7 @@ pub(crate) fn cmd_company_ctrl(
                 }
 
                 // We can't delete the last existing company in singleplayer mode.
-                if !(s.finance.networking)() && crate::company_base::get_num_items(s) == 1 {
+                if !networking() && crate::company_base::get_num_items(s) == 1 {
                     crate::command_func::cmd_error(out);
                     return Ok(());
                 }
@@ -2160,7 +2157,7 @@ pub(crate) fn cmd_give_money(
         subtract_money_from_company(s.finance, neg(amount), ExpensesType::EXPENSES_OTHER);
         set_current_company(current);
 
-        if (s.finance.networking)() {
+        if networking() {
             let dest_company_name =
                 get_string(STR_COMPANY_NAME, [Integer(u64::from(dest_company.base()))]);
             let from_company_name =
@@ -2545,13 +2542,13 @@ pub(crate) fn change_ownership_of_company_items(
     let cur_company = current_company();
     set_current_company(old_owner);
     // In all cases, make spectators of clients connected to that company
-    if (s.finance.networking)() {
+    if networking() {
         crate::network_client::network_clients_to_spectators(s, old_owner);
     }
     if old_owner == CompanyID::from_base((s.shared.local_company)()) {
         // Single player cheated to AI company.
         // There are no spectators in singleplayer mode, so we must pick some other company.
-        native_assert!(!(s.finance.networking)());
+        native_assert!(!networking());
         let cur_company2 = current_company();
         for c in crate::company_base::iterate(s, 0) {
             let index = CompanyRef(c).index();
@@ -2911,7 +2908,7 @@ pub extern "C" fn openttd_rust_company_change_ownership(
 /// `CompanyAdminUpdate`: called whenever company related information changes in order to notify
 /// admins. `company` is the company data changed of.
 pub(crate) fn company_admin_update(company: CompanyRef) {
-    if crate::command_post::network_server() {
+    if network_server() {
         network_admin_company_update(Some(company));
     }
 }
@@ -2919,7 +2916,7 @@ pub(crate) fn company_admin_update(company: CompanyRef) {
 /// `CompanyAdminRemove`: called whenever a company is removed in order to notify admins.
 /// `company_id` is the company that was removed and `reason` the reason the company was removed.
 fn company_admin_remove(company_id: CompanyID, reason: CompanyRemoveReason) {
-    if crate::command_post::network_server() {
+    if network_server() {
         network_admin_company_remove(
             company_id,
             AdminCompanyRemoveReason::from_underlying(reason.to_underlying()),
@@ -2994,9 +2991,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
         // Bankrupt company after 6 months (if the company has no value) or latest after 9
         // months (if it still had value after 6 months)
         _ => {
-            if !(s.finance.networking)()
-                && CompanyID::from_base((s.shared.local_company)()) == c.index()
-            {
+            if !networking() && CompanyID::from_base((s.shared.local_company)()) == c.index() {
                 // If we are in singleplayer mode, leave the company playing. Eg. there is no
                 // THE-END, otherwise mark the client as spectator to make sure they are no
                 // longer in control of this company. However... when you join another
@@ -3004,7 +2999,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
                 let mut asked = read_field!(f, bankrupt_asked);
                 asked.set_all();
                 write_field!(f, bankrupt_asked, asked);
-            } else if !(s.finance.networking)() || (s.network_server)() {
+            } else if !networking() || network_server() {
                 // Actually remove the company, but not when we're a network client. In case of
                 // network clients we will be getting a command from the server. It is done in
                 // this way as we are called from the StateGameLoop which can't change the
@@ -3671,13 +3666,13 @@ pub(crate) fn cmd_buy_company(
         crate::command_func::cmd_error(out);
         return;
     }
-    if hostile_takeover && (s.finance.networking)() {
+    if hostile_takeover && networking() {
         crate::command_func::cmd_error(out);
         return;
     }
 
     // Disable taking over the local company in singleplayer mode
-    if !(s.finance.networking)() && CompanyID::from_base((s.shared.local_company)()) == c.index() {
+    if !networking() && CompanyID::from_base((s.shared.local_company)()) == c.index() {
         crate::command_func::cmd_error(out);
         return;
     }
