@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/content_protocol-console.cpp": 6,
+      "tools/simulation/session-fixture.hpp": 4
+    },
+    "reason": "The content console says whether a record keeps its address when its values change, which the content window relies on, and makes a content info by the factory of the Rust record. The session fixture saves and restores the two network flags, which it filled as slots before: they are process-wide statics now.",
+    "existing_alternatives": "None: the console's own commands print values and no address, and a flag of the process that a fixture sets has to be put back.",
+    "retirement_condition": "With the content console and with the session fixture.",
+    "retiring_owner": "#736"
+  }
+]

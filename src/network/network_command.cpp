@@ -56,12 +56,16 @@
 
 #include "../safeguards.h"
 
-/* Only names for #GetNetworkCallbackIndex: the callbacks are `cc_build_wagon` in `train_gui.rs`, and those of the same names in `rail_gui.rs`. */
+/* Only names for #GetNetworkCallbackIndex: the callbacks are `cc_build_wagon` in `train_gui.rs`, and those of the same names in `rail_gui.rs` and `road_gui.rs`. */
 void CcBuildWagon(Commands, const CommandCost &, VehicleID, uint, uint16_t, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID) { NOT_REACHED(); }
+void CcBuildRoadTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+void CcRoadDepot(Commands, const CommandCost &, TileIndex, RoadType, DiagDirection) { NOT_REACHED(); }
 void CcRailDepot(Commands, const CommandCost &, TileIndex, RailType, DiagDirection) { NOT_REACHED(); }
+void CcPlaySound_CONSTRUCTION_OTHER(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+void CcRoadStop(Commands, const CommandCost &, TileIndex, uint8_t, uint8_t, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, uint16_t, StationID, bool) { NOT_REACHED(); }
 /** As above: `cc_move_station_name` in `station_cmd.rs`. */
 void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */
@@ -210,7 +214,7 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
  */
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data)
 {
-	openttd_rust_network_send_command(&GetRustNetworkCommandServices(), cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
+	openttd_rust_network_send_command(cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
 }
 
 #include "../rust/service_table_check.hpp"

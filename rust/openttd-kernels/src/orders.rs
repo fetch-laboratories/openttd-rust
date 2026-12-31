@@ -45,6 +45,7 @@ use crate::endian_buffer::{CommandArg, Destination, EndianBufferWriter, command_
 use crate::endian_buffer::{EndianBufferReader, ReadArg};
 use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
+use crate::network::{network_server, networking};
 use crate::network_command::CommandCallback;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
@@ -6659,7 +6660,7 @@ pub(crate) fn cmd_clear_order_backup(
 /// `OrderBackup::ResetUser`: reset an user's `OrderBackup` if needed. `_network_server`;
 /// must not be used from a command.
 pub(crate) fn order_backup_reset_user(user: u32) {
-    native_assert!(crate::command_post::network_server());
+    native_assert!(network_server());
 
     for ob in iterate_order_backups() {
         /* If it's not a backup of us, ignore it. */
@@ -6684,7 +6685,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool) {
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
-    let user = if crate::command_post::networking() && !crate::command_post::network_server() {
+    let user = if networking() && !network_server() {
         crate::network_client::own_client_id().to_underlying()
     } else {
         ClientID::CLIENT_ID_SERVER.to_underlying()

@@ -24,7 +24,6 @@ bool FioRemove(const std::string &filename);
 
 std::unique_ptr<char[]> ReadFileToMem(const std::string &filename, size_t &lenp, size_t maxsize);
 bool FileExists(std::string_view filename);
-bool ExtractTar(const std::string &tar_filename, Subdirectory subdir);
 
 /* Rust owns these; they are read in place. */
 extern "C" {
@@ -69,8 +68,6 @@ public:
 	using Modes = EnumBitSet<Mode, uint8_t>;
 
 	static constexpr Modes MODES_ALL = {Mode::Baseset, Mode::NewGRF, Mode::AI, Mode::Scenario, Mode::Game}; ///< Scan for everything.
-
-	static bool AddFile(Subdirectory sd, const std::string &filename);
 
 	/** Do the scan for Tars. */
 	static uint DoScan(TarScanner::Modes modes);

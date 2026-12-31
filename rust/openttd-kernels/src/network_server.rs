@@ -28,6 +28,7 @@ use crate::fileio_type::AbstractFileType;
 use crate::game_state::GameState;
 use crate::gfx_type::TextColour;
 use crate::industrytype::NativeVec;
+use crate::network::{network_dedicated, network_server};
 use crate::network_admin::{network_admin_chat, network_admin_client_update, network_admin_update};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_command::{CommandCallback, CommandQueue};
@@ -1480,7 +1481,7 @@ fn network_auto_clean_companies() {
         }
     }
 
-    if !console::services().network_dedicated() {
+    if !network_dedicated() {
         let ci = ClientInfoRef::get_by_client_id(ClientID::CLIENT_ID_SERVER);
         native_assert!(ci.is_some());
         let ci = ci.expect("a server that plays is one of its own clients");
@@ -1591,7 +1592,7 @@ pub(crate) fn network_make_client_name_unique(name: &mut Vec<u8>) -> bool {
 
 /// `NetworkServerChangeClientName`: change the client name of the given client. Returns whether
 /// the name was changed.
-fn network_server_change_client_name(client_id: ClientID, new_name: &[u8]) -> bool {
+pub(crate) fn network_server_change_client_name(client_id: ClientID, new_name: &[u8]) -> bool {
     /* Check if the name's already in use */
     if ClientInfoRef::iterate().any(|ci| ci.has_name(new_name)) {
         return false;
@@ -1638,7 +1639,7 @@ static NETWORK_RESTART_MAP_TIMER: timer_game_realtime::IntervalTimer =
 extern "C" fn restart_after_hours(_: *const c_void, _: u32, _: *mut ConsoleException) -> u8 {
     let hours = settings_client().network.restart_hours.get();
     /* If setting is 0, this feature is disabled. */
-    if !crate::command_post::network_server() || hours == 0 {
+    if !network_server() || hours == 0 {
         return 1;
     }
 
@@ -1653,7 +1654,7 @@ const MILLISECONDS_PER_HOUR: i64 = 60 * 60 * 1000;
 /// `ChangeNetworkRestartTime`: reset the automatic network restart time interval. `reset` is
 /// whether to reset the timer to zero.
 pub(crate) fn change_network_restart_time(reset: bool) {
-    if !crate::command_post::network_server() {
+    if !network_server() {
         return;
     }
 
@@ -1689,7 +1690,7 @@ fn network_check_restart_map_year() {
 /// `if (!_network_server) return;`, then `callback`: the body of each clock's timer, none of which
 /// throws.
 fn on_server(callback: impl FnOnce()) -> u8 {
-    if crate::command_post::network_server() {
+    if network_server() {
         callback();
     }
     1
@@ -1773,7 +1774,7 @@ pub extern "C" fn openttd_rust_network_register_timers() {
 
 /// `NetworkServerShowStatusToConsole`: show the status message of all clients on the console.
 #[expect(unsafe_code, reason = "reads each live socket's lag and address")]
-fn network_server_show_status_to_console() {
+pub(crate) fn network_server_show_status_to_console() {
     const STAT_STR: [&str; ClientStatus::STATUS_END.0 as usize] = [
         "inactive",
         "authorizing",
@@ -1838,7 +1839,7 @@ pub(crate) fn network_server_send_config_update() {
 /// No client has the ID.
 pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
     /* Only allow non-dedicated servers and normal clients to be moved */
-    if client_id == ClientID::CLIENT_ID_SERVER && console::services().network_dedicated() {
+    if client_id == ClientID::CLIENT_ID_SERVER && network_dedicated() {
         return;
     }
 
@@ -1894,7 +1895,7 @@ pub fn network_server_do_move(client_id: ClientID, company_id: CompanyID) {
 /// `NetworkServerKickClient`: kick a single client.
 /// - `client_id`: the client to kick.
 /// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
-fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
+pub(crate) fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
     if client_id == ClientID::CLIENT_ID_SERVER {
         return;
     }
@@ -1913,7 +1914,11 @@ fn network_server_kick_client(client_id: ClientID, reason: &[u8]) {
 /// - `ban`: whether to ban or kick.
 /// - `reason`: in case of kicking a client, specifies the reason for kicking the client.
 #[expect(unsafe_code, reason = "copies a live socket's address")]
-fn network_server_kick_or_ban_client_ip(client_id: ClientID, ban: bool, reason: &[u8]) -> u32 {
+pub(crate) fn network_server_kick_or_ban_client_ip(
+    client_id: ClientID,
+    ban: bool,
+    reason: &[u8],
+) -> u32 {
     let cs = get_by_client_id(client_id).expect("the callers ban a client that they know");
     // The walk asks this same address for its hostname.
     // SAFETY: The live socket's address, copied at once.
@@ -1929,7 +1934,7 @@ fn network_server_kick_or_ban_client_ip(client_id: ClientID, ban: bool, reason: 
     unsafe_code,
     reason = "edits the ban list and asks a live socket's address"
 )]
-fn network_server_kick_or_ban_ip(ip: &[u8], ban: bool, reason: &[u8]) -> u32 {
+pub(crate) fn network_server_kick_or_ban_ip(ip: &[u8], ban: bool, reason: &[u8]) -> u32 {
     /* Add address to ban-list */
     if ban {
         // SAFETY: The game-state mutex serializes the list, which nothing else borrows here.
@@ -1984,17 +1989,17 @@ pub(crate) fn network_server_send_rcon(
 
 /// `NetworkCompanyHasClients`: check whether a particular company has clients. Returns whether at
 /// least one client is joined to the company.
-fn network_company_has_clients(company: CompanyID) -> bool {
+pub(crate) fn network_company_has_clients(company: CompanyID) -> bool {
     ClientInfoRef::iterate().any(|ci| ci.client_playas() == company)
 }
 
 /// `NetworkPrintClients`: print all the clients to the console.
 #[expect(unsafe_code, reason = "borrows a live socket's address")]
-fn network_print_clients() {
+pub(crate) fn network_print_clients() {
     let f = crate::command_post::network_frame();
     for ci in ClientInfoRef::iterate() {
         let client_id = ci.client_id();
-        if crate::command_post::network_server() {
+        if network_server() {
             let ip = if client_id == ClientID::CLIENT_ID_SERVER {
                 b"server"
             } else {
@@ -2041,11 +2046,7 @@ pub(crate) fn get_client_name(cs: *mut GameSocket) -> Vec<u8> {
 pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
     native_assert!(!c.record().is_null());
 
-    if !(crate::command_post::network_frame()
-        .command
-        .company
-        .network_server)()
-    {
+    if !network_server() {
         return;
     }
 
@@ -2084,6 +2085,14 @@ pub(crate) fn new_company(c: CompanyRef, ci: Option<ClientInfoRef>) {
     }
 }
 
+/// `NetworkGetPublicKeyOfClient`: get the public key of the client with the given id, which is
+/// empty when the client does not exist.
+#[expect(unsafe_code, reason = "copies a live socket's key")]
+pub(crate) fn network_get_public_key_of_client(client_id: ClientID) -> Vec<u8> {
+    // SAFETY: The live socket's key; the borrow ends with the copy.
+    get_by_client_id(client_id).map_or_else(Vec::new, |cs| unsafe { peer_public_key(cs) }.to_vec())
+}
+
 /* Exports for the C++ faces of network_func.h. */
 
 /// `NetworkServerSendChat` for C++.
@@ -2118,37 +2127,6 @@ pub unsafe extern "C" fn openttd_rust_network_server_send_chat(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_server_do_move(client_id: u32, company_id: CompanyID) {
     network_server_do_move(ClientID::from_underlying(client_id), company_id);
-}
-
-/// `NetworkServerChangeClientName` for C++.
-///
-/// # Safety
-/// `new_name` is readable for the call and no client's own name.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_network_server_change_client_name(
-    client_id: u32,
-    new_name: ByteSpan,
-) -> u8 {
-    u8::from(network_server_change_client_name(
-        ClientID::from_underlying(client_id),
-        // SAFETY: The caller's contract.
-        unsafe { new_name.bytes() },
-    ))
-}
-
-/// `NetworkServerShowStatusToConsole` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_server_show_status() {
-    network_server_show_status_to_console();
-}
-
-/// `NetworkPrintClients` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_print_clients() {
-    network_print_clients();
 }
 
 /// `NetworkCompanyHasClients` for C++.
@@ -2207,17 +2185,6 @@ pub unsafe extern "C" fn openttd_rust_network_server_kick_or_ban_ip(
     // SAFETY: The caller's contract.
     let (ip, reason) = unsafe { (ip.bytes(), reason.bytes()) };
     network_server_kick_or_ban_ip(ip, ban, reason)
-}
-
-/// `NetworkGetPublicKeyOfClient` for C++: a view of the public key, which is empty when the client
-/// does not exist. It lasts until the client's socket is deleted.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_public_key_of_client(client_id: u32) -> ByteSpan {
-    get_by_client_id(ClientID::from_underlying(client_id)).map_or(ByteSpan::EMPTY, |cs| {
-        // SAFETY: The live socket's key, which is set once, before the client has a name.
-        ByteSpan::of(unsafe { peer_public_key(cs) })
-    })
 }
 
 /// Sockets of the pool for the tests, and for the fixtures in C++.

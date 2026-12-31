@@ -398,6 +398,20 @@ pub(crate) fn has_script(kind: ScriptInfoKind, ci: &ContentInfo, md5sum: bool) -
     !registry.find_same_script(ci, md5sum).is_null()
 }
 
+/// `ScriptScanner::FindMainScript`: find a script of a [`ContentInfo`], in the scanner of `kind`.
+/// `md5sum` is whether to check the MD5 checksum. Returns the filename of its main script, which
+/// lives until the next scan.
+#[expect(unsafe_code, reason = "borrows of the live registry and its record")]
+pub(crate) fn find_main_script(
+    kind: ScriptInfoKind,
+    ci: &ContentInfo,
+    md5sum: bool,
+) -> Option<ByteSpan> {
+    // SAFETY: As `has_script`; the record is null or one that the registry owns.
+    let info = unsafe { (*registry(kind)).find_same_script(ci, md5sum).as_ref() };
+    info.map(|info| ByteSpan::of(&info.main_script))
+}
+
 /// `AI::GetConsoleList` and `Game::GetConsoleList`, and `GetConsoleLibraryList` of both, by the
 /// `kind` of the scanner: the list of its scripts as the console prints it.
 #[expect(unsafe_code, reason = "a borrow of the live registry")]
@@ -596,22 +610,6 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_get_console_list(
     let append = |bytes: &[u8]| unsafe { crate::string_services::append(output, bytes) };
     // SAFETY: The caller's contract.
     unsafe { &*registry }.get_console_list(append, newest_only);
-}
-
-/// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main
-/// script C++ returns, or null.
-///
-/// # Safety
-/// `registry` is the shell's live registry and `ci` a live content record.
-#[allow(unsafe_code, reason = "the exported symbol and the shell's registry")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_scanner_find_main_script(
-    registry: *const Registry,
-    ci: *const ContentInfo,
-    md5sum: bool,
-) -> *const Info {
-    // SAFETY: The caller's contract; the search reads files and changes neither.
-    unsafe { (*registry).find_same_script(&*ci, md5sum) }
 }
 
 /// `AIScannerLibrary::FindLibrary` and `GameScannerLibrary::FindLibrary`: the shell of the
@@ -838,8 +836,7 @@ mod tests {
                 filesize: 1,
                 unique_id,
                 md5sum: md5sum.unwrap_or([7; 16]),
-                state: 0,
-                upgrade: false,
+                ..ContentInfo::default()
             };
             is_same_script(&ci, md5sum.is_some(), info, Subdirectory::AI_DIR)
         };

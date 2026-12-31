@@ -98,18 +98,6 @@ public:
 	static const Tbase_set *GetSet(int index) { return FromRecord(openttd_rust_base_media_get_set(to_underlying(KIND), index)); }
 	/** Return the used set. */
 	static const Tbase_set *GetUsedSet() { return FromRecord(openttd_rust_base_media_get_used_set(to_underlying(KIND))); }
-
-	/**
-	 * Check whether there's an available base set matching some information, its checksum included.
-	 * @param ci The content info to compare it to.
-	 * @return The filename of the first file of the base set, or \c std::nullopt if there is no match.
-	 */
-	static std::optional<std::string_view> TryGetBaseSetFile(const OpenTTDContentInfo &ci)
-	{
-		OpenTTDByteSpan file = openttd_rust_base_media_try_get_file(to_underlying(KIND), ci);
-		if (file.data == nullptr) return std::nullopt;
-		return RustByteSpanView(file);
-	}
 };
 
 #endif /* BASE_MEDIA_BASE_H */

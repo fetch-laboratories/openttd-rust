@@ -301,7 +301,6 @@ fn commands(s: &'static Services) -> &'static CommandServices {
     Box::leak(Box::new(CommandServices {
         finance: Box::leak(Box::new(crate::company::FinanceServices {
             pool: with_pool(&FINANCE_POOL, |pool| pool.slot()),
-            ..crate::test_tables::FINANCE
         })),
         cost: Box::leak(Box::new(crate::services::CommandCostServices {
             error,

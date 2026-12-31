@@ -58,6 +58,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
 use crate::misc::steady_clock_nanoseconds;
+use crate::network::{network_dedicated, network_server};
 use crate::network_config::{
     COMPAT_MTU, NETWORK_COORDINATOR_SERVER_PORT, NETWORK_COORDINATOR_VERSION,
     NETWORK_ERROR_DETAIL_LENGTH, NETWORK_GAME_INFO_VERSION, NETWORK_HOSTNAME_LENGTH,
@@ -126,6 +127,13 @@ static NETWORK_SERVER_CONNECTION_TYPE: GameState<ConnectionType> =
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_network_server_invite_code")]
 static NETWORK_SERVER_INVITE_CODE: GameState<NativeVec<u8>> = GameState::new(NativeVec::new());
+
+/// A copy of `_network_server_invite_code`.
+#[expect(unsafe_code, reason = "a copy of the serialized static")]
+pub(crate) fn network_server_invite_code() -> Vec<u8> {
+    // SAFETY: The module's contract; the borrow ends with the copy.
+    unsafe { (&*NETWORK_SERVER_INVITE_CODE.get()).to_vec() }
+}
 
 /// `_network_server_connection_type`.
 #[expect(unsafe_code, reason = "a load of a process-wide static")]
@@ -463,7 +471,7 @@ pub(crate) unsafe fn receive_gc_register_ack(p: *mut State) -> bool {
 
     set_window_dirty(WindowClass::WC_CLIENT_LIST, WindowNumber::from_base(0));
 
-    if crate::console::services().network_dedicated() {
+    if network_dedicated() {
         log_registration(connection_type);
     } else {
         debug!(
@@ -869,7 +877,7 @@ pub(crate) unsafe fn receive_gc_turn_connect(p: *mut State) -> bool {
         c.turn_handlers.insert(token.clone(), turn_handler)
     }));
 
-    if crate::command_post::network_server() {
+    if network_server() {
         start_turn_connection(&token);
         return true;
     }
@@ -1157,7 +1165,7 @@ pub(crate) fn connect_success(token: &[u8], sock: Socket, address: &mut NetworkA
     /* Connecter will destroy itself. */
     drop(with(|c| c.game_connecter.take()));
 
-    if crate::command_post::network_server() {
+    if network_server() {
         if !validate_client(&ClientListener, sock, address) {
             return;
         }
@@ -1354,7 +1362,7 @@ fn is_idle(now: i64, last_activity: i64) -> bool {
 /// The part of `SendReceive` without a connection: a server looks for the Game Coordinator again.
 fn reconnect() {
     /* Don't auto-reconnect when we are not a server. */
-    if !crate::command_post::network_server() {
+    if !network_server() {
         return;
     }
     /* Don't reconnect if we are connecting. */
@@ -1435,9 +1443,9 @@ fn turn_handler_after(
 /// `SendReceive`: check whether we received/can send some data from/to the Game Coordinator server
 /// and when that's the case handle it appropriately.
 pub(crate) fn send_receive() {
-    let network_server = crate::command_post::network_server();
+    let is_server = network_server();
     /* Private games are not listed via the Game Coordinator. */
-    if network_server
+    if is_server
         && settings_client().network.server_game_type.get()
             == ServerGameType::SERVER_GAME_TYPE_LOCAL
     {
@@ -1457,14 +1465,14 @@ pub(crate) fn send_receive() {
         c.first_reconnect = true;
     });
 
-    if network_server
+    if is_server
         && network_server_connection_type() != ConnectionType::CONNECTION_TYPE_UNKNOWN
         && is_update_due(steady_clock_nanoseconds(), with(|c| c.next_update))
     {
         send_server_update();
     }
 
-    if !network_server && is_idle(steady_clock_nanoseconds(), with(|c| c.last_activity)) {
+    if !is_server && is_idle(steady_clock_nanoseconds(), with(|c| c.last_activity)) {
         close_connection();
         return;
     }

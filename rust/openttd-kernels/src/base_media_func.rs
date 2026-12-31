@@ -810,18 +810,13 @@ pub unsafe extern "C" fn openttd_rust_base_media_set_set_by_name(
     u8::from(of_kind!(kind, |media| media.set_set_by_name(name)))
 }
 
-/// `TryGetBaseSetFile(ci, true, GetAvailableSets())`: the file name, which lives as long as the
-/// process, or a null span for `std::nullopt`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_base_media_try_get_file(
-    kind: BaseSetKind,
-    ci: &ContentInfo,
-) -> ByteSpan {
-    let file = of_kind!(kind, |media| {
-        try_get_base_set_file(ci, true, media.get_available_sets())
-    });
-    file.map_or(ByteSpan::EMPTY, ByteSpan::of)
+/// `BaseMedia::TryGetBaseSetFile`: check whether there's an available base set matching some
+/// information, its checksum included. Returns the filename of the first file of the base set,
+/// which lives as long as the process.
+pub(crate) fn try_get_file(kind: BaseSetKind, ci: &ContentInfo) -> Option<ByteSpan> {
+    of_kind!(kind, |media| {
+        try_get_base_set_file(ci, true, media.get_available_sets()).map(ByteSpan::of)
+    })
 }
 
 /// `BaseSet::GetDescription`: bytes of the set, which live as long as the process.

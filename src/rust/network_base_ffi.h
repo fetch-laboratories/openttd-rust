@@ -18,8 +18,6 @@ uint8_t openttd_rust_network_client_is_connected();
 uint8_t openttd_rust_network_client_prefer_team_chat(const NetworkClientInfo *cio);
 void openttd_rust_network_client_request_move(uint8_t company_id);
 void openttd_rust_network_client_send_chat(uint8_t action, uint8_t type, int32_t dest, OpenTTDByteSpan msg, int64_t data);
-void openttd_rust_network_client_send_rcon(OpenTTDByteSpan password, OpenTTDByteSpan command);
-uint8_t openttd_rust_network_is_valid_client_name(OpenTTDByteSpan client_name);
 uint32_t openttd_rust_network_max_companies_allowed();
 uint8_t openttd_rust_network_max_companies_reached();
 uint8_t openttd_rust_network_validate_our_client_name();
@@ -27,16 +25,12 @@ uint8_t openttd_rust_network_validate_our_client_name();
 uint8_t openttd_rust_network_company_has_clients(uint8_t company);
 uint8_t openttd_rust_network_connect_game(OpenTTDByteSpan connection_string, uint8_t default_company, OpenTTDByteSpan join_server_password);
 void openttd_rust_network_company_stats(NetworkCompanyStats *stats);
-void openttd_rust_network_print_clients();
-OpenTTDByteSpan openttd_rust_network_public_key_of_client(uint32_t client_id);
 void openttd_rust_network_register_timers();
-uint8_t openttd_rust_network_server_change_client_name(uint32_t client_id, OpenTTDByteSpan new_name);
 void openttd_rust_network_server_do_move(uint32_t client_id, uint8_t company_id);
 void openttd_rust_network_server_kick_client(uint32_t client_id, OpenTTDByteSpan reason);
 uint32_t openttd_rust_network_server_kick_or_ban_client_ip(uint32_t client_id, bool ban, OpenTTDByteSpan reason);
 uint32_t openttd_rust_network_server_kick_or_ban_ip(OpenTTDByteSpan ip, bool ban, OpenTTDByteSpan reason);
 void openttd_rust_network_server_send_chat(uint8_t action, uint8_t desttype, int32_t dest, OpenTTDByteSpan msg, uint32_t from_id, int64_t data, bool from_admin);
-void openttd_rust_network_server_show_status();
 
 void openttd_rust_network_update_server_game_type();
 /** Checks a name that its caller has trimmed. */

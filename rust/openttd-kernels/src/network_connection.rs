@@ -18,6 +18,7 @@ use crate::company_type::CompanyID;
 use crate::console_type::CC_DEFAULT;
 use crate::debug::{Bytes, SignedHex, debug};
 use crate::error_func::user_error;
+use crate::network::network_dedicated;
 use crate::network_admin::{
     network_admin_client_error, network_admin_client_info, network_admin_client_quit,
 };
@@ -99,11 +100,11 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
 
 /// `CheckMinActiveClients`: check if the minimum number of active clients has been reached and
 /// pause or unpause the game as appropriate.
-pub(crate) fn check_min_active_clients(session: &crate::session::Services, f: &FrameServices) {
+pub(crate) fn check_min_active_clients(f: &FrameServices) {
     let settings = settings_client();
     let pause_mode = crate::session::pause_mode();
     if pause_mode.test(PauseMode::Error)
-        || !(unsafe { &*(session.world)() }.dedicated)()
+        || !network_dedicated()
         || (settings.network.min_active_clients.get() == 0
             && !pause_mode.test(PauseMode::ActiveClients))
     {

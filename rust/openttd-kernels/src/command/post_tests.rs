@@ -25,7 +25,6 @@ use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_MESSAGE_ESTIMATED_COST, STR_NULL};
 use crate::test_kit::{FAKE_COMMAND_COSTS, FakeCost, leak};
-use crate::test_tables::const_true0;
 use crate::tile_type::TileIndex;
 use crate::tilehighlight_type::HighLightStyle;
 use crate::town_type::TownID;
@@ -60,7 +59,6 @@ extern "C" fn other_management(_: u8) -> u8 {
 thread_local! {
     /// What the post did, in order.
     static LOG: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    static NETWORKING: Cell<bool> = const { Cell::new(false) };
     static COMMAND: Cell<Option<&'static CommandServices>> = const { Cell::new(None) };
     static NETWORK: Cell<Option<&'static crate::network_command::Services>> =
         const { Cell::new(None) };
@@ -82,9 +80,6 @@ fn log(entry: String) {
 fn dest_of_main_view() -> String {
     let view = MAIN_VIEW.get().expect("the main window has a view");
     format!("{} {}", view.dest_scrollpos_x(), view.dest_scrollpos_y())
-}
-extern "C" fn networking() -> bool {
-    NETWORKING.get()
 }
 extern "C" fn deity() -> u8 {
     Owner::OWNER_DEITY.base()
@@ -162,13 +157,12 @@ fn install() {
         ..crate::test_tables::TRAIN_LEAVES
     });
     let finance = leak(crate::company::FinanceServices {
-        networking,
         pool: crate::test_kit::no_company_pool(),
     });
     crate::test_kit::valid_companies(&[]);
+    crate::network::set_network_server(true);
     let companies = leak(crate::company::Services {
         finance,
-        network_server: const_true0,
         shared,
         ..crate::test_tables::COMPANY
     });
@@ -300,7 +294,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
 #[test]
 fn a_networked_post_queues_the_command_and_calls_nothing() {
     install();
-    NETWORKING.set(true);
+    crate::network::set_networking(true);
     assert_eq!(post(ViewportScrollTarget::VST_EVERYONE), (true, Vec::new()));
     let queued = crate::network_command::queued_for_test();
     let [packet] = queued.as_slice() else {

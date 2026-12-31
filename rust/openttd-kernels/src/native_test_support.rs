@@ -165,6 +165,25 @@ pub extern "C" fn openttd_test_coordinator_connecting() -> u8 {
     crate::network_coordinator::connecting().into()
 }
 
+/// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
+type CallbackObserver = extern "C" fn(u8, u8, *const crate::services::CommandCost, u32);
+static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();
+
+/// Have every later callback of a command passed to `observer`, for `network_protocol-console.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_callbacks(observer: CallbackObserver) {
+    CALLBACK_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, of a callback before it runs.
+pub(crate) fn observe_callback(callback: u8, reply: &crate::network_command::Reply<'_>) {
+    if let Some(observer) = CALLBACK_OBSERVER.get() {
+        let cmd = reply.cmd.to_underlying();
+        observer(callback, cmd, reply.result.0, reply.tile.base());
+    }
+}
+
 /// What [`background_loop_ended`] calls.
 static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
 
@@ -180,27 +199,6 @@ pub extern "C" fn openttd_test_observe_background_loops(observer: extern "C" fn(
 pub(crate) fn background_loop_ended() {
     if let Some(observer) = BACKGROUND_LOOP_OBSERVER.get() {
         observer();
-    }
-}
-
-/// What [`queued_packet`] calls with the packet's bytes.
-static QUEUED_PACKET_OBSERVER: OnceLock<extern "C" fn(*const u8, usize)> = OnceLock::new();
-
-/// Have every packet that a TCP socket queues passed to `observer`, for `company_economy.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_observe_queued_packets(observer: extern "C" fn(*const u8, usize)) {
-    QUEUED_PACKET_OBSERVER.get_or_init(|| observer);
-    crate::network_tcp::testing::observe(queued_packet);
-}
-fn queued_packet(
-    _: *mut crate::network_tcp::NetworkTCPSocketHandler,
-    event: &crate::network_tcp::testing::Event<'_>,
-) {
-    if let (Some(observer), crate::network_tcp::testing::Event::Queued(packet)) =
-        (QUEUED_PACKET_OBSERVER.get(), event)
-    {
-        observer(packet.data, packet.size);
     }
 }
 
@@ -242,13 +240,6 @@ pub unsafe extern "C" fn openttd_test_client_catches_up(
         read_field!(sync, last_frame_server),
     ];
     server::delete(cs);
-}
-
-/// Make a new client's socket, without a connection, for `company_economy.cpp`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export the fixtures call by name")]
-pub extern "C" fn openttd_test_network_client() {
-    crate::network_client::testing::client(crate::network_client::ServerStatus::STATUS_INACTIVE);
 }
 
 /// Whether the whole screen was marked for repaint since the last call.

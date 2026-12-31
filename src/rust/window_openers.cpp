@@ -24,7 +24,6 @@
 #include "../news_func.h"
 #include "../news_gui.h"
 #include "../openttd.h"
-#include "../road_gui.h"
 #include "../screenshot_gui.h"
 #include "../script/script_gui.h"
 #include "../smallmap_gui.h"
@@ -53,7 +52,6 @@ void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 void InitializeAirportGui();
 void InitializeDockGui();
 void InitializeMusic();
-void InitializeRoadGui();
 
 /** Call a command of `station_gui.rs`, whose captures are given. */
 using RustStationPickerCall = uint8_t(const StationPickerCaptures *captures, bool test, uint16_t to_join) noexcept;
@@ -67,6 +65,7 @@ static StationPickerCmdProc RustStationPickerCmdProc(const StationPickerCaptures
 static const OpenTTDWindowOpeners _rust_window_openers{
 	.ask_exit_to_game_menu = []() noexcept { AskExitToGameMenu(); },
 	.check_redraw_rail_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRailWaypointCoverage(static_cast<const Window *>(w)); },
+	.check_redraw_road_waypoint_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawRoadWaypointCoverage(static_cast<const Window *>(w)); },
 	.check_redraw_station_coverage = [](const OpenTTDWindow *w) noexcept { CheckRedrawStationCoverage(static_cast<const Window *>(w)); },
 	.do_zoom_in_out_window = [](uint8_t how, OpenTTDWindow *w) noexcept -> uint8_t { return DoZoomInOutWindow(static_cast<ZoomStateChange>(how), static_cast<Window *>(w)); },
 	.draw_company_manager_face = [](const CompanyManagerFace *cmf, uint8_t colour, const Rect *r) noexcept { DrawCompanyManagerFace(*cmf, static_cast<Colours>(colour), *r); },
@@ -78,7 +77,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
-	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_newgrf_inspectable = [](uint8_t feature, uint32_t index) noexcept -> uint8_t { return IsNewGRFInspectable(static_cast<GrfSpecFeature>(feature), index) ? 1 : 0; },
 	.network_init_chat_message = []() noexcept { NetworkInitChatMessage(); },
@@ -90,8 +88,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_build_docks_scen_toolbar = []() noexcept { ShowBuildDocksScenToolbar(); },
 	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_road_scen_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadScenToolbar(static_cast<RoadType>(roadtype)); },
-	.show_build_road_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
 	.show_build_vehicle_window = [](uint32_t tile, uint8_t type) noexcept { ShowBuildVehicleWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
@@ -128,6 +124,9 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_script_league_table = [](uint8_t table) noexcept { ShowScriptLeagueTable(LeagueTableID{table}); },
 	.show_select_rail_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
 		ShowSelectRailWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
+	},
+	.show_select_road_waypoint_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
+		ShowSelectRoadWaypointIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));
 	},
 	.show_select_station_if_needed = [](uint32_t tile, uint16_t w, uint16_t h, const StationPickerCaptures *captures, RustStationPickerCall *call) noexcept {
 		ShowSelectStationIfNeeded(TileArea(TileIndex{tile}, w, h), RustStationPickerCmdProc(*captures, call));

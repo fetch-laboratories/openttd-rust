@@ -932,13 +932,6 @@ impl ClockServices {
     }
 }
 
-/// `_economy_companies_monthly` (`economy.cpp`) for the C++ test of a month.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the entry under its C name")]
-pub extern "C" fn openttd_rust_clock_economy_month(s: &crate::company::Services) {
-    crate::company::economy_companies_monthly(s);
-}
-
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDClockState" ["clocks"] => ClockState { calendar_year, calendar_date, economy_year, economy_date, days_since_last_month, calendar_date_fract, calendar_sub_date_fract, economy_date_fract, calendar_month, economy_month };

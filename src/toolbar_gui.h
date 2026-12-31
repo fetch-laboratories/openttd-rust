@@ -19,8 +19,6 @@ void OPENTTD_RUST_CALL openttd_rust_toggle_bounding_boxes();
 void OPENTTD_RUST_CALL openttd_rust_toggle_dirty_blocks();
 void OPENTTD_RUST_CALL openttd_rust_toggle_widget_outlines();
 
-extern RoadType _last_built_roadtype;
-extern RoadType _last_built_tramtype;
 extern uint _toolbar_width;
 }
 

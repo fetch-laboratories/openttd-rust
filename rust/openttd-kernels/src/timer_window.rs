@@ -53,6 +53,7 @@ enum Place {
 #[derive(Clone)]
 enum Timer {
     Core(&'static CoreTimer),
+    CoreTimeout(&'static CoreTimeout),
     Rust(Weak<dyn WindowTimer>),
     Native(NativeTimer<Milliseconds, Wrapping<Milliseconds>>),
 }
@@ -94,6 +95,9 @@ impl TimerSet {
         for (place, timer) in CORE_TIMERS.iter().enumerate() {
             self.insert((timer.period, Place::Core(place)), Timer::Core(timer));
         }
+        let timeout = &crate::network_content::REQUEST_QUEUE_TIMEOUT;
+        let key = (timeout.period, Place::Core(CORE_TIMERS.len()));
+        self.insert(key, Timer::CoreTimeout(timeout));
         self.has_core_timers = true;
     }
 }
@@ -127,6 +131,56 @@ impl CoreTimer {
             period: interval,
             elapsed: GameState::new(Wrapping(0)),
             callback,
+        }
+    }
+}
+
+/// A `TimeoutTimer<TimerWindow>` that is a static: it fires once after each reset.
+pub(crate) struct CoreTimeout {
+    /// The timeout before the callback.
+    period: Milliseconds,
+    /// The storage of the timer.
+    elapsed: GameState<Wrapping<Milliseconds>>,
+    /// Whether the timeout has occurred.
+    fired: GameState<bool>,
+    /// The callback.
+    callback: fn(),
+}
+
+impl CoreTimeout {
+    /// `TimeoutTimer(timeout, callback)`: it starts aborted.
+    pub(crate) const fn new(timeout: Milliseconds, callback: fn()) -> Self {
+        Self {
+            period: timeout,
+            elapsed: GameState::new(Wrapping(0)),
+            fired: GameState::new(true),
+            callback,
+        }
+    }
+
+    /// `Reset()`: reset the timer, so it will fire again after the timeout.
+    #[expect(unsafe_code, reason = "stores to the timer's own storage")]
+    pub(crate) fn reset(&self) {
+        // SAFETY: The module's contract; two stores.
+        unsafe {
+            self.fired.get().write(false);
+            self.elapsed.get().write(Wrapping(0));
+        }
+    }
+
+    /// `Elapsed(delta)`.
+    #[expect(unsafe_code, reason = "loads and stores of the timer's own storage")]
+    fn elapsed(&self, delta: Milliseconds) {
+        // SAFETY: The module's contract; one load.
+        if unsafe { self.fired.get().read() } {
+            return;
+        }
+        let (delta, period) = (Wrapping(delta), Wrapping(self.period));
+        // SAFETY: The module's contract: only this pass uses the storage.
+        if unsafe { timeout_passed(self.elapsed.get(), delta, period) } {
+            // SAFETY: The module's contract; one store, before the callback, which may reset it.
+            unsafe { self.fired.get().write(true) };
+            (self.callback)();
         }
     }
 }
@@ -385,6 +439,7 @@ pub(crate) fn elapsed(delta: Milliseconds) {
                     (timer.callback)(count);
                 }
             }
+            Timer::CoreTimeout(timer) => timer.elapsed(delta),
             Timer::Rust(timer) => {
                 if let Some(timer) = timer.upgrade() {
                     timer.elapsed(delta);
@@ -438,7 +493,6 @@ pub unsafe extern "C" fn openttd_rust_window_unregister(
 mod tests {
     use super::*;
     use crate::geometry_type::Rect;
-    use crate::test_kit::leak;
     use crate::timer_manager::testing::{TestTimer, on_callback, take};
     use crate::window_func::testing::{NO_HANDLER, open_window};
     use crate::window_gui::{WindowHandlerTable, WindowRecord};
@@ -554,10 +608,7 @@ mod tests {
         }));
         register(Box::leak(Box::new(Native::interval('n', 30))));
         let (older, _younger) = (interval('r', 30), interval('s', 30));
-        crate::console::bind(leak(crate::console::Services {
-            network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
-            ..crate::console::Services::TEST_TABLE
-        }));
+        crate::console::bind(&crate::console::Services::TEST_TABLE);
         let place = Rect {
             left: 0,
             top: 0,

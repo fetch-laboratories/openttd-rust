@@ -11,7 +11,7 @@
 
 use super::help;
 use crate::command::PostedCommand;
-use crate::command_post::{company, networking, shared};
+use crate::command_post::{company, shared};
 use crate::company::{CompanyRef, calculate_company_value, num_vehicle};
 use crate::console::{Threw, services};
 use crate::console_func::iconsole_print;
@@ -21,6 +21,7 @@ use crate::fileio_type::AbstractFileType;
 use crate::integer::parse_integer;
 use crate::local_time::DateTime;
 use crate::map_func::World;
+use crate::network::{network_dedicated, networking};
 use crate::network_command::CommandCallback;
 use crate::openttd::{GameMode, PauseMode, SwitchMode};
 use crate::raw_field::read_field;
@@ -602,7 +603,7 @@ pub(super) fn con_part(argv: &[&[u8]]) -> bool {
         return false;
     }
 
-    if services().network_dedicated() {
+    if network_dedicated() {
         iconsole_print(CC_ERROR, b"A dedicated server can not leave the game.");
         return false;
     }

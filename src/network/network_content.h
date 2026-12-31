@@ -10,10 +10,13 @@
 #ifndef NETWORK_CONTENT_H
 #define NETWORK_CONTENT_H
 
+#include <algorithm>
+#include <array>
 #include <ranges>
-#include "core/core.h"
+#include <span>
+#include "core/config.h"
 #include "core/tcp_content_type.h"
-#include "../core/container_func.hpp"
+#include "../newgrf_config.h"
 #include "../rust/network_content_ffi.h"
 
 /** Callbacks for notifying others about incoming data */
@@ -52,58 +55,75 @@ struct ContentCallback {
 	virtual ~ContentCallback() = default;
 };
 
-/**
- * Socket handler for the content server connection; Rust owns its socket, metadata, dependency and download state.
- */
+/** The content client, whose state is Rust's (network_content.rs), for its windows. */
 class ClientNetworkContentSocketHandler {
-protected:
-	std::optional<FileHandle> cur_file; ///< Currently downloaded file
-
-	friend const OpenTTDContentServices &GetRustContentServices() noexcept;
-
 public:
-	ClientNetworkContentSocketHandler();
-	~ClientNetworkContentSocketHandler();
+	static void Connect() { openttd_rust_content_connect(); }
+	static void CloseConnection() { openttd_rust_content_close(); }
+	static void Cancel() { openttd_rust_content_cancel(); }
 
-	void Connect();
-	void Cancel();
+	static void RequestContentList(ContentType type) { openttd_rust_content_request_type(type); }
+	static void RequestContentList(std::span<const ContentID> content_ids) { openttd_rust_content_request_ids(content_ids.data(), content_ids.size()); }
 
-	void RequestContentList(ContentType type);
-	void RequestContentList(std::span<const ContentID> content_ids);
-	void RequestContentList(ContentVector *cv, bool send_md5sum = true);
+	/**
+	 * Request the content list for a list of content infos.
+	 * @param cv The infos, which may be \c nullptr. The client takes those that it does not know.
+	 * @param send_md5sum Whether to send the checksums, too.
+	 */
+	static void RequestContentList(ContentVector *cv, bool send_md5sum = true)
+	{
+		if (cv == nullptr) return;
 
-	void DownloadSelectedContent(uint &files, uint &bytes, bool fallback = false);
-	void RequestQueuedContentInfo();
+		/* The missing NewGRFs of a game are the longest list, and Rust asserts that there are fewer than 255. */
+		std::array<ContentInfo *, NETWORK_MAX_GRF_COUNT> infos;
+		const size_t count = std::min(cv->size(), infos.size());
+		for (size_t i = 0; i < count; i++) infos[i] = (*cv)[i].get();
+		openttd_rust_content_request_vector(infos.data(), count, send_md5sum);
+		for (size_t i = 0; i < count; i++) {
+			if (infos[i] == nullptr) static_cast<void>((*cv)[i].release());
+		}
+	}
 
-	void Select(ContentID cid);
-	void Unselect(ContentID cid);
-	void SelectAll();
-	void SelectUpgrade();
-	void UnselectAll();
-	void ToggleSelectedState(const ContentInfo &ci);
+	static void DownloadSelectedContent(uint &files, uint &bytes, bool fallback = false)
+	{
+		files = bytes = 0; // Rust takes references to them.
+		openttd_rust_content_download(&files, &bytes, fallback);
+	}
 
-	void ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child) const;
+	static void Select(ContentID cid) { openttd_rust_content_select(cid); }
+	static void Unselect(ContentID cid) { openttd_rust_content_unselect(cid); }
+	static void SelectAll() { openttd_rust_content_select_all(); }
+	static void SelectUpgrade() { openttd_rust_content_select_upgrade(); }
+	static void UnselectAll() { openttd_rust_content_unselect_all(); }
+	static void ToggleSelectedState(const ContentInfo &ci) { openttd_rust_content_toggle(&ci); }
+
+	/** Appends the content that depends on \a child, directly or not, and \a child itself. */
+	static void ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child)
+	{
+		openttd_rust_content_tree(&tree, child, [](void *tree, const ContentInfo *ci) noexcept { static_cast<ConstContentVector *>(tree)->push_back(ci); });
+	}
 
 	/**
 	 * Get a read-only view of content info for iterating externally.
 	 * @return Read-only view of content info.
 	 */
-	auto Info() const
+	static auto Info()
 	{
-		size_t count;
-		OpenTTDContentInfo *const *infos = openttd_rust_content_infos(&count);
-		return std::span(infos, count) | std::views::transform([](const OpenTTDContentInfo *ci) -> const ContentInfo & { return static_cast<const ContentInfo &>(*ci); });
+		size_t count = 0;
+		ContentInfo *const *infos = openttd_rust_content_infos(&count);
+		return std::span(infos, count) | std::views::transform([](const ContentInfo *ci) -> const ContentInfo & { return *ci; });
 	}
 
-	void Clear();
+	static void Clear() { openttd_rust_content_clear(); }
 
 	/** Add a callback to this class */
-	void AddCallback(ContentCallback *cb) { openttd_rust_content_add_callback(cb); }
+	static void AddCallback(ContentCallback *cb) { openttd_rust_content_add_callback(cb); }
 	/** Remove a callback */
-	void RemoveCallback(ContentCallback *cb) { openttd_rust_content_remove_callback(cb); }
+	static void RemoveCallback(ContentCallback *cb) { openttd_rust_content_remove_callback(cb); }
 };
 
-extern ClientNetworkContentSocketHandler _network_content_client;
+/** The client we use to connect to the server. */
+inline constexpr ClientNetworkContentSocketHandler _network_content_client;
 
 void ShowNetworkContentListWindow(ContentVector *cv = nullptr, ContentType type1 = CONTENT_TYPE_END, ContentType type2 = CONTENT_TYPE_END);
 

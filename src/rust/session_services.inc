@@ -24,7 +24,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.engines = &GetRustEngineLoadingServices(),
 		.failed = [](OpenTTDSessionFrame *f) noexcept { return f->exception != nullptr; },
 		.fix_title_zoom = []() noexcept { FixTitleGameZoom(); },
-		.is_network_server = &_is_network_server,
 		.leave_survey = []() noexcept { _survey.Transmit(NetworkSurveyHandler::Reason::LEAVE); },
 		.links = &GetRustStationLinks(),
 		.music = []() noexcept { MusicLoop(); },
@@ -33,7 +32,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.news = []() noexcept { NewsLoop(); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
-		.road_gui = []() noexcept { InitializeRoadGUI(); },
 		.schedule = &LinkGraphSchedule::services,
 		.script_unwind = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->exception); },
 		.scripts_enabled = []() noexcept {

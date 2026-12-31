@@ -8,9 +8,7 @@
 //! Class which manipulates the game (`script/api/script_game.cpp`): the multiplayer query the
 //! viewport wrappers use.
 
-use crate::script_host::{self, Services};
-
 /// `ScriptGame::IsMultiplayer`: is this a multiplayer game?
-pub(crate) fn is_multiplayer(s: &Services) -> bool {
-    (script_host::company_services(s).network_server)()
+pub(crate) fn is_multiplayer() -> bool {
+    crate::network::network_server()
 }

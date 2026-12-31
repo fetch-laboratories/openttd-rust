@@ -1,11 +1,9 @@
 add_files(
     address.h
     config.h
-    core.h
     network_game_info.h
     http.h
     os_abstraction.h
-    tcp_content.cpp
     tcp_content_type.h
     tcp_game.h
 )

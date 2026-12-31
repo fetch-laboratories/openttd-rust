@@ -17,21 +17,6 @@
 #include "transparency.h"
 
 /**
- * Create the road-part which belongs to the given DiagDirection
- *
- * This function returns a RoadBits value which belongs to
- * the given DiagDirection.
- *
- * @param d The DiagDirection
- * @return The result RoadBits which the selected road-part set
- */
-inline RoadBits DiagDirToRoadBits(DiagDirection d)
-{
-	assert(IsValidDiagDirection(d));
-	return (RoadBits)(ROAD_NW << (3 ^ d));
-}
-
-/**
  * Create the road-part which belongs to the given Axis
  *
  * This function returns a RoadBits value which belongs to
@@ -60,7 +45,5 @@ inline Money RoadMaintenanceCost(RoadType roadtype, uint32_t num, uint32_t total
 	return (_price[PR_INFRASTRUCTURE_ROAD] * GetRoadTypeInfo(roadtype)->maintenance_multiplier * num * (1 + IntSqrt(total_num))) >> 12;
 }
 
-bool ValParamRoadType(RoadType roadtype);
-RoadTypes GetRoadTypes(bool introduces);
 
 #endif /* ROAD_FUNC_H */

@@ -845,7 +845,7 @@ fn draw_depot(world: &World<'_>, ti: &mut TileInfo) {
 
 /// `DrawRoadDepotSprite`: draw the road depot sprite at an offset in a window. `dir` is the
 /// direction the depot must be facing and `rt` the road type of the depot to draw.
-fn draw_road_depot_sprite(x: i32, y: i32, dir: DiagDirection, rt: RoadType) {
+pub fn draw_road_depot_sprite(x: i32, y: i32, dir: DiagDirection, rt: RoadType) {
     let palette = get_company_palette(local_company(shared()));
 
     let rti = get_road_type_info(rt);
@@ -861,16 +861,4 @@ fn draw_road_depot_sprite(x: i32, y: i32, dir: DiagDirection, rt: RoadType) {
     }
 
     draw_rail_tile_seq_in_gui(x, y, dts.seq, relocation, 0, palette);
-}
-
-/// `DrawRoadDepotSprite`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_road_depot_sprite(
-    x: i32,
-    y: i32,
-    dir: DiagDirection,
-    rt: RoadType,
-) {
-    draw_road_depot_sprite(x, y, dir, rt);
 }

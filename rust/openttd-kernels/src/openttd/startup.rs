@@ -29,6 +29,7 @@ use crate::genworld::{GENERATE_NEW_SEED, GenWorldMode, generate_world};
 use crate::geometry_type::Dimension;
 use crate::gfx_type::{FontSizes, Support8bpp};
 use crate::industrytype::NativeVec;
+use crate::network::network_available;
 use crate::network_internal::NETWORK_BIND_LIST;
 use crate::newgrf_config::{reset_grf_config, update_newgrf_config_palette};
 use crate::openttd::{GameMode, SwitchMode};
@@ -143,13 +144,12 @@ impl AfterNewGrfScan {
             make_newgame_settings_live();
         }
 
-        if crate::network_lifecycle::network_available() && !self.connection_string.is_empty() {
+        if network_available() && !self.connection_string.is_empty() {
             session.load_intro_game(true)?;
             set_switch_mode(SwitchMode::SM_NONE);
 
             let network = session.services().network();
             crate::network_lifecycle::connect_game(
-                network.lifecycle,
                 network,
                 &self.connection_string,
                 CompanyID::COMPANY_NEW_COMPANY,

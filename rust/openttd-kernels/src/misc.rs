@@ -164,7 +164,7 @@ pub(crate) fn initialize_game(
     // SAFETY: The process-lifetime table the world generation's table names.
     unsafe { crate::landscape_generation::initialize_landscape(session.world().landscape()) };
     crate::window::installed::initialize_rail_gui();
-    (openers().initialize_road_gui)();
+    crate::window::installed::initialize_road_gui();
     (openers().initialize_airport_gui)();
     (openers().initialize_dock_gui)();
     initialize_graph_gui();
@@ -258,7 +258,6 @@ pub(crate) mod testing {
                 initialize_airport_gui: noop0,
                 initialize_dock_gui: noop0,
                 initialize_music: noop0,
-                initialize_road_gui: noop0,
                 initialize_script_gui: noop0,
                 ..Openers::TEST_TABLE
             }));

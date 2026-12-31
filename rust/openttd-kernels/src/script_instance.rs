@@ -605,15 +605,11 @@ pub(crate) mod tests {
         /// The company table of a test that sets none: a network client with an empty
         /// company pool, so the cores' entries and `AI::KillAll` return before any leaf.
         static CLIENT: &'static crate::company::Services = Box::leak(Box::new(crate::company::Services {
-            finance: &crate::company::FinanceServices {
-                networking: crate::test_tables::const_true0,
-                ..crate::test_tables::FINANCE
-            },
+            finance: &crate::test_tables::FINANCE,
             shared: &crate::services::Services {
                 company_identity: crate::test_kit::no_companies,
                 ..crate::test_tables::SHARED
             },
-            network_server: crate::test_tables::const_false0,
             ..crate::test_tables::COMPANY
         }));
     }
@@ -621,6 +617,7 @@ pub(crate) mod tests {
     extern "C" fn companies() -> &'static crate::company::Services {
         let table = COMPANIES.with(|c| *c.borrow());
         if table.is_null() {
+            crate::network::set_networking(true);
             CLIENT.with(|c| *c)
         } else {
             // SAFETY: The tests install leaked tables only.

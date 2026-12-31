@@ -620,7 +620,7 @@ mod tests {
     use crate::news_func::testing::{Effect as News, Param, encoded};
     use crate::orders::Order;
     use crate::test_tables::{
-        COMMANDS, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED, VEHICLE,
+        COMMANDS, COMPANY_IDENTITY, FLEET_GROUPS, FLEET_TRANSACTIONS, SHARED, VEHICLE,
     };
     use crate::vehicle::lifecycle::tests::tables;
     use crate::vehicle_base::VehicleRecord;
@@ -840,7 +840,6 @@ mod tests {
                 commands: leak(services::CommandServices {
                     finance: leak(crate::company::FinanceServices {
                         pool: finance_pool().slot(),
-                        ..FINANCE
                     }),
                     shared: shared(),
                     ..COMMANDS

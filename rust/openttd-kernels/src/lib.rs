@@ -233,6 +233,7 @@ mod music;
 mod music_driver;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
+mod network;
 mod network_admin;
 mod network_auth;
 pub mod network_base;
@@ -365,6 +366,7 @@ mod road;
 mod road_cmd;
 mod road_data;
 mod road_func;
+mod road_gui;
 mod road_map;
 mod road_stop;
 pub mod road_type;

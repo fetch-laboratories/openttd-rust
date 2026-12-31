@@ -58,7 +58,6 @@ add_files(
     bootstrap_gui.cpp
     bridge.h
     bridge_gui.cpp
-    bridge_map.cpp
     bridge_map.h
     bridge_type.h
     build_vehicle_gui.cpp
@@ -82,7 +81,6 @@ add_files(
     company_gui.h
     company_manager_face.h
     company_type.h
-    console_cmds.cpp
     console_func.h
     console_internal.h
     console_type.h
@@ -183,7 +181,6 @@ add_files(
     industry_map.h
     industry_type.h
     industrytype.h
-    ini_type.h
     intro_gui.cpp
     landscape.cpp
     rust/company_identity_adapter.cpp
@@ -339,9 +336,6 @@ add_files(
     order_type.h
     palette_func.h
     pbs.cpp
-    picker_func.h
-    picker_gui.cpp
-    picker_gui.h
     progress.h
     querystring_gui.h
     rail.cpp
@@ -358,7 +352,6 @@ add_files(
     road_cmd.cpp
     road_cmd.h
     road_func.h
-    road_gui.cpp
     road_gui.h
     road_map.cpp
     road_map.h

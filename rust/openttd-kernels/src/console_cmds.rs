@@ -5,25 +5,29 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Implementation of the console hooks (`console_cmds.cpp`): all commands and aliases but the
-//! 19 commands of the network game and the content service, which stay C++ until #730 and which
-//! `IConsoleStdLibRegister` registers.
+//! Implementation of the console hooks (`console_cmds.cpp`): all commands and aliases. The C++
+//! `IConsoleStdLibRegister` is empty, and is where the harness adds commands of its own.
 //!
 //! A command gets no arguments when it is asked for its help, else its own name and what follows
 //! it. It returns whether it understood them. It runs under the game-state mutex, also while a map
 //! is generated, and holds no borrow of game state over a print, which can reach the network.
 
+use self::network::{
+    con_hook_client_only, con_hook_need_network, con_hook_need_non_dedicated_network,
+    con_hook_server_only,
+};
 use crate::byte_strings::{native_str_equals_ignore_case, native_str_starts_with_ignore_case};
-use crate::command_post::{network_server, networking};
+use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::console::IConsoleCmdProc::{Rust, RustCaller};
 use crate::console::{
-    self, ConsoleHookResult, IConsoleCmdProc, IConsoleHook, Threw, alias_get, cmd_get, services,
+    self, ConsoleHookResult, IConsoleCmdProc, IConsoleHook, Threw, alias_get, cmd_get,
 };
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEBUG, CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO, CC_WARNING};
 use crate::debug::{Bytes, format};
 use crate::fontcache;
 use crate::gfx_type::{FontSize, FontSizes, TextColour, font_size_to_name};
+use crate::network::{network_dedicated, network_server, networking};
 use crate::newgrf::{GRFFile, grf_file_at, grf_files_size};
 use crate::newgrf_profiling::{self as profiling, Selection, grf_file, printed_grfid};
 use crate::openttd::GameMode;
@@ -36,9 +40,11 @@ use crate::window_type::{WindowClass, WindowNumber};
 use openttd_core::string_consumer::StringConsumer;
 
 mod ai;
+pub(crate) mod content;
 mod dump_info;
 mod files;
 mod game;
+mod network;
 mod scripts;
 #[cfg(test)]
 mod tests;
@@ -50,6 +56,20 @@ fn help(lines: &[&str]) -> bool {
         iconsole_print(CC_HELP, line.as_bytes());
     }
     true
+}
+
+/// `ParseCompanyID`: a company as the player counts them, from 1.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`ParseType` casts the uint32_t to a CompanyID"
+)]
+fn parse_company_id(arg: &[u8]) -> Option<CompanyID> {
+    let company_id = crate::integer::parse_integer(arg, 10, 32, false)? as u8;
+    Some(CompanyID::from_base(if company_id <= MAX_COMPANIES {
+        company_id.wrapping_sub(1)
+    } else {
+        company_id
+    }))
 }
 
 /// Run `body`, which can raise a script's exception, with the slot of the command: both are the
@@ -739,7 +759,7 @@ fn con_framerate_window(argv: &[&[u8]]) -> bool {
         return help(&["Open the frame rate window."]);
     }
 
-    if services().network_dedicated() {
+    if network_dedicated() {
         iconsole_print(
             CC_ERROR,
             b"Can not open frame rate window on a dedicated server.",
@@ -758,8 +778,8 @@ fn con_framerate_window(argv: &[&[u8]]) -> bool {
 /// A command: its name, its process and its hook.
 type CommandRow = (&'static [u8], IConsoleCmdProc, Option<IConsoleHook>);
 
-/// The commands of `IConsoleStdLibRegister` that are Rust's.
-const COMMANDS: [CommandRow; 64] = [
+/// The commands of `IConsoleStdLibRegister`.
+const COMMANDS: [CommandRow; 82] = [
     (b"help", RustCaller(con_help), None),
     (b"debug_level", Rust(con_debug_level), None),
     (b"info_cmd", Rust(con_info_cmd), None),
@@ -831,6 +851,80 @@ const COMMANDS: [CommandRow; 64] = [
     (b"rescan_game", RustCaller(ai::con_rescan_game), None),
     (b"companies", Rust(game::con_companies), None),
     /* networking functions */
+    /*** Networking commands ***/
+    (b"say", Rust(network::con_say), Some(con_hook_need_network)),
+    (
+        b"say_company",
+        Rust(network::con_say_company),
+        Some(con_hook_need_network),
+    ),
+    (
+        b"say_client",
+        Rust(network::con_say_client),
+        Some(con_hook_need_network),
+    ),
+    (
+        b"connect",
+        Rust(network::con_network_connect),
+        Some(con_hook_client_only),
+    ),
+    (
+        b"clients",
+        Rust(network::con_network_clients),
+        Some(con_hook_need_network),
+    ),
+    (
+        b"status",
+        Rust(network::con_status),
+        Some(con_hook_server_only),
+    ),
+    (
+        b"server_info",
+        Rust(network::con_server_info),
+        Some(con_hook_server_only),
+    ),
+    (
+        b"reconnect",
+        Rust(network::con_network_reconnect),
+        Some(con_hook_client_only),
+    ),
+    (
+        b"rcon",
+        RustCaller(network::con_rcon),
+        Some(con_hook_need_network),
+    ),
+    (
+        b"join",
+        Rust(network::con_join_company),
+        Some(con_hook_need_non_dedicated_network),
+    ),
+    (
+        b"move",
+        Rust(network::con_move_client),
+        Some(con_hook_server_only),
+    ),
+    (
+        b"reset_company",
+        Rust(network::con_reset_company),
+        Some(con_hook_server_only),
+    ),
+    (
+        b"client_name",
+        Rust(network::con_client_nick_change),
+        Some(con_hook_server_only),
+    ),
+    (b"kick", Rust(network::con_kick), Some(con_hook_server_only)),
+    (b"ban", Rust(network::con_ban), Some(con_hook_server_only)),
+    (
+        b"unban",
+        Rust(network::con_unban),
+        Some(con_hook_server_only),
+    ),
+    (
+        b"banlist",
+        Rust(network::con_ban_list),
+        Some(con_hook_server_only),
+    ),
     (
         b"pause",
         Rust(game::con_pause_game),
@@ -840,6 +934,11 @@ const COMMANDS: [CommandRow; 64] = [
         b"unpause",
         Rust(game::con_unpause_game),
         Some(con_hook_server_or_no_network),
+    ),
+    (
+        b"authorized_key",
+        Rust(network::con_network_authorized_key),
+        Some(con_hook_server_only),
     ),
     /* debugging stuff */
     (b"fps", Rust(con_framerate), None),
@@ -853,8 +952,7 @@ const COMMANDS: [CommandRow; 64] = [
     (b"dump_info", Rust(dump_info::con_dump_info), None),
 ];
 
-/// The aliases of `IConsoleStdLibRegister`, and the command lines they stand for. Some are of
-/// commands that are C++'s.
+/// The aliases of `IConsoleStdLibRegister`, and the command lines they stand for.
 const ALIASES: [(&[u8], &[u8]); 32] = [
     (b"dir", b"ls"),
     (b"del", b"rm %+"),
@@ -891,12 +989,12 @@ const ALIASES: [(&[u8], &[u8]); 32] = [
     (b"reload_cfg", b"setting reload_cfg %+"),
 ];
 
-/// `IConsoleStdLibRegister`: register the commands and aliases, but for the commands that C++ keeps
-/// (`std_lib_register`), and the timer of `schedule`.
+/// `IConsoleStdLibRegister`: register the commands and aliases, and the timer of `schedule`.
 pub(crate) fn iconsole_std_lib_register() {
     for (name, proc, hook) in COMMANDS {
         console::cmd_register(name, proc, hook);
     }
+    content::register();
     for (name, cmd) in ALIASES {
         console::alias_register(name, cmd);
     }

@@ -261,7 +261,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     }
     let finance = leak(crate::company::FinanceServices {
         pool: companies.slot(),
-        ..crate::test_tables::FINANCE
     });
     let mut shared = crate::services::fixture();
     shared.map = fixture::statics();

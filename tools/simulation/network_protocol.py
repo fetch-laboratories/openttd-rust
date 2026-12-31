@@ -182,12 +182,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         source,
         "network_protocol",
         wraps=(
-            CALLBACK,
             "pthread_setname_np",
             *(
                 ("pthread_join",)
                 if candidate
                 else (
+                    CALLBACK,
                     "_ZN23NetworkTCPSocketHandler13ReceivePacketEv",
                     "_ZNSt6thread4joinEv",
                 )
@@ -507,8 +507,7 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
 
 def reconnect(server: Peer, issuer: Peer, joiner: Peer) -> None:
     """Let a joined client try what only a server may run, and then join anew."""
-    if under_memcheck():
-        network_talk.Talk(server, issuer, joiner).settle_join()
+    network_talk.Talk(server, issuer, joiner).settle_join()
     issuer.trigger(REFUSED)
     issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
     issuer.trigger("reconnect 1")
@@ -704,12 +703,13 @@ def await_sync(client: Peer, frames: range, count: int) -> None:
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
     """The comparisons are real, those of a command's frame too: none failed so far, and the
-    client loses its sync in the very frame of its command in which it drew a random number of
-    its own. It tells the server, which closes the connection, and ends."""
+    client loses its sync in the very frame of its command in which it left the server's
+    sequence of random numbers, which the console calls `drew`. It tells the server, which
+    closes the connection, and ends."""
     for peer in peers:
         if error := sync_error(peer):
             raise RuntimeError(f"{peer.folder.name}: {error}")
-    # It draws only where a sync packet waits for the frame, which not every frame has.
+    # It leaves it only where a sync packet waits for the frame, which not every frame has.
     for attempt in range(1, DRAWS + 1):
         client.trigger("draw")
         client.wait("NET574 drew ", attempt)
@@ -933,7 +933,7 @@ def observe(
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
-        "left": {"packets": {}, "server": []},
+        "left": {"keys": [], "packets": {}, "server": []},
         "live": {"commands": [], "seeds": []},
         "map": network_map.observe(server, (issuer, 3), (joiner, 3)),
         "replayed": replayed,

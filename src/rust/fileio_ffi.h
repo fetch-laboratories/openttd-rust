@@ -18,7 +18,6 @@ using OpenTTDAllocate = uint8_t *(OPENTTD_RUST_CALL *)(void *target, size_t leng
 /* These records name the callbacks above. */
 #include "abi-record-file_scanner.h"
 extern "C" {
-uint8_t openttd_rust_extract_tar(OpenTTDByteSpan tar_filename, Subdirectory subdir);
 uint8_t openttd_rust_file_exists(OpenTTDByteSpan filename);
 FILE *openttd_rust_file_open(OpenTTDByteSpan filename, OpenTTDByteSpan mode);
 uint32_t openttd_rust_file_scanner_scan(const OpenTTDFileScanner &scanner, OpenTTDByteSpan extension, Subdirectory sd, bool tars, bool recursive);
@@ -30,7 +29,6 @@ FILE *openttd_rust_fio_fopen_file(OpenTTDByteSpan filename, OpenTTDByteSpan mode
 void openttd_rust_fio_get_directory(Searchpath sp, Subdirectory subdir, OpenTTDPathSink sink, void *target);
 uint8_t openttd_rust_fio_remove(OpenTTDByteSpan filename);
 uint8_t openttd_rust_read_file_to_mem(OpenTTDByteSpan filename, size_t *length, size_t maxsize, OpenTTDAllocate allocate, void *target);
-uint8_t openttd_rust_tar_scanner_add_file(Subdirectory sd, OpenTTDByteSpan filename);
 uint32_t openttd_rust_tar_scanner_do_scan(uint8_t modes, OpenTTDScanFailed failed, void *target);
 }
 /** What a scan raised, kept in the frame of the facade that started it, because no exception crosses Rust. */

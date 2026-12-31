@@ -10,7 +10,6 @@ NetworkGame *openttd_rust_network_add_server(OpenTTDByteSpan connection_string, 
 void openttd_rust_network_game_list_remove_item(const NetworkGame *) noexcept;
 void openttd_rust_network_query_server(OpenTTDByteSpan connection_string) noexcept;
 void openttd_rust_network_rebuild_host_list() noexcept;
-uint8_t openttd_rust_network_spectator_count() noexcept;
 void openttd_rust_network_udp_search_game() noexcept;
 }
 #endif /* RUST_NETWORK_GAME_FFI_H */

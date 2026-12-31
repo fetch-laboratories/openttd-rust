@@ -38,7 +38,7 @@ class Scenario(core.Scenario, total=False):
 
 Run = core.Run
 
-NEWGRF, AI, AI_LIBRARY, SCENARIO, HEIGHTMAP, SOUNDS = 2, 3, 4, 5, 6, 7
+NEWGRF, AI, AI_LIBRARY, SCENARIO, HEIGHTMAP, SOUNDS, MUSIC = 2, 3, 4, 5, 6, 7, 8
 GAME, GAME_LIBRARY = 9, 10
 SERVER_INFO, SERVER_CONTENT = 4, 6
 NULL_SOUNDS = int.from_bytes(b"NULL", "little")
@@ -74,17 +74,44 @@ def info(*args: Any, **kwargs: Any) -> bytes:  # noqa: ANN401
     return packet(SERVER_INFO, info_payload(*args, **kwargs))
 
 
-def archive(cid: int) -> bytes:
+def tarball(cid: int) -> bytes:
     data = f"content 667 fixture {cid}\n".encode()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as tar:
         member = tarfile.TarInfo(f"s{cid}/readme.txt")
         member.size = len(data)
         tar.addfile(member, io.BytesIO(data))
-    return gzip.compress(buffer.getvalue(), mtime=0)
+    return buffer.getvalue()
 
 
-FILES = {cid: archive(cid) for cid in (120, 121, 122, 123, 125, 126, 128)}
+def archive(cid: int) -> bytes:
+    return gzip.compress(tarball(cid), mtime=0)
+
+
+def odd_archives() -> dict[int, bytes]:
+    """Archives that `GunzipFile` takes or refuses by what zlib says of their end."""
+    split = tarball(132)
+    return {
+        # Cut short: inside its data, and before its checksum.
+        129: archive(129)[:-60],
+        130: archive(130)[:-8],
+        # A wrong checksum.
+        131: archive(131)[:-8] + bytes(4) + archive(131)[-4:],
+        # Two members, bytes after the end, and a tar that is not compressed.
+        132: b"".join(gzip.compress(p, mtime=0) for p in (split[:700], split[700:])),
+        133: archive(133) + b"bytes after the end",
+        134: tarball(134),
+        # Base music, which the game takes out of its tar.
+        135: archive(135),
+    }
+
+
+ODD = odd_archives()
+FILES = {cid: archive(cid) for cid in (120, 121, 122, 123, 125, 126, 128)} | ODD
+
+
+def kind_of(cid: int) -> int:
+    return MUSIC if cid == 135 else SCENARIO
 
 
 def library(name: str, short: str, api: str = "AI") -> dict[str, bytes]:
@@ -347,7 +374,7 @@ LISTS = {
         for other in (0, 1)
     ],
     SCENARIO: [
-        info(SCENARIO, cid, len(data), f"s{cid}".encode(), uid=cid)
+        info(kind_of(cid), cid, len(data), f"s{cid}".encode(), uid=cid)
         for cid, data in FILES.items()
     ]
     + [info(SCENARIO, 124, 10, b"s124", uid=124)],
@@ -456,7 +483,7 @@ class ContentServer:
         data = FILES[cid]
         out = packet(
             SERVER_CONTENT,
-            struct.pack("<BII", SCENARIO, cid, len(data)) + f"s{cid}\0".encode(),
+            struct.pack("<BII", kind_of(cid), cid, len(data)) + f"s{cid}\0".encode(),
         )
         chunks = [data[i : i + 1000] for i in range(0, len(data), 1000)]
         if cid == 128:
@@ -572,6 +599,10 @@ def mirror_handler(log: list[str]) -> type[http.server.BaseHTTPRequestHandler]:
     return Mirror
 
 
+# The mark of a step that is a line of the console, not one of the fixture's.
+TYPED = "> "
+CONSOLE_LOG = "content.txt"
+
 STEPS = [
     "listen",
     # Metadata, stubs and dependency resolution.
@@ -599,9 +630,11 @@ STEPS = [
     "wait info 1",
     "extid 0 3:4141:00 4:5151:00",
     "wait info 1",
+    "address 100",
     "ids 100 999",
     "wait info 1",
     "idle 300",
+    "address 100",
     "state",
     f"update {SOUNDS}",
     "wait info 2",
@@ -618,7 +651,7 @@ STEPS = [
     # Downloads: HTTP, mirror failure, fallback URL, bad lines and cancellation.
     "unselectall",
     f"update {SCENARIO}",
-    "wait info 8",
+    f"wait info {len(FILES) + 1}",
     *[
         step
         for cid in (120, 121, 122, 125, 126)
@@ -637,6 +670,56 @@ STEPS = [
     "cancel",
     "idle 3000",
     "state",
+    # Each of the odd archives, whose data and end come in one packet each.
+    *[
+        step
+        for cid in ODD
+        for step in (
+            "unselectall",
+            f"select {cid}",
+            "mark",
+            "download 1",
+            f"wait progress {(len(ODD[cid]) + 999) // 1000 + 1}",
+        )
+    ],
+    "state",
+    # What a user types, with the console's own callback, up to the last connection.
+    f"{TYPED}script <log>",
+    "clear",
+    "close",
+    "mark",
+    f"{TYPED}content",
+    f"{TYPED}content update ai",
+    "wait info 4",
+    f"{TYPED}content state",
+    f"{TYPED}content state ALPHA",
+    f"{TYPED}content select",
+    f"{TYPED}content select 100",
+    f"{TYPED}content select",
+    "idle 600",
+    "wait info 1",
+    f"{TYPED}content select",
+    f"{TYPED}content select all",
+    f"{TYPED}content select x",
+    f"{TYPED}content unselect",
+    f"{TYPED}content unselect x",
+    f"{TYPED}content unselect 100",
+    f"{TYPED}content select",
+    f"{TYPED}content select 101",
+    f"{TYPED}content unselect all",
+    f"{TYPED}content select",
+    f"{TYPED}content nothing",
+    f"{TYPED}content update scenario",
+    f"wait info {len(FILES) + 1}",
+    f"update {SOUNDS}",
+    "wait info 2",
+    f"{TYPED}content upgrade",
+    f"{TYPED}content select",
+    f"{TYPED}content unselect all",
+    f"{TYPED}content download",
+    f"{TYPED}content select 120",
+    f"{TYPED}content download",
+    "wait complete 1",
     # Malformed packets.
     "update 1",
     "wait disconnect 1",
@@ -683,6 +766,7 @@ STEPS = [
     "wait connect 1",
     "close",
     "wait disconnect 1",
+    f"{TYPED}script",
     # Queries: no server, those that give no game info, and an invite code asked for twice
     # while the Game Coordinator refuses. The query of the server that hangs up stays until its
     # 5 seconds have passed, which they have before those of the silent one.
@@ -757,6 +841,33 @@ def game_args(scenario: Scenario) -> list[str]:
     steps."""
     probed = "content_protocol" in scenario and "console" in scenario
     return ["-d", "net=9"] if probed else []
+
+
+def console_line(step: str, run_dir: Path) -> str:
+    """The console's line for a step."""
+    if step.startswith(TYPED):
+        return step.removeprefix(TYPED).replace("<log>", str(run_dir / CONSOLE_LOG))
+    return f"content_probe {step}"
+
+
+def typed(run_dir: Path) -> list[str]:
+    """What the console said while its log was open, without the times."""
+    log = (run_dir / CONSOLE_LOG).read_text(errors="surrogateescape")
+    return [
+        "typed " + re.sub(r"^\[[-0-9: ]+\] ", "", line)
+        for line in log.splitlines()
+        if "Console log" not in line and line
+    ]
+
+
+def downloads(run_dir: Path) -> list[str]:
+    """The files that the downloads left, each with its checksum."""
+    folder = run_dir / "content_download"
+    return [
+        f"file {path.relative_to(folder)} {hashlib.md5(path.read_bytes()).hexdigest()}"
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    ]
 
 
 def installed_states(trace: list[str]) -> dict[int, str]:
@@ -910,6 +1021,13 @@ REQUIRED = (
     "CONTENT event complete 125",
     "CONTENT event complete 126",
     "CONTENT event progress-failed 123",
+    *[f"CONTENT event complete {cid}" for cid in (132, 133, 134, 135)],
+    "CONTENT address 100 same=true",
+    "typed Content server connection established.",
+    "typed Content server connection failed.",
+    "typed Content server connection closed.",
+    "typed Completed download of 120.",
+    f"typed 151, Base sound, Selected, newer, {NULL_SOUNDS:08X}, {MD5.hex().upper()}",
     "dbg: [net:0] [tcp/content] Received illegal packet",
     "dbg: [net:0] [tcp/content] Received illegal packet type 0",
     "dbg: [net:0] [tcp/content] Received invalid packet type 0",
@@ -1121,7 +1239,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
                     **scenario,
                     # The scan that the last step asks for runs in the next game loop.
                     "ticks": 4,
-                    "console": [f"content_probe {step}" for step in STEPS],
+                    "console": [console_line(step, run_dir) for step in STEPS],
                 },
             )
             run = core.run_game(
@@ -1162,6 +1280,7 @@ def prepare(scenario: Scenario, job: core.Job, result: core.Result) -> Scenario:
         ports |= games.ports
         run["log"] += host_list(run_dir)
         traces[role] = observe(run, server, mirror + secure.log + games.log, ports)
+        traces[role] += typed(run_dir) + downloads(run_dir)
         # Successful scenario directories are removed by the shared runner.
         (job.out / f"{NAME}-{role}-trace.json").write_text(
             json.dumps(traces[role], indent=2) + "\n"

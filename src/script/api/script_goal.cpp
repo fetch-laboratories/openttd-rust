@@ -81,7 +81,7 @@
 
 /* static */ bool ScriptGoal::QuestionClient(SQInteger uniqueid, ScriptClient::ClientID client, Text *question, QuestionType type, SQInteger buttons)
 {
-	if (openttd_rust_script_goal_question_client(&GetRustScriptHostServices(), client) == 0) return false;
+	if (openttd_rust_script_goal_question_client(client) == 0) return false;
 	return DoQuestion(uniqueid, client, true, question, type, buttons);
 }
 

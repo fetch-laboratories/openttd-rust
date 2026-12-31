@@ -71,7 +71,7 @@ pub(crate) fn scroll_client_to(
     tile: TileIndex,
     plan: &mut CommandPlan,
 ) -> bool {
-    if !enforce_precondition(is_multiplayer(s)) {
+    if !enforce_precondition(is_multiplayer()) {
         return false;
     }
     if !enforce_deity_mode() {
@@ -81,7 +81,7 @@ pub(crate) fn scroll_client_to(
         return false;
     }
 
-    let client = script_client::resolve_client_id(s, client);
+    let client = script_client::resolve_client_id(client);
     if !enforce_precondition(client != ClientID::CLIENT_INVALID) {
         return false;
     }

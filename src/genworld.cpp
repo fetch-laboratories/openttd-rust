@@ -101,7 +101,6 @@ const OpenTTDWorldServices &GetRustWorldServices() noexcept
 {
 	static const OpenTTDWorldServices services{
 		.callback = [](OpenTTDWorldFrame *f, GWDoneProc *proc) noexcept { return WorldException(f, [=] { proc(); }); },
-		.dedicated = RustNetworkDedicated,
 		.engines = &EngineServices(),
 		.exception_kind = WorldExceptionKind,
 		.increase_progress = [](OpenTTDWorldFrame *f, uint8_t p) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(static_cast<GenWorldProgress>(p)); }); },

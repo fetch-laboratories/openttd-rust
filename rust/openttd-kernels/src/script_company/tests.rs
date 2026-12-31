@@ -48,7 +48,6 @@ fn with_company(
         ptr::from_ref(leak(company::Services {
             finance: leak(company::FinanceServices {
                 pool: identity.pool,
-                ..crate::test_tables::FINANCE
             }),
             identity,
             shared,

@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `newgrf_roadstop.h` and `newgrf_roadstop.cpp`: handling of `NewGRF` road stops, without the
-//! build-menu filters (`GetIfClassHasNewStopsByType`, `GetIfStopIsForType`), which stay C++.
+//! `newgrf_roadstop.h` and `newgrf_roadstop.cpp`: handling of `NewGRF` road stops. [`RoadStopSpecRef`]
+//! is what the windows that build stops read of a spec.
 //! Submodule `draw` has the drawing functions.
 //!
 //! # The resolver
@@ -37,25 +37,30 @@ use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_animation_type::StationAnimationInfo;
 use crate::newgrf_badge_type::BadgeID;
-use crate::newgrf_callbacks::{CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks};
-use crate::newgrf_class::{ClassSpec, Registry};
-use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
+use crate::newgrf_callbacks::{
+    CALLBACK_FAILED, CallbackID, RoadStopCallbackMask, RoadStopCallbackMasks,
+};
+use crate::newgrf_class::{ClassRef, ClassSpec, Registry};
+use crate::newgrf_commons::{CargoGRFFileProps, convert_8bit_boolean_callback, get_nearby_tile};
+use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
-use crate::newgrf_station::clamp_build_date;
+use crate::newgrf_station::{clamp_build_date, is_waypoint_class};
+use crate::picker_gui::class_index_of;
 use crate::random_func;
 use crate::raw_field::read_field;
+use crate::road::availability::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, not_reached, shared};
 use crate::strings_type::StringID;
 use crate::viewport::mark_tile_dirty_by_tile;
 
 use crate::station_type::{
-    StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
-    StationType,
+    RoadStopType, StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger,
+    StationRandomTriggers, StationType,
 };
 use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
 use crate::tile_type::TileIndex;
@@ -1069,22 +1074,17 @@ impl AnimationBase for RoadStopAnimationBase {
 }
 
 /// `AnimateRoadStopTile`: animate the road stop tile `tile`.
-#[expect(
-    unsafe_code,
-    reason = "field reads of a live spec, under the module's contract"
-)]
 pub(crate) fn animate_road_stop_tile(tile: TileIndex) {
-    let ss = get_road_stop_spec(tile);
-    if ss.is_null() {
+    let Some(ss) = RoadStopSpecRef::from_ptr(get_road_stop_spec(tile)) else {
         return;
-    }
+    };
 
     let s = services();
     RoadStopAnimationBase::animate_tile(
-        ss,
+        ss.as_ptr(),
         BaseStation::get_by_tile(&World::new(s.shared()), tile),
         tile,
-        read_field!(ss, flags).test(RoadStopSpecFlag::Cb141RandomBits),
+        ss.flags().test(RoadStopSpecFlag::Cb141RandomBits),
         0,
     );
 }
@@ -1569,7 +1569,7 @@ impl ClassSpec for RoadStopSpec {
         unsafe { (*spec).grf_prop.grfid }
     }
     /// `RoadStopClass::IsUIAvailable`.
-    fn is_ui_available(_class: crate::newgrf_class::ClassRef<Self>, _index: u32) -> bool {
+    fn is_ui_available(_class: ClassRef<Self>, _index: u32) -> bool {
         true
     }
     /// `RoadStopClass::InsertDefaults`.
@@ -1670,6 +1670,241 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
     }
 }
 
+/// A live road stop spec, read in place. It is valid until the next reset of the specs, which only
+/// the loading of `NewGRF`s brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoadStopSpecRef(ptr::NonNull<RoadStopSpec>);
+
+impl RoadStopSpecRef {
+    /// `RoadStopClass::Get(cls)->GetSpec(id)`, which is none past the specs of the class and for the
+    /// type of the original game.
+    #[must_use]
+    pub fn in_class(cls: RoadStopClassID, id: u32) -> Option<Self> {
+        Self::from_ptr(RoadStopClass::get(cls).get_spec(id))
+    }
+
+    /// [`Self::in_class`], with the numbers of a picker.
+    #[must_use]
+    pub fn of_class(cls_id: i32, id: i32) -> Option<Self> {
+        Self::in_class(road_stop_class_index(cls_id), id.cast_unsigned())
+    }
+
+    /// The spec at an address, unless that is null.
+    pub(crate) const fn from_ptr(spec: *const RoadStopSpec) -> Option<Self> {
+        match ptr::NonNull::new(spec.cast_mut()) {
+            Some(spec) => Some(Self(spec)),
+            None => None,
+        }
+    }
+
+    /// The address of the spec.
+    pub(crate) const fn as_ptr(self) -> *const RoadStopSpec {
+        self.0.as_ptr()
+    }
+
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr();
+        /// Name of this stop.
+        @public get name: StringID;
+        /// The kinds of stop this spec may build.
+        @public get stop_type: RoadStopAvailabilityType;
+        /// The flags.
+        @public get flags: RoadStopSpecFlags;
+    }
+
+    /// Class index of this spec.
+    #[must_use]
+    pub fn class_index(self) -> RoadStopClassID {
+        RoadStopSpec::class_index(self.as_ptr())
+    }
+
+    /// Index within class of this spec.
+    #[must_use]
+    pub fn index(self) -> u16 {
+        RoadStopSpec::index(self.as_ptr())
+    }
+
+    /// `spec->badges`.
+    #[expect(unsafe_code, reason = "borrows the live vector for its view")]
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
+        // SAFETY: The specs keep their addresses and badges until the next loading; the borrow
+        // covers the vector alone and ends with the view's construction.
+        unsafe { (*self.as_ptr()).badges.badge_view() }
+    }
+
+    /// Whether the spec is for this kind of road: neither for the other one alone.
+    fn is_for_road_type(self, roadtype: RoadType) -> bool {
+        let flags = self.flags();
+        (!flags.test(RoadStopSpecFlag::RoadOnly) || road_type_is_road(roadtype))
+            && (!flags.test(RoadStopSpecFlag::TramOnly) || road_type_is_tram(roadtype))
+    }
+}
+
+/// Whether a spec of this availability is for buses or lorries.
+#[must_use]
+pub fn is_for_stop_type(stop_type: RoadStopAvailabilityType, rs: RoadStopType) -> bool {
+    stop_type == RoadStopAvailabilityType::ROADSTOPTYPE_ALL
+        || stop_type
+            == if rs == RoadStopType::Bus {
+                RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER
+            } else {
+                RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT
+            }
+}
+
+/// `GetIfStopIsForType`: checks if the given `RoadStopSpec` is compatible with the given
+/// `RoadStopType` and `RoadType`.
+fn get_if_stop_is_for_type(
+    roadstopspec: Option<RoadStopSpecRef>,
+    rs: RoadStopType,
+    roadtype: RoadType,
+) -> bool {
+    /* The roadstopspec is nullptr, must be the default station, always return true. */
+    let Some(roadstopspec) = roadstopspec else {
+        return true;
+    };
+
+    if !roadstopspec.is_for_road_type(roadtype) {
+        return false;
+    }
+
+    let stop_type = roadstopspec.stop_type();
+    if stop_type == RoadStopAvailabilityType::ROADSTOPTYPE_ALL {
+        return true;
+    }
+
+    match rs {
+        RoadStopType::Bus => stop_type == RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER,
+        RoadStopType::Truck => stop_type == RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT,
+        _ => not_reached(),
+    }
+}
+
+/// A class of road stops, resolved once. It is valid until the next reset of the classes, which only
+/// the loading of `NewGRF`s brings.
+#[derive(Clone, Copy)]
+pub struct RoadStopClassRef(ClassRef<RoadStopSpec>);
+
+impl std::fmt::Debug for RoadStopClassRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("RoadStopClassRef")
+            .field(&self.0.index())
+            .finish()
+    }
+}
+
+impl RoadStopClassRef {
+    /// `RoadStopClass::Get(cls)`.
+    #[must_use]
+    pub fn get(cls: RoadStopClassID) -> Self {
+        Self(RoadStopClass::get(cls))
+    }
+
+    /// `PickerCallbacksNewGRFClass<RoadStopClass>::GetClass(cls_id)`.
+    #[must_use]
+    pub fn of(cls_id: i32) -> Self {
+        Self::get(road_stop_class_index(cls_id))
+    }
+
+    /// `name`.
+    #[must_use]
+    pub fn name(self) -> StringID {
+        self.0.name()
+    }
+
+    /// `IsWaypointClass`, of a class of road stops.
+    #[must_use]
+    pub fn is_for_waypoints(self) -> bool {
+        is_waypoint_class(self.0.global_id())
+    }
+
+    /// `Specs()`, of which that of the original game is none.
+    #[expect(unsafe_code, reason = "loads one element of the class's specs")]
+    pub fn specs(self) -> impl Iterator<Item = Option<RoadStopSpecRef>> {
+        let (specs, count) = self.0.specs();
+        // SAFETY: The class module's contract: the span is live until specs are assigned.
+        (0..count).map(move |index| RoadStopSpecRef::from_ptr(unsafe { specs.add(index).read() }))
+    }
+
+    /// `GetIfClassHasNewStopsByType`: checks if the class has any specs assigned to it, compatible
+    /// with the given `RoadStopType` and `RoadType`.
+    #[must_use]
+    pub fn has_new_stops_by_type(self, rs: RoadStopType, roadtype: RoadType) -> bool {
+        self.specs()
+            .any(|spec| get_if_stop_is_for_type(spec, rs, roadtype))
+    }
+}
+
+/// `PickerCallbacksNewGRFClass<RoadStopClass>::GetClassIndex(cls_id)`.
+#[must_use]
+pub fn road_stop_class_index(cls_id: i32) -> RoadStopClassID {
+    class_index_of::<RoadStopSpec>(cls_id)
+}
+
+/// `IsRoadStopEverAvailable`, for a road type: whether a station of this type can have the stop.
+#[must_use]
+pub fn is_road_stop_ever_available(
+    spec: Option<RoadStopSpecRef>,
+    r#type: StationType,
+    roadtype: RoadType,
+) -> bool {
+    let Some(spec) = spec else {
+        return true;
+    };
+    if !spec.is_for_road_type(roadtype) {
+        return false;
+    }
+
+    match spec.stop_type() {
+        RoadStopAvailabilityType::ROADSTOPTYPE_ALL => true,
+        RoadStopAvailabilityType::ROADSTOPTYPE_PASSENGER => r#type == StationType::Bus,
+        RoadStopAvailabilityType::ROADSTOPTYPE_FREIGHT => r#type == StationType::Truck,
+        _ => not_reached(),
+    }
+}
+
+/// `IsRoadStopAvailable`, for a road type: check whether a road stop type can be built. Returns true
+/// if building is allowed.
+#[expect(unsafe_code, reason = "names the live file of the spec")]
+#[must_use]
+pub fn is_road_stop_available(
+    spec: Option<RoadStopSpecRef>,
+    r#type: StationType,
+    roadtype: RoadType,
+) -> bool {
+    if !is_road_stop_ever_available(spec, r#type, roadtype) {
+        return false;
+    }
+    let Some(spec) = spec.filter(|spec| {
+        RoadStopAnimationBase::callback_mask(spec.as_ptr()).test(RoadStopCallbackMask::Avail)
+    }) else {
+        return true;
+    };
+
+    let callback = CallbackID::CBID_STATION_AVAILABILITY;
+    let args = RoadStopCallbackArgs {
+        callback,
+        param1: 0,
+        param2: 0,
+        roadstopspec: spec.as_ptr(),
+        st: ptr::null_mut(),
+        tile: TileIndex::INVALID_TILE,
+        roadtype,
+        r#type,
+        view: 0,
+    };
+    let cb_res = get_road_stop_callback(&args, RegisterSpan::EMPTY);
+    if cb_res == CALLBACK_FAILED {
+        return true;
+    }
+
+    // SAFETY: The file of a spec lives until the specs are reset.
+    let grffile =
+        unsafe { GRFFileRef::of(shared(), RoadStopAnimationBase::grffile(spec.as_ptr())) };
+    convert_8bit_boolean_callback(grffile, callback, cb_res)
+}
+
 impl RoadStopSpec {
     /// `RoadStopSpec{}`: the member initialisers of `newgrf_roadstop.h`, and everything else
     /// zero or empty. `class_index` and `index` are unset in the original until property 08 and
@@ -1717,6 +1952,12 @@ impl RoadStopView {
     pub const RSV_DRIVE_THROUGH_X: Self = Self(4);
     /// Drive through road stop, Y axis
     pub const RSV_DRIVE_THROUGH_Y: Self = Self(5);
+
+    /// The view as the number that a sprite layout is given.
+    #[must_use]
+    pub const fn to_underlying(self) -> u8 {
+        self.0
+    }
 }
 
 /// `RoadStopSpec::GetBuildCost`: get the cost for building a road stop of this type.

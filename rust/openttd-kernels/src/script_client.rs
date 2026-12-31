@@ -9,7 +9,6 @@
 //! client resolution the viewport wrappers use.
 
 use crate::network_base::ClientInfoRef;
-use crate::script_host::{self, Services};
 
 /// `ScriptClient::ClientID`: different constants related to `ClientID`.
 #[repr(transparent)]
@@ -23,11 +22,11 @@ impl ClientID {
 
 /// `FindClientInfo`: finds `NetworkClientInfo` given client-identifier, is used by other
 /// methods to resolve client-identifier.
-fn find_client_info(s: &Services, client: ClientID) -> Option<ClientInfoRef> {
+fn find_client_info(client: ClientID) -> Option<ClientInfoRef> {
     if client == ClientID::CLIENT_INVALID {
         return None;
     }
-    if !(script_host::company_services(s).finance.networking)() {
+    if !crate::network::networking() {
         return None;
     }
     ClientInfoRef::get_by_client_id(crate::network_type::ClientID::from_underlying(client.0))
@@ -35,8 +34,8 @@ fn find_client_info(s: &Services, client: ClientID) -> Option<ClientInfoRef> {
 
 /// `ScriptClient::ResolveClientID`: resolves the given client id to the correct index for the
 /// client. If the client with the given id does not exist it will return `CLIENT_INVALID`.
-pub(crate) fn resolve_client_id(s: &Services, client: ClientID) -> ClientID {
-    if find_client_info(s, client).is_none() {
+pub(crate) fn resolve_client_id(client: ClientID) -> ClientID {
+    if find_client_info(client).is_none() {
         ClientID::CLIENT_INVALID
     } else {
         client

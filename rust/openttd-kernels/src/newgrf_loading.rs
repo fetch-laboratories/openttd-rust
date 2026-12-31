@@ -29,6 +29,7 @@ use crate::gfx_type::SpriteID;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
+use crate::network::networking;
 use crate::newgrf::{
     GRFFile, GRFFileRef, GrfLoadingStage, GrfMiscBit, GrfMiscBits, GrfSpecFeature, GrfSpecFeatures,
     ShoreReplacement, TramReplacement,
@@ -324,8 +325,6 @@ crate::abi::service_table! {
         pub(crate) engine: *const crate::engine_loading::Services,
         /// The engine table, for `SetYearEngineAgingStops`.
         pub(crate) engines: *const crate::engine::Services,
-        /// The finance table, for `_networking`.
-        pub(crate) finance: &'static crate::company::FinanceServices = &crate::test_tables::FINANCE,
         /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
         pub(crate) game_loop_pause: extern "C" fn(),
         /// The generic callbacks' table.
@@ -1200,7 +1199,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
             && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
             // SAFETY: The module's contract; the access ends with its statement.
             && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
-            && (s.finance.networking)()
+            && networking()
         {
             disable_static_new_grf_influencing_non_static_new_grfs(config);
             c = None;
@@ -2000,7 +1999,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                 && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
                 // SAFETY: The module's contract; the access ends with its statement.
                 && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
-                && (s.finance.networking)()
+                && networking()
             {
                 // Disable the read GRF if it is a static NewGRF.
                 disable_static_new_grf_influencing_non_static_new_grfs(config);
@@ -2990,7 +2989,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let tick_counter = tick_counter();
     let display_opt = display_opt();
 
-    if (s.finance.networking)() {
+    if networking() {
         timer::set_calendar_year(settings_game().game_creation.starting_year.get());
         timer::set_calendar_date(crate::timer_game_calendar::convert_ymd_to_date(
             timer::calendar_year(),
