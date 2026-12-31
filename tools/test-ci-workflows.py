@@ -551,7 +551,7 @@ class MergeQueueTests(unittest.TestCase):
         self.assertIn("ready_for_review", triggers["pull_request"]["types"])
         # Quick's gate jobs share the reporting job's condition (#1063).
         for name, (event, checkout, draft, expected) in itertools.product(
-            ("quick", "rust", "python", "cleanup"),
+            ("quick", "rust", "features", "python", "cleanup"),
             (
                 ("pull_request", "", False, True),
                 # A draft's checkpoint runs no Quick; ready_for_review runs it (#920).
