@@ -111,7 +111,7 @@ impl AfterNewGrfScan {
 
         /* restore saved music and effects volumes */
         let music = &settings_client().music;
-        (startup_services().music_set_volume)(music.music_vol.get());
+        crate::music_driver::instance().set_volume(music.music_vol.get());
         crate::mixer::set_effect_volume(music.effect_vol.get());
 
         if self.startyear != CalendarTime::INVALID_YEAR {

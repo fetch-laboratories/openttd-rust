@@ -321,6 +321,22 @@ DOS_SONG_HOLDS = (
 # The bank select and the controller 126, which the game keeps for itself, and the note after
 # the end.
 DOS_SONG_LACKS = (b"\xb3\x00", b"\xb3\x7e", b"\x90\x50")
+# This one plays until the game stops it after 100,000 ticks. Its second speed is higher than the
+# rate of the ticks, so that the 16 bits of the game's counter overflow again and again.
+ENDLESS_SONG = dos_song(
+    255,
+    [],
+    {
+        4: dos_track(
+            (b"\xc4\x05", 0),
+            (b"\x94\x20\x40", 10_000),
+            (b"\x21\x40", 10_000),
+            (b"\xb4\x00\xff", 0),
+            *((bytes((0x94, pitch, 64)), 10_000) for pitch in range(0x22, 0x2C)),
+            (END_SONG, 0),
+        )
+    },
+)
 # This one ends with the applause, but plays the tick to its end.
 APPLAUDED = dos_song(
     255,

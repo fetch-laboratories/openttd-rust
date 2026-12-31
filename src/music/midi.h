@@ -10,13 +10,6 @@
 #ifndef MUSIC_MIDI_H
 #define MUSIC_MIDI_H
 
-/** Header of a Standard MIDI File */
-struct SMFHeader {
-	uint16_t format;
-	uint16_t tracks;
-	uint16_t tickdiv;
-};
-
 /** MIDI status byte codes */
 enum MidiStatus : uint8_t {
 	/* Bytes with top bit unset are data bytes i.e. not status bytes */
@@ -150,6 +143,35 @@ enum class MidiSysexMessage : uint8_t {
 	RolandSetReverb,
 };
 
-const uint8_t *MidiGetStandardSysexMessage(MidiSysexMessage msg, size_t &length);
+/**
+ * Retrieve a well-known MIDI system exclusive message.
+ * @param msg Which sysex message to retrieve
+ * @param[out] length Receives the length of the returned buffer
+ * @return Pointer to byte buffer with sysex message
+ */
+inline const uint8_t *MidiGetStandardSysexMessage(MidiSysexMessage msg, size_t &length)
+{
+	static uint8_t reset_gm_sysex[] = { 0xF0, 0x7E, 0x7F, 0x09, 0x01, 0xF7 };
+	static uint8_t reset_gs_sysex[] = { 0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7 };
+	static uint8_t reset_xg_sysex[] = { 0xF0, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7 };
+	static uint8_t roland_reverb_sysex[] = { 0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x01, 0x30, 0x02, 0x04, 0x00, 0x40, 0x40, 0x00, 0x00, 0x09, 0xF7 };
+
+	switch (msg) {
+		case MidiSysexMessage::ResetGM:
+			length = lengthof(reset_gm_sysex);
+			return reset_gm_sysex;
+		case MidiSysexMessage::ResetGS:
+			length = lengthof(reset_gs_sysex);
+			return reset_gs_sysex;
+		case MidiSysexMessage::ResetXG:
+			length = lengthof(reset_xg_sysex);
+			return reset_xg_sysex;
+		case MidiSysexMessage::RolandSetReverb:
+			length = lengthof(roland_reverb_sysex);
+			return roland_reverb_sysex;
+		default:
+			NOT_REACHED();
+	}
+}
 
 #endif /* MUSIC_MIDI_H */

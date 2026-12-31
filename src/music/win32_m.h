@@ -13,7 +13,7 @@
 #include "music_driver.hpp"
 
 /** The Windows music player. */
-class MusicDriver_Win32 : public MusicDriver {
+class MusicDriver_Win32 : public NativeMusicDriver {
 public:
 	std::optional<std::string_view> Start(const StringList &param) override;
 

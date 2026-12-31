@@ -23,6 +23,10 @@ mod aircraft;
 mod airport;
 mod airport_definitions;
 #[cfg(feature = "allegro")]
+mod allegro;
+#[cfg(feature = "allegro")]
+mod allegro_m;
+#[cfg(feature = "allegro")]
 mod allegro_s;
 mod alternating;
 mod animated_tile;
@@ -118,11 +122,15 @@ mod engine_type;
 mod enum_type;
 mod error;
 mod error_func;
+#[cfg(all(unix, not(openttd_dedicated)))]
+mod extmidi;
 mod fileio_func;
 mod fileio_type;
 mod fios;
 mod flatset_type;
 mod fleet;
+#[cfg(feature = "fluidsynth")]
+mod fluidsynth;
 mod fmt;
 mod follow_track;
 #[cfg(feature = "fontconfig")]
@@ -214,11 +222,15 @@ mod map_func;
 mod map_type;
 mod math;
 mod md5;
+#[cfg(not(openttd_dedicated))]
+mod midi;
+mod midifile;
 mod misc;
 mod misc_cmd;
 mod mixer;
 mod movement;
 mod music;
+mod music_driver;
 #[cfg(feature = "native-test-support")]
 mod native_test_support;
 mod network_admin;
@@ -304,6 +316,7 @@ mod news_func;
 pub mod news_type;
 mod node_hash;
 mod nodelist;
+mod null_m;
 mod null_s;
 mod object_base;
 mod object_map;

@@ -278,10 +278,6 @@ impl SoundDriver for SoundDriverWin32 {
             CloseHandle(event);
         }
     }
-
-    fn get_name(&self) -> &'static str {
-        "win32"
-    }
 }
 
 #[cfg(test)]

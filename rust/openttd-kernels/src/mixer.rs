@@ -52,7 +52,7 @@ struct MixerChannel {
 /// which also returns the sample rate used. It gets a pointer to an interleaved 2-channel signed
 /// 16 bit PCM data buffer, guaranteed to be 0-initialized, and the number of samples that must be
 /// filled into it.
-type MxStreamCallback = extern "C" fn(*mut i16, usize);
+pub(crate) type MxStreamCallback = extern "C" fn(*mut i16, usize);
 
 /// `MixerChannelMask`: type representing a bitmask of mixer channels.
 type MixerChannelMask = u8;
@@ -393,12 +393,17 @@ pub unsafe extern "C" fn openttd_rust_mx_mix_samples(buffer: *mut c_void, sample
 /// `MxSetMusicSource`: set source of PCM music. `music_callback` is the function that will be
 /// called to fill sample buffers with music data. Returns the sample rate of the mixer, which the
 /// buffers supplied to the callback must be rendered at.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-extern "C" fn openttd_rust_mx_set_music_source(music_callback: Option<MxStreamCallback>) -> u32 {
+pub(crate) fn mx_set_music_source(music_callback: Option<MxStreamCallback>) -> u32 {
     let mut music_stream = lock_music_stream();
     *music_stream = music_callback;
     PLAY_RATE.load(Ordering::Relaxed)
+}
+
+/// [`mx_set_music_source`].
+#[expect(unsafe_code, reason = "export")]
+#[unsafe(no_mangle)]
+extern "C" fn openttd_rust_mx_set_music_source(music_callback: Option<MxStreamCallback>) -> u32 {
+    mx_set_music_source(music_callback)
 }
 
 /// [`mx_initialize`].

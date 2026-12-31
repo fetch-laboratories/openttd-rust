@@ -1070,6 +1070,11 @@ ORIGINAL_STATICS = (
         "src/dedicated.cpp: _log_file",
     ),
     OriginalStatic(
+        f"{RUST}/extmidi.rs",
+        "COMMAND_TOKENS",
+        "src/music/extmidi.h: command_tokens",
+    ),
+    OriginalStatic(
         f"{RUST}/highscore.rs",
         "HIGHSCORE_FILE",
         "src/highscore.cpp: _highscore_file",
