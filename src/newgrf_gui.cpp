@@ -552,32 +552,10 @@ void OpenGRFParameterWindow(bool is_baseset, GRFConfig &c, bool editable)
 	new NewGRFParametersWindow(_newgrf_parameters_desc, is_baseset, c, editable);
 }
 
-/** Window for displaying the textfile of a NewGRF. */
-struct NewGRFTextfileWindow : public TextfileWindow {
-	const GRFConfig *grf_config = nullptr; ///< View the textfile of this GRFConfig.
-
-	NewGRFTextfileWindow(Window *parent, TextfileType file_type, const GRFConfig *c) : TextfileWindow(parent, file_type), grf_config(c)
-	{
-		this->ConstructWindow();
-
-		auto textfile = GetTextfile(*this->grf_config, file_type);
-		this->LoadTextfile(textfile.value(), NEWGRF_DIR);
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, STR_CONTENT_TYPE_NEWGRF, GetName(*this->grf_config));
-		}
-
-		return this->Window::GetWidgetString(widget, stringid);
-	}
-};
-
-void ShowNewGRFTextfileWindow(Window *parent, TextfileType file_type, const GRFConfig *c)
+/** Open the window of a textfile of a NewGRF, which the parent has (openttd-gui, newgrf_gui.rs). */
+static void ShowNewGRFTextfileWindow(Window *parent, TextfileType file_type, const GRFConfig *c)
 {
-	parent->CloseChildWindowById(WC_TEXTFILE, file_type);
-	new NewGRFTextfileWindow(parent, file_type, c);
+	openttd_rust_show_newgrf_textfile_window(parent, file_type, c);
 }
 
 typedef std::map<uint32_t, const GRFConfig *> GrfIdMap; ///< Map of grfid to the grf config.
@@ -1261,7 +1239,7 @@ struct NewGRFWindow : public Window, NewGRFScanCallback {
 
 		const GRFConfig *selected_config = (this->avail_sel == nullptr) ? this->active_sel : this->avail_sel;
 		for (TextfileType tft = TFT_CONTENT_BEGIN; tft < TFT_CONTENT_END; tft++) {
-			this->SetWidgetDisabledState(WID_NS_NEWGRF_TEXTFILE + tft, selected_config == nullptr || !GetTextfile(*selected_config, tft).has_value());
+			this->SetWidgetDisabledState(WID_NS_NEWGRF_TEXTFILE + tft, selected_config == nullptr || !HasTextfile(*selected_config, tft));
 		}
 		this->SetWidgetDisabledState(WID_NS_OPEN_URL, selected_config == nullptr || !GetURL(*selected_config).has_value());
 

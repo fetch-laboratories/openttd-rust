@@ -11,7 +11,7 @@
 #define SCRIPT_CONFIG_HPP
 
 #include "../company_type.h"
-#include "../textfile_gui.h"
+#include "../textfile_type.h"
 #include "script_instance.hpp"
 #include "../rust/script_info_ffi.h"
 #include <cstring>
@@ -133,12 +133,11 @@ public:
 	void StringToSettings(std::string_view value) { openttd_rust_script_config_string_to_settings(this, RustByteSpan(value)); }
 
 	/**
-	 * Search a textfile file next to this script.
+	 * Whether a textfile file is next to this script.
 	 * @param type The type of the textfile to search for.
 	 * @param slot #CompanyID to check status of.
-	 * @return The filename for the textfile.
 	 */
-	std::optional<std::string> GetTextfile(TextfileType type, CompanyID slot) const;
+	bool HasTextfile(TextfileType type, CompanyID slot) const { return openttd_rust_script_config_has_textfile(this, type, slot.base()) != 0; }
 };
 
 static_assert(std::is_trivially_copyable_v<ScriptConfig> && std::is_trivially_destructible_v<ScriptConfig>);

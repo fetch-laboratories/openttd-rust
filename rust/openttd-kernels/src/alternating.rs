@@ -5,143 +5,120 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `AlternatingIterator` (`misc/alternating_iterator.hpp`): iterator that
-//! alternately takes from the "middle" of a range. The traversal decisions live
-//! here; the typed iterators and their live boundaries stay in C++.
+//! `AlternatingIterator` (`misc/alternating_iterator.hpp`): iterator that alternately takes from
+//! the "middle" of a range. It gives positions in the range, not its elements.
 
-use crate::services_assert::native_check;
-/// The scalar state of an `AlternatingIterator`. A state flag is 1 to take from
-/// after the middle and 0 to take from before it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct AlternatingState {
-    /// Position within the entire range.
-    pub position: usize,
-    /// Next state for advancing iterator. If true take from after middle, otherwise take from before middle.
-    pub next_state: u8,
-    /// Current state for reading iterator. If true take from after middle, otherwise take from before middle.
-    pub state: u8,
+use crate::services_assert::native_assert;
+
+/// `AlternatingIterator` over the positions of a range: the middle, then the one before it, then
+/// the one after it, and so on, until one side has no more.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AlternatingIterator {
+    /// The number of elements of the range.
+    size: usize,
+    /// How many positions were given.
+    position: usize,
+    /// Current position after the middle.
+    after: usize,
+    /// Current position before the middle.
+    before: usize,
+    /// Next state for advancing iterator. If true take from after middle, otherwise take from
+    /// before middle.
+    next_state: bool,
+    /// Current state for reading iterator. If true take from after middle, otherwise take from
+    /// before middle.
+    state: bool,
 }
 
-/// No iterator movement: the increment reached the end.
-pub const MOVEMENT_NONE: u8 = 0;
-/// `++after`.
-pub const MOVEMENT_AFTER: u8 = 1;
-/// `--before`.
-pub const MOVEMENT_BEFORE: u8 = 2;
+impl AlternatingIterator {
+    /// `AlternatingView{range, middle}.begin()` of a range of `size` elements. `middle` is the
+    /// position of the "middle" element, from where to start.
+    #[must_use]
+    pub fn new(size: usize, middle: usize) -> Self {
+        // Starting from the end is not supported, unless the range is empty.
+        native_assert!(size == 0 || middle != size);
 
-/// One `operator++` and the iterator movement C++ makes for it.
-#[repr(C)]
-pub struct AlternatingStep {
-    /// Updated state.
-    pub state: AlternatingState,
-    /// `MOVEMENT_NONE`, `MOVEMENT_AFTER` or `MOVEMENT_BEFORE`.
-    pub movement: u8,
-}
-
-/// `AlternatingIterator::AlternatingIterator`'s state: `position` is 0 for a
-/// begin iterator, otherwise the range's distance; `before_at_first` is
-/// `before == first`.
-pub fn initialize(position: usize, before_at_first: bool) -> AlternatingState {
-    // Starting from the end is not supported, unless the range is empty; the facade keeps
-    // the original's assertion.
-    let next_state = u8::from(before_at_first);
-    AlternatingState {
-        position,
-        next_state,
-        state: next_state,
-    }
-}
-
-/// `AlternatingIterator::operator++` up to `Next()`'s iterator movement.
-pub fn advance(mut state: AlternatingState, size: usize) -> AlternatingStep {
-    native_check!(state.position < size);
-    state.position += 1;
-    let movement = if state.position < size {
-        /* Next(): */
-        state.state = state.next_state;
-        if state.next_state != 0 {
-            MOVEMENT_AFTER
-        } else {
-            MOVEMENT_BEFORE
+        let next_state = middle == 0;
+        Self {
+            size,
+            position: 0,
+            after: middle,
+            before: middle,
+            next_state,
+            state: next_state,
         }
-    } else {
-        MOVEMENT_NONE
-    };
-    AlternatingStep { state, movement }
-}
+    }
 
-/// The rest of `AlternatingIterator::Next()` after its iterator movement. After
-/// `++after`, `boundary` is `before == first`; after `--before`, it is
-/// `std::next(after) != last`. Both select after the middle when true.
-pub fn complete(mut state: AlternatingState, boundary: bool) -> AlternatingState {
-    state.next_state = u8::from(boundary);
-    state
-}
-
-/// `AlternatingIterator`'s comparisons: they compare `position` only.
-pub fn compare(left: AlternatingState, right: AlternatingState) -> i8 {
-    match left.position.cmp(&right.position) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1,
+    /// `Next`: go to the next position, of which there is one.
+    fn go_on(&mut self) {
+        self.state = self.next_state;
+        if self.next_state {
+            self.after += 1;
+            self.next_state = self.before == 0;
+        } else {
+            self.before -= 1;
+            self.next_state = self.after + 1 != self.size;
+        }
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "OpenTTDRustAlternatingState" ["probe"] => AlternatingState {
-        position,
-        next_state,
-        state,
-    };
-    "OpenTTDRustAlternatingStep" ["probe"] => AlternatingStep {
-        state,
-        movement,
-    };
+impl Iterator for AlternatingIterator {
+    type Item = usize;
+
+    fn next(&mut self) -> Option<usize> {
+        if self.position == self.size {
+            return None;
+        }
+        let current = if self.state { self.after } else { self.before };
+        self.position += 1;
+        if self.position < self.size {
+            self.go_on();
+        }
+        Some(current)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let left = self.size - self.position;
+        (left, Some(left))
+    }
 }
 
-/// `AlternatingIterator`'s constructor for C++. The end position is zero for `begin`,
-/// otherwise the range's distance; `before_at_first` is 0 or 1.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_alternating_initialize(
-    end_position: usize,
-    before_at_first: u8,
-) -> AlternatingState {
-    initialize(end_position, before_at_first != 0)
-}
+impl ExactSizeIterator for AlternatingIterator {}
 
-/// `AlternatingIterator::operator++` for C++: the logical advance and the typed movement for
-/// the range's current size. The position is below `live_size`.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_alternating_advance(
-    state: AlternatingState,
-    live_size: usize,
-) -> AlternatingStep {
-    advance(state, live_size)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// The end of `AlternatingIterator::operator++` for C++, with the boundary fact the advance
-/// asked for: after `++after` it is `before == first`, after `--before` it is
-/// `next(after) != last`; 0 or 1.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_alternating_complete(
-    state: AlternatingState,
-    boundary: u8,
-) -> AlternatingState {
-    complete(state, boundary != 0)
-}
-
-/// `AlternatingIterator::operator<=>` for C++, on states whose range and middle C++ has
-/// checked.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code, reason = "an export")]
-pub extern "C" fn openttd_rust_alternating_compare(
-    left: AlternatingState,
-    right: AlternatingState,
-) -> i8 {
-    compare(left, right)
+    /// The sequences of the original's test (`src/tests/alternating_iterator.cpp`), by the place
+    /// of the middle.
+    #[test]
+    fn takes_from_both_sides_of_the_middle() {
+        let even = [
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            [1, 0, 2, 3, 4, 5, 6, 7, 8, 9],
+            [2, 1, 3, 0, 4, 5, 6, 7, 8, 9],
+            [3, 2, 4, 1, 5, 0, 6, 7, 8, 9],
+            [4, 3, 5, 2, 6, 1, 7, 0, 8, 9],
+            [5, 4, 6, 3, 7, 2, 8, 1, 9, 0],
+            [6, 5, 7, 4, 8, 3, 9, 2, 1, 0],
+            [7, 6, 8, 5, 9, 4, 3, 2, 1, 0],
+            [8, 7, 9, 6, 5, 4, 3, 2, 1, 0],
+            [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        ];
+        for (middle, expected) in even.iter().enumerate() {
+            assert!(AlternatingIterator::new(10, middle).eq(expected.iter().copied()));
+        }
+        let odd = [
+            [0, 1, 2, 3, 4],
+            [1, 0, 2, 3, 4],
+            [2, 1, 3, 0, 4],
+            [3, 2, 4, 1, 0],
+            [4, 3, 2, 1, 0],
+        ];
+        for (middle, expected) in odd.iter().enumerate() {
+            assert!(AlternatingIterator::new(5, middle).eq(expected.iter().copied()));
+        }
+        assert_eq!(AlternatingIterator::new(0, 0).next(), None);
+        assert!(AlternatingIterator::new(1, 0).eq([0]));
+    }
 }

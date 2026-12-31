@@ -11,7 +11,6 @@
 #include "../game/game_gui.hpp"
 #include "../gui.h"
 #include "../group_gui.h"
-#include "../help_gui.h"
 #include "../highscore.h"
 #include "../house.h"
 #include "../industry_type.h"
@@ -94,7 +93,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_game_options = []() noexcept { ShowGameOptions(); },
 	.show_goals_list = [](uint8_t company) noexcept { ShowGoalsList(CompanyID{company}); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
-	.show_help_window = []() noexcept { ShowHelpWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
 	.show_industry_directory = []() noexcept { ShowIndustryDirectory(); },

@@ -252,6 +252,8 @@ impl WindowClass {
     pub const WC_LINKGRAPH_LEGEND: Self = Self(102);
     /// Save preset.
     pub const WC_SAVE_PRESET: Self = Self(103);
+    /// Help and manuals window.
+    pub const WC_HELPWIN: Self = Self(107);
     /// Invalid window.
     pub const WC_INVALID: Self = Self(0xFFFF);
 }

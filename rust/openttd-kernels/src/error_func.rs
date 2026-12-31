@@ -65,7 +65,7 @@ unsafe extern "C" fn openttd_rust_fatal_error(message: ByteSpan) -> ! {
 /// End the program as an exception that nothing catches does: write its text, `what`, to the
 /// standard error, and raise the C runtime's `SIGABRT`, for which the crash log has a handler on
 /// every system.
-pub(crate) fn terminate(what: &str) -> ! {
+pub fn terminate(what: &str) -> ! {
     terminate_with("for an uncaught exception", what)
 }
 

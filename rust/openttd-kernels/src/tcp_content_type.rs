@@ -9,6 +9,8 @@ use crate::industrytype::NativeVec;
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::script_info::ScriptInfoKind;
 use crate::services::ByteSpan;
+use crate::textfile_gui::get_textfile;
+use crate::textfile_type::TextfileType;
 
 /// `ContentInfo::State`, retaining every underlying byte.
 #[repr(transparent)]
@@ -121,6 +123,17 @@ impl ContentInfo {
             && self.r#type() < ContentType::CONTENT_TYPE_END
     }
 
+    /// `GetTextfile`: search a textfile file next to the file of this content. `r#type` is the type
+    /// of the textfile to search for. Returns the filename for the textfile.
+    #[expect(unsafe_code, reason = "borrows the name that the search found")]
+    #[must_use]
+    pub fn get_textfile(&self, r#type: TextfileType) -> Option<Vec<u8>> {
+        let main_file = self.find_main_file()?;
+        // SAFETY: The name stays until the next scan, which opening a file does not start.
+        let main_file = unsafe { main_file.bytes() };
+        get_textfile(r#type, get_content_info_sub_dir(self.r#type()), main_file)
+    }
+
     /// `ContentInfo::GetTextfile`'s search: the file next to which the text files of this content
     /// lie, whose name stays until the next scan for content of its type.
     #[expect(unsafe_code, reason = "borrows the name of a live config")]
@@ -157,7 +170,8 @@ impl ContentInfo {
 }
 
 /// `GetContentInfoSubDir`: helper to get the subdirectory a [`ContentInfo`] is located in.
-pub(crate) fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
+#[must_use]
+pub fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
     match r#type {
         ContentType::CONTENT_TYPE_AI => Subdirectory::AI_DIR,
         ContentType::CONTENT_TYPE_AI_LIBRARY => Subdirectory::AI_LIBRARY_DIR,
@@ -175,18 +189,14 @@ pub(crate) fn get_content_info_sub_dir(r#type: ContentType) -> Subdirectory {
     }
 }
 
-/// `GetContentInfoSubDir` for the windows.
+/// Whether [`ContentInfo::get_textfile`] finds one.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_sub_dir(r#type: u8) -> Subdirectory {
-    get_content_info_sub_dir(ContentType(r#type))
-}
-
-/// The file next to which a content's text files lie, or a null span where it has none.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_content_main_file(info: &ContentInfo) -> ByteSpan {
-    info.find_main_file().unwrap_or(ByteSpan::EMPTY)
+pub extern "C" fn openttd_rust_content_has_textfile(
+    info: &ContentInfo,
+    r#type: TextfileType,
+) -> u8 {
+    info.get_textfile(r#type).is_some().into()
 }
 
 /// `std::make_unique<ContentInfo>()`.

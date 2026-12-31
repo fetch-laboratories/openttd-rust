@@ -68,7 +68,8 @@ fn settings_slot(
 
 /// `AIConfig::GetConfig`: get the config of a company.
 #[expect(unsafe_code, reason = "the process-wide slots")]
-pub(crate) fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mut ScriptConfig {
+#[must_use]
+pub fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mut ScriptConfig {
     native_assert!(company < MAX_COMPANIES);
 
     let mut source = source;

@@ -537,7 +537,7 @@ mod zlib_streams {
         }
 
         fn step(&mut self, input: &[u8], output: &mut [u8]) -> Step {
-            step(&self.inflate(input, output))
+            step(&self.inflate(input, output, Flush::NO_FLUSH))
         }
     }
 
@@ -579,11 +579,11 @@ mod lzma_streams {
 
         fn open() -> Option<Self> {
             /* Allow saves up to 256 MB uncompressed */
-            Self::new(1 << 28).ok()
+            Self::new(1 << 28, 0).ok()
         }
 
         fn step(&mut self, input: &[u8], output: &mut [u8]) -> Step {
-            step(&self.code(input, output))
+            step(&self.code(input, output, Action::RUN))
         }
     }
 

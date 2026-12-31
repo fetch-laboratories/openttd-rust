@@ -17,7 +17,8 @@ pub(crate) mod glyphs;
 mod number;
 mod units;
 
-pub(crate) use glyphs::{MissingGlyphSearcher, check_for_missing_glyphs};
+pub(crate) use glyphs::MissingGlyphSearcher;
+pub use glyphs::{SearchedLines, check_for_missing_glyphs};
 pub use glyphs::{get_param_max_digits, get_param_max_value};
 
 use crate::base_station_base::{self, Station, Waypoint};

@@ -595,36 +595,6 @@ void ShowScriptSettingsWindow(CompanyID slot)
 }
 
 
-/** Window for displaying the textfile of a AI. */
-struct ScriptTextfileWindow : public TextfileWindow {
-	CompanyID slot{}; ///< View the textfile of this CompanyID slot.
-
-	ScriptTextfileWindow(Window *parent, TextfileType file_type, CompanyID slot) : TextfileWindow(parent, file_type), slot(slot)
-	{
-		this->ConstructWindow();
-		this->OnInvalidateData();
-	}
-
-	std::string GetWidgetString(WidgetID widget, StringID stringid) const override
-	{
-		if (widget == WID_TF_CAPTION) {
-			return GetString(stringid, (this->slot == OWNER_DEITY) ? STR_CONTENT_TYPE_GAME_SCRIPT : STR_CONTENT_TYPE_AI, GetConfig(this->slot)->GetInfo()->GetName());
-		}
-
-		return this->Window::GetWidgetString(widget, stringid);
-	}
-
-	void OnInvalidateData([[maybe_unused]] int data = 0, [[maybe_unused]] bool gui_scope = true) override
-	{
-		auto textfile = GetConfig(this->slot)->GetTextfile(file_type, this->slot);
-		if (!textfile.has_value()) {
-			this->Close();
-		} else {
-			this->LoadTextfile(textfile.value(), (this->slot == OWNER_DEITY) ? GAME_DIR : AI_DIR);
-		}
-	}
-};
-
 /**
  * Open the Script version of the textfile window.
  * @param file_type The type of textfile to display.
@@ -632,8 +602,7 @@ struct ScriptTextfileWindow : public TextfileWindow {
  */
 void ShowScriptTextfileWindow(Window *parent, TextfileType file_type, CompanyID slot)
 {
-	parent->CloseChildWindowById(WC_TEXTFILE, file_type);
-	new ScriptTextfileWindow(parent, file_type, slot);
+	openttd_rust_show_script_textfile_window(parent, file_type, slot.base());
 }
 
 

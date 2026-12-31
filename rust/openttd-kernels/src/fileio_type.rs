@@ -176,6 +176,8 @@ impl Subdirectory {
     pub const SCREENSHOT_DIR: Self = Self(14);
     /// Subdirectory for all social integration plugins
     pub const SOCIAL_INTEGRATION_DIR: Self = Self(15);
+    /// Subdirectory for documentation
+    pub const DOCS_DIR: Self = Self(16);
     /// Number of subdirectories
     pub const NUM_SUBDIRS: Self = Self(17);
     /// A path without any base directory

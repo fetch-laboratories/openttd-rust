@@ -11,7 +11,6 @@
     "rust/openttd-kernels/src/aircraft.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/aircraft.rs | module | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/airport.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/alternating.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1],
     "rust/openttd-kernels/src/animated_tile.rs | impl Services | allow_attributes | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/animated_tile.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/auth.rs | fn bytes | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],

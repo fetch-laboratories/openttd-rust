@@ -2302,22 +2302,14 @@ void ShowNetworkAskSurvey()
 	new NetworkAskSurveyWindow(_network_ask_survey_desc, parent);
 }
 
-/** Window for displaying the textfile of a survey result. */
-struct SurveyResultTextfileWindow : public TextfileWindow {
-	const GRFConfig *grf_config; ///< View the textfile of this GRFConfig.
-
-	SurveyResultTextfileWindow(Window *parent, TextfileType file_type) : TextfileWindow(parent, file_type)
-	{
-		this->ConstructWindow();
-
-		auto result = _survey.CreatePayload(NetworkSurveyHandler::Reason::PREVIEW, true);
-		this->LoadText(result);
-		this->InvalidateData();
-	}
-};
-
+/**
+ * Show what the survey would send, in a window that is Rust (openttd-gui, network_gui.rs). The window is
+ * there before the survey is made, as the text holds the time.
+ * @param parent The window that the new one belongs to.
+ */
 void ShowSurveyResultTextfileWindow(Window *parent)
 {
-	parent->CloseChildWindowById(WC_TEXTFILE, TFT_SURVEY_RESULT);
-	new SurveyResultTextfileWindow(parent, TFT_SURVEY_RESULT);
+	OpenTTDWindow *w = openttd_rust_survey_result_textfile_open(parent);
+	std::string result = _survey.CreatePayload(NetworkSurveyHandler::Reason::PREVIEW, true);
+	openttd_rust_survey_result_textfile_load(w, RustByteSpan(result));
 }

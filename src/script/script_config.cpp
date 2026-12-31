@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 #include "script_info.hpp"
 #include "../rust/services_ffi.h"
-#include "../textfile_gui.h"
 #include "../string_func.h"
 
 #include "table/strings.h"
@@ -20,13 +19,6 @@
 void ScriptConfig::ResetEditableSettings(bool yet_to_start)
 {
 	openttd_rust_script_config_reset_editable_settings(this, yet_to_start);
-}
-
-std::optional<std::string> ScriptConfig::GetTextfile(TextfileType type, CompanyID slot) const
-{
-	if (slot == CompanyID::Invalid() || this->GetInfo() == nullptr) return std::nullopt;
-
-	return ::GetTextfile(type, (slot == OWNER_DEITY) ? GAME_DIR : AI_DIR, this->GetInfo()->GetMainScript());
 }
 
 /**

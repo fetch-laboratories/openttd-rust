@@ -118,6 +118,7 @@ GRFConfig *openttd_rust_grf_config_clone(const GRFConfig *config);
 void openttd_rust_grf_config_delete(GRFConfig *config);
 OpenTTDByteSpan openttd_rust_grf_config_name(const GRFConfig *config);
 void openttd_rust_grf_config_copy_params(GRFConfig *config, const GRFConfig *src);
+uint8_t openttd_rust_grf_config_has_textfile(const GRFConfig *config, uint8_t type);
 uint8_t openttd_rust_grf_config_is_compatible(const GRFConfig *config, uint32_t old_version);
 uint32_t openttd_rust_grf_config_get_value(const GRFConfig *config, const GRFParameterInfo *info);
 void openttd_rust_grf_config_set_value(GRFConfig *config, const GRFParameterInfo *info, uint32_t value);
@@ -205,7 +206,8 @@ inline void SetParameterDefaults(GRFConfig &config) { openttd_rust_grf_config_se
 inline void AddGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_push_zero(&config); }
 /** GRFConfig::param.pop_back(). */
 inline void RemoveLastGRFParam(GRFConfig &config) { openttd_rust_grf_config_param_pop(&config); }
-std::optional<std::string> GetTextfile(const GRFConfig &config, TextfileType type);
+/** Whether a textfile file of the type is next to this NewGRF. */
+inline bool HasTextfile(const GRFConfig &config, TextfileType type) { return openttd_rust_grf_config_has_textfile(&config, type) != 0; }
 
 /** A GRFConfigList C++ owns, which frees its configs when it is destroyed. */
 class OwnedGRFConfigList : public GRFConfigList {

@@ -58,7 +58,7 @@ crate::base_bitset_type::impl_enum_bitset!(
 );
 
 /// `PATHSEPCHAR`: `\` on Windows, else `/`.
-pub(crate) const PATHSEPCHAR: u8 = std::path::MAIN_SEPARATOR as u8;
+pub const PATHSEPCHAR: u8 = std::path::MAIN_SEPARATOR as u8;
 
 /// `_subdirs` with `/` where the original has `PATHSEP`.
 const SUBDIRS: [&str; Subdirectory::NUM_SUBDIRS.index()] = [
@@ -168,7 +168,8 @@ pub(crate) fn error_message(error: &std::io::Error) -> String {
 }
 
 /// `FioCheckFileExists`: whether the file can be opened, looked for in `subdir`.
-pub(crate) fn fio_check_file_exists(filename: &[u8], subdir: Subdirectory) -> bool {
+#[must_use]
+pub fn fio_check_file_exists(filename: &[u8], subdir: Subdirectory) -> bool {
     fio_fopen_file(filename, b"rb", subdir, None).is_some()
 }
 
@@ -202,7 +203,8 @@ pub(crate) fn fio_find_full_path(subdir: Subdirectory, filename: &[u8]) -> Vec<u
 }
 
 /// `FioGetDirectory`: the directory of `subdir` in the search path.
-pub(crate) fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8> {
+#[must_use]
+pub fn fio_get_directory(sp: Searchpath, subdir: Subdirectory) -> Vec<u8> {
     native_assert!(subdir < Subdirectory::NUM_SUBDIRS);
     native_assert!(sp.index() < Searchpath::NUM_SEARCHPATHS);
 

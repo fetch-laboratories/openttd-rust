@@ -13,9 +13,12 @@
 //! other fields may therefore outlive a call. Everything runs at startup or under the game-state
 //! mutex.
 
+use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::ini_type::IniLoadFile;
 use crate::md5::{MD5_HASH_BYTES, MD5Hash};
+use crate::textfile_gui::get_textfile;
+use crate::textfile_type::TextfileType;
 
 /// `MD5File::ChecksumResult`: the result of a checksum check.
 #[repr(transparent)]
@@ -134,6 +137,14 @@ impl BaseSet {
     /// `GetNumInvalid`: get the number of invalid files. A missing file is invalid too!
     pub(crate) fn get_num_invalid(&self) -> i32 {
         self.files_but(self.valid_files)
+    }
+
+    /// `GetTextfile`: search a textfile file next to this base media. `r#type` is the type of the
+    /// textfile to search for. Returns the filename for the textfile.
+    #[must_use]
+    pub fn get_textfile(&self, r#type: TextfileType) -> Option<Vec<u8>> {
+        let mut files = self.files.iter();
+        files.find_map(|file| get_textfile(r#type, Subdirectory::BASESET_DIR, &file.filename))
     }
 
     /// `description.find(isocode)`.

@@ -23,13 +23,17 @@
 
 use std::io::Write as _;
 
+use crate::company_type::CompanyID;
 use crate::debug::{Bytes, debug};
+use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
 use crate::script_info::{Info, ScriptInfoKind};
 use crate::script_instance::ScriptData;
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::settings_type::settings_client;
+use crate::textfile_gui::get_textfile;
+use crate::textfile_type::TextfileType;
 
 /// `ScriptConfigFlag : uint8_t`: flags for script settings.
 #[repr(transparent)]
@@ -172,6 +176,32 @@ impl ScriptConfig {
             settings: NativeVec::new(),
             to_load_data: std::ptr::null_mut(),
         }
+    }
+
+    /// `GetInfo`: get the `ScriptInfo` linked to this `ScriptConfig`, or none.
+    #[expect(unsafe_code, reason = "borrows the record of the script")]
+    #[must_use]
+    pub fn get_info(&self) -> Option<&Info> {
+        // SAFETY: Null, or a script of the scanner, which resets every config when it forgets one.
+        unsafe { self.info.as_ref() }
+    }
+
+    /// `GetTextfile`: search a textfile file next to this script. `r#type` is the type of the
+    /// textfile to search for, and `slot` the company to check status of. Returns the filename for
+    /// the textfile.
+    #[must_use]
+    pub fn get_textfile(&self, r#type: TextfileType, slot: CompanyID) -> Option<Vec<u8>> {
+        if slot == CompanyID::Invalid {
+            return None;
+        }
+        let info = self.get_info()?;
+
+        let dir = if slot == CompanyID::OWNER_DEITY {
+            Subdirectory::GAME_DIR
+        } else {
+            Subdirectory::AI_DIR
+        };
+        get_textfile(r#type, dir, &info.main_script)
     }
 
     /// `ScriptConfig(const ScriptConfig &config)`: create a new Script config that is a
@@ -640,6 +670,24 @@ pub unsafe extern "C" fn openttd_rust_script_config_set_setting(
 ) {
     // SAFETY: The caller's contract; the borrows end with the call.
     unsafe { (*config).set_setting(name.bytes(), value) };
+}
+
+/// Whether [`ScriptConfig::get_textfile`] finds one.
+///
+/// # Safety
+/// `config` is a live record a slot holds.
+#[expect(unsafe_code, reason = "the exported symbol and the slot's record")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_config_has_textfile(
+    config: *const ScriptConfig,
+    r#type: TextfileType,
+    slot: CompanyID,
+) -> u8 {
+    // SAFETY: The caller's contract; the borrow ends with the call.
+    unsafe { &*config }
+        .get_textfile(r#type, slot)
+        .is_some()
+        .into()
 }
 
 /// [`ScriptConfig::reset_editable_settings`] for `ResetEditableSettings`.

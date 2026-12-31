@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "newgrf_config.h"
-#include "textfile_gui.h"
 #include "rust/newgrf_loading_ffi.h"
 #include "rust/services_ffi.h"
 
@@ -25,15 +24,4 @@
 bool FillGRFDetails(GRFConfig &config, bool is_static, Subdirectory subdir)
 {
 	return openttd_rust_fill_grf_details(&GetRustGrfLoadingServices(), &config, is_static, subdir) != 0;
-}
-
-/**
- * Search a textfile file next to this NewGRF.
- * @param config The NewGRF.
- * @param type The type of the textfile to search for.
- * @return The filename for the textfile.
- */
-std::optional<std::string> GetTextfile(const GRFConfig &config, TextfileType type)
-{
-	return ::GetTextfile(type, NEWGRF_DIR, RustBytesView(config.filename));
 }
