@@ -1925,7 +1925,9 @@ giant_screenshot = SHIFT+X
             key("road toolbar: choose the bus station", "6"),
             click("main view: a bus station, which ends the tool", *tile_at(0, 1)),
             key("road toolbar: choose the bridge", "b"),
-            drag("main view: a bridge, which ends the tool", tile_at(6, 3), tile_at(6, 7)),
+            drag(
+                "main view: a bridge, which ends the tool", tile_at(6, 3), tile_at(6, 7)
+            ),
             click("bridges: choose the first", 420, 384),
             key("road toolbar: choose the tunnel", "t"),
             click("main view: fail to build it, which keeps the tool", *tile_at(8, 2)),
