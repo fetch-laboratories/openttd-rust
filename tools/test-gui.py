@@ -455,6 +455,20 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(colours[4:12], [white] * 4 + [9, 9, 5, 7])
         self.assertEqual(colours[12:], [white] * 4 + [2, 2, 1, red])
 
+    def test_a_game_that_chooses_its_blitter_must_take_each_that_is_named(self) -> None:
+        choosing = dataclasses.replace(
+            gui.SCRIPTS["gui-test"], chooses=("32bpp-simple", "40bpp-anim")
+        )
+        run = self.game("reference", self.FRAMES)
+        with patch.dict(gui.SCRIPTS, {"gui-test": choosing}):
+            scenario = cast(gui.Scenario, {"gui": "gui-test"})
+            self.assertNotIn("-b", gui.game_args(scenario))
+            with self.assertRaisesRegex(RuntimeError, "no message.*'40bpp-anim'"):
+                self.problems(run)
+            with (run["dir"] / "stderr.log").open("a") as log:
+                log.write("dbg: [driver:1] Successfully loaded blitter '40bpp-anim'\n")
+            self.assertEqual(self.problems(run), [])
+
     def test_a_frame_that_is_missing_or_late_is_found(self) -> None:
         self.game("reference", self.FRAMES)
         for frames in (self.FRAMES[:1], (self.FRAMES[0], (35, 3, {2: [5]}))):

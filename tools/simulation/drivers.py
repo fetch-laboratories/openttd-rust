@@ -5,6 +5,9 @@ one short start of both games in a tree of its own. The debug lines of the drive
 one that is probed, fails or is skipped, in order. Both games must print the same lines on
 `stderr`, exit alike and leave the same files and the same configuration.
 
+The `video-opengl` cases (#1522) draw through Mesa's software renderer, whose name the games
+refuse and whose version and extensions Mesa changes on request.
+
 A start under the null video driver counts a few ticks. A start under SDL's ends by a script.
 In the case `mixes` the script also asks for the rates of the game, which name the mixer only
 where the sound driver's thread has called it.
@@ -25,7 +28,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import core, files, ini_files, midi
+from . import core, files, gui, ini_files, midi
 from .base_sets import cat, music
 
 NAME = "driver-selection"
@@ -49,6 +52,9 @@ NULL_VIDEO = "-vnull:ticks=5"
 # A game that a script ends.
 GAME = ("-b", "8bpp-simple", "-r", "640x480", "-g", "-G", "1521")
 EXIT_SCRIPT = b"exit\n"
+AT_MONTHS_END = {
+    "work/scripts/game_start.scr": b"schedule on-next-calendar-month scripts/leave.scr"
+}
 DUMMY_SOUND = {"SDL_AUDIODRIVER": "dummy"}
 DUMMY_VIDEO = {"SDL_VIDEODRIVER": "dummy"}
 
@@ -74,8 +80,6 @@ class Music:
     arguments: tuple[str, ...] = ()
     # The converted songs in the end, of `DOS_SONGS`.
     converted: tuple[str, ...] = ()
-    # Whether the game starts from a save at the end of a month.
-    from_save: bool = False
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,8 @@ class Case:
     writes: bytes = b""
     # What the console's log must hold in both games.
     logs: str = ""
+    # Whether the game starts from a save at the end of a month.
+    from_save: bool = False
     music: Music | None = None
 
 
@@ -119,6 +125,21 @@ def video(name: str, prints: tuple[str, ...], contents: Mapping[str, bytes]) -> 
         misc=b"video_hw_accel = true",
         contents={"work/scripts/game_start.scr": EXIT_SCRIPT, **contents},
         writes=b"video_hw_accel = false",
+    )
+
+
+def opengl(name: str, *prints: str, env: Mapping[str, str]) -> Case:
+    """A start that probes `sdl-opengl` where Mesa's software renderer can draw."""
+    return replace(video(name, prints, {}), env={**gui.OPENGL, **env})
+
+
+def refused(name: str, error: str, env: Mapping[str, str]) -> Case:
+    """A start in which `sdl-opengl` finds fault with OpenGL, so that `sdl` draws."""
+    return opengl(
+        name,
+        f"Probing video driver 'sdl-opengl' failed with error: {error}",
+        "Successfully probed video driver 'sdl'",
+        env=env,
     )
 
 
@@ -292,16 +313,15 @@ MUSIC_CASES = (
                     b"playlist = 4\ncustom_1 = 3" + b",0" * 32,
                     (THEME, THEME),
                     converted=("mytunescat/1.mid",),
-                    from_save=True,
                 ),
             ),
             {
-                "work/scripts/game_start.scr": b"schedule on-next-calendar-month "
-                b"scripts/leave.scr",
+                **AT_MONTHS_END,
                 "work/scripts/leave.scr": f"script {LOG}\ndumpsmf a.mid\npart\n".encode(),
             },
         ),
         options=(ONE_THREAD, "-snull", "-mextmidi", *GAME[:4], "-g", "month-end.sav"),
+        from_save=True,
         # Only a game that was loaded comes to the end of its month.
         logs="There is no MIDI file loaded currently",
     ),
@@ -404,6 +424,29 @@ CASES = (
         ),
         {HWACCEL_FILE: b""},
     ),
+    refused(
+        "video-opengl-refused",
+        "Software renderer detected, not using OpenGL",
+        {"force_gl_renderer": ""},
+    ),
+    # It has one of the two extensions for vertex array objects, and the game wants both.
+    refused(
+        "video-opengl-lacks-extension",
+        "Vertex array objects not supported",
+        {"MESA_GL_VERSION_OVERRIDE": "2.1"},
+    ),
+    # It goes on until it has drawn, which removes the file that marks a probe.
+    replace(
+        opengl(
+            "video-opengl-probed",
+            "Successfully probed video driver 'sdl-opengl'",
+            env={},
+        ),
+        options=("-snull", "-mnull", *GAME[:4], "-g", "month-end.sav"),
+        contents={**AT_MONTHS_END, "work/scripts/leave.scr": EXIT_SCRIPT},
+        from_save=True,
+        writes=b"video_hw_accel = true",
+    ),
 )
 
 
@@ -473,7 +516,7 @@ def start(role: str, case: Case, run: Path, job: core.Job) -> Observation:
         CONFIG_FILE: CONFIG % (case.misc, unasked, songs.settings),
         **case.contents,
     }
-    if songs.from_save:
+    if case.from_save:
         contents[SAVE] = month_end(run.with_suffix(".sav"))
     files.lay_out(files.Case(case.name, (), contents), run, binary, game)
     for name, data in contents.items():

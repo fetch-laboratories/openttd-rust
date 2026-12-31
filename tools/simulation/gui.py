@@ -88,6 +88,26 @@ KEYS = {
     **{"down": (81, 0x40000051), "up": (82, 0x40000052)},
 }
 
+# What lets both games draw through OpenGL without a screen or a graphics card, by Mesa's
+# software renderer.
+OPENGL = {
+    "SDL_VIDEODRIVER": "offscreen",
+    "LIBGL_ALWAYS_SOFTWARE": "true",
+    # The games refuse this renderer by its own name.
+    "force_gl_renderer": "test renderer",
+    # No thread but the game's: Mesa's timed waits read the clock of the preloaded library.
+    "LP_NUM_THREADS": "0",
+    "mesa_glthread": "false",
+    # What one game compiled must not serve the next.
+    "MESA_SHADER_CACHE_DISABLE": "true",
+}
+# A version that lacks what lets the games keep a buffer mapped or clear it in one call.
+OPENGL_3_3 = {
+    "MESA_GL_VERSION_OVERRIDE": "3.3",
+    "MESA_GLSL_VERSION_OVERRIDE": "330",
+    "MESA_EXTENSION_OVERRIDE": "-GL_ARB_buffer_storage -GL_ARB_clear_buffer_object",
+}
+
 # Rounds from the start until the save is loaded and drawn, until a mouse that moved
 # has settled, and the rounds of a drag. A round is one draw tick, 60 a second.
 LOADING, SETTLING, DRAGGING = 30, 2, 8
@@ -417,6 +437,10 @@ class Script:
     shows_revision: bool = False
     # The files beside the game's binary that it has to do without.
     without: tuple[str, ...] = ()
+    # Whether the games draw through OpenGL: the environment of such a script beside `OPENGL`.
+    opengl: Mapping[str, str] | None = None
+    # The blitters that the original must take by itself, in place of `blitter`.
+    chooses: tuple[str, ...] = ()
 
 
 # The main toolbar's buttons that open a menu, by the middle of each.
@@ -1091,6 +1115,43 @@ def electrified(save: Path) -> Path:
     target = save.with_name("electrified.sav")
     target.write_bytes(savegame.set_map_arrays(data, {"MAP8": bytes(changed)}))
     return target
+
+
+# Cursors of every kind, at `LATER_SAVE` while it is still paused.
+CURSORS = (
+    key("open the aircraft list", "shift+f4"),
+    # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
+    # wagon has one, however long the train is.
+    drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+    drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
+    key("close the aircraft list", "delete"),
+    key("open the rail toolbar", "shift+f7"),
+    click("rail toolbar: choose the demolition", 408, 49),
+    move("main view: move there with the demolition", 300, 200),
+    pause("the cursor of the demolition changes", 60),
+    click("main toolbar: end the pause", 10, 11),
+    click("rail toolbar: choose the depot", 432, 49),
+    click("main view: build a depot", 440, 320),
+    key("rail toolbar: choose nothing", "escape"),
+    click("main view: open the depot", 440, 320),
+    click("depot: open the new vehicles", 355, 198),
+    click("new vehicles: choose the mail van", 130, 154),
+    click("new vehicles: buy one", 60, 271),
+    click("new vehicles: buy another", 60, 271),
+    click("new vehicles: choose the engine", 130, 120),
+    click("new vehicles: buy it", 60, 271),
+    drag("depot: take a van out of the train", (375, 82), (375, 120)),
+)
+
+
+# With `CLEAR_CONSOLE`, once the game goes on.
+WATER = at_tile(pause("main view: the water moves", 40), 50, 120)
+
+GRAPHICS_OPTIONS = (
+    menu("settings"),
+    click("settings menu: open the game options", 80, 28),
+    click("game options: turn to graphics", 240, 81),
+)
 
 
 SCRIPTS = {
@@ -2654,28 +2715,7 @@ giant_screenshot = SHIFT+X
             key("close the sprite aligner", "delete"),
             key("main view: make everything transparent", "x"),
             key("main view: make everything opaque", "x"),
-            key("open the aircraft list", "shift+f4"),
-            # Its cursor has two sprites, as the rotor is one of its own; that of a dragged
-            # wagon has one, however long the train is.
-            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
-            drag("aircraft list: drag another to the edge", (320, 133), (638, 350)),
-            key("close the aircraft list", "delete"),
-            key("open the rail toolbar", "shift+f7"),
-            click("rail toolbar: choose the demolition", 408, 49),
-            move("main view: move there with the demolition", 300, 200),
-            pause("the cursor of the demolition changes", 60),
-            click("main toolbar: end the pause", 10, 11),
-            click("rail toolbar: choose the depot", 432, 49),
-            click("main view: build a depot", 440, 320),
-            key("rail toolbar: choose nothing", "escape"),
-            click("main view: open the depot", 440, 320),
-            click("depot: open the new vehicles", 355, 198),
-            click("new vehicles: choose the mail van", 130, 154),
-            click("new vehicles: buy one", 60, 271),
-            click("new vehicles: buy another", 60, 271),
-            click("new vehicles: choose the engine", 130, 120),
-            click("new vehicles: buy it", 60, 271),
-            drag("depot: take a van out of the train", (375, 82), (375, 120)),
+            *CURSORS,
             menu("settings"),
             click("settings menu: open the game options", 80, 28),
             click("game options: turn to graphics", 240, 81),
@@ -2685,6 +2725,65 @@ giant_screenshot = SHIFT+X
         ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
         settings={"gui": {"newgrf_developer_tools": "true"}},
         save=LATER_SAVE,
+    ),
+    # What the back-end of `opengl.cpp` draws, by each of its three programs. This one has a
+    # buffer of its own for the colours that the palette animates, and both stay mapped. The
+    # window that grows shows its lowest left part, and black where it had no pixels before.
+    "gui-opengl": Script(
+        "40bpp-anim",
+        (
+            *CURSORS,
+            WATER,
+            *GRAPHICS_OPTIONS,
+            click("game options: double the interface size", 283, 127, 30),
+            move("move the large cursor", 200, 400),
+            move("move the large cursor to the corner", 632, 474),
+            click("game options: open the resolutions", 480, 418),
+            click("game options: choose 800x600", 480, 212, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        ("CmdBuildTrainDepot", "CmdBuildVehicle", "CmdMoveRailVehicle"),
+        save=LATER_SAVE,
+        files=CLEAR_CONSOLE,
+        opengl={},
+    ),
+    # Without the extensions that keep a buffer mapped or clear it in one call. The game chooses
+    # its blitter, so that smooth fonts need another one, which has the animation's buffer.
+    "gui-opengl-8bpp": Script(
+        "8bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            click("main toolbar: end the pause", 10, 11),
+            WATER,
+            *GRAPHICS_OPTIONS,
+            click("game options: smooth fonts, for another blitter", 143, 192, 30),
+            move("main view: move over the moving water", 40, 460, 30),
+            click("game options: rough fonts, for the first blitter", 143, 192, 30),
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        settings={"misc": {"support8bpp": "system", "global_aa": "false"}},
+        files=CLEAR_CONSOLE,
+        opengl=OPENGL_3_3,
+        chooses=("8bpp-optimized", "40bpp-anim"),
+    ),
+    "gui-opengl-32bpp": Script(
+        "32bpp-optimized",
+        (
+            key("open the aircraft list", "shift+f4"),
+            drag("aircraft list: drag a helicopter away", (320, 85), (500, 400)),
+            key("close the aircraft list", "delete"),
+            *GRAPHICS_OPTIONS,
+            click("game options: open the resolutions", 410, 232),
+            click("game options: choose 800x600", 410, 256, 30),
+            move("move the cursor in the larger window", 300, 500),
+        ),
+        save=LATER_SAVE,
+        opengl={},
     ),
     # What `viewport.cpp` draws. The view starts at 2x out, two levels from the last.
     "gui-viewport": Script(
@@ -5415,7 +5514,9 @@ def scenarios(soak: bool) -> list[Scenario]:
             **({"saveless": True} if script.saveless else {}),
             **({"gameless": True} if script.gameless else {}),
             "save_config": True,
-            "video": "-vsdl:no_threads",
+            "video": "-vsdl:no_threads"
+            if script.opengl is None
+            else "-vsdl-opengl:no_threads",
             "ticks": 1,
             "short_checkpoint": True,
             **({"settings": script.settings} if script.settings else {}),
@@ -5570,12 +5671,15 @@ def game_args(scenario: Scenario) -> list[str]:
     # The last `-c` counts.
     folder = scenario.get("folder")
     config = ["-c", f"{folder}/openttd.cfg"] if folder else []
-    return ["-b", script.blitter, "-d", levels, *editor, *config]
+    blitter = [] if script.chooses else ["-b", script.blitter]
+    return [*blitter, "-d", levels, *editor, *config]
 
 
 def game_environment(scenario: Scenario) -> dict[str, str]:
+    opengl = SCRIPTS[scenario["gui"]].opengl
     return {
         "SDL_VIDEODRIVER": "dummy",
+        **({} if opengl is None else {**OPENGL, **opengl}),
         "OPENTTD_HARNESS_PRELOAD": scenario["preload"],
         **(
             {"OPENTTD_GUI_FOLDER": folder} if (folder := scenario.get("folder")) else {}
@@ -5951,8 +6055,9 @@ def recheck_reference(
 
 def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) -> None:
     name = scenario["gui"]
-    check_blitter(run["dir"], SCRIPTS[name].blitter)
     script = SCRIPTS[name]
+    for blitter in script.chooses or (script.blitter,):
+        check_blitter(run["dir"], blitter)
     if (
         script.newgrf_lookups
         or script.newgrf_badges
