@@ -460,15 +460,14 @@ impl NetworkGameWindow {
             // Create temporary array of games to use for listing
             servers.rebuild(NetworkGameRef::iterate());
 
+            // From here on each is the item of the new list, not one freed at the same address.
             let found = |server: Option<NetworkGameRef>| {
-                server.is_some_and(|server| servers.contains(&server))
+                servers.iter().copied().find(|&item| Some(item) == server)
             };
             // A refresh can cause the current server to be delete; so unselect.
-            if !found(self.last_joined.get()) {
-                self.last_joined.set(None);
-            }
-            if !found(self.server.get()) {
-                self.server.set(None);
+            self.last_joined.set(found(self.last_joined.get()));
+            self.server.set(found(self.server.get()));
+            if self.server.get().is_none() {
                 self.list_pos.set(SLP_INVALID);
             }
 
@@ -691,7 +690,7 @@ impl NetworkGameWindow {
 
     /// The selected server, if there is one that has not left the list. This looks through the list.
     fn selected(&self) -> Option<NetworkGameRef> {
-        self.server.get().filter(|server| server.is_listed())
+        self.server.get().and_then(NetworkGameRef::listed)
     }
 }
 

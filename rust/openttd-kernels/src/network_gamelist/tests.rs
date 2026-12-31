@@ -71,10 +71,13 @@ fn a_removed_server_is_no_longer_listed() {
     let add = |address| NetworkGameRef::new(network_game_list_add_item(address)).unwrap();
     let removed = add(b"10.0.0.1:1");
     let kept = add(b"10.0.0.20:2");
-    assert!(removed.is_listed() && kept.is_listed());
+    assert_eq!(
+        (removed.listed(), kept.listed()),
+        (Some(removed), Some(kept))
+    );
 
     network_game_list_remove_item(removed);
-    assert!(!removed.is_listed() && kept.is_listed());
+    assert_eq!((removed.listed(), kept.listed()), (None, Some(kept)));
     assert_eq!(NetworkGameRef::iterate().collect::<Vec<_>>(), [kept]);
     assert_eq!(kept.connection_string().size, 11);
 

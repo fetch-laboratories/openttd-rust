@@ -98,8 +98,8 @@ pub(crate) fn increment_network_game_list_version() {
 
 /// `NetworkGame *`: a server of the list, read in place.
 ///
-/// A window may keep one after the server has left the list; it compares its address then, as the original does, and reads nothing before
-/// [`is_listed`](Self::is_listed) or a new list. It cannot tell an item from a later one at the same
+/// A window may keep one after the server has left the list; it compares its address then, as the original does, and reads the
+/// one that [`listed`](Self::listed) or a new list gives. It cannot tell an item from a later one at the same
 /// address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NetworkGameRef(*mut NetworkGame);
@@ -110,10 +110,12 @@ impl NetworkGameRef {
         items().map(Self)
     }
 
-    /// Whether the server is still in the list, which this looks through.
+    /// The server at this address as the list has it, or `None` if there is none. Read that one: this
+    /// one may point to an item that has been freed, even where the list has a later item at the same
+    /// address.
     #[must_use]
-    pub fn is_listed(self) -> bool {
-        items().any(|item| std::ptr::eq(item, self.0))
+    pub fn listed(self) -> Option<Self> {
+        Self::iterate().find(|&server| server == self)
     }
 
     /// A server that has just been added, or `None` for null.
