@@ -109,7 +109,7 @@ fn decompress(
 }
 
 /// `Gunzip`: do an in-memory gunzip operation. This works on a raw deflate stream, or a file with
-/// gzip or zlib header.
+/// gzip or zlib header. When decompressing fails, an empty buffer is returned.
 #[cfg(feature = "zlib")]
 fn gunzip(input: &[u8]) -> Vec<u8> {
     use crate::zlib::{Flush, Inflate, MAX_WBITS, Status};
@@ -131,6 +131,7 @@ fn gunzip(input: &[u8]) -> Vec<u8> {
 }
 
 /// `Xunzip`: do an in-memory xunzip operation. This works on a .xz or (legacy) .lzma file.
+/// When decompressing fails, an empty buffer is returned.
 #[cfg(feature = "liblzma")]
 fn xunzip(input: &[u8]) -> Vec<u8> {
     use crate::lzma::{Action, CONCATENATED, Decoder, Status};
@@ -157,7 +158,7 @@ pub fn read_textfile(textfile: &[u8], dir: Subdirectory) -> Option<Vec<u8>> {
     // Get text from file
     let mut filesize = 0;
     let mut handle = fio_fopen_file(textfile, b"rb", dir, Some(&mut filesize))?;
-    // An empty file has no text either.
+    // Early return on empty files.
     let buf = handle.read_text(filesize)?;
 
     // In-place gunzip

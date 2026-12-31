@@ -14,11 +14,12 @@
 #include "strings_type.h"
 #include "textfile_type.h"
 #include "rust/byte_span_ffi.h"
-#include "rust/window_ffi.h"
+#include "rust/call_ffi.h"
 
 struct ContentInfo;
 struct GRFConfig;
 struct OpenTTDBaseSet;
+struct OpenTTDWindow;
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_show_base_set_textfile_window(OpenTTDWindow *parent, uint8_t file_type, const OpenTTDBaseSet &baseset, uint32_t content_type);

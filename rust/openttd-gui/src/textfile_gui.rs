@@ -322,6 +322,16 @@ pub(crate) struct TextfileWindow<S: TextfileSource> {
     source: S,
 }
 
+/// The original's `static_cast<int>` of a `size_t`.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    reason = "the original casts the number of a line and a part of a width to int"
+)]
+const fn to_int(value: usize) -> i32 {
+    value as i32
+}
+
 /// The part of a path behind its last separator.
 fn name_of(filepath: &[u8]) -> Vec<u8> {
     let mut parts = filepath.rsplit(|&c| c == PATHSEPCHAR);
@@ -876,14 +886,9 @@ impl<S: TextfileSource> WindowHandler for TextfileWindow<S> {
                     let mut list = DropDownList::new();
                     for &line in &text.jumplist {
                         let heading = StringParameterData::String(&text.lines[line].text);
-                        #[expect(
-                            clippy::cast_possible_truncation,
-                            clippy::cast_possible_wrap,
-                            reason = "the original casts the number of the line to int"
-                        )]
                         list.push(make_drop_down_list_string_item(
                             get_string(STR_TEXTFILE_JUMPLIST_ITEM, [heading]),
-                            line as i32,
+                            to_int(line),
                             false,
                             false,
                         ));
@@ -938,12 +943,7 @@ impl<S: TextfileSource> WindowHandler for TextfileWindow<S> {
                 .shrink(dimensions.captiontext)
                 .with_height(dimensions.vsep_normal, true);
             let lines = self.text.with(|text| text.lines.len());
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_possible_wrap,
-                reason = "the original casts a part of the width to int"
-            )]
-            let width = (remaining * fr.width().cast_unsigned() as usize / lines) as i32;
+            let width = to_int(remaining * fr.width().cast_unsigned() as usize / lines);
             gfx_fill_rect(fr.with_width(width, !rtl), Fill::Checker(PC_WHITE));
         }
 

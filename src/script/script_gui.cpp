@@ -23,6 +23,7 @@
 #include "../company_cmd.h"
 #include "../misc_cmd.h"
 #include "../strings_func.h"
+#include "../textfile_gui.h"
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "../core/string_consumer.hpp"

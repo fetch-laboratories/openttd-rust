@@ -1,0 +1,36 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_base_set_has_textfile": 1,
+      "rust/expanded.rs | openttd_rust_content_has_textfile": 1,
+      "rust/expanded.rs | openttd_rust_grf_config_has_textfile": 1,
+      "rust/expanded.rs | openttd_rust_script_config_has_textfile": 1,
+      "rust/expanded.rs | openttd_rust_show_base_set_textfile_window": 1,
+      "rust/expanded.rs | openttd_rust_show_content_textfile_window": 1,
+      "rust/expanded.rs | openttd_rust_show_help_window": 1,
+      "rust/expanded.rs | openttd_rust_show_newgrf_textfile_window": 1,
+      "rust/expanded.rs | openttd_rust_show_script_textfile_window": 1,
+      "rust/expanded.rs | openttd_rust_survey_result_textfile_load": 1,
+      "rust/expanded.rs | openttd_rust_survey_result_textfile_open": 1
+    },
+    "reason": "Faces for the windows that are still C++. Five open the text file window for a base set, a content, a NewGRF and a script, and the help window. Four tell whether a base set, a content, a NewGRF or a script has a text of a type, which enables their buttons. Two open the preview of the survey and give it its text, because the original makes the text, which holds the time, after the window. content_main_file, content_sub_dir, window_close_child_window_by_id, can_continue_realtime_tick and the four alternating_* go.",
+    "existing_alternatives": "An export that returns the path as a string, which needs an owner and a way to free it; one export for the survey with the text made first, which could show another second; or the seven windows of three other issues in this PR.",
+    "retirement_condition": "Each with its last C++ caller.",
+    "retiring_owner": "#1518 PR 1 (grf_config_has_textfile, show_newgrf_textfile_window); #1518 PR 3 (script_config_has_textfile, show_script_textfile_window); #1517 PR 1 (base_set_has_textfile, show_base_set_textfile_window); #1519 PR 1 (survey_result_textfile_open, survey_result_textfile_load); #1519 PR 2 (content_has_textfile, show_content_textfile_window); #1509 PR 2 (show_help_window)"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/widget/containers.rs | impl WindowRef > fn set_displayed_plane | allow clippy::must_use_candidate",
+    "before": 0,
+    "after": 1,
+    "operation": "WindowRef::set_displayed_plane",
+    "source_contract": "`NWidgetStacked::SetDisplayedPlane` (src/widget.cpp) returns whether the shown plane changed, which most callers ignore.",
+    "existing_alternatives": "`#[must_use]`, with a `let _ =` at each caller that the original does not have.",
+    "reason": "The text file window is the first that needs the result, so Clippy asks for `#[must_use]`, but the other callers ignore it as in the original.",
+    "retiring_owner": "#1505 (the stocktake of the window crate)",
+    "retirement_condition": "With the function, or when no caller ignores the result."
+  }
+]
