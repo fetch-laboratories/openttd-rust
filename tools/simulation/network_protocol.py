@@ -354,8 +354,9 @@ class Peer:
         failure: re.Pattern[str] | None = None,
         after: int = 0,
     ) -> int:
-        """Wait for the `count`th received packet of this type from `after` on, before its
-        handler runs, and return the index of its line."""
+        """Wait for the line of the `count`th received packet of this type from `after` on,
+        and return its index. The game logs a packet before its handler runs; the wait may
+        end before or after the handler."""
         found = 0
 
         def reached(line: str) -> bool:
