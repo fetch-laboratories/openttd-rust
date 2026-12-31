@@ -761,6 +761,7 @@ pub use crate::timer_game_tick::DAY_TICKS;
 pub use crate::timer_window::IntervalTimer;
 pub use crate::timer_window::TIMER_BLINK_INTERVAL;
 pub use crate::timer_window::TimeoutTimer;
+pub use crate::timetable::MAX_TIMETABLE_START_YEARS;
 pub use crate::toolbar_gui::set_starting_year;
 pub use crate::toolbar_gui::set_toolbar_width;
 pub use crate::toolbar_gui::toggle_bounding_boxes;

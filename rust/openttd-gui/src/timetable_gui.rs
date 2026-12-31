@@ -10,13 +10,10 @@
 
 use crate::date_gui::show_set_date_window;
 use openttd_kernels::gui_api::{
-    CmdSetTimetableStart, CommandCallback, EconomyYear, PostedCommand, VehicleID, WindowNumber,
-    WindowRecord, WindowRef, economy_date, economy_year, get_start_tick_from_date,
+    CmdSetTimetableStart, CommandCallback, MAX_TIMETABLE_START_YEARS, PostedCommand, VehicleID,
+    WindowNumber, WindowRecord, WindowRef, economy_date, economy_year, get_start_tick_from_date,
 };
 use openttd_kernels::table::strings::STR_ERROR_CAN_T_TIMETABLE_VEHICLE;
-
-/// `MAX_TIMETABLE_START_YEARS` (`timetable.h`): the maximum start date offset, in economy years.
-const MAX_TIMETABLE_START_YEARS: i32 = 15;
 
 /// Let the player choose the date at which the timetable of a vehicle starts, or those of all that
 /// share its orders if `ctrl` is set. `parent` is the window of the timetable.
@@ -26,10 +23,7 @@ fn show_timetable_start_window(parent: WindowRef, v: VehicleID, ctrl: bool) {
         parent,
         WindowNumber::from(v),
         economy_date(),
-        (
-            year,
-            year + EconomyYear::from_base(MAX_TIMETABLE_START_YEARS),
-        ),
+        (year, year + MAX_TIMETABLE_START_YEARS),
         Box::new(move |w, date| {
             CmdSetTimetableStart {
                 veh_id: VehicleID::from_base(w.window_number().base().cast_unsigned()),
