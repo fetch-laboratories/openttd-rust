@@ -1479,8 +1479,8 @@ impl PickerCallbacks for StationPickerCallbacks {
 }
 
 /// Draw a type of station of the toolbar's rail type, or that of the original.
-fn draw_station(x: i32, y: i32, axis: Axis, class: StationClassID, station: u16) {
-    if !draw_station_tile(x, y, cur_railtype(), axis, class, station.into()) {
+fn draw_station(x: i32, y: i32, axis: Axis, class: StationClassID, spec_index: u16) {
+    if !draw_station_tile(x, y, cur_railtype(), axis, class, spec_index.into()) {
         station_picker_draw_sprite(
             x,
             y,
@@ -1619,6 +1619,7 @@ impl BuildRailStationWindow {
             return;
         }
 
+        /* If current number of tracks is not allowed, make it as big as possible */
         NUM_TRACKS.check_selected(w, statspec);
         PLATFORM_LENGTH.check_selected(w, statspec);
     }
