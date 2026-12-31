@@ -1,15 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The row of liblzma in `SurveyLibraries`.
+//! The part of liblzma in `SurveyLibraries`.
 
-use super::Row;
+use crate::json::Value;
 
-/// The version of the installed library; no row in a build without it.
-pub(super) fn rows() -> Vec<Row> {
-    Vec::from([
-        #[cfg(feature = "liblzma")]
-        (
-            "lzma",
-            crate::json::Value::String(crate::lzma::version().to_bytes().to_vec()),
-        ),
-    ])
+/// Sets the version of the installed library.
+#[cfg(feature = "liblzma")]
+pub(super) fn survey(survey: &mut Value) {
+    survey.set(
+        "lzma",
+        Value::String(crate::lzma::version().to_bytes().to_vec()),
+    );
 }
+
+/// Sets nothing: the build has no liblzma.
+#[cfg(not(feature = "liblzma"))]
+pub(super) const fn survey(_survey: &mut Value) {}

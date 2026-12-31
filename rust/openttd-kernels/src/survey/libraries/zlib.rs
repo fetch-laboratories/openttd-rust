@@ -1,15 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The row of zlib in `SurveyLibraries`.
+//! The part of zlib in `SurveyLibraries`.
 
-use super::Row;
+use crate::json::Value;
 
-/// The version of the installed library; no row in a build without it.
-pub(super) fn rows() -> Vec<Row> {
-    Vec::from([
-        #[cfg(feature = "zlib")]
-        (
-            "zlib",
-            crate::json::Value::String(crate::zlib::version().to_bytes().to_vec()),
-        ),
-    ])
+/// Sets the version of the installed library.
+#[cfg(feature = "zlib")]
+pub(super) fn survey(survey: &mut Value) {
+    survey.set(
+        "zlib",
+        Value::String(crate::zlib::version().to_bytes().to_vec()),
+    );
 }
+
+/// Sets nothing: the build has no zlib.
+#[cfg(not(feature = "zlib"))]
+pub(super) const fn survey(_survey: &mut Value) {}

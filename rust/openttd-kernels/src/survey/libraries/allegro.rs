@@ -1,15 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The row of Allegro in `SurveyLibraries`.
+//! The part of Allegro in `SurveyLibraries`.
 
-use super::Row;
+use crate::json::Value;
 
-/// The version of the installed library; no row in a build without it.
-pub(super) fn rows() -> Vec<Row> {
-    Vec::from([
-        #[cfg(feature = "allegro")]
-        (
-            "allegro",
-            crate::json::Value::String(crate::allegro_s::version().to_bytes().to_vec()),
-        ),
-    ])
+/// Sets the version of the installed library.
+#[cfg(feature = "allegro")]
+pub(super) fn survey(survey: &mut Value) {
+    survey.set(
+        "allegro",
+        Value::String(crate::allegro_s::version().to_bytes().to_vec()),
+    );
 }
+
+/// Sets nothing: the build has no Allegro.
+#[cfg(not(feature = "allegro"))]
+pub(super) const fn survey(_survey: &mut Value) {}

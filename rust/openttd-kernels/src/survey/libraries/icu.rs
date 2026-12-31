@@ -1,15 +1,14 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The row of ICU in `SurveyLibraries`.
+//! The part of ICU in `SurveyLibraries`.
 
-use super::Row;
+use crate::json::Value;
 
-/// The version of the installed library; no row in a build without it.
-pub(super) fn rows() -> Vec<Row> {
-    Vec::from([
-        #[cfg(feature = "icu-i18n")]
-        (
-            "icu_i18n",
-            crate::json::Value::String(crate::icu::version()),
-        ),
-    ])
+/// Sets the version of the installed library.
+#[cfg(feature = "icu-i18n")]
+pub(super) fn survey(survey: &mut Value) {
+    survey.set("icu_i18n", Value::String(crate::icu::version()));
 }
+
+/// Sets nothing: the build has no ICU.
+#[cfg(not(feature = "icu-i18n"))]
+pub(super) const fn survey(_survey: &mut Value) {}

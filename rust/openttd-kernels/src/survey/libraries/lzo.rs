@@ -1,15 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! The row of LZO in `SurveyLibraries`.
+//! The part of LZO in `SurveyLibraries`.
 
-use super::Row;
+use crate::json::Value;
 
-/// The version of the installed library; no row in a build without it.
-pub(super) fn rows() -> Vec<Row> {
-    Vec::from([
-        #[cfg(feature = "lzo")]
-        (
-            "lzo",
-            crate::json::Value::String(crate::lzo::version().to_bytes().to_vec()),
-        ),
-    ])
+/// Sets the version of the installed library.
+#[cfg(feature = "lzo")]
+pub(super) fn survey(survey: &mut Value) {
+    survey.set(
+        "lzo",
+        Value::String(crate::lzo::version().to_bytes().to_vec()),
+    );
 }
+
+/// Sets nothing: the build has no LZO.
+#[cfg(not(feature = "lzo"))]
+pub(super) const fn survey(_survey: &mut Value) {}
