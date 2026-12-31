@@ -57,7 +57,9 @@ mod waypoint_gui;
 
 use crate::build_vehicle_gui::build_window;
 use crate::vehicle_gui::list_window;
-use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
+use openttd_kernels::gui_api::RustWindowDesc;
+use openttd_kernels::gui_api::RustWindows;
+use openttd_kernels::gui_api::install;
 
 /// The descriptions that are Rust, sorted: the original's source file, the number of the
 /// description among those of that file, from 0, and the description. Whoever ports a window adds

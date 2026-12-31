@@ -13,21 +13,25 @@
 //! window state lasts over one. The Rust function of each entry stands in the module of its
 //! original header, or here if that has none yet.
 
-use crate::company_type::{CompanyID, CompanyManagerFace};
+use crate::company_type::CompanyID;
+use crate::company_type::CompanyManagerFace;
 use crate::engine_gui::VehicleCellSize;
-use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
+use crate::fileio_type::AbstractFileType;
+use crate::fileio_type::SaveLoadOperation;
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::services::ByteSpan;
-use crate::station_gui::{StationCoverageType, StationPickerCaptures};
+use crate::station_gui::StationCoverageType;
+use crate::station_gui::StationPickerCaptures;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::town_type::TownID;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::{EngineImageType, VehicleType};
+use crate::vehicle_type::EngineImageType;
+use crate::vehicle_type::VehicleType;
 use crate::window::rust_window::assert_none_borrowed;
 use crate::window_gui::WindowRecord;
 use std::ffi::c_void;

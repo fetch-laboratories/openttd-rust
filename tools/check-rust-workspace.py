@@ -7,6 +7,7 @@ Implements the workspace checks from Microsoft's Pragmatic Rust Guidelines (docs
   dependencies declared in root `[workspace.dependencies]` (with `default-features = false` and
   exact `=` pins on external crates).
 - M-STATIC-VERIFICATION (unused deps): every crate dependency is referenced by its sources.
+- One import a line in the lists that every window port edits (`shared_lists.py`).
 - M-NO-GLOB-REEXPORTS: no `pub use ...::*` glob re-exports in non-test Rust sources.
 - M-FEATURES-ADDITIVE (`--feature-powerset`): each member crate's bounded additive feature set
   (`--no-default-features`, each single feature, the pairs of features that its sources gate
@@ -30,6 +31,7 @@ from pathlib import Path
 from queue import SimpleQueue
 from typing import Any
 
+import shared_lists
 from code_lines import persist_masks, without_comments
 
 import migration
@@ -944,6 +946,7 @@ def check_all(
     workspace = load_toml(cargo_toml).get("workspace", {})
     ws_deps = workspace.get("dependencies", {})
     errors, crates = check_workspace_manifest(root, workspace)
+    errors.extend(shared_lists.shape_errors(root))
     for crate in crates:
         errors.extend(check_member_manifest(crate, ws_deps))
         errors.extend(check_unused_dependencies(root, crate))
