@@ -21,7 +21,9 @@ use crate::base_media_music::{MusicSongInfo, MusicTrackType};
 use crate::console::{IConsoleCmdProc, cmd_register};
 use crate::console_func::iconsole_print;
 use crate::console_type::{CC_ERROR, CC_HELP, CC_INFO, CC_WARNING};
-use crate::debug::{Bytes, format};
+use crate::debug::Bytes;
+#[cfg(unix)]
+use crate::debug::format;
 #[cfg(unix)]
 use crate::fileio_func::{
     PATHSEPCHAR, append_path_separator, file_exists, fio_create_directory, fio_find_full_path,
@@ -349,10 +351,22 @@ fn read_smf_header(file: &mut FileHandle) -> Option<SMFHeader> {
     })
 }
 
+/// The low 32 bits of a length.
+#[cfg_attr(
+    target_pointer_width = "64",
+    expect(
+        clippy::cast_possible_truncation,
+        reason = "the original stores the lengths in a written file in uint32_t"
+    )
+)]
+const fn size_to_u32(size: usize) -> u32 {
+    size as u32
+}
+
 /// Write a number of seven bits in each byte, the highest first; one of more than four bytes is
 /// left out.
 fn write_variable_len(f: &mut FileHandle, value: u32) {
-    let [b3, b2, b1, b0] = [21, 14, 7, 0].map(|shift| (value >> shift) as u8 & 0x7F);
+    let [b3, b2, b1, b0] = [21, 14, 7, 0].map(|shift| (value >> shift).to_le_bytes()[0] & 0x7F);
     let tb = [b3 | 0x80, b2 | 0x80, b1 | 0x80, b0];
     let length = match value {
         0..=0x7F => 1,
@@ -493,7 +507,7 @@ impl MidiFile {
                         f.write(&[command]);
                         let end = MidiStatus::MIDIST_ENDSYSEX.0;
                         let sysexlen = dp[1..].iter().position(|&byte| byte == end)?;
-                        write_variable_len(f, sysexlen as u32);
+                        write_variable_len(f, size_to_u32(sysexlen));
                         f.write(&dp[1..][..sysexlen]);
                         dp = &dp[sysexlen + 2..];
                         continue;
@@ -514,8 +528,8 @@ impl MidiFile {
         let trackendpos = position_to_size(f.tell());
         f.seek(tracksizepos, SEEK_SET);
         // blindly assume we never produce files larger than 2 GB
-        let tracksize = trackendpos.wrapping_sub(tracksizepos).wrapping_sub(4) as u32;
-        f.write(&tracksize.to_be_bytes());
+        let tracksize = trackendpos.wrapping_sub(tracksizepos).wrapping_sub(4);
+        f.write(&size_to_u32(tracksize).to_be_bytes());
 
         Some(())
     }

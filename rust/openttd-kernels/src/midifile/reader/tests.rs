@@ -92,6 +92,6 @@ fn a_file_without_an_end_of_its_tempos_or_commands_is_not_written_whole() {
     // Escapes hold any bytes, half a message and a system exclusive one without its end included.
     let started = [&tempo[..], &[5]].concat();
     assert_eq!(write(&[0x90, 1], &[0, u32::MAX]), (false, started.clone()));
-    let sysex = [&started[..], &[0xF0]].concat();
+    let sysex = [started.as_slice(), &[0xF0]].concat();
     assert_eq!(write(&[0xF0, 1], &[0, u32::MAX]), (false, sysex));
 }
