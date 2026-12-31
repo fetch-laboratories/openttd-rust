@@ -14,8 +14,6 @@ if TYPE_CHECKING:
 SERVER_WELCOME, SERVER_WAIT = 16, 19
 MAP_BEGIN, MAP_SIZE, MAP_DONE = 20, 21, 23
 CLIENT_QUIT = 40
-# What marks a received SERVER_WAIT in a peer's log.
-WAIT_PACKET = f" {SERVER_WAIT} {SERVER_WAIT:02x}"
 HELD = "NET574 save held"
 # How many saves `leave` holds, one after the other.
 HELD_SAVES = 3
@@ -86,9 +84,9 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
     server.wait(HELD)
     hold.touch()
     for waiting in (issuer, joiner):
-        waits = waiting.count(WAIT_PACKET)
+        waits = waiting.count_packets(SERVER_WAIT)
         waiting.trigger("reconnect 1")
-        waiting.wait(WAIT_PACKET, waits + 1)
+        waiting.wait_packet(SERVER_WAIT, waits + 1)
     leaver.finish()
     server.wait(AWAITED)
     server.release("save-1")
@@ -98,7 +96,7 @@ def leave(peers: list["Peer"], start: Callable[[], "Peer"]) -> None:
     heard: list[int] = []
 
     def next_place(line: str) -> bool:
-        if WAIT_PACKET in line and line.startswith("NET574 packet "):
+        if joiner.kind_of(line) == SERVER_WAIT:
             place = bytes.fromhex(line.split()[6])[1]
             if heard[-1:] != [place]:
                 heard.append(place)
