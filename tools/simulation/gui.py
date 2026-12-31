@@ -6416,8 +6416,11 @@ industry_list = CTRL+SHIFT+J
             pause("status bar: the news run to their end", 470),
             click("authority: choose the reconstruction of roads", 340, 195),
             click("authority: do it, of which a dot tells", 424, 299),
-            pause("status bar: the dot goes", 100),
+            pause("status bar: the dot goes by itself", 100),
             click("status bar: open the last news", 320, 474),
+            click("authority: choose the exclusive rights", 340, 225),
+            click("authority: do it, of which a dot tells too", 424, 299),
+            key("delete all messages, and with them the dot", "ctrl+delete", 30),
             click("status bar: open the finances", 570, 474),
             key("close all", "delete"),
             together(
