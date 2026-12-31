@@ -19,12 +19,14 @@
 use crate::base_media_music::MusicSongInfo;
 use crate::debug::{Bytes, debug};
 use crate::driver::{DriverFactory, get_driver_param};
-use crate::fileio_func::file_exists;
+use crate::fileio_func::scan::exists;
 use crate::midifile::reader::get_smf_file;
 use crate::mixer::mx_set_music_source;
 use crate::music_driver::MusicDriver;
 use crate::stdio::c_string;
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, OsStr, c_char, c_int, c_void};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -189,7 +191,7 @@ unsafe fn text<'a>(text: *const c_char) -> Option<&'a CStr> {
 fn load_and_execute_config_file(cmd_handler: *mut c_void, config_file: Option<&CStr>) {
     let name = config_file.unwrap_or_default().to_bytes();
     match config_file {
-        Some(config_file) if file_exists(name) => {
+        Some(config_file) if exists(Path::new(OsStr::from_bytes(name))) => {
             debug!(
                 driver,
                 2,
@@ -218,8 +220,9 @@ fn load_and_execute_config_file(cmd_handler: *mut c_void, config_file: Option<&C
 /// Whether the file is there and is a sound font.
 #[expect(unsafe_code, reason = "calls the FluidSynth library")]
 fn is_soundfont(name: &CStr) -> bool {
+    let path = Path::new(OsStr::from_bytes(name.to_bytes()));
     // SAFETY: A terminated name.
-    file_exists(name.to_bytes()) && unsafe { fluid_is_soundfont(name.as_ptr()) } != 0
+    exists(path) && unsafe { fluid_is_soundfont(name.as_ptr()) } != 0
 }
 
 /// Load the sound font that the library or, failing that, our own list names. Returns its
