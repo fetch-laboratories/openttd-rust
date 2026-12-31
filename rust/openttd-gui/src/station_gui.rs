@@ -1801,6 +1801,29 @@ fn is_auto_distributed(cargo: CargoType) -> bool {
     settings_game().distribution_type(cargo) != DistributionType::DT_MANUAL
 }
 
+/// The amount for each station that cargo goes on to, and their sum, from the cumulative `shares` of
+/// a flow. The original sorts these entries as cargoes, so it finds and orders them by the lowest
+/// byte of the station's ID alone: the first of two stations with the same one takes the amounts of
+/// both.
+fn amounts_per_next_hop<'a>(
+    shares: impl IntoIterator<Item = (&'a u32, &'a StationID)>,
+) -> (Vec<(StationID, u32)>, u32) {
+    let as_cargo = |station: StationID| EntryID::from(station).cargo();
+    let mut amounts: Vec<(StationID, u32)> = Vec::new();
+    let mut sum = 0_u32;
+    let mut prev_count = 0;
+    for (&share, &via) in shares {
+        let amount = share.wrapping_sub(prev_count);
+        match amounts.binary_search_by_key(&as_cargo(via), |child| as_cargo(child.0)) {
+            Ok(place) => amounts[place].1 = amounts[place].1.wrapping_add(amount),
+            Err(place) => amounts.insert(place, (via, amount)),
+        }
+        sum = sum.wrapping_add(amount);
+        prev_count = share;
+    }
+    (amounts, sum)
+}
+
 /// `EstimateDestinations`: estimate the amounts of cargo per final destination for a given cargo,
 /// source station and next hop and save the result as children of the entry `dest`.
 ///
@@ -1828,30 +1851,15 @@ fn estimate_destinations(
         return;
     }
 
-    // The amount for each station that the cargo goes on to, and their sum. The original sorts these
-    // entries as cargoes, so it finds and orders them by the lowest byte of the station's ID alone:
-    // the first of two stations with the same one takes the amounts of both.
-    let mut tmp: Vec<(StationID, u32)> = Vec::new();
-    let mut tmp_count = 0_u32;
-    let as_cargo = |station: StationID| EntryID::from(station).cargo();
-    // SAFETY: The closure changes no flow: it builds entries, and reads the flows of other stations.
-    unsafe {
+    // SAFETY: The closure changes no flow: it only sums shares.
+    let (tmp, tmp_count) = unsafe {
         next_station.with_flows(cargo, |flows| {
-            let Some(flow) = flows.and_then(|flows| flows.find(source)) else {
-                return;
-            };
-            let mut prev_count = 0;
-            for (&share, &via) in flow.get_shares() {
-                let amount = share.wrapping_sub(prev_count);
-                match tmp.binary_search_by_key(&as_cargo(via), |child| as_cargo(child.0)) {
-                    Ok(place) => tmp[place].1 = tmp[place].1.wrapping_add(amount),
-                    Err(place) => tmp.insert(place, (via, amount)),
-                }
-                tmp_count = tmp_count.wrapping_add(amount);
-                prev_count = share;
-            }
-        });
-    }
+            flows
+                .and_then(|flows| flows.find(source))
+                .map(|flow| amounts_per_next_hop(flow.get_shares()))
+                .unwrap_or_default()
+        })
+    };
 
     if tmp_count == 0 {
         dest.add(&[StationID::Invalid.into()], count);
@@ -2280,4 +2288,21 @@ pub(crate) static STATION_VIEW_DESC: RustWindowDesc = RustWindowDesc::new(
 /// `ShowStationViewWindow`: opens the station view window for the given station.
 pub(crate) fn show_station_view_window(station: StationID) {
     allocate_window_desc_front(&STATION_VIEW_DESC, station.into(), StationViewWindow::open);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The original finds the entry of a next hop by the lowest byte of its ID, so 1 adds to 257,
+    /// which stands before 3.
+    #[test]
+    fn next_hops_with_the_same_lowest_byte_are_one() {
+        let shares =
+            [(10, 257), (30, 3), (35, 1)].map(|(share, id)| (share, StationID::from_base(id)));
+        let (amounts, sum) = amounts_per_next_hop(shares.iter().map(|(share, via)| (share, via)));
+        let expected = [(257, 15), (3, 20)].map(|(id, amount)| (StationID::from_base(id), amount));
+        assert_eq!(amounts, expected);
+        assert_eq!(sum, 35);
+    }
 }
