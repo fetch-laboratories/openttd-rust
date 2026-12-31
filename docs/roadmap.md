@@ -4,7 +4,7 @@ Root selects here; `AGENTS.md` and the docs in its routing table define process.
 
 ## Where the fork stands
 
-Counted at merge 516 (`09edc19b65`, #1721). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
+The fork is at merge 520 (`1d31173ce0`, #1723); the table was counted at merge 516 (`09edc19b65`, #1721). Phase 5 is current; phases 1, 2 (#716, #1533), 3 and 4 (#1393) have exited.
 
 | Metric (`port-metrics.py --whole-fork`, v5) | Merge 516 |
 | --- | ---: |
@@ -114,14 +114,16 @@ Exclusions (return condition not yet met: near-full Rust reproduction):
 
 ## Resume checkpoint
 
-Root runs since merge 469; live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/3)'s status comment and GitHub.
+Paused at the user's request.
+
+Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/3)'s status comment and GitHub. The implementers of both open PRs are stopped; both checkouts are clean and pushed. Root has read the commits that follow each last review: no new review is needed.
 
 | Item | State | Next action |
 | --- | --- | --- |
-| **Implementers** | **The user asked root (2026-12-31) to start no new implementers and to let two slots clear; both are clear** | Start none until the user says so |
-| Cadences | Platform passed at 511 ([52982576896](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52982576896)); housekeeping done at 519; stocktake of 516 is this commit (the user asked for it) | Platform at 521, housekeeping at 524, stocktake at 528 |
-| Merge order | Each as it is green; `python3 tools/shared_lists.py --resolve` settles the shared lists after a conflicting merge | Root reads resolutions that come after a last review round |
-| Open port work | #1514 PR 1 (#1724), #1511 PR 3 (#1725) | None |
+| #1724 (#1514 PR 1: industry windows) | Ready, head `3fc77e8cb5`; preflight and Quick passed, re-check accepted at `e604e30007`; `native` run [53010470078](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53010470078) was unfinished at the pause | Read that run; if green, `python3 tools/ci.py enqueue 1724` |
+| #1725 (#1511 PR 3: refit and vehicle view windows) | Ready, head `6e7c0949bb`; preflight passed, re-check accepted at `e07ea004c9`; Quick run [53011796415](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53011796415) and `native` run [53011791697](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53011791697) were unfinished at the pause | Read both runs; if green, `python3 tools/ci.py enqueue 1725`, after a base update only if #1724 has landed and conflicts |
+| **Implementers** | **The user asked root (2026-12-31) to start no new implementers; every slot is clear** | Start none until the user says so |
+| Cadences | Platform passed at 511 ([52982576896](https://github.com/fetch-laboratories/openttd-rust/actions/runs/52982576896)); housekeeping done at 519; stocktake done at 516 | Platform at 521, housekeeping at 524, stocktake at 528 (with the cause of the small slowdown since merge 505) |
 | Tools batch (holds no port slot) | [#1719](https://github.com/fetch-laboratories/openttd-rust/issues/1719), not picked: the `elrail` images, and an idea against the conflicts left in `gui_api.rs` | Pick when implementers start again |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
