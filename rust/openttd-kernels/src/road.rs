@@ -208,11 +208,36 @@ pub fn get_road_type_info(roadtype: RoadType) -> RoadTypeInfoRef {
     roadtypes(roadtype)
 }
 
+/// The cursors of a road type, read in place one by one.
+#[derive(Clone, Copy, Debug)]
+pub struct RoadTypeCursorsRef(RoadTypeInfoRef);
+
+impl RoadTypeCursorsRef {
+    record_accessors! {
+        self => self.0.0, cursor;
+        /// Cursor for building rail in X direction.
+        @public get road_swne: CursorID;
+        /// Cursor for building rail in Y direction.
+        @public get road_nwse: CursorID;
+        /// Cursor for autorail tool.
+        @public get autoroad: CursorID;
+        /// Cursor for building a depot.
+        @public get depot: CursorID;
+        /// Cursor for building a tunnel.
+        @public get tunnel: CursorID;
+        /// Cursor for converting road types.
+        @public get convert_road: SpriteID;
+    }
+}
+
 impl RoadTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
         /// `RoadTypeInfo::strings.name`: name of this rail type.
         get name: StringID;
+        /// `RoadTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
+        /// rail type.
+        @public get toolbar_caption: StringID;
         /// `RoadTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
         @public get menu_text: StringID;
         /// `RoadTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
@@ -220,11 +245,39 @@ impl RoadTypeInfoRef {
         /// `RoadTypeInfo::strings.new_engine`: name of an engine for this type of road in the
         /// engine preview GUI.
         get new_engine: StringID;
+        /// `RoadTypeInfo::strings.err_build_road`: building a normal piece of road.
+        @public get err_build_road: StringID;
+        /// `RoadTypeInfo::strings.err_remove_road`: removing a normal piece of road.
+        @public get err_remove_road: StringID;
+        /// `RoadTypeInfo::strings.err_depot`: building a depot.
+        @public get err_depot: StringID;
+        /// `RoadTypeInfo::strings.err_build_station`: building a bus or truck station.
+        @public get err_build_station: [StringID; 2];
+        /// `RoadTypeInfo::strings.err_remove_station`: removing of a bus or truck station.
+        @public get err_remove_station: [StringID; 2];
+        /// `RoadTypeInfo::strings.err_convert_road`: converting a road type.
+        @public get err_convert_road: StringID;
+        /// `RoadTypeInfo::strings.picker_title`: title for the station picker for bus or truck
+        /// stations.
+        @public get picker_title: [StringID; 2];
+        /// `RoadTypeInfo::strings.picker_tooltip`: tooltip for the station picker for bus or truck
+        /// stations.
+        @public get picker_tooltip: [StringID; 2];
     }
     record_accessors! {
         self => self.0, gui_sprites;
-        /// `RoadTypeInfo::gui_sprites.build_x_road`: button for building single rail in X direction.
+        /// `RoadTypeInfo::gui_sprites.build_x_road`: button for building single road in X direction.
         @public get build_x_road: SpriteID;
+        /// `RoadTypeInfo::gui_sprites.build_y_road`: button for building single road in Y direction.
+        @public get build_y_road: SpriteID;
+        /// `RoadTypeInfo::gui_sprites.auto_road`: button for the autoroad construction.
+        @public get auto_road: SpriteID;
+        /// `RoadTypeInfo::gui_sprites.build_depot`: button for building depots.
+        @public get build_depot: SpriteID;
+        /// `RoadTypeInfo::gui_sprites.build_tunnel`: button for building a tunnel.
+        @public get build_tunnel: SpriteID;
+        /// `RoadTypeInfo::gui_sprites.convert_road`: button for converting road types.
+        @public get convert_road: SpriteID;
     }
     record_accessors! {
         self => self.0;
@@ -261,6 +314,12 @@ impl RoadTypeInfoRef {
 }
 
 impl RoadTypeInfoRef {
+    /// `RoadTypeInfo::cursor`: the cursors associated with the road type.
+    #[must_use]
+    pub const fn cursor(self) -> RoadTypeCursorsRef {
+        RoadTypeCursorsRef(self)
+    }
+
     /// The element's value.
     #[cfg(test)]
     pub(crate) fn load(self) -> RoadTypeInfo {

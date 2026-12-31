@@ -1988,7 +1988,7 @@ const SIGNALS_IN_ROW: WidgetID = SignalType::SIGTYPE_END.to_underlying() as Widg
     clippy::cast_sign_loss,
     reason = "IsInsideMM takes the int widgets as size_t"
 )]
-const fn is_widget_inside(widget: WidgetID, min: WidgetID, max: WidgetID) -> bool {
+pub(crate) const fn is_widget_inside(widget: WidgetID, min: WidgetID, max: WidgetID) -> bool {
     is_inside_mm(widget as usize, min as usize, max as usize)
 }
 

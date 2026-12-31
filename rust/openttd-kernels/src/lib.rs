@@ -363,6 +363,7 @@ mod road;
 mod road_cmd;
 mod road_data;
 mod road_func;
+mod road_gui;
 mod road_map;
 mod road_stop;
 pub mod road_type;

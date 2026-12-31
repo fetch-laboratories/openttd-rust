@@ -10,6 +10,7 @@
 #include "../stdafx.h"
 #include "../hotkeys.h"
 #include "../strings_func.h"
+#include "../tilehighlight_func.h"
 #include "../tilehighlight_type.h"
 #include "../vehicle_base.h"
 #include "../viewport_type.h"
@@ -45,6 +46,13 @@ Window::~Window()
 	/* Deletion is allowed only in Window::DeleteClosedWindows(). */
 	openttd_rust_window_destroy(this);
 	delete this->viewport;
+}
+
+/* It goes with the last windows that derive from the class, those of airports and docks (#1513). */
+void PickerWindowBase::Close([[maybe_unused]] int data)
+{
+	ResetObjectToPlace();
+	this->Window::Close();
 }
 
 /* The entries of the handler table of every C++ window: each makes one virtual call. */

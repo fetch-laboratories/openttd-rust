@@ -10,7 +10,7 @@
 
 use super::{
     RoadStopDrawMode, RoadStopDrawModes, RoadStopResolverObject, RoadStopScopeResolver,
-    RoadStopSpec, RoadStopSpecFlag,
+    RoadStopSpec, RoadStopSpecFlag, RoadStopSpecRef,
 };
 use crate::company_func::{get_company_palette, local_company};
 use crate::gfx_func::screen::gui_zoom;
@@ -50,20 +50,24 @@ pub(crate) fn get_road_stop_layout(
     Some((process_registers(group, None), register))
 }
 
-/// `DrawRoadStopTile`: draw representation of a road stop tile for GUI purposes. `x` and `y` are the
-/// position of the image, `roadtype` the `RoadType` of the underlying road, `spec` the road stop's
-/// spec, `type` its station type and `view` its view.
-fn draw_road_stop_tile(
+/// `DrawRoadStopTile`: draw representation of a road stop tile for GUI purposes.
+///
+/// `x` and `y` are the position of the image, `roadtype` the `RoadType` of the underlying road,
+/// `spec` the road stop's spec, `type` its station type and `view` its view.
+///
+/// # Panics
+///
+/// Where `roadtype` is invalid, as the original asserts.
+pub fn draw_road_stop_tile(
     x: i32,
     y: i32,
     roadtype: RoadType,
-    spec: *const RoadStopSpec,
+    spec: RoadStopSpecRef,
     r#type: StationType,
     view: u8,
 ) {
     native_assert!(roadtype != RoadType::INVALID_ROADTYPE);
-    native_assert!(!spec.is_null());
-    with_road_stop_spec(spec, |spec| {
+    with_road_stop_spec(spec.as_ptr(), |spec| {
         let spec = spec.expect("a road stop to draw");
         draw_road_stop_tile_of(x, y, roadtype, spec, r#type, view);
     });
@@ -115,18 +119,4 @@ fn draw_road_stop_tile_of(
     }
 
     draw_newgrf_tile_seq_in_gui(x, y, seq, 0, palette);
-}
-
-/// `DrawRoadStopTile`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_road_stop_tile(
-    x: i32,
-    y: i32,
-    roadtype: RoadType,
-    spec: *const RoadStopSpec,
-    r#type: StationType,
-    view: u8,
-) {
-    draw_road_stop_tile(x, y, roadtype, spec, r#type, view);
 }

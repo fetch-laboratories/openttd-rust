@@ -638,25 +638,11 @@ pub extern "C" fn openttd_rust_roadstop_class_count() -> u32 {
 pub extern "C" fn openttd_rust_roadstop_class_ui_count() -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::get_ui_class_count()
 }
-/// `NewGRFClass::Specs` of the C++ class whose `Index()` is `class`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_class_specs(
-    class: u16,
-) -> *const *mut crate::newgrf_roadstop::RoadStopSpec {
-    NewGRFClass::at(usize::from(class)).specs().0
-}
 /// `NewGRFClass::GetSpecCount` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_roadstop_class_spec_count(class: u16) -> u32 {
     NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_spec_count()
-}
-/// `NewGRFClass::GetUISpecCount` of the C++ class whose `Index()` is `class`.
-#[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_roadstop_class_ui_spec_count(class: u16) -> u32 {
-    NewGRFClass::<crate::newgrf_roadstop::RoadStopSpec>::at(usize::from(class)).get_ui_spec_count()
 }
 /// `NewGRFClass::GetSpec` of the C++ class whose `Index()` is `class`.
 #[expect(unsafe_code, reason = "exports an unmangled C ABI symbol")]

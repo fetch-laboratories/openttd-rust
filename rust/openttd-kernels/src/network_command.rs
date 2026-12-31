@@ -334,7 +334,7 @@ callbacks! {
     CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
     CcBuildDocks: (tile => crate::dock_gui::cc_build_docks);
     CcFoundTown: (native tile);
-    CcBuildRoadTunnel: (native tile);
+    CcBuildRoadTunnel: (tile => crate::road_gui::cc_build_road_tunnel);
     CcBuildRailTunnel: (tile => crate::rail_gui::cc_build_rail_tunnel);
     CcBuildWagon: ((
         VehicleID, u32, u16, CargoArray, TileIndex, EngineID, bool, CargoType, ClientID
@@ -342,11 +342,11 @@ callbacks! {
         let (new_veh_id, _, _, _, tile, _, _, _, _) = values;
         crate::train_gui::cc_build_wagon(reply.result, new_veh_id, tile);
     });
-    CcRoadDepot: (native(TileIndex, RoadType, DiagDirection));
+    CcRoadDepot: ((TileIndex, RoadType, DiagDirection) => crate::road_gui::cc_road_depot);
     CcRailDepot: ((TileIndex, RailType, DiagDirection) => crate::rail_gui::cc_rail_depot);
     CcPlaceSign: (native(SignID));
     CcPlaySound_EXPLOSION: (native tile);
-    CcPlaySound_CONSTRUCTION_OTHER: (native tile);
+    CcPlaySound_CONSTRUCTION_OTHER: (tile => crate::road_gui::cc_play_sound_construction_other);
     CcPlaySound_CONSTRUCTION_RAIL: (tile => crate::rail_gui::cc_play_sound_construction_rail);
     CcStation: (tile => crate::rail_gui::cc_station);
     CcTerraform: (native(i64, TileIndex));
@@ -354,10 +354,20 @@ callbacks! {
     CcCloneVehicle: (native(VehicleID));
     CcCreateGroup: (native(GroupID, VehicleType, GroupID));
     CcFoundRandomTown: (native(i64, TownID));
-    CcRoadStop: (native(
+    CcRoadStop: ((
         TileIndex, u8, u8, RoadStopType, bool, DiagDirection, RoadType, RoadStopClassID, u16,
         StationID, bool
-    ));
+    ) => |reply, values| {
+        let (tile, width, length, _, is_drive_through, dir, _, spec_class, spec_index, _, _) =
+            values;
+        crate::road_gui::cc_road_stop(reply.result, &crate::road_gui::BuiltRoadStop {
+            area: crate::tilearea::TileArea::new(tile, width.into(), length.into()),
+            is_drive_through,
+            dir,
+            spec_class,
+            spec_index,
+        });
+    });
     CcStartStopVehicle: (native(VehicleID, bool));
     CcGame: (native data);
     CcAddVehicleNewGroup: (native(GroupID, GroupID, VehicleID, bool, VehicleListIdentifier));
@@ -392,6 +402,8 @@ impl CommandCallback {
 
     /// Call the callback, if it is not [`CommandCallback::NONE`].
     pub(crate) fn call(self, reply: &Reply<'_>) {
+        #[cfg(feature = "native-test-support")]
+        crate::native_test_support::observe_callback(self.0, reply);
         (self.entry().function)(self, reply);
     }
 }

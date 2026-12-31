@@ -33,8 +33,6 @@ extern "C" fn session() -> &'static crate::session::Services {
         ..crate::test_tables::SESSION
     })
 }
-extern "C" fn read(_: *const IniLoadFile) {}
-extern "C" fn write(_: *mut IniLoadFile) {}
 /// `ScheduleErrorMessage` and `ShowFirstError` join the calls that `gfxinit::testing` records.
 fn schedule(data: &ErrorMessageData) {
     assert!(!data.is_critical);
@@ -59,8 +57,6 @@ fn install(dir: &TestDir) {
         registry(kind, &[]);
     }
     SERVICES.exchange(leak(Services {
-        picker_load_config: read,
-        picker_save_config: write,
         session,
         shared: leak(crate::services::Services {
             revision,

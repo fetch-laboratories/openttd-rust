@@ -72,21 +72,5 @@ inline Axis OtherAxis(Axis a)
 }
 
 
-/**
- * Convert a DiagDirection to the axis.
- *
- * This function returns the axis which belongs to the given
- * DiagDirection. The axis X belongs to the DiagDirection
- * north-east and south-west.
- *
- * @param d The DiagDirection
- * @return The axis which belongs to the direction
- */
-inline Axis DiagDirToAxis(DiagDirection d)
-{
-	assert(IsValidDiagDirection(d));
-	return (Axis)(d & 1);
-}
-
 
 #endif /* DIRECTION_FUNC_H */
