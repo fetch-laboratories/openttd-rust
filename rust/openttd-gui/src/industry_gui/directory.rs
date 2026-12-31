@@ -27,8 +27,8 @@ use openttd_kernels::gui_api::{
     get_string_with_params, industry_count, iterate_industries,
     iterate_sorted_standard_cargo_specs, make_drop_down_list_icon_item,
     make_drop_down_list_string_item, maxdim, new_window, scroll_main_window_to_tile,
-    sort_button_width, sorted_industry_types, std_sort, str_natural_compare, to_percent8,
-    widget_dimensions, with_cur_dpi,
+    sort_button_width, sorted_industry_types, std_sort, to_percent8, widget_dimensions,
+    with_cur_dpi,
 };
 use openttd_kernels::industry_type::{INDUSTRY_NUM_OUTPUTS, IndustryID};
 use openttd_kernels::services_assert::not_reached;
