@@ -6320,7 +6320,10 @@ industry_list = CTRL+SHIFT+J
             ),
             key("close all but the pinned one", "delete"),
             key("close that one too", "shift+delete"),
-            unseen(key("draw the whole screen", "ctrl+r")),
+            # Its blocks change their colour at each redraw.
+            key("show what is drawn again", "ctrl+i"),
+            key("draw the whole screen", "ctrl+r"),
+            key("no longer show what is drawn again", "ctrl+i"),
             unseen(
                 together(
                     "the keys for chat, in a game without a network",
@@ -6351,7 +6354,11 @@ industry_list = CTRL+SHIFT+J
         ),
         commands=("CmdFoundTown",),
         settings={
-            "gui": {"autosave_on_exit": "false", "show_finances": "false"},
+            "gui": {
+                "autosave_on_exit": "false",
+                "newgrf_developer_tools": "true",
+                "show_finances": "false",
+            },
             "network": {"participate_survey": "no"},
             "news_display": {"open": "full", "acceptance": "off"},
         },
