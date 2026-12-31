@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file error-messages-fixture.hpp The error messages of a call, in both games. Its adapter wraps ERROR_MESSAGES of console_adapter.py, and links the candidate's test support. */
+/** @file error-messages-fixture.hpp The error messages of a call, in both games. Its adapter wraps what error_messages() of console_adapter.py names, in the original alone, and links the candidate's test support. */
 #ifndef ERROR_MESSAGES_FIXTURE_HPP
 #define ERROR_MESSAGES_FIXTURE_HPP
 #include "error.h"

@@ -601,7 +601,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     local.write_bytes((ROOT / "tools/simulation/towns-console.cpp").read_bytes())
     shutil.copy2(ROOT / "tools/simulation/storage-console.inc", folder)
     shutil.copy2(ROOT / "tools/simulation/house-resolver-console.inc", folder)
-    from .console_adapter import ERROR_MESSAGES, console_adapter
+    from .console_adapter import console_adapter, error_messages
 
     return console_adapter(
         build,
@@ -609,7 +609,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         local,
         "towns",
-        wraps=ERROR_MESSAGES,
+        wraps=error_messages(build),
         native_test_support=True,
     )
 
