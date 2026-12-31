@@ -20,6 +20,7 @@
 #include "settings_type.h"
 #include "timer/timer_manager.h"
 #include "timer/timer_window.h"
+#include "window_func.h"
 #include "clock-step.hpp"
 #include "resolver-order.hpp"
 #include <chrono>
@@ -195,6 +196,7 @@ static void Await(std::string_view name)
 {
 	const std::filesystem::path folder = Environment("CONTENT_PROBE_SIGNALS");
 	const std::filesystem::path file = folder / fmt::format("reached-{}", name);
+	std::ofstream(folder / fmt::format("awaits-{}", name));
 	auto end = std::chrono::steady_clock::now() + std::chrono::seconds(ParseInteger<int>(Environment("CONTENT_PROBE_LIMIT")).value());
 	while (!std::filesystem::exists(file)) {
 		if (std::filesystem::exists(folder / "given-up") || std::chrono::steady_clock::now() >= end) {
@@ -420,6 +422,8 @@ static bool ContentProbe(std::span<std::string_view> args)
 		_network_coordinator_client.GetListing();
 	} else if (op == "relay" && args.size() == 3) {
 		_settings_client.network.use_relay_service = static_cast<UseRelayService>(ParseInteger<uint8_t>(args[2]).value_or(0));
+	} else if (op == "question") {
+		fmt::print(stderr, "CONTENT question open={}\n", FindWindowByClass(WC_NETWORK_ASK_RELAY) != nullptr);
 	} else if (op == "await" && args.size() == 3) {
 		Await(args[2]);
 	} else if (op == "step" && args.size() == 3) {

@@ -17,6 +17,7 @@ import re
 import signal
 import socket
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -142,6 +143,15 @@ class Network:
 
     def __init__(self) -> None:
         self.connections: list[Connection] = []
+        self.listen()
+        # The kernel may give one port on two addresses, and a log line would then name
+        # either of the two.
+        while len(self.names) < 7:
+            for sock in self.sockets:
+                sock.close()
+            self.listen()
+
+    def listen(self) -> None:
         self.coordinator = listening()
         self.turn = listening()
         self.game = listening()
@@ -596,6 +606,8 @@ def serve(
             # same port.
             with _PORTS:
                 port = admin_protocol.free_ports()[0]
+                while port in network.names:
+                    port = admin_protocol.free_ports()[0]
                 peer = start_server(binary, folder / "server", port, timeout, env)
                 peers.append(peer)
                 peer.wait("Game paused")
@@ -643,6 +655,14 @@ class Client:
 
     def reached(self, name: str) -> None:
         (self.signals / f"reached-{name}").touch()
+
+    def awaited(self, name: str) -> None:
+        """Wait until the game has done the steps before its `await` of this name."""
+        limit = time.monotonic() + patient(STEP_LIMIT)
+        while not (self.signals / f"awaits-{name}").exists():
+            if time.monotonic() >= limit:
+                raise StepExpired(f"client: not at its await {name}")
+            time.sleep(0.01)
 
     def connected(self, label: str) -> None:
         """The game's next connection to the Game Coordinator."""
@@ -729,11 +749,16 @@ def client_never(client: Client) -> None:
 
 
 def client_ask(client: Client) -> None:
-    """The question stays open until no way is left, and its window then says nothing."""
+    """The game asks the player, and says nothing meanwhile."""
     client.asked("+ask", "ask")
     client.network.turn_connect(client.gc, "ask", 1)
-    said = client.network.settle(client.gc, "question") + client.gave_up("ask")
-    if said:
+    if said := client.network.settle(client.gc, "question"):
+        raise RuntimeError(f"the question sent {[packet.hex() for packet in said]}")
+
+
+def client_asked(client: Client) -> None:
+    """No way is left while the question is open: its window goes, and says nothing."""
+    if said := client.gave_up("ask"):
         raise RuntimeError(f"the question sent {[packet.hex() for packet in said]}")
 
 
@@ -892,7 +917,7 @@ def client_closed(client: Client) -> None:
 CODES = (
     *("DIRECT", "ALL", "STUN", "NOSTUN", "NEVER", "ASK", "TURN", "BAD"),
     *("CLOSES", "ZERO", "UNLISTED", "TRUNCATED", "ONE", "TWO", "THREE", "FOUR"),
-    "AFTER",
+    *("AFTER", "IDLE"),
 )
 # UseRelayService.
 NEVER, ASK, ALLOW = range(3)
@@ -907,7 +932,8 @@ CLIENT_STEPS: tuple[tuple[tuple[str, ...], Callable[[Client], None]], ...] = (
         client_never,
     ),
     (("game NEVER", f"relay {ASK}", "start ASK"), client_ask),
-    (("game ASK", f"relay {ALLOW}", "start TURN"), client_turn),
+    (("question",), client_asked),
+    (("question", "game ASK", f"relay {ALLOW}", "start TURN"), client_turn),
     (("game TURN", "start BAD"), client_codes),
     (
         ("game BAD", "games", "start CLOSES"),
@@ -933,7 +959,9 @@ CLIENT_STEPS: tuple[tuple[tuple[str, ...], Callable[[Client], None]], ...] = (
     (("games",), client_listing_end),
     (("games", "step 50"), client_idle),
     (("step 50",), client_idle),
-    (("step 61",), client_closed),
+    # The request still waits when the clock steps, so the game shows at once whether the
+    # connection has ended in that step: its server is then offline.
+    (("start IDLE", "step 61", "game IDLE"), client_closed),
 )
 
 
@@ -950,6 +978,7 @@ def run_client(client: Client) -> None:
     """Every step of the client; if one fails, the game ends at its next `await`."""
     try:
         for number, (_, script) in enumerate(CLIENT_STEPS):
+            client.awaited(str(number))
             script(client)
             client.reached(str(number))
     except BaseException:
@@ -1079,6 +1108,9 @@ REQUIRED = {
         "9 Coordinator::Receive_GC_LISTING(1)",
         "9 Coordinator::Receive_GC_LISTING(0)",
         "CLOCK stepped 61",
+        "CONTENT question open=true",
+        "CONTENT question open=false",
+        "CONTENT game +idle status=0 manually=false refreshing=false version=2",
     ),
 }
 

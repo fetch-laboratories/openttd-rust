@@ -4,7 +4,7 @@
     "counter": "tools_cpp",
     "added": {
       "tools/simulation/clock-step.hpp": 19,
-      "tools/simulation/content_protocol-console.cpp": 23,
+      "tools/simulation/content_protocol-console.cpp": 26,
       "tools/simulation/network_protocol-console.cpp": 8
     },
     "reason": "coordinator-protocol compares the Game Coordinator's client, STUN and TURN before their port. The header moves the monotonic clock of both games on, so that no run waits for the reconnects, the updates and the idle close. The two console adapters that exist gain the steps that use it, and those that start a query, ask for the list and wait for the scripted servers.",
