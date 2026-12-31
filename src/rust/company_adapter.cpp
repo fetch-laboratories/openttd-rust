@@ -14,6 +14,7 @@
 #include "../company_func.h"
 #include "../company_gui.h"
 #include "../economy_func.h"
+#include "../network/core/config.h"
 #include "../network/network.h"
 #include "../network/network_func.h"
 #include "../rail.h"

@@ -1123,7 +1123,7 @@ mod comparison_tests {
             let mut packet = outgoing(&socket, 3, 1000);
             let p = &raw mut packet;
             let output = unsafe {
-                (&mut *p).send_buffer(bytes);
+                (&mut *p).send_buffer(&bytes);
                 openttd_rust_packet_prepare_to_send(p);
                 openttd_rust_packet_prepare_to_read_abi(p);
                 openttd_rust_packet_recv_uint8(p);
@@ -1328,7 +1328,7 @@ mod comparison_tests {
         let mut packet = outgoing(&socket, 1, 70000);
         let p = &raw mut packet;
         let prefix = unsafe {
-            (&mut *p).send_buffer(bytes);
+            (&mut *p).send_buffer(&bytes);
             openttd_rust_packet_prepare_to_read_abi(p);
             openttd_rust_packet_recv_uint8(p);
             let result = recv_buffer(p);

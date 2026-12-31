@@ -907,7 +907,7 @@ pub(crate) unsafe fn receive_admin_rcon(
 
     // The command may have deleted this admin, as `connect` does on a server that is not
     // dedicated. The original then sends the end from the deleted object
-    // (`return this->SendRconEnd(command);`, network_admin.cpp:523), which is undefined; the port
+    // (`return this->SendRconEnd(command);`, network_admin.cpp:498), which is undefined; the port
     // stops here, by the ruling on #1199 (issuecomment-7596732786, 5).
     if NETWORK_ADMIN_SOCKET_POOL.get_if_valid(index) != Some(this) {
         return Ok(NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT);
