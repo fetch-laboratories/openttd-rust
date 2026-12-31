@@ -1459,6 +1459,9 @@ class HousekeepingTests(unittest.TestCase):
         # Truncated bulk load falls back to per-branch lookup and memoizes it.
         # Truncated bulk list (>= limit) only trusts OPEN; non-OPEN/missing branches
         # fall back to per-branch gh (memoized) so an older OPEN/MERGED PR is never missed.
+        limit = patch.object(housekeeping, "PR_LIST_LIMIT", 3)
+        limit.start()
+        self.addCleanup(limit.stop)
         full_rows = [
             {"headRefName": f"b{i}", "state": "OPEN" if i == 1 else "CLOSED"}
             for i in range(housekeeping.PR_LIST_LIMIT)
@@ -1482,6 +1485,7 @@ class HousekeepingTests(unittest.TestCase):
             self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
             self.assertEqual(lookup(self.main, "old-branch"), "MERGED")
         self.assertEqual(len(gh_calls), 3)
+        limit.stop()
 
         # Injected delegate is memoized across plan_worktrees and with_builds.
         seen: list[str] = []
@@ -1540,6 +1544,182 @@ class HousekeepingTests(unittest.TestCase):
         self.assertIsNone(item.branch)
         self.assertNotIn("None", queried)
         self.assertEqual(queried, [])
+
+    def test_the_bulk_pr_list_reads_past_a_thousand_prs(self) -> None:
+        """At 1,075 PRs a cap of 1,000 sent every branch to its own query (#1728)."""
+        rows = [{"headRefName": f"b{i}", "state": "MERGED"} for i in range(1075)]
+        calls: list[tuple[str, ...]] = []
+
+        def fake_gh(*args: str, cwd: Path | None = None) -> str:
+            del cwd
+            calls.append(args)
+            limit = int(args[args.index("--limit") + 1])
+            return json.dumps(rows[:limit])
+
+        with patch.object(housekeeping.vcs, "gh", side_effect=fake_gh):
+            lookup = housekeeping.memoized_pr_state(housekeeping.gh_pr_state)
+            self.assertEqual(lookup(self.main, "b0"), "MERGED")
+            self.assertIsNone(lookup(self.main, "never-a-pr"))
+        self.assertEqual(len(calls), 1)
+
+    def detached(self, name: str) -> Path:
+        """A detached checkout outside T3's folder, as root's stocktake trees are."""
+        root = self.top
+        if ".t3/worktrees/" in root.as_posix():
+            # TMPDIR inside a T3 checkout would make every fixture a T3 task's.
+            outside = tempfile.TemporaryDirectory(dir="/tmp")
+            self.addCleanup(outside.cleanup)
+            root = Path(outside.name)
+        tree = root / "local-worktrees" / name
+        git(self.main, "worktree", "add", "--quiet", "--detach", str(tree))
+        self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
+        return tree
+
+    def test_detached_checkouts_outside_t3_go_like_tasks(self) -> None:
+        """A detached checkout was kept for good wherever it lay (#1728)."""
+        idle = self.detached("root-stocktake-1")
+        active = self.detached("root-stocktake-2")
+        os.utime(Path(git(active, "rev-parse", "--absolute-git-dir").strip()) / "HEAD")
+        named = self.detached("root-stocktake-3")
+        dirty = self.detached("root-stocktake-4")
+        write(dirty / "edit.txt")
+        unpublished = self.detached("root-stocktake-5")
+        git(unpublished, "commit", "--quiet", "--allow-empty", "-m", "Add: local")
+        self.age(unpublished, 2 * housekeeping.RUNNING_SECONDS)
+        items = {
+            item.path: item
+            for item in housekeeping.plan_worktrees(
+                self.main,
+                housekeeping.list_worktrees(self.main)[1:],
+                pr_state,
+                "kept: `root-stocktake-3`",
+            )
+        }
+        self.assertTrue(items[idle].remove, items[idle].reason)
+        self.assertIn("detached checkout", items[idle].reason)
+        self.assertIsNone(items[idle].branch)
+        for tree, why in (
+            (active, "active"),
+            (named, "referenced"),
+            (dirty, "dirty"),
+            (unpublished, "unmerged"),
+        ):
+            self.assertFalse(items[tree].remove, items[tree].reason)
+            self.assertIn(why, items[tree].reason)
+        late = self.proc / "321/cwd"
+        late.parent.mkdir()
+        late.symlink_to(idle)
+        self.assertIn("cwd", housekeeping.remove(self.main, items[idle]) or "")
+        late.unlink()
+        os.utime(Path(git(idle, "rev-parse", "--absolute-git-dir").strip()) / "HEAD")
+        self.assertIn("active", housekeeping.remove(self.main, items[idle]) or "")
+        self.age(idle, 2 * housekeeping.RUNNING_SECONDS)
+        self.assertIsNone(housekeeping.remove(self.main, items[idle]))
+        self.assertFalse(idle.exists())
+
+    def profile_run(
+        self, tree: Path, run: str, scenario: str, commit: str, counted: bool = True
+    ) -> Path:
+        """A run as the simulator reports it; without COUNTED, its comparison failed."""
+        folder = tree / ".local/simulation" / run
+        write(folder / scenario / "plain/candidate/callgrind.out")
+        result: dict[str, object] = {"scenario": scenario, "passed": False}
+        if counted:
+            result["instruction_speed"] = {"candidate": {"Ir": 1}}
+        report = {"candidate_commit": commit, "results": [result]}
+        write(folder / "report.json", json.dumps(report))
+        return folder
+
+    def test_a_removed_checkout_leaves_its_newest_tip_profile(self) -> None:
+        """Five stocktakes lost their profile with their tree (#1728)."""
+        tip = git(self.main, "rev-parse", "HEAD").strip()
+        tree = self.detached("root-stocktake-6")
+        pr_head = git(self.top / "trees/open", "rev-parse", "HEAD").strip()
+        newer = self.profile_run(tree, "20270101T000000Z-1", "scenario", tip)
+        older = self.profile_run(tree, "20250101T000000Z-2", "scenario", tip)
+        other = self.profile_run(tree, "20250101T000000Z-3", "half-b", tip)
+        branch = self.profile_run(tree, "20270102T000000Z-4", "half-c", pr_head)
+        unfinished = tree / ".local/simulation/20270103T000000Z-5"
+        write(unfinished / "half-d/plain/candidate/callgrind.out")
+        # Neither an interrupted retry nor a failed one hides a usable profile.
+        retry = tree / ".local/simulation/20270105T000000Z-7"
+        write(retry / "half-b/plain/candidate/callgrind.out")
+        failed = self.profile_run(tree, "20270107T000000Z-9", "half-b", tip, False)
+        item = self.planned(tree)
+        self.assertTrue(item.remove, item.reason)
+        self.assertEqual(item.profiles, (other, newer))
+        self.assertIn("moves 2 profile run(s) to .local/tip-profiles", item.reason)
+        self.assertIsNone(housekeeping.remove(self.main, item))
+        self.assertFalse(tree.exists())
+        profiles = self.main / ".local/tip-profiles"
+        for run in (newer, other):
+            self.assertTrue((profiles / run.name / "report.json").is_file())
+        for run in (older, branch, unfinished, retry, failed):
+            self.assertFalse((profiles / run.name).exists())
+        kept = housekeeping.retained_runs(self.main / ".local")
+        self.assertEqual(kept[profiles / newer.name], "current tip profile")
+        self.assertEqual(kept[profiles / other.name], "current tip profile")
+        # The simulator's startup pruning reads only .local/simulation.
+        self.assertNotIn(profiles / newer.name, self.run_main())
+
+        # A newer tip profile of one scenario supersedes only that scenario's.
+        later = self.detached("root-stocktake-8")
+        self.profile_run(later, "20270106T000000Z-8", "scenario", tip)
+        self.assertIsNone(housekeeping.remove(self.main, self.planned(later)))
+        # Among the kept profiles too, a failed run supersedes none.
+        stray = self.profile_run(self.main, "20270108T000000Z-10", "half-b", tip, False)
+        shutil.move(stray, profiles / stray.name)
+        removed = self.run_main("--apply")
+        self.assertIn(profiles / newer.name, removed)
+        self.assertTrue((profiles / other.name).is_dir())
+        self.assertTrue((profiles / "20270106T000000Z-8").is_dir())
+
+        clash = self.detached("root-stocktake-7")
+        self.profile_run(clash, "20270104T000000Z-6", "half-b", tip)
+        item = self.planned(clash)
+        write(profiles / "20270104T000000Z-6/stray")
+        self.assertIn("already in", housekeeping.remove(self.main, item) or "")
+        self.assertTrue(clash.exists())
+
+    def test_a_planner_on_a_held_back_commit_goes(self) -> None:
+        """Planners started from root's docs commits before root rewrote them (#1728)."""
+
+        def commit(tree: Path, *arguments: str) -> str:
+            git(tree, "commit", "--quiet", "--allow-empty", *arguments)
+            return git(tree, "rev-parse", "HEAD").strip()
+
+        held = commit(self.main, "-m", "Doc: held back")
+        planner = self.t3_tree("t3-planner")
+        worker = self.t3_tree("t3-worker")
+        commit(worker, "-m", "Add: work of its own")
+        # The main checkout visited this task's commit, but the task made it.
+        visited = self.t3_tree("t3-visited")
+        git(self.main, "checkout", "--quiet", commit(visited, "-m", "Add: visited"))
+        git(self.main, "checkout", "--quiet", "rust-migration")
+        # This one started at another checkout's unpublished commit.
+        other = self.t3_tree("t3-other")
+        git(self.main, "branch", "--quiet", "elsewhere", "t3-worker")
+        git(self.main, "worktree", "remove", str(other))
+        git(self.main, "worktree", "add", "--quiet", str(other), "elsewhere")
+        commit(self.main, "--amend", "-m", "Doc: pushed")
+        git(self.main, "push", "--quiet", "origin", "rust-migration")
+        # Reflog expiry can leave a task's own commit as its oldest entry.
+        entries = len(git(visited, "reflog", "--format=%H").splitlines())
+        for index in range(entries - 1, 0, -1):
+            git(visited, "reflog", "delete", f"HEAD@{{{index}}}")
+        for tree in (planner, worker, visited, other):
+            self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
+        for tree in (worker, visited, other):
+            item = self.planned(tree)
+            self.assertFalse(item.remove, (tree, item.reason))
+            self.assertIn("unmerged", item.reason)
+        item = self.planned(planner)
+        self.assertTrue(item.remove, item.reason)
+        self.assertIsNone(housekeeping.remove(self.main, item))
+        self.assertFalse(planner.exists())
+        self.assertEqual(git(self.main, "branch", "--list", planner.name), "")
+        # The main checkout's reflog still holds the commit.
+        self.assertIn(held, git(self.main, "reflog", "--format=%H"))
 
     def test_growth_inputs_prunes_only_old_rs_dumps_beyond_keep(self) -> None:
         local = self.top / "local-growth"

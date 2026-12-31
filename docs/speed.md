@@ -48,4 +48,4 @@ Totals include startup, loading, serial link-graph, and save I/O (not frame late
 - Do not reject solely for an uncalibrated CPU spike; exclude genuinely contaminated samples and note why.
 - Attribute boundary cost beyond inline original work (net cost over callback count). Batch candidates <0.5% on #275 until >=1% combined.
 - Rank ownership/storage ports removing hot crossings above scattered repairs.
-- Compare inclusive costs under `StateGameLoop()`, `_GenerateWorld()`, or Rust replacements against `.local/speed-reference-profiles/`. Keep `callgrind.out` under `.local/simulation/` until next profile; keep no C++ frame solely for attribution.
+- Compare inclusive costs under `StateGameLoop()`, `_GenerateWorld()`, or Rust replacements against `.local/speed-reference-profiles/`. Housekeeping moves a removed worktree's newest tip `callgrind.out` of each scenario to `.local/tip-profiles/` and keeps it there until the next; keep no C++ frame solely for attribution.

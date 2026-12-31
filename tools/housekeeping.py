@@ -4,7 +4,9 @@
 A dry run prints each candidate with its size and reason; `--apply` removes exactly the
 `remove` lines unless a live output handle appears before deletion. Worktrees go through `git worktree remove` without `--force`, so a dirty
 or locked one is kept. Live output handles are checked again before removal. Output in a
-live worktree's own `.local` stays with that worktree.
+live worktree's own `.local` stays with that worktree, but a removed worktree's newest
+profile of a base tip moves to the main `.local/tip-profiles` first (#1728). A detached
+checkout goes, wherever it lies, under the rules of a T3 task's.
 
 A worktree that is kept still gives up its git-ignored `build-rust` (#824) once its work is
 merged or closed, or, for a T3 task's checkout, once it has been idle for `--idle-hours`. Locked, referenced, evidence
@@ -30,13 +32,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import vcs
 
 PROC_ROOT = Path("/proc")
 BASE = "origin/rust-migration"
 # Per-run output folders; every other `.local` entry is kept unless listed below.
-OUTPUT = ("simulation", "verification", "coverage", "deep")
+# Stocktake profiles moved out of removed worktrees, beyond the simulator's pruning (#1728).
+TIP_PROFILES = "tip-profiles"
+OUTPUT = ("simulation", "verification", "coverage", "deep", TIP_PROFILES)
 KEPT = {
     "reference": "pinned reference checkout",
     "compiler-cache": "cache",
@@ -70,7 +75,9 @@ COMMIT_RESULTS_KEEP = 200
 PREFLIGHT_KEEP_PUSH = 20
 # The compiled Rust that ci.py enqueue keeps may grow to this size (#1411).
 ENQUEUE_TARGET_BYTES = 5 * 1024**3
-PR_LIST_LIMIT = 1000
+# gh reads PRs 100 a page; a cap the repository outgrows sends every branch to
+# its own query, which times out (#1728).
+PR_LIST_LIMIT = 1_000_000
 PR_STATE_PRECEDENCE = ("OPEN", "MERGED", "CLOSED")
 # Session managers hide their cwd from their own user and never run agent work.
 SESSION_MANAGERS = {"systemd", "(sd-pam)"}
@@ -91,6 +98,7 @@ class Item:
     checkout: str | None = None  # the branch checked out when planned
     owner: Path | None = None  # kept worktree whose build-rust this item reclaims
     idle_seconds: float | None = None  # idle reclaim rechecks activity at removal
+    profiles: tuple[Path, ...] = ()  # runs moved to the main .local/tip-profiles first
     identity: tuple[int, int] | None = field(init=False, default=None)
 
     def __post_init__(self) -> None:
@@ -307,7 +315,7 @@ def _classify_unmerged(
     fresh = tree.head in plan_cache.first_parent
     if task and fresh:
         # A base-chain head holds no unpublished commits to delete.
-        return "finished T3 task; no commits beyond base", tree.branch, False
+        return f"finished {task_kind(tree)}; no commits beyond base", tree.branch, False
     if not fresh and plan_cache.head_on_origin(ctx.main, tree.head):
         # Review and update checkouts push to another branch's PR.
         branch = (
@@ -317,8 +325,38 @@ def _classify_unmerged(
             else None
         )
         return "no PR; head pushed to origin", branch, False
+    if task and not fresh and started_from_main(ctx.main, tree):
+        # Root held its docs commits back, then rebased or amended them.
+        return "no PR; no commits beyond the main checkout's own", tree.branch, False
     reason = "no PR; branch at a base commit" if fresh else "no PR; unmerged"
     return reason, tree.branch, True
+
+
+def head_log(tree: Path) -> list[tuple[str, str]]:
+    """The old and new commit of each entry of TREE's HEAD reflog, oldest first."""
+    log = Path(git(tree, "rev-parse", "--absolute-git-dir").strip()) / "logs/HEAD"
+    lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    entries = [line.split(" ", 2) for line in lines]
+    return [(entry[0], entry[1]) for entry in entries if len(entry) == 3]
+
+
+def started_from_main(main: Path, tree: Worktree) -> bool:
+    """Whether TREE is still at the commit it was made at, and the main checkout
+    was at it too: the task committed nothing, and the main checkout's reflog
+    keeps the commit. Only the creation entry, whose old commit is all zeros,
+    proves the start: once expiry drops it, the oldest entry may be the task's
+    own commit. Comparing patches or authors took distinct work for published
+    (#1728)."""
+    created = ("0" * len(tree.head), tree.head)
+    return head_log(tree.path)[:1] == [created] and any(
+        new == tree.head for _, new in head_log(main)
+    )
+
+
+def task_kind(tree: Worktree) -> str:
+    return (
+        "T3 task" if ".t3/worktrees/" in tree.path.as_posix() else "detached checkout"
+    )
 
 
 def _finish_worktree_item(
@@ -343,6 +381,13 @@ def _finish_worktree_item(
         ctx.main, tree.head
     )
     refusal = worktree_refusal(ctx.main, tree.path, ctx.references, completed)
+    profiles = (
+        ()
+        if refusal
+        else newer_profiles(ctx.main, tree.path, ctx.plan_cache().first_parent)
+    )
+    if profiles:
+        reason += f"; moves {len(profiles)} profile run(s) to .local/{TIP_PROFILES}"
     return Item(
         tree.path,
         not refusal,
@@ -353,6 +398,7 @@ def _finish_worktree_item(
         completed=completed,
         head=tree.head,
         checkout=tree.branch,
+        profiles=profiles,
     )
 
 
@@ -362,9 +408,9 @@ def _plan_one_worktree(ctx: PlanContext, tree: Worktree) -> Item | None:
     if tree.prunable or not tree.path.exists():
         reason = f"folder missing; {'locked' if tree.locked else 'prune its record'}"
         return Item(tree.path, not tree.locked, reason, True, prune=True)
-    task = ".t3/worktrees/" in tree.path.as_posix()
-    if tree.branch is None and not task:
-        return Item(tree.path, False, "detached HEAD", True)
+    # A detached checkout is a task's too, wherever it lies: a stocktake's or a
+    # scratch tree holds no branch to finish, only commits and output (#1728).
+    task = tree.branch is None or ".t3/worktrees/" in tree.path.as_posix()
     state = ctx.pr_state(ctx.main, tree.branch) if tree.branch else None
     if state == "OPEN":
         return Item(tree.path, False, "open PR", True)
@@ -633,9 +679,17 @@ def worktree_refusal(
 ) -> str | None:
     if refusal := retained_refusal(main, path, references) or cwd_refusal(path):
         return refusal
-    if not completed and ".t3/worktrees/" in path.as_posix() and recently_active(path):
-        return f"T3 task active within {TASK_ACTIVE_SECONDS // 3600} hours"
+    if not completed and task_checkout(path) and recently_active(path):
+        return f"task active within {TASK_ACTIVE_SECONDS // 3600} hours"
     return None
+
+
+def task_checkout(path: Path) -> bool:
+    """A T3 task's checkout or any detached one: its agent may hold no cwd."""
+    if ".t3/worktrees/" in path.as_posix():
+        return True
+    branch = ["git", "-C", str(path), "symbolic-ref", "--quiet", "HEAD"]
+    return subprocess.run(branch, capture_output=True).returncode != 0
 
 
 def named(name: str, references: str) -> bool:
@@ -912,14 +966,76 @@ def retained_runs(local: Path) -> dict[Path, str]:
         keep[run] = reason
         for folder, name in REFERENCE.findall((run / record).read_text()):
             keep.setdefault(local / folder / name, reference)
+    for run in current_profiles(local / "simulation").values():
+        keep.setdefault(run, "current candidate profile")
+    for run in current_profiles(local / TIP_PROFILES, measured).values():
+        keep.setdefault(run, "current tip profile")
+    return keep
+
+
+def current_profiles(
+    simulation: Path, eligible: Callable[[Path, str], bool] | None = None
+) -> dict[Path, Path]:
+    """The newest run folder holding each scenario's candidate profile, among
+    the runs ELIGIBLE for it: a failed retry must not hide a usable one."""
     profiles: dict[Path, Path] = {}
-    simulation = local / "simulation"
     for out in sorted(simulation.glob("*/**/candidate/callgrind.out")):
         relative = out.relative_to(simulation)
-        profiles[Path(*relative.parts[1:])] = simulation / relative.parts[0]
-    for run in profiles.values():
-        keep.setdefault(run, "current candidate profile")
-    return keep
+        run = simulation / relative.parts[0]
+        if eligible is None or eligible(run, relative.parts[1]):
+            profiles[Path(*relative.parts[1:])] = run
+    return profiles
+
+
+def run_report(run: Path) -> dict[str, Any]:
+    """RUN's report, or an empty one."""
+    try:
+        report = json.loads((run / "report.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def measured(run: Path, scenario: str) -> bool:
+    """Whether RUN's report holds SCENARIO's candidate count. A count that only
+    the anchor guard failed is usable; a failed comparison records none."""
+    return not run.is_symlink() and any(
+        result.get("scenario") == scenario
+        and (result.get("instruction_speed") or {}).get("candidate")
+        for result in run_report(run).get("results", [])
+    )
+
+
+def newer_profiles(main: Path, tree: Path, tips: set[str]) -> tuple[Path, ...]:
+    """TREE's runs that measured a base tip and are newer, for some scenario,
+    than the kept tip profile: speed.md attributes against the last
+    stocktake's profile, so removing a stocktake's tree must not take it (#1728)."""
+    kept = current_profiles(main / ".local" / TIP_PROFILES, measured)
+    candidates = current_profiles(
+        tree / ".local/simulation",
+        lambda run, scenario: (
+            measured(run, scenario) and run_report(run).get("candidate_commit") in tips
+        ),
+    )
+    runs = {
+        run
+        for scenario, run in candidates.items()
+        if run.name > kept.get(scenario, Path()).name
+    }
+    return tuple(sorted(runs))
+
+
+def move_profiles(main: Path, item: Item) -> str | None:
+    """Move ITEM's planned profile runs into .local/tip-profiles, out of the
+    reach of the simulator's own pruning of .local/simulation."""
+    profiles = main / ".local" / TIP_PROFILES
+    for run in item.profiles:
+        if (profiles / run.name).exists():
+            return f"profile run {run.name} already in {profiles}"
+    profiles.mkdir(parents=True, exist_ok=True)
+    for run in item.profiles:
+        shutil.move(run, profiles / run.name)
+    return None
 
 
 def plan_growth_inputs(entry: Path, now: float) -> list[Item]:
@@ -1212,7 +1328,11 @@ def remove(main: Path, item: Item, references: str = "") -> str | None:
     command = ["git", "-C", str(main), "worktree", "remove", str(item.path)]
     writable(item.path)
     # Last, after the slow permission walk: only `worktree remove` itself follows.
-    if refusal := changed_refusal(item) or nested_refusal(main, item.path):
+    if refusal := (
+        changed_refusal(item)
+        or nested_refusal(main, item.path)
+        or move_profiles(main, item)
+    ):
         return refusal
     removed = subprocess.run(command, capture_output=True, text=True)
     if removed.returncode:
