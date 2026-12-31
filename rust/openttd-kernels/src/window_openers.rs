@@ -62,10 +62,6 @@ crate::abi::service_table! {
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
         pub init_news_item_structs: extern "C" fn(),
-        /// `InitializeAirportGui()`.
-        pub initialize_airport_gui: extern "C" fn(),
-        /// `InitializeDockGui()`.
-        pub initialize_dock_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -80,14 +76,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildAirToolbar()`.
-        pub show_build_air_toolbar: extern "C" fn(),
         /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
         pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
-        /// `ShowBuildDocksScenToolbar()`.
-        pub show_build_docks_scen_toolbar: extern "C" fn(),
-        /// `ShowBuildDocksToolbar()`.
-        pub show_build_docks_toolbar: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildTreesToolbar()`.
@@ -185,8 +175,6 @@ crate::abi::service_table! {
         pub show_transparency_toolbar: extern "C" fn(),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
-        /// `ShowWaypointWindow(Waypoint::Get(wp))`.
-        pub show_waypoint_window: extern "C" fn(StationID),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
@@ -259,11 +247,6 @@ pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
 }
 
-/// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
-pub(crate) fn show_waypoint_window(wp: StationID) {
-    (openers().show_waypoint_window)(wp);
-}
-
 /// `ShowDepotWindow` (`depot_func.h`): opens the window of a depot or a hangar. It goes with #1511.
 pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
     (openers().show_depot_window)(tile, r#type);
@@ -285,11 +268,6 @@ pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
 
-/// `ShowBuildAirToolbar` (`gui.h`): open the build airport toolbar window. It goes with #1513.
-pub fn show_build_air_toolbar() {
-    (openers().show_build_air_toolbar)();
-}
-
 /// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
 /// build a bridge under the given conditions show an error message. It goes with #1514.
 ///
@@ -302,17 +280,6 @@ pub fn show_build_bridge_window(
     road_rail_type: u8,
 ) {
     (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
-}
-
-/// `ShowBuildDocksScenToolbar` (`gui.h`): open the build water toolbar for the scenario editor. It
-/// goes with #1513.
-pub fn show_build_docks_scen_toolbar() {
-    (openers().show_build_docks_scen_toolbar)();
-}
-
-/// `ShowBuildDocksToolbar` (`gui.h`): open the build water toolbar window. It goes with #1513.
-pub fn show_build_docks_toolbar() {
-    (openers().show_build_docks_toolbar)();
 }
 
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.

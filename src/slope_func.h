@@ -111,21 +111,4 @@ inline Slope SteepSlope(Corner corner)
 	return SLOPE_STEEP | SlopeWithThreeCornersRaised(OppositeCorner(corner));
 }
 
-/**
- * Returns the direction of an inclined slope.
- *
- * @param s A #Slope
- * @return The direction the slope goes up in. Or INVALID_DIAGDIR if the slope is not an inclined slope.
- */
-inline DiagDirection GetInclinedSlopeDirection(Slope s)
-{
-	switch (s) {
-		case SLOPE_NE: return DIAGDIR_NE;
-		case SLOPE_SE: return DIAGDIR_SE;
-		case SLOPE_SW: return DIAGDIR_SW;
-		case SLOPE_NW: return DIAGDIR_NW;
-		default: return INVALID_DIAGDIR;
-	}
-}
-
 #endif /* SLOPE_FUNC_H */

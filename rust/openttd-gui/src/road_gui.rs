@@ -24,7 +24,7 @@ use crate::picker_gui::{
     PickerCallbacks, PickerTimers, PickerWindow, close_select_station_window,
     make_picker_class_widgets, make_picker_type_widgets, picker_window_base_close,
 };
-use crate::rail_gui::is_widget_inside;
+use crate::rail_gui::{area_between, is_widget_inside, pip, preview_size};
 use crate::toolbar_gui::{last_built_roadtype, last_built_tramtype};
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
@@ -57,7 +57,7 @@ use openttd_kernels::gui_api::{
     is_road_stop_available, is_road_stop_ever_available, is_valid_axis, local_company,
     make_drop_down_list_string_item, mark_tile_dirty_by_tile, maxdim, new_window, pack_velocity,
     place_proc_demolish_area, reset_object_to_place, road_build_cost, road_stop_class_index,
-    road_type_is_road, road_type_is_tram, scale_gui_trad, set_cur_roadtype, set_selection_red,
+    road_type_is_road, road_type_is_tram, set_cur_roadtype, set_selection_red,
     set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
     settings_client, settings_game, show_build_bridge_window, show_select_road_waypoint_if_needed,
     show_select_station_if_needed, show_terraform_toolbar, snd_click_beep,
@@ -218,12 +218,6 @@ const ROAD_WINDOW: WindowNumber =
 
 /// `CcPlaySound_CONSTRUCTION_OTHER`, with which most commands of this file are posted.
 const PLAY_SOUND: CommandCallback = CommandCallback::CcPlaySound_CONSTRUCTION_OTHER;
-
-/// `TileArea(start, end)`.
-fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
-    let map = World::new(shared()).dimensions;
-    TileArea::from_corners(map, shared().map_size(), start, end)
-}
 
 /// An extent of an area, as the commands take it.
 #[expect(
@@ -1443,19 +1437,6 @@ pub(crate) fn show_build_road_scen_toolbar(roadtype: RoadType) -> Option<WindowR
     open_toolbar(desc)
 }
 
-/// The size of a button with a picture of this size.
-fn preview_size(width: i32, height: i32) -> Dimension {
-    let fullbevel = widget_dimensions().fullbevel;
-    Dimension {
-        width: scale_gui_trad(width)
-            .cast_unsigned()
-            .wrapping_add(fullbevel.horizontal()),
-        height: scale_gui_trad(height)
-            .cast_unsigned()
-            .wrapping_add(fullbevel.vertical()),
-    }
-}
-
 /// The button of the selected direction of a depot.
 fn selected_depot_widget() -> WidgetID {
     let orientation = road_gui().road_depot_orientation.get();
@@ -2050,16 +2031,6 @@ impl WindowHandler for BuildRoadStationWindow {
     fn on_realtime_tick(&self, w: WindowRef, _delta_ms: u32) {
         check_redraw_station_coverage(w);
     }
-}
-
-/// A distance of `WidgetDimensions::unscaled`, as `SetPIP` takes it.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the original's conversion of the distance to uint8_t"
-)]
-const fn pip(distance: i32) -> u8 {
-    distance as u8
 }
 
 /// Widget definition of the build road station window.

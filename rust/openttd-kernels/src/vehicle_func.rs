@@ -311,26 +311,6 @@ pub fn can_build_vehicle_infrastructure(
     false
 }
 
-/// [`can_build_vehicle_infrastructure`] for the toolbar windows.
-///
-/// # Safety
-/// `shared` is the process-lifetime shared table.
-#[expect(
-    unsafe_code,
-    reason = "exports an unmangled C ABI symbol over the process-lifetime table"
-)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_can_build_vehicle_infrastructure(
-    r#type: VehicleType,
-    subtype: RoadTramType,
-    shared: *const crate::services::Services,
-) -> u8 {
-    // SAFETY: The caller's process-lifetime table.
-    u8::from(can_build_vehicle_infrastructure(r#type, subtype, unsafe {
-        &*shared
-    }))
-}
-
 /// `IsCompanyBuildableVehicleType`: is the given vehicle type buildable by a company?
 #[must_use]
 pub fn is_company_buildable_vehicle_type(kind: VehicleType) -> bool {

@@ -98,8 +98,6 @@ void ResetVehicleHash();
 
 void VehicleEnterDepot(Vehicle *v);
 
-bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype = 0);
-
 /**
  * Is the given vehicle type buildable by a company?
  * @param type Vehicle type being queried.

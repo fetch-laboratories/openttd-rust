@@ -22,6 +22,7 @@ mod ai_scanner;
 mod aircraft;
 mod airport;
 mod airport_definitions;
+mod airport_gui;
 #[cfg(feature = "allegro")]
 mod allegro;
 #[cfg(feature = "allegro")]
@@ -103,6 +104,7 @@ mod direction_func;
 pub mod direction_type;
 mod disaster;
 mod disaster_vehicle;
+mod dock_gui;
 mod driver;
 mod dropdown_common_type;
 mod dropdown_func;

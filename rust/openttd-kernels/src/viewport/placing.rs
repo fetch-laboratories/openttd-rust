@@ -798,13 +798,6 @@ pub fn set_tile_select_big_size(offs: Point, size: Point) {
     THD.set_new_outersize(in_units(size));
 }
 
-/// `SetTileSelectBigSize`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_set_tile_select_big_size(ox: i32, oy: i32, sx: i32, sy: i32) {
-    set_tile_select_big_size(Point { x: ox, y: oy }, Point { x: sx, y: sy });
-}
-
 /// `SetTileSelectSize`.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]

@@ -657,7 +657,8 @@ pub(crate) fn economy_fluct() -> i16 {
     unsafe_code,
     reason = "reads an element of Rust-owned process-lifetime static mut PRICE, serialized by the game-state mutex"
 )]
-pub(crate) fn price(index: Price) -> i64 {
+#[must_use]
+pub fn price(index: Price) -> i64 {
     // SAFETY: Process-lifetime storage the game-state mutex serializes; `index` is a `Price`
     // below `PR_END`, as the original's callers pass.
     unsafe {
