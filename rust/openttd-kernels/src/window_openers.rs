@@ -190,12 +190,17 @@ crate::abi::service_table! {
 
 static OPENERS: ServiceSlot<Openers> = ServiceSlot::null();
 
-/// The bound native table.
+/// The bound native table, for a function that enters no window.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn openers() -> &'static Openers {
-    assert_none_borrowed();
+fn table() -> &'static Openers {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { OPENERS.table() }
+}
+
+/// The bound native table, for the functions that may enter a window.
+pub(crate) fn openers() -> &'static Openers {
+    assert_none_borrowed();
+    table()
 }
 
 /// Bind the native table.
@@ -214,15 +219,15 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
-/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes
-/// with #1511.
+/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters
+/// no window, so a list may ask while it draws. It goes with #1511.
 #[must_use]
 pub fn get_vehicle_image_cell_size(
     r#type: VehicleType,
     image_type: EngineImageType,
 ) -> VehicleCellSize {
     let mut size = VehicleCellSize::default();
-    (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
+    (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
 }
 
