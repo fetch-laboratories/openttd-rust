@@ -975,7 +975,7 @@ mod startup_tests {
     use crate::news_func::testing::Effect;
     use crate::test_tables::{
         COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FINANCE, MOVEMENT,
-        NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
+        NETWORK_COMMAND, OBJECTIVES, SHARED, TYPE_AVAILABILITY,
     };
     use std::cell::{Cell, RefCell};
 
@@ -1218,10 +1218,7 @@ mod startup_tests {
         crate::network_client::testing::client(
             crate::network_client::ServerStatus::STATUS_INACTIVE,
         );
-        FRAME.set(leak(crate::network_frame::Services {
-            command,
-            ..NETWORK_FRAME
-        }));
+        FRAME.set(leak(crate::network_frame::Services { command }));
         crate::command_post::bind(leak(crate::command_post::Services {
             command: crate::script_instance::tests::command,
             network: network_command,

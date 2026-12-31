@@ -18,7 +18,7 @@ use crate::industrytype::NativeVec;
 use crate::language::current_text_dir;
 use crate::network::{network_available, network_dedicated, network_server, networking};
 use crate::network_base::ClientInfoRef;
-use crate::network_gamelist::{self, NetworkGame, network_game_list_add_item};
+use crate::network_gamelist::{self, NetworkGame, NetworkGameRef, network_game_list_add_item};
 use crate::network_type::{NetworkAction, NetworkErrorCode};
 use crate::openttd::{PauseMode, PauseModes, SwitchMode};
 use crate::os_abstraction::system::AF_UNSPEC;
@@ -71,9 +71,7 @@ pub(crate) type StringList = NativeVec<NativeVec<u8>>;
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
 #[unsafe(export_name = "_network_bind_list")]
 pub(crate) static NETWORK_BIND_LIST: GameState<StringList> = GameState::new(NativeVec::new());
-/// `_network_host_list`: the servers we know. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
-#[unsafe(export_name = "_network_host_list")]
+/// `_network_host_list`: the servers we know.
 pub(crate) static NETWORK_HOST_LIST: GameState<StringList> = GameState::new(NativeVec::new());
 /// `_network_ban_list`: the banned clients. C++ reads it in place.
 #[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
@@ -169,7 +167,7 @@ pub(crate) fn network_spectator_count() -> u8 {
 
 /// `NetworkQueryServer` (`network.cpp`): query a server to fetch the game-info.
 /// `connection_string` is the address to query.
-pub(crate) fn network_query_server(connection_string: &[u8]) {
+pub fn network_query_server(connection_string: &[u8]) {
     if !network_available() {
         return;
     }
@@ -189,20 +187,23 @@ pub(crate) fn network_query_server(connection_string: &[u8]) {
 }
 
 /// `NetworkAddServer` (`network.cpp`): validates an address entered as a string and adds the
-/// server to the list. If you use this function, the games will be marked as manually added.
+/// server to the list.
+///
+/// If you use this function, the games will be marked as manually added.
 /// Returns the entry on the game list.
 /// - `connection_string`: the IP:port of the server to add.
 /// - `manually`: whether the enter should be marked as manual added.
 /// - `never_expire`: whether the entry can expire (removed when no longer found in the public
 ///   listing).
 #[expect(unsafe_code, reason = "accesses to a live item of the game list")]
-pub(crate) fn network_add_server(
+#[must_use]
+pub fn network_add_server(
     connection_string: &[u8],
     manually: bool,
     never_expire: bool,
-) -> *mut NetworkGame {
+) -> Option<NetworkGameRef> {
     if connection_string.is_empty() {
-        return std::ptr::null_mut();
+        return None;
     }
 
     /* Ensure the item already exists in the list */
@@ -226,7 +227,7 @@ pub(crate) fn network_add_server(
         network_gamelist::set_version(item, i32::MAX);
     }
 
-    item
+    NetworkGameRef::new(item)
 }
 
 /* Generates the list of manually added hosts from NetworkGame and
@@ -234,7 +235,7 @@ pub(crate) fn network_add_server(
  * by the function that generates the config file. */
 /// `NetworkRebuildHostList` (`network.cpp`).
 #[expect(unsafe_code, reason = "reads the game list and replaces the host list")]
-pub(crate) fn network_rebuild_host_list() {
+pub fn network_rebuild_host_list() {
     let hosts = network_gamelist::items()
         // SAFETY: The list's contract: the item is live, and each borrow ends with its statement.
         .filter(|&item| unsafe { (*item).manually })
@@ -243,6 +244,15 @@ pub(crate) fn network_rebuild_host_list() {
         .collect();
     // SAFETY: The game-state mutex serializes the list, which nothing borrows here.
     unsafe { *NETWORK_HOST_LIST.get() = NativeVec::from_vec(hosts) };
+}
+
+/// The servers of `_network_host_list`, which a server that is added may replace.
+#[expect(unsafe_code, reason = "copies the process-wide host list")]
+#[must_use]
+pub fn network_host_list() -> Vec<Vec<u8>> {
+    // SAFETY: The game-state mutex serializes the list; the borrow ends with the copy.
+    let hosts = unsafe { &*NETWORK_HOST_LIST.get() };
+    hosts.iter().map(|host| host.as_slice().to_vec()).collect()
 }
 
 /// `NetworkQueryServer` for C++.
@@ -268,7 +278,9 @@ pub unsafe extern "C" fn openttd_rust_network_add_server(
     never_expire: bool,
 ) -> *mut NetworkGame {
     // SAFETY: The caller's contract.
-    network_add_server(unsafe { connection_string.bytes() }, manually, never_expire)
+    let connection_string = unsafe { connection_string.bytes() };
+    network_add_server(connection_string, manually, never_expire)
+        .map_or(std::ptr::null_mut(), NetworkGameRef::as_ptr)
 }
 
 /// `NetworkRebuildHostList` for C++.

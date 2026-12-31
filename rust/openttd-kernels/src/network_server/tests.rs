@@ -64,7 +64,6 @@ extern "C" fn company() -> *const crate::company::Services {
 extern "C" fn network() -> &'static crate::network_frame::Services {
     leak(crate::network_frame::Services {
         command: network_command(),
-        ..tt::NETWORK_FRAME
     })
 }
 /// The place of the admin that has this TCP socket.
@@ -800,7 +799,6 @@ fn downloading() -> &'static crate::network_frame::Services {
     );
     leak(crate::network_frame::Services {
         command: network_command(),
-        ..tt::NETWORK_FRAME
     })
 }
 

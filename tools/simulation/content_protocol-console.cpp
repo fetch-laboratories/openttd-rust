@@ -4,14 +4,17 @@
 #include "3rdparty/fmt/ranges.h"
 #include "console_internal.h"
 #include "core/string_consumer.hpp"
+#include "network/core/address.h"
 #include "network/core/http.h"
 #include "network/network_content.h"
-#include "network/network_coordinator.h"
 #include "network/network_func.h"
-#include "network/network_gamelist.h"
 #include "network/network_internal.h"
 #include "network/network_survey.h"
-#ifndef WITH_RUST
+#ifdef WITH_RUST
+#include "network-game-fixture.hpp"
+#else
+#include "network/network_coordinator.h"
+#include "network/network_gamelist.h"
 #include "network/network_udp.h"
 #endif
 #include "newgrf_config.h"

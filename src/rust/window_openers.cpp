@@ -14,6 +14,7 @@
 #include "../house.h"
 #include "../industry_type.h"
 #include "../linkgraph/linkgraph_gui.h"
+#include "../network/network_content.h"
 #include "../network/network_func.h"
 #include "../network/network_gui.h"
 #include "../newgrf_config.h"
@@ -83,6 +84,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
 	.show_game_options = []() noexcept { ShowGameOptions(); },
+	.show_generate_landscape = []() noexcept { ShowGenerateLandscape(); },
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
@@ -91,10 +93,10 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
 	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
+	.show_missing_content_window = [](const GRFConfigList *list) noexcept { ShowMissingContentWindow(*list); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_ask_relay = [](OpenTTDByteSpan server, OpenTTDByteSpan relay, OpenTTDByteSpan token) noexcept { ShowNetworkAskRelay(RustByteSpanView(server), std::string{RustByteSpanView(relay)}, std::string{RustByteSpanView(token)}); },
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
+	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes, GRFConfigList *config) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, *config); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
@@ -117,6 +119,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_transparency_toolbar = []() noexcept { ShowTransparencyToolbar(); },
 	.show_vehicle_view_window = [](OpenTTDVehicle *v) noexcept { ShowVehicleViewWindow(Vehicle::FromRecord(v)); },
 	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },
+	.start_new_game_without_gui = [](uint32_t seed) noexcept { StartNewGameWithoutGUI(seed); },
 	.start_stop_vehicle = [](OpenTTDVehicle *v, bool texteffect) noexcept { StartStopVehicle(Vehicle::FromRecord(v), texteffect); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);

@@ -20,7 +20,8 @@ pub(crate) unsafe fn copy(text: ByteSpan) -> NativeVec<u8> {
     unsafe_code,
     reason = "reads the address and length of a string that C++ shares"
 )]
-pub(crate) const fn span(bytes: &Cell<NativeVec<u8>>) -> ByteSpan {
+#[must_use]
+pub const fn span(bytes: &Cell<NativeVec<u8>>) -> ByteSpan {
     // SAFETY: The cell holds a live vector; two field-sized loads.
     let (data, size) = unsafe { NativeVec::raw_parts(bytes.as_ptr()) };
     ByteSpan { data, size }

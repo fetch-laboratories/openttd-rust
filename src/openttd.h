@@ -81,7 +81,6 @@ void AskExitToGameMenu();
 
 void HandleExitGameRequest();
 
-void SwitchToMode(SwitchMode new_mode);
 
 bool RequestNewGRFScan(struct NewGRFScanCallback *callback = nullptr);
 

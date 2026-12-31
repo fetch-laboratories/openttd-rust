@@ -174,6 +174,7 @@ use openttd_kernels::gui_api::get_road_types;
 use openttd_kernels::gui_api::get_square_scaled_sprite_size;
 use openttd_kernels::gui_api::get_string;
 use openttd_kernels::gui_api::get_string_bounding_box;
+use openttd_kernels::gui_api::grfconfig;
 use openttd_kernels::gui_api::handle_exit_game_request;
 use openttd_kernels::gui_api::handle_zoom_message;
 use openttd_kernels::gui_api::invalidate_window_classes_data;
@@ -921,7 +922,7 @@ fn menu_click_settings(index: i32) -> CallBackFunction {
         Some(OptionMenuEntries::OME_NEWGRFSETTINGS) => {
             let editable =
                 !networking() && user_is_allowed_to_change_newgrfs(&settings_client().gui);
-            show_newgrf_settings(editable, true, true);
+            show_newgrf_settings(editable, true, true, grfconfig());
             return Cbf::CBF_NONE;
         }
         Some(OptionMenuEntries::OME_SANDBOX) => show_cheat_window(),

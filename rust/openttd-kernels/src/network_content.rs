@@ -36,6 +36,7 @@ use crate::network_config::{
 };
 use crate::network_core;
 use crate::network_tcp::{self as tcp, CloseConnection, NetworkTCPSocketHandler};
+use crate::newgrf_config::GRFConfigList;
 use crate::newgrf_config::{FindGRFConfigMode, find_grf_config};
 use crate::os_abstraction::Socket;
 use crate::os_abstraction::system::AF_UNSPEC;
@@ -60,6 +61,7 @@ use crate::tcp_content_type::{
 };
 use crate::timer_window::CoreTimeout;
 use crate::window_func::close_window_by_id;
+use crate::window_openers::openers;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -1717,6 +1719,12 @@ fn remove_callback(cb: *mut ContentCallback) {
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_content_remove_callback(cb: *mut ContentCallback) {
     remove_callback(cb);
+}
+
+/// `ShowMissingContentWindow` (`network_content.h`): show the content list window with all
+/// missing grfs from the given list. It goes with #1518.
+pub fn show_missing_content_window(list: *const GRFConfigList) {
+    (openers().show_missing_content_window)(list);
 }
 
 #[cfg(test)]
