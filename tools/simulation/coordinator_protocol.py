@@ -154,7 +154,8 @@ class Network:
             self.listen()
 
     def listen(self) -> None:
-        self.coordinator = listening()
+        self.coordinator_port = refusing()
+        self.coordinator = listening(port=port_of(self.coordinator_port))
         self.turn = listening()
         self.game = listening()
         self.banned = listening(BANNED)
@@ -175,7 +176,8 @@ class Network:
     @property
     def sockets(self) -> list[socket.socket]:
         return [
-            *(self.coordinator, self.turn, self.game, self.banned, self.game6),
+            *(self.coordinator_port, self.coordinator, self.turn),
+            *(self.game, self.banned, self.game6),
             *(self.stun6, self.stun4, self.refused6, self.refused),
         ]
 
@@ -204,10 +206,14 @@ class Network:
         return connection
 
     def refuse_coordinator(self) -> None:
-        """Refuse the game that looks for the Game Coordinator, on the same port."""
-        port = port_of(self.coordinator)
+        """Refuse the game that looks for the Game Coordinator, on the same port, which
+        `coordinator_port` holds all the time. A process that another thread is starting has
+        a copy of the listener, which closing it here does not end."""
+        self.coordinator.shutdown(socket.SHUT_RDWR)
         self.coordinator.close()
-        self.coordinator = refusing(port=port)
+
+    def serve_coordinator(self) -> None:
+        self.coordinator = listening(port=port_of(self.coordinator_port))
 
     def close(self) -> None:
         for connection in self.connections:
@@ -539,7 +545,7 @@ def backoff(server: Server, gc: Connection) -> None:
         gc.leave()
 
     server.lost(hang_up)
-    port = port_of(network.coordinator)
+    port = port_of(network.coordinator_port)
     before = server.attempts()
     # The pause doubles, up to 32 seconds. The short ones are not measured from below,
     # as a slow machine takes that long by itself.
@@ -556,7 +562,7 @@ def backoff(server: Server, gc: Connection) -> None:
         server.step(0)
         if server.attempts() != attempt + 1:
             raise RuntimeError(f"server: attempt {attempt} did not come alone")
-    network.coordinator.listen()
+    network.serve_coordinator()
     server.step(22)
     server.step(11)
     gc = server.registered("server/last")
