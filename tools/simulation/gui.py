@@ -1396,12 +1396,17 @@ GRAPHICS_OPTIONS = (
 )
 
 
-def every_cargo(rating: int = 140) -> dict[str, int]:
-    """Fields of a station that accepts and rates every cargo of the temperate climate."""
-    fields = {"status": 3, "rating": rating}  # Acceptance and rating.
+VALUABLES = 10
+
+
+def every_cargo(besides: int | None = None) -> dict[str, int]:
+    """Fields of a station that accepts and rates every cargo of the temperate climate, or all
+    but one."""
+    fields = {"status": 3, "rating": 140}  # Acceptance and rating.
     return {
         f"normal[0]/goods[{cargo}]/{name}": value
         for cargo in range(11)
+        if cargo != besides
         for name, value in fields.items()
     }
 
@@ -1437,7 +1442,7 @@ def neutral_stations(save: Path) -> Path:
     core.patch(
         played_by(2)(save),
         target,
-        {"STNN": {visited: {**every_cargo(), **owned}, unvisited: owned}},
+        {"STNN": {visited: {**every_cargo(VALUABLES), **owned}, unvisited: owned}},
     )
     names = {
         visited: "A neutral one with many ratings",
@@ -1677,8 +1682,8 @@ SCRIPTS = {
             with_ctrl(hold("cargoes: add coal", 207, 106, 8)),
             with_ctrl(hold("cargoes: add no rating", 207, 76, 8)),
             with_ctrl(hold("cargoes: take passengers out", 207, 86, 8)),
-            click("cargoes: show more", 207, 186),
-            with_ctrl(hold("cargoes: add one that no station has", 207, 156, 8)),
+            click("cargoes: show more", 207, 196),
+            with_ctrl(hold("cargoes: add one that no station has", 207, 176, 8)),
             click("cargoes: choose no rating alone", 207, 76),
             together(
                 "cargoes: take that out too, which leaves none",
