@@ -88,7 +88,12 @@ pub use crate::fileio_type::{AbstractFileType, SaveLoadOperation, Searchpath, Su
 pub use crate::fios::show_save_load_dialog;
 pub use crate::flatset_type::insert as flat_set_insert;
 pub use crate::fleet::transactions::{CmdSetAutoReplace, check_autoreplace_validity};
-pub use crate::fleet::{CmdAddVehicleGroup, CmdSetGroupFlag, get_group_num_engines};
+pub use crate::fleet::{
+    CmdAddSharedVehicleGroup, CmdAddVehicleGroup, CmdAlterGroup, CmdCreateGroup, CmdDeleteGroup,
+    CmdRemoveAllVehiclesGroup, CmdSetGroupFlag, get_group_num_engines, get_group_num_vehicle,
+    get_group_num_vehicle_min_age, get_group_profit_last_year_min_age, group_list,
+    group_statistics_get,
+};
 pub use crate::fontcache::get_height;
 pub use crate::framerate_type::show_framerate_window;
 pub use crate::game_config::get_config as get_game_config;
@@ -108,16 +113,18 @@ pub use crate::gfx_func::sprites::{
     draw_char_centered, draw_sprite, draw_sprite_ignore_padding, get_sprite_size,
 };
 pub use crate::gfx_func::text::{
-    TextStyle, draw_string, draw_string_multi_line, draw_string_multi_line_with_clipping,
-    get_string_bounding_box, get_string_height, get_string_id_bounding_box,
-    get_string_list_bounding_box, get_string_list_width, get_string_multi_line_bounding_box,
+    TextStyle, draw_string, draw_string_in, draw_string_multi_line,
+    draw_string_multi_line_with_clipping, get_string_bounding_box, get_string_height,
+    get_string_id_bounding_box, get_string_list_bounding_box, get_string_list_width,
+    get_string_multi_line_bounding_box,
 };
 pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_layout::Layouter;
 pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
-pub use crate::group::{GroupFlag, GroupRef};
+pub use crate::group::{GroupFlag, GroupRef, is_all_group_id, is_default_group_id};
+pub use crate::group_cmd::AlterGroupMode;
 pub use crate::highscore::show_highscore_table;
 pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, HistoryRange};
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
@@ -233,28 +240,30 @@ pub use crate::sprites::{
     PALETTE_TO_GREEN, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED,
     SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_AIRPORT, SPR_CURSOR_AQUEDUCT,
     SPR_CURSOR_BRIDGE, SPR_CURSOR_BUOY, SPR_CURSOR_BUS_STATION, SPR_CURSOR_CANAL, SPR_CURSOR_DOCK,
-    SPR_CURSOR_LOCK, SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_RIVER,
+    SPR_CURSOR_LOCK, SPR_CURSOR_MOUSE, SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_RIVER,
     SPR_CURSOR_SHIP_DEPOT, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER,
     SPR_CURSOR_TRUCK_STATION, SPR_CURSOR_WAYPOINT, SPR_EMPTY, SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING,
-    SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT, SPR_GROUP_REPLACE_ACTIVE,
-    SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AQUEDUCT, SPR_IMG_AUTORAIL, SPR_IMG_AUTOROAD,
-    SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK, SPR_IMG_BUILD_RIVER,
-    SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
-    SPR_IMG_BUOY, SPR_IMG_BUS_STATION, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL,
-    SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST, SPR_IMG_CONVERT_RAIL, SPR_IMG_CONVERT_ROAD,
-    SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS,
-    SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING, SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE,
-    SPR_IMG_PLANTTREES, SPR_IMG_QUERY, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS,
-    SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE,
-    SPR_IMG_ROAD_DEPOT, SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR,
-    SPR_IMG_ROAD_Y_DIR, SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
-    SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT, SPR_IMG_SMALLMAP, SPR_IMG_STORY_BOOK,
-    SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN, SPR_IMG_TRAINLIST,
-    SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY, SPR_IMG_TRUCKLIST,
-    SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT, SPR_LOCK,
-    SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT, SPR_OSK_SPECIAL,
-    SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME, SPR_RENAME,
-    SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
+    SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT, SPR_GROUP_CREATE_TRAIN,
+    SPR_GROUP_DELETE_TRAIN, SPR_GROUP_LIVERY_TRAIN, SPR_GROUP_RENAME_TRAIN,
+    SPR_GROUP_REPLACE_ACTIVE, SPR_GROUP_REPLACE_OFF_TRAIN, SPR_GROUP_REPLACE_ON_TRAIN,
+    SPR_GROUP_REPLACE_PROTECT, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AQUEDUCT,
+    SPR_IMG_AUTORAIL, SPR_IMG_AUTOROAD, SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL,
+    SPR_IMG_BUILD_LOCK, SPR_IMG_BUILD_RIVER, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL,
+    SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER, SPR_IMG_BUOY, SPR_IMG_BUS_STATION,
+    SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST,
+    SPR_IMG_CONVERT_RAIL, SPR_IMG_CONVERT_ROAD, SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE,
+    SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING,
+    SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY,
+    SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS,
+    SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE, SPR_IMG_ROAD_DEPOT, SPR_IMG_ROAD_ONE_WAY,
+    SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR, SPR_IMG_ROAD_Y_DIR, SPR_IMG_SAVE, SPR_IMG_SETTINGS,
+    SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT,
+    SPR_IMG_SMALLMAP, SPR_IMG_STORY_BOOK, SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN,
+    SPR_IMG_TRAINLIST, SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY,
+    SPR_IMG_TRUCKLIST, SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    SPR_LOCK, SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT,
+    SPR_OSK_SPECIAL, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME,
+    SPR_RENAME, SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
 };
 pub use crate::station_cmd::draw::{draw_waypoint_sprite, station_picker_draw_sprite};
 pub use crate::station_cmd::waypoint::{
@@ -400,18 +409,18 @@ pub use crate::window_func::{
     set_window_dirty,
 };
 pub use crate::window_gui::{
-    FrameFlag, FrameFlags, SortButtonState, TooltipCloseCondition, WidgetDimensions, WidgetSize,
-    WindowFlag, WindowRecord, WindowRef, draw_frame_rect, gui_show_tooltips, sort_button_width,
-    widget_dimensions,
+    FrameFlag, FrameFlags, SortButtonState, SpecialMouseMode, TooltipCloseCondition,
+    WidgetDimensions, WidgetSize, WindowFlag, WindowRecord, WindowRef, draw_frame_rect,
+    gui_show_tooltips, sort_button_width, special_mouse_mode, widget_dimensions,
 };
 pub use crate::window_openers::{
     get_vehicle_image_cell_size, show_ai_config_window, show_build_bridge_window,
     show_build_industry_window, show_build_trees_toolbar, show_build_vehicle_window,
-    show_cheat_window, show_client_list, show_company, show_company_group,
-    show_company_group_for_vehicle, show_editor_terraform_toolbar, show_found_town_window,
-    show_game_options, show_goals_list, show_gs_config_window, show_industry_cargoes_window,
-    show_industry_directory, show_last_news_message, show_link_graph_legend, show_message_history,
-    show_music_window, show_orders_window, show_performance_league_table, show_screenshot_window,
+    show_cheat_window, show_client_list, show_company, show_company_livery_window,
+    show_editor_terraform_toolbar, show_found_town_window, show_game_options, show_goals_list,
+    show_gs_config_window, show_industry_cargoes_window, show_industry_directory,
+    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
+    show_orders_window, show_performance_league_table, show_screenshot_window,
     show_script_debug_window, show_script_league_table, show_small_map, show_story_book,
     show_subsidies_list, show_town_directory, show_transparency_toolbar,
 };

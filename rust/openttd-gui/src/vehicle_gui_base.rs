@@ -10,20 +10,17 @@
 //! the menus, and the drawing. A window holds a [`BaseVehicleListWindow`] and passes itself and the ID
 //! of its scrollbar.
 //!
-//! The group window is still C++ (#1511 PR 2b) with a base of its own. The choices that outlive a
-//! window (`_grouping`, `_sorting`) and the cache of the sorter by name stand here alone, and the
-//! C++ base reaches them through the exports at the end.
-//!
 //! The original's groups point into its list of vehicles. Here the list has IDs, and a group is a
 //! range of it. Both stand in one cell, since whatever rebuilds one rebuilds the other.
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone,
-//! by one load or store or by a borrow that ends before any other call. C++ keeps the address of an
-//! element of `SORTING` or `GROUPING`, and reads and writes it under the same rule.
+//! by one load or store or by a borrow that ends before any other call.
 
+use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
 use crate::vehicle_gui::{
-    VehicleDraw, draw_vehicle_image, get_vehicle_height, integer, parts_of_consist, signed,
+    VehicleDraw, draw_vehicle_image, get_vehicle_height, integer, parts_of_consist,
+    show_cargo_icon_overlay, signed,
 };
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::cargo_type::{CargoFilterCriteria, CargoType, CargoTypes, EMPTY_CARGO_ARRAY};
@@ -31,16 +28,18 @@ use openttd_kernels::cargotype::{CargoClass, CargoClasses, is_cargo_in_class};
 use openttd_kernels::gfx_type::{FontSize, SpriteID, TextColour};
 use openttd_kernels::group_type::GroupID;
 use openttd_kernels::gui_api::{
-    CalendarTime, Dimension, DropDownList, EconomyDate, EngineImageType, GUIList, GameState,
-    Listing, OrderListRef, PAL_NONE, Rect, RectPadding, SPR_PROFIT_LOT, SPR_PROFIT_NA,
-    SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME, SPR_WARNING_SIGN, TextStyle, VehicleFlag, VehicleID,
-    VehicleRef, VehicleType, WidgetID, WindowCell, WindowRef, cargo_spec_get, clamp_to_i32, debug,
-    draw_sprite, draw_string, first_shared, generate_vehicle_sort_list, get_height,
-    get_largest_cargo_icon_size, get_param_max_digits, get_sprite_size, get_string,
-    get_string_bounding_box, get_string_id_bounding_box, gui_zoom, iterate_sorted_cargo_specs,
-    make_drop_down_list_divider_item, make_drop_down_list_icon_item,
+    CalendarTime, CmdAddVehicleGroup, CmdMassStartStopVehicle, CmdSendVehicleToDepot,
+    CommandCallback, DepotCommandFlag, DepotCommandFlags, Dimension, DropDownList, DropDownOptions,
+    EconomyDate, EngineImageType, GUIList, GameState, Listing, OrderListRef, PAL_NONE,
+    PostedCommand, Rect, RectPadding, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE,
+    SPR_PROFIT_SOME, SPR_WARNING_SIGN, SortButtonState, TextStyle, VehicleFlag, VehicleID,
+    VehicleRef, VehicleType, WidgetID, WidgetSize, WindowCell, WindowRef, cargo_spec_get,
+    clamp_to_i32, debug, draw_sprite, draw_string, first_shared, generate_vehicle_sort_list,
+    get_height, get_largest_cargo_icon_size, get_param_max_digits, get_sprite_size, get_string,
+    get_string_bounding_box, get_string_id_bounding_box, get_string_list_width, gui_zoom,
+    iterate_sorted_cargo_specs, make_drop_down_list_divider_item, make_drop_down_list_icon_item,
     make_drop_down_list_string_item, maxdim, order_list, scale_gui_trad, settings_client,
-    str_natural_compare, using_wallclock_units, widget_dimensions,
+    sort_button_width, str_natural_compare, using_wallclock_units, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::order_type::{OrderType, VehicleOrderID};
@@ -66,7 +65,10 @@ use openttd_kernels::table::strings::{
     STR_VEHICLE_LIST_SEND_ROAD_VEHICLE_TO_DEPOT, STR_VEHICLE_LIST_SEND_SHIP_TO_DEPOT,
     STR_VEHICLE_LIST_SEND_TRAIN_TO_DEPOT, STR_VEHICLE_NAME,
 };
-use openttd_kernels::vehicle_func::{VEHICLE_PROFIT_MIN_AGE, VEHICLE_PROFIT_THRESHOLD};
+use openttd_kernels::tile_type::TileIndex;
+use openttd_kernels::vehicle_func::{
+    VEHICLE_PROFIT_MIN_AGE, VEHICLE_PROFIT_THRESHOLD, get_cmd_send_to_depot_msg,
+};
 use openttd_kernels::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use std::cell::Cell;
 use std::ops::Range;
@@ -87,12 +89,12 @@ impl GroupBy {
         clippy::cast_sign_loss,
         reason = "the original's static_cast<GroupBy>(index)"
     )]
-    pub(crate) const fn from_index(index: i32) -> Self {
+    const fn from_index(index: i32) -> Self {
         Self(index as u8)
     }
 
     /// The value of the original's enumerator.
-    pub(crate) const fn to_underlying(self) -> u8 {
+    const fn to_underlying(self) -> u8 {
         self.0
     }
 
@@ -339,7 +341,7 @@ const VEHICLE_GROUP_NONE_SORTER_FUNCS: [VehicleIndividualSortFunction; 13] = [
 ];
 
 /// `vehicle_group_none_sorter_names_calendar`.
-pub(crate) const VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR: [StringID; 13] = [
+const VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR: [StringID; 13] = [
     STR_SORT_BY_NUMBER,
     STR_SORT_BY_NAME,
     STR_SORT_BY_AGE,
@@ -356,7 +358,7 @@ pub(crate) const VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR: [StringID; 13] = [
 ];
 
 /// `vehicle_group_none_sorter_names_wallclock`.
-pub(crate) const VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK: [StringID; 13] = [
+const VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK: [StringID; 13] = [
     STR_SORT_BY_NUMBER,
     STR_SORT_BY_NAME,
     STR_SORT_BY_AGE,
@@ -373,7 +375,7 @@ pub(crate) const VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK: [StringID; 13] = [
 ];
 
 /// `vehicle_group_shared_orders_sorter_names_calendar`.
-pub(crate) const VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR: [StringID; 5] = [
+const VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR: [StringID; 5] = [
     STR_SORT_BY_NUM_VEHICLES,
     STR_SORT_BY_TOTAL_PROFIT_THIS_YEAR,
     STR_SORT_BY_TOTAL_PROFIT_LAST_YEAR,
@@ -382,7 +384,7 @@ pub(crate) const VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR: [StringID; 5
 ];
 
 /// `vehicle_group_shared_orders_sorter_names_wallclock`.
-pub(crate) const VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_WALLCLOCK: [StringID; 5] = [
+const VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_WALLCLOCK: [StringID; 5] = [
     STR_SORT_BY_NUM_VEHICLES,
     STR_SORT_BY_TOTAL_PROFIT_THIS_PERIOD,
     STR_SORT_BY_TOTAL_PROFIT_LAST_PERIOD,
@@ -431,10 +433,15 @@ impl GUIVehicleGroup {
         (self.num_vehicles() as u32).into()
     }
 
+    /// The ID of the vehicle that `GetSingleVehicle` gives.
+    fn single_vehicle_id(self, vehicles: &[VehicleID]) -> VehicleID {
+        native_assert!(self.num_vehicles() == 1);
+        vehicles[self.vehicles_begin]
+    }
+
     /// `GetSingleVehicle`.
     fn get_single_vehicle(self, vehicles: &[VehicleID]) -> VehicleRef {
-        native_assert!(self.num_vehicles() == 1);
-        VehicleRef::get(vehicles[self.vehicles_begin])
+        VehicleRef::get(self.single_vehicle_id(vehicles))
     }
 
     /// The sum of an amount of each vehicle, which stops at the limits as `Money` does.
@@ -670,6 +677,10 @@ pub(crate) struct BaseVehicleListWindow {
     /// Width of the arrow in the small order list.
     order_arrow_width: Cell<i32>,
     used_cargoes: Cell<CargoTypes>,
+    /// Selected vehicle
+    vehicle_sel: Cell<VehicleID>,
+    /// Whether the list was drawn with the icons of cargoes.
+    last_overlay_state: Cell<bool>,
 }
 
 impl BaseVehicleListWindow {
@@ -689,6 +700,8 @@ impl BaseVehicleListWindow {
             cargo_filter_criteria: Cell::new(CargoType::from_base(0)),
             order_arrow_width: Cell::new(0),
             used_cargoes: Cell::new(CargoTypes::from_base(0)),
+            vehicle_sel: Cell::new(VehicleID::Invalid),
+            last_overlay_state: Cell::new(false),
         };
         base.update_sorting_from_grouping();
         base
@@ -712,6 +725,16 @@ impl BaseVehicleListWindow {
         });
     }
 
+    /// `vehicle_sel`.
+    pub(crate) fn vehicle_sel(&self) -> VehicleID {
+        self.vehicle_sel.get()
+    }
+
+    /// `vehicle_sel = v`.
+    pub(crate) fn set_vehicle_sel(&self, v: VehicleID) {
+        self.vehicle_sel.set(v);
+    }
+
     /// `vehicles.size()`.
     pub(crate) fn len(&self) -> usize {
         self.vehicles.with(|list| list.vehicles.len())
@@ -728,6 +751,17 @@ impl BaseVehicleListWindow {
         VehicleRef::get_if_valid(first)
     }
 
+    /// Lend `vehicles` to a closure that enters no window.
+    pub(crate) fn with_vehicles<R>(&self, read: impl FnOnce(&[VehicleID]) -> R) -> R {
+        self.vehicles.with(|list| read(&list.vehicles))
+    }
+
+    /// `GetSingleVehicle` of the group at a place of the list.
+    pub(crate) fn single_vehicle(&self, place: usize) -> VehicleRef {
+        self.vehicles
+            .with(|list| list.vehgroups[place].get_single_vehicle(&list.vehicles))
+    }
+
     /// Use `vehgroups`. `access` enters no window.
     pub(crate) fn with_groups<R>(
         &self,
@@ -737,7 +771,7 @@ impl BaseVehicleListWindow {
     }
 
     /// `vehgroups.SetSortType(n_type)`.
-    pub(crate) fn set_sort_type(&self, n_type: u8) {
+    fn set_sort_type(&self, n_type: u8) {
         let sorters = sorters(self.grouping.get());
         self.with_groups(|groups| groups.set_sort_type(n_type, sorters));
     }
@@ -765,7 +799,7 @@ impl BaseVehicleListWindow {
 
     /// `UpdateVehicleGroupBy`.
     #[expect(unsafe_code, reason = "stores to the module's static")]
-    pub(crate) fn update_vehicle_group_by(&self, group_by: GroupBy) {
+    fn update_vehicle_group_by(&self, group_by: GroupBy) {
         if self.grouping.get() != group_by {
             // Save the old sorting option, so that if we change the grouping option back later on,
             // UpdateSortingFromGrouping() will automatically restore the saved sorting option.
@@ -780,7 +814,7 @@ impl BaseVehicleListWindow {
     }
 
     /// `GetVehicleSorterNames`.
-    pub(crate) fn get_vehicle_sorter_names(&self) -> &'static [StringID] {
+    fn get_vehicle_sorter_names(&self) -> &'static [StringID] {
         match (self.grouping.get(), using_wallclock_units(false)) {
             (GroupBy::GB_NONE, true) => &VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK,
             (GroupBy::GB_NONE, false) => &VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR,
@@ -844,7 +878,7 @@ impl BaseVehicleListWindow {
     }
 
     /// `SetCargoFilter`: set cargo filter for the vehicle group list.
-    pub(crate) fn set_cargo_filter(&self, cargo_type: CargoType) {
+    fn set_cargo_filter(&self, cargo_type: CargoType) {
         if self.cargo_filter_criteria.get() != cargo_type {
             self.cargo_filter_criteria.set(cargo_type);
             self.vehicles
@@ -866,11 +900,22 @@ impl BaseVehicleListWindow {
         if cargo_type != CargoFilterCriteria::CF_ANY {
             list.filter(cargo_type);
         }
+
+        let selected = self.vehicle_sel.get();
+        if list.vehicles.is_empty() {
+            // No vehicle passed through the filter, invalidate the previously selected vehicle
+            self.vehicle_sel.set(VehicleID::Invalid);
+        } else if selected != VehicleID::Invalid
+            && !list.vehicles.contains(&VehicleRef::get(selected).index())
+        {
+            // previously selected engine didn't pass the filter, remove selection
+            self.vehicle_sel.set(VehicleID::Invalid);
+        }
     }
 
     /// `GetActionDropdownSize`: compute the size for the Action dropdown. `show` is what the menu
     /// includes.
-    pub(crate) fn get_action_dropdown_size(&self, show: ShownActions) -> Dimension {
+    fn get_action_dropdown_size(&self, show: ShownActions) -> Dimension {
         let size = |text| get_string_id_bounding_box(text, FontSize::FS_NORMAL);
         let mut d = Dimension::default();
 
@@ -913,7 +958,7 @@ impl BaseVehicleListWindow {
 
     /// `BuildCargoDropDownList`: build drop down list for cargo filter selection. If `full`, build
     /// list with all cargo types, instead of only used cargo types.
-    pub(crate) fn build_cargo_drop_down_list(&self, full: bool) -> DropDownList {
+    fn build_cargo_drop_down_list(&self, full: bool) -> DropDownList {
         let mut list = DropDownList::new();
 
         for criteria in [
@@ -988,6 +1033,26 @@ impl BaseVehicleListWindow {
         list
     }
 
+    /// `GetSingleVehicle` of the group at a place of the list, unless the vehicle has been deleted
+    /// since the list was built.
+    pub(crate) fn live_single_vehicle(&self, place: usize) -> Option<VehicleRef> {
+        self.vehicles.with(|list| {
+            let v = list.vehgroups[place].single_vehicle_id(&list.vehicles);
+            VehicleRef::get_if_valid(v)
+        })
+    }
+
+    /// `vehicles_begin[0]` of the group at a place of the list, or the next that has not been deleted
+    /// since the list was built.
+    pub(crate) fn first_live_vehicle(&self, place: usize) -> Option<VehicleRef> {
+        self.vehicles.with(|list| {
+            let vehgroup = list.vehgroups[place];
+            native_assert!(vehgroup.num_vehicles() > 0);
+            let mut vehicles = vehgroup.of(&list.vehicles).iter();
+            vehicles.find_map(|&v| VehicleRef::get_if_valid(v))
+        })
+    }
+
     /// The vehicles of the group at a place of the list, without those deleted since it was built,
     /// and the first of them. None if all are deleted.
     pub(crate) fn live_vehicles_of_group(
@@ -1048,6 +1113,176 @@ impl BaseVehicleListWindow {
             }
         });
     }
+}
+
+/// What the windows with such a list do alike, in the callbacks of the original's names.
+impl BaseVehicleListWindow {
+    /// `UpdateWidgetSize` of the button that turns the order round.
+    pub(crate) fn sort_button_size(w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
+        let text = w.core_widget(widget).string();
+        let mut d = get_string_id_bounding_box(text, FontSize::FS_NORMAL);
+        // Doubled since the string is centred and it also looks better.
+        d.width += size.padding.width + sort_button_width() * 2;
+        d.height += size.padding.height;
+        size.size = maxdim(size.size, d);
+    }
+
+    /// `UpdateWidgetSize` of the menu of groupings.
+    pub(crate) fn grouping_menu_size(size: &mut WidgetSize) {
+        let width = get_string_list_width(&VEHICLE_GROUP_BY_NAMES, FontSize::FS_NORMAL);
+        size.size.width = width + size.padding.width;
+    }
+
+    /// `UpdateWidgetSize` of the menu of orders.
+    pub(crate) fn sorting_menu_size(size: &mut WidgetSize) {
+        let width = |texts: &[StringID]| get_string_list_width(texts, FontSize::FS_NORMAL);
+        size.size.width = width(&VEHICLE_GROUP_NONE_SORTER_NAMES_CALENDAR)
+            .max(width(&VEHICLE_GROUP_NONE_SORTER_NAMES_WALLCLOCK))
+            .max(width(&VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_CALENDAR))
+            .max(width(&VEHICLE_GROUP_SHARED_ORDERS_SORTER_NAMES_WALLCLOCK))
+            + size.padding.width;
+    }
+
+    /// `UpdateWidgetSize` of the menu of cargoes.
+    pub(crate) fn cargo_menu_size(&self, size: &mut WidgetSize) {
+        let list = self.build_cargo_drop_down_list(true);
+        let width = list.get_dimension().width + size.padding.width;
+        size.size.width = size.size.width.max(width);
+    }
+
+    /// `UpdateWidgetSize` of the menu of actions, which can include what `show` says.
+    pub(crate) fn action_menu_size(&self, show: ShownActions, size: &mut WidgetSize) {
+        let mut d = self.get_action_dropdown_size(show);
+        d.height += size.padding.height;
+        d.width += size.padding.width;
+        size.size = maxdim(size.size, d);
+    }
+
+    /// The name of the order of the list, for its menu.
+    pub(crate) fn sorter_name(&self) -> StringID {
+        let sort_type = self.with_groups(|groups| groups.sort_type());
+        self.get_vehicle_sorter_names()[usize::from(sort_type)]
+    }
+
+    /// `DrawWidget` of the button that turns the order round: draw arrow pointing up/down for
+    /// ascending/descending sorting
+    pub(crate) fn draw_sort_order(&self, w: WindowRef, widget: WidgetID) {
+        let state = if self.with_groups(|groups| groups.is_desc_sort_order()) {
+            SortButtonState::SBS_DOWN
+        } else {
+            SortButtonState::SBS_UP
+        };
+        w.draw_sort_button_state(widget, state);
+    }
+
+    /// `OnMouseLoop`: draw the list again when the icons of cargoes come or go.
+    pub(crate) fn on_mouse_loop(&self, w: WindowRef) {
+        if self.last_overlay_state.get() != show_cargo_icon_overlay() {
+            self.last_overlay_state.set(show_cargo_icon_overlay());
+            w.set_dirty();
+        }
+    }
+
+    /// `OnClick`: flip sorting method ascending/descending
+    pub(crate) fn flip_sort_order(&self, w: WindowRef) {
+        self.with_groups(GUIList::toggle_sort_order);
+        w.set_dirty();
+    }
+
+    /// `OnClick`: select grouping option dropdown menu
+    pub(crate) fn show_grouping_menu(&self, w: WindowRef, widget: WidgetID) {
+        let selected = self.grouping.get().to_underlying().into();
+        show_drop_down_menu(w, &VEHICLE_GROUP_BY_NAMES, selected, widget, 0, 0, 0);
+    }
+
+    /// `OnClick`: select sorting criteria dropdown menu
+    pub(crate) fn show_sorting_menu(&self, w: WindowRef, widget: WidgetID) {
+        let selected = self.with_groups(|groups| groups.sort_type());
+        let vtype = self.vli.get().vtype;
+        let ground = vtype == VehicleType::VEH_TRAIN || vtype == VehicleType::VEH_ROAD;
+        let hidden_mask = if ground { 0 } else { 1 << 10 };
+        let names = self.get_vehicle_sorter_names();
+        show_drop_down_menu(w, names, selected.into(), widget, 0, hidden_mask, 0);
+    }
+
+    /// `OnClick`: select filtering criteria dropdown menu
+    pub(crate) fn show_cargo_menu(&self, w: WindowRef, widget: WidgetID) {
+        let list = self.build_cargo_drop_down_list(false);
+        let selected = self.cargo_filter_criteria.get().base().into();
+        show_drop_down_list(w, list, selected, widget, 0, DropDownOptions::EMPTY);
+    }
+
+    /// `OnClick`: start or stop all vehicles of the list
+    pub(crate) fn start_stop_all(&self, do_start: bool) {
+        CmdMassStartStopVehicle {
+            tile: TileIndex::from_base(0),
+            do_start,
+            vehicle_list_window: true,
+            vli: self.vli.get(),
+        }
+        .post(StringID::from_base(0), CommandCallback::NONE);
+    }
+
+    /// `OnDropdownSelect` of the menu of groupings.
+    pub(crate) fn select_grouping(&self, index: i32) {
+        self.update_vehicle_group_by(GroupBy::from_index(index));
+    }
+
+    /// `OnDropdownSelect` of the menu of orders.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`SetSortType` takes the index of the item as a byte"
+    )]
+    pub(crate) fn select_sorting(&self, index: i32) {
+        self.set_sort_type(index as u8);
+    }
+
+    /// `OnDropdownSelect` of the menu of cargoes: select a cargo filter criteria
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`SetCargoFilter` takes the index of the item as a byte"
+    )]
+    pub(crate) fn select_cargo(&self, index: i32) {
+        self.set_cargo_filter(CargoType::from_base(index as u8));
+    }
+
+    /// `ADI_SERVICE` and `ADI_DEPOT`: send all vehicles for servicing or to depots.
+    pub(crate) fn send_to_depots(&self, item: ActionDropdownItem) {
+        let service = if item == ActionDropdownItem::ADI_SERVICE {
+            DepotCommandFlags::from_element(DepotCommandFlag::Service)
+        } else {
+            DepotCommandFlags::EMPTY
+        };
+        let mass_send = DepotCommandFlags::from_element(DepotCommandFlag::MassSend);
+        let vli = self.vli.get();
+        CmdSendVehicleToDepot {
+            veh_id: VehicleID::Invalid,
+            depot_cmd: service.with(mass_send),
+            vli,
+        }
+        .post(get_cmd_send_to_depot_msg(vli.vtype), CommandCallback::NONE);
+    }
+
+    /// `ADI_CREATE_GROUP`: make a group of all vehicles.
+    pub(crate) fn create_group(&self) {
+        CmdAddVehicleGroup {
+            group_id: GroupID::NEW_GROUP,
+            veh_id: VehicleID::Invalid,
+            add_shared: false,
+            vli: self.vli.get(),
+        }
+        .post(
+            StringID::from_base(0),
+            CommandCallback::CcAddVehicleNewGroup,
+        );
+    }
+}
+
+/// One of the four strings for the vehicle types, of which `trains` is the first.
+pub(crate) fn for_type(trains: StringID, vtype: VehicleType) -> StringID {
+    StringID::from_base(trains.base() + u32::from(vtype.to_underlying()))
 }
 
 /// `SetBit(cargoes, ..)` for each part of a vehicle that can carry cargo.
@@ -1475,37 +1710,4 @@ impl Row<'_> {
 
         self.draw_number(vehicles.len() as u64, TextColour::TC_BLACK);
     }
-}
-
-// What the C++ group window still reads of the lists. All of it goes with that window (#1511 PR 2b).
-
-/// The address of the entry of `_grouping` for a type of list and a vehicle type.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_list_grouping(r#type: u8, vtype: VehicleType) -> *mut u8 {
-    grouping_entry(VehicleListType::from_underlying(r#type), vtype).cast()
-}
-
-/// The address of the entry of `_sorting` for a grouping and a vehicle type.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_list_sorting(
-    grouping: u8,
-    vtype: VehicleType,
-) -> *mut Listing {
-    sorting_entry(GroupBy(grouping), vtype)
-}
-
-/// `VehicleNameSorter`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_name_sorter(a: VehicleRef, b: VehicleRef) -> u8 {
-    vehicle_name_sorter(a, b).into()
-}
-
-/// `_last_vehicle[0] = _last_vehicle[1] = nullptr`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_vehicle_name_sorter_reset() {
-    invalidate_name_cache();
 }

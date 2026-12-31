@@ -883,7 +883,8 @@ static SPECIAL_MOUSE_MODE: GameState<SpecialMouseMode> = GameState::new(SpecialM
 
 /// `_special_mouse_mode`.
 #[expect(unsafe_code, reason = "one load of the module's static")]
-pub(crate) fn special_mouse_mode() -> SpecialMouseMode {
+#[must_use]
+pub fn special_mouse_mode() -> SpecialMouseMode {
     // SAFETY: The module's contract.
     unsafe { SPECIAL_MOUSE_MODE.get().read() }
 }

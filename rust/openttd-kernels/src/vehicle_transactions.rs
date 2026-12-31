@@ -482,28 +482,6 @@ pub fn generate_vehicle_sort_list(list: &mut Vec<VehicleID>, vli: VehicleListIde
         list.push(v.index());
     })
 }
-/// `GenerateVehicleSortList`, for a list of C++.
-///
-/// # Safety
-/// The native presentation list is live and remains valid across append leaves.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_vehicle_generate_list_abi(
-    s: &SelectionServices,
-    list: *mut (),
-    kind: u8,
-    vehicle_type: u8,
-    company: u8,
-    index: u32,
-) -> u8 {
-    let vli = VehicleListIdentifier {
-        r#type: VehicleListType::from_underlying(kind),
-        vtype: VehicleType::from_underlying(vehicle_type),
-        company: CompanyID::from_base(company),
-        index,
-    };
-    (s.list_clear)(list);
-    generate_list(s, vli, |v| (s.list_push)(list, v)).into()
-}
 
 #[repr(C)]
 pub struct CommonServices {
