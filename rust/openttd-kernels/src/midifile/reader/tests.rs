@@ -104,28 +104,62 @@ fn a_file_without_an_end_of_its_tempos_or_commands_is_not_written_whole() {
     assert_eq!(write(&[0xF0, 1], &[0, u32::MAX]), (false, sysex));
 }
 
+/// An object as C++ holds one, from its constructor to its destructor.
+struct Object(Box<std::mem::MaybeUninit<MidiFile>>);
+impl Object {
+    #[expect(unsafe_code, reason = "constructs an object in the test's storage")]
+    fn new() -> Self {
+        let mut storage = Box::new_uninit();
+        // SAFETY: The storage is the object's from here on.
+        unsafe { openttd_rust_midi_file_construct(storage.as_mut_ptr()) };
+        Self(storage)
+    }
+
+    /// `MidiFile::LoadSong`.
+    #[expect(unsafe_code, reason = "calls the export with a live object")]
+    fn load(&mut self, song: &MusicSongInfo) -> bool {
+        // SAFETY: The object lives, and nothing changes the song.
+        unsafe { openttd_rust_midi_file_load_song(self.0.as_mut_ptr(), song) != 0 }
+    }
+
+    /// Whether `dumpsmf` would write this object.
+    fn is_published(&self) -> bool {
+        lock_instance().0.cast_const() == self.0.as_ptr()
+    }
+}
+impl Drop for Object {
+    #[expect(unsafe_code, reason = "ends the life of the test's object")]
+    fn drop(&mut self) {
+        // SAFETY: The object lives until here.
+        unsafe { openttd_rust_midi_file_destroy(self.0.as_mut_ptr()) };
+    }
+}
+
 /// A song that its CAT file lacks leaves the current one to `dumpsmf`, also in the same object.
 #[test]
-#[expect(unsafe_code, reason = "calls the exports with the test's own objects")]
+#[expect(unsafe_code, reason = "reads the test's own object")]
 fn a_song_that_is_gone_keeps_the_published_one() {
     let dir = crate::test_kit::TestDir::new();
     let _paths = crate::fileio_func::fixture::TestSearchPaths::new(&[&dir]);
+    let whole = song(0, &[0, 0xFF]);
+    let entry = [&[0][..], &whole].concat();
+    let sizes = [8, u32::try_from(whole.len()).unwrap()].map(u32::to_le_bytes);
+    dir.write("baseset/dos.cat", &[sizes.concat(), entry].concat());
     let mut song = MusicSongInfo::new();
     song.filetype = MusicTrackType::MTT_MPSMIDI;
-    song.filename = NativeVec::from_vec(b"gone.cat".to_vec());
-    let (mut current, mut other) = (MidiFile::default(), MidiFile::default());
-    current.blocks.push(DataBlock::at(5));
-    let (current, other) = (&raw mut current, &raw mut other);
-    lock_instance().0 = current;
-    // SAFETY: Both objects are live, and nothing else reaches them.
-    unsafe {
-        assert_eq!(openttd_rust_midi_file_load_song(other, &raw const song), 0);
-        assert_eq!(lock_instance().0, current);
-        assert_eq!(
-            openttd_rust_midi_file_load_song(current, &raw const song),
-            0
-        );
-        assert_eq!((&*current).blocks[0].ticktime, 5);
-    }
-    assert_eq!(lock_instance().0, current);
+    song.filename = NativeVec::from_vec(b"dos.cat".to_vec());
+
+    let mut current = Object::new();
+    assert!(!current.is_published());
+    assert!(current.load(&song));
+    assert!(current.is_published());
+    song.cat_index = 1;
+    assert!(!Object::new().load(&song));
+    assert!(current.is_published());
+    assert!(!current.load(&song));
+    assert!(current.is_published());
+    // SAFETY: The object lives.
+    assert_eq!(unsafe { current.0.assume_init_ref() }.blocks.len(), 1);
+    drop(current);
+    assert!(lock_instance().0.is_null());
 }
