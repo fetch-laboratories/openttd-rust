@@ -16,11 +16,10 @@ Everything about how agents execute the work — porting rules, tooling, CI matr
 | --- | --- |
 | [0001](0001-full-rust-rewrite.md) | The whole game is rewritten in Rust, and the Rust build is the only build |
 | [0002](0002-original-game-is-the-specification.md) | The original game (OpenTTD 15.3) defines correct behaviour; improvements wait |
-| [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is decided later |
+| [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is dropped |
 | [0008](0008-paid-ci-cost-needs-approval.md) | Paid CI spend and runner ownership require the user's approval |
 | [0015](0015-third-party-test-content.md) | Other people's test content is not committed or uploaded |
 | [0044](0044-supported-targets-no-releases.md) | Supported build targets during the rewrite (Linux x64 and Windows x64) and no releases |
 | [0048](0048-agents-md-and-routing-table.md) | `AGENTS.md` holds only what every agent needs; everything else is reached through a routing table |
 | [0049](0049-implementer-limit.md) | At most four implementers are active at once |
-| [0057](0057-networking-moves-to-phase-5.md) | Networking waits until Phase 5 |
 | [0059](0059-at-most-three-review-rounds.md) | A pull request gets two review rounds, three at most |
