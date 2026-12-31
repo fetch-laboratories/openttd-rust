@@ -260,6 +260,33 @@ class BaseUpdateTests(unittest.TestCase):
             self.merge(resolved={path: resolved})
             self.assertEqual(self.classify().classification, classification)
 
+    def test_a_row_that_loses_its_attribute_needs_review(self) -> None:
+        gate = '#[cfg(any(test, feature = "test-kit"))]\n'
+        cases = {
+            "rust/openttd-kernels/src/gui_api.rs": "pub use crate::m::{};\n",
+            "rust/openttd-gui/src/lib.rs": "mod {};\n",
+        }
+        begin = self.git("rev-parse", "HEAD")
+        for path, form in cases.items():
+            a, b, c = (form.format(name) for name in "abc")
+            for resolved, classification in (
+                (f"{a}\n{gate}{c}{b}", base_update.NEEDS_REVIEW),
+                (f"{a}\n{gate}{b}{gate}{c}", None),
+            ):
+                with self.subTest(path, resolved=resolved):
+                    self.git("reset", "-q", "--hard", begin)
+                    self.git("branch", "-f", "base", begin)
+                    self.list_conflict(
+                        path, f"{a}\n", f"{a}\n{gate}{b}", f"{a}\n{gate}{c}"
+                    )
+                    self.merge(resolved={path: resolved})
+                    texts = [f"{a}\n{gate}{c}", f"{a}\n", f"{a}\n{gate}{b}", resolved]
+                    self.assertEqual(
+                        row_union.merges_items(path, texts), classification is None
+                    )
+                    if classification:
+                        self.assertEqual(self.classify().classification, classification)
+
     def test_rows_on_both_sides_hide_no_import_moved_and_removed(self) -> None:
         path = "rust/openttd-kernels/src/gui_api.rs"
         a, b = (f"pub use crate::m::{name};\n" for name in "ab")

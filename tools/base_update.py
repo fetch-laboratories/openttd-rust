@@ -337,9 +337,12 @@ def judge(cwd: Path, sha: str, parents: list[str], diff: FileDiff) -> str:
         return why or KEPT
     path = diff.paths[0]
     if why is None:
-        # The markers show no import that a side changed elsewhere in the file.
-        clash = not row_union.merges_imports(path, texts)
-        return "an import that both sides changed" if clash else KEPT
+        # The markers show no import that a side changed elsewhere, and no attribute
+        # before the conflict, which goes with the first row alone.
+        clash = not row_union.merges_items(path, texts)
+        return (
+            "an import or an attribute that the markers do not show" if clash else KEPT
+        )
     return KEPT_ROWS if row_union.merged_rows(path, texts) else why
 
 

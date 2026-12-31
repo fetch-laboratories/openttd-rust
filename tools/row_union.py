@@ -18,6 +18,7 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Iterable, Iterator
+from itertools import groupby
 from pathlib import Path
 from typing import TypeVar
 
@@ -121,23 +122,25 @@ IMPORT_START = re.compile(r"(?:pub(?:\(crate\))? )?use ")
 IMPORT = re.compile(r"(?P<head>(?:pub(?:\(crate\))? )?use )(?P<tree>[^;]*);")
 
 
-def one_name_a_line(text: str) -> str:
-    """The Rust file with each import of its top level as a line of its own, sorted in each
-    run of imports; the attributes before an import go with each of its names."""
-    out: list[str] = []
-    run: list[tuple[str, str]] = []
-    attributes: list[str] = []
+Item = tuple[
+    str, Row
+]  # The path of an import, or "", and its lines with its attributes.
+
+
+def items(text: str) -> Iterator[Item]:
+    """The Rust file as its lines, with each import of its top level split into a line for
+    each name; the attributes before an import, or a line, are with it."""
+    attributes: Row = ()
     statement: list[str] = []
     for line in text.splitlines():
         # An attribute may take several lines.
         inside = "".join(attributes).count("[") != "".join(attributes).count("]")
         if not statement and (inside or line.startswith("#[")):
-            attributes.append(line)
+            attributes += (line,)
             continue
         if not statement and not IMPORT_START.match(line):
-            out += [row for _, row in sorted(run)]
-            out += [f"{held}\n" for held in (*attributes, line)]
-            run, attributes = [], []
+            yield "", (*attributes, line)
+            attributes = ()
             continue
         statement.append(line.strip())
         if not line.endswith(";"):
@@ -146,15 +149,22 @@ def one_name_a_line(text: str) -> str:
         match = IMPORT.fullmatch(whole)
         if match is None or "//" in whole:
             raise ValueError(f"an import that is not understood: {whole}")
-        before = "".join(f"{held}\n" for held in attributes)
-        run += [
-            (name, f"{before}{match['head']}{name};\n")
-            for name in names_of(match["tree"])
-        ]
-        attributes, statement = [], []
+        for name in names_of(match["tree"]):
+            yield name, (*attributes, f"{match['head']}{name};")
+        attributes, statement = (), []
     if statement:
         raise ValueError(f"an import without its end: {' '.join(statement)}")
-    out += [row for _, row in sorted(run)] + [f"{held}\n" for held in attributes]
+    if attributes:
+        yield "", attributes
+
+
+def one_name_a_line(text: str) -> str:
+    """The Rust file with each import of its top level as a line of its own, sorted in each
+    run of imports."""
+    out: list[str] = []
+    for imported, group in groupby(items(text), key=lambda item: bool(item[0])):
+        for _, lines in sorted(group) if imported else group:
+            out += [f"{line}\n" for line in lines]
     return "".join(out)
 
 
@@ -193,28 +203,35 @@ def merged(
     return result
 
 
-def imports(text: str) -> dict[str, Row]:
-    """The imports of a file that has one a line. A change of an import moves it, so its
-    two places may lie in no conflict."""
-    return rows((line for line in text.splitlines() if USE.fullmatch(line)), (USE,))
+def declared(text: str) -> dict[str, Row]:
+    """The imports and modules of a file by what they define, with their attributes. A
+    change of an import moves it, and the attribute of one may stand before a conflict, so
+    the lines in conflict do not show either."""
+    found: dict[str, Row] = {}
+    for _, lines in items(text):
+        match = USE.fullmatch(lines[-1]) or MODULE.fullmatch(lines[-1])
+        if match and found.setdefault(match["key"], lines) is not lines:
+            raise ValueError(f"two items with one name: {match['key']}")
+    return found
 
 
-def merges_imports(path: str, texts: list[str]) -> bool:
-    """Whether the imports of the last of the four files, ours, the start of both, theirs and
-    the resolution, are the merge of those of the others, wherever in the file they stand."""
+def merges_items(path: str, texts: list[str]) -> bool:
+    """Whether the imports and modules of the last of the four files, ours, the start of
+    both, theirs and the resolution, are the merge of those of the others, wherever in the
+    file they stand."""
     if not path.endswith(".rs"):
         return True
     try:
-        ours, start, theirs, resolved = (imports(one_name_a_line(t)) for t in texts)
+        ours, start, theirs, resolved = map(declared, texts)
         return merged(ours, start, theirs) == resolved
     except ValueError:
         return False
 
 
 def merged_rows(path: str, texts: list[str]) -> bool:
-    """Whether the last of the four files of `merges_imports` is the merge of one of the
+    """Whether the last of the four files of `merges_items` is the merge of one of the
     lists, row by row where the sides conflict, however each file wraps its imports."""
-    if not merges_imports(path, texts):
+    if not merges_items(path, texts):
         return False
     if path.endswith(".rs"):
         texts = [one_name_a_line(text) for text in texts]

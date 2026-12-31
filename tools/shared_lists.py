@@ -126,8 +126,10 @@ def resolved_list(path: str, texts: list[str]) -> str:
             rows = row_union.merged(*(row_union.rows(part, forms) for part in parts))
             out += [line for key in sorted(rows) for line in rows[key]]
     result = in_shape("\n".join(out) + "\n")
-    if not row_union.merges_imports(path, [ours, start, theirs, result]):
-        raise ValueError("both sides changed an import, in two places of the file")
+    if not row_union.merges_items(path, [ours, start, theirs, result]):
+        raise ValueError(
+            "both sides changed an import or its attributes, not in one place"
+        )
     return result
 
 
