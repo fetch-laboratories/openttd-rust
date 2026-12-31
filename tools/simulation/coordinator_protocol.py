@@ -63,7 +63,9 @@ LINE = re.compile(
     r"|\[\w+\] (?:Client connected|Banned ip).*)$"
 )
 CONSOLE = re.compile(
-    r"^(?:\[[-0-9: ]+\] )?((?:CONTENT|CLOCK) .*|.*Game Coordinator.*)$"
+    r"^(?:\[[-0-9: ]+\] )?((?:CONTENT|CLOCK) .*|.*Game Coordinator.*"
+    r"|Server registration failed.*|Another server with the same invite-code .*"
+    r"|Your server doesn't allow remote connections.*|Invite code: .*)$"
 )
 # The two families of a STUN request connect side by side and end in no fixed order.
 FAMILY = re.compile(r"Stun::On\w+\(\): family=(\d+)|SendStunResult\(.*, (\d+), \w+\)")
@@ -345,14 +347,18 @@ class Server:
             raise StepExpired(f"server: missing {marker}; last line: {peer.last()}")
         self.mark = index + 1
 
-    def registered(self, label: str) -> Connection:
+    def registered(
+        self, label: str, code: str = "+served", secret: str = "secret668"
+    ) -> Connection:
         """The server's next connection to the Game Coordinator, which has asked for a
-        registration."""
+        registration with this invite code and its secret."""
         gc = self.network.accept(self.network.coordinator, label)
         packet = gc.next(SERVER_REGISTER)
         port = u16(self.port)
         if packet[3:5] != port:
             raise RuntimeError(f"{label}: registers port {packet[3:5].hex()}")
+        if packet[5:] != text(code, secret):
+            raise RuntimeError(f"{label}: registers with {packet[5:]!r}")
         gc.packets[gc.taken - 1] = packet[:3] + b"<port>" + packet[5:]
         return gc
 
@@ -380,7 +386,7 @@ def no_update(said: list[bytes], why: str) -> None:
 def registration(server: Server) -> Connection:
     """The first registration, an answer of each type of connection, and the updates."""
     network = server.network
-    gc = server.registered("server/first")
+    gc = server.registered("server/first", "", "")
     for kind in (DIRECT, ISOLATED, STUN, TURN, UNLISTED):
         server.acknowledge(gc, kind)
         gc.next(SERVER_UPDATE)
@@ -395,6 +401,8 @@ def registration(server: Server) -> Connection:
     no_update(network.settle(gc, "20-seconds"), "before 30 seconds")
     server.step(11)
     gc.next(SERVER_UPDATE)
+    # The code that the game shows is the one of the answer.
+    server.step(0, "server_info")
     return gc
 
 
@@ -417,8 +425,9 @@ def server_connections(server: Server, gc: Connection) -> None:
     # The server refuses a client by its address, and keeps the token's STUN sessions.
     stun6, stun4 = network.stun_request(gc, "stun", "server")
     server.step(0, f"ban {BANNED}")
-    network.direct(gc, "stun", 1, network.banned)
+    network.stun_connect(gc, "stun", 1, network.banned)
     banned = network.accept(network.banned, "server/banned")
+    same_port(banned, stun4)
     banned.next(SERVER_BANNED)
     banned.wait_closed()
     network.stun_connect(gc, "stun", 2, network.game)
@@ -465,12 +474,16 @@ def server_errors(server: Server, gc: Connection) -> Connection:
         gc = server.registered(f"server/after-{kind}")
     server.acknowledge(gc, DIRECT)
     gc.next(SERVER_UPDATE)
-    server.step(0, "setting network.server_game_type local")
-    gc.wait_closed()
-    server.step(0, "setting network.server_game_type public")
-    gc = server.registered("server/public")
-    server.acknowledge(gc, TURN)
-    gc.next(SERVER_UPDATE)
+    # Without its secret a code is not sent, nor a secret without its code.
+    for lost in ("server_invite_code_secret", "server_invite_code"):
+        server.step(0, "setting network.server_game_type local")
+        gc.wait_closed()
+        # The step command joins its arguments again, so this one is two quotes.
+        server.step(0, f'setting network.{lost} "\\"\\""')
+        server.step(0, "setting network.server_game_type public")
+        gc = server.registered(f"server/without-{lost}", "", "")
+        server.acknowledge(gc, TURN)
+        gc.next(SERVER_UPDATE)
     return gc
 
 
@@ -1089,6 +1102,13 @@ REQUIRED = {
         "3   Game type:       Invite only",
         "9 Coordinator::SendRegister(1, <server>, )",
         "9 Coordinator::SendRegister(2, <server>, +served)",
+        "9 Coordinator::SendRegister(1, <server>, +served)",
+        "Server registration failed",
+        'Another server with the same invite-code registered itself. Switching to "local"'
+        " game-type.",
+        "Your server doesn't allow remote connections"
+        " Other players won't be able to connect to your server",
+        "Invite code:                +served",
         "1 Connection with Game Coordinator lost; reconnecting...",
         "0 Invalid error type 77 received from Game Coordinator",
         "0 [tcp/turn] Received illegal packet type 1",
