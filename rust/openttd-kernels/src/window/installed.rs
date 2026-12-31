@@ -19,6 +19,7 @@ use crate::geometry_type::Dimension;
 use crate::gfx_type::TextColour;
 use crate::signs_base::SignRef;
 use crate::signs_type::SignID;
+use crate::station_type::StationID;
 use crate::strings_type::EncodedString;
 use crate::textbuf_gui::QueryCallbackProc;
 use crate::window_gui::{TooltipCloseCondition, WindowRef};
@@ -53,6 +54,10 @@ pub struct RustWindows {
     pub iconsole_gui_print: fn(TextColour, &[u8]),
     /// `IConsoleResize`.
     pub iconsole_resize: fn(WindowRef),
+    /// `InitializeAirportGui`.
+    pub initialize_airport_gui: fn(),
+    /// `InitializeDockGui`.
+    pub initialize_dock_gui: fn(),
     /// `InitializeGraphGui`.
     pub initialize_graph_gui: fn(),
     /// `InitializeGUI`.
@@ -82,6 +87,8 @@ pub struct RustWindows {
     /// `ShowQuery`.
     pub show_query:
         fn(EncodedString, EncodedString, Option<WindowRef>, Option<QueryCallbackProc>, bool),
+    /// `ShowWaypointWindow`.
+    pub show_waypoint_window: fn(StationID),
     /// `UnshowCriticalError`.
     pub unshow_critical_error: fn(),
 }
@@ -150,6 +157,16 @@ pub(crate) fn iconsole_resize(w: WindowRef) {
     (rust_windows().iconsole_resize)(w);
 }
 
+/// `InitializeAirportGui`: forget the airport that was chosen.
+pub(crate) fn initialize_airport_gui() {
+    (rust_windows().initialize_airport_gui)();
+}
+
+/// `InitializeDockGui`: forget the direction that was chosen for ship depots.
+pub(crate) fn initialize_dock_gui() {
+    (rust_windows().initialize_dock_gui)();
+}
+
 /// `InitializeGraphGui` (`graph_gui.cpp`): show every company and cargo in the graphs of a new
 /// game.
 pub(crate) fn initialize_graph_gui() {
@@ -207,6 +224,11 @@ pub(crate) fn show_on_screen_keyboard(parent: WindowRef, button: WidgetID) {
     (rust_windows().show_on_screen_keyboard)(parent, button);
 }
 
+/// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
+pub(crate) fn show_waypoint_window(wp: StationID) {
+    (rust_windows().show_waypoint_window)(wp);
+}
+
 /// `UnshowCriticalError` (`error.h`): unshow the critical error. This has to happen when a critical
 /// error is shown and we uninitialise the window system, i.e. remove all the windows.
 pub(crate) fn unshow_critical_error() {
@@ -233,6 +255,8 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_init: || {},
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
+    initialize_airport_gui: || {},
+    initialize_dock_gui: || {},
     initialize_graph_gui: || {},
     initialize_gui: || {},
     initialize_object_gui: || {},
@@ -247,5 +271,6 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     show_first_error: || {},
     show_on_screen_keyboard: |_, _| {},
     show_query: |_, _, _, _, _| {},
+    show_waypoint_window: |_| {},
     unshow_critical_error: || {},
 };

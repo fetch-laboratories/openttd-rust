@@ -114,8 +114,8 @@ pub struct TunnelBridgeServices {
 }
 
 /// `CmdBuildBridge`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildBridge {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildBridge {
     /// End tile.
     pub tile_end: TileIndex,
     /// Start tile.

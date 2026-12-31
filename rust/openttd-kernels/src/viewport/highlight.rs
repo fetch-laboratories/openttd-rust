@@ -65,7 +65,8 @@ impl Thd {
         /// Location, in tile "units", of the northern tile of the selected area.
         @public both pos, set_pos: Point;
         /// Size, in tile "units", of the white/red selection area.
-        both size, set_size: Point;
+        @public get size: Point;
+        set size, set_size: Point;
         /// Offset, in tile "units", for the blue coverage area from the selected area's northern
         /// tile.
         both offs, set_offs: Point;
@@ -137,9 +138,7 @@ type Selected<T> = GameState<*mut T>;
 static HIGHLIGHT_STATION: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
 /// Currently selected station for rectangle highlight
 static HIGHLIGHT_STATION_RECT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
-/// Currently selected waypoint for coverage area highlight, which its window reads.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_viewport_highlight_waypoint")]
+/// Currently selected waypoint for coverage area highlight
 static HIGHLIGHT_WAYPOINT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
 /// Currently selected waypoint for rectangle highlight
 static HIGHLIGHT_WAYPOINT_RECT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
@@ -739,6 +738,13 @@ pub fn set_viewport_catchment_station(st: Option<StationID>, sel: bool) {
 pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
     let wp = wp.map_or(std::ptr::null_mut(), |wp| Waypoint::get(shared(), wp));
     set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
+}
+
+/// `_viewport_highlight_waypoint == Waypoint::Get(wp)`: whether a waypoint has its coverage
+/// highlighted.
+#[must_use]
+pub fn is_viewport_catchment_waypoint(wp: StationID) -> bool {
+    selected(&HIGHLIGHT_WAYPOINT) == Some(Waypoint::get(shared(), wp))
 }
 
 /// Export the setter of one of the highlights of a station or waypoint.

@@ -256,6 +256,10 @@ impl WidgetDimensions {
 
     /// `ASPECT_LOCATION`: aspect ratio of a button that scrolls to a location.
     pub const ASPECT_LOCATION: f32 = 12.0 / 14.0;
+    /// `ASPECT_RENAME`: aspect ratio of a button that renames.
+    pub const ASPECT_RENAME: f32 = 12.0 / 14.0;
+    /// `ASPECT_VEHICLE_ICON`: aspect ratio of a button with the icon of a vehicle.
+    pub const ASPECT_VEHICLE_ICON: f32 = 15.0 / 12.0;
     /// `ASPECT_UP_DOWN_BUTTON`.
     pub const ASPECT_UP_DOWN_BUTTON: f32 = 11.0 / 12.0;
     /// `ASPECT_VEHICLE_FLAG`.

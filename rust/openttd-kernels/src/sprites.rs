@@ -553,6 +553,22 @@ pub const SPR_CURSOR_BRIDGE: CursorID = 2593;
 pub const SPR_CURSOR_RAIL_STATION: CursorID = 1300;
 /// `SPR_CURSOR_WAYPOINT`.
 pub const SPR_CURSOR_WAYPOINT: CursorID = SPR_OPENTTD_BASE + 77;
+/// `SPR_CURSOR_AIRPORT`.
+pub const SPR_CURSOR_AIRPORT: CursorID = 2724;
+/// `SPR_CURSOR_AQUEDUCT`.
+pub const SPR_CURSOR_AQUEDUCT: CursorID = SPR_OPENTTD_BASE + 146;
+/// `SPR_CURSOR_BUOY`.
+pub const SPR_CURSOR_BUOY: CursorID = 702;
+/// `SPR_CURSOR_CANAL`.
+pub const SPR_CURSOR_CANAL: CursorID = SPR_OPENTTD_BASE + 89;
+/// `SPR_CURSOR_DOCK`.
+pub const SPR_CURSOR_DOCK: CursorID = 3668;
+/// `SPR_CURSOR_LOCK`.
+pub const SPR_CURSOR_LOCK: CursorID = SPR_OPENTTD_BASE + 87;
+/// `SPR_CURSOR_RIVER`.
+pub const SPR_CURSOR_RIVER: CursorID = SPR_OPENTTD_BASE + 137;
+/// `SPR_CURSOR_SHIP_DEPOT`.
+pub const SPR_CURSOR_SHIP_DEPOT: CursorID = 721;
 /// `ANIMCURSOR_DEMOLISH`: 704 - 707 - demolish dynamite.
 pub const ANIMCURSOR_DEMOLISH: CursorID = ANIMCURSOR_FLAG;
 /// `ANIMCURSOR_BUILDSIGNALS`: 1292 - 1293 - build signal.
@@ -1389,8 +1405,20 @@ pub const SPR_IMG_BUILDROAD: SpriteID = 728;
 pub const SPR_IMG_BUILDTRAMS: SpriteID = SPR_OPENTTD_BASE + 179;
 /// `SPR_IMG_BUILDWATER`.
 pub const SPR_IMG_BUILDWATER: SpriteID = 729;
+/// `SPR_IMG_AQUEDUCT`.
+pub const SPR_IMG_AQUEDUCT: SpriteID = SPR_OPENTTD_BASE + 145;
 /// `SPR_IMG_BUILD_CANAL`.
 pub const SPR_IMG_BUILD_CANAL: SpriteID = SPR_OPENTTD_BASE + 88;
+/// `SPR_IMG_BUILD_LOCK`.
+pub const SPR_IMG_BUILD_LOCK: SpriteID = SPR_CANALS_BASE + 64;
+/// `SPR_IMG_BUILD_RIVER`.
+pub const SPR_IMG_BUILD_RIVER: SpriteID = SPR_OPENTTD_BASE + 136;
+/// `SPR_IMG_SHIP_DEPOT`.
+pub const SPR_IMG_SHIP_DEPOT: SpriteID = 748;
+/// `SPR_IMG_SHIP_DOCK`.
+pub const SPR_IMG_SHIP_DOCK: SpriteID = 746;
+/// `SPR_RENAME`.
+pub const SPR_RENAME: SpriteID = SPR_OPENTTD_BASE + 184;
 /// `SPR_IMG_COMPANY_FINANCE`.
 pub const SPR_IMG_COMPANY_FINANCE: SpriteID = 737;
 /// `SPR_IMG_COMPANY_GENERAL`.
@@ -1766,7 +1794,7 @@ pub(crate) const SPR_DOCK_FLAT_X: SpriteID = 2731;
 /// `SPR_DOCK_FLAT_Y`.
 pub(crate) const SPR_DOCK_FLAT_Y: SpriteID = 2732;
 /// `SPR_IMG_BUOY`.
-pub(crate) const SPR_IMG_BUOY: SpriteID = 693;
+pub const SPR_IMG_BUOY: SpriteID = 693;
 
 // Industries and objects.
 /// `SPR_LIGHTHOUSE`.

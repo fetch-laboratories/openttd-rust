@@ -62,6 +62,12 @@ void CcBuildRailTunnel(Commands, const CommandCost &, TileIndex) { NOT_REACHED()
 void CcRailDepot(Commands, const CommandCost &, TileIndex, RailType, DiagDirection) { NOT_REACHED(); }
 void CcPlaySound_CONSTRUCTION_RAIL(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 void CcStation(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_build_airport` in `airport_gui.rs`. */
+void CcBuildAirport(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_build_docks` in `dock_gui.rs`. */
+void CcBuildDocks(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
+/** As above: `cc_play_sound_construction_water` in `dock_gui.rs`. */
+void CcPlaySound_CONSTRUCTION_WATER(Commands, const CommandCost &, TileIndex) { NOT_REACHED(); }
 /** As above: `cc_move_station_name` in `station_cmd.rs`. */
 void CcMoveStationName(Commands, const CommandCost &, StationID) { NOT_REACHED(); }
 /** As above: `cc_move_waypoint_name` in `station_cmd/waypoint.rs`. */

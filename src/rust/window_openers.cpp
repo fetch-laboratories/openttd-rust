@@ -39,8 +39,6 @@
 #include "../vehicle_base.h"
 #include "../vehicle_gui.h"
 #include "../viewport_func.h"
-#include "../waypoint_base.h"
-#include "../waypoint_func.h"
 #include "../window_func.h"
 #include "../window_gui.h"
 #include "service_table_check.hpp"
@@ -50,8 +48,6 @@
 void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 
 /* The resets of windows by a new game, which have no header. */
-void InitializeAirportGui();
-void InitializeDockGui();
 void InitializeMusic();
 void InitializeRoadGui();
 
@@ -75,8 +71,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.gui_place_proc_drag_xy = [](uint8_t proc, uint32_t start_tile, uint32_t end_tile) noexcept { GUIPlaceProcDragXY(static_cast<ViewportDragDropSelectionProcess>(proc), TileIndex{start_tile}, TileIndex{end_tile}); },
 	.init_depot_window_block_sizes = []() noexcept { InitDepotWindowBlockSizes(); },
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
-	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
-	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_road_gui = []() noexcept { InitializeRoadGui(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
@@ -85,10 +79,7 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.network_reinit_chat_box_size = []() noexcept { NetworkReInitChatBoxSize(); },
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
-	.show_build_air_toolbar = []() noexcept { ShowBuildAirToolbar(); },
 	.show_build_bridge_window = [](uint32_t start, uint32_t end, uint8_t transport_type, uint8_t bridge_type) noexcept { ShowBuildBridgeWindow(TileIndex{start}, TileIndex{end}, static_cast<TransportType>(transport_type), bridge_type); },
-	.show_build_docks_scen_toolbar = []() noexcept { ShowBuildDocksScenToolbar(); },
-	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
 	.show_build_road_scen_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadScenToolbar(static_cast<RoadType>(roadtype)); },
 	.show_build_road_toolbar = [](uint8_t roadtype) noexcept { ShowBuildRoadToolbar(static_cast<RoadType>(roadtype)); },
@@ -141,7 +132,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_transparency_toolbar = []() noexcept { ShowTransparencyToolbar(); },
 	.show_vehicle_view_window = [](OpenTTDVehicle *v) noexcept { ShowVehicleViewWindow(Vehicle::FromRecord(v)); },
-	.show_waypoint_window = [](uint16_t wp) noexcept { ShowWaypointWindow(Waypoint::Get(StationID{wp})); },
 	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },
 	.start_stop_vehicle = [](OpenTTDVehicle *v, bool texteffect) noexcept { StartStopVehicle(Vehicle::FromRecord(v), texteffect); },
 };

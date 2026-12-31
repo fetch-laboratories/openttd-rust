@@ -309,7 +309,7 @@ pub fn find_window_by_id(cls: WindowClass, number: WindowNumber) -> Option<Windo
 
 /// `FindWindowByClass`: find any window by its class. Useful when searching for a window that uses
 /// the window number as a `WindowClass`, like `WC_SEND_NETWORK_MSG`.
-pub(crate) fn find_window_by_class(cls: WindowClass) -> Option<WindowRef> {
+pub fn find_window_by_class(cls: WindowClass) -> Option<WindowRef> {
     windows_by_class(cls).next()
 }
 

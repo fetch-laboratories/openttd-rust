@@ -84,12 +84,12 @@ pub(super) fn waypoint_update_virt_coord(s: &Services, wp: *mut BaseStation) {
 }
 
 /// `CmdRenameWaypoint`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdRenameWaypoint<T = ByteSpan> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdRenameWaypoint<T = ByteSpan> {
     /// Id of waypoint.
-    pub(crate) waypoint_id: StationID,
+    pub waypoint_id: StationID,
     /// The new name, or an empty string when resetting to the default.
-    pub(crate) text: T,
+    pub text: T,
 }
 
 command_args!(CMD_RENAME_WAYPOINT: for<'a> CmdRenameWaypoint<&'a [u8]> { waypoint_id, text });
@@ -231,10 +231,10 @@ impl PostedCommand for CmdBuildRoadWaypoint {
 }
 
 /// `CmdBuildBuoy`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildBuoy {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildBuoy {
     /// Tile where to place the buoy.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
 }
 
 command_args!(CMD_BUILD_BUOY: CmdBuildBuoy { tile });

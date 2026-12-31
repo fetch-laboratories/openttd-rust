@@ -32,7 +32,6 @@ add_files(
     aircraft_cmd.cpp
     airport.h
     airport_cmd.h
-    airport_gui.cpp
     animated_tile.cpp
     animated_tile_func.h
     animated_tile_map.h
@@ -106,7 +105,6 @@ add_files(
     disaster_vehicle.cpp
     disaster_vehicle.h
     dock_cmd.h
-    dock_gui.cpp
     driver.cpp
     driver.h
     dropdown.cpp
@@ -517,7 +515,6 @@ add_files(
     waypoint_cmd.cpp
     waypoint_cmd.h
     waypoint_func.h
-    waypoint_gui.cpp
     widget.cpp
     widget_type.h
     window_func.h

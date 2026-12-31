@@ -290,7 +290,7 @@ pub extern "C" fn openttd_rust_vehicle_clicked(v: VehicleRef) -> u8 {
 
 /// `GetWindowClassForVehicleType`: get the window class for the vehicle list of the given
 /// vehicle type. Works only for company buildable vehicle types.
-pub(crate) fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass {
+pub fn get_window_class_for_vehicle_type(vt: VehicleType) -> WindowClass {
     match vt {
         VehicleType::VEH_TRAIN => WindowClass::WC_TRAINS_LIST,
         VehicleType::VEH_ROAD => WindowClass::WC_ROADVEH_LIST,

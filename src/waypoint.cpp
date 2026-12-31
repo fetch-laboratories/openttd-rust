@@ -15,16 +15,6 @@
 
 #include "safeguards.h"
 
-TileArea Waypoint::GetTileArea(StationType type) const
-{
-	switch (type) {
-		case StationType::RailWaypoint: return this->Record().train_station;
-		case StationType::RoadWaypoint: return this->Record().road_waypoint_area;
-		case StationType::Buoy: return {this->Record().xy, 1, 1};
-		default: NOT_REACHED();
-	}
-}
-
 Waypoint::~Waypoint()
 {
 	if (CleaningPool()) return;

@@ -329,10 +329,10 @@ macro_rules! callbacks {
 callbacks! {
     NONE: (none);
     CcBuildPrimaryVehicle: (native(VehicleID, u32, u16, CargoArray));
-    CcBuildAirport: (native tile);
+    CcBuildAirport: (tile => crate::airport_gui::cc_build_airport);
     CcBuildBridge: (native(TileIndex, TileIndex, TransportType, u32, u8));
-    CcPlaySound_CONSTRUCTION_WATER: (native tile);
-    CcBuildDocks: (native tile);
+    CcPlaySound_CONSTRUCTION_WATER: (tile => crate::dock_gui::cc_play_sound_construction_water);
+    CcBuildDocks: (tile => crate::dock_gui::cc_build_docks);
     CcFoundTown: (native tile);
     CcBuildRoadTunnel: (native tile);
     CcBuildRailTunnel: (tile => crate::rail_gui::cc_build_rail_tunnel);

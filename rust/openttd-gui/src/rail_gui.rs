@@ -1316,7 +1316,7 @@ pub(crate) fn show_build_rail_toolbar(railtype: RailType) -> Option<WindowRef> {
 }
 
 /// `TileArea(start, end)`.
-fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
+pub(crate) fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
     let map = World::new(shared()).dimensions;
     TileArea::from_corners(map, shared().map_size(), start, end)
 }
@@ -1886,7 +1886,7 @@ impl WindowHandler for BuildRailStationWindow {
 }
 
 /// The size of a button with a picture of this size.
-fn preview_size(width: i32, height: i32) -> Dimension {
+pub(crate) fn preview_size(width: i32, height: i32) -> Dimension {
     let fullbevel = widget_dimensions().fullbevel;
     Dimension {
         width: scale_gui_trad(width)
@@ -1904,7 +1904,7 @@ fn preview_size(width: i32, height: i32) -> Dimension {
     clippy::cast_sign_loss,
     reason = "the original's conversion of the distance to uint8_t"
 )]
-const fn pip(distance: i32) -> u8 {
+pub(crate) const fn pip(distance: i32) -> u8 {
     distance as u8
 }
 

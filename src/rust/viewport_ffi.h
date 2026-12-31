@@ -20,7 +20,6 @@ extern "C" {
 extern bool _draw_bounding_boxes;
 
 extern const OpenTTDBaseStation *_viewport_highlight_station; ///< Currently selected station for coverage area highlight
-extern const OpenTTDBaseStation *_viewport_highlight_waypoint; ///< Currently selected waypoint for coverage area highlight
 extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
 void OPENTTD_RUST_CALL openttd_rust_mark_tile_dirty(uint32_t tile);

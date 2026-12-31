@@ -11,6 +11,7 @@
 //! What stands in a public module is imported from there.
 
 pub use crate::aircraft::{AircraftSubType, get_range as aircraft_range, is_normal_aircraft};
+pub use crate::airport::AirportTypes;
 pub use crate::autocompletion::{AutoCompletion, Suggestions};
 pub use crate::autoreplace_func::engine_has_replacement_for_company;
 pub use crate::backup_type::with_cur_dpi;
@@ -27,7 +28,7 @@ pub use crate::cargotype::{
 };
 pub use crate::command::PostedCommand;
 pub use crate::command_post::groups;
-pub use crate::company::{CompanyRef, SCORE_INFO, score_part};
+pub use crate::company::{CompanyRef, SCORE_INFO, price, score_part};
 pub use crate::company_base::is_valid_company;
 pub use crate::company_func::{
     company_service_interval, company_service_interval_is_percent, current_company,
@@ -42,7 +43,7 @@ pub use crate::console_type::{CC_COMMAND, CC_ERROR, CC_WARNING, CC_WHITE, IConso
 pub use crate::currency::get_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{debug, level as debug_level, print as debug_print};
-pub use crate::direction_func::is_valid_axis;
+pub use crate::direction_func::{is_valid_axis, is_valid_diag_direction, reverse_diag_dir};
 pub use crate::dropdown_common_type::{
     DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
     DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
@@ -119,6 +120,10 @@ pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
+pub use crate::newgrf_airport::{
+    AirportClassID, AirportSpecRef, airport_class_count, airport_class_name,
+    airport_class_spec_count,
+};
 pub use crate::newgrf_badge::{
     BadgeRef, BadgeTextFilter, badges, get_badge_sprite, used_badge_classes,
 };
@@ -191,36 +196,42 @@ pub use crate::settings_type::{
     user_is_allowed_to_change_newgrfs,
 };
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign, place_proc_sign};
+pub use crate::slope_func::get_inclined_slope_direction;
 pub use crate::sortlist_type::{GUIList, Listing};
 pub use crate::sound::{snd_click_beep, snd_confirm_beep};
 pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
     ANIMCURSOR_BUILDSIGNALS, ANIMCURSOR_DEMOLISH, PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH,
     PALETTE_TO_GREEN, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED,
-    SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_BRIDGE, SPR_CURSOR_QUERY,
-    SPR_CURSOR_RAIL_STATION, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER,
-    SPR_CURSOR_WAYPOINT, SPR_EMPTY, SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED,
-    SPR_GOTO_LOCATION, SPR_GRADIENT, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST,
-    SPR_IMG_AIRPORT, SPR_IMG_AUTORAIL, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR,
-    SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
-    SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST,
-    SPR_IMG_CONVERT_RAIL, SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL,
-    SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING, SPR_IMG_MESSAGES, SPR_IMG_MUSIC,
-    SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE,
-    SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE,
-    SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT,
-    SPR_IMG_SMALLMAP, SPR_IMG_STORY_BOOK, SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN,
-    SPR_IMG_TRAINLIST, SPR_IMG_TRUCKLIST, SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN,
-    SPR_IMG_ZOOMOUT, SPR_LOCK, SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT,
-    SPR_OSK_SHIFT, SPR_OSK_SPECIAL, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE,
-    SPR_PROFIT_SOME, SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
+    SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_AIRPORT, SPR_CURSOR_AQUEDUCT,
+    SPR_CURSOR_BRIDGE, SPR_CURSOR_BUOY, SPR_CURSOR_CANAL, SPR_CURSOR_DOCK, SPR_CURSOR_LOCK,
+    SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_RIVER, SPR_CURSOR_SHIP_DEPOT,
+    SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER, SPR_CURSOR_WAYPOINT, SPR_EMPTY,
+    SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT,
+    SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AQUEDUCT,
+    SPR_IMG_AUTORAIL, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK, SPR_IMG_BUILD_RIVER,
+    SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
+    SPR_IMG_BUOY, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE,
+    SPR_IMG_COMPANY_LIST, SPR_IMG_CONVERT_RAIL, SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE,
+    SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING,
+    SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY,
+    SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS,
+    SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE, SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIP_DEPOT,
+    SPR_IMG_SHIP_DOCK, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT, SPR_IMG_SMALLMAP,
+    SPR_IMG_STORY_BOOK, SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN, SPR_IMG_TRAINLIST,
+    SPR_IMG_TRUCKLIST, SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    SPR_LOCK, SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT,
+    SPR_OSK_SPECIAL, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME,
+    SPR_RENAME, SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
 };
 pub use crate::station_cmd::draw::{draw_waypoint_sprite, station_picker_draw_sprite};
 pub use crate::station_cmd::waypoint::{
-    CmdBuildRailWaypoint, CmdMoveWaypointName, get_axis_for_new_rail_waypoint,
+    CmdBuildBuoy, CmdBuildRailWaypoint, CmdMoveWaypointName, CmdRenameWaypoint,
+    get_axis_for_new_rail_waypoint,
 };
 pub use crate::station_cmd::{
-    CmdBuildRailStation, CmdMoveStationName, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
+    CmdBuildAirport, CmdBuildDock, CmdBuildRailStation, CmdMoveStationName,
+    CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
 };
 pub use crate::station_gui::{
     StationCoverageType, StationPickerCmd, check_redraw_rail_waypoint_coverage,
@@ -277,15 +288,15 @@ pub use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_transparency_set,
     set_facility_display_opt, toggle_display_opt, toggle_transparency,
 };
-pub use crate::tunnelbridge_cmd::{CmdBuildTunnel, get_build_tunnel_end_tile};
+pub use crate::tunnelbridge_cmd::{CmdBuildBridge, CmdBuildTunnel, get_build_tunnel_end_tile};
 pub use crate::type_availability::services as type_availability;
 pub use crate::vehicle::palette::{get_engine_palette, get_vehicle_palette};
 pub use crate::vehicle::{EngineRef, VehicleRef};
 pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
 pub use crate::vehicle_func::can_build_vehicle_infrastructure;
 pub use crate::vehicle_gui::{
-    VehicleInvalidateWindowData, get_cargo_subtype_text, show_vehicle_view_window, vehicle_clicked,
-    vehicles_clicked,
+    VehicleInvalidateWindowData, get_cargo_subtype_text, get_window_class_for_vehicle_type,
+    show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
 };
 pub use crate::vehicle_transactions::mass::{CmdMassStartStopVehicle, CmdSendVehicleToDepot};
 pub use crate::vehicle_transactions::{CmdChangeServiceInt, generate_vehicle_sort_list};
@@ -294,11 +305,12 @@ pub use crate::vehicle_type::{
 };
 pub use crate::viewport::drag::{vp_select_tiles_with_method, vp_set_presize_range};
 pub use crate::viewport::highlight::{
-    THD, set_viewport_catchment_station, set_viewport_catchment_waypoint,
-    set_viewport_station_rect, set_viewport_waypoint_rect,
+    THD, is_viewport_catchment_waypoint, set_viewport_catchment_station,
+    set_viewport_catchment_waypoint, set_viewport_station_rect, set_viewport_waypoint_rect,
 };
 pub use crate::viewport::movement::{
     get_tile_below_cursor, handle_zoom_message, is_pt_in_viewport, scroll_main_window_to_tile,
+    scroll_window_to_tile,
 };
 pub use crate::viewport::placing::{
     gui_place_proc_drag_xy, handle_place_push_button, place_proc_demolish_area,
@@ -309,7 +321,11 @@ pub use crate::viewport::placing::{
 pub use crate::viewport::{ViewportFocus, mark_tile_dirty_by_tile};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
+pub use crate::water_cmd::draw::draw_ship_depot_sprite;
+pub use crate::water_cmd::{CmdBuildCanal, CmdBuildLock, CmdBuildShipDepot};
+pub use crate::water_map::{DepotPart, WaterClass};
 pub use crate::water_regions::print_water_region_debug_info;
+pub use crate::waypoint_base::WaypointRef;
 pub use crate::widget::custom::{CustomWidgetClass, GivenPlace, make_custom_widget};
 pub use crate::widget::{
     CompanyButtonRows, get_scaled_sprite_size, get_square_scaled_sprite_size,
@@ -339,8 +355,9 @@ pub use crate::window::{
     set_focused_window,
 };
 pub use crate::window_func::{
-    close_window_by_class, close_window_by_id, delete_all_messages, find_window_by_id,
-    get_main_window, invalidate_window_classes_data, invalidate_window_data, set_window_dirty,
+    close_window_by_class, close_window_by_id, delete_all_messages, find_window_by_class,
+    find_window_by_id, get_main_window, invalidate_window_classes_data, invalidate_window_data,
+    set_window_dirty,
 };
 pub use crate::window_gui::{
     FrameFlag, FrameFlags, SortButtonState, TooltipCloseCondition, WidgetDimensions, WidgetSize,
@@ -348,8 +365,7 @@ pub use crate::window_gui::{
     widget_dimensions,
 };
 pub use crate::window_openers::{
-    get_vehicle_image_cell_size, show_ai_config_window, show_build_air_toolbar,
-    show_build_bridge_window, show_build_docks_scen_toolbar, show_build_docks_toolbar,
+    get_vehicle_image_cell_size, show_ai_config_window, show_build_bridge_window,
     show_build_industry_window, show_build_road_scen_toolbar, show_build_road_toolbar,
     show_build_trees_toolbar, show_build_vehicle_window, show_cheat_window, show_client_list,
     show_company, show_company_group, show_company_group_for_vehicle,
