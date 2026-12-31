@@ -125,9 +125,8 @@ Live state is on [#3](https://github.com/fetch-laboratories/openttd-rust/issues/
 
 | Item | State | Next action |
 | --- | --- | --- |
-| Implementers | Started again on 2026-12-31 at the user's word | Work through the startable entries of the [ready queue](#ready-queue), at most four at once ([slots](team.md#slots)) |
 | Cadences | Platform passed at 521 ([53043615054](https://github.com/fetch-laboratories/openttd-rust/actions/runs/53043615054)); housekeeping done at 521; stocktake done at 516; m520 Callgrind baseline saved in `.local/steering-50/speed-520/` | Housekeeping at 526, stocktake at 528, platform at 531 |
-| Tools batch (holds no port slot) | [#1719](https://github.com/fetch-laboratories/openttd-rust/issues/1719), updated by Steering 50 (its picked items are listed there) | Dispatch before the stocktake of 528 |
+| Tools batch (holds no port slot) | [#1719](https://github.com/fetch-laboratories/openttd-rust/issues/1719), updated by Steering 50 (its picked items are listed there) | Dispatch |
 
 Retained state for `tools/housekeeping.py` (remove entries once their owning work closes):
 - Speed & stocktake: `.local/stocktake-516/`, `.local/stocktake-442/`, `.local/stocktake-430/`, `.local/worktrees/root-stocktake-430`, `.local/worktrees/root-speed-anchors-236`, `.local/speed-pass/20261219-merge235-674fbd1`, `.local/speed-pass/20261210-merge179-764d26e`, `.local/speed-pass/20261123-hardware-f80cbaf`.
