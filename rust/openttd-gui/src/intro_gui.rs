@@ -220,7 +220,8 @@ impl SelectGameWindow {
     /// `ReadIntroGameViewportCommands`: find and parse all viewport command signs. Fills
     /// `intro_viewport_commands` and deletes parsed signs from the world.
     fn read_intro_game_viewport_commands(&self) {
-        // `sign_groups` matches the commands: T, spaces, integer, spaces, flags, spaces, integer.
+        // Regular expression matching the commands: T, spaces, integer, spaces, flags, spaces,
+        // integer. `sign_groups` does what it does.
 
         // List of signs successfully parsed to delete afterwards.
         let mut signs_to_delete = Vec::new();
