@@ -45,7 +45,9 @@ use openttd_kernels::gui_api::{
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
-use openttd_kernels::order_type::{OrderDepotActionFlag, OrderType, VehicleOrderID};
+use openttd_kernels::order_type::{
+    OrderDepotActionFlag, OrderDepotActionFlags, OrderType, VehicleOrderID,
+};
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
@@ -394,24 +396,7 @@ impl VehicleViewWindow {
                     return (Vec::new(), text_colour);
                 }
 
-                let action = current_order.get_depot_action_type();
-                let (cannot_reach, heading) = if action.test(OrderDepotActionFlag::Halt) {
-                    (
-                        STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_VEL,
-                        STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_VEL,
-                    )
-                } else if action.test(OrderDepotActionFlag::Unbunch) {
-                    (
-                        STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL,
-                        STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_UNBUNCH_VEL,
-                    )
-                } else {
-                    (
-                        STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL,
-                        STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_SERVICE_VEL,
-                    )
-                };
-                let text = if lost { cannot_reach } else { heading };
+                let text = depot_status(current_order.get_depot_action_type(), lost);
                 let vtype = integer(r#type.to_underlying());
                 get_string(text, [vtype, destination, velocity()])
             }
@@ -466,6 +451,27 @@ impl VehicleViewWindow {
             scroll_main_window_to(x, y, v.z_pos(), false);
         }
     }
+}
+
+/// The status text of a vehicle on its way to a depot, by what it does there.
+fn depot_status(action: OrderDepotActionFlags, lost: bool) -> StringID {
+    let (cannot_reach, heading) = if action.test(OrderDepotActionFlag::Halt) {
+        (
+            STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_VEL,
+            STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_VEL,
+        )
+    } else if action.test(OrderDepotActionFlag::Unbunch) {
+        (
+            STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL,
+            STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_UNBUNCH_VEL,
+        )
+    } else {
+        (
+            STR_VEHICLE_STATUS_CANNOT_REACH_DEPOT_SERVICE_VEL,
+            STR_VEHICLE_STATUS_HEADING_FOR_DEPOT_SERVICE_VEL,
+        )
+    };
+    if lost { cannot_reach } else { heading }
 }
 
 /// `v->current_order.GetLocation(v)`.
