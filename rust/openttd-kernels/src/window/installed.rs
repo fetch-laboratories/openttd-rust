@@ -55,6 +55,8 @@ pub struct RustWindows {
     pub iconsole_resize: fn(WindowRef),
     /// `InitializeGraphGui`.
     pub initialize_graph_gui: fn(),
+    /// `InitializeGUI`.
+    pub initialize_gui: fn(),
     /// `InitializeObjectGui`.
     pub initialize_object_gui: fn(),
     /// `IsOSKOpenedFor`.
@@ -146,6 +148,11 @@ pub(crate) fn initialize_graph_gui() {
     (rust_windows().initialize_graph_gui)();
 }
 
+/// `InitializeGUI` (`gui.h`): forget the orders and the grouping of the lists of vehicles.
+pub(crate) fn initialize_gui() {
+    (rust_windows().initialize_gui)();
+}
+
 /// `InitializeObjectGui`: reset all data of the object GUI.
 pub(crate) fn initialize_object_gui() {
     (rust_windows().initialize_object_gui)();
@@ -196,6 +203,7 @@ pub(crate) const NO_WINDOWS: RustWindows = RustWindows {
     iconsole_gui_print: |_, _| {},
     iconsole_resize: |_| {},
     initialize_graph_gui: || {},
+    initialize_gui: || {},
     initialize_object_gui: || {},
     is_osk_opened_for: |_, _| false,
     schedule_error_message: |_| {},

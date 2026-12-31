@@ -8,6 +8,7 @@
 //! GUIs for a number of misc windows (`misc_gui.cpp`): the information about a tile, the window about
 //! the game, the tooltip, the query for a text, and the question.
 
+use crate::vehicle_gui::signed;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_kernels::command_type::{DoCommandFlag, DoCommandFlags};
 use openttd_kernels::company_type::Owner;
@@ -111,11 +112,6 @@ fn string_param(string: StringID) -> openttd_kernels::strings_type::StringParame
     Integer(string.base().into())
 }
 
-/// A signed number as a parameter.
-fn signed_param(value: i32) -> openttd_kernels::strings_type::StringParameterData<'static> {
-    Integer(i64::from(value).cast_unsigned())
-}
-
 /// What the land information window shows.
 #[derive(Default)]
 struct LandInfo {
@@ -211,7 +207,7 @@ impl LandInfoWindow {
         let (x, y, z) = with_tile(self.tile, |tile| (tile.x(), tile.y(), tile.z()));
         lines.push(get_string(
             STR_LAND_AREA_INFORMATION_LANDINFO_COORDS,
-            [Integer(x.into()), Integer(y.into()), signed_param(z)],
+            [Integer(x.into()), Integer(y.into()), signed(z)],
         ));
 
         // Tile index
@@ -242,7 +238,7 @@ fn describe_contents(lines: &mut Vec<Vec<u8>>, td: &TileDesc) {
     if td.build_date != CalendarTime::INVALID_DATE {
         lines.push(get_string(
             STR_LAND_AREA_INFORMATION_BUILD_DATE,
-            [signed_param(td.build_date.base())],
+            [signed(td.build_date.base())],
         ));
     }
 

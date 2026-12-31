@@ -1402,7 +1402,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::cur_real_order_index`: the index of the current real order
     /// (non-implicit, non-implicit-only).
-    pub(crate) fn cur_real_order_index(self) -> crate::order_type::VehicleOrderID {
+    #[must_use]
+    pub fn cur_real_order_index(self) -> crate::order_type::VehicleOrderID {
         crate::orders::consist(self).cur_real_order_index()
     }
     /// Virtual `Vehicle::GetDisplayMaxSpeed`: the maximum speed in km-ish/h as displayed to
@@ -1445,7 +1446,8 @@ impl crate::vehicle::VehicleRef {
         crate::orders::consist(self).cur_implicit_order_index()
     }
     /// `Vehicle::lateness_counter`: how many ticks late (or early if negative) this vehicle is.
-    pub(crate) fn lateness_counter(self) -> i32 {
+    #[must_use]
+    pub fn lateness_counter(self) -> i32 {
         crate::orders::consist(self).lateness_counter()
     }
     /// `Vehicle::current_order_time`: how many ticks have passed since this order started.
@@ -1525,6 +1527,23 @@ impl crate::vehicle::VehicleRef {
         let pool = pool(crate::services_assert::shared());
         get_asserted(&pool, index).expect("the vehicle is in the pool")
     }
+    /// `Vehicle::GetIfValid(index)`, for an ID that may name a vehicle which is deleted by now.
+    #[must_use]
+    pub fn get_if_valid(index: VehicleID) -> Option<Self> {
+        get_if_valid(pool(crate::services_assert::shared()), index)
+    }
+    /// The address of the C++ `Vehicle`, as an opaque number: lists of the original order vehicles
+    /// by it.
+    #[must_use]
+    pub fn shell_address(self) -> usize {
+        self.shell().addr()
+    }
+    /// `Vehicle::IsChainInDepot`: check whether the whole vehicle chain is in the depot.
+    #[must_use]
+    pub fn is_chain_in_depot(self) -> bool {
+        let shared = crate::services_assert::shared();
+        is_chain_in_depot(self, crate::movement::table(shared).train().physics)
+    }
     /// `Vehicle::GetImage`: the sprites to show for the given direction.
     #[must_use]
     pub fn get_image(self, direction: Direction, image_type: EngineImageType) -> VehicleSpriteSeq {
@@ -1589,7 +1608,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::vehicle_flags`, read in place from the record's consist state.
     #[inline]
-    pub(crate) fn vehicle_flags(self) -> VehicleFlags {
+    #[must_use]
+    pub fn vehicle_flags(self) -> VehicleFlags {
         crate::orders::consist(self).vehicle_flags()
     }
     /// `Vehicle::vehicle_flags.Set(flag, on)`: set the flag when on, reset it otherwise.
@@ -1714,6 +1734,8 @@ impl crate::vehicle::VehicleRef {
         get effect: *mut crate::effect::State;
         both acceleration, set_acceleration: u8;
         both sprite_cache_last_direction, set_sprite_cache_last_direction: Direction;
+        /// `Vehicle` itself, the C++ object of this record.
+        @private get shell: *mut OpenTTDVehicleShell;
         /// `Vehicle::index`: the vehicle's index in the pool.
         @public get index: VehicleID;
         both tile, set_tile: TileIndex;
@@ -1744,7 +1766,8 @@ impl crate::vehicle::VehicleRef {
         @public both cargo_cap, set_cargo_cap: u16;
         both refit_cap, set_refit_cap: u16;
         both last_station_visited, set_last_station_visited: StationID;
-        both cached_max_speed, set_cached_max_speed: u16;
+        /// `Vehicle::vcache.cached_max_speed`: maximum speed of the consist.
+        @public both cached_max_speed, set_cached_max_speed: u16;
         /// `Vehicle::vcache.cached_cargo_age_period`: number of ticks before carried cargo is
         /// aged.
         both cached_cargo_age_period, set_cached_cargo_age_period: u16;
@@ -1781,7 +1804,7 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::age`: age in calendar days.
         @public both age, set_age: CalendarDate;
         /// `Vehicle::economy_age`: age in economy days.
-        both economy_age, set_economy_age: EconomyDate;
+        @public both economy_age, set_economy_age: EconomyDate;
         /// `Vehicle::max_age`: maximum age.
         @public both max_age, set_max_age: CalendarDate;
         /// `Vehicle::date_of_last_service`: last economy date the vehicle had a service at a
@@ -1797,7 +1820,7 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::reliability_spd_dec`: reliability decrease speed.
         both reliability_spd_dec, set_reliability_spd_dec: u16;
         /// `Vehicle::unitnumber`: unit number, for display purposes only.
-        both unitnumber, set_unitnumber: u16;
+        @public both unitnumber, set_unitnumber: u16;
         /// `Vehicle::random_bits`: bits used for randomized variational spritegroups.
         both random_bits, set_random_bits: u16;
         /// `Vehicle::last_loading_station`: last station the vehicle has stopped at and could
@@ -1806,7 +1829,7 @@ impl crate::vehicle::VehicleRef {
         /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
         both load_unload_ticks, set_load_unload_ticks: u16;
         /// `Vehicle::group_id`: index of group pool array item.
-        both group_id, set_group_id: GroupID;
+        @public both group_id, set_group_id: GroupID;
         /// `Vehicle::cargo_payment`: the cargo payment we're currently in.
         both cargo_payment, set_cargo_payment: *mut crate::cargo_payment::CargoPayment;
         /// `Vehicle::breakdown_delay`: counter for managing breakdown length.
@@ -1843,7 +1866,8 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::name`: the name's bytes, readable until the next store of the name.
     #[expect(unsafe_code, reason = "borrows the live record's name")]
-    pub(crate) fn name(self) -> ByteSpan {
+    #[must_use]
+    pub fn name(self) -> ByteSpan {
         // SAFETY: The live record's name; the borrow ends with the span's making.
         ByteSpan::of(unsafe { (*self.0.as_ptr()).name.as_slice() })
     }
@@ -1953,7 +1977,8 @@ impl GroundCacheRef {
         /// `gcache.cached_max_te`: maximum tractive effort of consist (valid only for the first engine).
         @public get cached_max_te: u32;
         both cached_veh_length, set_cached_veh_length: u8;
-        both cached_total_length, set_cached_total_length: u16;
+        /// `gcache.cached_total_length`: length of the whole vehicle (valid only for the first engine).
+        @public both cached_total_length, set_cached_total_length: u16;
         /// `gcache.last_speed`: the last speed we did display, so we only have to redraw when this
         /// changes.
         get last_speed: u16;
