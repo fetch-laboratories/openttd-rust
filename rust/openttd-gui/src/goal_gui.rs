@@ -156,8 +156,11 @@ impl GoalListWindow {
 
     /// `CountLines`: count the number of lines in this window.
     fn count_lines(w: WindowRef) -> usize {
-        // Count number of (non) awarded goals, and the 'none' line.
-        goals_of(w).count().max(1)
+        // Count number of (non) awarded goals.
+        let num = goals_of(w).count();
+
+        // Count the 'none' lines.
+        num.max(1)
     }
 
     /// `DrawListColumn`: draws a given column of the goal list, whose widget is at `r`.

@@ -303,6 +303,7 @@ impl StoryBookWindow {
 
         // Find the last available page which is previous to the current selected page.
         let previous = self.get_sel_page_num().and_then(|num| num.checked_sub(1));
+        // Without one, no previous page available.
         self.select_page_at(w, previous);
     }
 
@@ -312,7 +313,7 @@ impl StoryBookWindow {
             return;
         }
 
-        // Select the page after selected page.
+        // Find selected page. Select the page after selected page.
         let next = self.get_sel_page_num().map(|num| num + 1);
         self.select_page_at(w, next);
     }
@@ -452,8 +453,8 @@ impl StoryBookWindow {
         }
     }
 
-    /// `GetPageElementFloatWidth`: get the width a page element, which is a button, would use if it
-    /// was floating left or right.
+    /// `GetPageElementFloatWidth`: get the width a page element would use if it was floating left or
+    /// right. Only buttons can float.
     fn get_page_element_float_width(pe: StoryPageElementRef) -> i32 {
         Self::get_button_size(pe).width.cast_signed()
     }
@@ -485,6 +486,8 @@ impl StoryBookWindow {
         // Make space for the header
         let mut main_y = self.get_head_height(max_width) + element_dist;
 
+        // Current bottom of left/right column
+        // Current width of left/right column, 0 indicates no content in column
         let new_column = || FloatColumn {
             y: main_y,
             ..FloatColumn::default()
