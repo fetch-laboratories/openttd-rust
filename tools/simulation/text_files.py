@@ -155,7 +155,7 @@ FILES: Mapping[str, str | bytes] = {
         "TXTS",
         {"theme": "theme.mid"},
         "[names]\ntheme.mid = Theme\n",
-    ),
+    ).replace(base_sets.WRONG.encode(), base_sets.md5(base_sets.DATA).encode()),
     "baseset/texts/theme.mid": base_sets.DATA,
     "baseset/texts/readme.txt": "\n".join(filler("the music's readme", 30)),
     # A smaller window beside the one that it belongs to.
