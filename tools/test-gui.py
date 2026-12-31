@@ -510,46 +510,61 @@ class GuiTests(unittest.TestCase):
             ],
         )
 
+    # What the original did in `gui-server-list`, and at the end of `gui-server-list-sorting`.
+    TRAFFIC = (
+        "34 5 4001 connected",
+        "36 5 4001 030007",
+        "44 5 4001 closed",
+        "650 21 127.0.0.1:4010 refused",
+        "2261 61 192.0.2.255:3979 030000",
+    )
+
+    def networked(self, *sends: str) -> contextlib.AbstractContextManager[Any]:
+        """The test's script with a peer, and with what the original must send besides."""
+        script = gui.SCRIPTS["gui-test"]
+        listen = gui.Step("the peers listen", "listen", (), ("listen 4001 4001",), 1)
+        steps = (gui.unseen(listen), *script.steps)
+        changed = dataclasses.replace(script, steps=steps, networked=True, sends=sends)
+        return patch.dict(gui.SCRIPTS, {"gui-test": changed})
+
+    def write_traffic(self, run: dict[str, Any], lines: Sequence[str]) -> None:
+        path = run["dir"] / gui.gui_network.TRAFFIC
+        path.write_text("".join(f"{line}\n" for line in lines))
+
     def test_the_packets_of_a_networked_script_are_compared(self) -> None:
         runs = [self.game(role, self.FRAMES) for role in ("reference", "candidate")]
-        for run, sent in zip(runs, ("030007", "030008"), strict=True):
-            lines = f"34 5 server connected\n36 5 server {sent}\n"
-            (run["dir"] / gui.gui_network.TRAFFIC).write_text(lines)
-        # A script without a network has the file too, and no peers to compare.
+        self.write_traffic(runs[0], self.TRAFFIC)
+        self.write_traffic(runs[1], self.TRAFFIC[:1] + self.TRAFFIC[2:])
+        # Without peers there is nothing to compare.
         self.assertEqual(self.problems(runs[1]), [])
-        networked = dataclasses.replace(gui.SCRIPTS["gui-test"], networked=True)
-        with patch.dict(gui.SCRIPTS, {"gui-test": networked}):
-            found = self.problems(runs[1])
+        with self.networked():
             self.assertEqual(
-                found[0],
-                "snapshots/packets: line 2: '36 5 server 030007' -> '36 5 server 030008'",
+                self.problems(runs[1])[0],
+                "snapshots/packets: line 2: '36 5 4001 030007' -> '44 5 4001 closed'",
             )
+            self.write_traffic(runs[1], self.TRAFFIC)
+            self.assertEqual(self.problems(runs[1]), [])
 
     def test_what_the_original_must_send_is_required(self) -> None:
-        listen = gui.Step("the peers listen", "listen", (), ("listen server 3979",), 1)
-        script = dataclasses.replace(
-            gui.SCRIPTS["gui-test"],
-            steps=(gui.unseen(listen), *gui.SCRIPTS["gui-test"].steps),
-            networked=True,
-            sends=(":3979 030000",),
-        )
         run = self.game("reference", self.FRAMES)
-        path = run["dir"] / gui.gui_network.TRAFFIC
-        silent = "the original sent nothing to server"
-        unlike = "the original did nothing like ':3979 030000' on the network"
-        with patch.dict(gui.SCRIPTS, {"gui-test": script}):
-            for lines, missing in (
-                ("", {silent, unlike}),
-                ("1 1 server connected\n1 1 server closed\n", {silent, unlike}),
-                ("1 1 server 030007\n2 1 10.0.0.255:3979 030000\n", set()),
+        silent = "the original sent nothing to 4001"
+        search = "192.0.2.255:3979 030000"
+        unlike = f"the original did nothing like {search!r} on the network"
+        with self.networked(search):
+            for left_out, missing in (
+                (set(), set()),
+                ({1}, {silent}),
+                ({4}, {unlike}),
+                ({0, 1, 2, 3, 4}, {silent, unlike}),
             ):
-                path.write_text(lines)
+                kept = [x for i, x in enumerate(self.TRAFFIC) if i not in left_out]
+                self.write_traffic(run, kept)
                 found = gui.original_problems("gui-test", run["dir"], "plain")
                 network = {
-                    problem for problem in found if problem.startswith("the orig")
+                    problem for problem in found if problem.startswith("the original")
                 }
                 self.assertEqual(network, missing)
-            path.unlink()
+            (run["dir"] / gui.gui_network.TRAFFIC).unlink()
             with self.assertRaises(FileNotFoundError):
                 gui.original_problems("gui-test", run["dir"], "plain")
 

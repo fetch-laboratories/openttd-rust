@@ -1641,8 +1641,8 @@ SCRIPTS = {
         click("title menu: open the list again, in the last order", 511, 388),
         click("search the network of this place", 387, 721),
         settings=LARGE_SCREEN,
-        # A datagram to a broadcast address of this machine.
-        sends=(":3979 030000",),
+        # A datagram to the broadcast address that the library gives every machine.
+        sends=("192.0.2.255:3979 030000",),
     ),
     # The window for starting a server, up to the windows that choose the game.
     "gui-start-server": replace(

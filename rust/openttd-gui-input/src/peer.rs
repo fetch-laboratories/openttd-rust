@@ -15,9 +15,14 @@
 use std::ffi::{c_int, c_short, c_uint, c_void};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::time::Duration;
 
 /// How long the kernel may take to deliver to a socket of this machine, in milliseconds.
 const DELIVERY_LIMIT: c_int = 30_000;
+
+/// The bytes that may wait in a socket of the game. The game reads none while an order is carried
+/// out, so more than the kernel takes for it would never arrive; it begins with twice this much.
+const WAITING_LIMIT: c_int = 1 << 15;
 
 /// What a line of the script has a peer do.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +85,10 @@ impl Peers {
             .ok_or_else(|| format!("nothing listens for port {port}"))?;
         let (peer, _) = server.listener.accept().map_err(|e| e.to_string())?;
         wait_for(game, POLLOUT)?;
+        peer.set_write_timeout(Some(Duration::from_millis(
+            DELIVERY_LIMIT.unsigned_abs().into(),
+        )))
+        .map_err(|e| e.to_string())?;
         self.connections.push(Connection {
             name: server.name.clone(),
             game: Some(game),
@@ -251,10 +260,21 @@ fn unread(socket: c_int) -> Result<c_int, String> {
 /// Send bytes and wait until the game's socket holds all of them.
 fn deliver(peer: &mut TcpStream, game: c_int, bytes: &[u8]) -> Result<(), String> {
     let count = c_int::try_from(bytes.len()).map_err(|e| e.to_string())?;
-    readable_from(game, unread(game)? + count)?;
+    let waiting = unread(game)?.saturating_add(count);
+    if waiting > WAITING_LIMIT {
+        return Err(format!(
+            "{waiting} bytes would wait for the game, which takes {WAITING_LIMIT}: serve them in \
+             several rounds"
+        ));
+    }
+    readable_from(game, waiting)?;
     peer.write_all(bytes).map_err(|e| e.to_string())?;
     wait_for(game, POLLIN)?;
-    readable_from(game, 1)
+    readable_from(game, 1)?;
+    let found = unread(game)?;
+    (found == waiting)
+        .then_some(())
+        .ok_or_else(|| format!("the game's socket holds {found} of {waiting} bytes"))
 }
 
 #[cfg(test)]
@@ -320,6 +340,24 @@ mod tests {
         let name = "server".to_owned();
         peers.carry_out(Order::HangUp { name }).expect("closed");
         assert_eq!(game.read(&mut found).expect("no wait"), 0);
+    }
+
+    #[test]
+    fn a_peer_sends_no_more_than_the_game_can_hold() {
+        let mut peers = Peers::default();
+        listen(&mut peers);
+        let mut game = connect(&mut peers);
+        let limit = usize::try_from(WAITING_LIMIT).expect("a size");
+        let mut found = vec![0; limit + 1];
+        for _ in 0..3 {
+            peers
+                .carry_out(serve(&vec![7; limit - 1], true))
+                .expect("sent");
+            peers.carry_out(serve(b"!", true)).expect("sent");
+            peers.carry_out(serve(b"?", true)).unwrap_err();
+            assert_eq!(game.read(&mut found).expect("no wait"), limit);
+            assert_eq!(found[limit - 1], b'!');
+        }
     }
 
     #[test]

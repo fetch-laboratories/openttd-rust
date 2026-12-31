@@ -144,8 +144,8 @@ class Game:
                 u8(len(self.newgrfs)),
                 *newgrfs,
                 *map(u32, self.dates),
-                # The companies, and once the most spectators.
-                bytes((self.companies[1], self.companies[0], 0)),
+                # The companies, and in place of the most spectators the most clients.
+                bytes((self.companies[1], self.companies[0], self.clients[1])),
                 text(self.name, self.revision),
                 bytes((self.password, self.clients[1], self.clients[0], 1)),
                 *map(u16, self.size),

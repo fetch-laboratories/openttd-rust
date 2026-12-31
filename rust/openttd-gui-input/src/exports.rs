@@ -502,13 +502,17 @@ unsafe extern "C" fn close(file: c_int) -> c_int {
     real(file)
 }
 
-/// The start of a `struct addrinfo`, and its size.
+/// A `struct addrinfo`, as far as hints may set it: the rest of theirs is zero.
 #[repr(C)]
-#[derive(Clone, Copy, Default)]
 struct AddressHints {
     flags: c_int,
-    rest: [c_int; 3],
-    unused: [u64; 4],
+    family: c_int,
+    kind: c_int,
+    protocol: c_int,
+    length: c_uint,
+    address: *const c_void,
+    name: *const c_char,
+    next: *const c_void,
 }
 
 /// Read an address as it stands, so that no name is looked up.
@@ -524,12 +528,76 @@ extern "C" fn getaddrinfo(
         extern "C" fn(*const c_char, *const c_char, *const AddressHints, *mut c_void) -> c_int;
     const AI_NUMERICHOST: c_int = 4;
     // SAFETY: The module's contract; the caller passes null or its hints.
-    let mut hints = unsafe { hints.as_ref() }.copied().unwrap_or_default();
-    hints.flags |= AI_NUMERICHOST;
+    let given = unsafe { hints.as_ref() };
+    let hints = AddressHints {
+        flags: given.map_or(0, |hints| hints.flags) | AI_NUMERICHOST,
+        family: given.map_or(0, |hints| hints.family),
+        kind: given.map_or(0, |hints| hints.kind),
+        protocol: given.map_or(0, |hints| hints.protocol),
+        length: 0,
+        address: std::ptr::null(),
+        name: std::ptr::null(),
+        next: std::ptr::null(),
+    };
     // SAFETY: The C library declares the function with this type.
     let real = unsafe { std::mem::transmute::<*mut c_void, GetAddrInfo>(next(c"getaddrinfo")) };
     real(host, service, &raw const hints, found)
 }
+
+/// A `struct sockaddr_in`.
+#[repr(C)]
+struct InternetAddress {
+    family: u16,
+    port: u16,
+    address: [u8; 4],
+    zero: [u8; 8],
+}
+
+/// A `struct ifaddrs`.
+#[repr(C)]
+struct Interface {
+    next: *const c_void,
+    name: *const c_char,
+    flags: c_uint,
+    address: *const InternetAddress,
+    mask: *const InternetAddress,
+    broadcast: *const InternetAddress,
+    data: *const c_void,
+}
+
+/// Every machine has one network, of addresses that are kept for examples, so that a search of the
+/// LAN sends the same on each.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn getifaddrs(place: *mut *const Interface) -> c_int {
+    const IFF_UP_AND_BROADCAST: c_uint = 3;
+    const AF_INET: u16 = 2;
+    let of = |address| {
+        std::ptr::from_ref(&*Box::leak(Box::new(InternetAddress {
+            family: AF_INET,
+            port: 0,
+            address,
+            zero: [0; 8],
+        })))
+    };
+    let interface = Interface {
+        next: std::ptr::null(),
+        name: c"lan".as_ptr(),
+        flags: IFF_UP_AND_BROADCAST,
+        address: of([192, 0, 2, 1]),
+        mask: of([255, 255, 255, 0]),
+        broadcast: of([192, 0, 2, 255]),
+        data: std::ptr::null(),
+    };
+    // SAFETY: The module's contract; the caller passes a place for the list.
+    unsafe { place.write(std::ptr::from_ref(&*Box::leak(Box::new(interface)))) };
+    0
+}
+
+/// The list above stays: a game asks for it once.
+#[expect(unsafe_code, reason = "replaces the C library's function")]
+#[unsafe(no_mangle)]
+extern "C" fn freeifaddrs(_list: *const Interface) {}
 
 /// It asks SDL for nothing, so no event of the system arrives.
 #[expect(unsafe_code, reason = "replaces SDL's function")]
