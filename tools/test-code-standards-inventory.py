@@ -409,7 +409,7 @@ mod tests {
                 # original's names for three of a `std::vector` and a `std::list`.
                 r"(?:std::array<)?"
                 r"(?:(?:std::vector|ReusableBuffer)<[\w:<>]+(?: \*)?>|NetworkAddressList|CommandQueue|CargoSummary|ErrorList|std::string)"
-                rf"(?:, [\w:]+>)? {name}(?:\[\w+\])?(?: = [^;]*)?;",
+                rf"(?:, [\w:]+>)? {name}(?:\[\w+\])?(?: = [^;]*|\{{\}})?;",
             )
 
     def test_seeded_violation_fails_in_every_crate_file(self) -> None:
