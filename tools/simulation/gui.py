@@ -72,6 +72,7 @@ SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
 LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 # Two companies, of which the second has no vehicles, two signs and a link graph.
 COMPANIES_SAVE = ROOT / "migration/saves/road-crossing.sav"
+TITLE_GAME = ROOT / "media/baseset/opntitle.dat"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
 SHIFT, CTRL, ALT = 0x0001, 0x0040, 0x0100  # KMOD_LSHIFT, KMOD_LCTRL, KMOD_LALT.
@@ -448,8 +449,8 @@ class Script:
     saveless: bool = False
     # It ends before there is a game, so there is no command log either.
     gameless: bool = False
-    # Whether the title screen shows the revision of the build, which no two share.
-    shows_revision: bool = False
+    # Names of the title game's signs, by which its view moves, in place of their own.
+    title_signs: Mapping[int, str] = field(default_factory=dict)
     # How many steps from the first on show the title screen, whose frames are not compared: it names
     # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
     title_steps: int = 0
@@ -1549,6 +1550,52 @@ LISTED = {
 OTHER_RELAY = gui_network.TURN - 1
 OPEN, GUARDED = gui_network.Admission(), gui_network.Admission("secret")
 LARGE_SCREEN = {"misc": {"resolution": "1024,768", "gui_scale": 100}}
+
+
+# The modifiers of the keys for chat: to the team or all, to all, to the team, to the server.
+CHAT = ("", "shift+", "ctrl+", "ctrl+shift+")
+# What lets commands work while a save is paused.
+PAUSED_WORK = {"construction.command_pause_level": 3}
+
+
+def found_town(x: int, y: int, right_to_left: bool = False) -> Step:
+    """Choose a place for a new town, which `Additions` allows."""
+    menu, button = (525, 574) if right_to_left else (MENUS["towns"], 66)
+    return together(
+        f"found a town at {x},{y}",
+        choose("", (menu, 11), 38),
+        *(click("", button, 47), click("", x, y)),
+    )
+
+
+def start_date(what: str, *choices: Step, ctrl: bool = False) -> tuple[Step, ...]:
+    """Set a date at which the timetable is to start; with Ctrl for all that share its orders."""
+    return (
+        click(f"timetable: ask for the start date, for {what}", 325, 397, ctrl=ctrl),
+        *choices,
+        click(f"date window: set {what}", 270, 360),
+    )
+
+
+# The buttons of the transparency options, by the middle of each.
+OPTIONS = {
+    **{"signs": 430, "trees": 452, "houses": 474, "industries": 496},
+    **{"buildings": 518, "bridges": 551, "structures": 585, "catenary": 607},
+    "loading": 629,
+}
+
+
+def options(label: str, *names: str, ctrl: bool = False) -> Step:
+    """Press several buttons of the transparency options."""
+    return together(label, *(click("", OPTIONS[n], 125, ctrl=ctrl) for n in names))
+
+
+def from_title(what: str, y: int, x: int, top: int) -> tuple[Step, Step]:
+    """Press a button of the title menu, and the box that closes the window it opens."""
+    return (
+        click(f"title menu: {what}", 319, y, 20),
+        click(f"close what it opened: {what}", x, top),
+    )
 
 
 SCRIPTS = {
@@ -6308,6 +6355,234 @@ industry_list = CTRL+SHIFT+J
         additions=Additions(),
         files=text_files.FILES,
     ),
+    # The view of the main window: its links, its keys and what closes windows and messages. At
+    # last the game is abandoned for the title screen, where the quit key does not ask.
+    "gui-main-window": Script(
+        "32bpp-optimized",
+        (
+            tool("map menu: the cargo flow legend", "map", 48),
+            click("legend: choose all cargoes", 151, 117),
+            click("legend: choose all companies", 83, 117),
+            drag("legend: move it down", (90, 30), (520, 340)),
+            drag("main view: scroll", (400, 300), (100, 200), button=RIGHT),
+            pause("main view: the links of the new part appear", 40),
+            move("main view: the tip on a link", 447, 175, 60),
+            click("legend: close it", 436, 340),
+            move("main view: leave the link", 200, 330),
+            key("main view: scroll to the mouse", "c", 60),
+            key("main view: go there, as close as can be", "z", 30),
+            key("main view: scroll there, when it is so close already", "z", 60),
+            wheel("main view: zoom out again", 320, 240, -2),
+            together(
+                "open two windows and pin one",
+                *(key("", "f5"), click("", 223, 30), key("", "shift+f4")),
+            ),
+            key("close all but the pinned one", "delete"),
+            key("close that one too", "shift+delete"),
+            # Its blocks change their colour at each redraw.
+            key("show what is drawn again", "ctrl+i"),
+            key("draw the whole screen", "ctrl+r"),
+            key("no longer show what is drawn again", "ctrl+i"),
+            unseen(
+                together(
+                    "the keys for chat, in a game without a network",
+                    *(key("", f"{held}t") for held in CHAT),
+                )
+            ),
+            found_town(300, 420),
+            click("main view: found another beside it, which fails", 300, 440),
+            unseen(key("the key for news leaves the error open", "space")),
+            key("close the error by a key of its own", "shift+e"),
+            key("close the window for towns", "delete"),
+            click("main toolbar: end the pause", 10, 11),
+            pause("the news come", 60),
+            unseen(key("the key for errors leaves the news open", "shift+e")),
+            key("close the news", "space"),
+            click("status bar: open the news again", 320, 474, 60),
+            key("delete all messages", "ctrl+delete"),
+            click("status bar: there are none", 320, 474),
+            pause("the links are read again after 7,650 ms", 460),
+            tool("league menu: the high scores", "league", 48),
+            key("high scores: the key that quits asks", "ctrl+q"),
+            click("the question: answer no", 270, 260),
+            key("high scores: close them", "space"),
+            key("abandon the game", "ctrl+w"),
+            click("the question: answer yes", 367, 260, 60),
+            unseen(key("title screen: there is nothing to abandon", "ctrl+w")),
+            unseen(key("title screen: quit", "ctrl+q")),
+        ),
+        commands=("CmdFoundTown",),
+        settings={
+            "gui": {
+                "autosave_on_exit": "false",
+                "newgrf_developer_tools": "true",
+                "show_finances": "false",
+            },
+            "network": {"participate_survey": "no"},
+            "news_display": {"open": "full", "acceptance": "off"},
+        },
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: PAUSED_WORK}},
+        files={"hotkeys.cfg": "[global]\nclose_error = SHIFT+E\n"},
+        networked=True,
+        closes=False,
+        saveless=True,
+    ),
+    # The title game moves its view by the names of its signs: here it pans, zooms in and out,
+    # and starts anew. A mouse that moves stops the panning. Each button but the new game with
+    # Ctrl, whose map is random; the content server cannot be reached.
+    "gui-title": Script(
+        "32bpp-optimized",
+        (
+            pause("the mouse has rested for two seconds, and the view pans", 160),
+            move("the mouse moves, and the view stops", 600, 400, 30),
+            pause("the second sign: zoomed out", 140),
+            pause("the third sign", 120),
+            *from_title("a new game", 118, 95, 105),
+            *from_title("a heightmap", 142, 197, 87),
+            *from_title("a scenario", 166, 76, 100),
+            *from_title("a saved game", 190, 76, 100),
+            click("title menu: the high scores", 319, 214),
+            click("high scores: close them", 319, 214),
+            *from_title("a network game", 244, 6, 7),
+            *from_title("the game options", 274, 121, 57),
+            *from_title("the online content", 298, 188, 225),
+            *from_title("help", 346, 173, 192),
+            click("title menu: the scenario editor", 319, 322, 30),
+            key("editor: abandon the scenario", "ctrl+w"),
+            click("the question: answer yes", 367, 260, 60),
+            unseen(click("title menu: exit", 319, 376)),
+        ),
+        settings={
+            "gui": {"autosave_on_exit": "false"},
+            "network": {"participate_survey": "no"},
+        },
+        title_signs={0: "T  10 PC+ 5", 1: "T 20 BL- 2", 2: "T 30 C 2"},
+        shows_folder=True,
+        networked=True,
+        loads=False,
+        closes=False,
+        saveless=True,
+    ),
+    # The status bar in a game with infinite money: news that run through it, to their end and
+    # with a pause between, news of which only a dot tells, and what a click on each part does.
+    "gui-status-bar": Script(
+        "32bpp-optimized",
+        (
+            found_town(400, 380),
+            key("close the window for towns", "shift+delete"),
+            click("main view: open the town", 397, 363),
+            click("town: open the authority", 42, 179),
+            click("main toolbar: end the pause", 10, 11),
+            pause("status bar: the news run", 200),
+            click("main toolbar: pause, which stops them", 10, 11),
+            unseen(pause("status bar: nothing runs", 20)),
+            click("main toolbar: end the pause again", 10, 11),
+            pause("status bar: the news run to their end", 470),
+            click("authority: choose the reconstruction of roads", 340, 195),
+            click("authority: do it, of which a dot tells", 424, 299),
+            pause("status bar: the dot goes by itself", 100),
+            click("status bar: open the last news", 320, 474),
+            click("authority: choose the exclusive rights", 340, 225),
+            click("authority: do it, of which a dot tells too", 424, 299),
+            key("delete all messages, and with them the dot", "ctrl+delete", 30),
+            click("status bar: open the finances", 570, 474),
+            key("close all", "delete"),
+            together(
+                "rail toolbar: choose the demolition",
+                *(key("", "shift+f7"), click("", 408, 49)),
+            ),
+            click("status bar: click on the date, which ends it", 70, 474),
+        ),
+        commands=("CmdFoundTown", "CmdDoTownAction"),
+        settings={
+            "news_display": {
+                "open": "summarized",
+                "general": "off",
+                "acceptance": "off",
+            }
+        },
+        additions=Additions(),
+        changes={"PATS": {0: {**PAUSED_WORK, "difficulty.infinite_money": 1}}},
+    ),
+    "gui-status-bar-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            found_town(400, 380, right_to_left=True),
+            key("close the window for towns", "shift+delete"),
+            click("main toolbar: end the pause", 630, 11),
+            pause("status bar: the news run in", 200),
+            pause("status bar: the news run to their end", 460),
+        ),
+        commands=("CmdFoundTown",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "news_display": {"open": "summarized", "acceptance": "off"},
+        },
+        additions=Additions(),
+        changes={"PATS": {0: PAUSED_WORK}},
+    ),
+    "gui-transparency": Script(
+        "32bpp-optimized",
+        (
+            key("open the transparency options", "ctrl+x"),
+            *(options(f"transparency: {name}", name) for name in OPTIONS),
+            options("transparency: every other one off", *[*OPTIONS][1::2]),
+            *(
+                click(f"invisibility: {name}", x, 142)
+                for name, x in OPTIONS.items()
+                if name != "loading"
+            ),
+            unseen(click("invisibility: loading has none", OPTIONS["loading"], 142)),
+            *(options(f"lock {name}", name, ctrl=True) for name in OPTIONS),
+            unseen(key("the key for all, with each locked", "x")),
+            options("unlock all but the first two", *[*OPTIONS][2:], ctrl=True),
+            key("the key for all: the others off", "x"),
+            key("the key for all: the others as before", "x"),
+            together(
+                "each transparency by its key",
+                *(key("", f"ctrl+{number}") for number in range(1, 10)),
+            ),
+            together(
+                "each invisibility by its key",
+                *(key("", f"ctrl+shift+{number}") for number in range(1, 9)),
+            ),
+        ),
+    ),
+    # The date at which a timetable starts, also one that no calendar has.
+    "gui-set-date": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "open the timetable of a lorry",
+                *(key("", "shift+f2"), click("", 440, 75), click("", 6, 30)),
+                click("", 241, 317, ctrl=True),
+            ),
+            *start_date(
+                "31 February",
+                click("date window: open the days", 189, 342),
+                click("days: the last", 175, 327),
+                click("date window: open the months", 270, 342),
+                click("months: February", 257, 228),
+                choose("date window: the second year", (351, 342), 187),
+            ),
+            *start_date(
+                "the last year, for all that share the orders",
+                choose("date window: the last year", (351, 342), 327),
+                ctrl=True,
+            ),
+            click("timetable: ask for the start date once more", 325, 397),
+            click("timetable: close it, and with it the date window", 19, 278),
+        ),
+        commands=("CmdSetTimetableStart",),
+        settings={"gui": {"timetable_mode": "days"}},
+        save=ROOT / "migration/saves/grok-159-001.sav",
+        # Ten lorries share the orders of the first, which get a complete timetable: their waits
+        # and their travels are no longer estimates.
+        changes={"ORDL": {0: {"orders[0]/flags": 0x88, "orders[1]/flags": 0x88}}},
+        changed_by=played_by(0),
+    ),
     # Without a graphics set the game asks whether to download one.
     "gui-bootstrap": Script(
         "32bpp-anim",
@@ -7241,6 +7516,13 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if script.game_script:
         folder = script.game_script[0]
         shutil.copytree(ROOT / "tools" / folder, run_dir / "game" / folder)
+    if script.title_signs:
+        title = savegame.uncompressed(TITLE_GAME.read_bytes())
+        target = run_dir / "baseset" / TITLE_GAME.name
+        target.parent.mkdir()
+        target.write_bytes(
+            savegame.set_texts(title, "SIGN", "name", script.title_signs)
+        )
     for file, contents in script.files.items():
         target = run_dir / file
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -7611,7 +7893,7 @@ def compare_roles(
     parts: dict[str, str | None] = {}
     if title_steps := SCRIPTS[name].title_steps:
         parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
-    elif not SCRIPTS[name].shows_revision:
+    else:
         parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
