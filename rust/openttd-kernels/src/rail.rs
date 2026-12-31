@@ -286,6 +286,32 @@ pub fn get_rail_type_info(railtype: RailType) -> RailTypeInfoRef {
     railtypes(railtype)
 }
 
+/// The cursors of a rail type, read in place one by one.
+#[derive(Clone, Copy, Debug)]
+pub struct RailTypeCursorsRef(RailTypeInfoRef);
+
+impl RailTypeCursorsRef {
+    record_accessors! {
+        self => self.0.0, cursor;
+        /// Cursor for building rail in N-S direction.
+        @public get rail_ns: CursorID;
+        /// Cursor for building rail in X direction.
+        @public get rail_swne: CursorID;
+        /// Cursor for building rail in E-W direction.
+        @public get rail_ew: CursorID;
+        /// Cursor for building rail in Y direction.
+        @public get rail_nwse: CursorID;
+        /// Cursor for autorail tool.
+        @public get autorail: CursorID;
+        /// Cursor for building a depot.
+        @public get depot: CursorID;
+        /// Cursor for building a tunnel.
+        @public get tunnel: CursorID;
+        /// Cursor for converting track.
+        @public get convert: CursorID;
+    }
+}
+
 impl RailTypeInfoRef {
     record_accessors! {
         self => self.0, strings;
@@ -324,12 +350,10 @@ impl RailTypeInfoRef {
         @public get convert_rail: SpriteID;
     }
 
-    /// `RailTypeInfo::cursor`, copied: the cursors associated with the rail type.
-    #[expect(unsafe_code, reason = "copies a member of the live record")]
+    /// `RailTypeInfo::cursor`: the cursors associated with the rail type.
     #[must_use]
-    pub fn cursor(self) -> RailTypeCursors {
-        // SAFETY: The type's contract; no reference is formed.
-        unsafe { (&raw const (*self.0).cursor).read() }
+    pub const fn cursor(self) -> RailTypeCursorsRef {
+        RailTypeCursorsRef(self)
     }
 
     /// `RailTypeInfo::gui_sprites.signals[type][variant][state]`: signal GUI sprite.

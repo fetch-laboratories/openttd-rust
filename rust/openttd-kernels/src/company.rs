@@ -298,7 +298,7 @@ impl CompanyRef {
     /// `Company::IsValidID(index)`, for the windows, which have no table.
     #[must_use]
     pub fn is_valid_id(index: CompanyID) -> bool {
-        Self::get_if_valid(crate::services_assert::shared(), index).is_some()
+        crate::company_base::is_valid_id(crate::services_assert::shared(), index)
     }
     /// `Company::GetIfValid(index)`.
     pub(crate) fn get_if_valid(

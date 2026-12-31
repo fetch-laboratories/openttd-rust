@@ -24,7 +24,7 @@ inline void VpSelectTilesWithMethod(int x, int y, ViewportPlaceMethod method) { 
 inline void VpStartDragging(ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_dragging(process); }
 inline void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, ViewportDragDropSelectionProcess process) { openttd_rust_vp_start_place_sizing(tile.base(), method, process); }
 /** Start a drag for demolishing an area, one corner of which is `tile` (viewport/placing.rs). */
-inline void PlaceProc_DemolishArea(TileIndex tile) { VpStartPlaceSizing(tile, VPM_X_AND_Y, DDSP_DEMOLISH_AREA); }
+inline void PlaceProc_DemolishArea(TileIndex tile) { openttd_rust_place_proc_demolish_area(tile); }
 inline void VpSetPresizeRange(TileIndex from, TileIndex to) { openttd_rust_vp_set_presize_range(from.base(), to.base()); }
 inline void VpSetPlaceSizingLimit(int limit) { openttd_rust_vp_set_place_sizing_limit(limit); }
 

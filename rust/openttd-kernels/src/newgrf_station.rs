@@ -2350,14 +2350,14 @@ impl StationSpecRef {
     /// the type of the original game.
     #[must_use]
     pub fn of_class(cls_id: i32, id: i32) -> Option<Self> {
-        let class = StationClass::get(class_index_of::<StationSpec>(cls_id));
+        let class = StationClass::get(station_class_index(cls_id));
         Self::from_ptr(class.get_spec(id.cast_unsigned()))
     }
 
     /// `StationClass::Get(cls_id)->Specs()`: the specs of a class that are not null.
     #[expect(unsafe_code, reason = "loads one element of the class's specs")]
     pub fn iterate_class(cls_id: i32) -> impl Iterator<Item = Self> {
-        let (specs, count) = StationClass::get(class_index_of::<StationSpec>(cls_id)).specs();
+        let (specs, count) = StationClass::get(station_class_index(cls_id)).specs();
         // SAFETY: The class module's contract: the span is live until specs are assigned.
         (0..count).filter_map(move |index| Self::from_ptr(unsafe { specs.add(index).read() }))
     }
@@ -2377,10 +2377,6 @@ impl StationSpecRef {
 
     crate::raw_field::record_accessors! {
         self => self.as_ptr();
-        /// Class index of this spec.
-        @public get class_index: StationClassID;
-        /// Index within class of this spec.
-        @public get index: u16;
         /// Name of this station.
         @public get name: StringID;
         /// Bitmask of number of platforms available for the station. 0..6 correspond to 1..7, while
@@ -2389,8 +2385,18 @@ impl StationSpecRef {
         /// Bitmask of platform lengths available for the station. 0..6 correspond to 1..7, while bit
         /// 7 corresponds to >7 tiles long.
         @public get disallowed_lengths: u8;
-        /// Bitmask of station callbacks that have to be called.
-        @private get callback_mask: StationCallbackMasks;
+    }
+
+    /// Class index of this spec.
+    #[must_use]
+    pub fn class_index(self) -> StationClassID {
+        StationSpec::class_index(self.as_ptr())
+    }
+
+    /// Index within class of this spec.
+    #[must_use]
+    pub fn index(self) -> u16 {
+        StationSpec::index(self.as_ptr())
     }
 
     /// `spec->badges`.
@@ -2403,16 +2409,22 @@ impl StationSpecRef {
     }
 }
 
+/// `PickerCallbacksNewGRFClass<StationClass>::GetClassIndex(cls_id)`.
+#[must_use]
+pub fn station_class_index(cls_id: i32) -> StationClassID {
+    class_index_of::<StationSpec>(cls_id)
+}
+
 /// `StationClass::Get(cls_id)->name`.
 #[must_use]
 pub fn station_class_name(cls_id: i32) -> StringID {
-    StationClass::get(class_index_of::<StationSpec>(cls_id)).name()
+    StationClass::get(station_class_index(cls_id)).name()
 }
 
 /// `IsWaypointClass(*StationClass::Get(cls_id))`.
 #[must_use]
 pub fn is_station_class_for_waypoints(cls_id: i32) -> bool {
-    is_waypoint_class(StationClass::get(class_index_of::<StationSpec>(cls_id)).global_id())
+    is_waypoint_class(StationClass::get(station_class_index(cls_id)).global_id())
 }
 
 /// `IsStationAvailable`: check whether a station type can be build. Returns true if building is
@@ -2423,7 +2435,7 @@ pub fn is_station_available(statspec: Option<StationSpecRef>) -> bool {
     let Some(statspec) = statspec else {
         return true;
     };
-    if !statspec.callback_mask().test(StationCallbackMask::Avail) {
+    if !StationAnimationBase::callback_mask(statspec.as_ptr()).test(StationCallbackMask::Avail) {
         return true;
     }
 
@@ -2442,7 +2454,8 @@ pub fn is_station_available(statspec: Option<StationSpecRef>) -> bool {
     }
 
     // SAFETY: The file of a spec lives until the specs are reset.
-    let grffile = unsafe { GRFFileRef::of(shared(), (*statspec.as_ptr()).grf_prop.grffile.cast()) };
+    let grffile =
+        unsafe { GRFFileRef::of(shared(), StationAnimationBase::grffile(statspec.as_ptr())) };
     convert_8bit_boolean_callback(grffile, cbid, cb_res)
 }
 

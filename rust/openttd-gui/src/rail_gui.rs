@@ -55,19 +55,20 @@ use openttd_kernels::gui_api::{
     draw_train_depot_sprite, draw_waypoint_sprite, find_first_track, find_window_by_id, game_mode,
     get_axis_for_new_rail_waypoint, get_build_tunnel_end_tile, get_company_rail_types,
     get_digit_width, get_encoded_string, get_height, get_rail_type_info, get_rail_types,
-    get_sprite_size, get_string, get_tile_track_status, gui_place_proc_drag_xy, gui_show_tooltips,
-    gui_zoom, handle_place_push_button, has_rail_type_avail, is_station_available,
-    is_station_class_for_waypoints, is_valid_axis, is_valid_track, local_company,
-    make_drop_down_list_string_item, mark_tile_dirty_by_tile, mark_whole_screen_dirty, maxdim,
-    new_window, pack_velocity, place_proc_demolish_area, rail_build_cost, reset_object_to_place,
-    scale_gui_trad, set_cur_railtype, set_selection_red, set_tile_select_big_size,
-    set_tile_select_size, set_viewport_catchment_station, set_viewport_catchment_waypoint,
-    set_window_dirty, settings_client, settings_game, show_build_bridge_window,
-    show_select_rail_waypoint_if_needed, show_select_station_if_needed, show_terraform_toolbar,
-    snd_click_beep, station_class_name, station_gui, station_picker_draw_sprite, tile_fract_coords,
-    tile_virt_xy, track_status_to_track_bits, type_availability, used_station_items,
-    used_waypoint_items, val_param_rail_type, vp_select_tiles_with_method,
-    vp_set_place_sizing_limit, vp_set_presize_range, vp_start_place_sizing, widget_dimensions,
+    get_sprite_size, get_string, get_tile_track_status_in_world, gui_place_proc_drag_xy,
+    gui_show_tooltips, gui_zoom, handle_place_push_button, has_rail_type_avail, is_inside_mm,
+    is_station_available, is_station_class_for_waypoints, is_valid_axis, is_valid_track,
+    local_company, make_drop_down_list_string_item, mark_tile_dirty_by_tile,
+    mark_whole_screen_dirty, maxdim, new_window, pack_velocity, place_proc_demolish_area,
+    rail_build_cost, reset_object_to_place, scale_gui_trad, set_cur_railtype, set_selection_red,
+    set_tile_select_big_size, set_tile_select_size, set_viewport_catchment_station,
+    set_viewport_catchment_waypoint, set_window_dirty, settings_client, settings_game,
+    show_build_bridge_window, show_select_rail_waypoint_if_needed, show_select_station_if_needed,
+    show_terraform_toolbar, snd_click_beep, station_class_index, station_class_name, station_gui,
+    station_picker_draw_sprite, tile_fract_coords, tile_virt_xy, track_status_to_track_bits,
+    type_availability, used_station_items, used_waypoint_items, val_param_rail_type,
+    vp_select_tiles_with_method, vp_set_place_sizing_limit, vp_set_presize_range,
+    vp_start_place_sizing, widget_dimensions,
 };
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::openttd::GameMode;
@@ -419,8 +420,10 @@ fn station_extent(numtracks: u8, platlength: u8) -> (u8, u8) {
 ///
 /// `tile` is the tile where the signal will build or edit.
 fn generic_place_signals(tile: TileIndex) {
-    let mut trackbits = track_status_to_track_bits(get_tile_track_status(
+    let world = World::new(shared());
+    let mut trackbits = track_status_to_track_bits(get_tile_track_status_in_world(
         shared(),
+        &world,
         tile,
         TransportType::TRANSPORT_RAIL,
         0,
@@ -456,7 +459,6 @@ fn generic_place_signals(tile: TileIndex) {
     let gui = &settings_client().gui;
     let state = rail_gui();
     /* Which signals should we cycle through? */
-    let world = World::new(shared());
     let tile_has_signal = world.is_plain_rail_tile(tile)
         && is_valid_track(track)
         && world.has_signal_on_track(tile, track);
@@ -997,15 +999,15 @@ impl WindowHandler for BuildRailToolbarWindow {
             self.last_user_action.set(widget);
         };
         match widget {
-            WID_RAT_BUILD_NS => choose(cursor.rail_ns, line(HighLightStyle::HT_DIR_VL)),
-            WID_RAT_BUILD_X => choose(cursor.rail_swne, line(HighLightStyle::HT_DIR_X)),
-            WID_RAT_BUILD_EW => choose(cursor.rail_ew, line(HighLightStyle::HT_DIR_HL)),
-            WID_RAT_BUILD_Y => choose(cursor.rail_nwse, line(HighLightStyle::HT_DIR_Y)),
-            WID_RAT_AUTORAIL => choose(cursor.autorail, HighLightStyle::HT_RAIL),
+            WID_RAT_BUILD_NS => choose(cursor.rail_ns(), line(HighLightStyle::HT_DIR_VL)),
+            WID_RAT_BUILD_X => choose(cursor.rail_swne(), line(HighLightStyle::HT_DIR_X)),
+            WID_RAT_BUILD_EW => choose(cursor.rail_ew(), line(HighLightStyle::HT_DIR_HL)),
+            WID_RAT_BUILD_Y => choose(cursor.rail_nwse(), line(HighLightStyle::HT_DIR_Y)),
+            WID_RAT_AUTORAIL => choose(cursor.autorail(), HighLightStyle::HT_RAIL),
             WID_RAT_DEMOLISH => choose(ANIMCURSOR_DEMOLISH, area),
 
             WID_RAT_BUILD_DEPOT => {
-                let depot = cursor.depot;
+                let depot = cursor.depot();
                 if handle_place_push_button(w, widget, depot, HighLightStyle::HT_RECT) {
                     show_build_train_depot_picker(w);
                     self.last_user_action.set(widget);
@@ -1038,9 +1040,9 @@ impl WindowHandler for BuildRailToolbarWindow {
             }
 
             WID_RAT_BUILD_BRIDGE => choose(SPR_CURSOR_BRIDGE, HighLightStyle::HT_RECT),
-            WID_RAT_BUILD_TUNNEL => choose(cursor.tunnel, HighLightStyle::HT_SPECIAL),
+            WID_RAT_BUILD_TUNNEL => choose(cursor.tunnel(), HighLightStyle::HT_SPECIAL),
             WID_RAT_REMOVE => build_rail_click_remove(w),
-            WID_RAT_CONVERT_RAIL => choose(cursor.convert, area),
+            WID_RAT_CONVERT_RAIL => choose(cursor.convert(), area),
 
             _ => not_reached(),
         }
@@ -1367,16 +1369,6 @@ trait StationSpecCallbacks {
             StringID::INVALID_STRING_ID
         }
     }
-}
-
-/// `GetClassIndex(id)`.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "GetClassIndex casts the int to a StationClassID"
-)]
-const fn station_class_index(id: i32) -> StationClassID {
-    StationClassID::from_underlying(id as u16)
 }
 
 /// `sel_type = id`.
@@ -1991,9 +1983,25 @@ fn show_station_builder(parent: Option<WindowRef>) -> WindowRef {
 /// `SIGTYPE_END`, the number of signals in a row of the signal window.
 const SIGNALS_IN_ROW: WidgetID = SignalType::SIGTYPE_END.to_underlying() as WidgetID;
 
-/// The buttons of the signals: first the semaphores by their type, then the light signals.
-const SIGNAL_WIDGETS: std::ops::RangeInclusive<WidgetID> =
-    WID_BS_SEMAPHORE_NORM..=WID_BS_ELECTRIC_PBS_OWAY;
+/// `IsInsideMM(widget, min, max)`.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "IsInsideMM takes the int widgets as size_t"
+)]
+const fn is_widget_inside(widget: WidgetID, min: WidgetID, max: WidgetID) -> bool {
+    is_inside_mm(widget as usize, min as usize, max as usize)
+}
+
+/// Whether a widget is the button of a signal: first the semaphores by their type, then the light
+/// signals.
+const fn is_signal_widget(widget: WidgetID) -> bool {
+    is_widget_inside(widget, WID_BS_SEMAPHORE_NORM, WID_BS_ELECTRIC_PBS_OWAY + 1)
+}
+
+/// Whether a widget is the button of a depot.
+const fn is_depot_widget(widget: WidgetID) -> bool {
+    is_widget_inside(widget, WID_BRAD_DEPOT_NE, WID_BRAD_DEPOT_NW + 1)
+}
 
 /// The type and the variant of the signal on a button.
 #[expect(clippy::cast_sign_loss, reason = "the remainder is a type of signal")]
@@ -2116,7 +2124,9 @@ impl WindowHandler for BuildSignalWindow {
         let mut size = Dimension::default();
         let mut bottom_offset = 0;
         let rti = get_rail_type_info(cur_railtype());
-        for r#type in 0..SignalType::SIGTYPE_END.to_underlying() {
+        let types =
+            SignalType::SIGTYPE_BLOCK.to_underlying()..SignalType::SIGTYPE_END.to_underlying();
+        for r#type in types {
             for variant in [SignalVariant::SIG_ELECTRIC, SignalVariant::SIG_SEMAPHORE] {
                 for lowered in [false, true] {
                     let image =
@@ -2146,7 +2156,7 @@ impl WindowHandler for BuildSignalWindow {
                 .wrapping_add(size.padding.width)
                 .wrapping_add(framerect);
             size.size.width = size.size.width.max(width);
-        } else if SIGNAL_WIDGETS.contains(&widget) {
+        } else if is_signal_widget(widget) {
             let sprite = self.sig_sprite_size.get();
             let width = sprite.width.wrapping_add(size.padding.width);
             let height = sprite.height.wrapping_add(size.padding.height);
@@ -2164,7 +2174,7 @@ impl WindowHandler for BuildSignalWindow {
     }
 
     fn draw_widget(&self, w: WindowRef, r: Rect, widget: WidgetID) {
-        if SIGNAL_WIDGETS.contains(&widget) {
+        if is_signal_widget(widget) {
             /* Extract signal from widget number. */
             let (r#type, var) = signal_of_widget(widget);
             let rti = get_rail_type_info(cur_railtype());
@@ -2177,7 +2187,7 @@ impl WindowHandler for BuildSignalWindow {
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
         let density = settings_client().gui.drag_signals_density.get();
         match widget {
-            _ if SIGNAL_WIDGETS.contains(&widget) => Self::on_click_signal(w, widget),
+            WID_BS_SEMAPHORE_NORM..=WID_BS_ELECTRIC_PBS_OWAY => Self::on_click_signal(w, widget),
 
             WID_BS_CONVERT => {
                 let convert = &rail_gui().convert_signal_button;
@@ -2331,7 +2341,7 @@ impl WindowHandler for BuildRailDepotWindow {
     }
 
     fn update_widget_size(&self, _w: WindowRef, widget: WidgetID, size: &mut WidgetSize) {
-        if !(WID_BRAD_DEPOT_NE..=WID_BRAD_DEPOT_NW).contains(&widget) {
+        if !is_depot_widget(widget) {
             return;
         }
 
@@ -2339,7 +2349,7 @@ impl WindowHandler for BuildRailDepotWindow {
     }
 
     fn draw_widget(&self, _w: WindowRef, r: Rect, widget: WidgetID) {
-        if !(WID_BRAD_DEPOT_NE..=WID_BRAD_DEPOT_NW).contains(&widget) {
+        if !is_depot_widget(widget) {
             return;
         }
 
@@ -2352,7 +2362,7 @@ impl WindowHandler for BuildRailDepotWindow {
     }
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
-        if (WID_BRAD_DEPOT_NE..=WID_BRAD_DEPOT_NW).contains(&widget) {
+        if is_depot_widget(widget) {
             w.set_widget_lowered_state(selected_depot_widget(), false);
             let direction = depot_direction_of_widget(widget);
             rail_gui().build_depot_direction.set(direction);

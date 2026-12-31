@@ -98,8 +98,8 @@ pub use crate::league_base::{
     LeagueTableRef, get_num_league_tables, iterate_league_tables, league_table_with_number,
 };
 pub use crate::map_func::{Map, World};
-pub use crate::math::{ceil_div, clamp_to_i32, to_percent16};
-pub use crate::movement::get_tile_track_status;
+pub use crate::math::{ceil_div, clamp_to_i32, is_inside_mm, to_percent16};
+pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
@@ -122,7 +122,7 @@ pub use crate::newgrf_spritegroup::RegisterSpan;
 pub use crate::newgrf_station::draw::draw_station_tile;
 pub use crate::newgrf_station::{
     StationClassID, StationSpecRef, is_station_available, is_station_class_for_waypoints,
-    station_class_name,
+    station_class_index, station_class_name,
 };
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};

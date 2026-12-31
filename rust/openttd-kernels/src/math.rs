@@ -22,7 +22,8 @@ pub(crate) fn power_of_ten(power: i32) -> u64 {
 
 /// `IsInsideMM`: checks if a value is in an interval. Returns true if a value is in the
 /// interval of `[min, max)`.
-pub(crate) const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
+#[must_use]
+pub const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
     x.wrapping_sub(min) < max.wrapping_sub(min)
 }
 

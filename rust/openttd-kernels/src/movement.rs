@@ -1681,8 +1681,7 @@ pub(crate) fn table(shared: &Services) -> &MovementServices {
 // Forward literal transport/side arguments through this registry facade too.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-#[must_use]
-pub fn get_tile_track_status(
+pub(crate) fn get_tile_track_status(
     shared: &Services,
     tile: TileIndex,
     mode: TransportType,
@@ -1690,6 +1689,18 @@ pub fn get_tile_track_status(
     side: DiagDirection,
 ) -> TrackStatus {
     table(shared).get_tile_track_status(tile, mode, sub_mode, side)
+}
+/// `GetTileTrackStatus`, through the registry, within the caller's view of the map.
+#[must_use]
+pub fn get_tile_track_status_in_world(
+    shared: &Services,
+    world: &World<'_>,
+    tile: TileIndex,
+    mode: TransportType,
+    sub_mode: u32,
+    side: DiagDirection,
+) -> TrackStatus {
+    table(shared).get_tile_track_status_in_world(world, tile, mode, sub_mode, side)
 }
 /// `GetSlopePixelZ`, through the registry.
 pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicle: bool) -> i32 {

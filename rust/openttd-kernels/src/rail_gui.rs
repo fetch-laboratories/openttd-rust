@@ -137,8 +137,7 @@ pub(crate) fn cc_play_sound_construction_rail(_: Commands, result: Cost<'_>, til
 ///
 /// `tile` is the tile to use for adding the rail-track, `dir` the direction to check for already
 /// present tracks, and `track` the track to add. See [`cc_rail_depot`].
-fn place_extra_depot_rail(tile: TileIndex, dir: DiagDirection, track: Track) {
-    let world = World::new(shared());
+fn place_extra_depot_rail(world: &World<'_>, tile: TileIndex, dir: DiagDirection, track: Track) {
     let gui = &settings_client().gui;
     if world.get_rail_tile_type(tile) == RailTileType::Depot {
         return;
@@ -218,7 +217,12 @@ pub(crate) fn cc_rail_depot(
     if world.is_tile_type(tile, TileType::MP_RAILWAY) {
         let place = |turn: usize| {
             let at = usize::from(dir.to_underlying()) + turn;
-            place_extra_depot_rail(tile, PLACE_DEPOT_EXTRA_DIR[at], PLACE_DEPOT_EXTRA_TRACK[at]);
+            place_extra_depot_rail(
+                &world,
+                tile,
+                PLACE_DEPOT_EXTRA_DIR[at],
+                PLACE_DEPOT_EXTRA_TRACK[at],
+            );
         };
         place(0);
 
