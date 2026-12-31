@@ -1047,6 +1047,7 @@ class StateTests(unittest.TestCase):
             patch.object(ci, "added_records", return_value=github.world.records),
             patch.object(ci, "stacked_on", return_value=([], set())),
             patch.object(ci, "finished_clashes", return_value=self.clashes),
+            patch.object(ci, "two_base_notes", return_value=[]),
             # Its fixtures' commits are in no clone; EnqueueTests read them.
             patch.object(ci, "unreviewed_base_updates"),
             patch(
@@ -1138,7 +1139,7 @@ class StateTests(unittest.TestCase):
             clash, "Conflicts with #171, which is finished too, in tools/a.py"
         )
         self.assertIn(
-            "The PR further along lands first unless root orders otherwise", step
+            "The PR whose re-check was accepted first lands first", step
         )
         _, output, _ = self.state("state", "170", "--json")
         self.assertEqual(

@@ -808,7 +808,7 @@ class EnqueueTests(Stack):
         text = self.finished_clashes(9, ours, ready)
         self.assertIn("Conflicts with #2, which is finished too, in shared\n", text)
         self.assertIn(
-            "The PR further along lands first unless root orders otherwise", text
+            "The PR whose re-check was accepted first lands first", text
         )
         self.assertEqual(text.count("Conflicts with"), 1)
         # A draft counts once its head, or one that differs in docs only, is stamped.
@@ -851,6 +851,64 @@ class EnqueueTests(Stack):
         with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
             self.assertEqual(self.finished_clashes(9, ours, ready), "")
         self.assertIn("not compared for conflicts: no remote", self.printed)
+
+    def two_bases(self, pr: int, head: str, others: dict[int, str], clash: int = 0) -> str:
+        """What `state` and `ready` say of the merge bases of a PR at `head`, among
+        the open PRs `others` with their heads; `clash` is a finished PR it
+        conflicts with."""
+        listed = [
+            {"number": n, "head": {"sha": sha, "ref": f"t3/{n}"}}
+            for n, sha in {pr: head, **others}.items()
+        ]
+        clashes = [ci.Clash(clash, ["shared"])] if clash else []
+        with (
+            patch.object(ci, "gh", return_value=json.dumps(listed)),
+            patch.object(ci, "CHECKOUT", self.root),
+            contextlib.redirect_stderr(io.StringIO()) as printed,
+        ):
+            found = ci.two_base_notes("example/fork", pr, head, clashes)
+        self.printed = printed.getvalue()
+        return "\n".join(ci.two_bases_lines(found, "rust-migration"))
+
+    def test_a_merge_that_leaves_two_merge_bases_is_named_before_it_is_made(
+        self,
+    ) -> None:
+        """#1442: ten clean merges of the base in merges 470 to 520 followed a
+        held head that landed after the branch had taken a newer base (#1674,
+        #1678, #1693, #1694, #1708 among them)."""
+        self.git("fetch", "-q", "origin")
+        theirs = self.commit("theirs", self.base)
+        own = self.commit("own", self.base)
+        moved = self.commit("moved", self.base)
+        self.push(moved, TIP)
+        updated = self.merge(own, moved)
+        # Taking a head whose base is older than one the branch took.
+        text = self.two_bases(9, updated, {2: theirs}, clash=2)
+        self.assertIn("Taking #2's head leaves two merge bases once #2 lands", text)
+        self.assertIn("docs/workflow.md, Integration, step 1", text)
+        # The branch took no newer base: the head lands as one merge base.
+        self.assertEqual(self.two_bases(9, own, {2: theirs}, clash=2), "")
+        # A head that took the base after the PR ahead did is safe to take.
+        current = self.merge(theirs, moved)
+        self.assertEqual(self.two_bases(9, updated, {2: current}, clash=2), "")
+        # Holding the head beside the newer base, as it stands.
+        holding = self.merge(updated, theirs)
+        text = self.two_bases(9, holding, {2: theirs})
+        self.assertIn("Holds commits of #2, which has not landed: once it lands", text)
+        self.assertIn("python3 tools/ci.py queue-wait 2", text)
+        # Holding only the head: a base update before it lands would do the same.
+        stacked = self.merge(own, theirs)
+        text = self.two_bases(9, stacked, {2: theirs})
+        self.assertIn("a merge of origin/rust-migration before it lands", text)
+        # Once #2 has taken the base, its new head holds both: taking it is safe.
+        self.assertIn("#2", self.two_bases(9, stacked, {2: current}))
+        self.assertEqual(self.two_bases(9, self.merge(stacked, current), {2: current}), "")
+        # Nothing held and nothing finished: silent; a failed read stops nothing.
+        self.assertEqual(self.two_bases(9, updated, {2: theirs}), "")
+        self.assertEqual(self.printed, "")
+        with patch.object(stacked_base, "fetch", side_effect=ValueError("no remote")):
+            self.assertEqual(self.two_bases(9, holding, {2: theirs}), "")
+        self.assertIn("not compared for merge bases: no remote", self.printed)
 
     def test_the_compile_check_gets_the_queue_ahead_in_order(self) -> None:
         heads = [self.commit(name, self.base) for name in ("one", "two", "own")]

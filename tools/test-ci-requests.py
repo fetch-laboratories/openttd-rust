@@ -1444,6 +1444,7 @@ class RunWaitTests(unittest.TestCase):
             ),
             patch.object(ci, "require_stamp"),
             patch.object(ci, "finished_clashes", return_value=self.clashes),
+            patch.object(ci, "two_base_notes", return_value=[]),
             patch.object(ci, "failure_logs"),
             patch.object(ci.time, "monotonic", side_effect=lambda: next(clock)),
             patch.object(ci.time, "sleep"),
@@ -1547,7 +1548,7 @@ class RunWaitTests(unittest.TestCase):
         self.assertIn("Conflicts with #171, which is finished too, in", output)
         self.assertIn("tools/a.py, tools/b.py", output)
         self.assertIn(
-            "The PR further along lands first unless root orders otherwise", output
+            "The PR whose re-check was accepted first lands first", output
         )
 
     def test_ready_wait_follows_the_head_it_marked(self) -> None:

@@ -170,6 +170,12 @@ from ci_state import (
     Clash as Clash,
 )
 from ci_state import (
+    TwoBases as TwoBases,
+)
+from ci_state import (
+    two_bases_lines as two_bases_lines,
+)
+from ci_state import (
     LogTarget as LogTarget,
 )
 from ci_state import (
@@ -900,7 +906,10 @@ def ready(args: argparse.Namespace) -> str:
 
 def ready_command(args: argparse.Namespace) -> None:
     head = ready(args)
-    for line in clash_lines(finished_clashes(repository_of(args.repo), args.pr, head)):
+    repository = repository_of(args.repo)
+    clashes = finished_clashes(repository, args.pr, head)
+    notes = two_base_notes(repository, args.pr, head, clashes)
+    for line in clash_lines(clashes) + two_bases_lines(notes, PROTECTED_REF):
         print(line, flush=True)
     if args.wait:
         quick_wait(repository_of(args.repo), args.pr, args.timeout, args.interval, head)
@@ -1948,6 +1957,50 @@ def finished_clashes(repository: str, pr: int, head: str) -> list[Clash]:
         ]
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"open PRs not compared for conflicts: {error}", file=sys.stderr)
+        return []
+
+
+def two_base_notes(
+    repository: str, pr: int, head: str, clashes: Sequence[Clash]
+) -> list[TwoBases]:
+    """The open PRs whose landing would leave the head two merge bases (#1442):
+    each one whose commits it holds, as it stands or once it has taken the base,
+    and each finished one of `clashes`, once it has taken that PR's head. GitHub
+    reads such a head as conflicting, so each costs a merge, a preflight and a
+    Quick more. Advice, so a failed read is named and stops nothing."""
+    run = partial(vcs.git, cwd=CHECKOUT)
+    try:
+        listed = json.loads(
+            gh("api", f"repos/{repository}/pulls?state=open&per_page=100")
+        )
+        pulls = [
+            stacked_base.Pull(row["number"], row["head"]["sha"], row["head"]["ref"])
+            for row in listed
+        ]
+        heads = {pull.number: pull.head for pull in pulls}
+        branch = next((p.branch for p in pulls if p.number == pr), "")
+        tip = stacked_base.read_remote(run).tip
+        own = stacked_base.Pull(pr, head, branch)
+        held = sorted(stacked_base.foreign_commits(run, own, pulls, tip))
+        notes = []
+        for number in held:
+            landing = [heads[number]]
+            if stacked_base.bases_once_landed(run, tip, head, landing) > 1:
+                notes.append(TwoBases(number, "holds"))
+                continue
+            updated = stacked_base.drawn_merge(run, head, tip)
+            if stacked_base.bases_once_landed(run, tip, updated, landing) > 1:
+                notes.append(TwoBases(number, "update"))
+        for clash in clashes:
+            if clash.number in held or clash.number not in heads:
+                continue
+            theirs = heads[clash.number]
+            taken = stacked_base.drawn_merge(run, head, theirs)
+            if stacked_base.bases_once_landed(run, tip, taken, [theirs]) > 1:
+                notes.append(TwoBases(clash.number, "take"))
+        return notes
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+        print(f"open PRs not compared for merge bases: {error}", file=sys.stderr)
         return []
 
 
@@ -3657,6 +3710,8 @@ def pull_state(repository: str, pr: int) -> PullState:
         if pull["state"] != "open"
         else finished_clashes(repository, pr, head),
     )
+    if pull["state"] == "open":
+        facts.two_bases = two_base_notes(repository, pr, head, facts.clashes)
     end = api(repository, f"pulls/{pr}")["head"]["sha"]
     if end != head:
         raise ValueError(
