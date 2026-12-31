@@ -126,7 +126,11 @@ void ShowVehicleViewWindow(const Vehicle *v);
  * @param v selected vehicle;
  * @return did any window accept vehicle selection?
  */
-inline bool VehicleClicked(const Vehicle *v) { return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0; }
+inline bool VehicleClicked(const Vehicle *v)
+{
+	assert(v != nullptr);
+	return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0;
+}
 bool VehicleClicked(VehicleList::const_iterator begin, VehicleList::const_iterator end);
 bool VehicleClicked(const GUIVehicleGroup &vehgroup);
 void StartStopVehicle(const Vehicle *v, bool texteffect);

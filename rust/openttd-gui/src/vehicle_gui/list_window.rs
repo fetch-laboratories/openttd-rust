@@ -68,16 +68,28 @@ use openttd_kernels::widgets::{
 use std::cell::Cell;
 
 /// `VehicleListWindow::ButtonPlanes`: planes of the button row at the bottom.
-/// Show the buttons.
-const BP_SHOW_BUTTONS: i32 = 0;
-/// Show the empty panel.
-const BP_HIDE_BUTTONS: i32 = 1;
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ButtonPlanes(u8);
+
+impl ButtonPlanes {
+    /// Show the buttons.
+    const BP_SHOW_BUTTONS: Self = Self(0);
+    /// Show the empty panel.
+    const BP_HIDE_BUTTONS: Self = Self(1);
+}
 
 /// `VehicleListWindow::CaptionPlanes`: planes of the title row at the top.
-/// Show the normal caption.
-const BP_NORMAL: i32 = 0;
-/// Show shared orders caption and buttons.
-const BP_SHARED_ORDERS: i32 = 1;
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CaptionPlanes(u8);
+
+impl CaptionPlanes {
+    /// Show the normal caption.
+    const BP_NORMAL: Self = Self(0);
+    /// Show shared orders caption and buttons.
+    const BP_SHARED_ORDERS: Self = Self(1);
+}
 
 /// The two buttons of a column are equally high.
 const EQUAL_SIZE: NWidContainerFlags =
@@ -217,11 +229,17 @@ impl VehicleListWindow {
                     // grouping by shared orders.
                     w.set_widget_disabled_state(WID_VL_GROUP_ORDER, true);
                     w.set_widget_disabled_state(WID_VL_GROUP_BY_PULLDOWN, true);
-                    w.set_displayed_plane(WID_VL_CAPTION_SELECTION, BP_SHARED_ORDERS);
+                    w.set_displayed_plane(
+                        WID_VL_CAPTION_SELECTION,
+                        CaptionPlanes::BP_SHARED_ORDERS.0.into(),
+                    );
                 } else {
                     w.core_widget(WID_VL_CAPTION)
                         .set_string(for_type(STR_VEHICLE_LIST_TRAIN_CAPTION, vli.vtype));
-                    w.set_displayed_plane(WID_VL_CAPTION_SELECTION, BP_NORMAL);
+                    w.set_displayed_plane(
+                        WID_VL_CAPTION_SELECTION,
+                        CaptionPlanes::BP_NORMAL.0.into(),
+                    );
                 }
 
                 w.finish_init_nested(window_number);
@@ -299,11 +317,9 @@ impl VehicleListWindow {
         };
 
         // The original reads a vehicle that a command has deleted since the list was painted.
-        let vehicles = self.base.live_vehicles_of_group(place);
-        let Some(&first) = vehicles.first() else {
+        let Some((v, vehicles)) = self.base.live_vehicles_of_group(place) else {
             return;
         };
-        let v = VehicleRef::get(first);
         match self.base.grouping() {
             GroupBy::GB_NONE => {
                 if !vehicle_clicked(v) {
@@ -336,14 +352,15 @@ impl VehicleListWindow {
         native_assert!(!self.base.is_empty());
 
         let vli = self.base.vli();
-        match index {
+        let item = ActionDropdownItem::from_index(index);
+        match item {
             // Replace window
             ActionDropdownItem::ADI_REPLACE => {
                 show_replace_group_vehicle_window(GroupID::ALL_GROUP, vli.vtype);
             }
             // Send for servicing, send to Depots
             ActionDropdownItem::ADI_SERVICE | ActionDropdownItem::ADI_DEPOT => {
-                let service = if index == ActionDropdownItem::ADI_SERVICE {
+                let service = if item == ActionDropdownItem::ADI_SERVICE {
                     DepotCommandFlags::from_element(DepotCommandFlag::Service)
                 } else {
                     DepotCommandFlags::EMPTY
@@ -398,7 +415,7 @@ impl WindowHandler for VehicleListWindow {
             }
 
             WID_VL_SORT_ORDER => {
-                let text = get_string(w.core_widget(widget).get_string(), []);
+                let text = get_string(w.core_widget(widget).string(), []);
                 let mut d = get_string_bounding_box(&text, FontSize::FS_NORMAL);
                 // Doubled since the string is centred and it also looks better.
                 d.width += padding.width + sort_button_width() * 2;
@@ -491,10 +508,11 @@ impl WindowHandler for VehicleListWindow {
         // Some windows contains actions only fit for the owner
         let own = w.owner() == local_company(shared());
         let plane_to_show = if own {
-            BP_SHOW_BUTTONS
+            ButtonPlanes::BP_SHOW_BUTTONS
         } else {
-            BP_HIDE_BUTTONS
+            ButtonPlanes::BP_HIDE_BUTTONS
         };
+        let plane_to_show = i32::from(plane_to_show.0);
         let nwi = w.widget(WID_VL_HIDE_BUTTONS);
         let nwi = nwi.expect("the window has the buttons");
         if plane_to_show != nwi.shown_plane() {
@@ -721,6 +739,20 @@ pub extern "C" fn openttd_rust_show_vehicle_list_window_shared_orders(v: Vehicle
 
 /// `ShowVehicleListWindow(company, vehicle_type, station)`: open the list of the vehicles of a type
 /// that a company sends to a station or a waypoint.
+fn show_vehicle_list_window_of_station(
+    company: CompanyID,
+    vehicle_type: VehicleType,
+    station: StationID,
+) {
+    show_vehicle_list_window_local(VehicleListIdentifier {
+        r#type: VehicleListType::VL_STATION_LIST,
+        vtype: vehicle_type,
+        company,
+        index: station.base().into(),
+    });
+}
+
+/// `ShowVehicleListWindow(company, vehicle_type, station)`, for the C++ windows.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_vehicle_list_window_station(
@@ -728,16 +760,27 @@ pub extern "C" fn openttd_rust_show_vehicle_list_window_station(
     vehicle_type: VehicleType,
     station: u16,
 ) {
-    show_vehicle_list_window_local(VehicleListIdentifier {
-        r#type: VehicleListType::VL_STATION_LIST,
-        vtype: vehicle_type,
-        company: CompanyID::from_base(company),
-        index: station.into(),
-    });
+    let (company, station) = (CompanyID::from_base(company), StationID::from_base(station));
+    show_vehicle_list_window_of_station(company, vehicle_type, station);
 }
 
 /// `ShowVehicleListWindow(company, vehicle_type, depot_tile)`: open the list of the vehicles of a type
 /// that a company sends to the depot or hangar at a tile.
+fn show_vehicle_list_window_of_depot(
+    company: CompanyID,
+    vehicle_type: VehicleType,
+    depot_tile: TileIndex,
+) {
+    let depot = World::new(shared()).get_depot_destination_index(depot_tile);
+    show_vehicle_list_window_local(VehicleListIdentifier {
+        r#type: VehicleListType::VL_DEPOT_LIST,
+        vtype: vehicle_type,
+        company,
+        index: depot.base().into(),
+    });
+}
+
+/// `ShowVehicleListWindow(company, vehicle_type, depot_tile)`, for the C++ windows.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_show_vehicle_list_window_depot(
@@ -745,12 +788,6 @@ pub extern "C" fn openttd_rust_show_vehicle_list_window_depot(
     vehicle_type: VehicleType,
     depot_tile: u32,
 ) {
-    let world = World::new(shared());
-    let depot = world.get_depot_destination_index(TileIndex::from_base(depot_tile));
-    show_vehicle_list_window_local(VehicleListIdentifier {
-        r#type: VehicleListType::VL_DEPOT_LIST,
-        vtype: vehicle_type,
-        company: CompanyID::from_base(company),
-        index: depot.base().into(),
-    });
+    let company = CompanyID::from_base(company);
+    show_vehicle_list_window_of_depot(company, vehicle_type, TileIndex::from_base(depot_tile));
 }

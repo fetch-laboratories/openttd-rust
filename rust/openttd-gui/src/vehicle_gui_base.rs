@@ -103,16 +103,27 @@ impl GroupBy {
 }
 
 /// `BaseVehicleListWindow::ActionDropdownItem`: what the menu of actions gives back.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ActionDropdownItem {}
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ActionDropdownItem(u8);
 
 impl ActionDropdownItem {
-    pub(crate) const ADI_REPLACE: i32 = 0;
-    pub(crate) const ADI_SERVICE: i32 = 1;
-    pub(crate) const ADI_DEPOT: i32 = 2;
-    pub(crate) const ADI_ADD_SHARED: i32 = 3;
-    pub(crate) const ADI_REMOVE_ALL: i32 = 4;
-    pub(crate) const ADI_CREATE_GROUP: i32 = 5;
+    pub(crate) const ADI_REPLACE: Self = Self(0);
+    pub(crate) const ADI_SERVICE: Self = Self(1);
+    pub(crate) const ADI_DEPOT: Self = Self(2);
+    pub(crate) const ADI_ADD_SHARED: Self = Self(3);
+    pub(crate) const ADI_REMOVE_ALL: Self = Self(4);
+    pub(crate) const ADI_CREATE_GROUP: Self = Self(5);
+
+    /// The item whose value the menu gives back.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "`index` is the value of an item that `BuildActionDropdownList` made"
+    )]
+    pub(crate) const fn from_index(index: i32) -> Self {
+        Self(index as u8)
+    }
 }
 
 /// The number of vehicle types that a company can build.
@@ -440,14 +451,6 @@ impl GUIVehicleGroup {
     /// `GetDisplayProfitLastYear`.
     fn get_display_profit_last_year(self, vehicles: &[VehicleID]) -> i64 {
         self.sum(vehicles, VehicleRef::get_display_profit_last_year)
-    }
-
-    /// `GetOldestVehicleAge`.
-    fn get_oldest_vehicle_age(self, vehicles: &[VehicleID]) -> EconomyDate {
-        let ages = self.of(vehicles).iter();
-        ages.map(|&v| VehicleRef::get(v).economy_age())
-            .max()
-            .expect("a group has a vehicle")
     }
 }
 
@@ -812,7 +815,7 @@ impl BaseVehicleListWindow {
 
             let mut used = CargoTypes::from_base(0);
             for &v in &list.vehicles {
-                used = with_cargoes(used, VehicleRef::get(v));
+                set_cargoes(&mut used, VehicleRef::get(v));
             }
             self.used_cargoes.set(used);
 
@@ -950,8 +953,8 @@ impl BaseVehicleListWindow {
     /// includes.
     pub(crate) fn build_action_dropdown_list(&self, show: ShownActions) -> DropDownList {
         let mut list = DropDownList::new();
-        let item = |text, value| {
-            make_drop_down_list_string_item(get_string(text, []), value, false, false)
+        let item = |text, value: ActionDropdownItem| {
+            make_drop_down_list_string_item(get_string(text, []), value.0.into(), false, false)
         };
 
         // Autoreplace actions.
@@ -985,13 +988,18 @@ impl BaseVehicleListWindow {
         list
     }
 
-    /// The vehicles of the group at a place of the list, without those deleted since it was built.
-    pub(crate) fn live_vehicles_of_group(&self, place: usize) -> Vec<VehicleID> {
+    /// The vehicles of the group at a place of the list, without those deleted since it was built,
+    /// and the first of them. None if all are deleted.
+    pub(crate) fn live_vehicles_of_group(
+        &self,
+        place: usize,
+    ) -> Option<(VehicleRef, Vec<VehicleID>)> {
         self.vehicles.with(|list| {
-            let vehicles = list.vehgroups[place].of(&list.vehicles).iter().copied();
-            vehicles
-                .filter(|&v| VehicleRef::get_if_valid(v).is_some())
-                .collect()
+            let vehicles = list.vehgroups[place].of(&list.vehicles).iter();
+            let mut live = vehicles.filter_map(|&v| VehicleRef::get_if_valid(v));
+            let first = live.next()?;
+            let vehicles = std::iter::once(first).chain(live);
+            Some((first, vehicles.map(VehicleRef::index).collect()))
         })
     }
 
@@ -1021,13 +1029,18 @@ impl BaseVehicleListWindow {
                     selected_vehicle,
                     order_arrow_width: self.order_arrow_width.get(),
                 };
-                row.draw_profit(vehgroup, &list.vehicles);
-
                 match self.grouping.get() {
                     GroupBy::GB_NONE => {
-                        row.draw_vehicle(vehgroup.get_single_vehicle(&list.vehicles));
+                        let v = vehgroup.get_single_vehicle(&list.vehicles);
+                        row.draw_profit(&GroupProfit::of(std::iter::once(v)), vehgroup.factor());
+                        row.draw_vehicle(v);
                     }
-                    GroupBy::GB_SHARED_ORDERS => row.draw_shared(vehgroup.of(&list.vehicles)),
+                    GroupBy::GB_SHARED_ORDERS => {
+                        let vehicles = vehgroup.of(&list.vehicles);
+                        let profit = GroupProfit::of(vehicles.iter().map(|&v| VehicleRef::get(v)));
+                        row.draw_profit(&profit, vehgroup.factor());
+                        row.draw_shared(vehicles);
+                    }
                     _ => not_reached(),
                 }
 
@@ -1038,12 +1051,12 @@ impl BaseVehicleListWindow {
 }
 
 /// `SetBit(cargoes, ..)` for each part of a vehicle that can carry cargo.
-fn with_cargoes(cargoes: CargoTypes, v: VehicleRef) -> CargoTypes {
-    parts_of_consist(v)
-        .filter(|u| u.cargo_cap() > 0)
-        .fold(cargoes, |cargoes, u| {
-            CargoTypes::from_base(cargoes.base() | 1 << u.cargo_type().base())
-        })
+fn set_cargoes(cargoes: &mut CargoTypes, v: VehicleRef) {
+    for u in parts_of_consist(v) {
+        if u.cargo_cap() > 0 {
+            cargoes.set_bit(u.cargo_type());
+        }
+    }
 }
 
 /// `GetCargoFilterLabel`.
@@ -1279,6 +1292,33 @@ impl Columns {
     }
 }
 
+/// What a line says of the profit of its vehicles, read from each once.
+struct GroupProfit {
+    /// `GetDisplayProfitThisYear`.
+    this_year: i64,
+    /// `GetDisplayProfitLastYear`.
+    last_year: i64,
+    /// `GetOldestVehicleAge`.
+    oldest_age: EconomyDate,
+}
+
+impl GroupProfit {
+    /// The profit of the vehicles of a group, which has at least one.
+    fn of(vehicles: impl Iterator<Item = VehicleRef>) -> Self {
+        let each = vehicles.map(|v| Self {
+            this_year: v.get_display_profit_this_year(),
+            last_year: v.get_display_profit_last_year(),
+            oldest_age: v.economy_age(),
+        });
+        each.reduce(|acc, v| Self {
+            this_year: acc.this_year.saturating_add(v.this_year),
+            last_year: acc.last_year.saturating_add(v.last_year),
+            oldest_age: acc.oldest_age.max(v.oldest_age),
+        })
+        .expect("a group has a vehicle")
+    }
+}
+
 /// One line of the list.
 struct Row<'a> {
     ir: Rect,
@@ -1300,17 +1340,13 @@ impl Row<'_> {
     }
 
     /// The profits of the group, and the button that goes by them.
-    fn draw_profit(&self, vehgroup: GUIVehicleGroup, vehicles: &[VehicleID]) {
+    fn draw_profit(&self, profit: &GroupProfit, num_vehicles: i64) {
         let text = if using_wallclock_units(false) {
             STR_VEHICLE_LIST_PROFIT_THIS_PERIOD_LAST_PERIOD
         } else {
             STR_VEHICLE_LIST_PROFIT_THIS_YEAR_LAST_YEAR
         };
-        let last_year = vehgroup.get_display_profit_last_year(vehicles);
-        let params = [
-            signed(vehgroup.get_display_profit_this_year(vehicles)),
-            signed(last_year),
-        ];
+        let params = [signed(profit.this_year), signed(profit.last_year)];
         let Range { start, end } = self.columns.text;
         draw_string(
             start,
@@ -1323,9 +1359,9 @@ impl Row<'_> {
         );
 
         draw_vehicle_profit_button(
-            vehgroup.get_oldest_vehicle_age(vehicles),
-            last_year,
-            vehgroup.factor(),
+            profit.oldest_age,
+            profit.last_year,
+            num_vehicles,
             (self.columns.button_x, self.button_y()),
         );
     }
@@ -1369,7 +1405,8 @@ impl Row<'_> {
 
         let text = if settings_client().gui.show_cargo_in_vehicle_lists.get() {
             // Get the cargoes the vehicle can carry
-            let vehicle_cargoes = with_cargoes(CargoTypes::from_base(0), v);
+            let mut vehicle_cargoes = CargoTypes::from_base(0);
+            set_cargoes(&mut vehicle_cargoes, v);
             let vehicle_cargoes = integer(vehicle_cargoes.base());
 
             if let Some((text, id)) = name {

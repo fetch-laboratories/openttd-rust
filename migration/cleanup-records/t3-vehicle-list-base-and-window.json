@@ -42,7 +42,7 @@
     "reason": "Listing, which the C++ lists and the Rust statics share, declared once in Rust in place of the handwritten struct; and the five opener rows less the two that go.",
     "existing_alternatives": "The handwritten struct kept beside a Rust one, with nothing that compares their layout.",
     "retirement_condition": "Listing with the last C++ list that is sorted; the rows with their windows.",
-    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1518; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
+    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1519; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
   },
   {
     "kind": "growth",
@@ -54,6 +54,6 @@
     "reason": "The generated check of the layout of Listing, and the visits of the opener rows.",
     "existing_alternatives": "None: the generator writes them from the declarations in sortlist_type.rs and window_openers.rs.",
     "retirement_condition": "With the record and the rows.",
-    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1518; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
+    "retiring_owner": "Listing: the last of the C++ windows with sorted lists, #1511 to #1519; the rows: #1511 PR 2b and #1512 PRs 2, 3 and 5"
   }
 ]

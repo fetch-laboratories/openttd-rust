@@ -1020,14 +1020,8 @@ impl WidgetRef {
     }
     record_accessors! {
         self => self.0.as_ptr(), widget_data;
-        /// `SetString`: set string of the nested widget.
-        @public set string, set_string: StringID;
-    }
-
-    /// `NWidgetCore::GetString`: the string of the nested widget.
-    #[must_use]
-    pub fn get_string(self) -> StringID {
-        self.widget_data().string
+        /// `NWidgetCore::GetString`: the string of the nested widget.
+        @public both string, set_string: StringID;
     }
 
     record_accessors! {
