@@ -51,6 +51,14 @@ from validation_execution import holders
 REQUIRE_STAMP = ci.require_stamp
 
 
+MERGE_BASE_TRAP = ci.merge_base_trap
+
+
+def setUpModule() -> None:
+    """No test asks the remote for the made-up heads' merge bases."""
+    unittest.enterModuleContext(patch.object(ci, "merge_base_trap", return_value=None))
+
+
 class QuickCheck(TypedDict):
     """The fields of a Quick check run that `latest_quick` and `ready` read."""
 
@@ -750,7 +758,7 @@ class RequestPathTests(unittest.TestCase):
         self.assertEqual(sleeps, 1)
         ((dispatch),) = calls
         self.assertIn(f"head={local}", dispatch)
-        self.assertIn(f"Requesting for this checkout's HEAD {local}", output)
+        self.assertIn(f"Using this checkout's HEAD {local}", output)
 
     def test_another_branch_or_a_detached_head_reads_github(self) -> None:
         local, previous = self.checkout(branch="other")
@@ -830,7 +838,7 @@ class RequestPathTests(unittest.TestCase):
         self.git(["git", "config", "branch.work.remote", "origin"])
         self.git(["git", "update-ref", "refs/remotes/origin/feature", local])
         path, calls, output, sleeps = self.request(self.pull(local))
-        self.assertIn(f"Requesting for this checkout's HEAD {local}", output)
+        self.assertIn(f"Using this checkout's HEAD {local}", output)
 
     def test_the_checkout_pin_is_not_retried_on_another_head(self) -> None:
         local, previous = self.checkout()
@@ -1563,6 +1571,32 @@ class RunWaitTests(unittest.TestCase):
         update = output.index("merge origin/rust-migration")
         self.assertGreater(output.index("ready 170 --wait"), update)
 
+    def test_two_merge_bases_end_ready_and_the_wait_whatever_quick_says(self) -> None:
+        running = self.check("in_progress", None)
+        with (
+            patch.dict(PULL, mergeable=False),
+            patch.object(ci, "merge_base_trap", return_value="two bases") as trap,
+        ):
+            status, output, calls = self.quick(["wait", "170", "--quick"], [running])
+            self.assertEqual((status, trap.call_count), (1, 1))
+            self.assertIn("two bases; then: python3 tools/ci.py ready 170", output)
+            # Nothing is marked: the head cannot queue.
+            status, output, calls = self.quick(["ready", "170", "--wait"], [running])
+        self.assertEqual((status, calls), (1, []))
+        self.assertIn("two bases, and mark it ready again", output)
+
+    def test_ready_waits_for_the_head_this_checkout_pushed(self) -> None:
+        """Just after a push GitHub still shows the previous head (#1667, #1674)."""
+        done = self.check("completed", "success")
+        with patch.object(ci, "checkout_head", return_value=HEAD):
+            status, output, calls = self.quick(
+                ["ready", "170", "--wait"], [done], heads=[PREVIOUS, PREVIOUS, HEAD]
+            )
+        self.assertEqual(status, 0)
+        self.assertEqual(calls, [("pr", "ready", "170", "--repo", "example/fork")])
+        self.assertIn("for the push to show", output)
+        self.assertIn(f"PR #170 at {HEAD} marked ready", output)
+
     def test_a_conflicting_pr_waits_out_a_quick_already_running(self) -> None:
         running = self.check("in_progress", None)
         done = self.check("completed", "success")
@@ -1571,6 +1605,74 @@ class RunWaitTests(unittest.TestCase):
                 ["wait", "170", "--quick"], [running, running, done], draft=False
             )
         self.assertEqual(status, 0)
+
+
+class MergeBaseTrapTests(unittest.TestCase):
+    """GitHub's conflict on a branch with two merge bases, and Git's own answer."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "--quiet", "-b", "rust-migration")
+        self.git("remote", "add", "origin", ".")
+        self.write("base", "one")
+        for name in ("first", "second"):
+            self.git("switch", "--quiet", "-c", name, "rust-migration")
+            self.write(name, name)
+        self.git("switch", "--quiet", "-c", "feature", "first")
+        self.merge("second")
+        self.write("own", "own")
+        self.git("switch", "--quiet", "rust-migration")
+        self.merge("first")
+        self.merge("second")
+        checkout = patch.object(ci, "CHECKOUT", self.root)
+        checkout.start()
+        self.addCleanup(checkout.stop)
+
+    def git(self, *arguments: str) -> str:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+        return ci.vcs.git(*identity, *arguments, cwd=self.root).strip()
+
+    def write(self, path: str, text: str) -> None:
+        (self.root / path).write_text(text)
+        self.git("add", path)
+        self.git("commit", "--quiet", "-m", f"Add: {path}")
+
+    def merge(self, name: str) -> None:
+        self.git("merge", "--quiet", "--no-ff", "-m", f"Merge {name}", name)
+
+    def trap(self) -> str | None:
+        return MERGE_BASE_TRAP(self.git("rev-parse", "feature"))
+
+    def test_two_merge_bases_without_a_conflict_are_named(self) -> None:
+        trap = self.trap()
+        assert trap is not None
+        self.assertIn("has 2 merge bases", trap)
+        self.assertIn("run the full preflight", trap)
+        # The step it names leaves one merge base.
+        self.git("switch", "--quiet", "feature")
+        self.merge("rust-migration")
+        self.assertIsNone(self.trap())
+
+    def test_a_real_conflict_stays_the_ordinary_one(self) -> None:
+        self.write("own", "theirs")
+        self.assertIsNone(self.trap())
+
+    def test_one_merge_base_or_a_failed_read_says_nothing(self) -> None:
+        self.git("branch", "--force", "feature", "first")
+        self.assertIsNone(self.trap())
+        self.git("remote", "set-url", "origin", "./absent")
+        with patch("sys.stderr"):
+            self.assertIsNone(self.trap())
+
+    def test_a_refusal_names_the_trap_in_place_of_the_conflict(self) -> None:
+        pull = dict(PULL, mergeable=False)
+        with (
+            patch.object(ci, "merge_base_trap", return_value="two bases"),
+            self.assertRaisesRegex(ValueError, "^two bases, and enqueue again"),
+        ):
+            ci.pull_checks(170, pull)
 
 
 class QueueWaitTests(unittest.TestCase):
