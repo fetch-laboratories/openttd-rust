@@ -5,8 +5,8 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Station GUI (`station_gui.h`): what the construction toolbars call of the windows of stations,
-//! which are still C++ (#1516).
+//! Station GUI (`station_gui.h`): what the construction toolbars call of the coverage texts and of
+//! the window that asks what to join, which are still C++ (#1516).
 //!
 //! # Safety
 //! Every call is synchronous, on the thread that holds the game state.

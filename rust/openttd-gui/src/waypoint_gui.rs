@@ -11,7 +11,7 @@
 //! window before it goes.
 
 use crate::misc_gui::show_query_string;
-use crate::station_gui::{show_moved_rect_again, station_of};
+use crate::station_gui::{MAX_NAME_CHARS, show_moved_rect_again, station_of};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_station;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_kernels::company_type::Owner;
@@ -26,7 +26,7 @@ use openttd_kernels::gui_api::{
     scroll_main_window_to_tile, scroll_window_to_tile, set_viewport_catchment_waypoint,
 };
 use openttd_kernels::services_assert::{not_reached, shared};
-use openttd_kernels::station_type::{MAX_LENGTH_STATION_NAME_CHARS, StationID, StationType};
+use openttd_kernels::station_type::{StationID, StationType};
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::Integer;
@@ -50,13 +50,6 @@ use openttd_kernels::widgets::{
 };
 use openttd_kernels::zoom_func::scale_zoom_gui;
 use openttd_kernels::zoom_type::ZoomLevel;
-
-/// `MAX_LENGTH_STATION_NAME_CHARS`, as the `uint` that `ShowQueryString` takes.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the original's conversion of the constant 32"
-)]
-const MAX_NAME_CHARS: u32 = MAX_LENGTH_STATION_NAME_CHARS as u32;
 
 /// `WaypointWindow`: GUI for accessing waypoints and buoys.
 struct WaypointWindow {

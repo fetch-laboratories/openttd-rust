@@ -32,7 +32,7 @@ pub type SharesMap = BTreeMap<u32, StationID>;
 /// This is done by creating "flow shares" and using `upper_bound` to look them up with a random number. A
 /// flow share is the difference between a key in a map and the previous key. So one key in the
 /// map doesn't actually mean anything by itself.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FlowStat {
     /// Shares of flow to be sent via specified station (or consumed locally).
     shares: SharesMap,

@@ -109,7 +109,7 @@ use std::cell::Cell;
     clippy::cast_possible_truncation,
     reason = "the original's conversion of the constant 32"
 )]
-const MAX_NAME_CHARS: u32 = MAX_LENGTH_STATION_NAME_CHARS as u32;
+pub(crate) const MAX_NAME_CHARS: u32 = MAX_LENGTH_STATION_NAME_CHARS as u32;
 
 /// Draw small boxes of cargo amount and ratings data at the given coordinates
 /// (`StationsWndShowStationRating`). If amount exceeds 576 units, it is shown 'full', same goes for
@@ -1573,7 +1573,7 @@ impl StationViewWindow {
         };
 
         let rtl = current_text_dir() == TextDirection::TD_RTL;
-        let indent = (0..column).fold(0, |indent, _| indent + widget_dimensions().hsep_indent);
+        let indent = (0..column).map(|_| widget_dimensions().hsep_indent).sum();
         let text = r.indent(indent, rtl).indent(expand_shrink_width, !rtl);
         let shrink = r.with_width(expand_shrink_width, !rtl);
         let text_y = y + (line_height - get_height(FontSize::FS_NORMAL)) / 2;
