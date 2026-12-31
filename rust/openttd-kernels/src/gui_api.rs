@@ -22,7 +22,7 @@ pub use crate::autoreplace_func::{
 pub use crate::backup_type::with_cur_dpi;
 pub use crate::base_consist::VehicleFlag;
 pub use crate::base_media_base::BaseSet;
-pub use crate::base_station_base::is_station;
+pub use crate::base_station_base::{Station, is_station};
 pub use crate::bridge::{BridgeSpecRef, get_bridge_spec};
 pub use crate::bridge_gui::{BuildBridgeData, is_bridge_available, list_buildable_bridges};
 pub use crate::bridge_type::BridgeType;
@@ -37,9 +37,9 @@ pub use crate::cargotype::{
     CargoSpecRef, build_cargo_acceptance_string, cargo_spec_get, get_largest_cargo_icon_size,
 };
 pub use crate::command::PostedCommand;
-pub use crate::command_post::{fleet_transactions, groups};
+pub use crate::command_post::{engines, fleet_transactions, groups};
 pub use crate::company::{CompanyRef, SCORE_INFO, price, score_part};
-pub use crate::company_base::is_valid_company;
+pub use crate::company_base::{get_company_recolour_offset, is_valid_company};
 pub use crate::company_func::{
     company_service_interval, company_service_interval_is_percent, current_company,
     get_company_palette, get_params_for_owned_by, local_company,
@@ -69,7 +69,10 @@ pub use crate::dropdown_type::{
     DropDownList, DropDownListItem, DropDownListItemBase, DropDownOption, DropDownOptions,
     NativeItems, NativeMenu,
 };
-pub use crate::engine::{CmdWantEnginePreview, get_aircraft_type_text, is_variant_hidden};
+pub use crate::engine::{
+    CmdRenameEngine, CmdSetVehicleVisibility, CmdWantEnginePreview, get_aircraft_type_text,
+    is_engine_buildable, is_variant_hidden,
+};
 pub use crate::engine_capabilities::{
     can_carry_cargo, engine_capabilities, get_capacity_of_articulated_parts, get_cost,
     get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
@@ -77,12 +80,13 @@ pub use crate::engine_capabilities::{
     get_union_of_articulated_refit_masks, is_articulated_vehicle_refittable,
 };
 pub use crate::engine_gui::{
-    EnginePicture, GUIEngineListItem, NativeEngineList, TestedEngineDetails, VehicleCellSize,
-    draw_vehicle_engine, get_engine_category_name, get_engine_sprite_size,
+    EnginePicture, GUIEngineListItem, TestedEngineDetails, VehicleCellSize, draw_vehicle_engine,
+    get_engine_category_name, get_engine_sprite_size,
 };
 pub use crate::engine_type::{
-    EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineNameContext, RailVehicleTypes,
-    VehicleAccelerationModel, apply_water_class_speed_frac, pack_engine_name_d_param,
+    EngineDisplayFlag, EngineDisplayFlags, EngineID, EngineNameContext,
+    MAX_LENGTH_ENGINE_NAME_CHARS, RailVehicleTypes, VehicleAccelerationModel,
+    apply_water_class_speed_frac, pack_engine_name_d_param,
 };
 pub use crate::error::{ErrorMessageData, WarningLevel};
 pub use crate::error_func::terminate_thrown;
@@ -138,6 +142,7 @@ pub use crate::league_base::{
     LeagueTableElementRef, LeagueTableRef, get_num_league_tables, iterate_league_table_elements,
     iterate_league_tables, league_table_with_number,
 };
+pub use crate::livery::LiveryScheme;
 pub use crate::map_func::{Map, NATIVE_DEBUG, Tile, World, with_tile};
 pub use crate::map_type::LevelMode;
 pub use crate::math::{
@@ -151,7 +156,7 @@ pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
 pub use crate::newgrf_airport::{
     AirportClassID, AirportSpecRef, airport_class_count, airport_class_name,
-    airport_class_spec_count,
+    airport_class_spec_count, runtime as airport_services,
 };
 pub use crate::newgrf_badge::{
     BadgeRef, BadgeTextFilter, badges, get_badge_sprite, used_badge_classes,
@@ -205,8 +210,8 @@ pub use crate::picker_gui::{
 };
 pub use crate::querystring_gui::{QueryString, QueryStringRef};
 pub use crate::rail::{
-    get_company_rail_types, get_rail_type_info, get_rail_types, has_rail_type_avail,
-    rail_build_cost, val_param_rail_type,
+    get_company_rail_types, get_rail_type_info, get_rail_types, has_power_on_rail_types,
+    has_rail_type_avail, rail_build_cost, val_param_rail_type,
 };
 pub use crate::rail_cmd::draw::draw_train_depot_sprite;
 pub use crate::rail_cmd::{
@@ -224,7 +229,7 @@ pub use crate::road::availability::{
     add_date_introduced_road_types, get_company_road_types, get_mask_for_road_tram_type,
     get_road_tram_type, get_road_types, road_type_is_road, road_type_is_tram, val_param_road_type,
 };
-pub use crate::road::{get_road_type_info, road_build_cost};
+pub use crate::road::{get_road_type_info, has_power_on_road, road_build_cost};
 pub use crate::road_cmd::draw::draw_road_depot_sprite;
 pub use crate::road_cmd::{CmdBuildLongRoad, CmdBuildRoadDepot, CmdConvertRoad, CmdRemoveLongRoad};
 pub use crate::road_gui::{
@@ -247,12 +252,12 @@ pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
     ANIMCURSOR_BUILDSIGNALS, ANIMCURSOR_DEMOLISH, ANIMCURSOR_LOWERLAND, ANIMCURSOR_PICKSTATION,
     ANIMCURSOR_RAISELAND, PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, PALETTE_TO_GREEN,
-    PALETTE_TO_PALE_GREEN, PALETTE_TO_RED, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP,
-    SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_AIRPORT,
-    SPR_CURSOR_AQUEDUCT, SPR_CURSOR_AUTOELRAIL, SPR_CURSOR_AUTOMAGLEV, SPR_CURSOR_AUTOMONO,
-    SPR_CURSOR_AUTORAIL, SPR_CURSOR_AUTOROAD, SPR_CURSOR_AUTOTRAM, SPR_CURSOR_BRIDGE,
-    SPR_CURSOR_BUOY, SPR_CURSOR_BUS_STATION, SPR_CURSOR_BUY_LAND, SPR_CURSOR_CANAL,
-    SPR_CURSOR_CLONE_AIRPLANE, SPR_CURSOR_CLONE_ROADVEH, SPR_CURSOR_CLONE_SHIP,
+    PALETTE_TO_PALE_GREEN, PALETTE_TO_RED, PALETTE_TO_YELLOW, SPR_2CCMAP_BASE, SPR_ARROW_DOWN,
+    SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON,
+    SPR_CURSOR_AIRPORT, SPR_CURSOR_AQUEDUCT, SPR_CURSOR_AUTOELRAIL, SPR_CURSOR_AUTOMAGLEV,
+    SPR_CURSOR_AUTOMONO, SPR_CURSOR_AUTORAIL, SPR_CURSOR_AUTOROAD, SPR_CURSOR_AUTOTRAM,
+    SPR_CURSOR_BRIDGE, SPR_CURSOR_BUOY, SPR_CURSOR_BUS_STATION, SPR_CURSOR_BUY_LAND,
+    SPR_CURSOR_CANAL, SPR_CURSOR_CLONE_AIRPLANE, SPR_CURSOR_CLONE_ROADVEH, SPR_CURSOR_CLONE_SHIP,
     SPR_CURSOR_CLONE_TRAIN, SPR_CURSOR_CONVERT_ELRAIL, SPR_CURSOR_CONVERT_MAGLEV,
     SPR_CURSOR_CONVERT_MONO, SPR_CURSOR_CONVERT_RAIL, SPR_CURSOR_DESERT, SPR_CURSOR_DOCK,
     SPR_CURSOR_ELRAIL_DEPOT, SPR_CURSOR_HQ, SPR_CURSOR_INDUSTRY, SPR_CURSOR_LEVEL_LAND,
@@ -372,15 +377,17 @@ pub use crate::type_availability::services as type_availability;
 pub use crate::vehicle::palette::{get_engine_palette, get_vehicle_palette};
 pub use crate::vehicle::{EngineRef, VehicleRef};
 pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
-pub use crate::vehicle_func::can_build_vehicle_infrastructure;
+pub use crate::vehicle_func::{can_build_vehicle_infrastructure, can_engine_use_station};
 pub use crate::vehicle_gui::{
     VehicleInvalidateWindowData, get_cargo_subtype_text, get_window_class_for_vehicle_type,
     show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
 };
+pub use crate::vehicle_transactions::build::CmdBuildVehicle;
 pub use crate::vehicle_transactions::mass::{CmdMassStartStopVehicle, CmdSendVehicleToDepot};
 pub use crate::vehicle_transactions::{CmdChangeServiceInt, generate_vehicle_sort_list};
 pub use crate::vehicle_type::{
-    AccelerationModel, DepotCommandFlag, DepotCommandFlags, EngineImageType, VehicleID, VehicleType,
+    AccelerationModel, DepotCommandFlag, DepotCommandFlags, EngineImageType,
+    MAX_LENGTH_VEHICLE_NAME_CHARS, VehicleID, VehicleType,
 };
 pub use crate::viewport::drag::{vp_select_tiles_with_method, vp_set_presize_range};
 pub use crate::viewport::highlight::{
@@ -446,12 +453,12 @@ pub use crate::window_gui::{
 };
 pub use crate::window_openers::{
     get_vehicle_image_cell_size, show_ai_config_window, show_build_industry_window,
-    show_build_vehicle_window, show_cheat_window, show_client_list, show_company,
-    show_company_livery_window, show_create_scenario, show_found_town_window, show_game_options,
-    show_gs_config_window, show_industry_cargoes_window, show_industry_directory,
-    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
-    show_orders_window, show_screenshot_window, show_script_debug_window, show_small_map,
-    show_subsidies_list, show_town_directory, show_transparency_toolbar,
+    show_cheat_window, show_client_list, show_company, show_company_livery_window,
+    show_create_scenario, show_found_town_window, show_game_options, show_gs_config_window,
+    show_industry_cargoes_window, show_industry_directory, show_last_news_message,
+    show_link_graph_legend, show_message_history, show_music_window, show_orders_window,
+    show_screenshot_window, show_script_debug_window, show_small_map, show_subsidies_list,
+    show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
     EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,

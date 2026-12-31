@@ -240,6 +240,8 @@ impl RoadTypeInfoRef {
         @public get toolbar_caption: StringID;
         /// `RoadTypeInfo::strings.menu_text`: name of this rail type in the main toolbar dropdown.
         @public get menu_text: StringID;
+        /// `RoadTypeInfo::strings.build_caption`: caption of the build vehicle GUI for this road type.
+        @public get build_caption: StringID;
         /// `RoadTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
         @public get replace_text: StringID;
         /// `RoadTypeInfo::strings.new_engine`: name of an engine for this type of road in the
@@ -491,9 +493,12 @@ pub(crate) fn other_road_tram_type(rtt: RoadTramType) -> RoadTramType {
 }
 
 /// `HasPowerOnRoad` (`road.h`): checks if an engine of the given `RoadType` got power on a
-/// tile with a given `RoadType`. This would normally just be an equality check, but for
+/// tile with a given `RoadType`.
+///
+/// This would normally just be an equality check, but for
 /// electrified roads (which also support non-electric vehicles) this is not the case.
-pub(crate) fn has_power_on_road(enginetype: RoadType, tiletype: RoadType) -> bool {
+#[must_use]
+pub fn has_power_on_road(enginetype: RoadType, tiletype: RoadType) -> bool {
     get_road_type_info(enginetype)
         .powered_roadtypes()
         .test(tiletype)

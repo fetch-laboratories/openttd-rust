@@ -8,7 +8,7 @@
 //! What of `engine_gui.h` the core has: the pictures of engines in windows, which are
 //! `DrawVehicleEngine` and the size of an engine's sprite, which the original has once for each
 //! vehicle type; the name of an engine's category, for a news text; and the records of the lists
-//! of engines that both languages use. They find their tables themselves, for the windows.
+//! of engines. They find their tables themselves, for the windows.
 //! `engine_gui.rs` and `build_vehicle_gui.rs` of `openttd-gui` have the rest.
 
 use crate::base_bitset_type::get_nth_set_bit;
@@ -16,9 +16,7 @@ use crate::cargo_type::{CargoArray, CargoType};
 use crate::engine_type::{EngineDisplayFlags, EngineID};
 use crate::geometry_type::Rect;
 use crate::gfx_type::PaletteID;
-use crate::group_type::GroupID;
 use crate::math::clamp;
-use crate::newgrf_badge_gui::GUIBadgeClasses;
 use crate::newgrf_vehicle::vehicle_resolver;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::RailType;
@@ -30,61 +28,10 @@ use crate::table::strings::{STR_ENGINE_PREVIEW_AIRCRAFT, STR_ENGINE_PREVIEW_SHIP
 use crate::vehicle::EngineRef;
 use crate::vehicle_base::VehicleSpriteSeq;
 use crate::vehicle_type::{EngineImageType, VehicleType};
-use crate::widget_type::{ScrollbarRef, WidgetRecord, WidgetRef};
 use crate::zoom_func::un_scale_gui;
 
 crate::abi::shared_records! {
     fn abi_record;
-    /// `GUIEngineListItem`: an engine in a list of engines.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "GUIEngineListItem" ["engine_gui"] => pub struct GUIEngineListItem {
-        /// Engine to display in build purchase list
-        pub engine_id: EngineID => "EngineID",
-        /// Variant group of the engine.
-        pub variant_id: EngineID => "EngineID",
-        /// Flags for toggling/drawing (un)folded status and controlling indentation.
-        pub flags: EngineDisplayFlags => "EngineDisplayFlags",
-        /// Display indentation level.
-        pub indent: u8,
-        /// Mask of level continuations.
-        pub level_mask: u16,
-    }
-    /// `TestedEngineDetails`: extra information about refitted cargo and capacity.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    "TestedEngineDetails" ["vehicle_gui"] => pub struct TestedEngineDetails {
-        /// Refit cost
-        pub cost: i64 => "Money",
-        /// Cargo type
-        pub cargo: CargoType => "CargoType",
-        /// Cargo capacity
-        pub capacity: u32,
-        /// Mail capacity if available
-        pub mail_capacity: u16,
-        /// Capacities for all cargoes
-        pub all_capacities: CargoArray => "CargoArray",
-    }
-    /// The arguments of `DrawEngineList`, from a C++ window.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDEngineList" ["engine_gui"] => pub struct NativeEngineList {
-        /// What engines to draw
-        pub eng_list: *const GUIEngineListItem => "const GUIEngineListItem *",
-        /// Their number.
-        pub eng_count: usize,
-        /// Scrollbar of list.
-        pub sb: *mut WidgetRecord => "OpenTTDNWidget *",
-        /// The badge classes.
-        pub badge_classes: *const GUIBadgeClasses => "const struct OpenTTDGUIBadgeClasses *",
-        /// The Rect of the list
-        pub r: Rect => "Rect",
-        /// what engine to highlight as selected, if any
-        pub selected_id: EngineID => "EngineID",
-        /// the group to list the engines of
-        pub selected_group: GroupID => "GroupID",
-        /// Type of vehicle (VEH_*)
-        pub r#type: VehicleType => "VehicleType",
-        /// Whether to show the amount of engines or not
-        pub show_count: bool,
-    }
     /// `VehicleCellSize`: dimensions of a cell in the purchase/depot windows.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     "VehicleCellSize" ["vehicle_gui"] => pub struct VehicleCellSize {
@@ -97,15 +44,34 @@ crate::abi::shared_records! {
     }
 }
 
-impl NativeEngineList {
-    /// The scrollbar.
-    ///
-    /// # Panics
-    /// There is none, which no C++ caller passes.
-    #[must_use]
-    pub fn scrollbar(&self) -> ScrollbarRef {
-        ScrollbarRef(WidgetRef::from_ptr(self.sb).expect("a list has a scrollbar"))
-    }
+/// `GUIEngineListItem`: an engine in a list of engines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GUIEngineListItem {
+    /// Engine to display in build purchase list
+    pub engine_id: EngineID,
+    /// Variant group of the engine.
+    pub variant_id: EngineID,
+    /// Flags for toggling/drawing (un)folded status and controlling indentation.
+    pub flags: EngineDisplayFlags,
+    /// Display indentation level.
+    pub indent: u8,
+    /// Mask of level continuations.
+    pub level_mask: u16,
+}
+
+/// `TestedEngineDetails`: extra information about refitted cargo and capacity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TestedEngineDetails {
+    /// Refit cost
+    pub cost: i64,
+    /// Cargo type
+    pub cargo: CargoType,
+    /// Cargo capacity
+    pub capacity: u32,
+    /// Mail capacity if available
+    pub mail_capacity: u16,
+    /// Capacities for all cargoes
+    pub all_capacities: CargoArray,
 }
 
 impl GUIEngineListItem {

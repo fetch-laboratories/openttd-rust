@@ -1241,13 +1241,6 @@ pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) ->
     get_cost(s, EngineRef::of(e))
 }
 
-/// [`get_power`] for `Engine::GetPower`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_power(s: &Services, e: *const Lifecycle) -> u32 {
-    get_power(s, EngineRef::of(e))
-}
-
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
 #[expect(unsafe_code, reason = "export attribute only")]
 #[unsafe(no_mangle)]
@@ -1260,18 +1253,6 @@ pub extern "C" fn openttd_rust_engine_life_days(e: *const Lifecycle) -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
     get_range(s, EngineRef::of(e))
-}
-
-/// [`get_union_of_articulated_refit_masks`] for `GetUnionOfArticulatedRefitMasks`.
-#[expect(unsafe_code, reason = "export attribute only")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_articulated_refit_union(
-    s: &Services,
-    engine: u16,
-    include_initial_cargo_type: bool,
-) -> u64 {
-    get_union_of_articulated_refit_masks(s, EngineID::from_base(engine), include_initial_cargo_type)
-        .base()
 }
 
 crate::abi::layouts! {

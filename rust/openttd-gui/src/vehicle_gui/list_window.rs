@@ -10,6 +10,7 @@
 //! `vehicle_gui_base.rs`.
 
 use crate::autoreplace_gui::show_replace_group_vehicle_window;
+use crate::build_vehicle_gui::build_window::show_build_vehicle_window;
 use crate::dropdown::show_drop_down_list;
 use crate::group_gui::{show_company_group, show_company_group_for_vehicle};
 use crate::vehicle_gui::integer;
@@ -27,9 +28,8 @@ use openttd_kernels::gui_api::{
     SZSP_NONE, VehicleID, VehicleRef, VehicleType, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
     WindowRef, World, allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
-    is_station, is_valid_company, local_company, new_window, settings_client,
-    show_build_vehicle_window, show_orders_window, show_vehicle_view_window, vehicle_clicked,
-    vehicles_clicked,
+    is_station, is_valid_company, local_company, new_window, settings_client, show_orders_window,
+    show_vehicle_view_window, vehicle_clicked, vehicles_clicked,
 };
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::station_type::StationID;

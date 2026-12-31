@@ -128,7 +128,6 @@ LiveryScheme GetEngineLiveryScheme(EngineID engine_type, EngineID parent_engine_
  */
 inline PaletteID GetEnginePalette(EngineID engine_type, CompanyID company) { return openttd_rust_get_engine_palette(engine_type.base(), company.base()); }
 
-extern const StringID _veh_build_msg_table[];
 extern const StringID _veh_sell_msg_table[];
 extern const StringID _veh_sell_all_msg_table[];
 extern const StringID _veh_autoreplace_msg_table[];
@@ -136,16 +135,6 @@ extern const StringID _veh_refit_msg_table[];
 extern const StringID _send_to_depot_msg_table[];
 
 /* Functions to find the right command for certain vehicle type */
-inline StringID GetCmdBuildVehMsg(VehicleType type)
-{
-	return _veh_build_msg_table[type];
-}
-
-inline StringID GetCmdBuildVehMsg(const BaseVehicle *v)
-{
-	return GetCmdBuildVehMsg(v->GetType());
-}
-
 inline StringID GetCmdSellVehMsg(VehicleType type)
 {
 	return _veh_sell_msg_table[type];
@@ -188,7 +177,6 @@ inline StringID GetCmdSendToDepotMsg(const BaseVehicle *v)
 
 CommandCost EnsureNoVehicleOnGround(TileIndex tile);
 
-bool CanVehicleUseStation(EngineID engine_type, const struct Station *st);
 bool CanVehicleUseStation(const Vehicle *v, const struct Station *st);
 
 

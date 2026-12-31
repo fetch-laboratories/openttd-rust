@@ -106,7 +106,11 @@ pub(crate) fn get_free_unit_number(s: &crate::services::Services, r#type: Vehicl
 /// For road vehicles the vehicle is needed to determine whether it can use the
 /// station. This function returns true for road vehicles when at least one of
 /// the facilities is available.
-pub(crate) fn can_engine_use_station(
+///
+/// # Panics
+/// There is no such engine, or an airport has no state machine.
+#[must_use]
+pub fn can_engine_use_station(
     engine_type: EngineID,
     st: *const BaseStation,
     s: &crate::newgrf_airport::Services,

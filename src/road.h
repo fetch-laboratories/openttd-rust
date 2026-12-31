@@ -103,19 +103,6 @@ inline const RoadTypeInfo *GetRoadTypeInfo(RoadType roadtype)
 	return &_roadtypes[roadtype];
 }
 
-/**
- * Checks if an engine of the given RoadType got power on a tile with a given
- * RoadType. This would normally just be an equality check, but for electrified
- * roads (which also support non-electric vehicles).
- * @param  enginetype The RoadType of the engine we are considering.
- * @param  tiletype   The RoadType of the tile we are considering.
- * @return Whether the engine got power on this tile.
- */
-inline bool HasPowerOnRoad(RoadType enginetype, RoadType tiletype)
-{
-	return GetRoadTypeInfo(enginetype)->powered_roadtypes.Test(tiletype);
-}
-
 RoadType GetRoadTypeByLabel(RoadTypeLabel label, bool allow_alternate_labels = true);
 
 extern RustVector<RoadType> &_sorted_roadtypes;

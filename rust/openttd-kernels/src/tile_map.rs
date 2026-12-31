@@ -384,12 +384,14 @@ impl TileTypeAccess {
     reason = "GB returns the original field width"
 )]
 impl crate::map_func::World<'_> {
+    /// `GetTileOwner`: returns the owner of a tile, which is no house and no industry.
     #[expect(
         clippy::inline_always,
         reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    pub(crate) fn owner(&self, t: TileIndex) -> crate::company_type::Owner {
+    #[must_use]
+    pub fn owner(&self, t: TileIndex) -> crate::company_type::Owner {
         native_assert!(self.assertions() => self.is_valid_tile(t));
         native_assert!(self.assertions() => self.kind(t) != TileType::MP_HOUSE);
         native_assert!(self.assertions() => self.kind(t) != TileType::MP_INDUSTRY);

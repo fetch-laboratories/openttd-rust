@@ -271,20 +271,6 @@ bool Vehicle::IsWaitingForUnbunching() const
 };
 
 /**
- * Can this station be used by the given engine type?
- * @param engine_type the type of vehicles to test
- * @param st the station to test for
- * @return true if and only if the vehicle of the type can use this station.
- * @note For road vehicles the Vehicle is needed to determine whether it can
- *       use the station. This function will return true for road vehicles
- *       when at least one of the facilities is available.
- */
-bool CanVehicleUseStation(EngineID engine_type, const Station *st)
-{
-	return openttd_rust_can_engine_use_station(engine_type.base(), st->record, &GetAirportResolverServices());
-}
-
-/**
  * Can this station be used by the given vehicle?
  * @param v the vehicle to test
  * @param st the station to test for

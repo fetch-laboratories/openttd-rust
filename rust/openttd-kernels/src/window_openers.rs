@@ -72,8 +72,6 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildVehicleWindow(tile, type)`.
-        pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
         /// `ShowClientList()`.
@@ -250,12 +248,6 @@ pub fn show_ai_config_window() {
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
 pub fn show_build_industry_window() {
     (openers().show_build_industry_window)();
-}
-
-/// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
-/// at `tile`, or to see those that are for sale if it is invalid. It goes with #1512.
-pub fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
-    (openers().show_build_vehicle_window)(tile, r#type);
 }
 
 /// `ShowCompanyLiveryWindow` (`company_gui.h`): open the window with the colours of a company, with a

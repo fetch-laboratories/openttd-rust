@@ -55,6 +55,7 @@ mod vehicle_gui_base;
 mod viewport_gui;
 mod waypoint_gui;
 
+use crate::build_vehicle_gui::build_window;
 use crate::vehicle_gui::list_window;
 use openttd_kernels::gui_api::{RustWindowDesc, RustWindows, install};
 
@@ -80,6 +81,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
+    (
+        "build_vehicle_gui.cpp",
+        0,
+        &build_window::BUILD_VEHICLE_DESC,
+    ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
     ("dock_gui.cpp", 1, &dock_gui::BUILD_DOCKS_SCEN_TOOLBAR_DESC),

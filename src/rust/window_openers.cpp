@@ -73,7 +73,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_vehicle_window = [](uint32_t tile, uint8_t type) noexcept { ShowBuildVehicleWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },

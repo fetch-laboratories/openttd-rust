@@ -40,17 +40,6 @@ enum VehicleInvalidateWindowData : int {
 
 #include "abi-record-vehicle_gui.h"
 
-/** Set the cargo and the capacities of an engine that has no refit. */
-inline void FillDefaultCapacities(TestedEngineDetails &te, EngineID engine) { openttd_rust_fill_default_capacities(&te, engine.base()); }
-
-/**
- * Draw the purchase info details of a vehicle at a given location.
- * @param left,right,y location where to draw the info
- * @param engine_number the engine of which to draw the info of
- * @return y after drawing all the text
- */
-inline int DrawVehiclePurchaseInfo(int left, int right, int y, EngineID engine_number, const TestedEngineDetails &te) { return openttd_rust_draw_vehicle_purchase_info(left, right, y, engine_number.base(), &te); }
-
 /**
  * Draws an image of a vehicle chain
  * @param v         Front vehicle
@@ -80,7 +69,7 @@ inline void DrawRoadVehImage(const Vehicle *v, const Rect &r, VehicleID selectio
 inline void DrawShipImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type) { DrawVehicleImage(v, r, selection, image_type, 0); }
 inline void DrawAircraftImage(const Vehicle *v, const Rect &r, VehicleID selection, EngineImageType image_type) { DrawVehicleImage(v, r, selection, image_type, 0); }
 
-void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
+inline void ShowBuildVehicleWindow(TileIndex tile, VehicleType type) { openttd_rust_show_build_vehicle_window(tile.base(), type); }
 
 /** Get the cargo subtype text from NewGRF for the vehicle details window. */
 inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }

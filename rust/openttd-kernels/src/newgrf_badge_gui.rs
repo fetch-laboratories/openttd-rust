@@ -8,9 +8,8 @@
 //! GUI functions related to `NewGRF` badges (`newgrf_badge_gui.h`): what windows of both languages
 //! hold of them. `openttd-gui/src/newgrf_badge_gui.rs` has what draws, lists and filters.
 //!
-//! A C++ window holds [`GUIBadgeClasses`] and [`BadgeFilters`] in place, reads them without a call
-//! and frees them by the exports below. An export that fills one makes everything first and stores
-//! it last, so that no borrow of the record lasts over a call.
+//! The industry windows, which are C++ (#1514), hold [`GUIBadgeClasses`] in place, read it without a
+//! call and free it by the export below.
 
 use crate::geometry_type::Dimension;
 use crate::gfx_func::sprites::get_sprite_size;
@@ -61,32 +60,34 @@ crate::abi::shared_records! {
         /// The width of each column.
         pub column_widths: NativeVec<u32> => "RustVector<uint32_t>",
     }
-    /// An entry of `BadgeFilterChoices`: the badge that a filter asks for.
-    #[derive(Clone, Copy, Debug)]
-    "OpenTTDBadgeFilterChoice" ["newgrf_badge_gui"] => pub struct BadgeFilterChoice {
-        /// The class of the filter.
-        pub class_index: BadgeClassID => "BadgeClassID",
-        /// The chosen badge.
-        pub badge: BadgeID => "BadgeID",
-    }
-    /// The row of drop down filters of a window: the members of its `NWidgetBadgeFilter` widgets,
-    /// and its `BadgeFilterChoices`.
-    ///
-    /// A widget keeps the class it was made for: another window can
-    /// change the configuration, but not this row.
-    #[derive(Debug)]
-    "OpenTTDBadgeFilters" ["newgrf_badge_gui"] => pub struct BadgeFilters {
-        /// The first filter widget.
-        pub first: WidgetID,
-        /// The widget ID after the last filter's.
-        pub last: WidgetID,
-        /// Feature of the filters.
-        pub feature: GrfSpecFeature => "GrfSpecFeature",
-        /// Badge class of each filter.
-        pub classes: NativeVec<BadgeClassID> => "RustVector<BadgeClassID>",
-        /// Badge filter choices, at most one for each class.
-        pub choices: NativeVec<BadgeFilterChoice> => "RustVector<OpenTTDBadgeFilterChoice>",
-    }
+}
+
+/// An entry of `BadgeFilterChoices`: the badge that a filter asks for.
+#[derive(Clone, Copy, Debug)]
+pub struct BadgeFilterChoice {
+    /// The class of the filter.
+    class_index: BadgeClassID,
+    /// The chosen badge.
+    badge: BadgeID,
+}
+
+/// The row of drop down filters of a window: the members of its `NWidgetBadgeFilter` widgets,
+/// and its `BadgeFilterChoices`.
+///
+/// A widget keeps the class it was made for: another window can
+/// change the configuration, but not this row.
+#[derive(Debug)]
+pub struct BadgeFilters {
+    /// The first filter widget.
+    pub first: WidgetID,
+    /// The widget ID after the last filter's.
+    pub last: WidgetID,
+    /// Feature of the filters.
+    pub feature: GrfSpecFeature,
+    /// Badge class of each filter.
+    classes: Vec<BadgeClassID>,
+    /// Badge filter choices, at most one for each class.
+    pub choices: Vec<BadgeFilterChoice>,
 }
 
 /// `GetBadgeMaximalDimension`: get the largest badge size (within limits) for a badge class.
@@ -215,8 +216,8 @@ impl BadgeFilters {
         first: 0,
         last: 0,
         feature: GrfSpecFeature::from_underlying(0),
-        classes: NativeVec::new(),
-        choices: NativeVec::new(),
+        classes: Vec::new(),
+        choices: Vec::new(),
     };
 
     /// A row of filters for these classes, whose first widget is `first`, without a choice.
@@ -230,8 +231,8 @@ impl BadgeFilters {
             first,
             last: last.expect("a window has few filters"),
             feature,
-            classes: NativeVec::from_vec(classes),
-            choices: NativeVec::new(),
+            classes,
+            choices: Vec::new(),
         }
     }
 
@@ -262,7 +263,7 @@ impl BadgeFilters {
     /// `ResetBadgeFilter`: reset badge filter choice for a class.
     pub fn reset_badge_filter(&mut self, badge_class_index: BadgeClassID) {
         self.choices
-            .edit(|choices| choices.retain(|choice| choice.class_index != badge_class_index));
+            .retain(|choice| choice.class_index != badge_class_index);
     }
 
     /// `SetBadgeFilter`: set badge filter choice for a class. The badge class is inferred from the
@@ -309,22 +310,4 @@ pub extern "C" fn openttd_rust_gui_badge_classes_destroy(gui_classes: &mut GUIBa
     gui_classes.classes = NativeVec::new();
     gui_classes.gui_classes = NativeVec::new();
     gui_classes.column_widths = NativeVec::new();
-}
-
-/// `~BadgeFilters`: free the lists.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_badge_filters_destroy(filters: &mut BadgeFilters) {
-    filters.classes = NativeVec::new();
-    filters.choices = NativeVec::new();
-}
-
-/// `BadgeDropdownFilter::Filter`.
-#[expect(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_badge_filters_filter(
-    filters: &BadgeFilters,
-    badges: BadgeSpan,
-) -> u8 {
-    filters.filter(badges).into()
 }

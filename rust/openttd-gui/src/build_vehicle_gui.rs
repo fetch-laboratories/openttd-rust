@@ -6,20 +6,19 @@
  */
 
 //! What the window for building vehicles and that for replacing them share (`build_vehicle_gui.cpp`):
-//! the orders of a list of engines, the tree of their variants, the drawing of the list, and the
-//! details of an engine. The window for building is still C++ (#1512 PR 3) and comes here through the
-//! inline functions of `engine_gui.h` and `vehicle_gui.h`.
+//! the orders of a list of engines, the tree of their variants, the drawing of the list, a click in
+//! it, and the details of an engine. The window for building is in `build_window.rs`.
 //!
 //! # Safety
 //! The statics of this module are read and written on the thread that holds the game state alone,
-//! by one load or store or by a borrow that ends before any other call. C++ reads and writes those
-//! with a name of their own in place. An exported function borrows what its C++ caller passes
-//! during the call alone, and no window changes its list while it sorts or draws it.
+//! by one load or store or by a borrow that ends before any other call.
+
+pub(crate) mod build_window;
 
 use crate::dropdown::show_drop_down_menu;
 use crate::engine_gui::{
-    EngListSortTypeFunction, eng_list_sort, eng_list_sort_partial,
-    get_total_capacity_of_articulated_parts, is_maglev, money, number, rail_type_names, velocity,
+    EngListSortTypeFunction, eng_list_sort, get_total_capacity_of_articulated_parts, is_maglev,
+    money, number, rail_type_names, velocity,
 };
 use crate::newgrf_badge_gui::{draw_badge_column, draw_badge_name_list};
 use crate::vehicle_gui::show_refit_options_list;
@@ -33,25 +32,25 @@ use openttd_kernels::economy_type::Price;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::group_type::GroupID;
 use openttd_kernels::gui_api::{
-    AccelerationModel, ColourShade, CompanyRef, Dimension, EngineDisplayFlag, EngineDisplayFlags,
-    EngineID, EngineImageType, EngineNameContext, EnginePicture, EngineRef, GUIBadgeClasses,
-    GUIEngineListItem, GameState, NativeEngineList, PAL_NONE, PALETTE_CRASH, RailVehicleTypes,
-    Rect, RectPadding, RegisterSpan, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
+    AccelerationModel, ColourShade, CompanyRef, Dimension, EMPTY_CARGO_ARRAY, EngineDisplayFlag,
+    EngineDisplayFlags, EngineID, EngineImageType, EngineNameContext, EnginePicture, EngineRef,
+    GUIBadgeClasses, GUIEngineListItem, GameState, PAL_NONE, PALETTE_CRASH, Point,
+    RailVehicleTypes, Rect, RectPadding, RegisterSpan, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
     SPR_GROUP_REPLACE_ACTIVE, ScrollbarRef, TestedEngineDetails, TextStyle, VehicleType, WidgetID,
-    WindowRecord, WindowRef, apply_water_class_speed_frac, centre_bounds, clamp_to_i32,
-    convert_date_to_ymd, date_to_year, draw_sprite_ignore_padding, draw_string,
+    WidgetSize, WindowClass, WindowNumber, WindowRef, apply_water_class_speed_frac, centre_bounds,
+    clamp_to_i32, convert_date_to_ymd, date_to_year, draw_sprite_ignore_padding, draw_string,
     draw_string_multi_line, draw_vehicle_engine, engine_capabilities,
-    engine_has_replacement_for_company, error_unknown_callback_result, ffi_slice, ffi_slice_mut,
-    get_aircraft_type_text, get_capacity_of_articulated_parts, get_cargo_type_by_label,
-    get_colour_gradient, get_cost, get_display_default_capacity, get_display_max_speed,
-    get_display_max_tractive_effort, get_display_weight, get_engine_palette, get_grf_config_name,
-    get_grf_string_with_text_stack, get_grfid, get_group_num_engines, get_height,
-    get_life_length_in_days, get_power, get_range, get_running_cost, get_scaled_sprite_size,
-    get_sprite_size, get_string, get_string_bounding_box, get_vehicle_callback,
-    get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
-    is_articulated_vehicle_refittable, iterate_sorted_cargo_specs, local_company,
-    pack_engine_name_d_param, settings_client, settings_game, str_natural_compare, to_percent16,
-    using_wallclock_units, vehicle_resolver, widget_dimensions,
+    engine_has_replacement_for_company, error_unknown_callback_result, get_aircraft_type_text,
+    get_capacity_of_articulated_parts, get_cargo_type_by_label, get_colour_gradient, get_cost,
+    get_display_default_capacity, get_display_max_speed, get_display_max_tractive_effort,
+    get_display_weight, get_engine_palette, get_grf_config_name, get_grf_string_with_text_stack,
+    get_grfid, get_group_num_engines, get_height, get_life_length_in_days, get_power, get_range,
+    get_running_cost, get_scaled_sprite_size, get_sprite_size, get_string, get_string_bounding_box,
+    get_vehicle_callback, get_vehicle_image_cell_size, gfx_draw_line, groups, gui_zoom,
+    invalidate_window_classes_data, invalidate_window_data, is_articulated_vehicle_refittable,
+    is_inside_mm, iterate_sorted_cargo_specs, local_company, maxdim, pack_engine_name_d_param,
+    settings_client, settings_game, str_natural_compare, to_percent16, using_wallclock_units,
+    vehicle_resolver, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
@@ -88,16 +87,10 @@ pub(crate) fn get_engine_list_height(r#type: VehicleType) -> u32 {
 }
 
 /// `_engine_sort_last_criteria`: last set sort criteria, for each vehicle type.
-#[unsafe(export_name = "_engine_sort_last_criteria")]
-#[expect(unsafe_code, reason = "a static the C++ windows use by its symbol")]
 static ENGINE_SORT_LAST_CRITERIA: GameState<[u8; 4]> = GameState::new([0; 4]);
 /// `_engine_sort_last_order`: last set direction of the sort order, for each vehicle type.
-#[unsafe(export_name = "_engine_sort_last_order")]
-#[expect(unsafe_code, reason = "a static the C++ windows use by its symbol")]
 static ENGINE_SORT_LAST_ORDER: GameState<[bool; 4]> = GameState::new([false; 4]);
 /// `_engine_sort_show_hidden_engines`: last set 'show hidden engines' setting for each vehicle type.
-#[unsafe(export_name = "_engine_sort_show_hidden_engines")]
-#[expect(unsafe_code, reason = "a static the C++ windows use by its symbol")]
 static ENGINE_SORT_SHOW_HIDDEN_ENGINES: GameState<[bool; 4]> = GameState::new([false; 4]);
 
 /// `_engine_sort_last_criteria[type]`.
@@ -931,6 +924,15 @@ fn show_additional_text(left: i32, right: i32, y: i32, engine: EngineID) -> i32 
     draw_string_multi_line(r, &text, style)
 }
 
+/// The details of an engine that has not been tested.
+pub(crate) const UNTESTED: TestedEngineDetails = TestedEngineDetails {
+    cost: 0,
+    cargo: CargoType::INVALID_CARGO,
+    capacity: 0,
+    mail_capacity: 0,
+    all_capacities: EMPTY_CARGO_ARRAY,
+};
+
 /// `TestedEngineDetails::FillDefaultCapacities`.
 pub(crate) fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineRef) {
     let at = |cargo: CargoType| usize::from(cargo.base());
@@ -954,10 +956,10 @@ pub(crate) fn fill_default_capacities(this: &mut TestedEngineDetails, e: EngineR
     }
 }
 
-/// `static_cast<GrfSpecFeature>(GSF_TRAINS + e->type)`.
-fn feature_of(e: EngineRef) -> GrfSpecFeature {
+/// `static_cast<GrfSpecFeature>(GSF_TRAINS + type)`: the feature of a vehicle type.
+pub(crate) fn feature_of(vehicle_type: VehicleType) -> GrfSpecFeature {
     GrfSpecFeature::from_underlying(
-        GrfSpecFeature::GSF_TRAINS.to_underlying() + e.r#type().to_underlying(),
+        GrfSpecFeature::GSF_TRAINS.to_underlying() + vehicle_type.to_underlying(),
     )
 }
 
@@ -1117,7 +1119,7 @@ fn draw_engine_badge_column(
         column_group,
         badge_classes,
         e.badges(),
-        feature_of(e),
+        feature_of(e.r#type()),
         Some(introduction_date),
         remap,
     );
@@ -1394,6 +1396,64 @@ fn draw_engine_count(
     tr
 }
 
+/// Make a widget large enough for a content of the size `d`, with its padding.
+pub(crate) fn fit(size: &mut WidgetSize, mut d: Dimension) {
+    d.width += size.padding.width;
+    d.height += size.padding.height;
+    size.size = maxdim(size.size, d);
+}
+
+/// A coordinate as `IsInsideMM` takes it.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "`IsInsideMM` takes a `size_t` for an `int`, below 0 too"
+)]
+const fn size(coordinate: i32) -> usize {
+    coordinate as usize
+}
+
+/// The windows that list engines of a type need updating.
+pub(crate) fn invalidate_engine_lists(vehicle_type: VehicleType) {
+    // Update the autoreplace window
+    let number = WindowNumber::from(vehicle_type);
+    invalidate_window_data(WindowClass::WC_REPLACE_VEHICLE, number, 0, false);
+    // The build windows needs updating as well
+    invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false);
+}
+
+/// Fold or unfold the group of `item`, if the click at `pt` in the list `widget` of the window `w`
+/// hit its circle. Returns whether it did.
+pub(crate) fn fold_clicked_group(
+    w: WindowRef,
+    widget: WidgetID,
+    pt: Point,
+    item: GUIEngineListItem,
+    vehicle_type: VehicleType,
+) -> bool {
+    let dim = widget_dimensions();
+    let r = w
+        .core_widget(widget)
+        .get_current_rect()
+        .shrink(dim.matrix)
+        .with_width(
+            dim.hsep_indent * (i32::from(item.indent) + 1),
+            current_text_dir() == TextDirection::TD_RTL,
+        );
+    if !item.flags.test(EngineDisplayFlag::HasVariants)
+        || !is_inside_mm(size(r.left), size(r.right), size(pt.x))
+    {
+        return false;
+    }
+
+    // toggle folded flag on engine
+    native_assert!(item.variant_id != EngineID::Invalid);
+    let engine = EngineRef::get(item.variant_id);
+    engine.set_display_flags(engine.display_flags().flip(EngineDisplayFlag::IsFolded));
+
+    invalidate_engine_lists(vehicle_type);
+    true
+}
+
 /// `DisplayVehicleSortDropDown`: display the dropdown for the vehicle sort criteria. `w` is the
 /// parent window (holds the dropdown button), `vehicle_type` the vehicle type being sorted,
 /// `selected` the currently selected sort criterium and `button` the widget button.
@@ -1424,9 +1484,9 @@ pub(crate) fn display_vehicle_sort_drop_down(
 }
 
 /// The recursive part of `GUIEngineListAddChildren`, for the current tree parent and the current
-/// tree indentation level. `push` is `dst.emplace_back(...)`.
+/// tree indentation level.
 fn add_children(
-    push: &mut impl FnMut(GUIEngineListItem),
+    dst: &mut Vec<GUIEngineListItem>,
     src: &[GUIEngineListItem],
     parent: EngineID,
     indent: u8,
@@ -1443,7 +1503,7 @@ fn add_children(
             flags = flags.reset(EngineDisplayFlag::Shaded);
             shown = last_variant;
         }
-        push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
+        dst.push(GUIEngineListItem::new(shown, item.engine_id, flags, indent));
 
         // Add variants if not folded
         if item.flags.test(EngineDisplayFlag::HasVariants)
@@ -1452,14 +1512,14 @@ fn add_children(
             let level = indent.wrapping_add(1);
             // Add this engine again as a child
             if !item.flags.test(EngineDisplayFlag::Shaded) {
-                push(GUIEngineListItem::new(
+                dst.push(GUIEngineListItem::new(
                     item.engine_id,
                     item.engine_id,
                     EngineDisplayFlags::EMPTY,
                     level,
                 ));
             }
-            add_children(push, src, item.engine_id, level);
+            add_children(dst, src, item.engine_id, level);
         }
     }
 }
@@ -1482,36 +1542,8 @@ pub(crate) fn gui_engine_list_add_children(
     dst: &mut Vec<GUIEngineListItem>,
     src: &[GUIEngineListItem],
 ) {
-    add_children(&mut |item| dst.push(item), src, EngineID::Invalid, 0);
+    add_children(dst, src, EngineID::Invalid, 0);
     continue_indentation_levels(dst);
-}
-
-/// [`gui_engine_list_add_children`] into the storage of a C++ list. Returns how many items the tree
-/// has.
-///
-/// If `dst` has no room for all of them, its contents are of no use, and the caller comes again
-/// with more.
-fn fill_engine_tree(dst: &mut [GUIEngineListItem], src: &[GUIEngineListItem]) -> usize {
-    let mut len = 0;
-    let mut push = |item| {
-        // An item for which there is no room only counts.
-        if let Some(place) = dst.get_mut(len) {
-            *place = item;
-        }
-        len += 1;
-    };
-    add_children(&mut push, src, EngineID::Invalid, 0);
-    if let Some(tree) = dst.get_mut(..len) {
-        continue_indentation_levels(tree);
-    }
-    len
-}
-
-/// `GetEngineListHeight`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_engine_list_height(r#type: VehicleType) -> u32 {
-    get_engine_list_height(r#type)
 }
 
 /// The function that sorts by a criterion.
@@ -1519,150 +1551,18 @@ pub(crate) fn sort_function(r#type: VehicleType, criterion: u8) -> EngListSortTy
     ENGINE_SORT_FUNCTIONS[place(r#type)][usize::from(criterion)]
 }
 
-/// `EngList_SortPartial`, by a criterion of a vehicle type; `EngList_Sort` with the whole list.
-///
-/// # Safety
-/// `items` are the `count` items of a list that nothing else reads or writes during the call.
-#[expect(unsafe_code, reason = "a C ABI export that sorts the caller's list")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_eng_list_sort(
-    items: *mut GUIEngineListItem,
-    count: usize,
-    r#type: VehicleType,
-    criterion: u8,
-    direction: bool,
-    begin: usize,
-    num_items: usize,
-) {
-    // SAFETY: This function's contract.
-    let el = unsafe { ffi_slice_mut(items, count) };
-    let compare = sort_function(r#type, criterion);
-    eng_list_sort_partial(el, compare, direction, begin, num_items);
-}
-
 /// `EngList_Sort(list, TrainEnginesThenWagonsSorter)`: make engines first, and then wagons. Before
 /// that it does what the original's only caller does.
-///
-/// # Safety
-/// `items` are the `count` items of a list that nothing else reads or writes during the call.
-#[expect(unsafe_code, reason = "a C ABI export that sorts the caller's list")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_sort_train_engines_then_wagons(
-    items: *mut GUIEngineListItem,
-    count: usize,
-) {
+pub(crate) fn sort_train_engines_then_wagons(el: &mut [GUIEngineListItem]) {
     // invalidate cached values for name sorter - engine names could change
     invalidate_name_cache();
 
-    // SAFETY: This function's contract.
-    let el = unsafe { ffi_slice_mut(items, count) };
     eng_list_sort(el, train_engines_then_wagons_sorter, false);
 }
 
 /// `_engine_sort_listing[type][criterion]`.
 pub(crate) fn engine_sort_string(r#type: VehicleType, criterion: u8) -> StringID {
     ENGINE_SORT_LISTING[place(r#type)][usize::from(criterion)]
-}
-
-/// [`engine_sort_string`].
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_sort_string(r#type: VehicleType, criterion: u8) -> StringID {
-    engine_sort_string(r#type, criterion)
-}
-
-/// `DisplayVehicleSortDropDown`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_display_vehicle_sort_drop_down(
-    w: *mut WindowRecord,
-    vehicle_type: VehicleType,
-    selected: i32,
-    button: WidgetID,
-) {
-    let w = WindowRef::from_ptr(w).expect("a window opens the menu");
-    display_vehicle_sort_drop_down(w, vehicle_type, selected, button);
-}
-
-/// `GUIEngineListAddChildren`.
-///
-/// # Safety
-/// `src` are the `count` items of a list that nothing writes during the call. `dst` are the
-/// `capacity` items of another list, which nothing else reads or writes during it.
-#[expect(unsafe_code, reason = "a C ABI export over the caller's lists")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_gui_engine_list_add_children(
-    dst: *mut GUIEngineListItem,
-    capacity: usize,
-    src: *const GUIEngineListItem,
-    count: usize,
-) -> usize {
-    // SAFETY: This function's contract.
-    let (dst, src) = unsafe { (ffi_slice_mut(dst, capacity), ffi_slice(src, count)) };
-    fill_engine_tree(dst, src)
-}
-
-/// `DrawEngineList`.
-///
-/// # Safety
-/// What `list` names lives during the call: `eng_count` items, a scrollbar and the badge
-/// classes.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its caller's list")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_draw_engine_list(list: &NativeEngineList) {
-    // SAFETY: This function's contract, and the module's.
-    let (eng_list, badge_classes) = unsafe {
-        (
-            ffi_slice(list.eng_list, list.eng_count),
-            &*list.badge_classes,
-        )
-    };
-    draw_engine_list(&EngineList {
-        r#type: list.r#type,
-        r: list.r,
-        eng_list,
-        sb: list.scrollbar(),
-        selected_id: list.selected_id,
-        show_count: list.show_count,
-        selected_group: list.selected_group,
-        badge_classes,
-    });
-}
-
-/// `DrawVehiclePurchaseInfo`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_vehicle_purchase_info(
-    left: i32,
-    right: i32,
-    y: i32,
-    engine_number: u16,
-    te: &TestedEngineDetails,
-) -> i32 {
-    draw_vehicle_purchase_info(left, right, y, EngineID::from_base(engine_number), te)
-}
-
-/// `TestedEngineDetails::FillDefaultCapacities`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_fill_default_capacities(te: &mut TestedEngineDetails, engine: u16) {
-    fill_default_capacities(te, EngineRef::get(EngineID::from_base(engine)));
-}
-
-/// `GetNewGRFAdditionalText`, for the filter of the purchase window: give the text to `sink`.
-/// Zero if there is none.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_get_newgrf_additional_text(
-    engine: u16,
-    sink: extern "C" fn(*mut std::ffi::c_void, *const u8, usize),
-    target: *mut std::ffi::c_void,
-) -> u8 {
-    let Some(text) = get_newgrf_additional_text(EngineID::from_base(engine)) else {
-        return 0;
-    };
-    sink(target, text.as_ptr(), text.len());
-    1
 }
 
 #[cfg(test)]

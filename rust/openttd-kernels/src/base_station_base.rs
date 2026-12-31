@@ -827,9 +827,10 @@ impl BaseStation {
 /// `SpecializedStation<T, Tis_waypoint>`: the statics of a class over the shared pool, so we
 /// don't have to test base stations that often. No value exists: both classes' items are
 /// [`BaseStation`] records.
-pub(crate) enum SpecializedStation<const IS_WAYPOINT: bool> {}
+#[derive(Clone, Copy, Debug)]
+pub enum SpecializedStation<const IS_WAYPOINT: bool> {}
 /// `Station`'s statics.
-pub(crate) type Station = SpecializedStation<false>;
+pub type Station = SpecializedStation<false>;
 /// `Waypoint`'s statics.
 pub(crate) type Waypoint = SpecializedStation<true>;
 
@@ -871,7 +872,8 @@ impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     }
 
     /// `GetByTile(tile)`: the station of this type belonging to a specific tile, else null.
-    pub(crate) fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut BaseStation {
+    #[must_use]
+    pub fn get_by_tile(world: &World<'_>, tile: TileIndex) -> *mut BaseStation {
         Self::get_if_valid(world.shared, world.get_station_index(tile))
     }
 
