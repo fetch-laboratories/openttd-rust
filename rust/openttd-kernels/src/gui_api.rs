@@ -191,6 +191,7 @@ pub use crate::newgrf_station::{
 };
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
+pub use crate::news_type::NewsItem;
 pub use crate::objectives::{CmdGoalQuestionAnswer, CmdStoryPageButton};
 pub use crate::objects::draw::draw_object_in_gui;
 pub use crate::objects::{CmdBuildObject, CmdBuildObjectArea, iterate_own_object_specs};
@@ -458,7 +459,7 @@ pub use crate::window_gui::{
     gui_show_tooltips, sort_button_width, special_mouse_mode, widget_dimensions,
 };
 pub use crate::window_openers::{
-    NewsItem, get_statusbar_news, get_vehicle_image_cell_size, hide_active_news_message,
+    get_statusbar_news, get_vehicle_image_cell_size, hide_active_news_message,
     news_item_get_status_text, news_item_headline, show_ai_config_window, show_build_bridge_window,
     show_build_industry_window, show_build_trees_toolbar, show_build_vehicle_window,
     show_cheat_window, show_client_list, show_company, show_company_livery_window,

@@ -110,37 +110,6 @@ struct StatusBarWindow {
 }
 
 impl StatusBarWindow {
-    /// The constructor.
-    fn open() {
-        new_window(
-            &MAIN_STATUS_DESC,
-            |w| Self {
-                saving: Cell::new(false),
-                ticker_scroll: Cell::new(TICKER_STOP),
-                _ticker_scroll_interval: IntervalTimer::new(w, 15, Self::scroll_ticker),
-                reminder_timeout: TimeoutTimer::new(
-                    w,
-                    REMINDER_START,
-                    |_, w| w.set_widget_dirty(WID_S_MIDDLE),
-                    false,
-                ),
-                _daily_interval: WindowCalendarTimer::new(
-                    w,
-                    TPeriod {
-                        trigger: Trigger::DAY,
-                        priority: Priority::NONE,
-                    },
-                    |_, w| w.set_widget_dirty(WID_S_LEFT),
-                ),
-            },
-            |_, w| {
-                w.init_nested(WindowNumber::from_base(0));
-                w.reset_flag(WindowFlag::WhiteBorder);
-                position_statusbar(Some(w));
-            },
-        );
-    }
-
     /// The callback of `ticker_scroll_interval`.
     fn scroll_ticker(&self, w: WindowRef, count: u32) {
         if pause_mode().any() {
@@ -380,7 +349,33 @@ fn is_news_ticker_shown() -> bool {
 
 /// `ShowStatusBar`: show our status bar.
 pub(crate) fn show_status_bar() {
-    StatusBarWindow::open();
+    new_window(
+        &MAIN_STATUS_DESC,
+        |w| StatusBarWindow {
+            saving: Cell::new(false),
+            ticker_scroll: Cell::new(TICKER_STOP),
+            _ticker_scroll_interval: IntervalTimer::new(w, 15, StatusBarWindow::scroll_ticker),
+            reminder_timeout: TimeoutTimer::new(
+                w,
+                REMINDER_START,
+                |_, w| w.set_widget_dirty(WID_S_MIDDLE),
+                false,
+            ),
+            _daily_interval: WindowCalendarTimer::new(
+                w,
+                TPeriod {
+                    trigger: Trigger::DAY,
+                    priority: Priority::NONE,
+                },
+                |_, w| w.set_widget_dirty(WID_S_LEFT),
+            ),
+        },
+        |_, w| {
+            w.init_nested(WindowNumber::from_base(0));
+            w.reset_flag(WindowFlag::WhiteBorder);
+            position_statusbar(Some(w));
+        },
+    );
 }
 
 /// `IsNewsTickerShown`. It goes with #1510.

@@ -22,6 +22,7 @@ use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::network_type::DestType;
+use crate::news_type::NewsItem;
 use crate::services::ByteSpan;
 use crate::station_gui::{StationCoverageType, StationPickerCaptures};
 use crate::station_type::StationID;
@@ -403,13 +404,6 @@ pub fn show_town_directory() {
 /// #1510.
 pub(crate) fn init_news_item_structs() {
     (openers().init_news_item_structs)();
-}
-
-/// `NewsItem`, which is C++ until #1510 ports the news.
-#[repr(C)]
-#[derive(Debug)]
-pub struct NewsItem {
-    _opaque: [u8; 0],
 }
 
 /// `GetStatusbarNews` (`news_func.h`): get pointer to the current status bar news item, which lives

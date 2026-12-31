@@ -217,29 +217,11 @@ fn to_int(value: f64) -> i32 {
 }
 
 impl SelectGameWindow {
-    /// The constructor.
-    fn open() {
-        new_window(
-            &SELECT_GAME_DESC,
-            |_| Self {
-                intro_viewport_commands: WindowCell::new(Vec::new()),
-                cur_viewport_command_index: Cell::new(usize::MAX),
-                cur_viewport_command_time: Cell::new(0),
-                mouse_idle_time: Cell::new(0),
-                mouse_idle_pos: Cell::new(cursor().pos.get()),
-            },
-            |this, w| {
-                w.create_nested_tree();
-                w.finish_init_nested(WindowNumber::from_base(0));
-
-                this.read_intro_game_viewport_commands();
-            },
-        );
-    }
-
     /// `ReadIntroGameViewportCommands`: find and parse all viewport command signs. Fills
     /// `intro_viewport_commands` and deletes parsed signs from the world.
     fn read_intro_game_viewport_commands(&self) {
+        // `sign_groups` matches the commands: T, spaces, integer, spaces, flags, spaces, integer.
+
         // List of signs successfully parsed to delete afterwards.
         let mut signs_to_delete = Vec::new();
         let mut commands = Vec::new();
@@ -561,7 +543,22 @@ pub(crate) static SELECT_GAME_DESC: RustWindowDesc = RustWindowDesc::new(
 
 /// `ShowSelectGameWindow`.
 pub(crate) fn show_select_game_window() {
-    SelectGameWindow::open();
+    new_window(
+        &SELECT_GAME_DESC,
+        |_| SelectGameWindow {
+            intro_viewport_commands: WindowCell::new(Vec::new()),
+            cur_viewport_command_index: Cell::new(usize::MAX),
+            cur_viewport_command_time: Cell::new(0),
+            mouse_idle_time: Cell::new(0),
+            mouse_idle_pos: Cell::new(cursor().pos.get()),
+        },
+        |this, w| {
+            w.create_nested_tree();
+            w.finish_init_nested(WindowNumber::from_base(0));
+
+            this.read_intro_game_viewport_commands();
+        },
+    );
 }
 
 /// `AskExitGameCallback`.
