@@ -400,6 +400,12 @@ def merge_base_trap(head: str) -> str | None:
     )
 
 
+def refuse_trap(pull: dict, head: str, again: str) -> None:
+    """Refuse a head that GitHub reads as conflicting for its merge bases alone."""
+    if pull.get("mergeable") is False and (trap := merge_base_trap(head)):
+        raise ValueError(f"{trap}, and {again}")
+
+
 def github_conflict(head: str, again: str) -> str:
     """The refusal of a head that GitHub reads as conflicting, ending in `again`."""
     if trap := merge_base_trap(head):
@@ -851,8 +857,7 @@ def ready(args: argparse.Namespace) -> str:
     if expected := checkout_head(args.pr, cast(PullHead, pull["head"])):
         pull = pushed_head(repository, args.pr, pull, expected)
     head = expected_head(pull, expected)
-    if pull.get("mergeable") is False and (trap := merge_base_trap(head)):
-        raise ValueError(f"{trap}, and mark it ready again")
+    refuse_trap(pull, head, "mark it ready again")
     require_stamp(args.pr, head, args.unstamped)
     require_attribution(args.pr, pull.get("body"))
     # Before the mark a status is missing only because the push started no Quick
@@ -864,11 +869,13 @@ def ready(args: argparse.Namespace) -> str:
     # A push during the reads must not be marked on the old head's stamp: each
     # mark follows a read of the head.
     pull = still_at(repository, args.pr, head)
+    refuse_trap(pull, head, "mark it ready again")
     if not pull.get("draft") and quick and quick["conclusion"] == "skipped":
         # Quick skipped a draft; a push landing with the ready mark left only
         # that skip at this head. Marking ready again starts it.
         gh("pr", "ready", str(args.pr), "--repo", repository, "--undo")
-        still_at(repository, args.pr, head)
+        pull = still_at(repository, args.pr, head)
+        refuse_trap(pull, head, "mark it ready again")
         gh("pr", "ready", str(args.pr), "--repo", repository)
         print(
             f"PR #{args.pr} at {head} had only a skipped {QUICK}; returned it to "
@@ -2517,6 +2524,7 @@ def pull_checks(pr: int, pull: dict) -> str:
     pending mergeability passes: state runs these and must not wait."""
     head = current_head(pull)
     if pull.get("draft"):
+        refuse_trap(pull, head, f"mark it ready with ci.py ready {pr}")
         raise ValueError(f"PR #{pr} is a draft; mark it ready with ci.py ready")
     if pull.get("mergeable") is False:
         raise ValueError(github_conflict(head, "enqueue again once Quick is green"))

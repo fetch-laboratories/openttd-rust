@@ -157,6 +157,21 @@ class RequestTests(unittest.TestCase):
             [(*mark, "--undo"), mark],
         )
 
+    def test_ready_marks_nothing_when_the_last_read_finds_two_merge_bases(self) -> None:
+        # The first read of a pushed head still has its mergeability pending.
+        reads = [dict(PULL, mergeable=None), dict(PULL, mergeable=False)]
+        args = argparse.Namespace(repo="example/fork", pr=170, unstamped=None)
+        with (
+            patch.object(ci, "api", side_effect=reads),
+            patch.object(ci, "ensure_full_status", return_value=None),
+            patch.object(ci, "latest_quick", return_value=None),
+            patch.object(ci, "merge_base_trap", return_value="two bases"),
+            patch.object(ci, "gh") as gh,
+            self.assertRaisesRegex(ValueError, "^two bases, and mark it ready again"),
+        ):
+            ci.ready(args)
+        gh.assert_not_called()
+
     def test_ready_refuses_a_body_without_its_attribution_line(self) -> None:
         with self.assertRaisesRegex(ValueError, "attribution line"):
             self.ready([], draft=True, body="Agent: /x")
@@ -1670,9 +1685,14 @@ class MergeBaseTrapTests(unittest.TestCase):
         pull = dict(PULL, mergeable=False)
         with (
             patch.object(ci, "merge_base_trap", return_value="two bases"),
-            self.assertRaisesRegex(ValueError, "^two bases, and enqueue again"),
         ):
-            ci.pull_checks(170, pull)
+            with self.assertRaisesRegex(ValueError, "^two bases, and enqueue again"):
+                ci.pull_checks(170, pull)
+            # A draft too: ready would refuse the head.
+            with self.assertRaisesRegex(ValueError, "^two bases, and mark it ready"):
+                ci.pull_checks(170, dict(pull, draft=True))
+        with self.assertRaisesRegex(ValueError, "is a draft"):
+            ci.pull_checks(170, dict(pull, draft=True))
 
 
 class QueueWaitTests(unittest.TestCase):
