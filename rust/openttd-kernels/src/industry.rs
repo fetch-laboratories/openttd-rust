@@ -145,27 +145,22 @@ pub(crate) fn tile_belongs_to_industry(
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(i: *mut Industry) -> bool {
-    // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
-    (0..accepted_count(i)).any(|slot| is_valid_cargo_type(unsafe { (*accepted(i, slot)).cargo }))
+    (0..accepted_count(i)).any(|slot| is_valid_cargo_type(accepted_cargo(i, slot)))
 }
 /// `for (const auto &a : i->accepted)`: visit each accepted slot's cargo in slot order.
 pub(crate) fn for_each_cargo_accepted(i: *mut Industry, mut visit: impl FnMut(CargoType)) {
     for slot in 0..accepted_count(i) {
-        // SAFETY: A live industry; immediate copy before the visit.
-        visit(unsafe { (*accepted(i, slot)).cargo });
+        visit(accepted_cargo(i, slot));
     }
 }
 /// `Industry::IsCargoProduced()`: any slot holds a valid cargo.
-#[expect(unsafe_code, reason = "field-sized loads of the live industry's slots")]
 pub(crate) fn is_cargo_produced(i: *mut Industry) -> bool {
-    // SAFETY: A live slot of a live industry, under the game-state mutex; one field-sized load.
-    (0..produced_count(i)).any(|slot| is_valid_cargo_type(unsafe { (*produced(i, slot)).cargo }))
+    (0..produced_count(i)).any(|slot| is_valid_cargo_type(produced_cargo(i, slot)))
 }
 /// `for (const auto &p : i->produced)`: visit each produced slot's cargo in slot order.
 pub(crate) fn for_each_cargo_produced(i: *mut Industry, mut visit: impl FnMut(CargoType)) {
     for slot in 0..produced_count(i) {
-        // SAFETY: A live industry; immediate copy before the visit.
-        visit(unsafe { (*produced(i, slot)).cargo });
+        visit(produced_cargo(i, slot));
     }
 }
 /// `IndustryTypeBuildData`.
@@ -331,6 +326,18 @@ pub(crate) fn accepted(i: *mut Industry, slot: usize) -> *mut AcceptedCargo {
     // SAFETY: A live industry under the game-state mutex, and `slot` is below the length, as the
     // original's subscript requires; the vector's borrow ends here.
     unsafe { (*i).accepted.as_mut_ptr().add(slot) }
+}
+/// `i->produced[slot].cargo`.
+#[expect(unsafe_code, reason = "a field-sized load of the live industry's slot")]
+fn produced_cargo(i: *mut Industry, slot: usize) -> CargoType {
+    // SAFETY: A live slot of a live industry, under the game-state mutex.
+    unsafe { (*produced(i, slot)).cargo }
+}
+/// `i->accepted[slot].cargo`.
+#[expect(unsafe_code, reason = "a field-sized load of the live industry's slot")]
+fn accepted_cargo(i: *mut Industry, slot: usize) -> CargoType {
+    // SAFETY: A live slot of a live industry, under the game-state mutex.
+    unsafe { (*accepted(i, slot)).cargo }
 }
 fn produced_count(i: *mut Industry) -> usize {
     // SAFETY: A live industry under the game-state mutex; the vector's borrow ends here.

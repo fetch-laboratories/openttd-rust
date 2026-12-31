@@ -32,14 +32,12 @@
 
 extern "C" ClientID _network_own_client_id; ///< Our client identifier; Rust's (network_client.rs), used in place.
 extern "C" ClientID _redirect_console_to_client; ///< If not invalid, redirect the console output to a client; Rust's (console.rs), used in place.
-extern uint8_t _network_reconnect;
 
 /* Rust owns the lists (network_internal.rs); they are read in place. */
 extern "C" {
 extern RustVector<RustVector<uint8_t>> _network_bind_list; ///< The addresses to bind on.
 extern RustVector<RustVector<uint8_t>> _network_host_list; ///< The servers we know.
 extern RustVector<RustVector<uint8_t>> _network_ban_list; ///< The banned clients.
-void openttd_rust_string_list_append(RustVector<RustVector<uint8_t>> *list, OpenTTDByteSpan item);
 void openttd_rust_string_list_erase(RustVector<RustVector<uint8_t>> *list, size_t index);
 }
 
@@ -64,7 +62,13 @@ inline NetworkCompanyStatsArray NetworkGetCompanyStats()
 	return stats;
 }
 
-bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, const std::string &join_server_password = "");
+/** Joins the server at \a connection_string, as \a default_company if that names none; without the password that it needs, the player is asked. */
+inline bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, std::string_view join_server_password = {}) { return openttd_rust_network_connect_game(RustByteSpan(connection_string), default_company.base(), RustByteSpan(join_server_password)) != 0; }
+/** The client's connection (network_client.rs). */
+struct MyClient {
+	/** Whether the client is actually connected (and in the game). */
+	static bool IsConnected() { return openttd_rust_network_client_is_connected() != 0; }
+};
 inline void NetworkClientRequestMove(CompanyID company) { openttd_rust_network_client_request_move(company.base()); }
 inline void NetworkClientSendRcon(std::string_view password, std::string_view command) { openttd_rust_network_client_send_rcon(RustByteSpan(password), RustByteSpan(command)); }
 inline void NetworkClientSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, int64_t data = 0) { openttd_rust_network_client_send_chat(action, type, dest, RustByteSpan(msg), data); }
@@ -72,7 +76,8 @@ inline bool NetworkClientPreferTeamChat(const NetworkClientInfo *cio) { return o
 inline uint NetworkMaxCompaniesAllowed() { return openttd_rust_network_max_companies_allowed(); }
 inline bool NetworkMaxCompaniesReached() { return openttd_rust_network_max_companies_reached() != 0; }
 inline void NetworkPrintClients() { openttd_rust_network_print_clients(); }
-std::string_view NetworkGetPublicKeyOfClient(ClientID client_id);
+/** A view of the public key of the client, which is empty when the client does not exist. */
+inline std::string_view NetworkGetPublicKeyOfClient(ClientID client_id) { return RustByteSpanView(openttd_rust_network_public_key_of_client(client_id)); }
 
 
 /*** Commands ran by the server ***/
@@ -85,9 +90,9 @@ inline void NetworkServerDoMove(ClientID client_id, CompanyID company_id) { open
 inline void NetworkServerSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, ClientID from_id, int64_t data = 0, bool from_admin = false) { openttd_rust_network_server_send_chat(action, type, dest, RustByteSpan(msg), from_id, data, from_admin); }
 inline void NetworkServerSendExternalChat(std::string_view source, TextColour colour, std::string_view user, std::string_view msg) { openttd_rust_network_server_send_external_chat(RustByteSpan(source), colour, RustByteSpan(user), RustByteSpan(msg)); }
 
-void NetworkServerKickClient(ClientID client_id, std::string_view reason);
-uint NetworkServerKickOrBanIP(ClientID client_id, bool ban, std::string_view reason);
-uint NetworkServerKickOrBanIP(std::string_view ip, bool ban, std::string_view reason);
+inline void NetworkServerKickClient(ClientID client_id, std::string_view reason) { openttd_rust_network_server_kick_client(client_id, RustByteSpan(reason)); }
+inline uint NetworkServerKickOrBanIP(ClientID client_id, bool ban, std::string_view reason) { return openttd_rust_network_server_kick_or_ban_client_ip(client_id, ban, RustByteSpan(reason)); }
+inline uint NetworkServerKickOrBanIP(std::string_view ip, bool ban, std::string_view reason) { return openttd_rust_network_server_kick_or_ban_ip(RustByteSpan(ip), ban, RustByteSpan(reason)); }
 
 void NetworkInitChatMessage();
 void NetworkReInitChatBoxSize();

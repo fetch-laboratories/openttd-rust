@@ -158,17 +158,9 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 #	error "The Rust archive's harfbuzz feature must match this game's WITH_HARFBUZZ"
 #endif
 
-/* Rust calls libcurl (cargo feature curl) where this game has it. */
-#if defined(WITH_CURL) != defined(OPENTTD_RUST_CURL)
-#	error "The Rust archive's curl feature must match this game's WITH_CURL"
-#endif
-
-/* And the libraries of the savegame formats (cargo features liblzma and lzo). */
+/* And liblzma, of a savegame format (cargo feature liblzma). */
 #if defined(WITH_LIBLZMA) != defined(OPENTTD_RUST_LIBLZMA)
 #	error "The Rust archive's liblzma feature must match this game's WITH_LIBLZMA"
-#endif
-#if defined(WITH_LZO) != defined(OPENTTD_RUST_LZO)
-#	error "The Rust archive's lzo feature must match this game's WITH_LZO"
 #endif
 /* And the libraries of the sound drivers (cargo features sdl2 and allegro). */
 #if defined(WITH_SDL2) != defined(OPENTTD_RUST_SDL2)

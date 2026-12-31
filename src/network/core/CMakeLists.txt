@@ -15,7 +15,6 @@ add_files(
     tcp_content_type.h
     tcp_coordinator.cpp
     tcp_coordinator.h
-    tcp_game.cpp
     tcp_game.h
     tcp_listen.h
     tcp_stun.cpp

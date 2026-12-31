@@ -193,15 +193,6 @@ bool Packet::PrepareToRead()
 }
 
 /**
- * Get the \c PacketType from this packet.
- * @return The packet type.
- */
-PacketType Packet::GetPacketType() const
-{
-	return openttd_rust_packet_get_type(&this->state);
-}
-
-/**
  * Read a 8 bits integer from the packet.
  * @return The read data.
  */

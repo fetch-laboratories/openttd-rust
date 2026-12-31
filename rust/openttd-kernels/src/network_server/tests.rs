@@ -19,7 +19,6 @@ use std::sync::atomic::AtomicBool;
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static SOCKETS: Cell<&'static [Cell<GameSocket>]> = const { Cell::new(&[]) };
     /// The chat packets that the server queued: the receiver's ID and the packet behind its size.
     static SENT: RefCell<Vec<(u32, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
     static ADMINS: Cell<usize> = const { Cell::new(0) };
@@ -64,24 +63,7 @@ extern "C" fn company() -> *const crate::company::Services {
     })
 }
 
-#[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
-extern "C" fn next_client(from: usize, client: *mut crate::network_command::Client) -> bool {
-    let Some(socket) = SOCKETS.get().get(from) else {
-        return false;
-    };
-    // SAFETY: The caller's live out-parameter.
-    unsafe {
-        client.write(crate::network_command::Client {
-            socket: socket.as_ptr(),
-            index: from,
-        });
-    };
-    true
-}
 extern "C" fn network() -> &'static crate::network_frame::Services {
-    extern "C" fn client_id(cs: *mut GameSocket) -> u32 {
-        socket::info(cs).unwrap().client_id().to_underlying()
-    }
     extern "C" fn admin_chat(_: u8, _: u8, _: u32, _: ByteSpan, _: i64, _: bool) {
         ADMINS.set(ADMINS.get() + 1);
     }
@@ -95,17 +77,12 @@ extern "C" fn network() -> &'static crate::network_frame::Services {
             admin_update,
             ..tt::NETWORK_CONNECTION
         }),
-        dispatch: leak(crate::network_dispatch::Services {
-            client_id,
-            ..tt::NETWORK_DISPATCH
-        }),
         ..tt::NETWORK_FRAME
     })
 }
 /// The socket of [`connect`] that has this TCP socket.
 fn socket_of(tcp: *mut NetworkTCPSocketHandler) -> *mut GameSocket {
-    let mut sockets = SOCKETS.get().iter().map(Cell::as_ptr);
-    sockets.find(|&cs| socket::tcp(cs) == tcp).unwrap()
+    iterate().find(|&cs| socket::tcp(cs) == tcp).unwrap()
 }
 /// Keep a packet that the server queues, for the client of its socket.
 #[expect(unsafe_code, reason = "reads the test's leaked tables and packets")]
@@ -113,7 +90,7 @@ fn record_sent(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
     let Event::Queued(p) = event else {
         return;
     };
-    let receiver = socket::info(socket_of(tcp)).unwrap().client_id();
+    let receiver = socket::client_id(socket_of(tcp));
     // SAFETY: The live packet's initialized bytes.
     let packet = unsafe { std::slice::from_raw_parts(p.data, p.size) }[2..].to_vec();
     SENT.with_borrow_mut(|sent| sent.push((receiver.to_underlying(), packet)));
@@ -124,7 +101,6 @@ extern "C" fn network_command() -> &'static crate::network_command::Services {
         // SAFETY: Leaked by `company`.
         company: unsafe { &*company() },
         network,
-        next_client,
         ..tt::NETWORK_COMMAND
     })
 }
@@ -172,7 +148,7 @@ extern "C" fn command_type(_: u8) -> u8 {
     crate::command_type::CommandType::ServerSetting.to_underlying()
 }
 
-/// The tables of a server with these companies, whose sockets [`SOCKETS`] lists.
+/// The tables of a server with these companies, with no client yet.
 fn server(ids: &[u8]) -> &'static mut TestCompanies {
     crate::map_func::fixture::install(6, 4096, 4096, true, |_, _| {});
     let companies = valid_companies(ids);
@@ -187,39 +163,13 @@ fn server(ids: &[u8]) -> &'static mut TestCompanies {
 }
 
 /// The active sockets of clients 2 and up, with these names and companies.
-#[expect(unsafe_code, reason = "stores to the test's own sockets")]
 fn connect(clients: &[(&[u8], CompanyID)]) {
-    let sockets: Vec<_> = (2..)
-        .zip(clients)
-        .map(|(id, &(name, playas))| {
-            let mut cs = GameSocket {
-                outgoing: Box::into_raw(Box::new(crate::network_command::CommandQueue {
-                    data: std::ptr::null_mut(),
-                    size: 0,
-                    capacity: 0,
-                })),
-                status: ClientStatus::STATUS_ACTIVE.0,
-                sync: Box::into_raw(Box::new(crate::network_frame::SocketSync {
-                    receive_limit: 0,
-                    last_frame: 0,
-                    last_frame_server: 0,
-                    last_token_frame: 0,
-                    lag_test: 0,
-                    last_token: 0,
-                    token: 0,
-                })),
-                ..socket::test_socket()
-            };
-            socket::set_info(&raw mut cs, client(id, name, playas));
-            Cell::new(cs)
-        })
-        .collect();
-    let sockets: &[Cell<GameSocket>] = Vec::leak(sockets);
-    for cs in sockets {
-        crate::raw_field::write_field!(cs.as_ptr(), game, cs.as_ptr().cast());
-        crate::raw_field::write_field!(cs.as_ptr(), server, cs.as_ptr().cast());
+    for (id, &(name, playas)) in (2..).zip(clients) {
+        let cs = testing::client(id);
+        set_status(cs, ClientStatus::STATUS_ACTIVE);
+        socket::set_info(cs, client(id, name, playas));
     }
-    SOCKETS.set(sockets);
+    crate::debug::tests::take();
     crate::network_tcp::testing::observe(record_sent);
 }
 
@@ -629,7 +579,8 @@ const DONE: u8 = 23;
 
 /// The `n`th socket of [`connect`].
 fn nth(n: usize) -> *mut GameSocket {
-    SOCKETS.get()[n].as_ptr()
+    let client_id = ClientID::from_underlying(u32::try_from(n + 2).unwrap());
+    get_by_client_id(client_id).unwrap()
 }
 
 /// Type and content of what the server queued, behind a MAC that `streams` checks.
@@ -684,7 +635,7 @@ fn a_map_fills_its_packets_and_its_size_goes_first() {
         assert_eq!(opened(receive), expected);
         assert!(!transfer_to_network_queue(cs));
         destroy_savegame(cs);
-        assert!(socket::savegame(cs).is_null());
+        assert!(!has_savegame(cs));
     }
 }
 
@@ -738,22 +689,21 @@ fn a_client_that_leaves_ends_its_save() {
 #[cfg(test)] // As above.
 thread_local! {
     static EVENTS: RefCell<Vec<(&'static str, u32)>> = const { RefCell::new(Vec::new()) };
-    static CONNECTED: Cell<*mut u8> = const { Cell::new(std::ptr::null_mut()) };
 }
-fn event(name: &'static str, cs: *mut c_void) {
-    let id = socket::info(cs.cast()).unwrap().client_id().to_underlying();
-    EVENTS.with_borrow_mut(|events| events.push((name, id)));
+fn event(name: &'static str, client_id: u32) {
+    EVENTS.with_borrow_mut(|events| events.push((name, client_id)));
 }
 /// `_network_game_info.clients_on` and `_network_clients_connected`.
-#[expect(unsafe_code, reason = "reads the test's leaked counter")]
 fn counters() -> (u8, u8) {
-    // SAFETY: The leaked counter of this test.
-    let connected = unsafe { CONNECTED.get().read() };
-    (crate::network_game_info::clients_on(), connected)
+    (
+        crate::network_game_info::clients_on(),
+        network_clients_connected(),
+    )
 }
 fn observe_download(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
+    let client_id = socket::client_id(socket_of(tcp)).to_underlying();
     if matches!(event, Event::ClosingDown) {
-        self::event("send", socket_of(tcp).cast());
+        self::event("send", client_id);
         return;
     }
     record_sent(tcp, event);
@@ -769,17 +719,14 @@ fn observe_download(tcp: *mut NetworkTCPSocketHandler, event: &Event<'_>) {
         }
         other => panic!("packet {other}"),
     };
-    self::event(name, socket_of(tcp).cast());
+    self::event(name, client_id);
 }
-extern "C" fn admin_error(cs: *mut c_void, error: u8) {
+extern "C" fn admin_error(client_id: u32, error: u8) {
     assert_eq!(
         error,
         NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying()
     );
-    event("admin error", cs);
-}
-extern "C" fn delete(cs: *mut c_void) {
-    event("delete", cs);
+    event("admin error", client_id);
 }
 /// Whether the second save may go on.
 static RELEASED: AtomicBool = AtomicBool::new(false);
@@ -798,7 +745,7 @@ fn begin(_: &'static str) {
 /// On the game thread, when it has started a save thread: the first map is done at once.
 fn started(name: &'static str, thread: &std::thread::JoinHandle<()>) {
     assert_eq!(name, "ottd:savegame");
-    assert!(socket::savegame(nth(0)).is_null(), "the first save is over");
+    assert!(!has_savegame(nth(0)), "the first save is over");
     assert_eq!(counters(), (4, 4), "no connection has closed");
     let saves = EVENTS.with_borrow_mut(|events| {
         events.push(("save", 0));
@@ -827,19 +774,15 @@ fn downloading() -> &'static crate::network_frame::Services {
         crate::network_tcp::set_sock(socket::tcp(cs), crate::network_tcp::testing::connection().0);
     }
     crate::network_tcp::testing::observe(observe_download);
-    CONNECTED.set(Box::into_raw(Box::new(4)));
+    set_network_clients_connected(4);
     crate::network_game_info::set_clients_on(4);
-    let base = network();
     let connection = leak(crate::network_connection::Services {
         admin_error,
-        clients_connected: CONNECTED.get(),
         ..tt::NETWORK_CONNECTION
     });
     leak(crate::network_frame::Services {
         command: network_command(),
         connection,
-        dispatch: base.dispatch,
-        socket_delete: delete,
         ..tt::NETWORK_FRAME
     })
 }
@@ -892,8 +835,14 @@ fn the_end_of_a_download_starts_the_next_ones_before_it_closes() {
     assert_eq!(close(), quit);
     assert_eq!(counters(), (3, 3));
     assert_eq!(EVENTS.take(), []);
-    socket::process_deferred(f);
-    assert_eq!(EVENTS.take(), [("delete", 2)]);
+    let clients = || -> Vec<_> {
+        let ids = iterate().map(|cs| socket::client_id(cs).to_underlying());
+        ids.collect()
+    };
+    let infos = || ClientInfoRef::iterate().count();
+    assert_eq!((clients(), infos()), (vec![2, 3, 4, 5], 4));
+    socket::process_deferred();
+    assert_eq!((clients(), infos()), (vec![3, 4, 5], 3));
 
     // The save of the client that still downloads goes on to its end.
     assert!(!transfer_to_network_queue(nth(2)));

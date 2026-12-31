@@ -45,7 +45,6 @@ extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_company_initialize(CompanyFinances *, uint32_t, uint32_t, uint32_t, uint32_t);
 void *OPENTTD_RUST_CALL openttd_rust_economy_state();
 int64_t *OPENTTD_RUST_CALL openttd_rust_economy_prices();
-int64_t *OPENTTD_RUST_CALL openttd_rust_company_scores();
 uint32_t *OPENTTD_RUST_CALL openttd_rust_company_tick();
 int64_t OPENTTD_RUST_CALL openttd_rust_company_max_loan(const CompanyFinances *);
 void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
@@ -54,7 +53,6 @@ void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTT
 Company *OPENTTD_RUST_CALL openttd_rust_company_startup(const OpenTTDCompanyServices *, ScriptUnwind *, bool, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_hostile_takeover_value(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *);
-int32_t OPENTTD_RUST_CALL openttd_rust_company_update_rating(const OpenTTDCompanyServices *, OpenTTDCompanyRecord *, bool);
 void OPENTTD_RUST_CALL openttd_rust_company_change_ownership(const OpenTTDCompanyServices *, const OpenTTDTileOwnerContext *, uint8_t, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_economy_get_price(const OpenTTDSharedServices *, uint8_t, uint32_t, const GRFFile *, int32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_economy_scale_by_inverse_cargo_scale(uint32_t, bool);

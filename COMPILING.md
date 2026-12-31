@@ -4,7 +4,8 @@
 
 OpenTTD makes use of the following external libraries:
 
-- (encouraged) breakpad: creates minidumps on crash
+- (encouraged) breakpad: creates minidumps on crash (Linux only; Windows creates
+   them without it)
 - (encouraged) zlib: (de)compressing of old (0.3.0-1.0.5) savegames, content downloads,
    PNG screenshots and heightmaps
 - (encouraged) liblzma: (de)compressing of savegames (1.1.0 and later)
@@ -49,7 +50,6 @@ by following the `Quick Start` instructions of their
 After this, you can install the dependencies OpenTTD needs. We advise to use
 the `static` versions, and OpenTTD currently needs the following dependencies:
 
-- breakpad
 - liblzma
 - lzo
 - zlib

@@ -1665,6 +1665,11 @@ impl WindowRef {
         self.set_widget_lowered_state(widget_index, true);
     }
 
+    /// `RaiseWidget`: marks a widget as raised.
+    pub fn raise_widget(self, widget_index: WidgetID) {
+        self.set_widget_lowered_state(widget_index, false);
+    }
+
     /// `IsWidgetLowered`: gets the lowered state of a widget.
     #[must_use]
     pub fn is_widget_lowered(self, widget_index: WidgetID) -> bool {
@@ -1701,7 +1706,11 @@ impl WindowRef {
     ///
     /// The widget does not know where a list printed at the widget ends, so below a list is not a
     /// wrong position.
-    pub(crate) fn get_row_from_widget(
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn get_row_from_widget(
         self,
         clickpos: i32,
         widget: WidgetID,

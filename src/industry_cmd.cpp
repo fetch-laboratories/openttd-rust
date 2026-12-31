@@ -9,7 +9,6 @@
 
 #include "stdafx.h"
 #include "misc/history_type.hpp"
-#include "misc/history_func.hpp"
 #include "clear_map.h"
 #include "industry.h"
 #include "station_base.h"

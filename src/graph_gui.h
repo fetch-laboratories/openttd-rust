@@ -11,15 +11,14 @@
 #define GRAPH_GUI_H
 
 #include "window_type.h"
+#include "rust/call_ffi.h"
 
-void ShowOperatingProfitGraph();
-void ShowIncomeGraph();
-void ShowDeliveredCargoGraph();
-void ShowPerformanceHistoryGraph();
-void ShowCompanyValueGraph();
-void ShowCargoPaymentRates();
-void ShowPerformanceRatingDetail();
-void ShowIndustryProductionGraph(WindowNumber window_number);
-void ShowTownCargoGraph(WindowNumber window_number);
+extern "C" {
+void OPENTTD_RUST_CALL openttd_rust_show_industry_production_graph(int32_t window_number);
+void OPENTTD_RUST_CALL openttd_rust_show_town_cargo_graph(int32_t window_number);
+}
+
+inline void ShowIndustryProductionGraph(WindowNumber window_number) { openttd_rust_show_industry_production_graph(window_number); }
+inline void ShowTownCargoGraph(WindowNumber window_number) { openttd_rust_show_town_cargo_graph(window_number); }
 
 #endif /* GRAPH_GUI_H */

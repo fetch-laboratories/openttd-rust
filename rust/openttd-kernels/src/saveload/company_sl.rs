@@ -760,17 +760,10 @@ fn cur_economy(object: *mut c_void) -> *mut c_void {
     unsafe { &raw mut (*finances(object)).cur_economy }.cast()
 }
 
-/// `&c->Finances().old_economy[i]`.
-#[expect(unsafe_code, reason = "the address of a live record's member")]
+/// `&c->Finances().old_economy[i]`. The callers keep `i` below `num_valid_stat_ent`, at most the
+/// array's length.
 fn old_economy(object: *mut c_void, i: u8) -> *mut c_void {
-    // SAFETY: As `cur_economy`; the callers keep `i` below `num_valid_stat_ent`, at most the
-    // array's length.
-    unsafe {
-        (&raw mut (*finances(object)).old_economy)
-            .cast::<CompanyEconomyEntry>()
-            .add(usize::from(i))
-    }
-    .cast()
+    crate::company::old_economy(finances(object), usize::from(i)).cast()
 }
 
 impl StructHandler for SlCompanyEconomy {

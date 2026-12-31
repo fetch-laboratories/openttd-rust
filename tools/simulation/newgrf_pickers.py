@@ -1,9 +1,14 @@
-"""The objects and houses of the picker scenarios (`gui.py`, #1513).
+"""The objects, houses, stations, road stops and waypoints of the picker scenarios (`gui.py`,
+#1513).
 
 The first-party file `pickers()` has what the pickers of objects and houses tell apart: classes
 of which one offers nothing, one, two and four views, the four answers of the callback for a text,
-houses of each size, both forms of the callback for a name, cargo by a callback, and badges. It
-draws with sprites of the original.
+houses of each size, both forms of the callback for a name, cargo by a callback, and badges. For
+those of stations it has sizes that a station does not allow, one that a callback makes
+unavailable, and a class of waypoints. It draws with sprites of the original.
+
+For the pickers of road stops it has only those: for buses, for lorries and for both, on roads and
+on tram tracks alone, and waypoints. One of the original's lorries is a tram there.
 """
 
 from pathlib import Path
@@ -12,9 +17,11 @@ from typing import Literal
 from . import savegame
 from .newgrf_drawing import (
     ADD,
+    COAL_LORRY,
     CONSTANT,
     GLOBAL,
     RESULT,
+    ROADVEHICLES,
     STORE,
     File,
     adjusts,
@@ -35,23 +42,36 @@ from .newgrf_loading import (
     word,
 )
 
-# Every class, or only one that offers something, for which the picker leaves out the class list.
-Contents = Literal["all", "one class"]
+# All but the road stops, only one class of objects that offers something, for which the picker
+# leaves out the class list, or the road stops alone.
+Contents = Literal["all", "one class", "road stops"]
 
 GRFID = b"PK13"
 FILENAME = "newgrf-pickers.grf"
 
-HOUSES, OBJECTS, BADGES = 7, 15, 21  # GrfSpecFeature.
+# GrfSpecFeature.
+STATIONS, HOUSES, OBJECTS, ROAD_STOPS, BADGES = 4, 7, 15, 20, 21
+# Only a station or a road stop has badges of the classes after the first.
 BADGE_ROWS = (
     (b"style", b"Style"),
     (b"style/plain", b"Plain"),
     (b"style/fancy", b"Fancy"),
+    (b"use", b"Use"),
+    (b"use/post", b"Post"),
+    (b"roof", b"Roof"),
+    (b"roof/glass", b"Glass"),
+    (b"wall", b"Wall"),
+    (b"wall/brick", b"Brick"),
 )
 PLAIN, FANCY = 1, 2
-OBJECT_BADGES, HOUSE_BADGES = 0x19, 0x24  # The properties that list badges.
+MANY_BADGES = (PLAIN, 4, 6, 8)
+# The properties that list badges.
+STATION_BADGES, OBJECT_BADGES, HOUSE_BADGES, STOP_BADGES = 0x1F, 0x19, 0x24, 0x16
 
 CALLBACK, PARAMETER, VIEW = 0x0C, 0x10, 0x48  # Variables.
-FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E  # CallbackID.
+# CallbackID.
+FUND_MORE_TEXT, CUSTOM_NAME, PRODUCE_CARGO = 0x15C, 0x14D, 0x2E
+STATION_AVAILABILITY = 0x13
 IS_RESULT = 0x8000
 NO_TEXT, UNKNOWN, IN_REGISTER, CARGO_END = 0x400, 0x401, 0x40F, 0x20FF
 ONLY_IN_EDITOR = 1 << 0  # ObjectFlag::OnlyInScenedit.
@@ -75,6 +95,10 @@ TEXTS = (
     ),
     *(b"Unfinished lodge", b"Unfinished shop"),
     *(b"Filler class", b"Filler"),
+    *(b"Picker halls", b"Narrow hall", b"Endless hall", b"Closed hall", b"Grand hall"),
+    *(b"Picker posts", b"Signpost", b"Lantern"),
+    *(b"Picker stands", b"Bus stand", b"Shared stand", b"Through stand", b"Lone stand"),
+    *(b"Closed stand", b"Lorry stand", b"Picker yards", b"Lorry yard", b"Tram stand"),
 )
 IDS = {text.split(b"\x0d")[0].decode(): place for place, text in enumerate(TEXTS)}
 GROWING = "Grown for \x7b years"
@@ -253,6 +277,87 @@ def houses(file: File) -> None:
     file.add(sprite_binding(HOUSES, [SHOP], [], 4))
 
 
+def sizes(*numbers: int) -> bytes:
+    """The numbers of tracks or lengths, from 1 on, that a station does not allow."""
+    return bytes((sum(1 << number - 1 for number in numbers),))
+
+
+def stations(file: File) -> None:
+    """Four stations beside the original's and two waypoints beside its own, all with the tile
+    layouts of the original."""
+    halls, posts = (b"PKST", "Picker halls"), (b"\xffPKW", "Picker posts")
+    some = {0x0C: sizes(1, 3), 0x0D: sizes(2, 5)}
+    every = {0x0D: sizes(*range(1, 9))}
+    called = {0x0B: b"\x01"}  # StationCallbackMask::Avail.
+    for local, ((label, class_name), name, badges, other) in enumerate(
+        (
+            (halls, "Narrow hall", (PLAIN,), some),
+            (halls, "Endless hall", (FANCY,), every),
+            (halls, "Closed hall", (), called),
+            (halls, "Grand hall", MANY_BADGES, {}),
+            (posts, "Signpost", (PLAIN,), {}),
+            (posts, "Lantern", (FANCY,), {}),
+        )
+    ):
+        for prop, value in (
+            (0x08, label),
+            *other.items(),
+            (0x1C, named(name)),
+            (0x1D, named(class_name)),
+            (STATION_BADGES, badge_list(*badges)),
+        ):
+            file.add(grf_property(STATIONS, local, prop, value))
+    file.add(bytes((1, STATIONS, 1, 1)), Real(0x50, 8, 8), result(STATIONS, 0, 0))
+    file.add(by(STATIONS, 1, CALLBACK, {STATION_AVAILABILITY: IS_RESULT}, 0))
+    file.add(sprite_binding(STATIONS, [0, 1, 3, 4, 5], [], 0))
+    file.add(sprite_binding(STATIONS, [2], [], 1))
+
+
+# RoadStopAvailabilityType, then the bits of RoadStopSpecFlag.
+FOR_BUSES, FOR_LORRIES, FOR_BOTH = 0, 1, 2
+THROUGH_ONLY, UNCONNECTED, ON_ROADS, ON_TRAM_TRACKS = 1 << 3, 1 << 4, 1 << 5, 1 << 6
+
+
+def road_stops(file: File) -> None:
+    """A class for roads with what buses, lorries or both can use, one for lorries alone, one stop
+    for trams in the default class, so that their bus picker lists that class alone, and two
+    waypoints beside the original's."""
+    # Without a tram the game offers no tram track.
+    file.add(grf_property(ROADVEHICLES, COAL_LORRY, 0x1C, b"\1"))
+    stands, yards = (b"PKST", "Picker stands"), (b"PKYA", "Picker yards")
+    default, posts = (b"DFLT", None), (b"\xffPKW", "Picker posts")
+    for local, ((label, class_name), name, users, flags, badges) in enumerate(
+        (
+            (stands, "Bus stand", FOR_BUSES, ON_ROADS, (PLAIN,)),
+            (stands, "Shared stand", FOR_BOTH, ON_ROADS, MANY_BADGES),
+            (stands, "Through stand", FOR_BOTH, ON_ROADS | THROUGH_ONLY, (FANCY,)),
+            (stands, "Lone stand", FOR_BOTH, ON_ROADS | UNCONNECTED, (FANCY,)),
+            (stands, "Closed stand", FOR_BOTH, ON_ROADS, ()),
+            (stands, "Lorry stand", FOR_LORRIES, ON_ROADS, (PLAIN,)),
+            (yards, "Lorry yard", FOR_LORRIES, 0, (PLAIN,)),
+            (default, "Tram stand", FOR_BOTH, ON_TRAM_TRACKS, (FANCY,)),
+            (posts, "Signpost", FOR_BOTH, 0, (PLAIN,)),
+            (posts, "Lantern", FOR_BOTH, 0, (FANCY,)),
+        )
+    ):
+        for prop, value in (
+            (0x08, label),
+            (0x09, bytes((users,))),
+            (0x0A, named(name)),
+            *(((0x0B, named(class_name)),) if class_name else ()),
+            # RoadStopCallbackMask::Avail.
+            (0x11, bytes((name == "Closed stand",))),
+            (0x12, dword(flags)),
+            (STOP_BADGES, badge_list(*badges)),
+        ):
+            file.add(grf_property(ROAD_STOPS, local, prop, value))
+    for picture, building in enumerate((0x58F, 0x5A6, 0x5B0)):
+        file.add(tile(ROAD_STOPS, picture, building))
+    file.add(by(ROAD_STOPS, 3, CALLBACK, {STATION_AVAILABILITY: IS_RESULT}, 0))
+    for group, stops in enumerate(([0, 3, 6, 8], [1, 5, 9], [2, 7], [4])):
+        file.add(sprite_binding(ROAD_STOPS, stops, [], group))
+
+
 def badges(file: File) -> None:
     table = b"".join(label + b"\0" for label, _ in BADGE_ROWS)
     file.add(change(GLOBAL, 0, len(BADGE_ROWS), [(0x18, table)]))
@@ -269,9 +374,13 @@ def pickers(contents: Contents) -> bytes:
     file.add(change(GLOBAL, 0, 4, [(0x09, b"PASSMAILGOODCOAL")]))
     file.add(texts(0xD000, *TEXTS))
     badges(file)
+    if contents == "road stops":
+        road_stops(file)
+        return grf(file.actions, 2)
     objects(file, contents)
     if contents == "all":
         houses(file)
+        stations(file)
     return grf(file.actions, 2)
 
 

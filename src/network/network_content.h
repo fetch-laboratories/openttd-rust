@@ -66,7 +66,6 @@ public:
 	~ClientNetworkContentSocketHandler();
 
 	void Connect();
-	void SendReceive();
 	NetworkRecvStatus CloseConnection(bool error = true);
 	void Cancel();
 

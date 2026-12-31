@@ -43,6 +43,7 @@ from . import (
     files,
     newgrf_badges,
     newgrf_drawing,
+    newgrf_income,
     newgrf_pickers,
     newgrf_trams,
     preload,
@@ -376,6 +377,8 @@ class Script:
     newgrf_badges: bool = False
     # Whether the save has that of `newgrf_trams.py`.
     newgrf_trams: bool = False
+    # Whether the save has that of `newgrf_income.py`.
+    newgrf_income: bool = False
     # What the save has of the first-party NewGRF of `newgrf_pickers.py`.
     pickers: newgrf_pickers.Contents | None = None
     # Whether the save has that of `drawn_industries.py`.
@@ -627,6 +630,17 @@ def at_tile(step: Step, x: int, y: int) -> Step:
     )
 
 
+def tile_at(along_x: int, along_y: int) -> tuple[int, int]:
+    """Where a flat tile shows after `at_tile`, by its distance from that tile."""
+    return 320 + 32 * (along_y - along_x), 240 + 16 * (along_x + along_y)
+
+
+def half(along_x: int, along_y: int, x: int = 0, y: int = 0) -> tuple[int, int]:
+    """As `tile_at`, this many sixteenths of a tile further along each axis."""
+    across, down = tile_at(along_x, along_y)
+    return across + 2 * (y - x), down + x + y
+
+
 def by_console(label: str, command: str) -> Step:
     """Open the console, run a command and close the console by its key."""
     return together(
@@ -872,23 +886,36 @@ EXTREMES = {
 }
 
 
-def last_day(save: Path) -> Path:
-    """The save, paused, on the last day of the quarter, at whose end the second company is
-    deleted after ten months in debt."""
+def at_months_end(save: Path, days: int, elapsed: int) -> dict[str, Any]:
+    """What makes the save, paused, a number of days older, at the first tick of the last day of
+    a month, of which this many days have passed."""
     date = savegame.rows(save, "DATE")[0]
-    days = 22  # From 8 to 30 June.
     dates = {name: date[name] + days for name in ("date", "economy_date")}
     fractions = {"date_fract": 0, "economy_date_fract": 0}
-    elapsed = {"days_since_last_month": 29, "pause_mode": 1}
-    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
-    target = save.with_name("last-day.sav")
-    changes = {
-        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
-        "DATE": {0: {**dates, **fractions, **elapsed}},
+    return {
+        "DATE": {
+            0: {
+                **dates,
+                **fractions,
+                "days_since_last_month": elapsed,
+                "pause_mode": 1,
+            }
+        },
         "LGRJ": {
             index: {"join_date": job["join_date"] + days}
             for index, job in savegame.rows(save, "LGRJ").items()
         },
+    }
+
+
+def last_day(save: Path) -> Path:
+    """The save, paused, on the last day of the quarter, at whose end the second company is
+    deleted after ten months in debt."""
+    debt = {"money": -1_000_000, "current_loan": 300_000, "max_loan": 300_000}
+    target = save.with_name("last-day.sav")
+    changes = {
+        "PLYR": {1: {**EXTREMES, **debt, "months_of_bankruptcy": 9, "is_ai": 0}},
+        **at_months_end(save, 22, 29),  # From 8 to 30 June.
     }
     # As a player's, the company has no script whose failure opens a window.
     core.patch(save, target, changes, ai="human")
@@ -900,6 +927,49 @@ PICKER_KEY = {
     **CLEAR_CONSOLE,
     "hotkeys.cfg": "[buildobject]\nfocus_filter_box = F,GLOBAL+J\n",
 }
+
+
+def last_of_august(save: Path) -> Path:
+    """`SAVE`, paused, on 31 August instead of 7 August."""
+    target = save.with_name("last-of-august.sav")
+    core.patch(save, target, at_months_end(save, 24, 30))
+    return target
+
+
+# The signals of either kind in the signal window, with the middle of each button.
+SIGNALS = {
+    **{"normal": 296, "entry": 318, "exit": 340, "combined": 362},
+    **{"path": 388, "one-way path": 410},
+}
+
+
+def not_allowed(corrected_by: str, *steps: Step) -> tuple[Step, Step]:
+    """Give the original's station one track and a length of five, which a station of the
+    first-party file does not allow, and choose that one in a way that corrects both."""
+    size = click("", 67, 64), click("", 29, 214), click("", 89, 239)
+    return (
+        together("station picker: one track of length five", *size),
+        together(f"station picker: a size corrected by {corrected_by}", *steps),
+    )
+
+
+def electrified(save: Path) -> Path:
+    """The save with all its plain track electrified, so that the rail type most in use is
+    neither the first nor the last one."""
+    data = savegame.uncompressed(save.read_bytes())
+    chunks = dict(savegame.iter_chunks(data))
+    types, extra = (bytes(chunks[name]["raw"]) for name in ("MAPT", "MAP8"))
+    changed = bytearray(extra)
+    for tile, kind in enumerate(types):
+        if kind >> 4 == 1:  # MP_RAILWAY.
+            changed[2 * tile + 1] = (
+                extra[2 * tile + 1] & ~0x3F | 1
+            )  # RAILTYPE_ELECTRIC.
+    target = save.with_name("electrified.sav")
+    target.write_bytes(savegame.set_map_arrays(data, {"MAP8": bytes(changed)}))
+    return target
+
+
 SCRIPTS = {
     "gui-toolbar": Script(
         "32bpp-anim",
@@ -1094,11 +1164,37 @@ SCRIPTS = {
             unseen(move("main view: take the mouse away", 300, 300)),
             key("open the menu by its key: it has the second type chosen", "shift+u"),
             click("trams menu: choose the first type", 499, 33),
+            at_tile(key("main view: over flat land, choose autotram", "3"), 77, 36),
+            drag("autotram: along the X axis", tile_at(5, 0), tile_at(0, 0)),
+            drag("autotram: along the Y axis", tile_at(2, 0), tile_at(2, 5)),
+            unseen(key("tram toolbar: there is no depot", "5")),
+            key("tram toolbar: remove, by its key", "r"),
+            drag("autotram: remove a part", tile_at(2, 5), tile_at(2, 4)),
+            key("open the road toolbar by autoroad's key", "j"),
+            drag("autoroad: along the X axis", tile_at(5, 2), tile_at(0, 2)),
+            unseen(key("road toolbar: there is no waypoint", "9")),
+            key("road toolbar: one way, by its key", "8"),
+            drag("autoroad: a part one way", tile_at(4, 2), tile_at(3, 2)),
+            click("editor toolbar: open the trams menu again", 499, 11),
+            click("trams menu: choose the second type to convert", 499, 53),
+            together(
+                "convert the trams, by its key",
+                key("", "c"),
+                drag("", tile_at(5, 0), tile_at(3, 0)),
+            ),
+            key("close the tram toolbar", "delete"),
+            key("open it again by autotram's key", "u"),
         ),
+        ("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdConvertRoad"),
         save=newgrf_drawing.SAVE,
         newgrf_trams=True,
         editor=True,
-        files={"hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[scenedit_maintoolbar]\nbuild_tram = SHIFT+U\n"
+            "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
     ),
     # The toolbar in two rows of 15 buttons, twice as large, and every button of both.
     "gui-toolbar-split": Script(
@@ -1431,23 +1527,593 @@ giant_screenshot = SHIFT+X
         ),
         ("CmdRenameTown",),
     ),
+    # The station picker, first by its key without a toolbar, with the stations of the first-party
+    # file: their sizes, corrected in each way there is, names that need a larger window, filters,
+    # favourites and modes, and one placed at a fixed size.
     "gui-rail-station": Script(
         "32bpp-optimized",
         (
-            click("main toolbar: end the pause", 10, 11),
-            menu("railways"),
-            click("railways menu: open the rail toolbar", 500, 33),
-            click("rail toolbar: open the station picker", 488, 49),
-            click("station picker: the other direction", 392, 116),
-            click("station picker: show the coverage", 390, 222),
-            drag("main view: build a station", (210, 395), (170, 415)),
-            click("station picker: a fixed size", 360, 197),
-            click("main view: fail to build on a road", 480, 395),
-            click("error message: close it", 348, 139),
-            click("rail toolbar: remove", 607, 49),
-            drag("main view: remove a part of the station", (210, 395), (190, 405)),
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the station picker by its global key", "j"), 77, 36),
+            click("station picker: choose the class of the file", 67, 78),
+            click("station picker: two tracks, which corrects the length", 44, 214),
+            *not_allowed("a class", click("", 67, 78)),
+            *not_allowed(
+                "a length",
+                click("", 74, 252),
+                click("", 67, 78),
+                click("", 59, 239),
+            ),
+            *not_allowed(
+                "the drag button",
+                click("", 74, 252),
+                click("", 67, 78),
+                click("", 74, 252),
+            ),
+            click("station picker: a station without any length", 253, 94),
+            click("station picker: one whose badges need more room", 185, 146),
+            unseen(click("station picker: one that is not available", 253, 146)),
+            click("station picker: the other direction", 109, 170),
+            click("station picker: show the coverage", 105, 276),
+            click("station picker: hide the coverage", 45, 276),
+            click("station picker: make one a favourite", 253, 94, ctrl=True),
+            click("station picker: the first is one no more", 185, 94, ctrl=True),
+            click("station picker: show the used", 216, 60),
+            click("station picker: and the saved", 260, 60),
+            click("station picker: only the saved", 216, 60),
+            click("station picker: no longer the saved", 260, 60),
+            click("station picker: choose the class, which ends showing all", 67, 78),
+            unseen(key("station picker: enter the filter of stations", "ctrl+j", 4)),
+            text("station picker: filter by the name of a badge", "fancy"),
+            unseen(key("station picker: enter the filter of classes", "ctrl+j", 4)),
+            text("station picker: filter the classes", "defa"),
+            click("station picker: clear the filter of classes", 143, 46),
+            click("station picker: clear the filter of stations", 281, 46),
+            click("station picker: close it", 6, 29),
+            together(
+                "open the picker from the toolbar",
+                key("", "a"),
+                key("", "9"),
+            ),
+            move("station picker: over the ground", *tile_at(5, -2)),
+            click("main view: build a station of that size", *tile_at(5, -2)),
+            together(
+                "rail toolbar: remove, which selects one tile",
+                click("", 607, 49),
+                move("", *tile_at(4, -1)),
+            ),
+            click("rail toolbar: build again", 607, 49),
+            click("station picker: the first direction", 326, 208),
+            click("main view: build another", *tile_at(8, 1)),
+            at_tile(
+                click("main view: fail to build on a road", *tile_at(8, 0)), 45, 17
+            ),
         ),
-        ("CmdBuildRailStation", "CmdRemoveFromRailStation"),
+        ("CmdBuildRailStation",),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="all",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"default_rail_type": 1}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("stations", "504B3133|0", "504b3133|3"),
+            "hotkeys.cfg": "[buildrailstation]\nfocus_filter_box = F,CTRL+J,GLOBAL+J\n",
+        },
+    ),
+    # Each tool of the rail toolbar, by its button or its key, and each way to remove. The toolbar is
+    # linked to the one for landscaping, and opens on the type most in use until electrified rail
+    # goes away under it.
+    "gui-rail-toolbar": Script(
+        "32bpp-optimized",
+        (
+            wheel("main view: zoom in", 450, 200, 1),
+            at_tile(
+                key("open the toolbar of the most used type by autorail's key", "a"),
+                *(77, 36),
+            ),
+            drag("autorail: along the X axis", tile_at(0, 0), tile_at(5, 0)),
+            together(
+                "rail along the Y axis, by its key",
+                key("", "4"),
+                drag("", tile_at(2, 2), tile_at(2, 8)),
+            ),
+            click("rail toolbar: choose the vertical rail", 138, 49),
+            drag("vertical rail: build it", (512, 220), (512, 290)),
+            together(
+                "horizontal rail, by its key",
+                key("", "3"),
+                drag("", (480, 180), (580, 180)),
+            ),
+            together(
+                "demolish the vertical rail, by its key",
+                key("", "6"),
+                drag("", (512, 230), (512, 260)),
+            ),
+            key("rail toolbar: choose the depot", "7"),
+            click("main view: a depot at the end of a line", *tile_at(6, 0)),
+            click("rail depot: to the north-east", 231, 102),
+            click("main view: turn it to the line", *tile_at(6, 0)),
+            click("main view: a depot beside the other line", *tile_at(3, 5)),
+            click("rail depot: to the south-west", 163, 154),
+            click("main view: a depot opposite it", *tile_at(1, 5)),
+            key("rail toolbar: choose the waypoint", "8"),
+            click("main view: build a waypoint", *tile_at(2, 7)),
+            click("rail toolbar: end the waypoint, with Ctrl", 296, 49, ctrl=True),
+            click("rail toolbar: waypoints, to remove", 296, 49, ctrl=True),
+            drag("main view: remove the waypoint", tile_at(2, 7), tile_at(2, 8)),
+            key("rail toolbar: choose the station", "9"),
+            drag("main view: build a station", tile_at(4, 6), tile_at(5, 8)),
+            key("rail toolbar: end the station", "9"),
+            click("rail toolbar: stations, to remove", 328, 49, ctrl=True),
+            drag("main view: remove part of it", tile_at(4, 6), tile_at(4, 7)),
+            key("rail toolbar: choose the rail along the X axis", "2"),
+            click("rail toolbar: remove", 449, 49),
+            drag("rail along X: remove a part", tile_at(1, 0), tile_at(2, 0)),
+            key("rail toolbar: choose autorail", "5"),
+            click("autorail: remove one with Ctrl", *tile_at(4, 0), ctrl=True),
+            key("rail toolbar: choose the bridge", "b"),
+            drag("main view: drag a bridge", tile_at(0, 3), tile_at(0, 7)),
+            click("bridges: choose the second", 500, 383),
+            click("main view: replace it from its end", *tile_at(0, 7)),
+            click("bridges: choose the first", 500, 359),
+            together(
+                "convert to monorail, by its key",
+                tool("", "railways", 73),
+                key("", "c"),
+                drag("", tile_at(3, 0), tile_at(5, 0)),
+            ),
+            with_ctrl(
+                drag("convert a diagonal", tile_at(1, 4), tile_at(3, 4)),
+            ),
+            tool("railways menu: electrified rail", "railways", 53),
+            by_console("no more electrified rail", "setting disable_elrails 1"),
+            key("rail toolbar: choose the tunnel", "t"),
+            at_tile(click("main view: build a tunnel", 320, 240), 78, 87),
+        ),
+        (
+            *("CmdBuildRailroadTrack", "CmdClearArea", "CmdBuildTrainDepot"),
+            *("CmdBuildSingleRail", "CmdRemoveSingleRail", "CmdRemoveRailroadTrack"),
+            *("CmdBuildRailWaypoint", "CmdRemoveFromRailWaypoint"),
+            *("CmdBuildRailStation", "CmdRemoveFromRailStation"),
+            *("CmdBuildBridge", "CmdBuildTunnel", "CmdConvertRail"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        changed_by=electrified,
+        settings={"gui": {"default_rail_type": 2, "link_terraform_toolbar": "true"}},
+        files=CLEAR_CONSOLE,
+    ),
+    # Stations and waypoints joined to another one or kept apart, in the window that asks.
+    "gui-rail-joining": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 77, 36),
+            drag("autorail: a line", tile_at(8, 3), tile_at(2, 3)),
+            key("rail toolbar: choose the station", "9"),
+            together(
+                "station picker: a station of the file",
+                click("", 352, 116),
+                click("", 470, 184),
+            ),
+            drag("main view: build a station", tile_at(3, -2), tile_at(3, -4)),
+            with_ctrl(
+                drag("main view: ask what to join", tile_at(5, -2), tile_at(5, -3))
+            ),
+            click("join window: that station", 90, 56),
+            with_ctrl(drag("main view: ask once more", tile_at(7, -2), tile_at(7, -3))),
+            click("join window: build it apart", 90, 42),
+            with_ctrl(
+                drag("main view: ask a third time", tile_at(8, -1), tile_at(8, -1))
+            ),
+            click("station picker: the other direction, which ends it", 394, 208),
+            key("rail toolbar: choose the waypoint", "8"),
+            click("waypoint picker: choose the class of the file", 352, 116),
+            click("main view: build a waypoint", *tile_at(8, 3)),
+            with_ctrl(click("main view: ask what to join", *tile_at(6, 3))),
+            click("join window: that waypoint", 90, 56),
+            with_ctrl(click("main view: ask what to join again", *tile_at(5, 3))),
+            click("waypoint picker: the other one, which ends it", 538, 132),
+            click("waypoint picker: make it a favourite", 538, 132, ctrl=True),
+            with_ctrl(click("main view: ask with the other one", *tile_at(5, 3))),
+            # The selection is read when the window answers.
+            click("waypoint picker: show the used, without the chosen", 499, 98),
+            by_console("choose one that is there", "reload_newgrfs"),
+            click("join window: build it apart, with the other one", 90, 42),
+        ),
+        ("CmdBuildRailStation", "CmdBuildRailWaypoint"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="all",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        files={**CLEAR_CONSOLE, "favs.cfg": favourites("waypoints", "504B3133|4")},
+    ),
+    # The signal window and what is built with and without it, until a new year gives it the other
+    # kind of signal.
+    "gui-rail-signals": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the rail toolbar by autorail's key", "a"), 77, 36),
+            together(
+                "autorail: a line along each axis",
+                drag("", tile_at(0, 0), tile_at(6, 0)),
+                drag("", tile_at(2, 2), tile_at(2, 8)),
+            ),
+            together(
+                "horizontal rail: both in one tile",
+                key("", "3"),
+                click("", 320, 360),
+                click("", 320, 376),
+            ),
+            click("rail toolbar: choose the signals", 516, 49),
+            *(
+                together(
+                    f"signal window: a {kind} signal, {name}",
+                    click("", x, y),
+                    click("", *tile),
+                )
+                for kind, y, tiles in (
+                    ("semaphore", 87, [tile_at(place, 0) for place in range(6)]),
+                    ("light", 113, [tile_at(2, 2 + place) for place in range(6)]),
+                )
+                for (name, x), tile in zip(SIGNALS.items(), tiles, strict=True)
+            ),
+            with_ctrl(click("main view: the next block signal", *tile_at(3, 0))),
+            with_ctrl(click("main view: the next path signal", *tile_at(5, 0))),
+            by_console("cycle through all signals", "setting cycle_signal_types 1"),
+            with_ctrl(click("main view: the next after the last", *tile_at(5, 0))),
+            together(
+                "main view: a signal on each rail of a tile",
+                click("", 320, 360),
+                click("", 320, 376),
+            ),
+            click("main view: a signal without a rail", 480, 240),
+            drag("main view: a row of signals", tile_at(2, 2), tile_at(2, 8)),
+            with_ctrl(
+                drag("main view: a row, with Ctrl", tile_at(0, 0), tile_at(6, 0))
+            ),
+            together(
+                "signal window: convert one",
+                click("", 296, 87),
+                click("", 432, 87),
+                drag("", tile_at(2, 2), tile_at(2, 4)),
+                click("", 432, 87),
+            ),
+            click("signal window: the least distance", 427, 118),
+            together(
+                "signal window: the largest distance", *(click("", 436, 118, 1),) * 19
+            ),
+            together(
+                "main view: remove a signal",
+                click("", 607, 49),
+                click("", *tile_at(2, 2)),
+            ),
+            drag("main view: remove a row", tile_at(2, 3), tile_at(2, 8)),
+            click("signal window: a signal ends removing", 388, 87),
+            click("rail toolbar: end the signals, with Ctrl", 516, 49, ctrl=True),
+            click("signal window: close it", 291, 67),
+            click("rail toolbar: signals without the window", 516, 49, ctrl=True),
+            click("main view: the usual signal", *tile_at(2, 3)),
+            drag("main view: a row of the usual signals", tile_at(2, 4), tile_at(2, 8)),
+            by_console("path signals alone", "setting signal_gui_mode 0"),
+            together(
+                "rail toolbar: open the window of path signals",
+                click("", 516, 49),
+                click("", 516, 49),
+            ),
+            together(
+                "main toolbar: end the pause until the new year brings light signals",
+                click("", 10, 11),
+                pause("", 540),
+            ),
+            click("main view: a light signal", *tile_at(2, 2)),
+        ),
+        (
+            *("CmdBuildSingleSignal", "CmdBuildSignalTrack"),
+            *("CmdRemoveSingleSignal", "CmdRemoveSignalTrack"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={
+            "gui": {
+                "signal_gui_mode": 1,
+                "drag_signals_density": 2,
+                "semaphore_build_before": 2001,
+                "show_finances": "false",
+            }
+        },
+        files=CLEAR_CONSOLE,
+    ),
+    # Each tool of the road toolbar, by its button or its key, and each way to remove. The toolbar is
+    # linked to the one for landscaping.
+    "gui-road-toolbar": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            drag(
+                "autoroad: from half a tile to half a tile",
+                half(0, 0, x=4),
+                half(5, 0, x=-4),
+            ),
+            together(
+                "road along the Y axis, by its key",
+                key("", "2"),
+                drag("", half(2, 2, y=4), half(2, 7, y=4)),
+            ),
+            click("road toolbar: choose the road along the X axis", 184, 49),
+            drag("road along X: across the other", tile_at(4, 4), tile_at(0, 4)),
+            click("road toolbar: one way", 360, 49),
+            drag("road along X: one way", tile_at(1, 0), tile_at(3, 0)),
+            click("road toolbar: remove, which raises one way", 449, 49),
+            drag("road along X: remove a part", half(4, 4, x=4), half(3, 4, x=-4)),
+            click("road toolbar: one way, which raises remove", 360, 49),
+            key("road toolbar: choose autoroad", "3"),
+            with_ctrl(
+                drag("autoroad: remove with Ctrl", half(2, 7, y=4), half(2, 6, y=-4))
+            ),
+            together(
+                "demolish a part, by its key",
+                key("", "4"),
+                drag("", tile_at(0, 4), tile_at(1, 4)),
+            ),
+            key("road toolbar: choose the depot", "5"),
+            click("main view: a depot at the first road", *tile_at(5, 1)),
+            click("road depot: to the north-east", 277, 102),
+            click("main view: a depot at the second road", *tile_at(3, 5)),
+            key("road toolbar: choose the bus station", "6"),
+            click("main view: build a bus station", *tile_at(0, 1)),
+            click("road toolbar: choose the lorry station", 338, 49),
+            click("main view: build a lorry station", *tile_at(4, 1)),
+            click("road toolbar: choose the waypoint, which has no picker", 294, 49),
+            click("main view: build a waypoint", *tile_at(2, 3)),
+            key("road toolbar: remove, by its key", "r"),
+            click("main view: remove the waypoint", *tile_at(2, 3)),
+            together(
+                "drag a bridge, by its key",
+                key("", "b"),
+                drag("", tile_at(6, 3), tile_at(6, 7)),
+            ),
+            click("bridges: choose the second", 420, 408),
+            click("main view: replace it from its end", *tile_at(6, 7)),
+            click("bridges: choose the first", 420, 384),
+            together(
+                "fail to build a tunnel",
+                click("", 427, 49),
+                click("", *tile_at(8, 2)),
+            ),
+            at_tile(
+                together(
+                    "a road before each end of a tunnel",
+                    key("", "2"),
+                    drag("", tile_at(-1, -1), tile_at(-1, 1)),
+                    drag("", tile_at(3, -1), tile_at(3, 1)),
+                ),
+                *(78, 87),
+            ),
+            key("road toolbar: choose the tunnel by its key", "t"),
+            click("main view: build a tunnel", *tile_at(0, 0)),
+            together(
+                "convert an area, by its key",
+                key("", "c"),
+                drag("", tile_at(-1, -1), tile_at(-1, 1)),
+            ),
+            with_ctrl(drag("convert: a diagonal", tile_at(3, -1), tile_at(3, 1))),
+            together(
+                "road toolbar: choose the depot by its button",
+                click("", 124, 50),
+                click("", 272, 49),
+            ),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad", "CmdClearArea"),
+            *("CmdBuildRoadDepot", "CmdBuildRoadStop", "CmdBuildRoadWaypoint"),
+            *("CmdRemoveFromRoadWaypoint", "CmdBuildBridge", "CmdBuildTunnel"),
+            "CmdConvertRoad",
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"link_terraform_toolbar": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
+    # The picker of road stops with those of the first-party file, for buses and lorries: classes,
+    # filters, favourites and modes, bays and stops to drive through, and what each connects.
+    "gui-road-stations": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            together(
+                "autoroad: two roads along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+            ),
+            key("road toolbar: choose the bus station", "6"),
+            click("bus picker: choose the class of the file", 380, 116),
+            click("main view: a bay that opens to one road", *tile_at(7, 1)),
+            click("bus picker: to the south-east", 382, 248),
+            click("main view: a bay that opens to the other", *tile_at(8, 1)),
+            click("bus picker: one whose badges need more room", 522, 184),
+            click("bus picker: along the Y axis", 450, 248),
+            click("main view: a stop between the roads", *tile_at(6, 1)),
+            click("bus picker: to the south-west", 314, 248),
+            click("bus picker: one to drive through, which turns it", 590, 184),
+            click("bus picker: that one along the Y axis", 416, 196),
+            click("bus picker: back to one that has bays too", 522, 184),
+            click("bus picker: one that connects nothing", 590, 132),
+            click("main view: build it between the roads", *tile_at(5, 1)),
+            unseen(click("bus picker: one that is not available", 522, 236)),
+            with_ctrl(click("main view: ask what to join", *tile_at(7, 3))),
+            click("join window: that station", 90, 56),
+            with_ctrl(click("main view: ask once more", *tile_at(8, 3))),
+            click("join window: build it apart", 90, 42),
+            with_ctrl(click("main view: ask a third time", *tile_at(9, 3))),
+            click("bus picker: along the X axis, which ends it", 450, 196),
+            click("bus picker: show the coverage", 412, 291),
+            click("bus picker: hide the coverage", 352, 291),
+            click("bus picker: make one a favourite", 590, 184, ctrl=True),
+            click("bus picker: show the used", 552, 98),
+            click("bus picker: and the saved", 596, 98),
+            together(
+                "bus picker: neither, but all", click("", 552, 98), click("", 596, 98)
+            ),
+            click("bus picker: choose the class, which ends showing all", 380, 116),
+            together(
+                "bus picker: filter the types by the name of a badge",
+                key("", "ctrl+j", 4),
+                text("", "fancy"),
+            ),
+            together(
+                "bus picker: filter the classes",
+                key("", "ctrl+j", 4),
+                text("", "defa"),
+            ),
+            click("road toolbar: remove", 607, 49),
+            drag("main view: remove two", tile_at(5, 1), tile_at(6, 1)),
+            with_ctrl(click("main view: remove one with its road", *tile_at(7, 1))),
+            key("road toolbar: choose the lorry station", "7"),
+            click("lorry picker: choose the class for lorries alone", 380, 130),
+            drag("main view: build two", tile_at(4, 4), tile_at(5, 4)),
+        ),
+        ("CmdBuildRoadStop", "CmdRemoveRoadStop", "CmdBuildRoad"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("passenger_roadstops", "504B3133|1")
+            + favourites("freight_roadstops", "504B3133|6"),
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n"
+            "[buildroadstop]\nfocus_filter_box = F,CTRL+J\n",
+        },
+    ),
+    # The same pickers for trams, which have no bays and whose passengers have one class alone, and
+    # the pictures of their depot. The company has no tram, so none of these tools are left once it may
+    # buy no more road vehicles.
+    "gui-tram-stations": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the tram toolbar by autotram's key", "u"), 77, 36),
+            together(
+                "autotram: two tracks along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+            ),
+            key("tram toolbar: choose the passenger station", "6"),
+            click("passenger picker: the stop of the file", 590, 132),
+            click("passenger picker: along the Y axis", 446, 196),
+            click("main view: a stop between the tracks", *tile_at(5, 1)),
+            click("tram toolbar: choose the freight station", 518, 49),
+            click("freight picker: choose the class of the file", 400, 116),
+            click("main view: another between the tracks", *tile_at(6, 1)),
+            key("tram toolbar: choose the depot", "5"),
+            click("tram depot: to the south-east", 457, 154),
+            click("main view: a depot between the tracks", *tile_at(7, 1)),
+            together(
+                "tram toolbar: remove a track",
+                key("", "1"),
+                key("", "r"),
+                drag("", tile_at(9, 0), tile_at(8, 0)),
+            ),
+            key("tram toolbar: choose the depot again", "5"),
+            by_console("no trams any more", "setting max_roadveh 0"),
+            move("tram toolbar: why there is no depot", 452, 49, 60),
+            key("close the tram toolbar", "delete"),
+        ),
+        (
+            *("CmdBuildLongRoad", "CmdRemoveLongRoad", "CmdBuildRoad"),
+            *("CmdBuildRoadStop", "CmdBuildRoadDepot"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[tramtoolbar]\nautoroad = 3,GLOBAL+U\n",
+        },
+    ),
+    # Waypoints on roads along both axes, joined to another one or kept apart in the window that
+    # asks, and with a type that changed while it was open.
+    "gui-road-waypoints": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
+            together(
+                "autoroad: a road along each axis",
+                drag("", tile_at(9, 2), tile_at(0, 2)),
+                drag("", tile_at(3, 4), tile_at(3, 9)),
+            ),
+            key("road toolbar: choose the waypoint", "9"),
+            click("waypoint picker: choose the class of the file", 400, 116),
+            click("main view: a waypoint along the X axis", *tile_at(8, 2)),
+            click("waypoint picker: the other type", 590, 132),
+            click("main view: a waypoint along the Y axis", *tile_at(3, 6)),
+            with_ctrl(click("main view: ask what to join", *tile_at(7, 2))),
+            click("join window: that waypoint", 90, 56),
+            with_ctrl(click("main view: ask what to join again", *tile_at(6, 2))),
+            click("waypoint picker: the first type, which ends it", 522, 132),
+            click("waypoint picker: make the other a favourite", 590, 132, ctrl=True),
+            with_ctrl(click("main view: ask with the first type", *tile_at(5, 2))),
+            click("waypoint picker: show the saved, without the chosen", 596, 98),
+            by_console("choose one that is there", "reload_newgrfs"),
+            click("join window: build it apart, with the other type", 90, 42),
+            click("main view: fail beside the road", *tile_at(6, 4)),
+            click("road toolbar: remove", 607, 49),
+            drag("main view: remove two", tile_at(8, 2), tile_at(7, 2)),
+            click("waypoint picker: close it, which ends the tool", 337, 67),
+        ),
+        ("CmdBuildRoadWaypoint", "CmdRemoveFromRoadWaypoint"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="road stops",
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        settings={"gui": {"newgrf_developer_tools": "true"}},
+        files={
+            **CLEAR_CONSOLE,
+            "favs.cfg": favourites("road_waypoints", "504B3133|40"),
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
     ),
     "gui-options": Script(
         "32bpp-optimized",
@@ -2430,8 +3096,8 @@ industry_list = CTRL+SHIFT+J
         ("CmdPlaceSign", "CmdRenameSign", "CmdMoveSign"),
         files={"hotkeys.cfg": "[signlist]\nfocus_filter_box = F,GLOBAL+K\n"},
     ),
-    # The widgets in a language written from right to left. Without NewGRFs only the house
-    # picker shows a matrix, and it opens only once a game setting allows it.
+    # The widgets and the graphs in a language written from right to left. Without NewGRFs only
+    # the house picker shows a matrix, and it opens only once a game setting allows it.
     "gui-right-to-left": Script(
         "32bpp-anim",
         (
@@ -2492,12 +3158,34 @@ industry_list = CTRL+SHIFT+J
             quick_sign("Beta", 320, 380),
             click("main toolbar: open the map menu", 546, 11, 4),
             click("map menu: open the sign list", 520, 58),
+            key("close the sign list and the toolbar", "delete"),
+            # Thick lines from right to left, in graphs wider than the screen.
+            choose("graphs menu: the operating profit", (367, 11), 28),
+            click("operating profit: open the key", 65, 30),
+            drag("key: move it down", (515, 30), (515, 365)),
+            drag("operating profit: move it to see the start", (300, 30), (53, 30)),
+            click("key: hide the company", 515, 371),
+            click("key: show the company", 515, 371),
+            key("close the graph and the key", "delete"),
+            choose("graphs menu: the payment rates", (367, 11), 78),
+            click("payment rates: hide livestock", 119, 116),
+            move("payment rates: valuables blink under the mouse", 119, 124, 60),
+            drag("payment rates: make them larger", (82, 220), (20, 400)),
+            key("close the payment rates", "delete"),
+            shown_graph("factory", at_tile(click("", 320, 240), 71, 72), (456, 207)),
+            click("factory: hide what was transported", 40, 119),
+            click("factory: show quarters", 40, 291),
+            drag("factory: move the graph to see the start", (500, 44), (147, 44)),
+            key("close the factory with its graph", "delete"),
+            choose("graphs menu: the performance", (367, 11), 58),
+            click("performance: open the details", 115, 30),
         ),
         ("CmdChangeSetting",),
         settings={
             "misc": {"language": "hebrew.lng"},
-            "gui": {"settings_restriction_mode": 2},
+            "gui": {"settings_restriction_mode": 2, "graph_line_thickness": 5},
         },
+        files=CLEAR_CONSOLE,
     ),
     # Every key of an edit box, pasting, the caret in a text wider than its box, the keyboard on
     # the screen, a box for numbers, and what a new interface size does to a text. The caret may
@@ -3379,6 +4067,9 @@ industry_list = CTRL+SHIFT+J
             unseen(click("details: press the button of no company", 413, 290)),
             click("details: choose the first company", 333, 290),
             click("details: choose the second company again", 373, 290),
+            click("details: close them", 317, 270),
+            click("performance: open the details, still of the second", 491, 30),
+            drag("details: move them there again", (177, 44), (475, 274)),
             click(
                 "main toolbar: end the pause, and the month a day later", 10, 11, 180
             ),
@@ -3489,7 +4180,30 @@ industry_list = CTRL+SHIFT+J
                 (210, 179),
                 60,
             ),
+            # The end of a month, which both graphs of a history follow.
+            drag("town: move the graph down", (267, 44), (267, 290)),
+            shown_graph(
+                "factory beside the town",
+                at_tile(click("", 320, 240), 71, 72),
+                (452, 207),
+                60,
+            ),
+            click(
+                "main toolbar: end the pause, and the month a day later", 10, 11, 180
+            ),
+            click("main toolbar: pause", 10, 11),
+            key("close both graphs", "delete"),
+            # Coal pays by the day, so its line is new after the three seconds of a timer.
+            tool("payment rates, as the days pass", "graphs", 78),
+            click("main toolbar: end the pause again", 10, 11, 240),
+            click("main toolbar: pause again", 10, 11),
+            move("payment rates: coal blinks, with its new rates", 522, 116, 60),
         ),
+        ("CmdPause",),
+        # The newspaper would cover the windows.
+        settings={"news_display": {"company_info": "off", "economy": "off"}},
+        changed_by=last_of_august,
+        newgrf_income=True,
         files=CLEAR_CONSOLE,
     ),
     # Graphs whose time is in minutes, or in seconds. The tropics have 12 cargoes, one more
@@ -3880,6 +4594,8 @@ def prepared_save(scenario: Scenario, script: Script, job: core.Job) -> Path:
         save = newgrf_trams.tram_save(save, save.parent)
     if script.drawn_industries:
         save = drawn_industries.picker_save(save, save.parent)
+    if script.newgrf_income:
+        save = newgrf_income.income_save(save, save.parent)
     if script.drawn_stations:
         save = drawn_stations.picker_save(save, save.parent)
     if script.pickers:
@@ -3987,6 +4703,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         newgrf_trams.install_trams(run_dir)
     if script.drawn_industries:
         drawn_industries.install_file(run_dir)
+    if script.newgrf_income:
+        newgrf_income.install_income(run_dir)
     if script.drawn_stations:
         drawn_stations.install_pickers(run_dir)
     if script.pickers:
@@ -4005,6 +4723,7 @@ def game_args(scenario: Scenario) -> list[str]:
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_income
     )
     levels = "driver=1,grf=1" if has_newgrf else "driver=1"
     # `-e` after `-g`, which stands before these.
@@ -4402,6 +5121,7 @@ def check(scenario: Scenario, run: Run, mode: Mode, role: Role, result: Result) 
         or script.drawn_stations
         or script.pickers
         or script.newgrf_trams
+        or script.newgrf_income
     ):
         newgrf_drawing.check_loaded(run)
     if role == "reference":

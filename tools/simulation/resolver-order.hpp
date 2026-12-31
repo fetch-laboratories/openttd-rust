@@ -20,7 +20,9 @@
  * thread. A resolver that finishes first has its Status::Connecting overwritten, and the
  * connecter never connects (#1016). The game stores inside NetworkBackgroundLoop, so a
  * resolver waits here until a call that ended after it started. An adapter that includes this
- * wraps console_adapter.RESOLVER_ORDER. */
+ * wraps console_adapter.RESOLVER_ORDER. The Rust game loop calls the loop's body without the
+ * symbol, so an adapter whose clients connect there also has LoopEnded called by the observer of
+ * native_test_support.rs. */
 static std::mutex _loop_mutex;
 static std::condition_variable _loop_ended;
 static uint64_t _loops; ///< Ended NetworkBackgroundLoop calls, under the mutex.
@@ -89,15 +91,21 @@ extern "C" ssize_t __wrap_sendto(int sock, const void *data, size_t size, int fl
 	return __real_sendto(sock, data, size, flags, reinterpret_cast<const sockaddr *>(&peer), sizeof(peer));
 }
 
-extern "C" void __real__Z21NetworkBackgroundLoopv();
-extern "C" void __wrap__Z21NetworkBackgroundLoopv()
+/** Let the resolvers go on that started before this. */
+static void LoopEnded()
 {
-	__real__Z21NetworkBackgroundLoopv();
 	{
 		std::lock_guard lock(_loop_mutex);
 		_loops++;
 	}
 	_loop_ended.notify_all();
+}
+
+extern "C" void __real__Z21NetworkBackgroundLoopv();
+extern "C" void __wrap__Z21NetworkBackgroundLoopv()
+{
+	__real__Z21NetworkBackgroundLoopv();
+	LoopEnded();
 }
 
 #endif /* RESOLVER_ORDER_HPP */

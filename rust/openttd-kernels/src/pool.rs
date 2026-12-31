@@ -881,8 +881,17 @@ pub trait PoolRecord: Sized + 'static {
 /// that ID, from what the original's `Pool<Titem, Tindex, Tgrowth_step, Tpool_type, Tcache>`
 /// and pool name state: `pool_record!(Depot, DepotID(u16), "Depot", 64)`, with the ID's base
 /// type in brackets and a last `cache` where `Tcache` is set, which the sanitized build ignores.
+/// `@same_id` before the record is for a second pool of one ID, which is a [`PoolId`] already.
 macro_rules! pool_record {
     ($record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal $(, $cache:ident)?) => {
+        $crate::pool::pool_record!(
+            @same_id $record, $id($base), $name, $growth_step $(, $cache)?
+        );
+        $crate::pool::pool_id!($id);
+    };
+    (@same_id $record:ty, $id:ident($base:ty), $name:literal, $growth_step:literal
+        $(, $cache:ident)?
+    ) => {
         impl $crate::pool::PoolRecord for $record {
             type Index = $id;
             const NAME: &'static str = $name;
@@ -904,7 +913,6 @@ macro_rules! pool_record {
                 unsafe { &raw mut (*item).index }
             }
         }
-        $crate::pool::pool_id!($id);
     };
     (@cache) => {
         // AddressSanitizer sees a read of a freed item only if the pool frees it, so the

@@ -18,12 +18,10 @@
 #include "../../command_type.h"
 #include "../../company_type.h"
 #include "../../rust/network_command_ffi.h"
-#include "../../rust/network_connection_ffi.h"
-#include <chrono>
 
 /**
  * Enum with all types of TCP packets.
- * For the exact meaning, look at #NetworkGameSocketHandler.
+ * For the exact meaning, look at network_dispatch.rs.
  */
 enum PacketGameType : uint8_t {
 	/*
@@ -132,53 +130,5 @@ enum PacketGameType : uint8_t {
 
 /** Command parameters of a queued packet. */
 inline std::span<const uint8_t> CommandPacketData(const OpenTTDCommandPacket &cp) { return {cp.data.data, cp.data.size}; }
-
-/**
- * A "queue" of CommandPackets, owned and ordered by Rust.
- * Not a std::queue because, when paused, some commands remain on the queue.
- * In other words, you do not always pop the first element from this queue.
- */
-class CommandQueue : public OpenTTDCommandQueue {
-public:
-	CommandQueue() : OpenTTDCommandQueue{} {}
-	CommandQueue(const CommandQueue &) = delete;
-	CommandQueue &operator=(const CommandQueue &) = delete;
-	~CommandQueue() { openttd_rust_command_queue_free(this); }
-
-	size_t Count() const { return this->size; }
-};
-
-/** Base socket handler for all TCP sockets; frame and lag fields are the Rust sync record. */
-class NetworkGameSocketHandler : public NetworkTCPSocketHandler, public OpenTTDNetworkSocketSync, public OpenTTDNetworkGameSocket {
-/* TODO: rewrite into a proper class */
-protected:
-	NetworkGameSocketHandler(SOCKET s, uint8_t role = 2);
-public:
-	ClientID client_id = INVALID_CLIENT_ID; ///< Client identifier
-	CommandQueue incoming_queue; ///< The command-queue awaiting handling
-	std::chrono::steady_clock::time_point LastPacket() const { return std::chrono::steady_clock::time_point{std::chrono::steady_clock::duration{this->last_packet_ns}}; }
-
-	NetworkRecvStatus CloseConnection(bool error = true) override;
-
-	/**
-	 * Close the network connection due to the given status.
-	 * @param status The reason the connection got closed.
-	 */
-	virtual NetworkRecvStatus CloseConnection(NetworkRecvStatus status) = 0;
-	virtual ~NetworkGameSocketHandler() = default;
-
-	/**
-	 * Gets the client info of this socket handler.
-	 * @return The client info.
-	 */
-	inline NetworkClientInfo *GetInfo() const
-	{
-		return this->info;
-	}
-
-	NetworkRecvStatus ReceivePackets();
-
-	static void ProcessDeferredDeletions();
-};
 
 #endif /* NETWORK_CORE_TCP_GAME_H */
