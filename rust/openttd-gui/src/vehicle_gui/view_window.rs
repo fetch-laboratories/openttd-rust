@@ -180,10 +180,15 @@ fn is_vehicle_refittable(v: VehicleRef) -> bool {
         return false;
     }
 
-    std::iter::successors(Some(v), |v| {
-        v.is_ground_vehicle().then(|| v.next()).flatten()
-    })
-    .any(|v| is_engine_refittable(engine_capabilities(), v.engine_type()))
+    let mut part = Some(v);
+    while let Some(v) = part {
+        if is_engine_refittable(engine_capabilities(), v.engine_type()) {
+            return true;
+        }
+        part = v.is_ground_vehicle().then(|| v.next()).flatten();
+    }
+
+    false
 }
 
 /// `VehicleViewWindow::PlaneSelections`: display planes available in the vehicle view window, each
@@ -669,7 +674,7 @@ impl WindowHandler for VehicleViewWindow {
 
             // refit
             WID_VV_REFIT => {
-                show_vehicle_refit_window(v, VehicleOrderID::INVALID_VEH_ORDER_ID, w, false);
+                show_vehicle_refit_window(v, VehicleOrderID::INVALID_VEH_ORDER_ID, Some(w), false);
             }
 
             // show orders

@@ -80,6 +80,7 @@ pub use crate::console_type::CC_ERROR;
 pub use crate::console_type::CC_WARNING;
 pub use crate::console_type::CC_WHITE;
 pub use crate::console_type::IConsoleModes;
+pub use crate::container_func::include;
 pub use crate::currency::get_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::debug;

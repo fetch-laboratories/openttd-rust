@@ -30,10 +30,10 @@ use openttd_kernels::gui_api::{
     VehicleRef, VehicleType, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell,
     WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber,
     WindowPosition, WindowRecord, WindowRef, can_carry_cargo, cargo_spec_get,
-    cargo_type_comparator, centre_bounds, close_window_by_id, ctrl_pressed, current_company,
+    cargo_type_comparator, centre_bounds, clamp, close_window_by_id, ctrl_pressed, current_company,
     draw_frame_rect, draw_sprite, draw_string, draw_string_multi_line, get_cargo_subtype_text,
     get_cargo_type_by_label, get_colour_gradient, get_height, get_sprite_size, get_string,
-    get_string_bounding_box, gfx_draw_line, gui_zoom, invalidate_newgrf_cache,
+    get_string_bounding_box, gfx_draw_line, gui_zoom, include, invalidate_newgrf_cache,
     iterate_sorted_cargo_specs, local_company, new_window, set_object_to_place_wnd, train,
     vehicle_set, widget_dimensions,
 };
@@ -70,6 +70,13 @@ struct RefitOption {
     subtype: u8,
     /// GRF-local String to display for the cargo
     string: StringID,
+}
+
+impl PartialEq for RefitOption {
+    /// Two options are equal whatever their subtypes are.
+    fn eq(&self, other: &Self) -> bool {
+        other.cargo == self.cargo && other.string == self.string
+    }
 }
 
 /// `RefitOptions`: available refit options (subtype and string) associated with each cargo type, in
@@ -136,13 +143,12 @@ fn append_subtypes(list: &mut Vec<RefitOption>, v: VehicleRef, cargo: CargoType)
             return false;
         }
 
-        if !list.iter().any(|option| option.string == string) {
-            list.push(RefitOption {
-                cargo,
-                subtype,
-                string,
-            });
-        }
+        let option = RefitOption {
+            cargo,
+            subtype,
+            string,
+        };
+        include(list, &option);
         true
     });
 }
@@ -198,6 +204,8 @@ struct RefitWindow {
     num_vehicles: Cell<u8>,
     /// Select cargo for auto-refitting.
     auto_refit: bool,
+    /// Whether there is a horizontal scrollbar, which is only used for long vehicles.
+    has_hscrollbar: bool,
 }
 
 impl RefitWindow {
@@ -218,6 +226,7 @@ impl RefitWindow {
                 selected_vehicle: Cell::new(VehicleID::from_base(0)),
                 num_vehicles: Cell::new(0),
                 auto_refit,
+                has_hscrollbar: v.is_ground_vehicle(),
             },
             |this, w| {
                 w.create_nested_tree();
@@ -230,7 +239,7 @@ impl RefitWindow {
                 let refit = w.core_widget(WID_VR_REFIT);
                 refit.set_string(for_type(STR_REFIT_TRAIN_REFIT_BUTTON, vtype));
                 refit.set_tool_tip(for_type(STR_REFIT_TRAIN_REFIT_TOOLTIP, vtype));
-                let plane = if v.is_ground_vehicle() {
+                let plane = if this.has_hscrollbar {
                     0
                 } else {
                     SZSP_HORIZONTAL
@@ -263,9 +272,9 @@ impl RefitWindow {
         Some(self.refit_list.with(|refits| refits[cargo].1[option]))
     }
 
-    /// The position of the horizontal scrollbar, which only ground vehicles have.
-    fn hscroll_pos(w: WindowRef) -> i32 {
-        if vehicle_of(w).is_ground_vehicle() {
+    /// The position of the horizontal scrollbar, or 0 without one.
+    fn hscroll_pos(&self, w: WindowRef) -> i32 {
+        if self.has_hscrollbar {
             w.scrollbar(WID_VR_HSCROLLBAR).pos()
         } else {
             0
@@ -277,9 +286,7 @@ impl RefitWindow {
         let mut vehicles = Vec::new();
         let first = VehicleRef::get(self.selected_vehicle.get());
         vehicle_set(first, self.num_vehicles.get(), |v| {
-            if !vehicles.contains(&v) {
-                vehicles.push(v);
-            }
+            include(&mut vehicles, &v);
         });
         vehicles
     }
@@ -293,62 +300,68 @@ impl RefitWindow {
         let vehicles_to_refit = self.selected_vehicles();
 
         let mut refit_list = RefitOptions::new();
-        let parts = std::iter::successors(Some(front), |v| {
-            v.is_ground_vehicle().then(|| v.next()).flatten()
-        });
-        for v in parts {
-            if v.r#type() == VehicleType::VEH_TRAIN && !vehicles_to_refit.contains(&v.index()) {
-                continue;
+        let mut part = Some(front);
+        while let Some(v) = part {
+            if v.r#type() != VehicleType::VEH_TRAIN || vehicles_to_refit.contains(&v.index()) {
+                self.collect_part_options(v, &mut refit_list);
             }
-            let e = EngineRef::get(v.engine_type());
-            let info = e.info();
-
-            // Skip this engine if it does not carry anything
-            if !can_carry_cargo(e) {
-                continue;
-            }
-            // Skip this engine if we build the list for auto-refitting and engine doesn't allow it.
-            if self.auto_refit && !info.misc_flags().test(EngineMiscFlag::AutoRefit) {
-                continue;
-            }
-
-            // Loop through all cargoes in the refit mask
-            for cs in iterate_sorted_cargo_specs() {
-                let cargo_type = cs.index();
-                // Skip cargo type if it's not listed
-                if !info.refit_mask().has_bit(cargo_type) {
-                    continue;
-                }
-
-                let list = options_of(&mut refit_list, cargo_type);
-                let first_vehicle = list.is_empty();
-                if first_vehicle {
-                    // Keeping the current subtype is always an option. It also serves as the option in
-                    // case of no subtypes
-                    list.push(RefitOption {
-                        cargo: cargo_type,
-                        subtype: u8::MAX,
-                        string: STR_EMPTY,
-                    });
-                }
-
-                // Check the vehicle's callback mask for cargo suffixes.
-                // This is not supported for ordered refits, since subtypes only have a meaning
-                // for a specific vehicle at a specific point in time, which conflicts with shared
-                // orders, autoreplace, autorenew, clone, order restoration, ...
-                if self.order != VehicleOrderID::INVALID_VEH_ORDER_ID
-                    || !info.callback_mask().test(VehicleCallbackMask::CargoSuffix)
-                {
-                    continue;
-                }
-                if first_vehicle {
-                    append_subtypes(list, v, cargo_type);
-                } else {
-                    intersect_subtypes(list, v, cargo_type);
-                }
-            }
+            // The callbacks for the part come before the look at the next one.
+            part = v.is_ground_vehicle().then(|| v.next()).flatten();
         }
         refit_list
+    }
+
+    /// The body of the loop of `BuildRefitList`: the options of one part.
+    fn collect_part_options(&self, v: VehicleRef, refit_list: &mut RefitOptions) {
+        let e = EngineRef::get(v.engine_type());
+        let info = e.info();
+        let cmask = info.refit_mask();
+        let callback_mask = info.callback_mask();
+
+        // Skip this engine if it does not carry anything
+        if !can_carry_cargo(e) {
+            return;
+        }
+        // Skip this engine if we build the list for auto-refitting and engine doesn't allow it.
+        if self.auto_refit && !info.misc_flags().test(EngineMiscFlag::AutoRefit) {
+            return;
+        }
+
+        // Loop through all cargoes in the refit mask
+        for cs in iterate_sorted_cargo_specs() {
+            let cargo_type = cs.index();
+            // Skip cargo type if it's not listed
+            if !cmask.has_bit(cargo_type) {
+                continue;
+            }
+
+            let list = options_of(refit_list, cargo_type);
+            let first_vehicle = list.is_empty();
+            if first_vehicle {
+                // Keeping the current subtype is always an option. It also serves as the option in
+                // case of no subtypes
+                list.push(RefitOption {
+                    cargo: cargo_type,
+                    subtype: u8::MAX,
+                    string: STR_EMPTY,
+                });
+            }
+
+            // Check the vehicle's callback mask for cargo suffixes.
+            // This is not supported for ordered refits, since subtypes only have a meaning
+            // for a specific vehicle at a specific point in time, which conflicts with shared
+            // orders, autoreplace, autorenew, clone, order restoration, ...
+            if self.order != VehicleOrderID::INVALID_VEH_ORDER_ID
+                || !callback_mask.test(VehicleCallbackMask::CargoSuffix)
+            {
+                continue;
+            }
+            if first_vehicle {
+                append_subtypes(list, v, cargo_type);
+            } else {
+                intersect_subtypes(list, v, cargo_type);
+            }
+        }
     }
 
     /// `BuildRefitList`: collects all (cargo, subcargo) refit options of a vehicle chain, and selects
@@ -416,7 +429,7 @@ impl RefitWindow {
             for (cargo, (_, list)) in refits.iter().enumerate() {
                 match selected {
                     Some((selected_cargo, option)) if selected_cargo == cargo => {
-                        // selected_refit points to an element in the vector so no need to search for it.
+                        // selected_refit holds the place of the option in the list so no need to search for it.
                         scroll_row = rows + option;
                         rows += list.len();
                     }
@@ -611,7 +624,7 @@ impl RefitWindow {
     /// parts.
     fn draw_vehicle_panel(&self, w: WindowRef, r: Rect) {
         let v = vehicle_of(w);
-        let skip = Self::hscroll_pos(w);
+        let skip = self.hscroll_pos(w);
         let picture = VehicleDraw {
             v,
             r: Rect {
@@ -661,7 +674,7 @@ impl RefitWindow {
                     x += current_width;
                 }
 
-                let mut right = (left + width).max(0).min(r.right);
+                let mut right = clamp(left + width, 0, r.right);
                 let mut left = left.max(0);
 
                 if current_text_dir() == TextDirection::TD_RTL {
@@ -696,7 +709,7 @@ impl RefitWindow {
             let matrix_widget = w.core_widget(WID_VR_VEHICLE_PANEL_DISPLAY);
             click_x = matrix_widget.current_x().cast_signed() - click_x;
         }
-        click_x - self.vehicle_margin.get() + Self::hscroll_pos(w)
+        click_x - self.vehicle_margin.get() + self.hscroll_pos(w)
     }
 
     /// `SetSelectedVehicles`: select the parts between the first click and a position.
@@ -816,7 +829,7 @@ impl WindowHandler for RefitWindow {
     fn on_paint(&self, w: WindowRef) {
         // Determine amount of items for scroller.
         let vehicle_width = self.vehicle_width.get();
-        if vehicle_of(w).is_ground_vehicle() {
+        if self.has_hscrollbar {
             let count = usize::try_from(vehicle_width).expect("widths of pictures add up");
             w.scrollbar(WID_VR_HSCROLLBAR).set_count(count);
         }
@@ -988,12 +1001,11 @@ impl WindowHandler for RefitWindow {
     }
 
     fn on_resize(&self, w: WindowRef) {
-        let v = vehicle_of(w);
-        let width = get_vehicle_width(v, EngineImageType::EIT_IN_DETAILS);
+        let width = get_vehicle_width(vehicle_of(w), EngineImageType::EIT_IN_DETAILS);
         self.vehicle_width.set(width);
         w.scrollbar(WID_VR_SCROLLBAR)
             .set_capacity_from_widget(w, WID_VR_MATRIX, 0);
-        if v.is_ground_vehicle() {
+        if self.has_hscrollbar {
             w.scrollbar(WID_VR_HSCROLLBAR).set_capacity_from_widget(
                 w,
                 WID_VR_VEHICLE_PANEL_DISPLAY,
@@ -1055,7 +1067,7 @@ pub(crate) static VEHICLE_REFIT_DESC: RustWindowDesc = RustWindowDesc::new(
 pub(crate) fn show_vehicle_refit_window(
     v: VehicleRef,
     order: VehicleOrderID,
-    parent: WindowRef,
+    parent: Option<WindowRef>,
     auto_refit: bool,
 ) {
     close_window_by_id(
@@ -1065,7 +1077,7 @@ pub(crate) fn show_vehicle_refit_window(
         0,
     );
     let w = RefitWindow::open(v, order, auto_refit);
-    w.set_parent(Some(parent));
+    w.set_parent(parent);
 }
 
 /// `ShowVehicleRefitWindow`, for the orders window. It goes with #1512.
@@ -1077,6 +1089,6 @@ pub extern "C" fn openttd_rust_show_vehicle_refit_window(
     parent: *mut WindowRecord,
     auto_refit: bool,
 ) {
-    let parent = WindowRef::from_ptr(parent).expect("the window of the orders");
+    let parent = WindowRef::from_ptr(parent);
     show_vehicle_refit_window(v, VehicleOrderID::from_base(order), parent, auto_refit);
 }
