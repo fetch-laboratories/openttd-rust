@@ -35,6 +35,7 @@ pub struct NativeVec<T> {
 }
 impl<T> NativeVec<T> {
     /// An empty vector.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             items: NonNull::dangling().as_ptr(),
@@ -43,6 +44,7 @@ impl<T> NativeVec<T> {
         }
     }
     /// The elements of a `Vec`.
+    #[must_use]
     pub fn from_vec(vec: Vec<T>) -> Self {
         let mut vec = std::mem::ManuallyDrop::new(vec);
         Self {
@@ -147,6 +149,7 @@ impl<T> NativeVec<T> {
         self.edit(|vec| vec.resize(count, value));
     }
     /// The elements.
+    #[must_use]
     pub fn as_slice(&self) -> &[T] {
         if self.count == 0 {
             &[]
@@ -156,10 +159,12 @@ impl<T> NativeVec<T> {
         }
     }
     /// The number of elements.
+    #[must_use]
     pub fn len(&self) -> usize {
         self.count
     }
     /// Whether there are no elements.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }

@@ -116,7 +116,7 @@ impl ServerListHeader {
 }
 
 /// `MakeResizableHeader`, with the constructor of `NWidgetServerListHeader`.
-fn make_resizable_header() -> Option<WidgetRef> {
+fn make_resizable_header() -> WidgetRef {
     let nwid = make_custom_widget(
         NWidgetClass::Container,
         WidgetType::NWID_HORIZONTAL,
@@ -176,7 +176,7 @@ fn make_resizable_header() -> Option<WidgetRef> {
         }
         nwid.add(leaf);
     }
-    Some(nwid)
+    nwid
 }
 
 impl CustomWidgetClass for ServerListHeader {
@@ -642,6 +642,37 @@ impl NetworkGameWindow {
         icon(SPR_BLOT, pal, self.blot.get().width, !rtl);
     }
 
+    /// A click on the header of a column: sort by it, or the other way around.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "OnClick keeps a place in the list as an int and a column as uint8_t"
+    )]
+    fn click_header(&self, w: WindowRef, widget: WidgetID) {
+        let sort_type = (widget - WID_NG_NAME) as u8;
+        let toggled = self.servers.with_mut(|servers| {
+            if servers.sort_type() == sort_type {
+                servers.toggle_sort_order();
+                return Some(servers.len() as ServerListPosition);
+            }
+            servers.set_sort_type(sort_type, SORTER_FUNCS.len());
+            servers.force_resort();
+            None
+        });
+        if let Some(count) = toggled {
+            let list_pos = self.list_pos.get();
+            if list_pos != SLP_INVALID {
+                self.list_pos
+                    .set(count.wrapping_sub(list_pos).wrapping_sub(1));
+            }
+        } else {
+            self.sort_network_game_list();
+        }
+        self.scroll_to_selected_server(w);
+        w.set_dirty();
+    }
+
     /// `ScrollToSelectedServer`: scroll the list up or down to the currently selected server. If the
     /// server is below the currently displayed servers, it will scroll down an amount so that the
     /// server appears at the bottom. If the server is above the currently displayed servers, it will
@@ -668,7 +699,7 @@ impl NetworkGameWindow {
 impl Drop for NetworkGameWindow {
     #[expect(unsafe_code, reason = "stores to the module's static")]
     fn drop(&mut self) {
-        let listing = self.servers.with(|servers| servers.get_listing());
+        let listing = self.servers.with(GUIList::get_listing);
         // SAFETY: The contract of `GameState`; one store.
         unsafe { LAST_SORTING.get().write(listing) };
     }
@@ -948,7 +979,7 @@ impl WindowHandler for NetworkGameWindow {
 
             WID_NG_NAME | WID_NG_CLIENTS | WID_NG_MAPSIZE | WID_NG_DATE | WID_NG_YEARS
             | WID_NG_INFO => {
-                let listing = self.servers.with(|servers| servers.get_listing());
+                let listing = self.servers.with(GUIList::get_listing);
                 if widget - WID_NG_NAME == WidgetID::from(listing.criteria) {
                     let state = if listing.order {
                         SortButtonState::SBS_DOWN
@@ -964,47 +995,35 @@ impl WindowHandler for NetworkGameWindow {
     }
 
     fn on_paint(&self, w: WindowRef) {
-        if self.servers.with(|servers| servers.need_rebuild()) {
+        if self.servers.with(GUIList::need_rebuild) {
             self.build_gui_network_game_list(w);
         }
-        if self.servers.with_mut(|servers| servers.need_resort()) {
+        if self.servers.with_mut(GUIList::need_resort) {
             self.sort_network_game_list();
         }
 
-        /// What the buttons follow of the selected server.
-        struct Selected {
-            online: bool,
-            refreshing: bool,
-            joinable: bool,
-            has_newgrfs: bool,
-            misses_newgrfs: bool,
-        }
-        let sel = self.with_server(|sel| Selected {
-            online: sel.status == NetworkGameStatus::NGLS_ONLINE,
-            refreshing: sel.refreshing,
-            joinable: sel.info.clients_on < sel.info.clients_max // Server full
-                && sel.info.compatible, // Revision mismatch
-            has_newgrfs: !sel.info.grfconfig.is_empty(),
-            misses_newgrfs: sel.info.version_compatible && !sel.info.compatible,
+        let sel = self.with_server(|sel| {
+            let online = sel.status == NetworkGameStatus::NGLS_ONLINE;
+            let can_join = online // Server offline
+                && sel.info.clients_on < sel.info.clients_max // Server full
+                && sel.info.compatible; // Revision mismatch
+            let has_newgrfs = online && !sel.info.grfconfig.is_empty();
+            let misses_newgrfs = has_newgrfs && sel.info.version_compatible && !sel.info.compatible;
+            (can_join, sel.refreshing, has_newgrfs, misses_newgrfs)
         });
-        let sel = sel.as_ref();
         // 'Refresh' button invisible if no server selected
         w.set_widget_disabled_state(WID_NG_REFRESH, sel.is_none());
+        let (can_join, refreshing, has_newgrfs, misses_newgrfs) = sel.unwrap_or_default();
         // 'Join' button disabling conditions
-        let can_join = sel.is_some_and(|sel| sel.online && sel.joinable);
         w.set_widget_disabled_state(WID_NG_JOIN, !can_join);
 
-        w.set_widget_lowered_state(WID_NG_REFRESH, sel.is_some_and(|sel| sel.refreshing));
+        w.set_widget_lowered_state(WID_NG_REFRESH, refreshing);
 
         // 'NewGRF Settings' button invisible if no NewGRF is used
-        let newgrfs = sel.filter(|sel| sel.online && sel.has_newgrfs);
         let plane = |shown| if shown { 0 } else { SZSP_NONE };
         let mut changed = false;
-        changed |= w.set_displayed_plane(WID_NG_NEWGRF_SEL, plane(newgrfs.is_some()));
-        changed |= w.set_displayed_plane(
-            WID_NG_NEWGRF_MISSING_SEL,
-            plane(newgrfs.is_some_and(|sel| sel.misses_newgrfs)),
-        );
+        changed |= w.set_displayed_plane(WID_NG_NEWGRF_SEL, plane(has_newgrfs));
+        changed |= w.set_displayed_plane(WID_NG_NEWGRF_MISSING_SEL, plane(misses_newgrfs));
         if changed {
             w.re_init(0, 0, false);
             return;
@@ -1016,8 +1035,7 @@ impl WindowHandler for NetworkGameWindow {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "OnClick keeps a place in the list as an int and a column as uint8_t"
+        reason = "OnClick keeps a place in the list as an int, and the length is a uint"
     )]
     fn on_click(&self, w: WindowRef, pt: Point, widget: WidgetID, click_count: i32) {
         match widget {
@@ -1028,27 +1046,7 @@ impl WindowHandler for NetworkGameWindow {
             | WID_NG_YEARS // Sort by years
             | WID_NG_INFO // Connectivity (green dot)
             => {
-                let sort_type = (widget - WID_NG_NAME) as u8;
-                let toggled = self.servers.with_mut(|servers| {
-                    if servers.sort_type() == sort_type {
-                        servers.toggle_sort_order();
-                        return Some(servers.len() as ServerListPosition);
-                    }
-                    servers.set_sort_type(sort_type, SORTER_FUNCS.len());
-                    servers.force_resort();
-                    None
-                });
-                if let Some(count) = toggled {
-                    let list_pos = self.list_pos.get();
-                    if list_pos != SLP_INVALID {
-                        self.list_pos
-                            .set(count.wrapping_sub(list_pos).wrapping_sub(1));
-                    }
-                } else {
-                    self.sort_network_game_list();
-                }
-                self.scroll_to_selected_server(w);
-                w.set_dirty();
+                self.click_header(w, widget);
             }
 
             WID_NG_MATRIX => {
@@ -1111,7 +1109,8 @@ impl WindowHandler for NetworkGameWindow {
             // Join Game
             WID_NG_JOIN => {
                 if let Some(connection_string) = self.selected_address() {
-                    network_client_connect_game(
+                    // Without a join the list stays open.
+                    let _ = network_client_connect_game(
                         &connection_string,
                         CompanyID::COMPANY_SPECTATOR,
                     );
@@ -1225,7 +1224,7 @@ impl WindowHandler for NetworkGameWindow {
             .network
             .connect_to_ip
             .set(NativeVec::from_vec(str.to_vec()));
-        network_add_server(str, true, false);
+        let _ = network_add_server(str, true, false);
         network_rebuild_host_list();
     }
 
@@ -1255,7 +1254,7 @@ const NESTED_NETWORK_GAME_WIDGETS: &[NWidgetPart] = &[
                     end_container(),
                     ncontainer(WidgetType::NWID_HORIZONTAL),
                         ncontainer(WidgetType::NWID_VERTICAL),
-                            nwidget_function(make_resizable_header),
+                            nwidget_function(|| Some(make_resizable_header())),
                             nwidget_id(WidgetType::WWT_MATRIX, Colours::COLOUR_LIGHT_BLUE, WID_NG_MATRIX), set_resize(1, 1), set_fill(1, 0),
                                                 set_matrix_data_tip(1, 0, STR_NETWORK_SERVER_LIST_CLICK_GAME_TO_SELECT), set_scrollbar(WID_NG_SCROLLBAR),
                         end_container(),
@@ -1339,7 +1338,7 @@ pub(crate) fn show_network_game_window() {
     if FIRST.swap(false, Relaxed) {
         // Add all servers from the config file to our list.
         for iter in network_host_list() {
-            network_add_server(&iter, true, false);
+            let _ = network_add_server(&iter, true, false);
         }
     }
 

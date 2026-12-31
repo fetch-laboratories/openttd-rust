@@ -32,7 +32,7 @@ use openttd_kernels::gui_api::{
     get_main_window, get_param_max_digits, get_param_max_value, get_string,
     get_string_bounding_box, join_progress, make_drop_down_list_string_item, maxdim,
     network_disconnect, network_validate_our_client_name, network_validate_server_name, new_window,
-    parse_signed_integer_clamped, reply_password, screen_size, set_is_network_server,
+    parse_signed_integer_clamped, screen_size, send_auth_response, set_is_network_server,
     set_left_button_clicked, set_string_setting, settings_client, show_generate_landscape,
     show_save_load_dialog, start_new_game_without_gui, start_turn_connection, switch_to_mode,
     widget_dimensions,
@@ -636,7 +636,7 @@ impl WindowHandler for NetworkJoinStatusWindow {
 
     fn on_query_text_finished(&self, _w: WindowRef, str: Option<&[u8]>) {
         match str {
-            Some(str) if !str.is_empty() && self.request.get() => reply_password(str),
+            Some(str) if !str.is_empty() && self.request.get() => send_auth_response(str),
             _ => network_disconnect(),
         }
     }

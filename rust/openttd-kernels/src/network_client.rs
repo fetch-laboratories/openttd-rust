@@ -1580,7 +1580,9 @@ pub(crate) fn show_name_error(message: StringID) {
 }
 
 /// `NetworkValidateOurClientName`: convenience method for [`network_validate_client_name`] on
-/// `_settings_client.network.client_name`. It trims the client name and checks whether it is
+/// `_settings_client.network.client_name`.
+///
+/// It trims the client name and checks whether it is
 /// empty. When it is empty an error message is shown to the GUI user. A refused name is trimmed
 /// too.
 #[must_use]

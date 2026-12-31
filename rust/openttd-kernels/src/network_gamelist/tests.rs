@@ -2,7 +2,8 @@
 //! Tests of the game list, whose expected values follow `network_gamelist.cpp`.
 
 use super::{
-    NETWORK_GAME_LIST_VERSION, items, network_game_list_add_item, network_game_list_remove_expired,
+    NETWORK_GAME_LIST_VERSION, NetworkGameRef, items, network_game_list_add_item,
+    network_game_list_remove_expired, network_game_list_remove_item,
 };
 use crate::window_func::testing;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
@@ -60,4 +61,27 @@ fn remove_expired_keeps_the_current_version_and_the_manual_servers() {
     set_version(3);
     network_game_list_remove_expired();
     assert_eq!(listed(), ["10.0.0.2:2"]);
+}
+
+/// A window may name a server until its next paint, although the server has left the list by then. It
+/// reads nothing of it, and the servers that stay keep their names.
+#[test]
+fn the_name_of_a_removed_server_reads_nothing() {
+    testing::bind();
+    let add = |address| NetworkGameRef::new(network_game_list_add_item(address)).unwrap();
+    let address = |server: NetworkGameRef| server.with(|item| item.connection_string.len());
+    let removed = add(b"10.0.0.1:1");
+    let kept = add(b"10.0.0.20:2");
+    assert_eq!((address(removed), address(kept)), (Some(10), Some(11)));
+    assert!(removed.grfconfig().is_some());
+
+    network_game_list_remove_item(removed);
+    assert_eq!((address(removed), address(kept)), (None, Some(11)));
+    assert!(removed.grfconfig().is_none());
+    assert_eq!(NetworkGameRef::iterate().collect::<Vec<_>>(), [kept]);
+
+    // It is gone, so there is nothing to tell a window.
+    testing::take();
+    network_game_list_remove_item(removed);
+    assert_eq!(testing::take(), []);
 }

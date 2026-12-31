@@ -71,8 +71,8 @@ record_accessors! {
     set version, set_version: i32;
 }
 
-/// `_network_game_list`: game list of this client. A fixture
-/// (`network-game-fixture.hpp`) reads it in place.
+/// `_network_game_list`: game list of this client. A fixture reads it in place
+/// (`network-game-fixture.hpp`).
 #[expect(unsafe_code, reason = "a static that a fixture reaches by its symbol")]
 #[unsafe(export_name = "_network_game_list")]
 static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> = GameState::new(NativeVec::new());
@@ -113,9 +113,7 @@ impl NetworkGameRef {
         // SAFETY: The module's contract: the item is in the list, and `read` leaves it there.
         Some(read(unsafe { &*item }))
     }
-}
 
-impl NetworkGameRef {
     /// A server that has just been added, or `None` for null.
     pub(crate) fn new(item: *mut NetworkGame) -> Option<Self> {
         (!item.is_null()).then_some(Self(item))
@@ -272,7 +270,7 @@ pub(crate) fn network_after_newgrf_scan() {
     invalidate_window_classes_data(WindowClass::WC_NETWORK_WINDOW, 0, false);
 }
 
-/// `NetworkGameListRemoveItem` for C++.
+/// `NetworkGameListRemoveItem` for the fixture.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_game_list_remove_item(remove: *const NetworkGame) {

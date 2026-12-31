@@ -144,7 +144,7 @@ pub use crate::math::{
 };
 pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network::{network_server, networking, set_is_network_server};
-pub use crate::network_auth::reply_password;
+pub use crate::network_auth::send_auth_response;
 pub use crate::network_client::{
     JoinProgress, join_progress, network_can_join_company, network_client_request_move,
     network_validate_our_client_name,

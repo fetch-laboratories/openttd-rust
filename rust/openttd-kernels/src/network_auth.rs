@@ -88,9 +88,9 @@ pub(crate) fn send_auth_request(f: &Services, socket: *mut GameSocket) -> Networ
 }
 
 /// `ClientNetworkGameSocketHandler::SendAuthResponse`: only the password method uses `password`,
-/// the game password as requested.
+/// the game password as requested. The original's always says `NETWORK_RECV_STATUS_OKAY`.
 #[expect(unsafe_code, reason = "writes the packet with the live handler")]
-pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
+pub fn send_auth_response(password: &[u8]) {
     debug!(net, 9, "Client::SendAuthResponse()");
 
     let my_client = client::my_client();
@@ -101,13 +101,6 @@ pub(crate) fn send_auth_response(password: &[u8]) -> NetworkRecvStatus {
         auth::send_response(owner, &raw mut p, password);
     }
     packet_send(my_client, p);
-
-    NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
-}
-
-/// `NetworkAuthenticationPasswordRequest::Reply`: the password that the player gave.
-pub fn reply_password(password: &[u8]) {
-    send_auth_response(password);
 }
 
 /// `ClientGamePasswordRequestHandler::AskUserForPassword`.
@@ -148,7 +141,10 @@ pub(crate) fn receive_server_auth_request(
     let owner = client::authentication_handler(game);
     // SAFETY: The module's contract: the socket's live handler, and the packet.
     match unsafe { auth::receive_request(owner, p) } {
-        RequestResult::ReadyForResponse => send_auth_response(b""),
+        RequestResult::ReadyForResponse => {
+            send_auth_response(b"");
+            NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
+        }
 
         RequestResult::AwaitUserInput => {
             // The original's handler asks where it reads the request, just before it answers this.

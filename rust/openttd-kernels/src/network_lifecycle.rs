@@ -228,6 +228,7 @@ pub(crate) fn connect_game(
 }
 
 /// `NetworkClientConnectGame`, with the default empty password.
+#[must_use]
 pub fn network_client_connect_game(connection_string: &[u8], default_company: CompanyID) -> bool {
     let f = crate::command_post::network_frame();
     connect_game(f, connection_string, default_company, b"")
@@ -359,7 +360,9 @@ fn trimmed_or(setting: &std::cell::Cell<NativeVec<u8>>, fallback: &[u8]) -> bool
 }
 
 /// `NetworkValidateServerName`: trim the given server name in place, i.e. remove leading and
-/// trailing spaces. After the trim check whether the server name is not empty. When the server
+/// trailing spaces.
+///
+/// After the trim check whether the server name is not empty. When the server
 /// name is empty a GUI error message is shown telling the user to set the servername and this
 /// function returns false.
 #[must_use]

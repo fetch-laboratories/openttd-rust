@@ -1691,11 +1691,11 @@ pub fn show_newgrf_settings(
     exec_changes: bool,
     config: *mut GRFConfigList,
 ) {
-    (openers().show_newgrf_settings)(editable, show_params, exec_changes, config);
+    (openers().show_newgrf_settings)(editable, show_params, exec_changes, config.cast());
 }
 
 /// `ShowMissingContentWindow` (`network/network_content.h`): show the content list window with all
-/// missing grfs from the given list. It goes with #1518.
+/// missing grfs from the given list. It goes with #1519.
 pub fn show_missing_content_window(list: *const GRFConfigList) {
-    (openers().show_missing_content_window)(list);
+    (openers().show_missing_content_window)(list.cast());
 }

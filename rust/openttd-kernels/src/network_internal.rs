@@ -187,13 +187,16 @@ pub fn network_query_server(connection_string: &[u8]) {
 }
 
 /// `NetworkAddServer` (`network.cpp`): validates an address entered as a string and adds the
-/// server to the list. If you use this function, the games will be marked as manually added.
+/// server to the list.
+///
+/// If you use this function, the games will be marked as manually added.
 /// Returns the entry on the game list.
 /// - `connection_string`: the IP:port of the server to add.
 /// - `manually`: whether the enter should be marked as manual added.
 /// - `never_expire`: whether the entry can expire (removed when no longer found in the public
 ///   listing).
 #[expect(unsafe_code, reason = "accesses to a live item of the game list")]
+#[must_use]
 pub fn network_add_server(
     connection_string: &[u8],
     manually: bool,
