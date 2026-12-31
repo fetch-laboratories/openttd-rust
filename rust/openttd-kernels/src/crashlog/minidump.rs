@@ -212,6 +212,13 @@ unsafe extern "system" fn handler_thread_main(request: *mut c_void) -> u32 {
     0
 }
 
+/// Say in a test why the call failed, which Breakpad keeps to itself: the test sees one `false`.
+fn report_error(call: &str) {
+    if cfg!(test) {
+        eprintln!("{call}: {}", std::io::Error::last_os_error());
+    }
+}
+
 /// `ExceptionHandler::WriteMinidumpWithExceptionForProcess`, of this process.
 #[expect(unsafe_code, reason = "system calls over local records")]
 fn write_minidump_with_exception(request: &Request<'_>) -> bool {
@@ -228,6 +235,7 @@ fn write_minidump_with_exception(request: &Request<'_>) -> bool {
             null_mut(),
         );
         if dump_file == INVALID_HANDLE_VALUE {
+            report_error("CreateFileW");
             return false;
         }
 
@@ -269,6 +277,9 @@ fn write_minidump_with_exception(request: &Request<'_>) -> bool {
             &raw const user_streams,
             &raw const callback,
         ) == TRUE;
+        if !success {
+            report_error("MiniDumpWriteDump");
+        }
 
         CloseHandle(dump_file);
         success
