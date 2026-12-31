@@ -2255,6 +2255,319 @@ giant_screenshot = SHIFT+X
             "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
         },
     ),
+    # Every widget of the airport toolbar and its picker, with airports of the first-party file: one
+    # turned, one that comes with the new year, and one whose badges make the picker taller. The
+    # toolbar is linked to the one for landscaping.
+    "gui-airport-toolbar": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(tool("airports menu: open the toolbar", "airports", 33), 74, 42),
+            key("close the airport toolbar", "delete"),
+            key("open the airport picker by its global key", "j"),
+            drag("airport picker: move it", (506, 66), (480, 80)),
+            wheel("airport picker: scroll down", 464, 294, -1),
+            click("airport picker: scroll up by the bar", 590, 263),
+            click("airport picker: one whose badges need more room", 464, 279),
+            click("airport picker: the turned layout", 591, 346),
+            move("airport picker: over the ground", *tile_at(3, -1)),
+            click("main view: build it, which closes the picker", *tile_at(3, -1)),
+            click("airport toolbar: choose the airport again", 407, 49),
+            click("airport picker: the other layout", 395, 332),
+            unseen(click("airport picker: one whose time is over", 490, 279)),
+            click("airport picker: show the coverage", 557, 356),
+            move("airport picker: beside the railway station", *tile_at(0, -5)),
+            with_ctrl(click("main view: ask what to join", *tile_at(0, -5))),
+            click("join window: the railway station", 90, 62),
+            key("airport toolbar: choose the airport by its key", "1"),
+            choose("airport picker: choose the heliports", (506, 94), 140),
+            click("airport picker: the last one", 490, 279),
+            with_ctrl(click("main view: ask once more", *tile_at(5, -4))),
+            click("join window: build it apart", 90, 42),
+            key("airport toolbar: choose the airport a last time", "1"),
+            click("airport picker: hide the coverage", 454, 356),
+            choose("airport picker: a class that offers none yet", (506, 94), 128),
+            unseen(click("airport picker: one that is not available", 490, 251)),
+            unseen(click("main view: build none", *tile_at(8, 2))),
+            click("main toolbar: end the pause until the new year", 10, 11, 540),
+            click("main toolbar: pause", 10, 11),
+            click("airport picker: one that is available now", 490, 265),
+            click("airport picker: close it, which ends the tool", 392, 66),
+            click("airport toolbar: choose the demolition", 449, 49),
+            click("main view: demolish a tile, which takes an airport", *tile_at(4, 1)),
+            drag("main view: demolish an area", tile_at(0, -5), tile_at(6, -4)),
+            key("airport toolbar: end the demolition by its key", "2"),
+            key("airport toolbar: choose the airport before the last", "1"),
+            click("airport toolbar: close it", 392, 29),
+        ),
+        ("CmdBuildAirport", "CmdClearArea"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        pickers="all",
+        changes={
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "economy.station_noise_level": 1,
+                    "economy.infrastructure_maintenance": 1,
+                }
+            }
+        },
+        settings={
+            "gui": {
+                "link_terraform_toolbar": "true",
+                "persistent_buildingtools": "false",
+                "show_finances": "false",
+            }
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[airtoolbar]\nairport = 1,GLOBAL+J\n",
+        },
+    ),
+    # Each tool of the waterways toolbar, by its button or its key, on an inlet between two coasts.
+    # The toolbar is linked to the one for landscaping.
+    "gui-waterways": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(tool("waterways menu: open the toolbar", "waterways", 28), 47, 107),
+            key("close the waterways toolbar", "delete"),
+            key("open the toolbar with the canal by its global key", "j"),
+            drag("main view: a canal", tile_at(3, 2), tile_at(6, 2)),
+            with_ctrl(
+                drag("main view: a diagonal canal", tile_at(3, -2), tile_at(5, 0))
+            ),
+            key("waterways toolbar: choose the lock", "2"),
+            move("main view: a lock on the slope", *tile_at(1, 2)),
+            click("main view: build the lock", *tile_at(1, 2)),
+            click("waterways toolbar: choose the lock again", 354, 49),
+            click("main view: fail to build a lock on flat land", *tile_at(3, 0)),
+            click("error message: close it", 92, 32),
+            click("waterways toolbar: choose the demolition", 383, 49),
+            drag("main view: demolish the diagonal", tile_at(3, -2), tile_at(5, 0)),
+            key("waterways toolbar: choose the depot", "4"),
+            together(
+                "ship depot: build one in the other direction",
+                click("", 473, 110),
+                click("", *tile_at(-1, -6)),
+            ),
+            click("waterways toolbar: choose the depot again", 405, 49),
+            together(
+                "ship depot: build one in the first direction",
+                click("", 373, 110),
+                click("", *tile_at(-4, -8)),
+            ),
+            key("waterways toolbar: choose the dock", "5"),
+            click("dock picker: show the coverage", 428, 94),
+            move("main view: a dock on the slope", *tile_at(1, 0)),
+            click("main view: build it, which closes the picker", *tile_at(1, 0)),
+            click("waterways toolbar: choose the dock again", 427, 49),
+            with_ctrl(click("main view: ask what to join", *tile_at(1, -3))),
+            click("join window: that dock", 90, 52),
+            key("waterways toolbar: choose the dock once more", "5"),
+            with_ctrl(click("main view: ask what to join again", *tile_at(1, -5))),
+            click("join window: build it apart", 90, 42),
+            key("waterways toolbar: choose the dock a last time", "5"),
+            click("dock picker: hide the coverage", 368, 94),
+            click("main view: fail to build a dock on flat land", *tile_at(4, 1)),
+            key("waterways toolbar: choose the buoy", "6"),
+            click("main view: build a buoy", *tile_at(-1, 1)),
+            click("waterways toolbar: choose the aqueduct", 471, 49),
+            move("main view: an aqueduct between two slopes", *tile_at(1, -2)),
+            click("main view: build it", *tile_at(1, -2)),
+            click(
+                "main view: fail to build an aqueduct from flat land", *tile_at(2, 3)
+            ),
+            click(
+                "main view: fail to build an aqueduct that is too long", *tile_at(1, 6)
+            ),
+            together(
+                "waterways toolbar: end the aqueduct and choose it, by its two keys",
+                key("", "8"),
+                key("", "b"),
+            ),
+            click("waterways toolbar: close it", 327, 29),
+        ),
+        (
+            *("CmdBuildCanal", "CmdBuildLock", "CmdBuildShipDepot", "CmdBuildDock"),
+            *("CmdBuildBuoy", "CmdBuildBridge", "CmdClearArea"),
+        ),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={
+            "PATS": {
+                0: {
+                    "construction.command_pause_level": 3,
+                    "construction.max_bridge_length": 5,
+                }
+            }
+        },
+        settings={
+            "gui": {
+                "link_terraform_toolbar": "true",
+                "persistent_buildingtools": "false",
+            }
+        },
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[dockstoolbar]\ncanal = 1,GLOBAL+J\n",
+        },
+    ),
+    # The same toolbar in the scenario editor, which has the river and lacks what a company builds.
+    "gui-editor-waterways": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(click("editor toolbar: open the waterways", 521, 11, 40), 47, 107),
+            key("close them", "delete", 40),
+            key("open them by the key", "f8", 40),
+            click("waterways: choose the canal", 523, 49),
+            drag("main view: a canal", tile_at(3, 2), tile_at(6, 2)),
+            with_ctrl(drag("main view: a lake", tile_at(3, 4), tile_at(5, 6))),
+            click("waterways: choose the river", 593, 49),
+            drag("main view: a river", tile_at(6, -2), tile_at(8, -2)),
+            with_ctrl(
+                drag("main view: a diagonal river", tile_at(3, -2), tile_at(5, 0))
+            ),
+            click("waterways: end the river by its button", 593, 49),
+            click("waterways: choose the lock", 545, 49),
+            move("main view: a lock on the slope", *tile_at(1, 2)),
+            click("main view: build the lock", *tile_at(1, 2)),
+            click("waterways: choose the aqueduct", 615, 49),
+            move("main view: an aqueduct between two slopes", *tile_at(1, -2)),
+            click("main view: build it", *tile_at(1, -2)),
+            click("waterways: choose the demolition", 571, 49),
+            drag(
+                "main view: demolish a part of the lake", tile_at(3, 4), tile_at(4, 5)
+            ),
+            click("waterways: close them, which ends the tool", 518, 29, 40),
+        ),
+        ("CmdBuildCanal", "CmdBuildLock", "CmdBuildBridge", "CmdClearArea"),
+        save=LATER_SAVE,
+        editor=True,
+        files=CLEAR_CONSOLE,
+    ),
+    # The airport and waterways toolbars of a company without vehicles, once it may have none.
+    "gui-toolbars-disabled": Script(
+        "32bpp-optimized",
+        (
+            key("open the airport picker by its global key", "j"),
+            by_console("no aircraft any more", "setting max_aircraft 0"),
+            move("airport toolbar: why there is no airport", 585, 49, 60),
+            key("open the ship depot picker by its global key", "k"),
+            by_console("no ships any more", "setting max_ships 0"),
+            move("waterways toolbar: why there is no depot", 563, 49, 60),
+            move("waterways toolbar: why there is no dock", 585, 49, 60),
+            move("waterways toolbar: why there is no buoy", 607, 49, 60),
+            by_console("ships again", "setting max_ships 10"),
+            move("waterways toolbar: what the depot is for", 563, 49, 60),
+            move("waterways toolbar: what the dock is for", 585, 49, 60),
+            move("waterways toolbar: what the buoy is for", 607, 49, 60),
+            key("waterways toolbar: choose the dock", "5"),
+            by_console("no ships once more", "setting max_ships 0"),
+            key("close the waterways toolbar", "delete"),
+        ),
+        save=COMPANIES_SAVE,
+        additions=Additions(),
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[airtoolbar]\nairport = 1,GLOBAL+J\n"
+            "[dockstoolbar]\ndepot = 4,GLOBAL+K\n",
+        },
+    ),
+    # The windows of a rail waypoint, a road waypoint and a buoy, also while the name of a station and
+    # that of a waypoint are being moved.
+    "gui-waypoint-window": Script(
+        "32bpp-optimized",
+        (
+            together(
+                "main view: zoom in, without trees",
+                wheel("", 450, 200, 1),
+                key("", "ctrl+shift+2"),
+            ),
+            at_tile(
+                together(
+                    "main view: a waypoint on a railway",
+                    key("", "a"),
+                    drag("", tile_at(6, 0), tile_at(2, 0)),
+                    key("", "8"),
+                    click("", *tile_at(4, 0)),
+                    key("", "delete"),
+                ),
+                *(74, 41),
+            ),
+            together(
+                "main view: a waypoint on a road",
+                key("", "j"),
+                drag("", tile_at(6, 3), tile_at(2, 3)),
+                key("", "9"),
+                click("", *tile_at(4, 3)),
+                key("", "delete"),
+            ),
+            click("main view: open the waypoint of the railway", *tile_at(4, 0)),
+            click("waypoint window: show the coverage", 115, 139),
+            click("waypoint window: open the list of trains", 239, 139),
+            click("waypoint window: an extra viewport", 215, 30, ctrl=True),
+            click("waypoint window: close it with its list", 6, 30),
+            key("close the extra viewport", "delete"),
+            click("main view: open a station", 320, 80),
+            click("main view: open the waypoint of the road", *tile_at(4, 3)),
+            drag("waypoint window: move it off the station", (380, 30), (460, 330)),
+            click("station window: rename the station", 19, 30),
+            click("station name: choose to move it", 417, 255),
+            click("waypoint window: show the coverage meanwhile", 446, 439),
+            click("waypoint window: hide it, which shows the station", 446, 439),
+            key("main view: Escape, which ends the moving", "escape"),
+            click("station name: close it", 195, 226),
+            click("waypoint window: rename the waypoint", 350, 330),
+            click("waypoint name: choose to move it", 417, 255),
+            click("waypoint window: show the coverage instead", 446, 439),
+            click("waypoint window: hide it, which shows the waypoint", 446, 439),
+            click("main view: move the name to where it is", *tile_at(4, 3)),
+            together(
+                "waypoint window: give the waypoint another name",
+                click("", 350, 330),
+                text("", " A", 1),
+                key("", "return"),
+            ),
+            click("waypoint window: centre the main view", 546, 330),
+            click("waypoint window: show the coverage again", 446, 439),
+            drag("waypoint window: make it larger", (586, 440), (620, 452)),
+            together(
+                "main view: demolish the waypoint",
+                key("", "l"),
+                key("", "d"),
+                click("", 320, 240),
+                key("", "escape"),
+            ),
+            at_tile(click("main view: open a buoy", 320, 240), 50, 120),
+            click("buoy window: show the coverage", 115, 267),
+            click("buoy window: open the list of ships", 239, 267),
+            click("buoy window: close it with its list", 6, 158),
+            click("waypoint window: centre on what is out of use", 580, 330, 60),
+        ),
+        ("CmdRenameWaypoint", "CmdMoveWaypointName", "CmdClearArea"),
+        save=LATER_SAVE,
+        additions=Additions(),
+        changes={"PATS": {0: {"construction.command_pause_level": 3}}},
+        files={
+            **CLEAR_CONSOLE,
+            "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
+        },
+    ),
     "gui-options": Script(
         "32bpp-optimized",
         (
