@@ -29,9 +29,9 @@
       "tools/simulation/network_protocol-console.cpp": 13,
       "tools/simulation/sound-console.cpp": 12
     },
-    "reason": "Sound: the console posts a road, a depot, a stop and a tunnel with their callbacks in both games, beside the rails of #1678, and mixes the output: heard when built, silent when refused or when sound.confirm is off. Network: the console learns of a Rust callback from an observer of native_test_support, because the candidate calls no symbol that the harness could wrap; it wraps the original's alone.",
-    "existing_alternatives": "The boundary is the mixer, which is C++ and is heard only in the process that calls MxMixSamples: the gui-* scenarios run with the null sound driver, no console command builds a road, and a Rust test has no original to compare with. For the network, the harness sees no callback in the packets.",
-    "retirement_condition": "Sound: with the mixer boundary of sound-console.cpp, once the sound drivers are Rust. Network: with the console.",
-    "retiring_owner": "#1521 (sound drivers), then #736 (fixtures)"
+    "reason": "Sound: observes the C++ command layer. Command<>::Post turns each road callback into its number in network_command.cpp, and Rust runs the callback of that number. The fixture posts a road, a depot, a stop and a tunnel so in both games, beside the rails of #1678: heard when built, silent when refused or when sound.confirm is off. Network: the console learns of a Rust callback from an observer of native_test_support, because the candidate calls no symbol that the harness could wrap; it wraps the original's alone.",
+    "existing_alternatives": "Sound: the harness cannot reach this. It drives a game by input and console lines, and no console command builds a road; the gui-* scenarios run without a sound driver, so they compare the commands and never what is heard; a Rust test cannot call Command<>::Post and has no original to compare with. Network: the packets show no callback that ran.",
+    "retirement_condition": "Sound: when the C++ command layer goes, and with it Command<>::Post and the four callback names. Network: with the console.",
+    "retiring_owner": "#1501 (sound cases, with the command layer), #736 (network observer)"
   }
 ]
