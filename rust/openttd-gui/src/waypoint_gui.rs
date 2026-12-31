@@ -139,28 +139,28 @@ impl WaypointWindow {
         get_string(string, [Integer(self.wp.base().into())])
     }
 
-    /// A click on the button for the coverage. It shows again what the player is moving, a station
-    /// or a waypoint, if the coverage took its place.
-    fn toggle_catchment(&self, w: WindowRef) {
-        // Only `on_paint` changes the button, so it stands as before the click throughout.
-        let query = find_window_by_class(WindowClass::WC_QUERY_STRING);
-        let was_shown = w.is_widget_lowered(WID_W_CATCHMENT);
-        set_viewport_catchment_waypoint(Some(self.wp), !was_shown);
+    /// A click on the button for the coverage. It shows again what the player is moving with
+    /// `query`, a station or a waypoint, if the coverage took its place.
+    fn toggle_catchment(&self, w: WindowRef, query: Option<WindowRef>) {
+        set_viewport_catchment_waypoint(Some(self.wp), !w.is_widget_lowered(WID_W_CATCHMENT));
 
+        // Only `on_paint` changes the button, so it still stands as before the click.
         if let Some(query) = query
-            && was_shown
+            && w.is_widget_lowered(WID_W_CATCHMENT)
         {
             let parent = query
                 .parent()
                 .expect("a query has the window that asked it");
-            if !query.is_widget_lowered(WID_QS_MOVE) {
-                return;
+            let number = || waypoint_of(parent.window_number());
+            if parent.window_class() == WindowClass::WC_STATION_VIEW
+                && query.is_widget_lowered(WID_QS_MOVE)
+            {
+                set_viewport_station_rect(number(), true);
             }
-            let number = waypoint_of(parent.window_number());
-            match parent.window_class() {
-                WindowClass::WC_STATION_VIEW => set_viewport_station_rect(number, true),
-                WindowClass::WC_WAYPOINT_VIEW => set_viewport_waypoint_rect(number, true),
-                _ => {}
+            if parent.window_class() == WindowClass::WC_WAYPOINT_VIEW
+                && query.is_widget_lowered(WID_QS_MOVE)
+            {
+                set_viewport_waypoint_rect(number(), true);
             }
         }
     }
@@ -208,6 +208,8 @@ impl WindowHandler for WaypointWindow {
     }
 
     fn on_click(&self, w: WindowRef, _pt: Point, widget: WidgetID, _click_count: i32) {
+        let query = find_window_by_class(WindowClass::WC_QUERY_STRING);
+
         match widget {
             // scroll to location
             WID_W_CENTER_VIEW => {
@@ -237,7 +239,7 @@ impl WindowHandler for WaypointWindow {
                 show_vehicle_list_window_of_station(owner, self.vt, self.wp);
             }
 
-            WID_W_CATCHMENT => self.toggle_catchment(w),
+            WID_W_CATCHMENT => self.toggle_catchment(w, query),
 
             _ => {}
         }
