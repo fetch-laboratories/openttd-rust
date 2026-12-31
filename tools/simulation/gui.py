@@ -1908,8 +1908,8 @@ giant_screenshot = SHIFT+X
             "hotkeys.cfg": "[roadtoolbar]\nautoroad = 3,GLOBAL+J\n",
         },
     ),
-    # Tools that end once they have built, and take their pickers with them: the depot, the stop, the
-    # bridge and the tunnel, which stays when it fails.
+    # Tools that end once they have built, and take their pickers with them, but stay when they fail:
+    # the depot, the stop, the bridge, which is connected to the roads before its ends, and the tunnel.
     "gui-road-tools-once": Script(
         "32bpp-optimized",
         (
@@ -1919,16 +1919,23 @@ giant_screenshot = SHIFT+X
                 key("", "ctrl+shift+2"),
             ),
             at_tile(key("open the road toolbar by autoroad's key", "j"), 77, 36),
-            drag("autoroad: a road along the X axis", tile_at(9, 0), tile_at(0, 0)),
+            together(
+                "autoroad: three roads along the X axis",
+                drag("", tile_at(9, 0), tile_at(0, 0)),
+                drag("", tile_at(7, 2), tile_at(5, 2)),
+                drag("", tile_at(6, 7), tile_at(5, 7)),
+            ),
             key("road toolbar: choose the depot", "5"),
+            click("main view: fail to build it, which keeps the tool", *tile_at(4, 0)),
             click("main view: a depot, which ends the tool", *tile_at(5, 1)),
             key("road toolbar: choose the bus station", "6"),
+            click("main view: fail to build that, which keeps it", *tile_at(2, 0)),
             click("main view: a bus station, which ends the tool", *tile_at(0, 1)),
             key("road toolbar: choose the bridge", "b"),
             drag(
-                "main view: a bridge, which ends the tool", tile_at(6, 3), tile_at(6, 7)
+                "main view: a bridge, which ends the tool", tile_at(6, 3), tile_at(6, 6)
             ),
-            click("bridges: choose the first", 420, 384),
+            click("bridges: choose the first, between two roads", 420, 384),
             key("road toolbar: choose the tunnel", "t"),
             click("main view: fail to build it, which keeps the tool", *tile_at(8, 2)),
             at_tile(
@@ -1938,7 +1945,7 @@ giant_screenshot = SHIFT+X
         ),
         (
             *("CmdBuildLongRoad", "CmdBuildRoadDepot", "CmdBuildRoadStop"),
-            *("CmdBuildBridge", "CmdBuildTunnel"),
+            *("CmdBuildBridge", "CmdBuildRoad", "CmdBuildTunnel"),
         ),
         save=LATER_SAVE,
         additions=Additions(),

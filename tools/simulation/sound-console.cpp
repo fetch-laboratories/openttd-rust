@@ -286,13 +286,13 @@ static void Construction()
 			const Point centre = RemapCoords(TileX(tile) * TILE_SIZE, TileY(tile) * TILE_SIZE, 0);
 			vp.virtual_left = centre.x - vp.virtual_width / 2;
 			vp.virtual_top = centre.y - vp.virtual_height / 2;
-			const TileIndex depot = TileAddXY(tile, 1, 0);
-			const TileIndex station = TileAddXY(tile, 2, 0);
 			const TileIndex slope = TileAddXY(tile, 3, 0);
 			Command<CMD_TERRAFORM_LAND>::Post(STR_NULL, slope, SLOPE_SW, true);
 			play("nothing", GetTileSlope(slope) == SLOPE_SW);
-			/* The second round is refused, as the first has built there. */
-			for (uint round = 0; round < 2; round++) {
+			/* The second round is refused, as the first has built there: a depot or a station only on the tunnel, not on its like. */
+			for (bool again : {false, true}) {
+				const TileIndex depot = again ? slope : TileAddXY(tile, 1, 0);
+				const TileIndex station = again ? slope : TileAddXY(tile, 2, 0);
 				if (road) {
 					play("road", Command<CMD_BUILD_ROAD>::Post(STR_NULL, CcPlaySound_CONSTRUCTION_OTHER, tile, ROAD_X, ROADTYPE_ROAD, DRD_NONE, TownID::Invalid()));
 					play("road-depot", Command<CMD_BUILD_ROAD_DEPOT>::Post(STR_NULL, CcRoadDepot, depot, ROADTYPE_ROAD, DIAGDIR_NW));

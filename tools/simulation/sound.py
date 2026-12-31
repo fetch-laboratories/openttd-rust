@@ -431,8 +431,9 @@ def blind_spots(lines: list[str], opus_loads: bool) -> list[str]:
         for sound in ("on", "off"):
             built = [x.split() for x in lines if x.startswith(f"build {name} {sound} ")]
             heard = [fields[3] for fields in built if fields[-2:] != ["0", "0"]]
-            done = [fields[3] for fields in built].count("built")
-            if heard != ["built"] * (done if sound == "on" else 0) or not done:
+            ends = [fields[3] for fields in built]
+            done = ends.count("built") if sound == "on" else 0
+            if heard != ["built"] * done or set(ends) != {"built", "failed"}:
                 missing.append(f"the sound of a {name}, {sound}: {built}")
     loaded = any(re.match(r"play .* 48000 16 1 ", line) for line in lines)
     if loaded != opus_loads:
