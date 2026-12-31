@@ -691,10 +691,7 @@ mod tests {
             company,
             ..crate::test_tables::NETWORK_COMMAND
         }));
-        let f = crate::network_frame::Services {
-            command,
-            ..crate::test_tables::NETWORK_FRAME
-        };
+        let f = crate::network_frame::Services { command };
         let session = crate::session::Services {
             console_exception,
             world,

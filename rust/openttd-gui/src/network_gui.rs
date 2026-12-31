@@ -396,12 +396,12 @@ impl WindowHandler for NetworkStartServerWindow {
                 WID_NSS_CLIENTS_TXT => {
                     network
                         .max_clients
-                        .set(clamp(value, 2, MAX_CLIENTS.cast_signed()) as u8)
+                        .set(clamp(value, 2, MAX_CLIENTS.cast_signed()) as u8);
                 }
                 WID_NSS_COMPANIES_TXT => {
                     network
                         .max_companies
-                        .set(clamp(value, 1, MAX_COMPANIES.into()) as u8)
+                        .set(clamp(value, 1, MAX_COMPANIES.into()) as u8);
                 }
                 _ => not_reached(),
             }

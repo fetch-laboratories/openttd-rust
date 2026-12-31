@@ -1112,10 +1112,7 @@ pub(crate) mod tests {
             company,
             ..crate::test_tables::NETWORK_COMMAND
         }));
-        crate::network_frame::Services {
-            command,
-            ..crate::test_tables::NETWORK_FRAME
-        }
+        crate::network_frame::Services { command }
     }
 
     /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
