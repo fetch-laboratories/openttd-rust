@@ -23,7 +23,7 @@ mod tests;
 
 use crate::bitmath_func::gb;
 use crate::blitter::current_blitter;
-use crate::debug::{Bytes, debug};
+use crate::debug::{Bytes, debug, level};
 use crate::game_state::GameState;
 use crate::geometry_func::is_empty_rect;
 use crate::geometry_type::{Dimension, Point, Rect};
@@ -505,14 +505,16 @@ impl OpenGLBackend {
             return Err("Not enough simultaneous textures supported");
         }
 
-        with_gl_strings([GL_SHADING_LANGUAGE_VERSION], |[ver]| {
-            debug!(
-                driver,
-                2,
-                "OpenGL shading language version: {}, texture units = {max_tex_units}",
-                Bytes(ver.unwrap_or(b"Unknown version"))
-            );
-        });
+        if level(|levels| levels.driver) >= 2 {
+            with_gl_strings([GL_SHADING_LANGUAGE_VERSION], |[ver]| {
+                debug!(
+                    driver,
+                    2,
+                    "OpenGL shading language version: {}, texture units = {max_tex_units}",
+                    Bytes(ver.unwrap_or(b"Unknown version"))
+                );
+            });
+        }
 
         if !self.init_shaders() {
             return Err("Failed to initialize shaders");

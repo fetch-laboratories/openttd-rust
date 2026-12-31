@@ -276,11 +276,11 @@ functions! {
 
 /// How the pixels of a texture lie in memory and in OpenGL.
 ///
-/// OpenGL reads the pixels of a call in rows. A row takes as many pixels as `GL_UNPACK_ROW_LENGTH`
-/// says, or as the texture is wide where that is 0, and begins at a multiple of 4 bytes: the
-/// back-end sets the row length alone, and leaves `GL_UNPACK_ALIGNMENT` at 4 and the counts of
-/// skipped rows and pixels at 0. The *span* of a call is all bytes from its first pixel to its
-/// last in this layout, for its format, size and the row length that is set.
+/// OpenGL reads the pixels of a call in rows. From one row to the next it goes on by as many
+/// pixels as `GL_UNPACK_ROW_LENGTH` says, or by the call's width where that is 0, and then to a
+/// multiple of 4 bytes: the back-end sets the row length alone, and leaves `GL_UNPACK_ALIGNMENT` at
+/// 4 and the counts of skipped rows and pixels at 0. The *span* of a call is all bytes from its
+/// first pixel to its last in this layout, for its format, size and the row length that is set.
 #[derive(Clone, Copy)]
 pub(super) struct PixelFormat {
     /// The sized format that OpenGL keeps the pixels in.
