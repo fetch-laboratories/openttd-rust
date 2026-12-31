@@ -139,12 +139,9 @@ impl TCPConnecter for NetworkStunConnecter {
 }
 
 /// `Connect`: connect to the STUN server over either IPv4 or IPv6.
-/// - `token`: the token as received from the Game Coordinator.
+/// - `token`: the token as received from the Game Coordinator, which the handler has already.
 /// - `family`: what IP family to use.
-#[expect(unsafe_code, reason = "stores a field of the live handler")]
 fn connect(handler: *mut ClientNetworkStunSocketHandler, token: &[u8], family: u8) {
-    // SAFETY: The module's contract; the borrow ends with the store.
-    unsafe { (*handler).token = token.into() };
     set_family(handler, family);
 
     debug!(net, 9, "Stun::Connect(): family={family}");
@@ -173,7 +170,7 @@ fn connect(handler: *mut ClientNetworkStunSocketHandler, token: &[u8], family: u
 )]
 pub(crate) fn stun(token: &[u8], family: u8) -> OwnedHandler<ClientNetworkStunSocketHandler> {
     let stun_handler = OwnedHandler::new(ClientNetworkStunSocketHandler {
-        token: Rc::default(),
+        token: token.into(),
         family: AF_UNSPEC as u8,
         sent_result: false,
         connecter: None,
