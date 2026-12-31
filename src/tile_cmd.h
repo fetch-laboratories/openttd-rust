@@ -20,7 +20,6 @@
 #include "tile_map.h"
 #include "timer/timer_game_calendar.h"
 #include "rust/byte_span_ffi.h"
-#include "abi-record-tile_desc.h"
 
 enum class VehicleEnterTileState : uint8_t {
 	EnteredStation, ///< The vehicle entered a station
@@ -30,19 +29,12 @@ enum class VehicleEnterTileState : uint8_t {
 
 using VehicleEnterTileStates = EnumBitSet<VehicleEnterTileState, uint8_t>;
 
-/** Tile description for the 'land area information' tool, Rust's record (`tile_cmd.rs`). */
-struct TileDesc : OpenTTDTileDesc {
-	TileDesc() : OpenTTDTileDesc{} { this->build_date = CalendarTime::INVALID_DATE; }
-};
-
 VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y);
 void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
 
-/* The faces of `tile_cmd.rs`: the first two for the land information window, the last for console fixtures. */
-extern "C" void openttd_rust_get_tile_desc(uint32_t tile, OpenTTDTileDesc *td);
+/* The faces of `tile_cmd.rs` for console fixtures. */
 extern "C" void openttd_rust_add_accepted_cargo(uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted);
 extern "C" void openttd_rust_add_produced_cargo(uint32_t tile, uint32_t *produced);
-inline void GetTileDesc(TileIndex tile, TileDesc &td) { openttd_rust_get_tile_desc(tile.base(), &td); }
 inline void AddAcceptedCargo(TileIndex tile, CargoArray &acceptance, CargoTypes *always_accepted) { openttd_rust_add_accepted_cargo(tile.base(), acceptance.data(), always_accepted); }
 inline void AddProducedCargo(TileIndex tile, CargoArray &produced) { openttd_rust_add_produced_cargo(tile.base(), produced.data()); }
 

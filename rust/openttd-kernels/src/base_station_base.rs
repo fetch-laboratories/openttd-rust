@@ -824,13 +824,6 @@ impl BaseStation {
     }
 }
 
-/// `Station::IsExpected(BaseStation::Get(index))`: whether the base station `index` is a station and
-/// not a waypoint.
-#[must_use]
-pub fn is_station(index: StationID) -> bool {
-    Station::is_expected(BaseStation::get(crate::services_assert::shared(), index))
-}
-
 /// `SpecializedStation<T, Tis_waypoint>`: the statics of a class over the shared pool, so we
 /// don't have to test base stations that often. No value exists: both classes' items are
 /// [`BaseStation`] records.
@@ -839,6 +832,13 @@ pub(crate) enum SpecializedStation<const IS_WAYPOINT: bool> {}
 pub(crate) type Station = SpecializedStation<false>;
 /// `Waypoint`'s statics.
 pub(crate) type Waypoint = SpecializedStation<true>;
+
+/// `Station::IsExpected(Station::Get(index))`: whether the base station of a window is a station,
+/// and no waypoint.
+#[must_use]
+pub fn is_station(index: StationID) -> bool {
+    Station::is_expected(Station::get(crate::services_assert::shared(), index))
+}
 
 impl<const IS_WAYPOINT: bool> SpecializedStation<IS_WAYPOINT> {
     /// `IsExpected`: whether the given station is of this type.

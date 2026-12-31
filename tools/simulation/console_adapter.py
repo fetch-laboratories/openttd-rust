@@ -21,6 +21,26 @@ def link_target(build: Path) -> str:
     return "openttd-rust" if (build / "openttd-rust").exists() else "openttd"
 
 
+def error_messages(build: Path) -> tuple[str, ...]:
+    """What an adapter that includes error-messages-fixture.hpp wraps: ShowErrorMessage in
+    the original. In the candidate it is an inline function, and an observer reports."""
+    if link_target(build) == "openttd-rust":
+        return ()
+    return (
+        "_Z16ShowErrorMessageO13EncodedStringS0_12WarningLeveliiS0_6PoolIDIh12CompanyIDTagLh15ELh255EE",
+    )
+
+
+def require_wrappers(adapter: Path, wraps: tuple[str, ...]) -> None:
+    """Refuse a wrapped symbol without its `__wrap_`: the link passes when the callers' symbol
+    is weak, as an inline function's is, and each call then jumps to address 0."""
+    names = subprocess.check_output(["nm", "--defined-only", adapter], text=True)
+    defined = {line.split()[-1] for line in names.splitlines() if line}
+    missing = [symbol for symbol in wraps if "__wrap_" + symbol not in defined]
+    if missing:
+        raise RuntimeError(f"{adapter.name} wraps but does not define: {missing}")
+
+
 def link_line(build: Path, env: Mapping[str, str] | None = None) -> list[str]:
     """The game's link command in the tree, as Ninja runs it: what an adapter
     relinks and what a continued run hashes (#1221)."""
@@ -79,6 +99,7 @@ def console_adapter(
     compile_args, compile_env = probe.cached(compile_args, env, directory)
     folder_of = probe.compile_folder(compile_args, directory) if checking else directory
     subprocess.run(compile_args, cwd=folder_of, env=compile_env, check=True)
+    require_wrappers(folder / f"{kind}.o", wraps)
     target = link_target(build)
     link_args = link_line(build, env)
     binary = folder / f"openttd-{kind}"

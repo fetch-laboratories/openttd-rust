@@ -18,15 +18,6 @@
 #include <mutex>
 
 /**
- * Sleep on the current thread for a defined time.
- * @param milliseconds Time to sleep for in milliseconds.
- */
-inline void CSleep(int milliseconds)
-{
-	std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
-}
-
-/**
  * Name the thread this function is called on for the debugger.
  * @param name Name to set for the thread..
  */

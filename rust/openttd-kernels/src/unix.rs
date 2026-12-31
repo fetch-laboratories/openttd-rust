@@ -15,7 +15,7 @@ use crate::debug::{Bytes, debug};
 use crate::stdio::{c_string, print, stderr};
 
 /// `ShowInfoI`: show some information on the console.
-pub(crate) fn show_info(str: &[u8]) {
+pub fn show_info(str: &[u8]) {
     #[cfg(test)]
     if crate::test_kit::observe_info(str) {
         return;

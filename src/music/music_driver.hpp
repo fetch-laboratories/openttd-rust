@@ -11,12 +11,11 @@
 #define MUSIC_MUSIC_DRIVER_HPP
 
 #include "../driver.h"
-#include "../rust/owned_bytes.h"
 
 struct MusicSongInfo;
 
-/** Driver for all music playback. */
-class MusicDriver : public Driver {
+/** Base of the music drivers that are C++ objects, those of Windows. Rust (music_driver.rs) calls them. */
+class NativeMusicDriver : public Driver {
 public:
 	/**
 	 * Play a particular song.
@@ -40,13 +39,41 @@ public:
 	 * @param vol The new volume.
 	 */
 	virtual void SetVolume(uint8_t vol) = 0;
+};
+
+/** The active music driver, whose calls Rust passes on. */
+class MusicDriver {
+public:
+	/**
+	 * Play a particular song.
+	 * @param song The information for the song to play.
+	 */
+	void PlaySong(const MusicSongInfo &song) { openttd_rust_music_driver_play_song(&song); }
+
+	/**
+	 * Stop playing the current song.
+	 */
+	void StopSong() { openttd_rust_music_driver_stop_song(); }
+
+	/**
+	 * Are we currently playing a song?
+	 * @return True if a song is being played.
+	 */
+	bool IsSongPlaying() { return openttd_rust_music_driver_is_song_playing() != 0; }
+
+	/**
+	 * Set the volume, if possible.
+	 * @param vol The new volume.
+	 */
+	void SetVolume(uint8_t vol) { openttd_rust_music_driver_set_volume(vol); }
 
 	/**
 	 * Get the currently active instance of the music driver.
 	 */
 	static MusicDriver *GetInstance()
 	{
-		return static_cast<MusicDriver *>(_active_music_driver);
+		static MusicDriver instance;
+		return &instance;
 	}
 };
 

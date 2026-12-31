@@ -115,16 +115,6 @@ std::string FiosMakeHeightmapName(std::string_view name)
 }
 
 /**
- * Get the directory for screenshots.
- * @return path to screenshots
- */
-std::string_view FiosGetScreenshotDir()
-{
-	OpenTTDByteSpan path = openttd_rust_fios_get_screenshot_dir();
-	return {reinterpret_cast<const char *>(path.data), path.size};
-}
-
-/**
  * Find a given scenario based on its unique ID.
  * @param ci The content info to compare it to.
  * @param md5sum Whether to look at the md5sum or the id.

@@ -658,32 +658,5 @@ pub extern "C" fn openttd_rust_textbuf_delete_all(textbuf: &mut Textbuf) {
     textbuf.delete_all();
 }
 
-/// `Textbuf::DeleteChar`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_textbuf_delete_char(
-    textbuf: &mut Textbuf,
-    keycode: WindowKeyCodes,
-) -> u8 {
-    textbuf.delete_char(keycode).into()
-}
-
-/// `Textbuf::InsertChar`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_textbuf_insert_char(textbuf: &mut Textbuf, key: u32) -> u8 {
-    textbuf.insert_char(key).into()
-}
-
-/// `Textbuf::MovePos`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_textbuf_move_pos(
-    textbuf: &mut Textbuf,
-    keycode: WindowKeyCodes,
-) -> u8 {
-    textbuf.move_pos(keycode).into()
-}
-
 #[cfg(test)]
 pub(crate) mod tests;

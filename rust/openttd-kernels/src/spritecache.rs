@@ -1445,7 +1445,7 @@ pub extern "C" fn openttd_rust_gfx_clear_sprite_cache() {
     gfx_clear_sprite_cache();
 }
 
-#[cfg(any(test, feature = "native-test-support"))]
+#[cfg(any(test, feature = "native-test-support", feature = "test-kit"))]
 pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

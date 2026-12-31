@@ -1630,7 +1630,7 @@ impl BuildRailStationWindow {
             },
             |this, w| {
                 if let Some(parent) = parent {
-                    w.set_parent(parent);
+                    w.set_parent(Some(parent));
                 }
                 this.picker.construct_window::<Self>(w, RAIL_WINDOW);
             },
@@ -2045,7 +2045,7 @@ impl BuildSignalWindow {
                 sig_sprite_bottom_offset: Cell::new(0),
             },
             |this, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
                 w.create_nested_tree();
                 Self::set_signal_ui_mode(w);
                 w.finish_init_nested(RAIL_WINDOW);
@@ -2327,7 +2327,7 @@ impl BuildRailDepotWindow {
             &BUILD_DEPOT_DESC,
             |_| Self,
             |_, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
                 w.init_nested(RAIL_WINDOW);
                 w.lower_widget(selected_depot_widget());
             },
@@ -2523,7 +2523,7 @@ impl BuildRailWaypointWindow {
                 _timers: PickerTimers::new(w),
             },
             |this, w| {
-                w.set_parent(parent);
+                w.set_parent(Some(parent));
                 this.picker.construct_window::<Self>(w, RAIL_WINDOW);
             },
         )

@@ -67,7 +67,11 @@ LOGGED = re.compile(
     r"(SoundLoader_\w+: .*|LoadSound \[.*|LoadNewGRFSound \[.*|Incorrect number of sounds.*)"
 )
 # In the order of the two music sets.
-SONGS = (*midi.LOADED, midi.Song("a DOS song", midi.DOS_SONG), *midi.REFUSED)
+DOS_SONGS = (
+    midi.Song("a DOS song", midi.DOS_SONG),
+    midi.Song("an endless DOS song", midi.ENDLESS_SONG),
+)
+SONGS = (*midi.LOADED, *DOS_SONGS, *midi.REFUSED)
 LOADS = re.compile(r"midi \d+ (true|false) ")
 CONSOLE_LOG = "midi-console.log"
 # What the console says of `dumpsmf` before the first song, after a song, and after the last.
@@ -340,11 +344,11 @@ def sound_set(name: str, shortname: str, samples: bytes, file: str) -> bytes:
 
 
 def write_songs(folder: Path) -> None:
-    """A music set of the songs that load, the one of the DOS format last, and one of the
+    """A music set of the songs that load, those of the DOS format last, and one of the
     others."""
-    (folder / "dos.cat").write_bytes(cat((b"DOS song", midi.DOS_SONG)))
+    (folder / "dos.cat").write_bytes(cat(*((b"DOS song", s.data) for s in DOS_SONGS)))
     for name, songs, last in (
-        ("songs", midi.LOADED, ("dos.cat",)),
+        ("songs", midi.LOADED, ("dos.cat",) * len(DOS_SONGS)),
         ("refusals", midi.REFUSED, ()),
     ):
         files = [f"{name}-{index}.mid" for index in range(len(songs))]
@@ -353,7 +357,9 @@ def write_songs(folder: Path) -> None:
         entries = dict(zip(MUSIC_ENTRIES, (*files, *last), strict=False))
         assert len(entries) == len(files) + len(last), "a set has too many songs"
         names = "".join(f"{file} = A song\n" for file in files)
-        more = f"[names]\n{names}[catindex]\n{MUSIC_ENTRIES[len(files)]} = 0\n"
+        dos = MUSIC_ENTRIES[len(files) : len(entries)]
+        indices = "".join(f"{entry} = {index}\n" for index, entry in enumerate(dos))
+        more = f"[names]\n{names}[catindex]\n{indices}"
         text = music(f"MIDI {name}", name.upper()[:4], entries, more)
         (folder / f"{name}.obm").write_bytes(text)
 

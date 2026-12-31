@@ -1,0 +1,59 @@
+[
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | driver::Services.is_song_playing": 1,
+      "rust/expanded.rs | driver::Services.play_song": 1,
+      "rust/expanded.rs | driver::Services.set_volume": 1,
+      "rust/expanded.rs | driver::Services.stop_song": 1
+    },
+    "reason": "Rust makes every call of the active music driver, and the two music drivers of Windows are still C++ objects: each slot is one virtual function of theirs. StartupServices.music_set_volume goes, with which Rust called any driver.",
+    "existing_alternatives": "None: the table has start and stop, which every driver has. Choosing between C++ and Rust in the C++ class would send Rust's own call at the start from Rust to C++ and back.",
+    "retirement_condition": "When win32_m.cpp and dmusic.cpp are Rust.",
+    "retiring_owner": "#1521 (PR 2b)"
+  },
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_driver_active_name": 1,
+      "rust/expanded.rs | openttd_rust_midi_file_construct": 1,
+      "rust/expanded.rs | openttd_rust_midi_file_destroy": 1,
+      "rust/expanded.rs | openttd_rust_midi_file_load_song": 1,
+      "rust/expanded.rs | openttd_rust_midi_file_move_from": 1,
+      "rust/expanded.rs | openttd_rust_music_driver_is_song_playing": 1,
+      "rust/expanded.rs | openttd_rust_music_driver_play_song": 1,
+      "rust/expanded.rs | openttd_rust_music_driver_set_volume": 1,
+      "rust/expanded.rs | openttd_rust_music_driver_stop_song": 1
+    },
+    "reason": "driver_active_name replaces driver_active_sound_name and serves the survey for both types. The midi_file exports are the constructor, the destructor and the two functions of MidiFile that the C++ music drivers of Windows and tools/simulation/sound-console.cpp call. The music_driver exports are the four functions of MusicDriver that the C++ windows call. get_music_cat_entry_data, fio_create_directory and fios_get_screenshot_dir go.",
+    "existing_alternatives": "None: Rust owns the reader and the active music driver, and nothing else gives C++ either.",
+    "retirement_condition": "midi_file_* go when win32_m.cpp and dmusic.cpp are Rust and sound-console.cpp reaches the reader another way, music_driver_* when the music window and the volume slider of the game options are, and driver_active_name when the survey's configuration is.",
+    "retiring_owner": "#1521 (PR 2b: midi_file_*), #1510 and #1517 (music_driver_*), #1522 (driver_active_name)"
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-midifile.h": 17,
+      "abi-table-driver.h": 5
+    },
+    "reason": "The record of a MIDI file, which the C++ music drivers of Windows read in place, and the four slots of their functions.",
+    "existing_alternatives": "None: a second reader in C++ for Windows would be the only one that runs there.",
+    "retirement_condition": "When win32_m.cpp and dmusic.cpp are Rust and tools/simulation/sound-console.cpp reaches the reader another way.",
+    "retiring_owner": "#1521 (PR 2b)"
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-midifile.inc": 3,
+      "generated/abi-visit-OpenTTDDriverServices.hpp": 4
+    },
+    "reason": "The generated layout checks of the same record and slots.",
+    "existing_alternatives": "None: the build generates them for every shared record and table.",
+    "retirement_condition": "When win32_m.cpp and dmusic.cpp are Rust and tools/simulation/sound-console.cpp reaches the reader another way.",
+    "retiring_owner": "#1521 (PR 2b)"
+  }
+]

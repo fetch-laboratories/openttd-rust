@@ -240,7 +240,7 @@ void CALLBACK TimerCallback(UINT uTimerID, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR
 			break;
 		}
 
-		const uint8_t *data = block.data.data();
+		const uint8_t *data = block.data.items;
 		size_t remaining = block.data.size();
 		uint8_t last_status = 0;
 		while (remaining > 0) {

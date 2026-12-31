@@ -8,7 +8,7 @@ use crate::json::Value;
 pub(super) fn survey(survey: &mut Value) {
     survey.set(
         "allegro",
-        Value::String(crate::allegro_s::version().to_bytes().to_vec()),
+        Value::String(crate::allegro::version().to_bytes().to_vec()),
     );
 }
 

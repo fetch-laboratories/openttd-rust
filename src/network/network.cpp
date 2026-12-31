@@ -128,7 +128,6 @@ static_assert(NETWORK_RECV_STATUS_SERVER_FULL == 7 && NETWORK_RECV_STATUS_SERVER
 const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
 {
 	static const OpenTTDNetworkClientServices services{
-		.clear_error_messages = []() noexcept { ClearErrorMessages(); },
 		.show_join_window = []() noexcept { ShowJoinStatusWindow(); },
 		.show_need_password = []() noexcept { ShowNetworkNeedPassword(std::make_shared<NetworkAuthenticationPasswordRequest>()); },
 	};

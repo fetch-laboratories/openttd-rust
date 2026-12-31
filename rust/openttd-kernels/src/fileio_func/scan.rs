@@ -265,6 +265,21 @@ fn status(
     {
         return Ok(Some(file_type));
     }
+    path_status(path)
+}
+
+/// `std::filesystem::exists(path)`, the overload that throws: whether there is something at the
+/// path. An error that hides the answer ends the program, as nothing catches it.
+#[cfg(feature = "fluidsynth")]
+pub(crate) fn exists(path: &Path) -> bool {
+    path_status(path)
+        .unwrap_or_else(|end| end.terminate())
+        .is_some()
+}
+
+/// `std::filesystem::status(path)`: the type of what the path leads to, `None` where nothing is
+/// there; any other error raises.
+fn path_status(path: &Path) -> Result<Option<std::fs::FileType>, ScanEnd> {
     match std::fs::metadata(path) {
         Ok(metadata) => Ok(Some(metadata.file_type())),
         Err(error)

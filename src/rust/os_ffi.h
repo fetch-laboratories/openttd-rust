@@ -1,11 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file os_ffi.h System calls, which Rust owns (`openttd.rs`, `win32.rs`). No entry keeps a span. */
+/** @file os_ffi.h System calls, which Rust owns (`win32.rs`). */
 #ifndef RUST_OS_FFI_H
 #define RUST_OS_FFI_H
-#include "byte_span_ffi.h"
+#include <stdint.h>
 extern "C" {
-void openttd_rust_show_info(OpenTTDByteSpan str);
-
 /* Only on Windows. */
 void openttd_rust_create_console();
 uint8_t openttd_rust_my_show_cursor(bool show, bool toggle);

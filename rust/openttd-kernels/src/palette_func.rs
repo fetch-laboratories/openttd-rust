@@ -70,6 +70,8 @@ pub const fn grey_scale(level: u8) -> PixelColour {
 
 /// Black palette colour.
 pub const PC_BLACK: PixelColour = grey_scale(1);
+/// Light yellow palette colour.
+pub const PC_LIGHT_YELLOW: PixelColour = PixelColour { p: 0x44 };
 /// Dark red palette colour.
 pub const PC_DARK_RED: PixelColour = PixelColour { p: 0xB4 };
 /// `PC_VERY_DARK_RED`: almost-black red palette colour.

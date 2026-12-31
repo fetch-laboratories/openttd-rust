@@ -235,21 +235,6 @@ bool HasStationInUse(StationID station, bool include_company, CompanyID company)
 }
 
 
-/**
-* Callback function that is called after a name is moved
-* @param result of the operation
-* @param station_id ID of the changed station
-*/
-void CcMoveStationName(Commands, const CommandCost &result, StationID station_id)
-	{
-		if (result.Failed()) return;
-
-		ResetObjectToPlace();
-		Station *st = Station::Get(station_id);
-		SetViewportStationRect(st, false);
-	}
-
-
 void UpdateStationDockingTiles(Station *st)
 {
 	openttd_rust_station_update_docking(&GetRustStationCommandServices(), st->record);

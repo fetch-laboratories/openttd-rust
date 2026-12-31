@@ -231,7 +231,7 @@ unsafe extern "system" fn help_dialog_func(
 /// `ShowInfoI`: show some information on the console, or in a window of the operating system's
 /// if there is no console.
 #[expect(unsafe_code, reason = "system calls over a local string")]
-pub(crate) fn show_info(str: &[u8]) {
+pub fn show_info(str: &[u8]) {
     #[cfg(test)]
     if crate::test_kit::observe_info(str) {
         return;

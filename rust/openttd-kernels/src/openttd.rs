@@ -137,8 +137,6 @@ crate::abi::service_table! {
         pub(crate) initialize_language_packs: extern "C" fn(),
         /// `VideoDriver::GetInstance()->MainLoop()`.
         pub(crate) main_loop: extern "C" fn(),
-        /// `MusicDriver::GetInstance()->SetVolume(vol)`.
-        pub(crate) music_set_volume: extern "C" fn(u8),
         /// The folders of the build, which `DeterminePaths` uses.
         pub(crate) path_setup: *const crate::fileio_func::paths::PathSetup,
         /// `_survey.Transmit(NetworkSurveyHandler::Reason::EXIT, true)`.
@@ -419,17 +417,6 @@ impl PauseModes {
     pub const fn none(self) -> bool {
         self.0 == 0
     }
-}
-
-/// `ShowInfoI`: show some information on the console or, on Windows without one, in a window.
-///
-/// # Safety
-/// `str` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_show_info(str: ByteSpan) {
-    // SAFETY: This function's contract.
-    crate::os::show_info(unsafe { str.bytes() });
 }
 
 /// `AskExitToGameMenu` (`openttd.h`): ask whether to leave the game for the title screen. It goes

@@ -49,7 +49,7 @@ use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command::{PostedCommand, with_costs};
-use crate::command_type::{DoCommandFlag, DoCommandFlags};
+use crate::command_type::{Commands, DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
 use crate::company_func::current_company;
 use crate::company_type::{CompanyID, Owner};
@@ -118,8 +118,10 @@ use crate::track_func::reverse_trackdir;
 use crate::track_type::{Track, TrackBits};
 use crate::train::Handle;
 use crate::vehicle_type::VehicleType;
+use crate::viewport::highlight::set_viewport_station_rect;
 use crate::viewport::kdtree::{self, ItemID};
 use crate::viewport::mark_tile_dirty_by_tile;
+use crate::viewport::placing::reset_object_to_place;
 use crate::viewport_func::TILE_HEIGHT_STEP;
 use crate::water_map::{LockPart, WaterClass};
 use crate::widgets::{WID_SV_CLOSE_AIRPORT, WID_SV_ROADVEHS, WID_SV_SHIPS, WID_SV_TRAINS};
@@ -1219,12 +1221,12 @@ impl PostedCommand for CmdRenameStation<&[u8]> {
 }
 
 /// `CmdMoveStationName`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdMoveStationName {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdMoveStationName {
     /// Id of the station.
-    pub(crate) station_id: StationID,
+    pub station_id: StationID,
     /// Tile to move the station name to.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
 }
 
 command_args!(CMD_MOVE_STATION_NAME: CmdMoveStationName { station_id, tile } -> (StationID,));
@@ -1234,6 +1236,17 @@ impl PostedCommand for CmdMoveStationName {
         let c = Ctx::of_tables();
         (c.cmd_move_station_name(out, flags, *self),)
     }
+}
+
+/// `CcMoveStationName`: callback function that is called after a name is moved. `result` is the
+/// result of the operation, and `station_id` the ID of the changed station.
+pub(crate) fn cc_move_station_name(_: Commands, result: Cost<'_>, station_id: StationID) {
+    if result.failed() {
+        return;
+    }
+
+    reset_object_to_place();
+    set_viewport_station_rect(station_id, false);
 }
 
 /// `CmdOpenCloseAirport`'s arguments.

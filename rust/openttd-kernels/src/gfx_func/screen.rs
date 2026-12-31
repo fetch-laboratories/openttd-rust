@@ -109,6 +109,8 @@ loads! {
     shift_pressed: bool = SHIFT_PRESSED;
     /// `_left_button_clicked`: is left mouse button clicked?
     left_button_clicked: bool = LEFT_BUTTON_CLICKED;
+    /// `_right_button_down`: is right mouse button pressed?
+    right_button_down: bool = RIGHT_BUTTON_DOWN;
 }
 loads! {
     pub(crate),
@@ -126,8 +128,6 @@ loads! {
     left_button_down: bool = LEFT_BUTTON_DOWN;
     /// `_right_button_clicked`: is right mouse button clicked?
     right_button_clicked: bool = RIGHT_BUTTON_CLICKED;
-    /// `_right_button_down`: is right mouse button pressed?
-    right_button_down: bool = RIGHT_BUTTON_DOWN;
     /// A copy of `_screen`, for the thread that draws alone, which also stores its `dst_ptr`.
     screen: DrawPixelInfo = SCREEN;
     /// `_screen_disable_anim`.

@@ -11,7 +11,7 @@
 #include "command_post_table.h"
 #include "command_cost_native_services.h"
 #include "command_services.h"
-#include "command_services_ffi.h"
+#include "command_services_table.h"
 #include "company_adapter.h"
 #include "company_services.h"
 #include "landscape_command_ffi.h"
@@ -19,10 +19,8 @@
 #include "session_ffi.h"
 #include "../command_func.h"
 #include "../command_type.h"
-#include "../error.h"
 #include "../error_func.h"
 #include "../gfx_func.h"
-#include "../gui.h"
 #include "../texteff.hpp"
 #include "../safeguards.h"
 
@@ -35,6 +33,7 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 		.amount = [](CommandCost *out, int64_t amount) noexcept { out->AddCost(Money(amount)); },
 		.construct = [](OpenTTDCommandCostStorage *p) noexcept { return std::construct_at(reinterpret_cast<CommandCost *>(p)); },
 		.destroy = [](CommandCost *p) noexcept { std::destroy_at(p); },
+		.encoded_message = [](const CommandCost *cost) noexcept { return RustByteSpan(RustEncodedBytes(const_cast<CommandCost *>(cost)->GetEncodedMessage())); },
 		.error = OpenTTDCommandCostError,
 		.error_extra = [](CommandCost *out, uint32_t message, uint32_t extra_message) noexcept { *out = CommandCost(message, extra_message); },
 		.error_message = [](const CommandCost *cost) noexcept { return cost->GetErrorMessage(); },
@@ -42,6 +41,8 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 		.error_param = [](CommandCost *out, uint32_t message, uint64_t parameter) noexcept { *out = CommandCostWithParam(message, parameter); },
 		.expense = [](const CommandCost *cost) noexcept -> uint8_t { return cost->GetExpensesType(); },
 		.expense_money = [](CommandCost *out, uint8_t expense, int64_t amount) noexcept { OpenTTDCommandCostExpenseMoney(out, static_cast<ExpensesType>(expense), Money(amount)); },
+		.extra_error_message = [](const CommandCost *cost) noexcept { return cost->GetExtraErrorMessage(); },
+		.get_error_owner = [](const CommandCost *cost) noexcept { return cost->GetErrorOwner().base(); },
 		.make_error = [](CommandCost *out, uint32_t message) noexcept { out->MakeError(message); },
 		.money = [](const CommandCost *cost) noexcept -> int64_t { return cost->GetCost(); },
 		.move_cost = [](CommandCost *out, CommandCost *item) noexcept { *out = std::move(*item); },
@@ -51,14 +52,6 @@ const OpenTTDCommandCostServices &GetRustCommandCostServices() noexcept
 	};
 	return services;
 }
-
-/* Command lifecycle leaves: input and presentation only. None reenters a command;
- * allocation or error-formatting failure terminates under noexcept. */
-static void CommandErrorMessage(OpenTTDByteSpan summary_msg, int32_t x, int32_t y, const OpenTTDCommandCost *res) noexcept
-{
-	ShowErrorMessage(RustEncodedString(summary_msg), x, y, *const_cast<CommandCost *>(reinterpret_cast<const CommandCost *>(res)));
-}
-static void CommandEstimate(int64_t cost, int32_t x, int32_t y) noexcept { ShowEstimatedCostOrIncome(cost, x, y); }
 
 const OpenTTDCommandServices &GetRustCommandServices() noexcept
 {
@@ -72,8 +65,6 @@ const OpenTTDCommandServices &GetRustCommandServices() noexcept
 		.command_valid = [](uint8_t cmd) noexcept { return IsValidCommand(static_cast<Commands>(cmd)); },
 		.company = []() noexcept { return &GetRustCompanyServices(); },
 		.cost = &GetRustCommandCostServices(),
-		.error_message = CommandErrorMessage,
-		.estimate = CommandEstimate,
 		.finance = &GetRustCompanyFinanceServices(),
 		.infrastructure_dirty = RustInfrastructureDirty,
 		.landscape_commands = []() noexcept { return &GetRustLandscapeCommandServices(); },
