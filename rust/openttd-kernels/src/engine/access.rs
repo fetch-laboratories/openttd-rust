@@ -398,7 +398,7 @@ impl RailVehicleInfoRef {
 
 /// `VehInfo<RoadVehicleInfo>()` of a live road vehicle engine, under [`EngineRef`]'s
 /// contract: information about a road vehicle.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct RoadVehicleInfoRef(*const RoadVehicleInfo);
 impl RoadVehicleInfoRef {
     record_accessors! {

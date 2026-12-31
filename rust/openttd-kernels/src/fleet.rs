@@ -1288,7 +1288,7 @@ fn set_group_flag(g: GroupRef, flag: GroupFlag, set: bool, children: bool) {
 }
 
 /// `CmdSetGroupFlag`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdSetGroupFlag {
     /// Index of group array.
     pub group_id: GroupID,

@@ -1478,7 +1478,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
 }
 
 /// `CmdSetAutoReplace`'s arguments.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdSetAutoReplace {
     /// Engine group.
     pub id_g: GroupID,

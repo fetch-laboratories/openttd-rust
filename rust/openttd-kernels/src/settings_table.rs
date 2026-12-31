@@ -1058,7 +1058,7 @@ pub(crate) fn cmd_change_setting(
 }
 
 /// Arguments of `CmdChangeCompanySetting`, in command order.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CmdChangeCompanySetting<T> {
     /// The name of the company setting to change.
     pub name: T,
