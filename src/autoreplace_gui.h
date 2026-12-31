@@ -12,6 +12,7 @@
 
 #include "group_type.h"
 #include "vehicle_type.h"
+#include "rust/call_ffi.h"
 
 extern "C" void OPENTTD_RUST_CALL openttd_rust_show_replace_group_vehicle_window(uint16_t id_g, VehicleType vehicletype);
 /**

@@ -267,7 +267,7 @@ impl ScrollbarRef {
 
         self.store_count(clamp_to_size_type(num));
         // Ensure position is within bounds
-        self.set_position(self.pos());
+        let _ = self.set_position(self.pos());
     }
 
     /// `SetCapacity`: set the capacity of visible elements.
@@ -278,7 +278,7 @@ impl ScrollbarRef {
 
         self.store_cap(clamp_to_size_type(capacity));
         // Ensure position is within bounds
-        self.set_position(self.pos());
+        let _ = self.set_position(self.pos());
     }
 
     /// `SetCapacityFromWidget`: set capacity of visible elements from the size and resize
@@ -307,6 +307,7 @@ impl ScrollbarRef {
 
     /// `SetPosition`: sets the position of the first visible element.
     /// Returns true iff the position has changed.
+    #[must_use]
     pub fn set_position(self, position: i32) -> bool {
         let old_pos = self.pos();
         let last = self.count().wrapping_sub(self.cap()).max(0);
@@ -336,10 +337,10 @@ impl ScrollbarRef {
     pub fn scroll_towards(self, position: i32) {
         if position < self.pos() {
             // scroll up to the item
-            self.set_position(position);
+            let _ = self.set_position(position);
         } else if position >= self.pos().wrapping_add(self.cap()) {
             // scroll down so that the item is at the bottom
-            self.set_position(position.wrapping_sub(self.cap()).wrapping_add(1));
+            let _ = self.set_position(position.wrapping_sub(self.cap()).wrapping_add(1));
         }
     }
 

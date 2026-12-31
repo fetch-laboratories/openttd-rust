@@ -14,6 +14,7 @@
 #include "road_type.h"
 #include "tile_type.h"
 #include "direction_type.h"
+#include "rust/call_ffi.h"
 
 extern "C" {
 void OPENTTD_RUST_CALL openttd_rust_connect_road_to_structure(uint32_t tile, DiagDirection direction);

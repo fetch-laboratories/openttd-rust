@@ -439,7 +439,7 @@ impl ReplaceVehicleWindow {
     fn on_rail_road_type_change(&self, w: WindowRef) {
         // Reset scrollbar positions
         for scrollbar in SCROLLBARS {
-            w.scrollbar(scrollbar).set_position(0);
+            let _ = w.scrollbar(scrollbar).set_position(0);
         }
         // Rebuild the lists
         self.force_rebuild(LEFT);

@@ -13,7 +13,9 @@ use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
 
 /// `EngineReplacementForCompany`: retrieve the engine replacement for the given company and
-/// original engine type. `group` is the group related to this replacement;
+/// original engine type.
+///
+/// `group` is the group related to this replacement;
 /// `replace_when_old` is set to true if the replacement should be done when old. Returns the
 /// engine type to replace with, or `EngineID::Invalid` if no replacement is in the list.
 #[allow(unsafe_code, reason = "the renewal list head crosses as a pointer")]

@@ -21,6 +21,7 @@
 #include "linkgraph/linkgraph_type.h"
 #include "zoom_type.h"
 #include "openttd.h"
+#include "order_type.h"
 #include "rail_gui.h"
 #include "signal_type.h"
 #include "timetable.h"
