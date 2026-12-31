@@ -138,6 +138,8 @@
     "gui-opengl-8bpp": 2.0,
     "gui-options": 1.037,
     "gui-placing": 4.187,
+    "gui-purchase": 2.5,
+    "gui-purchase-depots": 2.5,
     "gui-queries": 1.034,
     "gui-questions": 1.113,
     "gui-rail-joining": 1.8,
