@@ -172,8 +172,18 @@ def merged_rows(path: str, ours: str, start: str, theirs: str, resolved: str) ->
     if path.endswith(".rs"):
         try:
             texts = [one_name_a_line(text) for text in texts]
+            wrapped = list(sections(conflicted(ours, start, theirs).splitlines()))
         except ValueError:
             return False
+        # A name that one side removed may conflict in a wrapped list alone, and its
+        # removal is a reviewer's there as well.
+        sides = [line for _, parts in wrapped for part in parts for line in part]
+        names = set(re.findall(r"\w+", " ".join(sides)))
+        kept = set(texts[3].splitlines())
+        for row in {*texts[0].splitlines(), *texts[2].splitlines()} - kept:
+            use = USE.fullmatch(row)
+            if use and use["key"] in names:
+                return False
     left = conflicted(*texts[:3]).splitlines()
     return keeps_all(path, left, texts[3].splitlines())
 
