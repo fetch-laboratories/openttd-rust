@@ -18,7 +18,7 @@
 
 use crate::airport_gui::show_coverage_area;
 use crate::picker_gui::{close_select_station_window, picker_window_base_close};
-use crate::rail_gui::{area_between, pip, preview_size};
+use crate::rail_gui::{pip, preview_size};
 use openttd_kernels::direction_type::{Axis, DiagDirection};
 use openttd_kernels::gfx_type::{Colours, FontSize};
 use openttd_kernels::gui_api::{
@@ -29,7 +29,7 @@ use openttd_kernels::gui_api::{
     SPR_CURSOR_BUOY, SPR_CURSOR_CANAL, SPR_CURSOR_DOCK, SPR_CURSOR_LOCK, SPR_CURSOR_RIVER,
     SPR_CURSOR_SHIP_DEPOT, SPR_IMG_AQUEDUCT, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILD_LOCK,
     SPR_IMG_BUILD_RIVER, SPR_IMG_BUOY, SPR_IMG_DYNAMITE, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
-    StationCoverageType, StationPickerCmd, TPeriod, Trigger, VehicleType,
+    StationCoverageType, StationPickerCmd, TPeriod, TileArea, Trigger, VehicleType,
     ViewportDragDropSelectionProcess, ViewportPlaceMethod, WaterClass, WidgetDimensions, WidgetID,
     WidgetSize, WidgetType, WindowCalendarTimer, WindowClass, WindowDefaultFlag,
     WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef, World,
@@ -99,7 +99,7 @@ const WATER_WINDOW: WindowNumber =
 /// where to show a selection for the aqueduct, if there is an end.
 fn get_other_aqueduct_end(tile_from: TileIndex) -> (TileIndex, Option<TileIndex>) {
     let world = World::new(shared());
-    let map = shared().map();
+    let map = world.dimensions;
     let (slope, z) = world.tile_slope_z(tile_from);
     let dir = get_inclined_slope_direction(slope);
 
@@ -167,7 +167,7 @@ impl StationPickerCmd for BuildDock {
 fn place_dock(tile: TileIndex) {
     /* Determine the watery part of the dock. */
     let world = World::new(shared());
-    let map = shared().map();
+    let map = world.dimensions;
     let dir = get_inclined_slope_direction(world.tile_slope(tile));
     let tile_to = if dir == DiagDirection::INVALID_DIAGDIR {
         tile
@@ -180,7 +180,9 @@ fn place_dock(tile: TileIndex) {
         adjacent: ctrl_pressed(),
     };
 
-    show_select_station_if_needed(area_between(tile, tile_to), proc);
+    let (size_x, size_y) = world.size();
+    let area = TileArea::from_corners(map, size_x * size_y, tile, tile_to);
+    show_select_station_if_needed(area, proc);
 }
 
 /// The tools that build what ships use, which only the toolbar of the game has.
@@ -494,8 +496,9 @@ impl WindowHandler for BuildDocksToolbarWindow {
                 tile_to = end;
             }
         } else {
-            let map = shared().map();
-            let dir = get_inclined_slope_direction(World::new(shared()).tile_slope(tile_from));
+            let world = World::new(shared());
+            let map = world.dimensions;
+            let dir = get_inclined_slope_direction(world.tile_slope(tile_from));
             if is_valid_diag_direction(dir) {
                 /* Locks and docks always select the tile "down" the slope. */
                 tile_to = map.tile_add_by_diag_dir(tile_from, reverse_diag_dir(dir));

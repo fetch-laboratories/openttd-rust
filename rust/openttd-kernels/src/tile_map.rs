@@ -442,7 +442,8 @@ impl crate::map_func::World<'_> {
         reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    pub(crate) fn size(&self) -> (u32, u32) {
+    #[must_use]
+    pub fn size(&self) -> (u32, u32) {
         (self.dimensions.size_x(), self.size_y())
     }
     /// Run a header helper with the entry's reporting reader at each source assertion.
