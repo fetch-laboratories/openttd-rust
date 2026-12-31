@@ -122,8 +122,7 @@ DOCS_ONLY_CASES = {
     ".github/dependabot.yml": False,
     ".github/PULL_REQUEST_TEMPLATE.md.py": False,
     ".codexx/config.toml": False,
-    # Named by `elrail/draw.rs` for its readers; no build reads it.
-    "docs/elrail_tile.png": True,
+    "docs/elrail_tile.png": False,
     "docs/x/caf\u00e9.yaml": True,
 }
 

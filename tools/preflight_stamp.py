@@ -36,6 +36,8 @@ BUILT_DOCS = (
     "obm_format.txt",
     "obs_format.txt",
     "openttd.6",
+    "elrail_tile.png",
+    "elrail_track.png",
 )
 # Stamps older than the newest this many are not compared for a docs-only match.
 RECENT = 50
