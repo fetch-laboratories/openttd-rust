@@ -127,9 +127,11 @@ def deps_libraries() -> Path:
 
 
 # The features of the sound and music drivers that Rust builds for this host alone: no other target that
-# the checks compile has their libraries' drivers.
+# the checks compile has their libraries' drivers. And OpenGL's back-end, whose modules every
+# other target compiles for their tests, without the feature.
 HOST_FEATURES = (
     ",openttd-kernels/sdl2,openttd-kernels/allegro,openttd-kernels/fluidsynth"
+    ",openttd-kernels/opengl"
 )
 
 
@@ -150,8 +152,8 @@ def clippy_command(*options: str, targets: str = "--all-targets") -> list[str]:
         "openttd-kernels/icu-i18n,"
         "openttd-kernels/freetype,openttd-kernels/fontconfig,openttd-kernels/harfbuzz,"
         "openttd-kernels/opusfile,openttd-kernels/curl,"
-        "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/opengl,"
-        "openttd-kernels/zlib" + ("" if "--target" in options else HOST_FEATURES),
+        "openttd-kernels/liblzma,openttd-kernels/lzo,openttd-kernels/zlib"
+        + ("" if "--target" in options else HOST_FEATURES),
         *options,
         "--",
         "-D",

@@ -1162,12 +1162,12 @@ ORIGINAL_STATICS = (
     OriginalStatic(
         f"{RUST}/opengl.rs",
         "SHADER_LOG_BUF",
-        "src/video/opengl.cpp: log_buf of VerifyShader",
+        "src/video/opengl.cpp: log_buf",
     ),
     OriginalStatic(
         f"{RUST}/opengl.rs",
         "PROGRAM_LOG_BUF",
-        "src/video/opengl.cpp: log_buf of VerifyProgram",
+        "src/video/opengl.cpp: log_buf",
     ),
     OriginalStatic(
         f"{RUST}/opengl.rs",
