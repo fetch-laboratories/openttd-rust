@@ -24,7 +24,7 @@ Two limits hold at once:
 
 This machine runs only this project, so use all of it.
 
-Two build slots share all full builds and preflights and serve them in order, so dispatches need no spacing; a `build`, `verify` or `simulate` whose games are already built takes none (#1727). An implementer starts its first native build without asking, once its Rust tests pass.
+Two build slots share all full builds and preflights and serve them in order, so dispatches need no spacing; a `build` or `simulate` whose games are already built takes none, and such a `verify` only one for its Cargo checks (#1727). An implementer starts its first native build without asking, once its Rust tests pass.
 
 ## Spawning
 
