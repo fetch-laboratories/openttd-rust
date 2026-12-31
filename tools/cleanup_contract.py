@@ -563,10 +563,10 @@ def pull_discussion(head: str) -> tuple[str, list[str], str]:
 def accepted_below(base: str, pulls: Mapping[int, str]) -> list[dict[str, Any]]:
     """The growth records that the PRs `pulls`, given with their heads, add against
     `base`, each accepted in the discussion of one that holds it."""
-    repository = os.environ["GITHUB_REPOSITORY"]
     found: list[dict[str, Any]] = []
     for number, head in pulls.items():
-        prefix = f"repos/{repository}"
+        # Only CI's checks name PRs below, so a run by hand reads no variable of it.
+        prefix = f"repos/{os.environ['GITHUB_REPOSITORY']}"
         body = json.loads(gh("api", f"{prefix}/pulls/{number}"))["body"]
         author = ATTRIBUTION.search(body or "")
         comments = discussion(prefix, number)
