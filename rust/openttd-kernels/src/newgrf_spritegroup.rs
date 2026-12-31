@@ -9,7 +9,7 @@
 //! process-wide [`PoolCore`] owner whose items are these records: [`allocate_group`] is the
 //! original's `new T(...)`, [`destroy_group`] its `delete`, and [`clean_pool`] its `CleanPool`,
 //! which C++'s `PoolBase` facade reaches for `PoolBase::Clean`. Action 2 builds the groups in
-//! place, and the resolver and the C++ drawing builders read their fields in place.
+//! place, and the resolver and the drawing read their fields in place.
 //!
 //! # The resolver record
 //!

@@ -134,9 +134,8 @@ pub use crate::newgrf_station::{
 };
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
-pub use crate::objects::{
-    CmdBuildObject, CmdBuildObjectArea, draw_object_in_gui, iterate_own_object_specs,
-};
+pub use crate::objects::draw::draw_object_in_gui;
+pub use crate::objects::{CmdBuildObject, CmdBuildObjectArea, iterate_own_object_specs};
 pub use crate::openttd::ask_exit_to_game_menu;
 pub use crate::openttd::shutdown::handle_exit_game_request;
 pub use crate::order_func::{MAX_SERVINT_DAYS, get_service_interval_clamped};

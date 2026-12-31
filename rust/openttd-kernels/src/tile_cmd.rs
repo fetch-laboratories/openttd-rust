@@ -58,11 +58,6 @@ impl TileInfo {
     }
 }
 
-crate::abi::layouts! {
-    fn abi_layout;
-    "TileInfo" ["sprite"] => TileInfo { x, y, z, tileh, tile };
-}
-
 crate::abi::shared_records! {
     fn abi_record;
     /// `TileDesc`: tile description for the 'land area information' tool, which the C++ window

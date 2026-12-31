@@ -29,6 +29,5 @@ const OpenTTDMovementServices &GetRustMovementServices() noexcept;
 extern "C" {
 uint8_t openttd_rust_movement_enter(const OpenTTDMovementServices *, OpenTTDVehicle *, uint32_t, int32_t, int32_t);
 int32_t openttd_rust_movement_pixel_z(const OpenTTDMovementServices *, int32_t, int32_t, bool);
-Foundation openttd_rust_movement_foundation(const OpenTTDMovementServices *, uint32_t, Slope);
 }
 #endif
