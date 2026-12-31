@@ -474,22 +474,18 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
     true
 }
-/// `GenerateVehicleSortList`: generate a list of vehicles based on window type.
+/// `GenerateVehicleSortList`: generate a list of vehicles based on window type. Returns whether
+/// the identifier was valid.
+pub fn generate_vehicle_sort_list(list: &mut Vec<VehicleID>, vli: VehicleListIdentifier) -> bool {
+    list.clear();
+    generate_list(crate::command_post::groups().selection(), vli, |v| {
+        list.push(v.index());
+    })
+}
+/// `GenerateVehicleSortList`, for a list of C++.
 ///
 /// # Safety
 /// The native presentation list is live and remains valid across append leaves.
-unsafe fn generate_vehicle_sort_list(
-    s: &SelectionServices,
-    list: *mut (),
-    vli: &VehicleListIdentifier,
-) -> bool {
-    (s.list_clear)(list);
-    generate_list(s, *vli, |v| {
-        (s.list_push)(list, v);
-    })
-}
-/// # Safety
-/// As `generate_vehicle_sort_list`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_vehicle_generate_list_abi(
     s: &SelectionServices,
@@ -499,18 +495,14 @@ pub unsafe extern "C" fn openttd_rust_vehicle_generate_list_abi(
     company: u8,
     index: u32,
 ) -> u8 {
-    u8::from(unsafe {
-        generate_vehicle_sort_list(
-            s,
-            list,
-            &VehicleListIdentifier {
-                r#type: VehicleListType::from_underlying(kind),
-                vtype: VehicleType::from_underlying(vehicle_type),
-                company: CompanyID::from_base(company),
-                index,
-            },
-        )
-    })
+    let vli = VehicleListIdentifier {
+        r#type: VehicleListType::from_underlying(kind),
+        vtype: VehicleType::from_underlying(vehicle_type),
+        company: CompanyID::from_base(company),
+        index,
+    };
+    (s.list_clear)(list);
+    generate_list(s, vli, |v| (s.list_push)(list, v)).into()
 }
 
 #[repr(C)]

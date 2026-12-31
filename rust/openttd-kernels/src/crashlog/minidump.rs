@@ -363,8 +363,9 @@ mod tests {
     #[test]
     #[expect(unsafe_code, reason = "calls the callback as the system does")]
     fn the_callback_gives_the_memory_around_the_instruction_once() {
-        // Well inside the code of this program.
-        let instruction = write_minidump_to as *const () as u64;
+        // The middle of a page of this program's code: the memory is cut at the start of the page,
+        // and the linker may put a function there.
+        let instruction = (write_minidump_to as *const () as u64 & !0xFFF) + 0x800;
         // SAFETY: A call without a precondition.
         let mut memory = instruction_memory(unsafe { GetCurrentProcess() }, instruction);
         let input = MINIDUMP_CALLBACK_INPUT {

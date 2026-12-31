@@ -88,7 +88,6 @@ inline bool NetworkServerChangeClientName(ClientID client_id, std::string_view n
 inline bool NetworkCanJoinCompany(CompanyID company_id) { return openttd_rust_network_can_join_company(company_id.base()) != 0; }
 inline void NetworkServerDoMove(ClientID client_id, CompanyID company_id) { openttd_rust_network_server_do_move(client_id, company_id.base()); }
 inline void NetworkServerSendChat(NetworkAction action, DestType type, int dest, std::string_view msg, ClientID from_id, int64_t data = 0, bool from_admin = false) { openttd_rust_network_server_send_chat(action, type, dest, RustByteSpan(msg), from_id, data, from_admin); }
-inline void NetworkServerSendExternalChat(std::string_view source, TextColour colour, std::string_view user, std::string_view msg) { openttd_rust_network_server_send_external_chat(RustByteSpan(source), colour, RustByteSpan(user), RustByteSpan(msg)); }
 
 inline void NetworkServerKickClient(ClientID client_id, std::string_view reason) { openttd_rust_network_server_kick_client(client_id, RustByteSpan(reason)); }
 inline uint NetworkServerKickOrBanIP(ClientID client_id, bool ban, std::string_view reason) { return openttd_rust_network_server_kick_or_ban_client_ip(client_id, ban, RustByteSpan(reason)); }

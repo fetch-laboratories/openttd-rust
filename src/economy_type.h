@@ -80,12 +80,6 @@ DECLARE_INCREMENT_DECREMENT_OPERATORS(ScoreID)
  */
 static constexpr int SCORE_MAX = 1000;
 
-/** Data structure for storing how the score is computed for a single score id. */
-struct ScoreInfo {
-	int needed; ///< How much you need to get the perfect score
-	int score;  ///< How much score it will give
-};
-
 /**
  * Enumeration of all base prices for use with #Prices.
  * The prices are ordered as they are expected by NewGRF cost multipliers, so don't shuffle them.

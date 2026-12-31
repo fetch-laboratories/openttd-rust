@@ -135,7 +135,7 @@ impl AfterNewGrfScan {
 
         /* initialize the ingame console */
         crate::console_func::iconsole_init();
-        (startup_services().initialize_gui)();
+        crate::window::installed::initialize_gui();
         session.exec_console(b"exec scripts/autoexec.scr 0")?;
 
         /* Make sure _settings is filled with _settings_newgame if we switch to a game directly */
@@ -407,7 +407,7 @@ fn run(session: &Session<'static>, arguments: &[&[u8]]) -> Outcome<i32> {
     crate::gfx_func::screen::update_gui_zoom();
 
     crate::social_integration::initialize_plugins(s.shared(), startup.allow_invalid_signature);
-    crate::network_lifecycle::start_up(s.network().lifecycle, s.network()); // initialize network-core
+    crate::network_lifecycle::start_up(s.network()); // initialize network-core
 
     if (startup.handle_bootstrap)() == 0 {
         shutdown::shutdown_game(session)?;

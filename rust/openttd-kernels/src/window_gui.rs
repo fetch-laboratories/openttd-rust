@@ -259,6 +259,8 @@ impl WidgetDimensions {
     pub const ASPECT_LOCATION: f32 = 12.0 / 14.0;
     /// `ASPECT_UP_DOWN_BUTTON`.
     pub const ASPECT_UP_DOWN_BUTTON: f32 = 11.0 / 12.0;
+    /// `ASPECT_VEHICLE_FLAG`.
+    pub const ASPECT_VEHICLE_FLAG: f32 = 11.0 / 12.0;
 }
 
 /// `WidgetDimensions::scaled`: widget dimensions scaled for current zoom level. C++ reads it in
@@ -519,6 +521,14 @@ impl SortButtonState {
     pub const SBS_OFF: Self = Self(0);
     /// Sort ascending.
     pub const SBS_DOWN: Self = Self(1);
+    /// Sort descending.
+    pub const SBS_UP: Self = Self(2);
+}
+
+/// `Window::SortButtonWidth`: get width of up/down arrow of sort button state.
+#[must_use]
+pub fn sort_button_width() -> u32 {
+    crate::widget::get_vertical_dimension().width + 1
 }
 
 /// `WindowFlags`: window flags.
@@ -1370,6 +1380,18 @@ impl WindowRef {
         (self.callbacks().on_click)(self.as_ptr(), pt, widget, click_count);
     }
 
+    /// `OnVehicleSelect(v)`: the user clicked on a vehicle while `HT_VEHICLE` has been set. Returns
+    /// whether the click was handled.
+    pub(crate) fn on_vehicle_select(self, v: VehicleID) -> bool {
+        (self.callbacks().on_vehicle_select)(self.as_ptr(), v.base()) != 0
+    }
+
+    /// `OnVehicleSelect(begin, end)`: the user clicked on a line of vehicles while `HT_VEHICLE` has
+    /// been set. All are live. Returns whether the click was handled.
+    pub(crate) fn on_vehicles_select(self, vehicles: &[VehicleID]) -> bool {
+        (self.callbacks().on_vehicles_select)(self.as_ptr(), vehicles.as_ptr(), vehicles.len()) != 0
+    }
+
     /// `OnDropdownSelect`: a dropdown option associated to this window has been selected. `widget`
     /// is the button that the dropdown is associated with, and `index` the element that is
     /// selected.
@@ -1665,6 +1687,11 @@ impl WindowRef {
         self.set_widget_lowered_state(widget_index, true);
     }
 
+    /// `RaiseWidget`: marks a widget as raised.
+    pub fn raise_widget(self, widget_index: WidgetID) {
+        self.set_widget_lowered_state(widget_index, false);
+    }
+
     /// `IsWidgetLowered`: gets the lowered state of a widget.
     #[must_use]
     pub fn is_widget_lowered(self, widget_index: WidgetID) -> bool {
@@ -1701,7 +1728,11 @@ impl WindowRef {
     ///
     /// The widget does not know where a list printed at the widget ends, so below a list is not a
     /// wrong position.
-    pub(crate) fn get_row_from_widget(
+    ///
+    /// # Panics
+    /// The window has no such widget.
+    #[must_use]
+    pub fn get_row_from_widget(
         self,
         clickpos: i32,
         widget: WidgetID,

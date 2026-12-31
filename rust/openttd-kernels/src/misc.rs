@@ -17,6 +17,7 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::{self, CalendarYear};
 use crate::timer_game_common::{Day, Month};
 use crate::timer_game_economy::{self, EconomyDate, EconomyYear};
+use crate::window::installed::{initialize_graph_gui, initialize_object_gui};
 use crate::window_openers::{init_news_item_structs, openers};
 
 /// `std::chrono::steady_clock::now().time_since_epoch()` in nanoseconds.
@@ -166,8 +167,8 @@ pub(crate) fn initialize_game(
     crate::window::installed::initialize_road_gui();
     (openers().initialize_airport_gui)();
     (openers().initialize_dock_gui)();
-    (openers().initialize_graph_gui)();
-    crate::window::installed::initialize_object_gui();
+    initialize_graph_gui();
+    initialize_object_gui();
     crate::town::spatial::hide_local_authorities();
     (openers().initialize_script_gui)();
     crate::trees::initialize_trees();
@@ -255,7 +256,6 @@ pub(crate) mod testing {
                 init_news_item_structs: noop0,
                 initialize_airport_gui: noop0,
                 initialize_dock_gui: noop0,
-                initialize_graph_gui: noop0,
                 initialize_music: noop0,
                 initialize_script_gui: noop0,
                 show_first_error: noop0,

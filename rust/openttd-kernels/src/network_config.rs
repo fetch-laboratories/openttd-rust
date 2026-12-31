@@ -86,6 +86,8 @@ pub const NETWORK_DEFAULT_PORT: u16 = 3979;
 pub const NETWORK_CONTENT_SERVER_PORT: u16 = 3978;
 /// The default port for admin network (`NETWORK_ADMIN_PORT`).
 pub const NETWORK_ADMIN_PORT: u16 = 3977;
+/// What version of the admin network do we use? (`NETWORK_GAME_ADMIN_VERSION`).
+pub const NETWORK_GAME_ADMIN_VERSION: u8 = 3;
 /// The maximum length of the server name and map name, in bytes including '\0'
 /// (`NETWORK_NAME_LENGTH`).
 pub const NETWORK_NAME_LENGTH: usize = 80;
@@ -113,6 +115,9 @@ pub const NETWORK_RCONCOMMAND_LENGTH: usize = 500;
 
 /// Chat string capacity, including its NUL.
 pub const NETWORK_CHAT_LENGTH: usize = 900;
+/// The maximum length of a receiving gamescript json string, in bytes including '\0'
+/// (`NETWORK_GAMESCRIPT_JSON_LENGTH`).
+pub const NETWORK_GAMESCRIPT_JSON_LENGTH: usize = 9000;
 /// The maximum length of a content's filename, in bytes including '\0'.
 pub const NETWORK_CONTENT_FILENAME_LENGTH: usize = 48;
 /// The maximum length of a content's name, in bytes including '\0'.

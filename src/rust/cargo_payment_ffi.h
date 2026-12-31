@@ -26,6 +26,5 @@ struct OpenTTDCargoServices;
 const OpenTTDCargoServices &GetRustCargoServices() noexcept;
 extern "C" {
 struct RustPoolCore *OPENTTD_RUST_CALL openttd_rust_cargo_payment_pool();
-int64_t OPENTTD_RUST_CALL openttd_rust_cargo_income(uint32_t, uint32_t, uint16_t, uint8_t);
 }
 #endif /* RUST_CARGO_PAYMENT_FFI_H */

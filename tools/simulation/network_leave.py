@@ -133,12 +133,9 @@ def leave(talk: "Talk", peers: list["Peer"], start: Callable[[], "Peer"]) -> Lef
         (joiner, SERVER_ERROR, 1),
         (guest, SERVER_ERROR, 1),
         (issuer, SERVER_ERROR_QUIT, 2),
-        # That each of the two has left, and the answer.
-        (issuer, SERVER_RCON, 3),
     )
-    reply = last(talk, issuer, SERVER_RCON)[3:]
-    if reply != b"Banned 2 client(s).\0":
-        raise RuntimeError(f"the ban is answered with {reply!r}")
+    # The console also sends its lines on the clients that leave, in packets before the answer.
+    issuer.wait(b"Banned 2 client(s).\0".hex())
     connect(talk, None, (SERVER_BANNED, 1))
     talk.act(server, f"unban {ADDRESS}")
     server.wait(f"Unbanned {ADDRESS}.")

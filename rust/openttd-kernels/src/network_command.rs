@@ -126,8 +126,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// Native leaves for `network_command.cpp`; packet pointers are valid only during the call.
     "OpenTTDNetworkCommandServices" ["network_command"] => pub struct Services {
-        /// `NetworkAdminCmdLogging(client_id, cp)`.
-        pub admin_log: extern "C" fn(u32, *const CommandPacket),
         /// The company table.
         pub company: &'static crate::company::Services = &crate::test_tables::COMPANY,
         /// Calls the native function at an index of the callback table: with the tile, with
@@ -597,11 +595,7 @@ unsafe fn distribute_command_packet(cp: *mut CommandPacket, owner: *const socket
 /// `queue` is the queue of commands that has to be distributed and `owner` the client that owns
 /// the commands.
 #[expect(unsafe_code, reason = "takes from the caller's queue")]
-unsafe fn distribute_queue(
-    s: &Services,
-    queue: *mut CommandQueue,
-    owner: *const socket::GameSocket,
-) {
+unsafe fn distribute_queue(queue: *mut CommandQueue, owner: *const socket::GameSocket) {
     let mut to_go = i32::from(settings_client().network.commands_per_frame.get());
     if owner.is_null() {
         /* This is the server, use the commands_per_frame_server setting if higher */
@@ -637,7 +631,7 @@ unsafe fn distribute_queue(
             } else {
                 socket::client_id(owner)
             };
-            (s.admin_log)(client_id.to_underlying(), cp);
+            crate::network_admin::network_admin_cmd_logging(client_id, &*cp);
             drop((*queue).remove(index));
         }
     }
@@ -645,14 +639,14 @@ unsafe fn distribute_queue(
 
 /// `NetworkDistributeCommands`: distribute the commands of ourself and the clients.
 #[expect(unsafe_code, reason = "borrows each live socket's queue")]
-pub(crate) fn distribute_commands(s: &Services) {
+pub(crate) fn distribute_commands() {
     /* First send the server's commands. */
-    unsafe { distribute_queue(s, WAIT.get(), std::ptr::null()) };
+    unsafe { distribute_queue(WAIT.get(), std::ptr::null()) };
 
     /* Then send the queues of the others. */
     for client in server::iterate() {
         // SAFETY: The live socket's queue, which nothing else borrows meanwhile.
-        unsafe { distribute_queue(s, socket::incoming(client), client) };
+        unsafe { distribute_queue(socket::incoming(client), client) };
     }
 }
 
@@ -886,13 +880,7 @@ pub(crate) fn receive_client(
     use crate::company_type::CompanyCtrlAction;
     use crate::network_type::{DestType, NetworkAction};
     let send_error = |error| {
-        crate::network_connection::send_error(
-            f.connection,
-            f,
-            game,
-            error,
-            crate::network_connection::EMPTY_TEXT,
-        )
+        crate::network_connection::send_error(f, game, error, crate::network_connection::EMPTY_TEXT)
     };
     /* The client was never joined.. so this is impossible, right?
      *  Ignore the packet, give the client a warning, and close the connection */

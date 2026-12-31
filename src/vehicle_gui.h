@@ -79,10 +79,9 @@ void ShowBuildVehicleWindow(TileIndex tile, VehicleType type);
 /** Get the cargo subtype text from NewGRF for the vehicle details window. */
 inline StringID GetCargoSubtypeText(const Vehicle *v) { return StringID{openttd_rust_cargo_subtype_text(RustVehicle(v))}; }
 
-void ShowVehicleListWindow(const Vehicle *v);
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type);
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station);
-void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile);
+inline void ShowVehicleListWindow(const Vehicle *v) { openttd_rust_show_vehicle_list_window_shared_orders(RustVehicle(v)); }
+inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, StationID station) { openttd_rust_show_vehicle_list_window_station(company.base(), vehicle_type, station.base()); }
+inline void ShowVehicleListWindow(CompanyID company, VehicleType vehicle_type, TileIndex depot_tile) { openttd_rust_show_vehicle_list_window_depot(company.base(), vehicle_type, depot_tile.base()); }
 
 /**
  * Get the height of a single vehicle in the GUIs.
@@ -122,7 +121,16 @@ inline WindowClass GetWindowClassForVehicleType(VehicleType vt)
 
 /* Unified window procedure */
 void ShowVehicleViewWindow(const Vehicle *v);
-bool VehicleClicked(const Vehicle *v);
+/**
+ * Dispatch a "vehicle selected" event if any window waits for it.
+ * @param v selected vehicle;
+ * @return did any window accept vehicle selection?
+ */
+inline bool VehicleClicked(const Vehicle *v)
+{
+	assert(v != nullptr);
+	return openttd_rust_vehicle_clicked(RustVehicle(v)) != 0;
+}
 bool VehicleClicked(VehicleList::const_iterator begin, VehicleList::const_iterator end);
 bool VehicleClicked(const GUIVehicleGroup &vehgroup);
 void StartStopVehicle(const Vehicle *v, bool texteffect);

@@ -216,9 +216,25 @@ pub const fn find_first_bit(value: u64) -> u8 {
     }
 }
 
+/// `FindLastBit`: search the last set bit in a value. When no bit is set, it returns 0.
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "FindLastBit returns uint8_t; a uint64 bit position is at most 63"
+)]
+pub const fn find_last_bit(value: u64) -> u8 {
+    if value == 0 { 0 } else { value.ilog2() as u8 }
+}
+
 /// `ToggleBit`: toggles a bit in a `uint32_t` variable and returns it.
 pub fn toggle_bit(value: &mut u32, bit: u8) -> u32 {
     *value ^= 1_u32.wrapping_shl(u32::from(bit));
+    *value
+}
+
+/// `ToggleBit` for a `uint64_t` variable.
+pub fn toggle_bit64(value: &mut u64, bit: u8) -> u64 {
+    *value ^= 1_u64.wrapping_shl(u32::from(bit));
     *value
 }
 

@@ -74,7 +74,7 @@ crate::strong_typedef_type::impl_base!(CargoType, u8);
 
 /// Native `CargoTypes`, retaining every underlying `u64` value.
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoTypes(u64);
 crate::strong_typedef_type::impl_base!(CargoTypes, u64);
 
@@ -95,6 +95,20 @@ impl CargoType {
     pub const CARGO_NO_REFIT: Self = Self(0xFE);
     /// Invalid cargo slot.
     pub const INVALID_CARGO: Self = Self(u8::MAX);
+}
+
+/// `CargoFilterCriteria`: what a filter by cargo shows besides a cargo type. No value exists: the
+/// original's namespace has constants alone.
+#[derive(Clone, Copy, Debug)]
+pub enum CargoFilterCriteria {}
+
+impl CargoFilterCriteria {
+    /// Show all items independent of carried cargo (i.e. no filtering)
+    pub const CF_ANY: CargoType = CargoType(CargoType::NUM_CARGO.0);
+    /// Show only items which do not carry cargo (e.g. train engines)
+    pub const CF_NONE: CargoType = CargoType(CargoType::NUM_CARGO.0 + 1);
+    /// Show only vehicles which carry any freight (non-passenger) cargo
+    pub const CF_FREIGHT: CargoType = CargoType(CargoType::NUM_CARGO.0 + 3);
 }
 
 /// Original `IsValidCargoType`: whether `cargo` is not `INVALID_CARGO`. Validity differs from
@@ -122,6 +136,11 @@ impl CargoTypes {
     /// `ClrBit(cargoes, cargo)`.
     pub fn clr_bit(&mut self, cargo: CargoType) {
         crate::bitmath_func::clr_bit64(&mut self.0, cargo.0);
+    }
+
+    /// `ToggleBit(cargoes, cargo)`.
+    pub fn toggle_bit(&mut self, cargo: CargoType) {
+        crate::bitmath_func::toggle_bit64(&mut self.0, cargo.0);
     }
 }
 
@@ -216,7 +235,8 @@ pub(crate) fn get_sum_i32(amounts: &[u32; CargoType::NUM_CARGO.base() as usize])
 /// Correct where the original is not, by the user's decision
 /// (docs/adr/0002-original-game-is-the-specification.md): with libstdc++ two neighbouring amounts
 /// wrap at 32 bits there.
-pub(crate) fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
+#[must_use]
+pub fn get_sum_i64(amounts: &[u32; CargoType::NUM_CARGO.base() as usize]) -> i64 {
     amounts.iter().copied().map(i64::from).sum()
 }
 

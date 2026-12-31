@@ -62,6 +62,8 @@ impl ScriptEventType {
     pub const ET_TOWN_FOUNDED: Self = Self(22);
     /// `ET_AIRCRAFT_DEST_TOO_FAR`.
     pub const ET_AIRCRAFT_DEST_TOO_FAR: Self = Self(23);
+    /// `ET_ADMIN_PORT`.
+    pub const ET_ADMIN_PORT: Self = Self(24);
     /// `ET_WINDOW_WIDGET_CLICK`.
     pub const ET_WINDOW_WIDGET_CLICK: Self = Self(25);
     /// `ET_GOAL_QUESTION_ANSWER`.
@@ -198,8 +200,8 @@ pub(crate) fn insert_event(host: *mut crate::script_host::Host, event: *mut Nati
     crate::script_host::insert_event(host, event);
 }
 
-/// A script event carrying a name, `ScriptEventCompanyRenamed` or
-/// `ScriptEventPresidentRenamed`. It holds the name's borrow; the raw record that points at
+/// A script event carrying a text: `ScriptEventCompanyRenamed`, `ScriptEventPresidentRenamed` or
+/// `ScriptEventAdminPort`. It holds the text's borrow; the raw record that points at
 /// the bytes is formed only inside [`create_text`], so no record outlives the call.
 #[derive(Clone, Copy)]
 pub struct ScriptTextEvent<'a> {
@@ -232,7 +234,16 @@ impl<'a> ScriptTextEvent<'a> {
         }
     }
 
-    /// The raw record borrowing the name, for [`create_text`] only; [`create`] clears
+    /// `ScriptEventAdminPort(json)`.
+    #[must_use]
+    pub const fn admin_port(json: &'a [u8]) -> Self {
+        Self {
+            event: ScriptEvent::of(ScriptEventType::ET_ADMIN_PORT),
+            text: json,
+        }
+    }
+
+    /// The raw record borrowing the text, for [`create_text`] only; [`create`] clears
     /// `text`, so no record pointing at the name outlives it.
     const fn record(&self) -> ScriptEvent {
         ScriptEvent {

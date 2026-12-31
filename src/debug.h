@@ -128,6 +128,4 @@ struct TicToc {
 inline void ShowInfoI(std::string_view str) { openttd_rust_show_info(RustByteSpan(str)); }
 #define ShowInfo(format_string, ...) ShowInfoI(fmt::format(FMT_STRING(format_string) __VA_OPT__(,) __VA_ARGS__))
 
-void DebugReconsiderSendRemoteMessages();
-
 #endif /* DEBUG_H */

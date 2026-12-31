@@ -24,7 +24,6 @@ use crate::network_crypto_internal::{
     create_random_secret_key, server_to_client,
 };
 use crate::network_type::{NetworkAuthorizedKeys, authorized_keys_contain};
-use crate::random_func::random_bytes_with_fallback;
 use crate::{
     crypto::{self, Aead},
     packet,
@@ -177,7 +176,8 @@ impl Handler {
             Kind::Combined(combined) => unsafe { Self::active(combined.active()) },
         }
     }
-    fn name(&self) -> &'static str {
+    /// `GetName`: get the name of the handler for debug messages.
+    pub(crate) fn name(&self) -> &'static str {
         match &self.kind {
             Kind::Single(single) => match (single.class, single.server) {
                 (Class::KeyExchangeOnly, false) => "X25519-KeyExchangeOnly-client",
@@ -260,8 +260,13 @@ fn new_single(random_bytes: RandomBytes, args: SingleArgs<'_>) -> Handler {
     }
 }
 
+/// `CanBeUsed`: checks whether this handler can be used with the current configuration.
+/// For example when there is no password, the handler cannot be used.
+///
+/// # Safety
+/// The handler and its settings are live.
 #[expect(unsafe_code, reason = "reads the live handler and its settings")]
-unsafe fn can_be_used(owner: *const Handler) -> bool {
+pub(crate) unsafe fn can_be_used(owner: *const Handler) -> bool {
     // SAFETY: The caller's contract: a live handler.
     match unsafe { &(*owner).kind } {
         // SAFETY: The settings outlive the handler, and each borrow ends with its test.
@@ -576,57 +581,6 @@ pub(crate) unsafe fn server_new(
     })
 }
 
-// Exports for C++'s handler of an admin. Success values are 0-or-1 u8 (#644).
-
-/// [`server_new`] with the system's entropy.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
-    password: *const NativeVec<u8>,
-    authorized: *const NetworkAuthorizedKeys,
-    mask: u16,
-) -> *mut Handler {
-    let mask = NetworkAuthenticationMethodMask::from_base(mask);
-    // SAFETY: The caller's contract: both settings outlive the handler.
-    Box::into_raw(unsafe { server_new(random_bytes_with_fallback, password, authorized, mask) })
-}
-/// Release the original handler owner and its destruction-time wipes.
-/// # Safety
-/// `owner` is live, uniquely owned and was allocated by its constructor.
-pub(crate) unsafe fn destroy_handler(owner: *mut Handler) {
-    unsafe {
-        drop(Box::from_raw(owner));
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_destroy(owner: *mut Handler) {
-    unsafe {
-        destroy_handler(owner);
-    }
-}
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_name(
-    owner: *const Handler,
-    size: *mut usize,
-) -> *const u8 {
-    let name = unsafe { (*owner).name() };
-    unsafe {
-        *size = name.len();
-    }
-    name.as_ptr()
-}
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_can_be_used(owner: *const Handler) -> u8 {
-    u8::from(unsafe { can_be_used(owner) })
-}
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) -> u8 {
-    unsafe { receive_response(owner, packet).to_underlying() }
-}
 /// Send the active server request, with its method prefix for combined handlers.
 /// # Safety
 /// The handler and the packet are live.
@@ -645,13 +599,6 @@ pub(crate) unsafe fn send_request(owner: *mut Handler, packet: *mut packet::Stat
     }
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_request(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) {
-    unsafe { send_request(owner, packet) }
-}
 /// Send the active session nonce to enable encryption.
 /// # Safety
 /// The handler and the packet are live.
@@ -662,13 +609,6 @@ pub(crate) unsafe fn send_enable(owner: *mut Handler, packet: *mut packet::State
     }
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_enable(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) {
-    unsafe { send_enable(owner, packet) }
-}
 /// Read the active session nonce for enabling encryption.
 /// # Safety
 /// The handler and the packet are live.
@@ -706,33 +646,12 @@ pub(crate) fn create_server_to_client_encryption_handler(owner: *const Handler) 
     new_stream(server_to_client(&session.keys), &session.encryption_nonce)
 }
 
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_create_client_to_server_encryption_handler(
-    owner: *const Handler,
-) -> *mut Stream {
-    create_client_to_server_encryption_handler(owner)
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_create_server_to_client_encryption_handler(
-    owner: *const Handler,
-) -> *mut Stream {
-    create_server_to_client_encryption_handler(owner)
-}
-
 /// Release the original stream owner and its destruction-time wipes.
 /// # Safety
 /// `owner` is live, uniquely owned and was allocated by its constructor.
 pub(crate) unsafe fn destroy_stream(owner: *mut Stream) {
     unsafe {
         drop(Box::from_raw(owner));
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_destroy(owner: *mut Stream) {
-    unsafe {
-        destroy_stream(owner);
     }
 }
 

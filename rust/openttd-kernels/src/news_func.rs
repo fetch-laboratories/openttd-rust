@@ -334,8 +334,6 @@ pub(crate) mod testing {
         DeleteIndustryNews(u16),
         /// `IConsolePrint(colour_code, string)`, as the console window receives it.
         IConsolePrint(u16, Vec<u8>),
-        /// `NetworkAdminConsole(origin, string)`.
-        NetworkAdminConsole(Vec<u8>, Vec<u8>),
         /// `NetworkAddChatMessage(colour, duration, message)`.
         NetworkAddChatMessage(u16, u32, Vec<u8>),
         /// `ShowErrorMessage(summary_msg, detailed_msg, wl, x, y, extra_msg, company)`, with
@@ -536,19 +534,11 @@ pub(crate) mod testing {
             iconsole_gui_print,
             ..crate::window::installed::NO_WINDOWS
         };
-    extern "C" fn admin_console(
-        origin: crate::services::ByteSpan,
-        string: crate::services::ByteSpan,
-    ) {
-        push(Effect::NetworkAdminConsole(bytes(origin), bytes(string)));
-    }
     /// The console table of a game that is no dedicated server, at the settings' defaults.
     fn console() -> &'static crate::console::Services {
         use crate::test_kit::leak;
         crate::settings_type::settings_client().gui.developer.set(1);
         leak(crate::console::Services {
-            admin_console,
-            admin_console_updates: crate::test_tables::const_false0,
             network_dedicated: std::ptr::from_mut(Box::leak(Box::new(false))),
             shared: &crate::test_tables::SHARED,
             ..crate::console::Services::TEST_TABLE

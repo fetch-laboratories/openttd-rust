@@ -42,12 +42,6 @@
 	return openttd_rust_game_is_paused() != 0;
 }
 
-/* static */ void Game::NewEvent(ScriptEvent *event)
-{
-	ScriptObjectRef counter(event);
-	openttd_rust_game_new_event(event);
-}
-
 /* static */ GameInfo *Game::GetInfo()
 {
 	OpenTTDScriptInfo *info = RustGameCore().info;

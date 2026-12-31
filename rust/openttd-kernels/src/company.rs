@@ -46,6 +46,9 @@ use crate::endian_buffer::command_args;
 use crate::gfx_func::screen::mark_whole_screen_dirty;
 use crate::group::GroupRef;
 use crate::misc_cmd::LoanCommand;
+use crate::network_admin::{
+    network_admin_company_new, network_admin_company_remove, network_admin_company_update,
+};
 use crate::network_command::CommandCallback;
 use crate::network_type::{self, ClientID, DestType, NetworkAction, NetworkAuthorizedKeys};
 use crate::news_func::{AddNewsItemArgs, add_company_news_item, add_news_item};
@@ -72,6 +75,7 @@ use crate::table::strings::{
     STR_NEWS_COMPANY_MERGER_DESCRIPTION, STR_NEWS_COMPANY_MERGER_TITLE, STR_NEWS_END_OF_RECESSION,
     STR_NEWS_MERGER_TAKEOVER_TITLE,
 };
+use crate::tcp_admin::AdminCompanyRemoveReason;
 use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex, TileType};
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::{DAY_TICKS, Priority, TICKS_PER_SECOND, TPeriod, TimeoutTimer};
@@ -242,8 +246,6 @@ crate::abi::service_table! {
         /// `new Company(STR_SV_UNNAMED, is_ai)`, or `new (company) Company(...)` for a valid
         /// `company`: the new company's bound record.
         pub allocate_company: extern "C" fn(CompanyID, bool) -> *mut crate::company_base::Company,
-        /// `CompanyAdminRemove(company_id, reason)`.
-        pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
         /// The command result table.
         pub cost: &'static CommandCostServices = &crate::test_tables::COMMAND_COSTS,
         /// `delete c`.
@@ -254,8 +256,6 @@ crate::abi::service_table! {
         pub finance: &'static FinanceServices = &crate::test_tables::FINANCE,
         /// The company identity table: the company pool and `Company` members.
         pub identity: &'static crate::company_identity::Services = &crate::test_tables::COMPANY_IDENTITY,
-        /// `NetworkAdminCompanyNew(c)`.
-        pub network_admin_company_new: extern "C" fn(*mut OpenTTDCompany),
         /// `_network_server`.
         pub network_server: extern "C" fn() -> bool,
         /// The objectives table, resolved at the call.
@@ -290,6 +290,22 @@ impl CompanyRef {
     pub fn iterate_all() -> impl Iterator<Item = Self> {
         Self::iterate(crate::services_assert::shared())
     }
+    /// `Company::GetIfValid(index)`, for the windows, which have no table.
+    #[must_use]
+    pub fn from_valid_id(index: CompanyID) -> Option<Self> {
+        Self::get_if_valid(crate::services_assert::shared(), index)
+    }
+    /// `c->Finances().old_economy[quarter]`: the economic data of the company of one of the last
+    /// `MAX_HISTORY_QUARTERS` quarters.
+    #[must_use]
+    pub fn old_economy(self, quarter: usize) -> CompanyEconomyEntryRef {
+        CompanyEconomyEntryRef(old_economy(self.finances(), quarter))
+    }
+    /// `UpdateCompanyRatingAndValue`, for the windows, which have no table.
+    /// The one that calls it ignores the score.
+    pub fn update_rating_and_value(self, update: bool) {
+        update_company_rating_and_value(crate::command_post::company(), self, update);
+    }
     /// `Company::GetNumItems()`, for the windows, which have no table.
     #[must_use]
     pub fn get_num_items() -> usize {
@@ -322,7 +338,8 @@ impl CompanyRef {
         self => self.0;
         /// `Company::index`: index of the company.
         @public get index: CompanyID;
-        both colour, set_colour: crate::gfx_type::Colours;
+        /// `CompanyProperties::colour`: company colour.
+        @public both colour, set_colour: crate::gfx_type::Colours;
         both is_ai, set_is_ai: bool;
         both last_build_coordinate, set_last_build_coordinate: TileIndex;
         both inaugurated_year, set_inaugurated_year: crate::timer_game_economy::EconomyYear;
@@ -352,6 +369,46 @@ impl CompanyRef {
     record_accessors! {
         self => self.0, finances;
         both months_empty, set_months_empty: u8;
+        /// `Finances().num_valid_stat_ent`: number of valid statistical entries in `old_economy`.
+        @public get num_valid_stat_ent: u8;
+    }
+}
+
+/// `CompanyEconomyEntry &`: the statistics of one quarter of a live company.
+#[derive(Clone, Copy, Debug)]
+pub struct CompanyEconomyEntryRef(*mut CompanyEconomyEntry);
+
+impl CompanyEconomyEntryRef {
+    record_accessors! {
+        self => self.0;
+        /// The amount of income.
+        @public get income: i64;
+        /// The amount of expenses.
+        @public get expenses: i64;
+        /// Company score (scale 0-1000).
+        @public get performance_history: i32;
+        /// The value of the company.
+        @public get company_value: i64;
+    }
+
+    /// `delivered_cargo.GetSum<OverflowSafeInt64>()`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows a member of the live record")]
+    pub fn delivered_cargo_sum(self) -> i64 {
+        // SAFETY: A live company's entry; the sum calls nothing.
+        get_sum_i64(unsafe { &(*self.0).delivered_cargo })
+    }
+}
+
+/// `&f->old_economy[quarter]` of the finances of a live company, for a quarter below
+/// `MAX_HISTORY_QUARTERS`.
+#[expect(unsafe_code, reason = "the address of a live record's member")]
+pub(crate) fn old_economy(f: *mut Finances, quarter: usize) -> *mut CompanyEconomyEntry {
+    // SAFETY: As stated; no reference is made.
+    unsafe {
+        (&raw mut (*f).old_economy)
+            .cast::<CompanyEconomyEntry>()
+            .add(quarter)
     }
 }
 
@@ -649,7 +706,8 @@ fn set_score_part(owner: CompanyID, id: ScoreID, value: i64) {
     unsafe_code,
     reason = "reads an element of Rust-owned process-lifetime static mut SCORE_PART, serialized by the game-state mutex"
 )]
-fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
+#[must_use]
+pub fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
     // SAFETY: As `set_score_part`.
     unsafe {
         (&raw const SCORE_PART)
@@ -662,7 +720,7 @@ fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
 }
 
 /// Score info, values used for computing the detailed performance rating (`_score_info`).
-const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.to_underlying() as usize] = [
+pub const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.to_underlying() as usize] = [
     ScoreInfo {
         needed: 120,
         score: 100,
@@ -723,16 +781,6 @@ pub extern "C" fn openttd_rust_economy_state() -> *mut Economy {
 )]
 pub extern "C" fn openttd_rust_economy_prices() -> *mut i64 {
     (&raw mut PRICE).cast()
-}
-
-/// `_score_part`, on which C++ builds its view once.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_scores() -> *mut i64 {
-    (&raw mut SCORE_PART).cast()
 }
 
 /// `_cur_company_tick_index`, for the savegame.
@@ -1796,7 +1844,7 @@ pub(crate) fn cmd_company_ctrl(
                 } else {
                     let c = CompanyRef(c);
                     let index = c.index();
-                    (s.network_admin_company_new)(c.company());
+                    network_admin_company_new(Some(c));
                     crate::network_server::new_company(c, ci);
 
                     // This is the client (or non-dedicated server) who wants a new company
@@ -1861,7 +1909,7 @@ pub(crate) fn cmd_company_ctrl(
                 let c = do_startup_new_company(s, unwind, true, company_id)?;
                 if !c.is_null() {
                     let c = CompanyRef(c);
-                    (s.network_admin_company_new)(c.company());
+                    network_admin_company_new(Some(c));
                     crate::network_server::new_company(c, None);
                 }
             }
@@ -1910,7 +1958,7 @@ pub(crate) fn cmd_company_ctrl(
                     CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::company_bankrupt(c_index));
-                (s.company_admin_remove)(c_index, reason);
+                company_admin_remove(c_index, reason);
 
                 if crate::story_base::STORY_PAGE_POOL.num_items() == 0
                     || crate::goal_base::GOAL_POOL.num_items() == 0
@@ -2468,20 +2516,6 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
     score
 }
 
-/// `UpdateCompanyRatingAndValue`, for the native function.
-#[unsafe(no_mangle)]
-#[expect(
-    unsafe_code,
-    reason = "the native export and its conversion of the native arguments"
-)]
-pub extern "C" fn openttd_rust_company_update_rating(
-    s: &Services,
-    c: *mut crate::company_base::Company,
-    update: bool,
-) -> i32 {
-    update_company_rating_and_value(s, CompanyRef(c), update)
-}
-
 /// `ChangeOwnershipOfCompanyItems`: change the ownership of all the items of a company.
 /// `old_owner` is the company that gets removed, `new_owner` the company to merge to, or
 /// `INVALID_OWNER` to remove the company.
@@ -2872,6 +2906,25 @@ pub extern "C" fn openttd_rust_company_change_ownership(
     change_ownership_of_company_items(s, ownership, old_owner, new_owner);
 }
 
+/// `CompanyAdminUpdate`: called whenever company related information changes in order to notify
+/// admins. `company` is the company data changed of.
+pub(crate) fn company_admin_update(company: CompanyRef) {
+    if crate::command_post::network_server() {
+        network_admin_company_update(Some(company));
+    }
+}
+
+/// `CompanyAdminRemove`: called whenever a company is removed in order to notify admins.
+/// `company_id` is the company that was removed and `reason` the reason the company was removed.
+fn company_admin_remove(company_id: CompanyID, reason: CompanyRemoveReason) {
+    if crate::command_post::network_server() {
+        network_admin_company_remove(
+            company_id,
+            AdminCompanyRemoveReason::from_underlying(reason.to_underlying()),
+        );
+    }
+}
+
 /// `CompanyCheckBankrupt`: check for bankruptcy of a company. Called every three months.
 #[expect(
     unsafe_code,
@@ -2891,7 +2944,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
         write_field!(f, months_of_bankruptcy, 0);
         write_field!(f, bankrupt_asked, CompanyMask::default());
         if previous_months_of_bankruptcy != 0 {
-            (s.identity.admin_update)(c.company());
+            company_admin_update(c);
         }
         return;
     }
@@ -2976,7 +3029,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
     if crate::math::ceil_div(u32::from(months), 3)
         != crate::math::ceil_div((i32::from(months) - 1).cast_unsigned(), 3)
     {
-        (s.identity.admin_update)(c.company());
+        company_admin_update(c);
     }
 }
 

@@ -15,7 +15,7 @@ use crate::geometry_func::maxdim;
 use crate::geometry_type::Dimension;
 use crate::gfx_func::screen::gui_zoom;
 use crate::gfx_func::sprites::get_sprite_size;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{PixelColour, SpriteID};
 use crate::industrytype::{NativeSpan, NativeVec};
 use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
@@ -321,7 +321,8 @@ impl CargoSpecRef {
     }
 
     /// `CargoSpec::name`: name of this type of cargo.
-    pub(crate) fn name(self) -> StringID {
+    #[must_use]
+    pub fn name(self) -> StringID {
         read_field!(self.0, name)
     }
 
@@ -348,6 +349,14 @@ impl CargoSpecRef {
     /// `CargoSpec::current_payment`.
     pub(crate) fn current_payment(self) -> i64 {
         read_field!(self.0, current_payment)
+    }
+
+    /// `CargoSpec::legend_colour`.
+    #[must_use]
+    pub fn legend_colour(self) -> PixelColour {
+        PixelColour {
+            p: read_field!(self.0, legend_colour),
+        }
     }
 
     /// Store `CargoSpec::label`.
@@ -520,7 +529,7 @@ pub extern "C" fn openttd_rust_largest_cargo_icon_size(size: &mut Dimension) {
 
 /// `IsCargoInClass`: does cargo `cargo` have cargo class `cc`?
 #[must_use]
-pub(crate) fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
+pub fn is_cargo_in_class(cargo: CargoType, cc: CargoClasses) -> bool {
     cargo_spec_get(cargo).classes().any(cc)
 }
 

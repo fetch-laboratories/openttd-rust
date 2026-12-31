@@ -21,12 +21,10 @@ static_assert(LS_PASSENGER_WAGON_STEAM == 8 && LS_PASSENGER_WAGON_DIESEL == 9 &&
 static_assert(LS_BUS == 14 && LS_TRUCK == 15 && LS_PASSENGER_SHIP == 16 && LS_FREIGHT_SHIP == 17 && LS_HELICOPTER == 18 && LS_SMALL_PLANE == 19 && LS_LARGE_PLANE == 20 && LS_PASSENGER_TRAM == 21 && LS_FREIGHT_TRAM == 22 && LS_END == 23);
 static_assert(to_underlying(EngineMiscFlag::RailIsMU) == 2 && to_underlying(EngineMiscFlag::RoadIsTram) == 0 && AIR_FAST == 2);
 static_assert(to_underlying(FaceVarType::Sprite) == 0 && to_underlying(FaceVarType::Palette) == 1 && to_underlying(FaceVarType::Toggle) == 2);
-#include "company_identity_services.h"
 static void OPENTTD_RUST_CALL Identity_build_owner_legend() noexcept { BuildOwnerLegend(); }
 const OpenTTDCompanyIdentityServices &GetRustCompanyIdentityServices() noexcept
 {
 	static const OpenTTDCompanyIdentityServices services{
-	.admin_update = Identity_admin_update,
 	.build_owner_legend = Identity_build_owner_legend,
 	.capabilities = &GetRustEngineCapabilitiesServices(),
 	.commands = &GetRustCommandServices(),

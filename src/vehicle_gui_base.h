@@ -148,11 +148,4 @@ inline bool ShowCargoIconOverlay() { return openttd_rust_show_cargo_icon_overlay
 
 uint GetVehicleListHeight(VehicleType type, uint divisor = 1);
 
-struct Sorting {
-	Listing aircraft;
-	Listing roadveh;
-	Listing ship;
-	Listing train;
-};
-
 #endif /* VEHICLE_GUI_BASE_H */

@@ -20,18 +20,10 @@
 #include "core/random_func.hpp"
 
 
-extern const ScoreInfo _score_info[];
-using CompanyScoreParts = TypedIndexContainer<std::array<std::array<int64_t, SCORE_END>, MAX_COMPANIES>, CompanyID>;
 Economy &GetRustEconomy();
 Prices &GetRustPrices();
-CompanyScoreParts &GetRustCompanyScores();
 #define _economy (GetRustEconomy())
 #define _price (GetRustPrices())
-#define _score_part (GetRustCompanyScores())
-
-int UpdateCompanyRatingAndValue(Company *c, bool update);
-
-Money GetTransportedGoodsIncome(uint num_pieces, uint dist, uint16_t transit_periods, CargoType cargo_type);
 
 Money GetPrice(Price index, uint cost_factor, const struct GRFFile *grf_file, int shift = 0);
 

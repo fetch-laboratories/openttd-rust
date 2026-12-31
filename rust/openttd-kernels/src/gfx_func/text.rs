@@ -425,7 +425,8 @@ pub fn draw_string_multi_line(r: Rect, str: &[u8], style: TextStyle) -> i32 {
 /// Note: With clipping, it is not possible to determine how tall the rendered text will be, as
 /// it's not layouted. Regular [`draw_string_multi_line`] must be used if the height needs to be
 /// known.
-pub(crate) fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: TextStyle) -> bool {
+#[must_use]
+pub fn draw_string_multi_line_with_clipping(r: Rect, str: &[u8], style: TextStyle) -> bool {
     // The string may contain control chars to change the font, just use the biggest font for
     // clipping.
     let max_height = max_character_height();
@@ -454,7 +455,8 @@ pub fn get_string_bounding_box(str: &[u8], start_fontsize: FontSize) -> Dimensio
 }
 
 /// `GetStringListWidth`: get maximum width of a list of strings.
-pub(crate) fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u32 {
+#[must_use]
+pub fn get_string_list_width(list: &[StringID], fontsize: FontSize) -> u32 {
     list.iter().fold(0, |width, &str| {
         width.max(get_string_bounding_box(&get_string(str, []), fontsize).width)
     })

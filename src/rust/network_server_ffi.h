@@ -12,7 +12,6 @@ struct NetworkClientInfo;
 struct RustPoolCore;
 #include "abi-record-network_server.h"
 extern "C" {
-ServerNetworkGameSocketHandler *openttd_rust_network_client_socket_by_id(uint32_t client_id) noexcept;
 OpenTTDByteSpan openttd_rust_network_client_socket_name() noexcept;
 RustPoolCore *openttd_rust_network_client_socket_pool() noexcept;
 void openttd_rust_network_server_accept_connection(SOCKET s, const OpenTTDNetworkAddress *address) noexcept;

@@ -14,8 +14,8 @@
 #include "../company_func.h"
 #include "../company_gui.h"
 #include "../economy_func.h"
+#include "../network/core/config.h"
 #include "../network/network.h"
-#include "../network/network_admin.h"
 #include "../network/network_func.h"
 #include "../rail.h"
 #include "../road_func.h"
@@ -40,8 +40,6 @@
 #include "subsidy_ffi.h"
 #include "vehicle_services.h"
 #include "../safeguards.h"
-
-extern void CompanyAdminRemove(CompanyID, CompanyRemoveReason);
 
 /* Constants Rust names as its own definitions. */
 static_assert(Ticks::DAY_TICKS == 74 && Ticks::TICKS_PER_SECOND == 37);
@@ -72,16 +70,14 @@ static OpenTTDCompanyRecord *Co_allocate_company(uint8_t company, bool is_ai) no
 const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 {
 	/* Construct process-lifetime C++ views before Rust accesses their storage. */
-	(void)GetRustEconomy(); (void)GetRustPrices(); (void)GetRustCompanyScores();
+	(void)GetRustEconomy(); (void)GetRustPrices();
 	static const OpenTTDCompanyServices services{
 		.allocate_company = Co_allocate_company,
-		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.cost = &GetRustCommandCostServices(),
 		.delete_company = [](OpenTTDCompany *c) noexcept { delete reinterpret_cast<Company *>(c); },
 		.engines = []() noexcept { return &EngineServices(); },
 		.finance = &GetRustCompanyFinanceServices(),
 		.identity = &GetRustCompanyIdentityServices(),
-		.network_admin_company_new = [](OpenTTDCompany *c) noexcept { NetworkAdminCompanyNew(reinterpret_cast<const Company *>(c)); },
 		.network_server = RustNetworkServer,
 		.objectives = RustObjectivesServices,
 		.shared = &GetRustSharedServices(),

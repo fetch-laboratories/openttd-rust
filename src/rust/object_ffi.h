@@ -40,10 +40,10 @@ struct OpenTTDObjectServices {
  * callbacks may reenter only after every Rust state borrow has ended. */
 extern "C" {
 void openttd_rust_animate_object(uint32_t);
-uint8_t openttd_rust_object_trigger_tile_abi(Object *, uint32_t, ObjectAnimationTrigger, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_trigger_tile(Object *a0, uint32_t a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_tile_abi(a0, a1, a2, a3) != 0; }
-uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, ObjectAnimationTrigger, const ObjectSpec *);
-extern "C++" inline bool openttd_rust_object_trigger(const OpenTTDObjectServices *a0, Object *a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_abi(a0, a1, a2, a3) != 0; }
+uint8_t openttd_rust_object_trigger_tile_abi(Object *, uint32_t, uint8_t, const ObjectSpec *);
+extern "C++" inline bool openttd_rust_object_trigger_tile(Object *a0, uint32_t a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_tile_abi(a0, a1, static_cast<uint8_t>(a2), a3) != 0; }
+uint8_t openttd_rust_object_trigger_abi(const OpenTTDObjectServices *, Object *, uint8_t, const ObjectSpec *);
+extern "C++" inline bool openttd_rust_object_trigger(const OpenTTDObjectServices *a0, Object *a1, ObjectAnimationTrigger a2, const ObjectSpec *a3) { return openttd_rust_object_trigger_abi(a0, a1, static_cast<uint8_t>(a2), a3) != 0; }
 RustPoolCore *openttd_rust_object_pool();
 uint8_t openttd_rust_object_indirectly_cleared_abi(uint32_t, uint32_t);
 OpenTTDObjectHiddenArea openttd_rust_object_tunnel_hide(uint32_t, uint32_t);

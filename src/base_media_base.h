@@ -83,21 +83,21 @@ class BaseMedia {
 
 public:
 	/** Do the scan for files. */
-	static uint FindSets() { return openttd_rust_base_media_find_sets(KIND); }
+	static uint FindSets() { return openttd_rust_base_media_find_sets(to_underlying(KIND)); }
 
 	/** Set the set to be used, or the best one for \c nullptr; true if it could be loaded. */
-	static bool SetSet(const Tbase_set *set) { return openttd_rust_base_media_set_set(KIND, set == nullptr ? nullptr : &set->base) != 0; }
+	static bool SetSet(const Tbase_set *set) { return openttd_rust_base_media_set_set(to_underlying(KIND), set == nullptr ? nullptr : &set->base) != 0; }
 	/** Set the set with the given name to be used, or the best one for an empty name; true if it could be loaded. */
-	static bool SetSetByName(std::string_view name) { return openttd_rust_base_media_set_set_by_name(KIND, RustByteSpan(name)) != 0; }
+	static bool SetSetByName(std::string_view name) { return openttd_rust_base_media_set_set_by_name(to_underlying(KIND), RustByteSpan(name)) != 0; }
 
 	/** Count the number of available sets. */
-	static int GetNumSets() { return openttd_rust_base_media_get_num_sets(KIND); }
+	static int GetNumSets() { return openttd_rust_base_media_get_num_sets(to_underlying(KIND)); }
 	/** Get the index of the currently active set. */
-	static int GetIndexOfUsedSet() { return openttd_rust_base_media_get_index_of_used_set(KIND); }
+	static int GetIndexOfUsedSet() { return openttd_rust_base_media_get_index_of_used_set(to_underlying(KIND)); }
 	/** Get the set at the specified index. */
-	static const Tbase_set *GetSet(int index) { return FromRecord(openttd_rust_base_media_get_set(KIND, index)); }
+	static const Tbase_set *GetSet(int index) { return FromRecord(openttd_rust_base_media_get_set(to_underlying(KIND), index)); }
 	/** Return the used set. */
-	static const Tbase_set *GetUsedSet() { return FromRecord(openttd_rust_base_media_get_used_set(KIND)); }
+	static const Tbase_set *GetUsedSet() { return FromRecord(openttd_rust_base_media_get_used_set(to_underlying(KIND))); }
 
 	/**
 	 * Check whether there's an available base set matching some information, its checksum included.
@@ -106,7 +106,7 @@ public:
 	 */
 	static std::optional<std::string_view> TryGetBaseSetFile(const OpenTTDContentInfo &ci)
 	{
-		OpenTTDByteSpan file = openttd_rust_base_media_try_get_file(KIND, ci);
+		OpenTTDByteSpan file = openttd_rust_base_media_try_get_file(to_underlying(KIND), ci);
 		if (file.data == nullptr) return std::nullopt;
 		return RustByteSpanView(file);
 	}

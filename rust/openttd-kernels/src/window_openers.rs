@@ -18,6 +18,7 @@ use crate::engine_gui::VehicleCellSize;
 use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
+use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
 use crate::services::ByteSpan;
@@ -67,8 +68,6 @@ crate::abi::service_table! {
         pub initialize_airport_gui: extern "C" fn(),
         /// `InitializeDockGui()`.
         pub initialize_dock_gui: extern "C" fn(),
-        /// `InitializeGraphGui()`.
-        pub initialize_graph_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -95,8 +94,8 @@ crate::abi::service_table! {
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildTreesToolbar()`.
         pub show_build_trees_toolbar: extern "C" fn(),
-        /// `ShowCargoPaymentRates()`.
-        pub show_cargo_payment_rates: extern "C" fn(),
+        /// `ShowBuildVehicleWindow(tile, type)`.
+        pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
         /// `ShowClientList()`.
@@ -105,12 +104,12 @@ crate::abi::service_table! {
         pub show_company: extern "C" fn(CompanyID),
         /// `ShowCompanyFinances(company)`.
         pub show_company_finances: extern "C" fn(CompanyID),
+        /// `ShowCompanyGroup(company, vehicle_type)`.
+        pub show_company_group: extern "C" fn(CompanyID, VehicleType),
+        /// `ShowCompanyGroupForVehicle(v)`.
+        pub show_company_group_for_vehicle: extern "C" fn(VehicleRef),
         /// `ShowCompanyStations(company)`.
         pub show_company_stations: extern "C" fn(CompanyID),
-        /// `ShowCompanyValueGraph()`.
-        pub show_company_value_graph: extern "C" fn(),
-        /// `ShowDeliveredCargoGraph()`.
-        pub show_delivered_cargo_graph: extern "C" fn(),
         /// `ShowDepotWindow(tile, type)`.
         pub show_depot_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowEditorTerraformToolbar()`.
@@ -129,8 +128,6 @@ crate::abi::service_table! {
         pub show_help_window: extern "C" fn(),
         /// `ShowHighscoreTable()`.
         pub show_highscore_table: extern "C" fn(),
-        /// `ShowIncomeGraph()`.
-        pub show_income_graph: extern "C" fn(),
         /// `ShowIndustryCargoesWindow()`.
         pub show_industry_cargoes_window: extern "C" fn(),
         /// `ShowIndustryDirectory()`.
@@ -151,16 +148,14 @@ crate::abi::service_table! {
         pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
         /// `ShowOnScreenKeyboard(parent, button)`.
         pub show_on_screen_keyboard: extern "C" fn(*mut WindowRecord, WidgetID),
-        /// `ShowOperatingProfitGraph()`.
-        pub show_operating_profit_graph: extern "C" fn(),
-        /// `ShowPerformanceHistoryGraph()`.
-        pub show_performance_history_graph: extern "C" fn(),
+        /// `ShowOrdersWindow(v)`.
+        pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
-        /// `ShowPerformanceRatingDetail()`.
-        pub show_performance_rating_detail: extern "C" fn(),
         /// `ShowQueryString(str, caption, maxsize, parent, afilter, flags)`.
         pub show_query_string: extern "C" fn(ByteSpan, StringID, u32, *mut WindowRecord, CharSetFilter, QueryStringFlags),
+        /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
+        pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
@@ -194,8 +189,6 @@ crate::abi::service_table! {
         pub show_town_view_window: extern "C" fn(TownID),
         /// `ShowTransparencyToolbar()`.
         pub show_transparency_toolbar: extern "C" fn(),
-        /// `ShowVehicleListWindow(company, vehicle_type)`.
-        pub show_vehicle_list_window: extern "C" fn(CompanyID, VehicleType),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
         /// `ShowWaypointWindow(Waypoint::Get(wp))`.
@@ -206,8 +199,6 @@ crate::abi::service_table! {
         pub start_stop_vehicle: extern "C" fn(VehicleRef, bool),
         /// `UnshowCriticalError()`.
         pub unshow_critical_error: extern "C" fn(),
-        /// `VehicleClicked(v)`.
-        pub vehicle_clicked: extern "C" fn(VehicleRef) -> u8,
     }
 }
 
@@ -343,10 +334,33 @@ pub fn show_build_trees_toolbar() {
     (openers().show_build_trees_toolbar)();
 }
 
-/// `ShowCargoPaymentRates` (`graph_gui.h`): open the graph of the cargo payment rates. It goes with
-/// #1515.
-pub fn show_cargo_payment_rates() {
-    (openers().show_cargo_payment_rates)();
+/// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
+/// at `tile`, or to see those that are for sale if it is invalid. It goes with #1512.
+pub fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
+    (openers().show_build_vehicle_window)(tile, r#type);
+}
+
+/// `ShowCompanyGroup` (`group_gui.h`): show the group window for the given company and vehicle type.
+/// It goes with #1511 PR 2b.
+pub fn show_company_group(company: CompanyID, vehicle_type: VehicleType) {
+    (openers().show_company_group)(company, vehicle_type);
+}
+
+/// `ShowCompanyGroupForVehicle` (`group_gui.h`): show the group window for the given vehicle. It goes
+/// with #1511 PR 2b.
+pub fn show_company_group_for_vehicle(v: VehicleRef) {
+    (openers().show_company_group_for_vehicle)(v);
+}
+
+/// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
+pub fn show_orders_window(v: VehicleRef) {
+    (openers().show_orders_window)(v);
+}
+
+/// `ShowReplaceGroupVehicleWindow` (`autoreplace_gui.h`): show the autoreplace configuration window
+/// for a particular group. It goes with #1512.
+pub fn show_replace_group_vehicle_window(group: GroupID, vehicle_type: VehicleType) {
+    (openers().show_replace_group_vehicle_window)(group, vehicle_type);
 }
 
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.
@@ -358,18 +372,6 @@ pub fn show_cheat_window() {
 /// #1519.
 pub fn show_client_list() {
     (openers().show_client_list)();
-}
-
-/// `ShowCompanyValueGraph` (`graph_gui.h`): open the graph of the company values. It goes with
-/// #1515.
-pub fn show_company_value_graph() {
-    (openers().show_company_value_graph)();
-}
-
-/// `ShowDeliveredCargoGraph` (`graph_gui.h`): open the graph of the delivered cargo. It goes with
-/// #1515.
-pub fn show_delivered_cargo_graph() {
-    (openers().show_delivered_cargo_graph)();
 }
 
 /// `ShowEditorTerraformToolbar` (`terraform_gui.h`): open the toolbar for terraforming in the
@@ -402,11 +404,6 @@ pub fn show_gs_config_window() {
 /// `ShowHelpWindow` (`help_gui.h`): open the help and manuals window. It goes with #1508.
 pub fn show_help_window() {
     (openers().show_help_window)();
-}
-
-/// `ShowIncomeGraph` (`graph_gui.h`): open the graph of the income. It goes with #1515.
-pub fn show_income_graph() {
-    (openers().show_income_graph)();
 }
 
 /// `ShowIndustryCargoesWindow` (`gui.h`): open the window of the industry chains. It goes with
@@ -448,28 +445,10 @@ pub fn show_music_window() {
     (openers().show_music_window)();
 }
 
-/// `ShowOperatingProfitGraph` (`graph_gui.h`): open the graph of the operating profit. It goes with
-/// #1515.
-pub fn show_operating_profit_graph() {
-    (openers().show_operating_profit_graph)();
-}
-
-/// `ShowPerformanceHistoryGraph` (`graph_gui.h`): open the graph of the performance history. It
-/// goes with #1515.
-pub fn show_performance_history_graph() {
-    (openers().show_performance_history_graph)();
-}
-
 /// `ShowPerformanceLeagueTable` (`league_gui.h`): open the league table of the companies. It goes
 /// with #1515.
 pub fn show_performance_league_table() {
     (openers().show_performance_league_table)();
-}
-
-/// `ShowPerformanceRatingDetail` (`graph_gui.h`): open the detailed performance rating. It goes
-/// with #1515.
-pub fn show_performance_rating_detail() {
-    (openers().show_performance_rating_detail)();
 }
 
 /// `ShowScreenshotWindow` (`screenshot_gui.h`): open the screenshot window. It goes with #1509.

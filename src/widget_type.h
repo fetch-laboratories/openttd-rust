@@ -245,7 +245,7 @@ public:
 	static constexpr NWidgetClass FIRST_CLASS = NWidgetClass::Base;
 	static constexpr NWidgetClass LAST_CLASS = NWidgetClass::Leaf;
 
-	NWidgetBase(WidgetType tp, WidgetID index = INVALID_WIDGET) { openttd_rust_nwidget_init_base(this, NWidgetClass::Base, tp, index); }
+	NWidgetBase(WidgetType tp, WidgetID index = INVALID_WIDGET) { openttd_rust_nwidget_init_base(this, to_underlying(NWidgetClass::Base), tp, index); }
 	NWidgetBase(const NWidgetBase &) = delete;
 	NWidgetBase &operator=(const NWidgetBase &) = delete;
 
@@ -612,7 +612,7 @@ public:
 
 protected:
 	NWidgetContainer() {}
-	NWidgetContainer(NWidgetClass widget_class, WidgetType tp, WidgetID index) { openttd_rust_nwidget_init_base(this, widget_class, tp, index); }
+	NWidgetContainer(NWidgetClass widget_class, WidgetType tp, WidgetID index) { openttd_rust_nwidget_init_base(this, to_underlying(widget_class), tp, index); }
 };
 
 /**
@@ -669,7 +669,7 @@ public:
 
 protected:
 	NWidgetPIPContainer() {}
-	NWidgetPIPContainer(NWidgetClass widget_class, WidgetType tp, NWidContainerFlags flags, WidgetID index) { openttd_rust_nwidget_init_pip_container(this, widget_class, tp, flags.base(), index); }
+	NWidgetPIPContainer(NWidgetClass widget_class, WidgetType tp, NWidContainerFlags flags, WidgetID index) { openttd_rust_nwidget_init_pip_container(this, to_underlying(widget_class), tp, flags.base(), index); }
 };
 
 /**

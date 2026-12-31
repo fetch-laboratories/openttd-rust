@@ -9,6 +9,7 @@
 //! descriptor.
 use crate::depot_type::DepotID;
 use crate::map_func::World;
+use crate::order_type::DestinationID;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::transport_type::TransportType;
@@ -63,6 +64,17 @@ impl World<'_> {
             || self.is_road_depot_tile(t)
             || self.is_ship_depot_tile(t));
         DepotID::from_base(Self::word(self.types.m2(t)))
+    }
+
+    /// `GetDepotDestinationIndex`: get the destination index of a 'depot'. For hangars that's the
+    /// station index, for the rest a depot index. Requires `IsRailDepotTile(t) ||
+    /// IsRoadDepotTile(t) || IsShipDepotTile(t) || IsHangarTile(t)`.
+    #[must_use]
+    pub fn get_depot_destination_index(&self, t: TileIndex) -> DestinationID {
+        if crate::station_map::is_hangar_tile_in(self, t, crate::newgrf_airport::runtime()) {
+            return DestinationID::from_base(self.get_station_index(t).base());
+        }
+        DestinationID::from_base(self.get_depot_index(t).base())
     }
 
     /// `GetDepotVehicleType`: get the type of vehicles that can use a depot. Requires

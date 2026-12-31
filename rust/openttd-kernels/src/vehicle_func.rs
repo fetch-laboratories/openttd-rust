@@ -23,7 +23,9 @@ use crate::settings_type::settings_game;
 use crate::station_type::{StationFacilities, StationFacility};
 use crate::strings_type::StringID;
 use crate::table::strings::{
-    STR_ERROR_AIRPORT_NO_HELICOPTERS, STR_ERROR_AIRPORT_NO_PLANES, STR_ERROR_NO_AIRPORT,
+    STR_ERROR_AIRPORT_NO_HELICOPTERS, STR_ERROR_AIRPORT_NO_PLANES,
+    STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR, STR_ERROR_CAN_T_SEND_ROAD_VEHICLE_TO_DEPOT,
+    STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT, STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT, STR_ERROR_NO_AIRPORT,
     STR_ERROR_NO_BUS_STATION, STR_ERROR_NO_DOCK, STR_ERROR_NO_RAIL_STATION,
     STR_ERROR_NO_STOP_ARTICULATED_VEHICLE, STR_ERROR_NO_STOP_COMPATIBLE_ROAD_TYPE,
     STR_ERROR_NO_STOP_COMPATIBLE_TRAM_TYPE, STR_ERROR_NO_TRUCK_STATION,
@@ -39,6 +41,23 @@ pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
     crate::timer_game_economy::EconomyDate::from_base(
         crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR * 2,
     );
+
+/// `VEHICLE_PROFIT_THRESHOLD`: threshold for a vehicle to be considered making good profit.
+pub const VEHICLE_PROFIT_THRESHOLD: i64 = 10000;
+
+/// `_send_to_depot_msg_table`: the error messages of a vehicle that cannot be sent to a depot.
+const SEND_TO_DEPOT_MSG_TABLE: [StringID; 4] = [
+    STR_ERROR_CAN_T_SEND_TRAIN_TO_DEPOT,
+    STR_ERROR_CAN_T_SEND_ROAD_VEHICLE_TO_DEPOT,
+    STR_ERROR_CAN_T_SEND_SHIP_TO_DEPOT,
+    STR_ERROR_CAN_T_SEND_AIRCRAFT_TO_HANGAR,
+];
+
+/// `GetCmdSendToDepotMsg`: the error message for the vehicle type.
+#[must_use]
+pub fn get_cmd_send_to_depot_msg(r#type: VehicleType) -> StringID {
+    SEND_TO_DEPOT_MSG_TABLE[usize::from(r#type.to_underlying())]
+}
 
 /// Special values for `Vehicle::spritenum` and `(Aircraft|Rail|Road|Ship)VehicleInfo::image_index`.
 /// The unscoped native enum uses an integer; stored sprite indices are bytes.

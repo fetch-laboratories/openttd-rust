@@ -52,11 +52,6 @@ public:
 	static bool IsPaused(CompanyID company);
 
 	/**
-	 * Queue a new event for an AI.
-	 */
-	static void NewEvent(CompanyID company, ScriptEvent *event);
-
-	/**
 	 * The instance of a company's running AI: `Company::ai_instance` of the original.
 	 * @param company The company.
 	 * @return The instance, or nullptr.

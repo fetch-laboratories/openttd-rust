@@ -47,24 +47,6 @@ Packet::Packet(NetworkSocketHandler *cs, PacketType type, size_t limit)
 	openttd_rust_packet_init_outgoing(&this->state, cs, type, limit);
 }
 
-/**
- * Writes the packet size from the raw packet from packet->size
- */
-void Packet::PrepareToSend()
-{
-	openttd_rust_packet_prepare_to_send(&this->state);
-}
-
-/**
- * Is it safe to write to the packet, i.e. didn't we run over the buffer?
- * @param bytes_to_write The amount of bytes we want to try to write.
- * @return True iff the given amount of bytes can be written to the packet.
- */
-bool Packet::CanWriteToPacket(size_t bytes_to_write)
-{
-	return openttd_rust_packet_can_write(&this->state, bytes_to_write);
-}
-
 /*
  * The next couple of functions make sure we can send
  *  uint8_t, uint16_t, uint32_t and uint64_t endian-safe
@@ -114,15 +96,6 @@ void Packet::Send_uint32(uint32_t data)
 }
 
 /**
- * Package a 64 bits integer in the packet.
- * @param data The data to send.
- */
-void Packet::Send_uint64(uint64_t data)
-{
-	openttd_rust_packet_send_uint64(&this->state, data);
-}
-
-/**
  * Sends a string over the network. It sends out
  * the string + '\0'. No size-byte or something.
  * @param data The string to send
@@ -130,15 +103,6 @@ void Packet::Send_uint64(uint64_t data)
 void Packet::Send_string(std::string_view data)
 {
 	openttd_rust_packet_send_string(&this->state, reinterpret_cast<const uint8_t *>(data.data()), data.size());
-}
-
-/**
- * Copy a sized byte buffer into the packet.
- * @param data The data to send.
- */
-void Packet::Send_buffer(std::span<const uint8_t> data)
-{
-	openttd_rust_packet_send_buffer(&this->state, data.data(), data.size());
 }
 
 /*

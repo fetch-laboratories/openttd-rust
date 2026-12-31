@@ -32,7 +32,6 @@
 #include "settings_internal.h"
 #include "stringfilter_type.h"
 #include "rust/abi_ffi.h"
-#include "rust/auth_ffi.h"
 #include "rust/alternating_ffi.h"
 #include "rust/builder_ffi.h"
 #include "rust/byte_strings_ffi.h"
@@ -48,7 +47,6 @@
 #include "rust/gfx_layout_ffi.h"
 #include "rust/gfxinit_table.h"
 #include "rust/glyph_search_ffi.h"
-#include "rust/history_ffi.h"
 #include "rust/generic_ffi.h"
 #include "querystring_gui.h"
 #include "random_access_file_type.h"
@@ -277,31 +275,6 @@ static void Locale()
 #endif
 }
 
-static void History()
-{
-	const HistoryRange leaf{2};
-	const HistoryRange parent{leaf, 1, 2};
-	const HistoryRange wide{63};
-	constexpr uint64_t bits = UINT64_C(0xFEDCBA9876543210);
-	CHECK(openttd_rust_history_is_valid(bits | 2, &leaf, 0) == 1);
-	CHECK(openttd_rust_history_is_valid(bits, &wide, 62) == 1);
-	CHECK(openttd_rust_history_is_valid(bits & ~(UINT64_C(1) << 63), &wide, 62) == 0);
-	std::array<IndustryProducedHistory, HISTORY_RECORDS> produced{};
-	produced[1] = {17, 19}; produced[2] = {23, 29};
-	IndustryProducedHistory month{};
-	CHECK(openttd_rust_history_get_produced(produced.data(), bits | 2, &parent, 0, &month) == 1 && month.production == 17 && month.transported == 19);
-	CHECK(openttd_rust_history_get_produced(produced.data(), bits | 2, &leaf, 1, &month) == 0 && month.production == 23 && month.transported == 29);
-	std::array<IndustryAcceptedHistory, HISTORY_RECORDS> accepted{};
-	accepted[1] = {31, 37};
-	IndustryAcceptedHistory taken{};
-	CHECK(openttd_rust_history_get_accepted(accepted.data(), bits | 2, &parent, 0, &taken) == 1 && taken.accepted == 31 && taken.waiting == 37);
-	std::array<TownSuppliedHistory, HISTORY_RECORDS> town{};
-	town[1] = {41, 43};
-	TownSuppliedHistory supplied{};
-	CHECK(openttd_rust_history_get_town(town.data(), bits | 2, &parent, 0, &supplied) == 1 && supplied.production == 41 && supplied.transported == 43);
-	std::printf("history range pointers, high-bit mask and typed by-value query results passed\n");
-}
-
 static void Math()
 {
 	/* Full uint32 input/output, including the rounded result beyond uint16. */
@@ -437,7 +410,6 @@ int main()
 
 	Calls();
 	Encoded();
-	History();
 	Locale();
 	Math();
 	PacketState();

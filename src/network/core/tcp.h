@@ -52,8 +52,6 @@ public:
 
 	bool CanSendReceive();
 
-	/** NetworkSocketHandler::EnableEncryption over the embedded record. */
-	void EnableEncryption(OpenTTDAuthStream *receive, OpenTTDAuthStream *send) { openttd_rust_network_socket_enable_encryption(&this->handler, receive, send); }
 	/** NetworkSocketHandler::MarkClosed over the embedded record. */
 	void MarkClosed() { this->handler.has_quit = true; }
 	/** NetworkSocketHandler::HasClientQuit over the embedded record. */

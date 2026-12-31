@@ -326,13 +326,6 @@ pub(crate) fn new_native_event(event: *mut crate::script_host::ScriptEvent) {
     cur_company.restore();
 }
 
-/// [`new_native_event`] for its native callers.
-#[expect(unsafe_code, reason = "the exported symbol")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_game_new_event(event: *mut crate::script_host::ScriptEvent) {
-    new_native_event(event);
-}
-
 /// `Game::NewEvent(new ScriptEvent...(...))`: queue a new event for a Game Script.
 pub(crate) fn new_event(event: &ScriptEvent) {
     let event = crate::script_event::create(&event.without_text());

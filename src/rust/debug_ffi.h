@@ -14,6 +14,5 @@
 using OpenTTDDebugPrint = void(OpenTTDByteSpan category, int level, OpenTTDByteSpan message) noexcept;
 extern "C" {
 void openttd_rust_debug_print(OpenTTDByteSpan category, int level, OpenTTDByteSpan message);
-void openttd_rust_debug_reconsider_send_remote_messages();
 }
 #endif /* RUST_DEBUG_FFI_H */

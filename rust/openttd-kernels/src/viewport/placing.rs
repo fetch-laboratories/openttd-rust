@@ -671,6 +671,11 @@ pub unsafe extern "C" fn openttd_rust_handle_place_push_button(
     handle_place_push_button(WindowRef::new(w), widget, cursor, mode).into()
 }
 
+/// `_thd.place_mode`: what the mouse places or selects.
+pub(crate) fn place_mode() -> Style {
+    THD.place_mode()
+}
+
 /// `_thd.GetCallbackWnd()`: the window that started the current highlighting, if it is available.
 pub(crate) fn callback_window() -> Option<WindowRef> {
     THD.get_callback_wnd()

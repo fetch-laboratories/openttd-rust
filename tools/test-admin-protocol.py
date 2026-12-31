@@ -545,6 +545,21 @@ class Crypto(unittest.TestCase):
         packet = bytes([admin.CMD_LOGGING]) + bytes(5) + struct.pack("<I", 1234)
         self.assertEqual(admin.masked(packet), "7f0000000000<frame>")
 
+    def test_command_log_names_the_frame_of_the_command(self) -> None:
+        def logged(frame: int, company: int = 0) -> bytes:
+            body = admin.u8(company) + admin.u16(63) + admin.u16(2) + b"hi"
+            return admin.u8(admin.CMD_LOGGING) + admin.u32(2) + body + admin.u32(frame)
+
+        body = admin.u8(0) + admin.u16(63) + admin.u16(7) + admin.u16(2) + b"hi"
+        received = admin.u8(admin.SERVER_COMMAND) + body + b"\1" + admin.u32(31) + b"\0"
+        # The log may hold commands from before the client joined.
+        admin.check_command_frames([logged(5, 1), logged(31)], [received])
+        for frame in (0, 30, 32):
+            with self.assertRaisesRegex(RuntimeError, "for frame 31"):
+                admin.check_command_frames([logged(frame)], [received])
+        with self.assertRaisesRegex(RuntimeError, "received no command"):
+            admin.check_command_frames([logged(31)], [])
+
     def test_console_packets_of_debug_origin_are_not_compared(self) -> None:
         debug = bytes([admin.CONSOLE]) + admin.text("debug", "line")
         console = bytes([admin.CONSOLE]) + admin.text("console", "line")

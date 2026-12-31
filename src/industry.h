@@ -55,7 +55,6 @@ using IndustryControlFlags = EnumBitSet<IndustryControlFlag, uint8_t, IndustryCo
 
 #include "abi-record-industry_history.h"
 #include "abi-record-industry.h"
-#include "rust/history_adapter.hpp"
 /* Industry, the internal data of a functional industry, is defined in Rust (industry/record.rs). */
 
 /** The pool with all industries: Rust's, read in place. */

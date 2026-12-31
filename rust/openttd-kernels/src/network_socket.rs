@@ -13,6 +13,7 @@
 //! and no reference to one lasts over a callback or a deletion.
 #![allow(unsafe_code, missing_docs)]
 use crate::company_type::CompanyID;
+use crate::console::Threw;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_base::{ClientInfoRef, NetworkClientInfo};
 use crate::network_client::my_client;
@@ -179,9 +180,7 @@ pub(crate) fn specialized_close(
 ) -> NetworkRecvStatus {
     match read_field!(socket, role) {
         role::CLIENT => crate::network_client::close_connection(socket, status),
-        role::SERVER => {
-            crate::network_connection::close_connection(s.connection, s, socket, status)
-        }
+        role::SERVER => crate::network_connection::close_connection(s, socket, status),
         _ => crate::network_query::close_connection(socket, status),
     }
 }
@@ -232,13 +231,10 @@ pub(crate) fn send_closing(socket: *mut GameSocket) {
     let _ = network_tcp::send_packets(tcp(socket), true);
 }
 
-/// `NetworkSend`: this sends all buffered commands (used by the server) or packets. `Err` is a
-/// recorded exception.
-pub(crate) fn send_all(s: &Services, frame: *mut crate::session::Frame) -> Result<(), ()> {
+/// `NetworkSend`: this sends all buffered commands (used by the server) or packets.
+pub(crate) fn send_all(s: &Services) {
     if (s.command.company.network_server)() {
-        if !(s.admins_send)(frame) {
-            return Err(());
-        }
+        crate::network_admin::send();
         send_clients(s);
     } else {
         send(s, my_client());
@@ -248,7 +244,6 @@ pub(crate) fn send_all(s: &Services, frame: *mut crate::session::Frame) -> Resul
         }
     }
     process_deferred();
-    Ok(())
 }
 
 /// `ServerNetworkGameSocketHandler::Send`: send the packets for the server sockets.
@@ -260,7 +255,7 @@ fn send_clients(s: &Services) {
                 == crate::network_server::ClientStatus::STATUS_MAP
         {
             /* This client is in the middle of a map-send, call the function for that */
-            crate::network_connection::send_map(s.connection, s, client);
+            crate::network_connection::send_map(s, client);
         }
     }
 }
@@ -273,9 +268,7 @@ pub(crate) fn receive_all(
     frame: *mut crate::session::Frame,
 ) -> Result<bool, ()> {
     let result = if (s.command.company.network_server)() {
-        if !(s.admins_receive)(frame) {
-            return Err(());
-        }
+        crate::network_admin::receive(session, frame).map_err(|Threw| ())?;
         receive_clients(session, s, frame)?
     } else {
         receive_client(session, s, frame)?

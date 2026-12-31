@@ -2,14 +2,15 @@
 /** @file window_openers.cpp The functions of C++ windows that Rust calls (`window_openers.rs`). Each entry goes with its window. */
 #include "../stdafx.h"
 #include "../ai/ai_gui.hpp"
+#include "../autoreplace_gui.h"
 #include "../cheat_func.h"
 #include "../company_gui.h"
 #include "../depot_func.h"
 #include "../error.h"
 #include "../fios.h"
 #include "../game/game_gui.hpp"
-#include "../graph_gui.h"
 #include "../gui.h"
+#include "../group_gui.h"
 #include "../help_gui.h"
 #include "../highscore.h"
 #include "../house.h"
@@ -52,7 +53,6 @@ void ShowIndustryViewWindow(IndustryID industry); // It has no header.
 /* The resets of windows by a new game, which have no header. */
 void InitializeAirportGui();
 void InitializeDockGui();
-void InitializeGraphGui();
 void InitializeMusic();
 
 /** Call a command of `station_gui.rs`, whose captures are given. */
@@ -80,7 +80,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.init_news_item_structs = []() noexcept { InitNewsItemStructs(); },
 	.initialize_airport_gui = []() noexcept { InitializeAirportGui(); },
 	.initialize_dock_gui = []() noexcept { InitializeDockGui(); },
-	.initialize_graph_gui = []() noexcept { InitializeGraphGui(); },
 	.initialize_music = []() noexcept { InitializeMusic(); },
 	.initialize_script_gui = []() noexcept { InitializeScriptGui(); },
 	.is_osk_opened_for = [](const OpenTTDWindow *w, int32_t button) noexcept -> uint8_t { return IsOSKOpenedFor(static_cast<const Window *>(w), button) ? 1 : 0; },
@@ -94,14 +93,14 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_build_docks_toolbar = []() noexcept { ShowBuildDocksToolbar(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
 	.show_build_trees_toolbar = []() noexcept { ShowBuildTreesToolbar(); },
-	.show_cargo_payment_rates = []() noexcept { ShowCargoPaymentRates(); },
+	.show_build_vehicle_window = [](uint32_t tile, uint8_t type) noexcept { ShowBuildVehicleWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
+	.show_company_group = [](uint8_t company, uint8_t vehicle_type) noexcept { ShowCompanyGroup(CompanyID{company}, static_cast<VehicleType>(vehicle_type)); },
+	.show_company_group_for_vehicle = [](OpenTTDVehicle *v) noexcept { ShowCompanyGroupForVehicle(Vehicle::FromRecord(v)); },
 	.show_company_stations = [](uint8_t company) noexcept { ShowCompanyStations(CompanyID{company}); },
-	.show_company_value_graph = []() noexcept { ShowCompanyValueGraph(); },
-	.show_delivered_cargo_graph = []() noexcept { ShowDeliveredCargoGraph(); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_editor_terraform_toolbar = []() noexcept { ShowEditorTerraformToolbar(); },
 	.show_first_error = []() noexcept { ShowFirstError(); },
@@ -111,7 +110,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_gs_config_window = []() noexcept { ShowGSConfigWindow(); },
 	.show_help_window = []() noexcept { ShowHelpWindow(); },
 	.show_highscore_table = []() noexcept { ShowHighscoreTable(); },
-	.show_income_graph = []() noexcept { ShowIncomeGraph(); },
 	.show_industry_cargoes_window = []() noexcept { ShowIndustryCargoesWindow(); },
 	.show_industry_directory = []() noexcept { ShowIndustryDirectory(); },
 	.show_industry_view_window = [](uint16_t industry) noexcept { ShowIndustryViewWindow(IndustryID{industry}); },
@@ -122,13 +120,12 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
 	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
 	.show_on_screen_keyboard = [](OpenTTDWindow *parent, int32_t button) noexcept { ShowOnScreenKeyboard(static_cast<Window *>(parent), button); },
-	.show_operating_profit_graph = []() noexcept { ShowOperatingProfitGraph(); },
-	.show_performance_history_graph = []() noexcept { ShowPerformanceHistoryGraph(); },
+	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_performance_league_table = []() noexcept { ShowPerformanceLeagueTable(); },
-	.show_performance_rating_detail = []() noexcept { ShowPerformanceRatingDetail(); },
 	.show_query_string = [](OpenTTDByteSpan str, uint32_t caption, uint32_t maxsize, OpenTTDWindow *parent, uint8_t afilter, uint8_t flags) noexcept {
 		ShowQueryString(RustByteSpanView(str), StringID{caption}, maxsize, static_cast<Window *>(parent), static_cast<CharSetFilter>(afilter), QueryStringFlags{flags});
 	},
+	.show_replace_group_vehicle_window = [](uint16_t group, uint8_t vehicle_type) noexcept { ShowReplaceGroupVehicleWindow(GroupID{group}, static_cast<VehicleType>(vehicle_type)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_screenshot_window = []() noexcept { ShowScreenshotWindow(); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
@@ -151,13 +148,11 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },
 	.show_transparency_toolbar = []() noexcept { ShowTransparencyToolbar(); },
-	.show_vehicle_list_window = [](uint8_t company, uint8_t vehicle_type) noexcept { ShowVehicleListWindow(CompanyID{company}, static_cast<VehicleType>(vehicle_type)); },
 	.show_vehicle_view_window = [](OpenTTDVehicle *v) noexcept { ShowVehicleViewWindow(Vehicle::FromRecord(v)); },
 	.show_waypoint_window = [](uint16_t wp) noexcept { ShowWaypointWindow(Waypoint::Get(StationID{wp})); },
 	.small_map_center_on_current_pos = []() noexcept { CenterSmallMapOnCurrentPos(); },
 	.start_stop_vehicle = [](OpenTTDVehicle *v, bool texteffect) noexcept { StartStopVehicle(Vehicle::FromRecord(v), texteffect); },
 	.unshow_critical_error = []() noexcept { UnshowCriticalError(); },
-	.vehicle_clicked = [](OpenTTDVehicle *v) noexcept -> uint8_t { return VehicleClicked(Vehicle::FromRecord(v)); },
 };
 [[maybe_unused]] static const bool _rust_window_openers_bound = (openttd_rust_window_openers_bind(&_rust_window_openers), true);
 #include "abi-visit-OpenTTDWindowOpeners.hpp"

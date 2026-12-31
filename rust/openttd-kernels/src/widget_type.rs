@@ -69,6 +69,8 @@ crate::enum_type::impl_underlying!(ResizeWidgetValues, u8; to_underlying);
 impl ResizeWidgetValues {
     /// Bevel of resize box is shown.
     pub const RWV_SHOW_BEVEL: Self = Self(0);
+    /// Bevel of resize box is hidden.
+    pub const RWV_HIDE_BEVEL: Self = Self(1);
 }
 
 /// `WidgetType`: window widget types, nested widget types, and nested widget part types.
@@ -998,7 +1000,7 @@ impl WidgetRef {
         /// Minimal size in terms of toolbar images.
         both toolbar_size, set_toolbar_size: u8;
         /// Plane being displayed (for `NWID_SELECTION` only).
-        both shown_plane, set_shown_plane: i32;
+        @public both shown_plane, set_shown_plane: i32;
         @private set highlight_colour, set_highlight_colour: TextColour;
         @private both disp_flags, set_disp_flags: NWidgetDisplayFlags;
         /// Data of the widget.
@@ -1020,10 +1022,13 @@ impl WidgetRef {
     }
     record_accessors! {
         self => self.0.as_ptr(), widget_data;
-        /// `SetString`: set string of the nested widget.
-        @public set string, set_string: StringID;
+        /// `NWidgetCore::GetString`: the string of the nested widget.
+        @public both string, set_string: StringID;
         /// `SetSprite`: set sprite of the nested widget.
         @public set sprite, set_sprite: SpriteID;
+        /// `SetMatrixDimension`: set the matrix dimension, the number of columns and that of rows,
+        /// each 0 for autoscaling.
+        @public set matrix, set_matrix_dimension: Dimension;
     }
 
     record_accessors! {
@@ -1133,7 +1138,8 @@ impl WidgetRef {
     }
 
     /// `IsDisabled`: return whether the widget is disabled.
-    pub(crate) fn is_disabled(self) -> bool {
+    #[must_use]
+    pub fn is_disabled(self) -> bool {
         self.has_disp_flag(NWidgetDisplayFlag::Disabled)
     }
 

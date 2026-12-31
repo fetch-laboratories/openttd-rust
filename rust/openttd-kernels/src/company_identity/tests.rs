@@ -61,9 +61,6 @@ fn trace(line: impl Into<String>) {
 fn handle(id: usize) -> *mut OpenTTDCompany {
     std::ptr::without_provenance_mut(id + 1)
 }
-fn id(c: *const OpenTTDCompany) -> usize {
-    c.addr() - 1
-}
 /// Company `id`'s record.
 fn record(id: u8) -> CompanyRef {
     // SAFETY: The thread's leaked companies.
@@ -78,12 +75,10 @@ fn bytes(span: ByteSpan) -> Vec<u8> {
 fn text(bytes: &[u8]) -> std::string::String {
     std::string::String::from_utf8_lossy(bytes).into_owned()
 }
+use crate::company_type::OpenTTDCompany;
 use crate::gfx_func::testing::{take_whole_screen_dirty, watch_screen};
 use crate::test_kit::leak;
 
-extern "C" fn admin_update(c: *mut OpenTTDCompany) {
-    trace(format!("admin {}", id(c)));
-}
 extern "C" fn build_owner_legend() {
     trace("BuildOwnerLegend");
 }
@@ -244,12 +239,12 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     s.commands = commands;
     s.groups = leak(groups);
     s.capabilities = capabilities(shared);
-    s.admin_update = admin_update;
     s.build_owner_legend = build_owner_legend;
     s.objects = object_services;
     s.pool = pool.slot();
     let s = leak(s);
     IDENTITY.set(s);
+    crate::test_tables::bind_no_server();
     s
 }
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -302,8 +297,7 @@ fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost 
 
 /// `CmdRenamePresident` for a company with `name_1 == STR_SV_UNNAMED` and no name: the
 /// president store, the nested `CMD_RENAME_COMPANY` of the text and " Transport" with its
-/// own effects, then the company window classes, the screen, the admin update and the
-/// rendered `STR_PRESIDENT_NAME` in both renamed events.
+/// own effects, then the company window classes, the screen and the rendered `STR_PRESIDENT_NAME` in both renamed events.
 #[test]
 fn rename_president_renames_an_unnamed_company() {
     let mut other = Record::new(Colours::COLOUR_RED);
@@ -319,14 +313,12 @@ fn rename_president_renames_an_unnamed_company() {
     assert_eq!(
         take_trace(),
         [
-            "admin 0".to_owned(),
             format!("Event 33 0 S{company}:0"),
             format!("Event 33 0 S{company}:0"),
             format!(
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
             ),
-            "admin 0".to_owned(),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
         ]
@@ -356,7 +348,6 @@ fn rename_president_resets_and_refuses_a_taken_name() {
                 "InvalidateWindowClassesData {} 1 false",
                 WindowClass::WC_COMPANY.to_underlying()
             ),
-            "admin 0".to_owned(),
             format!("Event 34 0 S{president}:0"),
             format!("Event 34 0 S{president}:0"),
         ]
@@ -454,7 +445,7 @@ fn owned_land() -> (
 }
 
 /// `CmdSetCompanyColour` of the default scheme's primary colour: the company colour and its
-/// cache, the admin update, `ResetVehicleColourMap`, the screen, the six graph windows with
+/// cache, `ResetVehicleColourMap`, the screen, the six graph windows with
 /// number and data 0, `BuildOwnerLegend` and `WC_SMALLMAP` with data 1, in the original's
 /// order; and only the current company's vehicles lose their cache.
 #[test]
@@ -502,7 +493,6 @@ fn set_company_colour_invalidates_in_order() {
     assert_eq!(
         take_trace(),
         [
-            "admin 1".to_owned(),
             graph(WindowClass::WC_INCOME_GRAPH),
             graph(WindowClass::WC_OPERATING_PROFIT),
             graph(WindowClass::WC_DELIVERED_CARGO),
