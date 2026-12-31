@@ -2677,10 +2677,10 @@ giant_screenshot = SHIFT+X
         "32bpp-optimized",
         (
             at_tile(choose("industries menu: fund one", (335, 11), 48), 79, 40),
-            drag("industry funding: make it larger", (443, 227), (420, 420)),
+            drag("industry funding: make it larger", (443, 227), (420, 434)),
             click("industry funding: choose one that is not available", 560, 213),
             click("industry funding: choose the old mill", 560, 227),
-            click("industry funding: fund it", 470, 409),
+            click("industry funding: fund it", 470, 423),
             click("main view: build it", *tile_at(0, -2)),
             click("industry funding: choose the old quarry", 560, 241),
             click("main view: build it", *tile_at(0, 0)),
@@ -2690,6 +2690,8 @@ giant_screenshot = SHIFT+X
             click("main view: build it", *tile_at(0, 2)),
             click("industry funding: choose one with many cargoes", 560, 283),
             click("main view: build it", *tile_at(2, 2)),
+            click("industry funding: choose one that shows its stock", 560, 297),
+            click("main view: build it", *tile_at(-2, 0)),
             click("industry funding: the first again, which ends the tool", 560, 213),
             click("main toolbar: end the pause, until it is available", 629, 11, 300),
             click("main toolbar: pause again", 629, 11),
@@ -2713,6 +2715,8 @@ giant_screenshot = SHIFT+X
             click("works: raise the rate of the third cargo", 602, 248),
             click("works: lower the rate of the last cargo", 614, 280),
             key("close the works again", "delete"),
+            click("main view: open the one that shows its stock", *tile_at(-2, 0)),
+            key("close it again", "delete"),
             choose("industries menu: open the directory", (335, 11), 28),
             drag(
                 "directory: those that accept coal, which one refuses",
@@ -4644,6 +4648,7 @@ giant_screenshot = SHIFT+X
             unseen(key("the key of the industry funding opens none", "f12")),
             by_console("take the company again", "move 1 1"),
             key("the global key opens the toolbar", "w"),
+            key("the key opens the industry funding again", "f12"),
         ),
         ("CmdRenamePresident",),
         settings={

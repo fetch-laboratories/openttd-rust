@@ -62,6 +62,7 @@ PASS, COAL, MAIL, OIL, LIVESTOCK, GOODS, GRAIN, WOOD, ORE, STEEL, VALUABLES = ra
 TEXTS = (
     *(b"Old mill", b"Old quarry"),
     *(b"Suffix works", b"Unlimited works", b"Closed works", b"Reported works"),
+    b"Works with a stock",
     *(b" (first)", b" (second)", b" (third)"),
     # What stands on the text stack.
     b" (\x7b of \x7b)",
@@ -230,6 +231,15 @@ def new_file() -> bytes:
     unknown = dict.fromkeys((SUFFIX, FUND_TEXT, WINDOW_TEXT), IS_RESULT | UNKNOWN)
     lists = cargoes((GOODS,), (WOOD,))
     define(Groups(file), 3, "Reported works", unknown, lists)
+    # What it accepts is shown with the amount in stock and without it.
+    groups = Groups(file)
+    slots = {
+        0: groups.registers(TEXT_AND_AMOUNT, COUNTED, 6, 8),
+        1: IS_RESULT | WITHOUT_AMOUNT | SECOND,
+    }
+    answers = {SUFFIX: groups.by_slot(slots, 0, 0xFF), PRODUCTION: FAILED}
+    lists = cargoes((GOODS,), (COAL, WOOD))
+    define(groups, 4, "Works with a stock", answers, lists)
     return grf(file.actions, 2)
 
 
