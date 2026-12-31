@@ -86,7 +86,7 @@ fn tile_at(map: Map, x: i32, y: i32) -> TileIndex {
 
 /// `VpSetPresizeRange`: highlights all tiles between a set of two tiles. Used in dock and tunnel
 /// placement. `from` is the first tile to highlight, and `to` the last.
-fn vp_set_presize_range(from: TileIndex, to: TileIndex) {
+pub fn vp_set_presize_range(from: TileIndex, to: TileIndex) {
     let map = shared().map();
     let distance = map.distance_manhattan(from, to).wrapping_add(1);
 

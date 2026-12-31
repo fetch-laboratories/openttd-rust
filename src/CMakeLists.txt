@@ -351,7 +351,6 @@ add_files(
     rail.h
     rail_cmd.cpp
     rail_cmd.h
-    rail_gui.cpp
     rail_gui.h
     rail_map.h
     rail_type.h

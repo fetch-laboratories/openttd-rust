@@ -35,7 +35,6 @@ struct TileDesc : OpenTTDTileDesc {
 	TileDesc() : OpenTTDTileDesc{} { this->build_date = CalendarTime::INVALID_DATE; }
 };
 
-TrackStatus GetTileTrackStatus(TileIndex tile, TransportType mode, uint sub_mode, DiagDirection side = INVALID_DIAGDIR);
 VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y);
 void ChangeTileOwner(TileIndex tile, Owner old_owner, Owner new_owner);
 

@@ -136,24 +136,24 @@ impl PostedCommand for CmdMoveWaypointName {
 }
 
 /// `CmdBuildRailWaypoint`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildRailWaypoint {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildRailWaypoint {
     /// Northern most tile where waypoint will be built.
-    pub(crate) start_tile: TileIndex,
+    pub start_tile: TileIndex,
     /// Orientation (Axis).
-    pub(crate) axis: Axis,
+    pub axis: Axis,
     /// Width of waypoint.
-    pub(crate) width: u8,
+    pub width: u8,
     /// Height of waypoint.
-    pub(crate) height: u8,
+    pub height: u8,
     /// Custom station class.
-    pub(crate) spec_class: StationClassID,
+    pub spec_class: StationClassID,
     /// Custom station id.
-    pub(crate) spec_index: u16,
+    pub spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    pub(crate) station_to_join: StationID,
+    pub station_to_join: StationID,
     /// Allow waypoints directly adjacent to other waypoints.
-    pub(crate) adjacent: bool,
+    pub adjacent: bool,
 }
 
 command_args!(CMD_BUILD_RAIL_WAYPOINT: CmdBuildRailWaypoint {
@@ -388,6 +388,11 @@ impl Ctx<'_> {
         out.zero();
         args.waypoint_id
     }
+}
+/// `GetAxisForNewRailWaypoint`: the axis for a new rail waypoint at `tile`, or an invalid one.
+#[must_use]
+pub fn get_axis_for_new_rail_waypoint(tile: TileIndex) -> Axis {
+    Ctx::of_tables().get_axis_for_new_rail_waypoint(tile)
 }
 /// # Safety
 /// The immutable native services and serialized map remain live.

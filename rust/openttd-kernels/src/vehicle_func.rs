@@ -243,11 +243,14 @@ pub(crate) fn get_vehicle_cannot_use_station_reason(
 }
 
 /// `CanBuildVehicleInfrastructure`: check whether we can build infrastructure for the given
-/// vehicle type. This to disable building stations etc. when you are not allowed/able to have
+/// vehicle type.
+///
+/// This is to disable building stations etc. when you are not allowed/able to have
 /// the vehicle type yet. `type` is the vehicle type to check this for and `subtype` the
 /// `RoadTramType` of a road vehicle. Returns true if there is any reason why you may build the
 /// infrastructure for the given vehicle type.
-pub(crate) fn can_build_vehicle_infrastructure(
+#[must_use]
+pub fn can_build_vehicle_infrastructure(
     r#type: VehicleType,
     subtype: RoadTramType,
     shared: &crate::services::Services,

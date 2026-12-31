@@ -42,18 +42,20 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{
-    CargoGRFFileProps, NewGRFSpriteLayout, get_error_message_from_location_callback_result,
-    get_nearby_tile,
+    CargoGRFFileProps, NewGRFSpriteLayout, convert_8bit_boolean_callback,
+    get_error_message_from_location_callback_result, get_nearby_tile,
 };
+use crate::newgrf_specs::BadgeSpan;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
     ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
     VarSpriteGroupScope, result_num_sprites, result_sprite,
 };
+use crate::picker_gui::class_index_of;
 use crate::random_func;
 use crate::raw_field::read_field;
 use crate::services::{CommandCost, Cost, Services as Shared};
-use crate::services_assert::native_assert;
+use crate::services_assert::{native_assert, shared};
 use crate::slope_type::{Corner, Slope};
 use crate::sprites::SPR_RAIL_PLATFORM_Y_FRONT;
 use crate::station_base::{Airport, GoodsEntry, get_primary_road_stop};
@@ -2336,6 +2338,125 @@ impl ClassSpec for StationSpec {
                 .insert(std::ptr::null_mut());
         }
     }
+}
+
+/// A live station spec, read in place. It is valid until the next reset of the specs, which only the
+/// loading of `NewGRF`s brings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StationSpecRef(ptr::NonNull<StationSpec>);
+
+impl StationSpecRef {
+    /// `StationClass::Get(cls_id)->GetSpec(id)`, which is none past the specs of the class and for
+    /// the type of the original game.
+    #[must_use]
+    pub fn of_class(cls_id: i32, id: i32) -> Option<Self> {
+        let class = StationClass::get(station_class_index(cls_id));
+        Self::from_ptr(class.get_spec(id.cast_unsigned()))
+    }
+
+    /// `StationClass::Get(cls_id)->Specs()`: the specs of a class that are not null.
+    #[expect(unsafe_code, reason = "loads one element of the class's specs")]
+    pub fn iterate_class(cls_id: i32) -> impl Iterator<Item = Self> {
+        let (specs, count) = StationClass::get(station_class_index(cls_id)).specs();
+        // SAFETY: The class module's contract: the span is live until specs are assigned.
+        (0..count).filter_map(move |index| Self::from_ptr(unsafe { specs.add(index).read() }))
+    }
+
+    /// The spec at an address, unless that is null.
+    pub(crate) const fn from_ptr(spec: *const StationSpec) -> Option<Self> {
+        match ptr::NonNull::new(spec.cast_mut()) {
+            Some(spec) => Some(Self(spec)),
+            None => None,
+        }
+    }
+
+    /// The address of the spec.
+    pub(crate) const fn as_ptr(self) -> *const StationSpec {
+        self.0.as_ptr()
+    }
+
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr();
+        /// Name of this station.
+        @public get name: StringID;
+        /// Bitmask of number of platforms available for the station. 0..6 correspond to 1..7, while
+        /// bit 7 corresponds to >7 platforms.
+        @public get disallowed_platforms: u8;
+        /// Bitmask of platform lengths available for the station. 0..6 correspond to 1..7, while bit
+        /// 7 corresponds to >7 tiles long.
+        @public get disallowed_lengths: u8;
+    }
+
+    /// Class index of this spec.
+    #[must_use]
+    pub fn class_index(self) -> StationClassID {
+        StationSpec::class_index(self.as_ptr())
+    }
+
+    /// Index within class of this spec.
+    #[must_use]
+    pub fn index(self) -> u16 {
+        StationSpec::index(self.as_ptr())
+    }
+
+    /// `spec->badges`.
+    #[expect(unsafe_code, reason = "borrows the live vector for its view")]
+    #[must_use]
+    pub fn badges(self) -> BadgeSpan {
+        // SAFETY: The specs keep their addresses and badges until the next loading; the borrow
+        // covers the vector alone and ends with the view's construction.
+        unsafe { (*self.as_ptr()).badges.badge_view() }
+    }
+}
+
+/// `PickerCallbacksNewGRFClass<StationClass>::GetClassIndex(cls_id)`.
+#[must_use]
+pub fn station_class_index(cls_id: i32) -> StationClassID {
+    class_index_of::<StationSpec>(cls_id)
+}
+
+/// `StationClass::Get(cls_id)->name`.
+#[must_use]
+pub fn station_class_name(cls_id: i32) -> StringID {
+    StationClass::get(station_class_index(cls_id)).name()
+}
+
+/// `IsWaypointClass(*StationClass::Get(cls_id))`.
+#[must_use]
+pub fn is_station_class_for_waypoints(cls_id: i32) -> bool {
+    is_waypoint_class(StationClass::get(station_class_index(cls_id)).global_id())
+}
+
+/// `IsStationAvailable`: check whether a station type can be build. Returns true if building is
+/// allowed.
+#[expect(unsafe_code, reason = "names the live file of the spec")]
+#[must_use]
+pub fn is_station_available(statspec: Option<StationSpecRef>) -> bool {
+    let Some(statspec) = statspec else {
+        return true;
+    };
+    if !StationAnimationBase::callback_mask(statspec.as_ptr()).test(StationCallbackMask::Avail) {
+        return true;
+    }
+
+    let cbid = CallbackID::CBID_STATION_AVAILABILITY;
+    let cb_res = get_station_callback(
+        cbid,
+        0,
+        0,
+        statspec.as_ptr(),
+        ptr::null_mut(),
+        TileIndex::INVALID_TILE,
+        RegisterSpan::EMPTY,
+    );
+    if cb_res == CALLBACK_FAILED {
+        return true;
+    }
+
+    // SAFETY: The file of a spec lives until the specs are reset.
+    let grffile =
+        unsafe { GRFFileRef::of(shared(), StationAnimationBase::grffile(statspec.as_ptr())) };
+    convert_8bit_boolean_callback(grffile, cbid, cb_res)
 }
 
 /// `StationSpecFlag`: native station specification flag bit position.

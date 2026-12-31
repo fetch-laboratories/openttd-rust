@@ -47,12 +47,14 @@ impl World<'_> {
     /// `GetTunnelBridgeTransportType`: tunnel: get the transport type of the tunnel (road or
     /// rail); bridge: get the transport type of the bridge's ramp.
     #[inline]
-    pub(crate) fn get_tunnel_bridge_transport_type(&self, t: TileIndex) -> TransportType {
+    #[must_use]
+    pub fn get_tunnel_bridge_transport_type(&self, t: TileIndex) -> TransportType {
         self.asserted(move |m| get_tunnel_bridge_transport_type(m, t))
     }
 
     /// `GetOtherTunnelBridgeEnd`: determines type of the wormhole and returns its other end.
-    pub(crate) fn get_other_tunnel_bridge_end(&self, t: TileIndex) -> TileIndex {
+    #[must_use]
+    pub fn get_other_tunnel_bridge_end(&self, t: TileIndex) -> TileIndex {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         if self.is_tunnel(t) {
             self.get_other_tunnel_end(t)

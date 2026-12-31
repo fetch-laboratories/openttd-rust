@@ -60,6 +60,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &graph_gui::PERFORMANCE_RATING_DETAIL_DESC,
     ),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
+    ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
+    ("rail_gui.cpp", 1, &rail_gui::STATION_BUILDER_DESC),
+    ("rail_gui.cpp", 2, &rail_gui::SIGNAL_BUILDER_DESC),
+    ("rail_gui.cpp", 3, &rail_gui::BUILD_DEPOT_DESC),
+    ("rail_gui.cpp", 4, &rail_gui::BUILD_WAYPOINT_DESC),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
     ("toolbar_gui.cpp", 0, &toolbar_gui::TOOLB_NORMAL_DESC),
@@ -97,6 +102,10 @@ static WINDOWS: RustWindows = RustWindows {
     initialize_graph_gui: graph_gui::initialize_graph_gui,
     initialize_gui: vehicle_gui_base::initialize_gui,
     initialize_object_gui: object_gui::initialize_object_gui,
+    initialize_rail_gui: rail_gui::initialize_rail_gui,
+    reinit_gui_after_toggle_elrail: rail_gui::reinit_gui_after_toggle_elrail,
+    reset_rail_gui: rail_gui::reset_rail_gui,
+    reset_signal_variant: rail_gui::reset_signal_variant,
     show_engine_preview_window: engine_gui::show_engine_preview_window,
 };
 

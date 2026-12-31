@@ -72,16 +72,6 @@ inline bool IsLevelCrossing(Tile t)
 }
 
 /**
- * Return whether a tile is a level crossing tile.
- * @param t Tile to query.
- * @return True if level crossing tile.
- */
-inline bool IsLevelCrossingTile(Tile t)
-{
-	return IsTileType(t, MP_ROAD) && IsLevelCrossing(t);
-}
-
-/**
  * Return whether a tile is a road depot.
  * @param t Tile to query.
  * @pre IsTileType(t, MP_ROAD)

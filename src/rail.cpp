@@ -15,7 +15,6 @@
 #include "company_base.h"
 #include "engine_base.h"
 
-#include "table/track_data.h"
 
 #include "rust/type_availability_ffi.h"
 
@@ -49,27 +48,6 @@ RailType GetTileRailType(Tile tile)
 			break;
 	}
 	return INVALID_RAILTYPE;
-}
-
-/**
- * Finds out if a company has a certain buildable railtype available.
- * @param company the company in question
- * @param railtype requested RailType
- * @return true if company has requested RailType available
- */
-bool HasRailTypeAvail(const CompanyID company, const RailType railtype)
-{
-	return openttd_rust_has_rail_type(&GetRustTypeAvailabilityServices(), company.base(), railtype) != 0;
-}
-
-/**
- * Validate functions for rail building.
- * @param rail the railtype to check.
- * @return true if the current company may build the rail.
- */
-bool ValParamRailType(const RailType rail)
-{
-	return openttd_rust_val_rail_type(&GetRustSharedServices(), rail) != 0;
 }
 
 /**

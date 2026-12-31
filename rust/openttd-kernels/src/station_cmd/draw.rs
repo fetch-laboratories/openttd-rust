@@ -922,10 +922,11 @@ pub(crate) fn draw_bay_road_in_gui(x: i32, y: i32, rti: RoadTypeInfoRef, view: u
     }
 }
 
-/// `StationPickerDrawSprite`: draw a station of the original in a window. `railtype` or `roadtype`
-/// is `INVALID_RAILTYPE` or `INVALID_ROADTYPE` where the station has none, and `image` is the
+/// `StationPickerDrawSprite`: draw a station of the original in a window.
+///
+/// `railtype` or `roadtype` is `INVALID_RAILTYPE` or `INVALID_ROADTYPE` where the station has none, and `image` is the
 /// `StationGfx` of the tile to draw.
-pub(crate) fn station_picker_draw_sprite(
+pub fn station_picker_draw_sprite(
     x: i32,
     y: i32,
     st: StationType,
@@ -983,7 +984,7 @@ pub extern "C" fn openttd_rust_station_picker_draw_sprite(
 
 /// `DrawWaypointSprite`: draw a waypoint. `x` and `y` are its coordinates, `station_class` the station
 /// class, `spec_index` the station type within the class and `railtype` the `RailType` to use.
-fn draw_waypoint_sprite(
+pub fn draw_waypoint_sprite(
     x: i32,
     y: i32,
     station_class: StationClassID,
@@ -1001,17 +1002,4 @@ fn draw_waypoint_sprite(
             axis.to_underlying(),
         );
     }
-}
-
-/// `DrawWaypointSprite`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_waypoint_sprite(
-    x: i32,
-    y: i32,
-    station_class: StationClassID,
-    spec_index: u16,
-    railtype: RailType,
-) {
-    draw_waypoint_sprite(x, y, station_class, spec_index, railtype);
 }

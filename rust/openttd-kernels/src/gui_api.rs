@@ -40,6 +40,7 @@ pub use crate::console_type::{CC_COMMAND, CC_WHITE, IConsoleModes};
 pub use crate::currency::get_currency;
 #[doc(hidden)] // For the macro alone.
 pub use crate::debug::{debug, level as debug_level, print as debug_print};
+pub use crate::direction_func::is_valid_axis;
 pub use crate::dropdown_common_type::{
     DropDownCheck, DropDownDivider, DropDownIcon, DropDownIndent, DropDownListCheckedItem,
     DropDownListDividerItem, DropDownListIconItem, DropDownListStringItem, DropDownSpacer,
@@ -80,7 +81,6 @@ pub use crate::geometry_type::{Dimension, Point, Rect, RectPadding, centre_bound
 pub use crate::gfx_func::cursor::{
     clear_cursor_sprites, cursor, move_cursor_sprites, push_cursor_sprite, update_cursor_size,
 };
-pub use crate::gfx_func::get_character_width;
 pub use crate::gfx_func::screen::{
     change_game_speed, ctrl_pressed, draw_clipped_to, fill_draw_pixel_info, game_speed, gui_zoom,
     left_button_clicked, mark_whole_screen_dirty, screen_size, set_left_button_clicked,
@@ -93,6 +93,7 @@ pub use crate::gfx_func::text::{
     get_string_bounding_box, get_string_height, get_string_list_bounding_box,
     get_string_list_width,
 };
+pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_type::{Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::num_goals;
@@ -106,6 +107,7 @@ pub use crate::league_base::{
 };
 pub use crate::map_func::{Map, World};
 pub use crate::math::{ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, to_percent16};
+pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
@@ -125,6 +127,11 @@ pub use crate::newgrf_debug::show_sprite_aligner_window;
 pub use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
 pub use crate::newgrf_specs::BadgeSpan;
 pub use crate::newgrf_spritegroup::RegisterSpan;
+pub use crate::newgrf_station::draw::draw_station_tile;
+pub use crate::newgrf_station::{
+    StationClassID, StationSpecRef, is_station_available, is_station_class_for_waypoints,
+    station_class_index, station_class_name,
+};
 pub use crate::newgrf_text::text_stack::get_grf_string_with_text_stack;
 pub use crate::newgrf_vehicle::{get_vehicle_callback, vehicle_resolver};
 pub use crate::objects::draw::draw_object_in_gui;
@@ -140,12 +147,23 @@ pub use crate::palette_func::{
 pub use crate::picker_gui::{
     HOUSE_PICKER, NewGRFClassItems, OBJECT_CLASS_ITEMS, OBJECT_PICKER, Picker, PickerFilterMode,
     PickerFilterModes, PickerInvalidation, PickerInvalidations, PickerItem, PickerItems,
+    STATION_CLASS_ITEMS, STATION_PICKER, WAYPOINT_PICKER,
 };
 pub use crate::querystring_gui::QueryString;
 pub use crate::rail::{
-    get_company_rail_types, get_rail_type_info, get_rail_types, rail_build_cost,
+    get_company_rail_types, get_rail_type_info, get_rail_types, has_rail_type_avail,
+    rail_build_cost, val_param_rail_type,
 };
-pub use crate::rail_gui::show_build_rail_toolbar;
+pub use crate::rail_cmd::draw::draw_train_depot_sprite;
+pub use crate::rail_cmd::{
+    CmdBuildRailroadTrack, CmdBuildSignalTrack, CmdBuildSingleRail, CmdBuildSingleSignal,
+    CmdBuildTrainDepot, CmdConvertRail, CmdRemoveRailroadTrack, CmdRemoveSignalTrack,
+    CmdRemoveSingleRail, CmdRemoveSingleSignal,
+};
+pub use crate::rail_gui::{
+    SignalCycleSettings, SignalGUISettings, cur_railtype, set_cur_railtype, station_gui,
+    used_station_items, used_waypoint_items,
+};
 pub use crate::rev::openttd_revision;
 pub use crate::road::availability::{
     add_date_introduced_road_types, get_company_road_types, get_mask_for_road_tram_type,
@@ -157,7 +175,7 @@ pub use crate::session::{CmdPause, game_mode, pause_mode};
 pub use crate::settings_gui::{UpDownButtons, draw_up_down_buttons};
 pub use crate::settings_table::{network_server, networking};
 pub use crate::settings_type::{
-    PlaceHouses, ScrollWheelScrollingSetting, settings_client, settings_game,
+    GUISettings, PlaceHouses, ScrollWheelScrollingSetting, settings_client, settings_game,
     user_is_allowed_to_change_newgrfs,
 };
 pub use crate::signs_cmd::{CmdMoveSign, CmdRenameSign, company_can_edit_sign, place_proc_sign};
@@ -165,19 +183,34 @@ pub use crate::sortlist_type::{GUIList, Listing};
 pub use crate::sound::{snd_click_beep, snd_confirm_beep};
 pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
-    PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, PALETTE_TO_GREEN, PALETTE_TO_YELLOW,
-    SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED,
-    SPR_COMPANY_ICON, SPR_CURSOR_QUERY, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER,
-    SPR_EMPTY, SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION,
-    SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_BUILD_CANAL,
-    SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL, SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER,
-    SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST,
-    SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING,
-    SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY,
-    SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SMALLMAP,
+    ANIMCURSOR_BUILDSIGNALS, ANIMCURSOR_DEMOLISH, PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH,
+    PALETTE_TO_GREEN, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED,
+    SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_BRIDGE, SPR_CURSOR_QUERY,
+    SPR_CURSOR_RAIL_STATION, SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER,
+    SPR_CURSOR_WAYPOINT, SPR_EMPTY, SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED,
+    SPR_GOTO_LOCATION, SPR_GROUP_REPLACE_ACTIVE, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT,
+    SPR_IMG_AUTORAIL, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL,
+    SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER, SPR_IMG_COMPANY_FINANCE,
+    SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST, SPR_IMG_CONVERT_RAIL,
+    SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GRAPHS,
+    SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING, SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE,
+    SPR_IMG_PLANTTREES, SPR_IMG_QUERY, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS,
+    SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE, SPR_IMG_SAVE,
+    SPR_IMG_SETTINGS, SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT, SPR_IMG_SMALLMAP,
     SPR_IMG_STORY_BOOK, SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN, SPR_IMG_TRAINLIST,
-    SPR_IMG_TRUCKLIST, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT, SPR_LOCK, SPR_PROFIT_LOT, SPR_PROFIT_NA,
-    SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME, SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
+    SPR_IMG_TRUCKLIST, SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
+    SPR_LOCK, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME,
+    SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
+};
+pub use crate::station_cmd::draw::{draw_waypoint_sprite, station_picker_draw_sprite};
+pub use crate::station_cmd::waypoint::{CmdBuildRailWaypoint, get_axis_for_new_rail_waypoint};
+pub use crate::station_cmd::{
+    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
+};
+pub use crate::station_gui::{
+    StationCoverageType, StationPickerCmd, check_redraw_rail_waypoint_coverage,
+    check_redraw_station_coverage, draw_station_coverage_area_text,
+    show_select_rail_waypoint_if_needed, show_select_station_if_needed,
 };
 pub use crate::std_sort::sort as std_sort;
 pub use crate::story_base::num_story_pages;
@@ -188,8 +221,10 @@ pub use crate::strings::{
     append_get_string, append_list_separator, get_param_max_digits, get_param_max_value,
 };
 pub use crate::strings_func::{get_encoded_string, get_string, pack_velocity};
+pub use crate::terraform_gui::show_terraform_toolbar;
 pub use crate::textbuf_gui::{QueryStringFlag, QueryStringFlags, show_query_string};
 pub use crate::textbuf_type::{HandleKeyPressResult, Textbuf, clipboard_for};
+pub use crate::tilearea::TileArea;
 pub use crate::tilehighlight_type::{
     HighLightStyle, ViewportDragDropSelectionProcess, ViewportPlaceMethod,
 };
@@ -198,8 +233,8 @@ pub use crate::timer_game_calendar::{
     date_to_year,
 };
 pub use crate::timer_game_common::{
-    Priority, TPeriod, Trigger, WindowCalendarTimer, calendar_date, economy_date, economy_month,
-    economy_year,
+    Priority, TPeriod, Trigger, WindowCalendarTimer, calendar_date, calendar_year, economy_date,
+    economy_month, economy_year,
 };
 pub use crate::timer_game_economy::{
     EconomyDate, EconomyTime, EconomyYear, date_at_start_of_year, using_wallclock_units,
@@ -216,15 +251,18 @@ pub use crate::town::house::{
     CmdPlaceHouse, get_accepted_cargo_of_house, get_house_callback_of_prototype, get_house_name,
 };
 pub use crate::town::record::TownRef;
+pub use crate::track_func::{find_first_track, is_valid_track, track_status_to_track_bits};
 pub use crate::train::freight_wagon_mult;
 pub use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_transparency_set,
     set_facility_display_opt, toggle_display_opt, toggle_transparency,
 };
+pub use crate::tunnelbridge_cmd::{CmdBuildTunnel, get_build_tunnel_end_tile};
 pub use crate::type_availability::services as type_availability;
 pub use crate::vehicle::palette::{get_engine_palette, get_vehicle_palette};
 pub use crate::vehicle::{EngineRef, VehicleRef};
 pub use crate::vehicle_base::{GroundCacheRef, VehState, VehicleSpriteSeq};
+pub use crate::vehicle_func::can_build_vehicle_infrastructure;
 pub use crate::vehicle_gui::{
     VehicleInvalidateWindowData, get_cargo_subtype_text, show_vehicle_view_window, vehicle_clicked,
     vehicles_clicked,
@@ -234,15 +272,20 @@ pub use crate::vehicle_transactions::{CmdChangeServiceInt, generate_vehicle_sort
 pub use crate::vehicle_type::{
     AccelerationModel, DepotCommandFlag, DepotCommandFlags, EngineImageType, VehicleID, VehicleType,
 };
-pub use crate::viewport::ViewportFocus;
-pub use crate::viewport::drag::vp_select_tiles_with_method;
+pub use crate::viewport::drag::{vp_select_tiles_with_method, vp_set_presize_range};
+pub use crate::viewport::highlight::{
+    THD, set_viewport_catchment_station, set_viewport_catchment_waypoint,
+};
 pub use crate::viewport::movement::{
     get_tile_below_cursor, handle_zoom_message, scroll_main_window_to_tile,
 };
 pub use crate::viewport::placing::{
-    handle_place_push_button, reset_object_to_place, set_object_to_place, set_object_to_place_wnd,
-    set_tile_select_size, tile_virt_xy, vp_start_place_sizing,
+    gui_place_proc_drag_xy, handle_place_push_button, place_proc_demolish_area,
+    reset_object_to_place, set_object_to_place, set_object_to_place_wnd, set_red_error_square,
+    set_selection_red, set_tile_select_big_size, set_tile_select_size, tile_fract_coords,
+    tile_virt_xy, vp_set_place_sizing_limit, vp_start_place_sizing,
 };
+pub use crate::viewport::{ViewportFocus, mark_tile_dirty_by_tile};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
 pub use crate::viewport_type::{ViewportRef, ZoomStateChange};
 pub use crate::widget::custom::{CustomWidgetClass, GivenPlace, make_custom_widget};
@@ -263,7 +306,8 @@ pub use crate::window::desc::{
 pub use crate::window::handler::WindowHandler;
 pub use crate::window::installed::{RustWindows, install};
 pub use crate::window::placing::{
-    get_main_view_bottom, get_main_view_top, position_main_toolbar, resize_window,
+    align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
+    position_main_toolbar, resize_window,
 };
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
 pub use crate::window::{
@@ -280,20 +324,21 @@ pub use crate::window_gui::{
 };
 pub use crate::window_openers::{
     get_vehicle_image_cell_size, show_about_window, show_ai_config_window, show_build_air_toolbar,
-    show_build_docks_scen_toolbar, show_build_docks_toolbar, show_build_industry_window,
-    show_build_road_scen_toolbar, show_build_road_toolbar, show_build_trees_toolbar,
-    show_build_vehicle_window, show_cheat_window, show_client_list, show_company,
-    show_company_group, show_company_group_for_vehicle, show_editor_terraform_toolbar,
-    show_found_town_window, show_game_options, show_goals_list, show_gs_config_window,
-    show_help_window, show_industry_cargoes_window, show_industry_directory, show_land_info,
-    show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
-    show_orders_window, show_performance_league_table, show_replace_group_vehicle_window,
-    show_screenshot_window, show_script_debug_window, show_script_league_table, show_small_map,
-    show_story_book, show_subsidies_list, show_terraform_toolbar, show_town_directory,
-    show_transparency_toolbar,
+    show_build_bridge_window, show_build_docks_scen_toolbar, show_build_docks_toolbar,
+    show_build_industry_window, show_build_road_scen_toolbar, show_build_road_toolbar,
+    show_build_trees_toolbar, show_build_vehicle_window, show_cheat_window, show_client_list,
+    show_company, show_company_group, show_company_group_for_vehicle,
+    show_editor_terraform_toolbar, show_found_town_window, show_game_options, show_goals_list,
+    show_gs_config_window, show_help_window, show_industry_cargoes_window, show_industry_directory,
+    show_land_info, show_last_news_message, show_link_graph_legend, show_message_history,
+    show_music_window, show_orders_window, show_performance_league_table,
+    show_replace_group_vehicle_window, show_screenshot_window, show_script_debug_window,
+    show_script_league_table, show_small_map, show_story_book, show_subsidies_list,
+    show_town_directory, show_transparency_toolbar,
 };
 pub use crate::window_type::{
-    EventState, INVALID_WIDGET, WN_QUERY_STRING_SIGN, WidgetID, WindowClass, WindowNumber,
+    EventState, INVALID_WIDGET, WN_GAME_OPTIONS_GAME_SETTINGS, WN_QUERY_STRING_SIGN, WidgetID,
+    WindowClass, WindowNumber,
 };
 pub use crate::zoom_func::scale_gui_trad;
 

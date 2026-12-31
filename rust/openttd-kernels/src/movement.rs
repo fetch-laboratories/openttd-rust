@@ -1092,19 +1092,6 @@ impl Context<'_> {
         )
     }
 }
-/// # Safety
-/// Native tables and map stay live and serialized for the call. No map reference
-/// survives the already-owned train traversal, which is invoked directly.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_movement_track_status(
-    s: *const MovementServices,
-    tile: u32,
-    mode: TransportType,
-    sub_mode: u32,
-    side: DiagDirection,
-) -> u32 {
-    unsafe { &*s }.get_tile_track_status(TileIndex::from_base(tile), mode, sub_mode, side)
-}
 
 /// `_fractcoords_behind`.
 const FRACTCOORDS_BEHIND: [u8; 4] = [0x8F, 0x8, 0x80, 0xF8];
@@ -1686,6 +1673,18 @@ pub(crate) fn get_tile_track_status(
     side: DiagDirection,
 ) -> TrackStatus {
     table(shared).get_tile_track_status(tile, mode, sub_mode, side)
+}
+/// `GetTileTrackStatus`, through the registry, within the caller's view of the map.
+#[must_use]
+pub fn get_tile_track_status_in_world(
+    shared: &Services,
+    world: &World<'_>,
+    tile: TileIndex,
+    mode: TransportType,
+    sub_mode: u32,
+    side: DiagDirection,
+) -> TrackStatus {
+    table(shared).get_tile_track_status_in_world(world, tile, mode, sub_mode, side)
 }
 /// `GetSlopePixelZ`, through the registry.
 pub(crate) fn get_slope_pixel_z(shared: &Services, x: i32, y: i32, ground_vehicle: bool) -> i32 {

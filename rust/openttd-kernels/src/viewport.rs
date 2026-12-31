@@ -911,7 +911,7 @@ fn mark_tile_dirty_in(world: &World<'_>, tile: TileIndex) {
 }
 
 /// `MarkTileDirtyByTile(tile)`: mark a tile given by its index dirty for repaint.
-pub(crate) fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
+pub fn mark_tile_dirty_by_tile(shared: &Shared, tile: TileIndex) {
     mark_tile_dirty_with_bridge(shared, tile, 0);
 }
 
