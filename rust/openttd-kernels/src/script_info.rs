@@ -47,6 +47,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// All static information from a script like name, version, etc.: the members of
     /// `ScriptInfo` and of its four subclasses.
+    #[derive(Debug)]
     "OpenTTDScriptInfo" ["script_info"] => pub struct Info {
         /// The native object that holds this record.
         pub shell: *mut ScriptInfo => class,

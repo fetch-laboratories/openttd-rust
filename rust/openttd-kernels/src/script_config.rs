@@ -74,6 +74,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// One entry of `ScriptConfigItem::labels`, the `LabelMapping` from a setting's value to
     /// its text. The labels are kept ordered by value, as the map iterates.
+    #[derive(Debug)]
     "OpenTTDScriptConfigLabel" ["script_info"] => pub struct ScriptConfigLabel {
         /// The setting's value.
         pub value: i32,
@@ -81,6 +82,7 @@ crate::abi::shared_records! {
         pub text: NativeVec<u8> => "RustVector<uint8_t>",
     }
     /// `ScriptConfigItem`: info about a single script setting.
+    #[derive(Debug)]
     "OpenTTDScriptConfigItem" ["script_info"] => pub struct ScriptConfigItem {
         /// The name of the configuration setting.
         pub name: NativeVec<u8> => "RustVector<uint8_t>",
