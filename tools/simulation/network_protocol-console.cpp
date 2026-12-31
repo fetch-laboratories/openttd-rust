@@ -251,7 +251,8 @@ static IntervalTimer<TimerGameTick> stop_timer({TimerGameTick::NONE, 1}, [](auto
 static IntervalTimer<TimerGameTick> live_timer({TimerGameTick::NONE, 1}, [](auto) {
 	static uint holds = 0;
 	if (!armed || hold_tick == 0) return;
-	if (!_network_server && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
+	/* A client that lost its sync goes on in the menu, where both numbers stand still. */
+	if (!_network_server && _networking && _sync_frame == _frame_counter) fmt::print(stderr, "NET574 compares {}\n", _frame_counter);
 	if (!_network_server || holds == 2 || TimerGameTick::counter != hold_tick + 4 * holds) return;
 	fmt::print(stderr, "NET574 held {} {}\n", TimerGameTick::counter, _frame_counter);
 	AwaitRelease(fmt::format("tick-{}-release", ++holds));
