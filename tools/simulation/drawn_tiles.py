@@ -1509,16 +1509,17 @@ MIXED_WITH_BUILDINGS = (
     Part(range(29, 33), "stations", level=1, place=stations_of_file),
     *MIXED[1:],
 )
-TO_CATENARY = 7
+TO_STRUCTURES, TO_CATENARY = 6, 7
 
 
 def debug_view(invisible: bool) -> dict[str, dict[str, Any]]:
-    """Every kind of object transparent or invisible, reserved track shown, and no details."""
+    """Every kind of object transparent or invisible, reserved track shown, and no details. The
+    structures are the other of the two, so that an object drawn as something else shows."""
+    every, structures = 0xFF, 1 << TO_STRUCTURES  # `every` is the setting's maximum.
     misc = {
         "transparency_options": 0x1FF,
         "display_opt": "SHOW_TOWN_NAMES|SHOW_STATION_NAMES|SHOW_SIGNS|WAYPOINTS",
-        # The setting's maximum.
-        "invisibility_options": 0xFF if invisible else 0,
+        "invisibility_options": every & ~structures if invisible else structures,
     }
     return {"misc": misc, "gui": {"show_track_reservation": "true"}}
 
