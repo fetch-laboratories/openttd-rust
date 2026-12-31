@@ -428,7 +428,7 @@ def texts(first: int, *values: bytes) -> bytes:
     return bytes((4, 0x48, 0x81, len(values))) + word(first) + ends
 
 
-PASSENGERS, COAL, MAIL, GOODS = 0, 1, 2, 5  # Cargoes of the temperate climate.
+PASSENGERS, COAL, MAIL, GOODS, WOOD = 0, 1, 2, 5, 7  # Cargoes of the temperate climate.
 # CBID_AIRPORT_ADDITIONAL_TEXT and CBID_AIRPORT_LAYOUT_NAME.
 ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
 
@@ -439,7 +439,8 @@ ADDITIONAL_TEXT, LAYOUT_NAME = 0x155, 0x156
 ARTICULATED_BUS, MAIL_TRAILER = 39, 38
 ARTICULATED_TRAIN, MAIL_VAN, GOODS_VAN, IRON_ORE_WAGON = 55, 58, 62, 35
 REFIT_CAPACITY, ARTICULATED_ENGINE, CARGO_SUFFIX = 0x15, 0x16, 0x19
-CARGO_SUBTYPE = 0xF2  # The variable of a vehicle's own subtype.
+# The variables of a vehicle's own cargo and subtype.
+CARGO_TYPE, CARGO_SUBTYPE = 0xB9, 0xF2
 
 
 def articulated(file: File) -> None:
@@ -447,7 +448,9 @@ def articulated(file: File) -> None:
     three parts, the first two of which carry passengers and the last one mail, and which can
     be refitted to two subtypes of its cargoes: the first has its text from the callback's
     result, the second from register 0x100 (0x40F) and no room in the last part, so that its
-    details need a line less. A wagon has a text too."""
+    details need a line less. The last part lacks the second for goods, which the list of
+    refits then does not offer. A wagon has one text for every subtype, may be refitted to what
+    fills that list, and by an order at a station."""
     file.add(
         texts(0xD020, b" (Lookup seats)", b" (Lookup berths)", b" (Lookup ore)"),
     )
@@ -462,6 +465,8 @@ def articulated(file: File) -> None:
         )
     file.add(
         grf_property(TRAINS, IRON_ORE_WAGON, 0x1E, b"\x20"),
+        grf_property(TRAINS, IRON_ORE_WAGON, 0x1D, dword(0x7FF & ~(1 << GOODS | 1 << WOOD))),
+        grf_property(TRAINS, IRON_ORE_WAGON, 0x27, b"\x10"),  # EngineMiscFlag::AutoRefit.
         grf_property(TRAINS, ARTICULATED_TRAIN, 0x13, b"\0"),  # Without a second head.
         grf_property(TRAINS, ARTICULATED_TRAIN, 0x1E, b"\x10"),
         # A part must be an engine that the file names. These need no callback.
@@ -477,6 +482,7 @@ def articulated(file: File) -> None:
         (RESULT, CONSTANT, 0, 0),
     )
     subtype = adjusts((ADD, CARGO_SUBTYPE, 0, 0xFF))
+    cargo = adjusts((ADD, CARGO_TYPE, 0, 0xFF))
     by_callback = adjusts((ADD, 0x0C, 0, 0xFFFF))
     sprites = file.lookup(ROADVEHICLES, VEHICLE_VARIABLES, 8, (-6, -9))
     file.add(
@@ -492,11 +498,13 @@ def articulated(file: File) -> None:
         ),
         sprite_binding(ROADVEHICLES, [ARTICULATED_BUS], [], 23),
         choice(ROADVEHICLES, 24, subtype, {1: 0x8000}, FAILED),
+        choice(ROADVEHICLES, 26, subtype, {0: 0x8020}, 0x8400),
+        choice(ROADVEHICLES, 27, cargo, {GOODS: 26}, 22),
         choice(
             ROADVEHICLES,
             25,
             by_callback,
-            {REFIT_CAPACITY: 24, CARGO_SUFFIX: 22},
+            {REFIT_CAPACITY: 24, CARGO_SUFFIX: 27},
             sprites,
         ),
         sprite_binding(ROADVEHICLES, [MAIL_TRAILER], [], 25),
