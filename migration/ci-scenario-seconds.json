@@ -15,6 +15,7 @@
     "console-commands": 5.421,
     "console-parser": 1.147,
     "content-protocol": 28.313,
+    "coordinator-protocol": 30.0,
     "crash-log-survey": 1.761,
     "disasters-industry-airplane-release": 2.662,
     "disasters-init-airplane": 0.751,

@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import core, newgrf_loading
-from .console_adapter import RESOLVER_ORDER, console_adapter
+from .console_adapter import CLOCK_STEP, RESOLVER_ORDER, console_adapter
 
 NAME = "content-protocol"
 
@@ -794,7 +794,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         source,
         "content_protocol",
-        wraps=RESOLVER_ORDER,
+        wraps=CLOCK_STEP + RESOLVER_ORDER,
         replace_objects=("generated/rev.cpp.o",),
     )
 

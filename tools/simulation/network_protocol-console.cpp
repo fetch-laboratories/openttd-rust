@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-/** @file network_protocol-console.cpp Loopback observation after production packet decryption, also in the games of admin-protocol. */
+/** @file network_protocol-console.cpp Loopback observation after production packet decryption, also in the games of admin-protocol and coordinator-protocol. */
 #include "stdafx.h"
+#include "3rdparty/fmt/ranges.h"
 #include "command_func.h"
 #include "company_cmd.h"
 #include "company_base.h"
@@ -32,6 +33,7 @@
 #include "window_gui.h"
 #include "widgets/misc_widget.h"
 #include "table/strings.h"
+#include "clock-step.hpp"
 #include "resolver-order.hpp"
 #include <atomic>
 #include <fstream>
@@ -267,11 +269,21 @@ static bool ProtocolCommand(std::span<std::string_view> argv)
 	return true;
 }
 
+/** Run the command of "step574 SECONDS [COMMAND...]", then step the clock. */
+static bool StepCommand(std::span<std::string_view> argv)
+{
+	if (argv.size() < 2) return false;
+	if (argv.size() > 2) IConsoleCmdExec(fmt::format("{}", fmt::join(argv.subspan(2), " ")));
+	StepClock(ParseInteger<int64_t>(argv[1]).value());
+	return true;
+}
+
 extern "C" void __real__Z22IConsoleStdLibRegisterv();
 extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
 	ObserveGamePackets();
 	IConsole::CmdRegister("network574", ProtocolCommand);
+	IConsole::CmdRegister("step574", StepCommand);
 	IConsole::CmdRegister("talk574", ProtocolCommand);
 }
