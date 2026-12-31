@@ -1297,6 +1297,74 @@ VEHICLE_EXTREMES: dict[str, dict[int, dict[str, Any]]] = {
 }
 
 
+STOPPED = 1 << 1  # VehState::Stopped.
+LOST, STUCK = 1 << 7, 1 << 8  # VehicleFlag::PathfinderLost, VehicleRailFlag::Stuck.
+# OrderType; the bits above it are not shown.
+NO_ORDER, TO_DEPOT, LEAVING = 0, 2, 4
+# OrderDepotActionFlag, above the three bits that say why a vehicle goes to a depot.
+HALT, UNBUNCH = 1 << 3, 1 << 5
+NOWHERE = 0xFFFF
+
+
+def order(kind: int, to: int, flags: int = 0) -> dict[str, int]:
+    """The fields of a vehicle's current order."""
+    names = ("type", "dest", "flags")
+    return {
+        f"current_order.{name}": value
+        for name, value in zip(names, (kind, to, flags), strict=True)
+    }
+
+
+def state(kind: str, own: int | None = None, **fields: int) -> dict[str, int]:
+    """Fields that all vehicles have, and the flags that only those of a type have."""
+    flags = {} if own is None else {f"{kind}[0]/flags": own}
+    return {**vehicle_fields(kind, **fields), **flags}
+
+
+# One vehicle in each state that its window has a text for.
+VEHICLE_STATES: dict[str, dict[int, dict[str, Any]]] = {
+    **PAUSED,
+    "VEHS": {
+        5: state("train", own=STUCK),
+        37: state("train", own=STUCK),
+        43: state("train", vehstatus=8 | STOPPED),
+        # The first bus of its model has crashed (`newgrf_drawing.py`).
+        6: state("roadveh", breakdown_ctr=1),
+        69: state("roadveh", vehstatus=8 | STOPPED),
+        41: state("roadveh", vehicle_flags=LOST),
+        90: state("roadveh", **order(LEAVING, 12)),
+        71: state("roadveh", vehicle_flags=LOST, **order(TO_DEPOT, 8, HALT)),
+        72: state("roadveh", vehicle_flags=LOST, **order(TO_DEPOT, 8)),
+        88: state("roadveh", vehicle_flags=LOST, **order(TO_DEPOT, 8, UNBUNCH)),
+        85: state("roadveh", **order(TO_DEPOT, 8, UNBUNCH)),
+        22: state("roadveh", orders=0, **order(NO_ORDER, 0)),
+        18: state("roadveh", **order(NO_ORDER, 0)),
+        87: state("roadveh", **order(TO_DEPOT, NOWHERE)),
+        70: state("ship", vehicle_flags=LOST),
+        57: state("aircraft", own=1),  # VAF_DEST_TOO_FAR.
+        30: state("aircraft", **order(LEAVING, 15)),
+        28: state("aircraft", orders=0, **order(LEAVING, 15)),
+    },
+}
+
+
+def vehicle_window(state: str, vehicles: str, row: int, scroll: int = 0) -> Step:
+    """Close every window, and open that of a vehicle by its place in the list of its type, which
+    a function key opens, after notches of the wheel."""
+    return together(
+        f"open the window of {state}",
+        key("", "shift+delete"),
+        key("", vehicles),
+        *([wheel("", 480, 100, -scroll)] if scroll else []),
+        click("", 480, 80 + (36 if vehicles in ("shift+f1", "shift+f2") else 48) * row),
+    )
+
+
+def over_state(state: str, y: int = 369) -> Step:
+    """Move the mouse onto the text about the vehicle of the last window."""
+    return move(f"rest over the text of {state}", 111, y)
+
+
 # Groups of lorries within others, some of them protected from replacement, beside which each
 # group keeps its wagon removal.
 GROUP_TREE: dict[str, dict[int, dict[str, Any]]] = {
@@ -6041,6 +6109,9 @@ industry_list = CTRL+SHIFT+J
         newgrf_lookups=True,
         changes=VEHICLE_CHANGES,
     ),
+    # A train longer than the window that refits it: a head and its rear, which are selected
+    # together, and wagons whose cargoes come one after another. One of them has the same subtype
+    # 256 times, which counts once.
     "gui-refit": Script(
         "32bpp-optimized",
         (
@@ -6080,7 +6151,9 @@ industry_list = CTRL+SHIFT+J
                 *(drag("", (496, 43), (381, 253)), drag("", (495, 441), (620, 455))),
             ),
             click("train refit: select a wagon in the middle", 420, 267),
-            click("train refit: click beside the train, which selects it all", 268, 267),
+            click(
+                "train refit: click beside the train, which selects it all", 268, 267
+            ),
             drag("train refit: make it smaller", (620, 455), (300, 300)),
             click("train refit: select a wagon again", 300, 267),
             double_click("new vehicles: buy a wagon, which selects all", 140, 242),
@@ -6093,6 +6166,8 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
         changes=PAUSED,
     ),
+    # The refits of the other types, and those by an order. The last part of the bus lacks one of the
+    # subtypes of its goods, and has no room with one of those of its mail.
     "gui-refit-orders": Script(
         "32bpp-optimized",
         (
@@ -6143,6 +6218,7 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
         changes=PAUSED,
     ),
+    # What each button of a vehicle on its way does, with Ctrl too.
     "gui-vehicle-view": Script(
         "32bpp-optimized",
         (
@@ -6211,6 +6287,8 @@ industry_list = CTRL+SHIFT+J
         files=CLEAR_CONSOLE,
         changes=PAUSED,
     ),
+    # A vehicle in a depot has other buttons. The windows that its own has opened close with it, but
+    # for one that is to stay, and the main view no longer follows a vehicle that is sold.
     "gui-vehicle-view-depots": Script(
         "32bpp-optimized",
         (
@@ -6226,7 +6304,11 @@ industry_list = CTRL+SHIFT+J
             by_console("the wheel does nothing", "setting scrollwheel_scrolling 2"),
             unseen(wheel("train window: no zoom", 470, 90, -1)),
             drag("train window: make it larger", (605, 149), (630, 200)),
-            click("train window: start the train, and with it change the buttons", 473, 200),
+            click(
+                "train window: start the train, and with it change the buttons",
+                473,
+                200,
+            ),
             click("train window: stop it again", 473, 200),
             click("train window: clone the train, whose window opens", 628, 47),
             click("train window: clone it with shared orders", 628, 47, ctrl=True),
@@ -6243,7 +6325,9 @@ industry_list = CTRL+SHIFT+J
             click("main view: open the rail depot again", 320, 240),
             click("rail depot: open the second train", 40, 58),
             double_click("train window: follow the train", 565, 30),
-            drag("rail depot: sell the train that the view follows", (40, 58), (337, 66)),
+            drag(
+                "rail depot: sell the train that the view follows", (40, 58), (337, 66)
+            ),
             click("main toolbar: end the pause", 10, 11, 60),
         ),
         ("CmdStartStopVehicle", "CmdCloneVehicle", "CmdSellVehicle"),
@@ -6251,6 +6335,137 @@ industry_list = CTRL+SHIFT+J
         newgrf_lookups=True,
         files=CLEAR_CONSOLE,
         changes=PAUSED,
+    ),
+    # Each text about what a vehicle does, and what it says under the mouse. An electric engine has
+    # no power once its depot has lost the wires.
+    "gui-vehicle-status": Script(
+        "32bpp-optimized",
+        (
+            vehicle_window("a stuck train", "shift+f1", 0),
+            unseen(over_state("the stuck train", 383)),
+            vehicle_window("a stuck train that loads", "shift+f1", 1),
+            unseen(over_state("the stuck train that loads", 383)),
+            vehicle_window("a train that brakes", "shift+f1", 2),
+            over_state("the train that brakes", 383),
+            vehicle_window("a crashed bus", "shift+f2", 0, 5),
+            unseen(over_state("the crashed bus")),
+            vehicle_window("a lorry that broke down", "shift+f2", 1),
+            vehicle_window("a stopped bus", "shift+f2", 2),
+            over_state("the stopped bus"),
+            move("leave the text of the stopped bus", 400, 420),
+            vehicle_window("a lost lorry", "shift+f2", 3),
+            vehicle_window("a lorry that leaves", "shift+f2", 4),
+            vehicle_window("a lost bus on the way to halt", "shift+f2", 0),
+            vehicle_window("a lost bus on the way to service", "shift+f2", 1, 5),
+            vehicle_window("a lost lorry on the way to unbunch", "shift+f2", 2, 5),
+            vehicle_window("a lorry on the way to unbunch", "shift+f2", 3, 5),
+            vehicle_window("a bus without orders", "shift+f2", 4, 5),
+            vehicle_window("a bus with orders, but none now", "shift+f2", 0, 10),
+            vehicle_window("a bus on the way to no depot", "shift+f2", 1, 10),
+            vehicle_window("a lost ship on the way to a buoy", "shift+f3", 3, 1),
+            vehicle_window("a plane whose goal is too far", "shift+f4", 0),
+            vehicle_window("a plane that leaves", "shift+f4", 1),
+            vehicle_window("a plane that leaves without orders", "shift+f4", 2),
+            at_tile(
+                together(
+                    "rail depot: buy an electric engine",
+                    *(key("", "shift+delete"), click("", 320, 240), click("", 76, 155)),
+                    *(double_click("", 140, 242), click("", 6, 170)),
+                ),
+                *(88, 98),
+            ),
+            tool("railways menu: open the toolbar", "railways", 33),
+            together(
+                "convert the depot, by its key, to rails without wires",
+                *(key("", "c"), click("", 320, 240)),
+            ),
+        ),
+        ("CmdBuildVehicle", "CmdConvertRail"),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes=VEHICLE_STATES,
+    ),
+    # Both windows in a language that is read from right to left, also at the double interface size.
+    # The save of the second has a competitor, whose vehicles have fewer buttons, but nothing that
+    # can be refitted.
+    "gui-refit-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 564, 155),
+            together(
+                "new vehicles: buy an engine with two heads",
+                *(double_click("", 500, 242), wheel("", 500, 266, -9)),
+            ),
+            together(
+                "new vehicles: buy eight wagons",
+                *(
+                    double_click("", 500, y)
+                    for y in (242, 226, 290, 290, 306, 242, 258, 274)
+                ),
+            ),
+            click("train window: open the refit", 38, 84),
+            click("train refit: select a wagon", 225, 57),
+            click("train refit: choose the mail", 151, 97),
+            drag("train refit: select four from the right", (195, 57), (107, 57)),
+            drag("train refit: select four from the left", (76, 57), (165, 57)),
+            click("train refit: select from one to the end", 107, 57, ctrl=True),
+            drag("train refit: scroll the train by its bar", (200, 71), (40, 71)),
+            click("train refit: select a wagon near the end", 127, 57),
+            click("train refit: choose its goods", 151, 111),
+            click("train refit: refit the wagon", 151, 231),
+            key("close the windows", "delete"),
+            together(
+                "game options: double the interface size",
+                *(click("", 588, 11), click("", 560, 28), click("", 400, 81)),
+                *(click("", 381, 127, 30), key("", "delete")),
+            ),
+            key("open the trains", "shift+f1"),
+            click("trains: open the new one", 160, 202),
+            click("train window: open the refit", 154, 166),
+            drag("train refit: select four wagons", (500, 114), (330, 114)),
+            click("train refit: choose the passengers", 386, 194),
+            click("train refit: choose their subtype", 386, 222),
+        ),
+        ("CmdRefitVehicle",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=CLEAR_CONSOLE,
+        changes=PAUSED,
+    ),
+    "gui-vehicle-view-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            key("open the trains", "shift+f1"),
+            click("trains: open the first", 160, 80),
+            click("train window: stop the train", 130, 383),
+            move("leave the text, which lies beside the flag", 320, 420),
+            click("train window: scroll to the train", 48, 264),
+            drag("train window: make it higher", (8, 384), (8, 440)),
+            click("main toolbar: open the road vehicles menu", 293, 11),
+            click("road vehicles menu: open those of a competitor", 250, 38),
+            click("lorries: open the first", 560, 80),
+            unseen(click("lorry window: no depot", 388, 281)),
+            unseen(click("lorry window: no turn", 388, 299)),
+            unseen(click("lorry window: no other name", 620, 264)),
+            click("lorry window: open its orders", 388, 317),
+            click("lorry window: close it, and them", 633, 264),
+            key("close the windows", "delete"),
+            together(
+                "game options: double the interface size",
+                *(click("", 588, 11), click("", 560, 28), click("", 400, 81)),
+                *(click("", 381, 127, 30), key("", "delete")),
+            ),
+            key("open the trains again", "shift+f1"),
+            click("trains: open the first again", 160, 130),
+        ),
+        ("CmdStartStopVehicle",),
+        settings={"misc": {"language": "hebrew.lng"}},
+        save=ROOT / "migration/saves/community-arctic-1970.sav",
+        files=CLEAR_CONSOLE,
+        changed_by=played_by(0),
     ),
     # The pictures of depots in the pickers of ships, two rail types and roads, with each
     # direction chosen. No tram type is available in the save's year.

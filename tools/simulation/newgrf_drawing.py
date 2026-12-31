@@ -465,8 +465,12 @@ def articulated(file: File) -> None:
         )
     file.add(
         grf_property(TRAINS, IRON_ORE_WAGON, 0x1E, b"\x20"),
-        grf_property(TRAINS, IRON_ORE_WAGON, 0x1D, dword(0x7FF & ~(1 << GOODS | 1 << WOOD))),
-        grf_property(TRAINS, IRON_ORE_WAGON, 0x27, b"\x10"),  # EngineMiscFlag::AutoRefit.
+        grf_property(
+            TRAINS, IRON_ORE_WAGON, 0x1D, dword(0x7FF & ~(1 << GOODS | 1 << WOOD))
+        ),
+        grf_property(
+            TRAINS, IRON_ORE_WAGON, 0x27, b"\x10"
+        ),  # EngineMiscFlag::AutoRefit.
         grf_property(TRAINS, ARTICULATED_TRAIN, 0x13, b"\0"),  # Without a second head.
         grf_property(TRAINS, ARTICULATED_TRAIN, 0x1E, b"\x10"),
         # A part must be an engine that the file names. These need no callback.
