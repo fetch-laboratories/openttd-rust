@@ -95,6 +95,8 @@ impl WindowClass {
     /// Build toolbar; window numbers: `TRANSPORT_RAIL`, `TRANSPORT_AIR`, `TRANSPORT_WATER`,
     /// `TRANSPORT_ROAD`.
     pub const WC_BUILD_TOOLBAR: Self = Self(3);
+    /// Scenario build toolbar; window numbers: `TRANSPORT_WATER`, `TRANSPORT_ROAD`.
+    pub const WC_SCEN_BUILD_TOOLBAR: Self = Self(4);
     /// Small map.
     pub const WC_SMALLMAP: Self = Self(8);
     /// Error message.

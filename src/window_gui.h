@@ -1153,8 +1153,6 @@ enum SpecialMouseMode : uint8_t {
 };
 extern "C" SpecialMouseMode _special_mouse_mode; ///< Mode of the mouse, which Rust stores.
 
-inline void SetFocusedWindow(Window *w) { openttd_rust_set_focused_window(w); }
-
 /**
  * Apply 'scroll' to a rect to be drawn in.
  * @param r Rect to be 'scrolled'.

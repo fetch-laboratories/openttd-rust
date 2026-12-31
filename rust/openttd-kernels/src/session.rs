@@ -168,8 +168,6 @@ crate::abi::service_table! {
         pub road_begin: extern "C" fn(*mut OpenTTDSessionFrame) -> *const crate::road_cmd::CommandContext,
         /// Release the frame's road command context.
         pub road_end: extern "C" fn(*mut OpenTTDSessionFrame),
-        /// `InitializeRoadGUI()`.
-        pub road_gui: extern "C" fn(),
         /// The link graph schedule's table.
         pub schedule: *const crate::linkgraph_schedule::Services,
         /// The frame's exception slot, for the script cores' frames.
@@ -804,7 +802,7 @@ impl<'a> Session<'a> {
         self.on_start_game(false)?;
 
         crate::window::installed::reset_rail_gui();
-        (s.road_gui)();
+        crate::window::installed::reset_road_toolbar();
 
         if settings.gui.pause_on_newgame.get() {
             crate::session::CmdPause {

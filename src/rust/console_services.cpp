@@ -36,17 +36,6 @@ void IConsoleCmdExec(std::string_view command_string, const uint recurse_count)
 
 static_assert(std::is_same_v<std::underlying_type_t<ConsoleHookResult>, uint8_t> && CHR_ALLOW == 0 && CHR_DISALLOW == 1 && CHR_HIDE == 2);
 
-/**
- * Register a new command to be used in the console
- * @param name name of the command that will be used
- * @param proc function that will be called upon execution of command
- * @param hook any special trigger action that needs executing
- */
-/* static */ void IConsole::CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook)
-{
-	openttd_rust_console_cmd_register(ConsoleSpan(name), reinterpret_cast<const void *>(proc), reinterpret_cast<uint8_t (*)(bool)>(hook));
-}
-
 /** Run a C++ command: whether it succeeded, or 2 with its exception in the caller's slot. */
 static uint8_t RunConsoleCommand(const void *proc, const OpenTTDByteSpan *argv, size_t count, void *exception) noexcept
 {

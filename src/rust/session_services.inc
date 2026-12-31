@@ -32,7 +32,6 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		.news = []() noexcept { NewsLoop(); },
 		.road_begin = [](OpenTTDSessionFrame *f) noexcept -> const OpenTTDRoadCommandContext * { return &f->road.emplace().view; },
 		.road_end = [](OpenTTDSessionFrame *f) noexcept { f->road.reset(); },
-		.road_gui = []() noexcept { InitializeRoadGUI(); },
 		.schedule = &LinkGraphSchedule::services,
 		.script_unwind = [](OpenTTDSessionFrame *f) noexcept { return reinterpret_cast<ScriptUnwind *>(&f->exception); },
 		.scripts_enabled = []() noexcept {

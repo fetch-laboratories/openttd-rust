@@ -158,6 +158,25 @@ pub(crate) fn observe_game_packet(client_id: impl FnOnce() -> u32, packet: &crat
     }
 }
 
+/// What [`observe_callback`] calls: with the callback's index, the command, its result and the tile.
+type CallbackObserver = extern "C" fn(u8, u8, *const crate::services::CommandCost, u32);
+static CALLBACK_OBSERVER: OnceLock<CallbackObserver> = OnceLock::new();
+
+/// Have every later callback of a command passed to `observer`, for `network_protocol-console.cpp`.
+#[unsafe(no_mangle)]
+#[expect(unsafe_code, reason = "an export the fixtures call by name")]
+pub extern "C" fn openttd_test_observe_callbacks(observer: CallbackObserver) {
+    CALLBACK_OBSERVER.get_or_init(|| observer);
+}
+
+/// Tell the observer, if any, of a callback before it runs.
+pub(crate) fn observe_callback(callback: u8, reply: &crate::network_command::Reply<'_>) {
+    if let Some(observer) = CALLBACK_OBSERVER.get() {
+        let cmd = reply.cmd.to_underlying();
+        observer(callback, cmd, reply.result.0, reply.tile.base());
+    }
+}
+
 /// What [`background_loop_ended`] calls.
 static BACKGROUND_LOOP_OBSERVER: OnceLock<extern "C" fn()> = OnceLock::new();
 

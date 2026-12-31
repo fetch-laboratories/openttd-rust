@@ -26,7 +26,6 @@ inline void VpStartPlaceSizing(TileIndex tile, ViewportPlaceMethod method, Viewp
 /** Start a drag for demolishing an area, one corner of which is `tile` (viewport/placing.rs). */
 inline void PlaceProc_DemolishArea(TileIndex tile) { openttd_rust_place_proc_demolish_area(tile.base()); }
 inline void VpSetPresizeRange(TileIndex from, TileIndex to) { openttd_rust_vp_set_presize_range(from.base(), to.base()); }
-inline void VpSetPlaceSizingLimit(int limit) { openttd_rust_vp_set_place_sizing_limit(limit); }
 
 inline void UpdateTileSelection() { openttd_rust_update_tile_selection(); }
 

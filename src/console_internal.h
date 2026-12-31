@@ -11,6 +11,7 @@
 #define CONSOLE_INTERNAL_H
 
 #include "gfx_type.h"
+#include "rust/console_ffi.h"
 
 /** Return values of console hooks (#IConsoleHook). */
 enum ConsoleHookResult : uint8_t {
@@ -46,7 +47,16 @@ using IConsoleHook = ConsoleHookResult(bool);
 /** The registry of commands and aliases, which is Rust's (console.rs). */
 struct IConsole
 {
-	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr);
+	/**
+	 * Register a new command to be used in the console
+	 * @param name name of the command that will be used
+	 * @param proc function that will be called upon execution of command
+	 * @param hook any special trigger action that needs executing
+	 */
+	static void CmdRegister(const std::string &name, IConsoleCmdProc *proc, IConsoleHook *hook = nullptr)
+	{
+		openttd_rust_console_cmd_register(ConsoleSpan(name), reinterpret_cast<const void *>(proc), reinterpret_cast<uint8_t (*)(bool)>(hook));
+	}
 };
 
 /* console std lib (register the ingame commands of the harness; all others are Rust's) */

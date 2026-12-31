@@ -99,20 +99,39 @@ extern "C" std::unique_ptr<Packet> __wrap__ZN23NetworkTCPSocketHandler13ReceiveP
 static void ObserveGamePackets() {}
 #endif
 
-extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
-extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
+/** The callback of the commands that this console posts, before it runs. */
+static void ObserveCallback(Commands cmd, const CommandCost &result, TileIndex tile)
 {
 	if (cmd == CMD_PLACE_SIGN) {
-		/* This client alone draws numbers, in the frame of its command where that ends with a comparison: it must lose its sync there.
-		 * One would not do: a tick that then decides otherwise can draw one fewer, and end in the server's state. No tick draws 1000. */
+		/* This client alone leaves the sequence of random numbers, in the frame of its command where that ends with a comparison: it must
+		 * lose its sync there. A number drawn too many is not enough: it is one step along the same sequence, and how many the frame draws
+		 * after it depends on their values, so that a frame which draws one fewer ends in the server's state. */
 		const bool due = _sync_frame == _frame_counter;
-		for (uint i = 0; due && i < 1000; i++) Random();
+		if (due) _random.state[0] = ~_random.state[0];
 		fmt::print(stderr, "NET574 drew {} {}\n", _frame_counter, due);
 		return;
 	}
 	fmt::print(stderr, "NET574 callback {} {} {} {} {}\n", _network_own_client_id, cmd, result.Succeeded(), result.GetCost(), tile.base());
+}
+
+#ifdef WITH_RUST
+/** Observe each callback before it runs (native_test_support.rs). */
+extern "C" void openttd_test_observe_callbacks(void (*)(uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept) noexcept;
+static void ObserveCallbacks()
+{
+	openttd_test_observe_callbacks([](uint8_t callback, Commands cmd, const CommandCost *result, uint32_t tile) noexcept {
+		if (callback == GetNetworkCallbackIndex(CcPlaySound_CONSTRUCTION_OTHER)) ObserveCallback(cmd, *result, TileIndex{tile});
+	});
+}
+#else
+extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands, const CommandCost &, TileIndex);
+extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
+{
+	ObserveCallback(cmd, result, tile);
 	__real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(cmd, result, tile);
 }
+static void ObserveCallbacks() {}
+#endif
 
 static std::atomic<bool> save_held;
 
@@ -285,6 +304,7 @@ extern "C" void __wrap__Z22IConsoleStdLibRegisterv()
 {
 	__real__Z22IConsoleStdLibRegisterv();
 	ObserveGamePackets();
+	ObserveCallbacks();
 	IConsole::CmdRegister("network574", ProtocolCommand);
 	IConsole::CmdRegister("step574", StepCommand);
 	IConsole::CmdRegister("talk574", ProtocolCommand);
