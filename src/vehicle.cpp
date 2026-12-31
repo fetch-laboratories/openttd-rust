@@ -23,8 +23,6 @@
 #include "group_gui.h"
 #include "strings_func.h"
 #include "vehicle_func.h"
-#include "autoreplace_func.h"
-#include "autoreplace_gui.h"
 #include "station_base.h"
 #include "ai/ai.hpp"
 #include "depot_func.h"
@@ -229,19 +227,6 @@ void VehicleEnterDepot(Vehicle *v)
 VehicleEnterTileStates VehicleEnterTile(Vehicle *v, TileIndex tile, int x, int y)
 {
 	return VehicleEnterTileStates{openttd_rust_movement_enter(&GetRustMovementServices(), RustVehicle(v), tile.base(), x, y)};
-}
-
-/**
- * Check whether we can build infrastructure for the given
- * vehicle type. This to disable building stations etc. when
- * you are not allowed/able to have the vehicle type yet.
- * @param type the vehicle type to check this for
- * @return true if there is any reason why you may build
- *         the infrastructure for the given vehicle type
- */
-bool CanBuildVehicleInfrastructure(VehicleType type, uint8_t subtype)
-{
-	return openttd_rust_can_build_vehicle_infrastructure(type, subtype, &GetRustSharedServices()) != 0;
 }
 
 /**

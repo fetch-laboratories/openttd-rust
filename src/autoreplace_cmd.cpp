@@ -13,8 +13,6 @@
 #include "command_func.h"
 #include "engine_func.h"
 #include "vehicle_func.h"
-#include "autoreplace_func.h"
-#include "autoreplace_gui.h"
 #include "articulated_vehicles.h"
 #include "core/bitmath_func.hpp"
 #include "core/random_func.hpp"
@@ -38,18 +36,6 @@ extern void ChangeVehicleNews(VehicleID from_index, VehicleID to_index);
 
 #include "rust/fleet_transaction_services.hpp"
 const OpenTTDFleetTransactionServices &FleetTransactionServices() { return _fleet_transaction_services; }
-
-/**
- * Checks some basic properties whether autoreplace is allowed
- * @param from Origin engine
- * @param to Destination engine
- * @param company Company to check for
- * @return true if autoreplace is allowed
- */
-bool CheckAutoreplaceValidity(EngineID from, EngineID to, CompanyID company)
-{
-	return openttd_rust_fleet_valid(&_fleet_transaction_services, from.base(), to.base(), company.base());
-}
 
 #include "rust/service_table_check.hpp"
 #include "abi-visit-OpenTTDFleetTransactionServices.hpp"

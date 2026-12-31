@@ -342,16 +342,6 @@ pub(crate) fn update_all_station_virt_coords(s: &Services) {
     }
 }
 
-/// `UpdateVirtCoord` of the station or waypoint `st`, for the waypoint window.
-///
-/// # Safety
-/// `st` is a live record.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_update_virt_coord(st: *mut BaseStation) {
-    update_virt_coord(crate::services_assert::shared(), st);
-}
-
 // Call-local helper contexts contain the original inputs and live native result
 // slots. Mutable terrain/station scratch is reborrowed for one helper invocation;
 // no world-state borrow is retained across a command or callback.
@@ -4017,18 +4007,18 @@ impl PostedCommand for CmdRemoveFromRoadWaypoint {
 }
 
 /// `CmdBuildAirport`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildAirport {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildAirport {
     /// Tile where airport will be built.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Airport type, @see airport.h.
-    pub(crate) airport_type: u8,
+    pub airport_type: u8,
     /// Airport layout.
-    pub(crate) layout: u8,
+    pub layout: u8,
     /// Station ID to join (`NEW_STATION` if build new one).
-    pub(crate) station_to_join: StationID,
+    pub station_to_join: StationID,
     /// Allow airports directly adjacent to other airports.
-    pub(crate) allow_adjacent: bool,
+    pub allow_adjacent: bool,
 }
 
 command_args!(CMD_BUILD_AIRPORT: CmdBuildAirport {
@@ -4643,14 +4633,14 @@ const DOCK_W_CHK: [u16; 4] = [2, 1, 2, 1];
 const DOCK_H_CHK: [u16; 4] = [1, 2, 1, 2];
 
 /// `CmdBuildDock`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildDock {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildDock {
     /// Tile where dock will be built.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Station ID to join (`NEW_STATION` if build new one).
-    pub(crate) station_to_join: StationID,
+    pub station_to_join: StationID,
     /// Allow docks directly adjacent to other docks.
-    pub(crate) adjacent: bool,
+    pub adjacent: bool,
 }
 
 command_args!(CMD_BUILD_DOCK: CmdBuildDock { tile, station_to_join, adjacent });

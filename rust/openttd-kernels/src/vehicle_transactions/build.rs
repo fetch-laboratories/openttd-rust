@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Common build transaction, including speculative construction and RNG rollback.
 use super::{construct, mass, rail, refit};
+use crate::autoreplace_gui::invalidate_autoreplace_window;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::command::{PostedCommand, with_costs};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -343,10 +344,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             );
             let transaction = maintenance::Services::of(c.vehicles).transaction();
             if transaction.is_local_company() {
-                (transaction.invalidate_autoreplace_window)(
-                    v.engine_type().base(),
-                    v.group_id().base(),
-                );
+                invalidate_autoreplace_window(b.groups, v.engine_type(), v.group_id());
             }
         }
         if subflags.test(DoCommandFlag::Execute) {

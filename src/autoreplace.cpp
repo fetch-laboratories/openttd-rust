@@ -16,18 +16,3 @@
 
 /** The pool of autoreplace "orders". */
 EngineRenewPool _enginerenew_pool("EngineRenew");
-
-
-/**
- * Retrieve the engine replacement in a given renewlist for an original engine type.
- * @param erl The renewlist to search in.
- * @param engine Engine type to be replaced.
- * @param group The group related to this replacement.
- * @param[out] replace_when_old Set to true if the replacement should be done when old.
- * @return The engine type to replace with, or EngineID::Invalid() if no
- * replacement is in the list.
- */
-EngineID EngineReplacement(EngineRenewList erl, EngineID engine, GroupID group, bool *replace_when_old)
-{
-	return EngineID(openttd_rust_fleet_replacement(erl, engine.base(), group.base(), replace_when_old));
-}

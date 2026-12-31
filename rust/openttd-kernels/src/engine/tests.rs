@@ -20,7 +20,6 @@ use std::ptr;
 enum Call {
     Window(Window),
     News(News),
-    AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType),
     ShowEnginePreviewWindow(EngineID),
 }
 
@@ -72,8 +71,15 @@ fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE;
     &raw const *Box::leak(Box::new(TABLE))
 }
-extern "C" fn add_remove(r#type: VehicleType) {
-    push(Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(r#type));
+/// The calls of `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)`.
+fn refresh(r#type: VehicleType) -> [Call; 2] {
+    let replaced = WindowClass::WC_REPLACE_VEHICLE;
+    let build = WindowClass::WC_BUILD_VEHICLE;
+    [
+        Window::InvalidateWindowData(replaced, WindowNumber::from(r#type), 0, false),
+        Window::InvalidateWindowClassesData(build, 0, false),
+    ]
+    .map(Call::Window)
 }
 fn show_preview(engine: EngineID) {
     push(Call::ShowEnginePreviewWindow(engine));
@@ -179,7 +185,6 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         ..crate::test_tables::COMPANY
     }));
     let s = Box::leak(Box::new(Services {
-        add_remove_engine_from_autoreplace_and_build_windows: add_remove,
         capabilities,
         company,
         shared,
@@ -240,7 +245,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     assert!(e.company_avail().all());
     let id = EngineID::from_base(2);
     let preview_news = pack_engine_name_d_param(id, EngineNameContext::PreviewNews, 0);
-    let refresh = Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType::VEH_ROAD);
+    let [replaced, build] = refresh(VehicleType::VEH_ROAD);
     let event = Call::News(News::ScriptEventNew(ScriptEvent {
         engine: 2,
         ..ScriptEvent::of(ScriptEventType::ET_ENGINE_AVAILABLE)
@@ -260,7 +265,8 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     assert_eq!(
         calls(),
         [
-            refresh.clone(),
+            replaced.clone(),
+            build.clone(),
             event.clone(),
             Call::News(News::News {
                 headline: encoded(
@@ -287,7 +293,13 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     new_vehicle_available(s, e);
     assert_eq!(
         calls(),
-        [refresh.clone(), event, toolbar.clone(), close.clone()]
+        [
+            replaced.clone(),
+            build.clone(),
+            event,
+            toolbar.clone(),
+            close.clone()
+        ]
     );
 
     // Neither for a road vehicle no company may build, though it has news.
@@ -295,7 +307,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     let e = engine(EngineID::from_base(2));
     settings.vehicle.max_roadveh.set(0);
     new_vehicle_available(s, e);
-    assert_eq!(calls(), [refresh, toolbar, close]);
+    assert_eq!(calls(), [replaced, build, toolbar, close]);
 
     // A wagon becomes available but introduces nothing.
     let (s, _) = fixture(vec![train(true)], 0);
@@ -303,12 +315,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
-    assert_eq!(
-        calls(),
-        [Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(
-            VehicleType::VEH_TRAIN
-        )]
-    );
+    assert_eq!(calls(), refresh(VehicleType::VEH_TRAIN));
     finish();
 }
 
@@ -501,9 +508,13 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
 
     // The display variant of the parent is hidden, the parent is not.
     hide(EngineID::from_base(3), true);
-    assert!(is_variant_hidden(s, engine(EngineID::from_base(2)), c));
+    assert!(is_variant_hidden(
+        s.capabilities,
+        engine(EngineID::from_base(2)),
+        c
+    ));
     assert!(!is_variant_hidden(
-        s,
+        s.capabilities,
         engine(EngineID::from_base(2)),
         CompanyID::from_base(2)
     ));
@@ -511,20 +522,32 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     // The parent is hidden, its display variant is not.
     hide(EngineID::from_base(3), false);
     hide(EngineID::from_base(1), true);
-    assert!(!is_variant_hidden(s, engine(EngineID::from_base(2)), c));
+    assert!(!is_variant_hidden(
+        s.capabilities,
+        engine(EngineID::from_base(2)),
+        c
+    ));
 
     // The root parent is its own display variant.
     hide(EngineID::from_base(0), true);
-    assert!(is_variant_hidden(s, engine(EngineID::from_base(2)), c));
+    assert!(is_variant_hidden(
+        s.capabilities,
+        engine(EngineID::from_base(2)),
+        c
+    ));
 
     // A spectator sees nothing hidden, even an engine hidden for every company.
     engine(EngineID::from_base(2)).set_company_hidden(CompanyMask::from_base(CompanyMask::MASK));
     assert!(!is_variant_hidden(
-        s,
+        s.capabilities,
         engine(EngineID::from_base(2)),
         CompanyID::COMPANY_SPECTATOR
     ));
-    assert!(is_variant_hidden(s, engine(EngineID::from_base(2)), c));
+    assert!(is_variant_hidden(
+        s.capabilities,
+        engine(EngineID::from_base(2)),
+        c
+    ));
     finish();
 }
 

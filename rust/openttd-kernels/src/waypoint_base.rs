@@ -11,9 +11,12 @@
 
 use crate::base_station_base::{self, BaseStation, StationPoolSource, Waypoint};
 use crate::bitmath_func::{has_bit, set_bit16};
+use crate::company_type::CompanyID;
 use crate::map_func::World;
 use crate::services::Services;
+use crate::services_assert::shared;
 use crate::station_type::{StationFacility, StationID, StationType};
+use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::town::DefaultName;
@@ -69,10 +72,57 @@ pub(crate) fn set_road(wp: *mut BaseStation) {
 }
 
 /// A live waypoint's record, as `MakeDefaultName` takes a `Waypoint *`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct WaypointRef(pub(crate) *mut BaseStation);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaypointRef(pub(crate) *mut BaseStation);
 
 impl WaypointRef {
+    /// `Waypoint::Get(index)`, of a waypoint that lives. A window looks it up in each callback.
+    #[must_use]
+    pub fn get(index: StationID) -> Self {
+        Self(Waypoint::get(shared(), index))
+    }
+
+    /// `wp->IsInUse()`: whether it still has some facilities left.
+    #[must_use]
+    pub fn is_in_use(self) -> bool {
+        base_station_base::is_in_use(self.0)
+    }
+
+    /// `wp->owner`: the owner of this waypoint.
+    #[must_use]
+    pub fn owner(self) -> CompanyID {
+        base_station_base::owner(self.0)
+    }
+
+    /// `wp->string_id`: default name (town area) of waypoint.
+    #[must_use]
+    pub fn string_id(self) -> StringID {
+        base_station_base::string_id(self.0)
+    }
+
+    /// `HasBit(wp->waypoint_flags, WPF_ROAD)`.
+    #[must_use]
+    pub fn is_road(self) -> bool {
+        is_road(self.0)
+    }
+
+    /// `wp->xy`: base tile of the waypoint, where its name stands.
+    #[must_use]
+    pub fn sign_tile(self) -> TileIndex {
+        base_station_base::xy(self.0)
+    }
+
+    /// `wp->GetTileArea(type)`: get the tile area for a given station type.
+    #[must_use]
+    pub fn get_tile_area(self, r#type: StationType) -> TileArea {
+        Waypoint::get_tile_area(self.0, r#type)
+    }
+
+    /// `wp->UpdateVirtCoord()`: update the virtual coords needed to draw the waypoint sign.
+    pub fn update_virt_coord(self) {
+        crate::station_cmd::update_virt_coord(shared(), self.0);
+    }
+
     /// `Waypoint::Iterate()`.
     pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = Self> {
         Waypoint::iterate(s).map(Self)

@@ -32,9 +32,6 @@ struct Waypoint final : SpecializedStation<Waypoint, true> {
 	{
 		return IsRailWaypointTile(tile) && GetStationIndex(tile) == this->index;
 	}
-
-
-	TileArea GetTileArea(StationType type) const;
 };
 
 #endif /* WAYPOINT_BASE_H */

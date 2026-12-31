@@ -9,6 +9,7 @@
 //! company, of a station, a waypoint or a depot, or those that share orders. The list itself is in
 //! `vehicle_gui_base.rs`.
 
+use crate::autoreplace_gui::show_replace_group_vehicle_window;
 use crate::dropdown::{show_drop_down_list, show_drop_down_menu};
 use crate::vehicle_gui::{integer, show_cargo_icon_overlay};
 use crate::vehicle_gui_base::{
@@ -33,8 +34,8 @@ use openttd_kernels::gui_api::{
     allocate_window_desc_front, ctrl_pressed, debug, first_shared, get_string,
     get_string_bounding_box, get_string_list_width, is_station, is_valid_company, local_company,
     maxdim, new_window, settings_client, show_build_vehicle_window, show_company_group,
-    show_company_group_for_vehicle, show_orders_window, show_replace_group_vehicle_window,
-    show_vehicle_view_window, sort_button_width, vehicle_clicked, vehicles_clicked,
+    show_company_group_for_vehicle, show_orders_window, show_vehicle_view_window,
+    sort_button_width, vehicle_clicked, vehicles_clicked,
 };
 use openttd_kernels::services_assert::{native_assert, not_reached, shared};
 use openttd_kernels::station_type::StationID;
@@ -739,7 +740,7 @@ pub extern "C" fn openttd_rust_show_vehicle_list_window_shared_orders(v: Vehicle
 
 /// `ShowVehicleListWindow(company, vehicle_type, station)`: open the list of the vehicles of a type
 /// that a company sends to a station or a waypoint.
-fn show_vehicle_list_window_of_station(
+pub(crate) fn show_vehicle_list_window_of_station(
     company: CompanyID,
     vehicle_type: VehicleType,
     station: StationID,

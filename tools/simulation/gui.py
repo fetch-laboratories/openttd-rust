@@ -1149,6 +1149,37 @@ def played_by(
     return change
 
 
+def replacing(
+    rules: tuple[tuple[int, int], ...],
+    change: Callable[[Path], Path] | None = None,
+    groups: Mapping[int, str] | None = None,
+) -> Callable[[Path], Path]:
+    """The save after another change, in which the first company replaces models of vehicles by
+    others, in all groups, and by nothing else, and some groups have another name."""
+
+    def changed(save: Path) -> Path:
+        target = save.with_name("replacing.sav")
+        # A saved link is an index plus one.
+        first = {"PLYR": {0: {"settings[0]/engine_renew_list": 1}}}
+        core.patch(change(save) if change else save, target, first)
+        header = cast(
+            list[savegame.Field],
+            savegame.parse_save(target.read_bytes())["ERNW"]["header"],
+        )
+        all_vehicles = 0xFFFD  # ALL_GROUP.
+        elements = {
+            number: struct.pack(
+                ">HHIHB", *rule, (number + 2) % (len(rules) + 1), all_vehicles, 0
+            )
+            for number, rule in enumerate(rules)
+        }
+        data = savegame.set_elements(target.read_bytes(), "ERNW", header, elements)
+        target.write_bytes(savegame.set_texts(data, "GRPS", "name", groups or {}))
+        return target
+
+    return changed
+
+
 # The orders of a list of vehicles, and of one of groups that share orders, as their menus have
 # them, and the two buttons above the list that open other menus.
 VEHICLE_ORDERS = (
@@ -4171,6 +4202,159 @@ industry_list = CTRL+SHIFT+J
         newgrf_lookups=True,
         files=BADGE_COLUMNS,
         changes=ENGINE_CHANGES,
+    ),
+    # The replacement of vehicles of a group, of all trains and of road vehicles without a group:
+    # rules of the group and of the company, every widget and order, and a fleet that changes
+    # while the window is open.
+    "gui-autoreplace": Script(
+        "32bpp-optimized",
+        (
+            key("open the trains by group", "shift+f1"),
+            click("trains: choose a group inside another", 60, 79),
+            choose("trains: open the replacement of the group", (529, 249), 262),
+            click("group: choose the engine with a rule of the company", 130, 130),
+            click("group: choose another engine", 130, 147),
+            unseen(
+                click(
+                    "group: end the rule, which is not the group's", 130, 130, ctrl=True
+                )
+            ),
+            click("group: choose the engine with the rule again", 130, 130),
+            click("group: choose what else to replace it with", 400, 164),
+            click("group: start, which makes a rule of the group", 80, 345),
+            click("group: choose another engine once more", 130, 147),
+            unseen(click("group: end the rule of the group", 130, 130, ctrl=True)),
+            click("group: choose the engine whose rule is the company's", 130, 130),
+            click("group: keep the length of trains", 388, 332),
+            click("group: remove wagons, in its subgroups too", 388, 332, ctrl=True),
+            move("group: rest on that button, for its tip", 388, 333, 40),
+            key("close the windows", "shift+delete"),
+            key("open the trains again", "shift+f1"),
+            choose("trains: open the replacement of all of them", (529, 249), 262),
+            click("all trains: do not keep their length", 388, 332),
+            move("all trains: rest on that button, for its other tip", 388, 333, 40),
+            wheel("all trains: scroll what is in use by the wheel", 130, 150, -1),
+            click("all trains: scroll what is on offer by its arrow", 506, 217),
+            drag("all trains: sort by cost", (432, 70), (432, 92)),
+            click("all trains: turn the order round", 307, 70),
+            drag("all trains: sort by speed", (432, 70), (432, 102)),
+            click("all trains: choose an engine in use", 130, 164),
+            click("all trains: choose the same to buy", 400, 113),
+            click("all trains: start, with its own model when it is old", 80, 345),
+            click("all trains: stop", 424, 345),
+            click("all trains: choose another to buy", 400, 164),
+            choose("all trains: start when it is old", (150, 345), 368),
+            click("all trains: open the ways to start again", 150, 345),
+            click("all trains: start now", 80, 358),
+            drag("all trains: only electric ones", (107, 70), (107, 104)),
+            drag("all trains: only monorail", (107, 70), (107, 114)),
+            drag("all trains: the wagons", (232, 70), (232, 92)),
+            drag("all trains: every rail type", (107, 70), (107, 82)),
+            drag("all trains: the engines", (232, 70), (232, 82)),
+            drag("all trains: make it larger", (508, 345), (560, 420)),
+            click("all trains: shade it", 532, 44),
+            click("all trains: unshade it", 532, 44),
+            drag("all trains: make it smaller", (560, 414), (400, 300)),
+            key("close the windows once more", "shift+delete"),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: those without a group", 60, 56),
+            choose("road vehicles: replace those", (529, 249), 262),
+            drag("lorries: a road type of which there are none", (107, 70), (107, 104)),
+            drag("lorries: every road type", (107, 70), (107, 82)),
+            key("close the windows of road vehicles", "shift+delete"),
+            at_tile(click("main view: open a depot", 320, 240), 53, 36),
+            click("depot: open the new vehicles", 76, 161),
+            key("depot: open the trains", "shift+f1"),
+            choose("trains: replace all beside the depot", (541, 263), 276),
+            drag("replacement: move it down", (249, 44), (249, 180)),
+            click("trains: close them", 18, 44),
+            double_click("new vehicles: buy a model that is not in use", 484, 137),
+            click("train: close it", 18, 44),
+            drag("depot: sell it, the last of its model", (40, 45), (337, 56)),
+            click("new vehicles: hide an engine", 484, 154, ctrl=True),
+            click("new vehicles: hide one that is in use", 484, 120, ctrl=True),
+            drag("replacement: the wagons", (231, 202), (231, 224)),
+            drag(
+                "replacement: the engines, also the hidden one", (231, 202), (231, 214)
+            ),
+            click("replacement: show what is hidden", 297, 218),
+        ),
+        (
+            *("CmdSetAutoReplace", "CmdSetGroupFlag", "CmdChangeCompanySetting"),
+            *("CmdBuildVehicle", "CmdSellVehicle", "CmdSetVehicleVisibility"),
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        newgrf_trams=True,
+        # The company's own rule, and steam engines of which it has none, so that the list of
+        # what is in use can scroll.
+        changed_by=replacing(
+            ((26, 25), (1, 2), (3, 4), (5, 6), (7, 8), (8, 9)),
+            played_by(0),
+            # Its title is wider than the window, which is measured before it knows the group.
+            {
+                1: "The group of all the trains that go from the one end of the world to the other"
+            },
+        ),
+    ),
+    # The same window in a language that is read from right to left, with badges, groups of
+    # variants, an engine whose details need more lines than there are, and the types of vehicles
+    # that the other scenario does not show.
+    "gui-autoreplace-right-to-left": Script(
+        "32bpp-anim",
+        (
+            key("open the trains", "shift+f1"),
+            click("trains: open the available trains", 300, 249),
+            choose("trains: replace them", (110, 249), 262),
+            click("trains: choose another engine in use", 520, 98),
+            click("trains: open the group of an engine", 384, 82),
+            click("trains: choose the engine inside it", 270, 98),
+            click("trains: choose one with fewer details", 270, 114),
+            click("trains: start", 570, 363),
+            click("trains: open the ways to start", 487, 363),
+            click("trains: start when it is old", 560, 386),
+            drag("trains: the wagons", (439, 56), (439, 78)),
+            click("wagons: choose the one of a group, not in use", 520, 114),
+            click("wagons: open the group", 384, 82),
+            click("wagons: open the group inside it", 376, 98),
+            click("wagons: choose one that is not on offer", 250, 98),
+            click("wagons: close the group", 384, 82),
+            together(
+                "wagons: close the window, and raise the available trains",
+                *(click("", 632, 30), click("", 380, 266)),
+            ),
+            key("close the windows of trains", "shift+delete"),
+            key("open the road vehicles", "shift+f2"),
+            choose("road vehicles: replace them", (110, 249), 262),
+            click("road vehicles: open a group", 384, 98),
+            drag("road vehicles: sort by name", (204, 56), (204, 108)),
+            click("road vehicles: choose one to buy", 250, 98),
+            click("road vehicles: start", 570, 301),
+            key("close the windows of road vehicles", "shift+delete"),
+            key("open the ships", "shift+f3"),
+            choose("ships: replace them", (110, 261), 274),
+            click("ships: turn the order round", 360, 56),
+            click("ships: choose one to buy", 250, 86),
+            click("ships: start", 570, 269),
+            key("close the windows of ships", "shift+delete"),
+            key("open the aircraft", "shift+f4"),
+            choose("aircraft: replace them", (110, 261), 274),
+            click("aircraft: choose another one in use", 520, 125),
+            drag("aircraft: sort by range", (238, 56), (238, 148)),
+            click("aircraft: choose one to buy", 250, 125),
+            click("aircraft: start", 570, 309),
+        ),
+        ("CmdSetAutoReplace",),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"show_newgrf_name": "true"},
+        },
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files=BADGE_COLUMNS,
+        changes=ENGINE_CHANGES,
+        # A wagon whose group is inside another, and in use nowhere.
+        changed_by=replacing(((newgrf_drawing.WOOD_WAGON, newgrf_drawing.WOOD_WAGON),)),
     ),
     # The details of an engine of each type, as they are sold and refitted, with everything that
     # a NewGRF adds to them.

@@ -19,7 +19,6 @@ use crate::fileio_type::{AbstractFileType, SaveLoadOperation};
 use crate::game_state::ServiceSlot;
 use crate::geometry_type::Rect;
 use crate::gfx_type::Colours;
-use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::league_type::LeagueTableID;
 use crate::services::ByteSpan;
@@ -62,10 +61,6 @@ crate::abi::service_table! {
         pub init_depot_window_block_sizes: extern "C" fn(),
         /// `InitNewsItemStructs()`.
         pub init_news_item_structs: extern "C" fn(),
-        /// `InitializeAirportGui()`.
-        pub initialize_airport_gui: extern "C" fn(),
-        /// `InitializeDockGui()`.
-        pub initialize_dock_gui: extern "C" fn(),
         /// `InitializeMusic()`.
         pub initialize_music: extern "C" fn(),
         /// `InitializeScriptGui()`.
@@ -80,14 +75,8 @@ crate::abi::service_table! {
         pub query_callback: extern "C" fn(*mut c_void, *mut WindowRecord, bool),
         /// `ShowAIConfigWindow()`.
         pub show_ai_config_window: extern "C" fn(),
-        /// `ShowBuildAirToolbar()`.
-        pub show_build_air_toolbar: extern "C" fn(),
         /// `ShowBuildBridgeWindow(start, end, transport_type, bridge_type)`.
         pub show_build_bridge_window: extern "C" fn(TileIndex, TileIndex, TransportType, u8),
-        /// `ShowBuildDocksScenToolbar()`.
-        pub show_build_docks_scen_toolbar: extern "C" fn(),
-        /// `ShowBuildDocksToolbar()`.
-        pub show_build_docks_toolbar: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
         /// `ShowBuildTreesToolbar()`.
@@ -148,8 +137,6 @@ crate::abi::service_table! {
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowPerformanceLeagueTable()`.
         pub show_performance_league_table: extern "C" fn(),
-        /// `ShowReplaceGroupVehicleWindow(group, vehicle_type)`.
-        pub show_replace_group_vehicle_window: extern "C" fn(GroupID, VehicleType),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
         pub show_save_load_dialog: extern "C" fn(AbstractFileType, SaveLoadOperation),
         /// `ShowScreenshotWindow()`.
@@ -185,8 +172,6 @@ crate::abi::service_table! {
         pub show_transparency_toolbar: extern "C" fn(),
         /// `ShowVehicleViewWindow(v)`.
         pub show_vehicle_view_window: extern "C" fn(VehicleRef),
-        /// `ShowWaypointWindow(Waypoint::Get(wp))`.
-        pub show_waypoint_window: extern "C" fn(StationID),
         /// `SmallMapWindow::SmallMapCenterOnCurrentPos()` of the small map, if it is open.
         pub small_map_center_on_current_pos: extern "C" fn(),
         /// `StartStopVehicle(v, texteffect)`.
@@ -196,12 +181,17 @@ crate::abi::service_table! {
 
 static OPENERS: ServiceSlot<Openers> = ServiceSlot::null();
 
-/// The bound native table.
+/// The bound native table, for a function that enters no window.
 #[expect(unsafe_code, reason = "reads the bound native table")]
-pub(crate) fn openers() -> &'static Openers {
-    assert_none_borrowed();
+fn table() -> &'static Openers {
     // SAFETY: C++ binds its table before `main`, for the process.
     unsafe { OPENERS.table() }
+}
+
+/// The bound native table, for the functions that may enter a window.
+pub(crate) fn openers() -> &'static Openers {
+    assert_none_borrowed();
+    table()
 }
 
 /// Bind the native table.
@@ -220,15 +210,15 @@ pub(crate) fn small_map_center_on_current_pos() {
     (openers().small_map_center_on_current_pos)();
 }
 
-/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It goes
-/// with #1511.
+/// `GetVehicleImageCellSize` (`vehicle_gui.h`): get the GUI cell size for a vehicle image. It enters
+/// no window, so a list may ask while it draws. It goes with #1511.
 #[must_use]
 pub fn get_vehicle_image_cell_size(
     r#type: VehicleType,
     image_type: EngineImageType,
 ) -> VehicleCellSize {
     let mut size = VehicleCellSize::default();
-    (openers().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
+    (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
 }
 
@@ -259,11 +249,6 @@ pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
 }
 
-/// `ShowWaypointWindow` (`waypoint_func.h`): show the window for the given waypoint.
-pub(crate) fn show_waypoint_window(wp: StationID) {
-    (openers().show_waypoint_window)(wp);
-}
-
 /// `ShowDepotWindow` (`depot_func.h`): opens the window of a depot or a hangar. It goes with #1511.
 pub(crate) fn show_depot_window(tile: TileIndex, r#type: VehicleType) {
     (openers().show_depot_window)(tile, r#type);
@@ -285,11 +270,6 @@ pub fn show_ai_config_window() {
     (openers().show_ai_config_window)();
 }
 
-/// `ShowBuildAirToolbar` (`gui.h`): open the build airport toolbar window. It goes with #1513.
-pub fn show_build_air_toolbar() {
-    (openers().show_build_air_toolbar)();
-}
-
 /// `ShowBuildBridgeWindow` (`gui.h`): prepare the data for the build a bridge window. If we can't
 /// build a bridge under the given conditions show an error message. It goes with #1514.
 ///
@@ -302,17 +282,6 @@ pub fn show_build_bridge_window(
     road_rail_type: u8,
 ) {
     (openers().show_build_bridge_window)(start, end, transport_type, road_rail_type);
-}
-
-/// `ShowBuildDocksScenToolbar` (`gui.h`): open the build water toolbar for the scenario editor. It
-/// goes with #1513.
-pub fn show_build_docks_scen_toolbar() {
-    (openers().show_build_docks_scen_toolbar)();
-}
-
-/// `ShowBuildDocksToolbar` (`gui.h`): open the build water toolbar window. It goes with #1513.
-pub fn show_build_docks_toolbar() {
-    (openers().show_build_docks_toolbar)();
 }
 
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
@@ -346,12 +315,6 @@ pub fn show_company_group_for_vehicle(v: VehicleRef) {
 /// `ShowOrdersWindow` (`gui.h`): open the window with the orders of a vehicle. It goes with #1512.
 pub fn show_orders_window(v: VehicleRef) {
     (openers().show_orders_window)(v);
-}
-
-/// `ShowReplaceGroupVehicleWindow` (`autoreplace_gui.h`): show the autoreplace configuration window
-/// for a particular group. It goes with #1512.
-pub fn show_replace_group_vehicle_window(group: GroupID, vehicle_type: VehicleType) {
-    (openers().show_replace_group_vehicle_window)(group, vehicle_type);
 }
 
 /// `ShowCheatWindow` (`cheat_func.h`): open the cheat window. It goes with #1510.

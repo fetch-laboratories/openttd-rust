@@ -1792,7 +1792,6 @@ mod controller {
             LOCAL.base()
         }
         extern "C" fn noop(_: VehicleRef) {}
-        extern "C" fn noop_autoreplace(_: u16, _: u16) {}
         extern "C" fn count_destroy(_: VehicleRef) {
             CRASH_DESTROYED.set(CRASH_DESTROYED.get() + 1);
         }
@@ -1830,17 +1829,23 @@ mod controller {
             shared,
             ..crate::test_tables::VISITS
         }));
+        let mut model = Box::new(crate::engine::Lifecycle::default());
+        model.r#type = crate::vehicle_type::VehicleType::VEH_ROAD;
+        let models = crate::test_kit::TestEngines::one(
+            VehicleRef::of(f.record).engine_type(),
+            Box::into_raw(model),
+        );
+        let engines =
+            crate::test_kit::leak(crate::engine_capabilities::TEST_TABLE.with_pool(models));
         let maintenance = crate::test_kit::leak(crate::vehicle::maintenance::Services {
             company: company_identity,
-            group: crate::test_kit::leak(crate::fleet::GroupServices {
+            group: crate::test_kit::groups_with_engines(
+                &crate::test_tables::FLEET_GROUPS,
                 shared,
-                ..crate::test_tables::FLEET_GROUPS
-            }),
+                engines,
+            ),
             shared,
-            transaction: crate::test_kit::leak(crate::fleet::transactions::Services {
-                invalidate_autoreplace_window: noop_autoreplace,
-                ..crate::test_tables::FLEET_TRANSACTIONS
-            }),
+            transaction: &crate::test_tables::FLEET_TRANSACTIONS,
         });
         let vehicle_services = crate::test_kit::leak(crate::vehicle::VehicleServices {
             visits,

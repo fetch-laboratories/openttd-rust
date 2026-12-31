@@ -419,7 +419,6 @@ TileIndex TileAddWrap(TileIndex tile, int addx, int addy);
 uint DistanceManhattan(TileIndex, TileIndex); ///< also known as L1-Norm. Is the shortest distance one could go over diagonal tracks (or roads)
 uint DistanceMax(TileIndex, TileIndex); ///< also known as L-Infinity-Norm
 uint DistanceFromEdge(TileIndex); ///< shortest distance from any edge of the map
-uint DistanceFromEdgeDir(TileIndex, DiagDirection); ///< distance from the map edge in given direction
 
 /**
  * Convert an Axis to a TileIndexDiff
@@ -474,18 +473,6 @@ inline TileIndexDiff TileOffsByDir(Direction dir)
 inline TileIndex TileAddByDir(TileIndex tile, Direction dir)
 {
 	return TileAdd(tile, TileOffsByDir(dir));
-}
-
-/**
- * Adds a DiagDir to a tile.
- *
- * @param tile The current tile
- * @param dir The direction in which we want to step
- * @return the moved tile
- */
-inline TileIndex TileAddByDiagDir(TileIndex tile, DiagDirection dir)
-{
-	return TileAdd(tile, TileOffsByDiagDir(dir));
 }
 
 #endif /* MAP_FUNC_H */

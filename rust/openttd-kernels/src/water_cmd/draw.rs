@@ -376,17 +376,10 @@ pub(crate) fn draw_tile_water(world: &World<'_>, ti: &TileInfo) {
 }
 
 /// `DrawShipDepotSprite`: draw a part of a ship depot in a window.
-fn draw_ship_depot_sprite(x: i32, y: i32, axis: Axis, part: DepotPart) {
+pub fn draw_ship_depot_sprite(x: i32, y: i32, axis: Axis, part: DepotPart) {
     let dts = &SHIPDEPOT_DISPLAY_DATA[usize::from(axis.to_underlying())]
         [usize::from(part.to_underlying())];
 
     draw_sprite(dts.ground.sprite, dts.ground.pal, x, y, None, gui_zoom());
     draw_orig_tile_seq_in_gui(x, y, dts, get_company_palette(local_company(shared())));
-}
-
-/// `DrawShipDepotSprite`, for the C++ window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_draw_ship_depot_sprite(x: i32, y: i32, axis: Axis, part: DepotPart) {
-    draw_ship_depot_sprite(x, y, axis, part);
 }

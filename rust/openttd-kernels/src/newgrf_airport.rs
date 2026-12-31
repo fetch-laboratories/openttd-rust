@@ -1,8 +1,9 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `newgrf_airport.h`, `newgrf_airport.cpp`, `newgrf_airporttiles.h` and
-//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, without the GUI
-//! functions, which stay C++, with submodule `draw` for drawing the tiles, and without `AnimateAirportTile` and the airport
-//! animation triggers, which are `animated_tile.rs`'s.
+//! `newgrf_airporttiles.cpp`: `NewGRF` handling of airports and airport tiles, with the
+//! preview and the text of the airport picker, with submodule `draw` for drawing the tiles, and
+//! without `AnimateAirportTile` and the airport animation triggers, which are
+//! `animated_tile.rs`'s.
 //!
 //! # The specs
 //!
@@ -20,8 +21,9 @@
 //!
 //! [`AirportScopeResolver`] and [`AirportTileScopeResolver`] are the original's scopes as
 //! records that both languages use in place: a Rust caller builds them inside its own
-//! [`AirportTileResolverObject`], and the C++ scope resolvers embed them for the build GUI, the debug window and the fixtures that still build a C++ object.
-//! Only C++ builds an `AirportResolverObject`, so this file holds its bodies and no Rust type.
+//! [`AirportTileResolverObject`] or [`AirportResolverObject`], which the airport picker builds, and
+//! the C++ scope resolvers embed them for the debug window and the fixtures that still build a C++
+//! object.
 //!
 //! # Contract
 //!
@@ -76,7 +78,9 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarYear;
 use crate::town::Town;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
-use std::{ffi::c_void, ptr};
+use std::ffi::c_void;
+use std::ops::Range;
+use std::ptr::{self, NonNull};
 
 pub(crate) mod draw;
 
@@ -84,7 +88,7 @@ pub(crate) mod draw;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AirportClassID(u8);
-crate::enum_type::impl_underlying!(AirportClassID, u8);
+crate::enum_type::impl_underlying!(AirportClassID, u8; to_underlying, from_underlying);
 impl AirportClassID {
     /// Lowest valid airport class id
     pub const APC_BEGIN: Self = Self(0);
@@ -313,6 +317,202 @@ impl AirportSpec {
         world.dimensions.tile_x(tile) + u32::from(w) < world.dimensions.size_x()
             && world.dimensions.tile_y(tile) + u32::from(h) < world.size_y()
     }
+}
+
+/// A live airport spec, read in place. The specs stand in a static array, and their classes name
+/// them until the next loading of `NewGRF`s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AirportSpecRef(NonNull<AirportSpec>);
+
+impl AirportSpecRef {
+    /// `AirportSpec::Get`: the spec of an airport type, or the one that overrides it.
+    ///
+    /// # Panics
+    /// Not in the game: each type has a slot of the array.
+    #[must_use]
+    pub fn get(r#type: u8) -> Self {
+        Self::from_ptr(AirportSpec::get(r#type)).expect("a slot of the array has an address")
+    }
+
+    /// `AirportClass::Get(cls_id)->GetSpec(index)`, which is none past the specs of the class.
+    #[must_use]
+    pub fn of_class(cls_id: AirportClassID, index: i32) -> Option<Self> {
+        Self::from_ptr(AirportClass::get(cls_id).get_spec(index.cast_unsigned()))
+    }
+
+    /// `AirportClass::Get(cls_id)->Specs()`: the places of it that `visible` picks, by the number
+    /// of specs.
+    #[expect(unsafe_code, reason = "reads the span of a live class")]
+    pub fn iterate_class(
+        cls_id: AirportClassID,
+        visible: impl FnOnce(usize) -> Range<usize>,
+    ) -> impl Iterator<Item = Self> {
+        let (specs, spec_count) = AirportClass::get(cls_id).specs();
+        let Range { start, end } = visible(spec_count);
+        (start..end.min(spec_count)).filter_map(move |index| {
+            // SAFETY: The span of a live class, which no loading of `NewGRF`s changes meanwhile;
+            // `index` is within it.
+            Self::from_ptr(unsafe { *specs.add(index) })
+        })
+    }
+
+    /// The spec at an address, unless that is null.
+    const fn from_ptr(spec: *const AirportSpec) -> Option<Self> {
+        match NonNull::new(spec.cast_mut()) {
+            Some(spec) => Some(Self(spec)),
+            None => None,
+        }
+    }
+
+    /// The address of the spec.
+    const fn as_ptr(self) -> *const AirportSpec {
+        self.0.as_ptr()
+    }
+
+    crate::raw_field::record_accessors! {
+        self => self.as_ptr();
+        /// Index within class of this spec.
+        @public get index: u16;
+        /// Size of airport in x direction.
+        @public get size_x: u8;
+        /// Size of airport in y direction.
+        @public get size_y: u8;
+        /// Noise that this airport generates.
+        @public get noise_level: u8;
+        /// Catchment area of this airport.
+        @public get catchment: u8;
+        /// Name of this airport.
+        @public get name: StringID;
+        /// Maintenance cost multiplier.
+        @public get maintenance_cost: u16;
+        /// Entity still available (by default true). A `NewGRF` can disable it, though.
+        @public get enabled: bool;
+    }
+
+    /// `as->GetIndex()`: the index of this spec among all, which the command takes.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "static_cast<uint8_t>(std::distance(std::cbegin(specs), this))"
+    )]
+    #[expect(unsafe_code, reason = "the distance of two specs of one array")]
+    #[must_use]
+    pub fn get_index(self) -> u8 {
+        // SAFETY: A class holds specs of the array alone.
+        let index = unsafe { self.as_ptr().offset_from_unsigned(spec_slot(0)) };
+        native_assert!(index < usize::from(AirportTypes::NUM_AIRPORTS.to_underlying()));
+        index as u8
+    }
+
+    /// `as->IsAvailable()`: check whether this airport is available to build.
+    #[expect(unsafe_code, reason = "field-sized loads of a live spec")]
+    #[must_use]
+    pub fn is_available(self) -> bool {
+        // SAFETY: The handle names a live spec.
+        unsafe { AirportSpec::is_available(self.as_ptr()) }
+    }
+
+    /// `as->layouts.size()`.
+    #[expect(unsafe_code, reason = "borrows the live layouts for one load")]
+    #[must_use]
+    pub fn layout_count(self) -> usize {
+        // SAFETY: The handle names a live spec, whose layouts only the loading of NewGRFs changes.
+        unsafe { (*self.as_ptr()).layouts.len() }
+    }
+
+    /// `as->layouts[layout].rotation`.
+    #[expect(unsafe_code, reason = "borrows the live layouts for one load")]
+    #[must_use]
+    pub fn layout_rotation(self, layout: u8) -> Direction {
+        // SAFETY: As `layout_count`.
+        let layouts = unsafe { &(*self.as_ptr()).layouts };
+        layouts[usize::from(layout)].rotation
+    }
+
+    /// `as->badges`.
+    #[expect(unsafe_code, reason = "a borrow of a live spec's badge vector alone")]
+    #[must_use]
+    pub fn badges(self) -> crate::newgrf_specs::BadgeSpan {
+        // SAFETY: The handle names a live spec, whose badges only the loading of NewGRFs changes.
+        unsafe { (*self.as_ptr()).badges.badge_view() }
+    }
+
+    /// `GetCustomAirportSprite`: the preview sprite of the layout `layout`: that of its `NewGRF`, or
+    /// else the spec's own.
+    #[expect(unsafe_code, reason = "a field-sized load of the live spec")]
+    #[must_use]
+    pub fn get_custom_airport_sprite(self, layout: u8) -> SpriteID {
+        let mut object = AirportResolverObject::new(
+            TileIndex::INVALID_TILE,
+            ptr::null_mut(),
+            self.as_ptr(),
+            layout,
+            CallbackID::CBID_NO_CALLBACK,
+            0,
+            0,
+        );
+        let group = object.resolve_result_sprite_group();
+        if group.is_null() || result_num_sprites(group) == 0 {
+            return read_field!(self.as_ptr(), preview_sprite);
+        }
+
+        result_sprite(group)
+    }
+
+    /// `GetAirportTextCallback`: get a custom text for the airport. `layout` is the layout index and
+    /// `callback` the callback to call. Returns the custom text.
+    ///
+    /// An unknown result opens a window with an error.
+    #[expect(unsafe_code, reason = "a field-sized load of the live spec")]
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "static_cast<GRFStringID>(regs100[0]) of the int32_t register"
+    )]
+    #[must_use]
+    pub fn get_airport_text_callback(self, layout: u8, callback: CallbackID) -> StringID {
+        let mut object = AirportResolverObject::new(
+            TileIndex::INVALID_TILE,
+            ptr::null_mut(),
+            self.as_ptr(),
+            layout,
+            callback,
+            0,
+            0,
+        );
+        // The original leaves its register uninitialised, which only a result fills.
+        let mut regs100 = [0; 1];
+        let cb_res = object.resolve_callback(RegisterSpan::from(&mut regs100[..]));
+        if cb_res == CALLBACK_FAILED || cb_res == 0x400 {
+            return STR_UNDEFINED;
+        }
+        let grfid = read_field!(self.as_ptr(), grf_prop.props.grfid);
+        if cb_res == 0x40F {
+            return get_grf_string_id(grfid, GRFStringID::from_base(regs100[0] as u32));
+        }
+        if cb_res > 0x400 {
+            error_unknown_callback_result(grfid, callback, cb_res);
+            return STR_UNDEFINED;
+        }
+
+        get_grf_string_id(grfid, GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(cb_res))
+    }
+}
+
+/// `AirportClass::GetClassCount()`.
+#[must_use]
+pub fn airport_class_count() -> u32 {
+    AirportClass::get_class_count()
+}
+
+/// `AirportClass::Get(cls_id)->name`.
+#[must_use]
+pub fn airport_class_name(cls_id: AirportClassID) -> StringID {
+    AirportClass::get(cls_id).name()
+}
+
+/// `AirportClass::Get(cls_id)->GetSpecCount()`.
+#[must_use]
+pub fn airport_class_spec_count(cls_id: AirportClassID) -> u32 {
+    AirportClass::get(cls_id).get_spec_count()
 }
 
 impl AirportTileSpec {
@@ -1045,94 +1245,6 @@ impl ResolverObjectMethods<'static> for AirportResolverObject {
     fn resolver_object(&self) -> &ResolverObject {
         &self.base
     }
-}
-
-/// `GetCustomAirportSprite`: the preview sprite of the layout `layout` of the airport `as`: its
-/// `NewGRF`'s, or else the spec's own.
-#[expect(unsafe_code, reason = "a field-sized load of the live spec")]
-fn get_custom_airport_sprite(r#as: *const AirportSpec, layout: u8) -> SpriteID {
-    let mut object = AirportResolverObject::new(
-        TileIndex::INVALID_TILE,
-        ptr::null_mut(),
-        r#as,
-        layout,
-        CallbackID::CBID_NO_CALLBACK,
-        0,
-        0,
-    );
-    let group = object.resolve_result_sprite_group();
-    if group.is_null() || result_num_sprites(group) == 0 {
-        return read_field!(r#as, preview_sprite);
-    }
-
-    result_sprite(group)
-}
-
-/// `GetAirportTextCallback`: get a custom text for the airport. `as` is the airport type's
-/// specification, `layout` the layout index and `callback` the callback to call. Returns the
-/// custom text.
-#[expect(unsafe_code, reason = "a field-sized load of the live spec")]
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "static_cast<GRFStringID>(regs100[0]) of the int32_t register"
-)]
-fn get_airport_text_callback(
-    r#as: *const AirportSpec,
-    layout: u8,
-    callback: CallbackID,
-) -> StringID {
-    let mut object = AirportResolverObject::new(
-        TileIndex::INVALID_TILE,
-        ptr::null_mut(),
-        r#as,
-        layout,
-        callback,
-        0,
-        0,
-    );
-    // The original leaves its register uninitialised, which only a result fills.
-    let mut regs100 = [0; 1];
-    let cb_res = object.resolve_callback(RegisterSpan::from(&mut regs100[..]));
-    if cb_res == CALLBACK_FAILED || cb_res == 0x400 {
-        return STR_UNDEFINED;
-    }
-    let grfid = read_field!(r#as, grf_prop.props.grfid);
-    if cb_res == 0x40F {
-        return get_grf_string_id(grfid, GRFStringID::from_base(regs100[0] as u32));
-    }
-    if cb_res > 0x400 {
-        error_unknown_callback_result(grfid, callback, cb_res);
-        return STR_UNDEFINED;
-    }
-
-    get_grf_string_id(grfid, GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(cb_res))
-}
-
-/// `GetCustomAirportSprite`, for the airport window.
-///
-/// # Safety
-/// `spec` is live.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_custom_airport_sprite(
-    spec: *const AirportSpec,
-    layout: u8,
-) -> SpriteID {
-    get_custom_airport_sprite(spec, layout)
-}
-
-/// `GetAirportTextCallback`, for the airport window.
-///
-/// # Safety
-/// `spec` is live.
-#[expect(unsafe_code, reason = "the module's contract")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_airport_text_callback(
-    spec: *const AirportSpec,
-    layout: u8,
-    callback: u16,
-) -> u32 {
-    get_airport_text_callback(spec, layout, CallbackID::from_underlying(callback)).base()
 }
 
 /// The holder of the C++ `AirportResolverObject` `ro`'s town scope.
