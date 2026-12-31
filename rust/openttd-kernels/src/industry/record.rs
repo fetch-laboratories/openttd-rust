@@ -29,11 +29,13 @@ use crate::industrytype::NativeVec;
 use crate::map_func::{TileTypeAccess, World};
 use crate::newgrf_storage::PersistentStorage;
 use crate::pool::{PoolCore, RecordPool, pool_record};
-use crate::raw_field::{read_field, record_accessors, write_field};
+use crate::raw_field::{read_field, record_accessors};
 use crate::services::ByteSpan;
 use crate::services_assert::{native_assert, shared};
 use crate::station::StationList;
-use crate::strings_type::EncodedString;
+use crate::string_func::str_natural_compare;
+use crate::stringfilter_type::StringFilter;
+use crate::strings_type::EncodedStr;
 use crate::strings_type::StringParameterData::Integer;
 use crate::subsidy_type::PartsOfSubsidy;
 use crate::tile_type::TileIndex;
@@ -352,6 +354,25 @@ pub struct ProducedSlot {
     pub last_month: ProducedHistory,
 }
 
+record_accessors! {
+    p: ProducedCargo => p;
+    /// Store `IndustryProducedCargo::rate`.
+    @private set rate, set_rate: u8;
+}
+
+record_accessors! {
+    history: ProducedHistory => history;
+    /// Store `IndustryProducedHistory::production`.
+    @private set production, set_production: u16;
+}
+
+/// `&p.history[LAST_MONTH]` of a live slot.
+#[expect(unsafe_code, reason = "the place of an element in a live slot")]
+fn last_month(p: *mut ProducedCargo) -> *mut ProducedHistory {
+    // SAFETY: A live slot, whose array has the element; no reference is made.
+    unsafe { &raw mut (*p).history[usize::from(LAST_MONTH)] }
+}
+
 /// What the windows show of a slot of `Industry::accepted`.
 #[derive(Clone, Copy, Debug)]
 pub struct AcceptedSlot {
@@ -398,12 +419,41 @@ impl IndustryRef {
             .get_center_tile(World::new(shared()).dimensions)
     }
 
-    /// `GetCachedName()`: run `f` on the industry's name, which is resolved and cached while the
-    /// cache is empty. `f` formats no name of an industry and clears none.
-    #[expect(unsafe_code, reason = "borrows the live record's cache")]
-    pub fn with_cached_name<R>(self, f: impl FnOnce(&[u8]) -> R) -> R {
-        // SAFETY: A live item of the pool; the view ends with `f`, which changes no name.
-        f(unsafe { get_cached_name(self.0).bytes() })
+    /// `StrNaturalCompare(a->GetCachedName(), b->GetCachedName())`.
+    #[must_use]
+    #[expect(unsafe_code, reason = "borrows the caches of two live records")]
+    pub fn compare_cached_names(self, other: Self) -> i32 {
+        // SAFETY: Live items of the pool. Both caches are filled before either is borrowed, and
+        // the comparison changes neither.
+        unsafe {
+            let (a, b) = (get_cached_name(self.0), get_cached_name(other.0));
+            str_natural_compare(a.bytes(), b.bytes(), false)
+        }
+    }
+
+    /// Whether a filter passes the industry's cached name.
+    #[expect(unsafe_code, reason = "borrows the cache of a live record")]
+    pub fn passes_filter(self, string_filter: &mut StringFilter) -> bool {
+        string_filter.reset_state();
+        // SAFETY: A live item of the pool; the borrow ends with the call, which changes no name.
+        string_filter.add_line(unsafe { get_cached_name(self.0).bytes() });
+        string_filter.get_state()
+    }
+
+    /// `IsCargoAccepted(cargo)`: whether the industry accepts a specific cargo.
+    #[must_use]
+    #[expect(unsafe_code, reason = "reads the slots of a live industry")]
+    pub fn accepts_cargo(self, cargo: CargoType) -> bool {
+        // SAFETY: A live item of the pool.
+        unsafe { super::get_cargo_accepted(self.0, cargo) }.is_some()
+    }
+
+    /// `IsCargoProduced(cargo)`: whether the industry produces a specific cargo.
+    #[must_use]
+    #[expect(unsafe_code, reason = "reads the slots of a live industry")]
+    pub fn produces_cargo(self, cargo: CargoType) -> bool {
+        // SAFETY: A live item of the pool.
+        unsafe { super::get_cargo_produced(self.0, cargo) }.is_some()
     }
 
     /// `GetCargoProduced(cargo)`: the first slot of `produced` with a cargo, which no invalid one
@@ -416,12 +466,14 @@ impl IndustryRef {
         slot.map(|slot| self.produced_slot(slot))
     }
 
-    /// `text`: general text with additional information.
+    /// `text.GetDecodedString()`: general text with additional information, if there is any.
     #[must_use]
-    #[expect(unsafe_code, reason = "copies the live record's text")]
-    pub fn text(self) -> EncodedString {
-        // SAFETY: A live item of the pool; the borrow ends with the copy.
-        EncodedString::from_native(unsafe { &(*self.0).text })
+    #[expect(unsafe_code, reason = "borrows the live record's text")]
+    pub fn decoded_text(self) -> Option<Vec<u8>> {
+        // SAFETY: A live item of the pool. The borrow ends with the formatting, which may fill the
+        // cached names of industries but changes no text.
+        let text: &[u8] = unsafe { &(*self.0).text };
+        (!text.is_empty()).then(|| EncodedStr(text).get_decoded_string())
     }
 
     /// What the windows show of each slot of `produced`, in order.
@@ -454,16 +506,13 @@ impl IndustryRef {
     }
 
     /// Store `produced[slot].rate`.
-    #[expect(unsafe_code, reason = "field-sized accesses of a live slot")]
     pub fn set_produced_rate(self, slot: usize, rate: u8) {
-        write_field!(super::produced(self.0, slot), rate, rate);
+        set_rate(super::produced(self.0, slot), rate);
     }
 
     /// Store `produced[slot].history[LAST_MONTH].production`.
-    #[expect(unsafe_code, reason = "field-sized accesses of a live slot")]
     pub(crate) fn set_last_month_production(self, slot: usize, production: u16) {
-        let p = super::produced(self.0, slot);
-        write_field!(p, history[usize::from(LAST_MONTH)].production, production);
+        set_production(last_month(super::produced(self.0, slot)), production);
     }
 
     /// `IndustryTemporarilyRefusesCargo(ind, cargo_type)`: check whether an industry temporarily

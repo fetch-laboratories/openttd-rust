@@ -170,7 +170,8 @@ pub fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
     clippy::cast_sign_loss,
     reason = "ClampTo's static_cast<To> of the clamped value"
 )]
-pub(crate) fn clamp_to_u8(a: i64) -> u8 {
+#[must_use]
+pub fn clamp_to_u8(a: i64) -> u8 {
     a.clamp(0, i64::from(u8::MAX)) as u8
 }
 

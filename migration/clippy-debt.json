@@ -231,8 +231,6 @@
     "rust/openttd-kernels/src/industry.rs | fn on_tick_industry | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1],
     "rust/openttd-kernels/src/industry.rs | fn produce_industry_goods | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1],
     "rust/openttd-kernels/src/industry.rs | fn produce_industry_goods_helper | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/industry.rs | fn recompute_production_multipliers | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
-    "rust/openttd-kernels/src/industry.rs | fn recompute_production_rates | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/industry.rs | fn setup_target_count | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1, 1, 1, 1, 1, 1, 1],
     "rust/openttd-kernels/src/industry.rs | fn startup_industry_daily_changes | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],
     "rust/openttd-kernels/src/industry.rs | fn transport_industry_goods | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [1],

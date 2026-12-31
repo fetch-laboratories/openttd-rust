@@ -11,6 +11,7 @@
 //!
 //! The static of this module is read and written on the thread that holds the game state alone.
 
+use crate::bitmath_func::gb_u16;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::clear_map::{ClearGround, ClearTile};
 use crate::command::PostedCommand;
@@ -235,7 +236,7 @@ impl IndustryTexts {
 
         let with_text = |display, text| CargoSuffix { display, text };
         if self.indspec.grffile().grf_version() < 8 {
-            if callback & 0xFF == 0xFF {
+            if gb_u16(callback, 0, 8) == 0xFF {
                 return amount;
             }
             if callback < 0x400 {
@@ -384,12 +385,12 @@ fn old_scheme(use_input: CargoSuffixInOut) -> std::ops::Range<u32> {
 
 /// Show an error if no town exists at all, below the text `summary` and at a place. Returns whether
 /// there is none.
-fn no_town_exists(summary: &EncodedString, pt: Point) -> bool {
+fn no_town_exists(summary: impl FnOnce() -> EncodedString, pt: Point) -> bool {
     if TOWN_POOL.num_items() != 0 {
         return false;
     }
     show_error_message(
-        summary,
+        &summary(),
         &get_encoded_string(STR_ERROR_MUST_FOUND_TOWN_FIRST, &[]),
         WarningLevel::WL_INFO,
         pt.x,
@@ -407,8 +408,8 @@ fn no_town_exists(summary: &EncodedString, pt: Point) -> bool {
     reason = "the process-lifetime tables of the generation, without its frame"
 )]
 pub fn create_many_random_industries() {
-    let summary = get_encoded_string(STR_ERROR_CAN_T_GENERATE_INDUSTRIES, &[]);
-    if no_town_exists(&summary, Point { x: 0, y: 0 }) {
+    let summary = || get_encoded_string(STR_ERROR_CAN_T_GENERATE_INDUSTRIES, &[]);
+    if no_town_exists(summary, Point { x: 0, y: 0 }) {
         return;
     }
     while_generating(|| {
@@ -453,13 +454,20 @@ pub fn remove_all_industries() {
 /// What `BuildIndustryWindow::OnPlaceObject` does in the scenario editor: build an industry for
 /// nobody and without the restrictions of a game.
 ///
-/// `pt` is the place of an error. Returns false if
+/// `indsp` is the spec of its type. `pt` is the place of an error. Returns false if
 /// there is no town, for which it only shows an error.
 #[must_use]
-pub fn build_industry_in_editor(build: CmdBuildIndustry, pt: Point) -> bool {
+pub fn build_industry_in_editor(
+    build: CmdBuildIndustry,
+    indsp: IndustrySpecRef,
+    pt: Point,
+) -> bool {
     /* Show error if no town exists at all */
-    let name = Integer(IndustrySpecRef::get(build.it).name().base().into());
-    if no_town_exists(&get_encoded_string(STR_ERROR_CAN_T_BUILD_HERE, &[name]), pt) {
+    let summary = || {
+        let name = Integer(indsp.name().base().into());
+        get_encoded_string(STR_ERROR_CAN_T_BUILD_HERE, &[name])
+    };
+    if no_town_exists(summary, pt) {
         return false;
     }
 

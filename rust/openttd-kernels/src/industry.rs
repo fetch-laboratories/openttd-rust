@@ -706,23 +706,16 @@ pub(crate) unsafe fn transport_industry_goods(i: *mut Industry, s: &Services) ->
 /// `prod_level`. This function is only valid when not using smooth economy.
 pub(crate) fn recompute_production_multipliers(i: *mut Industry, svc: &Services) {
     let indspec = spec_of(i);
+    // SAFETY: An element of the static array; one field-sized load.
+    let callback_mask = unsafe { (*indspec).callback_mask };
     native_assert!(svc.assertions() => uses_original_economy(
-        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
-            (*indspec).callback_mask
-        }),
+        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(callback_mask),
         settings_game().economy.r#type.get(),
     ));
-    recompute_production_rates(i);
-}
-/// The body of `Industry::RecomputeProductionMultipliers` after its assertion.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "Industry::RecomputeProductionMultipliers keeps the original's implicit C++ integer conversions"
-)]
-fn recompute_production_rates(i: *mut Industry) {
+
     // Rates are rounded up, so e.g. oilrig always produces some passengers
     for n in 0..produced_count(i) {
-        let indspec = spec_of(i);
+        // SAFETY: As above.
         let rate = u32::from(unsafe { (*indspec).production_rate[n] });
         // SAFETY: A live industry under the game-state mutex; one field-sized load.
         let value = rate * unsafe { u32::from((*i).prod_level) };

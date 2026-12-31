@@ -641,7 +641,8 @@ impl WindowHandler for BuildIndustryWindow {
     fn on_place_object(&self, _w: WindowRef, pt: Point, tile: TileIndex) {
         /* We do not need to protect ourselves against "Random Many Industries" in this mode */
         let it = self.selected_type.get();
-        let layouts = IndustrySpecRef::get(it).layout_count() as u32;
+        let indsp = IndustrySpecRef::get(it);
+        let layouts = indsp.layout_count() as u32;
         // The seed is drawn before the layout.
         let seed = interactive_random();
         let build = CmdBuildIndustry {
@@ -654,7 +655,7 @@ impl WindowHandler for BuildIndustryWindow {
 
         let success = if game_mode() == GameMode::GM_EDITOR {
             // Without a town the tool stays.
-            build_industry_in_editor(build, pt)
+            build_industry_in_editor(build, indsp, pt)
         } else {
             build.post(
                 STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY,

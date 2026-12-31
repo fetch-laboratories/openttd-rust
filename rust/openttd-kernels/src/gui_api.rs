@@ -308,6 +308,7 @@ pub use crate::map_type::MAX_MAP_SIZE;
 pub use crate::math::ceil_div;
 pub use crate::math::clamp;
 pub use crate::math::clamp_to_i32;
+pub use crate::math::clamp_to_u8;
 pub use crate::math::clamp_to_u32;
 pub use crate::math::clamp_u;
 pub use crate::math::divide_approx;

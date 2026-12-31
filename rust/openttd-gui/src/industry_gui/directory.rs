@@ -30,8 +30,9 @@ use openttd_kernels::gui_api::{
     sort_button_width, sorted_industry_types, std_sort, str_natural_compare, to_percent8,
     widget_dimensions, with_cur_dpi,
 };
-use openttd_kernels::industry_type::IndustryID;
-use openttd_kernels::strings_type::StringParameterData::{Integer, String};
+use openttd_kernels::industry_type::{INDUSTRY_NUM_OUTPUTS, IndustryID};
+use openttd_kernels::services_assert::not_reached;
+use openttd_kernels::strings_type::StringParameterData::{Empty, Integer, String};
 use openttd_kernels::strings_type::{MAX_CHAR_LENGTH, StringID};
 use openttd_kernels::table::strings::{
     STR_BUTTON_SORT_BY, STR_INDUSTRY_DIRECTORY_ACCEPTED_CARGO_FILTER,
@@ -77,10 +78,25 @@ const SORTER_NAMES: [StringID; 4] = [
     STR_SORT_BY_TRANSPORTED,
 ];
 
-/// `SorterType::ByProduction`: sorter type to sort by production amount.
-const BY_PRODUCTION: u8 = 2;
-/// `SorterType::ByTransported`: sorter type to sort by transported percentage.
-const BY_TRANSPORTED: u8 = 3;
+/// `SorterType`: the sorter types, as places in [`SORTER_NAMES`].
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SorterType(u8);
+impl SorterType {
+    /// Sorter type to sort by name
+    const ByName: Self = Self(0);
+    /// Sorter type to sort by type
+    const ByType: Self = Self(1);
+    /// Sorter type to sort by production amount
+    const ByProduction: Self = Self(2);
+    /// Sorter type to sort by transported percentage
+    const ByTransported: Self = Self(3);
+
+    /// `static_cast<SorterType>(industries.SortType())`.
+    fn of(industries: &GUIList<IndustryID>) -> Self {
+        Self(industries.sort_type())
+    }
+}
 
 /// `MAX_FILTER_LENGTH`: the max length of the filter, in chars.
 const MAX_FILTER_LENGTH: usize = 16;
@@ -94,13 +110,13 @@ fn cargo_filter(
     let accepted_cargo_matches = match accepted_cargo {
         CargoFilterCriteria::CF_ANY => true,
         CargoFilterCriteria::CF_NONE => !industry.is_cargo_accepted(),
-        _ => industry.accepted_slots().any(|a| a.cargo == accepted_cargo),
+        _ => industry.accepts_cargo(accepted_cargo),
     };
 
     let produced_cargo_matches = match produced_cargo {
         CargoFilterCriteria::CF_ANY => true,
         CargoFilterCriteria::CF_NONE => !industry.is_cargo_produced(),
-        _ => industry.produced_slots().any(|p| p.cargo == produced_cargo),
+        _ => industry.produces_cargo(produced_cargo),
     };
 
     accepted_cargo_matches && produced_cargo_matches
@@ -128,8 +144,7 @@ fn get_cargo_transported_sort_value(i: IndustryRef, filter: CargoType) -> i32 {
     }
 
     if filter != CargoFilterCriteria::CF_ANY {
-        let mut slots = i.produced_slots();
-        let slot = slots.find(|p| p.cargo == filter);
+        let slot = i.get_cargo_produced(filter);
         return slot.map_or(0, get_cargo_transported_percents_if_valid);
     }
 
@@ -154,9 +169,7 @@ fn get_cargo_transported_sort_value(i: IndustryRef, filter: CargoType) -> i32 {
 
 /// `IndustryNameSorter`: sort industries by name.
 fn industry_name_sorter(a: IndustryRef, b: IndustryRef) -> bool {
-    // Formatting a name is not allowed while another is borrowed, so both are cached before.
-    b.with_cached_name(|_| {});
-    let r = a.with_cached_name(|a| b.with_cached_name(|b| str_natural_compare(a, b, false))); // Sort by name (natural sorting).
+    let r = a.compare_cached_names(b); // Sort by name (natural sorting).
     if r == 0 {
         return a.index() < b.index();
     }
@@ -346,12 +359,7 @@ impl IndustryDirectoryWindow {
                 industries.reserve(industry_count());
                 self.string_filter.with_mut(|string_filter| {
                     let passes = |i: &IndustryRef| {
-                        if string_filter.is_empty() {
-                            return true;
-                        }
-                        string_filter.reset_state();
-                        i.with_cached_name(|name| string_filter.add_line(name));
-                        string_filter.get_state()
+                        string_filter.is_empty() || i.passes_filter(string_filter)
                     };
                     let passing = iterate_industries().filter(passes);
                     industries.rebuild(passing.map(IndustryRef::index));
@@ -366,14 +374,15 @@ impl IndustryDirectoryWindow {
                 w.scrollbar(WID_ID_VSCROLLBAR).set_count(industries.len());
             }
 
-            let sort_type = industries.sort_type();
+            let sort_type = SorterType::of(industries);
             industries.sort(|&a, &b| {
                 let (a, b) = (IndustryRef::get(a), IndustryRef::get(b));
                 match sort_type {
-                    0 => industry_name_sorter(a, b),
-                    1 => industry_type_sorter(a, b),
-                    BY_PRODUCTION => industry_production_sorter(a, b, produced),
-                    _ => industry_transported_cargo_sorter(a, b, produced),
+                    SorterType::ByName => industry_name_sorter(a, b),
+                    SorterType::ByType => industry_type_sorter(a, b),
+                    SorterType::ByProduction => industry_production_sorter(a, b, produced),
+                    SorterType::ByTransported => industry_transported_cargo_sorter(a, b, produced),
+                    _ => not_reached(),
                 }
             });
         });
@@ -425,16 +434,18 @@ impl IndustryDirectoryWindow {
 
         let production = |a: &CargoInfo, b: &CargoInfo| b.production.cmp(&a.production);
         let transported = |a: &CargoInfo, b: &CargoInfo| b.transported.cmp(&a.transported);
-        let mut order: Vec<usize> = (0..cargos.len()).collect();
-        if self.industries.with(GUIList::sort_type) == BY_TRANSPORTED {
+        // The places in `cargos` in the order of the line, as `std::sort` takes only what is copied.
+        let mut order: [usize; INDUSTRY_NUM_OUTPUTS] = std::array::from_fn(|place| place);
+        let order = &mut order[..cargos.len()];
+        if self.industries.with(SorterType::of) == SorterType::ByTransported {
             /* Sort by descending transported, then descending production */
-            std_sort(&mut order, |&a, &b| {
+            std_sort(order, |&a, &b| {
                 let (a, b) = (&cargos[a], &cargos[b]);
                 transported(a, b).then(production(a, b)).is_lt()
             });
         } else {
             /* Sort by descending production, then descending transported */
-            std_sort(&mut order, |&a, &b| {
+            std_sort(order, |&a, &b| {
                 let (a, b) = (&cargos[a], &cargos[b]);
                 production(a, b).then(transported(a, b)).is_lt()
             });
@@ -452,31 +463,34 @@ impl IndustryDirectoryWindow {
             order[..=filtered_ci].rotate_right(1);
         }
 
+        let mut params: [StringParameter; 2 + 5 * MAX_DISPLAYED_CARGOES] =
+            std::array::from_fn(|_| Empty.into());
+        let mut count = 0;
+        let mut push = |param| {
+            params[count] = StringParameter::from(param);
+            count += 1;
+        };
+
         /* Industry name */
-        let mut params = vec![StringParameter::from(Integer(i.index().base().into()))];
+        push(Integer(i.index().base().into()));
 
         /* Display first MAX_DISPLAYED_CARGOES cargoes */
         for &ci in order.iter().take(MAX_DISPLAYED_CARGOES) {
             let ci = &cargos[ci];
-            params.extend(
-                [
-                    Integer(STR_INDUSTRY_DIRECTORY_ITEM_INFO.base().into()),
-                    Integer(ci.cargo_type.base().into()),
-                    Integer(ci.production.into()),
-                    String(&ci.suffix),
-                    Integer(ci.transported.into()),
-                ]
-                .map(StringParameter::from),
-            );
+            push(Integer(STR_INDUSTRY_DIRECTORY_ITEM_INFO.base().into()));
+            push(Integer(ci.cargo_type.base().into()));
+            push(Integer(ci.production.into()));
+            push(String(&ci.suffix));
+            push(Integer(ci.transported.into()));
         }
 
         /* Undisplayed cargos if any */
         if cargos.len() > MAX_DISPLAYED_CARGOES {
-            let more = Integer((cargos.len() - MAX_DISPLAYED_CARGOES) as u64);
-            params.push(more.into());
+            push(Integer((cargos.len() - MAX_DISPLAYED_CARGOES) as u64));
         }
 
-        get_string_with_params(Self::get_string_for_num_cargo(cargos.len()), &mut params)
+        let string = Self::get_string_for_num_cargo(cargos.len());
+        get_string_with_params(string, &mut params[..count])
     }
 
     /// Draw the visible lines of the list, below each other from the top of `ir` on.
@@ -769,7 +783,7 @@ impl WindowHandler for IndustryDirectoryWindow {
                 /* This needs to be done in command-scope to enforce rebuilding before resorting invalid data */
                 industries.force_rebuild();
             } else if !is(IndustryDirectoryInvalidateWindowData::IDIWD_PRODUCTION_CHANGE)
-                || industries.sort_type() == BY_PRODUCTION
+                || SorterType::of(industries) == SorterType::ByProduction
             {
                 industries.force_resort();
             }

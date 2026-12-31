@@ -599,10 +599,6 @@ pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
 #[derive(Clone, Copy, Debug)]
 pub struct IndustrySpecRef(*mut IndustrySpec);
 
-#[expect(
-    unsafe_code,
-    reason = "borrows of a live spec's lists that end with the call, and of its live file"
-)]
 impl IndustrySpecRef {
     record_accessors! {
         self => self.0;
@@ -630,6 +626,7 @@ impl IndustrySpecRef {
 
     /// `badges`.
     #[must_use]
+    #[expect(unsafe_code, reason = "borrows a live spec's list for a view")]
     pub fn badges(self) -> crate::newgrf_specs::BadgeSpan {
         // SAFETY: A live spec, whose list only the loading of files changes.
         unsafe { &(*self.0).badges }.badge_view()
@@ -637,6 +634,10 @@ impl IndustrySpecRef {
 
     /// `layouts.size()`.
     #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "a borrow of a live spec that ends with the call"
+    )]
     pub fn layout_count(self) -> usize {
         // SAFETY: As `badges`; the borrow ends here.
         unsafe { (*self.0).layouts.len() }
@@ -644,25 +645,32 @@ impl IndustrySpecRef {
 
     /// `grf_prop.HasGrfFile()`.
     #[must_use]
+    #[expect(
+        unsafe_code,
+        reason = "a borrow of a live spec that ends with the call"
+    )]
     pub fn has_grf_file(self) -> bool {
         // SAFETY: As `badges`; the borrow ends here.
         unsafe { (*self.0).grf_prop.has_grf_file() }
     }
 
     /// `grf_prop.grfid`.
+    #[expect(unsafe_code, reason = "a field-sized load of a live spec")]
     pub(crate) fn grfid(self) -> u32 {
         read_field!(self.0, grf_prop.props.grfid)
     }
 
     /// `*grf_prop.grffile`, for a spec with a callback, which only a file sets.
+    #[expect(
+        unsafe_code,
+        reason = "a field-sized load of a live spec, and its live file"
+    )]
     pub(crate) fn grffile(self) -> GRFFileRef<'static> {
         let grffile = read_field!(self.0, grf_prop.props.grffile);
         // SAFETY: A spec's file is live until the loader's next reset.
         unsafe { GRFFileRef::of(shared(), grffile.cast()) }
     }
-}
 
-impl IndustrySpecRef {
     /// `GetIndustrySpec(thistype)`: accessor for array `_industry_specs`.
     #[must_use]
     pub fn get(thistype: IndustryType) -> Self {

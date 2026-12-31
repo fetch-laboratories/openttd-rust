@@ -21,7 +21,7 @@ use openttd_kernels::gui_api::{
     ScrollWheelScrollingSetting, TextStyle, ViewportFocus, WidgetDimensions, WidgetID, WidgetSize,
     WidgetType, WindowClass, WindowDefaultFlags, WindowFlag, WindowHandler, WindowNumber,
     WindowPosition, WindowRef, ZoomStateChange, allocate_window_desc_front, cargo_spec_get,
-    centre_bounds, clamp_u, close_window_by_id, ctrl_pressed, do_zoom_in_out_window,
+    centre_bounds, clamp_to_u8, clamp_u, close_window_by_id, ctrl_pressed, do_zoom_in_out_window,
     draw_arrow_buttons, draw_sprite, draw_string_in, draw_string_multi_line, game_mode, get_height,
     get_largest_cargo_icon_size, get_sprite_size, get_string, gui_zoom, is_inside_bs,
     is_newgrf_inspectable, networking, new_window, parse_integer_clamped, round_div_su,
@@ -465,10 +465,8 @@ impl IndustryViewWindow {
             }
         }
 
-        let text = i.text();
-        if !text.is_empty() {
+        if let Some(text) = i.decoded_text() {
             ir.top += dimensions.vsep_wide;
-            let text = text.get_decoded_string();
             ir.top = draw_string_multi_line(ir, &text, coloured(TextColour::TC_BLACK));
         }
 
@@ -522,7 +520,8 @@ impl IndustryViewWindow {
                     if level >= PRODLEVEL_MAXIMUM {
                         return false;
                     }
-                    i.set_prod_level(level.saturating_mul(2).min(PRODLEVEL_MAXIMUM));
+                    let level = (u32::from(level) * 2).min(PRODLEVEL_MAXIMUM.into());
+                    i.set_prod_level(clamp_to_u8(level.into()));
                 }
             }
 
@@ -538,7 +537,8 @@ impl IndustryViewWindow {
                         return false;
                     }
                     /* a zero production industry is unlikely to give anything but zero, so push it a little bit */
-                    if rate == 0 { 1 } else { rate.saturating_mul(2) }
+                    let new_prod = if rate == 0 { 1 } else { i64::from(rate) * 2 };
+                    clamp_to_u8(new_prod)
                 };
                 i.set_produced_rate(line.slot(), new_prod);
             }
