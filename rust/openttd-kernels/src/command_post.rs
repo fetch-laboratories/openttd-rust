@@ -182,13 +182,3 @@ pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
 pub(crate) fn world() -> &'static crate::genworld::WorldServices {
     named(((services().session)().world)())
 }
-
-/// `_networking`: are we in networking mode?
-pub(crate) fn networking() -> bool {
-    (company().finance.networking)()
-}
-
-/// `_network_server`: does this client host the network game?
-pub(crate) fn network_server() -> bool {
-    (company().network_server)()
-}

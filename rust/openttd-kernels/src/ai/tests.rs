@@ -14,9 +14,6 @@ use crate::script_instance::tests::{COMPANIES, Call, WORLD, bind, raise, take};
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    pub(crate) static NETWORKING: Cell<bool> = const { Cell::new(false) };
-    pub(crate) static SERVER: Cell<bool> = const { Cell::new(false) };
-    static DEDICATED: Cell<bool> = const { Cell::new(false) };
     /// This thread's leaked company pool.
     static POOL: Cell<*mut crate::test_kit::TestCompanies> = const { Cell::new(std::ptr::null_mut()) };
 }
@@ -37,16 +34,6 @@ fn pool() -> &'static mut crate::test_kit::TestCompanies {
         // SAFETY: The thread's leaked pool, borrowed for one call at a time.
         unsafe { &mut *pool }
     })
-}
-
-extern "C" fn networking() -> bool {
-    NETWORKING.get()
-}
-extern "C" fn network_server() -> bool {
-    SERVER.get()
-}
-extern "C" fn dedicated() -> bool {
-    DEDICATED.get()
 }
 
 /// The info of `company`'s running AI, or null.
@@ -73,28 +60,21 @@ impl Fixture {
             .script_max_opcode_till_suspend
             .set(10_000);
         let companies = leak(crate::company::Services {
-            finance: leak(crate::company::FinanceServices {
-                networking,
-                ..crate::test_tables::FINANCE
-            }),
+            finance: &crate::test_tables::FINANCE,
             identity: pool().identity(&crate::test_tables::COMPANY_IDENTITY),
             shared: leak(crate::services::Services {
                 company_identity: crate::test_kit::company_identity,
                 ..crate::test_tables::SHARED
             }),
-            network_server,
             ..crate::test_tables::COMPANY
         });
-        let world = leak(crate::genworld::WorldServices {
-            dedicated,
-            ..crate::test_tables::WORLD
-        });
+        let world = &crate::test_tables::WORLD;
         let identity = crate::test_kit::install_company_identity(companies.identity);
         COMPANIES.with(|c| *c.borrow_mut() = companies);
         WORLD.with(|w| *w.borrow_mut() = world);
-        NETWORKING.set(false);
-        SERVER.set(false);
-        DEDICATED.set(false);
+        crate::network::set_networking(false);
+        crate::network::set_network_server(false);
+        crate::network::set_network_dedicated(false);
         set_current_company(CompanyID::from_base(0x10));
         let pool = pool();
         for c in 0..15 {
@@ -237,8 +217,8 @@ fn game_loop_runs_each_ai_by_the_speed_mask_and_collects_in_turn() {
 
     // A network client runs nothing and counts nothing; so does a server without AIs in
     // multiplayer.
-    NETWORKING.set(true);
-    SERVER.set(true);
+    crate::network::set_networking(true);
+    crate::network::set_network_server(true);
     // SAFETY: As above.
     let before = unsafe { (*CORE.get()).frame_counter };
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
@@ -395,10 +375,10 @@ fn save_without_an_instance_or_as_a_client_is_empty() {
     assert_eq!(save(1), (Ok(()), vec![0]));
     assert_eq!(take(), [""; 0]);
     company(1, true);
-    NETWORKING.set(true);
+    crate::network::set_networking(true);
     assert_eq!(save(1), (Ok(()), vec![0]));
     assert_eq!(take(), [""; 0]);
-    SERVER.set(true);
+    crate::network::set_network_server(true);
     set_current_company(CompanyID::from_base(9));
     assert_eq!(save(1), (Ok(()), vec![]));
     assert_eq!(take(), ["save"]);
@@ -415,7 +395,7 @@ fn a_raised_save_frame_ends_the_autolength_block() {
         crate::saveload::SaveLoadVersion::SAVEGAME_VERSION,
     );
     company(1, true);
-    SERVER.set(true);
+    crate::network::set_network_server(true);
     set_current_company(CompanyID::from_base(9));
     raise("save");
     let mut passes = 0;
@@ -442,11 +422,11 @@ fn pause_unpause_and_the_paused_read() {
     let _fixture = Fixture::new();
     company(6, true);
     let c = CompanyID::from_base(6);
-    DEDICATED.set(true);
+    crate::network::set_network_dedicated(true);
     pause(c);
     assert_eq!(take(), [""; 0]);
     assert!(!is_paused(c));
-    DEDICATED.set(false);
+    crate::network::set_network_dedicated(false);
     pause(c);
     assert_eq!(take(), ["decrease_ops"]);
     assert!(is_paused(c));
@@ -509,10 +489,10 @@ fn events_are_queued_after_the_guards() {
     let references = crate::news_func::testing::take_references;
     references();
 
-    NETWORKING.set(true);
+    crate::network::set_networking(true);
     new_event(CompanyID::from_base(0), &event);
     assert!(pop(hosts[0]).is_null(), "a client ignores events");
-    NETWORKING.set(false);
+    crate::network::set_networking(false);
     new_event(CompanyID::from_base(3), &event);
     new_event(CompanyID::from_base(5), &event);
     assert_eq!(

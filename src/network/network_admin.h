@@ -10,13 +10,9 @@
 #ifndef NETWORK_ADMIN_H
 #define NETWORK_ADMIN_H
 
-#include "network_type.h"
 #include "../rust/string_services.h"
 
-extern "C" {
-extern AdminID _redirect_console_to_admin; ///< Redirection of the (remote) console to the admin; Rust's (console.rs), read in place.
-void openttd_rust_network_admin_game_script(OpenTTDByteSpan json);
-}
+extern "C" void openttd_rust_network_admin_game_script(OpenTTDByteSpan json);
 
 /** Send GameScript JSON to the admin network (if they did opt in for the respective update). */
 inline void NetworkAdminGameScript(std::string_view json) { openttd_rust_network_admin_game_script(RustByteSpan(json)); }

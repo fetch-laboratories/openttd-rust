@@ -24,6 +24,7 @@ use super::{
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
+use crate::network::{network_server, networking};
 use crate::order_backup::OrderBackupID;
 use crate::order_type::{
     DestinationID, OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag,
@@ -675,7 +676,7 @@ impl RustChunkHandler for Bkor {
         /* We only save this when we're a network server
          * as we want this information on our clients. For
          * normal games this information isn't needed. */
-        if !crate::command_post::networking() || !crate::command_post::network_server() {
+        if !networking() || !network_server() {
             return Ok(());
         }
 

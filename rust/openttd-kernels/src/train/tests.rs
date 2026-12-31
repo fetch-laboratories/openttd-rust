@@ -307,7 +307,7 @@ mod bodies {
         let bridge = crate::bridge::bridge_spec(u32::from(BRIDGE_TYPE));
         let bridge_speed = bridge.speed();
         bridge.set_speed(90);
-        let f = Fixture::new(LOCAL, front_engine(), &Services { ..SHARED }, &VEHICLE);
+        let f = Fixture::new(LOCAL, front_engine(), &SHARED, &VEHICLE);
         let mut map = crate::map_func::fixture::TestMap::new(6, 6);
         // A bridge head: the bridge bit of `m5`, and the type in bits 2 to 5 of `m6`.
         map.set_tile_type(TILE, TileType::MP_TUNNELBRIDGE);
@@ -1361,7 +1361,6 @@ mod lengths {
     thread_local! {
         static VEHICLES: RefCell<crate::test_kit::TestVehicles> =
             RefCell::new(crate::test_kit::TestVehicles::new());
-        static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static SHARED: Cell<*const Services> = const { Cell::new(std::ptr::null()) };
         /// The executions of `CMD_PAUSE`.
         static PAUSES: Cell<u32> = const { Cell::new(0) };
@@ -1377,19 +1376,14 @@ mod lengths {
         // SAFETY: Bound and leaked by the test.
         unsafe { &*SHARED.get() }
     }
-    extern "C" fn networking() -> bool {
-        NETWORKING.get()
-    }
     extern "C" fn finance() -> &'static crate::company::FinanceServices {
         leak(crate::company::FinanceServices {
-            networking,
             pool: crate::test_kit::no_company_pool(),
         })
     }
     extern "C" fn company() -> *const crate::company::Services {
         leak(crate::company::Services {
             finance: finance(),
-            network_server: tt::const_false0,
             ..tt::COMPANY
         })
     }
@@ -1442,7 +1436,6 @@ mod lengths {
         leak(crate::session::Services {
             company: leak(crate::company::Services {
                 finance: finance(),
-                network_server: tt::const_false0,
                 ..tt::COMPANY
             }),
             scripts_enabled: tt::const_false0,
@@ -1547,7 +1540,7 @@ mod lengths {
         crate::window_func::testing::observe(Some(status_bar));
         take();
 
-        NETWORKING.set(true);
+        crate::network::set_networking(true);
         check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(
@@ -1555,7 +1548,7 @@ mod lengths {
             (0, false)
         );
 
-        NETWORKING.set(false);
+        crate::network::set_networking(false);
         check_trains_lengths(vs);
         assert_eq!(messages(), [message(10), message(30)]);
         assert_eq!(PAUSES.get(), 1);

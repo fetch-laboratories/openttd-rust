@@ -18,6 +18,7 @@
 //! Rust, so the core is read and written through raw places that no borrow spans across a
 //! leaf; a body re-reads a slot after a leaf where the original re-reads its member.
 
+use crate::network::{network_dedicated, network_server, networking};
 use crate::settings_type::settings_game;
 use std::mem::MaybeUninit;
 
@@ -123,15 +124,14 @@ fn assert_company_get(company: CompanyID) {
 }
 
 /// `_networking && !_network_server`: the game is a network client.
-pub(crate) fn is_client(s: &crate::company::Services) -> bool {
-    (s.finance.networking)() && !(s.network_server)()
+pub(crate) fn is_client() -> bool {
+    networking() && !network_server()
 }
 
 /// `AI::CanStartNew`: is it possible to start a new AI company?
-pub(crate) fn can_start_new(s: &crate::company::Services) -> bool {
+pub(crate) fn can_start_new() -> bool {
     /* Only allow new AIs on the server and only when that is allowed in multiplayer */
-    !(s.finance.networking)()
-        || ((s.network_server)() && settings_game().ai.ai_in_multiplayer.get())
+    !networking() || (network_server() && settings_game().ai.ai_in_multiplayer.get())
 }
 
 /// `AI::StartNew`: start a new AI company at the slot of `company`.
@@ -145,7 +145,7 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
     native_assert!(crate::company_base::is_valid_id(s.shared, company));
 
     /* Clients shouldn't start AIs */
-    if is_client(s) {
+    if is_client() {
         return Ok(());
     }
 
@@ -210,7 +210,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let s = crate::command_post::company();
     let settings = settings_game();
     /* If we are in networking, only servers run this function, and that only if it is allowed */
-    if (s.finance.networking)() && (!(s.network_server)() || !settings.ai.ai_in_multiplayer.get()) {
+    if networking() && (!network_server() || !settings.ai.ai_in_multiplayer.get()) {
         return Ok(());
     }
 
@@ -269,8 +269,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 #[expect(unsafe_code, reason = "the framerate call's contract")]
 pub(crate) fn stop(company: CompanyID) {
     let l = services();
-    let s = crate::command_post::company();
-    if is_client(s) {
+    if is_client() {
         return;
     }
     // SAFETY: Under the game-state mutex, on the thread that runs the original's statement.
@@ -311,7 +310,7 @@ pub(crate) fn pause(company: CompanyID) {
     /* The reason why dedicated servers are forbidden to execute this
      * command is not because it is unsafe, but because there is no way
      * for the server owner to unpause the script again. */
-    if (crate::command_post::world().dedicated)() {
+    if network_dedicated() {
         return;
     }
 
@@ -507,7 +506,7 @@ pub extern "C" fn openttd_rust_ai_rescan(unwind: *mut ScriptUnwind) {
 pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_host::ScriptEvent) {
     let s = crate::command_post::company();
     /* Clients should ignore events */
-    if is_client(s) {
+    if is_client() {
         return;
     }
 
@@ -526,9 +525,8 @@ pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_hos
 /// `AI::BroadcastNewEvent(event, skip_company)` of the native `event`: broadcast a new event
 /// to all active AIs.
 fn broadcast_native_event(event: *mut crate::script_host::ScriptEvent, skip_company: CompanyID) {
-    let s = crate::command_post::company();
     /* Clients should ignore events */
-    if is_client(s) {
+    if is_client() {
         return;
     }
 
@@ -571,7 +569,7 @@ pub(crate) fn broadcast_new_text_event(event: &ScriptTextEvent<'_>, skip_company
 pub(crate) fn save(sl: &OpenTTDSaveLoadServices, company: CompanyID) -> Status {
     let l = services();
     let s = crate::command_post::company();
-    if !(s.finance.networking)() || (s.network_server)() {
+    if !networking() || network_server() {
         native_assert!(crate::company_base::is_valid_id(s, company));
 
         /* When doing emergency saving, an AI can be not fully initialised. */

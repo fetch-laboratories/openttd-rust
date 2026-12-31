@@ -30,6 +30,7 @@ use crate::gfx_type::TextColour;
 use crate::map_func::World;
 use crate::math::ceil_div;
 use crate::misc::steady_clock_nanoseconds;
+use crate::network::network_dedicated;
 use crate::network_base::ClientInfoRef;
 use crate::network_command::CommandPacket;
 use crate::network_config::{
@@ -494,7 +495,7 @@ fn send_welcome(this: *mut ServerNetworkAdminSocketHandler) -> NetworkRecvStatus
     p.send_string(crate::network_game_info::get_network_revision_string(
         shared,
     ));
-    p.send_bool(console::services().network_dedicated());
+    p.send_bool(network_dedicated());
 
     p.send_string(b""); // Used to be map-name.
     p.send_uint32(game_creation.generation_seed.get());

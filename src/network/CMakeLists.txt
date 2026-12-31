@@ -7,7 +7,6 @@ add_files(
     network_base.h
     network_chat_gui.cpp
     network_command.cpp
-    network_content.cpp
     network_content.h
     network_content_gui.cpp
     network_content_gui.h

@@ -121,6 +121,7 @@ pub use crate::math::{
     ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, soft_clamp_int, to_percent16,
 };
 pub use crate::movement::get_tile_track_status_in_world;
+pub use crate::network::{network_server, networking};
 pub use crate::network_client::{network_can_join_company, network_client_request_move};
 pub use crate::network_command::CommandCallback;
 pub use crate::network_server::network_server_do_move;
@@ -201,7 +202,7 @@ pub use crate::road_gui::{
 pub use crate::screenshot::{ScreenshotType, make_screenshot_with_confirm};
 pub use crate::session::{CmdPause, game_mode, pause_mode};
 pub use crate::settings_gui::{UpDownButtons, draw_up_down_buttons};
-pub use crate::settings_table::{CmdChangeCompanySetting, network_server, networking};
+pub use crate::settings_table::CmdChangeCompanySetting;
 pub use crate::settings_type::{
     GUISettings, PlaceHouses, ScrollWheelScrollingSetting, settings_client, settings_game,
     user_is_allowed_to_change_newgrfs,

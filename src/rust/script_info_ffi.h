@@ -9,7 +9,6 @@
 #include "string_services.h"
 #include "abi-record-script_info.h"
 
-struct OpenTTDContentInfo;
 struct OpenTTDScriptScannerServices;
 struct OpenTTDSharedServices;
 class ScriptConfig;
@@ -33,7 +32,6 @@ void OPENTTD_RUST_CALL openttd_rust_script_scanner_reset(OpenTTDScriptScanner *r
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_scanner_register_script(OpenTTDScriptScanner *registry, OpenTTDScriptInfo *info);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_set_dummy_ai(OpenTTDScriptScanner *registry, const OpenTTDScriptScannerServices &services, OpenTTDScriptInfo *info);
 void OPENTTD_RUST_CALL openttd_rust_script_scanner_get_console_list(const OpenTTDScriptScanner *registry, void *output, bool newest_only);
-const OpenTTDScriptInfo *OPENTTD_RUST_CALL openttd_rust_script_scanner_find_main_script(const OpenTTDScriptScanner *registry, const OpenTTDContentInfo *ci, bool md5sum);
 ScriptInfo *OPENTTD_RUST_CALL openttd_rust_script_scanner_find_library(const OpenTTDScriptScanner *registry, OpenTTDByteSpan library, int32_t version);
 
 void OPENTTD_RUST_CALL openttd_rust_script_config_change(ScriptConfig *config, OpenTTDByteSpan name, bool has_name, int32_t version, bool force_exact_match);

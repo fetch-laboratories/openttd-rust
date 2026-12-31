@@ -22,7 +22,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 	static const OpenTTDGrfLoadingServices services{
 		.engine = &GetRustEngineLoadingServices(),
 		.engines = &EngineServices(),
-		.finance = &GetRustCompanyFinanceServices(),
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.generic = &GetRustGenericServices(),
 		.houses = &GetHouseResolverServices(),

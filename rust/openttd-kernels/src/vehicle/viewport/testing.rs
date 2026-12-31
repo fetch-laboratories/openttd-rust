@@ -6,7 +6,6 @@ use crate::console;
 use crate::geometry_type::Rect;
 use crate::gfx_type::{SpriteID, SpriteType};
 use crate::spritecache::testing::set_sprite;
-use crate::test_kit::leak;
 use crate::vehicle::VehicleRef;
 use std::cell::Cell;
 
@@ -51,10 +50,8 @@ pub(crate) fn observe(entry: Entry, v: VehicleRef) {
 /// Bind what an update asks for: the server that a vehicle moves on, and a sprite without a size
 /// for each number that a vehicle without a `NewGRF` has.
 fn bind(network_dedicated: bool) {
-    console::bind(leak(console::Services {
-        network_dedicated: std::ptr::from_mut(Box::leak(Box::new(network_dedicated))),
-        ..console::Services::TEST_TABLE
-    }));
+    crate::network::set_network_dedicated(network_dedicated);
+    console::bind(&console::Services::TEST_TABLE);
     for sprite in 0..5000 {
         blank_sprite(sprite, (0, 0), (0, 0));
     }

@@ -40,7 +40,7 @@ static std::string Dump(const ContentInfo &ci)
 {
 	std::string deps, tags;
 	for (ContentID d : ci.dependencies) deps += fmt::format("{},", d);
-	for (const std::string &tag : ci.tags) tags += Hex(tag) + ",";
+	for (std::string_view tag : ci.tags) tags += Hex(tag) + ",";
 	std::string md5;
 	for (uint8_t b : ci.md5sum) md5 += fmt::format("{:02x}", b);
 	return fmt::format("{} type={} state={} upgrade={} size={} uid={:08x} md5={} name={} version={} url={} desc={} file={} deps={} tags={}",
@@ -127,9 +127,13 @@ static const ContentInfo *Find(ContentID id)
 }
 
 /** Parse "type:uid:md5hex" stubs for the external-ID requests. */
-static std::unique_ptr<ContentInfo> Stub(std::string_view text)
+static auto Stub(std::string_view text)
 {
+#ifdef WITH_RUST
+	auto ci = MakeContentInfo();
+#else
 	auto ci = std::make_unique<ContentInfo>();
+#endif
 	auto first = text.find(':'), second = text.rfind(':');
 	ci->type = static_cast<ContentType>(ParseInteger<uint>(text.substr(0, first)).value_or(0));
 	ci->unique_id = ParseInteger<uint32_t>(text.substr(first + 1, second - first - 1), 16).value_or(0);
@@ -367,6 +371,12 @@ static bool ContentProbe(std::span<std::string_view> args)
 		Idle(ParseInteger<int>(args[2]).value_or(0));
 	} else if (op == "update" && args.size() == 3) {
 		_network_content_client.RequestContentList(static_cast<ContentType>(ParseInteger<uint>(args[2]).value_or(0)));
+	} else if (op == "address" && args.size() == 3) {
+		/* A stub takes new values in place: the window may hold its address. */
+		static const ContentInfo *known = nullptr;
+		const ContentInfo *now = Find(Id(args[2]));
+		if (known != nullptr) fmt::print(stderr, "CONTENT address {} same={}\n", args[2], now == known);
+		known = now;
 	} else if (op == "ids") {
 		std::vector<ContentID> ids;
 		for (auto arg : args.subspan(2)) ids.push_back(Id(arg));

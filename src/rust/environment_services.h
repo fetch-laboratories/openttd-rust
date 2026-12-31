@@ -16,10 +16,4 @@
 #include "../openttd.h"
 #include "../settings_type.h"
 #include "../landscape.h"
-
-inline bool RustNetworking() noexcept { return _networking; }
-inline void RustSetNetworking(bool value) noexcept { _networking = value; }
-inline void RustSetNetworkServer(bool value) noexcept { _network_server = value; }
-inline bool RustNetworkServer() noexcept { return _network_server; }
-inline bool RustNetworkDedicated() noexcept { return _network_dedicated; }
 #endif /* RUST_ENVIRONMENT_SERVICES_H */

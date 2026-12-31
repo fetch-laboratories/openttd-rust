@@ -25,7 +25,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_set_completed(OpenTTDScriptCo
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_is_completed(uint16_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_do_question(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, int64_t, uint32_t, bool, const OpenTTDScriptTextInput *, uint32_t, int64_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_question(const OpenTTDScriptHostServices *, int32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_question_client(const OpenTTDScriptHostServices *, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_question_client(uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_goal_close_question(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, int64_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_GOAL_FFI_H */

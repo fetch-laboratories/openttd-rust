@@ -214,7 +214,7 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
  */
 void NetworkSendCommand(Commands cmd, StringID err_message, CommandCallback *callback, CompanyID company, const CommandDataBuffer &cmd_data)
 {
-	openttd_rust_network_send_command(&GetRustNetworkCommandServices(), cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
+	openttd_rust_network_send_command(cmd, err_message, GetNetworkCallbackIndex(callback), company.base(), {cmd_data.data(), cmd_data.size()});
 }
 
 #include "../rust/service_table_check.hpp"

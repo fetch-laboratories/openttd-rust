@@ -9,7 +9,6 @@ add_files(
     packet.h
     tcp.cpp
     tcp.h
-    tcp_content.cpp
     tcp_content_type.h
     tcp_coordinator.cpp
     tcp_coordinator.h

@@ -103,15 +103,11 @@ mod financial_command_tests {
 
     thread_local! {
         static OWNERS: Cell<[*mut Finances; 3]> = const { Cell::new([std::ptr::null_mut(); 3]) };
-        static NETWORKING: Cell<bool> = const { Cell::new(false) };
         static TRACE: RefCell<Vec<[i64; 3]>> = const { RefCell::new(Vec::new()) };
     }
 
     fn record(entry: [i64; 3]) {
         TRACE.with_borrow_mut(|t| t.push(entry));
-    }
-    extern "C" fn networking() -> bool {
-        NETWORKING.get()
     }
     /// The trace of the companies whose windows were invalidated.
     fn trace_invalidated() {
@@ -165,7 +161,6 @@ mod financial_command_tests {
             let slot = unsafe { &*POOL.get() }.slot();
             (
                 leak(FinanceServices {
-                    networking,
                     pool: slot,
                 }),
                 leak(crate::company_identity::Services {
@@ -272,7 +267,7 @@ mod financial_command_tests {
             } else {
                 0
             }));
-            NETWORKING.set(variant == 12);
+            crate::network::set_networking(variant == 12);
             TRACE.with_borrow_mut(Vec::clear);
             for owner in OWNERS.get() {
                 // SAFETY: Finances holds only zero-valid scalars and arrays; the owner is
@@ -601,13 +596,6 @@ mod control_tests {
         ERRORS.with(|e| e.borrow().clone())
     }
 
-    thread_local! {
-        static NETWORKING: Cell<bool> = const { Cell::new(false) };
-    }
-    extern "C" fn networking() -> bool {
-        NETWORKING.get()
-    }
-
     /// "Company economy - special owners have no bankruptcy takeover offer": no current owner
     /// at or above 16 whose bit lies outside the 16-bit offer mask can buy company 1, hostile or
     /// not, whether no offer or every offer bit is set. `BaseBitSet::Test` shifts `1ULL` by the
@@ -616,17 +604,14 @@ mod control_tests {
     #[test]
     fn special_owners_have_no_takeover_offer() {
         let mut s = services();
-        s.finance = leak(FinanceServices {
-            networking,
-            ..FINANCE
-        });
+        s.finance = &FINANCE;
         // Company 1, human, is the only company.
         for id in 0..MAX_COMPANIES {
             set(CompanyID::from_base(id), None);
         }
         set(CompanyID::from_base(1), Some(false));
         let offered = CompanyRef::get(s.identity, CompanyID::from_base(1)).finances();
-        NETWORKING.set(true);
+        crate::network::set_networking(true);
         let ownership = crate::tile_owner::Context {
             services: std::ptr::null(),
             cost: std::ptr::null_mut(),
@@ -858,9 +843,6 @@ mod competitor_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
 
-    extern "C" fn no() -> bool {
-        false
-    }
     use crate::test_kit::leak;
     fn services() -> Services {
         crate::settings_type::settings_client()
@@ -870,10 +852,7 @@ mod competitor_tests {
         let shared = leak(SHARED);
         Services {
             shared,
-            finance: leak(FinanceServices {
-                networking: no,
-                ..FINANCE
-            }),
+            finance: &FINANCE,
             identity: leak(crate::company_identity::Services {
                 pool: crate::test_kit::no_company_pool(),
                 ..COMPANY_IDENTITY
@@ -1011,8 +990,6 @@ mod startup_tests {
         /// The identity table over the pool.
         static IDENTITY: Cell<*const crate::company_identity::Services> = const { Cell::new(std::ptr::null()) };
         static COLOURED: Cell<Option<crate::vehicle::VehicleRef>> = const { Cell::new(None) };
-        static NETWORKING: Cell<bool> = const { Cell::new(false) };
-        static SERVER: Cell<bool> = const { Cell::new(false) };
         static LOCAL: Cell<u8> = const { Cell::new(0) };
         static NETWORK: Cell<*const crate::network_command::Services> = const { Cell::new(std::ptr::null()) };
         static FRAME: Cell<*const crate::network_frame::Services> = const { Cell::new(std::ptr::null()) };
@@ -1096,15 +1073,6 @@ mod startup_tests {
         unsafe { (*ENGINES.get()).types }
     }
 
-    extern "C" fn networking() -> bool {
-        NETWORKING.get()
-    }
-    extern "C" fn server() -> bool {
-        SERVER.get()
-    }
-    extern "C" fn not_server() -> bool {
-        false
-    }
     extern "C" fn local() -> u8 {
         LOCAL.get()
     }
@@ -1177,7 +1145,7 @@ mod startup_tests {
             local_company: local,
             set_local_company_id: set_local,
             type_availability,
-            movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
+            movement: &MOVEMENT,
             ..SHARED
         })
     }
@@ -1200,12 +1168,11 @@ mod startup_tests {
         identity
     }
     /// The fixture's `FixtureReset`: company services over company 2's record, with the
-    /// network leg (`NetworkServerNewCompany`) seeing a non-server company table.
-    fn services(network: bool, is_server: bool) -> &'static Services {
+    /// network leg (`NetworkServerNewCompany`) of a game that is no server.
+    fn services(network: bool) -> &'static Services {
         reset();
         crate::gfx_func::testing::watch_screen();
-        NETWORKING.set(network);
-        SERVER.set(is_server);
+        crate::network::set_networking(network);
         let shared = shared();
         let mut capabilities = crate::engine_capabilities::TEST_TABLE;
         capabilities.pool = leak(crate::test_kit::TestEngines::new()).slot();
@@ -1222,14 +1189,10 @@ mod startup_tests {
         let s = leak(Services {
             identity: identity(shared),
             shared,
-            finance: leak(FinanceServices {
-                networking,
-                ..FINANCE
-            }),
+            finance: &FINANCE,
             cost: &COMMAND_COSTS,
             objectives,
             engines,
-            network_server: server,
             allocate_company: allocate,
             ..COMPANY
         });
@@ -1245,13 +1208,8 @@ mod startup_tests {
             engine_renew_money: CLIENT_RENEW_MONEY.cast_unsigned(),
             ..client.get()
         });
-        // `NetworkServerNewCompany` reads the network command's own company table, which is
-        // no server.
         let command = leak(crate::network_command::Services {
-            company: leak(Services {
-                network_server: not_server,
-                ..*s
-            }),
+            company: s,
             network: network_frame,
             ..NETWORK_COMMAND
         });
@@ -1375,7 +1333,7 @@ mod startup_tests {
     #[expect(unsafe_code, reason = "pops the new AI's queue")]
     fn ai_startup_creates_the_events_after_the_start() {
         colour_scope(|| {
-            let s = services(false, false);
+            let s = services(false);
             let info = arm_start(s);
             let created = do_startup_new_company(s, std::ptr::null_mut(), true, CompanyID::Invalid);
             assert_eq!(created.map(|c| CompanyRef(c).company()), Ok(handle()));
@@ -1403,7 +1361,7 @@ mod startup_tests {
             );
             disarm_start(info);
 
-            let s = services(false, false);
+            let s = services(false);
             let info = arm_start(s);
             control(
                 s,
@@ -1436,7 +1394,7 @@ mod startup_tests {
         use super::control_tables::{
             control_flags, control_type, control_valid, landscape_commands, road_commands,
         };
-        let s = services(false, false);
+        let s = services(false);
         crate::map_func::fixture::install(6, 64 * 64, 64 * 64, true, |_, _| {});
         let shared = leak(crate::services::Services {
             map: crate::map_func::fixture::recording().map,
@@ -1544,7 +1502,7 @@ mod startup_tests {
     #[test]
     fn a_raised_ai_start_keeps_the_company_and_skips_the_rest() {
         colour_scope(|| {
-            let s = services(false, false);
+            let s = services(false);
             let info = arm_start(s);
             crate::script_instance::tests::raise("ai_initialize");
             let created = do_startup_new_company(s, std::ptr::null_mut(), true, CompanyID::Invalid);
@@ -1567,7 +1525,7 @@ mod startup_tests {
             );
             disarm_start(info);
 
-            let s = services(false, false);
+            let s = services(false);
             let info = arm_start(s);
             crate::script_instance::tests::raise("ai_initialize");
             assert_eq!(
@@ -1605,7 +1563,7 @@ mod startup_tests {
     #[test]
     fn offline_human_startup_takes_the_favourite_face() {
         colour_scope(|| {
-            let s = services(false, false);
+            let s = services(false);
             let c = do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid);
             let face = CompanyRef(c.unwrap()).edit_face(|face| *face);
             assert_eq!(
@@ -1622,7 +1580,7 @@ mod startup_tests {
     fn a_new_key_of_the_allow_list_is_told_to_the_windows() {
         use crate::window_func::testing::{Effect as Window, take};
         colour_scope(|| {
-            let s = services(false, false);
+            let s = services(false);
             do_startup_new_company(s, std::ptr::null_mut(), false, CompanyID::Invalid).unwrap();
             let company = CompanyID::from_base(ID);
             set_current_company(company);
@@ -1660,7 +1618,7 @@ mod startup_tests {
     fn network_local_switch_precedes_face_and_settings_sync() {
         colour_scope(|| {
             for matching_client in [false, true] {
-                let s = services(true, false);
+                let s = services(true);
                 LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
                 set_current_company(CompanyID::COMPANY_SPECTATOR);
                 crate::network_client::set_own_client_id(ClientID::from_underlying(
@@ -1713,12 +1671,6 @@ mod bankruptcy_tests {
     use crate::company::*;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
 
-    extern "C" fn yes() -> bool {
-        true
-    }
-    extern "C" fn no() -> bool {
-        false
-    }
     extern "C" fn local() -> u8 {
         0
     }
@@ -1762,14 +1714,10 @@ mod bankruptcy_tests {
                 local_company: local,
                 ..SHARED
             }),
-            finance: leak(FinanceServices {
-                networking: yes,
-                ..FINANCE
-            }),
-            network_server: no,
+            finance: &FINANCE,
             ..COMPANY
         };
-        crate::test_tables::bind_no_server();
+        crate::network::set_networking(true);
         companies(&s, |c| company_check_bankrupt(&s, c));
         for (p, months) in owners.into_iter().zip([0, 10, 10]) {
             assert_eq!(read_field!(p, months_of_bankruptcy), months);
@@ -1838,9 +1786,6 @@ mod evidence_tests {
     }
     extern "C" fn local_company() -> u8 {
         LOCAL.get()
-    }
-    extern "C" fn no() -> bool {
-        false
     }
     /// The end of each part's deletion: the part leaves the pool.
     fn destroy_vehicle(slot: &str, v: crate::vehicle::VehicleRef) {
@@ -2005,7 +1950,6 @@ mod evidence_tests {
         Services {
             shared,
             finance: leak(FinanceServices {
-                networking: no,
                 pool: pool().slot(),
             }),
             identity: leak(crate::company_identity::Services {
@@ -2021,7 +1965,6 @@ mod evidence_tests {
             objectives,
             delete_company,
             show_buy_company_dialog,
-            network_server: no,
             ..COMPANY
         }
     }
@@ -2149,7 +2092,6 @@ mod evidence_tests {
     #[test]
     fn bankrupt_month_four_warns() {
         let _world = World::new();
-        crate::test_tables::bind_no_server();
         let s = services();
         let f = finances_of(1);
         write_field!(f, money, -500_000);
@@ -2780,6 +2722,34 @@ mod evidence_tests {
         drop(world);
     }
 
+    /// The deletions of a server wait in its queue in the order of the companies' IDs, and
+    /// nothing is deleted yet.
+    #[test]
+    fn server_bankrupt_deletions_wait_in_id_order() {
+        let world = World::new();
+        let s = month_services();
+        world.groups.clear();
+        write_field!(finances_of(0), money, 1_000_000);
+        bankrupt(1);
+        bankrupt(2);
+        LOCAL.set(0);
+        set_current_company(CompanyID::OWNER_DEITY);
+        crate::network::set_networking(true);
+        crate::network::set_network_server(true);
+        economy_month(s);
+        let queued = crate::network_command::tests::take_local_commands();
+        // The action, the company, the reason and the server's ID.
+        let deletion = |company| {
+            let arguments = vec![2, company, 2, 1, 0, 0, 0];
+            (crate::command_type::Commands::CMD_COMPANY_CTRL, arguments)
+        };
+        assert_eq!(queued, [deletion(1), deletion(2)]);
+        assert_eq!(current_company(), CompanyID::OWNER_DEITY);
+        assert_eq!(crate::company_base::get_num_items(s), 3);
+        assert!(!traced().iter().any(|t| t.starts_with("delete")));
+        drop(world);
+    }
+
     thread_local! {
         /// A takeover's vehicles, whose native shells carry their pool index.
         static SHELLS: RefCell<Vec<*mut crate::vehicle_base::VehicleRecord>> = const { RefCell::new(Vec::new()) };
@@ -2841,9 +2811,7 @@ mod evidence_tests {
         let vehicles = leak(crate::vehicle::VehicleServices {
             newgrf: takeover_newgrf(),
             orders: takeover_orders,
-            maintenance: leak(crate::vehicle::maintenance::Services {
-                ..crate::test_tables::MAINTENANCE
-            }),
+            maintenance: &crate::test_tables::MAINTENANCE,
             ..VEHICLE
         });
         let shared = leak(crate::services::Services {
@@ -3171,7 +3139,6 @@ mod cash_error_tests {
         });
         let finance = crate::company::FinanceServices {
             pool: companies.slot(),
-            ..crate::test_tables::FINANCE
         };
         let costs = crate::services::CommandCostServices {
             make_error,

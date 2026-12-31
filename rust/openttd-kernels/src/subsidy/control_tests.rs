@@ -412,7 +412,6 @@ fn a_final_delivery_pays_the_subsidy_multiplier() {
     let payments = crate::cargo_payment::Services {
         finance: leak(crate::company::FinanceServices {
             pool: world.companies.slot(),
-            ..tables::FINANCE
         }),
         resolver: leak(crate::industry::resolver::ResolverServices {
             shared,

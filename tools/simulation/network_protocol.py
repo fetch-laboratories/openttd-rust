@@ -507,8 +507,7 @@ def check_reconnect_seen(joiner: Peer, welcomes: list[int]) -> None:
 
 def reconnect(server: Peer, issuer: Peer, joiner: Peer) -> None:
     """Let a joined client try what only a server may run, and then join anew."""
-    if under_memcheck():
-        network_talk.Talk(server, issuer, joiner).settle_join()
+    network_talk.Talk(server, issuer, joiner).settle_join()
     issuer.trigger(REFUSED)
     issuer.wait(f"NET574 action {REFUSED}", failure=JOIN_FAILURE)
     issuer.trigger("reconnect 1")
@@ -934,7 +933,7 @@ def observe(
         "command_payloads": [data.hex() for data in payloads],
         "callbacks": check_callbacks(server, builders, sites),
         "game_info": [],
-        "left": {"packets": {}, "server": []},
+        "left": {"keys": [], "packets": {}, "server": []},
         "live": {"commands": [], "seeds": []},
         "map": network_map.observe(server, (issuer, 3), (joiner, 3)),
         "replayed": replayed,

@@ -41,6 +41,7 @@ pub(crate) mod sequence;
 pub(crate) mod signals;
 pub(crate) mod vehicles;
 
+use crate::network::{network_server, networking};
 use crate::settings_type::settings_game;
 use crate::viewport::mark_tile_dirty_by_tile;
 use std::ffi::CStr;
@@ -1717,10 +1718,7 @@ pub(crate) fn after_load_story_book() {
 /// saved-by-server savegame. There are no clients with a backup, so clear it.
 /// Furthermore before savegame version `SLV_192` the actual content was always corrupt.
 pub(crate) fn clear_order_backups() {
-    if !crate::command_post::networking()
-        || crate::command_post::network_server()
-        || version_before(SaveLoadVersion::SLV_192)
-    {
+    if !networking() || network_server() || version_before(SaveLoadVersion::SLV_192) {
         /* Note: The original cannot use CleanPool since that skips part of the destructor
          * and then leaks un-reachable Orders in the order pool. */
         for ob in iterate_order_backups() {

@@ -950,7 +950,7 @@ fn scan_scenarios(rescan: bool) {
 /// compare it to and `md5sum` whether to look at the md5sum or the id. Returns the filename of the
 /// file, which the scanner keeps for the process, else `None`.
 #[expect(unsafe_code, reason = "a borrow of the module's static")]
-fn find_scenario(ci: &ContentInfo, md5sum: bool) -> Option<ByteSpan> {
+pub(crate) fn find_scenario(ci: &ContentInfo, md5sum: bool) -> Option<ByteSpan> {
     scan_scenarios(false);
 
     // SAFETY: The module's contract; the borrow ends with the search.
@@ -1206,13 +1206,6 @@ pub unsafe extern "C" fn openttd_rust_fios_get_savegame_list_callback(
 #[expect(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_scan_scenarios() {
     scan_scenarios(true);
-}
-
-/// `FindScenario`: the filename, which lives for the process, or a null span for `std::nullopt`.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_find_scenario(ci: &ContentInfo, md5sum: bool) -> ByteSpan {
-    find_scenario(ci, md5sum).unwrap_or(ByteSpan::EMPTY)
 }
 
 /// `ShowSaveLoadDialog` (`fios.h`): launch the save or load dialogue in the given mode. It goes

@@ -42,6 +42,7 @@ use crate::industry::INDUSTRY_POOL;
 use crate::linkgraph_type::DistributionType;
 use crate::map_func::{Map, World};
 use crate::math::clamp;
+use crate::network::{network_dedicated, network_server, networking};
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_config::{
     GRFConfigFlag, GRFListCompatibility, GRFStatus, grfconfig, is_good_grf_config_list, list_at,
@@ -173,18 +174,6 @@ impl Services {
     /// The engine queries' table.
     fn capabilities(&self) -> &crate::engine_capabilities::Services {
         self.session().engines().capabilities
-    }
-    /// `_networking`.
-    fn networking(&self) -> bool {
-        (self.session().company().finance.networking)()
-    }
-    /// `_network_server`.
-    fn network_server(&self) -> bool {
-        (self.session().company().network_server)()
-    }
-    /// `_network_dedicated`.
-    fn network_dedicated(&self) -> bool {
-        (self.world().dedicated)()
     }
 }
 
@@ -840,14 +829,14 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
         } else {
             PauseModes::default()
         });
-    } else if a.network_dedicated() && pause_mode().test(PauseMode::Error) {
+    } else if network_dedicated() && pause_mode().test(PauseMode::Error) {
         debug!(
             net,
             0, "The loading savegame was paused due to an error state"
         );
         debug!(net, 0, "  This savegame cannot be used for multiplayer");
         return Err(Failure::ReturnFalse(STR_NULL));
-    } else if !a.networking() || a.network_server() {
+    } else if !networking() || network_server() {
         /* If we are in singleplayer mode, i.e. not networking, and loading the
          * savegame or we are loading the savegame as network server we do
          * not want to be bothered by being paused because of the automatic
@@ -928,7 +917,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     let gcf_res = is_good_grf_config_list(grfconfig());
     log_grf_changes();
 
-    if a.networking() && gcf_res != GRFListCompatibility::GLC_ALL_GOOD {
+    if networking() && gcf_res != GRFListCompatibility::GLC_ALL_GOOD {
         return Err(Failure::ReturnFalse(
             STR_NETWORK_ERROR_CLIENT_NEWGRF_MISMATCH,
         ));
@@ -1084,7 +1073,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     /* From version 16.0, we included autorenew on engines, which are now saved, but
      *  of course, we do need to initialize them for older savegames. */
     if version_before(SaveLoadVersion::SLV_16) {
-        let client_settings = (!a.network_dedicated()).then(|| settings_client().company.get());
+        let client_settings = (!network_dedicated()).then(|| settings_client().company.get());
         companies::company_renewal(s, client_settings);
     }
 
@@ -1874,7 +1863,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
     super::signals::reset_signal_handlers();
 
     // SAFETY: The module's contract: the process-lifetime station table.
-    crate::saveload::linkgraph_sl::after_load_link_graphs(session.schedule(), company, unsafe {
+    crate::saveload::linkgraph_sl::after_load_link_graphs(session.schedule(), unsafe {
         &*session.station
     });
 
@@ -1888,7 +1877,7 @@ fn convert(a: &Services, frame: &session::Session<'_>) -> Result<(), Failure> {
      *  a company does not exist yet. So create one here.
      * 1 exception: network-games. Those can have 0 companies
      *   But this exception is not true for non-dedicated network servers! */
-    if !a.networking() || (a.networking() && a.network_server() && !a.network_dedicated()) {
+    if !networking() || (networking() && network_server() && !network_dedicated()) {
         let first_human_company = crate::company::get_first_playable_company_id(company);
         if !is_valid_id(company, first_human_company) {
             let c = crate::company::do_startup_new_company(
