@@ -82,8 +82,8 @@ pub struct WaterCommandServices {
 }
 
 /// `CmdBuildShipDepot`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildShipDepot {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildShipDepot {
     /// Tile where ship depot is built.
     pub tile: TileIndex,
     /// Depot orientation (Axis).
@@ -91,15 +91,15 @@ pub(crate) struct CmdBuildShipDepot {
 }
 
 /// `CmdBuildLock`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildLock {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildLock {
     /// Tile where to place the lock.
     pub tile: TileIndex,
 }
 
 /// `CmdBuildCanal`'s parameters.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildCanal {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildCanal {
     /// End tile of stretch-dragging.
     pub tile: TileIndex,
     /// Start tile of stretch-dragging.

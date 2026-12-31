@@ -13,7 +13,6 @@
 //! The statics of this module are read and written on the thread that holds the game state alone, by
 //! one load or store of a member each.
 
-use crate::dropdown::show_drop_down_list;
 use crate::newgrf_badge_gui::{
     BadgedType, draw_badge_name_list, make_drop_down_list_badge_icon_item,
     make_drop_down_list_badge_item,
@@ -35,24 +34,24 @@ use openttd_kernels::gui_api::{
     CmdBuildSignalTrack, CmdBuildSingleRail, CmdBuildSingleSignal, CmdBuildTrainDepot,
     CmdBuildTunnel, CmdConvertRail, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
     CmdRemoveRailroadTrack, CmdRemoveSignalTrack, CmdRemoveSingleRail, CmdRemoveSingleSignal,
-    CommandCallback, CompanyRef, Dimension, DropDownList, DropDownOptions, EventState,
-    GUIBadgeClasses, GUISettings, GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET,
-    Map, NWidContainerFlag, NWidContainerFlags, NWidgetPart, PAL_NONE, Picker, PickerItem,
-    PickerItems, Point, PostedCommand, Rect, RustWindowDesc, SPR_CURSOR_BRIDGE,
-    SPR_CURSOR_RAIL_STATION, SPR_CURSOR_WAYPOINT, SPR_IMG_AUTORAIL, SPR_IMG_BRIDGE,
-    SPR_IMG_CONVERT_RAIL, SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE,
-    SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE,
+    CommandCallback, CompanyRef, Dimension, DropDownList, EventState, GUIBadgeClasses, GUISettings,
+    GameState, HighLightStyle, Hotkey, HotkeyList, INVALID_WIDGET, Map, NWidContainerFlag,
+    NWidContainerFlags, NWidgetPart, PAL_NONE, Picker, PickerItem, PickerItems, Point,
+    PostedCommand, Rect, RustWindowDesc, SPR_CURSOR_BRIDGE, SPR_CURSOR_RAIL_STATION,
+    SPR_CURSOR_WAYPOINT, SPR_IMG_AUTORAIL, SPR_IMG_BRIDGE, SPR_IMG_CONVERT_RAIL,
+    SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS,
+    SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE,
     SPR_IMG_SIGNAL_CONVERT, SPR_IMG_TUNNEL_RAIL, SPR_IMG_WAYPOINT, STATION_CLASS_ITEMS,
     STATION_PICKER, SZSP_NONE, SignalCycleSettings, SignalGUISettings, StationClassID,
     StationCoverageType, StationPickerCmd, StationSpecRef, THD, TileArea, TooltipCloseCondition,
     VehicleType, ViewportDragDropSelectionProcess, ViewportPlaceMethod, WAYPOINT_PICKER,
     WN_GAME_OPTIONS_GAME_SETTINGS, WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowClass,
-    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition,
-    WindowRecord, WindowRef, World, align_initial_construction_toolbar, calendar_year,
-    can_build_vehicle_infrastructure, centre_bounds, check_redraw_rail_waypoint_coverage,
-    check_redraw_station_coverage, close_window_by_class, close_window_by_id, ctrl_pressed,
-    cur_railtype, draw_clipped_to, draw_sprite, draw_station_coverage_area_text, draw_station_tile,
-    draw_train_depot_sprite, draw_waypoint_sprite, find_first_track, find_window_by_id, game_mode,
+    WindowDefaultFlag, WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    World, align_initial_construction_toolbar, calendar_year, can_build_vehicle_infrastructure,
+    centre_bounds, check_redraw_rail_waypoint_coverage, check_redraw_station_coverage,
+    close_window_by_class, close_window_by_id, ctrl_pressed, cur_railtype, draw_clipped_to,
+    draw_sprite, draw_station_coverage_area_text, draw_station_tile, draw_train_depot_sprite,
+    draw_waypoint_sprite, find_first_track, find_window_by_id, game_mode,
     get_axis_for_new_rail_waypoint, get_build_tunnel_end_tile, get_company_rail_types,
     get_digit_width, get_encoded_string, get_height, get_rail_type_info, get_rail_types,
     get_sprite_size, get_string, get_tile_track_status_in_world, gui_place_proc_drag_xy,
@@ -1316,7 +1315,7 @@ pub(crate) fn show_build_rail_toolbar(railtype: RailType) -> Option<WindowRef> {
 }
 
 /// `TileArea(start, end)`.
-fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
+pub(crate) fn area_between(start: TileIndex, end: TileIndex) -> TileArea {
     let map = World::new(shared()).dimensions;
     TileArea::from_corners(map, shared().map_size(), start, end)
 }
@@ -1886,7 +1885,7 @@ impl WindowHandler for BuildRailStationWindow {
 }
 
 /// The size of a button with a picture of this size.
-fn preview_size(width: i32, height: i32) -> Dimension {
+pub(crate) fn preview_size(width: i32, height: i32) -> Dimension {
     let fullbevel = widget_dimensions().fullbevel;
     Dimension {
         width: scale_gui_trad(width)
@@ -1904,7 +1903,7 @@ fn preview_size(width: i32, height: i32) -> Dimension {
     clippy::cast_sign_loss,
     reason = "the original's conversion of the distance to uint8_t"
 )]
-const fn pip(distance: i32) -> u8 {
+pub(crate) const fn pip(distance: i32) -> u8 {
     distance as u8
 }
 
@@ -2811,23 +2810,4 @@ pub(crate) fn get_rail_type_drop_down_list(
     }
 
     list
-}
-
-/// `ShowDropDownList(w, GetRailTypeDropDownList(for_replacement, for_replacement), ...)`, for the
-/// C++ windows: the replacement window alone offers all types.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_rail_type_drop_down_list(
-    w: *mut WindowRecord,
-    for_replacement: bool,
-    selected: i32,
-    button: WidgetID,
-    width: u32,
-    options: DropDownOptions,
-) {
-    let list = get_rail_type_drop_down_list(for_replacement, for_replacement);
-    show_drop_down_list(WindowRef::new(w), list, selected, button, width, options);
 }

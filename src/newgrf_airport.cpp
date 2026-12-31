@@ -99,20 +99,3 @@ AirportResolverObject::AirportResolverObject(TileIndex tile, Station *st, const 
 {
 	openttd_rust_airport_resolver_object(this->CommonState(), &this->airport_scope.state);
 }
-
-SpriteID GetCustomAirportSprite(const AirportSpec *as, uint8_t layout)
-{
-	return openttd_rust_custom_airport_sprite(as, layout);
-}
-
-/**
- * Get a custom text for the airport.
- * @param as The airport type's specification.
- * @param layout The layout index.
- * @param callback The callback to call.
- * @return The custom text.
- */
-StringID GetAirportTextCallback(const AirportSpec *as, uint8_t layout, uint16_t callback)
-{
-	return StringID{openttd_rust_airport_text_callback(as, layout, callback)};
-}

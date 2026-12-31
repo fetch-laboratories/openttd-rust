@@ -103,8 +103,6 @@ struct Company : CompanyPool::PoolItem<&_company_pool> {
 	const OpenTTDCompanyRecord &Record() const { return *this->record; }
 	CompanyFinances &Finances() { return this->record->finances; }
 	const CompanyFinances &Finances() const { return this->record->finances; }
-	EngineRenewList &RenewalList() { return this->record->renewal_head; }
-	const EngineRenewList &RenewalList() const { return this->record->renewal_head; }
 
 	/**
 	 * Check whether the given public key is contained in the company's allow list.

@@ -163,18 +163,6 @@ inline Point GetToolbarAlignedWindowPosition(int window_width)
 	return pt;
 }
 
-/**
- * Compute the position of the construction toolbars.
- * @param window_width the width of the toolbar to get the position for.
- * @return Coordinate of the top-left corner of the new toolbar.
- */
-inline Point AlignInitialConstructionToolbar(int window_width)
-{
-	Point pt;
-	openttd_rust_align_initial_construction_toolbar(window_width, pt);
-	return pt;
-}
-
 struct HotkeyList;
 struct OpenTTDHotkeyList;
 
@@ -1082,20 +1070,6 @@ inline void Scrollbar::SetCapacityFromWidget(Window *w, WidgetID widget, int pad
  * @return Row number clicked at. If clicked at a wrong position, #Scrollbar::npos is returned.
  */
 inline Scrollbar::size_type Scrollbar::GetScrolledRowFromWidget(int clickpos, const Window * const w, WidgetID widget, int padding, int line_height) const { return openttd_rust_scrollbar_get_scrolled_row_from_widget(this->Widget(), clickpos, w, widget, padding, line_height); }
-
-/**
- * Base class for windows opened from a toolbar.
- */
-class PickerWindowBase : public Window {
-
-public:
-	PickerWindowBase(WindowDesc &desc, Window *parent) : Window(desc)
-	{
-		this->parent = parent;
-	}
-
-	void Close([[maybe_unused]] int data = 0) override;
-};
 
 inline Window *BringWindowToFrontById(WindowClass cls, WindowNumber number) { return openttd_rust_bring_window_to_front_by_id(cls, number); }
 

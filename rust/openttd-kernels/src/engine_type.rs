@@ -247,7 +247,7 @@ crate::strong_typedef_type::impl_base!(EngineDisplayFlags, u8);
 
 crate::base_bitset_type::impl_enum_bitset!(
     EngineDisplayFlags, EngineDisplayFlag, u8;
-    EMPTY, from_element, test, reset
+    EMPTY, from_element, test, set, reset, flip
 );
 
 crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);

@@ -148,7 +148,7 @@ pub extern "C" fn openttd_rust_group_pool() -> *mut PoolCore {
 
 /// A live [`Group`], read and written in place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct GroupRef(pub(crate) *mut Group);
+pub struct GroupRef(pub(crate) *mut Group);
 
 /// The cursor `for (const GroupID &childgroup : g->children)` walks: each step looks up the
 /// first child after the last one, so no borrow of the set lives across the loop body.
@@ -178,11 +178,13 @@ impl GroupRef {
         Self(GROUP_POOL.get(index))
     }
     /// `Group::GetIfValid(index)`.
-    pub(crate) fn get_if_valid(index: GroupID) -> Option<Self> {
+    #[must_use]
+    pub fn get_if_valid(index: GroupID) -> Option<Self> {
         GROUP_POOL.get_if_valid(index).map(Self)
     }
     /// `Group::IsValidID(index)`.
-    pub(crate) fn is_valid_id(index: GroupID) -> bool {
+    #[must_use]
+    pub fn is_valid_id(index: GroupID) -> bool {
         Self::get_if_valid(index).is_some()
     }
     /// `Group::Iterate()`: every group in ascending index order. A body may delete the group
@@ -217,7 +219,9 @@ impl GroupRef {
         get index: GroupID;
         both owner, set_owner: Owner;
         get vehicle_type: VehicleType;
-        both flags, set_flags: GroupFlags;
+        /// `Group::flags`: group flags.
+        @public get flags: GroupFlags;
+        set flags, set_flags: GroupFlags;
         both parent, set_parent: GroupID;
         both number, set_number: u16;
     }

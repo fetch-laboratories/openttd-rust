@@ -1045,12 +1045,12 @@ pub(crate) fn cmd_change_setting(
 }
 
 /// Arguments of `CmdChangeCompanySetting`, in command order.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdChangeCompanySetting<T> {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdChangeCompanySetting<T> {
     /// The name of the company setting to change.
-    pub(crate) name: T,
+    pub name: T,
     /// The new value for the setting.
-    pub(crate) value: i32,
+    pub value: i32,
 }
 
 command_args!(CMD_CHANGE_COMPANY_SETTING: for<'a> CmdChangeCompanySetting<&'a [u8]> {

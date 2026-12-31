@@ -23,6 +23,7 @@ pub(crate) mod records;
 #[cfg(test)]
 mod tests;
 
+use crate::autoreplace_gui::add_remove_engine_from_autoreplace_and_build_windows;
 use crate::command::PostedCommand;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
@@ -216,8 +217,6 @@ crate::abi::service_table! {
     fn abi_service_table;
     /// The tables and the unported GUI callees the engine bodies use.
     "OpenTTDEngineServices" ["engine"] => pub struct Services {
-        /// `AddRemoveEngineFromAutoreplaceAndBuildWindows(type)` (`autoreplace_gui.cpp`).
-        pub add_remove_engine_from_autoreplace_and_build_windows: extern "C" fn(VehicleType),
         /// The engine table: the engine pool's lookups and its walk.
         pub capabilities: &'static crate::engine_capabilities::Services = &crate::engine_capabilities::TEST_TABLE,
         /// The company table: the company pool, its members and the command result table.
@@ -326,17 +325,22 @@ pub(crate) fn is_enabled(e: EngineRef) -> bool {
 }
 
 /// `Engine::GetDisplayVariant`: get the last display variant for an engine.
-fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
+fn get_display_variant(s: &crate::engine_capabilities::Services, e: EngineRef) -> EngineRef {
     let display_last_variant = e.display_last_variant();
     if display_last_variant == e.index() || display_last_variant == EngineID::Invalid {
         return e;
     }
-    get(s.capabilities, display_last_variant)
+    get(s, display_last_variant)
 }
 
 /// `Engine::IsVariantHidden`: check whether the engine variant chain is hidden in the GUI for
 /// the given company.
-pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> bool {
+#[must_use]
+pub fn is_variant_hidden(
+    s: &crate::engine_capabilities::Services,
+    e: EngineRef,
+    c: CompanyID,
+) -> bool {
     /* In case company is spectator. */
     if c >= MAX_COMPANIES {
         return false;
@@ -352,7 +356,7 @@ pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> boo
     let mut re = e;
     let mut ve = get_display_variant(s, re);
     while !ve.is_hidden(c) && re.info().variant_id() != EngineID::Invalid {
-        re = get(s.capabilities, re.info().variant_id());
+        re = get(s, re.info().variant_id());
         ve = get_display_variant(s, re);
     }
 
@@ -415,7 +419,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
             /* Early retirement is enabled and we're past the date... */
             e.set_company_avail(CompanyMask::default());
             clear_last_variant(s, e.index(), e.r#type());
-            (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+            add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
         }
     }
 
@@ -454,7 +458,7 @@ pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: boo
                 e.set_reliability(e.reliability_final());
                 /* Kick this engine out of the lists */
                 clear_last_variant(s, e.index(), e.r#type());
-                (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+                add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
             }
         }
     }
@@ -683,7 +687,7 @@ fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
     }
 
     if company == CompanyID::from_base((s.shared().local_company)()) {
-        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+        add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
 
         /* Update the toolbar. */
         invalidate_window_data(
@@ -710,7 +714,7 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
 
     if company == CompanyID::from_base((s.shared().local_company)()) {
         clear_last_variant(s, e.index(), e.r#type());
-        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+        add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
     }
 }
 
@@ -915,7 +919,7 @@ fn cmd_set_vehicle_visibility(
 
     if flags.test(DoCommandFlag::Execute) {
         e.set_company_hidden(*e.company_hidden().set_to(current_company, hide));
-        (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+        add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
     }
 }
 
@@ -1037,7 +1041,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         (e.flags() & !EngineFlags::from_element(EngineFlag::ExclusivePreview))
             | EngineFlags::from_element(EngineFlag::Available),
     );
-    (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
+    add_remove_engine_from_autoreplace_and_build_windows(e.r#type());
 
     /* Now available for all companies */
     e.set_company_avail(*e.company_avail().set_all());
@@ -1362,7 +1366,7 @@ pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
     c: u8,
 ) -> u8 {
     u8::from(is_variant_hidden(
-        s,
+        s.capabilities,
         EngineRef::of(e),
         CompanyID::from_base(c),
     ))

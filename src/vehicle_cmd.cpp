@@ -22,7 +22,6 @@
 #include "vehiclelist.h"
 #include "engine_func.h"
 #include "articulated_vehicles.h"
-#include "autoreplace_gui.h"
 #include "group.h"
 #include "order_backup.h"
 #include "ship.h"

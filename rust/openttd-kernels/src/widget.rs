@@ -1379,7 +1379,8 @@ impl WidgetRef {
     /// to the button or to the drop-down. Returns whether the point refers to the button.
     ///
     /// Note: the magic constants are also used at `DrawButtonDropdown`.
-    fn button_hit(self, pt: Point) -> bool {
+    #[must_use]
+    pub fn button_hit(self, pt: Point) -> bool {
         let dropdown_width = leaf_dimensions().dropdown.width;
         if current_text_dir() == TextDirection::TD_LTR {
             let button_width = self

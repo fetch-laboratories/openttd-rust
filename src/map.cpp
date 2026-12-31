@@ -144,20 +144,3 @@ uint DistanceFromEdge(TileIndex tile)
 	const uint minh = std::min(xh, yh);
 	return std::min(minl, minh);
 }
-
-/**
- * Gets the distance to the edge of the map in given direction.
- * @param tile the tile to get the distance from
- * @param dir the direction of interest
- * @return the distance from the edge in tiles
- */
-uint DistanceFromEdgeDir(TileIndex tile, DiagDirection dir)
-{
-	switch (dir) {
-		case DIAGDIR_NE: return             TileX(tile) - (_settings_game.construction.freeform_edges ? 1 : 0);
-		case DIAGDIR_NW: return             TileY(tile) - (_settings_game.construction.freeform_edges ? 1 : 0);
-		case DIAGDIR_SW: return Map::MaxX() - TileX(tile) - 1;
-		case DIAGDIR_SE: return Map::MaxY() - TileY(tile) - 1;
-		default: NOT_REACHED();
-	}
-}

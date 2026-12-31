@@ -40,6 +40,7 @@ use crate::town_type::TownID;
 use crate::track_type::{Track, TrackBits};
 use crate::vehicle_type::{AccelerationModel, VehicleType};
 use crate::water_map::{DepotPart, WaterClass};
+use crate::window::installed::{NO_WINDOWS, RustWindows};
 use crate::window_openers::Openers;
 use std::cell::{Cell, RefCell};
 
@@ -153,19 +154,19 @@ fn bind_openers() {
     extern "C" fn show_station_view_window(station: StationID) {
         opened("station", station.base().into(), None);
     }
-    extern "C" fn show_waypoint_window(wp: StationID) {
-        opened("waypoint", wp.base().into(), None);
-    }
     let openers = leak(Openers {
         show_company,
         show_depot_window,
         show_industry_view_window,
         show_station_view_window,
-        show_waypoint_window,
         ..Openers::TEST_TABLE
     });
     // SAFETY: The table is leaked.
     unsafe { crate::window_openers::openttd_rust_window_openers_bind(openers) };
+    crate::window::installed::install(leak(RustWindows {
+        show_waypoint_window: |wp| opened("waypoint", wp.base().into(), None),
+        ..NO_WINDOWS
+    }));
 }
 
 /// Clear land is named by its ground, and by a text of its own under snow; grass without any

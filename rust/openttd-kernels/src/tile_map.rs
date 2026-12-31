@@ -445,6 +445,11 @@ impl crate::map_func::World<'_> {
     pub(crate) fn size(&self) -> (u32, u32) {
         (self.dimensions.size_x(), self.size_y())
     }
+    /// `Map::Size` of the acquired allocation, the count that it holds.
+    #[must_use]
+    pub fn map_size(&self) -> u32 {
+        self.types.count()
+    }
     /// Run a header helper with the entry's reporting reader at each source assertion.
     /// `read` owns its captures, as [`TileTypeAccess::asserted`]'s does.
     #[expect(
@@ -544,7 +549,8 @@ impl crate::map_func::World<'_> {
         reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    pub(crate) fn tile_slope_z(&self, t: TileIndex) -> (Slope, i32) {
+    #[must_use]
+    pub fn tile_slope_z(&self, t: TileIndex) -> (Slope, i32) {
         let (_, size_y) = self.size();
         if t < self.types.count() {
             // Clamped corners of an in-range tile are in range: no `TileHeight` assertion fails.
@@ -602,7 +608,8 @@ impl crate::map_func::World<'_> {
     }
     /// `GetTileMaxZ`.
     #[inline]
-    pub(crate) fn tile_max_z(&self, t: TileIndex) -> i32 {
+    #[must_use]
+    pub fn tile_max_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
         match get_tile_max_z(&self.types, t, x, y) {
             Some(value) => value,
@@ -615,7 +622,8 @@ impl crate::map_func::World<'_> {
         reason = "hot per-tile map/slope/height helper inlined at map-traversal call sites"
     )]
     #[inline(always)]
-    pub(crate) fn tile_slope(&self, t: TileIndex) -> Slope {
+    #[must_use]
+    pub fn tile_slope(&self, t: TileIndex) -> Slope {
         self.tile_slope_z(t).0
     }
     /// `IsValidTile`: checks if a tile is valid, i.e. inside the map and not a void tile.
