@@ -30,7 +30,7 @@ use openttd_kernels::gui_api::{
     sort_button_width, sorted_industry_types, std_sort, str_natural_compare, to_percent8,
     widget_dimensions, with_cur_dpi,
 };
-use openttd_kernels::industry_type::{IndustryID, IndustryType};
+use openttd_kernels::industry_type::IndustryID;
 use openttd_kernels::strings_type::StringParameterData::{Integer, String};
 use openttd_kernels::strings_type::{MAX_CHAR_LENGTH, StringID};
 use openttd_kernels::table::strings::{
@@ -167,7 +167,7 @@ fn industry_name_sorter(a: IndustryRef, b: IndustryRef) -> bool {
 fn industry_type_sorter(a: IndustryRef, b: IndustryRef) -> bool {
     let types = sorted_industry_types();
     let place = |i: IndustryRef| {
-        let r#type: IndustryType = i.r#type();
+        let r#type = i.r#type();
         types
             .iter()
             .position(|&it| it == r#type)
