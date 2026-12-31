@@ -608,7 +608,7 @@ MAIL_WAGON, POWERED_WAGON, ARMOURED_WAGON = 28, 36, 37
 COAL_LORRY, LATER_COAL_LORRY = 8, 9
 OIL_SHIP, CARGO_SHIP = 1, 8
 JET, LONGER_JET = 16, 14
-PURCHASE_TEXT, MODIFY_PROPERTY = 0x23, 0x36  # CBID_VEHICLE_*.
+PURCHASE_TEXT, MODIFY_PROPERTY, ENGINE_NAME = 0x23, 0x36, 0x161  # CBID_VEHICLE_*.
 # Where the running costs of steam engines are in the original's table of prices.
 STEAM_RUNNING_COST = 0x4C30
 
@@ -672,6 +672,27 @@ def answers(file: File, feature: int, local: int, text: int, cost: int) -> None:
     )
 
 
+def named_by_context(file: File, local: int, names: Mapping[int, int]) -> None:
+    """The callback for the name of a train's engine or wagon: a text for each
+    `EngineNameContext`, and elsewhere its own name."""
+    file.add(grf_property(TRAINS, local, 0x31, b"\x01"))  # VehicleCallbackMask::Name.
+    for setid, text in enumerate(names.values()):
+        in_register = adjusts(
+            (ADD, CONSTANT, 0, text),
+            (STORE, CONSTANT, 0, 0x100),
+            (RESULT, CONSTANT, 0, 0),
+        )
+        file.add(choice(TRAINS, setid, in_register, {0: 0x840F}, 0x840F))
+    by_context, root = len(names), len(names) + 1
+    context, callback = adjusts((ADD, 0x10, 0, 0xFF)), adjusts((ADD, 0x0C, 0, 0xFFFF))
+    texts_by_context = {name: setid for setid, name in enumerate(names)}
+    file.add(
+        choice(TRAINS, by_context, context, texts_by_context, FAILED),
+        choice(TRAINS, root, callback, {ENGINE_NAME: by_context}, FAILED),
+        sprite_binding(TRAINS, [local], [], root),
+    )
+
+
 def purchase_lists(file: File) -> None:
     """What the lists of engines and their details show: groups of variants, one inside
     another, badges in three classes, additional texts, prices by a callback, a ship that is
@@ -680,6 +701,7 @@ def purchase_lists(file: File) -> None:
     badges(file)
     file.add(
         texts(0xD030, b"Quiet inside", b"Smells of oil", b"Tows a boat", b"Has wings"),
+        texts(0xD034, b"Timber", b"Timber on sale"),
     )
     file.add(
         grf_property(TRAINS, ELECTRIC_ENGINE, 0x1B, word(250)),
@@ -726,6 +748,8 @@ def purchase_lists(file: File) -> None:
     with_badges(file, AIRCRAFT, JET, OTHER, NEW)
     answers(file, TRAINS, ELECTRIC_ENGINE, 0x30, 60)
     answers(file, TRAINS, OIL_WAGON, 0xD031, 90)
+    # EngineNameContext::Generic, which the box for a new name shows, and PurchaseList.
+    named_by_context(file, WOOD_WAGON, {0x00: 0xD034, 0x20: 0xD035})
     answers(file, ROADVEHICLES, COAL_LORRY, 0x31, 200)
     answers(file, SHIPS, CARGO_SHIP, 0xD032, 240)
     answers(file, AIRCRAFT, JET, 0xD033, 10)

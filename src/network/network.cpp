@@ -14,8 +14,6 @@
 #include "../timer/timer_game_economy.h"
 #include "network_internal.h"
 #include "network_content.h"
-#include "network_crypto.h"
-#include "network_gamelist.h"
 #include "network_base.h"
 #include "network_gui.h"
 #include "../console_func.h"
@@ -26,14 +24,12 @@
 #include "../core/pool_func.hpp"
 #include "../error.h"
 #include "../misc_cmd.h"
-#include "../rust/network_client_ffi.h"
 #include "../rust/network_frame_table.h"
 #include "../rust/session_native.hpp"
 #include "../rust/string_services.h"
 
 #include "table/strings.h"
 #include "../rust/network_lifecycle_ffi.h"
-#include "abi-table-network_client.h"
 #include "abi-table-network_content.h"
 #include "../rust/owned_bytes.h"
 
@@ -43,15 +39,6 @@
 static RustRecordPoolBase _networkclientinfo_pool_base(PoolType::NetworkClient, openttd_rust_network_client_info_pool());
 static RustRecordPoolBase _networkadminsocket_pool_base(PoolType::NetworkAdmin, openttd_rust_network_admin_socket_pool());
 static RustRecordPoolBase _networkclientsocket_pool_base(PoolType::NetworkClient, openttd_rust_network_client_socket_pool());
-
-/**
- * We want to disconnect from the host/clients.
- * @param close_admins Whether the admin sockets need to be closed as well.
- */
-void NetworkDisconnect(bool close_admins)
-{
-	openttd_rust_network_disconnect(&GetRustNetworkFrameServices(), close_admins);
-}
 
 /**
  * We have to do some (simple) background stuff that runs normally,
@@ -76,35 +63,21 @@ static_assert(NETWORK_ERROR_WRONG_REVISION == 8 && NETWORK_ERROR_FULL == 14 && N
 static_assert(NETWORK_ERROR_INVALID_CLIENT_NAME == 20 && NETWORK_ERROR_NAME_IN_USE == 9 && NETWORK_ERROR_KICKED == 12 && NETWORK_ERROR_ILLEGAL_PACKET == 4);
 static_assert(PACKET_SERVER_ERROR == 3 && PACKET_SERVER_ERROR_QUIT == 43 && PACKET_SERVER_QUIT == 41 && PACKET_SERVER_SHUTDOWN == 9 && PACKET_SERVER_NEWGAME == 8);
 static_assert(PACKET_SERVER_WELCOME == 16 && PACKET_SERVER_WAIT == 19 && PACKET_SERVER_MAP_BEGIN == 20 && PACKET_SERVER_JOIN == 25);
-static_assert(NETWORK_JOIN_STATUS_CONNECTING == 0 && NETWORK_JOIN_STATUS_AUTHORIZING == 1 && NETWORK_JOIN_STATUS_WAITING == 2);
-static_assert(NETWORK_JOIN_STATUS_DOWNLOADING == 3 && NETWORK_JOIN_STATUS_PROCESSING == 4 && NETWORK_JOIN_STATUS_REGISTERING == 5);
 static_assert(NETWORK_CHAT_LENGTH == 900);
 static_assert(PACKET_CLIENT_JOIN == 2 && PACKET_CLIENT_IDENTIFY == 13 && PACKET_CLIENT_NEWGRFS_CHECKED == 15);
 static_assert(PACKET_CLIENT_GETMAP == 18 && PACKET_CLIENT_MAP_OK == 24 && PACKET_CLIENT_ERROR == 42 && PACKET_CLIENT_QUIT == 40);
 static_assert(NETWORK_ERROR_GENERAL == 0 && NETWORK_ERROR_DESYNC == 1 && NETWORK_ERROR_SAVEGAME_FAILED == 2 && NETWORK_ERROR_CONNECTION_LOST == 3 && NETWORK_ERROR_NEWGRF_MISMATCH == 5);
 
-const OpenTTDNetworkClientServices &GetRustNetworkClientServices() noexcept
-{
-	static const OpenTTDNetworkClientServices services{
-		.show_join_window = []() noexcept { ShowJoinStatusWindow(); },
-		.show_need_password = []() noexcept { ShowNetworkNeedPassword(std::make_shared<NetworkAuthenticationPasswordRequest>()); },
-	};
-	return services;
-}
-
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 {
 	static const OpenTTDNetworkFrameServices services{
-		.client = &GetRustNetworkClientServices(),
 		.command = &GetRustNetworkCommandServices(),
 	};
 	return services;
 }
 
 #include "../rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDNetworkClientServices.hpp"
 #include "abi-visit-OpenTTDNetworkFrameServices.hpp"
-bool CheckAbi_network_client() { return AbiServicesComplete(GetRustNetworkClientServices()); }
 bool CheckAbi_network_frame()
 {
 	return AbiServicesComplete(GetRustNetworkFrameServices());

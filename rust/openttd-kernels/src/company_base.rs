@@ -403,7 +403,8 @@ pub(crate) fn iterate(
     unsafe_code,
     reason = "byte-sized loads of the live record's livery colours"
 )]
-pub(crate) fn get_company_recolour_offset(
+#[must_use]
+pub fn get_company_recolour_offset(
     c: crate::company::CompanyRef,
     livery_scheme: LiveryScheme,
     use_secondary: bool,

@@ -45,6 +45,7 @@ from . import (
     gui_network,
     newgrf_badges,
     newgrf_bridges,
+    newgrf_cargo,
     newgrf_cursor,
     newgrf_drawing,
     newgrf_income,
@@ -72,6 +73,8 @@ SAVE = ROOT / "migration/saves/padhattan-ridge-1996.sav"
 LATER_SAVE = ROOT / "migration/saves/padhattan-ridge-2000.sav"
 # Two companies, of which the second has no vehicles, two signs and a link graph.
 COMPANIES_SAVE = ROOT / "migration/saves/road-crossing.sav"
+# Four companies with 270 stations, whose passengers and mail are distributed over many of them.
+BUSY_SAVE = ROOT / "migration/saves/world-busy-grown.sav"
 TITLE_GAME = ROOT / "media/baseset/opntitle.dat"
 
 LEFT, RIGHT = 1, 3  # SDL's button numbers.
@@ -558,6 +561,8 @@ def available(vehicles: str, name: str) -> Step:
     )
 
 
+# The button of a purchase list that opens the menu of cargoes, beside a rail depot.
+PURCHASE_FILTER = (172, 196)
 # Shift and Ctrl together show the cargo of every vehicle in a window.
 SHOW_CARGO, HIDE_CARGO = hold_keys("show the icons of cargoes", "ctrl", "shift")
 # What the scenarios of vehicles change in the save: commands work while it is paused, wagons
@@ -1534,7 +1539,7 @@ LISTED = {
     "+TWIN2": Game(
         "Twin", clients=(7, 20), size=(512, 512), dates=(730000, 1), hours=6
     ),
-    "+FEWER": Game("Fewer places", clients=(7, 10), size=(1024, 256), hours=700),
+    "+FEWER": Game("With fewer places", clients=(7, 10), size=(1024, 256), hours=700),
     "+LOWER": Game("lower case", clients=(0, 10), dates=(700000, 690000), hours=0),
     "+UPPER": Game("Upper case", clients=(0, 10), dates=(740000, 690000), hours=0),
     "+LOCK1": Game("Locked", clients=(12, 25), password=True, hours=30),
@@ -1550,6 +1555,77 @@ LISTED = {
 OTHER_RELAY = gui_network.TURN - 1
 OPEN, GUARDED = gui_network.Admission(), gui_network.Admission("secret")
 LARGE_SCREEN = {"misc": {"resolution": "1024,768", "gui_scale": 100}}
+
+
+VALUABLES = 10
+
+
+def every_cargo(besides: int | None = None) -> dict[str, int]:
+    """Fields of a station that accepts and rates every cargo of the temperate climate, or all
+    but one."""
+    fields = {"status": 3, "rating": 140}  # Acceptance and rating.
+    return {
+        f"normal[0]/goods[{cargo}]/{name}": value
+        for cargo in range(11)
+        if cargo != besides
+        for name, value in fields.items()
+    }
+
+
+# The buttons of a station's window in the corner that open the groupings and the orders of its
+# cargo.
+GROUP_CARGO, SORT_CARGO = (211, 44), (211, 56)
+# The orders of a list of stations, as its menu has them, and the button that opens its cargoes.
+STATION_ORDERS = (
+    *("name", "type", "waiting cargo", "available cargo"),
+    *("best rating", "worst rating"),
+)
+CARGOES_SHOWN = (207, 44)
+
+
+def long_name(save: Path) -> Path:
+    """The save, paused, with a dock whose name leaves no room for all its ratings in a list."""
+    target = paused(save)
+    names = {9: "A dock with a rather long name!"}
+    target.write_bytes(
+        savegame.set_texts(target.read_bytes(), "STNN", "normal[0]/base[0]/name", names)
+    )
+    return target
+
+
+def neutral_stations(save: Path) -> Path:
+    """The save, played by the third company, with two stations that belong to nobody: that
+    company's vehicles visit one, and only a competitor's the other. Two more have names whose
+    numbers sort otherwise than their digits."""
+    nobody, visited, unvisited = 16, 46, 12  # OWNER_NONE.
+    target = save.with_name("neutral.sav")
+    owned = {"normal[0]/base[0]/owner": nobody}
+    core.patch(
+        played_by(2)(save),
+        target,
+        {"STNN": {visited: {**every_cargo(VALUABLES), **owned}, unvisited: owned}},
+    )
+    names = {
+        visited: "A neutral one with many ratings",
+        unvisited: "A neutral one of others",
+        45: "Line 10",
+        47: "Line 2",
+    }
+    data = savegame.set_texts(
+        target.read_bytes(), "STNN", "normal[0]/base[0]/name", names
+    )
+    chunks = dict(savegame.iter_chunks(data))
+    types, owners, stations = (
+        bytes(chunks[name]["raw"]) for name in ("MAPT", "MAPO", "MAP2")
+    )
+    changed = bytearray(owners)
+    for tile, kind in enumerate(types):
+        number = int.from_bytes(stations[2 * tile : 2 * tile + 2], "big")
+        # MP_STATION. Its owner has the low five bits.
+        if kind >> 4 == 5 and number in (visited, unvisited):
+            changed[tile] = owners[tile] & ~0x1F | nobody
+    target.write_bytes(savegame.set_map_arrays(data, {"MAPO": bytes(changed)}))
+    return target
 
 
 # The modifiers of the keys for chat: to the team or all, to all, to the team, to the server.
@@ -1599,6 +1675,297 @@ def from_title(what: str, y: int, x: int, top: int) -> tuple[Step, Step]:
 
 
 SCRIPTS = {
+    # The cargo of a station's window: every grouping and order with rows open in each column, rows
+    # of "any" station and of reserved cargo, and flows that a job of the link graphs replaces.
+    "gui-station-cargo": Script(
+        "32bpp-optimized",
+        (
+            at_tile(
+                together(
+                    "main view: open the station, and make it larger",
+                    click("", 320, 240),
+                    drag("", (288, 143), (330, 440)),
+                ),
+                *(101, 57),
+            ),
+            click("station: open the passengers", 60, 69),
+            click("station: open the first source", 60, 79),
+            click("station: open the first next hop", 60, 89),
+            choose("station: sort by the waiting amount", SORT_CARGO, 79),
+            click("station: turn the order round", 63, 56),
+            choose("station: sort by the planned station", SORT_CARGO, 89),
+            choose("station: sort by the planned amount", SORT_CARGO, 99),
+            click("station: turn the order back", 63, 56),
+            choose("station: group by source, destination, next", GROUP_CARGO, 67),
+            click("station: open the last column of that", 60, 89),
+            choose("station: group by next, source, destination", GROUP_CARGO, 77),
+            click("station: open the last column of that", 60, 99),
+            choose("station: group by next, destination, source", GROUP_CARGO, 87),
+            choose("station: group by destination, source, next", GROUP_CARGO, 97),
+            click("station: open the last column of that", 60, 89),
+            choose("station: group by destination, next, source", GROUP_CARGO, 107),
+            choose("station: group by source, next, destination", GROUP_CARGO, 57),
+            choose("station: sort by the waiting station", SORT_CARGO, 69),
+            click("station: close the passengers", 60, 69),
+            click("station: open the mail", 60, 79),
+            together(
+                "station: open its first source, and the next hop of that",
+                *(click("", 60, y) for y in (89, 99)),
+            ),
+            wheel("station: scroll down", 60, 200, -5),
+            click("station: open the row under the mouse", 60, 199),
+            click("station: centre on the station of a row", 60, 189, ctrl=True),
+            drag("station: scroll by the bar", (323, 80), (323, 200)),
+            click("station: open another row there", 60, 199),
+            drag("station: make it as small as it gets", (330, 434), (100, 100)),
+            key("close the station", "delete"),
+            at_tile(
+                together(
+                    "main view: open a station with 'any', larger, and its passengers",
+                    click("", 320, 240),
+                    drag("", (288, 143), (288, 300)),
+                    click("", 60, 69),
+                ),
+                *(210, 169),
+            ),
+            click("station of 'any': open the first source", 60, 79),
+            click("station of 'any': turn the order round", 63, 56),
+            click("station of 'any': open the first source again", 60, 79),
+            key("close the station of 'any'", "delete"),
+            at_tile(
+                together(
+                    "main view: open that of reserved cargo, larger, and its passengers",
+                    click("", 320, 240),
+                    drag("", (244, 143), (244, 250)),
+                    click("", 60, 69),
+                ),
+                *(93, 46),
+            ),
+            click("reserved: open the first source", 60, 79),
+            click("reserved: turn the order round", 41, 56),
+            key("close the station of reserved cargo", "delete"),
+            at_tile(click("main view: open that whose flows change", 320, 240), 59, 39),
+            choose("flows: sort by the planned station", (167, 56), 89),
+            click("flows: open the cargo", 60, 69),
+            together(
+                "main toolbar: end the pause, and close what a missing AI opens",
+                click("", 10, 11),
+                click("", 18, 44),
+            ),
+            pause("flows: they are planned anew", 90),
+        ),
+        save=BUSY_SAVE,
+        files=CLEAR_CONSOLE,
+        changes={
+            # The next job of the link graphs joins on the next day, and replaces this share.
+            "DATE": {
+                0: {
+                    **{"date": 735293, "economy_date": 735293},
+                    **{"date_fract": 60, "economy_date_fract": 60},
+                }
+            },
+            "STNN": {100: {"normal[0]/goods[8]/flow[0]/share": 7}},
+        },
+        changed_by=played_by(2),
+    ),
+    # What a station's window shows and does beside its cargo. Mail is not distributed. Station 4
+    # needs more lines than the window has for its ratings and for what it accepts.
+    "gui-station-window": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open a station", 320, 240), 101, 57),
+            click("station: open the mail, which has sources alone", 60, 79),
+            unseen(click("station: click a source, which has no more", 60, 89)),
+            wheel("station: scroll to the last sources", 60, 89, -9),
+            click("station: show the ratings, for which it grows", 35, 153),
+            click("station: show what it accepts again", 35, 253),
+            click("station: close the airport", 106, 153),
+            click("station: open the airport", 106, 153),
+            together(
+                "station: give it another name",
+                click("", 19, 30),
+                text("", " A", 1),
+                key("", "return"),
+            ),
+            click("station: rename it again", 19, 30),
+            click("station name: cancel", 287, 255),
+            together(
+                "station: give it its default name",
+                click("", 19, 30),
+                click("", 222, 255),
+            ),
+            click("station: show the coverage", 177, 153),
+            click("station: hide the coverage", 177, 153),
+            together(
+                "station name: choose to move it",
+                click("", 19, 30),
+                click("", 417, 255),
+            ),
+            click("station: show the coverage meanwhile", 177, 153),
+            click("station: hide it, which shows the station", 177, 153),
+            key("main view: Escape, which ends the moving", "escape"),
+            click("station name: close it", 195, 226),
+            click("station: an extra viewport", 248, 30, ctrl=True),
+            key("close the windows", "delete"),
+            at_tile(click("main view: open the station again", 320, 240), 101, 57),
+            by_console("look elsewhere", "scrollto instant 20 20"),
+            click("station: centre the main view", 248, 30),
+            click("station: open the list of its aircraft", 272, 153),
+            click("station: open the list of its road vehicles", 238, 153),
+            click("station: close it with its lists", 6, 30),
+            at_tile(
+                click("main view: open one that transferred mail has left", 320, 240),
+                *(210, 169),
+            ),
+            choose("station: show the planned mail, without shares", SORT_CARGO, 89),
+            key("close the station", "delete"),
+            at_tile(
+                together(
+                    "main view: open the ratings where a competitor has the rights",
+                    click("", 320, 240),
+                    click("", 35, 143),
+                ),
+                *(170, 223),
+            ),
+            key("close the station of the rights", "delete"),
+            at_tile(click("main view: open a competitor's", 320, 240), 222, 161),
+            unseen(click("station: its name cannot be changed", 19, 30)),
+            key("close the competitor's station", "delete"),
+            at_tile(click("main view: open one with trains", 320, 240), 148, 54),
+            click("station: open the list of its trains", 177, 143),
+            key("close the station of trains", "shift+delete"),
+            together(
+                "open the rail toolbar, and take the demolition",
+                key("", "shift+f7"),
+                click("", 408, 49),
+            ),
+            at_tile(
+                together(
+                    "main view: open a road stop, and demolish it",
+                    key("", "escape"),
+                    click("", 320, 240),
+                    click("", 408, 49),
+                    click("", 320, 240),
+                ),
+                *(20, 28),
+            ),
+        ),
+        ("CmdOpenCloseAirport", "CmdRenameStation", "CmdClearArea"),
+        settings={"gui": {"advanced_vehicle_list": 0}},
+        save=BUSY_SAVE,
+        files={
+            **CLEAR_CONSOLE,
+            f"newgrf/{newgrf_cargo.FILENAME}": newgrf_cargo.long_name(),
+        },
+        changes={
+            "PATS": {0: {"linkgraph.distribution_mail": 0}},
+            "CITY": {
+                11: {"exclusivity": 2, "exclusive_counter": 9},
+                7: {"exclusivity": 3, "exclusive_counter": 9},
+            },
+            "STNN": {4: every_cargo()},
+        },
+        changed_by=lambda save: newgrf_cargo.cargo_save(played_by(2)(save)),
+    ),
+    # The list of a company's stations: its orders, its filters, which last after it closes, and
+    # neutral stations, of which it names those that its vehicles visit.
+    "gui-station-list": Script(
+        "32bpp-optimized",
+        (
+            choose("stations menu: open those of the company", (157, 11), 49),
+            drag("stations: make the list larger", (353, 177), (420, 437)),
+            *(
+                together(
+                    f"stations: sort by {order}, up and down",
+                    choose("", (162, 56), 69 + 10 * place),
+                    click("", 40, 56),
+                )
+                for place, order in enumerate(STATION_ORDERS)
+                if place
+            ),
+            click("stations: turn the order round", 40, 56),
+            choose("stations: sort by the name again", (162, 56), 69),
+            click("stations: only those with trains", 8, 44),
+            click("stations: those with buses as well", 39, 44, ctrl=True),
+            click("stations: no longer those with trains", 8, 44, ctrl=True),
+            click("stations: only those with lorries", 23, 44),
+            click("stations: only airports", 55, 44),
+            click("stations: only docks, of which there are none", 72, 44),
+            click("stations: all of them", 89, 44),
+            choose("stations: only those that rate passengers", CARGOES_SHOWN, 86),
+            click("stations: open the cargoes", *CARGOES_SHOWN),
+            with_ctrl(hold("cargoes: add coal", 207, 106, 8)),
+            with_ctrl(hold("cargoes: add no rating", 207, 76, 8)),
+            with_ctrl(hold("cargoes: take passengers out", 207, 86, 8)),
+            click("cargoes: show more", 207, 196),
+            with_ctrl(hold("cargoes: add one that no station has", 207, 176, 8)),
+            click("cargoes: choose no rating alone", 207, 76),
+            together(
+                "cargoes: take that out too, which leaves none",
+                click("", *CARGOES_SHOWN),
+                with_ctrl(hold("", 207, 76, 8)),
+            ),
+            key("close the stations", "shift+delete"),
+            choose("stations menu: open them, still filtered", (157, 11), 49),
+            choose("stations: choose all", CARGOES_SHOWN, 56),
+            click("stations: centre on the first", 100, 69),
+            click("stations: an extra viewport of the third", 100, 91, ctrl=True),
+            wheel("stations: scroll down", 100, 120, -3),
+            drag("stations: scroll by the bar", (353, 90), (353, 120)),
+            drag("stations: make the list as small as it gets", (353, 177), (100, 100)),
+            key("close the stations once more", "shift+delete"),
+            choose("stations menu: open those of a competitor", (157, 11), 59),
+            key("close those of the competitor", "shift+delete"),
+            choose("stations menu: open them by waiting cargo", (157, 11), 49),
+            choose("stations: sort by the available cargo", (162, 56), 99),
+        ),
+        save=BUSY_SAVE,
+        files=CLEAR_CONSOLE,
+        changed_by=neutral_stations,
+    ),
+    # Both windows in a language that is read from right to left, with periods in place of months:
+    # a company without stations, a dock, and ratings that find no room in the list.
+    "gui-stations-right-to-left": Script(
+        "32bpp-optimized",
+        (
+            choose("stations menu: open those of a company without any", (483, 11), 29),
+            click("stations: open the cargoes, of which none is rated", 433, 44),
+            key("close the empty list", "shift+delete"),
+            choose("stations menu: open those of the competitor", (483, 11), 39),
+            click("stations: open the cargoes", 433, 44),
+            with_ctrl(hold("cargoes: take one out", 433, 96, 8)),
+            key("close the cargoes and the list", "shift+delete"),
+            at_tile(click("main view: open the station of a dock", 320, 240), 197, 15),
+            click("station: open the passengers", 560, 69),
+            click("station: open the first next hop", 560, 79),
+            click("station: open its first destination", 560, 89),
+            choose("station: sort by the planned station", (473, 56), 89),
+            click("station: show the ratings", 598, 143),
+            drag("station: make it larger", (396, 243), (300, 300)),
+            click("station: open the list of its ships", 332, 290),
+            key("close the station of the dock", "shift+delete"),
+            choose("stations menu: open the competitor's again", (483, 11), 39),
+            choose("stations: sort by the waiting cargo", (477, 56), 89),
+            together(
+                "main toolbar: fast forward, and close what a missing AI opens",
+                click("", 608, 11, 2),
+                click("", 629, 11),
+                click("", 629, 30),
+            ),
+            pause("stations: after ten days they are sorted again", 60),
+        ),
+        settings={
+            "misc": {"language": "hebrew.lng"},
+            "gui": {"advanced_vehicle_list": 0},
+        },
+        save=COMPANIES_SAVE,
+        files=CLEAR_CONSOLE,
+        changes={
+            "PATS": {0: {"economy.timekeeping_units": 1}},
+            "STNN": {9: every_cargo()},
+        },
+        changed_by=long_name,
+    ),
     # The server list: servers of every kind, added by address, as a line and with their details.
     "gui-server-list": at_title(
         {str(port): port for port in SERVERS},
@@ -1772,14 +2139,22 @@ SCRIPTS = {
                 )
             ),
             click("start server: cancel, which opens the list", 512, 502),
+            click("start a server again", 886, 725),
+            choose("start server: nobody can find it, for the game", (371, 359), 380),
+            click("start server: generate a game to play", 371, 441),
+            # The game that comes is a server's, which shows its list of clients.
+            replace(click("generate a game: play it", 511, 587), wait=60),
             settings={
                 # At this scale the paddings and widths grow and the font does not. The star that
                 # the original puts beside the button for a set password shows at none: the
                 # button's own area clips it.
                 "misc": {"resolution": "1024,768", "gui_scale": 175},
-                "network": {"server_name": ""},
+                "network": {"server_name": "", "server_port": 0},
+                "server_bind_addresses": {"127.0.0.1": ""},
+                "game_creation": {"map_x": 6, "map_y": 6},
             },
         ),
+        saveless=False,
         shows_folder=True,
     ),
     # Joining a server: each state that the window for it shows, and each way out of it.
@@ -5333,6 +5708,12 @@ industry_list = CTRL+SHIFT+J
         (
             key("open the trains", "shift+f1"),
             click("trains: open the available trains", 300, 249),
+            click("available trains: open the group of an engine", 633, 118),
+            click("available trains: choose it, beside its circle", 618, 118),
+            together(
+                "available trains: close the group, and open the configuration",
+                *(click("", 633, 118), click("", 358, 56)),
+            ),
             choose("trains: replace them", (110, 249), 262),
             click("trains: choose another engine in use", 520, 98),
             click("trains: open the group of an engine", 384, 82),
@@ -5424,6 +5805,160 @@ industry_list = CTRL+SHIFT+J
         save=newgrf_drawing.SAVE,
         newgrf_lookups=True,
         changes=REALISTIC,
+    ),
+    # Buying trains: a filter that nothing passes, engines alone and what carries nothing, wagons
+    # that join the train in the depot, one of them refitted and one of a group inside a group, a
+    # price that is only asked, hiding, names, and the sizes of the window. The trains on sale
+    # stand beside it and show the same groups.
+    "gui-purchase": Script(
+        "32bpp-optimized",
+        (
+            at_tile(click("main view: open the rail depot", 320, 240), 88, 98),
+            click("rail depot: open the new vehicles", 76, 155),
+            key("new vehicles: go to the filter by its key", "f"),
+            text("new vehicles: a name that none has", "zz"),
+            click("new vehicles: clear the filter", 278, 210),
+            choose("new vehicles: engines only", PURCHASE_FILTER, 218),
+            double_click("new vehicles: buy an engine", 140, 242),
+            choose("new vehicles: those that carry nothing", PURCHASE_FILTER, 228),
+            choose("new vehicles: for goods", PURCHASE_FILTER, 278),
+            click("new vehicles: choose the coal truck", 140, 274),
+            click("new vehicles: buy it with a refit", 68, 453),
+            click("new vehicles: choose a head that is not for goods", 140, 226),
+            choose("new vehicles: every cargo", PURCHASE_FILTER, 208),
+            wheel("new vehicles: scroll to the wagons", 140, 266, -9),
+            together(
+                "open the available trains",
+                *(key("", "shift+f1"), click("", 342, 388), click("", 8, 170)),
+            ),
+            wheel("available trains: scroll to the same group", 149, 110, -37),
+            click("new vehicles: open the group of the coal truck", 8, 242),
+            click("new vehicles: open the group inside it", 18, 274),
+            double_click("new vehicles: buy the wagon inside both", 140, 306),
+            click("new vehicles: close the outer group", 8, 242),
+            click("new vehicles: open it again", 8, 242),
+            with_held(
+                "shift",
+                double_click("new vehicles: only ask the price of another", 140, 258),
+            ),
+            click("message: close it", 8, 462),
+            choose("new vehicles: for wood", PURCHASE_FILTER, 369),
+            click("new vehicles: choose the head of the group", 140, 242),
+            click("new vehicles: hide it", 170, 453),
+            click("new vehicles: show what is hidden", 34, 196),
+            click("new vehicles: choose the hidden one", 140, 242),
+            click("new vehicles: show it again", 170, 453),
+            click("new vehicles: choose the wagon in the group", 140, 274),
+            click("new vehicles: choose an empty place", 140, 306),
+            together(
+                "new vehicles: choose the wagon again, and open its name",
+                *(click("", 140, 274), click("", 238, 453)),
+            ),
+            click("name: cancel", 319, 255),
+            together(
+                "new vehicles: rename it",
+                *(click("", 238, 453), text("", " II"), key("", "return")),
+            ),
+            together(
+                "new vehicles: rename it to the default",
+                *(click("", 238, 453), click("", 233, 255)),
+            ),
+            choose("new vehicles: every cargo again", PURCHASE_FILTER, 208),
+            click("new vehicles: scroll by the arrow", 280, 308),
+            drag("new vehicles: scroll by the bar", (280, 250), (280, 226)),
+            drag("new vehicles: make it larger", (282, 453), (380, 465)),
+            click("new vehicles: shade it", 351, 170),
+            click("new vehicles: unshade it", 351, 170),
+            drag("new vehicles: make it smaller", (380, 453), (100, 200)),
+            click("new vehicles: open the menu of cargoes", 160, 196),
+            click("new vehicles: close them with that menu open", 6, 170),
+        ),
+        (
+            *("CmdBuildVehicle", "CmdMoveRailVehicle"),
+            *("CmdSetVehicleVisibility", "CmdRenameEngine"),
+        ),
+        save=newgrf_drawing.SAVE,
+        newgrf_lookups=True,
+        files={**CLEAR_CONSOLE, **BADGE_COLUMNS},
+        changes={
+            **ENGINE_CHANGES,
+            "PATS": {
+                0: {
+                    "vehicle.train_acceleration_model": 1,
+                    "construction.command_pause_level": 3,
+                }
+            },
+        },
+    ),
+    # What the place of a depot changes in the list of what it sells: a rail depot and a tram depot
+    # that are converted while the list is open, and a hangar for helicopters alone, each beside the
+    # list of all vehicles of its type; and an order of road vehicles that ends with their
+    # realistic acceleration.
+    "gui-purchase-depots": Script(
+        "32bpp-optimized",
+        (
+            at_tile(tool("railways menu: open the toolbar", "railways", 33), 77, 36),
+            together(
+                "main view: build a rail depot",
+                *(click("", 431, 49), click("", 512, 368), key("", "escape")),
+            ),
+            click("main view: open the rail depot", 512, 368),
+            click("rail depot: open the new vehicles", 352, 196),
+            tool("railways menu: monorail", "railways", 73),
+            together(
+                "convert the depot, by its key", key("", "c"), click("", 512, 368)
+            ),
+            key("close the windows of trains", "shift+delete"),
+            tool("trams menu: open the toolbar", "trams", 33),
+            together(
+                "main view: build a tram depot", key("", "5"), click("", 576, 368)
+            ),
+            key("close the tram toolbar", "delete"),
+            click("main view: open the tram depot", 576, 368),
+            click("tram depot: open the new vehicles", 71, 113),
+            tool("trams menu: the second type", "trams", 53),
+            together(
+                "convert the tram depot, by its key",
+                *(key("", "c"), click("", 576, 368)),
+            ),
+            click("tram toolbar: close it", 359, 30),
+            key("open the road vehicles", "shift+f2"),
+            click("road vehicles: open the available vehicles", 355, 263),
+            drag("available vehicles: move them down", (100, 44), (100, 200)),
+            click("road vehicles: close them", 18, 44),
+            drag("available vehicles: sort by capacity", (169, 214), (169, 326)),
+            drag("new trams: sort by power for the cost", (497, 44), (497, 136)),
+            by_console(
+                "the original acceleration, which has neither order",
+                "setting roadveh_acceleration_model 0",
+            ),
+            click("available vehicles: close them", 18, 200),
+            together(
+                "open the available vehicles again, in the first order",
+                *(key("", "shift+f2"), click("", 355, 263)),
+            ),
+            key("close the windows of road vehicles", "shift+delete"),
+            tool("airports menu: open the toolbar", "airports", 33),
+            click("airport toolbar: choose the airport", 590, 49),
+            choose("airport picker: choose the heliports", (510, 91), 137),
+            click("airport picker: choose the one with a hangar", 510, 265),
+            click("main view: build it", 160, 60),
+            key("close the airport toolbar", "delete"),
+            click("main view: open the hangar", 128, 76),
+            click("hangar: open the new aircraft", 76, 147),
+            together(
+                "open the available aircraft",
+                *(key("", "shift+f4"), click("", 355, 275)),
+            ),
+        ),
+        (
+            *("CmdBuildTrainDepot", "CmdConvertRail", "CmdBuildRoadDepot"),
+            *("CmdConvertRoad", "CmdBuildAirport"),
+        ),
+        save=ROOT / "migration/saves/own-scripts-april.sav",
+        files=CLEAR_CONSOLE,
+        newgrf_trams=True,
+        changed_by=played_by(0),
     ),
     # A manufacturer's offers, one above the other. A click with Shift closes none of them, nor
     # does the key that closes other windows.

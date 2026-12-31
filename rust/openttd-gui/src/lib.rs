@@ -48,6 +48,7 @@ mod script_gui;
 mod settings_gui;
 mod ship_gui;
 mod signs_gui;
+mod station_gui;
 mod statusbar_gui;
 mod story_gui;
 mod terraform_gui;
@@ -62,6 +63,7 @@ mod vehicle_gui_base;
 mod viewport_gui;
 mod waypoint_gui;
 
+use crate::build_vehicle_gui::build_window;
 use crate::vehicle_gui::list_window;
 use openttd_kernels::gui_api::RustWindowDesc;
 use openttd_kernels::gui_api::RustWindows;
@@ -89,6 +91,11 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
         &autoreplace_gui::REPLACE_VEHICLE_DESC,
     ),
     ("bridge_gui.cpp", 0, &bridge_gui::BUILD_BRIDGE_DESC),
+    (
+        "build_vehicle_gui.cpp",
+        0,
+        &build_window::BUILD_VEHICLE_DESC,
+    ),
     ("console_gui.cpp", 0, &console_gui::CONSOLE_WINDOW_DESC),
     ("date_gui.cpp", 0, &date_gui::SET_DATE_DESC),
     ("dock_gui.cpp", 0, &dock_gui::BUILD_DOCKS_TOOLBAR_DESC),
@@ -132,6 +139,26 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ("misc_gui.cpp", 2, &misc_gui::TOOL_TIPS_DESC),
     ("misc_gui.cpp", 3, &misc_gui::QUERY_STRING_DESC),
     ("misc_gui.cpp", 4, &misc_gui::QUERY_DESC),
+    (
+        "network/network_gui.cpp",
+        0,
+        &network_gui::server_list::NETWORK_GAME_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        1,
+        &network_gui::NETWORK_START_SERVER_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        3,
+        &network_gui::NETWORK_JOIN_STATUS_WINDOW_DESC,
+    ),
+    (
+        "network/network_gui.cpp",
+        4,
+        &network_gui::NETWORK_ASK_RELAY_DESC,
+    ),
     ("object_gui.cpp", 0, &object_gui::BUILD_OBJECT_DESC),
     ("osk_gui.cpp", 0, &osk_gui::OSK_DESC),
     ("rail_gui.cpp", 0, &rail_gui::BUILD_RAIL_DESC),
@@ -154,6 +181,8 @@ static RUST_WINDOW_DESCS: &[(&str, u32, &RustWindowDesc)] = &[
     ),
     ("signs_gui.cpp", 0, &signs_gui::SIGN_LIST_DESC),
     ("signs_gui.cpp", 1, &signs_gui::QUERY_SIGN_EDIT_DESC),
+    ("station_gui.cpp", 0, &station_gui::COMPANY_STATIONS_DESC),
+    ("station_gui.cpp", 1, &station_gui::STATION_VIEW_DESC),
     ("statusbar_gui.cpp", 0, &statusbar_gui::MAIN_STATUS_DESC),
     ("story_gui.cpp", 0, &story_gui::STORY_BOOK_DESC),
     ("story_gui.cpp", 1, &story_gui::STORY_BOOK_GS_DESC),
@@ -227,9 +256,13 @@ static WINDOWS: RustWindows = RustWindows {
     show_error_message: error_gui::show_error_message,
     show_first_error: error_gui::show_first_error,
     show_goal_question: goal_gui::show_goal_question,
+    show_join_status_window: network_gui::show_join_status_window,
+    show_network_ask_relay: network_gui::show_network_ask_relay,
+    show_network_need_password: network_gui::show_network_need_password,
     show_on_screen_keyboard: osk_gui::show_on_screen_keyboard,
     show_query: misc_gui::show_query,
     show_story_book: story_gui::show_story_book,
+    show_station_view_window: station_gui::show_station_view_window,
     show_vital_windows: main_gui::show_vital_windows,
     show_waypoint_window: waypoint_gui::show_waypoint_window,
     unshow_critical_error: error_gui::unshow_critical_error,

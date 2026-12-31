@@ -18,6 +18,7 @@ use crate::console_func::iconsole_print;
 use crate::console_type::{CC_DEFAULT, CC_ERROR, CC_HELP, CC_INFO};
 use crate::debug::Bytes;
 use crate::fileio_type::AbstractFileType;
+use crate::genworld::start_new_game_without_gui;
 use crate::integer::parse_integer;
 use crate::local_time::DateTime;
 use crate::map_func::World;
@@ -41,7 +42,6 @@ use crate::viewport::movement::scroll_main_window_to_tile;
 use crate::viewport_func::do_zoom_in_out_window;
 use crate::viewport_type::ZoomStateChange;
 use crate::window_func::get_main_window;
-use crate::window_openers::start_new_game_without_gui;
 use crate::zoom_type::ZoomLevel;
 
 /// `ParseInteger(arg, base)`, of a `uint32_t`.

@@ -111,7 +111,8 @@ pub(crate) fn identity() -> &'static crate::company_identity::Services {
 }
 
 /// The engine table.
-pub(crate) fn engines() -> &'static crate::engine::Services {
+#[must_use]
+pub fn engines() -> &'static crate::engine::Services {
     named((company().engines)())
 }
 
@@ -176,6 +177,11 @@ pub fn fleet_transactions() -> &'static crate::fleet::transactions::Services {
 /// The network frame table, which names the other network tables.
 pub(crate) fn network_frame() -> &'static crate::network_frame::Services {
     ((services().network)().network)()
+}
+
+/// The session table.
+pub(crate) fn session() -> &'static crate::session::Services {
+    (services().session)()
 }
 
 /// The world generation table.

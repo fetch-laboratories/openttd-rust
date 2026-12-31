@@ -48,6 +48,16 @@ pub fn parse_integer_clamped(arg: &[u8], base: u8) -> Option<u32> {
     parse_whole(arg, base, 32, false, true).map(|value| value as u32)
 }
 
+/// `ParseInteger<int32_t>(arg, base, true)`, as [`parse_integer_clamped`].
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the number is one of 32 bits already"
+)]
+#[must_use]
+pub fn parse_signed_integer_clamped(arg: &[u8], base: u8) -> Option<i32> {
+    parse_whole(arg, base, 32, true, true).map(|value| value as i32)
+}
+
 /// The body of `ParseInteger`.
 fn parse_whole(arg: &[u8], base: u8, width: u8, signed: bool, clamp: bool) -> Option<u64> {
     let arg = trim_view(arg, WHITESPACE_NO_NEWLINE);

@@ -5,13 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_coordinator.h The Game Coordinator's client, which is Rust's (network_coordinator.rs), for the windows (#1519). */
+/** @file network_coordinator.h The Game Coordinator's client, which is Rust's (network_coordinator.rs), for the client list (#1519). */
 
 #ifndef NETWORK_COORDINATOR_H
 #define NETWORK_COORDINATOR_H
 
 #include "../rust/owned_bytes.h"
-#include "../rust/string_services.h"
 
 /** The type of connection the Game Coordinator can detect we have. */
 enum ConnectionType : uint8_t {
@@ -25,16 +24,6 @@ enum ConnectionType : uint8_t {
 extern "C" {
 extern ConnectionType _network_server_connection_type;       ///< What type of connection the Game Coordinator detected we are on; read in place.
 extern RustVector<uint8_t> _network_server_invite_code; ///< Our invite code as indicated by the Game Coordinator; read in place.
-void openttd_rust_network_coordinator_connect_failure(OpenTTDByteSpan token, uint8_t tracking_number) noexcept;
-void openttd_rust_network_coordinator_get_listing() noexcept;
-void openttd_rust_network_coordinator_start_turn_connection(OpenTTDByteSpan token) noexcept;
 }
-
-/** The connection to the Game Coordinator. */
-inline constexpr struct ClientNetworkCoordinatorSocketHandler {
-	void ConnectFailure(std::string_view token, uint8_t tracking_number) const { openttd_rust_network_coordinator_connect_failure(RustByteSpan(token), tracking_number); }
-	void GetListing() const { openttd_rust_network_coordinator_get_listing(); }
-	void StartTurnConnection(std::string_view token) const { openttd_rust_network_coordinator_start_turn_connection(RustByteSpan(token)); }
-} _network_coordinator_client;
 
 #endif /* NETWORK_COORDINATOR_H */

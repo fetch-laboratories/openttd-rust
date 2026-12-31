@@ -403,7 +403,8 @@ unsafe fn receive_server_response(
         Bytes(&client_addr.get_address_as_string(true))
     );
 
-    crate::network_internal::network_add_server(
+    // The original ignores the item too.
+    let _ = crate::network_internal::network_add_server(
         &client_addr.get_address_as_string(false),
         false,
         true,

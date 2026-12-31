@@ -215,7 +215,7 @@ pub(crate) static TOWN_POOL: RecordPool<Town> = RecordPool::new();
 
 /// A live town, for the windows.
 #[derive(Clone, Copy, Debug)]
-pub struct TownRef(*mut Town);
+pub struct TownRef(pub(crate) *mut Town);
 
 impl TownRef {
     /// `Town::Get(index)`.
@@ -264,6 +264,10 @@ impl TownRef {
         self => self.0;
         /// Mask of valid history records.
         @private get valid_history: ValidHistoryMask;
+        /// `exclusivity`: which company has exclusivity.
+        @public get exclusivity: CompanyID;
+        /// `exclusive_counter`: months till the exclusivity expires.
+        @public get exclusive_counter: u8;
     }
 }
 

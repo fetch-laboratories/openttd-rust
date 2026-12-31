@@ -1,0 +1,13 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/engine-record-fixture.hpp": 5
+    },
+    "reason": "Two console adapters, engines-console.cpp and engine-loading-console.inc, ask an engine for its cost and are compiled against the original's headers and against ours. The purchase window was the last caller of Engine::GetCost in the game, so the member goes. FixtureEngineCost, beside FixtureEngineCapacity, calls the export in our build and the member in the original's.",
+    "existing_alternatives": "Keeping Engine::GetCost would leave a member of the game that only a fixture calls, which orphan-exports.py refuses. The adapters compare the cost with the original's for engines and callbacks that no scenario buys, so they still have to ask.",
+    "retirement_condition": "When the two console adapters go.",
+    "retiring_owner": "#1448 (with the engine fixtures)"
+  }
+]

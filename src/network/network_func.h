@@ -26,7 +26,6 @@
 #include "../string_func.h"
 #include "../string_type.h"
 #include "../rust/network_base_ffi.h"
-#include "../rust/network_game_ffi.h"
 #include "../rust/owned_bytes.h"
 #include "../rust/string_services.h"
 
@@ -35,20 +34,11 @@ extern "C" ClientID _network_own_client_id; ///< Our client identifier; Rust's (
 /* Rust owns the lists (network_internal.rs); they are read in place. */
 extern "C" {
 extern RustVector<RustVector<uint8_t>> _network_bind_list; ///< The addresses to bind on.
-extern RustVector<RustVector<uint8_t>> _network_host_list; ///< The servers we know.
 extern RustVector<RustVector<uint8_t>> _network_ban_list; ///< The banned clients.
 }
 
-inline bool NetworkValidateOurClientName() { return openttd_rust_network_validate_our_client_name() != 0; }
-/** Trims the server name in place, also when it refuses it; Rust checks what is left. */
-inline bool NetworkValidateServerName(std::string &server_name)
-{
-	StrTrimInPlace(server_name);
-	return openttd_rust_network_validate_server_name(RustByteSpan(server_name)) != 0;
-}
 inline void NetworkUpdateServerGameType() { openttd_rust_network_update_server_game_type(); }
 inline bool NetworkCompanyHasClients(CompanyID company) { return openttd_rust_network_company_has_clients(company.base()) != 0; }
-void NetworkDisconnect(bool close_admins = true);
 void NetworkBackgroundLoop();
 using NetworkCompanyStatsArray = TypedIndexContainer<std::array<NetworkCompanyStats, MAX_COMPANIES>, CompanyID>;
 inline NetworkCompanyStatsArray NetworkGetCompanyStats()
@@ -58,8 +48,6 @@ inline NetworkCompanyStatsArray NetworkGetCompanyStats()
 	return stats;
 }
 
-/** Joins the server at \a connection_string, as \a default_company if that names none; without the password that it needs, the player is asked. */
-inline bool NetworkClientConnectGame(std::string_view connection_string, CompanyID default_company, std::string_view join_server_password = {}) { return openttd_rust_network_connect_game(RustByteSpan(connection_string), default_company.base(), RustByteSpan(join_server_password)) != 0; }
 /** The client's connection (network_client.rs). */
 struct MyClient {
 	/** Whether the client is actually connected (and in the game). */

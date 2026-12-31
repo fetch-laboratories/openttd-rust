@@ -10,7 +10,6 @@
 #ifndef STATION_BASE_H
 #define STATION_BASE_H
 
-#include "core/flatset_type.hpp"
 #include "core/random_func.hpp"
 #include "base_station_base.h"
 #include "cargopacket.h"
@@ -53,28 +52,11 @@ inline FlowStatMap GetFlows(const OpenTTDGoodsEntry &ge)
 }
 
 /**
- * Returns sum of cargo still available for loading at the station.
- * (i.e. not counting cargo which is already reserved for loading)
- * @return Cargo on board the vehicle.
- */
-inline uint AvailableCount(const OpenTTDGoodsEntry &ge) { return HasData(ge) ? GetCargo(ge).AvailableCount() : 0; }
-
-/**
  * Returns total count of cargo at the station, including
  * cargo which is already reserved for loading.
  * @return Total cargo count.
  */
 inline uint TotalCount(const OpenTTDGoodsEntry &ge) { return HasData(ge) ? GetCargo(ge).TotalCount() : 0; }
-
-/**
- * Does this cargo have a rating at this station?
- * @param ge The record of the cargo at the station.
- * @return true if the cargo has a rating, i.e. cargo has been moved to the station.
- */
-inline bool HasRating(const OpenTTDGoodsEntry &ge)
-{
-	return ge.status.Test(GoodsEntry::State::Rating);
-}
 
 /** Station data structure */
 struct Station final : SpecializedStation<Station, false> {

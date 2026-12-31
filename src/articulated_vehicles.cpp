@@ -47,16 +47,5 @@
  * @return bit set of CargoTypes
  */
 
-/**
- * Ors the refit_masks of all articulated parts.
- * @param engine the first part
- * @param include_initial_cargo_type if true the default cargo type of the vehicle is included; if false only the refit_mask
- * @return bit mask of CargoTypes which are a refit option for at least one articulated part
- */
-CargoTypes GetUnionOfArticulatedRefitMasks(EngineID engine, bool include_initial_cargo_type)
-{
-	return openttd_rust_articulated_refit_union(&GetRustEngineCapabilitiesServices(), engine.base(), include_initial_cargo_type);
-}
-
 #include "rust/vehicle_articulated_services.hpp"
 

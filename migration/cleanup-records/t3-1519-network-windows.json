@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/network-game-fixture.hpp": 16,
+      "tools/simulation/session-console.cpp": 6
+    },
+    "reason": "Faces that moved here from src/, as the windows that used them are Rust: the list of servers with what fills it (network_gamelist.h, network_internal.h, network_coordinator.h), and SwitchToMode (openttd.cpp). Only these fixtures still call them.",
+    "existing_alternatives": "Retiring the steps that use them: content-protocol compares every field of every version of a game info, and session-lifecycle each switch with its save, neither of which a window shows. Keeping the faces in src/ would leave the game with C++ that nothing in it calls.",
+    "retirement_condition": "When the consoles content_protocol-console.cpp and session-console.cpp go.",
+    "retiring_owner": "#736"
+  }
+]

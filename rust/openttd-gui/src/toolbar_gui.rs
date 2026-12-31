@@ -45,6 +45,7 @@ use crate::road_gui::show_build_road_scen_toolbar;
 use crate::road_gui::show_build_road_toolbar;
 use crate::screenshot_gui::show_screenshot_window;
 use crate::signs_gui::show_sign_list;
+use crate::station_gui::show_company_stations;
 use crate::story_gui::show_story_book;
 use crate::terraform_gui::show_editor_terraform_toolbar;
 use crate::terraform_gui::show_terraform_toolbar;
@@ -176,6 +177,7 @@ use openttd_kernels::gui_api::get_road_types;
 use openttd_kernels::gui_api::get_square_scaled_sprite_size;
 use openttd_kernels::gui_api::get_string;
 use openttd_kernels::gui_api::get_string_bounding_box;
+use openttd_kernels::gui_api::grfconfig;
 use openttd_kernels::gui_api::handle_exit_game_request;
 use openttd_kernels::gui_api::handle_zoom_message;
 use openttd_kernels::gui_api::invalidate_window_classes_data;
@@ -219,7 +221,6 @@ use openttd_kernels::gui_api::show_cheat_window;
 use openttd_kernels::gui_api::show_client_list;
 use openttd_kernels::gui_api::show_company;
 use openttd_kernels::gui_api::show_company_finances;
-use openttd_kernels::gui_api::show_company_stations;
 use openttd_kernels::gui_api::show_found_town_window;
 use openttd_kernels::gui_api::show_framerate_window;
 use openttd_kernels::gui_api::show_game_options;
@@ -921,7 +922,7 @@ fn menu_click_settings(index: i32) -> CallBackFunction {
         Some(OptionMenuEntries::OME_NEWGRFSETTINGS) => {
             let editable =
                 !networking() && user_is_allowed_to_change_newgrfs(&settings_client().gui);
-            show_newgrf_settings(editable, true, true);
+            show_newgrf_settings(editable, true, true, grfconfig());
             return Cbf::CBF_NONE;
         }
         Some(OptionMenuEntries::OME_SANDBOX) => show_cheat_window(),

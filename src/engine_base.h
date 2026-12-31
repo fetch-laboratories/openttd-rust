@@ -36,40 +36,10 @@ public:
 	Engine(VehicleType type, uint16_t local_id);
 	bool IsEnabled() const;
 
-	/**
-	 * Determines the default cargo type of an engine.
-	 *
-	 * Usually a valid cargo is returned, even though the vehicle has zero capacity, and can therefore not carry anything. But the cargotype is still used
-	 * for livery selection etc..
-	 *
-	 * Vehicles with INVALID_CARGO as default cargo are usually not available, but it can appear as default cargo of articulated parts.
-	 *
-	 * @return The default cargo type.
-	 * @see CanCarryCargo
-	 */
-	CargoType GetDefaultCargoType() const
-	{
-		return this->Record().info.cargo_type;
-	}
-
 	bool CanCarryCargo() const;
 
 	Money GetRunningCost() const;
-	Money GetCost() const;
-	uint GetPower() const;
 	uint16_t GetRange() const;
-
-	/**
-	 * Check whether the engine is hidden in the GUI for the given company.
-	 * @param c Company to check.
-	 * @return \c true iff the engine is hidden in the GUI for the given company.
-	 */
-	inline bool IsHidden(CompanyID c) const
-	{
-		return c < MAX_COMPANIES && this->Record().company_hidden.Test(c);
-	}
-
-	bool IsVariantHidden(CompanyID c) const;
 
 	/**
 	 * Check if the engine is a ground vehicle.
@@ -155,10 +125,5 @@ struct EngineIDMapping {
 struct EngineIDMappingKeyProjection {
 	inline uint64_t operator()(const EngineIDMapping &eid) const { return eid.Key(); }
 };
-
-inline const RailVehicleInfo *RailVehInfo(EngineID e)
-{
-	return &Engine::Get(e)->VehInfo<RailVehicleInfo>();
-}
 
 #endif /* ENGINE_BASE_H */

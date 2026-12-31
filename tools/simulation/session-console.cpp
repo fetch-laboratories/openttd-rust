@@ -59,6 +59,13 @@ static bool SafeLoad(const std::string &filename, SaveLoadOperation fop, Detaile
 	frame.Rethrow();
 	return result;
 }
+/** The switch in a frame of its own. */
+static void SwitchToMode(SwitchMode new_mode)
+{
+	OpenTTDSessionFrame frame;
+	openttd_rust_session_switch_abi(&GetRustSessionServices(), &frame, new_mode);
+	frame.Rethrow();
+}
 /** One state loop in a frame of its own. */
 static void StateGameLoop()
 {

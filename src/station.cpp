@@ -8,7 +8,6 @@
 /** @file station.cpp Implementation of the station base class. */
 
 #include "stdafx.h"
-#include "core/flatset_type.hpp"
 #include "company_func.h"
 #include "company_base.h"
 #include "roadveh.h"

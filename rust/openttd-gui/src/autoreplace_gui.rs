@@ -13,9 +13,10 @@
 //! replace another, and the order of two engines, may depend on callbacks of a `NewGRF`.
 
 use crate::build_vehicle_gui::{
-    EngineList, display_vehicle_sort_drop_down, draw_engine_list, draw_vehicle_purchase_info,
-    engine_sort_last_criteria, engine_sort_last_order, engine_sort_show_hidden_engines,
-    engine_sort_string, fill_default_capacities, get_engine_list_height,
+    EngineList, UNTESTED, add_missing_parents, add_parents, display_vehicle_sort_drop_down,
+    draw_engine_list, draw_vehicle_purchase_info, engine_sort_last_criteria,
+    engine_sort_last_order, engine_sort_show_hidden_engines, engine_sort_string, feature_of,
+    fill_default_capacities, fit, fold_clicked_group, get_engine_list_height,
     gui_engine_list_add_children, set_engine_sort_last_criteria, set_engine_sort_last_order,
     set_engine_sort_show_hidden_engines, sort_function,
 };
@@ -25,33 +26,28 @@ use crate::rail_gui::get_rail_type_drop_down_list;
 use crate::road_gui::get_road_type_drop_down_list;
 use crate::vehicle_gui::integer;
 use crate::vehicle_gui_base::for_type;
-use openttd_core::strings_type::TextDirection;
-use openttd_kernels::cargo_type::CargoType;
 use openttd_kernels::gfx_type::{Colours, FontSize, StringAlignment, TextColour};
 use openttd_kernels::group_type::GroupID;
 use openttd_kernels::gui_api::{
     CmdChangeCompanySetting, CmdSetAutoReplace, CmdSetGroupFlag, CommandCallback, CompanyRef,
-    Dimension, DropDownList, DropDownOptions, EMPTY_CARGO_ARRAY, EngineDisplayFlag,
-    EngineDisplayFlags, EngineID, EngineNameContext, EngineRef, GUIBadgeClasses, GUIEngineListItem,
-    GUIList, GroupFlag, GroupRef, NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point,
-    PostedCommand, RailVehicleTypes, Rect, RustWindowDesc, SortButtonState, TestedEngineDetails,
-    TextStyle, TooltipCloseCondition, VehicleType, WidgetDimensions, WidgetID, WidgetSize,
-    WidgetType, WindowCell, WindowClass, WindowDefaultFlag, WindowDefaultFlags, WindowHandler,
-    WindowNumber, WindowPosition, WindowRef, check_autoreplace_validity, close_window_by_id,
-    ctrl_pressed, draw_string_in, engine_capabilities, engine_has_replacement_for_company,
-    engine_has_replacement_when_old_for_company, engine_replacement_for_company, flat_set_insert,
+    Dimension, DropDownList, DropDownOptions, EngineDisplayFlag, EngineDisplayFlags, EngineID,
+    EngineNameContext, EngineRef, GUIBadgeClasses, GUIEngineListItem, GUIList, GroupFlag, GroupRef,
+    NWidContainerFlag, NWidContainerFlags, NWidgetPart, Point, PostedCommand, RailVehicleTypes,
+    Rect, RustWindowDesc, SortButtonState, TextStyle, TooltipCloseCondition, VehicleType,
+    WidgetDimensions, WidgetID, WidgetSize, WidgetType, WindowCell, WindowClass, WindowDefaultFlag,
+    WindowDefaultFlags, WindowHandler, WindowNumber, WindowPosition, WindowRef,
+    check_autoreplace_validity, close_window_by_id, ctrl_pressed, draw_string_in,
+    engine_capabilities, engine_has_replacement_for_company,
+    engine_has_replacement_when_old_for_company, engine_replacement_for_company,
     fleet_transactions, get_encoded_string, get_group_num_engines, get_height, get_rail_type_info,
     get_road_type_info, get_string, get_string_bounding_box, get_string_id_bounding_box,
-    get_string_list_bounding_box, groups, gui_show_tooltips, invalidate_window_classes_data,
-    invalidate_window_data, is_inside_mm, is_variant_hidden, local_company,
+    get_string_list_bounding_box, groups, gui_show_tooltips, is_variant_hidden, local_company,
     make_drop_down_list_string_item, maxdim, new_window, pack_engine_name_d_param,
     sort_button_width, widget_dimensions,
 };
-use openttd_kernels::language::current_text_dir;
-use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::rail_type::RailType;
 use openttd_kernels::road_type::{RoadTramTypes, RoadType};
-use openttd_kernels::services_assert::{native_assert, shared};
+use openttd_kernels::services_assert::shared;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::{self, Empty};
 use openttd_kernels::table::strings::{
@@ -99,13 +95,6 @@ const RIGHT: usize = 1;
 const SCROLLBARS: [WidgetID; 2] = [WID_RV_LEFT_SCROLLBAR, WID_RV_RIGHT_SCROLLBAR];
 /// The panel with the details of each selected engine.
 const DETAILS: [WidgetID; 2] = [WID_RV_LEFT_DETAILS, WID_RV_RIGHT_DETAILS];
-
-/// Make a widget large enough for a content of the size `d`, with its padding.
-fn fit(size: &mut WidgetSize, mut d: Dimension) {
-    d.width += size.padding.width;
-    d.height += size.padding.height;
-    size.size = maxdim(size.size, d);
-}
 
 /// "On" or "off".
 const fn on_or_off(on: bool) -> StringID {
@@ -314,10 +303,7 @@ impl ReplaceVehicleWindow {
             list.push(GUIEngineListItem::new(eid, e.info().variant_id(), flags, 0));
 
             if side == RIGHT {
-                let mut parent = e.info().variant_id();
-                while parent != EngineID::Invalid && flat_set_insert(&mut variants, parent) {
-                    parent = EngineRef::get(parent).info().variant_id();
-                }
+                add_parents(&mut variants, e.info().variant_id());
             }
             if eid == self.sel_engine[side].get() {
                 selected_engine = eid; // The selected engine is still in the list
@@ -326,14 +312,7 @@ impl ReplaceVehicleWindow {
 
         if side == RIGHT {
             // ensure primary engine of variant group is in list
-            for &variant in &variants {
-                if !list.iter().any(|item| item.engine_id == variant) {
-                    let e = EngineRef::get(variant);
-                    let flags = e.display_flags().set(EngineDisplayFlag::Shaded);
-                    let item = GUIEngineListItem::new(variant, e.info().variant_id(), flags, 0);
-                    list.push(item);
-                }
-            }
+            add_missing_parents(&mut list, &variants, |_| {});
         }
 
         // update which engine we selected (the same or none, if it's not in the list anymore)
@@ -502,28 +481,7 @@ impl ReplaceVehicleWindow {
         let vscroll = w.scrollbar(SCROLLBARS[side]);
         if let Some(place) = vscroll.scrolled_item(count, pt.y, w, widget, 0, -1) {
             let item = self.engines[side].with(|list| list[place]);
-            let dim = widget_dimensions();
-            let r = w
-                .core_widget(widget)
-                .get_current_rect()
-                .shrink(dim.matrix)
-                .with_width(
-                    dim.hsep_indent * (i32::from(item.indent) + 1),
-                    current_text_dir() == TextDirection::TD_RTL,
-                );
-            if item.flags.test(EngineDisplayFlag::HasVariants)
-                && is_inside_mm(size(r.left), size(r.right), size(pt.x))
-            {
-                // toggle folded flag on engine
-                native_assert!(item.variant_id != EngineID::Invalid);
-                let engine = EngineRef::get(item.variant_id);
-                engine.set_display_flags(engine.display_flags().flip(EngineDisplayFlag::IsFolded));
-
-                // Update the autoreplace window
-                let number = WindowNumber::from(self.vehicle_type);
-                invalidate_window_data(WindowClass::WC_REPLACE_VEHICLE, number, 0, false);
-                // The build windows needs updating as well
-                invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false);
+            if fold_clicked_group(w, widget, pt, item, self.vehicle_type) {
                 return;
             }
             if !item.flags.test(EngineDisplayFlag::Shaded) {
@@ -588,13 +546,7 @@ impl ReplaceVehicleWindow {
                 continue;
             }
             // Use default engine details without refitting
-            let mut ted = TestedEngineDetails {
-                cost: 0,
-                cargo: CargoType::INVALID_CARGO,
-                capacity: 0,
-                mail_capacity: 0,
-                all_capacities: EMPTY_CARGO_ARRAY,
-            };
+            let mut ted = UNTESTED;
             fill_default_capacities(&mut ted, EngineRef::get(selected));
 
             let dim = widget_dimensions();
@@ -618,20 +570,9 @@ const fn int(place: usize) -> i32 {
     place as i32
 }
 
-/// A coordinate as `IsInsideMM` takes it.
-#[expect(
-    clippy::cast_sign_loss,
-    reason = "`IsInsideMM` takes a `size_t` for an `int`, below 0 too"
-)]
-const fn size(coordinate: i32) -> usize {
-    coordinate as usize
-}
-
 impl WindowHandler for ReplaceVehicleWindow {
     fn on_init(&self, _w: WindowRef) {
-        let trains = GrfSpecFeature::GSF_TRAINS.to_underlying();
-        let feature = trains + self.vehicle_type.to_underlying();
-        let classes = GUIBadgeClasses::new(GrfSpecFeature::from_underlying(feature));
+        let classes = GUIBadgeClasses::new(feature_of(self.vehicle_type));
         self.badge_classes.with_mut(|kept| *kept = classes);
     }
 

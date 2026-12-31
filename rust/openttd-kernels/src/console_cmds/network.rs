@@ -11,7 +11,7 @@ use super::{help, parse_company_id};
 use crate::backup_type::CompanyBackup;
 use crate::byte_strings::{native_str_equals_ignore_case, native_str_starts_with_ignore_case};
 use crate::command::PostedCommand;
-use crate::command_post::{company, network_frame};
+use crate::command_post::company;
 use crate::company::{CmdCompanyAllowListCtrl, CompanyRef};
 use crate::company_base::{get_num_items, is_human_id, is_valid_id};
 use crate::company_type::{CompanyAllowListCtrlAction, CompanyID, MAX_COMPANIES};
@@ -30,7 +30,7 @@ use crate::network_client::{
 use crate::network_command::CommandCallback;
 use crate::network_coordinator::network_server_invite_code;
 use crate::network_internal::{NETWORK_BAN_LIST, StringList, network_spectator_count};
-use crate::network_lifecycle::connect_game;
+use crate::network_lifecycle::network_client_connect_game;
 use crate::network_server::{
     network_company_has_clients, network_get_public_key_of_client, network_print_clients,
     network_server_change_client_name, network_server_do_move, network_server_kick_client,
@@ -617,12 +617,6 @@ pub(super) fn con_network_clients(argv: &[&[u8]]) -> bool {
     network_print_clients();
 
     true
-}
-
-/// `NetworkClientConnectGame`, with the default empty password.
-fn network_client_connect_game(connection_string: &[u8], default_company: CompanyID) -> bool {
-    let f = network_frame();
-    connect_game(f, connection_string, default_company, b"")
 }
 
 /// `ConNetworkReconnect`.

@@ -7,14 +7,12 @@ add_files(
     convertible_through_base.hpp
     endian_func.hpp
     enum_type.hpp
-    flatset_type.hpp
     format.hpp
     geometry_func.cpp
     geometry_func.hpp
     geometry_type.hpp
     math_func.cpp
     math_func.hpp
-    multimap.hpp
     overflowsafe_type.hpp
     pool_func.cpp
     pool_func.hpp

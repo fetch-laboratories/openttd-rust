@@ -258,6 +258,8 @@ crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 pub struct EngineNameContext(u8);
 
 impl EngineNameContext {
+    /// No specific context available.
+    pub const Generic: Self = Self(0x00);
     /// Name is shown in the vehicle details GUI.
     pub const VehicleDetails: Self = Self(0x11);
     /// Name is shown in the purchase list (including autoreplace window 'Available vehicles' panel).

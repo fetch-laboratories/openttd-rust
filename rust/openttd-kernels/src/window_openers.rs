@@ -24,6 +24,7 @@ use crate::gfx_type::Colours;
 use crate::group_type::GroupID;
 use crate::industry_type::IndustryID;
 use crate::network_type::DestType;
+use crate::newgrf_config::GRFConfigList;
 use crate::news_type::NewsItem;
 use crate::services::ByteSpan;
 use crate::station_gui::StationCoverageType;
@@ -83,8 +84,6 @@ crate::abi::service_table! {
         pub show_ai_config_window: extern "C" fn(),
         /// `ShowBuildIndustryWindow()`.
         pub show_build_industry_window: extern "C" fn(),
-        /// `ShowBuildVehicleWindow(tile, type)`.
-        pub show_build_vehicle_window: extern "C" fn(TileIndex, VehicleType),
         /// `ShowCheatWindow()`.
         pub show_cheat_window: extern "C" fn(),
         /// `ShowClientList()`.
@@ -95,8 +94,6 @@ crate::abi::service_table! {
         pub show_company_finances: extern "C" fn(CompanyID),
         /// `ShowCompanyLiveryWindow(company, group)`.
         pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
-        /// `ShowCompanyStations(company)`.
-        pub show_company_stations: extern "C" fn(CompanyID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
         /// `ShowDepotWindow(tile, type)`.
@@ -123,20 +120,18 @@ crate::abi::service_table! {
         pub show_link_graph_legend: extern "C" fn(),
         /// `ShowMessageHistory()`.
         pub show_message_history: extern "C" fn(),
+        /// `ShowMissingContentWindow(list)`.
+        pub show_missing_content_window: extern "C" fn(*const GRFConfigList),
         /// `ShowMusicWindow()`.
         pub show_music_window: extern "C" fn(),
-        /// `ShowNetworkAskRelay(server_connection_string, relay_connection_string, token)`.
-        pub show_network_ask_relay: extern "C" fn(ByteSpan, ByteSpan, ByteSpan),
         /// `ShowNetworkChatQueryWindow(type, dest)`.
         pub show_network_chat_query_window: extern "C" fn(DestType, i32),
         /// `ShowNetworkContentListWindow()`.
         pub show_network_content_list_window: extern "C" fn(),
-        /// `ShowNetworkGameWindow()`.
-        pub show_network_game_window: extern "C" fn(),
         /// `ShowNewGRFInspectWindow(feature, index)`.
         pub show_newgrf_inspect_window: extern "C" fn(u8, u32),
-        /// `ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig)`.
-        pub show_newgrf_settings: extern "C" fn(bool, bool, bool),
+        /// `ShowNewGRFSettings(editable, show_params, exec_changes, config)`.
+        pub show_newgrf_settings: extern "C" fn(bool, bool, bool, *mut GRFConfigList),
         /// `ShowOrdersWindow(v)`.
         pub show_orders_window: extern "C" fn(VehicleRef),
         /// `ShowSaveLoadDialog(abstract_filetype, fop)`.
@@ -154,8 +149,6 @@ crate::abi::service_table! {
         pub show_small_map: extern "C" fn(),
         /// `ShowSpriteAlignerWindow()`.
         pub show_sprite_aligner_window: extern "C" fn(),
-        /// `ShowStationViewWindow(station)`.
-        pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
         /// `ShowTownDirectory()`.
@@ -218,28 +211,6 @@ pub fn get_vehicle_image_cell_size(
     size
 }
 
-/// `ShowNetworkAskRelay` (`network_gui.h`): show a modal confirmation window with "no" / "yes, once"
-/// / "yes, always" buttons. It goes with #1519.
-/// - `server_connection_string`: the server we want to connect to.
-/// - `relay_connection_string`: the relay server we want to connect to.
-/// - `token`: the token for this connection.
-pub(crate) fn show_network_ask_relay(
-    server_connection_string: &[u8],
-    relay_connection_string: &[u8],
-    token: &[u8],
-) {
-    (openers().show_network_ask_relay)(
-        ByteSpan::of(server_connection_string),
-        ByteSpan::of(relay_connection_string),
-        ByteSpan::of(token),
-    );
-}
-
-/// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
-pub(crate) fn show_station_view_window(station: StationID) {
-    (openers().show_station_view_window)(station);
-}
-
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.
 pub(crate) fn show_town_view_window(town: TownID) {
     (openers().show_town_view_window)(town);
@@ -269,12 +240,6 @@ pub fn show_ai_config_window() {
 /// `ShowBuildIndustryWindow` (`gui.h`): open the window to fund an industry. It goes with #1514.
 pub fn show_build_industry_window() {
     (openers().show_build_industry_window)();
-}
-
-/// `ShowBuildVehicleWindow` (`vehicle_gui.h`): open the window to buy vehicles of a type in the depot
-/// at `tile`, or to see those that are for sale if it is invalid. It goes with #1512.
-pub fn show_build_vehicle_window(tile: TileIndex, r#type: VehicleType) {
-    (openers().show_build_vehicle_window)(tile, r#type);
 }
 
 /// `ShowCompanyLiveryWindow` (`company_gui.h`): open the window with the colours of a company, with a
@@ -417,25 +382,9 @@ pub fn hide_active_news_message() -> bool {
     (openers().hide_active_news_message)() != 0
 }
 
-/// `ShowGenerateLandscape` (`gui.h`): start with a normal game. It goes with #1517.
-pub fn show_generate_landscape() {
-    (openers().show_generate_landscape)();
-}
-
 /// `StartScenarioEditor` (`genworld.h`): start with a scenario editor. It goes with #1517.
 pub fn start_scenario_editor() {
     (openers().start_scenario_editor)();
-}
-
-/// `StartNewGameWithoutGUI` (`genworld.h`): start a normal game without the GUI. It goes with #1517.
-pub fn start_new_game_without_gui(seed: u32) {
-    (openers().start_new_game_without_gui)(seed);
-}
-
-/// `ShowNetworkGameWindow` (`network/network_gui.h`): open the list of network games. It goes with
-/// #1519.
-pub fn show_network_game_window() {
-    (openers().show_network_game_window)();
 }
 
 /// `ShowNetworkContentListWindow` (`network/network_content.h`) without a list: show the content

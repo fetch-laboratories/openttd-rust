@@ -55,7 +55,6 @@ add_files(
     bridge.h
     bridge_map.h
     bridge_type.h
-    build_vehicle_gui.cpp
     cargo_type.h
     cargopacket.cpp
     cargopacket.h

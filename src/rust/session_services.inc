@@ -42,7 +42,16 @@ const OpenTTDSessionServices &GetRustSessionServices() noexcept
 		},
 		.shared = &GetRustSharedServices(),
 		.state_frame_begin = [](OpenTTDSessionFrameStorage *storage) noexcept { return new (storage) OpenTTDSessionFrame; },
-		.state_frame_end = [](OpenTTDSessionFrame *parent, OpenTTDSessionFrame *f) noexcept { parent->exception = f->exception; std::destroy_at(f); return !parent->exception; },
+		.state_frame_end = [](OpenTTDSessionFrame *parent, OpenTTDSessionFrame *f) noexcept {
+			std::exception_ptr exception = f->exception;
+			std::destroy_at(f);
+			if (parent != nullptr) {
+				parent->exception = exception;
+			} else if (exception != nullptr) {
+				std::rethrow_exception(exception); // Out of a noexcept function: it ends the game.
+			}
+			return exception == nullptr;
+		},
 		.station = &GetRustStationServices(),
 		.subsidy = &GetRustSubsidyServices(),
 		.town = &GetRustTownServices(),

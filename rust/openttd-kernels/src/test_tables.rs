@@ -340,11 +340,6 @@ pub(crate) const COMMAND_POST: crate::command_post::Services =
 pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
     crate::network_command::Services::TEST_TABLE;
 
-/// `crate::network_frame::Services` with every callback unreachable.
-#[cfg(test)]
-pub(crate) const NETWORK_FRAME: crate::network_frame::Services =
-    crate::network_frame::Services::TEST_TABLE;
-
 /// `crate::objectives::Services` with every callback unreachable.
 #[cfg(test)]
 pub(crate) const OBJECTIVES: crate::objectives::Services = crate::objectives::Services {

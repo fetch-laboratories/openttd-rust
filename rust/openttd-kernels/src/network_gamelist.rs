@@ -10,18 +10,22 @@
 //!
 //! Safety contract: the game-state mutex serializes every access to the list and its items, which
 //! C++ reads in place. The list owns its items, and an item keeps its address until it leaves the
-//! list, as the server list window and the Game Coordinator's client hold it. A window that is
-//! told of a change removes no item. Each `SAFETY` line below cites this contract.
+//! list, as the Game Coordinator's client holds it. The server list window holds items by
+//! [`NetworkGameRef`], and reads none that may have left the list. A window that is told of
+//! a change removes no item. Each `SAFETY` line below cites this contract.
 
 use crate::address::ServerAddress;
 use crate::game_state::GameState;
 use crate::industrytype::NativeVec;
+use crate::landscape_type::LandscapeType;
 use crate::network_config::NETWORK_DEFAULT_PORT;
 use crate::network_game_info::NetworkGameInfo;
 use crate::network_internal::{network_rebuild_host_list, update_network_game_window};
-use crate::newgrf_config::{self, FindGRFConfigMode, GRFConfigFlag, GRFStatus};
+use crate::newgrf_config::{self, FindGRFConfigMode, GRFConfigFlag, GRFConfigList, GRFStatus};
 use crate::raw_field::record_accessors;
+use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
+use crate::timer_game_calendar::CalendarDate;
 use crate::window_func::invalidate_window_classes_data;
 use crate::window_type::WindowClass;
 
@@ -32,15 +36,15 @@ pub struct NetworkGameStatus(u8);
 
 impl NetworkGameStatus {
     /// Server is offline (or cannot be queried).
-    pub(crate) const NGLS_OFFLINE: Self = Self(0);
+    pub const NGLS_OFFLINE: Self = Self(0);
     /// Server is online.
-    pub(crate) const NGLS_ONLINE: Self = Self(1);
+    pub const NGLS_ONLINE: Self = Self(1);
     /// Server is full and cannot be queried.
-    pub(crate) const NGLS_FULL: Self = Self(2);
+    pub const NGLS_FULL: Self = Self(2);
     /// You are banned from this server.
-    pub(crate) const NGLS_BANNED: Self = Self(3);
+    pub const NGLS_BANNED: Self = Self(3);
     /// Server is too old to query.
-    pub(crate) const NGLS_TOO_OLD: Self = Self(4);
+    pub const NGLS_TOO_OLD: Self = Self(4);
 }
 
 crate::abi::shared_records! {
@@ -70,8 +74,9 @@ record_accessors! {
     set version, set_version: i32;
 }
 
-/// `_network_game_list`: game list of this client. C++ reads it in place.
-#[expect(unsafe_code, reason = "a static C++ reaches by its symbol")]
+/// `_network_game_list`: game list of this client. A fixture reads it in place
+/// (`network-game-fixture.hpp`).
+#[expect(unsafe_code, reason = "a static that a fixture reaches by its symbol")]
 #[unsafe(export_name = "_network_game_list")]
 static NETWORK_GAME_LIST: GameState<NativeVec<*mut NetworkGame>> = GameState::new(NativeVec::new());
 /// `_network_game_list_version`: current version of all items in the list.
@@ -89,6 +94,124 @@ pub(crate) fn network_game_list_version() -> i32 {
 pub(crate) fn increment_network_game_list_version() {
     // SAFETY: The module's contract; one store.
     unsafe { *NETWORK_GAME_LIST_VERSION.get() += 1 };
+}
+
+/// `NetworkGame *`: a server of the list, read in place.
+///
+/// A window may keep one after the server has left the list; it compares its address then, as the original does, and reads the
+/// one that [`listed`](Self::listed) or a new list gives. It cannot tell an item from a later one at the same
+/// address.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkGameRef(*mut NetworkGame);
+
+impl NetworkGameRef {
+    /// Each server of `_network_game_list`.
+    pub fn iterate() -> impl Iterator<Item = Self> {
+        items().map(Self)
+    }
+
+    /// The server at this address as the list has it, or `None` if there is none. Read that one: this
+    /// one may point to an item that has been freed, even where the list has a later item at the same
+    /// address.
+    #[must_use]
+    pub fn listed(self) -> Option<Self> {
+        Self::iterate().find(|&server| server == self)
+    }
+
+    /// A server that has just been added, or `None` for null.
+    pub(crate) fn new(item: *mut NetworkGame) -> Option<Self> {
+        (!item.is_null()).then_some(Self(item))
+    }
+
+    /// The item, for C++.
+    pub(crate) const fn as_ptr(self) -> *mut NetworkGame {
+        self.0
+    }
+
+    record_accessors! {
+        self => self.0;
+        /// Stats of the server.
+        @public get status: NetworkGameStatus;
+        /// Whether this server is being queried.
+        @public get refreshing: bool;
+    }
+
+    record_accessors! {
+        self => self.0, info;
+        /// When the game started.
+        @public get calendar_start: CalendarDate;
+        /// Current calendar date.
+        @public get calendar_date: CalendarDate;
+        /// Amount of ticks the game has been running unpaused.
+        @public get ticks_playing: u64;
+        /// Map width.
+        @public get map_width: u16;
+        /// Map height.
+        @public get map_height: u16;
+        /// Is this server passworded?
+        @public get use_password: bool;
+        /// Current count of clients on server.
+        @public get clients_on: u8;
+        /// Max clients allowed on server.
+        @public get clients_max: u8;
+        /// How many started companies do we have.
+        @public get companies_on: u8;
+        /// Max companies allowed on server.
+        @public get companies_max: u8;
+        /// The used landscape.
+        @public get landscape: LandscapeType;
+        /// Version of the gamescript.
+        @public get gamescript_version: i32;
+        /// Can we connect to this server or not? (based on `server_revision`)
+        @public get version_compatible: bool;
+        /// Can we connect to this server or not? (based on `server_revision` _and_ `grf_match`)
+        @public get compatible: bool;
+    }
+}
+
+/// The texts of a server, each until it is assigned or the server leaves the list.
+#[expect(unsafe_code, reason = "the address and length of a live server's text")]
+impl NetworkGameRef {
+    /// Address of the server.
+    #[must_use]
+    pub fn connection_string(self) -> ByteSpan {
+        // SAFETY: The module's contract: a live item; the borrow ends with the call.
+        ByteSpan::of(unsafe { (*self.0).connection_string.as_slice() })
+    }
+
+    /// Server name.
+    #[must_use]
+    pub fn server_name(self) -> ByteSpan {
+        // SAFETY: As above.
+        ByteSpan::of(unsafe { (*self.0).info.server_name.as_slice() })
+    }
+
+    /// The version number the server is using.
+    #[must_use]
+    pub fn server_revision(self) -> ByteSpan {
+        // SAFETY: As above.
+        ByteSpan::of(unsafe { (*self.0).info.server_revision.as_slice() })
+    }
+
+    /// Name of the gamescript.
+    #[must_use]
+    pub fn gamescript_name(self) -> ByteSpan {
+        // SAFETY: As above.
+        ByteSpan::of(unsafe { (*self.0).info.gamescript_name.as_slice() })
+    }
+
+    /// List of `NewGRF` files used. A window of `NewGRF`s copies it at once.
+    #[must_use]
+    pub fn grfconfig(self) -> *mut GRFConfigList {
+        // SAFETY: As above; an address, and no borrow.
+        unsafe { &raw mut (*self.0).info.grfconfig }
+    }
+
+    /// Whether the server uses a `NewGRF`: `!grfconfig.empty()`.
+    #[must_use]
+    pub fn has_newgrfs(self) -> bool {
+        newgrf_config::list_len(self.grfconfig()) != 0
+    }
 }
 
 /// The item at `index`, or null behind the last.
@@ -165,7 +288,8 @@ fn remove_items(remove: impl Fn(*mut NetworkGame) -> bool) -> bool {
 }
 
 /// `NetworkGameListRemoveItem`: remove an item from the gamelist linked list.
-fn network_game_list_remove_item(remove: *const NetworkGame) {
+pub fn network_game_list_remove_item(remove: NetworkGameRef) {
+    let NetworkGameRef(remove) = remove;
     if remove_items(|item| std::ptr::eq(item, remove)) {
         network_rebuild_host_list();
         update_network_game_window();
@@ -225,11 +349,11 @@ pub(crate) fn network_after_newgrf_scan() {
     invalidate_window_classes_data(WindowClass::WC_NETWORK_WINDOW, 0, false);
 }
 
-/// `NetworkGameListRemoveItem` for C++.
+/// `NetworkGameListRemoveItem` for the fixture.
 #[unsafe(no_mangle)]
 #[expect(unsafe_code, reason = "an export C++ calls by name")]
 pub extern "C" fn openttd_rust_network_game_list_remove_item(remove: *const NetworkGame) {
-    network_game_list_remove_item(remove);
+    network_game_list_remove_item(NetworkGameRef(remove.cast_mut()));
 }
 
 #[cfg(test)]

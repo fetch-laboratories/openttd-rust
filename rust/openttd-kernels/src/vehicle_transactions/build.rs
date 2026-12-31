@@ -50,18 +50,18 @@ crate::abi::service_table! {
 }
 
 /// `CmdBuildVehicle`'s arguments.
-#[derive(Clone, Copy)]
-pub(crate) struct CmdBuildVehicle {
+#[derive(Clone, Copy, Debug)]
+pub struct CmdBuildVehicle {
     /// Tile of depot where the vehicle is built.
-    pub(crate) tile: TileIndex,
+    pub tile: TileIndex,
     /// Vehicle type being built.
-    pub(crate) eid: EngineID,
+    pub eid: EngineID,
     /// Use free vehicles when building the vehicle.
-    pub(crate) use_free_vehicles: bool,
+    pub use_free_vehicles: bool,
     /// Refit cargo type.
-    pub(crate) cargo: CargoType,
+    pub cargo: CargoType,
     /// User.
-    pub(crate) client_id: ClientID,
+    pub client_id: ClientID,
 }
 
 command_args!(CMD_BUILD_VEHICLE: CmdBuildVehicle {

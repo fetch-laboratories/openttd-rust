@@ -322,6 +322,8 @@ impl RailTypeInfoRef {
         /// `RailTypeInfo::strings.toolbar_caption`: caption in the construction toolbar GUI for this
         /// rail type.
         @public get toolbar_caption: StringID;
+        /// `RailTypeInfo::strings.build_caption`: caption of the build vehicle GUI for this rail type.
+        @public get build_caption: StringID;
         /// `RailTypeInfo::strings.replace_text`: text used in the autoreplace GUI.
         @public get replace_text: StringID;
         /// `RailTypeInfo::strings.new_loco`: name of an engine for this type of rail in the engine
@@ -905,7 +907,8 @@ pub(crate) fn has_power_on_rail(enginetype: RailType, tiletype: RailType) -> boo
 
 /// `HasPowerOnRail(RailTypes, RailType)`: checks if an engine of the given `RailTypes` got
 /// power on a tile with a given `RailType`.
-pub(crate) fn has_power_on_rail_types(enginetype: RailTypes, tiletype: RailType) -> bool {
+#[must_use]
+pub fn has_power_on_rail_types(enginetype: RailTypes, tiletype: RailType) -> bool {
     get_all_powered_rail_types(enginetype).test(tiletype)
 }
 

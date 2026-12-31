@@ -79,6 +79,15 @@ inline uint FixtureEngineCapacity(const Engine *engine)
 	return engine->DetermineCapacity(nullptr);
 #endif
 }
+/** The cost of a new engine. */
+inline Money FixtureEngineCost(const Engine *engine)
+{
+#ifdef WITH_RUST
+	return openttd_rust_engine_cost(&GetRustEngineCapabilitiesServices(), &engine->Record());
+#else
+	return engine->GetCost();
+#endif
+}
 /** The life length in days of a vehicle of an engine. */
 inline TimerGameCalendar::Date FixtureEngineLifeLength(const Engine *engine)
 {

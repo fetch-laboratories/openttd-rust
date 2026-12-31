@@ -217,7 +217,8 @@ impl CargoSpecRef {
 
     /// `CargoSpec::IsValid`: tests for validity of this cargospec.
     /// `assert(cs->IsValid())` can be triggered when GRF config is modified.
-    pub(crate) fn is_valid(self) -> bool {
+    #[must_use]
+    pub fn is_valid(self) -> bool {
         self.bitnum() != INVALID_CARGO_BITNUM
     }
 
@@ -374,11 +375,6 @@ impl CargoSpecRef {
         write_field!(self.0, legend_colour, legend_colour);
     }
 
-    /// Store `CargoSpec::rating_colour`.
-    pub(crate) fn set_rating_colour(self, rating_colour: u8) {
-        write_field!(self.0, rating_colour, rating_colour);
-    }
-
     /// Store `CargoSpec::weight`.
     pub(crate) fn set_weight(self, weight: u8) {
         write_field!(self.0, weight, weight);
@@ -453,11 +449,6 @@ impl CargoSpecRef {
         write_field!(self.0, quantifier, quantifier);
     }
 
-    /// Store `CargoSpec::abbrev`.
-    pub(crate) fn set_abbrev(self, abbrev: StringID) {
-        write_field!(self.0, abbrev, abbrev);
-    }
-
     /// Store `CargoSpec::grffile`.
     pub(crate) fn set_grffile(self, grffile: *const GRFFile) {
         write_field!(self.0, grffile, grffile);
@@ -480,6 +471,10 @@ impl CargoSpecRef {
         /// `CargoSpec::sprite`: icon to display this cargo type, may be 0xFFFF (which means to
         /// resolve an action123 chain).
         both sprite, set_sprite: SpriteID;
+        /// `CargoSpec::rating_colour`: the colour of the bar for its waiting cargo, in the palette.
+        @public both rating_colour, set_rating_colour: u8;
+        /// `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
+        @public both abbrev, set_abbrev: StringID;
     }
 
     /// `CargoSpec::GetCargoIcon`: get sprite for showing cargo of this type.

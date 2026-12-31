@@ -73,13 +73,6 @@ void HandleExitGameRequest()
 	openttd_rust_handle_exit_game_request();
 }
 
-void SwitchToMode(SwitchMode new_mode)
-{
-	OpenTTDSessionFrame frame;
-	openttd_rust_session_switch(&GetRustSessionServices(), &frame, new_mode);
-	frame.Rethrow();
-}
-
 /**
  * Reset the interval of the autosave.
  *

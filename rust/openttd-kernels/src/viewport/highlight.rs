@@ -33,6 +33,7 @@ use crate::sprites::{
     SPR_HALFTILE_SELECTION_FLAT, SPR_HALFTILE_SELECTION_UP, SPR_SELECT_TILE,
 };
 use crate::station::{catchment_is_empty, for_each_catchment_tile, tile_is_in_catchment};
+use crate::station_ref::StationRef;
 use crate::station_type::StationID;
 use crate::table::autorail::{AUTORAIL_PIECE, AUTORAIL_TILEH_SPRITE};
 use crate::tile_cmd::TileInfo;
@@ -132,9 +133,7 @@ pub(super) fn get_autorail_ht(x: i32, y: i32) -> HighLightStyle {
 /// before the record goes.
 type Selected<T> = GameState<*mut T>;
 
-/// Currently selected station for coverage area highlight, which its window reads.
-#[expect(unsafe_code, reason = "exports the storage under its C++ name")]
-#[unsafe(export_name = "_viewport_highlight_station")]
+/// Currently selected station for coverage area highlight
 static HIGHLIGHT_STATION: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
 /// Currently selected station for rectangle highlight
 static HIGHLIGHT_STATION_RECT: Selected<BaseStation> = GameState::new(std::ptr::null_mut());
@@ -740,6 +739,12 @@ pub fn set_viewport_catchment_waypoint(wp: Option<StationID>, sel: bool) {
     set_viewport_station(&HIGHLIGHT_WAYPOINT, WindowClass::WC_WAYPOINT_VIEW, wp, sel);
 }
 
+/// `_viewport_highlight_station == st`: whether a station has its coverage highlighted.
+#[must_use]
+pub fn is_viewport_catchment_station(st: StationRef) -> bool {
+    selected(&HIGHLIGHT_STATION) == Some(st.0)
+}
+
 /// `_viewport_highlight_waypoint == wp`: whether a waypoint has its coverage
 /// highlighted.
 #[must_use]
@@ -766,10 +771,6 @@ station_setters! {
     openttd_rust_set_viewport_catchment_station: HIGHLIGHT_STATION, WC_STATION_VIEW;
     /// `SetViewportCatchmentWaypoint`: select or deselect waypoint for coverage area highlight.
     openttd_rust_set_viewport_catchment_waypoint: HIGHLIGHT_WAYPOINT, WC_WAYPOINT_VIEW;
-    /// `SetViewportStationRect`: select or deselect station for rectangle area highlight.
-    openttd_rust_set_viewport_station_rect: HIGHLIGHT_STATION_RECT, WC_STATION_VIEW;
-    /// `SetViewportWaypointRect`: select or deselect waypoint for rectangle area highlight.
-    openttd_rust_set_viewport_waypoint_rect: HIGHLIGHT_WAYPOINT_RECT, WC_WAYPOINT_VIEW;
 }
 
 /// `SetViewportCatchmentTown`.

@@ -1218,6 +1218,33 @@ class GeneratedAbiTests(unittest.TestCase):
         )
         self.assertNotIn("OpenTTDOtherServices", header)
 
+    def test_service_table_lowers_an_alias_of_a_vector_of_records(self) -> None:
+        root = self._write_tree(
+            {
+                "rust/openttd-kernels/src/config.rs": (
+                    "pub struct Config {}\n"
+                    'layouts! { fn abi_layout; "GameConfig" ["config"] => Config {}; }\n'
+                    "pub type ConfigList = NativeVec<*mut Config>;\n"
+                ),
+                "rust/openttd-kernels/src/user.rs": (
+                    "use crate::config::ConfigList;\n"
+                    "crate::abi::service_table! {\n    fn abi_service_table;\n"
+                    '    "OpenTTDUserServices" ["user"] => pub struct Services {\n'
+                    '        pub change: extern "C" fn(*mut ConfigList),\n'
+                    '        pub show: extern "C" fn(*const ConfigList),\n'
+                    "    }\n}\n"
+                ),
+            }
+        )
+        header = GENERATOR["generate"](root)["abi-table-user.h"]
+        for expected in (
+            '#include "rust_vector.h"\n',
+            "struct GameConfig;\n",
+            "\tvoid (*change)(RustVector<GameConfig *> *) noexcept",
+            "\tvoid (*show)(const RustVector<GameConfig *> *) noexcept",
+        ):
+            self.assertIn(expected, header)
+
     def test_service_table_static_subtable_references_forward_declare(self) -> None:
         root = self._write_tree(
             {

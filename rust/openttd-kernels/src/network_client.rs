@@ -54,21 +54,10 @@ use crate::table::strings::{
     STR_NETWORK_MESSAGE_SERVER_REBOOT, STR_NETWORK_MESSAGE_SERVER_SHUTDOWN,
 };
 use crate::tcp_game::PacketGameType;
-use crate::window::installed::clear_error_messages;
+use crate::window::installed::{clear_error_messages, show_join_status_window};
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, trim_view_offsets};
-crate::abi::service_table! {
-    fn abi_service_table;
-    /// The native state and operations of the client game socket.
-    "OpenTTDNetworkClientServices" ["network_client"] => pub struct Services {
-        /// `ShowJoinStatusWindow()`.
-        pub show_join_window: extern "C" fn(),
-        /// `ShowNetworkNeedPassword(request)`, whose request answers by
-        /// [`openttd_rust_network_client_reply_password`].
-        pub show_need_password: extern "C" fn(),
-    }
-}
 
 /// `ClientNetworkGameSocketHandler`: class for handling the client side of the game connection.
 #[repr(C)]
@@ -265,25 +254,45 @@ pub(crate) fn set_network_reconnect(value: u8) {
     unsafe { NETWORK_RECONNECT.get().write(value) };
 }
 
-/* What the join window shows, which C++ reads in place. */
+/* What the join window shows. */
 
 /// `_network_join_status`: the status of joining.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_network_join_status")]
 static NETWORK_JOIN_STATUS: GameState<NetworkJoinStatus> =
     GameState::new(NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING);
 /// `_network_join_waiting`: the number of clients waiting in front of us.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_network_join_waiting")]
 static NETWORK_JOIN_WAITING: GameState<u8> = GameState::new(0);
 /// `_network_join_bytes`: the number of bytes we already downloaded.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_network_join_bytes")]
 static NETWORK_JOIN_BYTES: GameState<u32> = GameState::new(0);
 /// `_network_join_bytes_total`: the total number of bytes to download.
-#[expect(unsafe_code, reason = "a static C++ reads by its symbol")]
-#[unsafe(export_name = "_network_join_bytes_total")]
 static NETWORK_JOIN_BYTES_TOTAL: GameState<u32> = GameState::new(0);
+
+/// How far the join is.
+#[derive(Clone, Copy, Debug)]
+pub struct JoinProgress {
+    /// `_network_join_status`.
+    pub status: NetworkJoinStatus,
+    /// `_network_join_waiting`.
+    pub waiting: u8,
+    /// `_network_join_bytes`.
+    pub bytes: u32,
+    /// `_network_join_bytes_total`.
+    pub bytes_total: u32,
+}
+
+/// What the join window shows.
+#[expect(unsafe_code, reason = "loads the serialized statics")]
+#[must_use]
+pub fn join_progress() -> JoinProgress {
+    // SAFETY: The game-state mutex serializes the statics; four loads.
+    unsafe {
+        JoinProgress {
+            status: NETWORK_JOIN_STATUS.get().read(),
+            waiting: NETWORK_JOIN_WAITING.get().read(),
+            bytes: NETWORK_JOIN_BYTES.get().read(),
+            bytes_total: NETWORK_JOIN_BYTES_TOTAL.get().read(),
+        }
+    }
+}
 
 /// `ClientNetworkEmergencySave`: create an emergency savegame when the network connection is lost.
 #[expect(unsafe_code, reason = "the serialized counter")]
@@ -349,10 +358,7 @@ fn join_company() -> CompanyID {
     unsafe { (*NETWORK_JOIN.get()).company }
 }
 /// `_network_join_status = value`.
-#[expect(
-    unsafe_code,
-    reason = "stores a status that the join window reads in place"
-)]
+#[expect(unsafe_code, reason = "stores to the serialized static")]
 pub(crate) fn set_join_status(value: NetworkJoinStatus) {
     // SAFETY: The game-state mutex serializes the static; one store.
     unsafe { NETWORK_JOIN_STATUS.get().write(value) };
@@ -1012,7 +1018,7 @@ pub(crate) fn receive_server_map_done(
              * the server will give us a client-id and let us in */
             debug!(net, 9, "Client::join_status = REGISTERING");
             set_join_status(NetworkJoinStatus::NETWORK_JOIN_STATUS_REGISTERING);
-            (f.client.show_join_window)();
+            show_join_status_window();
             crate::company::CmdCompanyCtrl {
                 cca: crate::company_type::CompanyCtrlAction::CCA_NEW,
                 company_id: CompanyID::Invalid,
@@ -1574,10 +1580,13 @@ pub(crate) fn show_name_error(message: StringID) {
 }
 
 /// `NetworkValidateOurClientName`: convenience method for [`network_validate_client_name`] on
-/// `_settings_client.network.client_name`. It trims the client name and checks whether it is
+/// `_settings_client.network.client_name`.
+///
+/// It trims the client name and checks whether it is
 /// empty. When it is empty an error message is shown to the GUI user. A refused name is trimmed
 /// too.
-pub(crate) fn network_validate_our_client_name() -> bool {
+#[must_use]
+pub fn network_validate_our_client_name() -> bool {
     let setting = &settings_client().network.client_name;
     let mut client_name = setting.take().into_vec();
     let valid = network_validate_client_name(&mut client_name);
@@ -1671,13 +1680,6 @@ pub fn network_client_request_move(company_id: CompanyID) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_client_request_move(company_id: CompanyID) {
     network_client_request_move(company_id);
-}
-
-/// `NetworkValidateOurClientName` for C++.
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_network_validate_our_client_name() -> u8 {
-    u8::from(network_validate_our_client_name())
 }
 
 /// `NetworkCanJoinCompany`: returns whether the given company can be joined by this client.
@@ -1928,17 +1930,6 @@ static LAST_LAG: crate::game_state::GameState<i64> = crate::game_state::GameStat
 #[expect(unsafe_code, reason = "exports the shim under its C name")]
 pub extern "C" fn openttd_rust_network_client_is_connected() -> u8 {
     u8::from(is_connected())
-}
-
-/// `ClientGamePasswordRequestHandler::Reply` for the window that asked for the password.
-///
-/// # Safety
-/// `password` is readable for the call.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "exports the shim under its C name")]
-pub unsafe extern "C" fn openttd_rust_network_client_reply_password(password: ByteSpan) {
-    // SAFETY: The caller's contract.
-    crate::network_auth::send_auth_response(unsafe { password.bytes() });
 }
 
 /// `NetworkClient_Connected`: is called after a client is connected to the server.

@@ -5,7 +5,7 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file cargo_flow_ffi.h Rust flows and flow maps. */
+/** @file cargo_flow_ffi.h Rust flow maps. */
 #ifndef RUST_CARGO_FLOW_FFI_H
 #define RUST_CARGO_FLOW_FFI_H
 #include <stdint.h>
@@ -13,34 +13,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct OpenTTDCargoFlow OpenTTDCargoFlow;
 typedef struct OpenTTDCargoFlowMap OpenTTDCargoFlowMap;
-/** A share of a flow, as its shares iterator returns it; found is 0 at end(). */
-typedef struct {
-	uint32_t cumulative;
-	uint16_t station;
-	uint8_t found;
-} OpenTTDCargoShare;
-/** An entry of a flow map, as its iterator returns it; found is 0 at end(). */
-typedef struct {
-	OpenTTDCargoFlow *flow;
-	uint16_t origin;
-	uint8_t found;
-} OpenTTDCargoOrigin;
-/* A flow borrowed from a map is only read, and stays valid until the map next changes. Calls are
- * serial: the game-state mutex for a station's flows, and the joined job for its maps. */
-OpenTTDCargoFlow *openttd_rust_flow_new(uint16_t st, uint32_t flow, uint8_t restricted);
-void openttd_rust_flow_destroy(OpenTTDCargoFlow *flow);
-void openttd_rust_flow_append_share(OpenTTDCargoFlow *flow, uint16_t st, uint32_t amount, uint8_t restricted);
-uint32_t openttd_rust_flow_get_unrestricted(const OpenTTDCargoFlow *flow);
-OpenTTDCargoShare openttd_rust_flow_shares_begin(const OpenTTDCargoFlow *flow);
-OpenTTDCargoShare openttd_rust_flow_shares_next(const OpenTTDCargoFlow *flow, uint32_t key);
-OpenTTDCargoOrigin openttd_rust_flow_map_begin(const OpenTTDCargoFlowMap *map);
-OpenTTDCargoOrigin openttd_rust_flow_map_find(const OpenTTDCargoFlowMap *map, uint16_t origin);
-OpenTTDCargoOrigin openttd_rust_flow_map_next(const OpenTTDCargoFlowMap *map, uint16_t origin);
-/* Copies flow, which the caller keeps, into a new entry where origin has none; returns 1 if it did. */
-uint8_t openttd_rust_flow_map_insert(OpenTTDCargoFlowMap *map, uint16_t origin, const OpenTTDCargoFlow *flow);
-uint32_t openttd_rust_flow_map_get_flow(const OpenTTDCargoFlowMap *map);
+/* Calls are serial, under the game-state mutex. */
 uint32_t openttd_rust_flow_map_get_flow_via(const OpenTTDCargoFlowMap *map, uint16_t via);
 #ifdef __cplusplus
 }

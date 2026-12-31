@@ -70,18 +70,6 @@ static OpenTTDDropDownItems HandOver(DropDownList &&list)
 }
 
 /**
- * Replace the items of the open list of a window. Without an open list, nothing happens.
- * @param parent          Parent window of the list.
- * @param list            Prepopulated DropDownList.
- * @param selected_result The selected list item, or std::nullopt to keep it.
- */
-void ReplaceDropDownList(Window *parent, DropDownList &&list, std::optional<int> selected_result)
-{
-	const OpenTTDDropDownItems items = HandOver(std::move(list));
-	openttd_rust_replace_drop_down_list(parent, &items, selected_result.has_value() ? &*selected_result : nullptr);
-}
-
-/**
  * Show a drop down list.
  * @param w        Parent window for the list.
  * @param list     Prepopulated DropDownList.

@@ -14,7 +14,6 @@
 #include "../house.h"
 #include "../industry_type.h"
 #include "../linkgraph/linkgraph_gui.h"
-#include "../genworld.h"
 #include "../network/network_content.h"
 #include "../network/network_func.h"
 #include "../network/network_gui.h"
@@ -79,13 +78,11 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.query_callback = [](void *proc, OpenTTDWindow *parent, bool confirmed) noexcept { reinterpret_cast<QueryCallbackProc *>(proc)(static_cast<Window *>(parent), confirmed); },
 	.show_ai_config_window = []() noexcept { ShowAIConfigWindow(); },
 	.show_build_industry_window = []() noexcept { ShowBuildIndustryWindow(); },
-	.show_build_vehicle_window = [](uint32_t tile, uint8_t type) noexcept { ShowBuildVehicleWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_cheat_window = []() noexcept { ShowCheatWindow(); },
 	.show_client_list = []() noexcept { ShowClientList(); },
 	.show_company = [](uint8_t company) noexcept { ShowCompany(CompanyID{company}); },
 	.show_company_finances = [](uint8_t company) noexcept { ShowCompanyFinances(CompanyID{company}); },
 	.show_company_livery_window = [](uint8_t company, uint16_t group) noexcept { ShowCompanyLiveryWindow(CompanyID{company}, GroupID{group}); },
-	.show_company_stations = [](uint8_t company) noexcept { ShowCompanyStations(CompanyID{company}); },
 	.show_create_scenario = []() noexcept { ShowCreateScenario(); },
 	.show_depot_window = [](uint32_t tile, uint8_t type) noexcept { ShowDepotWindow(TileIndex{tile}, static_cast<VehicleType>(type)); },
 	.show_found_town_window = []() noexcept { ShowFoundTownWindow(); },
@@ -99,13 +96,12 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	.show_last_news_message = []() noexcept { ShowLastNewsMessage(); },
 	.show_link_graph_legend = []() noexcept { ShowLinkGraphLegend(); },
 	.show_message_history = []() noexcept { ShowMessageHistory(); },
+	.show_missing_content_window = [](const GRFConfigList *list) noexcept { ShowMissingContentWindow(*list); },
 	.show_music_window = []() noexcept { ShowMusicWindow(); },
-	.show_network_ask_relay = [](OpenTTDByteSpan server, OpenTTDByteSpan relay, OpenTTDByteSpan token) noexcept { ShowNetworkAskRelay(RustByteSpanView(server), std::string{RustByteSpanView(relay)}, std::string{RustByteSpanView(token)}); },
 	.show_network_chat_query_window = [](uint8_t type, int32_t dest) noexcept { ShowNetworkChatQueryWindow(static_cast<DestType>(type), dest); },
 	.show_network_content_list_window = []() noexcept { ShowNetworkContentListWindow(); },
-	.show_network_game_window = []() noexcept { ShowNetworkGameWindow(); },
 	.show_newgrf_inspect_window = [](uint8_t feature, uint32_t index) noexcept { ShowNewGRFInspectWindow(static_cast<GrfSpecFeature>(feature), index); },
-	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, _grfconfig); },
+	.show_newgrf_settings = [](bool editable, bool show_params, bool exec_changes, GRFConfigList *config) noexcept { ShowNewGRFSettings(editable, show_params, exec_changes, *config); },
 	.show_orders_window = [](OpenTTDVehicle *v) noexcept { ShowOrdersWindow(Vehicle::FromRecord(v)); },
 	.show_save_load_dialog = [](uint8_t abstract_filetype, uint8_t fop) noexcept { ShowSaveLoadDialog(static_cast<AbstractFileType>(abstract_filetype), static_cast<SaveLoadOperation>(fop)); },
 	.show_script_debug_window = [](uint8_t show_company, bool new_window) noexcept { ShowScriptDebugWindow(CompanyID{show_company}, new_window); },
@@ -120,7 +116,6 @@ static const OpenTTDWindowOpeners _rust_window_openers{
 	},
 	.show_small_map = []() noexcept { ShowSmallMap(); },
 	.show_sprite_aligner_window = []() noexcept { ShowSpriteAlignerWindow(); },
-	.show_station_view_window = [](uint16_t station) noexcept { ShowStationViewWindow(StationID{station}); },
 	.show_subsidies_list = []() noexcept { ShowSubsidiesList(); },
 	.show_town_directory = []() noexcept { ShowTownDirectory(); },
 	.show_town_view_window = [](uint16_t town) noexcept { ShowTownViewWindow(TownID{town}); },

@@ -8,8 +8,8 @@
 //! GUI functions related to `NewGRF` badges (`newgrf_badge_gui.cpp`): their names and columns, the
 //! badge items of drop-down lists, the configuration of the classes and the row of filters.
 //!
-//! What a window keeps of them, [`GUIBadgeClasses`] and [`BadgeFilters`], is in the core, since
-//! C++ windows hold it too. For those the last part has an export for each function.
+//! What a window keeps of them, [`GUIBadgeClasses`] and [`BadgeFilters`], is in the core. The
+//! industry windows are C++ (#1514) and draw through the exports at the end.
 
 use openttd_core::strings_type::TextDirection;
 use openttd_kernels::gfx_type::{
@@ -17,24 +17,22 @@ use openttd_kernels::gfx_type::{
 };
 use openttd_kernels::gui_api::{
     BadgeFilters, BadgeRef, BadgeSpan, CalendarDate, Dimension, DropDownList, DropDownListItem,
-    DropDownListItemBase, DropDownListStringItem, DropDownOption, DropDownOptions, DropDownSpacer,
-    DropDownString, DropDownToggle, DropDownUnselectable, GUIBadgeClasses, PAL_NONE, Point, Rect,
-    TextStyle, UpDownButtons, WidgetID, WidgetType, WindowRecord, WindowRef, append_get_string,
-    append_list_separator, append_to_native_string, at_right, badges, draw_sprite_ignore_padding,
-    draw_string_multi_line, draw_up_down_buttons, flat_set_insert, get_badge_class_config_item,
-    get_badge_maximal_dimension, get_badge_sprite, get_rail_type_info, get_road_type_info,
-    get_string, make_drop_down_list_divider_item, make_drop_down_list_icon_item,
-    make_drop_down_list_string_item, make_nwidgets, move_badge_class_after,
-    move_badge_class_before, of_base, reset_badge_class_configuration, scale_gui_trad,
-    setting_button_size, toggle_badge_class_filter, toggle_badge_class_icon, used_badge_classes,
-    widget_dimensions,
+    DropDownListItemBase, DropDownListStringItem, DropDownSpacer, DropDownString, DropDownToggle,
+    DropDownUnselectable, GUIBadgeClasses, PAL_NONE, Point, Rect, TextStyle, UpDownButtons,
+    WidgetID, WidgetType, WindowRef, append_get_string, append_list_separator, at_right, badges,
+    draw_sprite_ignore_padding, draw_string_multi_line, draw_up_down_buttons, flat_set_insert,
+    get_badge_class_config_item, get_badge_maximal_dimension, get_badge_sprite, get_rail_type_info,
+    get_road_type_info, get_string, make_drop_down_list_divider_item,
+    make_drop_down_list_icon_item, make_drop_down_list_string_item, make_nwidgets,
+    move_badge_class_after, move_badge_class_before, of_base, reset_badge_class_configuration,
+    scale_gui_trad, setting_button_size, toggle_badge_class_filter, toggle_badge_class_icon,
+    used_badge_classes, widget_dimensions,
 };
 use openttd_kernels::language::current_text_dir;
 use openttd_kernels::newgrf::GrfSpecFeature;
 use openttd_kernels::newgrf_badge_type::{BadgeClassID, BadgeFlag, BadgeID};
 use openttd_kernels::rail_type::RailType;
 use openttd_kernels::road_type::RoadType;
-use openttd_kernels::services::ffi_slice;
 use openttd_kernels::services_assert::shared;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::{Integer, String};
@@ -44,10 +42,7 @@ use openttd_kernels::table::strings::{
     STR_JUST_CURRENCY_SHORT, STR_JUST_STRING, STR_NULL,
 };
 use openttd_kernels::widget::part_functions::{nwidget_id, set_fill, set_resize, set_string_tip};
-use std::ffi::c_void;
 use std::rc::Rc;
-
-use crate::dropdown::{replace_drop_down_list, show_drop_down_list};
 
 /// `DrawBadgeNameList`: draw names for a list of badge labels. Returns the vertical position after
 /// drawing is complete.
@@ -545,22 +540,6 @@ pub(crate) fn build_badge_class_configuration_list(
     list
 }
 
-/// Show the configuration of the classes of a window below its widget `button`. The list stays open
-/// after a choice, and the window replaces it.
-pub(crate) fn show_badge_configuration_list(
-    w: WindowRef,
-    gui_classes: &GUIBadgeClasses,
-    columns: u32,
-    column_separators: &[StringID],
-    bg_colour: Colours,
-    button: WidgetID,
-) {
-    let list =
-        build_badge_class_configuration_list(gui_classes, columns, column_separators, bg_colour);
-    let options = DropDownOptions::from_element(DropDownOption::Persist);
-    show_drop_down_list(w, list, -1, button, 0, options);
-}
-
 /// `BadgeClassToggleVisibility`: toggle badge class visibility.
 fn badge_class_toggle_visibility(
     feature: GrfSpecFeature,
@@ -778,17 +757,6 @@ pub(crate) fn add_badge_dropdown_filters(
     row
 }
 
-/// Show the list of the filter `widget` of the window `w` below it.
-pub(crate) fn show_badge_filter_list(
-    w: WindowRef,
-    filters: &BadgeFilters,
-    widget: WidgetID,
-    palette: PaletteID,
-) {
-    let list = get_badge_filter_drop_down_list(filters, widget, palette);
-    show_drop_down_list(w, list, -1, widget, 0, DropDownOptions::EMPTY);
-}
-
 /// Take the choice `index` of the list of the filter `widget`: a badge, or any if it is negative.
 ///
 /// # Panics
@@ -836,127 +804,4 @@ pub unsafe extern "C" fn openttd_rust_draw_badge_column(
     // SAFETY: This function's contract.
     let (r, date) = unsafe { (r.read(), introduction_date.as_ref().copied()) };
     draw_badge_column(r, column_group, gui_classes, badges, feature, date, remap);
-}
-
-/// `ShowDropDownList(w, BuildBadgeClassConfigurationList(...), -1, button, 0, Persist)`.
-///
-/// # Safety
-/// `w` is a live window, and `column_separators` has `separator_count` strings.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its arguments")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_badge_configuration_list(
-    w: *mut WindowRecord,
-    gui_classes: &GUIBadgeClasses,
-    columns: u32,
-    column_separators: *const StringID,
-    separator_count: usize,
-    bg_colour: Colours,
-    button: WidgetID,
-) {
-    // SAFETY: This function's contract.
-    let separators = unsafe { ffi_slice(column_separators, separator_count) };
-    show_badge_configuration_list(
-        WindowRef::new(w),
-        gui_classes,
-        columns,
-        separators,
-        bg_colour,
-        button,
-    );
-}
-
-/// `ReplaceDropDownList(w, BuildBadgeClassConfigurationList(...), -1)`.
-///
-/// # Safety
-/// `w` is a live window, and `column_separators` has `separator_count` strings.
-#[expect(unsafe_code, reason = "a C ABI export that borrows its arguments")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_replace_badge_configuration_list(
-    w: *mut WindowRecord,
-    gui_classes: &GUIBadgeClasses,
-    columns: u32,
-    column_separators: *const StringID,
-    separator_count: usize,
-    bg_colour: Colours,
-) {
-    // SAFETY: This function's contract.
-    let separators = unsafe { ffi_slice(column_separators, separator_count) };
-    let list = build_badge_class_configuration_list(gui_classes, columns, separators, bg_colour);
-    replace_drop_down_list(WindowRef::new(w), list, Some(-1));
-}
-
-/// `HandleBadgeConfigurationDropDownClick`.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_handle_badge_configuration_drop_down_click(
-    feature: GrfSpecFeature,
-    columns: u32,
-    result: i32,
-    click_result: i32,
-    choices: &mut BadgeFilters,
-) -> u8 {
-    handle_badge_configuration_drop_down_click(feature, columns, result, click_result, choices)
-        .into()
-}
-
-/// `AddBadgeDropdownFilters`, whose row goes to `filters`, which keep their choices.
-///
-/// # Safety
-/// `w` is a live window, and `filters` live.
-#[expect(unsafe_code, reason = "a C ABI export that stores the row")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_add_badge_dropdown_filters(
-    w: *mut WindowRecord,
-    container_id: WidgetID,
-    widget: WidgetID,
-    colour: Colours,
-    feature: GrfSpecFeature,
-    filters: *mut BadgeFilters,
-) {
-    let w = WindowRef::new(w);
-    let row = add_badge_dropdown_filters(w, container_id, widget, colour, feature);
-    // SAFETY: This function's contract; the borrow begins after the last call to the window.
-    unsafe { &mut *filters }.set_row(row);
-}
-
-/// `NWidgetBadgeFilter::GetStringParameter`: append the text to `result`, a `std::string`.
-///
-/// # Safety
-/// `result` is a live string.
-#[expect(unsafe_code, reason = "a C ABI export that appends to a native string")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_get_badge_filter_string(
-    filters: &BadgeFilters,
-    widget: WidgetID,
-    result: *mut c_void,
-) {
-    let text = get_badge_filter_string(filters, widget);
-    // SAFETY: This function's contract.
-    unsafe { append_to_native_string(result, &text) };
-}
-
-/// `ShowDropDownList(w, GetDropDownList(palette), -1, widget, 0)` of the filter `widget`.
-///
-/// # Safety
-/// `w` is a live window.
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_show_badge_filter_list(
-    w: *mut WindowRecord,
-    filters: &BadgeFilters,
-    widget: WidgetID,
-    palette: PaletteID,
-) {
-    show_badge_filter_list(WindowRef::new(w), filters, widget, palette);
-}
-
-/// [`select_badge_filter`].
-#[expect(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_select_badge_filter(
-    filters: &mut BadgeFilters,
-    widget: WidgetID,
-    index: i32,
-) {
-    select_badge_filter(filters, widget, index);
 }

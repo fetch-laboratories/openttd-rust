@@ -78,7 +78,6 @@ extern "C" PauseModes _pause_mode; ///< The current pause mode; Rust's static (s
 
 void HandleExitGameRequest();
 
-void SwitchToMode(SwitchMode new_mode);
 
 bool RequestNewGRFScan(struct NewGRFScanCallback *callback = nullptr);
 
