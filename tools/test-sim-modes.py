@@ -737,5 +737,19 @@ class ReferenceStopTests(unittest.TestCase):
         )
 
 
+class WrappedSymbols(unittest.TestCase):
+    def test_a_wrap_that_the_adapter_does_not_define_is_refused(self) -> None:
+        """`town-house-definitions-reload` jumped to 0 through such a wrap of a weak symbol."""
+        from simulation import console_adapter
+
+        names = "0000000000000000 T __wrap_connect\n0000000000000010 T main\n"
+        with patch.object(
+            console_adapter.subprocess, "check_output", return_value=names
+        ):
+            console_adapter.require_wrappers(Path("a.o"), ("connect",))
+            with self.assertRaisesRegex(RuntimeError, "not define: .'sendto'"):
+                console_adapter.require_wrappers(Path("a.o"), ("connect", "sendto"))
+
+
 if __name__ == "__main__":
     unittest.main()
