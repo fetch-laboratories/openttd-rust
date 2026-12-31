@@ -1,25 +1,14 @@
 [
   {
     "kind": "growth",
-    "counter": "callback_slots",
+    "counter": "tools_cpp",
     "added": {
-      "rust/expanded.rs | window_openers::Openers.check_redraw_road_waypoint_coverage": 1,
-      "rust/expanded.rs | window_openers::Openers.show_select_road_waypoint_if_needed": 1
+      "tools/simulation/network_protocol-console.cpp": 13,
+      "tools/simulation/sound-console.cpp": 12
     },
-    "reason": "The road waypoint picker and the road toolbar call these two functions of station_gui.cpp, which another issue owns: the redraw check of the coverage and the window that asks what waypoint to join. The original calls them directly, and they are the road's twins of the two rows of the rail waypoint that PR 2 of #1513 added.",
-    "existing_alternatives": "Porting the windows here: the coverage check and the join window are parts of station_gui.cpp (#1516), and the C++ windows that still open them would then need the same crossing the other way round.",
-    "retirement_condition": "A row goes when the window behind it is Rust and the pickers call it directly.",
-    "retiring_owner": "#1516"
-  },
-  {
-    "kind": "growth",
-    "counter": "generated_records",
-    "added": {
-      "abi-table-window_openers.h": 2
-    },
-    "reason": "The generated C++ side of the two rows.",
-    "existing_alternatives": "Porting the windows here: the coverage check and the join window are parts of station_gui.cpp (#1516), and the C++ windows that still open them would then need the same crossing the other way round.",
-    "retirement_condition": "A row goes when the window behind it is Rust and the pickers call it directly.",
-    "retiring_owner": "#1516"
+    "reason": "The sound console builds a road, a depot, a stop and a tunnel, beside the rails, to hear the sound that each callback plays. The network console learns of a Rust callback from an observer of native_test_support, because the candidate calls no symbol that the harness could wrap; it wraps the original's alone.",
+    "existing_alternatives": "None: a gui scenario compares no sound, and the wrapped callbacks no longer have a C++ body in the candidate.",
+    "retirement_condition": "With the two consoles.",
+    "retiring_owner": "#736"
   }
 ]
