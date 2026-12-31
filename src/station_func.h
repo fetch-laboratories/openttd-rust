@@ -21,7 +21,6 @@
 #include "industry_type.h"
 
 
-void ShowStationViewWindow(StationID station);
 void ClearAllStationCachedNames();
 
 CargoArray GetProductionAroundTiles(TileIndex tile, int w, int h, int rad);
@@ -29,7 +28,6 @@ CargoArray GetAcceptanceAroundTiles(TileIndex tile, int w, int h, int rad, Cargo
 
 CargoTypes GetAcceptanceMask(const Station *st);
 
-bool HasStationInUse(StationID station, bool include_company, CompanyID company);
 
 void UpdateStationDockingTiles(Station *st);
 

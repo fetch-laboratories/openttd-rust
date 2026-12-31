@@ -19,7 +19,6 @@ struct ViewportRecord;
 extern "C" {
 extern bool _draw_bounding_boxes;
 
-extern const OpenTTDBaseStation *_viewport_highlight_station; ///< Currently selected station for coverage area highlight
 extern const Town *_viewport_highlight_town; ///< Currently selected town for coverage area highlight
 
 void OPENTTD_RUST_CALL openttd_rust_rebuild_viewport_kdtree();
@@ -49,8 +48,6 @@ void OPENTTD_RUST_CALL openttd_rust_set_tile_select_size(int32_t w, int32_t h);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_station(const OpenTTDBaseStation *st, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_town(const Town *t, bool sel);
 void OPENTTD_RUST_CALL openttd_rust_set_viewport_catchment_waypoint(const OpenTTDBaseStation *st, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_station_rect(const OpenTTDBaseStation *st, bool sel);
-void OPENTTD_RUST_CALL openttd_rust_set_viewport_waypoint_rect(const OpenTTDBaseStation *st, bool sel);
 /** Show a new Extra Viewport window. */
 void OPENTTD_RUST_CALL openttd_rust_show_extra_viewport_window(uint32_t tile);
 /** Show a new Extra Viewport window. Center it on the tile under the cursor, if the cursor is inside a viewport. */

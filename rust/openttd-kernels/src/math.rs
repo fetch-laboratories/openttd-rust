@@ -85,9 +85,32 @@ pub(crate) const fn lcm(m: u32, n: u32) -> u32 {
     (m / divisor).wrapping_mul(n)
 }
 
+/// `DivideApprox`: deterministic approximate division.
+///
+/// Cancels out division errors stemming from the integer nature of the division over multiple runs.
+/// Returns a/b or (a/b)+1. The arithmetic
+/// wraps, as that of `int` does in the original's build.
+#[must_use]
+pub const fn divide_approx(a: i32, b: i32) -> i32 {
+    let random_like = a
+        .wrapping_add(b)
+        .wrapping_mul(a.wrapping_sub(b))
+        .wrapping_rem(b);
+
+    let remainder = a.wrapping_rem(b);
+
+    let mut ret = a.wrapping_div(b);
+    if random_like.wrapping_abs() < remainder.wrapping_abs() {
+        ret = ret.wrapping_add(if (a < 0) == (b < 0) { 1 } else { -1 });
+    }
+
+    ret
+}
+
 /// `ToPercent8`: converts a "fract" value 0..255 to "percent" value 0..100. `i` is the value
 /// to convert, range 0..255; returns a value in range 0..100.
-pub(crate) fn to_percent8(i: u32) -> u32 {
+#[must_use]
+pub fn to_percent8(i: u32) -> u32 {
     native_assert!(i < 256);
     (i * 101) >> 8
 }
@@ -389,6 +412,24 @@ mod comparison_tests {
             (format!("SoftClamp<int8_t>(0, {min}, max < min)"), row, 2)
         });
         oracle::check_rows(&o, "narrow", narrow);
+    }
+}
+
+#[cfg(test)]
+mod divide_approx_tests {
+    use super::divide_approx;
+
+    /// The checks of the original's `tests/math_func.cpp`.
+    #[test]
+    fn divide_approx_rounds_as_the_original() {
+        assert_eq!(divide_approx(-5, 2), -2);
+        assert_eq!(divide_approx(-5, -2), 2);
+        assert_eq!(divide_approx(-66, 80), -1);
+
+        assert_eq!(divide_approx(5, 2), 2);
+        assert_eq!(divide_approx(80, 30), 3);
+        assert_eq!(divide_approx(8, 3), 3);
+        assert_eq!(divide_approx(3, 8), 0);
     }
 }
 

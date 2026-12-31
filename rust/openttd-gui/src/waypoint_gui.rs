@@ -11,6 +11,7 @@
 //! window before it goes.
 
 use crate::misc_gui::show_query_string;
+use crate::station_gui::{MAX_NAME_CHARS, show_moved_rect_again, station_of};
 use crate::vehicle_gui::list_window::show_vehicle_list_window_of_station;
 use crate::viewport_gui::show_extra_viewport_window;
 use openttd_kernels::company_type::Owner;
@@ -23,10 +24,9 @@ use openttd_kernels::gui_api::{
     allocate_window_desc_front, close_window_by_id, ctrl_pressed, find_window_by_class, get_string,
     get_window_class_for_vehicle_type, is_viewport_catchment_waypoint, local_company, new_window,
     scroll_main_window_to_tile, scroll_window_to_tile, set_viewport_catchment_waypoint,
-    set_viewport_station_rect, set_viewport_waypoint_rect,
 };
 use openttd_kernels::services_assert::{not_reached, shared};
-use openttd_kernels::station_type::{MAX_LENGTH_STATION_NAME_CHARS, StationID, StationType};
+use openttd_kernels::station_type::{StationID, StationType};
 use openttd_kernels::string_type::CharSetFilter;
 use openttd_kernels::strings_type::StringID;
 use openttd_kernels::strings_type::StringParameterData::Integer;
@@ -45,18 +45,11 @@ use openttd_kernels::widget::part_functions::{
     set_padding, set_resize, set_sprite_tip, set_string_tip,
 };
 use openttd_kernels::widgets::{
-    WID_QS_MOVE, WID_W_CAPTION, WID_W_CATCHMENT, WID_W_CENTER_VIEW, WID_W_RENAME,
-    WID_W_SHOW_VEHICLES, WID_W_VIEWPORT,
+    WID_W_CAPTION, WID_W_CATCHMENT, WID_W_CENTER_VIEW, WID_W_RENAME, WID_W_SHOW_VEHICLES,
+    WID_W_VIEWPORT,
 };
 use openttd_kernels::zoom_func::scale_zoom_gui;
 use openttd_kernels::zoom_type::ZoomLevel;
-
-/// `MAX_LENGTH_STATION_NAME_CHARS`, as the `uint` that `ShowQueryString` takes.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the original's conversion of the constant 32"
-)]
-const MAX_NAME_CHARS: u32 = MAX_LENGTH_STATION_NAME_CHARS as u32;
 
 /// `WaypointWindow`: GUI for accessing waypoints and buoys.
 struct WaypointWindow {
@@ -69,7 +62,7 @@ struct WaypointWindow {
 impl WaypointWindow {
     /// The constructor. `window_number` is the window number, in this case the waypoint's ID.
     fn open(window_number: WindowNumber) -> WindowRef {
-        let id = waypoint_of(window_number);
+        let id = station_of(window_number);
         let wp = WaypointRef::get(id);
         let vt = if wp.string_id() != STR_SV_STNAME_WAYPOINT {
             VehicleType::VEH_SHIP
@@ -158,32 +151,9 @@ impl WaypointWindow {
         if let Some(query) = query
             && w.is_widget_lowered(WID_W_CATCHMENT)
         {
-            let parent = query
-                .parent()
-                .expect("a query has the window that asked it");
-            let number = || waypoint_of(parent.window_number());
-            if parent.window_class() == WindowClass::WC_STATION_VIEW
-                && query.is_widget_lowered(WID_QS_MOVE)
-            {
-                set_viewport_station_rect(number(), true);
-            }
-            if parent.window_class() == WindowClass::WC_WAYPOINT_VIEW
-                && query.is_widget_lowered(WID_QS_MOVE)
-            {
-                set_viewport_waypoint_rect(number(), true);
-            }
+            show_moved_rect_again(query);
         }
     }
-}
-
-/// The station or waypoint that a window of this number shows.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the original's conversion of the WindowNumber to StationID, a uint16_t"
-)]
-const fn waypoint_of(window_number: WindowNumber) -> StationID {
-    StationID::from_base(window_number.base() as u16)
 }
 
 impl WindowHandler for WaypointWindow {

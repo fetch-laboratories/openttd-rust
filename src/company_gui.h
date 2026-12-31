@@ -24,7 +24,6 @@
 inline void DrawCompanyIcon(CompanyID c, int x, int y) { openttd_rust_draw_company_icon(c.base(), x, y); }
 
 void ShowCompanyLiveryWindow(CompanyID company, GroupID group);
-void ShowCompanyStations(CompanyID company);
 void ShowCompanyFinances(CompanyID company);
 void ShowCompany(CompanyID company);
 

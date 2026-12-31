@@ -373,11 +373,16 @@ fn animate(palette_animation_counter: &mut i32, current: &mut Palette) {
     }
 }
 
+/// The default `threshold` of [`get_contrast_colour`], 50%.
+pub const CONTRAST_THRESHOLD: u8 = 128;
+
 /// `GetContrastColour`: determine a contrasty text colour for a coloured background.
+///
 /// `threshold` is the background colour brightness threshold below which the background is
 /// considered dark and `TC_WHITE` is returned, range: 0 - 255. `TC_BLACK` or `TC_WHITE` depending on
 /// what gives a better contrast.
-fn get_contrast_colour(background: PixelColour, threshold: u8) -> TextColour {
+#[must_use]
+pub fn get_contrast_colour(background: PixelColour, threshold: u8) -> TextColour {
     let c = cur_palette_colour(background.p);
     let square = |channel: u8| u32::from(channel) * u32::from(channel);
     // Compute brightness according to http://www.w3.org/TR/AERT#color-contrast.

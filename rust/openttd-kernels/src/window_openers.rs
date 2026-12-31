@@ -86,8 +86,6 @@ crate::abi::service_table! {
         pub show_company_finances: extern "C" fn(CompanyID),
         /// `ShowCompanyLiveryWindow(company, group)`.
         pub show_company_livery_window: extern "C" fn(CompanyID, GroupID),
-        /// `ShowCompanyStations(company)`.
-        pub show_company_stations: extern "C" fn(CompanyID),
         /// `ShowCreateScenario()`.
         pub show_create_scenario: extern "C" fn(),
         /// `ShowDepotWindow(tile, type)`.
@@ -141,8 +139,6 @@ crate::abi::service_table! {
         pub show_small_map: extern "C" fn(),
         /// `ShowSpriteAlignerWindow()`.
         pub show_sprite_aligner_window: extern "C" fn(),
-        /// `ShowStationViewWindow(station)`.
-        pub show_station_view_window: extern "C" fn(StationID),
         /// `ShowSubsidiesList()`.
         pub show_subsidies_list: extern "C" fn(),
         /// `ShowTownDirectory()`.
@@ -203,11 +199,6 @@ pub fn get_vehicle_image_cell_size(
     let mut size = VehicleCellSize::default();
     (table().get_vehicle_image_cell_size)(r#type, image_type, &raw mut size);
     size
-}
-
-/// `ShowStationViewWindow` (`station_func.h`): opens the window of a station.
-pub(crate) fn show_station_view_window(station: StationID) {
-    (openers().show_station_view_window)(station);
 }
 
 /// `ShowTownViewWindow` (`town.h`): opens the window of a town.

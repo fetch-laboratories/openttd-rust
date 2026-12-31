@@ -15,21 +15,6 @@
 
 #include "../safeguards.h"
 
-TEST_CASE("DivideApproxTest - Negative")
-{
-	CHECK(-2 == DivideApprox(-5, 2));
-	CHECK(2 == DivideApprox(-5, -2));
-	CHECK(-1 == DivideApprox(-66, 80));
-}
-
-TEST_CASE("DivideApproxTest, Divide")
-{
-	CHECK(2 == DivideApprox(5, 2));
-	CHECK(3 == DivideApprox(80, 30));
-	CHECK(3 == DivideApprox(8, 3));
-	CHECK(0 == DivideApprox(3, 8));
-}
-
 TEST_CASE("IntSqrtTest - Zero")
 {
 	CHECK(0 == IntSqrt(0));
