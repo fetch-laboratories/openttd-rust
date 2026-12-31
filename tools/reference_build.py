@@ -55,14 +55,9 @@ def outdated(
         scratch = Path(directory)
         done = f"build {STAMP}: phony {VERSION}\n"
         text = text[: steps[0].start()] + done + text[steps[0].end() :]
-        globs = list(GLOBS.finditer(text))
-        if len(globs) > 1:
-            return "build.ninja has more than one glob step"
-        if globs:
-            if reason := globs_changed(build, globs[0][1], scratch):
-                return reason
-            stamp = f"build {globs[0][1]}: phony\n"
-            text = text[: globs[0].start()] + stamp + text[globs[0].end() :]
+        text, reason = globs_done(build, text, scratch)
+        if reason:
+            return reason
         manifest = scratch / "build.ninja"
         manifest.write_text(text)
         for wanted in (["build.ninja"], list(targets)):
@@ -79,6 +74,19 @@ def outdated(
         if made != (build / VERSION).read_bytes():
             return f"{VERSION} would change"
     return None
+
+
+def globs_done(build: Path, text: str, scratch: Path) -> tuple[str, str | None]:
+    """The build file with its glob step done, and why that step would rerun CMake,
+    or None. A build file without globs is returned as it is."""
+    globs = list(GLOBS.finditer(text))
+    if len(globs) > 1:
+        return text, "build.ninja has more than one glob step"
+    if not globs:
+        return text, None
+    stamp = f"build {globs[0][1]}: phony\n"
+    done = text[: globs[0].start()] + stamp + text[globs[0].end() :]
+    return done, globs_changed(build, globs[0][1], scratch)
 
 
 def globs_changed(build: Path, stamp: str, scratch: Path) -> str | None:
