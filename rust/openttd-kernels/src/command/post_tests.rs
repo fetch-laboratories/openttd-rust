@@ -266,7 +266,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             vec![
                 "reset object".to_owned(),
                 SCROLLED.to_owned(),
-                format!("callback 13 {cmd} {tile} true"),
+                format!("callback 6 {cmd} {tile} true"),
             ]
         )
     );
@@ -277,7 +277,7 @@ fn a_local_post_shows_its_result_and_then_calls_back() {
             false,
             vec![
                 "error 48 80".to_owned(),
-                format!("callback 13 {cmd} {tile} false"),
+                format!("callback 6 {cmd} {tile} false"),
             ]
         )
     );
@@ -366,7 +366,7 @@ fn a_local_post_shows_its_cost_before_it_calls_back() {
         LOG.take(),
         [
             format!("text {:?} {msg:?}", (pt.x, pt.y)),
-            format!("callback 13 {cmd} {tile} true"),
+            format!("callback 6 {cmd} {tile} true"),
         ]
     );
 }
