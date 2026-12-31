@@ -12,6 +12,10 @@
 //! Each has the signature and contract of the function it replaces: the game passes the
 //! pointers that function takes, live and writable where it writes. The games draw and poll
 //! on one thread, and the launcher lets them start no other.
+//!
+//! A game that swaps a window's buffers has the window's OpenGL context current on that thread.
+//! Neither game binds a `GL_PIXEL_PACK_BUFFER` or sets a `GL_PACK_*` parameter, so OpenGL writes
+//! the pixels it reads to the memory that the call names, row after row without a gap.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uint, c_void};
 use std::fs::File;
@@ -420,7 +424,7 @@ extern "C" fn SDL_GL_SwapWindow(window: *mut c_void) {
     type GetProcAddress = extern "C" fn(*const c_char) -> *mut c_void;
     type GetDrawableSize = extern "C" fn(*mut c_void, *mut c_int, *mut c_int);
     type SwapWindow = extern "C" fn(*mut c_void);
-    type ReadPixels = extern "C" fn(c_int, c_int, c_int, c_int, c_uint, c_uint, *mut u32);
+    type ReadPixels = unsafe extern "C" fn(c_int, c_int, c_int, c_int, c_uint, c_uint, *mut u32);
     const GL_BGRA: c_uint = 0x80E1;
     const GL_UNSIGNED_BYTE: c_uint = 0x1401;
     // SAFETY: SDL 2 declares the three functions with these types.
@@ -441,17 +445,19 @@ extern "C" fn SDL_GL_SwapWindow(window: *mut c_void) {
     get_drawable_size(window, &raw mut columns, &raw mut rows);
     let (width, height) = (size(columns), size(rows));
     let mut words = vec![0; width * height];
-    // The games bind no buffer to read into and change nothing of how pixels are packed, so
-    // this fills exactly the window's pixels of 4 bytes.
-    read_pixels(
-        0,
-        0,
-        columns,
-        rows,
-        GL_BGRA,
-        GL_UNSIGNED_BYTE,
-        words.as_mut_ptr(),
-    );
+    // SAFETY: The module's contract for OpenGL, so this fills exactly the window's pixels, of 4
+    // bytes each.
+    unsafe {
+        read_pixels(
+            0,
+            0,
+            columns,
+            rows,
+            GL_BGRA,
+            GL_UNSIGNED_BYTE,
+            words.as_mut_ptr(),
+        );
+    };
     let pixels = Pixels {
         width,
         height,
