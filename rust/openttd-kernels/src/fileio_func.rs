@@ -575,24 +575,6 @@ pub extern "C" fn openttd_rust_fio_find_directory(
     sink_path(&fio_find_directory(subdir), sink, target);
 }
 
-/// `FiosGetScreenshotDir`, whose bytes live for the process.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export")]
-pub extern "C" fn openttd_rust_fios_get_screenshot_dir() -> ByteSpan {
-    ByteSpan::of(fios_get_screenshot_dir())
-}
-
-/// `FioCreateDirectory`.
-///
-/// # Safety
-/// `name` views live bytes.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "export over the caller's live bytes")]
-pub unsafe extern "C" fn openttd_rust_fio_create_directory(name: ByteSpan) {
-    // SAFETY: This function's contract.
-    fio_create_directory(unsafe { name.bytes() });
-}
-
 /// `FioRemove`.
 ///
 /// # Safety

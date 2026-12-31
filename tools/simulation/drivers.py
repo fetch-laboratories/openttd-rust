@@ -281,23 +281,29 @@ MUSIC_CASES = (
             (LAST, THEME, FIRST, FIRST, LAST),
         ),
     ),
-    # A game that is left for the menu, which stops its song and plays the theme alone.
+    # A game that is left for the menu, which stops its song and plays the theme alone. That song
+    # was converted, which made the command `dumpsmf`, but left it nothing to write.
     replace(
         with_files(
             playing(
                 "music-menu",
                 STOPPED_PLAYER,
-                Music(b"playlist = 0", (THEME, THEME), from_save=True),
+                Music(
+                    b"playlist = 4\ncustom_1 = 3" + b",0" * 31,
+                    (THEME, THEME),
+                    converted=("mytunescat/1.mid",),
+                    from_save=True,
+                ),
             ),
             {
                 "work/scripts/game_start.scr": b"schedule on-next-calendar-month "
                 b"scripts/leave.scr",
-                "work/scripts/leave.scr": f"script {LOG}\npart\n".encode(),
+                "work/scripts/leave.scr": f"script {LOG}\ndumpsmf a.mid\npart\n".encode(),
             },
         ),
         options=(ONE_THREAD, "-snull", "-mextmidi", *GAME[:4], "-g", "month-end.sav"),
         # Only a game that was loaded comes to the end of its month.
-        logs="Console log output started to",
+        logs="There is no MIDI file loaded currently",
     ),
     # There is no such player until the first conversion makes the folder in its path.
     playing(

@@ -310,16 +310,16 @@ fn fixup_midi_data(target: &mut MidiFile) {
         loop {
             let tempo = target.tempos[cur_tempo];
             let next_tempo = target.tempos[cur_tempo + 1];
-            /* Either the block is within the current tempo, or a tempo change occurs before it:
-             * then the current tempo holds until the tempo change */
+            /* block is within the current tempo */
             let is_within = block.ticktime <= next_tempo.ticktime;
             let ticktime = block.ticktime.min(next_tempo.ticktime);
             let tickdiff = i64::from(ticktime.wrapping_sub(last_ticktime));
             last_ticktime = ticktime;
-            last_realtime += tickdiff * i64::from(tempo.tempo) / tickdiv;
+            last_realtime += tickdiff * i64::from(tempo.tempo) / tickdiv; // current tempo until the tempo change
             if is_within {
                 break;
             }
+            /* tempo change occurs before this block */
             cur_tempo += 1;
         }
         block.realtime = last_realtime;
@@ -468,6 +468,7 @@ impl MidiFile {
                 if tempo.ticktime >= block.ticktime {
                     break;
                 }
+                /* Start loop over at same index */
             }
 
             /* Write each block data command */

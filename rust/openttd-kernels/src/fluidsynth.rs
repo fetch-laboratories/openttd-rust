@@ -37,8 +37,17 @@ const FLUID_PLAYER_PLAYING: c_int = 1;
 /// `MAX_PATH`, which is `PATH_MAX`.
 const MAX_PATH: usize = libc::PATH_MAX as usize;
 
-#[expect(unsafe_code, reason = "the FluidSynth library's C functions")]
-unsafe extern "C" {
+/// The library's functions.
+macro_rules! fluid_functions {
+    ($($functions:tt)*) => {
+        #[expect(unsafe_code, reason = "the FluidSynth library's C functions")]
+        unsafe extern "C" {
+            $($functions)*
+        }
+    };
+}
+
+fluid_functions! {
     fn delete_fluid_cmd_handler(handler: *mut c_void);
     fn delete_fluid_player(player: *mut c_void);
     fn delete_fluid_settings(settings: *mut c_void);
