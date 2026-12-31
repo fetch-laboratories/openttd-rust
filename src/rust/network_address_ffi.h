@@ -25,8 +25,6 @@ OpenTTDByteSpan openttd_rust_network_error_as_string(OpenTTDNetworkError *) noex
 void openttd_rust_network_error_free(OpenTTDNetworkError *) noexcept;
 void openttd_rust_network_error_get_last(OpenTTDNetworkError *) noexcept;
 uint8_t openttd_rust_server_address_parse(OpenTTDByteSpan connection_string, uint16_t default_port, uint8_t *company_id, void *resolved) noexcept;
-uint8_t openttd_rust_set_no_delay(SOCKET) noexcept;
-uint8_t openttd_rust_set_non_blocking(SOCKET) noexcept;
 void openttd_rust_socket_list_clear(RustVector<OpenTTDSocketListEntry> *) noexcept;
 OpenTTDByteSpan openttd_rust_socket_type_as_string(int socktype) noexcept;
 }

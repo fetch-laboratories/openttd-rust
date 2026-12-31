@@ -5,120 +5,20 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file network_admin.h Server part of the admin network protocol. */
+/** @file network_admin.h Server part of the admin network protocol, which is Rust's (network_admin.rs), for its last C++ callers. */
 
 #ifndef NETWORK_ADMIN_H
 #define NETWORK_ADMIN_H
 
-#include "network_internal.h"
-#include "core/tcp_listen.h"
-#include "core/tcp_admin.h"
+#include "network_type.h"
+#include "../rust/string_services.h"
 
-extern "C" AdminID _redirect_console_to_admin; ///< Redirection of the (remote) console to the admin; Rust's (console.rs), used in place.
+extern "C" {
+extern AdminID _redirect_console_to_admin; ///< Redirection of the (remote) console to the admin; Rust's (console.rs), read in place.
+void openttd_rust_network_admin_game_script(OpenTTDByteSpan json);
+}
 
-class ServerNetworkAdminSocketHandler;
-struct ServerNetworkGameSocketHandler;
-/** Pool with all admin connections. */
-using NetworkAdminSocketPool = Pool<ServerNetworkAdminSocketHandler, AdminID, 2, PoolType::NetworkAdmin>;
-extern NetworkAdminSocketPool _networkadminsocket_pool;
-
-/** Class for handling the server side of the game connection. */
-class ServerNetworkAdminSocketHandler : public NetworkAdminSocketPool::PoolItem<&_networkadminsocket_pool>, public NetworkAdminSocketHandler, public TCPListenHandler<ServerNetworkAdminSocketHandler, ADMIN_PACKET_SERVER_FULL, ADMIN_PACKET_SERVER_BANNED> {
-private:
-	std::unique_ptr<NetworkAuthenticationServerHandler> authentication_handler = nullptr; ///< The handler for the authentication.
-protected:
-	NetworkRecvStatus Receive_ADMIN_JOIN(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_QUIT(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_UPDATE_FREQUENCY(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_POLL(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_CHAT(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_EXTERNAL_CHAT(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_RCON(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_GAMESCRIPT(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_PING(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_JOIN_SECURE(Packet &p) override;
-	NetworkRecvStatus Receive_ADMIN_AUTH_RESPONSE(Packet &p) override;
-
-	NetworkRecvStatus SendProtocol();
-	NetworkRecvStatus SendPong(uint32_t d1);
-	NetworkRecvStatus SendAuthRequest();
-	NetworkRecvStatus SendEnableEncryption();
-public:
-	std::array<AdminUpdateFrequencies, ADMIN_UPDATE_END> update_frequency{}; ///< Admin requested update intervals.
-	std::chrono::steady_clock::time_point connect_time{}; ///< Time of connection.
-	NetworkAddress address{}; ///< Address of the admin.
-
-	ServerNetworkAdminSocketHandler(SOCKET s);
-	~ServerNetworkAdminSocketHandler();
-
-	NetworkRecvStatus SendError(NetworkErrorCode error);
-	NetworkRecvStatus SendWelcome();
-	NetworkRecvStatus SendNewGame();
-	NetworkRecvStatus SendShutdown();
-
-	NetworkRecvStatus SendDate();
-	NetworkRecvStatus SendClientJoin(ClientID client_id);
-	NetworkRecvStatus SendClientInfo(const ServerNetworkGameSocketHandler *cs, const NetworkClientInfo *ci);
-	NetworkRecvStatus SendClientUpdate(const NetworkClientInfo *ci);
-	NetworkRecvStatus SendClientQuit(ClientID client_id);
-	NetworkRecvStatus SendClientError(ClientID client_id, NetworkErrorCode error);
-	NetworkRecvStatus SendCompanyNew(CompanyID company_id);
-	NetworkRecvStatus SendCompanyInfo(const Company *c);
-	NetworkRecvStatus SendCompanyUpdate(const Company *c);
-	NetworkRecvStatus SendCompanyRemove(CompanyID company_id, AdminCompanyRemoveReason bcrr);
-	NetworkRecvStatus SendCompanyEconomy();
-	NetworkRecvStatus SendCompanyStats();
-
-	NetworkRecvStatus SendChat(NetworkAction action, DestType desttype, ClientID client_id, std::string_view msg, int64_t data);
-	NetworkRecvStatus SendRcon(uint16_t colour, std::string_view command);
-	NetworkRecvStatus SendConsole(std::string_view origin, std::string_view command);
-	NetworkRecvStatus SendGameScript(std::string_view json);
-	NetworkRecvStatus SendCmdNames();
-	NetworkRecvStatus SendCmdLogging(ClientID client_id, const OpenTTDCommandPacket &cp);
-	NetworkRecvStatus SendRconEnd(std::string_view command);
-
-	static void Send();
-	static void AcceptConnection(SOCKET s, const NetworkAddress &address);
-	static bool AllowConnection();
-	static void WelcomeAll();
-
-	/**
-	 * Get the name used by the listener.
-	 * @return the name to show in debug logs and the like.
-	 */
-	static std::string_view GetName()
-	{
-		return "admin";
-	}
-
-	struct ServerNetworkAdminSocketHandlerFilter {
-		bool operator() (size_t index) { return ServerNetworkAdminSocketHandler::Get(index)->GetAdminStatus() == ADMIN_STATUS_ACTIVE; }
-	};
-
-	/**
-	 * Returns an iterable ensemble of all active admin sockets
-	 * @param from index of the first socket to consider
-	 * @return an iterable ensemble of all active admin sockets
-	 */
-	static Pool::IterateWrapperFiltered<ServerNetworkAdminSocketHandler, ServerNetworkAdminSocketHandlerFilter> IterateActive(size_t from = 0)
-	{
-		return Pool::IterateWrapperFiltered<ServerNetworkAdminSocketHandler, ServerNetworkAdminSocketHandlerFilter>(from, ServerNetworkAdminSocketHandlerFilter{});
-	}
-};
-
-void NetworkAdminClientInfo(const ServerNetworkGameSocketHandler *cs, bool new_client = false);
-void NetworkAdminClientUpdate(const NetworkClientInfo *ci);
-void NetworkAdminClientQuit(ClientID client_id);
-void NetworkAdminClientError(ClientID client_id, NetworkErrorCode error_code);
-void NetworkAdminCompanyNew(const Company *company);
-void NetworkAdminCompanyUpdate(const Company *company);
-void NetworkAdminCompanyRemove(CompanyID company_id, AdminCompanyRemoveReason bcrr);
-
-void NetworkAdminChat(NetworkAction action, DestType desttype, ClientID client_id, std::string_view msg, int64_t data = 0, bool from_admin = false);
-void NetworkAdminUpdate(AdminUpdateFrequency freq);
-void NetworkServerSendAdminRcon(AdminID admin_index, TextColour colour_code, std::string_view string);
-void NetworkAdminConsole(std::string_view origin, std::string_view string);
-void NetworkAdminGameScript(std::string_view json);
-void NetworkAdminCmdLogging(ClientID client_id, const OpenTTDCommandPacket &cp);
+/** Send GameScript JSON to the admin network (if they did opt in for the respective update). */
+inline void NetworkAdminGameScript(std::string_view json) { openttd_rust_network_admin_game_script(RustByteSpan(json)); }
 
 #endif /* NETWORK_ADMIN_H */

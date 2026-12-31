@@ -682,19 +682,5 @@ pub extern "C" fn openttd_rust_network_error_get_last(error: &mut NetworkError) 
     *error = NetworkError::get_last();
 }
 
-/// `SetNonBlocking` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_non_blocking(d: Socket) -> u8 {
-    u8::from(set_non_blocking(d))
-}
-
-/// `SetNoDelay` for C++.
-#[unsafe(no_mangle)]
-#[expect(unsafe_code, reason = "an export C++ calls by name")]
-pub extern "C" fn openttd_rust_set_no_delay(d: Socket) -> u8 {
-    u8::from(set_no_delay(d))
-}
-
 #[cfg(test)]
 pub(crate) mod tests;

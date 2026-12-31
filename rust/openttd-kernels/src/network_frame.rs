@@ -70,16 +70,10 @@ crate::abi::service_table! {
     /// Native leaves of the frame protocol; `game` is a `NetworkGameSocketHandler *`, `socket` a
     /// `NetworkClientSocket *`, and packets are `Packet *` owned until `packet_send`.
     "OpenTTDNetworkFrameServices" ["network_frame"] => pub struct Services {
-        /// `ServerNetworkAdminSocketHandler::Receive()`; false when it threw.
-        pub admins_receive: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
-        /// `ServerNetworkAdminSocketHandler::Send()`; false when it threw.
-        pub admins_send: extern "C" fn(*mut crate::session::OpenTTDSessionFrame) -> bool,
         /// The client table.
         pub client: &'static crate::network_client::Services = &crate::network_client::Services::TEST_TABLE,
         /// The network command table.
         pub command: &'static crate::network_command::Services = &crate::test_tables::NETWORK_COMMAND,
-        /// The server connection table.
-        pub connection: &'static crate::network_connection::Services = &crate::test_tables::NETWORK_CONNECTION,
         /// The content client's table.
         pub content: &'static crate::network_content::Services = &crate::network_content::Services::TEST_TABLE,
         /// The network start and stop table.
@@ -479,13 +473,7 @@ fn send_error(
     socket: *mut socket::GameSocket,
     error: NetworkErrorCode,
 ) -> NetworkRecvStatus {
-    crate::network_connection::send_error(
-        s.connection,
-        s,
-        socket,
-        error,
-        crate::network_connection::EMPTY_TEXT,
-    )
+    crate::network_connection::send_error(s, socket, error, crate::network_connection::EMPTY_TEXT)
 }
 
 /// `NetworkServer_Tick`: this is called every tick if this is a `_network_server`.
@@ -751,7 +739,7 @@ pub(crate) fn game_loop(
              * the frame_freq is more than 1 tick. Same with distributing commands. */
             crate::network_connection::check_pause_on_join(session);
             crate::network_connection::check_min_active_clients(session, s);
-            crate::network_command::distribute_commands(s.command);
+            crate::network_command::distribute_commands();
         }
 
         let mut send_frame = false;
@@ -797,7 +785,8 @@ pub(crate) fn game_loop(
         }
     }
 
-    socket::send_all(s, frame)
+    socket::send_all(s);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -28,7 +28,7 @@ Last updated:    2024-03-26
 
   This document describes the admin network and its protocol.
 
-  Please refer to the mentioned enums in `src/network/core/tcp_admin.h`
+  Please refer to the mentioned enums in `rust/openttd-kernels/src/tcp_admin.rs`
 
   Please also note that further improvements to the admin protocol can mean that
   more packet types will be sent by the server. For forward compatibility it is

@@ -26,13 +26,13 @@ enum FloodingBehaviour : uint8_t {
 };
 
 extern "C" {
-void OPENTTD_RUST_CALL openttd_rust_draw_ship_depot_sprite(int32_t x, int32_t y, Axis axis, DepotPart part);
+void OPENTTD_RUST_CALL openttd_rust_draw_ship_depot_sprite(int32_t x, int32_t y, Axis axis, uint8_t part);
 void OPENTTD_RUST_CALL openttd_rust_draw_water_class_ground(uint32_t tile, Slope tileh);
 }
 
 /* The faces of `water_cmd/draw.rs`, which describes them. */
 
-inline void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part) { openttd_rust_draw_ship_depot_sprite(x, y, axis, part); }
+inline void DrawShipDepotSprite(int x, int y, Axis axis, DepotPart part) { openttd_rust_draw_ship_depot_sprite(x, y, axis, to_underlying(part)); }
 inline void DrawWaterClassGround(const TileInfo *ti) { openttd_rust_draw_water_class_ground(ti->tile.base(), ti->tileh); }
 
 void CheckForDockingTile(TileIndex t);

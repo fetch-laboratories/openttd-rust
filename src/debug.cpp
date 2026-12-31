@@ -24,12 +24,3 @@ void DebugPrint(std::string_view category, int level, std::string &&message)
 {
 	openttd_rust_debug_print(ConsoleSpan(category), level, ConsoleSpan(message));
 }
-
-/**
- * Reconsider whether we need to send debug messages to either NetworkAdminConsole
- * or IConsolePrint.
- */
-void DebugReconsiderSendRemoteMessages()
-{
-	openttd_rust_debug_reconsider_send_remote_messages();
-}
