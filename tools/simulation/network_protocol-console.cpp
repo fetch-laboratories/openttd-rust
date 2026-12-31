@@ -101,9 +101,10 @@ extern "C" void __real__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCos
 extern "C" void __wrap__Z30CcPlaySound_CONSTRUCTION_OTHER8CommandsRK11CommandCostN10StrongType7TypedefIj12TileIndexTagJNS3_7CompareENS3_7IntegerENS3_10CompatibleIiEENS8_IlEEEEE(Commands cmd, const CommandCost &result, TileIndex tile)
 {
 	if (cmd == CMD_PLACE_SIGN) {
-		/* This client alone draws a number, in the frame of its command where that ends with a comparison: it must lose its sync there. */
+		/* This client alone draws numbers, in the frame of its command where that ends with a comparison: it must lose its sync there.
+		 * One would not do: a tick that then decides otherwise can draw one fewer, and end in the server's state. No tick draws 1000. */
 		const bool due = _sync_frame == _frame_counter;
-		if (due) Random();
+		for (uint i = 0; due && i < 1000; i++) Random();
 		fmt::print(stderr, "NET574 drew {} {}\n", _frame_counter, due);
 		return;
 	}

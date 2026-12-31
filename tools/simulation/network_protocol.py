@@ -702,7 +702,7 @@ def await_sync(client: Peer, frames: range, count: int) -> None:
 
 def lose_sync(peers: list[Peer], client: Peer) -> None:
     """The comparisons are real, those of a command's frame too: none failed so far, and the
-    client loses its sync in the very frame of its command in which it drew a random number of
+    client loses its sync in the very frame of its command in which it drew random numbers of
     its own. It tells the server, which closes the connection, and ends."""
     for peer in peers:
         if error := sync_error(peer):
