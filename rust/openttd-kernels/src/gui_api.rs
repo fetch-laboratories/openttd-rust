@@ -23,6 +23,9 @@ pub use crate::backup_type::with_cur_dpi;
 pub use crate::base_consist::VehicleFlag;
 pub use crate::base_media_base::BaseSet;
 pub use crate::base_station_base::is_station;
+pub use crate::bridge::{BridgeSpecRef, get_bridge_spec};
+pub use crate::bridge_gui::{BuildBridgeData, is_bridge_available, list_buildable_bridges};
+pub use crate::bridge_type::BridgeType;
 pub use crate::byte_strings::native_str_ends_with_ignore_case;
 pub use crate::cargo_payment::get_transported_goods_income;
 pub use crate::cargo_registry::{
@@ -120,7 +123,7 @@ pub use crate::gfx_func::text::{
 };
 pub use crate::gfx_func::{get_character_width, get_digit_width};
 pub use crate::gfx_layout::Layouter;
-pub use crate::gfx_type::{Fill, PalSpriteID};
+pub use crate::gfx_type::{CursorID, Fill, PalSpriteID};
 pub use crate::gfxinit::check_blitter;
 pub use crate::goal_base::{GoalRef, iterate_goals, num_goals};
 pub use crate::group::{GroupFlag, GroupRef, is_all_group_id, is_default_group_id};
@@ -130,14 +133,16 @@ pub use crate::history_type::{HISTORY_MONTH, HISTORY_QUARTER, HISTORY_YEAR, Hist
 pub use crate::hotkeys::{Hotkey, HotkeyList, HotkeyListRecord};
 pub use crate::industry::record::IndustryRef;
 pub use crate::integer::parse_integer_clamped;
-pub use crate::landscape_cmd::CmdLandscapeClear;
+pub use crate::landscape_cmd::{CmdClearArea, CmdLandscapeClear, CmdLevelLand, CmdTerraformLand};
 pub use crate::league_base::{
     LeagueTableElementRef, LeagueTableRef, get_num_league_tables, iterate_league_table_elements,
     iterate_league_tables, league_table_with_number,
 };
 pub use crate::map_func::{Map, NATIVE_DEBUG, Tile, World, with_tile};
+pub use crate::map_type::LevelMode;
 pub use crate::math::{
-    ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, soft_clamp_int, to_percent16,
+    ceil_div, clamp, clamp_to_i32, clamp_to_u32, is_inside_mm, round_div_su, soft_clamp_int,
+    to_percent16,
 };
 pub use crate::movement::get_tile_track_status_in_world;
 pub use crate::network::{network_server, networking};
@@ -158,6 +163,7 @@ pub use crate::newgrf_badge_config::{
 pub use crate::newgrf_badge_gui::{
     BadgeFilters, GUIBadgeClass, GUIBadgeClasses, get_badge_maximal_dimension,
 };
+pub use crate::newgrf_class::object_class_ui_count;
 pub use crate::newgrf_commons::error_unknown_callback_result;
 pub use crate::newgrf_config::{GRFConfig, get_grf_config_name, show_newgrf_settings};
 pub use crate::newgrf_debug::{
@@ -212,6 +218,7 @@ pub use crate::rail_gui::{
     SignalCycleSettings, SignalGUISettings, cur_railtype, set_cur_railtype, station_gui,
     used_station_items, used_waypoint_items,
 };
+pub use crate::random_func::interactive_random_range;
 pub use crate::rev::{openttd_revision, openttd_revision_year};
 pub use crate::road::availability::{
     add_date_introduced_road_types, get_company_road_types, get_mask_for_road_tram_type,
@@ -240,43 +247,45 @@ pub use crate::spritecache::sprite_exists;
 pub use crate::sprites::{
     ANIMCURSOR_BUILDSIGNALS, ANIMCURSOR_DEMOLISH, ANIMCURSOR_LOWERLAND, ANIMCURSOR_PICKSTATION,
     ANIMCURSOR_RAISELAND, PAL_NONE, PALETTE_ALL_BLACK, PALETTE_CRASH, PALETTE_TO_GREEN,
-    PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP, SPR_BLOT, SPR_CIRCLE_FOLDED,
-    SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_AIRPORT, SPR_CURSOR_AQUEDUCT,
-    SPR_CURSOR_AUTOELRAIL, SPR_CURSOR_AUTOMAGLEV, SPR_CURSOR_AUTOMONO, SPR_CURSOR_AUTORAIL,
-    SPR_CURSOR_AUTOROAD, SPR_CURSOR_AUTOTRAM, SPR_CURSOR_BRIDGE, SPR_CURSOR_BUOY,
-    SPR_CURSOR_BUS_STATION, SPR_CURSOR_BUY_LAND, SPR_CURSOR_CANAL, SPR_CURSOR_CLONE_AIRPLANE,
-    SPR_CURSOR_CLONE_ROADVEH, SPR_CURSOR_CLONE_SHIP, SPR_CURSOR_CLONE_TRAIN,
-    SPR_CURSOR_CONVERT_ELRAIL, SPR_CURSOR_CONVERT_MAGLEV, SPR_CURSOR_CONVERT_MONO,
-    SPR_CURSOR_CONVERT_RAIL, SPR_CURSOR_DESERT, SPR_CURSOR_DOCK, SPR_CURSOR_ELRAIL_DEPOT,
-    SPR_CURSOR_HQ, SPR_CURSOR_INDUSTRY, SPR_CURSOR_LEVEL_LAND, SPR_CURSOR_LOCK,
-    SPR_CURSOR_MAGLEV_DEPOT, SPR_CURSOR_MONO_DEPOT, SPR_CURSOR_MOUSE, SPR_CURSOR_QUERY,
-    SPR_CURSOR_RAIL_DEPOT, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_RIVER, SPR_CURSOR_ROAD_DEPOT,
-    SPR_CURSOR_ROAD_TUNNEL, SPR_CURSOR_ROCKY_AREA, SPR_CURSOR_SHIP_DEPOT, SPR_CURSOR_SIGN,
-    SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER, SPR_CURSOR_TREE, SPR_CURSOR_TRUCK_STATION,
-    SPR_CURSOR_TUNNEL_ELRAIL, SPR_CURSOR_TUNNEL_MAGLEV, SPR_CURSOR_TUNNEL_MONO,
-    SPR_CURSOR_TUNNEL_RAIL, SPR_CURSOR_WAYPOINT, SPR_CURSOR_ZZZ, SPR_EMPTY, SPR_EXTRA_MENU,
-    SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT,
+    PALETTE_TO_PALE_GREEN, PALETTE_TO_RED, PALETTE_TO_YELLOW, SPR_ARROW_DOWN, SPR_ARROW_UP,
+    SPR_BLOT, SPR_CIRCLE_FOLDED, SPR_CIRCLE_UNFOLDED, SPR_COMPANY_ICON, SPR_CURSOR_AIRPORT,
+    SPR_CURSOR_AQUEDUCT, SPR_CURSOR_AUTOELRAIL, SPR_CURSOR_AUTOMAGLEV, SPR_CURSOR_AUTOMONO,
+    SPR_CURSOR_AUTORAIL, SPR_CURSOR_AUTOROAD, SPR_CURSOR_AUTOTRAM, SPR_CURSOR_BRIDGE,
+    SPR_CURSOR_BUOY, SPR_CURSOR_BUS_STATION, SPR_CURSOR_BUY_LAND, SPR_CURSOR_CANAL,
+    SPR_CURSOR_CLONE_AIRPLANE, SPR_CURSOR_CLONE_ROADVEH, SPR_CURSOR_CLONE_SHIP,
+    SPR_CURSOR_CLONE_TRAIN, SPR_CURSOR_CONVERT_ELRAIL, SPR_CURSOR_CONVERT_MAGLEV,
+    SPR_CURSOR_CONVERT_MONO, SPR_CURSOR_CONVERT_RAIL, SPR_CURSOR_DESERT, SPR_CURSOR_DOCK,
+    SPR_CURSOR_ELRAIL_DEPOT, SPR_CURSOR_HQ, SPR_CURSOR_INDUSTRY, SPR_CURSOR_LEVEL_LAND,
+    SPR_CURSOR_LOCK, SPR_CURSOR_MAGLEV_DEPOT, SPR_CURSOR_MONO_DEPOT, SPR_CURSOR_MOUSE,
+    SPR_CURSOR_QUERY, SPR_CURSOR_RAIL_DEPOT, SPR_CURSOR_RAIL_STATION, SPR_CURSOR_RIVER,
+    SPR_CURSOR_ROAD_DEPOT, SPR_CURSOR_ROAD_TUNNEL, SPR_CURSOR_ROCKY_AREA, SPR_CURSOR_SHIP_DEPOT,
+    SPR_CURSOR_SIGN, SPR_CURSOR_TOWN, SPR_CURSOR_TRANSMITTER, SPR_CURSOR_TREE,
+    SPR_CURSOR_TRUCK_STATION, SPR_CURSOR_TUNNEL_ELRAIL, SPR_CURSOR_TUNNEL_MAGLEV,
+    SPR_CURSOR_TUNNEL_MONO, SPR_CURSOR_TUNNEL_RAIL, SPR_CURSOR_WAYPOINT, SPR_CURSOR_ZZZ, SPR_EMPTY,
+    SPR_EXTRA_MENU, SPR_FLAG_VEH_RUNNING, SPR_FLAG_VEH_STOPPED, SPR_GOTO_LOCATION, SPR_GRADIENT,
     SPR_GROUP_CREATE_TRAIN, SPR_GROUP_DELETE_TRAIN, SPR_GROUP_LIVERY_TRAIN, SPR_GROUP_RENAME_TRAIN,
     SPR_GROUP_REPLACE_ACTIVE, SPR_GROUP_REPLACE_OFF_TRAIN, SPR_GROUP_REPLACE_ON_TRAIN,
     SPR_GROUP_REPLACE_PROTECT, SPR_IMG_AIRPLANESLIST, SPR_IMG_AIRPORT, SPR_IMG_AQUEDUCT,
     SPR_IMG_AUTORAIL, SPR_IMG_AUTOROAD, SPR_IMG_AUTOTRAM, SPR_IMG_BRIDGE, SPR_IMG_BUILD_CANAL,
     SPR_IMG_BUILD_LOCK, SPR_IMG_BUILD_RIVER, SPR_IMG_BUILDAIR, SPR_IMG_BUILDRAIL,
     SPR_IMG_BUILDROAD, SPR_IMG_BUILDTRAMS, SPR_IMG_BUILDWATER, SPR_IMG_BUOY, SPR_IMG_BUS_STATION,
-    SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE, SPR_IMG_COMPANY_LIST,
-    SPR_IMG_CONVERT_RAIL, SPR_IMG_CONVERT_ROAD, SPR_IMG_DEPOT_RAIL, SPR_IMG_DYNAMITE,
-    SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GOAL_BROKEN_REF, SPR_IMG_GOAL_COMPLETED,
-    SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING, SPR_IMG_MESSAGES, SPR_IMG_MUSIC,
-    SPR_IMG_PAUSE, SPR_IMG_PLANTTREES, SPR_IMG_QUERY, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE,
-    SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW, SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE,
-    SPR_IMG_ROAD_DEPOT, SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR,
-    SPR_IMG_ROAD_Y_DIR, SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
+    SPR_IMG_BUY_LAND, SPR_IMG_COMPANY_FINANCE, SPR_IMG_COMPANY_GENERAL, SPR_IMG_COMPANY_LEAGUE,
+    SPR_IMG_COMPANY_LIST, SPR_IMG_CONVERT_RAIL, SPR_IMG_CONVERT_ROAD, SPR_IMG_DEPOT_RAIL,
+    SPR_IMG_DESERT, SPR_IMG_DYNAMITE, SPR_IMG_FASTFORWARD, SPR_IMG_GOAL, SPR_IMG_GOAL_BROKEN_REF,
+    SPR_IMG_GOAL_COMPLETED, SPR_IMG_GRAPHS, SPR_IMG_INDUSTRY, SPR_IMG_LANDSCAPING,
+    SPR_IMG_LEVEL_LAND, SPR_IMG_MESSAGES, SPR_IMG_MUSIC, SPR_IMG_PAUSE, SPR_IMG_PLANTTREES,
+    SPR_IMG_QUERY, SPR_IMG_RAIL_EW, SPR_IMG_RAIL_NE, SPR_IMG_RAIL_NS, SPR_IMG_RAIL_NW,
+    SPR_IMG_RAIL_SIGNALS, SPR_IMG_RAIL_STATION, SPR_IMG_REMOVE, SPR_IMG_ROAD_DEPOT,
+    SPR_IMG_ROAD_ONE_WAY, SPR_IMG_ROAD_TUNNEL, SPR_IMG_ROAD_X_DIR, SPR_IMG_ROAD_Y_DIR,
+    SPR_IMG_ROCKS, SPR_IMG_SAVE, SPR_IMG_SETTINGS, SPR_IMG_SHIP_DEPOT, SPR_IMG_SHIP_DOCK,
     SPR_IMG_SHIPLIST, SPR_IMG_SIGN, SPR_IMG_SIGNAL_CONVERT, SPR_IMG_SMALLMAP, SPR_IMG_STORY_BOOK,
-    SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TOWN, SPR_IMG_TRAINLIST,
-    SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR, SPR_IMG_TRUCK_BAY, SPR_IMG_TRUCKLIST,
-    SPR_IMG_TUNNEL_RAIL, SPR_IMG_VIEW_LOCATION, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT,
-    SPR_LOCK, SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT,
-    SPR_OSK_SPECIAL, SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME,
-    SPR_RENAME, SPR_ROTOR_STOPPED, SPR_WARNING_SIGN,
+    SPR_IMG_SUBSIDIES, SPR_IMG_SWITCH_TOOLBAR, SPR_IMG_TERRAFORM_DOWN, SPR_IMG_TERRAFORM_UP,
+    SPR_IMG_TOWN, SPR_IMG_TRAINLIST, SPR_IMG_TRAMWAY_X_DIR, SPR_IMG_TRAMWAY_Y_DIR,
+    SPR_IMG_TRANSMITTER, SPR_IMG_TRUCK_BAY, SPR_IMG_TRUCKLIST, SPR_IMG_TUNNEL_RAIL,
+    SPR_IMG_VIEW_LOCATION, SPR_IMG_WAYPOINT, SPR_IMG_ZOOMIN, SPR_IMG_ZOOMOUT, SPR_LOCK,
+    SPR_OSK_BACKSPACE, SPR_OSK_CAPS, SPR_OSK_LEFT, SPR_OSK_RIGHT, SPR_OSK_SHIFT, SPR_OSK_SPECIAL,
+    SPR_PROFIT_LOT, SPR_PROFIT_NA, SPR_PROFIT_NEGATIVE, SPR_PROFIT_SOME, SPR_RENAME,
+    SPR_ROTOR_STOPPED, SPR_WARNING_SIGN, SPR_WHITE_POINT,
 };
 pub use crate::station_cmd::draw::{draw_waypoint_sprite, station_picker_draw_sprite};
 pub use crate::station_cmd::waypoint::{
@@ -309,8 +318,11 @@ pub use crate::strings::{
     get_param_max_digits, get_param_max_value,
 };
 pub use crate::strings_func::{get_encoded_string, get_string, pack_velocity};
+pub use crate::table::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 pub use crate::tcp_content_type::{ContentInfo, ContentType, get_content_info_sub_dir};
-pub use crate::terraform_gui::show_terraform_toolbar;
+pub use crate::terraform_gui::{
+    generate_desert_area, generate_rocky_area, play_terraform_sound, reset_landscape,
+};
 pub use crate::textbuf_gui::{
     NativeQueryCallback, OSK_KEYBOARD_ENTRIES, QueryCallback, QueryCallbackProc, QueryStringFlag,
     QueryStringFlags, keyboard_opt, show_query,
@@ -353,6 +365,8 @@ pub use crate::transparency::{
     TransparencyOption, facility_display_opt, is_displayed, is_transparency_set,
     set_facility_display_opt, toggle_display_opt, toggle_transparency,
 };
+pub use crate::trees::{CmdPlantTree, plant_tree_group_around_tile, plant_trees_randomly};
+pub use crate::tunnelbridge::get_tunnel_bridge_length;
 pub use crate::tunnelbridge_cmd::{CmdBuildBridge, CmdBuildTunnel, get_build_tunnel_end_tile};
 pub use crate::type_availability::services as type_availability;
 pub use crate::vehicle::palette::{get_engine_palette, get_vehicle_palette};
@@ -378,10 +392,10 @@ pub use crate::viewport::movement::{
     scroll_window_to_tile,
 };
 pub use crate::viewport::placing::{
-    gui_place_proc_drag_xy, handle_place_push_button, place_proc_demolish_area,
-    reset_object_to_place, set_object_to_place, set_object_to_place_wnd, set_red_error_square,
-    set_selection_red, set_tile_select_big_size, set_tile_select_size, tile_fract_coords,
-    tile_virt_xy, vp_set_place_sizing_limit, vp_start_place_sizing,
+    handle_place_push_button, place_proc_demolish_area, reset_object_to_place, set_object_to_place,
+    set_object_to_place_wnd, set_red_error_square, set_selection_red, set_tile_select_big_size,
+    set_tile_select_size, tile_fract_coords, tile_virt_xy, vp_set_place_sizing_limit,
+    vp_start_dragging, vp_start_place_sizing,
 };
 pub use crate::viewport::{ViewportFocus, mark_tile_dirty_by_tile};
 pub use crate::viewport_func::{do_zoom_in_out_window, zoom_in_or_out_to_cursor_window};
@@ -394,7 +408,7 @@ pub use crate::waypoint_base::WaypointRef;
 pub use crate::widget::custom::{CustomWidgetClass, GivenPlace, make_custom_widget};
 pub use crate::widget::{
     CompanyButtonRows, get_scaled_sprite_size, get_square_scaled_sprite_size,
-    get_vertical_dimension, make_background, make_company_button_rows, make_leaf,
+    get_vertical_dimension, make_background, make_company_button_rows, make_horizontal, make_leaf,
     make_nwidget_tree, make_nwidgets, make_spacer, make_vertical, setting_button_size,
 };
 pub use crate::widget_type::stacked_zero_size_planes::{SZSP_HORIZONTAL, SZSP_NONE, SZSP_VERTICAL};
@@ -412,7 +426,7 @@ pub use crate::window::list::windows_from_back;
 pub use crate::window::mouse::mouse_hovering;
 pub use crate::window::placing::{
     align_initial_construction_toolbar, get_main_view_bottom, get_main_view_top,
-    position_main_toolbar, resize_window,
+    get_toolbar_aligned_window_position, position_main_toolbar, resize_window,
 };
 pub use crate::window::rust_window::{WindowCell, allocate_window_desc_front, new_window};
 pub use crate::window::update::can_continue_realtime_tick;
@@ -431,10 +445,9 @@ pub use crate::window_gui::{
     gui_show_tooltips, sort_button_width, special_mouse_mode, widget_dimensions,
 };
 pub use crate::window_openers::{
-    get_vehicle_image_cell_size, show_ai_config_window, show_build_bridge_window,
-    show_build_industry_window, show_build_trees_toolbar, show_build_vehicle_window,
-    show_cheat_window, show_client_list, show_company, show_company_livery_window,
-    show_editor_terraform_toolbar, show_found_town_window, show_game_options,
+    get_vehicle_image_cell_size, show_ai_config_window, show_build_industry_window,
+    show_build_vehicle_window, show_cheat_window, show_client_list, show_company,
+    show_company_livery_window, show_create_scenario, show_found_town_window, show_game_options,
     show_gs_config_window, show_industry_cargoes_window, show_industry_directory,
     show_last_news_message, show_link_graph_legend, show_message_history, show_music_window,
     show_orders_window, show_screenshot_window, show_script_debug_window, show_small_map,
