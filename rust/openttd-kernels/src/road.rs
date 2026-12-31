@@ -542,12 +542,6 @@ pub(crate) fn road_no_level_crossing(roadtype: RoadType) -> bool {
         .test(RoadTypeFlag::NoLevelCrossing)
 }
 
-/// `RoadBuildCost`, for `road.h`'s native callers.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_build_cost(roadtype: RoadType) -> i64 {
-    road_build_cost(roadtype)
-}
-
 /// `IsPossibleCrossing` (`road.cpp`): return if the tile is a valid tile for a crossing.
 fn is_possible_crossing(world: &World<'_>, tile: TileIndex, ax: Axis) -> bool {
     world.is_tile_type(tile, TileType::MP_RAILWAY)

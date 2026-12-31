@@ -119,7 +119,8 @@ pub(crate) fn interactive_random() -> u32 {
 }
 
 /// `InteractiveRandomRange`: one draw from `_interactive_random`, scaled into `[0, limit)`.
-pub(crate) fn interactive_random_range(limit: u32) -> u32 {
+#[must_use]
+pub fn interactive_random_range(limit: u32) -> u32 {
     scale_to_limit(interactive_random(), limit)
 }
 

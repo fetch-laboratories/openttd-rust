@@ -318,7 +318,8 @@ pub struct PalSpriteID {
 
 impl PalSpriteID {
     /// `{sprite, pal}`.
-    pub(crate) const fn new(sprite: SpriteID, pal: PaletteID) -> Self {
+    #[must_use]
+    pub const fn new(sprite: SpriteID, pal: PaletteID) -> Self {
         Self { sprite, pal }
     }
 }

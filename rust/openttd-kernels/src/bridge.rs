@@ -137,8 +137,8 @@ pub(crate) fn reset_bridges() {
 
 /// A `BridgeSpec *`: an element of `_bridge`, which lives for the process, so that a handle may
 /// be kept across any call. What a member holds is read again at each call.
-#[derive(Clone, Copy)]
-pub(crate) struct BridgeSpecRef(*mut BridgeSpec);
+#[derive(Clone, Copy, Debug)]
+pub struct BridgeSpecRef(*mut BridgeSpec);
 
 /// `&_bridge[id]`, which the original takes without a check.
 pub(crate) fn bridge_spec(id: u32) -> BridgeSpecRef {
@@ -146,7 +146,8 @@ pub(crate) fn bridge_spec(id: u32) -> BridgeSpecRef {
 }
 
 /// `GetBridgeSpec`: get the specification of a bridge type.
-pub(crate) fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
+#[must_use]
+pub fn get_bridge_spec(i: BridgeType) -> BridgeSpecRef {
     native_assert!(i < MAX_BRIDGES);
     bridge_spec(i)
 }
@@ -163,7 +164,13 @@ impl BridgeSpecRef {
         /// `BridgeSpec::price`: the price multiplier.
         both price, set_price: u16;
         /// `BridgeSpec::speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
-        both speed, set_speed: u16;
+        @public both speed, set_speed: u16;
+        /// `BridgeSpec::material`: the string that contains the bridge description.
+        @public get material: StringID;
+        /// `BridgeSpec::sprite`: the sprite which is used in the GUI.
+        @public get sprite: SpriteID;
+        /// `BridgeSpec::pal`: the palette which is used in the GUI.
+        @public get pal: PaletteID;
         /// `BridgeSpec::flags`: bit 0 set: disable drawing of far pillars.
         both flags, set_flags: u8;
         /// `BridgeSpec::ctrl_flags`: control flags.
@@ -177,7 +184,7 @@ impl BridgeSpecRef {
 )]
 impl BridgeSpecRef {
     /// `&BridgeSpec::material`: the string that contains the bridge description.
-    pub(crate) fn material(self) -> *mut StringID {
+    pub(crate) fn material_slot(self) -> *mut StringID {
         // SAFETY: The module contract: a place in a live element.
         unsafe { &raw mut (*self.0).material }
     }
@@ -185,7 +192,7 @@ impl BridgeSpecRef {
     /// `&BridgeSpec::transport_name[index]`: description of the bridge, when built for road or
     /// rail.
     pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
-        // SAFETY: As for `material`.
+        // SAFETY: As for `material_slot`.
         unsafe { &raw mut (*self.0).transport_name[index] }
     }
 

@@ -110,7 +110,7 @@ pub(crate) fn bridge_change_info(
             0x10 => add_string_for_mapping(
                 grffile,
                 GRFStringID::from_base(u32::from(buf.read_word()?)),
-                bridge.material(),
+                bridge.material_slot(),
             ),
 
             // description of bridge with rails

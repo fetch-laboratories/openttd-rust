@@ -120,7 +120,7 @@ class ShardTests(unittest.TestCase):
         self,
     ) -> None:
         scenarios = ci_native.core.scenario_list(False)
-        weights = json.loads(ci_native.TIMINGS.read_text())["seconds"]
+        weights = ci_native.shared_lists.scenario_times(ci_native.ROOT)
         for count, bound in ((3, 1.02), (7, 1.1)):
             with self.subTest(shards=count):
                 shards = ci_native.partition(scenarios, weights, count)
@@ -158,15 +158,8 @@ class ShardTests(unittest.TestCase):
             root = Path(directory)
             bundle = root / "bundle"
             bundle.mkdir()
-            timings = root / "ci-scenario-seconds.json"
-            timings.write_text(
-                json.dumps(
-                    {
-                        "budget": 200,
-                        "seconds": {"alpha": 2.0, "beta": 90.0, "gamma": 15.0},
-                    }
-                )
-            )
+            for name, seconds in (("alpha", 2.0), ("beta", 90.0), ("gamma", 15.0)):
+                ci_native.shared_lists.write_time(root, name, seconds)
             plan_data: ci_native.ShardPlan = {
                 "schema_version": 1,
                 "candidate_commit": "head",
@@ -189,7 +182,6 @@ class ShardTests(unittest.TestCase):
 
             with (
                 patch.object(ci_native, "ROOT", root),
-                patch.object(ci_native, "TIMINGS", timings),
                 patch.object(ci_native.migration, "git", return_value="head"),
                 patch.object(
                     ci_native.core,

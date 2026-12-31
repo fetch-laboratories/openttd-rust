@@ -79,21 +79,6 @@ int CalcBridgeLenCostFactor(int length)
 }
 
 /**
- * Is a bridge of the specified type and length available?
- * @param bridge_type Wanted type of bridge.
- * @param bridge_len  Wanted length of the bridge.
- * @param flags       Type of operation.
- * @return A succeeded (the requested bridge is available) or failed (it cannot be built) command.
- */
-CommandCost CheckBridgeAvailability(BridgeType bridge_type, uint bridge_len, DoCommandFlags flags)
-{
-	CommandCost cost;
-	openttd_rust_bridge_available(&GetRustTunnelBridgeServices(), RustCommandCost(&cost), bridge_type, bridge_len, flags.base());
-	return cost;
-}
-
-
-/**
  * Helper to prepare the ground vehicle when entering a bridge. This get called
  * when entering the bridge, at the last frame of travel on the bridge head.
  * Our calling function gets called before UpdateInclination/UpdateZPosition,

@@ -18,6 +18,7 @@ import argparse
 import array
 import contextlib
 import filecmp
+import itertools
 import json
 import math
 import os
@@ -450,6 +451,9 @@ class Script:
     gameless: bool = False
     # Names of the title game's signs, by which its view moves, in place of their own.
     title_signs: Mapping[int, str] = field(default_factory=dict)
+    # How many steps from the first on show the title screen, whose frames are not compared: it names
+    # the build, and only that of an unreleased one counts missing sprites, above lower buttons.
+    title_steps: int = 0
     # Whether it is played over the network: both games have one revision, and the packets they
     # send are compared.
     networked: bool = False
@@ -4184,6 +4188,14 @@ giant_screenshot = SHIFT+X
             click("rail bridge: from its end again", *tile_at(-2, -4)),
             key("bridges: choose the fifth by its digit and Shift", "shift+5"),
             drag("rail bridge: fail at a station", tile_at(-3, 0), tile_at(-7, 0)),
+            with_ctrl(
+                drag(
+                    "rail bridge: too long for the last type",
+                    tile_at(4, -5),
+                    tile_at(4, 5),
+                )
+            ),
+            click("bridges: close the list, which has one type", 353, 353),
             drag("rail bridge: too long for any", tile_at(4, -5), tile_at(4, 8)),
             together(
                 "road toolbar: choose the bridge",
@@ -4266,6 +4278,53 @@ giant_screenshot = SHIFT+X
             "gui": {"link_terraform_toolbar": "true"},
         },
         files=CLEAR_CONSOLE,
+    ),
+    # A spectator, whom the toolbars open nothing for (`terraform_gui.cpp`, `tree_gui.cpp`). Only a
+    # network game has one, so the game is a server of its own: it takes a port that is free, is not
+    # advertised, and has the player as its one client.
+    "gui-spectator": Script(
+        "32bpp-optimized",
+        (
+            click("title: open the multiplayer window", 319, 234, 40),
+            together(
+                "multiplayer: type the player's name",
+                click("", 554, 28),
+                text("", "Player"),
+            ),
+            click("multiplayer: start a server", 554, 450, 40),
+            together(
+                "start server: type its name",
+                click("", 320, 197),
+                text("", "Server"),
+            ),
+            click("start server: load a game", 404, 273, 40),
+            click("load window: choose the save", 188, 182),
+            click("load window: load it", 497, 374, 120),
+            key("open the landscaping toolbar", "l"),
+            key("open the tree window", "shift+f11"),
+            by_console("become a spectator", "move 1 255"),
+            unseen(key("the toolbar's key leaves it as it is", "l")),
+            unseen(key("a global key of the toolbar", "w")),
+            unseen(key("the key of the trees", "shift+f11")),
+            key("close both windows", "delete"),
+            unseen(key("the toolbar's key opens none", "l")),
+            unseen(key("a global key of the toolbar opens none", "w")),
+            unseen(key("the key of the trees opens none", "shift+f11")),
+            by_console("take the company again", "move 1 1"),
+            key("the global key opens the toolbar", "w"),
+        ),
+        ("CmdRenamePresident",),
+        settings={
+            "network": {
+                "server_port": 0,
+                "server_game_type": "local",
+                "participate_survey": "no",
+            },
+        },
+        loads=False,
+        files={**CLEAR_CONSOLE, "save/played.sav": COMPANIES_SAVE.read_bytes()},
+        shows_folder=True,
+        title_steps=7,
     ),
     # The list of windows (`window.rs`, `window/list.rs`): their order, what closes with a
     # window, where the focus goes, and the news that waits for a frame.
@@ -7678,6 +7737,38 @@ def frame_problem(name: str, reference: Path, candidate: Path) -> str | None:
     return f"{where}: {difference} -> {shown_path(path)}"
 
 
+def later_frame_problem(
+    name: str, title_steps: int, reference: Path, candidate: Path
+) -> str | None:
+    """Where the frames after the steps on the title screen part. Whole screens are compared, as a
+    record holds what changed since the frame before, which may be one of the title screen."""
+    games = [
+        (
+            (entry, screen)
+            for entry, screen in Record(run_dir).screens()
+            if entry.mark // 2 > title_steps
+        )
+        for run_dir in (reference, candidate)
+    ]
+    for ours in itertools.zip_longest(*games):
+        if None in ours:
+            return "one game drew more frames than the other"
+        (a_entry, a), (b_entry, b) = ours
+        where = f"{described(name, a_entry.mark)}, round {a_entry.round}"
+        if (a_entry.round, a_entry.mark, a.size) != (
+            b_entry.round,
+            b_entry.mark,
+            b.size,
+        ):
+            return f"{where}: the other game drew in {described(name, b_entry.mark)}, round {b_entry.round}"
+        if a.pixels != b.pixels:
+            path = candidate.parent / f"step-{a_entry.mark // 2}.png"
+            difference = changed(a, b)
+            write_comparison(path, a, b, difference)
+            return f"{where}: {difference} -> {shown_path(path)}"
+    return None
+
+
 def first_change(reference: list[str], candidate: list[str]) -> str | None:
     if reference == candidate:
         return None
@@ -7800,7 +7891,10 @@ def compare_roles(
 ) -> dict[str, str | None]:
     """Compare one mode's GUI outputs between `reference` and `candidate`."""
     parts: dict[str, str | None] = {}
-    parts["frames"] = frame_problem(name, reference, candidate)
+    if title_steps := SCRIPTS[name].title_steps:
+        parts["frames"] = later_frame_problem(name, title_steps, reference, candidate)
+    else:
+        parts["frames"] = frame_problem(name, reference, candidate)
     if mode == "snapshots":  # The other mode writes no command log.
         parts["commands"] = first_change(
             command_lines(reference), command_lines(candidate)
@@ -7847,9 +7941,11 @@ def recheck_reference(
     long strings (#1440), which can cause the pinned original to lay out a frame
     differently across runs of identical input. Only if the original disagrees
     with itself in `frames` alone and the candidate matches the second original
-    run byte-for-byte do we clear the GUI frames-only mismatch and record an
-    explicit note; `runs["reference"]` stays unchanged so save-state, snapshot,
-    log, and stdout comparisons still run against the initial reference run.
+    run do we clear the GUI frames-only mismatch and record an explicit note.
+    They match when their frames are equal byte for byte, or, for a script with
+    `title_steps`, when the whole screens after those steps are. `runs["reference"]`
+    stays unchanged so save-state, snapshot, log, and stdout comparisons still run
+    against the initial reference run.
     Otherwise the scenario still fails, naming any self-disagreement of the
     original (#1568).
     """
@@ -7878,7 +7974,13 @@ def recheck_reference(
     )
     if (
         frames_only
-        and filecmp.cmp(recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False)
+        # `compare_roles` leaves out the frames of the title screen, which names the build.
+        and (
+            SCRIPTS[name].title_steps
+            or filecmp.cmp(
+                recheck["dir"] / RECORD, candidate_dir / RECORD, shallow=False
+            )
+        )
         and not any(compare_roles(name, recheck["dir"], candidate_dir, mode).values())
     ):
         result["problems"] = [
